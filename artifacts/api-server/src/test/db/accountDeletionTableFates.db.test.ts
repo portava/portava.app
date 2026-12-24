@@ -11,9 +11,11 @@
  * all of them alone, and writes the file. */
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { LOCAL_DB_URL, HAVE_DB } from './localDb.ts';
 import { deleteForGood, measureFates, measureTogether, openFates, personLinks, searchEverywhere, type Fate } from '../helpers/tableFates.js';
-import { databaseCopy, known, linkOf, readFates, syntheticSettings } from '../helpers/tableFatesSnapshot.js';
+import { databaseCopy, KEYS_CHECK_PATH, keysCheck, known, linkOf, syntheticSettings } from '../helpers/tableFatesSnapshot.js';
+import { readFates } from '../../lib/deletion/tableFates.js';
 
 const REMEASURE = 'Run src/test/helpers/tableFatesSnapshot.ts, read what changed, and give the table a proposal';
 /** Rows that lose the person only when another row of theirs is there, with the reason. */
@@ -72,6 +74,26 @@ describe('what a deletion leaves in each table', { skip: HAVE_DB ? false : 'LOCA
     await swap('SET NULL');
     try { assert.equal((await alone('blocks.blocked_id')).get('blocks.blocked_id'), 'unnamed'); } finally { await swap('CASCADE'); }
     assert.equal((await alone('blocks.blocked_id')).get('blocks.blocked_id'), 'gone');
+  });
+
+  it('the question for another database is the one of today, and answers with every key that differs', async () => {
+    interface Answer { same: number; different: string[]; missing: string[]; new: string[]; absent_tables: number }
+    const ask = async (): Promise<Answer> => {
+      const answers = await world.db.query(readFileSync(KEYS_CHECK_PATH, 'utf8')) as unknown as Array<{ rows: Array<{ jsonb_pretty?: string }> }>;
+      return JSON.parse(answers.find(({ rows }) => rows[0]?.jsonb_pretty)!.rows[0]!.jsonb_pretty!);
+    };
+    assert.equal(readFileSync(KEYS_CHECK_PATH, 'utf8'), await keysCheck(world.db), REMEASURE);
+    const today = await ask(); assert.ok(today.same > 800); assert.deepEqual([today.different, today.missing, today.new, today.absent_tables], [[], [], [], 0]);
+    await world.db.query(`ALTER TABLE public.trip_notes DROP CONSTRAINT trip_notes_author_id_fkey; ALTER TABLE public.trip_notes ADD CONSTRAINT trip_notes_author_id_fkey FOREIGN KEY (author_id) REFERENCES public.profiles(id) ON DELETE CASCADE;
+      ALTER TABLE public.trip_members DROP CONSTRAINT trip_members_user_id_fkey; ALTER TABLE public.reports ADD CONSTRAINT zz_target FOREIGN KEY (target_id) REFERENCES public.profiles(id) NOT VALID`);
+    try {
+      const changed = await ask(); assert.equal(changed.same, today.same - 2);
+      assert.deepEqual([changed.different, changed.missing, changed.new], [['trip_notes.author_id -> profiles: measured n, here c'], ['trip_members.user_id -> profiles: measured c'], ['reports.target_id -> profiles: a']]);
+    } finally {
+      await world.db.query(`ALTER TABLE public.trip_notes DROP CONSTRAINT trip_notes_author_id_fkey; ALTER TABLE public.trip_notes ADD CONSTRAINT trip_notes_author_id_fkey FOREIGN KEY (author_id) REFERENCES public.profiles(id) ON DELETE SET NULL;
+        ALTER TABLE public.trip_members ADD CONSTRAINT trip_members_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.profiles(id) ON DELETE CASCADE; ALTER TABLE public.reports DROP CONSTRAINT zz_target`);
+    }
+    assert.deepEqual(await ask(), today);
   });
 
   it('a new column with the id of a person is noticed', async () => {

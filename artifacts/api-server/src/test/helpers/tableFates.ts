@@ -18,13 +18,10 @@ import { _markPostgrestBackedForTest } from '../../lib/supabase.js';
 import { executeAccountDeletion } from '../../services/accountDeletion/AccountDeletionService.js';
 import { PERSON_COLUMN } from '../../lib/deletion/personColumns.js';
 import { GENERAL_NAMES } from '../../lib/deletion/leftoverIds.js';
+import type { Outcome } from '../../lib/deletion/tableFates.js';
 import { interruptionHarness } from './accountDeletionInterruption.js';
 import { CannotMake, isPerson, qualified, readSchema, rowMaker, type Hints, type Json, type Made, type Table, type Theirs } from './syntheticRows.js';
 
-/** gone: the row is not there any more. unnamed: it is, without the person. left: it
- * still names them. untouched: it hangs on a row that stays, and names nobody itself.
- * held: the deletion refused to start or to finish because of it. */
-export type Outcome = 'gone' | 'unnamed' | 'left' | 'untouched' | 'held' | 'not made';
 export interface Fate {
   table: string; column: string;
   /** own: the column names the person. attached: the row is somebody else's and hangs on a row of theirs. */
@@ -138,9 +135,10 @@ const isTextId = (name: string, type: string) => /^(?:text|character varying)/.t
 const valueFor = (type: string, user: string) => (/\[\]$/.test(type) ? [user] : user);
 const CONTENT = /^(?:text|jsonb?|bytea|character|geography|geometry|double|numeric|inet)/;
 
+/** The row as it is now, or null. It is asked for the way it was given back, because a time is written differently in JSON and in a text. */
 async function look(world: World, { table, row }: Made): Promise<Json | null> {
-  const info = world.schema.get(table)!, at = info.primary.length > 0 ? info.primary : [...info.columns.keys()].filter(column => row[column] !== null && !/^(?:json|geo|double|timestamp|numeric)/.test(info.columns.get(column)!.type));
-  const { rows } = await world.db.query(`SELECT to_jsonb(t) AS row FROM ${qualified(table)} t WHERE ${at.map((column, index) => `t."${column}"::text=$${index + 1}`).join(' AND ')}`, at.map(column => (Array.isArray(row[column]) ? `{${row[column].join(',')}}` : String(row[column]))));
+  const info = world.schema.get(table)!, at = info.primary.length > 0 ? info.primary : [...info.columns.keys()].filter(column => row[column] !== null && !/^(?:json|geo|double|numeric)/.test(info.columns.get(column)!.type));
+  const { rows } = await world.db.query(`SELECT to_jsonb(t) AS row FROM ${qualified(table)} t WHERE to_jsonb(t) @> $1::jsonb`, [JSON.stringify(Object.fromEntries(at.map(column => [column, row[column]])))]);
   return rows[0]?.row ?? null;
 }
 const names = (value: unknown, user: string) => JSON.stringify(value ?? null).includes(user);
@@ -149,6 +147,8 @@ const filled = (value: unknown) => value !== null && value !== undefined && valu
 /** Deletes the person, then says what became of the row. */
 async function follow(world: World, user: string, made: Made, link: Omit<Fate, 'outcome'>): Promise<Fate> {
   for (const value of Object.values(made.row)) if (typeof value === 'string' && value.startsWith(`${user}/`)) world.harness.objects.add(`${made.row.storage_bucket ?? 'post-media'}/${value}`);
+  // A row that cannot be found before the deletion would look as if the deletion had taken it.
+  if (!await look(world, made)) throw new CannotMake(made.table, 'not_found_again before the deletion');
   const refused = await deleteForGood(world, user);
   if (refused) return { ...link, outcome: 'held', note: refused };
   const after = await look(world, made);
@@ -221,6 +221,7 @@ export async function measureTogether(world: World, fates: readonly Fate[]): Pro
   for (const { fate } of own) {
     try {
       const row = await world.make(fate.table, { [fate.column]: valueFor(types.get(`${fate.table}.${fate.column}`)!, user) }, [], theirs);
+      if (!await look(world, row)) throw new CannotMake(fate.table, 'not_found_again before the deletion');
       made.push({ fate, row }); if (fate.outcome === 'gone' && !theirs.rows.has(fate.table)) theirs.rows.set(fate.table, row.row);
       for (const value of Object.values(row.row)) if (typeof value === 'string' && value.startsWith(`${user}/`)) world.harness.objects.add(`${row.row.storage_bucket ?? 'post-media'}/${value}`);
     } catch (error) { without.push(`${fate.table}.${fate.column}: ${(error as Error).message.slice(0, 200)}`); }
