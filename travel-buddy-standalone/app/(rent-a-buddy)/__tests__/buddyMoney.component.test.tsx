@@ -7,6 +7,7 @@
 import React from 'react';
 import { Alert } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { router } from 'expo-router';
 import EarningsLedger from '../buddy-dashboard/earnings-ledger';
 import Earnings from '../buddy-dashboard/earnings';
 import BuddyHome from '../buddy-dashboard/index';
@@ -62,6 +63,14 @@ beforeEach(() => {
 afterEach(() => { jest.restoreAllMocks(); });
 
 describe('the Buddy ledger', () => {
+  it('is reached from the earnings page', async () => {
+    on('getDashboardEarnings').mockResolvedValue(ok({ totalUsd: 36, thisMonthUsd: 36, completedBookings: 1, breakdown: [] }));
+    on('listMyBuddyBookings').mockResolvedValue(ok({ bookings: [] }));
+    await render(<Earnings />);
+    await fireEvent.press(await screen.findByText('All transactions'));
+    expect(jest.mocked(router.push).mock.calls).toEqual([['/(rent-a-buddy)/buddy-dashboard/earnings-ledger']]);
+  });
+
   it('shows a credited amount, a shortfall and an estimate for what each is', async () => {
     on('getEarningsSummary').mockResolvedValue(summary({ awaitingPayoutUsd: -8 }));
     on('getEarningsLedger').mockResolvedValue(page(3, entry(1, 36), entry(2, -8), entry(3, 18, { isEstimated: true, warning: undefined })));

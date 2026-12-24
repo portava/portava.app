@@ -4,7 +4,7 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { DarkTop } from '../../../src/components/ui/DarkPage.tsx';
-import { ArrowLeft, AlertCircle, DollarSign, Clock, TrendingUp, Flag } from 'lucide-react-native';
+import { ArrowLeft, AlertCircle, ChevronRight, DollarSign, Clock, TrendingUp, Flag } from 'lucide-react-native';
 import {
   TravelCard, TravelSectionHeader, TravelLoadingState, TravelErrorState,
   TravelEmptyState,
@@ -185,6 +185,18 @@ function EarningsView() {
         />
       </View>
 
+      <Pressable
+        style={({ pressed }) => [s.ledgerRow, pressed && { opacity: 0.85 }]}
+        onPress={() => router.push('/(rent-a-buddy)/buddy-dashboard/earnings-ledger' as any)}
+        accessibilityRole="button"
+      >
+        <View style={{ flex: 1 }}>
+          <Text style={{ ...t.bodyStrong, color: color.ink }}>All transactions</Text>
+          <Text style={{ ...t.small, color: color.mute }}>Fees, tips and what is still to be paid out</Text>
+        </View>
+        <ChevronRight size={16} color={color.mute} />
+      </Pressable>
+
       {/* Pending earnings */}
       <TravelSectionHeader title="Pending clearance" kicker="AWAITING" />
       {pending.length === 0 ? (
@@ -321,6 +333,10 @@ const s = StyleSheet.create({
   headerTitle: { ...t.heading, color: color.onInk },
   grid: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: space.lg, marginTop: space.xl, gap: space.sm },
   cardList: { paddingHorizontal: space.lg, gap: space.sm, marginBottom: space.sm },
+  ledgerRow: {
+    flexDirection: 'row', alignItems: 'center', gap: space.md, marginHorizontal: space.lg, marginTop: space.lg,
+    padding: space.md, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze,
+  },
 });
 
 const stat = StyleSheet.create({
