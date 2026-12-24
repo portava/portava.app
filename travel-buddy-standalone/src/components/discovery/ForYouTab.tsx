@@ -516,7 +516,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
         {/* ── Compass Onboarding Card — shown once for new users ──
             Card is self-managing: it checks onboarding_completed on mount
             and hides itself when already done. Gate is auth-only. */}
-        {isAuthed && <CompassOnboardingCard />}
+        {isAuthed && <CompassOnboardingCard key={userId} />}
 
         {/* ── Live from events — serve point 7 (GET /discovery/feed) ── */}
         <DiscoveryEventPostsRail destination={destination} lat={lat} lng={lng} refreshKey={railRefreshKey} />{(['trails', 'shared_moments', 'emerging_discoveries'] as const).map((k) => <DiscoveryOutputKindsRail key={k} kind={k} destination={destination} enabled={isAuthed} refreshKey={railRefreshKey} />)}

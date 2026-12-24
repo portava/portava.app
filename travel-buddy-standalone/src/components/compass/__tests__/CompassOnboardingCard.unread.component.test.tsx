@@ -11,14 +11,20 @@
  *   O4  the card starts with the stored answers, and only what was changed is sent
  *   O5  a city that could not be read is not a missing one
  *   O6  skipping the last question keeps the answers given before
+ *   O7  what was chosen elsewhere while the card was open stays
+ *   O8  the answers go to the account they were read for, or nowhere
+ *   O9  a second press while the answers are being saved sends nothing more
  *
  * Run with: pnpm test:component
  */
 import React from 'react';
 import { Alert } from 'react-native';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { router } from 'expo-router';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { CompassOnboardingCard } from '../CompassOnboardingCard.tsx';
-import { fetchCompassPreferences, fetchCompassSettings, patchCompassPreferences, patchCompassSettings } from '../../../services/compass.ts';
+import {
+  fetchCompassPreferences, fetchCompassSettings, patchCompassPreferences, patchCompassSettings, postCompassAnalyticsEvent,
+} from '../../../services/compass.ts';
 
 // NOTE: intentionally exhaustive; the card only leaves for the preferences page.
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
@@ -29,13 +35,30 @@ jest.mock('../../../services/compass.ts', () => ({
   postCompassAnalyticsEvent: jest.fn(async () => {}),
 }));
 
+type Login = { ownerId: string; isCurrent: () => boolean };
+let mockLogin: Login | null;
+jest.mock('../../../services/messagingOwnerRequest.ts', () => ({
+  ...jest.requireActual('../../../services/messagingOwnerRequest.ts'),
+  captureMessagingLogin: () => mockLogin,
+}));
+/** Signs somebody in; the login before it ends. */
+const signIn = (ownerId: string): Login => {
+  const login: Login = { ownerId, isCurrent: () => mockLogin === login };
+  mockLogin = login;
+  return login;
+};
+
 const settings = fetchCompassSettings as jest.Mock;
 const prefs = fetchCompassPreferences as jest.Mock;
 const save = patchCompassPreferences as jest.Mock;
 const FIRST = 'What interests you?';
 let alert: jest.SpyInstance;
+let me: Login;
+const DONE = () => [{ onboarding_completed: true }, me] as const;
+const counted = () => jest.mocked(postCompassAnalyticsEvent).mock.calls.map(([event, login]) => [event.event_name, login]);
 beforeEach(() => {
   jest.clearAllMocks();
+  me = signIn('me');
   settings.mockResolvedValue({ ok: true, data: { onboarding_completed: false } });
   prefs.mockResolvedValue({ ok: true, data: { user_id: 'me' } });
   save.mockResolvedValue({ ok: true });
@@ -66,8 +89,8 @@ const finish = () => fireEvent.press(screen.getByText(/finish|done|start/i));
 it('O2 CONTROL: a newcomer gets the questions, and the answers are sent', async () => {
   await answer();
   await finish();
-  await waitFor(() => expect(patchCompassSettings).toHaveBeenCalledWith({ onboarding_completed: true }));
-  expect(save).toHaveBeenCalledWith({ interests: ['food'], travel_styles: ['solo'] });
+  await waitFor(() => expect(patchCompassSettings).toHaveBeenCalledWith(...DONE()));
+  expect(save).toHaveBeenCalledWith({ interests: ['food'], travel_styles: ['solo'] }, me);
   expect(alert).not.toHaveBeenCalled();
 });
 
@@ -97,10 +120,10 @@ it('O4 keeps the stored answers of somebody whose city is not known', async () =
   await fireEvent.press(screen.getByText('Solo'));
   await next();
   await finish();
-  await waitFor(() => expect(patchCompassSettings).toHaveBeenCalledWith({ onboarding_completed: true }));
+  await waitFor(() => expect(patchCompassSettings).toHaveBeenCalledWith(...DONE()));
   // "art" and "family" cannot be shown here, and stay. The safety setting was not touched, so it is not sent.
   expect(save).toHaveBeenCalledTimes(1);
-  expect(save).toHaveBeenCalledWith({ interests: ['beach', 'culture', 'art', 'food'], travel_styles: ['family', 'solo'] });
+  expect(save).toHaveBeenCalledWith({ interests: ['beach', 'culture', 'art', 'food'], travel_styles: ['family', 'solo'] }, me);
 });
 
 it('O4 sends nothing when nothing was changed, and takes a stored answer back only when it was', async () => {
@@ -116,8 +139,8 @@ it('O4 sends nothing when nothing was changed, and takes a stored answer back on
     expect(only.props.value).toBe(true);
     if (change) await fireEvent(only, 'valueChange', false);
     await finish();
-    await waitFor(() => expect(patchCompassSettings).toHaveBeenCalledWith({ onboarding_completed: true }));
-    expect(save.mock.calls).toEqual(change ? [[{ interests: ['culture', 'art'], safety_preference: 'standard' }]] : []);
+    await waitFor(() => expect(patchCompassSettings).toHaveBeenCalledWith(...DONE()));
+    expect(save.mock.calls).toEqual(change ? [[{ interests: ['culture', 'art'], safety_preference: 'standard' }, me]] : []);
     await view.unmount();
   }
 });
@@ -139,15 +162,127 @@ it('O6 skipping the last question keeps the answers given before, and not the on
   await answer();
   await fireEvent(screen.getByRole('switch', { name: 'Verified users only' }), 'valueChange', true);
   await fireEvent.press(screen.getByText('Skip'));
-  await waitFor(() => expect(patchCompassSettings).toHaveBeenCalledWith({ onboarding_completed: true }));
-  expect(save).toHaveBeenCalledWith({ interests: ['food'], travel_styles: ['solo'] });
+  await waitFor(() => expect(patchCompassSettings).toHaveBeenCalledWith(...DONE()));
+  expect(save).toHaveBeenCalledWith({ interests: ['food'], travel_styles: ['solo'] }, me);
   expect(screen.queryByText('Safety preference')).toBeNull();
+  // The answers before it were kept, so the questions were answered and not skipped.
+  expect(counted()).toEqual([['compass_onboarding_completed', me]]);
 });
 
 it('O6 skipping every question sends no answers', async () => {
   await render(<CompassOnboardingCard />);
   await screen.findByText(FIRST);
   for (let step = 0; step < 3; step += 1) await fireEvent.press(screen.getAllByText('Skip')[0]!);
-  await waitFor(() => expect(patchCompassSettings).toHaveBeenCalledWith({ onboarding_completed: true }));
+  await waitFor(() => expect(patchCompassSettings).toHaveBeenCalledWith(...DONE()));
   expect(save).not.toHaveBeenCalled();
+  expect(counted()).toEqual([['compass_onboarding_skipped', me]]);
+});
+
+/** Opens the card with the stored answers, chooses "food" and "Solo", and stops at the last question. */
+async function answerWithStored() {
+  prefs.mockResolvedValue({ ok: true, data: STORED });
+  await render(<CompassOnboardingCard />);
+  await screen.findByText(FIRST);
+  await fireEvent.press(screen.getByText('food'));
+  await fireEvent.press(screen.getByText('beach'));
+  await next();
+  await fireEvent.press(screen.getByText('Solo'));
+  await next();
+}
+
+it('O7 what was chosen on the preferences page while the card was open stays', async () => {
+  await answerWithStored();
+  // "nature" and "couple" were added there, "art" was taken away, and only verified people were asked for.
+  prefs.mockResolvedValue({ ok: true, data: { user_id: 'me', interests: ['beach', 'culture', 'nature'], travel_styles: ['family', 'couple', 'groups'], safety_preference: 'strict' } });
+  await finish();
+  await waitFor(() => expect(patchCompassSettings).toHaveBeenCalledWith(...DONE()));
+  expect(save.mock.calls).toEqual([[{ interests: ['culture', 'nature', 'food'], travel_styles: ['family', 'couple', 'solo'] }, me]]);
+});
+
+it('O7 a safety choice that was made there too is not sent again', async () => {
+  prefs.mockResolvedValue({ ok: true, data: { user_id: 'me' } });
+  await answer();
+  await fireEvent(screen.getByRole('switch', { name: 'Verified users only' }), 'valueChange', true);
+  prefs.mockResolvedValue({ ok: true, data: { user_id: 'me', interests: ['food'], safety_preference: 'strict' } });
+  await finish();
+  await waitFor(() => expect(patchCompassSettings).toHaveBeenCalledWith(...DONE()));
+  expect(save.mock.calls).toEqual([[{ interests: ['food'], travel_styles: ['solo'] }, me]]);
+});
+
+it('O7 writes nothing when it is not known what is stored now', async () => {
+  await answerWithStored();
+  prefs.mockResolvedValue({ ok: false, error: 'http_503' });
+  await finish();
+  await waitFor(() => expect(alert).toHaveBeenCalledWith('Not saved', expect.any(String)));
+  expect(save).not.toHaveBeenCalled();
+  expect(patchCompassSettings).not.toHaveBeenCalled();
+  prefs.mockResolvedValue({ ok: true, data: STORED });
+  await finish();
+  await waitFor(() => expect(patchCompassSettings).toHaveBeenCalledTimes(1));
+});
+
+it.each(['Done', 'Skip', 'Not now'])('O8 "%s" sends nothing of one account to another', async (button) => {
+  await answerWithStored();
+  prefs.mockClear();
+  signIn('somebody-else');
+  await fireEvent.press(screen.getByText(button));
+  for (const request of [prefs, save, patchCompassSettings, postCompassAnalyticsEvent]) expect(request).not.toHaveBeenCalled();
+  expect(router.push).not.toHaveBeenCalled();
+  expect(alert).not.toHaveBeenCalled();
+});
+
+it('O8 the login changes while the answers are being saved: the next account reads nothing of it', async () => {
+  await answerWithStored();
+  let refuse!: (answer: unknown) => void;
+  save.mockReturnValueOnce(new Promise((resolve) => { refuse = resolve; }));
+  await act(async () => { void finish(); }); // not waited for: the answer is still to come
+  expect(save).toHaveBeenCalledTimes(1);
+  signIn('somebody-else');
+  await act(async () => { refuse({ ok: false, error: 'network_error' }); });
+  expect(alert).not.toHaveBeenCalled();
+  expect(patchCompassSettings).not.toHaveBeenCalled();
+});
+
+it('O8 the login changes after the answers were saved: the next account stays where it is', async () => {
+  await answerWithStored();
+  let answered!: (answer: unknown) => void;
+  jest.mocked(patchCompassSettings).mockReturnValueOnce(new Promise((resolve) => { answered = resolve as never; }));
+  await act(async () => { void finish(); });
+  expect(patchCompassSettings).toHaveBeenCalledWith(...DONE());
+  signIn('somebody-else');
+  await act(async () => { answered({ ok: true }); });
+  expect(router.push).not.toHaveBeenCalled();
+});
+
+it('O8 the same person may have signed in again meanwhile', async () => {
+  await answerWithStored();
+  me = signIn('me');
+  await finish();
+  await waitFor(() => expect(patchCompassSettings).toHaveBeenCalledWith(...DONE()));
+  expect(prefs).toHaveBeenLastCalledWith(me);
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({ travel_styles: ['family', 'solo'] }), me);
+  await waitFor(() => expect(router.push).toHaveBeenCalledWith('/compass-preferences'));
+});
+
+it('O8 asks for nothing while nobody is known to be signed in', async () => {
+  mockLogin = null;
+  await render(<CompassOnboardingCard />);
+  expect(settings).not.toHaveBeenCalled();
+  expect(prefs).not.toHaveBeenCalled();
+  expect(screen.queryByText(FIRST)).toBeNull();
+});
+
+it.each(['Done', 'Skip'])('O9 "%s" pressed twice saves the answers once', async (button) => {
+  await answerWithStored();
+  let answered!: (answer: unknown) => void;
+  save.mockReturnValue(new Promise((resolve) => { answered = resolve; }));
+  const pressed = button === 'Done' ? screen.getByRole('button', { name: 'Done' }) : screen.getByText(button);
+  for (let time = 0; time < 2; time += 1) await act(async () => { void fireEvent.press(pressed); });
+  await act(async () => { void fireEvent.press(screen.getByText('Not now')); });
+  expect(patchCompassSettings).not.toHaveBeenCalled();
+  await act(async () => { answered({ ok: true }); });
+  await waitFor(() => expect(patchCompassSettings).toHaveBeenCalledWith(...DONE()));
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(patchCompassSettings).toHaveBeenCalledTimes(1);
+  expect(counted()).toEqual([['compass_onboarding_completed', me]]);
 });

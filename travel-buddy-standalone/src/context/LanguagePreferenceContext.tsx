@@ -122,7 +122,6 @@ export function LanguagePreferenceProvider({ children }: { children: React.React
     && !!viewerId && session.viewerId === viewerId && session.identity?.ownerId === viewerId, [session, viewerId]);
 
   useEffect(() => {
-    operation.current += 1;
     const automaticRequest = ++automaticOperation.current;
     let cancelled = false;
     const current = () => !cancelled && isCurrentSession();
@@ -163,7 +162,8 @@ export function LanguagePreferenceProvider({ children }: { children: React.React
     const result = await updateMyLanguageSettings({ preferred_language: code }, { userId: viewerId, isCurrent: current }).catch(() => ({ ok: false }));
     if (!current()) return { ok: false, message: 'Your account changed. Try again.' };
     if (result.ok) confirmedLanguage.current = { language: code, loading: false, unread: false };
-    if (!result.ok && request === operation.current) setState({ session, ...confirmedLanguage.current });
+    // The last choice decides what is shown, also when the language was read again meanwhile.
+    if (request === operation.current) setState({ session, ...confirmedLanguage.current });
     return result;
   }, [session, viewerId, isCurrentSession]);
 

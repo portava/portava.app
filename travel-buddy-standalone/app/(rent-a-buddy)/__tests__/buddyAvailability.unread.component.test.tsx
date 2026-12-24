@@ -43,3 +43,14 @@ it('offers no form and no Save for a calendar that could not be read; read again
   await fireEvent.press(screen.getByText('Save availability'));
   expect(jest.mocked(setAvailabilitySettings).mock.calls).toEqual([[settings]]);
 });
+
+it.each([
+  ['unauthenticated', 'Could not check your sign-in, so nothing was changed. Please try again.'],
+  ['feature_disabled', "Rent a Buddy isn't available yet. We'll open bookings once it's ready."],
+  ['db_error', 'Please try again.'],
+])('says why the calendar could not be read: %s', async (error, words) => {
+  read.mockResolvedValueOnce({ ok: false, error } as never);
+  await render(<BuddyAvailabilityScreen />);
+  expect(await screen.findByText("Couldn't load your availability")).toBeTruthy();
+  expect(screen.getByText(words)).toBeTruthy();
+});

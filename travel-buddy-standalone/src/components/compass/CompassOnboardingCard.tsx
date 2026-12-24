@@ -8,7 +8,8 @@
  * Step 2: Travel style (Solo / Groups / Both — skip ok)
  * Step 3: Safety preference (verified users only toggle — skip ok)
  *
- * The card starts with the answers that are stored already, and saves only what was changed in it.
+ * The card starts with the answers that are stored already, and saves only what was changed in it, for the
+ * account they were read for. The page mounts a new card when the account changes.
  *
  * On finish:  writes what was changed to preferences, marks onboarding_completed=true.
  * On any skip: advances to next step, collecting partial answers as it goes; after the last
@@ -32,6 +33,7 @@ import {
   COMPASS_ENGINE_VERSION,
   type CompassPreferences,
 } from '../../services/compass.ts';
+import { captureMessagingLogin, type MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
@@ -74,6 +76,7 @@ interface Props {
 }
 
 export function CompassOnboardingCard({ onDismiss }: Props) {
+  const [asked] = useState(captureMessagingLogin);
   const [checkingSettings, setCheckingSettings] = useState(true);
   const [show, setShow]                         = useState(false);
   const [step, setStep]                         = useState(0);
@@ -88,9 +91,10 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
   const [verifiedOnly, setVerifiedOnly] = useState(false);
 
   useEffect(() => {
+    if (!asked) return;
     Promise.all([
-      fetchCompassSettings(),
-      fetchCompassPreferences(),
+      fetchCompassSettings(asked),
+      fetchCompassPreferences(asked),
     ]).then(([settings, prefs]) => {
       const alreadyCompleted = settings.data?.onboarding_completed === true;
       const hasInterests  = (prefs.data?.interests?.length ?? 0) > 0;
@@ -107,48 +111,67 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
       if (settings.ok && prefs.ok && !alreadyCompleted && (!hasInterests || lacksCity)) setShow(true);
       setCheckingSettings(false);
     });
-  }, []);
+  }, [asked]);
 
-  if (checkingSettings || !show) return null;
+  if (!asked || checkingSettings || !show) return null;
 
   // ── Persist and dismiss ───────────────────────────────────────────────────────
 
-  async function persist(skipped: boolean) {
-    setSaving(true);
-    await patchCompassSettings({ onboarding_completed: true });
+  /** The person may have signed in again since the card came. What was read for one account is never saved for another. */
+  function ownLogin(): MessagingOwnerRequest | null {
+    const login = captureMessagingLogin();
+    return login?.ownerId === asked?.ownerId ? login : null;
+  }
+
+  async function persist(login: MessagingOwnerRequest, skipped: boolean) {
+    await patchCompassSettings({ onboarding_completed: true }, login);
     postCompassAnalyticsEvent({
       event_name:             skipped ? 'compass_onboarding_skipped' : 'compass_onboarding_completed',
       compass_engine_version: COMPASS_ENGINE_VERSION,
-    });
+    }, login);
     setSaving(false);
     setShow(false);
     onDismiss?.();
   }
 
-  /** What was changed here. The lists are replaced whole, so choices that this card cannot show stay in them. */
-  function changes(lastAnswered: boolean) {
+  /**
+   * What was changed on this card, put into what is stored `now`. The lists are replaced whole, so choices that the card
+   * cannot show, and those made on the preferences page while it was open, stay in them.
+   */
+  function changes(now: CompassPreferences, lastAnswered: boolean) {
     const patch: Partial<CompassPreferences> = {};
     const before = stored.interests ?? [];
-    if (interests.size > 0 && (interests.size !== before.length || before.some((one) => !interests.has(one)))) patch.interests = Array.from(interests);
-    if (travelStyle && !stored.travel_styles?.includes(travelStyle)) {
-      patch.travel_styles = [...(stored.travel_styles ?? []).filter((one) => !TRAVEL_STYLES.some((style) => style.value === one)), travelStyle];
+    const added = Array.from(interests).filter((one) => !before.includes(one)), removed = before.filter((one) => !interests.has(one));
+    if (interests.size > 0 && added.length + removed.length > 0) {
+      patch.interests = Array.from(new Set([...(now.interests ?? []).filter((one) => !removed.includes(one)), ...added]));
     }
-    if (lastAnswered && verifiedOnly !== (stored.safety_preference === 'strict')) patch.safety_preference = verifiedOnly ? 'strict' : 'standard';
+    if (travelStyle && !stored.travel_styles?.includes(travelStyle)) {
+      patch.travel_styles = [...(now.travel_styles ?? []).filter((one) => !TRAVEL_STYLES.some((style) => style.value === one)), travelStyle];
+    }
+    if (lastAnswered && [stored, now].every((one) => verifiedOnly !== (one.safety_preference === 'strict'))) patch.safety_preference = verifiedOnly ? 'strict' : 'standard';
     return patch;
+  }
+
+  async function saveChanges(login: MessagingOwnerRequest, lastAnswered: boolean): Promise<boolean> {
+    const now = await fetchCompassPreferences(login);
+    if (!now.ok || !now.data) return false;
+    const patch = changes(now.data, lastAnswered);
+    return Object.keys(patch).length === 0 || (await patchCompassPreferences(patch, login)).ok;
   }
 
   /** False when the answers were not saved: the card stays, with them. */
   async function finish(lastAnswered: boolean): Promise<boolean> {
-    const patch = changes(lastAnswered);
-    const changed = Object.keys(patch).length > 0;
+    const login = ownLogin();
+    if (!login) return false;
+    const changed = Object.keys(changes(stored, lastAnswered)).length > 0;
     setSaving(true);
-    if (changed && !(await patchCompassPreferences(patch)).ok) {
+    if (changed && !(await saveChanges(login, lastAnswered))) {
       setSaving(false);
-      Alert.alert('Not saved', 'Your answers could not be saved. Try again.');
+      if (login.isCurrent()) Alert.alert('Not saved', 'Your answers could not be saved. Try again.');
       return false;
     }
-    await persist(!lastAnswered && !changed);
-    return true;
+    await persist(login, !lastAnswered && !changed);
+    return login.isCurrent();
   }
 
   async function handleFinish() {
@@ -166,7 +189,10 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
 
   // Full card dismissal — mark completed so it never reappears
   async function handleNotNow() {
-    await persist(true);
+    const login = ownLogin();
+    if (saving || !login) return;
+    setSaving(true);
+    await persist(login, true);
   }
 
   // ── Step renderers ────────────────────────────────────────────────────────────

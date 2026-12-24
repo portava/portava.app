@@ -167,6 +167,13 @@ it('an administrator may not publish an experience of their own, and reads why',
   await fireEvent.press(await screen.findByText('Approve and publish'));
   await screen.findByText(/your own Buddy profile or account\. Another administrator has to decide it\. Nothing was changed\./);
 });
+it('a change whose sign-in could not be checked says so, and that nothing was changed', async () => {
+  mockParams = { mode: 'moderation' };
+  call.mockImplementation(async (_path, body) => body ? { ok: false, error: 'unauthenticated', transportFailed: true } : ok([{ series: 's', edition: 1, content: { title: 'Synthetic' } }]));
+  await render(<Tools />);
+  await fireEvent.press(await screen.findByText('Approve and publish'));
+  await screen.findByText('Could not check your sign-in, so nothing was changed. Please try again.');
+});
 it('a tool that could not be read can be read again', async () => {
   mockParams = { mode: 'insights' };
   call.mockResolvedValue({ ok: false, error: 'network_error', transportFailed: true });

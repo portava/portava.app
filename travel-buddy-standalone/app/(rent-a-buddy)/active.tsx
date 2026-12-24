@@ -315,8 +315,8 @@ export default function RentABuddyActive() {
     setEndVisible(false);
     if (!booking || ending) return;
     setEnding(true);
-    const res = await completeBooking(booking.id);
-    setEnding(false);
+    const account = currentAccountKey(), res = await completeBooking(booking.id);
+    setEnding(false); if (loginEnded(account)) return;
     if (res.ok) {
       router.replace({ pathname: '/(rent-a-buddy)/review' as any, params: { bookingId: booking.id } });
       return;
@@ -324,7 +324,7 @@ export default function RentABuddyActive() {
     const g = describeGateRefusal(res.error, res.gate);
     if (g) { setGate(g); return; }
     if (noReply(res)) {
-      const now = await load();
+      const now = await load(); if (loginEnded(account)) return;
       if (now?.status === 'completed') { router.replace({ pathname: '/(rent-a-buddy)/review' as any, params: { bookingId: booking.id } }); return; }
       if (now?.status === 'completed_pending_traveler_confirmation') { router.replace({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: booking.id } }); return; }
       Alert.alert('No reply yet', now ? 'Portava did not answer, and the session is still open. You can end it again.' : 'Portava did not answer, so the session may or may not have ended. You can end it again: it ends only once.');
@@ -335,7 +335,7 @@ export default function RentABuddyActive() {
 
   const recordCheckIn = async (type: 'arrival' | 'check_ok' | 'start_safe_return', done: string) => {
     if (!bookingId) return false;
-    const res = await submitCheckIn(bookingId, type, booking?.city);
+    const account = currentAccountKey(), res = await submitCheckIn(bookingId, type, booking?.city); if (loginEnded(account)) return false;
     if (res.ok) { Alert.alert('Check-in recorded', done); return true; }
     const g = describeGateRefusal(res.error, res.gate);
     if (g) { setGate(g); return false; }
@@ -520,10 +520,10 @@ export default function RentABuddyActive() {
                   setSafeReturn(v);
                   if (v && bookingId) {
                     // Broad-area check-in (city only, no GPS) so safety team knows you are OK
-                    const checkin = await safetyCheckin(bookingId, {
+                    const account = currentAccountKey(), checkin = await safetyCheckin(bookingId, {
                       checkinType: 'check_ok', // rent_buddy_checkin_type (0047/0113) has no 'safe_return_enabled'; 'start_safe_return' would open a distress event
                       response: 'ok',
-                    }).catch(() => null); if (!checkin?.ok) { setSafeReturn(false); Alert.alert(...changeNotice(checkin ?? { ok: false, error: 'no_answer' }, 'Safe Return check-in failed', 'We could not record your check-in. Please try again.', 'Portava did not answer, so your check-in may or may not have been recorded. You can turn Safe Return on again.')); }
+                    }).catch(() => null); if (loginEnded(account)) setSafeReturn(false); else if (!checkin?.ok) { setSafeReturn(false); Alert.alert(...changeNotice(checkin ?? { ok: false, error: 'no_answer' }, 'Safe Return check-in failed', 'We could not record your check-in. Please try again.', 'Portava did not answer, so your check-in may or may not have been recorded. You can turn Safe Return on again.')); }
                   }
                 }}
                 trackColor={{ true: color.success, false: color.haze }}
@@ -597,7 +597,7 @@ export default function RentABuddyActive() {
                       text: 'Report',
                       style: 'destructive',
                       onPress: async () => {
-                        const res = await reportBooking(bookingId, { reason: 'safety_concern' });
+                        const account = currentAccountKey(), res = await reportBooking(bookingId, { reason: 'safety_concern' }); if (loginEnded(account)) return;
                         if (res.ok) {
                           Alert.alert('Report submitted', 'Our safety team will review this session.');
                         } else if (noReply(res)) {
@@ -638,7 +638,7 @@ export default function RentABuddyActive() {
       </View>
 
       <AddTimeModal visible={addTimeVisible} onClose={() => setAddTimeVisible(false)} onAdd={h => void once(async () => {
-        const res = await addExtraTime(bookingId, h);
+        const account = currentAccountKey(), res = await addExtraTime(bookingId, h); if (loginEnded(account)) return;
         if (res.ok) setAddedH(a => a + h);
         else if (noReply(res)) { setStale('checking'); Alert.alert('No reply yet', 'The time may have been added. Check this booking before you try again.'); await load(); }
         else Alert.alert('Error', bookingErrorCopy(res.error, 'Could not add time'));

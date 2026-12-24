@@ -33,11 +33,12 @@ type Deferred<T> = { promise: Promise<T>; resolve: (v: T) => void };
 function mockDeferred<T>(): Deferred<T> { let resolve!: (v: T) => void; return { promise: new Promise<T>(r => { resolve = r; }), resolve }; }
 const mockPages: Deferred<unknown>[] = [];
 const mockSavedReads: Deferred<unknown>[] = [];
+let mockCachedPage: unknown = null;
 // NOTE: intentionally exhaustive — the real module imports Supabase; each page is released by the test.
 jest.mock('../../../services/discovery', () => ({
   getDiscoveryPlaces: () => { const d = mockDeferred<unknown>(); mockPages.push(d); return d.promise; },
   getSavedPlaceIds: () => { const d = mockDeferred<unknown>(); mockSavedReads.push(d); return d.promise; },
-  getCachedDiscoveryPlaces: () => null,
+  getCachedDiscoveryPlaces: () => mockCachedPage,
   getDiscoveryFeed: () => Promise.resolve({ ok: false, error: 'not under test' }),
 }));
 // NOTE: The owned transport is the boundary; the card-level suite exercises the real one.
@@ -92,6 +93,7 @@ jest.mock('../../DiscoveryWall', () => ({
   },
 }));
 
+import { fetchCompassPreferences, fetchCompassSettings } from '../../../services/compass.ts';
 import { ForYouTab } from '../ForYouTab.tsx';
 
 const realObserver = globalThis.IntersectionObserver;
@@ -106,7 +108,7 @@ const flush = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.
 beforeEach(() => {
   AppState.currentState = 'active';
   mockAuth.userId = 'traveler-a';
-  mockPages.length = 0; mockSavedReads.length = 0; mockSent.length = 0; mockPrefills.length = 0; readings = [];
+  mockCachedPage = null; mockPages.length = 0; mockSavedReads.length = 0; mockSent.length = 0; mockPrefills.length = 0; readings = [];
   globalThis.IntersectionObserver = class {
     constructor(private readonly notify: (entries: Partial<IntersectionObserverEntry>[]) => void) {}
     observe(target: Element) {
@@ -215,5 +217,26 @@ it('reloads the saved set on a direct change of signed-in traveler', async () =>
   expect(mockSavedReads).toHaveLength(2);
   await act(async () => mockSavedReads[1]!.resolve({ ok: true, ids: ['saved-by-b'] }));
   expect(mockPrefills).toEqual([{ ids: ['saved-by-b'], viewer: 'u:traveler-b' }]);
+  await view.unmount();
+});
+
+it('starts the first questions of Compass afresh on a direct change of signed-in traveler', async () => {
+  const chosen: Record<string, string[]> = { 'traveler-a': ['food'], 'traveler-b': ['beach'] };
+  jest.mocked(fetchCompassSettings).mockResolvedValue({ ok: true, data: { onboarding_completed: false } } as never);
+  jest.mocked(fetchCompassPreferences).mockImplementation(async (owner) => ({ ok: true, data: { interests: chosen[owner!.ownerId] } }) as never);
+  const selected = () => ['beach', 'food'].filter((name) => screen.getByRole('button', { name }).props.accessibilityState.selected);
+  const answerPage = () => act(async () => { mockPages.at(-1)!.resolve(page(place('Q_ctrl', stamp('q')))); });
+  const view = await render(<ForYouTab destination="Lab City" onAddToPlan={jest.fn()} />);
+  await answerPage(); await flush();
+  expect(selected()).toEqual(['food']);
+  mockCachedPage = page(place('Q_ctrl', stamp('q'))).data; // the places are there at once, so the page is never empty in between
+  mockAuth.userId = 'traveler-b';
+  await act(async () => {
+    emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('traveler-b', 'b1'));
+    setDiscoveryViewerFromSession('traveler-b');
+  });
+  await view.rerender(<ForYouTab destination="Lab City" onAddToPlan={jest.fn()} />);
+  await flush();
+  expect(selected()).toEqual(['beach']);
   await view.unmount();
 });

@@ -322,6 +322,70 @@ describe('the emergency phrase and "I feel unsafe" of the traveller', () => {
   });
 });
 
+describe('an answer that comes after the login changed', () => {
+  const reply = (status: number, body: object) => ({ ok: status < 300, status, json: async () => body });
+  beforeEach(() => setDiscoveryViewerFromSession('me'));
+  afterEach(() => setDiscoveryViewerFromSession(null));
+  const press = (find: () => Parameters<typeof fireEvent.press>[0]) => async () => { await act(async () => { void fireEvent.press(find()); }); };
+  /** Presses what a dialog offers. */
+  const choose = (label: string) => act(async () => { void alerts().at(-1)![2].find((b) => b.text === label)!.onPress!(); });
+
+  it.each<[string, () => Promise<unknown>, string]>([
+    ['"I\'ve arrived"', press(() => screen.getByTestId('active-checkin-arrival')), 'Check-in recorded'],
+    ['"All good"', press(() => screen.getByTestId('active-checkin-ok')), 'Check-in recorded'],
+    ['the Safe Return switch', () => act(async () => { void fireEvent(screen.getByRole('switch'), 'valueChange', true); }), ''],
+    ['"Report an issue"', async () => { await press(() => screen.getByText('Report an issue'))(); await choose('Report'); }, 'Report submitted'],
+    ['"Add time"', async () => { await press(() => screen.getByText('Add time'))(); await press(() => screen.getByText('Add 1h'))(); }, ''],
+    ['"End session"', async () => { await press(() => screen.getByText('End session'))(); await press(() => screen.getAllByText('End session').at(-1)!)(); }, ''],
+  ])('%s: another account reads nothing of it, a person who is signed out how to get help', async (_what, start, said) => {
+    const server = global.fetch;
+    for (const next of ['me', 'somebody-else', null]) {
+      for (const status of [200, 403, 500]) {
+        global.fetch = server;
+        mockReplace.mockClear();
+        setDiscoveryViewerFromSession('me');
+        await render(<RentABuddyActive />);
+        await pass(1);
+        const answers: Array<(r: unknown) => void> = [];
+        global.fetch = ((url: string, init?: RequestInit) => (init?.method === 'POST' ? new Promise((resolve) => { answers.push(resolve); }) : (server as any)(url, init))) as never;
+        await start();
+        await pass(1);
+        expect(answers).toHaveLength(1);
+        const told = alerts().length;
+        await act(async () => { setDiscoveryViewerFromSession(next); });
+        await act(async () => { answers[0]!(reply(status, status === 200 ? { ok: true, booking: BOOKING } : { error: status === 403 ? 'forbidden' : 'db_error' })); });
+        await pass(1);
+        const now = alerts().slice(told).map((a) => a[0]);
+        if (next === 'me') expect([status, now]).toEqual([status, status === 200 ? (said ? [said] : []) : [expect.any(String)]]);
+        else {
+          expect([status, now]).toEqual([status, next ? [] : ['You are signed out']]);
+          expect(mockReplace).not.toHaveBeenCalled();
+        }
+        await screen.unmount();
+      }
+    }
+  });
+});
+
+it('"End session" got no reply, and the login changes while the booking is read again: another account reads nothing of it and stays where it is', async () => {
+  setDiscoveryViewerFromSession('me');
+  await render(<RentABuddyActive />);
+  await pass(1);
+  let read: ((r: unknown) => void) | undefined;
+  global.fetch = ((_url: string, init?: RequestInit) => (init?.method === 'POST' ? Promise.reject(new Error('offline')) : new Promise((resolve) => { read = resolve; }))) as never;
+  await fireEvent.press(screen.getByText('End session'));
+  await act(async () => { void fireEvent.press(screen.getAllByText('End session').at(-1)!); });
+  await pass(1);
+  expect(read).toBeDefined();
+  const told = alerts().length;
+  await act(async () => { setDiscoveryViewerFromSession('somebody-else'); });
+  await act(async () => { read!({ ok: true, status: 200, json: async () => ({ booking: { ...BOOKING, status: 'completed' } }) }); });
+  await pass(1);
+  expect(alerts().slice(told)).toEqual([]);
+  expect(mockReplace).not.toHaveBeenCalled();
+  setDiscoveryViewerFromSession(null);
+});
+
 describe('the alert of the traveller, whatever the screen shows', () => {
   const reply = (status: number, body: object) => ({ ok: status < 300, status, json: async () => body });
   let posts: Array<[string, any]>;

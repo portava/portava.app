@@ -133,6 +133,20 @@ it('a choice that was saved before the first read answered is not replaced by th
   expect(hook.result.current).toMatchObject({ preferredLanguage: 'de', loading: false, unread: false });
 });
 
+it.each([[true, 'de'], [false, 'es']])('the language is read again while a choice is being saved (saved: %s): in the end the page shows what is stored', async (ok, stored) => {
+  mockRead.mockResolvedValueOnce({ ok: false }).mockResolvedValueOnce(settings('es'));
+  const save = deferred<{ ok: boolean }>();
+  mockUpdate.mockReturnValue(save.promise);
+  const hook = await renderHook(useLanguagePreference, { wrapper });
+  await waitFor(() => expect(hook.result.current.unread).toBe(true));
+  let saving!: Promise<unknown>;
+  await act(() => { saving = hook.result.current.updateLanguage('de'); });
+  await act(async () => { hook.result.current.reload(); });
+  await waitFor(() => expect(hook.result.current).toMatchObject({ preferredLanguage: 'es', loading: false }));
+  await act(async () => { save.resolve({ ok }); await saving; });
+  expect(hook.result.current).toMatchObject({ preferredLanguage: stored, loading: false, unread: false });
+});
+
 it('CONTROL: somebody without a language is not told that it could not be read', async () => {
   mockRead.mockResolvedValue({ ok: true, data: { preferred_language: null } });
   const hook = await renderHook(useLanguagePreference, { wrapper });
@@ -176,6 +190,20 @@ it('does not roll back a newer successful selection when an older save fails', a
   await act(async () => { await hook.result.current.updateLanguage('de'); });
   await act(async () => { finish({ ok: false }); await saving; });
   expect(hook.result.current.preferredLanguage).toBe('de');
+});
+
+it('a newer choice that is still on its way stays when an older one fails', async () => {
+  mockRead.mockResolvedValue(settings('es'));
+  const [older, newer] = [deferred<{ ok: boolean }>(), deferred<{ ok: boolean }>()];
+  mockUpdate.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
+  const hook = await renderHook(useLanguagePreference, { wrapper });
+  await waitFor(() => expect(hook.result.current.preferredLanguage).toBe('es'));
+  const saving: Array<Promise<unknown>> = [];
+  for (const language of ['fr', 'de']) await act(() => { saving.push(hook.result.current.updateLanguage(language)); });
+  await act(async () => { older.resolve({ ok: false }); await saving[0]; });
+  expect(hook.result.current.preferredLanguage).toBe('de');
+  await act(async () => { newer.resolve({ ok: false }); await saving[1]; });
+  expect(hook.result.current.preferredLanguage).toBe('es');
 });
 
 it('persists explicit automatic audio across remount and logout/login without changing the shared language', async () => {

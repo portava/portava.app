@@ -180,15 +180,18 @@ it.each(forms)('%s: what was entered is still there after a change without an an
   expect(field().props.value).toBe('');
 });
 
-/** The next change stays open until the returned function ends it without an answer. */
-const hold = () => {
+/** The next change stays open until the returned function ends it: without an answer, or with the one that is given. */
+const hold = (answer: Reply = 'lost') => {
   let lose!: () => void;
   held = true;
   const usual = net.getMockImplementation()!;
   net.mockImplementation((url: string, init?: { method?: string }) => {
     if ((init?.method ?? 'GET') === 'GET') return usual(url, init);
     sent.push(`${init!.method} ${url}`); net.mockImplementation(usual);
-    return new Promise((_yes, no) => { lose = () => no(new TypeError('Network request failed')); });
+    return new Promise((yes, no) => {
+      lose = () => (answer === 'lost' ? no(new TypeError('Network request failed'))
+        : yes({ ok: answer.status < 400, status: answer.status, headers: { get: () => null }, json: async () => answer.body }));
+    });
   });
   return async () => { held = false; await act(async () => { lose(); }); await settle(); };
 };
@@ -401,6 +404,26 @@ it('a Buddy level is shown as changed only when it was saved', async () => {
   await press(screen.getAllByText('elite').at(-1)!);
   expect(sent).toEqual([expect.stringMatching(/PATCH .*b1\/level/)]);
   expect(alerts()).toEqual([expect.stringMatching(/^No reply yet/)]);
+  // The sheet showed the old level, and nobody knows whether it still holds: it closes, and the list is read again.
+  expect(screen.queryByText('LEVEL')).toBeNull();
+  expect(net.mock.calls.filter(([url]) => String(url).includes('/admin/buddies?'))).toHaveLength(2);
+});
+
+it('a change that was saved belongs to that Buddy alone, also when another one was opened meanwhile', async () => {
+  answering('/admin/buddies?', () => ok({ buddies: [{ ...buddy, categories: ['city', 'food'] }, { ...buddy, id: 'b2', displayName: 'Ana', categories: ['city', 'nightlife'] }], total: 2 }));
+  await render(<Buddies />); await waitFor(() => expect(screen.getByText('Carlos')).toBeTruthy());
+  await press(screen.getByText('Carlos'));
+  const save = hold(ok({ ok: true }));
+  await press(screen.getByText('food ✕'));
+  await press(screen.getByText('Close'));
+  await press(screen.getByText('Ana'));
+  await save();
+  expect(alerts()).toEqual([]);
+  expect(screen.getByText('nightlife ✕')).toBeTruthy(); // the sheet that is open is Ana's
+  await press(screen.getByText('Close'));
+  expect(['city', 'city, food', 'city, nightlife'].map((line) => screen.queryAllByText(line).length)).toEqual([1, 0, 1]);
+  await press(screen.getByText('Carlos'));
+  expect(screen.queryByText('food ✕')).toBeNull();
 });
 
 describe('fee rules', () => {
