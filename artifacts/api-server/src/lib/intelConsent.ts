@@ -16,7 +16,7 @@
  * error all read as "no valid consent". writeObservation() refuses capture unless
  * this returns true.
  */
-
+import { KEYSET_PAGE } from "./keysetRead.js";
 /**
  * The disclosure version a grant is recorded under. Bump this string when the
  * disclosure copy changes materially; the recorded version is the evidence of
@@ -643,28 +643,36 @@ export async function readContributorPayees(
   }
 
   // ── Post-3002: enumerate consenting ACCOUNTS, then derive their tokens.
-  let accounts: string[];
+  // Paged by keyset on the primary key: one request is cut at db-max-rows (1000
+  // on hosted) without an error, whatever its limit, so a single read would hand
+  // back a subset that the bound below could never notice. Only an EMPTY page
+  // ends the list (lib/keysetRead, which needs an `id` this table does not have).
+  const accounts: string[] = [];
   try {
-    const { data, error } = await sc
-      .from("intel_contribution_consent")
-      .select("user_id")
-      .eq("enabled", true)
-      .is("withdrawn_at", null)
-      .limit(MAX_PAYEE_ACCOUNTS + 1);
-    if (error) {
-      return {
-        ok: false,
-        reason: "consent_read_failed",
-        detail: String((error as any).message ?? "consent read failed"),
-      };
+    for (let last: string | null = null; accounts.length <= MAX_PAYEE_ACCOUNTS; ) {
+      let q = sc
+        .from("intel_contribution_consent")
+        .select("user_id")
+        .eq("enabled", true)
+        .is("withdrawn_at", null);
+      if (last !== null) q = q.gt("user_id", last);
+      const { data, error } = await q.order("user_id", { ascending: true }).limit(KEYSET_PAGE);
+      if (error || !Array.isArray(data)) {
+        return {
+          ok: false,
+          reason: "consent_read_failed",
+          detail: String((error as any)?.message ?? "consent read failed"),
+        };
+      }
+      if (data.length === 0) break;
+      const page = (data as any[]).map((r) => r?.user_id);
+      const tail: unknown = page[page.length - 1];
+      if (typeof tail !== "string" || tail === "" || tail === last) {
+        return { ok: false, reason: "consent_read_failed", detail: "consent read: the cursor did not advance" };
+      }
+      accounts.push(...page.filter((u): u is string => typeof u === "string" && u !== ""));
+      last = tail;
     }
-    accounts = [
-      ...new Set(
-        ((data as any[]) ?? [])
-          .map((r) => r?.user_id)
-          .filter((u): u is string => typeof u === "string" && u !== ""),
-      ),
-    ];
   } catch (e) {
     return {
       ok: false,
@@ -698,4 +706,45 @@ export async function readContributorPayees(
     }
   }
   return { ok: true, accountFor, via: "token_rpc", consentingAccounts: accounts.length };
+}
+
+export type ContributorPersonsAnswer =
+  | {
+      ok: true;
+      /**
+       * stored contributor id -> a label for the PERSON behind it. Two ids with
+       * the same label are one person. An id that is absent belongs to nobody who
+       * consents now. A label means something inside this one answer only.
+       */
+      personFor: Map<string, string>;
+    }
+  /** WHO is behind the ids is unknown. Never "nobody": the caller must withhold. */
+  | { ok: false; reason: Extract<ContributorPayeeAnswer, { ok: false }>["reason"] };
+
+/**
+ * For a set of STORED contributor ids, which of them are the same person.
+ *
+ * A stored id changes every 7 days (migration 3002), so over more than a week
+ * the number of different ids is not the number of people. A reader that counts
+ * people over a longer time has to ask here first.
+ *
+ * It is `readContributorPayees` with the account taken out: the same accounts
+ * are considered, so consent is part of the answer, but what leaves this module
+ * is a label counted up from 1, and a refusal carries no detail because that text
+ * can name an account.
+ */
+export async function readContributorPersons(
+  sc: any,
+  storedContributorIds: readonly (string | null | undefined)[],
+): Promise<ContributorPersonsAnswer> {
+  const payees = await readContributorPayees(sc, storedContributorIds);
+  if (!payees.ok) return { ok: false, reason: payees.reason };
+  const labels = new Map<string, string>();
+  const personFor = new Map<string, string>();
+  for (const [storedId, account] of payees.accountFor) {
+    let label = labels.get(account);
+    if (label === undefined) labels.set(account, (label = String(labels.size + 1)));
+    personFor.set(storedId, label);
+  }
+  return { ok: true, personFor };
 }

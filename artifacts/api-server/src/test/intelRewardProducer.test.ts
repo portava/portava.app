@@ -118,6 +118,7 @@ function makeDb(seed: Seed) {
       gt(c: string, v: any) { gts.push([c, v]); return b; },
       in(c: string, vals: any[]) { ins.push([c, vals]); return b; },
       is(c: string, v: any) { iss.push([c, v]); return b; },
+      order() { return b; }, // the consent list is paged by its key; one page and an empty one here
       limit() { return b; },
       maybeSingle() { single = true; return Promise.resolve(run()); },
       single() { single = true; return Promise.resolve(run()); },

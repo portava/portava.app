@@ -60,6 +60,10 @@ export interface OracleWorld {
   tables: Record<string, Row[]>;
   /** table -> the columns that exist. A table absent here accepts any column. */
   columns?: Record<string, string[]>;
+  /** table -> the column defaults a write leaves to the database, made anew per inserted row. */
+  defaults?: Record<string, () => Row>;
+  /** PostgREST's `db-max-rows`: the most rows ONE read returns, whatever its limit, with no error. Absent = no cap. */
+  maxRows?: number;
   /** table -> the columns forming a unique key. A collision yields 23505. */
   unique?: Record<string, string[]>;
   /** Tables this connection may not see. Models an RLS SELECT policy: rows vanish. */
@@ -327,6 +331,7 @@ export function makeOracle(world: OracleWorld): OracleHandle {
       const limit = u.searchParams.get("limit");
       if (limit !== null) rows = rows.slice(offset, offset + Number(limit));
       else if (offset) rows = rows.slice(offset);
+      if (world.maxRows !== undefined) rows = rows.slice(0, world.maxRows);
       if (method === "HEAD") {
         const headExtra: Record<string, string> = wantCount ? { "content-range": `*/${total}` } : {};
         return json(null, 200, headExtra);
@@ -367,7 +372,7 @@ export function makeOracle(world: OracleWorld): OracleHandle {
           );
         }
         if (clash && merge) { Object.assign(clash, r); written.push(clash); }
-        else { const row = { ...r }; store.push(row); written.push(row); }
+        else { const row = { ...world.defaults?.[table]?.(), ...r }; store.push(row); written.push(row); }
       }
       if (!representation) return json(null, 201);
       return respondRows(written, 201);

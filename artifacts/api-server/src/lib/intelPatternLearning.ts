@@ -61,6 +61,7 @@ export interface FinalizedObservation {
   claimType: string;
   value: unknown;
   observedAt: string; // ISO
+  /** The PERSON — never the stored contributor id, which changes every 7 days (lib/intelConsent.readContributorPersons). */
   actorId?: string | null;
   groupKey?: string | null;
 }
@@ -366,6 +367,17 @@ function ts(iso: string): number {
  * direction (do not re-serve, do not re-write).
  */
 export function currentlyServedPatterns(rows: readonly StoredPatternRow[]): ExistingPattern[] {
+  const out: ExistingPattern[] = [];
+  for (const r of newestPerScope(rows)) {
+    if (r.isInvalidation) continue; // already retired — nothing to retire again
+    const { isInvalidation: _drop, ...pattern } = r;
+    out.push(pattern);
+  }
+  return out;
+}
+
+/** The newest row of every scope, tombstones included: all that the rows before it can still decide. */
+export function newestPerScope(rows: readonly StoredPatternRow[]): StoredPatternRow[] {
   const latest = new Map<string, StoredPatternRow>();
   for (const r of rows) {
     const key = servedKey(r);
@@ -374,13 +386,53 @@ export function currentlyServedPatterns(rows: readonly StoredPatternRow[]): Exis
     const dt = ts(r.computedAt) - ts(prev.computedAt);
     if (dt > 0 || (dt === 0 && r.isInvalidation && !prev.isInvalidation)) latest.set(key, r);
   }
-  const out: ExistingPattern[] = [];
-  for (const r of latest.values()) {
-    if (r.isInvalidation) continue; // already retired — nothing to retire again
-    const { isInvalidation: _drop, ...pattern } = r;
-    out.push(pattern);
-  }
-  return out;
+  return [...latest.values()];
+}
+
+/** The kinds this core derives, and so the only ones whose absence from a pass means anything. */
+const DERIVED_KINDS: ReadonlySet<string> = new Set(Object.values(CLAIM_TYPE_PATTERN_KIND));
+
+/**
+ * Tombstones for the served patterns that no longer qualify.
+ *
+ * A pass derives every pattern anew from the whole window. A served pattern it
+ * did not derive again has lost its evidence: visits left the window, or people
+ * withdrew their consent or deleted their account. A bucket below its minimum
+ * yields nothing, so without a tombstone the old row stays the newest one of its
+ * scope and keeps being served.
+ *
+ * ONLY FOR A PASS THAT READ EVERYTHING. On a partial read "not derived" means
+ * "not seen", and this would withdraw patterns that are fine.
+ */
+export function deriveLapsed(
+  current: readonly ExistingPattern[],
+  derived: readonly DerivedPattern[],
+): InvalidationTombstone[] {
+  const stillQualifies = new Set(derived.map(servedKey));
+  return current
+    .filter((p) => DERIVED_KINDS.has(p.patternKind) && !stillQualifies.has(servedKey(p)))
+    .map((p) => ({
+      subjectId: p.subjectId,
+      zoneId: p.zoneId,
+      claimFamily: p.claimFamily,
+      patternKind: p.patternKind,
+      timeBand: p.timeBand,
+      dow: p.dow,
+      supersedesId: p.id,
+      reason: "no_longer_qualifies",
+    }));
+}
+
+/**
+ * Has this stored row's rolling window passed? It then describes nothing that
+ * can still be inside the window, whatever the job did or did not write since.
+ * Both readers leave such a row out. A row without a usable date or window
+ * counts as passed.
+ */
+export function patternWindowPassed(row: { computed_at?: unknown; window_days?: unknown }, nowMs: number): boolean {
+  const computedMs = Date.parse(String(row.computed_at));
+  const windowDays = typeof row.window_days === "number" ? row.window_days : 0;
+  return !(computedMs + windowDays * 24 * 60 * 60 * 1000 > nowMs);
 }
 
 /** Scope keys (subject|zone|family) of derived patterns — for `deriveInvalidations`. */

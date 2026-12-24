@@ -237,7 +237,7 @@ the finding that most changes the shape of the question, so each is cited indivi
 | `intelPromotionScheduler` | `lib/intelPromotionScheduler.ts:80` | **`src/index.ts:136`** | `intel_claim_projection_crowd` (`:83`) |
 | `intelProjectionScheduler` | `lib/intelProjectionScheduler.ts:216` | **`src/index.ts:137`** | `intel_claim_projection_crowd` (`:219`) |
 | `intelCoverageScheduler` | `lib/intelCoverageScheduler.ts:262` | **`src/index.ts:145`** | `intel_coverage` (`:29`) |
-| `intelPatternScheduler` | `lib/intelPatternScheduler.ts:196` | **`src/index.ts:150`** | `intel_pattern_learning` (`:37`) |
+| `intelPatternScheduler` | `lib/intelPatternScheduler.ts:236` | **`src/index.ts:221`** | `intel_pattern_learning` (`:49`) |
 | `intelCalibrationScheduler` | `lib/intelCalibrationScheduler.ts:131` | **`src/index.ts:154`** | `intel_calibration_report` (`:36`) |
 | `intelRewardScheduler` | `lib/intelRewardScheduler.ts:271` | **`src/index.ts:158`** | `intel_rewards` (`:56`) — **TRUE live** |
 | `intelAttributionScheduler` | `lib/intelAttributionScheduler.ts:242` | **`src/index.ts:167`** | `intel_outcome_attribution_enabled` (`:38`) |

@@ -29,6 +29,7 @@ import { runPatternLearningPass } from "../lib/intelPatternScheduler.js";
 import { sourceCountBucket } from "../lib/liveClaimRead.js";
 import { mountRouterApp, type ProjectionApp } from "./helpers/fakeMapDb.js";
 import { makeOracle, type OracleHandle, type Row } from "./helpers/postgrestOracle.js";
+import { account, consentRow, contributorRpcs, storedId } from "./helpers/storedContributors.js";
 
 /** The floor, read from the constant so that this file moves with it. */
 const K = PRIVACY_THRESHOLD_V1.minUniqueActors;
@@ -80,8 +81,11 @@ let app: ProjectionApp | null = null;
 /** Start the routes over a world that holds these rows; the previous world is closed. */
 async function serve(tables: { patterns?: Row[]; observations?: Row[] }): Promise<OracleHandle> {
   await app?.close();
+  const consent = Array.from({ length: K + 1 }, (_, i) => consentRow(account(i)));
   const oracle = makeOracle({
+    rpc: contributorRpcs(consent),
     tables: {
+      intel_contribution_consent: consent,
       profiles: [{ id: VIEWER, account_status: "active" }],
       user_account_states: [],
       places: [PLACE, OTHER_PLACE].map((id) => ({ id, moderation_status: "visible", merged_into_place_id: null })),
@@ -122,17 +126,17 @@ describe("§12 GET /v1/experiences/:id/typical-patterns — the k-anonymity floo
   after(async () => { mock.timers.reset(); await app?.close(); _setTestClient(null, false); });
 
   it("one person's eight visits are stored by the job and returned by no route; a pattern at the floor is returned by both", async () => {
-    // Same weekday and hour, one visit a week. The table holds a contributor id
-    // that changes every week, not the person's own (migration 3002), so eight
-    // weekly visits carry eight ids.
-    const visit = (place: string, person: string, weeksAgo: number): Row => ({
-      subject_id: place, zone_id: null, claim_type: "crowd.level", value: { level: "busy" },
-      observed_at: daysAgo(7 * weeksAgo), actor_id: `${person}, ${weeksAgo} weeks ago`, group_key: null, moderation_state: "allowed",
+    // Same weekday and hour, one visit a week, under the ids the table holds: they
+    // change every week (migration 3002). What the job makes of them is the
+    // subject of intelPatternPeople.test.ts.
+    const visit = (place: string, person: number, weeksAgo: number): Row => ({
+      id: `visit-${person}-${weeksAgo}`, subject_id: place, zone_id: null, claim_type: "crowd.level", value: { level: "busy" },
+      observed_at: daysAgo(7 * weeksAgo), actor_id: storedId(account(person), weeksAgo), group_key: null, moderation_state: "allowed",
     });
     const db = await serve({
       observations: [
-        ...Array.from({ length: 8 }, (_, i) => visit(PLACE, "one person", i + 1)),
-        ...Array.from({ length: K }, (_, i) => visit(OTHER_PLACE, `person ${i}`, (i % 4) + 1)),
+        ...Array.from({ length: 8 }, (_, i) => visit(PLACE, 0, i + 1)),
+        ...Array.from({ length: K }, (_, i) => visit(OTHER_PLACE, i + 1, (i % 4) + 1)),
       ],
     });
     await runPatternLearningPass({ client: db.client, now: NOW });
@@ -140,7 +144,7 @@ describe("§12 GET /v1/experiences/:id/typical-patterns — the k-anonymity floo
     // Both rows are in the table, so what a route leaves out is withheld, not missing.
     assert.deepEqual(
       db.rows("intel_historical_patterns").map((r) => [r.subject_id, r.cohort_size, r.distinct_contributors]),
-      [[PLACE, 8, 8], [OTHER_PLACE, K, K]],
+      [[PLACE, 8, 1], [OTHER_PLACE, K, K]],
     );
 
     const one = await get(PLACE, "typical-patterns");

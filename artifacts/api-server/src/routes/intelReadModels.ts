@@ -49,7 +49,7 @@ import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { liveClaimReadFailed, liveLabelsServable, resolvePlaceIntelState, sourceCountBucket } from "../lib/liveClaimRead.js";
 import { confidenceBand, mayCountAsConsensus, PRIVACY_THRESHOLD_V1 } from "../lib/intelContracts.js";
-import { meetsKAnonymity } from "../lib/kAnonymity.js";
+import { meetsKAnonymity } from "../lib/kAnonymity.js"; import { patternWindowPassed } from "../lib/intelPatternLearning.js";
 import { truthOfEnvelope, truthOfEnvelopes } from "../lib/liveEnvelopeTruth.js";
 import { computeNeighborhoodPulse, type PulseSnapshotInput } from "../lib/intelPulse.js";
 import { shouldPrompt, PROMPT_THROTTLE_WINDOW_MS, type RecentObservation } from "../lib/intelThrottle.js";
@@ -235,6 +235,7 @@ router.get("/v1/experiences/:id/typical-patterns", asyncHandler(async (req, res)
 
   // Latest row per scope (append-only supersession); a tombstone that is latest
   // means "no typical pattern" for that scope.
+  const now = new Date();
   const seen = new Set<string>();
   const patterns: any[] = [];
   let maxComputedMs = 0;
@@ -250,6 +251,7 @@ router.get("/v1/experiences/:id/typical-patterns", asyncHandler(async (req, res)
     // row without a contributor count reads as 0 and is withheld.
     const distinctContributors = typeof row.distinct_contributors === "number" ? row.distinct_contributors : 0;
     if (!meetsKAnonymity(distinctContributors, PRIVACY_THRESHOLD_V1.minUniqueActors)) continue;
+    if (patternWindowPassed(row, now.getTime())) continue; // nothing in its window is left to describe
     // Only a returned row counts toward state_version: a version that moved with a
     // withheld row would still tell the caller that somebody comes here regularly.
     const cms = Date.parse(String(row.computed_at));
@@ -287,7 +289,7 @@ router.get("/v1/experiences/:id/typical-patterns", asyncHandler(async (req, res)
     // merged-away id, exactly as /live-state names it.
     subject_id: subjectId,
     state_version: stateVersion,
-    generated_at: new Date().toISOString(),
+    generated_at: now.toISOString(),
     patterns,
   });
 }));
