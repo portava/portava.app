@@ -109,6 +109,18 @@ describe('A. what a failed send may say', () => {
     assert.deepEqual(ownMessageStatus({ deliveryStatus: 'sent', sendFailure: failure, receiptsState: 'ready' }), { kind: 'sent' });
     assert.deepEqual(ownMessageStatus({ deliveryStatus: 'failed', receiptsState: 'ready' }), { kind: 'failed' });
   });
+
+  it('A7. a no for good is told in the server\'s own sentence, and never as "Tap to retry"', () => {
+    const message = 'This account is being deleted, so nothing new can be saved.';
+    const failure = sendFailureFrom({ ok: false, errorKind: 'forbidden', refused: true, message });
+    assert.deepEqual(failure, { kind: 'refused', message });
+    assert.equal(failedSendCopy(failure), message);
+    assert.equal(ownMessageStatusLabel(ownMessageStatus({ deliveryStatus: 'failed', sendFailure: failure, receiptsState: 'ready' }), { isGroup: false }), `Not sent · ${message.toLowerCase()}`);
+    // A sentence of a failure that may pass is not a no, a bare code explains nothing, and a success carries neither.
+    assert.equal(sendFailureFrom({ ok: false, errorKind: 'db_error', message: 'Something went wrong.' }), null);
+    assert.equal(sendFailureFrom({ ok: false, errorKind: 'forbidden', refused: true, message: 'forbidden' }), null);
+    assert.equal(sendFailureFrom({ ok: true, refused: true, message }), null);
+  });
 });
 
 describe('C. the reason reaches the screen — source wiring (these screens cannot be mounted under jest-expo)', () => {
