@@ -5,7 +5,7 @@
  * test/db/accountDeletionTableFates.db.test.ts. It says what happens, never what should. */
 import { readFileSync } from 'node:fs';
 import type { LeftoverId } from './leftoverIds.js';
-import type { TableProposal } from './proposals/types.js';
+import { takesEveryRow, type TableProposal } from './proposals/types.js';
 
 /** gone: the row went. unnamed: it stayed without the person. left: it still names them.
  * untouched: it hangs on a row that stayed. held: the deletion refused because of it. */
@@ -27,13 +27,14 @@ export interface EvidenceProblem { kind: string; table: string; detail: string }
 export function evidenceProblems(proposals: readonly TableProposal[], fates: readonly KnownFate[], leftovers: readonly LeftoverId[]): EvidenceProblem[] {
   const problems: EvidenceProblem[] = [], say = (kind: string, table: string, detail: string) => { problems.push({ kind, table, detail }); };
   const line = (table: string, column: string) => leftovers.find(each => each.table === table && each.columns.includes(column));
-  for (const { table, fate, steps } of proposals) {
+  for (const { table, fate, steps, needs } of proposals) {
     const measured = fates.filter(each => each.table === table), own = measured.filter(({ link }) => link === 'own');
     // Without a column of its own, a row goes where the row goes that it hangs on.
     const stays = (own.length > 0 ? own : measured).filter(({ outcome }) => outcome !== 'gone');
     const named = stays.map(({ column, outcome }) => `${column} ${outcome}`).join(', ');
     if (fate === 'goes' && measured.length > 0 && stays.length > 0) say('NOT WHAT WAS MEASURED', table, `is said to go by itself, and the measurement says: ${named}.`);
-    if (fate !== 'remove' && fate !== 'unname') continue;
+    // With `needs` it says itself that something is missing.
+    if (fate !== 'remove' && fate !== 'unname' || needs) continue;
     for (const { column } of own.filter(({ outcome }) => outcome === 'left')) {
       const known = line(table, column)?.ruling;
       if (known === 'no person' || known === 'gone' || known === 'keep') continue;
@@ -46,7 +47,9 @@ export function evidenceProblems(proposals: readonly TableProposal[], fates: rea
     if (!proposal) { say('LEFTOVER WITHOUT A PROPOSAL', table, `is in leftoverIds.ts (${ruling}: ${columns.join(', ')}), and no proposal covers it.`); continue; }
     for (const column of columns) {
       const acts = proposal.steps.filter(step => step.column === column).map(({ act }) => act);
-      const fits = ruling === 'keep' ? acts.length === 0 : proposal.fate !== 'keep' && acts.length > 0 || proposal.fate === 'ask';
+      // `clear` is said of the whole row, and that goes with a delete by another column as well.
+      const done = acts.length > 0 || Boolean(proposal.needs) || ruling === 'clear' && proposal.steps.some(takesEveryRow);
+      const fits = ruling === 'keep' ? acts.length === 0 : proposal.fate !== 'keep' && done || proposal.fate === 'ask';
       if (!fits) say('TWO PROPOSALS DISAGREE', `${table}.${column}`, `is "${ruling}" in leftoverIds.ts, and the proposal ${proposal.fate === 'keep' ? 'keeps it' : acts.length > 0 ? `says ${acts.join(', ')}` : 'does nothing with it'}. Decide which one is right, and correct the other.`);
     }
   }

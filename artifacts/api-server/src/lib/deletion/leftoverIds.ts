@@ -55,9 +55,9 @@ no person | intel_state_snapshot_versions | subject_id | a place
 no person | discovery_admin_audit_events | subject_id | a Trail, a link between Trails or a place
 no person | trend_integrity_reviews | subject_id | a Trail or a place
 no person | highlight_revocation_log | subject_id | a memory or a highlight
-no person | memory_events | subject_id | a place, a post or a session in their own ledger
-no person | memory_feedback | subject_id | what their own feedback is about
-no person | memory_projections | subject_id | what their own memory is about
+clear | memory_events | subject_id | whom somebody followed; for other subjects a place, a post or a session in their own ledger
+clear | memory_feedback | subject_id | that somebody hid what the assistant remembers about whom they follow
+clear | memory_projections | subject_id | what the assistant remembers about whom somebody follows, with the name in a sentence
 no person | payment_transactions | subject_id | the booking or order a payment is for
 
 clear | friend_requests | requester_id recipient_id | who asked whom to be friends
@@ -134,7 +134,7 @@ remove name | roam_media_search_slates | publisher | the service that put a sear
 remove name | roam_coord_operations | principal | the coordinator behind a change of an outing
 remove name | roam_core_jobs | principal | the coordinator behind a job for an outing
 remove name | roam_delegations | principal | the coordinator a trip gave its request to
-remove name | roam_review_endings | ended_by | who withdrew while a review was open
+no person | roam_review_endings | ended_by | the number of the request that ended another one, and no person
 remove name | rab_rescue_responses | responded_by | who answered for a Buddy
 remove name | rab_rescue_routes | issuer | the coordinator who confirmed a route
 remove name | rab_staffing_cases | owner_id | the administrator who looks for Buddies in a city
@@ -144,51 +144,57 @@ remove name | compass_abuse_flags | involved_users | a pattern of abuse several 
 keep | creator_attributions | subject_id | what an earning was for; waits for C-11
 keep | creator_ledger_audit_events | actor_user_id | who held, released or reversed an earning; waits for C-11
 keep | rent_buddy_monthly_payouts | held_by released_by | the administrator who held or released a payout; decided in OD-PAY-8
-keep | post_media_moderation_ledger | subject_user_id | files that were rejected, so that nobody can post them again
-keep | moderation_reports | subject_id | who or what a report is about; the account column beside it is cleared
-keep | telegraph_report_evidence | author_id | a reported message, kept as evidence until its date
-keep | trust_restrictions | user_id | an active restriction; the owner decides on bans separately
-keep | location_trust_events | reviewed_by | the administrator who checked a doubtful position
-keep | memory_command_audit | actor_user_id policy_owner_id | which change was asked for and when, without content
-keep | stamp_admin_audit_log | admin_id | what an administrator did with a stamp
-keep | place_merge_log | admin_id | which places an administrator joined
+clear | post_media_moderation_ledger | subject_user_id | files that were rejected; nobody else can write into the folder of an account that is gone
+remove name | moderation_reports | subject_id | who or what a report is about
+remove name | telegraph_report_evidence | author_id | who wrote a reported message
+remove name | trust_restrictions | user_id | a restriction; it ends with the account, and the owner decides separately about recognising somebody who comes back
+remove name | location_trust_events | reviewed_by | the administrator who checked a doubtful position
+clear | memory_command_audit | actor_user_id policy_owner_id | which change was asked for and when, without content
+remove name | stamp_admin_audit_log | admin_id | what an administrator did with a stamp
+remove name | place_merge_log | admin_id | which places an administrator joined
 keep | discovery_admin_audit_events | actor_user_id | what an administrator did with a Trail
-keep | trend_integrity_reviews | reviewed_by | the administrator who judged a trend
-keep | intel_live_promoted_scopes | promoted_by withdrawn_by | the administrator who let a place go live
-keep | rent_buddy_review_notes | author_id | a private safety note on a booking
-keep | rab_review_appeals | appellant decided_by | an objection to a review, and who decided
+remove name | trend_integrity_reviews | reviewed_by | the administrator who judged a trend
+remove name | intel_live_promoted_scopes | promoted_by withdrawn_by | the administrator who let a place go live
+remove name | rent_buddy_review_notes | author_id | a private safety note on a booking
+remove name | rab_review_appeals | appellant decided_by | an objection to a review, and who decided
 keep | rab_internal_holds | released_by | who released held money
 keep | rab_finance_corrective_links | linked_by | who corrected a payment
-keep | rab_finance_followups | owner_id | who looks after an open payment
+remove name | rab_finance_followups | owner_id | who looks after an open payment
 keep | rab_payout_responsibility | recorded_by | who said who pays
 keep | rab_segment_correction_terms | actor | who set the terms of a correction
 keep | rab_segment_decisions | decided_by | who decided what is due
-keep | rab_source_contracts | principal subject | who may act for whom, by contract
-keep | rab_source_publications | principal subject | which facts were given for whom
-keep | rab_owner_operations | buddy issuer payer | reserved money of a booking
-keep | rab_owner_absences | issuer | that no money was reserved
-keep | rab_payer_reservations | coordinator issuer payer | who confirmed the reserved money
-keep | rab_unsubmitted_releases | coordinator | who gave reserved money back
-keep | rab_cash_reports | actor | what each side said about a cash payment
-keep | rab_served_segments | buddy_id | who served which part of a booking, and for how much
-keep | rab_action_receipts | actor_id buddy_id | who agreed to which price
+clear | rab_source_contracts | principal subject | who may act for whom, by contract
+remove name | rab_source_publications | principal | the partner account that sent the facts
+clear | rab_source_publications | subject | for whom facts were sent
+keep | rab_owner_operations | buddy | reserved money of a booking, with the number of the Buddy page, which goes or stays empty
+remove name | rab_owner_operations | issuer payer | reserved money of a booking
+remove name | rab_owner_absences | issuer | that no money was reserved
+remove name | rab_payer_reservations | coordinator issuer payer | who confirmed the reserved money
+remove name | rab_unsubmitted_releases | coordinator | who gave reserved money back
+remove name | rab_cash_reports | actor | what each side said about a cash payment
+keep | rab_served_segments | buddy_id | who served which part of a booking, with the number of the Buddy page, which goes or stays empty
+remove name | rab_action_receipts | actor_id | who agreed to which price
+keep | rab_action_receipts | buddy_id | who agreed to which price, with the number of the Buddy page, which goes or stays empty
 clear | rab_finance_operators | user_id | an operator authorization must end when the operator leaves
 keep | rab_finance_decisions | operator_id | who recorded a financial decision in the append-only journal
 keep | rab_payout_reconciliations | operator_id | who reconciled a payout against the provider's record
 keep | rab_refund_reconciliations | operator_id | who reconciled a refund against the provider's record
-keep | rab_service_plans | traveler | the agreed plan over several bookings
-keep | rab_gap_recovery_consents | traveler | that they agreed to a replacement
-keep | rab_introductions | traveler sponsor | who introduced whom for a booking
-keep | rab_intro_contact_reports | reporter | a report about such an introduction
-keep | rab_appointment_notices | recipient | which notice of a booking was sent
-keep | rab_approach_grants | sender viewer sender_device sender_key viewer_device viewer_key | who shared the way to a booking with whom; the position is cleared at its end
-keep | rab_meetup_devices | actor | the device of a person at a booking
-keep | trail_fare_instructions | payer operator_canceled_by case_closed_by | the Trail fare payer and the operators who cancelled the payment or closed its case
+remove name | rab_service_plans | traveler | the agreed plan over several bookings
+clear | rab_gap_recovery_consents | traveler | that they agreed to a replacement
+clear | rab_introductions | traveler | the traveller of an introduction to another Buddy; an accepted one stays without the name
+remove name | rab_introductions | sponsor | the Buddy who made the introduction
+remove name | rab_intro_contact_reports | reporter | a report about such an introduction
+clear | rab_appointment_notices | recipient | which notice of a booking was sent
+clear | rab_approach_grants | sender viewer | who shared the way to a booking with whom; the position is cleared at its end
+no person | rab_approach_grants | sender_device sender_key viewer_device viewer_key | the phones and keys of the two; they go with the row
+clear | rab_meetup_devices | actor | the device of a person at a booking
+remove name | trail_fare_instructions | payer | who pays a Trail fare
+keep | trail_fare_instructions | operator_canceled_by case_closed_by | the operators who cancelled a Trail payment or closed its case, a decision about money
 keep | trail_fare_outside_returns | recorded_by corrected_by | which operators recorded and corrected a return of funds outside the processor, for reconciliation
-keep | trail_party_funding | payer | money reserved for a group
-keep | trail_party_funding_releases | payer | money of a group that was given back
-keep | trail_mixed_recoveries | organizer principal | the repair of a booking inside a Trail
-keep | trail_retired_replacements | organizer | a replacement that was given up
+clear | trail_party_funding | payer | money reserved for a group
+clear | trail_party_funding_releases | payer | money of a group that was given back
+remove name | trail_mixed_recoveries | organizer principal | the repair of a booking inside a Trail
+clear | trail_retired_replacements | organizer | a replacement that was given up
 `;
 
 /** Their names say nothing, so a new one like them is not noticed. */
@@ -201,7 +207,7 @@ remove name | admin_access_log | record_id | whose record an administrator opene
 remove name | rent_buddy_admin_access_logs | resource_id | whose Rent-a-Buddy record an administrator opened
 remove name | rent_buddy_admin_actions | target_id | what an administrator did with a Buddy or a traveller
 remove name | compass_admin_actions | target_id | whose posts an administrator took out of the recommendations
-keep | reports | target_id | who or what a report is about
+remove name | reports | target_id | who or what a report is about
 keep | telegraph_report_evidence | target_id | who or what a reported message is about
 `;
 
