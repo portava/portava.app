@@ -9,7 +9,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { KeyboardSafeView } from '../../../src/components/ui/KeyboardSafeView';
+import { KeyboardSafeView } from '../../../src/components/ui/KeyboardSafeView'; import { AppHeader } from '../../../src/components/ui/AppHeader.tsx';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
@@ -336,22 +336,26 @@ export default function ReviewComposerScreen() {
       ? 'Place'
       : 'Booking';
 
+  // The bar stands clear of the clock and leads back, also while the review is read.
+  const header = <AppHeader variant="detail" title={isEditing ? 'Edit Your Review' : 'Leave a Review'} onBack={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)' as never))} />;
+
   if (loading) {
     return (
-      <View style={s.loadingContainer}>
-        <ActivityIndicator size="large" color="#11110F" />
+      <View style={s.container}>
+        {header}
+        <View style={s.loadingContainer}>
+          <ActivityIndicator size="large" color="#11110F" />
+        </View>
       </View>
     );
   }
 
   return (
+    <View style={s.container}>
+    {header}
     <KeyboardSafeView scrollViewProps={{ style: s.container, onScroll: navBarScrollHandler, scrollEventThrottle: 16 }} contentContainerStyle={s.content}>
 
-      {/* Header */}
       <View style={s.header}>
-        <Text style={s.title}>
-          {isEditing ? 'Edit Your Review' : 'Leave a Review'}
-        </Text>
         <Text style={s.subtitle} numberOfLines={2}>
           {entityLabel}: {displayName}
         </Text>
@@ -469,6 +473,7 @@ export default function ReviewComposerScreen() {
       <NavBarFiller />
 
     </KeyboardSafeView>
+    </View>
   );
 }
 
@@ -484,7 +489,6 @@ const s = StyleSheet.create({
   content:      { padding: 20, paddingBottom: 48 },
 
   header:   { marginBottom: 16 },
-  title:    { fontSize: 22, fontWeight: '700', color: '#11110F', marginBottom: 4 },
   subtitle: { fontSize: 14, color: '#6B7280' },
   editNote: {
     fontSize: 13,
