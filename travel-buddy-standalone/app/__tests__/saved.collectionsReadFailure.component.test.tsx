@@ -22,6 +22,7 @@ import { setDiscoveryViewerFromSession } from '../../src/services/discoveryViewe
  * Run with: pnpm test:component
  */
 import React from 'react';
+import { Keyboard } from 'react-native';
 import { render, screen, fireEvent, act } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import type { Collection, CollectionItem, CollectionsRead } from '../../src/services/collections.ts';
@@ -105,6 +106,26 @@ describe('Collection management', () => {
     await act(async () => { request.resolve(COL); });
     expect(screen.getByPlaceholderText('Collection name').props.value).toBe('Nightlife');
     expect(mockItems).not.toHaveBeenCalled();
+  });
+
+  it.each(['New collection', 'Rename collection'])('a tap beside "%s" closes it, and with the keyboard open first puts that away', async title => {
+    mockRead.mockResolvedValue({ ok: true, data: [COL] });
+    await render(<SavedScreen />);
+    await fireEvent.press(title === 'New collection' ? await screen.findByText('New collection') : await screen.findByLabelText('Rename Food'));
+    // Inside the list that holds the box: whatever lies behind that list gets no tap on a phone.
+    let above = screen.getByTestId('beside-the-box').parent;
+    while (above && above.type !== 'RCTScrollView') above = above.parent;
+    expect(above).toBeTruthy();
+    const keyboard = jest.spyOn(Keyboard, 'isVisible').mockReturnValue(true);
+    const away = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {});
+    try {
+      await fireEvent.press(screen.getByTestId('beside-the-box'));
+      expect(away).toHaveBeenCalledTimes(1);
+      expect(screen.getByPlaceholderText('Collection name')).toBeTruthy();
+      keyboard.mockReturnValue(false);
+      await fireEvent.press(screen.getByTestId('beside-the-box'));
+      expect(screen.queryByPlaceholderText('Collection name')).toBeNull();
+    } finally { keyboard.mockRestore(); away.mockRestore(); }
   });
 
   it('keeps a failed rename editable, locks rapid submissions and then replaces the saved name', async () => {

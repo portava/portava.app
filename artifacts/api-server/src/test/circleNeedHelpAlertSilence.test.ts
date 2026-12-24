@@ -23,8 +23,8 @@
  * ── WHAT IS AND IS NOT FIXED HERE ──────────────────────────────────────────
  * The fire-and-forget POSTURE is unchanged on purpose: this is an emergency
  * path and the response must not wait on a push. The `circle_presence` row
- * (needs_help = true) is written and error-checked BEFORE the response, so the
- * circle can still see the state; what changes is that a failed host lookup now
+ * (needs_help = true) is written and error-checked BEFORE the response, but the
+ * other members never read the call there; what changes is that a failed host lookup now
  * raises, lands in the file's own `logCircleFanoutFailure`, and is recorded at
  * ERROR instead of evaporating.
  *
@@ -279,11 +279,11 @@ describe("POST /circle/contexts/trip/:id/need-help — the host's notice", () =>
   it("a store that keeps failing is logged as a lost alert, and the asker is not told the host is being alerted", async () => {
     install({ failNoticeInserts: 99 });
     const r = await post(PATH);
-    // Still 200, and the presence row is written, so the circle can see the request. Not acknowledged:
+    // Still 200, and the presence row is written, though nobody else reads the call there. Not acknowledged:
     // the installed app shows "Alert not sent" for that (owner decision 2026-12-18).
     assert.deepEqual([r.status, r.body.acknowledged, r.body.hostAlerted, storedNotices.length], [200, false, false, 0]);
     assert.doesNotMatch(r.body.message, /alerting your host/i);
-    assert.match(r.body.message, /could not alert your host/i);
+    assert.match(r.body.message, /could not alert your host/i); assert.doesNotMatch(r.body.message, /circle/i);
     assert.equal(errorLogs.some((l) => /need-help host alert FAILED/i.test(l)), true, "logged before the response, not after");
   });
 

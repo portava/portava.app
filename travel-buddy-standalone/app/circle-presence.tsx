@@ -342,7 +342,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
           </Text>
           <Pressable style={g.actionBtn} onPress={goToSettings}>
             <Text style={g.actionText}>Open settings</Text>
-          </Pressable>
+          </Pressable>{/* the server takes a call for help whatever the sharing is set to, and sends no place with it */}<CheckInActions helpOnly contextType={contextType} contextId={contextId} onNeedHelp={onNeedHelp} isHost={isHostParam} onHostAlerted={() => { void load(true); }} hostAlert={hostAlert} />
         </View>
       </View>
     );
