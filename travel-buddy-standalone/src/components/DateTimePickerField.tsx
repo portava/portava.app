@@ -3,7 +3,7 @@
  *
  * Renders a tappable button showing the selected date or time.
  * On press it surfaces the native @react-native-community/datetimepicker:
- *   iOS     → inline spinner below the button + "Done" to dismiss
+ *   iOS     → inline spinner below the button + "Done", which takes what the spinner shows
  *   Android → system dialog (auto-dismisses on selection or cancel)
  *
  * Props:
@@ -61,6 +61,9 @@ export function DatePickerField({
   value, onChange, onClear, minimumDate, placeholder = 'Pick a date', mode = 'date',
 }: Props) {
   'use no memo'; const [show, setShow] = useState(false);
+  /** Where a wheel without a value starts. "Done" takes it when nobody turned the wheel: it is what the wheel shows. */
+  const [opened, setOpened] = useState(() => new Date());
+  const start = mode === 'time' ? new Date(2000, 0, 1, opened.getHours(), opened.getMinutes()) : (minimumDate ?? opened);
 
   function handleChange(event: DateTimePickerEvent, selectedDate?: Date) {
     const chosen = selectedDate && mode === 'time'
@@ -80,7 +83,7 @@ export function DatePickerField({
       <View style={s.row}>
         <Pressable
           style={[s.field, show && s.fieldOpen]}
-          onPress={() => setShow((v) => !v)}
+          onPress={() => { setOpened(new Date()); setShow((v) => !v); }}
           accessibilityRole="button"
           accessibilityLabel={value
             ? (mode === 'time' ? `Time: ${formatTime(value)}` : `Date: ${formatDate(value)}`)
@@ -110,14 +113,14 @@ export function DatePickerField({
         <>
           <DateTimePicker
             mode={mode}
-            value={mode === 'time' ? clockInUTC(value ?? new Date()) : (value ?? minimumDate ?? new Date())}
+            value={mode === 'time' ? clockInUTC(value ?? start) : (value ?? start)}
             timeZoneName={mode === 'time' ? 'UTC' : undefined}
             minimumDate={mode === 'date' ? minimumDate : undefined}
             display={Platform.OS === 'ios' ? 'spinner' : 'default'}
             onChange={handleChange}
           />
           {Platform.OS === 'ios' && (
-            <Pressable style={s.doneBtn} onPress={() => setShow(false)}>
+            <Pressable style={s.doneBtn} onPress={() => { setShow(false); if (!value) onChange(start); }}>
               <Text style={s.doneBtnText}>Done</Text>
             </Pressable>
           )}

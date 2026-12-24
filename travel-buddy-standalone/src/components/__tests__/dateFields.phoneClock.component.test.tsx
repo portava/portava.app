@@ -134,3 +134,41 @@ describe.each(['ios', 'android'] as const)('on %s', (system) => {
     expect(onChange.mock.lastCall![0].getDate()).toBe(12);
   });
 });
+
+describe('on an iPhone "Done" takes what the wheel shows, also when nobody turned it', () => {
+  const onChange = jest.fn();
+  beforeEach(() => { Platform.OS = 'ios'; onChange.mockReset(); });
+  const taken = () => { const d = onChange.mock.lastCall![0] as Date; return [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes()]; };
+
+  it('the hour it was when the wheel opened', async () => {
+    phoneIn('Asia/Ho_Chi_Minh', '2026-06-10T17:30:00Z');
+    await render(<DateTimeField mode="time" value={null} onChange={onChange} placeholder="Pick a time" />);
+    phoneIn('Asia/Ho_Chi_Minh', '2026-06-10T18:41:00Z');
+    await press('Pick a time');
+    expect(shows().slice(11)).toBe('01:41');
+    phoneIn('Asia/Ho_Chi_Minh', '2026-06-10T18:42:00Z'); // the wheel stands still meanwhile
+    await press('Done');
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(taken().slice(3)).toEqual([1, 41]);
+    expect(screen.queryByText('Done')).toBeNull();
+  });
+
+  it('today, or the first day that is allowed', async () => {
+    phoneIn('Asia/Ho_Chi_Minh', '2026-06-10T17:30:00Z');
+    const view = await render(<DateTimeField value={null} onChange={onChange} placeholder="Pick a date" />);
+    await press('Pick a date'); await press('Done');
+    expect(taken().slice(0, 3)).toEqual([2026, 6, 11]);
+    await view.rerender(<DateTimeField value={null} onChange={onChange} minimumDate={new Date(2026, 6, 1)} placeholder="Pick a date" />);
+    await press('Pick a date'); await press('Done');
+    expect(taken().slice(0, 3)).toEqual([2026, 7, 1]);
+  });
+
+  it('nothing new when there is a value, and nothing when the field closes the wheel again', async () => {
+    const view = await render(<DateTimeField mode="time" value={new Date(2000, 0, 1, 9, 15)} onChange={onChange} placeholder="Pick a time" />);
+    await press('09:15 AM'); await press('Done');
+    await view.rerender(<DateTimeField mode="time" value={null} onChange={onChange} placeholder="Pick a time" />);
+    await press('Pick a time'); await press('Pick a time');
+    expect(screen.queryByText('Done')).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});

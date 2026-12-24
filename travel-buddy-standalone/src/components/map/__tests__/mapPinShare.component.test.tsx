@@ -14,6 +14,7 @@ jest.mock('../../../hooks/useFollow.ts', () => ({ useFollow: () => ({ isFollowin
 jest.mock('../../../hooks/useBlockUser.ts', () => ({ useBlockUser: () => ({ doBlock: jest.fn(), loading: false }) }));
 jest.mock('../../PlanPickerController.tsx', () => ({ usePlanPicker: () => ({ open: jest.fn(), isAdded: () => false }) }));
 jest.mock('../../discovery/TripWishlistPicker.tsx', () => ({ TripWishlistPicker: () => null }));
+// NOTE: a stand-in on purpose, the form for a report is not opened here.
 jest.mock('../../ReportSheet.tsx', () => ({ ReportSheet: () => null }));
 
 import { MapEntityActionRow } from '../MapEntityActionRow.tsx';
