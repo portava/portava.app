@@ -356,6 +356,11 @@ describe("a Safe Return only the caller knows of never reaches what the crew rea
       assert.equal(made.status, 200, JSON.stringify(made.body));
       const stored = calls.filter((c) => c.type === "CREATE_PROPOSAL").map((c) => ({ payload: c.payload, key: c.idempotency_key }));
       assert.ok(stored.length >= 1);
+      for (const { payload } of stored) { // what the crew reads before voting: a sentence, not the engine's own words
+        const { rationale, impact_summary: impactSummary } = (payload as any).payload_json;
+        assert.match(rationale, /^[A-Z][^§_]+\.$/); assert.match(impactSummary, /^This (cancels|adds|moves) "/);
+        assert.doesNotMatch(rationale + impactSummary, /§|\(s\)|score|[A-Z]+_[A-Z]+|the caller/);
+      }
       return { stored, told: seen.body.diff.entries.find((e: any) => e.planId === "walk").impact.summary as string };
     }
     const none = await propose("absent"), own = await propose(OWN), shared = await propose(SHARED);

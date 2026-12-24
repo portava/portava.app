@@ -98,7 +98,7 @@ describe('the five answers, in §11.2\'s order', () => {
     }) as any);
     assert.equal(a[0]!.answer, 'Louvre at Paris');
     assert.equal(a[1]!.answer, 'Nothing with a fixed time comes next.');
-    assert.equal(a[3]!.answer, 'There is no free time in the plan right now.');
+    assert.equal(a[3]!.answer, 'No open slot between fixed times right now.');
     assert.equal(a[4]!.answer, 'Something on this trip needs a look. 1 thing needs a decision.');
   });
   it('when the §17.2 switch suppresses discovery, "what can I do" is the server\'s suppression sentence and the banner names the priority', () => {

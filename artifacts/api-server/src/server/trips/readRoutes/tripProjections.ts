@@ -74,7 +74,7 @@ import { buildTripPulseProjection } from "../../../domain/trips/projections/Trip
 import { buildTripOpportunityProjection } from "../../../domain/trips/projections/TripOpportunityProjection.js";
 import { loadImpactState } from "../../../domain/trips/services/TripImpactState.js"; import { sideEffectsForCrew } from "../bookingAnswer.js";
 import { previewImpact, CHANGE_KINDS, type ProposedChange } from "../../../domain/trips/services/TripImpactPreview.js";
-import { simulateChange, type ReplanConstraints } from "../../../domain/trips/services/TripReplan.js";
+import { replanRationale, simulateChange, type ReplanConstraints } from "../../../domain/trips/services/TripReplan.js";
 import { computeReplan, computeMeetingPoint } from "../../../domain/trips/services/TripReplanService.js";
 import { planRescue, RESCUE_PROBLEMS, type RescueProblem } from "../../../domain/trips/services/TripRescue.js";
 import { getCrewMap, CrewMapUnavailableError } from "../../../domain/trips/services/TripCrewLocationService.js";
@@ -457,7 +457,7 @@ router.post("/trips/:tripId/opportunities/:experienceId/accept", asyncHandler(as
     payload: {
       title: experience.name, category: "activity", status: "tentative", day_date: dayDate,
       starts_at: experience.arriveAt, ends_at: experience.leaveBy, location_name: experience.name,
-      source_type: "opportunity", source_id: opportunityCopyId(experienceId, copy.copyOf), notes: `From a §13 opportunity: ${experience.explanation.join("; ")}`.slice(0, 500),
+      source_type: "opportunity", source_id: opportunityCopyId(experienceId, copy.copyOf), notes: "Added from the ideas for your free time.",
     },
     clientObservedAt: new Date().toISOString(),
   });
@@ -574,10 +574,10 @@ router.post("/trips/:tripId/replan", asyncHandler(async (req, res) => {
                   ...(e.impact?.affectedReservations ?? []).map((r) => r.id),
                   ...(e.impact?.affectedTransport ?? []).map((t) => t.id),
                 ],
-                // `detail` is the sentence; `reason` is the code behind it and
-                // stands in only when there is no sentence. A rationale a
-                // human cannot read is not one.
-                rationale: e.detail || e.reason || null,
+                // The crew reads this before voting. `detail` holds plan ids and
+                // codes, so the reason is put into a sentence of its own; the
+                // payload above keeps both. A rationale a human cannot read is not one.
+                rationale: replanRationale(e),
                 impactSummary: e.impact?.crewSummary ?? null,
               },
             ),

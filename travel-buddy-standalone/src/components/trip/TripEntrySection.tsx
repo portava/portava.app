@@ -332,7 +332,7 @@ export function TripEntrySection({ tripId, onLoad }: TripEntrySectionProps) {
       {/* Other travelers */}
       {others.length > 0 ? (
         <View style={s.othersWrap}>
-          <Text style={s.othersLabel}>Other travelers</Text>
+          <Text style={s.othersLabel}>Other travelers. They are shown without names, because this says something about their passport.</Text>
           {others.map((t, i) => (
             <OtherTravelerRow key={t.userId ?? i} traveler={t} />
           ))}

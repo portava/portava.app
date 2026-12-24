@@ -8,7 +8,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
-import { replanDay, simulateChange, REPLAN_OPS, type ReplanInputs } from "../domain/trips/services/TripReplan.js";
+import { replanDay, replanRationale, simulateChange, REPLAN_OPS, REPLAN_REASONS, type ReplanInputs } from "../domain/trips/services/TripReplan.js";
 import { findMeetingPoint, MEETING_REFUSALS, type MeetingPointInputs } from "../domain/trips/services/TripMeetingPoint.js";
 import { planRescue, RESCUE_PROBLEMS, ESCALATION_TARGETS } from "../domain/trips/services/TripRescue.js";
 import { valueOfInformation, unknownsFromExperiences, VOI_MAX_QUESTIONS } from "../domain/trips/services/TripValueOfInformation.js";
@@ -235,6 +235,21 @@ describe("§17.3 planRescue — typed problems, institution-directed escalation"
     assert.equal(em.escalation[0].to, "local_emergency"); assert.equal(em.safeReturn, "attach"); assert.match(em.steps[0].detail, /112/); assert.equal(em.declare.kind, "safety");
     const lost = planRescue("lost_crew", { now: NOW, crewWithPosition: ["ana"] });
     assert.deepEqual(lost.escalation.map((e) => [e.to, e.when]), [["trip_crew", "now"], ["local_emergency", "if_unsafe"]]); assert.equal(lost.safeReturn, "offer");
+  });
+});
+
+describe("§9.3 — the reason the crew reads", () => {
+  it("is a sentence for every reason and holds neither ids nor codes", () => {
+    const detail = "PLAN_OVERLAP: 11111111-2222-4333-8444-555555555555 and 66666666-7777-4888-8999-000000000000; moved to the first free slot that clears it";
+    for (const reason of REPLAN_REASONS) for (const op of REPLAN_OPS) {
+      const said = replanRationale({ op, reason, detail });
+      assert.match(said, /^[A-Z].*\.$/, reason); assert.doesNotMatch(said, /§|_|[0-9a-f]{8}-/, reason);
+    }
+  });
+  it("tells a move from a plan that has to go, and names the delay", () => {
+    assert.match(replanRationale({ op: "move", reason: "PLAN_IN_CONFLICT", detail: "" }), /first time that fits/);
+    assert.match(replanRationale({ op: "cancel", reason: "PLAN_IN_CONFLICT", detail: "" }), /no other time that day fits/);
+    assert.match(replanRationale({ op: "move", reason: "PLAN_DOWNSTREAM_OF_TIGHT_ARRIVAL", detail: "arrival runs 25 min late; moved with the delay" }), /25 minutes late/);
   });
 });
 

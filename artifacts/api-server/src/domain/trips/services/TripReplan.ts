@@ -58,6 +58,27 @@ export interface ReplanEntry {
   travelers?: string[];
 }
 
+/**
+ * Why an entry was proposed, for the crew that votes on it. `detail` says it for whoever debugs the engine: it holds plan
+ * ids, conflict codes and scores, and a proposal keeps its rationale for good.
+ */
+export function replanRationale(e: Pick<ReplanEntry, "op" | "reason" | "detail">): string {
+  switch (e.reason) {
+    case "CONSTRAINT_DROP": return "Somebody on the trip asked to leave it out.";
+    case "PLAN_INVALIDATED_BY_SIGNAL": return "Something changed that day, for example the weather or the opening hours.";
+    case "FALLBACK_OPPORTUNITY": return "It fits into the time of the plan it replaces.";
+    case "ALTERNATE_DATE": return "There is free time for it on the other day.";
+    case "PLAN_IN_CONFLICT": return e.op === "cancel"
+      ? "It clashes with something else on the plan, and no other time that day fits."
+      : "It clashes with something else on the plan. This is the first time that fits.";
+    case "PLAN_DOWNSTREAM_OF_TIGHT_ARRIVAL": {
+      const late = /arrival runs (\d+) min late/.exec(e.detail)?.[1];
+      return late ? `You may arrive ${late} minutes late, so it moves back.` : "You may arrive late, so it moves back.";
+    }
+    default: return "Nothing has to change.";
+  }
+}
+
 export interface ReplanConstraints {
   alternate?:{planId:string;day:string};
   /** Do not touch these plans. */

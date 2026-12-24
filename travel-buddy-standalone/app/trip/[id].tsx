@@ -760,9 +760,9 @@ function TripDetailScreen() {
         ) : null}
 
         <View key={trip.id} onLayout={measurePlan}>
-          {live && !isPendingInvite && trip.destinationCity && <EventSession
+          {live && !isPendingInvite && trip.destinationCity && <View style={{ marginHorizontal: space.lg, marginTop: space.md }}><EventSession
             scope={{surface:'trip_planning',tripId:trip.id,city:trip.destinationCity}} zone={realTrip.timezone}
-            onPublished={()=>refreshEventMenu(n=>n+1)}/>}
+            onPublished={()=>refreshEventMenu(n=>n+1)}/></View>}
           {live && userId && !isPendingInvite && <WholeTrailReviews key={trip.id + userId + eventOwnerEpoch} tripId={trip.id} zone={realTrip.timezone}/>}
           <TripPlanSection editBuffer={editBuffer} key={JSON.stringify([trip.id, userId])}
             safeReturn={safeReturn}

@@ -102,7 +102,7 @@ export function TripFreeTimeCard({ tripId }: { tripId: string }) {
           </View>
         ) : free.state === 'ok' ? (
           <>
-            {free.value.windows.length === 0 ? <Text style={s.detail} testID="trip-free-none">No free time was found between the plans of this trip.</Text> : null}
+            {free.value.windows.length === 0 ? <Text style={s.detail} testID="trip-free-none">No open slot between fixed times was found on this trip.</Text> : null}
             {free.value.conflicts.length > 0 ? <Text style={s.error} testID="trip-free-conflicts">{free.value.conflicts.length} timing conflict{free.value.conflicts.length === 1 ? '' : 's'} on this trip — free time around them may be wrong.</Text> : null}
             {zoneNote && free.value.windows.length > 0 ? <Text style={s.meta} testID="trip-free-zone">{zoneNote}</Text> : null}
             {free.value.windows.slice(0, 4).map((w) => {

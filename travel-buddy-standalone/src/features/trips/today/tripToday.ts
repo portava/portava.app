@@ -148,7 +148,7 @@ export function todayAnswers(t: TripToday, now: number = Date.now()): TodayAnswe
   const ideas = t.opportunities.status === 'ok' ? t.opportunities.items.length : 0;
   const canDo = t.attention.suppression.discovery ? pausedWords(t)
     : w ? `Free time: ${freeWords(w, t.timezone, now)}.${ideas > 0 ? ` ${countOf(ideas, 'idea')} for it.` : ''}`
-      : 'There is no free time in the plan right now.';
+      : 'No open slot between fixed times right now.';
   const changes = [
     ...new Set(t.health !== 'HEALTHY' ? (t.healthReasons.length > 0 ? t.healthReasons.map(healthWords) : ['Something on this trip needs a look']) : []),
     t.unresolvedActions.length > 0 ? `${countOf(t.unresolvedActions.length, 'thing')} ${t.unresolvedActions.length === 1 ? 'needs' : 'need'} a decision` : '',
