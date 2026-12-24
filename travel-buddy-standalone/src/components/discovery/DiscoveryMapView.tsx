@@ -29,7 +29,7 @@ import {
   DARK_MAP_STYLE_URL,
   PORTAVA_DARK_MAP_STYLE, portavaBaseMapStyle,
 } from '../../constants/mapStyle.ts';
-import type { StyleSpecification } from '@maplibre/maplibre-gl-style-spec';
+import type { StyleSpecification } from '@maplibre/maplibre-gl-style-spec'; import type { CameraRef } from '@maplibre/maplibre-react-native';
 import { EntityMapLayers } from '../map/EntityMarkers.tsx';
 import { ActivityZoneLayer } from '../map/ActivityZone.tsx';
 import { CrowdFlowLayer } from '../map/CrowdFlowLine.tsx';
@@ -94,11 +94,11 @@ export interface DiscoveryMapViewProps { children?: React.ReactNode;
   bottomInset?: number;
   /**
    * Optional camera ref forwarded from a parent screen (e.g. the full-screen
-   * /map route) so an external Recenter button can call setCamera directly.
+   * /map route) so an external Recenter button can call easeTo directly.
    * When omitted, DiscoveryMapView manages its own internal camera ref.
+   * Typed by the library: as `any` it hid calls to a method that v11 dropped.
    */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  externalCameraRef?: React.RefObject<any>;
+  externalCameraRef?: React.RefObject<CameraRef | null>;
 
   // ── Entity layers ───────────────────────────────────────────────────────────
   //
@@ -398,9 +398,9 @@ export function DiscoveryMapView({
 
   const travelerCount = useMemo(() => mappable.filter((p) => isDbPlace(p.id)).length, [mappable]);
   const mapFrame = useRef<View>(null);
-  const internalCameraRef = useRef<any>(null);
+  const internalCameraRef = useRef<CameraRef | null>(null);
   // Prefer the external ref forwarded from the parent screen (e.g. FullScreenMapScreen)
-  // so MapTopControls can call setCamera on it. Fall back to the internal ref when
+  // so MapTopControls can call easeTo on it. Fall back to the internal ref when
   // DiscoveryMapView is embedded without an external ref (e.g. in the Discover tab).
   const cameraRef = externalCameraRef ?? internalCameraRef;
   const hasUser = userLat != null && userLng != null;
@@ -560,10 +560,10 @@ export function DiscoveryMapView({
 
   const recenterOnMe = () => {
     if (hasUser && cameraRef.current) {
-      cameraRef.current.setCamera({
-        centerCoordinate: [userLng as number, userLat as number],
-        zoomLevel: 14,
-        animationDuration: 600,
+      cameraRef.current.easeTo({
+        center: [userLng as number, userLat as number],
+        zoom: 14,
+        duration: 600,
       });
     }
   };
@@ -688,10 +688,10 @@ export function DiscoveryMapView({
                 : undefined
             }
             onPressCluster={(lat, lng, currentZoom) => {
-              cameraRef.current?.setCamera({
-                centerCoordinate: [lng, lat],
-                zoomLevel: Math.min(currentZoom + 1.8, 17),
-                animationDuration: 450,
+              cameraRef.current?.easeTo({
+                center: [lng, lat],
+                zoom: Math.min(currentZoom + 1.8, 17),
+                duration: 450,
               });
             }}
           />
@@ -702,10 +702,10 @@ export function DiscoveryMapView({
             zoom={zoom ?? initialView.zoom}
             onPressTraveler={setSelectedTraveler}
             onPressCluster={(c) => {
-              cameraRef.current?.setCamera({
-                centerCoordinate: [c.lng, c.lat],
-                zoomLevel: Math.min((zoom ?? initialView.zoom) + 1.8, 17),
-                animationDuration: 450,
+              cameraRef.current?.easeTo({
+                center: [c.lng, c.lat],
+                zoom: Math.min((zoom ?? initialView.zoom) + 1.8, 17),
+                duration: 450,
               });
             }}
           />
