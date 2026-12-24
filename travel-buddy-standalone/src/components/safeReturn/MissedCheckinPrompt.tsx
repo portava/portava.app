@@ -10,7 +10,7 @@
  * Level 3: Open Emergency Help sheet.
  */
 import React, { useState } from 'react';
-import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, Platform, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
 import { Shield, Clock, AlertCircle } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { confirmSafe, extendTimer, type SafeReturnSession } from '../../services/safeReturn.ts';
@@ -39,10 +39,10 @@ interface Props {
 }
 
 export function MissedCheckinPrompt(props: Props) {
-  // Asked on its own page, and once more when the person is back there. A page further down is not redrawn: its
-  // question would lie above the whole app with buttons that do nothing.
+  // On iOS it is asked on its own page, and once more when the person is back there. A page further down is not
+  // redrawn: its question would lie above the whole app with buttons that do nothing. Elsewhere it comes up over any page.
   const onScreen = useOnScreen();
-  return props.visible && onScreen ? <MissedTimer key={props.session.id} {...props} /> : null;
+  return props.visible && (onScreen || Platform.OS !== 'ios') ? <MissedTimer key={props.session.id} {...props} /> : null;
 }
 
 /**

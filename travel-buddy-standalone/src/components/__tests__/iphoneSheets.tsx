@@ -44,6 +44,7 @@ interface Sheet {
   after: (() => void) | null;
   onShown: () => void;
   onGone: () => void;
+  onBack: () => void;
   redraw: () => void;
 }
 
@@ -69,6 +70,12 @@ export const phone = {
       close() { own.there = false; phone.front = appWindow; layers.forEach(layer => layer.redraw()); },
       covered: () => [...layers].some(layer => layer.in === own),
     };
+  },
+  /** Android's back button: the sheet on top gets it. */
+  back() {
+    let top = phone.page.up;
+    while (top?.inside.up) top = top.inside.up;
+    top?.onBack();
   },
   reset() { phone.page = newPlace(); phone.frozen = false; phone.refuseNext = false; phone.front = appWindow; asked = []; ended = []; },
 };
@@ -143,14 +150,14 @@ function tellPhone(list: Sheet[], sheet: Sheet) {
 
 const Over = createContext<Place | null>(null);
 
-export function IphoneModal({ visible = true, children, onShow, onDismiss }: ModalProps) {
+export function IphoneModal({ visible = true, children, onShow, onDismiss, onRequestClose }: ModalProps) {
   const over = useContext(Over);
   const inside = useRef(newPlace()).current;
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const sheet = useRef<Sheet | null>(null);
   const mounted = useRef(true);
-  const tell = useRef({ onShow, onDismiss });
-  useLayoutEffect(() => { tell.current = { onShow, onDismiss }; });
+  const tell = useRef({ onShow, onDismiss, onRequestClose });
+  useLayoutEffect(() => { tell.current = { onShow, onDismiss, onRequestClose }; });
   useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useLayoutEffect(() => {
     if (!visible) return;
@@ -158,6 +165,7 @@ export function IphoneModal({ visible = true, children, onShow, onDismiss }: Mod
       state: 'asked', unwanted: false, removed: false, over: over ?? phone.page, inside, early: [], after: null,
       onShown: () => { if (mounted.current) tell.current.onShow?.({} as never); },
       onGone: () => { if (mounted.current) tell.current.onDismiss?.(); },
+      onBack: () => { if (mounted.current) tell.current.onRequestClose?.({} as never); },
       redraw: () => { if (mounted.current) redraw(); },
     };
     inside.sheet = sheet.current = mine;

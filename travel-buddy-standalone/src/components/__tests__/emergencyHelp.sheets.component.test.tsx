@@ -6,7 +6,7 @@
  * Both sheets and the help are the real ones. Played are the network and the phone itself (iphoneSheets.tsx).
  */
 import React from 'react';
-import { Linking, Modal, Text } from 'react-native';
+import { Linking, Modal, Platform, Text } from 'react-native';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
 import { NavigationContext } from '@react-navigation/native';
 import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
@@ -109,20 +109,60 @@ it('the question after a missed check-in comes up at once over an open sheet, an
   expect([asks(), phone.page.up?.state, phone.frozen]).toEqual([false, 'open', false]);
 });
 
-it('the question leaves when another page is opened over its own, and is asked again when that page is in front again', async () => {
-  let inFront = true;
-  const listeners = new Set<() => void>();
-  const navigation = { isFocused: () => inFront, addListener: (_event: string, tell: () => void) => { listeners.add(tell); return () => listeners.delete(tell); } };
-  const cover = (covered: boolean) => act(async () => { inFront = !covered; listeners.forEach(tell => tell()); });
-  await render(<NavigationContext.Provider value={navigation as never}><MissedCheckinPrompt visible session={session('missed')} onDismiss={() => {}} /></NavigationContext.Provider>);
-  const seen = [asks()];
-  await cover(true);
-  seen.push(asks());
-  await cover(false);
-  seen.push(asks());
-  expect(seen).toEqual([true, false, true]);
-  await cleanup();
-  expect(listeners.size).toBe(0);
+describe('when another page is opened over its own', () => {
+  let inFront: boolean;
+  const listeners = { focus: new Set<() => void>(), blur: new Set<() => void>() };
+  const navigation = {
+    isFocused: () => inFront,
+    addListener: (event: keyof typeof listeners, tell: () => void) => { listeners[event].add(tell); return () => listeners[event].delete(tell); },
+  };
+  const cover = async (covered: boolean) => { inFront = !covered; await act(async () => { listeners[covered ? 'blur' : 'focus'].forEach(tell => tell()); }); await wait(2 * MOVE_MS); };
+  const page = (visible: boolean) => <NavigationContext.Provider value={navigation as never}><MissedCheckinPrompt visible={visible} session={session('missed')} onDismiss={() => {}} /></NavigationContext.Provider>;
+
+  it.each([
+    // There its layer would lie above the whole app, and its page is not redrawn: the buttons would do nothing.
+    ['ios', 'the question leaves, and is asked again when that page is in front again', [true, false, true]],
+    ['android', 'the question stays, as a sheet does there', [true, true, true]],
+    ['web', 'the question stays, as a sheet does there', [true, true, true]],
+  ] as const)('on %s %s', async (os, _what, expected) => {
+    jest.replaceProperty(Platform, 'OS', os);
+    inFront = true;
+    await render(page(true));
+    await wait(2 * MOVE_MS);
+    const seen = [asks()];
+    await cover(true);
+    seen.push(asks());
+    await cover(false);
+    seen.push(asks());
+    expect(seen).toEqual(expected);
+    await cleanup();
+    expect([listeners.focus.size, listeners.blur.size]).toEqual([0, 0]);
+  });
+
+  it.each([['ios', false], ['android', true], ['web', true]] as const)('and the time runs out only then, on %s it is asked over that page: %s', async (os, asked) => {
+    jest.replaceProperty(Platform, 'OS', os);
+    inFront = false;
+    await render(page(false));
+    await screen.rerender(page(true));
+    await wait(2 * MOVE_MS);
+    expect(asks()).toBe(asked);
+    await cover(false);
+    expect(asks()).toBe(true);
+  });
+});
+
+it("Android's back button closes the numbers first, and the question only after that", async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const dismiss = jest.fn();
+  await render(<MissedCheckinPrompt visible session={session('missed')} onDismiss={dismiss} />);
+  await wait(MOVE_MS + 50);
+  await pressText('Emergency Help');
+  await wait(MOVE_MS + 50);
+  expect(sees(POLICE)).toBe(true);
+  await act(async () => { phone.back(); });
+  expect([sees(POLICE), asks(), dismiss.mock.calls.length]).toEqual([false, true, 0]);
+  await act(async () => { phone.back(); });
+  expect(dismiss.mock.calls.length).toBe(1);
 });
 
 it('over the running timer it comes up and leaves again, and the timer stays open under it', async () => {
