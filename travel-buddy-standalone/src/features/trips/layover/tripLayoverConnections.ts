@@ -15,7 +15,7 @@
  * three states apart (shared/tripApi.ts): a refusal is named, an unreachable
  * server is "unavailable", a gate that is off is "off" and draws nothing.
  */
-import { mayBeStored, readTripJson, sendTripWrite, writeFailureText, type ApiRead, type ApiWrite } from '../shared/tripApi.ts'; import { dateWords, instantInZone, readTypedTime, usableZone } from '../shared/tripLocalTime.ts';
+import { errorCopy } from '../../../lib/errorCopy.ts'; import { mayBeStored, readTripJson, sendTripWrite, writeFailureText, type ApiRead, type ApiWrite } from '../shared/tripApi.ts'; import { dateWords, instantInZone, readTypedTime, usableZone } from '../shared/tripLocalTime.ts';
 
 export type TimeBasis = 'estimated' | 'scheduled' | 'unknown';
 export interface KnownTime { at: string | null; basis: TimeBasis }
@@ -458,7 +458,7 @@ export function legSaveWords(save: LegSave, of: Pick<LegHolder, 'arrivalSegment'
   if (save.state === 'saved') return of.departureSegment ? 'Saved for both flights.' : 'Saved.';
   if (save.state === 'failed') return writeFailureText(save.failed);
   const first = of.arrivalSegment.designator ?? 'the arriving flight', second = of.departureSegment?.designator ?? 'the next flight';
-  return save.failed.state === 'refused' ? `Only ${first} was saved. For ${second} it was refused: ${save.failed.detail}` : `Only ${first} was saved. We could not confirm ${second}. Choose the leg again to save both.`;
+  const why = save.failed.state === 'refused' ? errorCopy(save.failed.detail, '', '') : ''; return save.failed.state === 'refused' ? `Only ${first} was saved. For ${second} it was refused${why ? `: ${why}` : '.'}` : `Only ${first} was saved. We could not confirm ${second}. Choose the leg again to save both.`;
 }
 
 // ── Changing and removing a flight ───────────────────────────────────────────

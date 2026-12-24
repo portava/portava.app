@@ -166,7 +166,7 @@ it('"Use the new time" takes it over, and the warning stands until the page\'s o
 
 it.each([
   ['a refusal in the server\'s words', { state: 'refused', status: 400, reason: 'already_departed', detail: 'That flight has already left.' }, 'That flight has already left.', 1],
-  ['that it is not certain, and reads what is stored', { state: 'unavailable', detail: 'offline' }, 'We could not confirm this change. Check it before you try again. (offline)', 2],
+  ['that it is not certain, and reads what is stored', { state: 'unavailable', detail: 'offline' }, 'We could not confirm this change. Check it before you try again.', 2],
   ['the same when the layover ended meanwhile, and reads the page again at once', { state: 'refused', status: 409, reason: 'session_not_active', detail: 'This layover is over.' }, 'This layover is over.', 2],
 ])('when saving fails the warning says %s, and stays', async (_, answer, said, pageReads) => {
   await open();
@@ -332,7 +332,7 @@ it('without a network a tap leaves the whole live page as it is, and what became
   await quiet(); await quiet();
   expect(reads.mock.calls.length).toBe(asked + 1); // it may be stored: the page looked
   const added = words(screen.toJSON()).filter((w) => !before.includes(w));
-  expect(added).toEqual(['We could not confirm this change. Check it before you try again. (offline)', "We couldn't check this layover's trip just now.", 'Try again']);
+  expect(added).toEqual(['We could not confirm this change. Check it before you try again.', "We couldn't check this layover's trip just now.", 'Try again']);
   expect(before.filter((w) => !words(screen.toJSON()).includes(w))).toEqual([]);
   expect(within(screen.getByTestId('layover-journey-offer-in-az')).getByText(/We could not confirm this change/)).toBeTruthy();
 });

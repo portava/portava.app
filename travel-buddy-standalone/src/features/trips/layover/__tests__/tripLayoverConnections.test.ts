@@ -379,6 +379,7 @@ describe('on the wire', () => {
     respond = (url) => (url.includes('/out/') ? json({ ok: false, error: 'not_found', message: 'No such flight on this trip' }, 404) : json({ ok: true, segment: {} }));
     const half = await saveLeg('t1', PAIR, { arrivalLegId: 'l1', departureLegId: 'l1' }, 'k');
     assert.deepEqual([half.state, legSaveWords(half, PAIR)], ['partly', 'Only BA286 was saved. For BA1442 it was refused: No such flight on this trip']);
+    assert.equal(legSaveWords({ state: 'partly', failed: { state: 'refused', status: 409, reason: 'TRIP_FLIGHT_STALE', detail: 'TRIP_FLIGHT_STALE' } }, PAIR), 'Only BA286 was saved. For BA1442 it was refused.', 'a code is not shown to anybody');
     respond = (url) => { if (url.includes('/out/')) throw new Error('offline'); return json({ ok: true, segment: {} }); };
     assert.match(legSaveWords(await saveLeg('t1', PAIR, { arrivalLegId: 'l1', departureLegId: 'l1' }, 'k'), PAIR), /^Only BA286 was saved\. We could not confirm BA1442/);
   });

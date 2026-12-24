@@ -174,7 +174,7 @@ it('says that Today could not be read when the layover ended without a connectio
   await card(ok(LAYOVER), noAnswer);
   now = Date.parse(LAYOVER.endsAt!);
   await back();
-  expect(words(screen.getByTestId('trip-today-unavailable')).join('')).toContain('Network request failed. This is not a quiet day; it could not be read.');
+  expect(words(screen.getByTestId('trip-today-unavailable')).join('')).toContain('This is not a quiet day; it could not be read. Check your connection.');
 });
 
 describe('while the page stays in front', () => {

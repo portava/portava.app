@@ -228,7 +228,7 @@ it('when the answer to a removal is lost and the flight is gone all the same, th
   await act(async () => { button('Remove flight').onPress(); });
   expect(screen.queryByTestId('trip-flight-a')).toBeNull();
   const order = screen.getAllByText(/^(Hide flights|BA286|BA1442)/).map((x) => [x.props.children].flat().join(''));
-  expect(order).toEqual(['Hide flights', 'BA286: We could not confirm this change. Check it before you try again. (offline)', 'BA1442 · SFO → LHR']);
+  expect(order).toEqual(['Hide flights', 'BA286: We could not confirm this change. Check it before you try again.', 'BA1442 · SFO → LHR']);
 });
 
 it('no flights, not available and not readable are three different things', async () => {

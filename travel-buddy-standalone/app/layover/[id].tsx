@@ -829,7 +829,7 @@ export default function LayoverDashboardScreen() {
         </Pressable>
         <Text style={styles.topTitle}>Layover</Text>
         <View style={{ width: 36 }} />
-      </View>{warning.over ? <ScrollView style={[styles.over, { top: insets.top + avatar.s36 + 2 * space.sm }]} contentContainerStyle={styles.overBody} testID="layover-over-the-page">{warning.card}</ScrollView> : null}{/* a warning that came while the page was being read: over the top of it, so that nothing moves */}
+      </View>{warning.over ? <ScrollView keyboardShouldPersistTaps="handled" style={[styles.over, { top: insets.top + avatar.s36 + 2 * space.sm }]} contentContainerStyle={styles.overBody} testID="layover-over-the-page">{warning.card}</ScrollView> : null}{/* a warning that came while the page was being read: over the top of it, so that nothing moves */}
 
       <KeyboardSafeScrollView>
       <ScrollView
