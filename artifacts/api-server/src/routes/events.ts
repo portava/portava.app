@@ -8223,11 +8223,11 @@ async function eventsOfTheirs(sc: NonNullable<ReturnType<typeof getServiceClient
     sc.from("collections").select("id").eq("owner_id", userId),
   ]);
   const mine = lists.error ? [] : (lists.data ?? []).map((list: any) => String(list.id));
-  const collected = mine.length === 0 ? null
-    : await sc.from("collection_items").select("entity_id").eq("entity_type", "event").in("collection_id", mine).in("entity_id", ids);
+  const { data: collected, error } = await sc.from("collection_items").select("entity_id")
+    .eq("entity_type", "event").in("collection_id", mine).in("entity_id", mine.length === 0 ? [] : ids);
   return new Set([
     ...[answered, waiting, saved].flatMap((read) => (read.error ? [] : (read.data ?? []).map((row: any) => String(row.event_id)))),
-    ...(!collected || collected.error ? [] : (collected.data ?? []).map((row: any) => String(row.entity_id))),
+    ...(error ? [] : (collected ?? []).map((row: any) => String(row.entity_id))),
   ]);
 }
 
