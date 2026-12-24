@@ -61,7 +61,7 @@ export async function readCompassAudience(db: SupabaseClient, userId: string) {
   const [blocks, mutes, location, preferences] = await Promise.all([
     readBlockDirections(db, userId), readMuteExclusions(db, userId),
     db.from("user_location_state").select("city, country, source, permission_status, manual_city, manual_country").eq("user_id", userId).maybeSingle(),
-    db.from("compass_user_preferences").select("category_weights, ignored_item_ids, muted_hashtags").eq("user_id", userId).maybeSingle(),
+    db.from("compass_user_preferences").select("category_weights, ignored_item_ids, " + CHOICE_COLUMNS).eq("user_id", userId).maybeSingle() as unknown as PromiseLike<PreferencesRead>,
   ]);
   if (!blocks.ok) return "block_list_unavailable" as const;
   if (!mutes.ok) return "mute_list_unavailable" as const;
@@ -140,9 +140,9 @@ async function buildProfile(
       .in("status", ["confirmed", "in_progress"])
       .limit(1),
     audience?.preferences ?? db.from("compass_user_preferences")
-      .select("category_weights, ignored_item_ids, muted_hashtags")
+      .select("category_weights, ignored_item_ids, " + CHOICE_COLUMNS)
       .eq("user_id", userId)
-      .maybeSingle(),
+      .maybeSingle() as unknown as PromiseLike<PreferencesRead>,
     // census-telegraph T220c: the mute list's definition of record — whole, by key; never rejects, and
     // every failure (a returned error, a thrown read, a non-list answer, a row naming nobody) is ok:false.
     audience?.mutes ?? readMuteExclusions(db, userId),
@@ -268,12 +268,12 @@ async function buildProfile(
   const blockerUserIds: string[] = blockDirs?.ok ? [...blockDirs.incoming] : [];
   const mutedUserIds:   string[] = muteSet?.ok ? [...muteSet.ids] : [];
 
-  return {
+  return withChoices({
     userId,
     preferredCities,
-    preferredLanguages: languages.filter(Boolean),
+    preferredLanguages: languages.filter(Boolean), spokenLanguages: languages.filter(Boolean),
     budgetStyle: profile?.budget_style ?? null,
-    travelStyles: Array.isArray(profile?.travel_styles) ? profile.travel_styles : [],
+    travelStyles: Array.isArray(profile?.travel_styles) ? profile.travel_styles : [], profileTravelStyles: Array.isArray(profile?.travel_styles) ? profile.travel_styles : [],
     socialStyle: profile?.travel_group_style ?? null,
     safetyPreference: safetyPref,
     visibilityPreference: visPref,
@@ -302,9 +302,9 @@ async function buildProfile(
       (compassPrefs?.category_weights as Record<string, number>) ?? {},
     ),
     ignoredItemIds:  (compassPrefs?.ignored_item_ids as string[]) ?? [],
-    mutedHashtags:   (compassPrefs?.muted_hashtags as string[]) ?? [],
+    mutedHashtags:   [],
     computedAt: nowIso,
-  };
+  }, choicesOf(compassPrefsRes?.status === "fulfilled" ? compassPrefsRes.value : null));
 }
 
 /**
@@ -324,13 +324,13 @@ export async function getCompassProfile(
       if (!audience) return cached.profile;
       const blocked = [...audience.blocks.outgoing];
       const blockers = [...audience.blocks.incoming];
-      return {
+      return withChoices({
         ...cached.profile, blockedUserIds: blocked, blockerUserIds: blockers, mutedUserIds: [...audience.mutes.ids],
         blockCount: blocked.length, blockerCount: blockers.length,
         currentCity: audience.location.data?.city ?? null, currentCountry: audience.location.data?.country ?? null,
         ignoredItemIds: audience.preferences.data?.ignored_item_ids ?? [],
-        mutedHashtags: audience.preferences.data?.muted_hashtags ?? [],
-      };
+        mutedHashtags: [],
+      }, choicesOf(audience.preferences));
     }
   }
   const ticket = Symbol();
@@ -344,4 +344,25 @@ export async function getCompassProfile(
   } finally {
     if (builds.get(userId) === ticket) builds.delete(userId);
   }
+}
+
+// The choices of the Compass Preferences page, put into the profile the ranking
+// reads. Below, so that no cited line above moves; ESM hoists imports.
+import { CHOICE_COLUMNS, CLOSED_CHOICES, parseCompassChoices, travelStylesInUse, type CompassChoices } from "../lib/compassChoices.js";
+
+type PreferencesRead = { data: Record<string, any> | null; error: { message: string } | null };
+const choicesOf = (read: PreferencesRead | null): CompassChoices => (read && !read.error ? parseCompassChoices(read.data) : CLOSED_CHOICES);
+
+/**
+ * The profile as these choices make it. What is on the profile itself is kept
+ * beside it, so this may be repeated with a newer read over a cached profile.
+ */
+export function withChoices(profile: CompassProfile, choices: CompassChoices): CompassProfile {
+  return {
+    ...profile,
+    // A profile that was put together for a group carries the styles of the group.
+    ...(profile.profileTravelStyles ? { travelStyles: travelStylesInUse(profile.profileTravelStyles, choices) } : {}),
+    ...(profile.spokenLanguages ? { preferredLanguages: choices.preferredLanguages.length > 0 ? choices.preferredLanguages : profile.spokenLanguages } : {}),
+    mutedHashtags: choices.mutedTopics,
+  };
 }

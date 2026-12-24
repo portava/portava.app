@@ -534,13 +534,13 @@ async function feedPrivacy(sc: SupabaseClient, userId: string) {
     const outgoing = [...audience.blocks.outgoing].sort();
     const incoming = [...audience.blocks.incoming].sort();
     const muted = [...audience.mutes.ids].sort();
-    const tags = ids.safeParse(prefs.data?.muted_hashtags ?? []);
-    if (!tags.success) return null;
+    // Every choice of the Compass Preferences page, so that one saved on another
+    // server is honoured on the next request here.
+    const preferences = JSON.stringify(parseCompassChoices(prefs.data));
     const revision = !parsed && !audience.location.data && !ignored.data.length && !temporary.length &&
-      !outgoing.length && !incoming.length && !muted.length && !tags.data.length ? "initial"
+      !outgoing.length && !incoming.length && !muted.length && preferences === JSON.stringify(DEFAULT_CHOICES) ? "initial"
       : createHash("sha256").update(JSON.stringify([
-        settings, ignored.data, temporary, outgoing, incoming, muted, tags.data, audience.location.data,
-      ])).digest("hex");
+        settings, ignored.data, temporary, outgoing, incoming, muted, preferences, audience.location.data])).digest("hex");
     return { settings, audience, revision, ignored: new Set(ignored.data), suppressed: new Set(temporary) };
   } catch {
     return null;
@@ -4032,7 +4032,7 @@ router.get("/compass/recommendations", async (req, res) => {
       const ADULT_CATS = new Set(["escort", "adult", "dating", "romantic", "sexual"]);
 
       // Pre-filter candidates before availability lookup
-      const candidateBuddies = ((buddyRows ?? []) as any[]).filter((b) =>
+      const candidateBuddies = (await keepRecommendations(sc, user.id, (buddyRows ?? []) as any[], (b) => ({ kind: "buddy", authorId: b.user_id, labels: [b.categories] }))).filter((b) =>
         b.verified &&
         !buddyBlockedIds.has(b.user_id) &&
         b.admin_status === "active" &&
@@ -4091,7 +4091,7 @@ router.get("/compass/recommendations", async (req, res) => {
 
         // Language overlap (10 pts)
         const bLangs = ((b.languages ?? []) as string[]).map((l: string) => l.toLowerCase());
-        const vLangs = (profile.preferredLanguages ?? []).map((l: string) => l.toLowerCase());
+        const vLangs = (profile.spokenLanguages ?? profile.preferredLanguages ?? []).map((l: string) => l.toLowerCase());
         if (vLangs.length > 0 && bLangs.some((l: string) => vLangs.includes(l))) score += 10;
 
         // Category overlap with viewer travel styles (10 pts)
@@ -4211,7 +4211,7 @@ router.get("/compass/recommendations", async (req, res) => {
         .limit(50);
 
       // Pre-filter blocked users to obtain candidate IDs for batch signal queries
-      const travCandidates = ((travelerRows ?? []) as any[]).filter((p) => !travBlockedIds.has(p.id));
+      const travCandidates = (await keepRecommendations(sc, user.id, (travelerRows ?? []) as any[], (p) => ({ kind: "user", authorId: p.id }))).filter((p) => !travBlockedIds.has(p.id));
       const travCandidateIds = travCandidates.map((p: any) => p.id as string);
 
       // ── Mutual connections (batch) ──────────────────────────────────────────
@@ -4316,7 +4316,7 @@ router.get("/compass/recommendations", async (req, res) => {
 
         // Language match (15 pts)
         const pLangs = ((p.spoken_languages ?? []) as string[]).map((l: string) => l.toLowerCase());
-        const vLangs = (profile.preferredLanguages ?? []).map((l: string) => l.toLowerCase());
+        const vLangs = (profile.spokenLanguages ?? profile.preferredLanguages ?? []).map((l: string) => l.toLowerCase());
         if (vLangs.length > 0 && pLangs.some((l: string) => vLangs.includes(l))) score += 15;
 
         // Activity freshness proxy via created_at (10 pts max)
@@ -4702,7 +4702,7 @@ router.get("/compass/recommendations", async (req, res) => {
         title:    inner.title ?? fi.title ?? null,
         reason:   buildReasonText(type, fi.explanationKey, effectiveProfile.currentCity ?? null),
         city:     inner.city ?? (inner.data?.city as string | undefined) ?? effectiveProfile.currentCity ?? null,
-        data,
+        data, ...(inner.feedback ? { feedback: inner.feedback } : {}),
       };
     });
 
@@ -4763,7 +4763,7 @@ router.get("/compass/recommendations", async (req, res) => {
         // and made `!userLangs.has(destLang)` always true. The language-barrier
         // nudge therefore ignored the user's actual languages completely.
         const userLangs = new Set(
-          (profile.preferredLanguages ?? []).map((l: string) => l.toLowerCase().split("-")[0]),
+          (profile.spokenLanguages ?? profile.preferredLanguages ?? []).map((l: string) => l.toLowerCase().split("-")[0]),
         );
         const isEnglishUser = userLangs.size === 0 || userLangs.has("en");
         const isDestEnglish = !destLang || destLang === "en";
@@ -5323,6 +5323,9 @@ router.get("/compass/places/:id", async (req, res) => {
 });
 
 export default router;
+
+import { DEFAULT_CHOICES, parseCompassChoices } from "../lib/compassChoices.js";
+import { keepRecommendations } from "../lib/recommendationChoices.js";
 
 type CurrentPrivacy = Exclude<Awaited<ReturnType<typeof feedPrivacy>>, string | null>;
 

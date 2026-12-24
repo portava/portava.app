@@ -140,7 +140,7 @@ const CANDIDATE_FETCH = 150;
 // status='active' + post_status='pending_*'. The Wall served those pending
 // posts to every follower while the author was still at the place (§23/§37).
 const POST_COLUMNS =
-  "id, author_id, trip_id, content, post_reference_id, visibility, status, post_status, created_at, published_at, " +
+  "id, author_id, trip_id, content, post_reference_id, visibility, status, post_status, created_at, published_at, original_language, " +
   "canonical_place_id, has_video, media_count, category, location_city, location_country, " +
   "like_count, comment_count, save_count, location_privacy_mode"; // census-media §43: the owner's mode, read with the row so a withheld place can be marked (lib/postPlaceDisclosure)
 
@@ -809,7 +809,7 @@ export async function loadCandidates(
       category: r.category ?? null,
       city: r.location_city ?? null,
       country: r.location_country ?? null,
-      saveCount: Number(r.save_count ?? 0),
+      saveCount: Number(r.save_count ?? 0), originalLanguage: r.original_language ?? null,
       isFirstImpression: true,
     });
     if (placeRef) placeByObject.set(id, withPostPlaceMark(placeRef, r, nearGem(placeRef.placeId))!); // census-media §43: marked as above, so the Live strip can tell a withheld post's place from a disclosed one
@@ -1010,7 +1010,7 @@ router.get(
       return;
     }
 
-    const viewer = await loadViewerContext(sc, user.id);
+    const viewer = await loadViewerContext(sc, user.id), choices = mode === "for_you" ? await choicesForRecommendations(getServiceClient() ?? sc, user.id) : DEFAULT_CHOICES;
 
     // ── Session intent (spec §17). A per-request `session_intent` query param is
     //    a TEMPORARY steer (parsed fresh, not persisted); otherwise the stored
@@ -1170,7 +1170,7 @@ router.get(
       // a relevance steer.
       const steered =
         mode === "for_you"
-          ? applyIntentSteer(merged.candidates, sessionIntent)
+          ? applyIntentSteer(await chosenForWall(user.id, merged, choices), sessionIntent)
           : merged.candidates;
 
       // ── Viewer engagement read-back (spec §2 save · §7/§32 hide · §41).
@@ -1342,13 +1342,13 @@ router.get(
             SAVEABLE_OBJECT_TYPES.has(p.objectType)
               ? (ordered[index++]?.projection ?? [])
               : p,
-          );
+          ), lifted = liftLanguages(combined, (p) => signals.get(p.canonicalObjectId)?.originalLanguage, choices);
           frozen = await watchSlate(
             sc,
             user.id,
             scope,
             null,
-            combined.map((p) => p.canonicalObjectId),
+            lifted.map((p) => p.canonicalObjectId),
           );
           if (!frozen) throw Error("Home snapshot unavailable.");
         }
@@ -1443,7 +1443,7 @@ router.get(
       //    attachContextThreads owns it — it is handed
       //    maxContextThreadsInWindow and declines to build the excess thread.
       const diversified = applyFeedDiversity(items, DEFAULT_FEED_DIVERSITY_POLICY);
-      items = diversified.items;
+      items = liftLanguages(diversified.items, (p) => merged.signals.get(p.canonicalObjectId)?.originalLanguage, choices);
     }
 
     // ── Live For You strip: bounded, multi-kind, from the feed's places (§4).
@@ -2070,4 +2070,17 @@ async function readFollowedSpine(
     reachedEnd:
       everyAuthorRead && pages.every((p) => p.length < CANDIDATE_FETCH) && merged.length <= CANDIDATE_FETCH,
   };
+}
+
+// Declared below so that no cited line above moves; ESM hoists imports.
+import { getServiceClient } from "../lib/supabase.js";
+import { DEFAULT_CHOICES, type CompassChoices } from "../lib/compassChoices.js";
+import { choicesForRecommendations, keepRecommendations, liftLanguages } from "../lib/recommendationChoices.js";
+
+/** For You without what the viewer's Compass choices leave out. A moment they are part of is theirs. The Following list is not asked. */
+function chosenForWall(viewerId: string, loaded: Pick<LoadedWallCandidates, "candidates" | "signals">, choices: CompassChoices): Promise<WallCandidate[]> {
+  return keepRecommendations(getServiceClient(), viewerId, loaded.candidates, (one) => ({
+    kind: one.objectType === "contextual_opportunity" ? "buddy" : "post", authorId: one.authorId,
+    labels: [loaded.signals.get(one.canonicalObjectId)?.category], text: one.text, theirs: one.objectType === "shared_moment",
+  }), { choices });
 }

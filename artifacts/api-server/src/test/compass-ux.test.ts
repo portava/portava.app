@@ -13,6 +13,7 @@
  * Run: node --import tsx/esm --test src/test/compass-ux.test.ts
  */
 
+import { makeChoicesDb } from "./helpers/choicesDb.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
@@ -317,32 +318,13 @@ describe("CompassFeedbackEngine", () => {
     assert.equal(result.updated, false);
   });
 
-  it("processFeedback: hide_category decreases category weight", async () => {
-    const tableData: Record<string, Record<string, unknown>[]> = {
-      compass_user_preferences: [
-        { user_id: "user-1", category_weights: { nightlife: 2 } },
-      ],
-      compass_cache_invalidations: [],
-      compass_feed_cache: [],
-      compass_feedback_events: [],
-    };
-    const { db, calls } = makeFakeDb(tableData);
-
-    const result = await processFeedback(db, "user-1", {
-      recommendationId: "rec-abc",
-      action:    "hide_category",
-      itemType:  "event",
-      category:  "nightlife",
-    });
-
+  it("processFeedback: hide_category hides the category and lowers no weight, so that unhiding restores all", async () => {
+    const db = makeChoicesDb({ compass_user_preferences: [{ user_id: "user-1", category_weights: { nightlife: 2 }, hidden_categories: ["beach"] }] });
+    const result = await processFeedback(db as any, "user-1", { recommendationId: "rec-abc", action: "hide_category", itemType: "event", category: "Nightlife" });
     assert.equal(result.updated, true);
-    const upsert = calls.find(
-      (c) => c.table === "compass_user_preferences" && c.method === "upsert",
-    );
-    assert.ok(upsert, "Expected upsert on compass_user_preferences");
-    const weights = (upsert!.args as any).category_weights as Record<string, number>;
-    // nightlife was 2; hide_category applies −4 → max(−10, 2−4) = −2
-    assert.equal(weights["nightlife"], -2);
+    const row = db.tables.compass_user_preferences![0]!;
+    assert.deepEqual(row.hidden_categories, ["beach", "nightlife"]);
+    assert.deepEqual(row.category_weights, { nightlife: 2 });
   });
 
   it("processFeedback: show_more increases item type weight", async () => {
@@ -369,28 +351,9 @@ describe("CompassFeedbackEngine", () => {
   });
 
   it("processFeedback: mute_hashtag adds slug to muted_hashtags", async () => {
-    const tableData: Record<string, Record<string, unknown>[]> = {
-      compass_user_preferences: [{ user_id: "user-2", muted_hashtags: ["oldslug"] }],
-      compass_cache_invalidations: [],
-      compass_feed_cache: [],
-      compass_feedback_events: [],
-    };
-    const { db, calls } = makeFakeDb(tableData);
-
-    await processFeedback(db, "user-2", {
-      recommendationId: "rec-y",
-      action:   "mute_hashtag",
-      itemType: "post",
-      hashtag:  "newslug",
-    });
-
-    const upsert = calls.find(
-      (c) => c.table === "compass_user_preferences" && c.method === "upsert",
-    );
-    assert.ok(upsert);
-    const slugs = (upsert!.args as any).muted_hashtags as string[];
-    assert.ok(slugs.includes("oldslug"), "Old slug preserved");
-    assert.ok(slugs.includes("newslug"), "New slug added");
+    const db = makeChoicesDb({ compass_user_preferences: [{ user_id: "user-2", muted_hashtags: ["oldslug"] }] });
+    await processFeedback(db as any, "user-2", { recommendationId: "rec-y", action: "mute_hashtag", itemType: "post", hashtag: "newslug" });
+    assert.deepEqual(db.tables.compass_user_preferences![0]!.muted_hashtags, ["oldslug", "newslug"]);
   });
 
   it("processFeedback: not_interested adds itemId to ignored_item_ids", async () => {
@@ -445,26 +408,9 @@ describe("CompassFeedbackEngine", () => {
   });
 
   it("processFeedback: no_alcohol adds 'alcohol' to exclude_budget_styles", async () => {
-    const tableData: Record<string, Record<string, unknown>[]> = {
-      compass_user_preferences:    [{ user_id: "user-5", exclude_budget_styles: [] }],
-      compass_cache_invalidations: [],
-      compass_feed_cache:          [],
-      compass_feedback_events:     [],
-    };
-    const { db, calls } = makeFakeDb(tableData);
-
-    await processFeedback(db, "user-5", {
-      recommendationId: "rec-z",
-      action:   "no_alcohol",
-      itemType: "event",
-    });
-
-    const upsert = calls.find(
-      (c) => c.table === "compass_user_preferences" && c.method === "upsert",
-    );
-    assert.ok(upsert);
-    const styles = (upsert!.args as any).exclude_budget_styles as string[];
-    assert.ok(styles.includes("alcohol"));
+    const db = makeChoicesDb({ compass_user_preferences: [{ user_id: "user-5", exclude_budget_styles: ["luxury"] }] });
+    await processFeedback(db as any, "user-5", { recommendationId: "rec-z", action: "no_alcohol", itemType: "event" });
+    assert.deepEqual(db.tables.compass_user_preferences![0]!.exclude_budget_styles, ["luxury", "alcohol"]);
   });
 
   it("processFeedback: verified_users_only sets min_trust_level", async () => {

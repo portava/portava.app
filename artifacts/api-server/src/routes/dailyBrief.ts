@@ -191,7 +191,7 @@ async function invalidateStoredBrief(
 /* ── Preference profile ─────────────────────────────────────────────────── */
 
 async function getPreferenceProfile(client: any, userId: string) {
-  const [prefRes, profileRes] = await Promise.all([
+  const [prefRes, profileRes, choices] = await Promise.all([
     client
       .from("user_preference_profiles")
       .select("explicit_preferences_json,inferred_preferences_json,updated_at")
@@ -201,7 +201,7 @@ async function getPreferenceProfile(client: any, userId: string) {
       .from("profiles")
       .select("spoken_languages,default_language,travel_styles,travel_pace,budget_style,travel_group_style,looking_for,comfort_level,availability_tags,planning_style")
       .eq("id", userId)
-      .maybeSingle(),
+      .maybeSingle(), choicesForRecommendations(getServiceClient() ?? client, userId),
   ]);
 
   const explicit = (() => {
@@ -216,7 +216,7 @@ async function getPreferenceProfile(client: any, userId: string) {
   const p = profileRes.data;
   if (p) {
     if (p.travel_pace) explicit.pace = p.travel_pace;
-    if (p.travel_styles?.length) explicit.travelStyles = p.travel_styles;
+    const styles = travelStylesInUse(p.travel_styles, choices); if (styles.length) explicit.travelStyles = styles;
     if (p.budget_style) explicit.budgetStyle = p.budget_style;
     if (p.travel_group_style?.length) explicit.groupStyle = p.travel_group_style.join(", ");
     if (p.looking_for?.length) explicit.lookingFor = p.looking_for;
@@ -1081,7 +1081,7 @@ export default router;
  * ===========================================================================
  */
 async function applyDismissals(client: any, userId: string, date: string, brief: any): Promise<any> {
-  const suggestions: any[] = Array.isArray(brief?.suggestions) ? brief.suggestions : [];
+  const suggestions: any[] = await keepRecommendations(getServiceClient() ?? client, userId, Array.isArray(brief?.suggestions) ? brief.suggestions : [], (one: any) => ({ kind: "place", labels: [one?.category], title: one?.title, budgetStyle: budgetStyleOf(one?.priceLevel) })); brief = { ...brief, suggestions }; // on every serve: a stored brief is older than a choice made today
   const ids = suggestions.map((s) => s?.id).filter((id): id is string => typeof id === "string");
   if (ids.length === 0) return { ...brief, dismissalsApplied: true };
   const dayStart = `${date}T00:00:00.000Z`;
@@ -1106,6 +1106,9 @@ async function applyDismissals(client: any, userId: string, date: string, brief:
     return { ...brief, dismissalsApplied: false };
   }
 }
+
+import { travelStylesInUse } from "../lib/compassChoices.js";
+import { budgetStyleOf, choicesForRecommendations, keepRecommendations } from "../lib/recommendationChoices.js";
 
 /** The trip's meetups this person may open (lib/meetupTripAccess.ts), as the brief shows them. Without a viewer: those open to the whole trip. */
 async function meetupsOpenTo(client: any, viewerId: string | null | undefined, rows: any[]): Promise<any[]> {

@@ -233,7 +233,7 @@ async function fetchUpcomingEvents(
   try {
     let q: any = sc
       .from("events")
-      .select("id, title, city, country, starts_at, category, host_id, state, visibility")
+      .select("id, title, city, country, starts_at, category, tags, host_id, state, visibility")
       .eq("visibility", "public")
       // `deleted` and `banned` are not labels of the `event_state` enum (draft |
       // open | full | waitlist | started | completed | cancelled | archived).
@@ -251,7 +251,7 @@ async function fetchUpcomingEvents(
     // events; only one of them is a fact about the world.
     if (error) return unusable([]);
     const hidden = hiddenUserIds(profile);
-    return sourced(((data ?? []) as any[])
+    return sourced((await keepRecommendations(sc, profile?.userId, (data ?? []) as any[], recommendedEvent))
       .filter((e) => !hidden.has(e.host_id as string))
       .slice(0, limit)
       .map((e) => ({
@@ -356,7 +356,7 @@ router.get("/compass/home", asyncHandler(async (req, res) => {
     tzOffsetMinutes !== null ? null : await fetchUserTimezone(sc, user.id).catch(() => null);
   const localHour = localHourFor(nowUtc, tzOffsetMinutes, timezone);
 
-  const cacheKey = homeCacheKey(user.id, tzOffsetMinutes, localHour);
+  const choices = await choicesForRecommendations(sc, user.id), cacheKey = `${homeCacheKey(user.id, tzOffsetMinutes, localHour)}|${JSON.stringify(choices)}`; // the choices too: they may have been changed on another server
   const cached = getCachedHome(cacheKey);
   if (cached !== null) {
     res.json(cached);
@@ -537,5 +537,8 @@ export async function buildCompassHomeProjection(
     };
   }
 }
+
+// Declared below so that no cited line above moves; ESM hoists imports.
+import { choicesForRecommendations, keepRecommendations, recommendedEvent } from "../lib/recommendationChoices.js";
 
 export default router;

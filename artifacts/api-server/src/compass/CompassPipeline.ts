@@ -212,7 +212,7 @@ export async function runPipeline(
   db: SupabaseClient | null = null,
   _testOverrides?: PipelineTestOverrides,
   circleMemoryTags?: Set<string>,
-): Promise<PipelineSummary> {
+): Promise<PipelineSummary> { const asked = items.length; ({ items, profile } = await withChosen(items, profile, db)); // Gate 0: the Compass Preferences page, see the end of this file
   // Pre-load feature flags once for the whole batch
   const flags = await loadFlags(db);
 
@@ -257,7 +257,7 @@ export async function runPipeline(
   const scoreFn      = _testOverrides?.scoreItem         ?? scoreItem;
 
   let blockedCount  = 0;
-  let rejectedCount = 0;
+  let rejectedCount = asked - items.length;
   const results: PipelineResult[] = [];
 
   // Gates 1 + 2 first, for the whole batch, so the live stage reads intel only
@@ -433,7 +433,7 @@ export async function runPipeline(
   }
 
   return {
-    inputCount:   items.length,
+    inputCount:   asked,
     blockedCount,
     rejectedCount,
     passedCount:  results.length,
@@ -456,5 +456,39 @@ export async function runPipeline(
       // 0 is "it did, and nothing was promoted".
       opportunitiesSeen: askProjections?.opportunities ? askProjections.opportunities.length : null,
     },
+  };
+}
+
+// Declared below so that no cited line above moves; ESM hoists imports.
+import { choicesForRecommendations, keepRecommendations, type Recommended } from "../lib/recommendationChoices.js";
+import { withChoices } from "./CompassProfileService.js";
+
+/**
+ * What the person chose on the Compass Preferences page. Read on every run and
+ * never from the cached profile: another server may just have saved it.
+ */
+async function withChosen(items: CompassItem[], profile: CompassProfile, db: SupabaseClient | null) {
+  if (!db) return { items, profile };
+  const choices = await choicesForRecommendations(db, profile.userId);
+  const kept = await keepRecommendations(db, profile.userId, items, recommendedItem, { choices });
+  return {
+    profile: withChoices(profile, choices),
+    // The language of a text counts only for somebody who chose languages.
+    items: choices.preferredLanguages.length === 0 ? kept : kept.map((item) => {
+      const written = item["originalLanguage"];
+      return item.languageCode || typeof written !== "string" ? item : { ...item, languageCode: written.split("-")[0] };
+    }),
+  };
+}
+
+/** A candidate as the choices look at it. */
+export function recommendedItem(item: CompassItem): Recommended {
+  const data = (item["data"] ?? {}) as Record<string, unknown>, feedback = (item["feedback"] ?? {}) as Record<string, unknown>;
+  return {
+    kind: item.type, authorId: item.authorId ?? item.targetUserId ?? item["submittedBy"],
+    // The category of a post or a gem without one is only the word for its type.
+    labels: [item["category"] === item.type ? null : item["category"], item.interestTags, item["choiceTags"], feedback["category"]],
+    title: item["title"], text: item.contentBody, visibility: data["visibility"],
+    budgetStyle: (item["budgetStyle"] as Recommended["budgetStyle"]) ?? null,
   };
 }

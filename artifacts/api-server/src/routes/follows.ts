@@ -1022,7 +1022,7 @@ router.get("/users/suggestions", async (req, res) => {
   }
 
   // Extract caller interest fields — gracefully absent when profile is sparse.
-  const callerTravelStyles: string[] = (callerProfileResult.data as any)?.travel_styles ?? [];
+  const choices = await choicesForRecommendations(sc, user.id), callerTravelStyles = travelStylesInUse((callerProfileResult.data as any)?.travel_styles, choices);
   const callerTravelPace: string | null = (callerProfileResult.data as any)?.travel_pace ?? null;
   const callerBudgetStyle: string | null = (callerProfileResult.data as any)?.budget_style ?? null;
   const callerTravelGroupStyle: string[] = (callerProfileResult.data as any)?.travel_group_style ?? [];
@@ -1147,7 +1147,7 @@ router.get("/users/suggestions", async (req, res) => {
       discoveryOptedOutSet.add((row as any).user_id as string);
     }
   }
-  const visiblePoolProfiles = (poolProfiles ?? []).filter(
+  const visiblePoolProfiles = (await keepRecommendations(sc, user.id, (poolProfiles ?? []) as any[], (p) => ({ kind: "user", authorId: p.id }), { choices })).filter(
     (p: any) => !discoveryOptedOutSet.has(p.id as string)
   );
   // Rebuild safeIds to match the filtered pool (preserves original shuffle order).
@@ -2046,7 +2046,7 @@ router.get("/users/by-handle/:handle", async (req, res) => {
 });
 
 export default router;
-import { readVerifiedBadges, identityBadgeField } from "../services/identityVerification/verifiedBadges.js";
+import { readVerifiedBadges, identityBadgeField } from "../services/identityVerification/verifiedBadges.js"; import { travelStylesInUse } from "../lib/compassChoices.js"; import { choicesForRecommendations, keepRecommendations } from "../lib/recommendationChoices.js";
 
 /**
  * census-telegraph T220: the passport's two block slots — caller blocked

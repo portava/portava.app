@@ -54,7 +54,7 @@ export interface FallbackItem {
     | "basic_discovery";
   title:    string;
   authorId: string | undefined;
-  data:     Record<string, unknown>;
+  data:     Record<string, unknown>; /** For the choices of the viewer only; never served. */ asked?: Pick<Recommended, "labels" | "text">;
 }
 
 export interface FallbackSection {
@@ -493,7 +493,7 @@ async function fetchVerifiedEvents(
     // city right now" — precisely what a delayed geotag withholds.
     const { data } = await db
       .from("posts")
-      .select("id, author_id, content, created_at, location_city, post_status")
+      .select("id, author_id, content, created_at, location_city, post_status, category")
       // posts.category (not post_type); location_verified is the verified
       // signal on posts (is_verified does not exist). posts carry no
       // event_starts_at column, so no upcoming filter is possible here.
@@ -516,7 +516,7 @@ async function fetchVerifiedEvents(
         category: "verified_event",
         title:    String(r.content ?? "Verified Event").slice(0, 100),
         authorId: r.author_id as string,
-        data:     { city, createdAt: r.created_at },
+        data:     { city, createdAt: r.created_at }, asked: { labels: [], text: r.content },
       }));
   } catch { return []; }
 }
@@ -530,7 +530,7 @@ async function fetchCityGuide(
   try {
     const { data } = await db
       .from("discovery_places")
-      .select("id, submitted_by, name, place_type, blurb")
+      .select("id, submitted_by, name, place_type, category, blurb")
       .eq("city", city)
       .eq("status", "verified")
       .limit(5);
@@ -542,7 +542,7 @@ async function fetchCityGuide(
         category: "city_guide",
         title:    (r.name as string) ?? "City Guide",
         authorId: r.submitted_by as string,
-        data:     { placeType: r.place_type, blurb: r.blurb, city },
+        data:     { placeType: r.place_type, blurb: r.blurb, city }, asked: { labels: [r.category, r.place_type] },
       }));
   } catch { return []; }
 }
@@ -568,7 +568,7 @@ async function fetchPopularPosts(
     // publish_eligible_at, which that clause would have wrongly excluded.
     const { data } = await db
       .from("posts")
-      .select("id, author_id, content, like_count, comment_count, post_status, publish_eligible_at")
+      .select("id, author_id, content, like_count, comment_count, post_status, publish_eligible_at, category")
       .eq("visibility", "public")
       .eq("status", "active")
       .eq("post_status", "published")
@@ -594,7 +594,7 @@ async function fetchPopularPosts(
           // against `delayed_post`, which no row can hold, so the downstream
           // delayed-post gate in CompassSafetyFilter never saw a true value.
           isDelayedPost: !isPostPublished(r),
-        },
+        }, asked: { labels: [r.category], text: r.content },
       }));
   } catch { return []; }
 }
@@ -719,7 +719,7 @@ export async function buildFallbackFeed(
 
   // Apply safety filter + privacy guard to all dynamic content
   const filtered = applySafetyAndPrivacy(
-    [...activeTrips.items, ...savedTrips.items, ...bookings, ...threads.items, ...events, ...cityGuide, ...posts, ...passport, ...discovery],
+    await withoutUnchosen(db, userId, [...activeTrips.items, ...savedTrips.items, ...bookings, ...threads.items, ...events, ...cityGuide, ...posts, ...passport, ...discovery]),
     safeProf,
     db,
     flags,
@@ -805,4 +805,16 @@ export function safetyOnlyFallback(
     sections: [{ name: "safety_tools", items: tools, total: tools.length }],
     nextCursor: null, fallback: true, fallbackReason: `${reason}+${failure}`, safeItems: [],
   };
+}
+
+// Declared below so that no cited line above moves; ESM hoists imports.
+import { keepRecommendations, type Recommended } from "../lib/recommendationChoices.js";
+
+/** What is suggested is asked of the person's choices. Trips, bookings, threads and stamps are their own. */
+async function withoutUnchosen(db: SupabaseClient, userId: string, items: FallbackItem[]): Promise<FallbackItem[]> {
+  const own = ["active_trip", "saved_trip", "booking", "telegraph", "passport_summary"];
+  const kept = await keepRecommendations(db, userId, items, (item) => ({
+    kind: item.category === "basic_discovery" ? "user" : item.type, authorId: item.authorId, title: item.title, theirs: own.includes(item.category), ...item.asked,
+  }));
+  return kept.map(({ asked: _asked, ...item }) => item);
 }

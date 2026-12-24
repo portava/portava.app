@@ -541,7 +541,7 @@ router.get("/hidden-gems", async (req, res) => {
       availableMinutes: opts.minLayoverMinutes,
       limit: opts.limit,
     });
-    const rawGems = ranked.map((r) => r.gem);
+    const rawGems = await keepRecommendations(sc, callerId, ranked.map((r) => r.gem as any), recommendedGem);
     const gatedGems = await gemsUnderLayoverMode(sc, callerId, layoverWindow, await applyGemPrivacyBatch(rawGems, sc, viewer, callerTripId), "GET /hidden-gems"); if (!gatedGems.ok) { sendError(res, "degraded_unavailable", gatedGems.message); return; } const safe = gatedGems.gems;  // §56 (A14): in Layover mode, only the certified action universe
     const gemIds3 = (safe as any[]).map((g: any) => g.id as string);
     const [agg3, projections3] = await Promise.all([
@@ -728,12 +728,12 @@ router.get("/hidden-gems/nearby", async (req, res) => {
   }
 
   try {
-    const reader = await listReader(res, sc, user.id); if (!reader) return; const { blocked, viewer } = reader; const ranked = await findNearbyGems(sc, parsed.data.lat, parsed.data.lng, parsed.data.radiusKm, { viewer, blockedIds: blocked, // read before ranking: a blocked person's gem is neither ranked, served nor logged
+    const reader = await listReader(res, sc, user.id); if (!reader) return; const { blocked, viewer } = reader; const near = await findNearbyGems(sc, parsed.data.lat, parsed.data.lng, parsed.data.radiusKm, { viewer, blockedIds: blocked, // read before ranking: a blocked person's gem is neither ranked, served nor logged
       category: parsed.data.category,
       limit: parsed.data.limit,
     });
 
-    const projections = await batchDeriveGemProjections(sc, ranked.map((r) => r.gem));
+    const ranked = await keepRecommendations(sc, user.id, near, (r) => recommendedGem(r.gem as any)); const projections = await batchDeriveGemProjections(sc, ranked.map((r) => r.gem));
     const projected = await Promise.all(
       ranked.map(async ({ gem }) => {
         const safe = await applyGemPrivacy(gem, sc, viewer);
@@ -1870,3 +1870,6 @@ async function needsItemBeside(sc: any, tripId: string, userId: string, gem: any
   if (error) throw error;
   return (data ?? []).length > 0;
 }
+
+// Declared below so that no cited line above moves; ESM hoists imports.
+import { keepRecommendations, recommendedGem } from "../lib/recommendationChoices.js";

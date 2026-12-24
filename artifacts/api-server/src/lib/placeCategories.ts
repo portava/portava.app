@@ -176,3 +176,9 @@ export function toCanonicalCategory(
 export function isValidDiscoveryTab(value: string): boolean {
   return ['for_you', ...CANONICAL_CATEGORIES].includes(value as any);
 }
+
+/** The tab of a category that is in the table above; null for anything else. Nothing is guessed. */
+export function listedCanonicalCategory(raw: string): CanonicalCategory | null {
+  const key = raw.toLowerCase().trim().replace(/_/g, ' ');
+  return Object.hasOwn(RAW_TO_CANONICAL, key) ? RAW_TO_CANONICAL[key]! : null;
+}
