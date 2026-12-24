@@ -8,7 +8,7 @@ type Row = Record<string, any>;
 export interface ChoicesDb { from: (table: string) => any; tables: Record<string, Row[]>; unreadable: Set<string>; beforeUpdate: ((table: string) => void) | null }
 
 /** The value that a filter names, as the type the column holds. */
-function sameValue(held: unknown, wanted: unknown): boolean {
+export function sameValue(held: unknown, wanted: unknown): boolean {
   if (Array.isArray(held) && typeof wanted === "string") {
     const inner = wanted.slice(1, -1);
     const parts = inner === "" ? [] : [...inner.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!.replace(/\\(.)/g, "$1"));

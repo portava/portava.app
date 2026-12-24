@@ -812,7 +812,7 @@ describe("CompassNotificationEngine", () => {
   it("evaluateNotification: recommendation (level 8) suppressed for muted category", async () => {
     const tableData: Record<string, Record<string, unknown>[]> = {
       compass_user_preferences: [
-        { user_id: "u6", muted_topics: [], exclude_budget_styles: ["nightlife"], compass_enabled: true },
+        { user_id: "u6", muted_topics: [], category_weights: { nightlife: -1 }, compass_enabled: true },
       ],
       compass_notification_decisions: [],
       feature_flags: [],
@@ -829,7 +829,7 @@ describe("CompassNotificationEngine", () => {
     // is not in the user's muted list — only "nightlife" is muted.
     const tableData: Record<string, Record<string, unknown>[]> = {
       compass_user_preferences: [
-        { user_id: "u7", muted_topics: [], exclude_budget_styles: ["nightlife"], compass_enabled: true },
+        { user_id: "u7", muted_topics: [], category_weights: { nightlife: -1 }, compass_enabled: true },
       ],
       compass_notification_decisions: [],
       feature_flags: [],
@@ -845,7 +845,7 @@ describe("CompassNotificationEngine", () => {
     // A user who has muted "nightlife" should not receive a nightlife booking push.
     const tableData: Record<string, Record<string, unknown>[]> = {
       compass_user_preferences: [
-        { user_id: "u7b", muted_topics: [], exclude_budget_styles: ["nightlife"], compass_enabled: true },
+        { user_id: "u7b", muted_topics: [], category_weights: { nightlife: -1 }, compass_enabled: true },
       ],
       compass_notification_decisions: [],
       feature_flags: [],
@@ -859,7 +859,7 @@ describe("CompassNotificationEngine", () => {
   it("evaluateNotification: nightlife suppressed for no_clubs user", async () => {
     const tableData: Record<string, Record<string, unknown>[]> = {
       compass_user_preferences: [
-        { user_id: "u8", muted_topics: [], exclude_budget_styles: ["no_clubs"], compass_enabled: true },
+        { user_id: "u8", muted_topics: [], exclude_budget_styles: ["clubs"], compass_enabled: true },
       ],
       compass_notification_decisions: [],
       feature_flags: [],

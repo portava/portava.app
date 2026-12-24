@@ -37,7 +37,7 @@ import { NotificationRouter } from "./NotificationRouter.js";
 import { NotificationPreferenceService } from "./NotificationPreferenceService.js";
 import { isDigestible } from "../../domain/telegraph/policies/attentionLadder.js";
 import { readAcceptedTripIds } from "../../lib/http.js";
-import { readBlockExclusions, isExcluded } from "../../lib/exclusionSet.js"; import { noticeTripId } from "./noticeAudience.js";
+import { readBlockExclusions, isExcluded } from "../../lib/exclusionSet.js"; import { noticeTripId } from "./noticeAudience.js"; import { isNewCompassNotice, noticeKindOf, noticeSwitch } from "../../lib/compassNoticeSwitches.js";
 
 interface DigestSource {
   title: string;
@@ -246,8 +246,8 @@ export class NotificationDigestService {
       readAcceptedTripIds(this.db, tripIds, userId, { liveAudience: true }),
     ]);
     if (!blocked.ok || trips.unread.size) return null;
-    const now = Date.now();
-    return rows.filter(row =>
+    const now = Date.now(), off = new Set<unknown>(); for (const type of new Set(rows.map(row => row.event_type))) if (noticeKindOf(type)) { const allowed = isNewCompassNotice(type) ? "off" : await noticeSwitch(this.db, userId, type); if (allowed === "unreadable") return null; if (allowed === "off") off.add(type); } // a kind that was switched off since is not told again; the daily Compass suggestions are told once and never summed up
+    return rows.filter(row => !off.has(row.event_type) &&
       (!row.actor_id || !isExcluded(blocked, row.actor_id))
       && [noticeTripId(row.source_type, row.source_id)].every(trip => trip === undefined || (trip !== null && trips.accepted.has(trip)))
       && (row.expires_at == null || Date.parse(row.expires_at) > now)
