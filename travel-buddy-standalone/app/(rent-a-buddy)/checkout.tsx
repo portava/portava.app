@@ -1,4 +1,4 @@
-import {ProductTerms} from "../../src/components/rentabuddy/ProductTerms";
+import {ProductTerms} from "../../src/components/rentabuddy/ProductTerms"; import { BuddyPageHeader } from '../../src/components/rentabuddy/BuddyPageHeader';
 import { appointmentCivilTime } from '../../src/lib/rentBuddyAppointmentTime';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
@@ -8,7 +8,7 @@ import {
 import { makeIdempotencyKey } from '../../src/services/intelCapture';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
-  ArrowLeft, Shield, CheckCircle, Info, ChevronDown, ChevronUp,
+  Shield, CheckCircle, Info, ChevronDown, ChevronUp,
   AlertTriangle, MapPin, CalendarCheck, Calendar, Clock, ChevronRight,
 } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow, layout, avatar } from '../../src/theme/tokens';
@@ -414,17 +414,17 @@ export default function RentABuddyCheckout() {
     await submitBooking(false);
   };
 
-  if (loading) return <TravelLoadingState label="Loading…" />;
-  if (error || !buddy) return <TravelErrorState title="Couldn't load" sub={error ?? undefined} onRetry={() => load(selectedPackage?.id)} />;
+  if (loading || error || !buddy) return (
+    <View style={styles.page}>
+      <BuddyPageHeader title="Book a Buddy" />
+      {loading ? <TravelLoadingState label="Loading…" />
+        : <View style={{ paddingTop: space.lg }}><TravelErrorState title="Couldn't load" sub={error ?? undefined} onRetry={() => load(selectedPackage?.id)} /></View>}
+    </View>
+  );
 
   return (
     <KeyboardSafeScrollView style={styles.page}>
-      <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-        <Pressable style={styles.backBtn} onPress={() => router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/' as any)}>
-          <ArrowLeft size={20} color={color.ink} />
-        </Pressable>
-        <Text style={styles.headerTitle}>Book a Buddy</Text>
-      </View>
+      <BuddyPageHeader title="Book a Buddy" />
 
       <ScrollView contentContainerStyle={{ paddingBottom: barInset }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {/* Feature-closed banner — persistent, above the form. */}
@@ -831,12 +831,6 @@ export default function RentABuddyCheckout() {
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: color.paper },
-  header: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
-    paddingHorizontal: space.lg, paddingBottom: space.md,
-    backgroundColor: color.paper, borderBottomWidth: 1, borderBottomColor: color.haze,
-  },
-  backBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
   headerTitle: { ...t.heading, color: color.ink },
   unavailableBanner: {
     flexDirection: 'row', alignItems: 'flex-start', gap: space.sm,

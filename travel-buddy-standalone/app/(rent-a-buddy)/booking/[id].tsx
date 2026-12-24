@@ -1,4 +1,4 @@
-import {ProductTerms} from '../../../src/components/rentabuddy/ProductTerms';
+import {ProductTerms} from '../../../src/components/rentabuddy/ProductTerms'
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, ScrollView, Pressable, StyleSheet, Alert, Modal,
@@ -6,7 +6,7 @@ import {
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
-  ArrowLeft, MessageCircle, Clock, MapPin, Shield,
+  MessageCircle, Clock, MapPin, Shield,
   CheckCircle, AlertTriangle, Star, Flag, ChevronDown, ChevronUp,
   X, Users, Calendar, Plus, Route, Info,
 } from 'lucide-react-native';
@@ -29,7 +29,7 @@ import { buddyCancelledPaymentText, buddyPaymentSettled } from '../../../src/lib
 import { GlobalCalendarPicker } from '../../../src/components/selectors/GlobalCalendarPicker';
 import { GlobalTimePicker } from '../../../src/components/selectors/GlobalTimePicker';
 import { formatDisplayDate, fromISODate, fromHHmm, formatDisplayTime, toISODate } from '../../../src/lib/dateTime/formatters';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BuddyPageHeader } from '../../../src/components/rentabuddy/BuddyPageHeader';
 import { usePlainBottomInset } from '../../../src/hooks/useBottomInset';
 import { useOneAtATime } from '../../../src/hooks/useOneAtATime';
 import { OfflineMeetingCard } from '../../../src/components/rentBuddy/OfflineMeetingCard';
@@ -406,8 +406,8 @@ export default function BookingDetail() {
 function cancellable(booking: BuddyBooking): boolean {
   return ['pending', 'requested', 'confirmed', 'scheduled'].includes(booking.status); // the server's CANCELLABLE_STATUSES (a rebook is pending)
 }
+
 function BookingForViewer() {
-  const insets = useSafeAreaInsets();
   const plainInset = usePlainBottomInset();
   const { id, fromCheckout, intent } = useLocalSearchParams<{ id: string; fromCheckout?: string; intent?: string }>();
   const [planManagedBooking, setPlanManagedBooking] = useState<string|null>(null);
@@ -558,12 +558,17 @@ function BookingForViewer() {
     }
   };
 
-  if (loading) return <TravelLoadingState label="Loading booking…" />;
-  if (loadGate) return <RabGateRefusalState refusal={loadGate} onRetry={load} />;
-  if (error || !booking) return <View style={{flex:1}}>
-    {offline && <OfflineMeetingCard bookingId={id}/>}
-    <TravelErrorState title="Couldn't load booking" sub={error ?? undefined} onRetry={()=>void load()} />
-  </View>;
+  if (loading || loadGate || error || !booking) return (
+    <View style={styles.page}>
+      <BuddyPageHeader title="Booking" />
+      {loading ? <TravelLoadingState label="Loading booking…" />
+        : loadGate ? <RabGateRefusalState refusal={loadGate} onRetry={load} />
+        : <View style={{ paddingTop: space.lg }}>
+          {offline && <OfflineMeetingCard bookingId={id}/>}
+          <TravelErrorState title="Couldn't load booking" sub={error ?? undefined} onRetry={()=>void load()} />
+        </View>}
+    </View>
+  );
 
   const party = bookingParty(booking, userId), payer = booking.viewerIsTraveler ?? party === 'traveler';
   const isActive = booking.status === 'in_progress';
@@ -576,14 +581,7 @@ function BookingForViewer() {
 
   return (
     <View style={styles.page}>
-      {/* Header */}
-      <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-        <Pressable style={styles.backBtn} onPress={() => router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/' as any)}>
-          <ArrowLeft size={20} color={color.ink} />
-        </Pressable>
-        <Text style={styles.headerTitle}>Booking</Text>
-        <StatusBadge status={booking.status} />
-      </View>
+      <BuddyPageHeader title="Booking"><StatusBadge status={booking.status} /></BuddyPageHeader>
 
       {confirmBannerVisible && (
         <View style={styles.confirmBanner}>
@@ -954,13 +952,6 @@ function BookingForViewer() {
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: color.paper },
-  header: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
-    paddingHorizontal: space.lg, paddingBottom: space.md,
-    backgroundColor: color.paper, borderBottomWidth: 1, borderBottomColor: color.haze,
-  },
-  backBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
-  headerTitle: { ...t.heading, color: color.ink, flex: 1 },
   infoGrid: {
     flexDirection: 'row', backgroundColor: color.paperRaised,
     borderBottomWidth: 1, borderBottomColor: color.haze,

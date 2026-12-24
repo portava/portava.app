@@ -533,25 +533,25 @@ export default function MeetupScreen() {
     ]);
   }
 
-  if (loading) {
-    return (
-      <View style={{ flex: 1, backgroundColor: color.paper, alignItems: 'center', justifyContent: 'center' }}>
-        <ActivityIndicator color={color.signal} />
-      </View>
-    );
-  }
-
-  if (error || !meetup) {
+  if (loading || error || !meetup) {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper }}>
         <View style={[s.header, { paddingTop: insets.top + space.sm }]}>
           <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8}><ArrowLeft size={20} color={color.ink} /></Pressable>
           <Text style={s.headerTitle}>Meetup</Text>
         </View>
-        <View style={s.center}>
-          <Text style={s.errText}>{error ?? 'Meetup not found'}</Text>
-          <Pressable style={s.retryBtn} onPress={load}><Text style={s.retryText}>Retry</Text></Pressable>
-        </View>
+        {loading ? (
+          <View style={s.center}>
+            <ActivityIndicator color={color.signal} />
+          </View>
+        ) : (
+          <View style={s.center}>
+            <Text style={s.errText}>{error ?? 'Meetup not found'}</Text>
+            <Pressable style={s.retryBtn} onPress={load}>
+              <Text style={s.retryText}>Retry</Text>
+            </Pressable>
+          </View>
+        )}
       </View>
     );
   }

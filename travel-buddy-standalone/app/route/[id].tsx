@@ -329,6 +329,7 @@ function ActiveRoute() {
   if (loading) {
     return (
       <View style={styles.centered}>
+        <Stack.Screen options={{ title: 'Route', headerShown: true }} />
         <ActivityIndicator size="large" color={color.deep} />
         <Text style={styles.loadingText}>Loading route…</Text>
       </View>
@@ -338,6 +339,7 @@ function ActiveRoute() {
   if (!fullPlan) {
     return (
       <View style={styles.centered}>
+        <Stack.Screen options={{ title: 'Route', headerShown: true }} />
         <Text style={styles.errorText}>{error ?? 'Route not found'}</Text>
         <Pressable onPress={() => router.back()} style={styles.backBtn}>
           <Text style={styles.backBtnText}>Go back</Text>
@@ -351,7 +353,7 @@ function ActiveRoute() {
 
   return (
     <>
-      <Stack.Screen options={{ title: plan.title, headerBackTitle: 'Back' }} />
+      <Stack.Screen options={{ title: plan.title, headerShown: true }} />
 
       <View style={styles.root}>
         <ScrollView contentContainerStyle={[styles.content, { paddingBottom: barInset }]} showsVerticalScrollIndicator={false} onScroll={navBarScrollHandler} scrollEventThrottle={16}>

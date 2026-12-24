@@ -472,6 +472,7 @@ export default function ApplyToBeBuddy() {
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: color.paper }}>
         <ActivityIndicator size="large" color={color.signal} />
         <Text style={{ marginTop: space.md, color: color.mute, fontSize: 14 }}>Checking your profile…</Text>
+        <TravelButton label="Back" variant="ghost" onPress={() => router.back()} />
       </View>
     );
   }

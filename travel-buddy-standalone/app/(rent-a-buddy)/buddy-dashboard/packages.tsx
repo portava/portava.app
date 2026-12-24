@@ -320,9 +320,6 @@ export default function BuddyPackages() {
     ]);
   }
 
-  if (loading) return <TravelLoadingState label="Loading packages…" />;
-  if (error) return <TravelErrorState title="Couldn't load packages" sub={error} onRetry={load} />;
-
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
@@ -330,11 +327,14 @@ export default function BuddyPackages() {
           <ArrowLeft size={20} color={color.onInk} />
         </Pressable>
         <Text style={s.headerTitle}>Packages</Text>
-        <Pressable style={s.addBtn} onPress={() => setEditing({ pkg: null, form: emptyForm() })}>
+        {!loading && !error && <Pressable style={s.addBtn} onPress={() => setEditing({ pkg: null, form: emptyForm() })}>
           <Plus size={18} color={color.onInk} />
-        </Pressable>
+        </Pressable>}
       </View>
 
+      {loading ? <TravelLoadingState label="Loading packages…" />
+        : error ? <View style={{ paddingTop: space.lg }}><TravelErrorState title="Couldn't load packages" sub={error} onRetry={load} /></View>
+        :
       <FlatList
         data={packages}
         keyExtractor={(item) => item.id}
@@ -368,7 +368,7 @@ export default function BuddyPackages() {
             onAction={() => setEditing({ pkg: null, form: emptyForm() })}
           />
         }
-      />
+      />}
 
       {editing && (
         <EditSheet pkg={editing.form} busy={busy} onClose={() => setEditing(null)} onSave={(form) => { void handleSave(form); }} />

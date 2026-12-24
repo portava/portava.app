@@ -661,7 +661,7 @@ export default function LayoverDashboardScreen() {
       <View style={styles.centerFill}>
         <Stack.Screen options={{ headerShown: false }} />
         <ActivityIndicator size="large" color={color.signal} />
-        <Text style={styles.centerText}>Loading your layover…</Text>{id ? <LayoverCrewLocationCard sessionId={id} timezone={null} only="known" /> : null}{/* a share of mine that may run keeps its Stop: while the page loads, */}
+        <Text style={styles.centerText}>Loading your layover…</Text>{id ? <LayoverCrewLocationCard sessionId={id} timezone={null} only="known" /> : null}{/* a share of mine that may run keeps its Stop: while the page loads, */}<Pressable style={styles.backLink} onPress={() => router.back()}><Text style={styles.backLinkText}>Go back</Text></Pressable>
       </View>
     );
   }

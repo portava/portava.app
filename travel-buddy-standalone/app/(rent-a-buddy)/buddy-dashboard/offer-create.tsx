@@ -113,7 +113,6 @@ export default function OfferCreate() {
     }
   }, [request,effort,route,requestId, proposedPriceUsd, depositAmountUsd, meetupLocation, message, includedServices, paymentMode, expiresInHours, look, clear]);
 
-  if (loading) return <TravelLoadingState label="Loading request…" />;
   // Without the request there is nothing to price, so the form is not offered.
   if (!request) return (
     <View style={[s.root, { paddingTop: insets.top }]}>
@@ -123,7 +122,8 @@ export default function OfferCreate() {
         </Pressable>
         <Text style={s.title}>Create Offer</Text>
       </View>
-      <TravelErrorState title="Request unavailable" sub="It may have been filled, cancelled or expired. If you're offline, try again." onRetry={() => { setLoading(true); setAttempt((n) => n + 1); }} />
+      {loading ? <TravelLoadingState label="Loading request…" />
+        : <TravelErrorState title="Request unavailable" sub="It may have been filled, cancelled or expired. If you're offline, try again." onRetry={() => { setLoading(true); setAttempt((n) => n + 1); }} />}
     </View>
   );
 

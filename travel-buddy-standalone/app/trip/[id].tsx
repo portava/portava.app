@@ -343,9 +343,15 @@ function TripDetailScreen() {
     });
   }
   const endSafeReturn = (timerId: string) => { safeReturn.update(null, timerId); checkForNewStamps(2000); }; const withSafeReturn = (page: React.ReactElement, cardOnPage = false) => <SafeReturnFrame session={activeSafeReturnSession} cardOnPage={cardOnPage} asking={safeReturn.asking} onAskingClosed={safeReturn.dismiss} onUpdated={safeReturn.update} onEnded={endSafeReturn}>{page}</SafeReturnFrame>; // every answer below for somebody signed in goes through it: a missed check-in must not depend on the trip
-  if (!configured) {
-    return <View style={{ flex: 1, backgroundColor: color.paper, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={color.signal} /></View>;
-  }
+  const backRow = (
+    <View style={{ paddingTop: insets.top + space.sm, paddingHorizontal: space.md, paddingBottom: space.sm }}>
+      <Pressable onPress={returnFromTrip} accessibilityRole="button" accessibilityLabel="Back" hitSlop={8} style={{ padding: 4 }}>
+        <ChevronLeft size={22} color={color.ink} />
+      </Pressable>
+    </View>
+  );
+  const reading = <View style={{ flex: 1, backgroundColor: color.paper }}>{backRow}<ActivityIndicator style={{ flex: 1 }} color={color.signal} /></View>;
+  if (!configured) return reading;
 
   if (!isAuthed) {
     return (
@@ -364,9 +370,7 @@ function TripDetailScreen() {
     );
   }
 
-  if (loading || (live && !!id && !realTrip && !tripError && previewRead === 'reading')) {
-    return withSafeReturn(<View style={{ flex: 1, backgroundColor: color.paper, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={color.signal} /></View>);
-  }
+  if (loading || (live && !!id && !realTrip && !tripError && previewRead === 'reading')) return withSafeReturn(reading);
 
   // Network/API failure is NOT "trip not found" — show an honest error with
   // retry instead of the misleading not-found copy (beta-audit fix).
@@ -392,11 +396,7 @@ function TripDetailScreen() {
   if (!realTrip && privateTrip) {
     return withSafeReturn(
       <View style={{ flex: 1, backgroundColor: color.paper }}>
-        <View style={{ paddingTop: insets.top + space.sm, paddingHorizontal: space.md, paddingBottom: space.sm }}>
-          <Pressable onPress={returnFromTrip} accessibilityRole="button" accessibilityLabel="Back" hitSlop={8} style={{ padding: 4 }}>
-            <ChevronLeft size={22} color={color.ink} />
-          </Pressable>
-        </View>
+        {backRow}
         <ScrollView keyboardShouldPersistTaps="handled">
           <PrivateTripCard trip={privateTrip} />{ownShare}
         </ScrollView>

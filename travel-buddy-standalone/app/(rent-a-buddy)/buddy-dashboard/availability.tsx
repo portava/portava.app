@@ -165,8 +165,6 @@ export default function BuddyAvailabilityScreen() {
     }
   }
 
-  if (loading) return <TravelLoadingState label="Loading availability…" />;
-
   const header = (
     <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
       <Pressable onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
@@ -175,11 +173,12 @@ export default function BuddyAvailabilityScreen() {
       <Text style={s.headerTitle}>Availability</Text>
     </View>
   );
-  if (error) {
+  if (loading || error) {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper }}>
         {header}
-        <TravelErrorState title="Couldn't load your availability" sub={error} onRetry={() => { void load(); }} />
+        {loading ? <TravelLoadingState label="Loading availability…" />
+          : <TravelErrorState title="Couldn't load your availability" sub={error ?? undefined} onRetry={() => { void load(); }} />}
       </View>
     );
   }

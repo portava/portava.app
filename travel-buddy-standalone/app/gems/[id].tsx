@@ -351,7 +351,7 @@ function GemDetailForViewer() {
   if (loading) {
     return (
       <DarkPage style={styles.root} edges={['top']}>
-        <View style={styles.loadingContainer}>
+        <View style={styles.detailHeader}><TouchableOpacity accessibilityRole="button" accessibilityLabel="Go Back" onPress={() => returnToPreviousScreen('/(tabs)/discovery')} style={styles.backBtn}><Ionicons name="arrow-back" size={22} color="#E8F0FE" /></TouchableOpacity></View><View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color="#4C8BF5" />
         </View>
       </DarkPage>

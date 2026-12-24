@@ -25,7 +25,7 @@ import {
   useWindowDimensions, Share, Alert, Linking,
 } from 'react-native';
 import { useLocalSearchParams, useFocusEffect } from 'expo-router';
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { RouteBackButton } from '../../src/components/ui/RouteBackButton.tsx';
 import { AlertTriangle } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MapPin, X as XIcon } from 'lucide-react-native';
@@ -618,7 +618,7 @@ const p = StyleSheet.create({
 
 function PermissionPrompt({ onBrowse }: { onBrowse: () => void }) {
   const { refreshLocation, isLoading } = useLocationContext();
-  const focused = useIsFocused();
+  const focused = useIsFocused(), insets = useSafeAreaInsets();
   const pending = useRef<{ left: boolean; timer: ReturnType<typeof setTimeout> } | null>(null);
   const generation = useRef(0);
   const [opening, setOpening] = useState(false);
@@ -669,7 +669,7 @@ function PermissionPrompt({ onBrowse }: { onBrowse: () => void }) {
   }
 
   return (
-    <View style={pp.root}>
+    <View style={pp.root}><View style={{ position: 'absolute', top: insets.top, left: space.lg }}><RouteBackButton fallback="/(tabs)/discovery" /></View>
       <View style={pp.iconCircle}>
         <MapPin size={28} color={color.signal} />
       </View>

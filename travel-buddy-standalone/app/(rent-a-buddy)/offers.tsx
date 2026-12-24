@@ -205,9 +205,6 @@ function RequestOffers({ requestId }: { requestId?: string }) {
     void load(true); // also after a failure: the answer may have been recorded and only its reply lost
   }, [load]);
 
-  if (loading) return <TravelLoadingState label="Loading offers…" />;
-  if (error) return <TravelErrorState title="Failed to load offers" sub={error} onRetry={() => load()} />;
-
   const requestOpen = request?.status === 'open' && !deadlinePassed(request.expiresAt, now);
   const shown = offers.map((o) => (o.status === 'pending' && deadlinePassed(o.expiresAt, now) ? { ...o, status: 'expired' as const } : o));
   const pendingCount = requestOpen ? shown.filter((o) => o.status === 'pending').length : 0;
@@ -224,12 +221,15 @@ function RequestOffers({ requestId }: { requestId?: string }) {
             <Text style={s.sub}>{request.city} · {request.category} · {request.durationMinutes / 60}h</Text>
           )}
         </View>
-        {pendingCount > 0 && (
+        {pendingCount > 0 && !error && (
           <View style={s.badge}>
             <Text style={s.badgeText}>{pendingCount} pending</Text>
           </View>
         )}
       </View>
+      {loading ? <TravelLoadingState label="Loading offers…" />
+        : error ? <View style={{ paddingTop: space.lg }}><TravelErrorState title="Failed to load offers" sub={error} onRetry={() => load()} /></View>
+        : <>
       <StaleNote show={stale} onRetry={() => { void load(true); }} />
       <ScrollView
         contentContainerStyle={[s.content, { paddingBottom: insets.bottom + space.xxxl }]}
@@ -255,7 +255,7 @@ function RequestOffers({ requestId }: { requestId?: string }) {
             accepting={acceptingId === offer.id}
           />
         ))}
-      </ScrollView>
+      </ScrollView></>}
     </View>
   );
 }

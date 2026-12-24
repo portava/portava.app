@@ -91,9 +91,6 @@ export default function AvailabilityCalendar() {
     setSettings((prev) => ({ ...prev, [key]: val }));
   }, []);
 
-  if (loading) return <TravelLoadingState label="Loading availability…" />;
-  if (error) return <TravelErrorState title="Failed to load" sub={error} onRetry={() => { void load(); }} />;
-
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
       <View style={s.header}>
@@ -101,11 +98,14 @@ export default function AvailabilityCalendar() {
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
         <Text style={s.title}>Availability</Text>
-        <Pressable style={s.saveBtn} onPress={save} disabled={saving}>
+        {!loading && !error && <Pressable style={s.saveBtn} onPress={save} disabled={saving}>
           <Save size={18} color={color.deep} />
-        </Pressable>
+        </Pressable>}
       </View>
 
+      {loading ? <TravelLoadingState label="Loading availability…" />
+        : error ? <View style={{ paddingTop: space.lg }}><TravelErrorState title="Failed to load" sub={error} onRetry={() => { void load(); }} /></View>
+        :
       <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={[s.content, { paddingBottom: insets.bottom + space.xxxl }]} showsVerticalScrollIndicator={false}>
         <View style={s.card}>
           <View style={s.availableNowRow}>
@@ -220,7 +220,7 @@ export default function AvailabilityCalendar() {
           <Save size={16} color="#fff" />
           <Text style={s.saveBottomBtnLabel}>{saving ? 'Saving…' : 'Save Settings'}</Text>
         </Pressable>
-      </ScrollView>
+      </ScrollView>}
     </View>
   );
 }

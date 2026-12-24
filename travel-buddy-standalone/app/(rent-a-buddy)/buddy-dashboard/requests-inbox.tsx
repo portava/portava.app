@@ -110,9 +110,6 @@ function OpenRequests() {
     return () => { reads.current++; };
   }, [load]));
 
-  if (loading) return <TravelLoadingState label="Loading requests…" />;
-  if (error) return <TravelErrorState title="Failed to load" sub={error} onRetry={() => load()} />;
-
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
       <View style={s.header}>
@@ -121,9 +118,12 @@ function OpenRequests() {
         </Pressable>
         <View>
           <Text style={s.title}>Traveler Requests</Text>
-          <Text style={s.sub}>{open.length} open in your city</Text>
+          <Text style={s.sub}>{loading || error ? ' ' : `${open.length} open in your city`}</Text>
         </View>
       </View>
+      {loading ? <TravelLoadingState label="Loading requests…" />
+        : error ? <View style={{ paddingTop: space.lg }}><TravelErrorState title="Failed to load" sub={error} onRetry={() => load()} /></View>
+        : <>
       <StaleNote show={stale} onRetry={() => { void load(true); }} />
 
       <FlatList
@@ -143,7 +143,7 @@ function OpenRequests() {
             sub="When travelers post requests in your city and category, they'll appear here."
           />
         }
-      />
+      /></>}
     </View>
   );
 }

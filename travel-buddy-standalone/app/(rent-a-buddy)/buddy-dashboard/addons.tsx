@@ -251,9 +251,6 @@ export default function BuddyAddons() {
     ]);
   }
 
-  if (loading) return <TravelLoadingState label="Loading add-ons…" />;
-  if (error) return <TravelErrorState title="Couldn't load add-ons" sub={error} onRetry={load} />;
-
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
@@ -261,11 +258,14 @@ export default function BuddyAddons() {
           <ArrowLeft size={20} color={color.onInk} />
         </Pressable>
         <Text style={s.headerTitle}>Add-ons</Text>
-        <Pressable style={s.addBtn} onPress={() => setEditing({ addon: null, form: emptyForm() })}>
+        {!loading && !error && <Pressable style={s.addBtn} onPress={() => setEditing({ addon: null, form: emptyForm() })}>
           <Plus size={18} color={color.onInk} />
-        </Pressable>
+        </Pressable>}
       </View>
 
+      {loading ? <TravelLoadingState label="Loading add-ons…" />
+        : error ? <View style={{ paddingTop: space.lg }}><TravelErrorState title="Couldn't load add-ons" sub={error} onRetry={load} /></View>
+        :
       <FlatList
         data={addons}
         keyExtractor={(item) => item.id}
@@ -295,7 +295,7 @@ export default function BuddyAddons() {
             onAction={() => setEditing({ addon: null, form: emptyForm() })}
           />
         }
-      />
+      />}
 
       {editing && (
         <EditSheet form={editing.form} busy={busy} onClose={() => setEditing(null)} onSave={(form) => { void handleSave(form); }} />

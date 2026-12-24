@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react'; import { BuddyPageHeader } from '../../../src/components/rentabuddy/BuddyPageHeader';
 import {
   View, Text, Pressable, StyleSheet, Alert,
 } from 'react-native';
@@ -193,13 +193,12 @@ export default function BuddyProfileScreen() {
     setSavingToggle(false);
   };
 
-  if (loading) return <TravelLoadingState label="Loading Buddy profile…" />;
-  if (error || !data?.buddy) return (
-    <TravelErrorState
-      title="Couldn't load profile"
-      sub={error ?? 'Profile not found'}
-      onRetry={load}
-    />
+  if (loading || error || !data?.buddy) return (
+    <View style={styles.page}>
+      <BuddyPageHeader title="Buddy profile" />
+      {loading ? <TravelLoadingState label="Loading Buddy profile…" />
+        : <View style={{ paddingTop: space.lg }}><TravelErrorState title="Couldn't load profile" sub={error ?? 'Profile not found'} onRetry={load} /></View>}
+    </View>
   );
 
   const buddy = data.buddy;

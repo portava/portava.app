@@ -169,10 +169,8 @@ export default function BuddyDashboard() {
     setRefreshing(false);
   }, [load]);
 
-  if (loading) return <TravelLoadingState label="Loading your dashboard…" />;
-  if (error) return <TravelErrorState title="Couldn't load dashboard" sub={error} onRetry={() => load()} />;
-
-  const status = summary?.profile?.status ?? 'pending';
+  const unknown = loading || !summary; // then the page shows its header and a wheel, and nothing about the application
+  const status = error || unknown ? '' : summary.profile?.status ?? 'pending';
   const isActive = status === 'active';
 
   // Non-active statuses get a status screen instead of the full dashboard
@@ -255,10 +253,10 @@ export default function BuddyDashboard() {
         <View style={{ flex: 1 }}>
           <Stamp label="BUDDY DASHBOARD" tone="onInk" rotate={-1} />
           <Text style={s.headerName} numberOfLines={1}>
-            {summary?.profile?.displayName ?? 'My Dashboard'}
+            {(status && summary?.profile?.displayName) || 'My Dashboard'}
           </Text>
         </View>
-        <View style={s.availRow}>
+        {status ? <View style={s.availRow}>
           <Text style={s.availLabel}>Available Now</Text>
           <Switch
             value={availableNow}
@@ -277,9 +275,12 @@ export default function BuddyDashboard() {
             trackColor={{ false: color.haze, true: color.success }}
             thumbColor={color.onInk}
           />
-        </View>
+        </View> : null}
       </View>
 
+      {error ? <View style={{ paddingTop: space.lg }}><TravelErrorState title="Couldn't load dashboard" sub={error} onRetry={() => load()} /></View>
+        : unknown ? <TravelLoadingState label="Loading your dashboard…" />
+        : <>
       <StaleNote show={unread.all} onRetry={() => { void load(true); }} />
       <StatusBanner status={status} />{summary?.profile ? <LayoverSpecialistDeclaration categories={summary.profile.categories ?? []} onSaved={() => { void load(true); }} /> : null}
 
@@ -432,7 +433,7 @@ export default function BuddyDashboard() {
             </View>
           ))
         )}
-      </TravelCard>
+      </TravelCard></>}
     </ScrollView><DarkTop /></View>
   );
 }

@@ -111,9 +111,6 @@ function EarningsView() {
     setRefreshing(false);
   }, [load]);
 
-  if (loading) return <TravelLoadingState label="Loading earnings…" />;
-  if (error) return <TravelErrorState title="Couldn't load earnings" sub={error} onRetry={() => load()} />;
-
   // Completed list honors the date-range filter chips (previously a no-op).
   const filterCutoff = (() => {
     const now = new Date();
@@ -152,6 +149,9 @@ function EarningsView() {
           <Text style={s.headerTitle}>Earnings</Text>
         </View>
       </View>
+      {loading ? <TravelLoadingState label="Loading earnings…" />
+        : error ? <View style={{ paddingTop: space.lg }}><TravelErrorState title="Couldn't load earnings" sub={error} onRetry={() => load()} /></View>
+        : <>
       <StaleNote show={stale} onRetry={() => { void load(true); }} />
 
       {/* Payout warning banner */}
@@ -308,7 +308,7 @@ function EarningsView() {
             </TravelCard>
           </View>
         </>
-      )}
+      )}</>}
     </ScrollView><DarkTop /></View>
   );
 }
