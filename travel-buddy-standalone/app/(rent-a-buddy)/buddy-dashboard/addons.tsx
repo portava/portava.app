@@ -4,7 +4,7 @@ import {
   TextInput, Switch, ScrollView,
 } from 'react-native';
 import { router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
 import { ArrowLeft, Plus, Edit2, Trash2, X, Save } from 'lucide-react-native';
 import {
   TravelButton, TravelCard, TravelLoadingState,
@@ -256,7 +256,7 @@ export default function BuddyAddons() {
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <View style={[s.header, { paddingTop: insets.top + space.md }]}>
+      <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
         <Pressable onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <ArrowLeft size={20} color={color.onInk} />
         </Pressable>

@@ -63,13 +63,13 @@ const ACCESSIBILITY_OPTION = isNative()
 
 // ---------------------------------------------------------------------------
 // Key-name constants — centralised to avoid typos and track all stored values.
+//
+// A phone's store refuses a name with anything but letters, digits, ".", "-" and "_". The E2EE names below with ":" are
+// parts, not names: cryptoStorageKey() makes the real ones from them. Never change them: people's keys are kept there.
 // ---------------------------------------------------------------------------
 export const SECURE_KEYS = {
   // E-0: migration marker
-  E0_MIGRATION_DONE: 'portava:e0_migration_done',
-
-  // E-0: local SQLCipher DB root key (32-byte random, base64-encoded)
-  LOCAL_DB_KEY: 'portava:local_db_key',
+  E0_MIGRATION_DONE: 'portava.e0_migration_done',
 
   // E-1: identity key pair (Ed25519)
   IDENTITY_PRIVATE_KEY: 'portava:identity_private_key',
@@ -103,7 +103,7 @@ export const SECURE_KEYS = {
    * it is the one thing that lets THIS device withdraw its own contributions
    * later, and it is not an identifier the server ever sees.
    */
-  SENSING_DEVICE_SECRET: 'portava:sensing_device_secret_v1',
+  SENSING_DEVICE_SECRET: 'portava.sensing_device_secret_v1',
 } as const;
 
 export type SecureKey = typeof SECURE_KEYS[keyof typeof SECURE_KEYS];

@@ -20,7 +20,7 @@ import { color, radius, space, type as t } from '../../../theme/tokens.ts';
 import { prepareMemoryShare, type MemoryShareReference } from '../../../services/memorySocial.ts';
 import { getMyThreads, type ThreadSummary } from '../../../services/messaging.ts'; import { ChatsNotLoaded } from '../../../components/ChatsNotLoaded.tsx';
 import { CHAT_NOT_CHECKED, chatIsEncrypted, sendSharedCard, sendSharedReference } from '../../telegraph/sharing/sendSharedCard.ts'; import { tellAlreadyThere, tellNotSent } from '../../telegraph/sharing/tellNotSent.ts'; import { listedEncryption } from '../../telegraph/sharing/listedEncryption.ts'; import { accountShareAttempts } from '../../telegraph/sharing/shareAttempts.ts'; import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts';
-import { canonicalUrl } from '../../../constants/canonicalUrl.ts';
+import { canonicalUrl } from '../../../constants/canonicalUrl.ts'; import { withLink } from '../../../lib/shareLink.ts';
 
 type Phase =
   | { kind: 'loading' }
@@ -133,7 +133,7 @@ export function MemoryShareSheet({ memoryId, access, onClose }: {
       }
       if (!thread) {
         const url = canonicalUrl(gate.share.deepLink);
-        await Share.share({ message: url, url });
+        await Share.share(withLink('', url));
         return;
       }
       // The share route reads what it is given, so an encrypted chat gets an encrypted link or nothing.

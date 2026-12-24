@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { fetchOwnedApi } from '../../services/ownedApiRequest.ts';
 import type { MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
+import { currencyDigits } from '../../lib/currencyDigits.ts';
 
 export type Surface = 'pulse' | 'trip_planning';
 export type Scope =
@@ -79,9 +80,7 @@ export const saveConsent = (
 
 function decimals(currency: string) {
   if (!/^[A-Z]{3}$/.test(currency)) throw new Error('Enter a three-letter currency code.');
-  return (
-    new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2
-  );
+  return currencyDigits(currency);
 }
 export function minorAmount(text: string, currency: string) {
   const digits = decimals(currency);

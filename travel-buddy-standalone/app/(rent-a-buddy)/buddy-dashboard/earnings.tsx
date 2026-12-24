@@ -3,7 +3,7 @@ import {
   View, Text, ScrollView, StyleSheet, Pressable, RefreshControl, Alert,
 } from 'react-native';
 import { router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { DarkTop } from '../../../src/components/ui/DarkPage.tsx';
 import { ArrowLeft, AlertCircle, DollarSign, Clock, TrendingUp, Flag } from 'lucide-react-native';
 import {
   TravelCard, TravelSectionHeader, TravelLoadingState, TravelErrorState,
@@ -135,7 +135,7 @@ function EarningsView() {
 
   const estimatedWeek = (earnings?.thisMonthUsd ?? 0) / 4;
 
-  return (
+  return (<View style={{ flex: 1 }}>
     <ScrollView
       style={{ flex: 1, backgroundColor: color.paper }}
       contentContainerStyle={{ paddingBottom: insets.bottom + 48 }}
@@ -309,7 +309,7 @@ function EarningsView() {
           </View>
         </>
       )}
-    </ScrollView>
+    </ScrollView><DarkTop /></View>
   );
 }
 

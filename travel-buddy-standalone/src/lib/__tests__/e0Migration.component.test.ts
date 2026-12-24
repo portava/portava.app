@@ -52,6 +52,17 @@ describe('runE0Migration', () => {
     );
   });
 
+  it('never replaces a login already in SecureStore, and removes the plaintext copy all the same', async () => {
+    const key = 'sb-ajrurzioarfkagpuxfnb-auth-token';
+    await SecureStoreAdapter.setItem(key, 'newer-login');
+    mockAsyncStorage.getItem.mockResolvedValueOnce('older-login');
+
+    await runE0Migration();
+
+    expect(await SecureStoreAdapter.getItem(key)).toBe('newer-login');
+    expect(mockAsyncStorage.removeItem).toHaveBeenCalledWith(key);
+  });
+
   it('marks migration done in SecureStore', async () => {
     mockAsyncStorage.getItem.mockResolvedValueOnce(null);
     await runE0Migration();

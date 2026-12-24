@@ -2,7 +2,7 @@
  * E-1 validation: cryptoIdentity key generation and idempotency tests.
  */
 
-const { _reset: resetSecureStore } = require('expo-secure-store') as { _reset(): void };
+const { _reset: resetSecureStore, _acceptOldNames: acceptOldNames } = require('expo-secure-store') as { _reset(): void; _acceptOldNames(): void };
 import {
   hasCryptoIdentity,
   initCryptoIdentity,
@@ -111,7 +111,14 @@ it('publishes a pending KeyPackage once after confirmed acceptance, and reuses i
   const publications = mockApiPost.mock.calls.filter(([path]) => path.endsWith('/key-packages'));
   expect(publications).toHaveLength(2); expect(publications[1]![1]).toEqual(first);
 });
+it('on a phone the store refuses the old unowned names, and a new identity is made all the same', async () => {
+  await expect(getSecure(SECURE_KEYS.IDENTITY_PUBLIC_KEY)).rejects.toThrow('Invalid key provided to SecureStore.');
+  const apiGet = jest.fn(async () => ({ data: { devices: [] } }));
+  await initCryptoIdentity({ apiPost: mockApiPost, apiPut: mockApiPut, apiGet });
+  expect(await hasCryptoIdentity()).toBe(true); expect(apiGet).not.toHaveBeenCalled();
+});
 it('never attributes a legacy identity to a different signed-in account', async () => {
+  acceptOldNames();
   const { setSecure } = require('../secureStore.ts');
   await setSecure(SECURE_KEYS.REGISTERED_DEVICE_ID, 'old-device');
   await setSecure(SECURE_KEYS.IDENTITY_PUBLIC_KEY, 'old-key');
@@ -130,6 +137,7 @@ it('recovers an interrupted identity write from its original keychain bundle', a
   expect(await getSecure(scopedKey(SECURE_KEYS.DEVICE_ED25519_PRIVATE_KEY))).toBeTruthy();
 });
 it('preserves legacy Welcome material while publishing a new usable conversation key', async () => {
+  acceptOldNames();
   const { setSecure } = require('../secureStore.ts');
   const required = [SECURE_KEYS.IDENTITY_PRIVATE_KEY, SECURE_KEYS.IDENTITY_PUBLIC_KEY, SECURE_KEYS.DEVICE_ED25519_PRIVATE_KEY, SECURE_KEYS.DEVICE_ED25519_PUBLIC_KEY, SECURE_KEYS.DEVICE_X25519_PRIVATE_KEY, SECURE_KEYS.DEVICE_X25519_PUBLIC_KEY];
   for (const key of required) await setSecure(key, `legacy-${key}`);

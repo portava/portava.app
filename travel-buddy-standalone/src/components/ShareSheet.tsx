@@ -48,7 +48,7 @@ import {
 } from 'lucide-react-native';
 import { PortavaShareIcon } from './icons/PortavaShareIcon.tsx';
 import { closeThenNavigate } from '../lib/deferredNavigate.ts';
-import { canonicalUrl, canonicalOrigin } from '../constants/canonicalUrl.ts';
+import { canonicalUrl, canonicalOrigin } from '../constants/canonicalUrl.ts'; import { withLink } from '../lib/shareLink.ts';
 import { color, space, radius, shadow, avatar, icon } from '../theme/tokens.ts';
 import { PortavaSheet } from './ui/PortavaSheet.tsx';
 import { Avatar } from './ui/Avatar.tsx';
@@ -374,10 +374,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
       }
       if (!source.current()) return;
       try {
-        const result = await Share.share({
-          message: linkOnly ? shareUrl : `Check out this post on Portava!\n${shareUrl}`,
-          ...(Platform.OS === 'ios' ? { url: shareUrl } : {}),
-        });
+        const result = await Share.share(withLink(linkOnly ? '' : 'Check out this post on Portava!', shareUrl));
         if (source.current() && result.action === Share.sharedAction) onShareSuccess?.('external');
       } catch {
         if (source.current()) showAlert('Could not open sharing', 'Please try again, or use Copy Link.');

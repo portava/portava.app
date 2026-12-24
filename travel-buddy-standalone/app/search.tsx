@@ -2,7 +2,7 @@ import { EventMenuFlatList, EventMenuScrollView } from '../src/features/eventMen
 import {VisibleRecommendation} from '../src/components/discovery/VisibleRecommendation.tsx';
 import { tripSearchType, useTripSearchMinute } from '../src/hooks/useTripSearchMinute.ts';
 import { RoamMediaMatches } from '../src/features/roam/RoamMediaMatches';
-import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey.ts';
+import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey.ts'; import { useOnScreen } from '../src/hooks/useIsOnScreen.ts';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   View, Text, TextInput, Pressable, StyleSheet,
@@ -104,11 +104,11 @@ export default function SearchScreen() {
   // A deep link belongs to its initial audience. Never re-submit a private
   // search under the next account, including history and Compass signals.
   const initial = initialScope.current === scope;
-  const previousScope = useRef(scope);
+  const previousScope = useRef(scope); const inFront = useOnScreen(); // router.setParams changes the page in front, so a covered one waits
   useEffect(() => {
-    if (previousScope.current !== scope && params.q) router.setParams({ q: undefined, type: undefined });
+    if (previousScope.current !== scope && params.q) { if (!inFront) return; router.setParams({ q: undefined, type: undefined }); }
     previousScope.current = scope;
-  }, [scope, params.q]);
+  }, [scope, params.q, inFront]);
   return <SearchForViewer key={scope} params={initial ? params : {}} />;
 }
 

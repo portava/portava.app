@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
 import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts';
 import { useInputAccountEpoch } from '../../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
+import { formatMinorUnits } from '../../../lib/currencyDigits.ts';
 import { ds } from '../shared/discoveryStyles.ts';
 
 const id = z.string().uuid();
@@ -17,9 +18,7 @@ const reviewsSchema = z.object({
 type Choice = z.infer<typeof reviewsSchema>['reviews'][number];
 
 function approvedShare(choice: Choice) {
-  const format = new Intl.NumberFormat(undefined, { style: 'currency', currency: choice.currency, currencyDisplay: 'code' });
-  const digits = format.resolvedOptions().maximumFractionDigits ?? 2;
-  return format.format(choice.my_amount / 10 ** digits);
+  return formatMinorUnits(choice.my_amount, choice.currency, undefined, 'code');
 }
 
 export function WholeTrailSelection({ trailId }: { trailId: string; }) {
