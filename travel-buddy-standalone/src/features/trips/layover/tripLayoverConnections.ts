@@ -389,8 +389,8 @@ export function airportWallTime(iso: string | null | undefined, zone: string | n
 /** An airport's time zone, or null when it cannot be told now. A flight carries instants, and people read and type local times. */
 export async function airportZone(iata: string): Promise<string | null> {
   // Loaded on demand: services/layover.ts reaches lib/supabase.ts, which node:test cannot load.
-  const { resolveAirportByIata } = await import('../../../services/layover.ts');
-  const airport = await resolveAirportByIata(iata);
+  const lookUp = (await import('../../../services/layover.ts')).resolveAirportByIata;
+  const airport = await lookUp(iata);
   return airport?.iataCode?.toUpperCase() === iata.toUpperCase() ? usableZone(airport.timezone) : null;
 }
 
