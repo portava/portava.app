@@ -27,12 +27,12 @@ import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { ArrowLeft, Navigation, SlidersHorizontal } from 'lucide-react-native';
 import { radius, space, avatar, icon, type as t } from '../../theme/tokens.ts';
-import { mapChrome } from '../../theme/mapChrome.ts';
+import { mapChrome } from '../../theme/mapChrome.ts'; import type { CameraRef } from '@maplibre/maplibre-react-native';
 
 export interface MapTopControlsProps {
-  /** Camera ref forwarded from the map screen so Recenter can call setCamera. */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  cameraRef?: React.RefObject<any>;
+  /** Camera ref forwarded from the map screen so Recenter can call easeTo.
+   *  Typed by the SDK, so a method the installed version lacks does not compile. */
+  cameraRef?: React.RefObject<CameraRef | null>;
   /** User's current latitude — used for recenter. */
   userLat?: number | null;
   /** User's current longitude — used for recenter. */
