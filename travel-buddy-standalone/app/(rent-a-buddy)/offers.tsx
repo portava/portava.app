@@ -61,8 +61,8 @@ function OfferCard({ offer, requestOpen, onAccept, onDecline, accepting, busy }:
         <Text style={card.priceSub}>
           {offer.depositAmountUsd > 0
             ? ` · $${offer.depositAmountUsd.toFixed(2)} deposit`
-            : ' · Full in-app'}
-          {offer.cashBalanceUsd > 0 ? ` + $${offer.cashBalanceUsd.toFixed(2)} cash` : ''}
+            : offer.cashBalanceUsd > 0 ? '' : ' · Full in-app'}
+          {offer.cashBalanceUsd > 0 ? `${offer.depositAmountUsd > 0 ? ' +' : ' ·'} $${offer.cashBalanceUsd.toFixed(2)} cash` : ''}
         </Text>
       </View>
 
@@ -83,17 +83,17 @@ function OfferCard({ offer, requestOpen, onAccept, onDecline, accepting, busy }:
       {offer.expiresAt && isActive ? (
         <View style={card.expiryRow}>
           <Clock size={12} color={color.warn} />
-          <Text style={card.expiryText}>Expires {new Date(offer.expiresAt).toLocaleString()}</Text>
+          <Text style={card.expiryText}>Expires {new Date(offer.expiresAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</Text>
         </View>
       ) : null}
 
       {isActive ? (
         <View style={card.actions}>
-          <Pressable style={[card.btn, card.declineBtn]} onPress={onDecline} disabled={busy}>
+          <Pressable accessibilityRole="button" style={[card.btn, card.declineBtn]} onPress={onDecline} disabled={busy}>
             <X size={16} color={color.signal} />
             <Text style={[card.btnLabel, { color: color.signal }]}>Decline</Text>
           </Pressable>
-          <Pressable style={[card.btn, card.acceptBtn]} onPress={onAccept} disabled={busy}>
+          <Pressable accessibilityRole="button" style={[card.btn, card.acceptBtn]} onPress={onAccept} disabled={busy}>
             {accepting
               ? <ActivityIndicator size="small" color="#fff" />
               : (
@@ -291,8 +291,8 @@ const card = StyleSheet.create({
   expiryRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginBottom: space.md },
   expiryText: { ...t.small, color: color.warn },
   actions: { flexDirection: 'row', gap: space.md, marginTop: space.md },
-  btn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, padding: space.md, borderRadius: radius.md, borderWidth: 1.5 },
+  btn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, paddingVertical: space.md, paddingHorizontal: space.sm, borderRadius: radius.md, borderWidth: 1.5 },
   declineBtn: { borderColor: `${color.signal}40`, backgroundColor: `${color.signal}08` },
-  acceptBtn: { borderColor: color.deep, backgroundColor: color.deep },
+  acceptBtn: { flex: 1.9, borderColor: color.deep, backgroundColor: color.deep },
   btnLabel: { ...t.body, fontWeight: '700' },
 });

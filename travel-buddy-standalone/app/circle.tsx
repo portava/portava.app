@@ -17,7 +17,7 @@ import { AvailabilityGrid } from '../src/components/AvailabilityGrid';
 import { BestDaysBanner } from '../src/components/BestDaysBanner';
 import { MeetupCreationSheet } from '../src/components/MeetupCreationSheet';
 import { useSession } from '../src/context/SessionContext';
-import { color, space, radius, type as t, shadow, icon, avatar, dot } from '../src/theme/tokens';
+import { color, space, radius, type as t, shadow, icon, avatar } from '../src/theme/tokens';
 import { HighlightRing } from '../src/components/HighlightRing';
 import { HighlightViewer } from '../src/components/HighlightViewer';
 import { useHighlightRingState } from '../src/hooks/useHighlightRingState';
@@ -316,20 +316,6 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
           </View>
         ) : null}
 
-        {userId ? (
-          <Pressable
-            style={styles.chatBtn}
-            onPress={handleOpenCircleChat}
-            disabled={chatLoading}
-          >
-            <View style={{ position: 'relative' }}>
-              <MessageCircle size={15} color={color.onInk} />
-              <View style={styles.unreadDot} />
-            </View>
-            <Text style={styles.chatBtnText}>Circle Chat</Text>
-          </Pressable>
-        ) : null}
-
         <View style={styles.tabBar}>
           <Pressable ref={tab === 'circle' ? selectedTab : undefined} testID="circle-tab-circle" style={[styles.tab, tab === 'circle' && styles.tabActive]} onPress={() => setTab('circle')}>
             <Text style={[styles.tabText, tab === 'circle' && styles.tabTextActive]}>
@@ -345,6 +331,7 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
 
         {tab === 'circle' && userId && (
           <Pressable
+            accessibilityRole="button"
             style={[styles.chatBanner, chatLoading && { opacity: 0.6 }]}
             onPress={handleOpenCircleChat}
             disabled={chatLoading}
@@ -559,9 +546,6 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
 }
 
 const styles = StyleSheet.create({
-  chatBtn: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginHorizontal: space.lg, marginTop: space.md, paddingVertical: space.sm + 2, paddingHorizontal: space.lg, borderRadius: radius.pill, backgroundColor: color.signal },
-  chatBtnText: { ...t.bodyStrong, color: color.onInk, fontSize: 14 },
-  unreadDot: { position: 'absolute', top: -3, right: -3, width: dot.s7, height: dot.s7, borderRadius: dot.s7 / 2, backgroundColor: color.onInk },
   tabBar: { flexDirection: 'row', gap: space.sm, margin: space.lg, marginBottom: 0, padding: 4, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.pill },
   tab: { flex: 1, paddingVertical: space.sm, borderRadius: radius.pill, alignItems: 'center' },
   tabActive: { backgroundColor: color.ink },
