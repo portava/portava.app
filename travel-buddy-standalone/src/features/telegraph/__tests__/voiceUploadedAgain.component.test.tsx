@@ -222,7 +222,7 @@ it('the second upload fails: the person is told, and the next press uploads once
   const { onSent } = await aDayAfterALostAnswer();
   next.upload = lost;
   await press('Send voice message');
-  expect([phase(), error(), messages.length]).toEqual(['Ready to send · 0:04', 'Network request failed', 0]);
+  expect([phase(), error(), messages.length]).toEqual(['Ready to send · 0:04', 'The recording could not be uploaded. Check your connection.', 0]);
   await press('Send voice message');
   expect([messages.length, ids(), onSent.mock.calls.length]).toEqual([1, 1, 1]);
   expect(sends.at(-1).uploadedBefore).toEqual(['post-media/me/voice/1.m4a']);
@@ -288,7 +288,7 @@ describe('the phone can no longer open the sound file', () => {
     await press('Send voice message');
     await it.close();
     await goOn(new Error('Network request failed'));
-    expect(alert.mock.calls).toEqual([['Voice message not sent', `Network request failed. ${WAY_BACK}`]]);
+    expect(alert.mock.calls).toEqual([['Voice message not sent', `The recording could not be uploaded. Check your connection. ${WAY_BACK}`]]);
     await it.open();
     expect(error()).toBe('This voice message was not sent. You can send it again or discard it.');
   });
