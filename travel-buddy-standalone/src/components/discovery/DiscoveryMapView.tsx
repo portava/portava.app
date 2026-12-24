@@ -590,7 +590,7 @@ export function DiscoveryMapView({
           else if (mapStyle !== FALLBACK_MAP_STYLE_URL) setMapStyle(FALLBACK_MAP_STYLE_URL);
         }}
         logo={false}
-        attribution={false}
+        attributionPosition={{ bottom: bottomInset + 22, right: 66 }} compassPosition={{ top: 14 + topInset, left: 14 }} // the maker of the map must be named; the compass lay under the buttons at the right
         onRegionWillChange={onCameraUnsettled}
         onRegionDidChange={handleRegionChange}
         onLongPress={onLongPressMap ? handleLongPress : undefined}
@@ -981,7 +981,7 @@ const s = StyleSheet.create({
   badgeRow: {
     position: 'absolute',
     left: 14,
-    right: 70,
+    right: 96,
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
