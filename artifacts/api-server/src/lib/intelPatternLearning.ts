@@ -35,7 +35,10 @@ export type PatternKind = (typeof PATTERN_KINDS)[number];
  * Table 19 minimum cohorts + rolling windows. `cohortMetric` says WHICH count the
  * kind's minimum applies to (and which count becomes the row's cohort_size the DB
  * CHECK re-verifies): "independent qualifying visits" (distinct actor×date) vs raw
- * report count.
+ * report count. `windowDays` is how far back the observations may lie, and also how
+ * long the stored row is served: both readers leave it out once computed_at +
+ * window_days has passed, and always when it states no window (0, the column's
+ * default). The rule is liveClaimRead.patternValidUntil.
  */
 export const PATTERN_MINIMUMS: Record<
   PatternKind,
@@ -361,6 +364,10 @@ function ts(iso: string): number {
  * through the reader's own notion of "served" makes the invalidation pass
  * IDEMPOTENT: once a scope's newest row is a tombstone, it is no longer served,
  * so it is never re-tombstoned.
+ *
+ * The readers also leave out an expired row and one below the k-anonymity floor.
+ * Those still count as served here: a tombstone over one is written once and
+ * changes no answer.
  *
  * A tie on `computed_at` resolves to the tombstone, matching the conservative
  * direction (do not re-serve, do not re-write).

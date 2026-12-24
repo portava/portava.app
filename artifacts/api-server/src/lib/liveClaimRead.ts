@@ -561,8 +561,8 @@ export async function readTypicalPatterns(
 
       const confidence = typeof row.confidence === "number" ? row.confidence : null;
       const computedAt = String(row.computed_at);
-      const windowDays = typeof row.window_days === "number" ? row.window_days : 0;
-      const validUntil = new Date(Date.parse(computedAt) + windowDays * 24 * 60 * 60 * 1000).toISOString();
+      const validUntil = patternValidUntil(row, now);
+      if (validUntil === null) continue; // its window has ended: as above, no older row serves in its place
       out.push({
         id: String(row.id),
         claimType: String(row.claim_family),
@@ -667,4 +667,36 @@ function carryLiveClaimReadFailure<T extends object>(from: object, to: T): T {
  */
 export function liveClaimReadFailed(result: readonly unknown[]): boolean {
   return _failedLiveClaimReads.has(result);
+}
+
+// ── §12: a stored pattern holds for its window, and no longer ─────────────────
+//
+// THE ONE RULE for the age of an intel_historical_patterns row. Both readers ask
+// it about the latest row of a scope: readTypicalPatterns above, and GET
+// /v1/experiences/:id/typical-patterns (routes/intelReadModels.ts).
+//
+// The age has to be judged on read. Migration 2279's header says that a stale
+// pattern is retired by a tombstone, but the nightly job writes one only for a
+// retracted, superseded or rejected claim. Where people simply stop reporting it
+// writes nothing, and the last row stays the latest one for ever.
+//
+// window_days = 0 MEANS "NO WINDOW STATED", AND SUCH A ROW IS NEVER SERVED. It is
+// the column's default, so it is what a row holds when its writer named no window;
+// it is not a way to say "for ever". The job always writes the window of the kind.
+// Only its tombstones carry the 0, and those are not served in any case. A missing
+// number reads as 0, as it does for the contributor count.
+
+/**
+ * The end of a stored pattern's window (computed_at + window_days, ISO), or null
+ * when the pattern does not hold at `now` and must not be served. The last instant
+ * still counts, as it does for the observations a pattern is learned from
+ * (intelPatternLearning.derivePatterns).
+ */
+export function patternValidUntil(row: { computed_at?: unknown; window_days?: unknown }, now: Date): string | null {
+  const windowDays = typeof row.window_days === "number" ? row.window_days : 0;
+  if (windowDays <= 0) return null;
+  const until = new Date(Date.parse(String(row.computed_at)) + windowDays * 24 * 60 * 60 * 1000);
+  // An unreadable computed_at, or an end past the last date there is, makes this an
+  // invalid date. That is not >= anything, so the row is withheld and nothing throws.
+  return until.getTime() >= now.getTime() ? until.toISOString() : null;
 }

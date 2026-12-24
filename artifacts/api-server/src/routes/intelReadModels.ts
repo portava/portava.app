@@ -21,10 +21,10 @@ import { readCanonicalPlaceRow, readCanonicalPlaceVisibility } from "../lib/plac
  *
  *   GET /v1/experiences/:id/typical-patterns
  *     The §12 historical patterns for an experience, projected to DERIVED fields
- *     only (no contributor ids, no exact cohort — a coarse bucket) and only above
- *     the k-anonymity floor. Always source_label 'historical_pattern' — a Typical
- *     answer, never Live. Enters by the SAME merge hop as /live-state, so the two
- *     cannot disagree about whether a merged-away experience has patterns.
+ *     only (no contributor ids, no exact cohort — a coarse bucket), only above the
+ *     k-anonymity floor and only while their window lasts. Always source_label
+ *     'historical_pattern' — a Typical answer, never Live. Enters by the SAME merge
+ *     hop as /live-state, so the two cannot disagree about a merged-away experience.
  *
  *   GET /v1/neighborhoods/:id/pulse
  *     A k-ANONYMOUS coarse aggregate of the neighborhood's privacy-eligible live
@@ -47,7 +47,7 @@ import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
-import { liveClaimReadFailed, liveLabelsServable, resolvePlaceIntelState, sourceCountBucket } from "../lib/liveClaimRead.js";
+import { liveClaimReadFailed, liveLabelsServable, patternValidUntil, resolvePlaceIntelState, sourceCountBucket } from "../lib/liveClaimRead.js";
 import { confidenceBand, mayCountAsConsensus, PRIVACY_THRESHOLD_V1 } from "../lib/intelContracts.js";
 import { meetsKAnonymity } from "../lib/kAnonymity.js";
 import { truthOfEnvelope, truthOfEnvelopes } from "../lib/liveEnvelopeTruth.js";
@@ -234,7 +234,9 @@ router.get("/v1/experiences/:id/typical-patterns", asyncHandler(async (req, res)
   if (error) { logger.warn({ err: error }, "typical-patterns read failed"); return sendError(res, "db_error", "pattern read failed"); }
 
   // Latest row per scope (append-only supersession); a tombstone that is latest
-  // means "no typical pattern" for that scope.
+  // means "no typical pattern" for that scope, and so does a latest row whose
+  // window has ended. Only the latest row is asked: an older one never steps in.
+  const now = new Date();
   const seen = new Set<string>();
   const patterns: any[] = [];
   let maxComputedMs = 0;
@@ -243,6 +245,7 @@ router.get("/v1/experiences/:id/typical-patterns", asyncHandler(async (req, res)
     if (seen.has(scope)) continue;
     seen.add(scope);
     if (row.is_invalidation === true) continue; // suppressed by superseding tombstone
+    if (patternValidUntil(row, now) === null) continue; // expired, by the one rule both readers use
     // k-anonymity floor — the one lib/liveClaimRead.readTypicalPatterns applies
     // to these same rows, for the reason given there: the job and the table count
     // visits and dates, so ONE person's eight visits are stored as a pattern. The
@@ -251,7 +254,8 @@ router.get("/v1/experiences/:id/typical-patterns", asyncHandler(async (req, res)
     const distinctContributors = typeof row.distinct_contributors === "number" ? row.distinct_contributors : 0;
     if (!meetsKAnonymity(distinctContributors, PRIVACY_THRESHOLD_V1.minUniqueActors)) continue;
     // Only a returned row counts toward state_version: a version that moved with a
-    // withheld row would still tell the caller that somebody comes here regularly.
+    // withheld row would still tell the caller that somebody comes here regularly,
+    // and one that still counted an expired row would keep it alive behind a 304.
     const cms = Date.parse(String(row.computed_at));
     if (!Number.isNaN(cms) && cms > maxComputedMs) maxComputedMs = cms;
     const confidence = typeof row.confidence === "number" ? row.confidence : null;
@@ -287,7 +291,7 @@ router.get("/v1/experiences/:id/typical-patterns", asyncHandler(async (req, res)
     // merged-away id, exactly as /live-state names it.
     subject_id: subjectId,
     state_version: stateVersion,
-    generated_at: new Date().toISOString(),
+    generated_at: now.toISOString(),
     patterns,
   });
 }));
