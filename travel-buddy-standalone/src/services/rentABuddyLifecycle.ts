@@ -17,6 +17,8 @@
  *   emergency phrase    traveller only, while in_progress            (POST /safety/emergency-phrase)
  *   check-in            either party, from acceptance through the session
  *   suggest / respond   before the session starts                    (POST /suggest, /respond-change-request)
+ *   report a no-show    either party, accepted but never started, once the agreed time has come (POST /no-show);
+ *                       after the start the dispute sheet has the same reason
  *
  * The server stays the authority: every control still posts to a route that
  * re-checks party and status. Kept import-free so it runs under node:test.
@@ -75,13 +77,14 @@ export interface LifecycleActions {
   emergencyPhrase: boolean;
   suggestChange: boolean;
   respondToChange: boolean;
+  reportNoShow: boolean;
 }
 
 export function lifecycleActions(status: string, party: BookingParty | null): LifecycleActions {
   if (!party) {
     return {
       start: false, complete: false, confirmCompletion: false, checkIn: false,
-      emergencyPhrase: false, suggestChange: false, respondToChange: false,
+      emergencyPhrase: false, suggestChange: false, respondToChange: false, reportNoShow: false,
     };
   }
   const isBuddy = party === 'buddy';
@@ -94,7 +97,16 @@ export function lifecycleActions(status: string, party: BookingParty | null): Li
     emergencyPhrase: isTraveler && status === 'in_progress',
     suggestChange: BEFORE_START.has(status),
     respondToChange: BEFORE_START.has(status),
+    reportNoShow: ACCEPTED.has(status),
   };
+}
+
+/** Whether the agreed time has come: the server's instant where it is known, else the booking's day and hour here. No hour agreed: the end of that day. */
+export function bookingTimeCame(
+  booking: { startsAt?: string | null; bookingDate: string; startTime: string | null }, now: number = Date.now(),
+): boolean {
+  const at = Date.parse(booking.startsAt || `${booking.bookingDate}T${booking.startTime || '23:59'}`);
+  return Number.isFinite(at) && at <= now;
 }
 
 // ── Suggested changes ─────────────────────────────────────────────────────────

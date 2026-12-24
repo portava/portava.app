@@ -345,8 +345,9 @@ const DISPUTE_REASONS: { value: DisputeReason; label: string }[] = [
   { value: 'other', label: 'Other' },
 ];
 
-function DisputeModal({ visible, submitting, onClose, onConfirm }: {
+function DisputeModal({ visible, party, submitting, onClose, onConfirm }: {
   visible: boolean;
+  party: 'traveler' | 'buddy' | null;
   submitting: boolean;
   onClose: () => void;
   onConfirm: (reason: DisputeReason) => void;
@@ -366,7 +367,7 @@ function DisputeModal({ visible, submitting, onClose, onConfirm }: {
               onPress={() => setReason(opt.value)}
             >
               <View style={[disputeStyles.radio, reason === opt.value && disputeStyles.radioActive]} />
-              <Text style={disputeStyles.reasonLabel}>{opt.label}</Text>
+              <Text style={disputeStyles.reasonLabel}>{opt.value === 'no_show' && party === 'buddy' ? 'Traveler did not show up' : opt.label}</Text>
             </Pressable>
           ))}
           <View style={modal.actions}>
@@ -860,7 +861,7 @@ function BookingForViewer() {
             </>
           )}
 
-          {(isActive || booking.status === 'no_show_pending') && (
+          {isActive && (
             <Pressable
               style={({ pressed }) => [styles.actionBtn, pressed && { opacity: layout.pressedOpacity }]}
               onPress={() => setDisputeVisible(true)}
@@ -903,6 +904,7 @@ function BookingForViewer() {
 
       <DisputeModal
         visible={disputeVisible}
+        party={party}
         submitting={disputeSubmitting}
         onClose={() => setDisputeVisible(false)}
         onConfirm={(reason) => void disputeOnce(() => handleDispute(reason))}
