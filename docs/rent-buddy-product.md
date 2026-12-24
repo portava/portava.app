@@ -104,7 +104,7 @@ The rebook route copies `city`, `category`, and `notes` from the original bookin
 ## Safety Layer
 
 ### Policy keyword scanning
-All booking notes and traveler messages are scanned against `POLICY_RULES` which cover:
+All booking notes and traveler messages are scanned against `POLICY_RULES`, in English, Vietnamese and Arabic ([the words, and what a native speaker still has to check](rent-buddy-policy-words.md)). They cover:
 - Adult service solicitation (critical) — immediate booking block
 - Romantic/escort language (high) — policy flag + possible access limits
 - Off-app payment solicitation (high) — logged to `rent_buddy_policy_flags`

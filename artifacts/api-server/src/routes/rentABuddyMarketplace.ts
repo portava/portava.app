@@ -116,7 +116,7 @@ import {
 } from "../services/rentBuddy/CompatibilityScoreService.js";
 import { NotificationPreferenceService } from "../services/notifications/NotificationPreferenceService.js";
 import { syncFavoritesCount } from "../services/rentBuddy/ReliabilityCounters.js";
-import { ADDON_ALLOWED_STATUSES, UPCOMING_STATUSES } from "../lib/rentBuddyBookingStatus.js";
+import { ADDON_ALLOWED_STATUSES, UPCOMING_STATUSES } from "../lib/rentBuddyBookingStatus.js"; import { REQUEST_NOTE_WORDS } from "../lib/rentaBuddyScanner.js";
 import {
   getPricingSuggestion,
   calculateDeposit,
@@ -1161,7 +1161,7 @@ router.post("/rent-a-buddy/requests", async (req, res) => {
   let policyFlag = false;
   let policyFlagReason: string | null = null;
   if (notes && typeof notes === "string") {
-    const BLOCKED = [/\bescort\b/i, /\bsex\b/i, /\bprostitut/i, /\bgfe\b/i, /\bhappy.ending/i, /\boff.app\b/i];
+    const BLOCKED = [/\bescort\b/i, /\bsex\b/i, /\bprostitut/i, /\bgfe\b/i, /\bhappy.ending/i, /\boff.app\b/i, ...REQUEST_NOTE_WORDS];
     for (const re of BLOCKED) {
       if (re.test(notes)) {
         policyFlag = true;
