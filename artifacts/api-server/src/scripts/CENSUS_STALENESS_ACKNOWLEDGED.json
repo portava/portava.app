@@ -2144,7 +2144,7 @@
         "artifacts/api-server/src/scripts/verifyModerationFkE2E.ts": "95ce2ae86c3e571163efec3537ffbee86a1574eb",
         "artifacts/api-server/src/services/telegraph/voiceRecordings.ts": "b3fd54c10f631de2263a4ff1d9f3a8c2f0bfe092",
         "artifacts/api-server/src/services/telegraph/voiceUploadNotes.ts": "71dbae1be7d8ac9831c28c87d94eb22f63804221",
-        "travel-buddy-standalone/src/features/telegraph/__tests__/voiceUploadedAgain.component.test.tsx": "2682a97881137e5909645acfff364a2b1bffeb3f"
+        "travel-buddy-standalone/src/features/telegraph/__tests__/voiceUploadedAgain.component.test.tsx": "1297438281cabc76432b24ac4b98da247fdd519f"
       },
       "review20261217Community": "Migration 4355 increases the migration count by one and leaves all 61 messaging references and their contents unchanged.",
       "review20261216ChatSuggestions": "T101, T252, T253 and T448. The additional reader accepts a recent, visible, self-authored text ID and rejects card envelopes. Action receipts and opt-outs apply to the current owner. No change to the shared-card reader contract, translation or communication rights. The route inventory gained one ID-only POST. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
