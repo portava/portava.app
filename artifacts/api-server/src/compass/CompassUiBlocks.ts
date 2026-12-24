@@ -24,7 +24,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ToolExecution } from "./CompassTools.js";
-import { isTruthClass, type TruthClass } from "../lib/truthClass.js";
+import { isTruthClass, type TruthClass } from "../lib/truthClass.js"; import { choiceSlug } from "../lib/compassChoices.js"; import type { CardFeedback } from "../lib/recommendationChoices.js";
 
 // ── Wire types (shared shape with the mobile client) ──────────────────────────
 
@@ -78,7 +78,7 @@ export interface UiPlace {
   /** Phase 8 — live open-now status; null when the live source couldn't verify. */
   openNow: boolean | null;
   /** Signed recommendation token for outcome attribution — set by the ask route. */
-  recommendationToken?: string;
+  recommendationToken?: string; /** The category and topics its card offers to hide. Not on the viewer's own: that is never left out. */ feedback?: CardFeedback;
 }
 
 export interface UiEvent {
@@ -95,7 +95,7 @@ export interface UiEvent {
   lat: number | null;
   lng: number | null;
   /** Signed recommendation token for outcome attribution — set by the ask route. */
-  recommendationToken?: string;
+  recommendationToken?: string; /** The category and topics its card offers to hide. Not on the viewer's own: that is never left out. */ feedback?: CardFeedback;
 }
 
 export interface UiPerson {
@@ -157,7 +157,7 @@ export function collectToolCandidates(toolLog: ToolExecution[]): ToolCandidateIn
       blurb: p.blurb ? unwrapUgc(p.blurb) : null,
       verified: Boolean(p.verified),
       lat: null,
-      lng: null,
+      lng: null, feedback: { category: p.category ?? p.primary_category ?? null, hashtags: [] },
       confidence:
         // A verified-live open-now datum upgrades the card's label honestly;
         // an unavailable live source leaves the underlying catalog label.
@@ -180,7 +180,7 @@ export function collectToolCandidates(toolLog: ToolExecution[]): ToolCandidateIn
       startsAt: e.startsAt ?? e.starts_at ?? null,
       category: e.category ?? null,
       description: e.description ? unwrapUgc(e.description) : null,
-      confidence: pickConfidence(e.confidence),
+      confidence: pickConfidence(e.confidence), feedback: { category: e.category ?? null, hashtags: [] },
       lat: null,
       lng: null,
     });
@@ -306,7 +306,7 @@ export async function buildUiBlocks(
   sc: SupabaseClient | null,
   payload: Record<string, unknown> | null,
   toolLog: ToolExecution[],
-  outMeta?: { droppedInventedIds: number },
+  outMeta?: { droppedInventedIds: number }, viewerId?: string,
 ): Promise<CompassUiBlock[]> {
   const index = collectToolCandidates(toolLog);
 
@@ -323,7 +323,7 @@ export async function buildUiBlocks(
     if (outMeta) outMeta.droppedInventedIds = 0;
     const synthesised = synthesizeUiBlocksFromToolLog(index);
     // Coordinate hydration for synthesised blocks (same logic as validated path).
-    await hydrateBlockCoordinates(sc, synthesised);
+    await hydrateBlockCoordinates(sc, synthesised, undefined, undefined, viewerId);
     return synthesised;
   }
 
@@ -412,7 +412,7 @@ export async function buildUiBlocks(
   if (outMeta) outMeta.droppedInventedIds = droppedInventedIds;
 
   // ── Coordinate hydration for validated place/event ids (server-side only) ─
-  await hydrateBlockCoordinates(sc, blocks, wantedPlaceIds, wantedEventIds);
+  await hydrateBlockCoordinates(sc, blocks, wantedPlaceIds, wantedEventIds, viewerId);
 
   return blocks;
 }
@@ -430,7 +430,7 @@ async function hydrateBlockCoordinates(
   sc: SupabaseClient | null,
   blocks: CompassUiBlock[],
   wantedPlaceIds?: Set<string>,
-  wantedEventIds?: Set<string>,
+  wantedEventIds?: Set<string>, viewerId?: string,
 ): Promise<void> {
   // Collect ids when not pre-computed (synthesis path).
   if (!wantedPlaceIds) {
@@ -459,10 +459,10 @@ async function hydrateBlockCoordinates(
     try {
       const { data } = await sc
         .from("discovery_places")
-        .select("id, lat, lng")
+        .select("id, lat, lng, submitted_by")
         .in("id", [...wantedPlaceIds]);
-      const coords = new Map<string, { lat: number | null; lng: number | null }>();
-      for (const row of (data ?? []) as any[]) {
+      const coords = new Map<string, { lat: number | null; lng: number | null }>(), mine = new Set<string>();
+      for (const row of (data ?? []) as any[]) { if (viewerId && row.submitted_by === viewerId) mine.add(row.id);
         coords.set(row.id, {
           lat: typeof row.lat === "number" ? row.lat : null,
           lng: typeof row.lng === "number" ? row.lng : null,
@@ -470,7 +470,7 @@ async function hydrateBlockCoordinates(
       }
       const apply = (p: UiPlace) => {
         const c = coords.get(p.id);
-        if (c) { p.lat = c.lat; p.lng = c.lng; }
+        if (c) { p.lat = c.lat; p.lng = c.lng; } if (mine.has(p.id)) delete p.feedback;
       };
       for (const blk of blocks) {
         if (blk.type === "place_cards" || blk.type === "map") blk.places.forEach(apply);
@@ -486,10 +486,10 @@ async function hydrateBlockCoordinates(
     try {
       const { data } = await sc
         .from("events")
-        .select("id, location_lat, location_lng, show_exact_location")
+        .select("id, location_lat, location_lng, show_exact_location, tags, host_id")
         .in("id", [...wantedEventIds]);
-      const coords = new Map<string, { lat: number | null; lng: number | null }>();
-      for (const row of (data ?? []) as any[]) {
+      const coords = new Map<string, { lat: number | null; lng: number | null }>(), told = new Map<string, any>();
+      for (const row of (data ?? []) as any[]) { told.set(row.id, row);
         if (row.show_exact_location === false) continue;
         coords.set(row.id, {
           lat: typeof row.location_lat === "number" ? row.location_lat : null,
@@ -498,7 +498,7 @@ async function hydrateBlockCoordinates(
       }
       const apply = (e: UiEvent) => {
         const c = coords.get(e.id);
-        if (c) { e.lat = c.lat; e.lng = c.lng; }
+        if (c) { e.lat = c.lat; e.lng = c.lng; } const row = told.get(e.id); if (viewerId && row?.host_id === viewerId) delete e.feedback; else if (e.feedback && Array.isArray(row?.tags)) e.feedback.hashtags = row.tags.map(choiceSlug);
       };
       for (const blk of blocks) {
         if (blk.type === "event_cards") blk.events.forEach(apply);

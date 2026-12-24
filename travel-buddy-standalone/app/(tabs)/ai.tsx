@@ -17,7 +17,7 @@ import { passportDispatch, reviewPassportPlan, takePassportPlan, type PassportPl
 import { sensingZoneHint } from '../../src/services/sensing/sensingZoneHint';
 import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange, type DiscoveryScope } from '../../src/services/discoveryViewerScope';
 import type { CompassAskResponse, CompassPendingProposal, CompassUiPlace } from '../../src/services/compass';
-import { CompassChatBlocks, usePlaceNavigation } from '../../src/components/compass/CompassChatBlocks'; import { solePlaceCard, soleEventCard } from '../../src/lib/compassActionTarget.ts';
+import { CompassChatBlocks, usePlaceNavigation } from '../../src/components/compass/CompassChatBlocks'; import { solePlaceCard, soleEventCard } from '../../src/lib/compassActionTarget.ts'; import { shownBlocks } from '../../src/lib/compassShownBlocks.ts'; import { choicesSent, hiddenNow, useHiddenChoices, type HiddenSets } from '../../src/services/hiddenChoices.ts';
 import { AppHeader } from '../../src/components/ui/AppHeader';
 import { LayoverModeSheet } from '../../src/components/layover/LayoverModeSheet';
 import { usePlanPicker } from '../../src/components/PlanPickerController';
@@ -37,7 +37,7 @@ import { color, space, radius, type as t, shadow, avatar } from '../../src/theme
 type ChatEntry =
   | { kind: 'user';    id: string; text: string }
   | { kind: 'ai_text'; id: string; text: string }
-  | { kind: 'rec';     id: string; rec: CompassAskResponse }
+  | { kind: 'rec';     id: string; rec: CompassAskResponse; /** What was hidden when it was asked. */ hiddenThen: HiddenSets }
   | { kind: 'typing';  id: string }
   // Failed request (timeout, network, server error) — always offers a retry
   // of the exact prompt that failed, so a slow or stalled reply never leaves
@@ -76,7 +76,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
   const social = useSocialVersion();
   const [history, setEntries] = useState<Array<ChatEntry & { passportScope?: number }>>([]);
   const entries = history.filter(e => e.passportScope == null || e.passportScope === social);
-  const [input, setInput]           = useState('');
+  const [input, setInput]           = useState(''); const hidden = useHiddenChoices();
   const [loading, setLoading]       = useState(false);
   const [checkingPlan, setCheckingPlan] = useState(false);
   const [layoverOpen, setLayoverOpen] = useState(false);
@@ -218,7 +218,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
     if (plan && thread.current.id) thread.current.passportScope = plan.social;
     const passportScope = plan?.social ?? thread.current.passportScope;
     const stillPermitted = () => passportScope == null || passportScope === currentSocialVersion();
-    const pendingId = 'reply_' + Date.now();
+    const pendingId = 'reply_' + Date.now(), hiddenThen = hiddenNow();
     const questionLabel = plan ? 'Make a plan from Passport' : text;
     setEntries((prev) => [
       ...(retryId ? prev.filter(e => e.id !== retryId) : [...prev, { kind: 'user' as const, id: 'u_' + Date.now(), text: questionLabel, passportScope }]),
@@ -232,7 +232,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
       if (!mounted.current || !stillPermitted()) return;
       setEntries(prev => prev.map(e => e.id === pendingId ? { ...entry, passportScope } : e));
     }
-    try {
+    try { await choicesSent(); if (!mounted.current || !stillPermitted()) return; // the answer must know what was hidden a moment ago
       const result = await postCompassAskStream(text, { currentCity, mediaId: mediaIdOverride, conversationId: thread.current.id, ...(includeArea ? { sensingZoneIds: [includeArea] } : {}) }, {
         ...(guard ? { guard } : {}),
         onDelta: (messageSoFar) => (!plan || plan.owner.isCurrent()) && finish({ kind: 'stream', id: pendingId, text: messageSoFar }),
@@ -240,7 +240,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
       if (!mounted.current || !stillPermitted() || (plan && !plan.owner.isCurrent())) return;
       if (result.data?.conversationId) thread.current = { id: result.data.conversationId, passportScope };
       if (result.ok && result.data?.message?.trim() && !result.data.fallback) {
-        finish({ kind: 'rec', id: pendingId, rec: result.data });
+        finish({ kind: 'rec', id: pendingId, rec: result.data, hiddenThen });
       } else {
         const message = errorCopy(result.data?.message,
           result.error === 'timeout' ? "Compass took too long to reply. Try again." :
@@ -454,14 +454,14 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
               </View>
             );
           }
-          return (
+          const rec = { ...e.rec, uiBlocks: shownBlocks(e.rec.uiBlocks, hidden, e.hiddenThen) }; return (
             <RecCard
               onAddPlaceToPlan={addPlaceToPlan}
               key={e.id}
-              rec={e.rec}
+              rec={rec}
               proposalStates={resolvedProposals}
               onProposal={(proposal, decision) => resolveProposal(e.rec, proposal, decision, e.passportScope)}
-              onAction={(kind) => handleAction(e.rec, kind)}
+              onAction={(kind) => handleAction(rec, kind)}
             />
           );
         })}

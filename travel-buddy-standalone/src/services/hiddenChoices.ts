@@ -13,10 +13,10 @@ import { currentDiscoveryScope, onDiscoveryScopeChange } from './discoveryViewer
 
 export type HiddenKind = 'category' | 'topic';
 export interface HiddenNotice { id: number; text: string; undo?: () => void }
-interface State { viewer: string | undefined; category: ReadonlySet<string>; topic: ReadonlySet<string>; notice: HiddenNotice | null }
+interface State { viewer: string | undefined; category: ReadonlySet<string>; topic: ReadonlySet<string>; /** Which tap hid it last: hiding it once more from a card that was asked for is newer than the asking. */ tapped: ReadonlyMap<string, number>; notice: HiddenNotice | null }
 
 const COLUMN = { category: 'hidden_categories', topic: 'muted_hashtags' } as const;
-const nothing = (viewer: string | undefined): State => ({ viewer, category: new Set(), topic: new Set(), notice: null });
+const nothing = (viewer: string | undefined): State => ({ viewer, category: new Set(), topic: new Set(), tapped: new Map(), notice: null });
 
 let state = nothing(undefined);
 let notices = 0;
@@ -24,10 +24,12 @@ const listeners = new Set<() => void>();
 const set = (next: State) => { state = next; for (const tell of [...listeners]) tell(); };
 /** Another account on this phone starts with nothing hidden. */
 const mine = () => (state.viewer === currentDiscoveryScope().viewer ? state : nothing(currentDiscoveryScope().viewer));
-const change = (kind: HiddenKind, slug: string, hidden: boolean, notice: HiddenNotice | null) => {
-  const now = mine(), entries = new Set(now[kind]);
+const tapKey = (kind: HiddenKind, slug: string) => `${kind}:${slug}`;
+const change = (kind: HiddenKind, slug: string, hidden: boolean, notice: HiddenNotice | null, tap?: number) => {
+  const now = mine(), entries = new Set(now[kind]), tapped = new Map(now.tapped);
   if (hidden) entries.add(slug); else entries.delete(slug);
-  set({ ...now, [kind]: entries, notice });
+  if (tap !== undefined) tapped.set(tapKey(kind, slug), tap);
+  set({ ...now, [kind]: entries, tapped, notice });
 };
 
 export const hiddenLabel = (kind: HiddenKind, slug: string) => (kind === 'topic' ? `#${slug}` : choiceName(slug));
@@ -55,10 +57,11 @@ function save(kind: HiddenKind, slug: string, how: 'add' | 'remove'): Promise<bo
 /** The cards go at once. Resolves to false when it was not saved: they are back then. */
 export async function hideChoice(kind: HiddenKind, value: string): Promise<boolean> {
   const slug = choiceSlug(value), viewer = currentDiscoveryScope().viewer, name = hiddenLabel(kind, slug);
-  const id = ++notices;
-  change(kind, slug, true, { id, text: kind === 'topic' ? `Muted ${name}` : `Hidden: ${name}`, undo: () => { void undoHide(kind, slug); } });
+  const id = ++notices, before = mine(), hadIt = before[kind].has(slug), tapBefore = before.tapped.get(tapKey(kind, slug)) ?? 0;
+  change(kind, slug, true, { id, text: kind === 'topic' ? `Muted ${name}` : `Hidden: ${name}`, undo: () => { if (hadIt) change(kind, slug, true, null, tapBefore); else void undoHide(kind, slug); } }, id);
   if (await save(kind, slug, 'add')) return true;
-  if (currentDiscoveryScope().viewer === viewer) change(kind, slug, false, { id: ++notices, text: kind === 'topic' ? `Could not mute ${name}. Try again.` : `Could not hide ${name}. Try again.` });
+  // What was hidden before this tap stays hidden; only this tap is taken back.
+  if (currentDiscoveryScope().viewer === viewer) change(kind, slug, hadIt, { id: ++notices, text: kind === 'topic' ? `Could not mute ${name}. Try again.` : `Could not hide ${name}. Try again.` }, tapBefore);
   return false;
 }
 
@@ -97,17 +100,22 @@ export const fromMapObject = (pin: { kind: string; payload?: unknown } | null | 
   return pin && !held.role && ['hidden_gem', 'event', 'place'].includes(pin.kind) ? { category: held.category, topics: held.vibeTags ?? held.tags } : {};
 };
 
+/** Whether its menu has anything to offer. For a card that makes room for it. */
+export const canHide = (card: HideableCard): boolean => hideableCategory(card.category) !== null || (card.topics ?? []).some((topic) => choiceSlug(topic) !== '');
+
 export const isHiddenCard = (now: Pick<State, 'category' | 'topic'>, card: HideableCard): boolean => {
   const category = hideableCategory(card.category);
   return (category !== null && now.category.has(category)) || (card.topics ?? []).some((topic) => now.topic.has(choiceSlug(topic)));
 };
 
-export type HiddenSets = Pick<State, 'category' | 'topic'>;
+export type HiddenSets = Pick<State, 'category' | 'topic'> & Partial<Pick<State, 'tapped'>>;
 export const NOTHING_HIDDEN: HiddenSets = { category: new Set(), topic: new Set() };
 /** What was hidden since `before`. */
-export const hiddenSince = (now: HiddenSets, before: HiddenSets): HiddenSets => ({
-  category: new Set([...now.category].filter((one) => !before.category.has(one))), topic: new Set([...now.topic].filter((one) => !before.topic.has(one))),
-});
+export const hiddenSince = (now: HiddenSets, before: HiddenSets): HiddenSets => {
+  const since = (kind: HiddenKind) => new Set([...now[kind]].filter((one) => !before[kind].has(one)
+    || (now.tapped && before.tapped && now.tapped.get(tapKey(kind, one)) !== before.tapped.get(tapKey(kind, one)))));
+  return { category: since('category'), topic: since('topic') };
+};
 
 /** The rows without what was hidden since `before`; the same list when nothing goes. */
 export function leaveHidden<T>(rows: T[], card: (row: T) => HideableCard, now: HiddenSets, before: HiddenSets = NOTHING_HIDDEN): T[] {

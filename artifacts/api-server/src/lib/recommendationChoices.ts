@@ -203,6 +203,15 @@ export function withoutHiding(choices: CompassChoices, asked: string[]): Compass
   return wanted.size === 0 ? choices : { ...choices, hiddenCategories: choices.hiddenCategories.filter((one) => !wanted.has(singular(one))) };
 }
 
+/** The same for a kind or topic they named in their own words: "bars" also brings back a hidden nightlife. Budget, alcohol and safety still hold. */
+export function choicesWhenNamed(choices: CompassChoices, named: unknown[]): CompassChoices {
+  const said = named.filter((one): one is string => typeof one === "string" && one.trim() !== "").flatMap((one) => [one, ...one.trim().split(/\s+/)]).map(wordsOf);
+  return {
+    ...choices, hiddenCategories: choices.hiddenCategories.filter((one) => !said.some((word) => word.categories.has(singular(one)))),
+    mutedTopics: choices.mutedTopics.filter((one) => !said.some((word) => word.slugs.has(one))),
+  };
+}
+
 /** The viewer's choices for a page of recommendations. A failed read gives the closed ones. */
 export async function choicesForRecommendations(db: SupabaseClient | null, viewerId: string | null | undefined): Promise<CompassChoices> {
   if (!db || !viewerId) return DEFAULT_CHOICES;
