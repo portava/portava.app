@@ -17,7 +17,7 @@ import { PP } from '../../../src/theme/passportTokens';
 import { space } from '../../../src/theme/tokens';
 import { getMyProfile, updateMyProfile } from '../../../src/services/profile';
 import { resolveProfileSaveOutcome } from '../../../src/services/profileSaveFlow';
-import { fetchPreferences, patchPreferences } from '../../../src/services/intelligence';
+import { fetchPreferences, patchPreferences } from '../../../src/services/intelligence'; import { errorCopy } from '../../../src/lib/errorCopy';
 import type { OwnProfile } from '../../../src/types/models';
 
 // ── Option lists — copied verbatim from the legacy monolith ─────────────────
@@ -282,7 +282,7 @@ export default function TravelProfileScreen() {
       savedThenBack();
     } catch (e) {
       setSaveState('error');
-      setSaveError(e instanceof Error ? e.message : 'Failed to save. Try again.');
+      setSaveError(errorCopy(e, 'Failed to save. Try again.'));
     }
   }, [form, ai, profileDirty, aiDirty, originalForm, originalAi]);
 

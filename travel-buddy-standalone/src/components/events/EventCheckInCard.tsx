@@ -16,7 +16,7 @@ import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-nati
 import { CircleCheck, MapPinCheck } from 'lucide-react-native';
 import { selfCheckIn, type EventDetail } from '../../services/events.ts';
 import { checkInWindow, readAttendanceTimes } from '../../lib/eventCheckIn.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts';
 
 interface Props {
   event: EventDetail;
@@ -100,7 +100,7 @@ export function EventCheckInCard({ event, viewerId, onCheckedIn, now }: Props) {
         setCheckedInAt(res.data.checkedInAt);
         onCheckedIn?.();
       } else {
-        setError(res.message ?? 'Check-in did not go through. Please try again.');
+        setError(errorCopy(res.message, 'Check-in did not go through. Please try again.', UNCONFIRMED_CHANGE));
       }
     } catch {
       if (isCurrent()) setError('Could not confirm your check-in. Please try again.');

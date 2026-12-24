@@ -10,7 +10,7 @@
  * asks to revalidate stays visible until the traveller confirms it.
  */
 import {currentDiscoveryScope} from '../../../services/discoveryViewerScope.ts';
-import {usePrivateSurfaceKey} from '../../../hooks/usePrivateSurfaceKey.ts';
+import {usePrivateSurfaceKey} from '../../../hooks/usePrivateSurfaceKey.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, ActivityIndicator, StyleSheet, Pressable } from 'react-native';
 import { Download, RefreshCw, CloudOff } from 'lucide-react-native';
@@ -37,7 +37,7 @@ interface Props {
   revalidate?: typeof revalidateOperation; /** census-trips TR340: the trip's destination, the centre of the offline map, and the tile seams. */ destination?: { lat: number | null | undefined; lng: number | null | undefined } | null; tiles?: TripTileSeams;
 }
 
-export function TripOfflineCard(props:Props) {
+const asWords = (type: string) => type.toLowerCase().replace(/_/g, ' '); const WHY: Record<QueuedEntry['state'], string> = { pending: 'It is sent when you reconnect.', held: 'The server cannot take it yet.', conflict: 'Review the updated trip before retrying.', revalidate: 'Confirm it against the current trip.' }; export function TripOfflineCard(props:Props) {
   const key=usePrivateSurfaceKey();
   return <OfflineTrip key={key+'/'+props.tripId} {...props}/>;
 }
@@ -56,7 +56,7 @@ function OfflineTrip({
 
   const load = useCallback(async () => {
     try { setStored(await loadStored(tripId)); setPending(await queue(tripId)); }
-    catch (e: any) { setStored(null); setNote(String(e?.message ?? 'storage unavailable')); }
+    catch { setStored(null); setNote('The offline copy on this device could not be read.'); }
   }, [tripId, loadStored, queue]);
   useEffect(() => { void load(); }, [load]);
 
@@ -67,7 +67,7 @@ function OfflineTrip({
       if (r.state === 'ok' && plansUnread(r.signed.bundle) && stored && !plansUnread(stored.signed.bundle) && !bundleStaleness(stored.signed.bundle, now(), r.signed.bundle.sourceTripVersion).stale) { setRefreshed(r.signed.bundle.sourceTripVersion); setNote(`Not refreshed: ${plansUnread(r.signed.bundle)}. The stored copy is unchanged.`); } /* it is of the same version, and whole */ else if (r.state === 'ok') { setStored(await store(tripId, r.signed, now())); setRefreshed(r.signed.bundle.sourceTripVersion); setNote(r.signed.readings?.staleness ?? 'Offline copy refreshed.'); }
       else if (r.state === 'revoked') { setStored(null); setPending([]); setNote('Access ended. The saved itinerary was removed.'); }
       else if (r.state === 'off') setNote('Offline copies are not issued here.');
-      else setNote(`Could not refresh: ${r.reason ? `${r.reason}: ` : ''}${r.detail}. The stored copy, if any, is unchanged.`);
+      else setNote(`Could not refresh. The stored copy, if any, is unchanged. ${errorCopy(r.detail, 'Try again later.')}`);
     } catch { setNote('Could not save the offline copy for this traveler.'); }
     finally { setBusy(null); }
   }, [tripId, fetchBundle, store, now, stored]);
@@ -85,7 +85,7 @@ function OfflineTrip({
             ? {...copy,replayVersion:version} : copy);
       }
       else if (r.state === 'revoked') { setStored(null); setPending([]); setNote('Access ended. The saved itinerary was removed.'); }
-      else if (r.state === 'unavailable') setNote(`Could not replay: ${r.detail}. Nothing was dropped.`);
+      else if (r.state === 'unavailable') setNote(`Could not replay. Nothing was dropped. ${errorCopy(r.detail, 'Try again later.')}`);
       else if (r.state === 'off') setNote('Replay is not available here; the queue is kept.');
     } catch { setNote('Could not verify replay. Check the saved queue before retrying.'); }
     finally { setBusy(null); }
@@ -162,7 +162,7 @@ function OfflineTrip({
           <Text style={s.title}>{pending.length} {pending.some(e=>e.state==='conflict')?'saved change(s) to review':'change(s) queued for reconnect'}</Text>
           {pending.map((e) => (
             <View key={e.op.operationId} style={s.queueRow} testID={`trip-offline-op-${e.op.operationId}`}>
-              <Text style={s.detail}>{e.op.type} · {e.state}{e.note ? ` — ${e.note}` : ''}</Text>
+              <Text style={s.detail}>{asWords(e.op.type)} · {e.state}{e.note ? ` — ${errorCopy(e.note, WHY[e.state])}` : ''}</Text>
               {e.state === 'conflict' && <View>
                 <Text style={s.detail}>Saved at version {e.op.expectedTripVersion ?? 'unknown'} · Last server version {Math.max(e.conflictVersion??0, version??0) || 'unknown'}</Text>
                 {(() => {
@@ -206,7 +206,7 @@ function OfflineTrip({
             Replayed {lastReplay.counts.replayed ?? 0}, already applied {lastReplay.counts.duplicates ?? 0}, conflicts {lastReplay.counts.conflicted ?? 0}, rejected {lastReplay.counts.rejected ?? 0}, to confirm {lastReplay.counts.revalidate ?? 0}.
           </Text>
           {lastReplay.settled.filter((x) => x.outcome === 'conflict' || x.outcome === 'rejected').map((x) => (
-            <Text key={x.op.operationId} style={[s.detail, { color: color.warn }]}>{x.op.type}: {x.outcome}{x.detail ? ` — ${x.detail}` : ''}</Text>
+            <Text key={x.op.operationId} style={[s.detail, { color: color.warn }]}>{asWords(x.op.type)}: {x.outcome}{x.detail ? ` — ${errorCopy(x.detail, x.outcome === 'conflict' ? WHY.conflict : 'The trip did not accept it.')}` : ''}</Text>
           ))}
         </View>
       ) : null}

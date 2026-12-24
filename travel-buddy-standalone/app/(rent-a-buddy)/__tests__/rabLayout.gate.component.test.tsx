@@ -83,6 +83,23 @@ describe('(rent-a-buddy) layout gate', () => {
     expect(queryByTestId('rab-layout-gate')).toBeNull();
   });
 
+  it('leads back when the switch could not be read, and when reading it takes long', async () => {
+    const back = jest.requireMock('expo-router').router.back as jest.Mock;
+    const leave = async () => { back.mockClear(); await fireEvent.press(screen.getByText('← Back')); expect(back).toHaveBeenCalledTimes(1); };
+    mockState = 'unknown';
+    const view = await render(<RentABuddyLayout />);
+    await leave();
+    jest.useFakeTimers();
+    try {
+      mockState = 'loading';
+      await view.unmount();
+      await render(<RentABuddyLayout />);
+      expect(screen.queryByText('← Back')).toBeNull(); // it would only flash up
+      await act(async () => { await jest.advanceTimersByTimeAsync(2_100); });
+      await leave();
+    } finally { jest.useRealTimers(); }
+  });
+
   it('on: the stack renders', async () => {
     mockState = 'on';
     const { getByText, queryByTestId } = await render(<RentABuddyLayout />);

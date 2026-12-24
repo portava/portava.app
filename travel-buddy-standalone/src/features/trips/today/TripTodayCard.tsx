@@ -27,7 +27,7 @@ import {
   fetchTripToday, todayHeadline, todayAnswers, attentionBanner, sensingLine, unreadPlansLine, type TodayCurrentPlan, type TodayRead,
 } from './tripToday.ts';
 import { startNavigation, resolveNavigationReturn } from '../crew/tripNavigationHandoff.ts';
-import { phaseView } from './tripPhase.ts';
+import { phaseView } from './tripPhase.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 interface Props {
   tripId: string;
@@ -107,7 +107,7 @@ export function TripTodayCard({ tripId, load = fetchTripToday, onAttention, star
           <View style={{ flex: 1 }}>
             <Text style={s.title}>Today unavailable</Text>
             <Text style={s.detail}>
-              {read.reason ? `${read.reason}: ` : ''}{read.detail}. This is not a quiet day; it could not be read.
+              This is not a quiet day; it could not be read. {errorCopy(read.detail, '')}
             </Text>
           </View>
         </View>

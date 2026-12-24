@@ -168,6 +168,6 @@ const styles = StyleSheet.create({
   chipText: { ...t.small, color: color.deep, fontWeight: '600' },
   chipTextOff: { color: color.mute },
   note: { ...t.small, color: color.mute },
-  bad: { ...t.small, color: color.ink, fontWeight: '600' },
+  bad: { ...t.small, color: color.ink, fontWeight: '600', flexShrink: 1 },
   link: { ...t.small, color: color.deep, fontWeight: '700' },
 });

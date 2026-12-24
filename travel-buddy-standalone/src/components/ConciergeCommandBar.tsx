@@ -11,13 +11,12 @@ import {
   View, Text, TextInput, Pressable, ScrollView, StyleSheet, Modal,
   ActivityIndicator, Alert,
 } from 'react-native';
-import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import { useLocalSearchParams } from 'expo-router';
 import { NavigationRouteContext } from '@react-navigation/native';
 import { singleQueryText } from '../lib/routeParams.ts';
 import { Zap, Send, ChevronDown, ChevronUp, Sparkles, CheckCircle } from 'lucide-react-native';
 import { color, space, radius, type as t, icon, avatar, dot} from '../theme/tokens.ts';
-import { sendConciergeCommand, confirmCommandAction, declineCommandAction } from '../services/intelligence.ts';
+import { sendConciergeCommand, confirmCommandAction, declineCommandAction } from '../services/intelligence.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 const PROMPT_CHIPS = [
   'Plan tonight',
@@ -96,7 +95,7 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
     setLoading(false);
 
     if (!res.ok || !res.data) {
-      setError(res.error ?? 'Telegraph is unavailable. Please try again.');
+      setError(errorCopy(res.error, 'Telegraph is unavailable. Please try again.'));
       return;
     }
     setResponse(res.data);
@@ -138,7 +137,7 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
     const res = await confirmCommandAction(commandId, action.id);
     setConfirming(false);
     if (res.ok) {
-      Alert.alert('Done', res.data?.message ?? `${action.label} confirmed.`);
+      Alert.alert('Done', errorCopy(res.data?.message, `${action.label} confirmed.`));
     } else {
       Alert.alert('Error', 'Could not complete that action. You may not have permission.');
     }
@@ -152,7 +151,8 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
   }
 
   return (
-    <KeyboardSafeScrollView>
+    // No keyboard wrapper: the page's list makes the room, and inside a list a wrapper would grow without end.
+    <View>
       <View style={s.wrap}>
         {/* Header */}
         <View style={s.header}>
@@ -194,7 +194,7 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
 
         {/* Prompt chips */}
         {!response && !loading && (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chipRow}>
+          <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chipRow}>
             {PROMPT_CHIPS.map((chip) => (
               <Pressable key={chip} style={s.chip} onPress={() => submit(chip)}>
                 <Text style={s.chipText}>{chip}</Text>
@@ -237,7 +237,7 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
         onConfirm={() => confirmAction && doConfirm(confirmAction.commandId, confirmAction.action)}
         onDecline={handleDecline}
       />
-    </KeyboardSafeScrollView>
+    </View>
   );
 });
 

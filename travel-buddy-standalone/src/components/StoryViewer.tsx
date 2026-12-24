@@ -38,7 +38,7 @@ import { formatRelativeTime as formatRelative } from '../lib/dateTime/formatters
 import { primaryIdentityText } from '../lib/displayIdentity.ts';
 import { VerifiedStamp } from './ui/VerifiedStamp.tsx';
 import { UserIdentityLink } from './interaction/UserIdentityLink.tsx';
-import { DisplayMediaImage } from './ui/DisplayMediaImage.tsx';
+import { DisplayMediaImage } from './ui/DisplayMediaImage.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
 
 const STORY_DURATION_MS = 5000;
 /** setTimeout's ceiling; a later expiry is re-checked when this fires. */
@@ -415,7 +415,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
     try {
       const res = await saveToHighlight(storyId);
       if (res.ok) onSaved(storyId, res.highlightId);
-      if (!res.ok) say(storyId, res.message);
+      if (!res.ok) say(storyId, errorCopy(res.message, 'This story could not be saved. Please try again.', UNCONFIRMED_CHANGE));
       else say(storyId, res.linked === false ? 'Highlight created. The story link could not be saved.' : 'Saved to your highlights');
     } finally {
       saves.end(storyId);

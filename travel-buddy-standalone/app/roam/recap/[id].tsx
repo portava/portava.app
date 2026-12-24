@@ -21,7 +21,12 @@ export default function Recap() {
     { userId } = useSession();
   return typeof id === "string" && userId ? (
     <Content key={id + userId} id={id} viewer={userId} />
-  ) : null;
+  ) : (
+    <ScrollView contentContainerStyle={{ padding: 20 }}>
+      <Stack.Screen options={{ title: "Outing recap", headerShown: true }} />
+      <Text>Sign in to view this recap.</Text>
+    </ScrollView>
+  );
 }
 function Content({ id, viewer }: { id: string; viewer: string }) {
   const [view, setView] = useState<Awaited<

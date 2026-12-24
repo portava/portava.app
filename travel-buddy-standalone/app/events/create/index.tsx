@@ -21,11 +21,11 @@ import { WritingAssistControl } from '../../../src/platform/input-assistance/com
 import { AI_WRITING_FIELD_IDS } from '../../../src/platform/input-assistance/compass/compassFields.ts';
 import {
   View, Text, TextInput, Pressable, StyleSheet,
-  ScrollView, Switch, Alert, ActivityIndicator, Image, Platform,
-} from 'react-native';
+  Switch, Alert, ActivityIndicator, Image, Platform,
+} from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useMediaPicker } from '../../../src/hooks/useMediaPicker.ts';
+import { useMediaPicker } from '../../../src/hooks/useMediaPicker.ts'; import { useLeaveQuestion } from '../../../src/hooks/useLeaveQuestion.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowLeft, ChevronRight, ChevronLeft,
@@ -57,7 +57,7 @@ import { color, space, radius, type as t, shadow, aspect, dot} from '../../../sr
 // Global Input Intelligence — Phase 5 (Creation). Inline, NON-BLOCKING duplicate
 // detection (§20/§55) + §23 validation on the event title. Degrades to nothing
 // when the (parallel-PR) endpoint is absent; never blocks or changes submit.
-import { useCreationAssistance } from '../../../src/hooks/useCreationAssistance.ts'; import { useFeatureFlags } from '../../../src/context/FeatureFlagsContext';
+import { useCreationAssistance } from '../../../src/hooks/useCreationAssistance.ts'; import { useFeatureFlags } from '../../../src/context/FeatureFlagsContext'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../../src/lib/errorCopy.ts';
 import {
   CreationAssist,
   CREATION_FIELD_IDS, reportServedTask, eventCreationServed,
@@ -138,7 +138,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     ready: !draftIdParam, creationUnconfirmed: false, pending: null as Promise<string | null> | null,
   });
   const currentDraft = useCallback(() => draft.current.active && currentDiscoveryScope().epoch === locationAccountEpoch, [locationAccountEpoch]);
-  const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
+  const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null); const [draftBegun, setDraftBegun] = useState(!!draftIdParam); // a draft was opened, or one may have been created
   const [locationPickerVisible, setLocationPickerVisible] = useState(false);
   const locationLifetime = useRef({ generation: 0, open: false });
   const locationGeneration = locationLifetime.current.generation;
@@ -237,7 +237,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
   const [circles, setCircles] = useState<CircleRow[]>([]);
   const [trips, setTrips] = useState<TripRow[]>([]);
   const [circlesLoading, setCirclesLoading] = useState(false);
-  const [tripsLoading, setTripsLoading] = useState(false);
+  const [tripsLoading, setTripsLoading] = useState(false); const [tripsUnread, setTripsUnread] = useState(false); const [tripsAsked, askTripsAgain] = useState(0);
   // Show cover to non-members — only relevant for non-public events.
   // Auto-set to true when visibility is public; user controls it for private.
   const [showHeaderPublicly, setShowHeaderPublicly] = useState(false);
@@ -383,10 +383,10 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
       getMyCircles().then((c) => { setCircles(c); setCirclesLoading(false); });
     }
     if (canChoose('trip') && trips.length === 0 && !tripsLoading) {
-      setTripsLoading(true);
-      listMyTrips().then((t) => { setTrips(t); setTripsLoading(false); });
+      setTripsLoading(true); setTripsUnread(false);
+      listMyTrips().then(setTrips, () => setTripsUnread(true)).finally(() => setTripsLoading(false));
     }
-  }, [step]);
+  }, [step, tripsAsked]);
 
   // ── Cover photo picker ───────────────────────────────────────────────────────
   async function handlePickCoverPhoto() {
@@ -424,7 +424,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
       const uploadMsg =
         up.errorKind === 'rate_limited' ? 'Too many uploads — please wait a moment and try again.' :
         up.errorKind === 'invalid_payload' ? "This file couldn't be read — try a different photo." :
-        (up.message ?? 'Could not upload cover photo');
+        errorCopy(up.message, 'Could not upload cover photo');
       Alert.alert('Upload failed', uploadMsg);
       setCoverUri(null);
       return;
@@ -516,7 +516,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
   // Timer, Next and explicit Save share the first creation receipt. Snapshot the
   // form now, but select POST or PATCH only once the preceding write has settled.
   async function persistDraft() {
-    cancelTimer();
+    cancelTimer(); setDraftBegun(true);
     const state = draft.current;
     const payload = buildPayload();
     const key = JSON.stringify(payload);
@@ -529,12 +529,12 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
       if (state.saved === key) return null;
       if (state.id) {
         const res = await updateDraft(state.id, payload);
-        if (!res.ok) return res.message ?? 'Failed to save draft';
+        if (!res.ok) return errorCopy(res.message, 'Failed to save draft', unconfirmed);
         if (!res.data || (res.data.id !== undefined ? res.data.id !== state.id : res.data.ok !== true)) return unconfirmed;
       } else {
         state.creationUnconfirmed = true;
         const res = await createDraft(payload);
-        if (!res.ok) return res.message ?? 'Failed to save draft';
+        if (!res.ok) return errorCopy(res.message, 'Failed to save draft', unconfirmed);
         if (typeof res.data?.id !== 'string' || !res.data.id.trim()) return unconfirmed;
         state.id = res.data.id;
         state.creationUnconfirmed = false;
@@ -611,7 +611,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
         ? ' The people you picked to invite are not kept with the draft, so pick them again before you publish.'
         : '';
       Alert.alert('Draft saved', `You can resume this draft from My Events in your Passport menu.${inviteNote}`, [
-        { text: 'OK', onPress: () => { if (currentDraft()) router.back(); } },
+        { text: 'OK', onPress: () => { if (currentDraft()) { draft.current.active = !router.canGoBack(); router.back(); } } }, // saved: nothing to ask on the way back
       ]);
     }
   }
@@ -674,16 +674,16 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
         // drafts backend is unavailable — never for validation/business-rule
         // failures, which must surface to the user instead of being bypassed.
         const fallback = await createEvent({ ...payload, title: title.trim() || 'Untitled', publishNow: true });
-        if (!fallback.ok || !fallback.data) { setError(fallback.message ?? 'Failed to publish'); reportServedTask(served, 'event_created', false); state.publishing = false; setSaving(false); return; }
+        if (!fallback.ok || !fallback.data) { setError(errorCopy(fallback.message, 'Failed to publish', UNCONFIRMED_CHANGE)); reportServedTask(served, 'event_created', false); state.publishing = false; setSaving(false); return; }
         eventId = fallback.data.id;
       } else {
-        setError(res.message ?? 'Failed to publish'); reportServedTask(served, 'event_created', false);
+        setError(errorCopy(res.message, 'Failed to publish', UNCONFIRMED_CHANGE)); reportServedTask(served, 'event_created', false);
         state.publishing = false; setSaving(false);
         return;
       }
     } else {
       const res = await createEvent({ ...payload, title: title.trim() || 'Untitled', publishNow: true });
-      if (!res.ok || !res.data) { setError(res.message ?? 'Failed to publish'); reportServedTask(served, 'event_created', false); state.publishing = false; setSaving(false); return; }
+      if (!res.ok || !res.data) { setError(errorCopy(res.message, 'Failed to publish', UNCONFIRMED_CHANGE)); reportServedTask(served, 'event_created', false); state.publishing = false; setSaving(false); return; }
       eventId = res.data.id;
     }
 
@@ -697,7 +697,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     const failedInvites = eventId && invitees.length > 0 ? await sendPendingInvites(eventId) : 0;
     if (!currentDraft()) return;
     setSaving(false);
-    reportServedTask(served, 'event_created', true); router.replace(`/event/${eventId}` as any); // §45 G320: a no-op without outcome-learning consent
+    reportServedTask(served, 'event_created', true); state.active = false; router.replace(`/event/${eventId}` as any); // §45 G320: a no-op without outcome-learning consent
     if (failedInvites > 0) {
       Alert.alert(
         'Some invites were not sent',
@@ -706,7 +706,8 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     }
   }
 
-  function handleDiscard() {
+  /** `go`: the way the person was going, which is back for the arrow. */
+  function handleDiscard(go: () => void = () => router.back()) {
     const state = draft.current;
     if (state.publishing || !currentDraft()) return;
     const scheduled = autosaveTimer.current !== null;
@@ -715,7 +716,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
       if (!currentDraft()) return;
       state.active = false;
       cancelTimer();
-      router.back();
+      go();
     };
     const stay = () => { if (scheduled && currentDraft()) scheduleSave(); };
     if (!state.id && !state.pending && !state.creationUnconfirmed && !title.trim()) { leave(); return; }
@@ -725,11 +726,8 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
         ? 'Your unsaved changes will be lost. The saved draft will remain in your drafts.'
         : 'Your unsaved changes will be lost. No draft will be created.';
 
-    // Alert.alert has no native counterpart on web (react-native's Alert module
-    // is a no-op there), which made this header button appear completely dead
-    // in the web preview — tapping it fired handleDiscard but no dialog ever
-    // rendered and router.back() never ran. Mirror the window.confirm fallback
-    // already used in app/layover/[id].tsx for web.
+    // Alert.alert is a no-op on web, which left this button dead there. Mirror
+    // the window.confirm fallback already used in app/layover/[id].tsx.
     if (Platform.OS === 'web') {
       if (typeof window !== 'undefined' && window.confirm(`Discard changes?\n\n${msg}`)) {
         leave();
@@ -742,13 +740,15 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
       { text: 'Discard', style: 'destructive', onPress: leave },
     ]);
   }
+  // The iPhone's swipe and Android's back button ask the same; not once this screen is done with its draft.
+  useLeaveQuestion(!!title.trim() || draftBegun, go => { if (currentDraft()) handleDiscard(go); else go(); });
 
   return (
     <KeyboardSafeScrollView>
       <View style={[styles.container, { paddingTop: insets.top }]}>
         {/* Header */}
         <View style={styles.header}>
-          <Pressable onPress={handleDiscard} hitSlop={8} style={styles.headerBtn} accessibilityRole="button" accessibilityLabel="Leave event creation">
+          <Pressable onPress={() => handleDiscard()} hitSlop={8} style={styles.headerBtn} accessibilityRole="button" accessibilityLabel="Leave event creation">
             <ArrowLeft size={22} color={color.ink} />
           </Pressable>
           <View style={styles.headerMid}>
@@ -780,7 +780,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
           <Text style={styles.stepLabel}>{STEP_LABELS[step]}</Text>
         </View>
 
-        <ScrollView
+        <FormScrollView
           style={{ flex: 1 }}
           contentContainerStyle={styles.body}
           keyboardShouldPersistTaps="handled"
@@ -1395,6 +1395,11 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   <Text style={styles.label}>Which trip?</Text>
                   {tripsLoading ? (
                     <ActivityIndicator size="small" color={color.signal} style={{ marginTop: space.sm }} />
+                  ) : tripsUnread ? (
+                    <Pressable accessibilityRole="button" style={styles.infoBox} onPress={() => askTripsAgain((n) => n + 1)}>
+                      <MapPin size={14} color={color.mute} />
+                      <Text style={styles.infoText}>Your trips could not be loaded. Tap to try again.</Text>
+                    </Pressable>
                   ) : trips.length === 0 ? (
                     <View style={styles.infoBox}>
                       <MapPin size={14} color={color.mute} />
@@ -1647,7 +1652,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
           )}
 
           {step !== 'preview' && error ? <Text style={styles.errorText}>{error}</Text> : null}
-        </ScrollView>
+        </FormScrollView>
 
         {/* Navigation */}
         <View style={[styles.nav, { paddingBottom: insets.bottom + space.sm }]}>

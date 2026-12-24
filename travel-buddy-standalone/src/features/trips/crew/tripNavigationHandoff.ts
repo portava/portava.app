@@ -150,8 +150,8 @@ export async function startNavigation(
   const startedAt = new Date(now).toISOString();
   try {
     await openUrl(url);
-  } catch (e: any) {
-    return { state: 'refused', reason: 'LINK_UNAVAILABLE', detail: String(e?.message ?? 'the maps app could not be opened') };
+  } catch { // the system's own words are about a link, not for a person
+    return { state: 'refused', reason: 'LINK_UNAVAILABLE', detail: 'The maps app could not be opened.' };
   }
   const pending: PendingHandoff = { tripId, planItemId: target.planItemId, startedAt, startsAt: target.startsAt ?? null, url };
   const s = await store();

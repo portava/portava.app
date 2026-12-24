@@ -172,9 +172,9 @@ describe('T264 — a plan changed while the member was away is promoted when the
     const { readFileSync } = require('node:fs');
     const { join } = require('node:path');
     const src: string = readFileSync(join(__dirname, '../../../context/SessionContext.tsx'), 'utf8');
-    const signOut = src.slice(src.indexOf('const signOut = useCallback(async () => {'));
-    expect(signOut).toContain('await svcSignOut();');
-    expect(signOut.slice(0, signOut.indexOf('await svcSignOut();'))).toContain('void clearRailSeenForUser(userId).catch(() => {});');
+    const signOut = src.slice(src.indexOf('const signOut = useCallback(async (reach?: \'everywhere\') => {'));
+    expect(signOut).toContain('await svcSignOut(reach);');
+    expect(signOut.slice(0, signOut.indexOf('await svcSignOut(reach);'))).toContain('void clearRailSeenForUser(userId).catch(() => {});');
   });
 });
 

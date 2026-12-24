@@ -32,6 +32,9 @@ export default function Create() {
   // With the composer on a real route, dismissing twice would pop TWO
   // screens — the guard makes the second call a no-op.
   const dismissed = React.useRef(false);
+  // Once the page itself has gone (the login ended while it was open) there is nothing left to leave: going "back" from
+  // the sign-in page opened the tabs again for a moment.
+  React.useEffect(() => { dismissed.current = false; return () => { dismissed.current = true; }; }, []);
   function dismiss() {
     if (dismissed.current) return;
     dismissed.current = true;

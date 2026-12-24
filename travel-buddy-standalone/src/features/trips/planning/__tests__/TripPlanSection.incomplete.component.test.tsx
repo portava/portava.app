@@ -2,7 +2,7 @@
  * TripPlanSection: what it says when the server could not check everything that was shared, and what it calls an entry
  * made from a hidden gem, or a layover. The answer goes through the real fetchTripPlan.
  */
-import React from 'react';
+import React from 'react'; import { StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 jest.mock('expo-router', () => ({
@@ -72,4 +72,11 @@ it('a layover is a kind of its own: named once on its row, found by its own filt
   expect(rows()).toEqual(['Layover in London (LHR)']);
   await fireEvent.press(screen.getByRole('button', { name: 'Other' }));
   expect(rows()).toEqual(['Private plan']);
+});
+
+it('the head of a plan with entries breaks into two lines: in one, "Add" lay beyond the edge of a phone', async () => {
+  await show({ items: [item('Cafe', 'place')], canEdit: true });
+  const head = StyleSheet.flatten(screen.getByText('Trip Plan').parent!.props.style);
+  expect(head).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end' });
+  expect(screen.getByText('Add')).toBeTruthy();
 });

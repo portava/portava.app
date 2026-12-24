@@ -22,7 +22,7 @@ import { onFriendsChanged, emitFriendsChanged } from '../lib/friendEvents.ts';
 import { bumpSocialVersion } from './useSocialVersion.ts';
 import { useInputAccountEpoch } from '../platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import { noteAccessReduced } from '../services/accessRevocation.ts';
-import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/discoveryViewerScope.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/discoveryViewerScope.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 /** Friend status for a single user (e.g., on their profile page). */
 export function useFriendStatus(userId: string | null | undefined) {
@@ -47,7 +47,7 @@ export function useFriendStatus(userId: string | null | undefined) {
       if (res.ok && res.data) {
         setState({ context, status: res.data.status, requestId: res.data.requestId, loading: false, error: null });
       } else {
-        setState((prev) => ({ ...prev, loading: false, error: res.message ?? 'Failed to load friend status' }));
+        setState((prev) => ({ ...prev, loading: false, error: errorCopy(res.message, 'Failed to load friend status') }));
       }
     } catch {
       if (current() && revision === context.revision) {
@@ -81,7 +81,7 @@ export function useFriendStatus(userId: string | null | undefined) {
         if (next.social) bumpSocialVersion();
         if (next.notify) emitFriendsChanged();
       } else {
-        setState((prev) => ({ ...prev, error: res.message ?? 'Could not update friendship. Please try again.' }));
+        setState((prev) => ({ ...prev, error: errorCopy(res.message, 'Could not update friendship. Please try again.') }));
       }
       return res;
     } catch {
@@ -130,7 +130,7 @@ export function useIncomingFriendRequests() {
     setError(null);
     const res = await getIncomingFriendRequests();
     if (res.ok) setData((res.data as any)?.requests ?? []);
-    else setError(res.message ?? 'Failed to load requests');
+    else setError(errorCopy(res.message, 'Failed to load requests'));
     setLoading(false);
   }, []);
 
@@ -173,7 +173,7 @@ export function useMyFriends() {
     setError(null);
     const res = await getMyFriends();
     if (res.ok) setData((res.data as any)?.friends ?? []);
-    else setError(res.message ?? 'Failed to load friends');
+    else setError(errorCopy(res.message, 'Failed to load friends'));
     setLoading(false);
   }, []);
 

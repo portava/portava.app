@@ -15,7 +15,7 @@ import { listedEncryption } from '../features/telegraph/sharing/listedEncryption
 import { getMyThreads } from './messaging.ts';
 import { accountShareAttempts } from '../features/telegraph/sharing/shareAttempts.ts';
 import { replyToHighlight } from './highlights.ts';
-import { currentAccountKey } from './observedOwnerSnapshot.ts';
+import { currentAccountKey } from './observedOwnerSnapshot.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 export type HighlightReplySend =
   | { state: 'sent'; threadId: string }
@@ -60,5 +60,5 @@ export async function sendHighlightReply(highlightId: string, authorId: string, 
   // A yes that names no chat is not an answer. A refused repetition says nothing about the first try.
   if (result.unconfirmed || result.ok) attempt.unconfirmed = true;
   if (attempt.unconfirmed) return UNCONFIRMED;
-  return { state: 'failed', title: 'Could not send reply', message: result.message ?? 'Try again.' };
+  return { state: 'failed', title: 'Could not send reply', message: errorCopy(result.message, 'Try again.') };
 }

@@ -15,7 +15,7 @@ import {
   SettingsSection,
 } from '../../../src/components/settings/SettingsUI';
 import { PP } from '../../../src/theme/passportTokens';
-import { space, radius, type as t } from '../../../src/theme/tokens';
+import { space, radius, type as t } from '../../../src/theme/tokens'; import { errorCopy } from '../../../src/lib/errorCopy';
 import {
   getMyModerationReports,
   MODERATION_CATEGORY_LABELS,
@@ -95,7 +95,7 @@ export default function YourReportsScreen() {
       if (!alive) return;
       setLoading(false);
       if (res.ok) setReports(res.reports);
-      else setError(res.error ?? 'Could not load reports');
+      else setError(errorCopy(res.error, 'Could not load reports'));
     })();
     return () => { alive = false; };
   }, []);

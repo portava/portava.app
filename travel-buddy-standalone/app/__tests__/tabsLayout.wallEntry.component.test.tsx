@@ -110,7 +110,7 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 
 import TabLayout from '../(tabs)/_layout.tsx';
-import { onlyFrontPage } from '../../src/navigation/onlyFrontPage.ts';
+import { onlySignIn } from '../../src/navigation/onlySignIn.ts';
 function Clearance() { const inset = useBottomInset(); return <View testID="tab-scroll-clearance" style={{ paddingBottom: inset }}><NavBarFiller /></View>; }
 
 describe('(tabs)/_layout — primary navigation', () => {
@@ -136,14 +136,13 @@ describe('(tabs)/_layout — primary navigation', () => {
     expect(choices).toEqual({ '/': 0, '/discovery': 0, '/media': 1, '/rab': 1, '/passport': 1, '/trips': 1, '/messages': 1 });
   });
 
-  it('goes to the sign-in page after a sign-out, and drops the pages below the one in front first', async () => {
+  it('goes to the sign-in page after a sign-out, in one step', async () => {
     const view = await render(<TabLayout />);
     expect(mockDispatch).not.toHaveBeenCalled();
     mockAuthed = false;
     await view.rerender(<TabLayout />);
-    expect(mockDispatch.mock.calls).toEqual([[onlyFrontPage]]);
-    expect(router.replace).toHaveBeenCalledWith('/(auth)/sign-in');
-    expect(mockDispatch.mock.invocationCallOrder[0]).toBeLessThan(jest.mocked(router.replace).mock.invocationCallOrder[0]!);
+    expect(mockDispatch.mock.calls).toEqual([[onlySignIn]]);
+    expect(router.replace).not.toHaveBeenCalled();
   });
 
   it('does not reload the profile on unrelated navigation, but refreshes on Passport entry', async () => {

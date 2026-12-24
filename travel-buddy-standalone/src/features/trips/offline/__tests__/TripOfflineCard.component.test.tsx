@@ -150,11 +150,11 @@ describe('TripOfflineCard', () => {
     const { findByTestId, getByText, queryByTestId } = await render(<TripOfflineCard tripId={TRIP_ID} currentTripVersion={9} now={() => NOW} {...s} />);
     await findByTestId('trip-offline-queue');
     expect(getByText('3 change(s) queued for reconnect')).toBeTruthy();
-    expect(getByText('CANCEL_PLAN · revalidate — confirm against version 9')).toBeTruthy();
+    expect(getByText('cancel plan · revalidate — Confirm it against the current trip.')).toBeTruthy();
     fireEvent.press(await findByTestId('trip-offline-replay'));
     await findByTestId('trip-offline-replay-result');
     expect(getByText('Replayed 1, already applied 0, conflicts 1, rejected 0, to confirm 1.')).toBeTruthy();
-    expect(getByText('JOIN_PLAN: conflict — the trip moved on')).toBeTruthy();
+    expect(getByText('join plan: conflict — Review the updated trip before retrying.')).toBeTruthy();
     expect(getByText('1 change(s) queued for reconnect')).toBeTruthy();
     fireEvent.press(await findByTestId('trip-offline-confirm-b'));
     await waitFor(() => expect(s.revalidate).toHaveBeenCalledWith(TRIP_ID, 'b', 9));
@@ -165,7 +165,7 @@ describe('TripOfflineCard', () => {
     const { findByTestId, getByText } = await render(<TripOfflineCard tripId={TRIP_ID} now={() => NOW} {...s} />);
     fireEvent.press(await findByTestId('trip-offline-replay'));
     await findByTestId('trip-offline-note');
-    expect(getByText('Could not replay: offline. Nothing was dropped.')).toBeTruthy();
+    expect(getByText('Could not replay. Nothing was dropped. Check your connection and try again.')).toBeTruthy();
     expect(getByText('1 change(s) queued for reconnect')).toBeTruthy();
   });
 });

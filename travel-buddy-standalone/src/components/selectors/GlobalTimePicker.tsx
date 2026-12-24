@@ -119,7 +119,7 @@ export function GlobalTimePicker({
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
       <View style={s.overlay}>
-        <Pressable style={s.backdrop} onPress={onClose} />
+        <Pressable accessible={false} style={s.backdrop} onPress={onClose} />
         <View style={[s.sheet, { paddingBottom: insets.bottom + 16 }]}>
           <View style={s.header}>
             <Text style={s.title}>{title ?? 'Select Time'}</Text>

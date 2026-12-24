@@ -20,7 +20,7 @@ import { ArrowLeft, RefreshCw, TriangleAlert, XCircle } from 'lucide-react-nativ
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
 import { ErrorState } from '../../../src/components/ui/ErrorState'; import { ListNotRefreshed } from '../../../src/components/ui/ListNotRefreshed';
-import { color, space, radius, type as t } from '../../../src/theme/tokens';
+import { color, space, radius, type as t } from '../../../src/theme/tokens'; import { staffErrorCopy } from '../../../src/lib/errorCopy';
 import {
   getAdminStampQueue,
   requeueFailedJob,
@@ -73,7 +73,7 @@ export default function FailedJobsScreen() {
                 )
               );
             } else {
-              Alert.alert('Error', (res as any).error ?? 'Failed to clear cleanup error');
+              Alert.alert('Error', staffErrorCopy((res as any).error, 'Failed to clear cleanup error'));
             }
           },
         },
@@ -97,7 +97,7 @@ export default function FailedJobsScreen() {
             if (res.ok) {
               setJobs((prev) => prev.filter((j) => j.id !== job.id));
             } else {
-              Alert.alert('Error', (res as any).error ?? 'Failed to re-queue job');
+              Alert.alert('Error', staffErrorCopy((res as any).error, 'Failed to re-queue job'));
             }
           },
         },
@@ -185,7 +185,7 @@ export default function FailedJobsScreen() {
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} hitSlop={8} style={styles.backBtn}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8} style={styles.backBtn}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={styles.title}>Failed Generation Jobs</Text>

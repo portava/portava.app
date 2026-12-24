@@ -40,7 +40,7 @@ import { AvatarImage } from '../../src/components/ui/DisplayMediaImage';
 import { useBlockedIds } from '../../src/context/BlockedIdsContext';
 import { TripCard } from '../../src/components/cards/TripCard';
 import { TripCardSkeleton } from '../../src/components/loading/TripCardSkeleton';
-import { EmptyState } from '../../src/components/ui/EmptyState';
+import { EmptyState } from '../../src/components/ui/EmptyState'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 
 function MeetupsShortcut({ count }: { count: number }) {
   const label = count > 9 ? '9+' : count > 0 ? String(count) : null;
@@ -109,8 +109,8 @@ function InviteCard({ invite, onDone, isCurrent }: { invite: TripInvite; onDone:
         setTripGone(true);
         setBusy(null);
       } else {
-        const msg = (e as { message?: string } | null)?.message;
-        showAlert(action === 'accept' ? 'Invitation not accepted' : 'Invitation not declined', msg ?? 'Something went wrong. Please try again.'); // it can come up over another page
+        // The server's own sentence says why, where it has one.
+        showAlert(action === 'accept' ? 'Invitation not accepted' : 'Invitation not declined', errorCopy(e, 'Something went wrong. Please try again.')); // it can come up over another page
         setBusy(null);
       }
     }
@@ -332,7 +332,7 @@ function TripsScreen() {
           ]);
         }
       } else {
-        const msg = res.message ?? 'Please try again.';
+        const msg = errorCopy(res.message, 'Please try again.');
         if (Platform.OS === 'web' && typeof window !== 'undefined') {
           window.alert(`Could not add event\n\n${msg}`);
         } else {

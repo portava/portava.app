@@ -28,7 +28,7 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { PlaneTakeoff } from 'lucide-react-native';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
-import { updateLayoverSession, type LayoverSession, type ReplanOutcome } from '../../services/layover.ts';
+import { updateLayoverSession, type LayoverSession, type ReplanOutcome } from '../../services/layover.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 /** Offered shifts, in minutes. Negative = the flight was brought forward. */
 const OFFERED_SHIFTS: Array<{ minutes: number; label: string }> = [
@@ -169,7 +169,7 @@ export function LayoverFlightChangeCard({ session, canEdit, onChanged, onError, 
       {inTrip ? <Text style={styles.line} accessibilityRole="alert" testID="flight-change-trip">{inTrip}</Text> : null}
       {replan && !replan.ran ? (
         <Text style={styles.refusal} testID="replan-refusal">
-          {REFUSAL_TEXT[replan.reason] ?? replan.detail}
+          {REFUSAL_TEXT[replan.reason] ?? errorCopy(replan.detail, 'Your plan was not made again. Check it against the new time.')}
         </Text>
       ) : null}
 

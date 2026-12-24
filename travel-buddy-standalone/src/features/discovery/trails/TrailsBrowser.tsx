@@ -13,7 +13,7 @@ import { Route as RouteIcon } from 'lucide-react-native';
 import { color, space } from '../../../theme/tokens.ts';
 import { ds } from '../shared/discoveryStyles.ts';
 import { listTrails, listMyTrails, type Trail } from './trailsApi.ts';
-import { lifecycleNote, reviewNote, isUnderReview } from './trailModel.ts';
+import { lifecycleNote, reviewNote, isUnderReview } from './trailModel.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 import type { ApiRead } from '../shared/discoveryApi.ts'; import { useFeatureFlags } from '../../../context/FeatureFlagsContext.tsx';
 
 interface Props {
@@ -74,7 +74,7 @@ export function TrailsBrowser({ initialDestination = null, onOpen, onCreate, onR
       </Pressable> : null}
 
       {mine?.state === 'unavailable' ? (
-        <Text style={ds.notice} testID="trails-mine-unavailable">Your Trails waiting for review couldn't be loaded — {mine.detail}.</Text>
+        <Text style={ds.notice} testID="trails-mine-unavailable">Your Trails waiting for review couldn't be loaded. {errorCopy(mine.detail, '')}</Text>
       ) : reviewing.length > 0 ? (
         <View style={ds.card} testID="trails-mine-review">
           <Text style={ds.heading}>Your Trails under review</Text>
@@ -99,7 +99,7 @@ export function TrailsBrowser({ initialDestination = null, onOpen, onCreate, onR
         <Text style={ds.notice} testID="trails-off">Trails aren't available yet.</Text>
       ) : read.state === 'unavailable' ? (
         <View testID="trails-unavailable">
-          <Text style={ds.notice}>Trails couldn't be loaded — {read.detail}.</Text>
+          <Text style={ds.notice}>Trails couldn't be loaded. {errorCopy(read.detail, '')}</Text>
           <Pressable onPress={() => { void run(q, destination); }} accessibilityRole="button" testID="trails-retry">
             <Text style={[ds.link, { textAlign: 'center' }]}>Try again</Text>
           </Pressable>

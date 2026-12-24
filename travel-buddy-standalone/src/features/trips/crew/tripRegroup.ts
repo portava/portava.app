@@ -17,7 +17,7 @@
  * same action is retried after a failure, so a retry is one command, not two
  * (the kernel's receipt returns `duplicate: true`). See `actionKey`.
  */
-import { liveRequest, type LiveCall } from '../../live/liveApi.ts';
+import { liveRequest, type LiveCall } from '../../live/liveApi.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 type Failure = Exclude<LiveCall<unknown>, { kind: 'ok' }>;
 
@@ -96,7 +96,7 @@ export const REGROUP_REFUSAL_WORDS: Record<string, string> = {
 };
 
 export function refusalLine(f: Extract<RegroupWrite<never>, { ok: false }>): string {
-  return REGROUP_REFUSAL_WORDS[f.reason] ?? (f.kind === 'unavailable' ? `Couldn't reach Portava — nothing was written${f.detail ? ` (${f.detail})` : ''}.` : `Refused (${f.reason}${f.detail ? `: ${f.detail}` : ''}).`);
+  return REGROUP_REFUSAL_WORDS[f.reason] ?? (f.kind === 'unavailable' ? `Couldn't reach Portava — nothing was written. ${errorCopy(f.detail.replace(/^\w+ — /, ''), 'Try again.')}` : `That was not accepted. ${errorCopy(f.detail, 'Refresh and try again.')}`);
 }
 
 export const ARRIVAL_WORDS: Record<string, string> = { pending: 'not yet', en_route: 'on the way', arrived: 'arrived', late: 'running late', no_show: "didn't come" };

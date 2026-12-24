@@ -5,7 +5,7 @@ import * as Location from 'expo-location';
 import { approachAction, type ApproachGrant, type BuddyBooking } from '../../services/rentABuddy.ts';
 import { space, type as typography } from '../../theme/tokens.ts'; import { isTemporaryFailure } from '../../lib/refreshFailure.ts';
 import { elapsedMs, moment, surelyElapsedMs, timeLeftMs, type Moment, type TimeGrant } from '../../lib/liveShareTime.ts';
-import { useAccountKey } from '../../hooks/useAccountKey.ts';
+import { useAccountKey } from '../../hooks/useAccountKey.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 const UNAVAILABLE = 'Approach sharing is unavailable. Use the agreed meeting point.';
 
@@ -219,7 +219,7 @@ function Approach({ booking }: { booking: BuddyBooking }) {
       watch.current = subscription;
       setStreaming(true);
     } catch (e) {
-      if (alive.current) setError(e instanceof Error ? e.message : 'Position unavailable.');
+      if (alive.current) setError(errorCopy(e, 'Position unavailable.'));
     } finally {
       if (alive.current) setBusy(false);
     }

@@ -12,7 +12,7 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 import {
   View, Text, Modal, Pressable, TextInput, ScrollView, StyleSheet,
   ActivityIndicator,
-} from 'react-native';
+} from 'react-native'; import { ClockRoom } from '../ui/ClockRoom.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X, MapPin, Star, ChevronDown, ChevronUp } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
@@ -22,7 +22,7 @@ import { GpsLocationCapture } from '../location/GpsLocationCapture.tsx';
 import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
 import { useMediaComposer } from '../../hooks/useMediaComposer.ts';
 import { MediaPickerButton } from '../ui/MediaPickerButton.tsx';
-import { MediaAttachmentTray } from '../ui/MediaAttachmentTray.tsx';
+import { MediaAttachmentTray } from '../ui/MediaAttachmentTray.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts';
 
 const CATEGORIES = [
   'hidden_gem', 'food', 'nightlife', 'activities',
@@ -162,7 +162,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
     setSubmitting(false);
 
     if (!result.ok) {
-      setError(result.error);
+      setError(errorCopy(result.error, 'The place was not submitted. Please try again.', UNCONFIRMED_CHANGE));
       return;
     }
 
@@ -183,7 +183,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
       animationType="slide"
       presentationStyle="pageSheet"
       onRequestClose={handleClose}
-    >
+    ><ClockRoom sheet />
       <KeyboardSafeScrollView offset={insets.top}>
         <View style={styles.container} accessibilityViewIsModal onAccessibilityEscape={handleClose}>
           {/* Header */}
@@ -212,7 +212,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
               </Text>
             </View>
           ) : (
-            <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.form} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+            <FormScrollView style={{ flex: 1 }} contentContainerStyle={styles.form} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               {/* Place type */}
               <Text style={styles.label}>Type</Text>
               <View style={styles.typeRow}>
@@ -253,7 +253,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
 
               {/* Category */}
               <Text style={styles.label}>Category</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
+              <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
                 <View style={styles.chipRow}>
                   {CATEGORIES.map((cat) => {
                     const active = category === cat;
@@ -418,7 +418,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
               </Pressable>
 
               <View style={{ height: space.xxxl }} />
-            </ScrollView>
+            </FormScrollView>
           )}
         </View>
       </KeyboardSafeScrollView>

@@ -1,5 +1,5 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
-import {Modal,Pressable,Text,View,StyleSheet,type StyleProp,type ViewStyle,type TextStyle} from 'react-native';
+import {Modal,Pressable,Text,View,StyleSheet,type StyleProp,type ViewStyle,type TextStyle} from 'react-native'; import { ClockRoom } from '../../../components/ui/ClockRoom.tsx';
 import {Image} from 'expo-image';
 import {usePrivateSurfaceKey} from '../../../hooks/usePrivateSurfaceKey.ts';
 import {useMediaSurfaceActivity} from '../../../hooks/useMediaSurfaceActivity.ts';
@@ -28,5 +28,5 @@ function OwnedProviderGif({providerId,reduceMotion,dataSaver,style,textStyle}:Pr
  const uri=playing?item.url:item.stillUrl;
  return <View>{!full&&<Pressable accessibilityRole="button" accessibilityLabel="View GIF full screen" style={style} onPress={()=>{if(current())setFull(true);}}><Image source={{uri}} cachePolicy="none" contentFit="contain" style={StyleSheet.absoluteFill} accessibilityLabel={item.title}/></Pressable>}
  {button(playing?'Pause GIF':'Play GIF',()=>setPlaying(!playing))}<GiphyAttribution/>
- <Modal visible={full} animationType="fade" onRequestClose={()=>setFull(false)}><View style={{flex:1,backgroundColor:'#000',paddingTop:55,paddingBottom:35}}><Pressable accessibilityRole="button" accessibilityLabel="Close full-screen GIF" onPress={()=>setFull(false)} style={{minHeight:48,padding:16}}><Text style={{color:'#fff'}}>Close</Text></Pressable><Image source={{uri}} cachePolicy="none" contentFit="contain" style={{flex:1}} accessibilityLabel={item.title}/><Pressable accessibilityRole="button" accessibilityLabel={playing?'Pause GIF':'Play GIF'} onPress={()=>{if(current())setPlaying(!playing);}} style={{minHeight:48,padding:16}}><Text style={{color:'#fff'}}>{playing?'Pause GIF':'Play GIF'}</Text></Pressable><GiphyAttribution/></View></Modal></View>;
+ <Modal visible={full} animationType="fade" onRequestClose={()=>setFull(false)}><ClockRoom ground="#000" /><View style={{flex:1,backgroundColor:'#000',paddingBottom:35}}><Pressable accessibilityRole="button" accessibilityLabel="Close full-screen GIF" onPress={()=>setFull(false)} style={{minHeight:48,padding:16}}><Text style={{color:'#fff'}}>Close</Text></Pressable><Image source={{uri}} cachePolicy="none" contentFit="contain" style={{flex:1}} accessibilityLabel={item.title}/><Pressable accessibilityRole="button" accessibilityLabel={playing?'Pause GIF':'Play GIF'} onPress={()=>{if(current())setPlaying(!playing);}} style={{minHeight:48,padding:16}}><Text style={{color:'#fff'}}>{playing?'Pause GIF':'Play GIF'}</Text></Pressable><GiphyAttribution/></View></Modal></View>;
 }

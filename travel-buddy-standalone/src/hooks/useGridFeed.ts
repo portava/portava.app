@@ -15,7 +15,7 @@ import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.
 import { fetchOwnedApi } from '../services/ownedApiRequest.ts';
 import { currentDiscoveryScope, isCurrentDiscoveryScope, ANONYMOUS_VIEWER } from '../services/discoveryViewerScope.ts';
 import { clearViewerContext } from '../lib/viewerContext.ts';
-import { fetchGridFeed, trackMediaWindow } from '../services/mediaFeed.ts';
+import { fetchGridFeed, trackMediaWindow } from '../services/mediaFeed.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 import type { MediaGridItem, GridFilter } from '../types/media.ts';
 
 /** Viewer coordinates used when filter=nearby is active. */
@@ -149,7 +149,7 @@ export function useGridFeed(): GridFeedState {
           ...retained,
           nextCursor: result.errorKind === 'cursor' ? null : retained.nextCursor,
           loading: false,
-          error: result.message ?? 'Failed to load grid feed',
+          error: errorCopy(result.message, 'Failed to load grid feed'),
         };
       }
 

@@ -22,7 +22,7 @@ import type { MemoryDetailAccess } from '../../services/memoryOwnerRequest.ts';
 import { useSharedDecision } from './useSharedDecision.ts';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
 import { useSession } from '../../context/SessionContext.tsx';
-import { getUserMemories, type Memory } from '../../services/memories.ts';
+import { getUserMemories, type Memory } from '../../services/memories.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   acceptSharedInvitation, declineSharedInvitation, endSharedExperience, leaveSharedExperience, listMySharedExits, listSharedInvitations,
   personLabel, type SharedExits, type SharedInvitation,
@@ -55,12 +55,12 @@ function InvitationsList({ access }: { access: MemoryDetailAccess }) {
       // Switched off: the ways in are gone, the ways out are not (H53).
       const x = await listMySharedExits(access);
       if (!access.isCurrent()) return;
-      if (!x.ok) { setState(x.kind === 'feature_disabled' ? { s: 'hidden' } : { s: 'error', message: x.message }); return; }
+      if (!x.ok) { setState(x.kind === 'feature_disabled' ? { s: 'hidden' } : { s: 'error', message: errorCopy(x.message, 'Your invitations could not be loaded right now. Please try again.') }); return; }
       const e = x.exits;
       setState(e.invitations.length + e.memberships.length + e.hosting.length === 0 ? { s: 'hidden' } : { s: 'exits', exits: e });
       return;
     }
-    if (!r.ok) { setState({ s: 'error', message: r.message }); return; }
+    if (!r.ok) { setState({ s: 'error', message: errorCopy(r.message, 'Your invitations could not be loaded right now. Please try again.') }); return; }
     setState(r.invitations.length === 0 ? { s: 'hidden' } : { s: 'ok', invitations: r.invitations });
   }, [access]);
 

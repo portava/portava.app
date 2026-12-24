@@ -56,7 +56,7 @@ describe('TripRescueEntry', () => {
     const r2 = await render(<TripRescueEntry tripId={TRIP_ID} attentionMode="SAFETY_EVENT" request={failing} />);
     fireEvent.press(await r2.findByTestId('trip-rescue-problem-stranded'));
     await r2.findByTestId('trip-rescue-unavailable');
-    expect(r2.getByText(/Could not get a plan: network down\. Call local emergency services if you are unsafe/)).toBeTruthy();
+    expect(r2.getByText(/^Could not get a plan\. Call local emergency services if you are unsafe\.$/)).toBeTruthy();
     await waitFor(() => expect(failing).toHaveBeenCalled());
   });
 });

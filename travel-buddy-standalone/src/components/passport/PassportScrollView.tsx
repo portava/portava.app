@@ -14,7 +14,7 @@ const PAGE = [{ key: 'passport' }];
 
 export function PassportScrollView({ children, ...props }: Props) {
   return (
-    <FlatList
+    <FlatList keyboardShouldPersistTaps="handled"
       {...props}
       data={PAGE}
       renderItem={() => <>{children}</>}

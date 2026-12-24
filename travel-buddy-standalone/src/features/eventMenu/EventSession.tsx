@@ -21,7 +21,7 @@ import {
   type Origin,
   type Scope,
 } from './api.ts';
-import { Button, Field, ui } from './controls.tsx';
+import { Button, Field, ui } from './controls.tsx'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 type Props = { scope: Scope; zone?: string | null; onPublished: () => void };
 const categories =
@@ -169,7 +169,7 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
         hidden_ids: c?.hidden_ids ?? [],
       };
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : 'Check the session details.');
+      setNotice(errorCopy(e, 'Check the session details.'));
       return;
     }
     busy.current = true;
@@ -180,7 +180,7 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
       try {
         await saveSession(scope, editor.nextCommand, terms, identity);
       } catch (e) {
-        failure = e instanceof Error ? e.message : 'Could not confirm the change.';
+        failure = errorCopy(e, 'Could not confirm the change.');
       }
       const confirmed = await readEditor(scope, '', identity);
       if (!mounted.current || !identity.isCurrent()) return;

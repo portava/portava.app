@@ -16,7 +16,7 @@ import { useState, useCallback, useRef, useEffect } from 'react';
 import { newClientEventId } from '../services/clientEventId.ts';
 import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
 import { fetchWatchFeed, trackMediaWindow } from '../services/mediaFeed.ts';
-import { fetchOwnedApi } from '../services/ownedApiRequest.ts';
+import { fetchOwnedApi } from '../services/ownedApiRequest.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 import type { MediaFeedItem, WatchFeedType } from '../types/media.ts';
 
 // ── Per-feed state ────────────────────────────────────────────────────────────
@@ -148,7 +148,7 @@ export function useWatchFeed(): WatchFeedState {
           ...latest,
           nextCursor: result.errorKind === 'cursor' ? null : latest.nextCursor,
           loading: false,
-          error: result.message ?? 'Failed to load feed',
+          error: errorCopy(result.message, 'Failed to load feed'),
         };
       }
 

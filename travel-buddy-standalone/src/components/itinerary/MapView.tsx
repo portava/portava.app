@@ -106,7 +106,7 @@ export function ItineraryMapView({ items, onItemPress, selectedDay, loading }: M
   const viewport = computeViewport(coordItems.length > 0 ? coordItems : own.layovers); // the trip's own stops alone decide what is in view: with a stopover half a world away among them, they would all be one dot. The layover decides only where there is nothing else to show.
 
   return (
-    <ScrollView contentContainerStyle={mv.wrap} showsVerticalScrollIndicator={false}>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={mv.wrap} showsVerticalScrollIndicator={false}>
       {viewport ? (
         <View style={mv.mapSection}>
           <Text style={mv.sectionLabel}>On the map</Text>

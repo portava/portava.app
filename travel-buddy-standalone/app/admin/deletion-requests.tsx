@@ -1,13 +1,13 @@
 /** Admin recovery and explicit permanent deletion, using the existing request. */
 import React, { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, RefreshControl, Text, TextInput, View } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
 import { readDeletionReport, type ReportResult } from '../../src/services/adminDeletionReport.ts';
 import { DeletionReceipts } from '../../src/components/admin/DeletionReceipts';
 import { useSession } from '../../src/context/SessionContext';
-import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
+import { useRequireAdmin } from '../../src/hooks/useRequireAdmin'; import { staffErrorCopy } from '../../src/lib/errorCopy.ts';
 import {
   executeDeletionRequest,
   recoverDeletionRequest,
@@ -80,7 +80,7 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
     const r = await listDeletionRequests({ owner, isCurrent: () => current(version) });
     if (!current(version)) return;
     setRefreshing(false);
-    setData(r.ok ? { state: 'ready', rows: r.data, switchedOff: r.switchedOff } : { state: 'error', message: r.error });
+    setData(r.ok ? { state: 'ready', rows: r.data, switchedOff: r.switchedOff } : { state: 'error', message: staffErrorCopy(r.error, 'The requests could not be loaded.') });
   }, [owner, current]);
 
   usePrivateFocusEffect(useCallback(() => {
@@ -156,7 +156,7 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
           await load();
           if (!current(version + 1)) return;
         }
-        setActionError({ id: row.id, message: r.error, uncertain: !!r.uncertain, warnings: [...new Set(r.warnings)] });
+        setActionError({ id: row.id, message: staffErrorCopy(r.error, 'This was not done.'), uncertain: !!r.uncertain, warnings: [...new Set(r.warnings)] });
         return;
       }
       if (action !== 'recover') setFinished(old => old + 1);
@@ -188,7 +188,7 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
   return (
     <View style={[a.screen, { paddingTop: insets.top }]}>
       <AdminHeader title="Account deletions" subtitle="Recover profiles or explicitly permanently delete them" />
-      <ScrollView contentContainerStyle={a.body} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { if (!submitting.current) void load(true); }} />}>
+      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={a.body} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { if (!submitting.current) void load(true); }} />}>
         <View style={a.card} testID="deletion-retention-policy">
           <Text style={a.meta}>Users can recover their own profiles for 90 days. Admin recovery remains available until an admin permanently deletes the profile.</Text>
           <Text style={a.meta}>Permanent deletion cannot be undone. Recovery does not lift bans or suspensions.</Text>
@@ -267,7 +267,7 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
         })}
         {/* The first read of the queue makes it 1, so opening the screen asks once. */}
         {finished > 0 && <DeletionReceipts owner={owner} version={finished} />}
-      </ScrollView>
+      </FormScrollView>
     </View>
   );
 }

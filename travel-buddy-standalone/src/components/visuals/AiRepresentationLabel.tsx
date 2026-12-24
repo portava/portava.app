@@ -43,7 +43,7 @@ export function AiRepresentationLabel({ style, testID }: Props) {
         animationType="fade"
         onRequestClose={() => setOpen(false)}
       >
-        <Pressable style={s.backdrop} onPress={() => setOpen(false)} />
+        <Pressable accessible={false} style={s.backdrop} onPress={() => setOpen(false)} />
         <View style={s.sheet} testID="ai-representation-sheet">
           <View style={s.sheetHead}>
             <Sparkles size={18} color="#6D28D9" />

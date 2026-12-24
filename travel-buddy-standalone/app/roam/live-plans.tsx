@@ -6,11 +6,11 @@ import {
   CohostInvitations,
 } from "../../src/features/roam/PublicHosting.tsx";
 import React, { useRef, useState } from "react";
-import { ScrollView, Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native"; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { uuid } from "expo-modules-core";
 import { useSession } from "../../src/context/SessionContext";
-import { useFeatureFlags } from "../../src/context/FeatureFlagsContext";
+import { useFeatureFlags } from "../../src/context/FeatureFlagsContext"; import { errorCopy } from "../../src/lib/errorCopy.ts";
 import {
   Button,
   DeadlineButton,
@@ -39,17 +39,18 @@ import {
 export default function LivePlans() {
   const { userId } = useSession();
   const { isEnabled } = useFeatureFlags();
-  if (!userId) return <Text>Live Plans are unavailable.</Text>;
   // People can withdraw from what they already joined while Live Plans are off.
   if (
+    !userId ||
     !isEnabled("shared_moments_enabled") ||
     !isEnabled("roam_public_live_plans_enabled")
   )
     return (
-      <View>
+      <ScrollView contentContainerStyle={{ padding: 20, gap: 12 }}>
+        <Stack.Screen options={{ title: "Live Plans", headerShown: true }} />
         <Text>Live Plans are unavailable.</Text>
         <InterruptedRoamActions />
-      </View>
+      </ScrollView>
     );
   return (
     <Panel key={userId} assisted={isEnabled("roam_assisted_offers_enabled")} />
@@ -107,7 +108,7 @@ function Panel({ assisted }: { assisted: boolean }) {
       setRows([]);
       setCards(null);
       setMessage(
-        err instanceof Error ? err.message : "Refresh to check the outcome.",
+        errorCopy(err, "Refresh to check the outcome."),
       );
     } finally {
       pending.current = false;
@@ -169,7 +170,7 @@ function Panel({ assisted }: { assisted: boolean }) {
     });
   }
   return (
-    <ScrollView contentContainerStyle={{ padding: 20, gap: 12 }}>
+    <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 20, gap: 12 }}>
       <Stack.Screen options={{ title: "Live Plans", headerShown: true }} />
       <InterruptedRoamActions />
       <CohostInvitations changed={refresh} revision={inviteRevision} />
@@ -328,6 +329,6 @@ function Panel({ assisted }: { assisted: boolean }) {
         </>
       )}
       {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
-    </ScrollView>
+    </FormScrollView>
   );
 }

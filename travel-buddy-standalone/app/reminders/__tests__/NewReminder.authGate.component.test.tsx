@@ -121,3 +121,27 @@ it('preserves a note on token refresh but retires it on a new session for the sa
   expect(screen.queryByDisplayValue('draft note')).toBeNull();
   expect(screen.getByRole('button', { name: 'Go back' })).toBeTruthy();
 });
+
+it('says that the trips could not be loaded, and reads them again on a tap', async () => {
+  mockSessionValue = { isAuthed: true, configured: true, userId: 'user-1' };
+  mockListMyTrips.mockRejectedValueOnce(new Error('offline'));
+  await render(<NewReminderScreen />);
+  await act(async () => { fireEvent.press(screen.getByText('Trip')); });
+  expect(screen.queryByText('No trips yet.')).toBeNull();
+
+  mockListMyTrips.mockResolvedValueOnce([{ id: 't-1', title: 'Hue weekend' }] as never);
+  await act(async () => { fireEvent.press(screen.getByRole('button', { name: /could not be loaded/ })); });
+  expect(screen.getByText('Hue weekend')).toBeTruthy();
+
+  // A later read that fails leaves the list that is there.
+  mockListMyTrips.mockRejectedValueOnce(new Error('offline'));
+  await act(async () => { fireEvent.press(screen.getByText('Plan item')); });
+  expect(screen.getByText('Hue weekend')).toBeTruthy();
+});
+
+it('says that there are no trips only when the read answered so', async () => {
+  mockSessionValue = { isAuthed: true, configured: true, userId: 'user-1' };
+  await render(<NewReminderScreen />);
+  await act(async () => { fireEvent.press(screen.getByText('Trip')); });
+  expect(screen.getByText('No trips yet.')).toBeTruthy();
+});

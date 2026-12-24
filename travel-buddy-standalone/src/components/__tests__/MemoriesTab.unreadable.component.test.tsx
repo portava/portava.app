@@ -70,7 +70,7 @@ jest.mock('../ui/MediaSourceSheet', () => ({ MediaSourceSheet: () => null }));
 // NOTE: intentionally exhaustive — GlobalPlacePicker starts location work + safe-area reads on mount; rendered inert here.
 jest.mock('../selectors/GlobalPlacePicker', () => ({ GlobalPlacePicker: () => null }));
 
-import { MemoriesTab } from '../MemoriesTab.tsx';
+import { MemoriesTab } from '../MemoriesTab.tsx'; jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 59, bottom: 34, left: 0, right: 0 }) }));
 
 describe('MemoriesTab — an unread history is not an empty one', () => {
   it('does not say "No memories yet" when the read failed', async () => {

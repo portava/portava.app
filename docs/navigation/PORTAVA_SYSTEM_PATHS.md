@@ -295,7 +295,7 @@
 ## Notifications
 
 **System:** In-app notification centre.  
-**Primary path:** `/notifications` (modal presentation)  
+**Primary path:** `/notifications`  
 **Secondary paths:** Header bell icon on any tab; `usePushToken` + `useNotificationStream` hooks drive the badge count  
 **Owner actions:** Mark as read, clear all, tap to navigate to referenced entity  
 **Deep link:** —  

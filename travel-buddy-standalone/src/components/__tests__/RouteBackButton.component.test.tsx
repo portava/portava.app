@@ -5,6 +5,8 @@ import PlaceLayout from '../../../app/place/_layout.tsx';
 import World from '../../../app/media-world/index.tsx';
 import Search from '../../../app/media-search/index.tsx';
 import Contribute from '../../../app/media-contribute/index.tsx';
+import MediaMap from '../../../app/media-map/index.tsx';
+import Timeline from '../../../app/media-timeline/index.tsx';
 import Activity from '../../../app/roam/activity.tsx';
 import Communities from '../../../app/roam/communities.tsx';
 
@@ -34,6 +36,8 @@ jest.mock('../../features/media/screens/MediaWorldShell.tsx', () => ({ ...jest.r
 }));
 jest.mock('../../features/media/screens/MediaSearchScreen.tsx', () => ({ ...jest.requireActual('../../features/media/screens/MediaSearchScreen.tsx'), MediaSearchScreen: () => null }));
 jest.mock('../../features/media/screens/MediaContributionScreen.tsx', () => ({ ...jest.requireActual('../../features/media/screens/MediaContributionScreen.tsx'), MediaContributionScreen: () => null }));
+jest.mock('../../features/media/screens/MediaMapScreen.tsx', () => ({ ...jest.requireActual('../../features/media/screens/MediaMapScreen.tsx'), MediaMapScreen: () => null }));
+jest.mock('../../features/media/screens/MediaTimelineScreen.tsx', () => ({ ...jest.requireActual('../../features/media/screens/MediaTimelineScreen.tsx'), MediaTimelineScreen: () => null }));
 jest.mock('../../features/media/components/LensStateView.tsx', () => ({ ...jest.requireActual('../../features/media/components/LensStateView.tsx'), LensStateView: () => null }));
 
 for (const [name, Route, fallback] of [
@@ -41,6 +45,8 @@ for (const [name, Route, fallback] of [
   ['Media world', World, '/(tabs)/media'],
   ['Media search', Search, '/(tabs)/media'],
   ['Contribution without a place', Contribute, '/(tabs)/media'],
+  ['Media map', MediaMap, '/(tabs)/media'],
+  ['Media timeline', Timeline, '/(tabs)/media'],
   ['Activity', Activity, '/(tabs)/media'],
   ['Communities', Communities, '/(tabs)/media'],
 ] as const) {

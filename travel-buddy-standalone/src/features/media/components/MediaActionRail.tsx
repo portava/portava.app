@@ -42,7 +42,7 @@ import {
   type LucideIcon,
 } from 'lucide-react-native';
 import { color, space, radius, type as t, icon as iconToken } from '../../../theme/tokens.ts';
-import { closeThenNavigate } from '../../../lib/deferredNavigate.ts';
+import { closeThenNavigate } from '../../../lib/deferredNavigate.ts'; import { KeyboardSafeScrollView } from '../../../components/ui/KeyboardSafeView.tsx';
 import { usePlanPicker } from '../../../components/PlanPickerController.tsx';
 import { reportMedia } from '../../../services/mediaInteractions.ts';
 import { SaveToCollectionSheet } from '../../../components/SaveToCollectionSheet.tsx';
@@ -345,9 +345,9 @@ function ActiveMediaActionRail({ mediaId, visible, onClose, onSavedChange }: Med
         onUnsaved={() => { if (current()) onSavedChange?.(mediaId, false); }}
         onClose={close}
       /> : <>
-      <Pressable style={s.backdrop} onPress={close} accessibilityLabel="Close actions" />
+      <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}><Pressable style={s.backdrop} onPress={close} accessibilityLabel="Close actions" />
 
-      <View style={[s.sheet, { paddingBottom: insets.bottom + space.lg }]}>
+      <View style={[s.sheet, { position: 'relative', flexShrink: 1, paddingBottom: insets.bottom + space.lg }]}>
         <View style={s.handle} />
 
         <View style={s.header}>
@@ -360,7 +360,7 @@ function ActiveMediaActionRail({ mediaId, visible, onClose, onSavedChange }: Med
           </Pressable>
         </View>
 
-        <ScrollView
+        <ScrollView keyboardShouldPersistTaps="handled"
           style={s.scrollArea}
           contentContainerStyle={s.scrollContent}
           showsVerticalScrollIndicator={false}
@@ -441,7 +441,7 @@ function ActiveMediaActionRail({ mediaId, visible, onClose, onSavedChange }: Med
             })
           )}
         </ScrollView>
-      </View>
+      </View></KeyboardSafeScrollView>
 
       {mediaId && shareObject ? (
         <TelegraphObjectShareSheet mediaId={mediaId} object={shareObject} onClose={() => setShareObject(null)} />

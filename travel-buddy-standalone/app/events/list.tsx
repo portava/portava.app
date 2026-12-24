@@ -25,7 +25,7 @@ import { EventDiscoveryCard } from '../../src/components/EventDiscoveryCard';
 import { EventComposerSheet } from '../../src/components/EventComposerSheet';
 import { useSession } from '../../src/context/SessionContext';
 import { color, space, radius, type as t, shadow } from '../../src/theme/tokens';
-import { usePlainBottomInset } from '../../src/hooks/useBottomInset';
+import { usePlainBottomInset } from '../../src/hooks/useBottomInset'; import { errorCopy } from '../../src/lib/errorCopy';
 
 type DatePreset = 'all' | 'today' | 'tomorrow' | 'weekend' | 'next7';
 
@@ -79,7 +79,7 @@ export default function EventsScreen() {
       city: cityFilter.trim() || undefined,
       limit: 30,
     });
-    if (!res.ok) setError(res.message ?? 'Failed to load events');
+    if (!res.ok) setError(errorCopy(res.message, 'Failed to load events'));
     else setEvents(res.data?.events ?? []);
     setLoading(false);
   }, [configured, isAuthed, stateFilter, cityFilter, datePreset]);
@@ -96,11 +96,11 @@ export default function EventsScreen() {
       if (!res.ok) {
         // A full event, an approval-only event or an age/trust gate answers with
         // a refusal; the button used to stay as it was with nothing said.
-        Alert.alert("Couldn't RSVP", res.message ?? 'Please open the event and try again.');
+        Alert.alert("Couldn't RSVP", errorCopy(res.message, 'Please open the event and try again.'));
         return;
       }
       if (res.data && (res.data as { status?: string }).status === 'waitlisted') {
-        Alert.alert('Added to the waitlist', (res.data as { message?: string }).message ?? 'This event is full. You will be told if a place opens up.');
+        Alert.alert('Added to the waitlist', errorCopy((res.data as { message?: string }).message, 'This event is full. You will be told if a place opens up.'));
         return;
       }
       setEvents((prev) => prev.map((e) => e.id === eventId ? { ...e, myRsvp: status } : e));
@@ -140,7 +140,7 @@ export default function EventsScreen() {
       </View>
 
       {/* Date preset chips */}
-      <ScrollView
+      <ScrollView keyboardShouldPersistTaps="handled"
         horizontal
         showsHorizontalScrollIndicator={false}
         style={styles.chips}
@@ -168,7 +168,7 @@ export default function EventsScreen() {
       </ScrollView>
 
       {/* Status pills */}
-      <ScrollView
+      <ScrollView keyboardShouldPersistTaps="handled"
         horizontal
         showsHorizontalScrollIndicator={false}
         style={styles.pills}
@@ -214,7 +214,7 @@ export default function EventsScreen() {
           </Pressable>
         </View>
       ) : (
-        <ScrollView
+        <ScrollView keyboardShouldPersistTaps="handled"
           contentContainerStyle={[styles.list, { paddingBottom: plainInset }]}
           refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={color.signal} />}
         >
@@ -252,7 +252,7 @@ const styles = StyleSheet.create({
   filterRow:    { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.sm },
   searchBox:    { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: color.haze, borderRadius: radius.md, paddingHorizontal: space.md, height: 38 },
   searchInput:  { flex: 1, ...t.body, color: color.ink },
-  pills:        { maxHeight: 44 },
+  pills:        { maxHeight: 44, flexShrink: 0 },
   pillsContent: { paddingHorizontal: space.lg, gap: space.sm, alignItems: 'center' },
   pill:         { paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: color.haze },
   pillActive:   { backgroundColor: color.ink },
@@ -268,7 +268,7 @@ const styles = StyleSheet.create({
   emptyBtn:     { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: color.signal, paddingHorizontal: space.lg, paddingVertical: space.md, borderRadius: radius.pill, marginTop: space.sm, ...shadow.card },
   emptyBtnText: { ...t.body, color: color.onInk, fontWeight: '700' },
   list:         { padding: space.lg, gap: space.md },
-  chips:        { maxHeight: 44 },
+  chips:        { maxHeight: 44, flexShrink: 0 },
   chipsContent: { paddingHorizontal: space.lg, gap: space.sm, alignItems: 'center' },
   chip:         { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: color.haze },
   chipActive:   { backgroundColor: color.signal },

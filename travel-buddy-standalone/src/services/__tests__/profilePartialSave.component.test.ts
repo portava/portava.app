@@ -62,14 +62,14 @@ describe('updateMyProfile — partial save (schema drift)', () => {
       id: 'u1',
       displayName: 'Ada',
       unsavedFields: ['travelPace', 'budgetStyle'],
-      warning: "Some fields couldn't be saved: travelPace, budgetStyle",
+      warning: "Some fields could not be saved because the database is missing their columns (schema drift): travelPace, budgetStyle.",
     });
 
     const res = await updateMyProfile({ displayName: 'Ada', travelPace: 'slow' });
     assert.equal(res.ok, false);
     assert.equal(res.errorKind, 'partial_save');
     assert.deepEqual(res.unsavedFields, ['travelPace', 'budgetStyle']);
-    assert.equal(res.message, "Some fields couldn't be saved: travelPace, budgetStyle");
+    assert.equal(res.message, 'Some fields could not be saved: travel pace, budget style.');
     // Data must still be returned so screens can refresh what DID save.
     assert.ok(res.data);
   });

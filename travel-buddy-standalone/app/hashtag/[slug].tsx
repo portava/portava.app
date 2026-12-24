@@ -30,7 +30,7 @@ import {
 import { RichText } from '../../src/components/RichText';
 import { useLocationContext } from '../../src/context/LocationContext';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../../src/hooks/useNavBarCollapse';
+import { NavBarFiller } from '../../src/hooks/useNavBarCollapse'; import { errorCopy } from '../../src/lib/errorCopy';
 
 // ── Tab config ─────────────────────────────────────────────────────────────────
 
@@ -346,7 +346,7 @@ function HashtagForViewer({ slug, savedId }: { slug: string; savedId?: string })
         // because the cursor comes from hashtag_usage.created_at, not the entity.
         setCursor(res.data.nextCursor ?? null);
       } else {
-        setFeedError(res.error ?? 'Failed to load feed');
+        setFeedError(errorCopy(res.error, 'Failed to load feed'));
       }
     },
     [target, locationState.place.city],
@@ -385,7 +385,7 @@ function HashtagForViewer({ slug, savedId }: { slug: string; savedId?: string })
     if (res.ok) {
       Alert.alert('Reported', 'Thank you — your report has been submitted.');
     } else {
-      Alert.alert('Failed', res.error ?? 'Could not submit report. Please try again.');
+      Alert.alert('Failed', errorCopy(res.error, 'Could not submit report. Please try again.'));
     }
   }
 
@@ -398,7 +398,7 @@ function HashtagForViewer({ slug, savedId }: { slug: string; savedId?: string })
     if (current !== visit.current) return;
     followPending.current = false;
     if (res.ok && res.data?.ok) setFollowing(res.data.following);
-    else Alert.alert('Could not update follow', res.error ?? 'Please try again.');
+    else Alert.alert('Could not update follow', errorCopy(res.error, 'Please try again.'));
     setFollowBusy(false);
   }
 
@@ -631,7 +631,7 @@ const s = StyleSheet.create({
   followBtnTextActive: { color: color.deep },
   reportBtn: { padding: 4 },
 
-  scopeScroll: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.haze },
+  scopeScroll: { flexGrow: 0, flexShrink: 0, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.haze },
   scopeRow: { paddingHorizontal: space.lg, paddingVertical: space.sm, gap: space.sm },
   scopePill: {
     paddingHorizontal: space.md, paddingVertical: 5,
@@ -641,7 +641,7 @@ const s = StyleSheet.create({
   scopePillText: { ...t.small, color: color.mute, fontWeight: '600' },
   scopePillTextActive: { color: color.signal },
 
-  tabScroll: { borderBottomWidth: 1.5, borderBottomColor: color.haze },
+  tabScroll: { flexGrow: 0, flexShrink: 0, borderBottomWidth: 1.5, borderBottomColor: color.haze },
   tabRow: { paddingHorizontal: space.lg, gap: 0 },
   tab: { paddingHorizontal: space.md, paddingVertical: space.md },
   tabActive: { borderBottomWidth: 2, borderBottomColor: color.ink },

@@ -23,7 +23,7 @@ import {
 import { splitMeetupInbox } from '../../src/lib/meetupInvites.ts';
 import { showMeetupDay, showMeetupTime } from '../../src/lib/meetupTime.ts';
 import { Avatar } from '../../src/components/ui.tsx';
-import { color, space, radius, type as t, shadow } from '../../src/theme/tokens.ts';
+import { color, space, radius, type as t, shadow } from '../../src/theme/tokens.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../src/lib/errorCopy.ts';
 
 const BLOCK_LABEL: Record<string, string> = { morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening', late: 'Late' };
 
@@ -54,7 +54,7 @@ export default function MeetupInvitesScreen() {
     if (isRefresh) setRefreshing(true); else setLoading(true);
     setError(null);
     const res = await getMyMeetupInvites();
-    if (!res.ok || !Array.isArray(res.data?.invites)) setError(res.message ?? "We couldn't load your meetup invites.");
+    if (!res.ok || !Array.isArray(res.data?.invites)) setError(errorCopy(res.message, "We couldn't load your meetup invites."));
     else setInvites(res.data!.invites);
     setLoading(false);
     setRefreshing(false);
@@ -68,7 +68,7 @@ export default function MeetupInvitesScreen() {
     setRowError(null);
     const res = await rsvpMeetup(invite.meetupId, status);
     setBusy(null);
-    if (!res.ok) { setRowError({ id: invite.inviteId, message: res.message ?? 'Your answer was not saved. Please try again.' }); return; }
+    if (!res.ok) { setRowError({ id: invite.inviteId, message: errorCopy(res.message, 'Your answer was not saved. Please try again.', UNCONFIRMED_CHANGE) }); return; }
     setInvites((prev) => prev.filter((i) => i.inviteId !== invite.inviteId));
     if (status !== 'declined') router.push(`/meetup/${invite.meetupId}` as any);
   }

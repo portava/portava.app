@@ -114,7 +114,7 @@ describe('the screens use it', () => {
 
   it('the composer shows a link refusal at the link field, with a control that removes the link, on every save path', () => {
     // Each of the three saves (edit, the AI draft, create) takes the host to the step that holds the field.
-    const jumps = [...composer.matchAll(/setError\(res\.message \?\? '[^']+'\); if \(isTicketLinkRefusal\(res\.message\)\) setStep\('settings'\);/g)];
+    const jumps = [...composer.matchAll(/setError\(errorCopy\(res\.message, '[^']+', UNCONFIRMED_CHANGE\)\); if \(isTicketLinkRefusal\(res\.message\)\) setStep\('settings'\);/g)];
     assert.equal(jumps.length, 3, `expected the three save paths to lead to the link field, found ${jumps.length}`);
     const settings = composer.slice(composer.indexOf("{step === 'settings' && ("), composer.indexOf("{step === 'review' && ("));
     assert.match(settings, /\{isTicketLinkRefusal\(error\) && \(/, 'the refusal is not rendered in the step that holds the link field');

@@ -219,7 +219,7 @@ describe('the WRITE path — SET_PRESENCE reaching a screen', () => {
     expect(await findByText(/newer update already covers this/)).toBeTruthy();
   });
 
-  it('a REFUSAL names the kernel reason; an UNAVAILABLE says the fate is unknown', async () => {
+  it('a REFUSAL says that nothing was recorded; an UNAVAILABLE says the fate is unknown', async () => {
     // The two must not be merged: one means the kernel said no, the other that
     // it may never have been asked.
     const refused = jest.fn(async (): Promise<TripCommandResult> => ({
@@ -230,7 +230,7 @@ describe('the WRITE path — SET_PRESENCE reaching a screen', () => {
       <TripCrewPresenceCard tripId={TRIP_ID} load={loader(board([]))} set={refused as any} />,
     );
     fireEvent.press(await r1.findByTestId('presence-set-available'));
-    expect(await r1.findByText(/Not recorded: TRIP_PRESENCE_NOT_SELF/)).toBeTruthy();
+    expect(await r1.findByText(/^Not recorded\. The trip didn't accept it\.$/)).toBeTruthy();
 
     const lost = jest.fn(async (): Promise<TripCommandResult> => ({
       ok: false, kind: 'unavailable', detail: 'network error',

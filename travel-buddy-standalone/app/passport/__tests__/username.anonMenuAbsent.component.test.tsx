@@ -421,7 +421,7 @@ describe('Public passport menu — focus return and refused actions', () => {
     await fireEvent.press(button('Spam'));
     await finishMenuDismissal();
     expect(alert).toHaveBeenCalledTimes(1);
-    expect(alert).toHaveBeenCalledWith('Could not submit report', kind === 'refused' ? 'Offline' : 'Please try again.');
+    expect(alert).toHaveBeenCalledWith('Could not submit report', kind === 'refused' ? 'Check your connection and try again.' : 'Please try again.');
     await fireEvent.press(button('More options'));
     expect(button('Report')).toBeTruthy();
   });
@@ -432,7 +432,7 @@ describe('Public passport menu — focus return and refused actions', () => {
     await render(<PassportDeepLinkScreen />);
     const confirm = await confirmBlock();
     await act(async () => { await confirm(); });
-    expect(alert).toHaveBeenLastCalledWith('Error', kind === 'refused' ? 'Offline' : 'Could not block user');
+    expect(alert).toHaveBeenLastCalledWith('Error', kind === 'refused' ? 'Could not block user. Check your connection.' : 'Could not block user');
     expect(router.back).not.toHaveBeenCalled();
   });
 

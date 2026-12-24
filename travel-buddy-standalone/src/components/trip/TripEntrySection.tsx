@@ -114,7 +114,7 @@ function PassportPickerSheet({ visible, onClose, onSelect }: PassportPickerSheet
       transparent
       onRequestClose={onClose}
     >
-      <Pressable style={sheet.scrim} onPress={onClose} />
+      <Pressable accessibilityRole="button" accessibilityLabel="Close" style={sheet.scrim} onPress={onClose} />
       <View style={sheet.panel}>
         <View style={sheet.handle} />
         <Text style={sheet.title}>Choose a passport</Text>

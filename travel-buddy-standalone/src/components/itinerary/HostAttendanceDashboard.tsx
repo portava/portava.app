@@ -9,7 +9,7 @@ import {
   ActivityIndicator, Alert,
 } from 'react-native';
 import { X, Users, CheckCircle2, Clock, XCircle, ChevronDown } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { primaryIdentityText, secondaryIdentityText } from '../../lib/displayIdentity.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { primaryIdentityText, secondaryIdentityText } from '../../lib/displayIdentity.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   getAttendance, overrideAttendance,
   type AttendanceData, type AttendeeStatus, type AttendanceStatus,
@@ -65,7 +65,7 @@ function AttendeeRow({
               onOverridden(attendee.userId, newStatus);
               setOverrideOpen(false);
             } catch (e: any) {
-              showAlert('Error', e.message ?? 'Override failed');
+              showAlert('Error', errorCopy(e, 'Override failed'));
             } finally {
               setSubmitting(false);
             }
@@ -134,7 +134,7 @@ export function HostAttendanceDashboard({ tripId, visible, onClose }: HostAttend
         setAttendees(result.attendees);
       }
     } catch (e: any) {
-      showAlert('Error', e.message ?? 'Could not load attendance');
+      showAlert('Error', errorCopy(e, 'Could not load attendance'));
     } finally {
       setLoading(false);
     }

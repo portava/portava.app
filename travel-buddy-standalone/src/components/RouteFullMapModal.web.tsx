@@ -26,7 +26,7 @@ export function RouteFullMapModal({ visible, onClose, stops }: RouteFullMapModal
         <View style={s.header}>
           <MapPin size={18} color={color.deep} />
           <Text style={s.title}>Route Map</Text>
-          <Pressable onPress={onClose} hitSlop={12} style={s.closeBtn}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={12} style={s.closeBtn}>
             <X size={20} color={color.ink} />
           </Pressable>
         </View>

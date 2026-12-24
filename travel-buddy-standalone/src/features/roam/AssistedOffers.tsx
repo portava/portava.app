@@ -1,7 +1,7 @@
 import { offerApplication } from "./offerApplication.ts"; import { forgetFiling, readFiling, rememberFiling, type LastFiling } from "./lastFiling.ts"; import { useSession } from "../../context/SessionContext.tsx"; import { currentDiscoveryScope, viewerKeyForUser } from "../../services/discoveryViewerScope.ts";
 import { usePrivateSurfaceKey } from "../../hooks/usePrivateSurfaceKey.ts";
 import { useMediaSurfaceActivity } from "../../hooks/useMediaSurfaceActivity.ts";
-import { VenueChoice } from "./PublicHosting.tsx";
+import { VenueChoice } from "./PublicHosting.tsx"; import { errorCopy } from "../../lib/errorCopy.ts";
 import React, { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { uuid } from "expo-modules-core";
@@ -34,7 +34,7 @@ function useAction() {
       if (isCurrent()) setMessage(answer || "");
     } catch (err) {
       if (isCurrent()) setMessage(
-        err instanceof Error ? err.message : "Refresh to check this offer.",
+        errorCopy(err, "Refresh to check this offer."),
       );
     } finally {
       lock.current = false;

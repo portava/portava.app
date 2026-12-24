@@ -25,7 +25,7 @@ import { router } from 'expo-router';
 import { AlertTriangle, ArrowLeft, Pencil, Search, Trash2, Wrench } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
-import { color, space, radius, type as t } from '../../src/theme/tokens';
+import { color, space, radius, type as t } from '../../src/theme/tokens'; import { staffErrorCopy } from '../../src/lib/errorCopy';
 import {
   getGeocodeCacheRows,
   deleteGeocodeCacheRow,
@@ -77,7 +77,7 @@ export default function AdminGeocodeCacheScreen() {
     setLoading(false);
     setRefreshing(false);
     if (!res.ok) {
-      setError(res.error ?? 'Failed to load geocode cache');
+      setError(staffErrorCopy(res.error, 'Failed to load geocode cache'));
       return;
     }
     setRows(res.data.rows ?? []);
@@ -121,7 +121,7 @@ export default function AdminGeocodeCacheScreen() {
     });
 
     if (!res.ok) {
-      Alert.alert('Delete failed', res.error ?? 'Please try again.');
+      Alert.alert('Delete failed', staffErrorCopy(res.error, 'Please try again.'));
       return;
     }
 
@@ -138,7 +138,7 @@ export default function AdminGeocodeCacheScreen() {
     setCorrectingBusy(false);
 
     if (!res.ok) {
-      Alert.alert('Correction failed', res.error ?? 'Please try again.');
+      Alert.alert('Correction failed', staffErrorCopy(res.error, 'Please try again.'));
       return;
     }
 
@@ -166,7 +166,7 @@ export default function AdminGeocodeCacheScreen() {
     syncWarnings();
 
     if (!res.ok) {
-      Alert.alert('Repair failed', res.error ?? 'Please try again.');
+      Alert.alert('Repair failed', staffErrorCopy(res.error, 'Please try again.'));
     }
   }
 
@@ -183,7 +183,7 @@ export default function AdminGeocodeCacheScreen() {
             {item.updated_at ? `  ·  ${formatDate(item.updated_at)}` : ''}
           </Text>
         </View>
-        <Pressable
+        <Pressable accessibilityRole="button" accessibilityLabel={`Correct ${item.city_key}`}
           style={s.editBtn}
           onPress={() => setCorrecting({
             cityKey: item.city_key,
@@ -195,7 +195,7 @@ export default function AdminGeocodeCacheScreen() {
         >
           <Pencil size={16} color={color.mute} strokeWidth={2} />
         </Pressable>
-        <Pressable
+        <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${item.city_key}`}
           style={[s.deleteBtn, deleting && s.deleteBtnBusy]}
           onPress={() => confirmDelete(item)}
           disabled={deleting}
@@ -214,12 +214,12 @@ export default function AdminGeocodeCacheScreen() {
     <View style={[s.root, { paddingTop: insets.top }]}>
       {/* Country correction overlay */}
       {correcting !== null && (
-        <Pressable
+        <Pressable accessible={false}
           style={[StyleSheet.absoluteFill, s.modalOverlay]}
           onPress={() => setCorrecting(null)}
           testID="correct-modal"
         >
-          <Pressable style={s.modalCard} onPress={() => {/* prevent overlay dismiss */}}>
+          <Pressable accessible={false} style={s.modalCard} onPress={() => {/* prevent overlay dismiss */}}>
             <Text style={s.modalTitle}>
               Correct "{correcting.cityKey}"
             </Text>
@@ -268,7 +268,7 @@ export default function AdminGeocodeCacheScreen() {
 
       {/* Header */}
       <View style={s.header}>
-        <Pressable style={s.backBtn} onPress={() => router.back()} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={s.backBtn} onPress={() => router.back()} hitSlop={8}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={s.title}>Geocode Cache</Text>
@@ -338,7 +338,7 @@ export default function AdminGeocodeCacheScreen() {
           </Pressable>
         </View>
       ) : (
-        <FlatList
+        <FlatList keyboardShouldPersistTaps="handled"
           data={rows}
           keyExtractor={(r) => r.city_key}
           renderItem={renderRow}

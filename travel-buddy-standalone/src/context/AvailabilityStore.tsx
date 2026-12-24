@@ -6,7 +6,7 @@ import {
   patchMyQuickStatus,
   type QuickStatus,
 } from '../services/availability.ts';
-import { useSession } from './SessionContext.tsx';
+import { useSession } from './SessionContext.tsx'; import { errorCopy } from '../lib/errorCopy.ts';
 
 interface AvailabilityContextValue {
   availability: Availability;
@@ -155,7 +155,7 @@ export function AvailabilityProvider({ children }: { children: React.ReactNode }
       });
       if (now.current.account !== account) return false;
       if (!res.ok) {
-        setSaveError(res.message ?? 'Save failed');
+        setSaveError(errorCopy(res.message, 'Save failed'));
         // Revert in-memory state to the server-confirmed value so the chip stays honest.
         setAvailability((prev) => ({ ...prev, openToMeet: snapshotOpenToMeet }));
         return false;

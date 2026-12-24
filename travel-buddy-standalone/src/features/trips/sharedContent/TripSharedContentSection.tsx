@@ -15,7 +15,7 @@ import { StickyNote, FileText, ListChecks, Bell, Activity, CloudOff, Plus, Squar
 
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
 import { mayBeStored, writeFailureText, type ApiRead, type ApiWrite } from '../shared/tripApi.ts';
-import * as api from './tripSharedContent.ts';
+import * as api from './tripSharedContent.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 type Tab = 'notes' | 'documents' | 'checklists' | 'reminders' | 'activity';
 const TAB_LABEL: Record<Tab, string> = { notes: 'Notes', documents: 'Documents', checklists: 'Checklists', reminders: 'Reminders', activity: 'Activity' };
@@ -58,7 +58,7 @@ function Failed({ id, what, detail, onRetry }: { id: string; what: string; detai
     <View style={s.stateRow} testID={id}>
       <CloudOff size={13} color={color.mute} />
       <View style={{ flex: 1 }}>
-        <Text style={s.detail}>Couldn&apos;t load {what} ({detail}). This is not an empty list.</Text>
+        <Text style={s.detail}>Couldn&apos;t load {what}. This is not an empty list. {errorCopy(detail, '')}</Text>
         <Pressable onPress={onRetry} style={s.smallBtn} accessibilityRole="button" testID={`${id}-retry`}><Text style={s.smallBtnText}>Try again</Text></Pressable>
       </View>
     </View>
@@ -182,7 +182,7 @@ function DocumentsTab({ tripId, client }: { tripId: string; client: typeof api }
               <Text style={s.detail}>{api.DOCUMENT_TYPE_LABEL[d.document_type as api.DocumentType] ?? d.document_type}{d.is_private ? ' · Private' : ''}</Text>
               {o === 'loading' ? <ActivityIndicator size="small" color={color.signal} />
                 : o?.state === 'ok' ? <Text style={s.body} testID={`shared-doc-body-${d.id}`}>{o.data.content || 'No text in this document.'}</Text>
-                : o?.state === 'unavailable' ? <Text style={[s.detail, { color: color.signalStrong }]}>Couldn&apos;t open it ({o.detail}).</Text>
+                : o?.state === 'unavailable' ? <Text style={[s.detail, { color: color.signalStrong }]}>{errorCopy(o.detail, "Couldn't open it.")}</Text>
                 : null}
             </Pressable>
           );

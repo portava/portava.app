@@ -136,20 +136,20 @@ describe('plan privacy scope on the client (TR116)', () => {
       state: 'refused', status: 403, reason: 'TRIP_PLAN_SCOPE_WIDENING_REFUSED', detail: 'Only the person who added this plan can make it visible to more people. You can make it more private.',
     });
     respond = () => json(503, { error: 'degraded_unavailable', message: '2770_trip_plans_spec_columns.sql is not applied' });
-    assert.deepEqual(await mod.setPlanItemPrivacyScope('trip-1', 'p1', 'private'), { state: 'unavailable', detail: '2770_trip_plans_spec_columns.sql is not applied' });
+    assert.deepEqual(await mod.setPlanItemPrivacyScope('trip-1', 'p1', 'private'), { state: 'unavailable', detail: 'The server gave no usable answer.' });
     calls = [];
     assert.equal((await mod.setPlanItemPrivacyScope('trip-1', 'p1', 'everyone')).state, 'refused');
     assert.deepEqual(calls, [], 'an unknown scope reached the server');
   });
 
   it('no 5xx is a refusal: the change may have been stored before the server lost its own answer', async () => {
-    for (const [status, body] of [
-      [500, { error: 'db_error', message: 'fetch failed' }],
-      [500, { error: 'db_error', message: 'Trip kernel unavailable', reason: 'TRIP_KERNEL_UNAVAILABLE' }],
-      [502, { error: 'upstream_error', message: 'Bad gateway' }],
+    for (const [status, body, detail] of [
+      [500, { error: 'db_error', message: 'fetch failed' }, 'No reply received.'],
+      [500, { error: 'db_error', message: 'Trip kernel unavailable', reason: 'TRIP_KERNEL_UNAVAILABLE' }, 'Trip kernel unavailable'],
+      [502, { error: 'upstream_error', message: 'Bad gateway' }, 'The server gave no usable answer.'],
     ] as const) {
       respond = () => json(status, body);
-      assert.deepEqual(await mod.setPlanItemPrivacyScope('trip-1', 'p1', 'public'), { state: 'unavailable', detail: body.message });
+      assert.deepEqual(await mod.setPlanItemPrivacyScope('trip-1', 'p1', 'public'), { state: 'unavailable', detail });
     }
   });
 

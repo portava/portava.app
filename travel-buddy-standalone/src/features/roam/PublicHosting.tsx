@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react"; import { errorCopy } from "../../lib/errorCopy.ts";
 import { Button, Text, TextInput, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { uuid } from "expo-modules-core";
@@ -108,7 +108,7 @@ export function InviteCohost({
               setMessage("Invitation sent.");
               await changed();
             })
-            .catch((e) => setMessage(e.message));
+            .catch((e) => setMessage(errorCopy(e, 'The invitation was not sent.')));
         }}
       />
       {!!message && <Text>{message}</Text>}
@@ -165,7 +165,7 @@ export function CohostInvitations({
                     action,
                   })
                     .then(changed)
-                    .catch((e) => setMessage(e.message));
+                    .catch((e) => setMessage(errorCopy(e, 'Nothing was changed. Please try again.')));
                 }}
               />
             ),

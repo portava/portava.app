@@ -137,7 +137,7 @@ export default function BuddyOffer() {
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
-        <Pressable onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <ArrowLeft size={20} color={color.onInk} />
         </Pressable>
         <Text style={s.headerTitle}>Create Offer</Text>
@@ -154,7 +154,7 @@ export default function BuddyOffer() {
         {/* Category */}
         <FieldLabel label="Category" />
         {errors.category ? <Text style={s.err}>{errors.category}</Text> : null}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: space.lg }}>
+        <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: space.lg }}>
           <View style={{ flexDirection: 'row', gap: space.sm }}>
             {CATEGORIES.map((c) => (
               <TravelChip
@@ -178,7 +178,7 @@ export default function BuddyOffer() {
           value={price}
           onChangeText={(v) => { setPrice(v); setErrors((e) => ({ ...e, price: '' })); }}
           placeholder="e.g. 75"
-          placeholderTextColor={color.haze}
+          placeholderTextColor={color.mute}
           keyboardType="numeric"
         />
 
@@ -213,12 +213,12 @@ export default function BuddyOffer() {
           value={location}
           onChangeText={setLocation}
           placeholder="e.g. Suvarnabhumi Airport arrivals, Gate 3"
-          placeholderTextColor={color.haze}
+          placeholderTextColor={color.mute}
         />
 
         {/* Included services */}
         <FieldLabel label="What's included" optional />
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: space.sm }}>
+        <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: space.sm }}>
           <View style={{ flexDirection: 'row', gap: space.sm }}>
             {INCLUDED_PRESETS.map((item) => (
               <TravelChip
@@ -236,10 +236,10 @@ export default function BuddyOffer() {
             value={customIncluded}
             onChangeText={setCustomIncluded}
             placeholder="Add custom item…"
-            placeholderTextColor={color.haze}
+            placeholderTextColor={color.mute}
             onSubmitEditing={addCustom}
           />
-          <Pressable style={custom.addBtn} onPress={addCustom}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Add" style={custom.addBtn} onPress={addCustom}>
             <Plus size={16} color={color.onInk} />
           </Pressable>
         </View>
@@ -248,7 +248,7 @@ export default function BuddyOffer() {
             {included.map((i) => (
               <View key={i} style={custom.chip}>
                 <Text style={custom.chipText}>{i}</Text>
-                <Pressable
+                <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${i}`}
                   onPress={() => setIncluded((prev) => prev.filter((x) => x !== i))}
                   hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                 >
@@ -266,7 +266,7 @@ export default function BuddyOffer() {
           value={message}
           onChangeText={setMessage}
           placeholder="Add a personal note about this offer…"
-          placeholderTextColor={color.haze}
+          placeholderTextColor={color.mute}
           multiline
         />
 
@@ -325,7 +325,7 @@ const fi = StyleSheet.create({
 
 const fl = StyleSheet.create({
   label: { ...t.bodyStrong, color: color.ink, fontSize: 13 },
-  opt: { ...t.small, color: color.haze },
+  opt: { ...t.small, color: color.mute },
 });
 
 const custom = StyleSheet.create({

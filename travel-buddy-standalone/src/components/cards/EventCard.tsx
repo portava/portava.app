@@ -140,9 +140,9 @@ export function EventCard({
           ) : null}
         </Pressable>
         <View style={styles.footer}>
-          <View style={styles.metaRow}>
+          <View style={styles.footMeta}>
             <Users size={11} color={color.mute} />
-            <Text style={styles.meta}>
+            <Text style={styles.footMetaText}>
               {goingCount} going{maxAttendees ? `/${maxAttendees}` : ''}
             </Text>
           </View>
@@ -172,7 +172,7 @@ export function EventCard({
               <Text style={styles.rsvpBtnText}>RSVP</Text>
             </Pressable>
           ) : isOpen && myRsvp ? (
-            <Text style={[styles.meta, { color: stateColor, fontWeight: '700' }]}>
+            <Text style={[styles.footMetaText, { color: stateColor, fontWeight: '700' }]}>
               {myRsvp === 'going' ? 'Going ✅' : 'Maybe 🤔'}
             </Text>
           ) : null}
@@ -201,7 +201,7 @@ const styles = StyleSheet.create({
   category: { ...typography.metadata, color: color.mute, textTransform: 'uppercase' },
   title: { ...typography.cardTitle, color: color.ink },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  meta: { ...typography.caption, color: color.mute, flex: 1 },
+  meta: { ...typography.caption, color: color.mute, flex: 1 }, footMeta: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 }, footMetaText: { ...typography.caption, color: color.mute, flexShrink: 1 },
   footer: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: 2 },
   saveBtn: {
     padding: 2,

@@ -23,7 +23,7 @@ import { closeThenNavigate } from '../lib/deferredNavigate.ts';
 import { color, space, radius, type as t, shadow, layout, avatar } from '../theme/tokens.ts';
 import { listMyEvents, type EventListItem } from '../services/events.ts';
 import { freshToken as freshApiToken } from '../services/apiToken.ts';
-import { isSupabaseConfigured } from '../lib/supabase.ts';
+import { isSupabaseConfigured } from '../lib/supabase.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 import type { MapsPlace } from '../lib/maps.ts';
 
 // ── API helpers ───────────────────────────────────────────────────────────────
@@ -146,7 +146,7 @@ export function AddToEventSheet({ visible, place, onClose }: AddToEventSheetProp
           }
         }
       } else {
-        setError(result.message ?? 'Could not load events');
+        setError(errorCopy(result.message, 'Could not load events'));
       }
     }).catch(() => {
       setError('Could not load events');
@@ -164,7 +164,7 @@ export function AddToEventSheet({ visible, place, onClose }: AddToEventSheetProp
         onClose();
       }, 800);
     } else {
-      setError(result.message ?? 'Could not add to event');
+      setError(errorCopy(result.message, 'Could not add to event'));
     }
   }, [place, submitting, onClose]);
 
@@ -180,7 +180,7 @@ export function AddToEventSheet({ visible, place, onClose }: AddToEventSheetProp
       animationType="slide"
       onRequestClose={onClose}
     >
-      <Pressable style={s.backdrop} onPress={onClose} />
+      <Pressable accessible={false} style={s.backdrop} onPress={onClose} />
       <View style={[s.sheet, { paddingBottom: insets.bottom + space.lg }]}>
         <View style={s.grab} />
 

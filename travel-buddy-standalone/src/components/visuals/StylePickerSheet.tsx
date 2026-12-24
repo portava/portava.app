@@ -52,7 +52,7 @@ export function StylePickerSheet({ visible, currentStyle, onSelect, onClose }: P
       onRequestClose={onClose}
       statusBarTranslucent
     >
-      <Pressable style={s.backdrop} onPress={onClose} />
+      <Pressable accessible={false} style={s.backdrop} onPress={onClose} />
       <View style={s.sheet}>
         <View style={s.handle} />
         <View style={s.header}>

@@ -11,7 +11,7 @@ import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View 
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
 import { listBookingPayments, refundBookingPayment, refundIsAnswered, type AdminBookingPayment } from '../../services/rentABuddyAdmin.ts';
 import { closeOpenRefund, keepOpenRefund, readOpenRefund, type OpenRefund } from '../../services/openRefund.ts';
-import { currencyDigits, formatMinorUnits } from '../../lib/currencyDigits.ts';
+import { currencyDigits, formatMinorUnits } from '../../lib/currencyDigits.ts'; import { staffErrorCopy } from '../../lib/errorCopy.ts';
 
 const money = (minor: number, currency: string) => formatMinorUnits(minor, currency, 'en');
 
@@ -49,7 +49,7 @@ export function BookingRefundPanel({ bookingId }: { bookingId: string }) {
     const r = await listBookingPayments(bookingId);
     if (r.ok) { setPayments(r.data.payments); setOwn(r.data.ownBooking); }
     else if (r.error === 'forbidden') setPayments(null);
-    if (!r.ok) setFailed(r.error === 'forbidden' ? 'You may not see the payments of this booking.' : r.error);
+    if (!r.ok) setFailed(r.error === 'forbidden' ? 'You may not see the payments of this booking.' : staffErrorCopy(r.error, 'The payments of this booking could not be read.'));
   }, [bookingId]);
   useEffect(() => { void load(); }, [load]);
 
@@ -71,8 +71,8 @@ export function BookingRefundPanel({ bookingId }: { bookingId: string }) {
       const r = await refundBookingPayment(bookingId, kept);
       if (refundIsAnswered(r, again)) {
         await closeOpenRefund(bookingId, kept.requestKey).catch(() => undefined);
-        setSaid(r.ok ? r.data?.message ?? 'The refund was asked for.' : r.error);
-      } else setSaid(r.ok ? null : r.error);
+        setSaid(staffErrorCopy(r.ok ? r.data?.message : r.error, r.ok ? 'The refund was asked for.' : 'The refund was not accepted. Check the payments of this booking.'));
+      } else setSaid(r.ok ? null : staffErrorCopy(r.error, 'The refund is not confirmed. Ask about it again before you refund anything else.'));
       if (r.ok) {
         setChosen(null);
         setAmount('');
