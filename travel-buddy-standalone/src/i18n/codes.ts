@@ -1,18 +1,20 @@
-import { messageTemplate } from './core.ts';
+import { translationOf } from './core.ts';
 
 /**
- * Words for a code the server sends, such as a status, a category or a reason: codeText('in_review') is
- * "in review". The list of codes is open, because a newer server may send one this version has never heard of:
- * that one is shown as its own words in English instead of nothing. Codes with a translation stand in the
- * `codes` language file under their own name.
+ * Words for a value the server stores or sends: a status, a category, a reason, an interest. codeText('in_review')
+ * is "in review", and codeText('Street food') stays "Street food"; in another language both are looked up in the
+ * `codes` language file under in_review and street_food. The list is open, because a newer server may send a value
+ * this version has never heard of: that one is shown in its own words instead of not at all.
  *
- * Only for codes. Text that people wrote, names and time zones are not looked up here.
+ * The value itself never changes: compare it, store it and send it as it is, and call this only to show it.
+ * Not for text that people wrote, for names, or for time zones. Countries have countryName().
  */
 export function codeText(code: string): string {
-  const key = code.trim().replace(/\W+/g, '_').toLowerCase();
-  const known = messageTemplate(`codes.${key}`, undefined);
-  return known === `codes.${key}` ? code.replace(/_/g, ' ') : known;
+  return translationOf('codes', codeKey(code)) ?? code.replace(/_/g, ' ');
 }
+
+/** The key of a value in the `codes` language file. */
+export const codeKey = (code: string): string => code.trim().replace(/\W+/g, '_').toLowerCase();
 
 /** codeText for the start of a line or a label. */
 export function codeLabel(code: string): string {

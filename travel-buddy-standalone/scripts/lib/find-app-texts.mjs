@@ -105,6 +105,8 @@ export function placeOf(expression) {
     node = parent;
     parent = node.parent;
   }
+  // "Da Nang, Vietnam" as the stored name of a place.
+  if (ts.isPropertyAssignment(parent) && nameOf(parent.name) === 'displayName' && /^\p{Lu}[\p{L} .'’-]+, \p{Lu}[\p{L} ]+$/u.test(stringPattern(expression) ?? '')) return null;
   const byLooks = (why) => ({ certainty: 'maybe', why });
   const shown = (why) => ({ certainty: 'shown', why });
   const named = (name, why) => (name === null ? byLooks(why) : TEXT_NAMES.has(name) ? shown(why) : NOT_TEXT_NAMES.has(name) ? null : byLooks(why));

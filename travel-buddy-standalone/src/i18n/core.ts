@@ -56,6 +56,12 @@ function lookup(catalog: Catalog | null, key: string): string | PluralEntry | un
   return catalog?.[key.slice(0, dot)]?.[key.slice(dot + 1)];
 }
 
+/** A plain text from the active language only; undefined in English and for what nobody translated. For codes.ts and countries.ts. */
+export function translationOf(namespace: string, key: string): string | undefined {
+  const entry = activeCatalog?.[namespace]?.[key];
+  return typeof entry === 'string' ? entry : undefined;
+}
+
 /** The text for a key before its values go in. Shared with trx (rich.ts). */
 export function messageTemplate(key: string, count: unknown): string {
   const translated = lookup(activeCatalog, key);

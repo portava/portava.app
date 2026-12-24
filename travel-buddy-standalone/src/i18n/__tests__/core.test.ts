@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
 import { isRTL, messageTemplate, setActiveLocale, tr, type Catalog, type MessageKey } from '../core.ts';
 import { codeLabel, codeText } from '../codes.ts';
+import { countryName, placeWithCountry } from '../countries.ts';
+import { vi } from '../catalogs/vi/index.ts';
 import { APP_LOCALES, matchLocale } from '../locales.ts';
 import { pluralForm, pluralForms } from '../plural.ts';
 
@@ -59,6 +61,16 @@ describe('codes from the server', () => {
     assert.deepEqual([codeText('in_review'), codeLabel('in_review'), codeText('brand_new_state')], ['in review', 'In review', 'brand new state']);
     setActiveLocale('vi', { codes: { in_review: 'đang xem xét' } });
     assert.deepEqual([codeText('IN_REVIEW'), codeLabel('in-review'), codeLabel('brand_new_state')], ['đang xem xét', 'Đang xem xét', 'Brand new state']);
+  });
+});
+
+describe('countries', () => {
+  it('are stored in English and shown in the language of the app, also under another English name', () => {
+    assert.deepEqual([countryName('Spain'), countryName('UAE'), placeWithCountry('Hanoi', 'Vietnam')], ['Spain', 'UAE', 'Hanoi, Vietnam']);
+    setActiveLocale('vi', vi as Catalog);
+    assert.deepEqual(['Spain', 'spain', 'UAE', 'Czechia', 'Atlantis', ''].map(countryName),
+      ['Tây Ban Nha', 'Tây Ban Nha', 'Các Tiểu vương quốc Ả Rập Thống nhất', 'Cộng hòa Séc', 'Atlantis', '']);
+    assert.deepEqual([placeWithCountry('Hà Nội', 'Vietnam'), placeWithCountry(null, 'Spain'), placeWithCountry('Huế', undefined)], ['Hà Nội, Việt Nam', 'Tây Ban Nha', 'Huế']);
   });
 });
 
