@@ -8,6 +8,7 @@
  * tag is one row per post and person, and nobody is told twice.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isTableAbsentError } from "./tableAbsence.js";
 import { upsertCityStamp } from "./stampHelper.js";
 import { evaluateAndAwardCriteria } from "./stamps/criteria/index.js";
 import { awardStamp } from "../services/passport/StampAwardEngine.js";
@@ -108,7 +109,8 @@ export async function afterRelease(sc: SupabaseClient, postId: string, log: Log)
       await awardVerifiedCity(sc, { userId: post.author_id, postId, postcardId: card.id, city: post.location_city, country: post.location_country ?? null }, log);
     }
     // An unread link could be taken for the handle of a person who is called like the place.
-    if (links.error) throw links.error;
+    // Without the table (4375) no post could be published with a link: there are none.
+    if (links.error && !isTableAbsentError(links.error) && links.error.code !== "SCHEMA_MISSING") throw links.error;
     const refs = ((links.data ?? []) as any[]).map((one) => ({ type: "place" as const, id: "", startChar: one.start_char, endChar: one.end_char }));
     // A postcard has never told anybody that they are mentioned; its hashtags count from now.
     await tellMentioned(sc, post, { authorId: post.author_id, content: post.content, refs, city: post.location_city, country: post.location_country, notify: !post.postcard_draft_state }, log);

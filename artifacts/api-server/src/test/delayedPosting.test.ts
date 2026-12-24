@@ -311,6 +311,20 @@ describe("what others learn from a post that waits", () => {
     once();
   });
 
+  it("also where the table of place links is not there yet; an unread one tells nobody", async () => {
+    const from = world.from;
+    const links = (error: object) => { world.from = (table: string) => { if (table !== "post_entity_mentions") return from(table); const b: any = { select: () => b, eq: () => b, then: (done: any) => done({ data: null, error }) }; return b; }; };
+    try {
+      for (const [error, told] of [[{ code: "SCHEMA_MISSING", message: "awaiting its database upgrade" }, 1], [{ code: "PGRST205", message: "absent" }, 2], [{ code: "SCHEMA_UNKNOWN", message: "unavailable" }, 2]] as const) {
+        const id = await publish(visit);
+        links(error);
+        await anaLeaves(id);
+        world.from = from;
+        assert.equal(notices(), told, error.code);
+      }
+    } finally { world.from = from; }
+  });
+
   it("the same for a time that was chosen", async () => {
     const id = await publish({ ...visit, locationPrivacyMode: "delayed_until_time", publishAfterTime: new Date(Date.now() + HOUR).toISOString() });
     nothing();

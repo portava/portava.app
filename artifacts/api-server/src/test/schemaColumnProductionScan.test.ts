@@ -131,7 +131,7 @@ const UNGATED_CEILING = 0; // Profile analytics now filters by post_impressions.
  * column lists forwarded through two helper hops.
  */
 const UNRESOLVED_REFERENCE_CEILING: Readonly<Record<string, number>> = {
-  "src/compass/CompassGraphEngine.ts": 1,
+  "src/compass/CompassGraphEngine.ts": 1, "src/compass/CompassPreferencesStore.ts": 1, // the columns a save compares; compassPreferencesPatchSchema names them all, and CHOICE_COLUMNS reads them statically
   "src/lib/canonicalLocations.ts": 1,
   "src/lib/capability/schemaCapability.ts": 1,
   "src/lib/contentOwner.ts": 1,
