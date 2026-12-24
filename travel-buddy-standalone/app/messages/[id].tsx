@@ -1917,6 +1917,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
           );
         }}
         onContentSizeChange={viewport.onContentSizeChange}
+        onLayout={viewport.onLayout}
       />
       </ThreadSharePlaybackContext.Provider>
 

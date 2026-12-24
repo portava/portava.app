@@ -878,6 +878,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
           );
         }}
         onContentSizeChange={viewport.onContentSizeChange}
+        onLayout={viewport.onLayout}
         ItemSeparatorComponent={() => <View style={{ height: space.sm }} />}
       />
 
