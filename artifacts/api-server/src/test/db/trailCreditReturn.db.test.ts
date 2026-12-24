@@ -263,6 +263,18 @@ describe("PROPOSED: a credit goes back although its payer never asks for it", { 
       assert.deepEqual([said, await read(n)], [{ looked: 2, asked: 0 }, [0, 1, 1]], "it does not wait for that one");
     } finally { await has.query("ROLLBACK"); await has.end(); }
     assert.deepEqual([await other.call("credits"), await read(n)], [{ looked: 1, asked: 0 }, [1, 1, 1]], "and it has its turn afterwards");
+    // One that was never sent takes nobody's place, also when it would be the first.
+    const own = await w.session();
+    try {
+      await own.query("BEGIN"); await own.query("UPDATE public.trail_fare_instructions SET credit_look_at='infinity'");
+      await own.query("CREATE TEMP TABLE seed ON COMMIT DROP AS SELECT n,('00000000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid AS id,gen_random_uuid() AS trip,gen_random_uuid() AS quote,gen_random_uuid() AS payer FROM generate_series(1,103) n");
+      await own.query("INSERT INTO public.trail_fare_bookings(issuer,booking,binding,quote_id,line_index,trip_id,invoice) SELECT 'own',id::text,'[]',quote,0,trip,jsonb_build_object('shares',jsonb_build_object(payer::text,1200)) FROM seed");
+      await own.query(`INSERT INTO public.trail_fare_instructions(id,request_id,trip_id,version_id,quote_id,line_index,payer,issuer,booking,native_receipt,material,valid_until,claimed_at)
+        SELECT id,gen_random_uuid(),trip,gen_random_uuid(),quote,0,payer,'own',id::text,id::text,'{"amount_minor":1200,"currency":"USD"}',0,CASE WHEN n>1 THEN now() END FROM seed`);
+      const looked = async () => (await own.query("SELECT s.n FROM seed s JOIN public.trail_fare_instructions i USING (id) WHERE i.credit_look_at>now() ORDER BY s.n")).rows.map((r) => r.n);
+      await own.query("SELECT public.trail_fare_due_looks(1)"); assert.deepEqual(await looked(), [2], "the first one that was sent");
+      await own.query("SELECT public.trail_fare_due_looks(1000)"); assert.deepEqual(await looked(), Array.from({ length: 101 }, (_, i) => i + 2), "never more than 100 at once");
+    } finally { await own.query("ROLLBACK"); await own.end(); }
     // The processor does not answer about one of them.
     for (const p of three) p.credit(`c-115-${p.id.slice(0, 4)}`), await later(p, 25);
     await tick(); for (const p of three) await later(p, 25);
@@ -852,6 +864,12 @@ describe("PROPOSED: a credit goes back although its payer never asks for it", { 
     for (const first of [A, B]) {
       p = await paid(); await seen(p, "y"); p.credit("x"); await p.opens(); const takes = () => unread(() => takesOver(p, "x", A, w.id.admin, worker)), says = () => nought(p, B);
       if (first === A) { assert.deepEqual(await together(p, takes, says), [told, theirs]); continue; } const [said, got] = await together(p, says, takes); assert.ok(said.entry, "B was first"); assert.deepEqual([got, await has(p)], [told, [["x", A]]]);
+    }
+    // The same when B says that they sent it. Only one of the two sends the money.
+    for (const first of [A, B]) {
+      p = await paid(); await seen(p, "y"); p.credit("x"); await p.opens(); const takes = () => unread(() => takesOver(p, "x", A, w.id.admin, worker)), sent = () => byHand(p, 300, B, "x");
+      if (first === A) { assert.deepEqual([await together(p, takes, sent), await has(p)], [[told, theirs], [["x", A]]], "A has it, and B hears that"); continue; }
+      const [said, got] = await together(p, sent, takes); assert.ok(said.entry, "B was first"); assert.deepEqual([got, await has(p)], [{ error: "conflict" }, []], "nothing has to go back for it any more");
     }
     // B had called x money of its own. Then the processor returned money by itself, so A was told to send nothing. It took that back. What B said before A had x counts no longer, so x is A's and not there for its payer, and B cannot say that they send something.
     p = await paid(); await seen(p, "x"); await takesOver(p, "x", B); await ownMoney(p, "x", B); await onItsSite(p, 200); await p.opens(); assert.deepEqual(await takesOver(p, "x", A), null);
