@@ -169,6 +169,24 @@ describe("the other readers of a plan, and the layovers in it", { skip: PRESSED_
     assert.deepEqual([...differs].sort(), names.filter((name) => !nobodys.includes(name)).sort(), "CONTROL: each of the others tells the traveller of their own");
   });
 
+  it("W6 somebody else's layover does not make a day's brief look out of date; one's own does, and so does a plan of the crew", async () => {
+    const [bob, ana] = await people("bob", "ana");
+    const trip = await newTrip(bob!, [ana!]);
+    const dinner = await add(trip, bob!, "Dinner in Ginza", "12", "19:00", "21:00");
+    clock("11", "03:00");
+    const row = await layover(ana!, trip, "12");
+    const changed = (id: string, hhmm: string) => db.exec(`UPDATE public.trip_plan_items SET updated_at = '${iso(at("11", hhmm))}' WHERE id = '${id}'`);
+    for (const id of [row.id, dinner]) await changed(id, "02:00");
+    for (const who of [bob!, ana!]) await get(`/trips/${trip}/daily-brief/refresh`, who, "POST", { date: "2031-05-12" });
+    const outOfDate = async (who: PressedUser) => (await get(`/trips/${trip}/daily-brief?date=2031-05-12`, who)).body.brief.isStale;
+    clock("11", "05:00");
+    assert.deepEqual([await outOfDate(bob!), await outOfDate(ana!)], [false, false]);
+    await changed(row.id, "04:00");
+    assert.deepEqual([await outOfDate(bob!), await outOfDate(ana!)], [false, true]);
+    await changed(dinner, "04:00");
+    assert.equal(await outOfDate(bob!), true);
+  });
+
   it("W2 the traveller is in the layover while it lasts, and it holds the plans inside it", async () => {
     const [ana, bob] = await people("ana", "bob");
     const trip = await newTrip(ana!, [bob!], "UTC");

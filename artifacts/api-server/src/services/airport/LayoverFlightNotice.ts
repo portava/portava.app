@@ -15,9 +15,10 @@
  * again is told once it has slipped far enough.
  *
  * ONCE PER FACT. `source_id` is the layover, the flight, the side and what is new. A retry, or the same edit again, finds
- * that this was the last thing said about the flight and says nothing. If something else was said since, it is news again:
- * otherwise the last word would be a wrong one. For the same reason a flight that is changed back, or goes after all, is
- * told once more, to whoever was told otherwise and to nobody else.
+ * that this was the last thing said about the flight and says nothing. If the flight was something else in between, it is
+ * news again, also when nobody was told of that: it may have been the traveller's own report, and what they heard first is
+ * long overtaken. For the same reason a flight that is changed back, or goes after all, is told once more, to whoever last
+ * knew otherwise.
  *
  * WHAT IT SAYS. The flight, its new time and the time the layover counts with, both on the airport's own clock. Nobody is
  * named, neither in the text nor in the row, which is the traveller's to read.
@@ -59,7 +60,7 @@ export async function layoversFollowFlights(db: SupabaseClient): Promise<boolean
 }
 
 /** Another person's live layover on a flight. `countsWith`: its own time on the side it shares with the flight. */
-export interface OthersLayover { sessionId: string; userId: string; side: FlightSide; countsWith: string; leavesAt: string }
+export interface OthersLayover { sessionId: string; userId: string; side: FlightSide; countsWith: string; leavesAt: string; /** On the way back to the airport: its times can no longer be taken over. */ returning: boolean }
 
 /** Every live layover on this flight that is not this person's. Null when they could not be read. */
 export async function othersOnFlight(db: SupabaseClient, segmentId: string, personId: string): Promise<OthersLayover[] | null> {
@@ -67,7 +68,7 @@ export async function othersOnFlight(db: SupabaseClient, segmentId: string, pers
   for (const side of SIDES) {
     const { data, error } = await db
       .from("layover_sessions")
-      .select("id, user_id, arrival_time, departure_time")
+      .select("id, user_id, status, arrival_time, departure_time")
       .eq(side === "arrival" ? "arrival_segment_id" : "departure_segment_id", segmentId)
       .in("status", [...LAYOVER_LIVE_SESSION_STATUSES])
       .neq("user_id", personId)
@@ -77,7 +78,7 @@ export async function othersOnFlight(db: SupabaseClient, segmentId: string, pers
       return null;
     }
     for (const row of (data ?? []) as Array<Record<string, any>>) {
-      found.push({ sessionId: String(row.id), userId: String(row.user_id), side, countsWith: String(side === "arrival" ? row.arrival_time : row.departure_time), leavesAt: String(row.departure_time) });
+      found.push({ sessionId: String(row.id), userId: String(row.user_id), side, countsWith: String(side === "arrival" ? row.arrival_time : row.departure_time), leavesAt: String(row.departure_time), returning: row.status === "returning" });
     }
   }
   return found;
@@ -106,19 +107,27 @@ export function newsFor(flight: FlightSegment, layover: Pick<OthersLayover, "sid
   return matters ? { what: "time", at, important: layover.side === "departure" && minutes < 0 } : null;
 }
 
+/** Is what somebody was told once, the end of its `source_id`, still so of this flight? A word that is off by less than counts still holds. */
+export function stillSo(told: string, flight: FlightSegment, layover: Pick<OthersLayover, "side" | "countsWith">): boolean {
+  if (told === "fits") return newsFor(flight, layover) === null;
+  if (told === "cancelled" || isOff(flight)) return told === "cancelled" && isOff(flight);
+  const at = timeOf(flight, layover.side);
+  return at !== null && Math.abs(at - Date.parse(told)) / 60_000 < (layover.side === "departure" ? MATERIALITY.deadlineMinutes : MATERIALITY.usableMinutes);
+}
+
 /**
- * This flight fits the layover (newsFor has nothing to say), and this person was told otherwise. Null: what they were told
- * last still holds, or nothing was. `told`: the end of its `source_id`, what was new then.
+ * The flight fits the layover (newsFor has nothing to say), and this person last knew otherwise: they were told so, or it
+ * was cancelled until now. An earlier departure is told from the first minute on, so it is taken back from there on too.
  */
-export function backToFitting(flight: FlightSegment, side: FlightSide, told: string | null): News | null {
-  const at = timeOf(flight, side);
-  if (told === null || told === "fits" || at === null) return null;
-  const off = Math.abs(at - Date.parse(told)) / 60_000; // not a number when they were told that it is cancelled
-  return off < (side === "departure" ? MATERIALITY.deadlineMinutes : MATERIALITY.usableMinutes) ? null : { what: "fits", at, important: false };
+export function backToFitting(before: FlightSegment, flight: FlightSegment, layover: Pick<OthersLayover, "side" | "countsWith">, told: string | null): News | null {
+  const at = timeOf(flight, layover.side);
+  if (at === null) return null;
+  const wasEarlier = told !== null && layover.side === "departure" && Date.parse(told) < Date.parse(layover.countsWith);
+  return isOff(before) || (told !== null && (wasEarlier || !stillSo(told, flight, layover))) ? { what: "fits", at, important: false } : null;
 }
 
 /** `zone`: the airport's, or null when nobody knows it, and then no time is said rather than a wrong one. */
-export function wordsFor(flight: Pick<FlightSegment, "designator">, layover: Pick<OthersLayover, "side" | "countsWith">, news: News, zone: string | null): { title: string; body: string } {
+export function wordsFor(flight: Pick<FlightSegment, "designator">, layover: Pick<OthersLayover, "side" | "countsWith"> & { returning?: boolean }, news: News, zone: string | null): { title: string; body: string } {
   const lands = layover.side === "arrival";
   const name = flight.designator ?? (lands ? "The flight you arrive on" : "Your next flight");
   const held = Date.parse(layover.countsWith);
@@ -128,9 +137,8 @@ export function wordsFor(flight: Pick<FlightSegment, "designator">, layover: Pic
     + (twoDays ? ` on ${new Intl.DateTimeFormat("en-GB", { timeZone: zone!, day: "numeric", month: "long" }).format(ms)}` : "");
   if (news.what === "time") {
     const title = `${name} now ${lands ? "lands" : "leaves"} at ${zone === null ? "another time" : clock(news.at)}`;
-    return zone === null
-      ? { title, body: "Your layover still counts with the old one. Open it to use the new time." }
-      : { title, body: `Your layover still counts with ${clock(held)}. Open it to use the new time.` };
+    const then = layover.returning ? "Open it to check your way back." : "Open it to use the new time.";
+    return { title, body: `Your layover still counts with ${zone === null ? "the old one" : clock(held)}. ${then}` };
   }
   if (news.what === "fits") {
     const title = `${name} ${lands ? "lands" : "leaves"} ${zone === null ? "as planned" : `at ${clock(news.at)}`} after all`;
@@ -166,17 +174,30 @@ async function lastSaid(db: SupabaseClient, userId: string, about: string): Prom
   return row ? { sourceId: row.source_id, at: row.created_at } : null;
 }
 
-async function tell(db: SupabaseClient, flight: FlightSegment, layover: OthersLayover, differs: News | null): Promise<void> {
+/** When the flight became what it is, or null when that cannot be read. */
+async function changedAt(db: SupabaseClient, segmentId: string): Promise<number | null> {
+  const { data, error } = await db.from("trip_transport_segments").select("updated_at").eq("id", segmentId).maybeSingle();
+  const at = error ? NaN : Date.parse(String((data as { updated_at?: unknown } | null)?.updated_at));
+  return Number.isFinite(at) ? at : null;
+}
+
+/** `differs`: what is new to this layover. Null: nothing, and then only a last word that is wrong by now is put right. `change`: the one that led here; none for a removal. */
+async function tell(db: SupabaseClient, flight: FlightSegment, layover: OthersLayover, differs: News | null, change?: { before: FlightSegment; at: number | null }): Promise<void> {
   const { sessionId, userId, side } = layover;
   try {
     if (Date.parse(layover.leavesAt) <= Date.now()) return; // it is over, and nothing has closed it yet
     if (!await isLiveTripMember(db, flight.tripId, userId)) return;
     const about = `${sessionId}:${flight.id}:${side}`;
     const last = await lastSaid(db, userId, about);
-    const news = differs ?? backToFitting(flight, side, last ? last.sourceId.slice(about.length + 1) : null);
+    const told = last ? last.sourceId.slice(about.length + 1) : null;
+    const news = differs ?? (change ? backToFitting(change.before, flight, layover, told) : null);
     if (!news) return;
     const sourceId = `${about}:${news.what === "time" ? new Date(Math.floor(news.at / 60_000) * 60_000).toISOString() : news.what}`;
-    if (last?.sourceId === sourceId) return;
+    if (last?.sourceId === sourceId && told !== null) {
+      // Said after the flight became what it is, by another change of the same moment; or it was never anything else since.
+      const saidSince = change?.at != null && Date.parse(last.at) >= change.at;
+      if (saidSince || !change || stillSo(told, change.before, layover)) return;
+    }
 
     const priority = news.important ? "important" : "normal";
     const { row, refusal } = await new NotificationService(db).createDetailed({
@@ -188,7 +209,7 @@ async function tell(db: SupabaseClient, flight: FlightSegment, layover: OthersLa
       actionUrl: `/airport/sessions/${sessionId}`,
       sourceType: FLIGHT_NOTICE_SOURCE_TYPE,
       sourceId,
-      ...(last ? { dedupNotBefore: last.at } : {}),
+      ...(last ? { dedupNotBefore: new Date(Date.parse(last.at) + 1).toISOString() } : {}),
       metadata: {
         attention: { relevance: "trip_stop", urgency: URGENCY_OF_PRIORITY[priority], subjectId: `layover:${sessionId}` },
         flightNews: { segmentId: flight.id, side, what: news.what },
@@ -209,7 +230,9 @@ export async function tellOthersOfChange(db: SupabaseClient, a: { before: Flight
   const read = await readFlightSegmentsByIds(db, [a.after.id]);
   const flight = (read.ok ? read.segments[0] : undefined) ?? a.after;
   const others = await othersOnFlight(db, flight.id, a.actorUserId);
-  await Promise.all((others ?? []).filter((l) => sides.includes(l.side)).map((l) => tell(db, flight, l, newsFor(flight, l))));
+  if (!others?.length) return;
+  const change = { before: a.before, at: await changedAt(db, flight.id) };
+  await Promise.all(others.filter((l) => sides.includes(l.side)).map((l) => tell(db, flight, l, newsFor(flight, l), change)));
 }
 
 /** A person took this flight out of the trip. `others`: whose layovers it left behind, read before (othersOnFlight). */

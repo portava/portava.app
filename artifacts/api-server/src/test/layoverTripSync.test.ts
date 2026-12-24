@@ -13,7 +13,7 @@ import {
 import { mayChangeFlight } from "../domain/trips/policies/tripPolicy.js";
 import { flightSegmentView } from "../server/trips/flightSegmentRoute.js";
 import { flightChanges, eventsForChanges, lifecycleEventFor } from "../services/airport/LayoverFlightStatus.js";
-import { backToFitting, newsFor, wordsFor } from "../services/airport/LayoverFlightNotice.js";
+import { backToFitting, newsFor, stillSo, wordsFor } from "../services/airport/LayoverFlightNotice.js";
 import { assessMissedConnection } from "../services/airport/LayoverConnectionDetection.js";
 
 const iso = (hhmm: string) => `2030-06-01T${hhmm}:00.000Z`;
@@ -116,17 +116,32 @@ describe("what is said to the others on a changed flight", () => {
 });
 
 describe("what is said when a flight fits a layover again", () => {
-  const back = (told: string | null, over: Record<string, unknown> = {}) => backToFitting(flight(over), "departure", told)?.what ?? null;
-  it("only to somebody whose last word is no longer true", () => {
+  const leaving = { side: "departure", countsWith: iso("10:00") } as const, landing = { side: "arrival", countsWith: iso("17:00") } as const;
+  const back = (told: string | null, before = flight()) => backToFitting(before, flight(), leaving, told)?.what ?? null;
+  it("only to somebody who last knew otherwise", () => {
     assert.deepEqual([back(null), back("fits"), back("cancelled"), back(iso("08:30"))], [null, null, "fits", "fits"]);
-    assert.deepEqual(["09:55", "09:56", "10:04", "10:05"].map((t) => back(iso(t))), ["fits", null, null, "fits"], "a word that is off by less than counts still holds");
-    const lands = (told: string) => backToFitting(flight(), "arrival", told)?.what ?? null;
-    assert.deepEqual(["16:50", "16:51", "17:09", "17:10"].map((t) => lands(iso(t))), ["fits", null, null, "fits"]);
+    assert.deepEqual(["09:59", "10:00", "10:04", "10:05"].map((t) => back(iso(t))), ["fits", null, null, "fits"], "an earlier departure was told from the first minute on; any other word that is off by less than counts still holds");
+    assert.deepEqual(["16:50", "16:51", "17:09", "17:10"].map((t) => backToFitting(flight(), flight(), landing, iso(t))?.what ?? null), ["fits", null, null, "fits"]);
+    for (const told of [null, "fits"]) assert.equal(back(told, flight({ state: "cancelled" })), "fits", "it was cancelled by a report of their own, of which nobody told them");
+  });
+  it("what was told once is no longer so when the flight was something else since", () => {
+    const so = (told: string, over: Record<string, unknown> = {}) => stillSo(told, flight(over), leaving);
+    assert.deepEqual([so("cancelled"), so("cancelled", { state: "cancelled" }), so(iso("10:00"), { state: "cancelled" })], [false, true, false]);
+    assert.deepEqual(["09:55", "09:56", "10:04", "10:05"].map((t) => so(iso(t))), [false, true, true, false]);
+    assert.deepEqual([so("fits"), so("fits", { estimated_departure_at: iso("09:00") })], [true, false]);
   });
   it("in words, also where nobody knows the airport's clock", () => {
-    const leaving = { side: "departure", countsWith: iso("10:00") } as const, news = backToFitting(flight(), "departure", "cancelled")!;
+    const news = backToFitting(flight(), flight(), leaving, "cancelled")!;
     assert.deepEqual(wordsFor(flight(), leaving, news, "Asia/Singapore"), { title: "SQ638 leaves at 18:00 after all", body: "Your layover counts with 18:00, so there is nothing to change." });
     assert.deepEqual(wordsFor(flight(), leaving, news, null), { title: "SQ638 leaves as planned after all", body: "Your layover counts with that, so there is nothing to change." });
+  });
+});
+
+describe("what is said to somebody who is on the way back to the airport", () => {
+  it("does not send them to take over a time that can no longer be taken over", () => {
+    const layover = { side: "departure", countsWith: iso("10:00"), returning: true } as const;
+    const news = newsFor(flight({ estimated_departure_at: iso("08:30") }), layover)!;
+    assert.equal(wordsFor(flight(), layover, news, "Asia/Singapore").body, "Your layover still counts with 18:00. Open it to check your way back.");
   });
 });
 

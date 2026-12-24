@@ -63,7 +63,7 @@ describe("a trip and the layovers inside it agree", { skip: PRESSED_SKIP_REASON 
     db = await openPressedLayoverDb();
     await productionBaseFlags(db);
     await db.setFlags(FLAGS_ON);
-    const routers = await Promise.all([import("../../routes/layoverConnections.js"), import("../../server/trips/flightSegmentRoute.js"), import("../../server/trips/commandRoute.js"), import("../../routes/trips.js"), import("../../routes/tripOffline.js")]);
+    const routers = await Promise.all([import("../../routes/layoverConnections.js"), import("../../server/trips/flightSegmentRoute.js"), import("../../server/trips/commandRoute.js"), import("../../routes/trips.js"), import("../../routes/tripOffline.js"), import("../../routes/layoverJourney.js")]);
     app = await startPressedLayoverApp(db, { extraRouters: routers.map((m) => (m as any).default) });
     // Nothing leaves this suite: what would go to a phone is kept here.
     _setTestFetch((async (_url: unknown, init: { body: string }) => {
@@ -142,8 +142,8 @@ describe("a trip and the layovers inside it agree", { skip: PRESSED_SKIP_REASON 
   /** The flight of this layover has left, and nothing has closed the layover yet. */
   const hasLeft = (sessionId: string) => db.exec(`UPDATE public.layover_sessions SET arrival_time = now() - interval '6 hours', departure_time = now() - interval '1 minute' WHERE id = '${sessionId}'`);
 
-  /** The service client, with every `.from(table)` and every direct insert seen, and optionally one table that cannot be read, or only not with this filter. */
-  function watched(broken?: string, filter?: string): { client: any; tables: string[]; inserts: Array<{ table: string; row: any }> } {
+  /** The service client, with every `.from(table)` and every direct insert seen, and optionally one table that cannot be read, or only not with this filter, or only not with this value in it. */
+  function watched(broken?: string, filter?: string, value?: string): { client: any; tables: string[]; inserts: Array<{ table: string; row: any }> } {
     const tables: string[] = [];
     const inserts: Array<{ table: string; row: any }> = [];
     const down = { data: null, error: { message: `${broken} is down`, code: "XX000" } };
@@ -151,8 +151,8 @@ describe("a trip and the layovers inside it agree", { skip: PRESSED_SKIP_REASON 
     /** The query, until `method` is asked of it. */
     const without = (query: any, method: string): any => new Proxy(query, {
       get(target, key) {
-        if (key === method) return () => dead;
         const v = Reflect.get(target, key, target);
+        if (key === method) return (...args: any[]) => (value === undefined || args.includes(value) ? dead : v.apply(target, args));
         if (typeof v !== "function") return v;
         return key === "then" ? v.bind(target) : (...args: any[]) => { const next = v.apply(target, args); return next && typeof next === "object" ? without(next, method) : next; };
       },
@@ -1454,6 +1454,38 @@ describe("a trip and the layovers inside it agree", { skip: PRESSED_SKIP_REASON 
     assert.deepEqual(await said(cy!), [["SQ638 now leaves at 17:22", "Your layover still counts with 15:50. Open it to use the new time.", "normal"]], "each by what their own layover counts with");
   });
 
+  it("T18 what a traveller was told once is told again when they had reported something else since", async () => {
+    const { who: [host, ana], tripId, f } = await together("host", "ana");
+    const sessionId = await startLayover(ana!, tripId, f);
+    const leaves = (who: PressedUser, hhmm: string) => report(who, tripId, f.onward, { status: "scheduled", estimatedDepartureLocal: `${day}T${hhmm}` });
+    const titles = async () => (await said(ana!)).map(([title]) => title);
+    okay(await leaves(host!, "15:50"));
+    okay(await leaves(ana!, "18:00"));
+    assert.equal(at((await layover(sessionId)).departure_time), at((await segment(f.onward)).estimated_departure_at), "her own word moves her layover");
+    okay(await leaves(host!, "15:50"));
+    assert.deepEqual(await said(ana!), [LEAVES_1550, ["SQ638 now leaves at 15:50", "Your layover still counts with 18:00. Open it to use the new time.", "important"]]);
+
+    const cancel = async (who: PressedUser) => okay(await report(who, tripId, f.onward, { status: "cancelled" }));
+    await cancel(host!);
+    okay(await leaves(ana!, "18:00"));
+    await cancel(host!);
+    assert.deepEqual((await titles()).slice(2), ["SQ638 is cancelled", "SQ638 is cancelled"]);
+    okay(await leaves(ana!, "18:00"));
+    await cancel(ana!);
+    okay(await leaves(host!, "18:00"));
+    assert.deepEqual((await said(ana!)).slice(4), [["SQ638 leaves at 18:00 after all", "Your layover counts with 18:00, so there is nothing to change.", "normal"]], "she had it as cancelled by her own report");
+  });
+
+  it("T19 a departure that was a few minutes earlier for a while is put right too, and somebody on the way back is not sent to take a time over", async () => {
+    const { who: [host, ana], tripId, f } = await together("host", "ana");
+    const sessionId = await startLayover(ana!, tripId, f);
+    for (const hhmm of ["17:16", "17:20"]) okay(await edit(host!, tripId, f.onward, on(hhmm)));
+    assert.deepEqual((await said(ana!)).map(([title]) => title), ["SQ638 now leaves at 17:16", "SQ638 leaves at 17:20 after all"]);
+    await db.exec(`UPDATE public.layover_sessions SET status = 'returning' WHERE id = '${sessionId}'`);
+    okay(await edit(host!, tripId, f.onward, on("15:50")));
+    assert.deepEqual((await said(ana!)).at(-1), ["SQ638 now leaves at 15:50", "Your layover still counts with 17:20. Open it to check your way back.", "important"]);
+  });
+
   it("T17 a time that its traveller took over is not told again when the flight moves by a minute or two", async () => {
     const { who: [host, ana], tripId, f } = await together("host", "ana");
     const sessionId = await startLayover(ana!, tripId, f);
@@ -1547,7 +1579,7 @@ describe("a trip and the layovers inside it agree", { skip: PRESSED_SKIP_REASON 
     const r = okay(await edit(host!, tripId, f.onward, on("15:50")));
     assert.deepEqual(r.body.layovers, { updated: 1, notUpdated: 0 });
     assert.equal(wall(SIN, at((await layover(own)).departure_time)), `${day}T15:50`);
-    assert.deepEqual([await said(host!), await said(ana!), await said(dee!), await said(cy!)], [[], [], [], [LEAVES_1550]], "somebody on their way back to the airport needs it most");
+    assert.deepEqual([await said(host!), await said(ana!), await said(dee!), await said(cy!)], [[], [], [], [[LEAVES_1550[0], "Your layover still counts with 17:20. Open it to check your way back.", "important"]]], "somebody on their way back to the airport needs it most");
     okay(await remove(host!, tripId, f.onward));
     assert.deepEqual([(await said(host!)).length, (await said(ana!)).length, (await said(dee!)).length, (await said(cy!)).length], [0, 0, 0, 2]);
   });

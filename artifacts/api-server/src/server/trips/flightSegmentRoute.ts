@@ -134,8 +134,8 @@ router.post("/trips/:tripId/flight-segments", asyncHandler(async (req, res) => {
   if (!arrZone.ok) { res.status(arrZone.status).json({ ok: false, error: arrZone.error, message: arrZone.message }); return; }
   const depAt = wallTimeToUtc(depZone.timezone, b.departureLocal);
   const arrAt = wallTimeToUtc(arrZone.timezone, b.arrivalLocal);
-  if (!depAt) { sendError(res, "invalid_payload", "departureLocal is not a valid local time"); return; }
-  if (!arrAt) { sendError(res, "invalid_payload", "arrivalLocal is not a valid local time"); return; }
+  if (!depAt) { sendError(res, "invalid_payload", "That departure time does not exist on the clocks of its airport. Please check the date and the hour."); return; }
+  if (!arrAt) { sendError(res, "invalid_payload", "That landing time does not exist on the clocks of its airport. Please check the date and the hour."); return; }
   const minutes = Math.round((arrAt.getTime() - depAt.getTime()) / 60_000);
   if (minutes <= 0) { sendError(res, "invalid_payload", "The flight must land after it leaves (each time is in its own airport's local time)"); return; }
   if (minutes > MAX_FLIGHT_MINUTES) { sendError(res, "invalid_payload", "A single flight cannot last more than 24 hours — check the dates"); return; }
@@ -382,7 +382,7 @@ async function bookedTimes(sc: any, flight: FlightSegment, b: z.infer<typeof edi
     const zone = await airportZone(sc, iata);
     if (!zone.ok) return { ok: false, status: zone.status, error: zone.error, message: zone.message };
     const at = wallTimeToUtc(zone.timezone, wall);
-    if (!at) return refuse(`${name} is not a valid local time`);
+    if (!at) return refuse(`That ${name === "departureLocal" ? "departure" : "landing"} time does not exist on the clocks of its airport. Please check the date and the hour.`);
     edit[key] = at.toISOString();
   }
   const leaves = edit.scheduledDepartureAt ?? flight.scheduledDepartureAt;

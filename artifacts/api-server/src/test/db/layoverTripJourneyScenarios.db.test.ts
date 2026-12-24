@@ -76,7 +76,7 @@ const TYPED: ReadonlyArray<readonly [airport: string, hours: number]> = [
   // New York to Bangkok by way of London and Dubai, and home by way of Hong Kong
   ["JFK", -8.5], ["DXB", 15], ["DXB", 16], ["DXB", 18.5], ["BKK", 24.5], ["BKK", 196], ["HKG", 199], ["HKG", 205], ["JFK", 221],
   // and on the way there somebody changes them
-  ["DXB", 15.5], ["DXB", 19], ["DXB", 19.5], ["BKK", 25],
+  ["DXB", 15.5], ["DXB", 17.5], ["DXB", 19], ["DXB", 19.5], ["BKK", 25],
 ];
 
 /** The latest minute up to now from which every one of those times happens once. On a night on which clocks go back that is a few hours ago. */
@@ -1865,15 +1865,33 @@ describe("TR425: a layover nested in one part of a trip", { skip: PRESSED_SKIP_R
       const quiet = [(await notices(hana)).length, (await notices(jo)).length];
       const arrives = (): Promise<Reply> => patch(hana, flightPath(trip, inbound), { arrivalLocal: typed("DXB", 16) });
       about((await told(ivo, arrives, 1))[0], inbound, layover, [hana, jo], h(16), h(15));
-      // Back to the time that the layover has, and once more to the new one: he knows both. And the same through another door.
-      await told(ivo, () => patch(hana, flightPath(trip, inbound), { arrivalLocal: typed("DXB", 15) }), 0);
-      await told(ivo, arrives, 0);
+      // Back to the time that the layover has: without a word he would go on believing the other one. And once more to the new one.
+      about((await told(ivo, () => patch(hana, flightPath(trip, inbound), { arrivalLocal: typed("DXB", 15) }), 1))[0], inbound, layover, [hana, jo], h(15));
+      about((await told(ivo, arrives, 1))[0], inbound, layover, [hana, jo], h(16), h(15));
+      // The same through another door.
       await told(ivo, () => report(hana, trip, inbound, { estimatedArrivalLocal: typed("DXB", 16) }), 0);
       // The other side of the layover, and then a new time for it.
       about((await told(ivo, () => report(hana, trip, onward, { estimatedDepartureLocal: typed("DXB", 19) }), 1))[0], onward, layover, [hana, jo], h(19), h(18.5));
       about((await told(ivo, () => report(hana, trip, onward, { estimatedDepartureLocal: typed("DXB", 19.5) }), 1))[0], onward, layover, [hana, jo], h(19.5), h(18.5));
       assert.deepEqual(await timesOf(layover), [h(15), h(18.5)], "one person's word does not move another's layover");
       assert.deepEqual([(await notices(hana)).length, (await notices(jo)).length], quiet, "and nobody else is told, not even that he was");
+    });
+
+    it("M7 the page of the layover counts with the old time until he takes the new one over, and then with nothing else", async () => {
+      const { hana, ivo, trip, inbound, onward, layover } = await crew();
+      const page = async (): Promise<any> => okay(await get(ivo, `/airport/sessions/${layover}/overview`));
+      /** What the countdown, the times on it and the alerts on the phone are made of. */
+      const counts = (o: any) => ({ leaves: ms(o.session.departureTime), deadline: ms(o.offlineBundle.returnDeadline.hardReturnTime), back: o.localTimes.hardReturnLocal });
+      const before = counts(await page());
+      assert.equal(before.leaves, h(18.5));
+      okay(await patch(hana, flightPath(trip, onward), { departureLocal: typed("DXB", 17.5) }));
+      assert.deepEqual(counts(await page()), before, "her word does not move his countdown");
+
+      okay(await attach(ivo, layover, { tripId: trip, arrivalSegmentId: inbound.id, departureSegmentId: onward.id }));
+      const after = await page();
+      assert.deepEqual([counts(after).leaves, counts(after).deadline], [h(17.5), before.deadline - H], "an hour less, to the minute");
+      assert.match(counts(after).back, written("DXB", before.deadline - H));
+      for (const old of [h(18.5), before.deadline]) assert.ok(!JSON.stringify(after).includes(iso(old).slice(0, 16)), `${iso(old)} is still on the page`);
     });
 
     it("M2 what is not on his side of the layover is not told: a gate, or when the next flight lands", async () => {

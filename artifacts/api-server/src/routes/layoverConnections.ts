@@ -108,7 +108,7 @@ router.get("/trips/:tripId/layover-connections", asyncHandler(async (req, res) =
     ok: true,
     connections: detected.connections.map((c) => connectionView(c, auth.user.id, placementOfPair(c.arrivalSegment, c.departureSegment))),
     legs,
-    running,
+    running: running.map((r) => ({ ...r, arrivalFlight: r.arrivalFlight && flightSegmentView(r.arrivalFlight, auth.user.id), departureFlight: r.departureFlight && flightSegmentView(r.departureFlight, auth.user.id) })),
     degraded: degradedReasons.length > 0,
     degradedReasons,
   });

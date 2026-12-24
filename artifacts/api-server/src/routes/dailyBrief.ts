@@ -827,12 +827,12 @@ async function getLastModifiedTs(client: any, tripId: string, viewerId: string):
   const [planItemRow, rsvpRow] = await Promise.all([
     client
       .from("trip_plan_items")
-      .select("id, updated_at, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
+      .select("id, updated_at, source_type, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
       .eq("trip_id", tripId)
       .is("removed_at", null)
       .order("updated_at", { ascending: false })
       .limit(200)
-      .then(async (r: any) => withholdPrivatePlanItems((r.data ?? []) as any[], getServiceClient() ? await planItemAccessFor(getServiceClient()!, tripId, viewerId) : ownerOnlyAccess(viewerId, "unread"))[0] ?? null),
+      .then(async (r: any) => withholdPrivatePlanItems(((r.data ?? []) as any[]).filter((row) => !isSomebodyElsesLayover(row, viewerId)), getServiceClient() ? await planItemAccessFor(getServiceClient()!, tripId, viewerId) : ownerOnlyAccess(viewerId, "unread"))[0] ?? null),
     meetupIds.length > 0
       ? client
           .from("meetup_invites")

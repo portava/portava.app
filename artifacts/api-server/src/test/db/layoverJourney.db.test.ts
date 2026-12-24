@@ -813,6 +813,34 @@ describe("TR425: a layover nested in one part of a trip", { skip: PRESSED_SKIP_R
     assert.equal((await history(session)).filter((e) => e.metadata.replan).length, 1, "and the decision is in the layover's history");
   });
 
+  it("J35 the trip is told the flights of a running layover as they are now: with one flight, when the two no longer connect, and when one is gone", async () => {
+    const trip = await newTrip(ana, "What its flights say", [bob]);
+    const f = await flights(ana, trip);
+    const session = await typed(bob, { tripId: trip });
+    assert.equal((await attach(bob, session, { tripId: trip, departureSegmentId: f.onward })).status, 200);
+    const seen = async () => {
+      const t = await connections(bob, trip);
+      assert.ok(!t.raw.includes("SECRET1"), "the booking reference is hers");
+      const [r] = t.body.running;
+      assert.deepEqual([t.body.running.length, r.sessionId], [1, session]);
+      const own = (await journey(bob, session)).body;
+      assert.deepEqual([r.arrivalFlight, r.departureFlight], [own.arrivalFlight, own.departureFlight], "the trip and the layover say the same");
+      return { pair: r.connectionKey, counts: at(r.departureTime), lands: r.arrivalFlight && at(r.arrivalFlight.bestKnownArrival.at), leaves: r.departureFlight && at(r.departureFlight.bestKnownDeparture.at) };
+    };
+    const wall = (ms: number) => new Date(ms).toLocaleString("sv-SE", { timeZone: "Europe/London" }).slice(0, 16).replace(" ", "T");
+    const move = async (id: string, what: Record<string, unknown>) => { const r = await app.call("PATCH", `/api/trips/${trip}/flight-segments/${id}`, ana, what); assert.equal(r.status, 200, r.raw); };
+    await move(f.onward, { departureLocal: wall(t0 + 4 * H) });
+    assert.deepEqual(await seen(), { pair: null, counts: t0 + 6 * H, lands: null, leaves: t0 + 4 * H });
+
+    assert.equal((await attach(bob, session, { tripId: trip, arrivalSegmentId: f.inbound, departureSegmentId: f.onward })).status, 200);
+    await move(f.inbound, { arrivalLocal: wall(t0 + 5 * H) });
+    assert.deepEqual((await connections(bob, trip)).body.connections.map((c: any) => c.key), [], "one that lands after the other has left is no connection");
+    assert.deepEqual(await seen(), { pair: `${f.inbound}:${f.onward}`, counts: t0 + 4 * H, lands: t0 + 5 * H, leaves: t0 + 4 * H });
+    const gone = await app.call("DELETE", `/api/trips/${trip}/flight-segments/${f.onward}`, ana);
+    assert.equal(gone.status, 200, gone.raw);
+    assert.deepEqual(await seen(), { pair: null, counts: t0 + 4 * H, lands: t0 + 5 * H, leaves: null });
+  });
+
   it("J27 a typed layover whose only flight is removed says so, until it is linked again; one that never had a flight does not", async () => {
     const trip = await newTrip(ana, "The only flight");
     const f = await flights(ana, trip);

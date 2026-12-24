@@ -150,13 +150,13 @@ describe("what a chat is told of the trip", () => {
     assert.deepEqual(await told(ANA, [5, "17:00"], [layover(ANA, 5, "06:00", "16:00", { status: "in_progress" }), dinner]), [null, "Dinner"]);
     assert.deepEqual(await told(ANA, [5, "05:00"], [layover(ANA, 5, "06:00", "16:00", { status: "skipped" }), dinner]), [null, "Dinner"]);
   });
-  it("its times are the stored ones, also while nothing confirms them", async () => {
-    const plans = [layover(ANA), dinner];
+  it("its times are the stored ones, also while nothing confirms them on a trip with more than one clock", async () => {
+    const plans = [layover(ANA), dinner], trip_stages = [{ trip_id: TRIP, timezone: "Asia/Tokyo", state: "planned", starts_at: at(6, "00:00"), ends_at: null }];
     const unconfirmed = async (when: [number, string]) => {
-      const p = await ok(buildTripTelegraphProjection(world(plans, { layover_sessions: [] }).sc, TRIP, ANA, [ANA], { now: new Date(ms(...when)) }));
+      const p = await ok(buildTripTelegraphProjection(world(plans, { layover_sessions: [], trip_stages }).sc, TRIP, ANA, [ANA], { now: new Date(ms(...when)) }));
       return [nameOf(p.currentPlan?.id), nameOf(p.nextPlan?.id)];
     };
-    assert.deepEqual([await unconfirmed([5, "05:00"]), await unconfirmed([5, "12:00"])], [[null, mine], [mine, "Dinner"]]);
+    assert.deepEqual([await unconfirmed([5, "05:00"]), await unconfirmed([5, "12:00"])], [[null, mine], [mine, null]], "nobody knows on which of them the dinner is");
   });
 });
 
@@ -226,11 +226,11 @@ describe("a read of the plan that stops after a few rows", () => {
     });
   }
   it("one that was cut by ordinary plans is not made again, and one that fails is a failure", async () => {
-    const asked: Array<string | null> = [];
-    const read = (rows: Row[] | null) => async (or: string | null) => { asked.push(or); return rows; };
+    const asked: boolean[] = [];
+    const read = (rows: Row[] | null) => async (again: boolean) => { asked.push(again); return rows; };
     const three = [dinner, item("Tour", 5, "10:00", "12:00"), layover(BOB)];
     assert.deepEqual(await withoutOthersLayovers(BOB, 3, read(three)), three, "his own layover is one of his plans");
-    assert.deepEqual(asked, [null]);
+    assert.deepEqual(asked, [false]);
     assert.equal(await withoutOthersLayovers(BOB, 3, read(null)), null);
     let reads = 0;
     assert.equal(await withoutOthersLayovers(BOB, 1, async () => (reads++ ? null : [layover(ANA)])), null, "nor is half of it an answer");

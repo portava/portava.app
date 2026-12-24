@@ -542,6 +542,9 @@ export interface RunningLayover {
   timezone: string | null;
   /** `connections[].key` of the pair it is linked to. */
   connectionKey: string | null;
+  /** The flights it is linked to as they are now, also when only one is, or when the two make no connection any more. */
+  arrivalFlight: FlightSegment | null;
+  departureFlight: FlightSegment | null;
   placement: Placement;
   /** The traveller has landed and not left: this stretch of the trip is the layover's now. */
   handedOver: boolean;
@@ -599,6 +602,8 @@ export async function readTripNesting(
       departureTime: instant(session.departureTime) ?? session.departureTime,
       timezone: at.ok ? at.airport?.timezone ?? null : null,
       connectionKey: linked.arrival && linked.departure ? pairKey(linked.arrival.id, linked.departure.id) : null,
+      arrivalFlight: linked.arrival,
+      departureFlight: linked.departure,
       placement: placementOf({ arrival: linked.arrival, departure: linked.departure, flightGone: linked.gone, legs }),
       handedOver: isHandedOver(session, args.nowMs),
     });
