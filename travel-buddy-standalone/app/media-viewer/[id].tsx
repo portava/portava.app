@@ -34,7 +34,7 @@ import {
   Platform,
   type ViewToken,
 } from 'react-native';
-import { Avatar } from '../../src/components/ui/Avatar';
+import { Avatar } from '../../src/components/ui/Avatar'; import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx';
 import { CachedImage } from '../../src/components/CachedImage';
 import { useLocalSearchParams, router } from 'expo-router';
 import { Video, ResizeMode } from 'expo-av';
@@ -695,7 +695,7 @@ function MediaViewerForSession() {
 
   if (items.length === 0) {
     return (
-      <View style={ms.screen}>
+      <View style={ms.screen}><FrontStatusBar style="light" />
         <Pressable accessibilityRole="button" accessibilityLabel="Close media viewer"
           style={[ms.closeBtn, { top: insets.top + 12 }]}
           onPress={handleClose}
@@ -721,7 +721,7 @@ function MediaViewerForSession() {
   const activeIsOwner      = Boolean(activePost && currentUserId && activePost.authorId === currentUserId);
 
   return (
-    <View style={ms.screen}>
+    <View style={ms.screen}><FrontStatusBar style="light" />
       {/* ── Horizontal pager ──────────────────────────────────────── */}
       <FlatList<ViewerContextItem>
         ref={flatListRef}

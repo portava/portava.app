@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, ScrollView, Pressable, StyleSheet, Alert,
 } from 'react-native';
-import { CachedImage } from '../../../src/components/CachedImage';
+import { CachedImage } from '../../../src/components/CachedImage'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import {
   ArrowLeft, Star, Shield, CheckCircle, Globe, Clock,
@@ -219,7 +219,7 @@ export default function BuddyProfileScreen() {
             </View>
           )}
           {/* Nav overlay */}
-          <View style={[styles.heroNav, { top: insets.top + space.sm }]}>
+          <View style={[styles.heroNav, { top: insets.top + space.sm }]}><FrontStatusBar style="light" />
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Back"

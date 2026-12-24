@@ -10,7 +10,7 @@ import {
   View, Text, ScrollView, StyleSheet, Pressable, Alert, ActivityIndicator,
 } from 'react-native';
 import { router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
 import { ArrowLeft, MapPin, Trash2, ShieldCheck } from 'lucide-react-native';
 import {
   TravelCard, TravelButton, TravelLoadingState, TravelErrorState,
@@ -107,7 +107,7 @@ export default function BuddyMeetupPin() {
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <View style={[s.header, { paddingTop: insets.top + space.md }]}>
+      <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
         <Pressable onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <ArrowLeft size={20} color={color.onInk} />
         </Pressable>

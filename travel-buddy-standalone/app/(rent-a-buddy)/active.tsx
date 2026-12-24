@@ -8,7 +8,7 @@ import {
   Flag, CheckCircle, Plus, X, Zap, Users,
 } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow, layout, avatar } from '../../src/theme/tokens';
-import { TravelLoadingState, TravelErrorState } from '../../src/components/primitives';
+import { TravelLoadingState, TravelErrorState } from '../../src/components/primitives'; import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx';
 import { getBooking, addExtraTime, reportBooking, safetyCheckin, endBookingEarly, type BuddyBooking, bookingErrorCopy, completeBooking, submitCheckIn, triggerEmergencyPhrase, type EmergencyPhraseOption } from '../../src/services/rentABuddy';
 import { changeNotice, mayHaveArrived, noReply, REPEAT_IS_SAFE } from '../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../src/lib/refreshFailure'; import { StaleNote } from '../../src/components/rentabuddy/StaleNote'; import { DANGER, EmergencyStrip, NO_PROMISE, SafetyAlertPanel, alertInstead, askAndAlert, callForHelp, loginEnded, type Told } from '../../src/components/rentabuddy/SafetyAlertPanel'; import { whyNotEnded } from '../../src/services/rentABuddySafetyBooking'; import { currentAccountKey } from '../../src/services/observedOwnerSnapshot';
 import { describeGateRefusal, type GateRefusal } from '../../src/services/rentABuddyGates';
@@ -417,7 +417,7 @@ export default function RentABuddyActive() {
   return (
     <View style={styles.page}>
       {/* Header — dark for immersive feel */}
-      <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
+      <View style={[styles.header, { paddingTop: insets.top + space.sm }]}><FrontStatusBar style="light" />
         <Pressable
           style={({ pressed }) => [styles.backBtn, pressed && { opacity: layout.pressedOpacity }]}
           onPress={() => router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/' as any)}

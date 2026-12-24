@@ -15,7 +15,7 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { View, Text, FlatList, Pressable, StyleSheet, Alert, RefreshControl, ActivityIndicator } from 'react-native';
 import { router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
 import { ArrowLeft, Undo2, ChevronRight } from 'lucide-react-native';
 import { color, space, radius, type as t, layout } from '../../../src/theme/tokens';
 import { TravelLoadingState, TravelErrorState, TravelEmptyState } from '../../../src/components/primitives';
@@ -115,7 +115,7 @@ function BuddyOffers() {
   }, [load]);
 
   const header = (
-    <View style={[s.header, { paddingTop: insets.top + space.md }]}>
+    <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
       <Pressable onPress={() => (router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/buddy-dashboard' as any))} hitSlop={10}>
         <ArrowLeft size={20} color={color.onInk} />
       </Pressable>

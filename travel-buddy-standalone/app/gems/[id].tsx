@@ -18,7 +18,7 @@ import { resolveHeaderImage } from '../../src/lib/visuals/resolveHeaderImage';
 import { fallbackUriFor } from '../../src/lib/visuals/fallbackAssets';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { DarkPage } from '../../src/components/ui/DarkPage.tsx';
 import { getCurrentGps } from '../../src/services/location';
 import { useGemDetail, useGemCheckin, useGemReport } from '../../src/hooks/useHiddenGems';
 import { verificationBadge, sensitivityLabel, shareGemToTelegraph, gemVisitOutcomeSentence, type GemState, type GemConfidence, type HiddenGem } from '../../src/services/hiddenGems';
@@ -350,17 +350,17 @@ function GemDetailForViewer() {
 
   if (loading) {
     return (
-      <SafeAreaView style={styles.root} edges={['top']}>
+      <DarkPage style={styles.root} edges={['top']}>
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color="#4C8BF5" />
         </View>
-      </SafeAreaView>
+      </DarkPage>
     );
   }
 
   if (error || !gem) {
     return (
-      <SafeAreaView style={styles.root} edges={['top']}>
+      <DarkPage style={styles.root} edges={['top']}>
         <View style={styles.loadingContainer}>
           <Ionicons name="alert-circle-outline" size={48} color="#FF6B6B" />
           <Text key={attempt} accessibilityRole="alert" accessibilityLiveRegion="assertive" style={styles.errorText}>
@@ -375,12 +375,12 @@ function GemDetailForViewer() {
             <Text style={styles.backBtnText}>Go Back</Text>
           </TouchableOpacity>
         </View>
-      </SafeAreaView>
+      </DarkPage>
     );
   }
   const whyNoCheckin = checkinObstacle(gem);
   return (
-    <SafeAreaView style={styles.root} edges={['top']}>
+    <DarkPage style={styles.root} edges={['top']}>
       <ScrollView onScroll={navBarScrollHandler} scrollEventThrottle={16}>
         {/* Header */}
         <View style={styles.detailHeader}>
@@ -687,7 +687,7 @@ function GemDetailForViewer() {
           onOpenWishlist={gem.canReact === false ? undefined : () => { setPlanPickerVisible(false); setPickerVisible(true); }} // a trip's saved places are seen by its whole crew
         />
       ) : null}
-    </SafeAreaView>
+    </DarkPage>
   );
 }
 

@@ -7,6 +7,7 @@ import * as React from 'react';
 import { Text } from 'react-native';
 import { act, render, screen } from '@testing-library/react-native';
 import { coverablePage } from '../../__fixtures__/coverablePage.tsx';
+import { DarkPage } from '../../components/ui/DarkPage.tsx';
 import { FrontStatusBar } from '../../components/ui/FrontStatusBar.tsx';
 import { useScreenFocused } from '../useScreenFocused.ts';
 import { useWatchPlayback } from '../useWatchPlayback.ts';
@@ -38,6 +39,15 @@ it('the light clock is there only while its dark page is in front', async () => 
   expect(seen()).toEqual([]);
   await act(async () => { front(true); });
   expect(seen()).toEqual(['light clock']);
+});
+
+it('a page on a dark ground brings its light clock, and takes it away when another page is in front', async () => {
+  const { Page, front } = coverablePage();
+  await render(<Page><DarkPage testID="ground" edges={['top']}><Text>a gem</Text></DarkPage></Page>);
+  expect(seen()).toEqual(['light clock', 'a gem']);
+  expect(screen.getByTestId('ground').props.edges).toMatchObject({ top: 'additive', bottom: 'off' });
+  await act(async () => { front(false); });
+  expect(seen()).toEqual(['a gem']);
 });
 
 it('a feed first drawn behind another page starts no video, and plays once its page is in front', async () => {

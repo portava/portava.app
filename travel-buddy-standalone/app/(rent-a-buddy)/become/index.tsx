@@ -3,7 +3,7 @@ import {
   View, Text, ScrollView, Pressable, StyleSheet, LayoutAnimation,
 } from 'react-native';
 import { router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
 import { ArrowLeft, Shield, Star, ChevronDown, ChevronUp } from 'lucide-react-native';
 import { TravelButton, TravelCard } from '../../../src/components/primitives';
 import { Stamp } from '../../../src/components/ui';
@@ -76,7 +76,7 @@ export default function BecomeABuddy() {
       showsVerticalScrollIndicator={false}
     >
       {/* Hero */}
-      <View style={[s.hero, { paddingTop: insets.top + space.md }]}>
+      <View style={[s.hero, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
         <Pressable
           onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any)}
           style={s.back}
