@@ -54,16 +54,24 @@ it('the country list comes up over the form, and the chosen country is saved', a
   expect(jest.mocked(addPassport).mock.calls).toEqual([[expect.objectContaining({ issuingCountry: 'PH' })]]);
 });
 
-it.each([['the country list', () => pressId('country-picker-btn')], ['the expiry date', () => pressLabel('Select expiry date')]])('%s rests while the form is saved and until it has closed', async (_name, ask) => {
-  await choose();
-  await pressId('passport-form-save-btn');
-  await ask();
-  await wait(200);
-  await act(async () => { saved(); });
-  await wait(400);
-  await ask(); // it says "Saved" and closes a moment later
-  await wait(4 * MOVE_MS);
-  expect([countries(), calendar(), phone.page.up?.state ?? 'none', phone.frozen]).toEqual([false, false, 'none', false]);
+// Each press in a case of its own: a list that has come up already would hide what the second one does.
+describe.each([
+  ['the country list', () => pressId('country-picker-btn')], ['the expiry date', () => pressLabel('Select expiry date')],
+] as const)('%s rests', (_name, ask) => {
+  it.each([
+    ['while the form is saved', 'saving'],
+    ['after that, until the form has closed', 'saved'], // it says "Saved" and closes a moment later
+  ] as const)('%s', async (_when, when) => {
+    await choose();
+    await pressId('passport-form-save-btn');
+    if (when === 'saving') await ask();
+    await wait(200);
+    await act(async () => { saved(); });
+    await wait(400);
+    if (when === 'saved') await ask();
+    await wait(4 * MOVE_MS);
+    expect([countries(), calendar(), phone.page.up?.state ?? 'none', phone.frozen]).toEqual([false, false, 'none', false]);
+  });
 });
 
 it('the expiry date comes up over the form', async () => {

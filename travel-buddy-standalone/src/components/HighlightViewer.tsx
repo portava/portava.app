@@ -134,6 +134,9 @@ export function HighlightViewer({
   const [pinState, setPinState] = useState<Record<string, string | null>>({});
   const [pinBusy, setPinBusy] = useState(false);
   const [archiving, setArchiving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  // The answer closes the viewer after the last highlight. A list must not be coming up over it then (see `still`), so the lists rest until it is there.
+  const leaving = archiving || deleting;
   // The highlight a reply is being written for. The words stay with it and never reach another one.
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [replyText, setReplyText] = useState('');
@@ -363,7 +366,9 @@ export function HighlightViewer({
           style: 'destructive',
           onPress: async () => {
             const ownerId = current.ownerId;
+            setDeleting(true);
             const result = await deleteHighlight(current.id);
+            setDeleting(false);
             if (!result.ok) {
               Alert.alert('Could not delete', result.message ?? 'Please try again.');
               return;
@@ -730,7 +735,7 @@ export function HighlightViewer({
             )}
 
             {isOwner && (
-              <Pressable onPress={() => setViewersOpen(true)} style={s.actionBtn} hitSlop={HIT_SLOP}>
+              <Pressable onPress={() => setViewersOpen(true)} disabled={leaving} style={s.actionBtn} hitSlop={HIT_SLOP}>
                 <Eye size={POST_ACTION_ICON_SIZE} color="#fff" />
                 <Text style={s.actionCount}>{current.viewCount}</Text>
               </Pressable>
@@ -756,6 +761,7 @@ export function HighlightViewer({
             {isOwner && (
               <Pressable
                 onPress={() => setPrivacyOpen(true)}
+                disabled={leaving}
                 style={s.actionBtn}
                 hitSlop={HIT_SLOP}
                 accessibilityRole="button"

@@ -44,7 +44,9 @@ jest.mock('../../context/SessionContext', () => ({ ...jest.requireActual('../../
 jest.mock('../../services/highlights.ts', () => ({
   ...jest.requireActual('../../services/highlights.ts'), markHighlightViewed: async () => {},
   fetchHighlightViewers: async () => ({ ok: true, data: [] }),
+  archiveHighlight: () => mockAnswer(), deleteHighlight: () => mockAnswer(),
 }));
+const mockAnswer = jest.fn();
 jest.mock('../../services/messaging.ts', () => ({ ...jest.requireActual('../../services/messaging.ts'), markHighlightsViewed: async () => {} }));
 jest.mock('../../hooks/useHighlightRingState.ts', () => ({ ...jest.requireActual('../../hooks/useHighlightRingState.ts'), markViewed: () => {}, invalidateHighlightCache: () => {} }));
 jest.mock('../../services/engagementLikers.ts', () => ({
@@ -79,7 +81,7 @@ const now = () => [closed.mock.calls.length, phone.page.up?.state ?? 'none', pho
 beforeEach(() => {
   jest.useFakeTimers();
   phone.reset();
-  closed.mockReset(); mockSent.mockReset(); mockPushed.length = 0;
+  closed.mockReset(); mockSent.mockReset(); mockAnswer.mockReset(); mockPushed.length = 0;
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 });
 afterEach(async () => {
@@ -148,6 +150,39 @@ it('a video whose end arrives when a list has just been opened goes on once the 
   await pressLabel('Close viewers');
   await wait(MOVE_MS + 40);
   expect([sees('Caption of two'), ...now()]).toEqual([true, 0, 'open', false]);
+});
+
+describe.each([
+  ['archived', async () => { await pressLabel('Archive this highlight'); }],
+  ['deleted', async () => {
+    await pressLabel('Delete this highlight');
+    const [, , buttons] = jest.mocked(Alert.alert).mock.calls.at(-1)!;
+    await act(async () => { void buttons!.find(b => b.text === 'Delete')!.onPress!(); });
+  }],
+] as const)('while the last highlight is being %s', (_how, takeOut) => {
+  const lists = [['who has seen it', () => pressText('4'), /viewers/], ['the privacy controls', () => pressLabel('Privacy controls for this highlight'), /rivacy/]] as const;
+  let answer: (value: unknown) => void;
+  beforeEach(() => { mockAnswer.mockImplementation(() => new Promise(resolve => { answer = resolve; })); });
+
+  it.each(lists)('%s stay away: the answer closes the viewer, and the phone still takes touches', async (_name, bringUp, words) => {
+    await open(highlight('one', 'me'));
+    await takeOut();
+    await wait(450);
+    await bringUp();
+    await wait(250);
+    await act(async () => { answer({ ok: true, data: null }); });
+    await wait(3 * MOVE_MS);
+    expect([sees(words), ...now()]).toEqual([false, 1, 'none', false]);
+  });
+
+  it.each(lists)('%s come up again after a refusal', async (_name, bringUp, words) => {
+    await open(highlight('one', 'me'));
+    await takeOut();
+    await act(async () => { answer({ ok: false, data: null, errorKind: 'network_unreachable' }); });
+    await bringUp();
+    await wait(MOVE_MS + 40);
+    expect([sees(words), ...now()]).toEqual([true, 0, 'open', false]);
+  });
 });
 
 describe('a reply', () => {
