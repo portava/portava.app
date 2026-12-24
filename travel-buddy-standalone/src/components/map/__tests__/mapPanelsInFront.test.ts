@@ -5,6 +5,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { appSources, attribute, functionAround, isTag, lastName, place, readApp, upwards, type Source, type Tag } from '../../ui/__tests__/appTree.ts';
 import { sheetsOf, styleOf } from '../../ui/__tests__/appStyles.ts';
@@ -42,4 +43,24 @@ test('a panel that the map opens lies in front of its card and its zoom buttons'
   assert.equal(own.length, 2);
   const low = [...panels.flatMap(drawnBy), ...own.map(n => ({ at: place(page, n), layer: layer(page, n) }))].filter(t => t.layer <= behind);
   assert.deepEqual(low, [], 'Give the outermost box of the panel a zIndex above the zoom buttons.');
+});
+
+test('the zoom buttons stand above the card of nearby places, not on the button that opens it', () => {
+  const page = load(PAGE), tags = tagsOf(page, page.tree);
+  const above = (name: string, text: string | undefined) => {
+    const found = /insets\.bottom \+ (\d+)/.exec(text ?? '');
+    assert.ok(found, `<${name}>: how far above the edge?`);
+    return Number(found[1]);
+  };
+  const tag = (name: string) => tags.find(n => lastName(n) === name)!;
+  const card = readFileSync('src/components/map/MapCarousel.tsx', 'utf8');
+  const height = (name: string) => {
+    const found = new RegExp(`^const ${name} = (\\d+);`, 'm').exec(card);
+    assert.ok(found, `${name}: not found in MapCarousel.tsx`);
+    return Number(found[1]);
+  };
+  assert.match(card, /^const DETENT_MEDIUM_H +=/m); // the height it opens with: the strip and the cards
+  const top = above('MapCarousel', attribute(tag('MapCarousel'), 'style')?.getText()) + height('PEEK_HEIGHT') + height('CARD_AREA_HEIGHT');
+  const buttons = above('MapFloatingControls', attribute(tag('MapFloatingControls'), 'bottomInset')?.getText());
+  assert.ok(buttons >= top, `the buttons start at ${buttons}, the card ends at ${top}`);
 });

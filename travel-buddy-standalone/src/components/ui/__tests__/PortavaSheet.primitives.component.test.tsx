@@ -58,12 +58,13 @@ describe('PortavaSheet', () => {
       const { getByTestId, unmount } = await render(
         <PortavaSheet visible onClose={() => {}} avoidKeyboard={avoidKeyboard} testID="sheet"><Text>x</Text></PortavaSheet>,
       );
-      const { position } = flatStyle(getByTestId('sheet').props.style);
+      const { position, maxHeight, flexShrink } = flatStyle(getByTestId('sheet').props.style);
       await unmount();
-      return position;
+      return { position, maxHeight, flexShrink };
     };
-    expect(await at(false)).toBe('absolute');
-    expect(await at(true)).toBe('relative'); // an absolute box does not move with the padding of the wrapper
+    expect(await at(false)).toEqual({ position: 'absolute', maxHeight: '80%', flexShrink: undefined });
+    // An absolute box does not move with the padding of the wrapper; and 80 % of what a keyboard leaves hid the button at the end.
+    expect(await at(true)).toEqual({ position: 'relative', maxHeight: undefined, flexShrink: 1 });
   });
 
   it('closes on backdrop press', async () => {

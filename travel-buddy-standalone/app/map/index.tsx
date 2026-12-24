@@ -2779,7 +2779,7 @@ function FullScreenMapScreenInner() {
       <MapFloatingControls
         cameraRef={cameraRef}
         zoom={activeZoom}
-        bottomInset={insets.bottom + 220}
+        bottomInset={insets.bottom + 276} // above the card of nearby places (16 + 252): the lowest button covered the one that opens it
       />
 
       {/* Places loading indicator — small spinner overlay while getDiscoveryPlaces
