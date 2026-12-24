@@ -238,7 +238,9 @@ export function requiredDatabaseTestFiles(scripts, workflow, dbRunner, raceRunne
     "src/test/db/trailMixedNativeConfirmedGeneration.db.test.ts",
     "src/test/db/trailRetiredReplacement.db.test.ts",
     // Recovery suites must remain present even if automatic discovery loses a file.
+    "src/test/db/accountDeletionGeneratedMedia.db.test.ts",
     "src/test/db/accountDeletionInterruption.db.test.ts",
+    "src/test/db/accountDeletionLeftoverFiles.db.test.ts",
     "src/test/db/accountDeletionTargetCheck.db.test.ts",
     "src/test/db/bookingOwnerBuddy.db.test.ts",
     "src/test/db/bookingOwnerLegacyGrants.db.test.ts",
