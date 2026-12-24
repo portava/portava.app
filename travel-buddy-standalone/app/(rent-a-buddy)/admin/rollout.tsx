@@ -220,7 +220,7 @@ function CityBoard() {
         <TextInput
           style={bStyles.addInput}
           placeholder="Add city…"
-          placeholderTextColor={color.haze}
+          placeholderTextColor={color.mute}
           value={newCity}
           onChangeText={setNewCity}
         />
@@ -236,7 +236,7 @@ function CityBoard() {
           <TextInput
             style={bStyles.overrideInput}
             placeholder="Enter override justification…"
-            placeholderTextColor={color.haze}
+            placeholderTextColor={color.mute}
             value={overrideReason}
             onChangeText={setOverrideReason}
             multiline
@@ -437,8 +437,8 @@ function BetaManager() {
     <View>
       <View style={betaStyles.form}>
         <Text style={betaStyles.formTitle}>Grant Beta Access</Text>
-        <TextInput style={betaStyles.input} placeholder="User ID" placeholderTextColor={color.haze} value={userId} onChangeText={setUserId} />
-        <TextInput style={betaStyles.input} placeholder="City" placeholderTextColor={color.haze} value={city} onChangeText={setCity} />
+        <TextInput style={betaStyles.input} placeholder="User ID" placeholderTextColor={color.mute} value={userId} onChangeText={setUserId} />
+        <TextInput style={betaStyles.input} placeholder="City" placeholderTextColor={color.mute} value={city} onChangeText={setCity} />
         <Pressable style={[betaStyles.grantBtn, (!userId.trim() || !city.trim()) && { opacity: 0.4 }]} onPress={grant} disabled={granting || !userId.trim() || !city.trim()}>
           <Text style={betaStyles.grantBtnText}>{granting ? 'Granting…' : 'Grant Access'}</Text>
         </Pressable>
@@ -739,7 +739,7 @@ const auditStyles = StyleSheet.create({
   action: { ...t.small, fontWeight: '700', color: color.ink, textTransform: 'capitalize' },
   status: { ...t.small, color: color.mute, marginTop: 2 },
   override: { ...t.small, color: '#F59E0B', marginTop: 2 },
-  ts: { fontSize: 10, color: color.haze, marginTop: 2, fontFamily: 'Courier' },
+  ts: { fontSize: 10, color: color.mute, marginTop: 2, fontFamily: 'Courier' },
 });
 
 // ── Main Screen ───────────────────────────────────────────────────────────────

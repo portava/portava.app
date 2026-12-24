@@ -129,7 +129,7 @@ const dp = StyleSheet.create({
   },
   inner: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
   fieldText: { ...t.body, color: color.ink, flex: 1 },
-  placeholder: { color: color.faint },
+  placeholder: { color: color.mute },
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
   iosSheet: {
     backgroundColor: color.paper,

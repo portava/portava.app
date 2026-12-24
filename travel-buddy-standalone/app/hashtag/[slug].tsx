@@ -631,7 +631,7 @@ const s = StyleSheet.create({
   followBtnTextActive: { color: color.deep },
   reportBtn: { padding: 4 },
 
-  scopeScroll: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.haze },
+  scopeScroll: { flexGrow: 0, flexShrink: 0, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.haze },
   scopeRow: { paddingHorizontal: space.lg, paddingVertical: space.sm, gap: space.sm },
   scopePill: {
     paddingHorizontal: space.md, paddingVertical: 5,
@@ -641,7 +641,7 @@ const s = StyleSheet.create({
   scopePillText: { ...t.small, color: color.mute, fontWeight: '600' },
   scopePillTextActive: { color: color.signal },
 
-  tabScroll: { borderBottomWidth: 1.5, borderBottomColor: color.haze },
+  tabScroll: { flexGrow: 0, flexShrink: 0, borderBottomWidth: 1.5, borderBottomColor: color.haze },
   tabRow: { paddingHorizontal: space.lg, gap: 0 },
   tab: { paddingHorizontal: space.md, paddingVertical: space.md },
   tabActive: { borderBottomWidth: 2, borderBottomColor: color.ink },

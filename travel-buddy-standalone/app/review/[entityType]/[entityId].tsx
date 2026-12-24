@@ -62,7 +62,7 @@ function StarRating({
           accessibilityLabel={STAR_NAMES[star - 1]}
           accessibilityState={{ checked: star === value, disabled }}
         >
-          <Text style={[s.star, star <= value && s.starFilled]}>★</Text>
+          <Text style={[s.star, star <= value && s.starFilled]}>{star <= value ? '★' : '☆'}</Text>
         </TouchableOpacity>
       ))}
     </View>
@@ -514,7 +514,7 @@ const s = StyleSheet.create({
 
   stars:      { flexDirection: 'row', gap: 6 },
   starBtn:    { padding: 4 },
-  star:       { fontSize: 36, color: '#E8E5DE' },
+  star:       { fontSize: 36, color: '#6B6862' },
   starFilled: { color: '#F59E0B' },
   ratingHint: { fontSize: 13, color: '#6B7280', marginTop: 6 },
 

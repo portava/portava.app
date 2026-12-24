@@ -244,7 +244,7 @@ function RebookModal({ visible, onClose, onRebook, disabledDates }: { visible: b
           <Pressable style={modal.input} onPress={() => setShowDatePicker(true)}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <Calendar size={14} color={date ? color.ink : color.haze} />
-              <Text style={{ color: date ? color.ink : color.haze }}>
+              <Text style={{ color: date ? color.ink : color.mute }}>
                 {dateLabel ?? 'Select date'}
               </Text>
             </View>
@@ -252,7 +252,7 @@ function RebookModal({ visible, onClose, onRebook, disabledDates }: { visible: b
           <Pressable style={[modal.input, { marginTop: 8 }]} onPress={() => setShowTimePicker(true)}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <Clock size={14} color={time ? color.ink : color.haze} />
-              <Text style={{ color: time ? color.ink : color.haze }}>
+              <Text style={{ color: time ? color.ink : color.mute }}>
                 {timeLabel ?? 'Select start time'}
               </Text>
             </View>
@@ -312,7 +312,7 @@ function CancelModal({ visible, payer, terms, onClose, onConfirm }: { terms?: Bu
             value={reason}
             onChangeText={setReason}
             placeholder="Reason for cancellation (optional)"
-            placeholderTextColor={color.haze}
+            placeholderTextColor={color.mute}
             multiline
           />
           <View style={modal.actions}>

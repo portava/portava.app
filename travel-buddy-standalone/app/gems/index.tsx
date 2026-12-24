@@ -554,7 +554,7 @@ const styles = StyleSheet.create({
   },
   searchBtnText: { color: '#fff', fontWeight: '600' },
 
-  chipScroll: { paddingHorizontal: 16, marginBottom: 8 },
+  chipScroll: { flexGrow: 0, flexShrink: 0, paddingHorizontal: 16, marginBottom: 8 },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',

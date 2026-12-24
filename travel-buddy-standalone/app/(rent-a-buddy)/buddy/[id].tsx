@@ -320,7 +320,7 @@ export default function BuddyProfileScreen() {
                       color={positive ? (earned ? color.success : color.haze) : color.warn}
                       fill={positive ? (earned ? color.success : color.haze) : color.warn}
                     />
-                    <Text style={[styles.trustFactorText, !earned && positive && { color: color.haze }]}>
+                    <Text style={[styles.trustFactorText, !earned && positive && { color: color.mute }]}>
                       {f.label}
                       {f.points !== 0 ? (
                         <Text style={styles.trustFactorPts}>
@@ -339,7 +339,7 @@ export default function BuddyProfileScreen() {
                 ].map(f => (
                   <View key={f.label} style={styles.trustFactor}>
                     <CheckCircle size={12} color={f.ok ? color.success : color.haze} fill={f.ok ? color.success : color.haze} />
-                    <Text style={[styles.trustFactorText, !f.ok && { color: color.haze }]}>{f.label}</Text>
+                    <Text style={[styles.trustFactorText, !f.ok && { color: color.mute }]}>{f.label}</Text>
                   </View>
                 ))
               )}
@@ -575,7 +575,7 @@ const HERO_HEIGHT = 300; const styles = StyleSheet.create({
   reviewsAvg: { ...t.small, color: color.mute, fontWeight: '600' },
   reviewCard: { paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: color.haze },
   reviewTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.xs },
-  reviewDate: { ...t.small, color: color.haze },
+  reviewDate: { ...t.small, color: color.mute },
   reviewBody: { ...t.body, color: color.ink, lineHeight: 20 },
   reportRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs, justifyContent: 'center', padding: space.xl },
   reportText: { ...t.small, color: color.mute },
@@ -603,7 +603,7 @@ const HERO_HEIGHT = 300; const styles = StyleSheet.create({
   availCellActive: { backgroundColor: '#EEF8F3', borderColor: color.success },
   availDay: { fontSize: 9, fontWeight: '700', color: color.mute, fontFamily: 'Courier' },
   availDayActive: { color: color.success },
-  availDate: { fontSize: 16, fontWeight: '700', color: color.haze },
+  availDate: { fontSize: 16, fontWeight: '700', color: color.mute },
   availDateActive: { color: color.ink },
   availSlots: { fontSize: 8, color: color.success, fontFamily: 'Courier', marginTop: 2 },
   zoneRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: color.haze },

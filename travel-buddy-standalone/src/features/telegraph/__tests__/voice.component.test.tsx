@@ -20,6 +20,7 @@
  * SHOWN RED before commit, each reverted — counts at the bottom of this file.
  */
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { render, screen, fireEvent, act } from '@testing-library/react-native';
 
 // NOTE: intentional stub — TESTING.md Rule 6. Only the `Modal` key is
@@ -240,6 +241,14 @@ describe('VoiceMessagePlayer — §6.3s three affordances over a PRIVATE bucket'
     await act(async () => { fireEvent.press(screen.getByTestId('telegraph-voice-toggle')); });
     expect(sound.calls.filter((c) => c === 'play')).toHaveLength(1);
     expect(sound.calls).toContain('pause');
+  });
+
+  it('the wave has a width of its own: the bubble is as wide as its content, and `flex: 1` would leave it none', async () => {
+    await render(<VoiceMessagePlayer url={URL_REF} durationSeconds={10} />);
+    // Node lays nothing out, so the property that gives it room is what is checked.
+    const wave = StyleSheet.flatten(screen.getByTestId('telegraph-voice-wave').props.style);
+    expect(wave.width).toBeGreaterThanOrEqual(100);
+    expect(wave.flex).toBeUndefined();
   });
 
   it('SEEKS to the tapped position', async () => {

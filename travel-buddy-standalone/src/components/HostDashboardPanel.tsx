@@ -605,7 +605,7 @@ const s = StyleSheet.create({
   panel:      { backgroundColor: color.paperRaised, borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '85%' },
   head:       { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: color.haze },
   headTitle:  { ...t.title, color: color.ink, fontWeight: '800', flex: 1 },
-  tabs:       { borderBottomWidth: 1, borderBottomColor: color.haze, maxHeight: 44 },
+  tabs:       { borderBottomWidth: 1, borderBottomColor: color.haze, maxHeight: 44, flexShrink: 0 },
   tabsContent:{ paddingHorizontal: space.lg, gap: space.sm, alignItems: 'center' },
   tab:        { paddingHorizontal: space.md, paddingVertical: 10 },
   tabActive:  { borderBottomWidth: 2, borderBottomColor: color.signal },

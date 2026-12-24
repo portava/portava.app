@@ -19,7 +19,7 @@
  * Run with: pnpm test:component
  */
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, StyleSheet } from 'react-native';
 import { render, fireEvent, waitFor, screen, cleanup, act } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -80,6 +80,7 @@ jest.mock('../../../src/services/adminApi.ts', () => ({
 }));
 
 import { getBooking, getBuddyProfile, getBuddyBlockedDates, createBooking, checkoutAppointmentOptions, type BuddyPackage } from '../../../src/services/rentABuddy';
+import { color } from '../../../src/theme/tokens.ts';
 import RentABuddyCheckout from '../checkout';
 
 const BUDDY = {
@@ -124,6 +125,15 @@ afterEach(() => {
   cleanup();
   jest.clearAllMocks();
   jest.restoreAllMocks();
+});
+
+it('the button keeps readable words while the booking cannot be sent, and its own look when it can', async () => {
+  await render(<RentABuddyCheckout />);
+  await waitFor(() => expect(screen.getByText('Request Booking')).toBeTruthy());
+  const ink = () => StyleSheet.flatten(screen.getByText('Request Booking').props.style).color;
+  expect(ink()).toBe(color.mute); // on a haze fill, where color.onInk cannot be read
+  await fireEvent.press(screen.getByText(/I confirm this booking is for cultural, social, or practical travel support only/));
+  expect(ink()).toBe(color.onInk);
 });
 
 describe('checkout package price review', () => {

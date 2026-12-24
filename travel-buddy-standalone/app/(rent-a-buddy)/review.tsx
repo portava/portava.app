@@ -174,7 +174,7 @@ export default function RentABuddyReview() {
             value={publicBody}
             onChangeText={setPublicBody}
             placeholder="What was your meetup like? What made your Buddy stand out?"
-            placeholderTextColor={color.haze}
+            placeholderTextColor={color.mute}
             multiline
             numberOfLines={4}
           />
@@ -206,7 +206,7 @@ export default function RentABuddyReview() {
             value={privateNote}
             onChangeText={setPrivateNote}
             placeholder="Any concerns or feedback for the Portava team only…"
-            placeholderTextColor={color.haze}
+            placeholderTextColor={color.mute}
             multiline
             numberOfLines={3}
           />
@@ -226,7 +226,7 @@ export default function RentABuddyReview() {
           onPress={handleSubmit}
           disabled={!canSubmit}
         >
-          <Text style={styles.submitBtnText}>
+          <Text style={[styles.submitBtnText, !canSubmit && { color: color.mute }]}>
             {submitting ? 'Submitting…' : overallRating === 0 ? 'Select a rating to continue' : 'Submit review'}
           </Text>
         </Pressable>

@@ -301,7 +301,7 @@ export default function RentABuddySearch() {
         <View style={styles.searchBar}>
           <Search size={14} color={color.mute} />
           <Pressable style={{ flex: 1 }} onPress={() => setCityPickerOpen(true)}>
-            <Text style={[styles.searchInput, !city && { color: color.haze }]} numberOfLines={1}>
+            <Text style={[styles.searchInput, !city && { color: color.mute }]} numberOfLines={1}>
               {city || 'City or destination…'}
             </Text>
           </Pressable>
@@ -338,7 +338,7 @@ export default function RentABuddySearch() {
         )}
       </View>
 
-      <Pressable style={styles.quizBtn} accessibilityRole="button" onPress={()=>
+      <Pressable style={[styles.quizBtn, { marginHorizontal: space.lg }]} accessibilityRole="button" onPress={()=>
         router.push({ pathname: '/(rent-a-buddy)/appointments' as any, params: {
           market: city, tripId: params.tripId, bookingDate, service: selectedCategory,
           party: mode === 'quizResults' ? (quizAnswers[2] === 'Just me' ? '1' : quizAnswers[2] === '2 people' ? '2' : '') : undefined,

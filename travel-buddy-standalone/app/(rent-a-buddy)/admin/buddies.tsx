@@ -352,7 +352,7 @@ const styles = StyleSheet.create({
   count: { ...t.stamp, color: color.mute },
   searchWrap: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginHorizontal: space.lg, marginVertical: space.sm, backgroundColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.md, paddingVertical: 8 },
   searchInput: { flex: 1, ...t.body, color: color.ink },
-  tabs: { borderBottomWidth: 1, borderColor: color.haze },
+  tabs: { flexGrow: 0, flexShrink: 0, borderBottomWidth: 1, borderColor: color.haze },
   tabsInner: { paddingHorizontal: space.lg, gap: space.sm, paddingVertical: space.sm },
   tab: { paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze },
   tabActive: { backgroundColor: color.ink, borderColor: color.ink },

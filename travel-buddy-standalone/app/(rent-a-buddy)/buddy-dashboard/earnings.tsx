@@ -332,7 +332,7 @@ const stat = StyleSheet.create({
   },
   label: { fontFamily: 'Courier', fontSize: 9, color: color.mute, letterSpacing: 1, marginBottom: 4 },
   value: { ...t.heading, color: color.ink, fontSize: 22 },
-  sub: { ...t.small, color: color.haze, marginTop: 2 },
+  sub: { ...t.small, color: color.mute, marginTop: 2 },
 });
 
 const banner = StyleSheet.create({

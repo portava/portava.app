@@ -1134,7 +1134,7 @@ const s = StyleSheet.create({
   calBtnText: { ...t.bodyStrong, color: color.signal },
   calBtnTextAdded: { color: color.onInk },
   calBtnDisabled: { borderColor: color.haze, opacity: 0.55 },
-  calBtnTextDisabled: { color: color.haze },
+  calBtnTextDisabled: { color: color.mute },
 
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
   modalSheet: { backgroundColor: color.paperRaised, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: space.xl, gap: space.md, ...shadow.card },

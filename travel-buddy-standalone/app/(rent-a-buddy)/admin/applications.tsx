@@ -394,7 +394,7 @@ const styles = StyleSheet.create({
   stamp: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: color.mute, letterSpacing: 2 },
   title: { ...t.heading, color: color.ink },
   count: { ...t.stamp, color: color.mute, marginLeft: 'auto' },
-  tabs: { borderBottomWidth: 1, borderColor: color.haze },
+  tabs: { flexGrow: 0, flexShrink: 0, borderBottomWidth: 1, borderColor: color.haze },
   tabsInner: { paddingHorizontal: space.lg, gap: space.sm, paddingVertical: space.sm },
   tab: { paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze },
   tabActive: { backgroundColor: color.ink, borderColor: color.ink },

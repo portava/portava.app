@@ -621,7 +621,7 @@ const sc = StyleSheet.create({
   backBtn:     { width: 36, height: 36, justifyContent: 'center' },
   headerTitle: { flex: 1, textAlign: 'center', ...t.heading, color: color.ink },
 
-  tabBar:        { flexShrink: 0, borderBottomWidth: 1, borderBottomColor: color.haze },
+  tabBar:        { flexGrow: 0, flexShrink: 0, borderBottomWidth: 1, borderBottomColor: color.haze },
   tabBarContent: { paddingHorizontal: space.md, gap: space.sm, flexDirection: 'row', paddingVertical: space.xs },
   tabItem:       { paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, backgroundColor: color.haze },
   tabItemActive: { backgroundColor: color.ink },

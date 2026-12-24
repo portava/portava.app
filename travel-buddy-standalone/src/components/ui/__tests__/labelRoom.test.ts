@@ -10,49 +10,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import ts from 'typescript';
-import { appSources, attribute, isTag, lastName, type Tag } from './appTree.ts';
-
-type Style = Record<string, string>;
-
-function sheetsOf(tree: ts.SourceFile): Map<string, Style> {
-  const sheets = new Map<string, Style>();
-  (function visit(n: ts.Node) {
-    if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer && ts.isCallExpression(n.initializer)) {
-      let made: ts.Node | undefined = n.initializer.arguments[0];
-      while (made && !ts.isObjectLiteralExpression(made)) made = ts.isArrowFunction(made) ? made.body : ts.isParenthesizedExpression(made) ? made.expression : ts.isCallExpression(made) ? made.arguments[0] : undefined;
-      for (const p of made?.properties ?? []) {
-        if (ts.isPropertyAssignment(p) && ts.isObjectLiteralExpression(p.initializer)) sheets.set(`${n.name.text}.${p.name.getText()}`, written(p.initializer));
-      }
-    }
-    ts.forEachChild(n, visit);
-  })(tree);
-  return sheets;
-}
-
-function written(o: ts.ObjectLiteralExpression): Style {
-  const style: Style = {};
-  for (const p of o.properties) if (ts.isPropertyAssignment(p)) style[p.name.getText()] = p.initializer.getText().replace(/['"]/g, '');
-  return style;
-}
-
-/** What the tag asks for, every branch of a condition taken together. */
-function styleOf(n: Tag, sheets: Map<string, Style>, name = 'style'): Style {
-  const style: Style = {}, given = attribute(n, name)?.initializer;
-  if (given) (function visit(x: ts.Node) {
-    if (ts.isConditionalExpression(x)) { visit(x.whenTrue); visit(x.whenFalse); return; }
-    if (ts.isPropertyAccessExpression(x)) { Object.assign(style, sheets.get(x.getText())); return; }
-    if (ts.isObjectLiteralExpression(x)) { Object.assign(style, written(x)); return; }
-    ts.forEachChild(x, visit);
-  })(given);
-  return style;
-}
-
-/** The tag around this one, also when this one is drawn for each entry of a list. */
-function around(n: ts.Node): Tag | null {
-  let p = n.parent;
-  while (p && !ts.isJsxElement(p) && (!ts.isFunctionLike(p) || (ts.isArrowFunction(p) && ts.isCallExpression(p.parent)))) p = p.parent;
-  return p && ts.isJsxElement(p) ? p : null;
-}
+import { appSources, attribute, isTag, lastName } from './appTree.ts';
+import { around, sheetsOf, styleOf } from './appStyles.ts';
 
 export function namesWithoutRoom(sources: Map<string, string>): string[] {
   const found: string[] = [];

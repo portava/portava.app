@@ -136,7 +136,7 @@ export default function RentABuddyWaitlist() {
           <View style={styles.inputRow}>
             <MapPin size={14} color={color.mute} />
             <Pressable style={{ flex: 1 }} onPress={() => setCityPickerOpen(true)}>
-              <Text style={[styles.input, !city && { color: color.haze }]} numberOfLines={1}>
+              <Text style={[styles.input, !city && { color: color.mute }]} numberOfLines={1}>
                 {city || 'Which city are you visiting?'}
               </Text>
             </Pressable>
@@ -179,7 +179,7 @@ export default function RentABuddyWaitlist() {
           <View style={styles.dateTimeRow}>
             <Pressable style={[styles.inputRow, styles.dateInput]} onPress={() => setShowDatePicker(true)}>
               <Calendar size={14} color={desiredDate ? color.ink : color.mute} />
-              <Text style={[styles.input, !desiredDate && { color: color.haze }]} numberOfLines={1}>
+              <Text style={[styles.input, !desiredDate && { color: color.mute }]} numberOfLines={1}>
                 {desiredDate
                   ? (() => { const d = fromISODate(desiredDate); return d ? formatDisplayDate(d) : desiredDate; })()
                   : 'Select date'}
@@ -187,7 +187,7 @@ export default function RentABuddyWaitlist() {
             </Pressable>
             <Pressable style={[styles.inputRow, styles.timeInput]} onPress={() => setShowTimePicker(true)}>
               <Clock size={14} color={desiredTime ? color.ink : color.mute} />
-              <Text style={[styles.input, !desiredTime && { color: color.haze }]} numberOfLines={1}>
+              <Text style={[styles.input, !desiredTime && { color: color.mute }]} numberOfLines={1}>
                 {desiredTime
                   ? (() => { const d = fromHHmm(desiredTime); return d ? formatDisplayTime(d) : desiredTime; })()
                   : 'Time'}
@@ -236,7 +236,7 @@ export default function RentABuddyWaitlist() {
             value={notes}
             onChangeText={setNotes}
             placeholder="Any specific needs or details for your Buddy search…"
-            placeholderTextColor={color.haze}
+            placeholderTextColor={color.mute}
             multiline
             numberOfLines={3}
           />
@@ -247,7 +247,7 @@ export default function RentABuddyWaitlist() {
 
       {/* Submit */}
       <View style={[styles.stickyBottom, { paddingBottom: insets.bottom + space.md }]}>
-        <Bell size={16} color={color.onInk} />
+        <Bell size={16} color={color.mute} />
         <Pressable
           style={({ pressed }) => [
             styles.submitBtn,
@@ -257,7 +257,7 @@ export default function RentABuddyWaitlist() {
           onPress={handleSubmit}
           disabled={!canSubmit}
         >
-          <Text style={styles.submitBtnText}>
+          <Text style={[styles.submitBtnText, !canSubmit && { color: color.mute }]}>
             {submitting ? 'Joining…' : 'Notify me when a Buddy is matched'}
           </Text>
         </Pressable>

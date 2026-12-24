@@ -335,7 +335,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
           <Search size={16} color={color.mute} />
           <Pressable style={{ flex: 1 }} onPress={() => setCityPickerOpen(true)}>
             <Text
-              style={[styles.searchInput, !city && { color: color.haze }]}
+              style={[styles.searchInput, !city && { color: color.mute }]}
               numberOfLines={1}
             >
               {city || 'Enter city or destination…'}

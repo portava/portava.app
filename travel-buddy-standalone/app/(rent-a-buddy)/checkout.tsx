@@ -201,7 +201,7 @@ export default function RentABuddyCheckout() {
     useState<{ body: string; action: BookingRefusalAction } | null>(null); const [ineligibleRefusal, setIneligibleRefusal] = useState<{ context: string; body: string } | null>(null);
   const ageRequestContext = JSON.stringify([buddy?.id, buddy?.city, buddy?.country, category]); useEffect(() => { if (filed) forget(); /* another time is another booking */ }, [date, time, forget]); // eslint-disable-line react-hooks/exhaustive-deps
   const location = zoneIndex != null ? PUBLIC_ZONES[zoneIndex] : customZone;
-  const ineligibleReason = ineligibleRefusal?.context === ageRequestContext ? ineligibleRefusal.body : null;
+  const ineligibleReason = ineligibleRefusal?.context === ageRequestContext ? ineligibleRefusal.body : null; const held = !policyAccepted || submitting || sent.locked || !!unavailableReason || !!ineligibleReason;
   const load = useCallback(async (preferredPackageId?: string) => {
     if (!buddyId) return;
     setLoading(true);
@@ -642,7 +642,7 @@ export default function RentABuddyCheckout() {
             value={customZone}
             onChangeText={v => { setCustomZone(v); setZoneIndex(null); }}
             placeholder="e.g. Louvre main entrance, near the pyramid"
-            placeholderTextColor={color.haze}
+            placeholderTextColor={color.mute}
           />
         </Section>
 
@@ -674,7 +674,7 @@ export default function RentABuddyCheckout() {
             value={notes}
             onChangeText={setNotes}
             placeholder="Tell your Buddy what you're hoping to experience…"
-            placeholderTextColor={color.haze}
+            placeholderTextColor={color.mute}
             multiline
             numberOfLines={3}
           />
@@ -753,15 +753,15 @@ export default function RentABuddyCheckout() {
         <Pressable
           style={({ pressed }) => [
             styles.confirmBtn,
-            (!policyAccepted || submitting || sent.locked || !!unavailableReason || !!ineligibleReason) && styles.confirmBtnDisabled,
+            held && styles.confirmBtnDisabled,
             pressed && { opacity: layout.pressedOpacity },
           ]}
           onPress={() => void once(handleBook)}
-          disabled={!policyAccepted || reviewedTotalMinor === null || submitting || sent.locked || !!unavailableReason || !!ineligibleReason}
+          disabled={held || reviewedTotalMinor === null}
           testID="checkout-confirm-btn"
         >
-          <CalendarCheck size={16} color={color.onInk} />
-          <Text style={styles.confirmBtnText}>
+          <CalendarCheck size={16} color={held ? color.mute : color.onInk} />
+          <Text style={[styles.confirmBtnText, held && { color: color.mute }]}>
             {unavailableReason
               ? 'Not available yet'
               : ineligibleReason ? 'Age requirement not met' : submitting ? 'Sending request…' : 'Request Booking'}
@@ -885,7 +885,7 @@ const styles = StyleSheet.create({
   notesInput: { height: 80, textAlignVertical: 'top' },
   inputTrigger: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 44 },
   inputTriggerText: { ...t.body, color: color.ink, flex: 1 },
-  inputPlaceholder: { ...t.body, color: color.haze, flex: 1 },
+  inputPlaceholder: { ...t.body, color: color.mute, flex: 1 },
   stepper: { flexDirection: 'row', alignItems: 'center', gap: space.lg },
   stepBtn: {
     width: avatar.s40, height: avatar.s40, borderRadius: avatar.s40 / 2,

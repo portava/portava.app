@@ -1062,7 +1062,7 @@ const styles = StyleSheet.create({
   },
   tabScrollView: {
     marginBottom: space.sm,
-    flexGrow: 0,
+    flexGrow: 0, flexShrink: 0,
   },
   tabRow: {
     paddingHorizontal: space.lg,

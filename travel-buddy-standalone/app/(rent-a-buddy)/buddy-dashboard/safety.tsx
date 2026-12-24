@@ -117,7 +117,7 @@ function ReasonSheet({
             value={detail}
             onChangeText={setDetail}
             placeholder="Add any additional details (optional)…"
-            placeholderTextColor={color.haze}
+            placeholderTextColor={color.mute}
             multiline
           />}
           <TravelButton

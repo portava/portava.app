@@ -450,7 +450,7 @@ const banner = StyleSheet.create({
 
 const stat = StyleSheet.create({
   card: {
-    flex: 1, backgroundColor: color.paperRaised,
+    flexBasis: '45%', flexGrow: 1, backgroundColor: color.paperRaised,
     borderRadius: radius.md, padding: space.md,
     alignItems: 'center', gap: 3,
     borderWidth: 1, borderColor: color.haze, ...shadow.card,
@@ -458,7 +458,7 @@ const stat = StyleSheet.create({
   iconWrap: { width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2, alignItems: 'center', justifyContent: 'center', marginBottom: 2 },
   value: { ...t.heading, color: color.ink, fontSize: 20 },
   label: { fontFamily: 'Courier', fontSize: 9, color: color.mute, letterSpacing: 1, textAlign: 'center' },
-  sub: { ...t.small, color: color.haze, textAlign: 'center', fontSize: 11 },
+  sub: { ...t.small, color: color.mute, textAlign: 'center', fontSize: 11 },
 });
 
 const tile = StyleSheet.create({
@@ -512,7 +512,7 @@ const s = StyleSheet.create({
   cardList: { paddingHorizontal: space.lg, gap: space.sm, marginBottom: space.sm },
   bkDate: { ...t.bodyStrong, color: color.ink },
   bkCat: { ...t.small, color: color.mute, marginTop: 2 },
-  bkNote: { ...t.small, color: color.haze, marginTop: space.xs },
+  bkNote: { ...t.small, color: color.mute, marginTop: space.xs },
   statusPill: { paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.pill },
   statusText: { fontFamily: 'Courier', fontSize: 9, fontWeight: '700', letterSpacing: 0.5 },
 });

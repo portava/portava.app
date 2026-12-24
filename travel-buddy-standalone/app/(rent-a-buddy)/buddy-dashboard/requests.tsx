@@ -71,7 +71,7 @@ function DeclineSheet({
               value={custom}
               onChangeText={setCustom}
               placeholder="Tell us more (optional)…"
-              placeholderTextColor={color.haze}
+              placeholderTextColor={color.mute}
               multiline
             />
           )}
@@ -161,7 +161,7 @@ function SuggestSheet({
 
           <Text style={modal.fieldLabel}>Proposed date</Text>
           <Pressable onPress={() => setDatePickerOpen(true)}>
-            <Text style={[modal.input, { marginBottom: space.lg }, !date && { color: color.haze }]} numberOfLines={1}>
+            <Text style={[modal.input, { marginBottom: space.lg }, !date && { color: color.mute }]} numberOfLines={1}>
               {date ? dateLabel : 'Select date'}
             </Text>
           </Pressable>
@@ -194,7 +194,7 @@ function SuggestSheet({
                 value={duration}
                 onChangeText={setDuration}
                 placeholder="e.g. 3"
-                placeholderTextColor={color.haze}
+                placeholderTextColor={color.mute}
                 keyboardType="numeric"
               />
             </View>
@@ -202,7 +202,7 @@ function SuggestSheet({
 
           <Text style={modal.fieldLabel}>Meetup location</Text>
           <Pressable onPress={() => setLocationPickerOpen(true)}>
-            <Text style={[modal.input, { marginBottom: space.lg }, !location && { color: color.haze }]} numberOfLines={1}>
+            <Text style={[modal.input, { marginBottom: space.lg }, !location && { color: color.mute }]} numberOfLines={1}>
               {location || 'City or specific spot'}
             </Text>
           </Pressable>
@@ -221,7 +221,7 @@ function SuggestSheet({
             value={message}
             onChangeText={setMessage}
             placeholder="Explain the suggested change…"
-            placeholderTextColor={color.haze}
+            placeholderTextColor={color.mute}
             multiline
           />
 
@@ -673,7 +673,7 @@ const rc = StyleSheet.create({
   totalLabel: { ...t.bodyStrong, color: color.mute },
   totalValue: { ...t.heading, color: color.success },
   notesWrap: { backgroundColor: color.paper, borderRadius: radius.sm, padding: space.md, marginBottom: space.md },
-  notesLabel: { fontFamily: 'Courier', fontSize: 9, color: color.haze, letterSpacing: 1, marginBottom: 4 },
+  notesLabel: { fontFamily: 'Courier', fontSize: 9, color: color.mute, letterSpacing: 1, marginBottom: 4 },
   notesBody: { ...t.small, color: color.ink, lineHeight: 18 },
   actions: { flexDirection: 'row', gap: space.xs, marginTop: space.xs },
 });

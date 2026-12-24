@@ -165,7 +165,7 @@ export function MediaSearchScreen({
         ) : null}
       </View>
 
-      <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+      <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={styles.chipBar} contentContainerStyle={styles.chips}>
         {!fixedScope
           ? scopes.map((s) => (
               <Chip
@@ -425,7 +425,7 @@ const styles = StyleSheet.create({
   clear: { color: color.onInkMute, fontSize: 12, fontWeight: '700' },
   within: { marginHorizontal: space.lg, marginTop: 2, paddingHorizontal: space.md, paddingVertical: 4, alignSelf: 'flex-start' },
   withinText: { color: color.onInkMute, fontSize: 12, fontWeight: '700', textDecorationLine: 'underline' },
-  chips: { gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md },
+  chipBar: { flexGrow: 0, flexShrink: 0 }, chips: { gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md },
   chip: {
     paddingHorizontal: space.md,
     paddingVertical: 7,
