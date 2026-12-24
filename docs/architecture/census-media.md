@@ -5031,7 +5031,7 @@ the one the Map's own pipeline would publish for it:
 
 - **The gateway-bypass guard.** The guard reserves `loadViewportPlaceRows` for
   the gateway
-  (`artifacts/api-server/src/test/gatewayBypassGuard.test.ts:105#loadViewportPlaceRows: {`).
+  (`artifacts/api-server/src/test/gatewayBypassGuard.test.ts:107#loadViewportPlaceRows: {`).
   It is not called. Search reads `places` BY ID, and only the places a result
   already names. That is the narrower read Discovery's search takes, for the
   reason Discovery gives
