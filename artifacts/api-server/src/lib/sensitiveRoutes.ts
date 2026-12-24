@@ -33,6 +33,7 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "POST /admin/trail-payments/:instruction/close",
     "POST /admin/trail-payments/:instruction/replaced",
     "POST /admin/trail-payments/:instruction/returns",
+    "POST /admin/trail-payments/:instruction/take-over",
     "GET /admin/trail-payments/find",
     "GET /admin/trail-payments/returns",
     "POST /admin/trail-payments/returns/:entry/correct",

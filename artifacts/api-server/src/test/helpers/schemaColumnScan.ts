@@ -1030,6 +1030,13 @@ export function provenance(): Provenance {
   if (!adminLevelDdl.tables.has("hidden_gem_admin_levels")) throw new Error("Missing administrator level declaration");
   note(out.tables, "hidden_gem_admin_levels", adminLevels);
   for (const c of adminLevelDdl.columns.get("hidden_gem_admin_levels") ?? []) note(out.columns, `hidden_gem_admin_levels.${c}`, adminLevels);
+  // The same for a credit of the carrier that goes back without its payer (services/payments/trailFareAuthority.ts).
+  const credits = "src/test/db/fixtures/trailCreditReturnProposal.sql";
+  const creditFunctions = declarationsIn(fs.readFileSync(path.join(API_ROOT, credits), "utf8")).functions;
+  for (const fn of ["trail_fare_by_itself", "trail_fare_credit_by_itself", "trail_fare_due_looks", "trail_fare_operator_find_payer", "trail_fare_operator_sent", "trail_fare_operator_take_over"]) {
+    if (!creditFunctions.has(fn)) throw new Error("Missing credit return declaration " + fn);
+    note(out.functions, fn, credits);
+  }
   provCache = out;
   return out;
 }

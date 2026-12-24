@@ -88,6 +88,10 @@ async function rpc(name:string,args:Record<string,unknown>,trace?:Trace) {
   const result=await client.rpc(name,args);
   if(result.error) {
     if(trace) traceOf(trace,'store.'+name,args,{thrown:true});
+    // Another case has the credit that this is about (takeOverCredit). The tables refuse it, and a trigger has only an error for that. It means what the functions say themselves of a case that said that it sends the money.
+    if(result.error.code==='TF409') return {error:'other_case',case:result.error.details};
+    // What a case took over may have left already, and this does not fit into the rest of the charge beside it.
+    if(result.error.code==='TF413') return {error:'too_much'};
     // Waiting for its database upgrade (`missing`), or unable to tell: try again later. The error handler reads status and code.
     // Our own check says SCHEMA_MISSING for what is on its list. For anything else PostgREST or PostgreSQL says that there is no such function.
     const missing=['SCHEMA_MISSING','PGRST202','42883'].includes(result.error.code);
@@ -285,7 +289,7 @@ export async function releaseDueHolds(owners:TrailFareOwners|undefined,{most=20,
 // `return_owed` is what still has to go back. Of it an operator sends `by_hand`, the payer can take `payer_can_take`, and the processor has accepted
 // `with_processor` without saying how that ended. `case_by_hand`: what the one who closed the case said that they send, and did not record yet.
 // `promise_void`: what of that is not needed any more. `promise_other`: how much of `promise_void` is for something that nobody had credited, so that a credit that came later can be that money. `bank_returned` and `refunded_directly` went back without a name: through the payer's bank, or as a refund that nobody asked for here.
-// `unclaimed`: what the payer can take besides that and never asked for. It is owed all the same, and nobody has to do anything about it.
+// `unclaimed`: what the payer can take besides that and never asked for. It is owed all the same. `by_itself` below says when it goes back without them.
 // `refunds`: every refund and held credit, how it stands, what was sent by hand for it (`sent`), what still has to go back for it (`owes`), and what an operator has to say first (`asks`).
 // `guess`: the processor took one back and did not say which, and it may have been another one.
 // `maybe_replaced`: those that have to go back by hand although another one came after them.
@@ -301,16 +305,33 @@ const openPayment=z.object({instruction:id,trip:id,request:id,payer:id,provider:
   return_owed:n,by_hand:n,payer_can_take:n,with_processor:n,case_by_hand:n,promise_void:n,promise_other:n,unclaimed:n,left:n,returned_outside:n,bank_returned:n,refunded_directly:n,maybe_replaced:z.array(z.string()),
   refunds:z.array(z.object({credit:z.string(),amount:n,state:z.enum(['done','undone','asked','accepted','accepted_after_close','refused','ended','replaced','held','offered','short','by_hand','covered']),
     sent:n,owes:n,same_as:z.string().nullable(),asks:z.enum(['back','changed','new']).nullable(),guess:z.boolean()}))});
+/** For what only a newer database knows: an older one has nothing of the kind. Any other failure stays one, so that nobody takes it for "nothing". */
+const noneIfMissing=(why:{missing?:boolean}|undefined)=>{if(why?.missing) return []; throw why;};
+// What becomes of a credit without its payer. `waits`: it is there for its payer, and `from` is when it goes back by itself. Without `from` something else has to be settled first, or the payer's bank decides.
+// `asked`: nobody pressed for it, it was asked for by itself (askDueCredits). `taken`: an operator took it over, `since` then, and `case` has nothing on record for it yet. `stuck`: it was still there a week after its day, so an operator has to settle it.
+const byItself=z.object({instruction:id,credit:z.string(),amount:n,how:z.enum(['waits','asked','taken','stuck']),from:z.string().nullable(),case:z.string().nullable(),since:z.string().nullable()});
+/** Read once for the whole page. */
+async function withByItself(payments:z.infer<typeof openPayment>[]) {
+  const said=payments.length ? z.array(byItself).parse(await rpc('trail_fare_by_itself',{instruction_ids:payments.map(payment=>payment.instruction)}).catch(noneIfMissing)) : [];
+  return payments.map(payment=>({...payment,by_itself:said.filter(each=>each.instruction===payment.instruction).map(({instruction:_,...credit})=>credit)}));
+}
 /** A window can contain no open cases and still have a continuation. */
 export async function openFarePayments(after:string|null) {
   const page=z.object({payments:z.array(openPayment).max(50),next:id.nullable()})
     .parse(await rpc('trail_fare_payment_window',{after_id:after}));
   if (after && page.next && page.next.toLowerCase() <= after.toLowerCase()) throw new Error('Invalid Trail payment cursor');
-  return page;
+  return {...page,payments:await withByItself(page.payments)};
 }
-/** For operators: any payment, also one that has left the list, by its identifier or a case reference that is on record with it. Exactly as written. */
+/**
+ * For operators: any payment, also one that has left the list, by its identifier or a case reference that is on record with it. Exactly as written.
+ * After those come the payments of the person whose id it is, because a deletion that waits names the person and not the payment, and those of which a credit was taken over under this case.
+ * `payers` is false where the database cannot look for a person yet: an empty answer does not mean there that this person has no payments.
+ */
 export async function findFarePayments(word:string) {
-  return {payments:z.array(openPayment).parse(await rpc('trail_fare_operator_find',{word:word.trim()}))};
+  const sought={word:word.trim()}, named=z.array(openPayment).parse(await rpc('trail_fare_operator_find',sought));
+  let payers=true;
+  const theirs=z.array(openPayment).parse(await rpc('trail_fare_operator_find_payer',sought).catch(why=>{payers=false; return noneIfMissing(why);}));
+  return {payments:await withByItself([...named,...theirs.filter(one=>!named.some(each=>each.instruction===one.instruction))]),payers};
 }
 const caseReference=z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:\/-]{3,127}$/);
 export const operatorCancel=z.object({case:caseReference}).strict();
@@ -332,7 +353,8 @@ export async function operatorCancelFare(operator:string,instructionId:string,ca
  * 'refund_waiting': a refund was asked for within the hour, or sent again just now, and has no outcome, so it may be on its way.
  * 'dispute_open': the payer's bank has not decided yet whether it takes the money back. 'too_much': more than can still go back.
  * 'changed': something else has to be settled than what the operator had before them (`seen`, from the list). 'already_closed': under
- * another case, which is named, so that two operators do not both send the money. 'other_case': the same, while the money that case promised is not on record.
+ * another case, which is named, so that two operators do not both send the money. 'other_case': the same, while the money that case promised is not on record, or while it has a credit of this payment (takeOverCredit).
+ * That can be the case that asks: it puts on record what became of that credit before it says that it sends more.
  * 'unclear': money went back without a name, or the carrier changed an amount, and nobody said yet what that means for a refund. Until then nothing is sent for it.
  * 'own_payment': the operator is the payer. The owner decided on 23 December 2026 that somebody else settles it. The same for the three below.
  * `by_hand_minor`: what the operator sends back by hand from now on. The payment stays on the list until that is recorded. Nought: they send nothing.
@@ -364,14 +386,16 @@ export async function returnedByHand(before:string|null) {
 /**
  * An operator records money that they returned outside the processor. It counts as returned everywhere, and is no refund of the processor.
  * 'refund_waiting': a refund has no outcome yet, so the same money can still go back by itself. 'dispute_open': the payer's bank can still take it.
- * 'other_case': another case, which is named, said that it sends the money, or has the same amount on record. 'too_much': more than was taken and
- * has not gone back. 'not_owed': that refund or credit does not need so much any more. 'unclear': something has to be said first about it. Money that has left all the same is
+ * 'other_case': another case, which is named, said that it sends the money, or has the same amount on record, or has this credit (takeOverCredit). 'too_much': more than was taken and
+ * has not gone back, also counting what a case took over and has not recorded yet. 'not_owed': that refund or credit does not need so much any more. 'unclear': something has to be said first about it. Money that has left all the same is
  * recorded with `already_sent`, up to what was taken. 'other_entry': this case has another amount on record, or the entry was corrected. 'conflict': no such credit, or nought, and no
  * credit waits for that. 'split': this one does not need so much, but all of them together do, or the case said that it sends this much, so it is recorded for each by itself, unless all of it was for this one (`whole`). 'which_credit': it could be for several, or for one that waits for something else. 'sent_for_it': nought, and money went back for it, or for one that was the same.
  */
 export async function recordReturn(operator:string,instructionId:string,said:z.infer<typeof operatorReturn>) {
-  const done=await rpc('trail_fare_operator_return',{operator,instruction_id:instructionId,entry:said.entry,case_ref:said.case,amount:said.amount_minor,
-    already_sent:said.already_sent??false,about:said.credit===null ? '' : said.credit??null,whole:said.whole??false});
+  const entry={operator,instruction_id:instructionId,entry:said.entry,case_ref:said.case,amount:said.amount_minor,
+    already_sent:said.already_sent??false,about:said.credit===null ? '' : said.credit??null,whole:said.whole??false};
+  // The first one also asks whether the money has left already where another case took a credit over (takeOverCredit). Without it nobody can take one over.
+  const done=await rpc('trail_fare_operator_sent',entry).catch(why=>{if(why?.missing) return rpc('trail_fare_operator_return',entry); throw why;});
   if(done?.error==='other_case') return {error:'other_case' as const,case:z.string().parse(done.case)};
   if(done?.error) return {error:z.enum(['invalid','not_found','refund_waiting','too_much','not_owed','unclear','other_entry','conflict','dispute_open','which_credit','sent_for_it','split','own_payment']).parse(done.error)};
   return z.object({entry:id,owed:n}).parse(done);
@@ -379,7 +403,7 @@ export async function recordReturn(operator:string,instructionId:string,said:z.i
 /**
  * An operator says that a refund or credit is the same money as another one, so that it does not have to go back as well. 'refund_waiting': it is on its way, or the other one is still being asked for.
  * 'conflict': one of them is unknown, the first is said to be the same as another one already, or there is no money without a name left for it.
- * 'other_case': another case, which is named, said that it sends money for one of them.
+ * 'other_case': another case, which is named, said that it sends money for one of them, or has the first one (takeOverCredit).
  * 'smaller': the second is smaller than what it stands for. With `smaller` that is recorded: then its amount is the right one, and the rest is not owed any more.
  */
 export async function recordReplaced(operator:string,instructionId:string,said:z.infer<typeof operatorReplaced>) {
@@ -394,6 +418,39 @@ export async function correctReturn(operator:string,entry:string,caseRef:string)
   const done=await rpc('trail_fare_operator_correct',{operator,entry,case_ref:caseRef});
   if(done?.error) return {error:z.enum(['invalid','not_found','own_payment']).parse(done.error)};
   return z.object({corrected:z.literal(true),owed:n,leaving:z.boolean().default(false)}).parse(done);
+}
+export const operatorTakeOver=z.object({case:caseReference,credit:z.string().min(1).max(500)}).strict();
+/**
+ * An operator takes over a credit that its payer can take, to settle it by hand. It moves no money. From then on it does not go back by itself, and its payer cannot take it either, so the money is sent only after this,
+ * and then recorded (recordReturn). Nought there says that it is money of its own, and then its payer can take it again. One that is a question for an operator already can be taken over too.
+ * `sends`: how much can be sent and recorded now. Null: something has to be said about this one first (`asks` is 'back' or 'changed'), for example because another credit had been called the same money. Until then nobody sends anything.
+ * `stated`: whether the carrier states this credit now. False: it states another one, which may be the same money. Null: it could not be read, so `sends` goes by an earlier reading. That is often why somebody takes one over, so it is no refusal.
+ * `since`: when this same case took it over before, if it has it already. Then another person may work under that case, and may have sent the money by now.
+ * Until this case has something on record for this credit, no other case can answer for it, and nobody can close the case and say that they send money. If that entry is corrected, it is so again.
+ * What could not be recorded is refused. 'refund_waiting': this one or another refund of the payment was asked for and has no outcome yet. 'dispute_open': the payer's bank has not decided yet. 'too_much': there is nothing left to send,
+ * or not enough beside what else can still go back: another credit that was taken over or that the payer can take. 'promised': this case said by closing that it sends money, and that is not on record yet. It may be the money for this one,
+ * so it is recorded first, or the case is closed once more with the amount that it really sends. 'other_entry': this case has an amount on record for it already, so what still has to go back needs another case. 'by_hand': its payer cannot take it, and an operator has to send it without this, as after a refund that was refused. Then the one who closes the case says how much they send.
+ * 'other_case': another case, which is named, has it, or said that it sends money for this payment, so that two operators do not both send it. 'conflict': nothing under this name can be taken over any more.
+ */
+export async function takeOverCredit(operator:string,instructionId:string,said:z.infer<typeof operatorTakeOver>,owners?:TrailFareOwners,limitMs=5_000) {
+  // First what the carrier states now goes on record, as when the payer opens the payment: the amount there can be days old. The app waits ten seconds for all of this.
+  const stated=await within(limitMs,creditStatedNow(instructionId,owners)).catch(()=>null);
+  const done=await rpc('trail_fare_operator_take_over',{operator,instruction_id:instructionId,credit:said.credit,case_ref:said.case});
+  if(done?.error==='other_case') return {error:'other_case' as const,case:z.string().parse(done.case)};
+  if(done?.error) return {error:z.enum(['invalid','not_found','own_payment','refund_waiting','dispute_open','too_much','promised','by_hand','other_entry','conflict']).parse(done.error)};
+  return {...z.object({taken:z.literal(true),sends:amount.nullable(),since:z.string().nullable()}).parse(done),stated:stated===null ? null : stated===said.credit};
+}
+/** The credit that the carrier states now. It and what the processor says go on record. Null: one of them cannot be read, there is no credit, or the payer's bank decides, and then reading would make a question of what the payer can take. */
+async function creditStatedNow(instructionId:string,owners?:TrailFareOwners):Promise<string|null> {
+  const provider=owners?.payments;
+  if(provider?.id!=='fake' || !fakePaymentProviderPermitted()) return null;
+  const payment=z.array(openPayment).parse(await rpc('trail_fare_operator_find',{word:instructionId})).find(one=>one.instruction===instructionId.toLowerCase());
+  const scope=payment && {actor:payment.payer,target:payment.trip,request_id:payment.request}, row=scope && await ownRow(scope,payment.instruction);
+  if(!row?.intent || row.intent.processor!==provider.id || row.disputes?.some(d=>d.state!=='won' && d.state!=='lost')) return null;
+  const status=await paymentStatus(row,provider), approval='captured' in status && status.captured ? await fareCredit(row,owners) : null;
+  if(!approval) return null;
+  await rpc('trail_fare_credit',{...scope,p:{...approval,instruction:row.id,command_key:creditKey(row.id,approval.credit),mode:'read'}});
+  return approval.credit;
 }
 /**
  * Reads again at the processor what was sent and has no outcome yet, so that a hold that ran out while it
@@ -1303,8 +1360,8 @@ async function sendRefund(scope:FareScope,row:History,asked:{credit:string;amoun
 }
 const dueCredit=dueRelease.extend({credit:name,amount_minor:amount});
 /**
- * Sends again what was asked back and never answered: the worker may have stopped before the processor heard of it. The
- * database lists them and spaces out the tries. Not while the charge is disputed: the bank may have returned the money already.
+ * Sends what was asked back and has no answer: the worker may have stopped before the processor heard of it, or nobody pressed and askDueCredits
+ * asked for it. The database lists them and spaces out the tries. Not while the charge is disputed: the bank may have returned the money already.
  */
 export async function resendDueRefunds(owners:TrailFareOwners|undefined,{most=20,limitMs=15_000,unfinished}:{most?:number;limitMs?:number;
   unfinished?:(instruction:string,why:unknown)=>void}={}):Promise<number> {
@@ -1332,6 +1389,40 @@ export async function resendDueRefunds(owners:TrailFareOwners|undefined,{most=20
   };
   for(let start=0;start<payments.length;start+=4) await Promise.all(payments.slice(start,start+4).map(async dues=>{for(const due of dues) await send(due);}));
   return list.length;
+}
+/**
+ * Asks for a credit of the carrier that its payer did not take, because they never opened the payment again or have no account any more. The database lists the payments to look at and spaces the looks out. It also decides:
+ * the payer has a day to take it first, and nothing goes by itself that an operator has to say something about. The processor is read before the carrier, so that what it returned by itself is on record by then.
+ * This sends nothing. It puts the same request on record as the payer's press, under the same key, so both at once are one refund, and resendDueRefunds sends it.
+ * After the payer's bank took some of the money it reads all the same: what the carrier credits then does not go by itself, but an operator has to hear of it, and nobody else reads it.
+ * A carrier that credits nothing is no failure, and neither is one that cannot be read: what is still there a week after its day becomes a question for an operator. A database without this step lists nothing.
+ */
+export async function askDueCredits(owners:TrailFareOwners|undefined,{most=20,limitMs=15_000,unfinished}:{most?:number;limitMs?:number;
+  unfinished?:(instruction:string,why:unknown)=>void}={}):Promise<{looked:number;asked:number}> {
+  const provider=owners?.payments, run={looked:0,asked:0};
+  if(provider?.id!=='fake' || !fakePaymentProviderPermitted()) return run;
+  const list=z.array(dueRelease).parse(await rpc('trail_fare_due_looks',{most}).catch(noneIfMissing));
+  for(let start=0;start<list.length;start+=4) await Promise.all(list.slice(start,start+4).map(async due=>{
+    run.looked++;
+    const report=(why:unknown)=>unfinished?.(due.instruction,why);
+    let over=false;
+    try {
+      await within(limitMs,(async()=>{
+        const row=await ownRow({actor:due.payer,target:due.trip,request_id:due.request},due.instruction);
+        if(!row?.intent || row.intent.processor!==provider.id) return report('the payment has no reference');
+        if(row.disputes?.some(d=>d.state!=='won' && d.state!=='lost')) return; // The payer's bank decides first.
+        const status=await paymentStatus(row,provider);
+        if(!('captured' in status)) return report('the processor cannot be read');
+        const approval=status.captured ? await fareCredit(row,owners) : null;
+        // An answer that came after the time was over may not be what the carrier states now.
+        if(!approval || over) return;
+        const said=z.enum(['asked','waiting','held','pending','confirmed','rejected']).nullable().parse(await rpc('trail_fare_credit_by_itself',{instruction_id:row.id,
+          p:{...approval,instruction:row.id,command_key:creditKey(row.id,approval.credit),looks:true}}));
+        if(said==='asked') run.asked++;
+      })());
+    } catch(why) {over=true; report(why); /* It is looked at again later. */}
+  }));
+  return run;
 }
 // Why a withdrawal is not confirmed. 'capture_started': the payment may still be taken (4385). 'withdrawal_paused': the request is
 // kept, because of somebody else's charge for the same fare. 'already_charged': it was taken, so only a refund can undo it (4395).
