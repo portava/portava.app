@@ -12,7 +12,7 @@ Written by `node --import tsx/esm src/scripts/checkDeletionCoverage.ts --proposa
 
 **Why:** They only concern the person who leaves. Almost all of it goes already. What is new: what still stands in the lists of other people goes too.
 
-99 tables: 78 go already, 21 would go. **Not approved.**
+99 tables: 78 go already, 21 would go. **Approved on 2026-12-24.**
 
 [Every table of this group](proposals/own.md). Digest `df233286199d`.
 
@@ -22,7 +22,7 @@ Written by `node --import tsx/esm src/scripts/checkDeletionCoverage.ts --proposa
 
 **Why:** Nobody else needs them. Today several of these lists keep the number of the account for ever.
 
-138 tables: 72 go already, 51 would go, 10 would stay without the person, 5 would stay as they are. **Not approved.**
+138 tables: 72 go already, 51 would go, 10 would stay without the person, 5 would stay as they are. **Approved on 2026-12-24.**
 
 [Every table of this group](proposals/usage.md). Digest `7be1522a028d`.
 
@@ -32,7 +32,7 @@ Written by `node --import tsx/esm src/scripts/checkDeletionCoverage.ts --proposa
 
 **Why:** Where somebody was is the most private thing the app knows, and nobody else has a right to keep it.
 
-28 tables: 18 go already, 7 would go, 3 would stay without the person. **Not approved.**
+28 tables: 18 go already, 7 would go, 3 would stay without the person. **Approved on 2026-12-24.**
 
 [Every table of this group](proposals/whereabouts.md). Digest `cf5bb06b5c5a`.
 
@@ -42,7 +42,7 @@ Written by `node --import tsx/esm src/scripts/checkDeletionCoverage.ts --proposa
 
 **Why:** The others still travel with it. Today a trip that nobody else was on stays for ever, and shared lists and meeting points vanish with whoever started them.
 
-44 tables: 11 go already, 9 would go, 24 would stay without the person. **Not approved.**
+44 tables: 11 go already, 9 would go, 24 would stay without the person. **Approved on 2026-12-24.**
 
 [Every table of this group](proposals/trips.md). Digest `b82bcdbc24e6`.
 
@@ -52,7 +52,7 @@ Written by `node --import tsx/esm src/scripts/checkDeletionCoverage.ts --proposa
 
 **Why:** The others put their own time, words and pictures into it.
 
-41 tables: 14 go already, 15 would go, 12 would stay without the person. **Not approved.**
+41 tables: 14 go already, 15 would go, 12 would stay without the person. **Approved on 2026-12-24.**
 
 [Every table of this group](proposals/gatherings.md). Digest `c479f2bbe0c8`.
 
@@ -62,7 +62,7 @@ Written by `node --import tsx/esm src/scripts/checkDeletionCoverage.ts --proposa
 
 **Why:** The others keep what they wrote themselves.
 
-17 tables: 7 go already, 5 would go, 5 would stay without the person. **Not approved.**
+17 tables: 7 go already, 5 would go, 5 would stay without the person. **Approved on 2026-12-24.**
 
 [Every table of this group](proposals/chats.md). Digest `90e7945c41e0`.
 
@@ -72,7 +72,7 @@ Written by `node --import tsx/esm src/scripts/checkDeletionCoverage.ts --proposa
 
 **Why:** It is about a place and not about a person, and everybody uses it.
 
-22 tables: 2 go already, 1 would go, 19 would stay without the person. **Not approved.**
+22 tables: 2 go already, 1 would go, 19 would stay without the person. **Approved on 2026-12-24.**
 
 [Every table of this group](proposals/knowledge.md). Digest `7efcbbff9823`.
 
@@ -82,7 +82,7 @@ Written by `node --import tsx/esm src/scripts/checkDeletionCoverage.ts --proposa
 
 **Why:** An average should not change because somebody leaves. The words often show who wrote them.
 
-6 tables: 1 goes already, 3 would go, 2 would stay without the person. **Not approved.**
+6 tables: 1 goes already, 3 would go, 2 would stay without the person. **Approved on 2026-12-24.**
 
 [Every table of this group](proposals/reviews.md). Digest `e58be5fe7a3a`.
 
@@ -92,7 +92,7 @@ Written by `node --import tsx/esm src/scripts/checkDeletionCoverage.ts --proposa
 
 **Why:** The team has to be able to show what it did, and to protect others. It does not need the name for that.
 
-25 tables: 1 goes already, 3 would go, 21 would stay without the person. **Not approved.**
+25 tables: 1 goes already, 3 would go, 21 would stay without the person. **Approved on 2026-12-24.**
 
 [Every table of this group](proposals/reports.md). Digest `eaaebf3f4e24`.
 
@@ -102,7 +102,7 @@ Written by `node --import tsx/esm src/scripts/checkDeletionCoverage.ts --proposa
 
 **Why:** Without the account there is nobody left whom they protect others from or whom they describe.
 
-14 tables: 8 go already, 4 would go, 2 would stay without the person. **Not approved.**
+14 tables: 8 go already, 4 would go, 2 would stay without the person. **Approved on 2026-12-24.**
 
 [Every table of this group](proposals/trust.md). Digest `44f6423ef1ff`.
 
@@ -112,7 +112,7 @@ Written by `node --import tsx/esm src/scripts/checkDeletionCoverage.ts --proposa
 
 **Why:** A contact is a private matter. What happened at a paid meeting can still matter to the other person.
 
-13 tables: 4 go already, 4 would go, 5 would stay without the person. **Not approved.**
+13 tables: 4 go already, 4 would go, 5 would stay without the person. **Approved on 2026-12-24.**
 
 [Every table of this group](proposals/safety.md). Digest `3079881b531c`.
 
@@ -122,7 +122,7 @@ Written by `node --import tsx/esm src/scripts/checkDeletionCoverage.ts --proposa
 
 **Why:** The other person keeps the history, and the books have to be complete. Today bookings and tips vanish from the account of the Buddy, or one old booking keeps a Buddy from ever leaving.
 
-67 tables: 3 go already, 21 would go, 41 would stay without the person, 2 would stay as they are. **Not approved.**
+67 tables: 3 go already, 21 would go, 41 would stay without the person, 2 would stay as they are. **Approved on 2026-12-24.**
 
 [Every table of this group](proposals/bookings.md). Digest `cb849e689f26`.
 
@@ -132,7 +132,7 @@ Written by `node --import tsx/esm src/scripts/checkDeletionCoverage.ts --proposa
 
 **Why:** An offer is worth nothing without the person who makes it.
 
-44 tables: 20 go already, 23 would go, 1 would stay without the person. **Not approved.**
+44 tables: 20 go already, 23 would go, 1 would stay without the person. **Approved on 2026-12-24.**
 
 [Every table of this group](proposals/offers.md). Digest `8fdcc5c3674f`.
 
@@ -142,7 +142,7 @@ Written by `node --import tsx/esm src/scripts/checkDeletionCoverage.ts --proposa
 
 **Why:** What was done stays readable. For money it has to stay visible who decided.
 
-54 tables: 3 go already, 1 would go, 36 would stay without the person, 14 would stay as they are. **Not approved.**
+54 tables: 3 go already, 1 would go, 36 would stay without the person, 14 would stay as they are. **Approved on 2026-12-24.**
 
 [Every table of this group](proposals/staff.md). Digest `f5cbdd141edf`.
 

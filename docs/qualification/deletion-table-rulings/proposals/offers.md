@@ -4,7 +4,7 @@
 
 **Why:** An offer is worth nothing without the person who makes it.
 
-44 tables: 20 go already, 23 would go, 1 would stay without the person. **Not approved.**
+44 tables: 20 go already, 23 would go, 1 would stay without the person. **Approved on 2026-12-24.**
 
 [All groups](../proposals.md). Digest `8fdcc5c3674f33c86d2f6f57257156704b7a95d7536d0c0a1a61699834e6e83c`.
 

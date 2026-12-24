@@ -4,7 +4,7 @@
 
 **Why:** Nobody else needs them. Today several of these lists keep the number of the account for ever.
 
-138 tables: 72 go already, 51 would go, 10 would stay without the person, 5 would stay as they are. **Not approved.**
+138 tables: 72 go already, 51 would go, 10 would stay without the person, 5 would stay as they are. **Approved on 2026-12-24.**
 
 [All groups](../proposals.md). Digest `7be1522a028dc4ca687f0d2f27a8c795f552f6ac43b14fd18c5f53e14a6bd983`.
 

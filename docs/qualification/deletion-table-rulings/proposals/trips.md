@@ -4,7 +4,7 @@
 
 **Why:** The others still travel with it. Today a trip that nobody else was on stays for ever, and shared lists and meeting points vanish with whoever started them.
 
-44 tables: 11 go already, 9 would go, 24 would stay without the person. **Not approved.**
+44 tables: 11 go already, 9 would go, 24 would stay without the person. **Approved on 2026-12-24.**
 
 [All groups](../proposals.md). Digest `b82bcdbc24e61818f0842e66623e61f135cbf40d0ab8ae6399c9fa6f7cc93591`.
 

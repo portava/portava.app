@@ -4,7 +4,7 @@
 
 **Why:** The other person keeps the history, and the books have to be complete. Today bookings and tips vanish from the account of the Buddy, or one old booking keeps a Buddy from ever leaving.
 
-67 tables: 3 go already, 21 would go, 41 would stay without the person, 2 would stay as they are. **Not approved.**
+67 tables: 3 go already, 21 would go, 41 would stay without the person, 2 would stay as they are. **Approved on 2026-12-24.**
 
 [All groups](../proposals.md). Digest `cb849e689f26ff10f785d91362761c93cf01c962c54724d76500cc2303d92df3`.
 

@@ -4,7 +4,7 @@
 
 **Why:** The others put their own time, words and pictures into it.
 
-41 tables: 14 go already, 15 would go, 12 would stay without the person. **Not approved.**
+41 tables: 14 go already, 15 would go, 12 would stay without the person. **Approved on 2026-12-24.**
 
 [All groups](../proposals.md). Digest `c479f2bbe0c8677a048d9df3d5103ccc632d1f1523d93297427998d158e57b5b`.
 

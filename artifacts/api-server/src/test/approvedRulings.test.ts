@@ -66,8 +66,11 @@ describe('approved rulings of an account deletion', () => {
 
   it('names no table of the real list whose question has no yes', async () => {
     const db = database({}, ({ name }) => (name.startsWith('account_') && name.endsWith('_ready') ? { data: true, error: null } : undefined)), said = new Set(APPROVALS.map(({ group }) => group));
-    assert.equal(await approvedRulingsReady(db.sc), true, 'the approvals that are in the code fit the proposals that are in the code');
-    for (const moment of ['first', 'last'] as const) await carryOutApprovedRulings(db.sc, USER, CLAIM, moment);
+    // While something that a step needs is not built, a yes lets no deletion start and names no table.
+    const waits = TABLE_PROPOSALS.some(each => said.has(each.group) && each.steps.length > 0 && each.needs);
+    assert.equal(await approvedRulingsReady(db.sc), !waits, 'the approvals that are in the code fit the proposals that are in the code');
+    for (const moment of ['first', 'last'] as const) { const run = carryOutApprovedRulings(db.sc, USER, CLAIM, moment); if (waits) await assert.rejects(run); else await run; }
+    if (waits) assert.deepEqual(db.named(), []);
     for (const table of db.named()) assert.ok(TABLE_PROPOSALS.some(each => each.table === table && said.has(each.group)), table);
     if (said.size === 0) assert.deepEqual(db.calls, []);
   });

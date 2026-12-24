@@ -4,7 +4,7 @@
 
 **Why:** Where somebody was is the most private thing the app knows, and nobody else has a right to keep it.
 
-28 tables: 18 go already, 7 would go, 3 would stay without the person. **Not approved.**
+28 tables: 18 go already, 7 would go, 3 would stay without the person. **Approved on 2026-12-24.**
 
 [All groups](../proposals.md). Digest `cf5bb06b5c5a0363ccf894248abdf780389110882213674231e761bc9a4c7bd9`.
 

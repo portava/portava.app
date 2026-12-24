@@ -4,7 +4,7 @@
 
 **Why:** They only concern the person who leaves. Almost all of it goes already. What is new: what still stands in the lists of other people goes too.
 
-99 tables: 78 go already, 21 would go. **Not approved.**
+99 tables: 78 go already, 21 would go. **Approved on 2026-12-24.**
 
 [All groups](../proposals.md). Digest `df233286199d8249bb223aac1800838fb13f9c027f18f7f9f3cd1d4742c47490`.
 

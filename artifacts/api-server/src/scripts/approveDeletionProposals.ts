@@ -108,7 +108,7 @@ function command(args: readonly string[], { file, groups, proposals, today }: De
   if (changed !== source) writeFileSync(file, changed);
   if (!same(readFileSync(file, 'utf8'))) throw new Error(`${file} does not hold what was written. Look at it before anything else.`);
   return [...change.said, ...problems.map(problem => `Look at this: ${problem}`), changed === source ? 'The file was right already.'
-    : `Written to ${file}. The test "today nothing is approved" (src/test/deletionProposals.test.ts) has to say the same. Run check:deletion-coverage, then commit both.`].join('\n');
+    : `Written to ${file}. The test about what the owner said yes to (src/test/deletionProposals.test.ts) has to say the same. Run check:deletion-coverage, then commit both.`].join('\n');
 }
 /** Runs one command, and says in words what it changed or why it changed nothing. */
 export function run(args: readonly string[], desk: Desk): { ok: boolean; text: string } {

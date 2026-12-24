@@ -2,7 +2,7 @@
 
 24 December 2026. Branch `claude/deletion-table-rulings-20261224`, made from `638d9a8`, with the release branch as of `d674192`. Made-up people and throwaway databases only. No provider was contacted, nothing was deployed, and account deletion stays switched off (`ACCOUNT_DELETION_ENABLED` is not set).
 
-For 312 tables nobody had decided what a deletion does (`UNCLASSIFIED_BACKLOG` and `DENOMINATOR_CORRECTION_BACKLOG` in `src/lib/deletionDispositions.ts`). Now each of them has a proposal with its evidence. **A proposal decides nothing.** The owner says yes or no to groups of tables, and until then no table is touched under these proposals. Paths that begin with `src/` are below `artifacts/api-server/`.
+For 312 tables nobody had decided what a deletion does (`UNCLASSIFIED_BACKLOG` and `DENOMINATOR_CORRECTION_BACKLOG` in `src/lib/deletionDispositions.ts`). Now each of them has a proposal with its evidence. **On 24 December 2026 the owner said yes to 14 of the 15 groups.** The last one, somebody who was banned and comes back, is still open. Nothing is carried out yet: the steps below have to be done first, and account deletion is switched off. Paths that begin with `src/` are below `artifacts/api-server/`.
 
 | File | What it is |
 | --- | --- |
@@ -20,11 +20,11 @@ For 312 tables nobody had decided what a deletion does (`UNCLASSIFIED_BACKLOG` a
 
 `check:deletion-coverage` prints the undecided tables and, below them, the proposals. It fails when one of the 312 has no proposal, when a step names a column that is not there, when a proposal contradicts the measurement or the older list of ids (`src/lib/deletion/leftoverIds.ts`), or when a yes no longer fits the list it was given to.
 
-## After the owner says yes
+## What comes after the yes
 
 The yes is to groups, exactly as they stand in [proposals.md](proposals.md) that day. Each group has a digest there. If a step changes later, the yes for that group no longer counts, and the check says so.
 
-1. Write the yes down: `node --import tsx/esm src/scripts/approveDeletionProposals.ts --all --on 2026-12-24`, or `--groups trips,chats --on ...`. A group with an open question (`returning`) cannot be approved, and `--all` leaves it out. The test "today nothing is approved" in `src/test/deletionProposals.test.ts` has to say the same.
+1. **Done.** The yes stands in `src/lib/deletion/approvals.ts`, one line for each group. A later one is written with `node --import tsx/esm src/scripts/approveDeletionProposals.ts --groups ... --on ...`. The test about it in `src/test/deletionProposals.test.ts` has to say the same.
 2. Number and install these files, in this order. Each has its rollback and a database test beside it. None has a number yet, because the release chat gives those.
 
    | File in `src/test/db/` | What it does | Without a yes |
@@ -50,9 +50,11 @@ Tried on 24 December 2026 in a private copy: both branches joined, `service-line
 - **What stops a deletion.** Of 1,170 links between tables, 71 stop a deletion today. With a yes, 56 of them no longer do. Of the other 15, three are lines in the earnings ledger (3512), four are media records whose file is not known to be theirs, one is an old kind of request, and seven are combinations that no code writes, because both rows always belong to the same person. Open bookings, disputes and payments stop a deletion on purpose, with and without a yes.
 - **Without a yes.** The same lines change nothing: all 1,332 unit tests of the deletion and the 236 database tests that cut a deletion off at every step pass with them.
 
-## What happens without a yes
+## What keeps it from running too early
 
-Nothing. `approvals.ts` is empty, so the service has no work, asks the database no question and names no table (`src/test/approvedRulings.test.ts`). In the database the function needs the claimed deletion of that person, its token, and the digest of the steps, and it takes only tables from its own list. Nobody but the server can call it.
+Today the deletion service does not call any of this. Once `service-lines.patch` is in, it asks before it claims an account whether everything is there: the approved steps in the database, the other changes they need, and nothing under "Needed first" for a table with steps. If one is missing, no deletion starts. In the database the function needs the claimed deletion of that person, its token, and the digest of the steps, and it takes only tables from its own list. Nobody but the server can call it.
+
+For a group without a yes nothing happens: the service asks the database nothing about it and names none of its tables (`src/test/approvedRulings.test.ts`).
 
 ## What is still missing
 
@@ -81,9 +83,9 @@ A table can refuse to let go of a person, and nothing asks it before the deletio
 
 Four more would refuse as soon as somebody writes their column. Nothing does today: `passport_postcards.stamp_revoked_by`, `intel_evidence.media_asset_id`, `message_attachments.media_asset_id` and `rent_buddy_bookings.group_lead_id` (the last one is repaired by `booking_records_without_person.sql`). No trigger writes a person who is leaving into a row that stays.
 
-## What only the owner can say
+## What only the owner can still say
 
-The proposals work without these answers, and each says in its file what it assumes.
+The yes works without these answers, and each says in its file what it assumes.
 
 - **Messages.** The ruling of August keeps them without the sender. The code and the public privacy page delete them. The proposals fit both.
 - **Reviews.** Do the stars of an event or a Buddy stay without the writer? The public page says that reviews are removed.

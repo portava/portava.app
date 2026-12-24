@@ -4,7 +4,7 @@
 
 **Why:** What was done stays readable. For money it has to stay visible who decided.
 
-54 tables: 3 go already, 1 would go, 36 would stay without the person, 14 would stay as they are. **Not approved.**
+54 tables: 3 go already, 1 would go, 36 would stay without the person, 14 would stay as they are. **Approved on 2026-12-24.**
 
 [All groups](../proposals.md). Digest `f5cbdd141edfd5ae83074514eeb8da970e6b07ed56ebc662eb4b30f6a7230f0f`.
 

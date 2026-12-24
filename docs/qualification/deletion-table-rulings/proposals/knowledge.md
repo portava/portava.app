@@ -4,7 +4,7 @@
 
 **Why:** It is about a place and not about a person, and everybody uses it.
 
-22 tables: 2 go already, 1 would go, 19 would stay without the person. **Not approved.**
+22 tables: 2 go already, 1 would go, 19 would stay without the person. **Approved on 2026-12-24.**
 
 [All groups](../proposals.md). Digest `7efcbbff982389dcdf047e5c9b5f20fe94e50345473d49f02c94d1bbbf67f6fd`.
 

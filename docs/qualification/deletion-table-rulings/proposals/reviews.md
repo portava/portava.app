@@ -4,7 +4,7 @@
 
 **Why:** An average should not change because somebody leaves. The words often show who wrote them.
 
-6 tables: 1 goes already, 3 would go, 2 would stay without the person. **Not approved.**
+6 tables: 1 goes already, 3 would go, 2 would stay without the person. **Approved on 2026-12-24.**
 
 [All groups](../proposals.md). Digest `e58be5fe7a3af39020fa5ad54b6b4b229c82da9fd8411eb4fe791de991df5b8c`.
 

@@ -4,7 +4,7 @@
 
 **Why:** The others keep what they wrote themselves.
 
-17 tables: 7 go already, 5 would go, 5 would stay without the person. **Not approved.**
+17 tables: 7 go already, 5 would go, 5 would stay without the person. **Approved on 2026-12-24.**
 
 [All groups](../proposals.md). Digest `90e7945c41e079158fdd22334cdafa42661c3fb23608f1170aec99b191a806fa`.
 

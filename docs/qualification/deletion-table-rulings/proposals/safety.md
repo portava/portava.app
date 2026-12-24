@@ -4,7 +4,7 @@
 
 **Why:** A contact is a private matter. What happened at a paid meeting can still matter to the other person.
 
-13 tables: 4 go already, 4 would go, 5 would stay without the person. **Not approved.**
+13 tables: 4 go already, 4 would go, 5 would stay without the person. **Approved on 2026-12-24.**
 
 [All groups](../proposals.md). Digest `3079881b531cfbf8131fc17d6fee489dafdc36bb1ab0fdc25d60337c1b0d2359`.
 

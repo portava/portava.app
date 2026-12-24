@@ -4,7 +4,7 @@
 
 **Why:** Without the account there is nobody left whom they protect others from or whom they describe.
 
-14 tables: 8 go already, 4 would go, 2 would stay without the person. **Not approved.**
+14 tables: 8 go already, 4 would go, 2 would stay without the person. **Approved on 2026-12-24.**
 
 [All groups](../proposals.md). Digest `44f6423ef1fff9d29467a30df58850d70d1383fe9c5b6529df34ac56bebece37`.
 

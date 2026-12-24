@@ -4,7 +4,7 @@
 
 **Why:** The team has to be able to show what it did, and to protect others. It does not need the name for that.
 
-25 tables: 1 goes already, 3 would go, 21 would stay without the person. **Not approved.**
+25 tables: 1 goes already, 3 would go, 21 would stay without the person. **Approved on 2026-12-24.**
 
 [All groups](../proposals.md). Digest `eaaebf3f4e24e05933b9c22463aa4cd07eeda28d16bf8ed9881762199422dd74`.
 
