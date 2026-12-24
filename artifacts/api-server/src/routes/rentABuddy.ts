@@ -23,6 +23,7 @@ import { Router, type Request, type Response } from "express";
 import { civilAppointment } from "../services/rentBuddy/AppointmentClock.js";
 import { deliverAppointmentNotices } from "../services/rentBuddy/AppointmentNotices.js";
 import { appointmentProof, checkoutIntent, checkoutOptions, recoveryOffers, lateRescueView, refreshPrestartSignals } from "../services/rentBuddy/AppointmentInventory.js";
+import { notifyWaitlistedTravelers, tellBuddyPerson } from "../services/notifications/buddyNotices.js";
 import { requireUser, optionalUser, sendError, safeSecretEquals } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { isFlagEnabled, isKillSwitchEngaged, engagedRabBookingKillSwitch } from "../lib/featureFlags.js";
@@ -5795,12 +5796,13 @@ router.get("/rent-a-buddy/waitlist", async (req, res) => {
   // kept coming back in this list and the cancel read as a no-op. 'cancelled' is
   // a real label of rent_buddy_waitlist_status_check
   // (active | matched | expired | cancelled — baseline:rent_buddy_waitlist).
-  const { data } = await serviceClient
+  const { data, error } = await serviceClient
     .from("rent_buddy_waitlist")
     .select("id, city, category, created_at")
     .eq("user_id", auth.user.id)
     .neq("status", "cancelled")
     .order("created_at", { ascending: false });
+  if (error) return sendError(res, "db_error", error.message); // never "on no waitlist"
 
   return res.json({ waitlist: (data ?? []).map((r: any) => ({ id: r.id, city: r.city, category: r.category, createdAt: r.created_at })) });
 });
@@ -5828,9 +5830,10 @@ router.post("/rent-a-buddy/waitlist", async (req, res) => {
     return res.status(waitlistRollout.httpStatus).json({ error: waitlistRollout.code, message: waitlistRollout.message });
   }
 
-  await serviceClient.from("rent_buddy_waitlist").upsert(
+  // `status`, `notified_at` and `expires_at` too: the row may be left from an earlier wait in this city, cancelled or over.
+  const { error: joinError } = await serviceClient.from("rent_buddy_waitlist").upsert(
     {
-      user_id: auth.user.id, city, category: category ?? null,
+      user_id: auth.user.id, city, category: category ?? null, status: "active", notified_at: null, expires_at: null,
       lat: typeof lat === "number" && Number.isFinite(lat) ? lat : null,
       lng: typeof lng === "number" && Number.isFinite(lng) ? lng : null,
       desired_date: typeof desiredDate === "string" && desiredDate ? desiredDate.slice(0, 32) : null,
@@ -5840,6 +5843,7 @@ router.post("/rent-a-buddy/waitlist", async (req, res) => {
     },
     { onConflict: "user_id,city" },
   );
+  if (joinError) return sendError(res, "db_error", joinError.message); // "You're on the list" only when it is so
 
   return res.status(201).json({ ok: true });
 });
@@ -5872,10 +5876,11 @@ router.delete("/rent-a-buddy/waitlist/:city", async (req, res, next) => {
   const serviceClient = sc(auth.client);
   if (!await requireRentBuddyEnabled(serviceClient, res)) return;
 
-  await serviceClient.from("rent_buddy_waitlist")
+  const { error: leaveError } = await serviceClient.from("rent_buddy_waitlist")
     .delete()
     .eq("user_id", auth.user.id)
     .eq("city", raw);
+  if (leaveError) return sendError(res, "db_error", leaveError.message);
 
   return res.json({ ok: true });
 });
@@ -6370,7 +6375,7 @@ router.patch("/rent-a-buddy/admin/applications/:appId", async (req, res) => {
 
   const { data: app } = await serviceClient
     .from("rent_buddy_applications")
-    .select("user_id, city, categories, languages")
+    .select("user_id, city, categories, languages, status")
     .eq("id", appId)
     .maybeSingle();
   if (!app) return res.status(404).json({ error: "not_found" });
@@ -6392,13 +6397,16 @@ router.patch("/rent-a-buddy/admin/applications/:appId", async (req, res) => {
     }
   }
 
-  await serviceClient.from("rent_buddy_applications").update({
+  const newlyRejected = status === "rejected" && (app as any).status !== "rejected"; // told once, not each time it is saved again
+  const { error: decisionError } = await serviceClient.from("rent_buddy_applications").update({
     status,
     review_notes: reviewNotes ?? null,
     reviewed_by: userId,
     reviewed_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   }).eq("id", appId);
+  if (decisionError) return sendError(res, "db_error", decisionError.message); // nobody is told of a decision that was not saved
+  if (newlyRejected) void tellBuddyPerson(serviceClient, (app as any).user_id, "application_rejected", appId);
 
   if (status === "approved") {
     // Use admin-selected subset of categories if provided; fall back to all application categories
@@ -6407,7 +6415,10 @@ router.patch("/rent-a-buddy/admin/applications/:appId", async (req, res) => {
         ? approvedCategories
         : (app as any).categories ?? []
     );
-    await serviceClient.from("rent_buddy_profiles").upsert({
+    // Told when this makes them a Buddy, not when an active Buddy's categories are saved again.
+    const { data: formerProfile } = await serviceClient.from("rent_buddy_profiles").select("status").eq("user_id", (app as any).user_id).maybeSingle();
+    const alreadyBuddy = (formerProfile as any)?.status === "active";
+    const { data: approvedProfile, error: profileError } = await serviceClient.from("rent_buddy_profiles").upsert({
       user_id: (app as any).user_id,
       city: (app as any).city ?? "Unknown",
       categories: categoriesToApprove,
@@ -6415,7 +6426,10 @@ router.patch("/rent-a-buddy/admin/applications/:appId", async (req, res) => {
       status: "active",
       admin_status: "active",
       updated_at: new Date().toISOString(),
-    }, { onConflict: "user_id" });
+    }, { onConflict: "user_id" }).select("id, user_id, city, categories").maybeSingle();
+    if (profileError) return sendError(res, "db_error", profileError.message); // approved, and no Buddy page: pressing again repairs it
+    if (!alreadyBuddy) void tellBuddyPerson(serviceClient, (app as any).user_id, "application_approved", appId);
+    if (!alreadyBuddy && approvedProfile) void notifyWaitlistedTravelers(serviceClient, approvedProfile as any);
 
     // Positive trust event for the newly approved buddy
     void recordTrustEvent(serviceClient, {

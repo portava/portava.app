@@ -538,6 +538,16 @@ describe('what the server takes once', () => {
     expect(on('joinWaitlist')).toHaveBeenCalledTimes(1);
   });
 
+  it('the waitlist sends the budget that was chosen', async () => {
+    on('joinWaitlist').mockResolvedValue({ ok: true, data: { ok: true } });
+    await render(<Waitlist />); await settle();
+    await press(screen.getByText('Which city are you visiting?')); await press(screen.getByTestId('pick-place'));
+    await press(screen.getByText('$20–$40/hr'));
+    await press(screen.getByText('Notify me when a Buddy is matched'));
+    expect(on('joinWaitlist').mock.calls[0][3]).toMatchObject({ budgetUsd: 40 });
+    expect(screen.getByText(/You can leave the waitlist under My bookings/)).toBeTruthy();
+  });
+
   it('the "available now" switch of the calendar shows what the server holds', async () => {
     on('getAvailabilitySettings').mockResolvedValue(ok({ settings: {} }));
     on('getMyBuddyProfile').mockResolvedValueOnce(ok({ profile: { availableNow: false } })).mockResolvedValue(ok({ profile: { availableNow: true } }));

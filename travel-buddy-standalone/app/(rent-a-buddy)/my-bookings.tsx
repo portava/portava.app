@@ -1,5 +1,6 @@
 /**
- * What the traveller booked and asked for: open requests (their offers), bookings that are still going, and past ones.
+ * What the traveller booked and asked for: open requests (their offers), bookings that are still going, waitlists (leave them
+ * here), and past bookings.
  * The way back to a booking or an offer once the app was closed. A Buddy's own sessions: buddy-dashboard/sessions.
  */
 import React, { useCallback, useRef, useState } from 'react';
@@ -15,13 +16,15 @@ import { StaleNote } from '../../src/components/rentabuddy/StaleNote';
 import { TryAgain } from '../../src/components/ui/TryAgain';
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
 import { formatISODay } from '../../src/lib/dateTime/formatters';
+import { notDone } from '../../src/lib/notDone';
 import { isTemporaryFailure } from '../../src/lib/refreshFailure';
-import { bookingErrorCopy, listMyBookings, listMySentRequests, type BuddyBooking, type BuddyRequest } from '../../src/services/rentABuddy';
+import { bookingErrorCopy, getMyWaitlist, leaveWaitlist, listMyBookings, listMySentRequests, type BuddyBooking, type BuddyRequest } from '../../src/services/rentABuddy';
 import { describeGateRefusal, type GateRefusal } from '../../src/services/rentABuddyGates';
 import { bookingStatusLabel } from '../../src/services/rentABuddyLifecycle';
 
 const OVER = ['completed', 'declined', 'expired', 'cancelled', 'cancelled_by_traveler', 'cancelled_by_buddy'];
-type Row = { id: string; title: string; about: string; status: string; open: () => void };
+type Row = { id: string; title: string; about: string; status: string; open?: () => void; leave?: () => void };
+type Wait = { id: string; city: string; category: string | null };
 
 const day = (date: string | null) => date ? formatISODay(date, 'en-US', { weekday: 'short', month: 'short', day: 'numeric' }) : 'Any day';
 const words = (value: string) => { const text = value.replace(/_/g, ' '); return text.charAt(0).toUpperCase() + text.slice(1); };
@@ -48,7 +51,9 @@ function MyBookings() {
   const insets = useSafeAreaInsets();
   const [bookings, setBookings] = useState<BuddyBooking[] | null>(null);
   const [requests, setRequests] = useState<BuddyRequest[]>([]);
-  const [requestsFailed, setRequestsFailed] = useState(false);
+  const [waits, setWaits] = useState<Wait[]>([]);
+  const [leaving, setLeaving] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [gate, setGate] = useState<GateRefusal | null>(null);
   const [stale, setStale] = useState(false);
@@ -57,7 +62,7 @@ function MyBookings() {
 
   const load = useCallback(async () => {
     const mine = ++run.current;
-    const [booked, asked] = await Promise.all([listMyBookings(), listMySentRequests()]);
+    const [booked, asked, waiting] = await Promise.all([listMyBookings(), listMySentRequests(), getMyWaitlist()]);
     if (mine !== run.current) return;
     setError(null); setGate(null); setStale(false);
     if (!booked.ok) {
@@ -69,12 +74,21 @@ function MyBookings() {
     }
     loaded.current = true;
     setBookings(booked.data?.bookings ?? []);
-    setRequestsFailed(!asked.ok);
+    setFailed([!asked.ok && 'open requests', !waiting.ok && 'waitlists'].filter(Boolean).join(' and ') || null);
+    if (waiting.ok) setWaits(waiting.data?.waitlist ?? []);
     if (asked.ok) setRequests((asked.data?.requests ?? []).filter((r) => r.status === 'open' && !(Date.parse(r.expiresAt) <= Date.now())));
   }, []);
   useFocusEffect(useCallback(() => { void load(); return () => { run.current += 1; }; }, [load]));
 
   const refresh = async () => { setRefreshing(true); try { await load(); } finally { setRefreshing(false); } };
+  const leave = async (wait: Wait) => {
+    if (leaving) return;
+    setLeaving(wait.id);
+    const left = await leaveWaitlist(wait.city);
+    setLeaving(null);
+    if (left.ok) setWaits((now) => now.filter((w) => w.id !== wait.id));
+    else notDone('leave this waitlist', left.error);
+  };
   const again = () => { setError(null); setGate(null); void load(); };
 
   let body: React.ReactNode;
@@ -85,7 +99,9 @@ function MyBookings() {
     const past = bookings.filter((b) => OVER.includes(b.status)).sort((a, b) => order(b).localeCompare(order(a)));
     const going = bookings.filter((b) => !OVER.includes(b.status)).sort((a, b) => order(a).localeCompare(order(b)));
     const sections = [
-      { title: 'Open requests', data: requests.map(requestRow) }, { title: 'Current', data: going.map(bookingRow) }, { title: 'Past', data: past.map(bookingRow) },
+      { title: 'Open requests', data: requests.map(requestRow) }, { title: 'Current', data: going.map(bookingRow) },
+      { title: 'Waitlists', data: waits.map((w): Row => ({ id: w.id, title: w.city, about: w.category ? words(w.category) : 'Any kind of Buddy', status: 'We tell you when a Buddy is there', leave: () => void leave(w) })) },
+      { title: 'Past', data: past.map(bookingRow) },
     ].filter((part) => part.data.length > 0);
     body = (
       <SectionList
@@ -94,13 +110,13 @@ function MyBookings() {
         stickySectionHeadersEnabled={false}
         contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: insets.bottom + space.xl, gap: space.sm }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}
-        ListHeaderComponent={requestsFailed ? (
+        ListHeaderComponent={failed ? (
           <View style={s.failed}>
-            <Text accessibilityRole="alert" style={s.about}>Your open requests could not be loaded.</Text>
+            <Text accessibilityRole="alert" style={s.about}>{`Your ${failed} could not be loaded.`}</Text>
             <TryAgain onPress={() => void load()} />
           </View>
         ) : null}
-        ListEmptyComponent={requestsFailed ? null : (
+        ListEmptyComponent={failed ? null : (
           <TravelEmptyState
             title="No bookings yet"
             sub="When you book a Buddy or ask for one, you find it here."
@@ -109,7 +125,18 @@ function MyBookings() {
           />
         )}
         renderSectionHeader={({ section }) => <Text accessibilityRole="header" style={s.section}>{section.title}</Text>}
-        renderItem={({ item }) => (
+        renderItem={({ item }) => item.leave ? (
+          <View style={s.row}>
+            <View style={{ flex: 1 }}>
+              <Text style={s.title}>{item.title}</Text>
+              <Text style={s.about}>{item.about}</Text>
+              <Text style={s.about}>{item.status}</Text>
+            </View>
+            <Pressable accessibilityRole="button" accessibilityLabel={`Leave the waitlist for ${item.title}`} disabled={leaving === item.id} onPress={item.leave} style={s.leave}>
+              <Text style={s.status}>{leaving === item.id ? 'Leaving…' : 'Leave'}</Text>
+            </Pressable>
+          </View>
+        ) : (
           <Pressable accessibilityRole="button" onPress={item.open} style={({ pressed }) => [s.row, pressed && { opacity: layout.pressedOpacity }]}>
             <View style={{ flex: 1 }}>
               <Text style={s.title}>{item.title}</Text>
@@ -135,6 +162,7 @@ const s = StyleSheet.create({
   page: { flex: 1, backgroundColor: color.paper },
   section: { ...t.heading, color: color.ink, marginTop: space.lg },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
+  leave: { minHeight: 44, justifyContent: 'center', paddingHorizontal: space.sm },
   title: { ...t.bodyStrong, color: color.ink },
   about: { ...t.small, color: color.mute },
   status: { ...t.small, color: color.deep, fontWeight: '700' },

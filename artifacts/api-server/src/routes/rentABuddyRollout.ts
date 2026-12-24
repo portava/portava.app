@@ -15,6 +15,7 @@
 import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
+import { notifyCityOpened } from "../services/notifications/buddyNotices.js";
 import { requireAdmin, isAdmin } from "../lib/requireAdmin.js"; import { ownBookingIds, withoutOwnOffAppCases, refusedOwnAccount, refusedOwnBetaAccess } from "../lib/adminOwnCases.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { loadTravelerIdentity } from "../lib/travelerVerification.js";
@@ -738,10 +739,11 @@ router.post("/admin/rent-buddy/rollout/cities/:id/advance-status", asyncHandler(
   }
 
   const now = new Date().toISOString();
-  await admin.sc
+  const { error: advanceError } = await admin.sc
     .from("rent_buddy_city_rollouts")
     .update({ status: next, status_changed_at: now, status_changed_by: admin.userId, updated_at: now })
     .eq("id", req.params.id);
+  if (advanceError) return sendError(res, "db_error", advanceError.message);
 
   await writeAuditLog(admin.sc, {
     adminId:       admin.userId,
@@ -751,6 +753,7 @@ router.post("/admin/rent-buddy/rollout/cities/:id/advance-status", asyncHandler(
     toStatus:      next,
     overrideReason: overrideReason ?? null,
   });
+  if (next === "public_mvp") void notifyCityOpened(admin.sc, (rollout as any).city);
 
   return res.json({ ok: true, fromStatus: current, toStatus: next });
 }));
@@ -798,7 +801,7 @@ router.post("/admin/rent-buddy/rollout/cities/:id/resume", asyncHandler(async (r
 
   const { data: rollout } = await admin.sc
     .from("rent_buddy_city_rollouts")
-    .select("status")
+    .select("status, city")
     .eq("id", req.params.id)
     .maybeSingle();
 
@@ -811,10 +814,11 @@ router.post("/admin/rent-buddy/rollout/cities/:id/resume", asyncHandler(async (r
 
   const target: CityRolloutStatus = resumeStatus ?? "public_mvp";
   const now = new Date().toISOString();
-  await admin.sc
+  const { error: resumeError } = await admin.sc
     .from("rent_buddy_city_rollouts")
     .update({ status: target, status_changed_at: now, status_changed_by: admin.userId, updated_at: now })
     .eq("id", req.params.id);
+  if (resumeError) return sendError(res, "db_error", resumeError.message);
 
   await writeAuditLog(admin.sc, {
     adminId:       admin.userId,
@@ -823,6 +827,7 @@ router.post("/admin/rent-buddy/rollout/cities/:id/resume", asyncHandler(async (r
     fromStatus:    current,
     toStatus:      target,
   });
+  if (target === "public_mvp") void notifyCityOpened(admin.sc, (rollout as any).city); // for those who joined while it was paused
 
   return res.json({ ok: true, fromStatus: current, toStatus: target });
 }));
@@ -1446,9 +1451,10 @@ router.post("/rent-buddy/waitlist", asyncHandler(async (req, res) => {
     return res.status(access.httpStatus).json({ error: access.code, message: access.message });
   }
 
-  await sc
+  const { error: joinError } = await sc
     .from("rent_buddy_waitlist")
-    .upsert({ user_id: auth.user.id, city, category: category ?? null }, { onConflict: "user_id,city" });
+    .upsert({ user_id: auth.user.id, city, category: category ?? null, status: "active", notified_at: null, expires_at: null }, { onConflict: "user_id,city" });
+  if (joinError) return sendError(res, "db_error", joinError.message);
 
   return res.status(201).json({ ok: true, city, inWaitlist: true });
 }));

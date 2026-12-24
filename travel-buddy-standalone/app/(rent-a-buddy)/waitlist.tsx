@@ -26,7 +26,8 @@ const CATEGORIES: { key: BuddyCategory; label: string }[] = [
   { key: 'other', label: 'Custom' },
 ];
 
-const BUDGETS = ['Under $20/hr', '$20–$40/hr', '$40–$70/hr', 'Flexible'];
+/** The most a person wants to pay an hour, in dollars; "Flexible" names none. */
+const BUDGETS: Record<string, number | undefined> = { 'Under $20/hr': 20, '$20–$40/hr': 40, '$40–$70/hr': 70, Flexible: undefined };
 
 export default function RentABuddyWaitlist() {
   const insets = useSafeAreaInsets();
@@ -54,7 +55,7 @@ export default function RentABuddyWaitlist() {
     const res = await joinWaitlist(city.trim(), selectedCategory ?? undefined, cityCoords ?? undefined, {
       desiredDate: desiredDate || undefined,
       desiredTime: desiredTime || undefined,
-      budgetUsd: budget ? Number.parseFloat(budget) : undefined,
+      budgetUsd: BUDGETS[budget],
       notes: notes.trim() || undefined,
     });
     setSubmitting(false);
@@ -98,7 +99,7 @@ export default function RentABuddyWaitlist() {
           )}
 
           <Text style={styles.notifyText}>
-            We'll send you a push notification as soon as a verified Buddy is available for your criteria.
+            We'll send you a push notification as soon as a verified Buddy is available for your criteria. You can leave the waitlist under My bookings.
           </Text>
 
           <Pressable
@@ -216,7 +217,7 @@ export default function RentABuddyWaitlist() {
         <View style={styles.field}>
           <Text style={styles.fieldLabel}>Budget (optional)</Text>
           <View style={styles.budgetRow}>
-            {BUDGETS.map(b => (
+            {Object.keys(BUDGETS).map(b => (
               <Pressable
                 key={b}
                 style={[styles.catChip, budget === b && styles.catChipActive]}
