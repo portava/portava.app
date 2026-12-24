@@ -8,6 +8,7 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, Pressable, ActivityIndicator, StyleSheet, Switch } from 'react-native';
+import { notDone as sayNotDone } from '../../lib/notDone.ts';
 import { HeartPulse, RefreshCw, Check, X, Settings2 } from 'lucide-react-native';
 import { dot } from '../../theme/tokens.ts';
 import {
@@ -73,7 +74,7 @@ export function TripHeartbeatCard({ tripId }: { tripId: string }) {
       setSettings((s) => (s ? { ...s, [key]: value } : s));
       const r = await putAutopilotSettings(tripId, { [key]: value });
       if (r.ok && r.settings) setSettings(r.settings);
-      else setSettings(prev ?? null);
+      else { setSettings(prev ?? null); sayNotDone('change this setting'); }
       setSavingKey(null);
     },
     [tripId, settings],

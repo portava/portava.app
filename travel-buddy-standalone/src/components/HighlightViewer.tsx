@@ -25,6 +25,7 @@ import {
   View, Text, Pressable, Modal, StyleSheet,
   Alert, Dimensions, ActivityIndicator, TextInput, Platform,
 } from 'react-native';
+import { notDone } from '../lib/notDone.ts';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Video, ResizeMode, type AVPlaybackStatus } from 'expo-av';
 import { getMediaFilter, buildCssFilter } from '../lib/media/filters.ts';
@@ -440,6 +441,7 @@ export function HighlightViewer({
       }));
     } else {
       setLikeMap((m) => ({ ...m, [current.id]: prev }));
+      notDone(prev.liked ? 'take back your like' : 'like this highlight', r.message);
     }
   }, [current, likeMap]);
 

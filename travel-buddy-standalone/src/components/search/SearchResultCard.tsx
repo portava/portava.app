@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import {
   View, Text, Pressable, ActivityIndicator, StyleSheet, Image, Alert,
 } from 'react-native';
+import { notDone } from '../../lib/notDone.ts';
 import { router } from 'expo-router';
 import {
   UserPlus, UserCheck, MapPin, Bookmark, BookmarkCheck,
@@ -253,7 +254,7 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
       if (res.ok) {
         setIsRequestSent(true);
         onActionStateChange?.(result.id, { isRequestSent: true });
-      }
+      } else notDone('send this request', res.message);
       setFollowToggling(false);
       return;
     }
@@ -263,6 +264,7 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
     const res = was ? await unfollowUser(result.id) : await followUser(result.id);
     if (!res.ok) {
       setIsFollowing(was);
+      notDone(was ? 'unfollow' : 'follow', res.message);
     } else {
       onActionStateChange?.(result.id, { isFollowing: !was });
     }

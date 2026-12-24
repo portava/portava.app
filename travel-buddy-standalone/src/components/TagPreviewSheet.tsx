@@ -13,6 +13,7 @@ import React, { useEffect, useState } from 'react';
 import {
   Modal, View, Text, Pressable, StyleSheet, ActivityIndicator, Image, Alert,
 } from 'react-native';
+import { notDone } from '../lib/notDone.ts';
 import { Avatar } from './ui/Avatar.tsx';
 import {
   X, Hash, User, Plane, Users, Calendar, MapPin, Flag,
@@ -253,6 +254,7 @@ export function TagPreviewSheet({ visible, type, id, label, onClose, onNavigate 
     setFollowBusy(true);
     const res = following ? await unfollowHashtag(id) : await followHashtag(id);
     if (res.ok) setFollowing((v) => !v);
+    else notDone(following ? 'unfollow this tag' : 'follow this tag', res.error);
     setFollowBusy(false);
   }
 

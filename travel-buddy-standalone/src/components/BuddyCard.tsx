@@ -1,5 +1,6 @@
 import React, { useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { notDone } from '../lib/notDone.ts';
 import { router } from 'expo-router';
 import { Star, CheckCircle, Globe, Zap, Clock, Bookmark, BookmarkCheck, MapPin } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow, layout } from '../theme/tokens.ts';
@@ -67,7 +68,7 @@ export function BuddyCard({
     const next = !saved;
     setSaved(next);
     const res = next ? await saveBuddy(buddy.id) : await unsaveBuddy(buddy.id);
-    if (!res.ok) setSaved(!next);
+    if (!res.ok) { setSaved(!next); notDone(next ? 'save this buddy' : 'remove this buddy', res.error); }
     setSavingInProgress(false);
   };
 

@@ -10,6 +10,7 @@
  */
 import React, { useState, useCallback, useEffect } from 'react';
 import { View, Text, StyleSheet, Alert } from 'react-native';
+import { notDone } from '../lib/notDone.ts';
 import { MessageCircle, Smile, Bookmark } from 'lucide-react-native';
 import { ActionShareIcon, ACTION_STAMP_NOMINAL } from './ui/ActionRowIcon.tsx';
 import { color } from '../theme/tokens.ts';
@@ -160,6 +161,7 @@ export function PostEngagementBar({
       } else {
         setReactions(prevReactions);
         setMyReaction(prevMyReaction);
+        notDone('save your reaction');
       }
     },
     [postId, reactions, myReaction],
@@ -187,6 +189,7 @@ export function PostEngagementBar({
     } else {
       setReactions(prevReactions);
       setMyReaction(prevMyReaction);
+      notDone('take back your reaction');
     }
   }, [postId, reactions, myReaction]);
 

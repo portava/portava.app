@@ -20,6 +20,7 @@ import {
   StyleSheet,
   Linking,
 } from 'react-native';
+import { notDone } from '../../lib/notDone.ts';
 import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
 import { ShieldCheck, ChevronRight, Globe, Clock } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow } from '../../theme/tokens.ts';
@@ -280,8 +281,9 @@ export function TripEntrySection({ tripId, onLoad }: TripEntrySectionProps) {
   const handlePassportSelect = useCallback(async (passport: TravelerPassport) => {
     setPickerOpen(false);
     setSettingPassport(true);
-    await setTripPassport(tripId, passport.id);
+    const ok = await setTripPassport(tripId, passport.id);
     setSettingPassport(false);
+    if (!ok) notDone('choose this passport');
     load();
   }, [tripId, load]);
 
