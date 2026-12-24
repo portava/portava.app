@@ -83,6 +83,6 @@ database, exactly as `tripKernelLive.test.ts` skips without credentials.
 - Two servers copied from one data directory have the same identifier. Give each its own `PRESSED_SNAPSHOT_ROOT`.
 - `postconditionAmendments` alone takes minutes, and each of its statements has a limit of 60 seconds. Do not run
   other work beside it.
-- `eventFailedReads.test.ts` builds PostgreSQL inside Node, and its fixtures are valid for a few minutes only. On a busy
+- `eventFailedReads.test.ts` builds PostgreSQL inside Node, and its fixtures are valid for a few minutes only. On a slow or busy
   computer its first shadow-database case therefore fails. `TRIPS_RACE_DATABASE_URL` runs it on a real server
   (`run-race-tests.sh`), about twice as fast.
