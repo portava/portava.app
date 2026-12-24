@@ -17,6 +17,7 @@ import { choiceSlug, CLOSED_CHOICES, DEFAULT_CHOICES, readCompassChoices, type B
 import { listedCanonicalCategory } from "./placeCategories.js";
 import { travelerIdentityFromProfile } from "./travelerVerification.js";
 import { getDisplayTrustScores } from "../services/trust/TrustScoreService.js";
+import { extractHashtagSlugs } from "../services/tagging/TaggingService.js";
 import { logger } from "./logger.js";
 
 export interface Recommended {
@@ -41,13 +42,17 @@ export interface Recommended {
 const LOW_TRUST_SCORE = 35;
 const PEOPLE_PER_READ = 200;
 
-const ALCOHOL = new Set(["bar", "pub", "nightclub", "nightlife", "brewery", "winery", "wine", "beer", "cocktail", "distillery", "biergarten", "taproom", "liquor"]);
+const ALCOHOL = new Set(["bar", "pub", "nightclub", "nightlife", "brewery", "winery", "wine", "beer", "cocktail", "distillery", "biergarten", "taproom", "liquor", "alcohol"]);
 const CLUBS = new Set(["nightclub", "nightlife", "disco", "discotheque", "rave", "clubbing"]);
 const ADULT = new Set(["casino", "stripclub", "brothel", "swingerclub"]);
 /** A bar where the word does not mean alcohol. */
-const DRY_BAR = new Set(["snack", "juice", "salad", "coffee", "milk", "sushi", "dessert", "tea"]);
+const DRY_BAR = new Set(["snack", "juice", "salad", "coffee", "milk", "sushi", "dessert", "tea", "espresso", "smoothie", "nail", "brow", "lash"]);
+/** The words for "without alcohol", in a category as in a title. */
+const WITHOUT_ALCOHOL = /\b(?:alcohol|beer|wine)[ _-]?free\b|\bnon[ _-]?alcoholic\b|\bsober\b/i;
+/** Words that name a tab alone and mean something else in a longer label: a flea market, an airport lounge, a car park, a book club. */
+const VAGUE_IN_LABEL = new Set(["market", "lounge", "park", "club"]);
 const IN_TITLE = {
-  alcohol: /\b(?:pub|bar)[ -](?:crawl|hop|hopping)\b|\b(?:brewery|winery|beer|wine|cocktails?|whisk(?:e)?y|happy hour|night ?club)\b/i,
+  alcohol: /\b(?:pub|bar)[ -](?:crawl|hop|hopping)\b|\b(?:brewery|winery|beer(?! sheva)|wine|cocktails?|whisk(?:e)?y|happy hour|night ?club)\b/i,
   clubs: /\b(?:night ?club|clubbing|rave)\b/i,
 };
 const BUDGET_WORDS: Record<BudgetStyle, ReadonlySet<string>> = {
@@ -66,9 +71,14 @@ export function budgetStyleOf(range: unknown): BudgetStyle | null {
   return range === "$" ? "budget" : range === "$$" ? "mid_range" : range === "$$$" || range === "$$$$" ? "luxury" : null;
 }
 
-/** The hashtags written in a text, in the spelling of the choices. */
+/** The hashtags as they are written in a text, in the spelling of the choices. */
+export function writtenHashtags(text: unknown): string[] {
+  return typeof text === "string" ? [...new Set([...text.matchAll(/#([\p{L}\p{M}\p{N}_]+)/gu)].map((tag) => choiceSlug(tag[1])))] : [];
+}
+
+/** The same and what the server stores of them: it cuts "#food_tour" to "food", and a card offers that one. */
 export function hashtagsIn(text: unknown): string[] {
-  return typeof text === "string" ? [...new Set([...text.matchAll(/#([\p{L}\p{N}_]+)/gu)].map((tag) => choiceSlug(tag[1])))] : [];
+  return typeof text === "string" ? [...new Set([...writtenHashtags(text), ...extractHashtagSlugs(text)])] : [];
 }
 
 interface Words { slugs: Set<string>; words: Set<string>; categories: Set<string> }
@@ -76,14 +86,18 @@ interface Words { slugs: Set<string>; words: Set<string>; categories: Set<string
 function wordsOf(label: string): Words {
   const slug = choiceSlug(label);
   const parts = slug.split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(singular);
-  const words = new Set([singular(slug), ...parts]);
+  const name = singular(slug), words = new Set([name, ...parts]);
   if (parts.some((part) => DRY_BAR.has(part))) words.delete("bar");
-  if (slug === "strip_club") words.add("stripclub");
-  if (slug === "night_club") words.add("nightclub");
+  if (name === "strip_club") words.add("stripclub");
+  if (name === "night_club") words.add("nightclub");
+  // "Food & Drinks" is a meal; "Drinks" alone is not.
+  if (name === "drink") words.add("alcohol");
+  if (WITHOUT_ALCOHOL.test(slug.replaceAll("_", " "))) for (const word of ALCOHOL) words.delete(word);
   const categories = new Set(words);
   // The tab it is listed under ("bar" is nightlife). "Places" and "events" say too little: a museum is an event there.
-  const whole = listedCanonicalCategory(slug);
-  for (const tab of whole ? [whole] : [...words].filter((word) => word !== "club").map(listedCanonicalCategory)) {
+  // Of a longer label only the words that are clear by themselves count, and no market is food.
+  const whole = name === "market" ? null : listedCanonicalCategory(slug) ?? listedCanonicalCategory(name);
+  for (const tab of whole ? [whole] : [...words].filter((word) => !VAGUE_IN_LABEL.has(word)).map(listedCanonicalCategory)) {
     if (tab && tab !== "places" && tab !== "events" && tab !== "other") categories.add(singular(tab));
   }
   return { slugs: new Set([slug]), words, categories };
@@ -111,7 +125,7 @@ function refusedByContent(item: Recommended, choices: CompassChoices): boolean {
   if ((strict || choices.publicMeetupsOnly) && (kind === "event" || kind === "trip" || kind === "meetup") &&
     item.visibility !== undefined && item.visibility !== "public") return true;
   if (kind !== "post" && kind !== "user" && kind !== "buddy" && typeof item.title === "string") {
-    if ((strict || choices.avoid.includes("alcohol")) && IN_TITLE.alcohol.test(item.title)) return true;
+    if ((strict || choices.avoid.includes("alcohol")) && IN_TITLE.alcohol.test(item.title) && !WITHOUT_ALCOHOL.test(item.title)) return true;
     if ((strict || choices.avoid.includes("clubs")) && IN_TITLE.clubs.test(item.title)) return true;
   }
   const labels = [...(item.labels ?? []), hashtagsIn(item.text)].flat(2).filter((one): one is string => typeof one === "string" && one.trim() !== "").map(wordsOf);
@@ -212,6 +226,38 @@ export async function keepRecommendations<T>(
     const id = authorOf(one);
     return !refused || !id || id === viewerId || one.item.theirs || !refused(id);
   }).map(({ row }) => row);
+}
+
+/** For a reader that is handed the choices: whose they are, and the client that may read the authors. */
+export interface AskedFor { db: SupabaseClient; viewerId: string; choices: CompassChoices }
+export const keepFor = async <T>(asked: AskedFor | undefined, rows: T[], describe: (row: T) => Recommended): Promise<T[]> =>
+  asked ? keepRecommendations(asked.db, asked.viewerId, rows, describe, { choices: asked.choices }) : rows;
+
+/** A row of `rent_buddy_profiles`, read with user_id and categories. */
+export const recommendedBuddy = (row: Record<string, any>): Recommended => ({ kind: "buddy", authorId: row.user_id, labels: [row.categories] });
+
+/**
+ * Reads on, window after window, until `enough` rows are left after the choices,
+ * the list ends, or `most` rows were looked at: an app takes a short page as the
+ * end of the list. The order of the read must be total. Null from `keep`: it answered itself.
+ */
+export async function readUntilEnough<T extends { id: unknown }>(
+  read: (from: number, to: number) => PromiseLike<{ data: unknown; error: any }>, keep: (rows: T[]) => Promise<T[] | null>,
+  { enough, window, most = 1_000 }: { enough: number; window: number; most?: number },
+): Promise<{ data: T[] | null; error: any }> {
+  const kept: T[] = [], seen = new Set<unknown>();
+  for (let from = 0; from < most && kept.length < enough; from += window) {
+    const { data, error } = await read(from, from + window - 1);
+    if (error) return { data: null, error };
+    const rows = (Array.isArray(data) ? data : []) as T[];
+    // Something new above moves every row down by one: it would come twice.
+    const left = await keep(rows.filter((row) => !seen.has(row.id)));
+    if (!left) return { data: null, error: null };
+    for (const row of rows) seen.add(row.id);
+    kept.push(...left);
+    if (rows.length < window) break;
+  }
+  return { data: kept, error: null };
 }
 
 const LANGUAGE_LIFT = 5;

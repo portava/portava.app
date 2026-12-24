@@ -640,7 +640,7 @@ router.get("/hidden-gems/layover-safe", async (req, res) => {
   const city = req.query.city as string | undefined;
   try {
     // A certified window with no usable minutes admits nothing — never "no filter", and never a 400 about the client.
-    const reader = await listReader(res, sc, callerId); if (!reader) return; const { blocked, viewer } = reader; const gems = availableMinutes < 1 ? [] : await listGems(sc, { viewer, blockedIds: blocked, city, layoverSafe: true, minLayoverMinutes: availableMinutes });
+    const reader = await listReader(res, sc, callerId); if (!reader) return; const { blocked, viewer } = reader; const gems = await keepRecommendations(sc, callerId, availableMinutes < 1 ? [] : await listGems(sc, { viewer, blockedIds: blocked, city, layoverSafe: true, minLayoverMinutes: availableMinutes }), recommendedGem);
     const safe = await applyGemPrivacyBatch(gems, sc, viewer);
     const gated = await gemsUnderLayoverMode(sc, callerId, window, safe, "GET /hidden-gems/layover-safe"); if (!gated.ok) { sendError(res, "degraded_unavailable", gated.message); return; }
     res.json({ gems: gated.gems, total: gated.gems.length, availableMinutes, ...certifiedWindowKeys(window, gated.summary) });
@@ -684,7 +684,7 @@ router.get("/hidden-gems/trip-city/:tripId", async (req, res) => {
   }
 
   try {
-    const reader = await listReader(res, sc, user.id); if (!reader) return; const { blocked, viewer } = reader; const gems = await listGems(sc, { viewer, blockedIds: blocked, city, limit: 30 });
+    const reader = await listReader(res, sc, user.id); if (!reader) return; const { blocked, viewer } = reader; const gems = await keepRecommendations(sc, user.id, await listGems(sc, { viewer, blockedIds: blocked, city, limit: 30 }), recommendedGem);
     const safe = await applyGemPrivacyBatch(gems, sc, viewer, tripId);
     const gemIds = (safe as any[]).map((g: any) => g.id as string);
     const agg = await batchFetchGemAggregates(sc, gemIds);

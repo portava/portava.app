@@ -131,7 +131,7 @@ function postToItem(post: any): CompassItem {
     qualityScore:    5,
     // Place-affinity boost: carry the canonical place so scoreItem can apply
     // the ×1.15 multiplier when the viewer has recently visited this place.
-    placeId:         (post.canonical_place_id as string | null) ?? null, originalLanguage: post.original_language ?? null, feedback: { category: post.category ?? null, hashtags: hashtagsIn(content) },
+    placeId:         (post.canonical_place_id as string | null) ?? null, originalLanguage: post.original_language ?? null, feedback: { category: post.category ?? null, hashtags: writtenHashtags(content) },
     data:            { title }, ...postPlaceMark(post), // census-media §43: an internal, never-serialised mark on a post whose place mapPublicPost withholds; placeId above stays for live constraints and the affinity boost, and CompassFeedBuilder strips it for a non-owner at the page
   };
 }
@@ -467,7 +467,7 @@ export async function hydrateCompassItems(
 import { postPlaceMark, postPlaceWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { onlySuggestable, withoutLift, type About } from "../lib/chosenVisibility.js";
 // `feedback` on every item: what POST /compass/feedback expects back as `category` and `hashtag`.
 import { choiceSlug } from "../lib/compassChoices.js";
-import { budgetStyleOf, hashtagsIn } from "../lib/recommendationChoices.js";
+import { budgetStyleOf, writtenHashtags } from "../lib/recommendationChoices.js";
 
 /**
  * An audience revision cannot tell us that an author just withdrew a post.

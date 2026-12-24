@@ -53,7 +53,7 @@ import { readLiveClaimEnvelopes, type LiveClaimEnvelope } from "../../lib/liveCl
 import { deriveGemProjection } from "../hiddenGems/HiddenGemContributionService.js"; import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js"; // one line: this file is cited by line
 import { isFlagEnabled } from "../../lib/featureFlags.js";
 import { isRentBuddyMasterEnabled } from "./wallRabGate.js";
-import { logger } from "../../lib/logger.js"; import { onlySuggestable } from "../../lib/chosenVisibility.js";
+import { logger } from "../../lib/logger.js"; import { onlySuggestable } from "../../lib/chosenVisibility.js"; import { keepFor, recommendedBuddy, recommendedGem, type AskedFor } from "../../lib/recommendationChoices.js";
 
 // ── Policy (spec §9 thresholds) ──────────────────────────────────────────────
 
@@ -231,7 +231,7 @@ export function selectContextThread(
 // ── Viewer context ────────────────────────────────────────────────────────────
 
 export interface ContextThreadViewerContext {
-  viewerId: string;
+  viewerId: string; /** The viewer's Compass choices: a thread about a gem or a Buddy is a suggestion. */ asked?: AskedFor;
   followedCreatorIds?: Set<string>;
   viewerTripIds?: Set<string>;
   currentCity?: string | null;
@@ -602,7 +602,7 @@ async function readHiddenGemCandidate(
       // this branch has never produced a candidate in production. The columns
       // below are each verified present in the live schema.
       .select(
-        "id, sensitivity_level, visibility, verification_level, status, crowd_level, " +
+        "id, name, category, vibe_tags, price_range, submitted_by, moderation_status, sensitivity_level, visibility, verification_level, status, crowd_level, " +
           "save_count, visit_count, updated_at, canonical_place_id, " +
           "latitude, longitude, approx_latitude, approx_longitude, image_url",
       )
@@ -610,7 +610,7 @@ async function readHiddenGemCandidate(
       .eq("status", "active").eq("visibility", "public").eq("sensitivity_level", "public")
       .limit(1)
       .maybeSingle();
-    if (error || !data) return null;
+    if (error || !data || (await keepFor(viewer.asked, [data as any], recommendedGem)).length === 0) return null;
     const row = data as any;
 
     // Confirmations are an AGGREGATE, not a column: deriveGemProjection folds
@@ -708,7 +708,7 @@ async function readBuddyCandidate(
       .eq("available_now", true)
       .eq("city", place.city)
       .limit(10);
-    const buddies = error || !Array.isArray(data) ? [] : await onlySuggestable(sc, "", data as any[], (one) => ({ type: "buddy", personId: one.user_id })); if (buddies.length === 0) return null;
+    const buddies = error || !Array.isArray(data) ? [] : await onlySuggestable(sc, "", await keepFor(viewer.asked, data as any[], recommendedBuddy), (one) => ({ type: "buddy", personId: one.user_id })); if (buddies.length === 0) return null;
     let nightlife = false;
     for (const row of buddies) {
       const cats: string[] = Array.isArray(row.categories) ? row.categories : [];

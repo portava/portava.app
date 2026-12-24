@@ -285,3 +285,26 @@ describe("what a person hid, muted or avoids", () => {
     assert.equal(await outcome("luxury", {}, "booking_update"), "sent", "a budget style is not a category");
   });
 });
+
+describe("a round of everybody", () => {
+  it("takes clearly less than half a day, however many phones there are, and asks nobody twice in it", async () => {
+    db.tables.compass_user_preferences = [];
+    for (const phones of [20, 900, 9_000]) {
+      const asked = new Map<string, number>(), from = db.from;
+      db.tables.notification_devices = Array.from({ length: phones }, (_, n) => ({ user_id: id(100_000 + n), push_token: `t${n}` }));
+      let most = 0;
+      db.from = (table: string) => {
+        const b = from(table);
+        // The first thing that is read of a person is where they are asked.
+        if (table !== "notification_devices") { const eq = b.eq; b.eq = (key: string, value: string) => { if (key === "user_id" && !seen.has(value)) { seen.add(value); asked.set(value, (asked.get(value) ?? 0) + 1); } return eq(key, value); }; }
+        return b;
+      };
+      let seen = new Set<string>();
+      // Half an hour between passes: 24 are twelve hours; 18 are nine.
+      for (let pass = 0; pass < 18; pass++) { seen = new Set(); await sweep(); most = Math.max(most, seen.size); }
+      db.from = from;
+      assert.equal(asked.size, phones, `${phones} phones`);
+      assert.ok(most <= Math.max(300, Math.ceil(phones / 16) + 300), `${phones} phones: ${most} in one pass`);
+    }
+  });
+});
