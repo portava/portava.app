@@ -38,6 +38,11 @@ export interface MapLive {
   heldFor: () => number;
   /** Whether "centre on me" already went to this place itself. */
   isReached: (lat: number, lng: number) => boolean;
+  /**
+   * Whether the screen may go to the nearest pin by itself: once for each pin, and not while the map keeps
+   * to the person. The screen asks again whenever its list is made anew, also after a drag.
+   */
+  mayGoToPin: (id: string) => boolean;
 }
 
 const NOTHING: LiveState = { fix: null, following: false, bearing: 0 };
@@ -46,6 +51,7 @@ export function createMapLive(): MapLive {
   let state = NOTHING;
   let heldUntil = 0;
   let reached: LiveFix | null = null;
+  let lastPin: string | null = null;
   const listeners = new Set<() => void>();
   const set = (next: Partial<LiveState>) => {
     state = { ...state, ...next };
@@ -62,6 +68,11 @@ export function createMapLive(): MapLive {
     hold,
     heldFor: () => Math.max(0, heldUntil - Date.now()),
     isReached: (lat, lng) => reached !== null && reached.lat === lat && reached.lng === lng,
+    mayGoToPin: (id) => {
+      const isNew = id !== lastPin;
+      lastPin = id;
+      return isNew && !state.following;
+    },
   };
 }
 

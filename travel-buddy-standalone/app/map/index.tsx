@@ -895,7 +895,7 @@ function FullScreenMapScreenInner() {
     setCameraCenter,
     setCameraZoom,
     machine,
-    dispatchMapEvent,
+    dispatchMapEvent, live,
     setMapCapabilities,
     intent,
     setIntent,
@@ -1853,10 +1853,10 @@ function FullScreenMapScreenInner() {
     () => mapObjectsToEntities(temporal.objects) as MapEntity[],
     [temporal.objects],
   );
-  const allEntities = atTemporalOffset
+  const nowEntities = useMemo(() => [...defaultEntities, ...placeEntities], [defaultEntities, placeEntities]); const allEntities = atTemporalOffset // one list until a pin changes: the effect on `entities` below moves the camera
     ? temporalEntities
     : compassOverrideEntities ?? (
-      mode === 'passport' ? passportEntities : [...defaultEntities, ...placeEntities]
+      mode === 'passport' ? passportEntities : nowEntities
     );
 
   // One list drives the markers AND the carousel, so a card can never advertise
@@ -1967,7 +1967,7 @@ function FullScreenMapScreenInner() {
     carouselRef.current?.scrollToIndex(bestIndex);
     // Pan the camera to the selected entity.
     const entity = entities[bestIndex];
-    if (entity) {
+    if (entity && cameraRef.current && live?.mayGoToPin(entity.id) !== false) { // not back to it after a drag, and not away from "centre on me"
       if (cameraRef.current && typeof cameraRef.current.easeTo === 'function') {
         cameraRef.current.easeTo({
           center: [entity.lng, entity.lat],
