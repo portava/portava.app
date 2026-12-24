@@ -24,7 +24,7 @@ import type { TripPlanCategory, TripPlanLockType } from '../types/models.ts';
 import { useSession } from '../context/SessionContext.tsx';
 import { useRankOutcome, type RankSurface } from '../hooks/useRankOutcome.ts';
 import { DatePickerField } from './DateTimePickerField'; import { DAY_NEEDED, whenOf } from '../lib/planTime.ts'; import { showMeetupDayTime } from '../lib/meetupTime.ts';
-import { LockTypeSelector } from './itinerary/LockTypeSelector.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
+import { LockTypeSelector } from './itinerary/LockTypeSelector.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts'; import { TryAgain } from './ui/TryAgain.tsx';
 
 // ── Source descriptor ─────────────────────────────────────────────────────────
 
@@ -118,6 +118,7 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
   // "No trips with edit access yet" is a PERMISSION claim. A read that failed
   // has not established it, and this state is what keeps the two apart.
   const [tripsLoadError, setTripsLoadError] = useState<string | null>(null);
+  const [tripsAttempt, setTripsAttempt] = useState(0);
   const [selectedTrip, setSelectedTrip] = useState<EditableTripRow | null>(null);
 
   const [dayDate, setDayDate]   = useState<Date | null>(null);
@@ -178,7 +179,7 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
       })
       .finally(() => { if (!stale) setLoadingTrips(false); });
     return () => { stale = true; };
-  }, [sheetOpen, isAuthed, userId]);
+  }, [sheetOpen, isAuthed, userId, tripsAttempt]);
 
   const open: OpenFn = useCallback((src) => {
     attempt.current++; setSubmitting(false);
@@ -356,6 +357,7 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
             ) : tripsLoadError ? (
               <View style={s.emptyWrap}>
                 <Text style={s.emptyText}>{tripsLoadError}</Text>
+                <TryAgain onPress={() => setTripsAttempt((n) => n + 1)} />
               </View>
             ) : trips.length === 0 ? (
               <View style={s.emptyWrap}>

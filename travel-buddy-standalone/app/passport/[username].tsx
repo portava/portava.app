@@ -55,7 +55,7 @@ import { PassportDivider } from '../../src/components/passport/PassportDivider';
 import { CircleSection } from '../../src/components/profile/CircleSection';
 import { UuidHandleRedirect, isUuidParam } from '../../src/components/profile/UuidHandleRedirect';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
-import { usePlainBottomInset } from '../../src/hooks/useBottomInset'; import { errorCopy } from '../../src/lib/errorCopy.ts';
+import { usePlainBottomInset } from '../../src/hooks/useBottomInset'; import { errorCopy } from '../../src/lib/errorCopy.ts'; import { TryAgain } from '../../src/components/ui/TryAgain.tsx';
 
 // Tab order is resolved from the owner's saved preference at render time.
 
@@ -99,7 +99,7 @@ function PassportDocumentScreenInner() {
 
   const {
     profile, postcards, loading, error, isPrivate, isFriend, friendRequestPending,
-    previewProfile, privateProfileId, notFound, isBlocked, postcardSentinel,
+    previewProfile, privateProfileId, notFound, isBlocked, postcardSentinel, reload,
   } = usePublicPassport(username);
   const { isAuthed, userId: viewerUserId } = useSession();
   const { isEnabled: isFlagEnabled } = useFeatureFlags();
@@ -379,12 +379,13 @@ function PassportDocumentScreenInner() {
           <Pressable onPress={returnFromPassport} accessibilityRole="button" accessibilityLabel="Back" style={vs.backBtn} hitSlop={8}>
             <ArrowLeft size={22} color={PP.ink} />
           </Pressable>
-          <Text style={vs.headerTitle}>Error</Text>
+          <Text style={vs.headerTitle}>Passport</Text>
           <View style={{ width: 38 }} />
         </View>
         <View style={vs.stateCenter}>
           <Text style={vs.stateTitle}>Couldn't load Passport</Text>
-          <Text style={vs.stateSub}>{error ?? 'Unknown error'}</Text>
+          <Text style={vs.stateSub}>Check your connection.</Text>
+          <TryAgain onPress={reload} />
         </View>
       </View>
     );

@@ -18,7 +18,7 @@ import React, { useCallback, useState } from 'react';
 import { View, Text, ScrollView, StyleSheet, ActivityIndicator } from 'react-native';
 import { useLocalSearchParams, router, useFocusEffect } from 'expo-router';
 import { MapPin } from 'lucide-react-native';
-import { AppHeader } from '../../src/components/ui/AppHeader';
+import { AppHeader } from '../../src/components/ui/AppHeader'; import { TryAgain } from '../../src/components/ui/TryAgain.tsx';
 import { CachedImage } from '../../src/components/CachedImage';
 import { AvatarImage } from '../../src/components/ui/DisplayMediaImage.tsx';
 import { MediaStampOverlay } from '../../src/components/StampOverlayBadge';
@@ -86,6 +86,7 @@ export default function PostcardViewer() {
   const [post, setPost] = useState<PostRow | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useFocusEffect(
     useCallback(() => {
@@ -119,7 +120,7 @@ export default function PostcardViewer() {
       return () => {
         cancelled = true;
       };
-    }, [id]),
+    }, [id, attempt]),
   );
 
   const readyMedia = (post?.media ?? []).filter((m) => m.processing_status !== 'failed');
@@ -139,6 +140,7 @@ export default function PostcardViewer() {
           <Text style={s.errorText} testID="postcard-error">
             {error ?? 'Could not load this postcard.'}
           </Text>
+          {error === 'Postcard not found.' ? null : <TryAgain onPress={() => setAttempt((n) => n + 1)} />}
         </View>
       ) : (
         <ScrollView keyboardShouldPersistTaps="handled"

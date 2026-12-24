@@ -21,7 +21,7 @@ import { getStampOverlayOptions } from '../services/postcards.ts';
 import type { StampOverlayOption } from '../lib/stampOverlay.ts';
 import { ProceduralStamp } from './StampOverlayBadge.tsx';
 import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
-import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx'; import { errorCopy } from '../lib/errorCopy.ts';
+import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx'; import { errorCopy } from '../lib/errorCopy.ts'; import { TryAgain } from './ui/TryAgain.tsx';
 
 interface Props {
   visible: boolean;
@@ -36,6 +36,7 @@ export function StampPickerSheet({ visible, onClose, onSelect, city, country }: 
   const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [suggested, setSuggested] = useState<StampOverlayOption[]>([]);
   const [earned, setEarned] = useState<StampOverlayOption[]>([]);
   const [query, setQuery] = useState('');
@@ -58,7 +59,7 @@ export function StampPickerSheet({ visible, onClose, onSelect, city, country }: 
       setEarned(Array.isArray(res.data.earned) ? res.data.earned : []);
     })();
     return () => { cancelled = true; };
-  }, [visible, city, country]);
+  }, [visible, city, country, attempt]);
 
   const q = query.trim().toLowerCase();
   const matches = (o: StampOverlayOption) =>
@@ -105,6 +106,7 @@ export function StampPickerSheet({ visible, onClose, onSelect, city, country }: 
           {loadError && !loading && (
             <View style={sp.stateWrap}>
               <Text style={sp.stateText}>{loadError}</Text>
+              <TryAgain onPress={() => setAttempt((n) => n + 1)} />
             </View>
           )}
 

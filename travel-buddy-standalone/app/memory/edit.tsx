@@ -26,7 +26,7 @@ import { MemoryNarrativeDraft } from '../../src/features/memories/MemoryNarrativ
 import { WritingAssistControl } from '../../src/platform/input-assistance/compass/WritingAssistControl.tsx';
 import { AI_WRITING_FIELD_IDS } from '../../src/platform/input-assistance/compass/compassFields.ts';
 import { GlobalPlacePicker } from '../../src/components/selectors/GlobalPlacePicker';
-import { placeToLocationFields } from '../../src/lib/location/locationPayload'; import { errorCopy } from '../../src/lib/errorCopy.ts';
+import { placeToLocationFields } from '../../src/lib/location/locationPayload'; import { errorCopy } from '../../src/lib/errorCopy.ts'; import { TryAgain } from '../../src/components/ui/TryAgain.tsx';
 import type { Place } from '../../src/lib/location/placeTypes'; import { MemoryTypePicker } from '../../src/features/memories/canonical/MemoryTypePicker.tsx'; import { isMemoryType, memoryPlaceLine, occurrenceNameOfPick, type MemoryType } from '../../src/features/memories/canonical/memoryCanonical.ts'; // H40/H71; on this line so no cited line moves
 
 // ── Visibility options ────────────────────────────────────────────────────────
@@ -168,6 +168,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState('');
+  const [attempt, setAttempt] = useState(0);
   const [saveError, setSaveError] = useState('');
 
   const [title, setTitle] = useState('');
@@ -232,7 +233,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
       originalHadLocation.current = initialPlace !== null;
     })();
     return () => { controller.abort(); subscription.unsubscribe(); };
-  }, [id, ownerId, isTargetCurrent]);
+  }, [id, ownerId, isTargetCurrent, attempt]);
 
   // ── Save ────────────────────────────────────────────────────────────────────
 
@@ -318,6 +319,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
     return (
       <View style={[s.centered, { paddingTop: insets.top }]}>
         <Text style={s.errorText}>{loadError}</Text>
+        <TryAgain onPress={() => setAttempt((n) => n + 1)} />
         <Pressable onPress={() => router.back()} style={s.backLink}>
           <Text style={s.backLinkText}>Go back</Text>
         </Pressable>

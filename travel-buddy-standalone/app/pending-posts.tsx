@@ -36,7 +36,7 @@ import {
   type PendingPostRow,
 } from '../src/services/posts';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { errorCopy } from '../src/lib/errorCopy';
+import { NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { errorCopy } from '../src/lib/errorCopy'; import { TryAgain } from '../src/components/ui/TryAgain';
 
 function statusLabel(post: PendingPostRow): string {
   switch (post.postStatus) {
@@ -129,7 +129,7 @@ export default function PendingPostsScreen() {
       setPosts(result.data);
       setError(null);
     } else {
-      setError(errorCopy(result.message, 'Could not load pending posts'));
+      setError(errorCopy(result.message, 'Your pending posts could not be loaded.'));
     }
     setLoading(false);
     setRefreshing(false);
@@ -231,6 +231,7 @@ export default function PendingPostsScreen() {
       {error ? (
         <View style={s.center}>
           <Text style={s.errorText}>{error}</Text>
+          <TryAgain onPress={() => { setLoading(true); load(); }} />
         </View>
       ) : posts.length === 0 ? (
         <View style={s.center}>
@@ -277,7 +278,7 @@ const s = StyleSheet.create({
   back: { padding: 4 },
   title: { ...t.heading, color: color.ink },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: space.xl },
-  errorText: { ...t.body, color: color.signal },
+  errorText: { ...t.body, color: color.signal, textAlign: 'center' },
   emptyTitle: { ...t.bodyStrong, color: color.ink, fontSize: 15 },
   emptySub: { ...t.small, color: color.mute, textAlign: 'center' },
   list: { padding: space.md, gap: space.md },

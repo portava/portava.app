@@ -10,6 +10,7 @@ import {
 import { router } from 'expo-router';
 import { MapPin, CalendarDays, Globe, ChevronRight } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { TryAgain } from '../../src/components/ui/TryAgain.tsx';
 import { ArrowLeft } from 'lucide-react-native';
 import { listMyTrips, type TripRow } from '../../src/services/trips';
 import { getMyPassportStamps } from '../../src/services/passportStamps';
@@ -99,9 +100,11 @@ export default function TravelHistoryScreen() {
   // A failed read is not an empty history: say it could not be read.
   const [tripsUnavailable, setTripsUnavailable] = useState(false);
   const [placesUnavailable, setPlacesUnavailable] = useState(false);
+  const [attempt, setAttempt] = useState(0); const again = () => setAttempt((n) => n + 1);
 
   useEffect(() => {
     let alive = true;
+    setLoading(true); setError(null); setTripsUnavailable(false); setPlacesUnavailable(false);
     (async () => {
       try {
         const [tripsRes, stampsRes] = await Promise.allSettled([
@@ -145,7 +148,7 @@ export default function TravelHistoryScreen() {
       }
     })();
     return () => { alive = false; };
-  }, []);
+  }, [attempt]);
 
   return (
     <View style={[r.root, { backgroundColor: PP.paper }]}>
@@ -171,6 +174,7 @@ export default function TravelHistoryScreen() {
       ) : error ? (
         <View style={r.center}>
           <Text style={r.errorText}>{error}</Text>
+          <TryAgain onPress={again} />
         </View>
       ) : (
         <ScrollView contentContainerStyle={r.content}>
@@ -185,7 +189,8 @@ export default function TravelHistoryScreen() {
             {pastTrips.length === 0 ? (
               <View style={r.emptyCard}>
                 <Text style={r.emptyText}>{tripsUnavailable ? 'Your trips could not be loaded.' : 'No completed trips yet.'}</Text>
-                <Text style={r.emptyHint}>{tripsUnavailable ? 'Check your connection and open this page again.' : 'Trips you finish will appear here.'}</Text>
+                <Text style={r.emptyHint}>{tripsUnavailable ? 'Check your connection.' : 'Trips you finish will appear here.'}</Text>
+                {tripsUnavailable ? <TryAgain onPress={again} /> : null}
               </View>
             ) : (
               <View style={r.card}>
