@@ -452,7 +452,7 @@ it('a take-over that was refused or has no clear answer is not called done, and 
   for (const [answer, says] of [[async () => reply(409, { error: 'conflict', message: other }), `Not confirmed: ${other}`], [async () => reply(200, {}), 'Not confirmed: The answer could not be read. Refresh the list.'],
     [async () => over(200, { taken: false }), 'Not confirmed: The answer could not be read. Refresh the list.'], [async () => over(200, { sends: undefined }), 'Not confirmed: The answer could not be read. Refresh the list.'],
     // An answer that does not say what has to be asked first is no answer.
-    [async () => over(200, { stated: undefined }), 'Not confirmed: The answer could not be read. Refresh the list.'], [async () => over(200, { since: undefined }), 'Not confirmed: The answer could not be read. Refresh the list.'], [async () => reply(502, { message: 'Bad gateway' }), 'Not confirmed: Bad gateway'],
+    [async () => over(200, { stated: undefined }), 'Not confirmed: The answer could not be read. Refresh the list.'], [async () => over(200, { since: undefined }), 'Not confirmed: The answer could not be read. Refresh the list.'], [async () => reply(502, { message: 'The server is being restarted.' }), 'Not confirmed: The server is being restarted.'],
     [async () => { throw new Error('offline'); }, 'Not confirmed: Request could not be confirmed.']] as const) {
     list([waiting]); const view = await render(<AdminTrailPaymentsScreen />); await screen.findByTestId('trail-payment-' + uid(5)); await fireEvent.changeText(screen.getByTestId('trail-payment-case-' + uid(5)), 'CASE-9');
     request.mockImplementationOnce(answer); list([waiting]); const before = request.mock.calls.length; await twice(take(1));
