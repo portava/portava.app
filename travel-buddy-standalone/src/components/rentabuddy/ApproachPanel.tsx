@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Button, Linking, Text, View } from 'react-native';
+import { AppState, Linking, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import * as Location from 'expo-location';
 import { approachAction, type ApproachGrant, type BuddyBooking } from '../../services/rentABuddy.ts';
@@ -7,6 +7,7 @@ import { space, type as typography } from '../../theme/tokens.ts'; import { isTe
 import { elapsedMs, moment, surelyElapsedMs, timeLeftMs, type Moment, type TimeGrant } from '../../lib/liveShareTime.ts';
 import { useAccountKey } from '../../hooks/useAccountKey.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import { clockTime } from '../../lib/dateTime/dayTime.ts';
+import { SmallButton } from '../ui/SmallButton.tsx';
 
 const UNAVAILABLE = 'Approach sharing is unavailable. Use the agreed meeting point.';
 
@@ -245,11 +246,11 @@ function Approach({ booking }: { booking: BuddyBooking }) {
       )}
       {error !== '' && !(stopPending && error === UNAVAILABLE) && <Text>{error}</Text>}
       {!receiver && (!grant?.grant || grant.state === 'new_device') && (
-        <Button title="Offer location sharing" disabled={busy || stopping} onPress={() => void change('offer')} />
+        <SmallButton label="Offer location sharing" disabled={busy || stopping} onPress={() => void change('offer')} />
       )}
       {receiver && grant?.state === 'offered' && (
-        <Button
-          title="View this Buddy’s approach on this device"
+        <SmallButton
+          label="View this Buddy’s approach on this device"
           disabled={busy || stopping}
           onPress={() => void change('accept')}
         />
@@ -260,7 +261,7 @@ function Approach({ booking }: { booking: BuddyBooking }) {
         grant &&
         ['current', 'stale', 'awaiting_position'].includes(grant.state) &&
         !streaming && (
-          <Button title="Share while this screen is open" disabled={busy || stopping} onPress={() => void stream()} />
+          <SmallButton label="Share while this screen is open" disabled={busy || stopping} onPress={() => void stream()} />
         )}
       {visible && (
         <>
@@ -268,8 +269,8 @@ function Approach({ booking }: { booking: BuddyBooking }) {
             Last updated {clockTime(grant!.measuredAt!)} · accuracy{' '}
             {Math.round(grant!.accuracy!)} m
           </Text>
-          <Button
-            title="Open current position in Maps"
+          <SmallButton
+            label="Open current position in Maps"
             onPress={() =>
               void Linking.openURL(`https://maps.apple.com/?ll=${grant!.latitude},${grant!.longitude}`)
             }
@@ -283,11 +284,11 @@ function Approach({ booking }: { booking: BuddyBooking }) {
         <Text>{stopPending.refused ? 'Portava did not accept the Stop. Sharing may still be on. Refresh the booking or try again.' : 'Portava did not answer. Sharing may still be on. Try again.'}</Text>
       )}
       {stopPending && (
-        <Button title="Retry stopping the grant" disabled={stopping} onPress={() => void change('stop', stopPending.grant)} />
+        <SmallButton label="Retry stopping the grant" disabled={stopping} onPress={() => void change('stop', stopPending.grant)} />
       )}
       {grant?.grant && (
-        <Button
-          title="Stop approach sharing"
+        <SmallButton
+          label="Stop approach sharing"
           disabled={stopping}
           onPress={() => {
             watch.current?.remove();

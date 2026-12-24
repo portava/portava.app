@@ -20,6 +20,7 @@ import {
   SettingsScreen, SettingsSection, SettingsRow, SettingsDivider, ToggleRow,
 } from '../../../src/components/settings/SettingsUI';
 import { getDeviceTimezone } from '../../../src/services/pushTokenService';
+import { SmallButton } from '../../../src/components/ui/SmallButton.tsx';
 
 const CATEGORY_LABELS: Record<NotificationCategory, { label: string; description: string }> = {
   plans:       { label: 'Plans',        description: 'Plan items, approvals, check-ins' },
@@ -259,7 +260,7 @@ function NotificationSettings({ settings }: { settings: ReturnType<typeof useNot
   const feedback = error ? (
     <View style={st.center}>
       <Text accessibilityRole="alert">{error}</Text>
-      <Pressable accessibilityRole="button" onPress={reload} hitSlop={8}><Text>Retry</Text></Pressable>
+      <SmallButton centered label="Retry" onPress={reload} />
     </View>
   ) : null;
   if (!prefs) return <SettingsScreen title="Notifications">{feedback}</SettingsScreen>;

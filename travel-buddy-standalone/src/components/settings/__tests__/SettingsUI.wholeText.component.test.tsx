@@ -8,7 +8,7 @@ import React from 'react';
 import { describe, expect, it, jest } from '@jest/globals';
 import { StyleSheet } from 'react-native';
 import { render } from '@testing-library/react-native';
-import { FieldHint, SettingsRow, ToggleRow } from '../SettingsUI';
+import { FieldHint, SettingsRow, ToggleRow } from '../SettingsUI.tsx';
 
 const TITLE = 'Let combined results that include my signals be shown to others';
 const TERMS = 'On — Your Quick Signals count toward aggregated intelligence. Your identity and exact place are never part of what others see, and you can take this back at any time.';

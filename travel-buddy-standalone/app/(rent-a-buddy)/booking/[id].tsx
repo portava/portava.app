@@ -43,6 +43,7 @@ import { RabGateRefusalState } from '../../../src/components/rentabuddy/RabGateR
 import { bookingParty, bookingStatusLabel } from '../../../src/services/rentABuddyLifecycle';
 import { describeGateRefusal, type GateRefusal } from '../../../src/services/rentABuddyGates';
 import { dayTime } from '../../../src/lib/dateTime/dayTime.ts';
+import { SmallButton } from '../../../src/components/ui/SmallButton.tsx';
 
 type BookingStatus = BuddyBooking['status'];
 
@@ -709,7 +710,7 @@ function BookingForViewer() {
         )}
 
         {!!booking.quoteVersion && !booking.quoteRetired && ['scheduled','confirmed','in_progress'].includes(booking.status) && <View style={{padding:16}}>
-          <Pressable accessibilityRole="button" onPress={()=>void load(true)}><Text>Save as my offline meeting card</Text></Pressable>
+          <SmallButton label="Save as my offline meeting card" onPress={()=>void load(true)}/>
           <Text>{cardNotice || 'Stores the latest selected meeting on this device for up to 24 hours.'}</Text>
         </View>}
         {['confirmed','scheduled','in_progress'].includes(booking.status) &&

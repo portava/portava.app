@@ -38,6 +38,7 @@ export function arrivalSummary(cp: MeetingCheckpoint): string {
 const ARRIVAL_CHIPS: Record<string, string> = { en_route: 'On the way', arrived: 'I am here', late: 'Running late' };
 
 export function TripRegroupCard({ tripId, timezone = null }: { tripId: string; /** The trip's zone; the phone's own clock without one. */ timezone?: string | null }) {
+  'use no memo'; // its words depend on today
   const [list, setList] = useState<RegroupRead<MeetingCheckpoint[]> | undefined>(undefined);
   const [point, setPoint] = useState<MeetingPoint | null>(null);
   const [note, setNote] = useState<string | null>(null);

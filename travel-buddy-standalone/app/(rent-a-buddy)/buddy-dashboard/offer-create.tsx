@@ -16,6 +16,9 @@ import {
 } from '../../../src/services/rentABuddy';
 import { changeNotice, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors';
 import { SentCheckNotice, useSentCheck } from '../../../src/components/rentabuddy/SentCheck';
+import { DollarsInput, StopsInput, WhenInput, type Stop } from '../../../src/features/trips/shared/PlainInputs.tsx';
+import { SmallButton } from '../../../src/components/ui/SmallButton.tsx';
+import { buddyServiceName } from '../../../src/lib/buddyServices.ts';
 
 const EXPIRY_OPTIONS = [
   { label: '6 hours', value: 6 },
@@ -28,6 +31,10 @@ const PAYMENT_MODES = [
   { label: 'Deposit + cash', value: 'deposit_plus_cash' },
 ];
 
+/** Rows left empty are no stops. A row with only one half stays, so that it is refused and not lost. */
+const stopsOf = (rows: Stop[], required: boolean) => rows.filter((r) => r.area.trim() || r.minutes.trim())
+  .map((r) => ({ area: r.area.trim(), minutes: Number(r.minutes), required }));
+
 export default function OfferCreate() {
   const insets = useSafeAreaInsets();
   const { requestId } = useLocalSearchParams<{ requestId: string }>();
@@ -37,7 +44,9 @@ export default function OfferCreate() {
   const [submitting, setSubmitting] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
-  const [route,setRoute]=useState({start:'',end:'',required:'',optional:'',fallback:'',expenses:''});
+  const [route,setRoute]=useState({start:'',end:'',fallback:'',expenses:''});
+  const [required,setRequired]=useState<Stop[]>([{area:'',minutes:''}]);
+  const [optional,setOptional]=useState<Stop[]>([]);
   const [effort,setEffort]=useState('');const effortId=useRef('');
   const recordEffort=async(outcome:'submitted'|'abandoned')=>{if(!request?.gap||!effort.trim())return;effortId.current||=uuid.v4();return rabProduct('proposal-effort',{id:effortId.current,request:requestId,seconds:Math.round(Number(effort)*60),outcome});};
   const [proposedPriceUsd, setProposedPriceUsd] = useState('');
@@ -48,7 +57,7 @@ export default function OfferCreate() {
   const [paymentMode, setPaymentMode] = useState<'full_in_app' | 'deposit_plus_cash'>('full_in_app');
   const [expiresInHours, setExpiresInHours] = useState(12);
   const submitLockRef = useRef(false);
-  const form = JSON.stringify([route, proposedPriceUsd, depositAmountUsd, meetupLocation, message, includedServices, paymentMode, expiresInHours]);
+  const form = JSON.stringify([route, required, optional, proposedPriceUsd, depositAmountUsd, meetupLocation, message, includedServices, paymentMode, expiresInHours]);
   const check = useSentCheck(form), { look, clear } = check;
 
   useEffect(() => {
@@ -87,8 +96,8 @@ export default function OfferCreate() {
     setSubmitting(true); clear();
     try {
       const offer = {
-        ...(request?.gap?{proposedStart:route.start,proposedEnd:route.end,gapPlan:{finishArea:request.gap.shared.finishArea,expensesMinor:Math.round(Number(route.expenses)*100),fallback:route.fallback,
-          stops:[...[...route.required.split('\n')].filter(Boolean).map(v=>({v,required:true})),...route.optional.split('\n').filter(Boolean).map(v=>({v,required:false}))].map(({v,required})=>{const i=v.lastIndexOf('|');return {area:i<0?'':v.slice(0,i).trim(),minutes:Number(v.slice(i+1)),required};})}}:{}),
+        ...(request?.gap?{proposedStart:route.start,proposedEnd:route.end,gapPlan:{finishArea:request.gap.shared.finishArea,expensesMinor:Number(route.expenses),fallback:route.fallback,
+          stops:[...stopsOf(required,true),...stopsOf(optional,false)]}}:{}),
         proposedPriceUsd: Number(proposedPriceUsd),
         depositAmountUsd: paymentMode === 'deposit_plus_cash' ? Number(depositAmountUsd) || 0 : undefined,
         cashBalanceDue: paymentMode === 'deposit_plus_cash'
@@ -111,7 +120,7 @@ export default function OfferCreate() {
       submitLockRef.current = false;
       setSubmitting(false);
     }
-  }, [request,effort,route,requestId, proposedPriceUsd, depositAmountUsd, meetupLocation, message, includedServices, paymentMode, expiresInHours, look, clear]);
+  }, [request,effort,route,required,optional,requestId, proposedPriceUsd, depositAmountUsd, meetupLocation, message, includedServices, paymentMode, expiresInHours, look, clear]);
 
   // Without the request there is nothing to price, so the form is not offered.
   if (!request) return (
@@ -143,7 +152,7 @@ export default function OfferCreate() {
       <FormScrollView style={s.body} contentContainerStyle={s.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {request ? (
           <View style={s.requestSummary}>
-            <Text style={s.requestTitle}>{request.city} · {request.category} · {request.durationMinutes / 60}h</Text>
+            <Text style={s.requestTitle}>{request.city} · {buddyServiceName(request.category)} · {request.durationMinutes / 60}h</Text>
             {request.notes ? <Text style={s.requestNote}>"{request.notes}"</Text> : null}
           </View>
         ) : null}
@@ -155,9 +164,17 @@ export default function OfferCreate() {
           </View>
         ) : null}
 
-        {request?.gap&&<><ProductTerms title="Traveler-approved brief" value={request.gap}/>{Object.entries({start:'Start time with offset',end:'Finish time with offset',required:'Required stops, one per line: area | minutes including travel',optional:'Optional stops, one per line: area | minutes including travel',expenses:'Estimated external expenses (USD)',fallback:'Fallback route'}).map(([k,l])=><View key={k}><Text style={s.label}>{l}</Text><TextInput accessibilityLabel={l} style={s.input} multiline value={route[k as keyof typeof route]} onChangeText={v=>setRoute(old=>({...old,[k]:v}))}/></View>)}</>}
+        {request?.gap&&<><ProductTerms title="Traveler-approved brief" value={request.gap}/>
+          <WhenInput label="Your start" value={route.start} set={start=>setRoute(old=>({...old,start}))} testID="offer-start"/>
+          <WhenInput label="Your finish" value={route.end} set={end=>setRoute(old=>({...old,end}))} testID="offer-end"/>
+          <StopsInput label="Required stops, with the minutes including the way there" stops={required} set={setRequired}/>
+          <StopsInput label="Optional stops, with the minutes including the way there" stops={optional} set={setOptional}/>
+          <DollarsInput label="Costs on the way, such as tickets and transport (USD)" value={route.expenses} set={expenses=>setRoute(old=>({...old,expenses}))}/>
+          <Text style={s.label}>If something falls through (fallback)</Text>
+          <TextInput accessibilityLabel="If something falls through" style={s.input} multiline value={route.fallback} onChangeText={fallback=>setRoute(old=>({...old,fallback}))}/>
+        </>}
         {request?.gap&&<><Text style={s.label}>Optional time spent preparing this offer (minutes)</Text><TextInput accessibilityLabel="Preparation minutes" keyboardType="decimal-pad" style={s.input} value={effort} onChangeText={setEffort}/>
-        <Pressable onPress={async()=>{const r=await recordEffort('abandoned');if(r&&!r.ok)Alert.alert(...changeNotice(r,'Time entry could not be saved',undefined,REPEAT_IS_SAFE));else router.back();}}><Text>Leave without submitting</Text></Pressable></>}
+        <SmallButton label="Leave without submitting" onPress={async()=>{const r=await recordEffort('abandoned');if(r&&!r.ok)Alert.alert(...changeNotice(r,'Time entry could not be saved',undefined,REPEAT_IS_SAFE));else router.back();}}/></>}
         <Text style={s.label}>Your price (total) *</Text>
         <View style={s.inputRow}>
           <Text style={s.currencySign}>$</Text>

@@ -52,6 +52,7 @@ import {
   getCachedSortForCategory,
   hasCachedSortForCategory,
 } from '../../src/components/discovery/discoveryFilterStorage';
+import { SmallButton } from '../../src/components/ui/SmallButton.tsx';
 
 /** Returns the value only when it is a real, finite number — otherwise null. */
 function finiteOrNull(v: number | null | undefined): number | null {
@@ -856,9 +857,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
           {compassStatus === 'loading' ? 'Checking place…' : 'Place unavailable'}
         </Text>
         {compassStatus === 'unavailable' && compassRequest &&
-          <Pressable accessibilityRole="button" onPress={() => setCompassRequest({ ...compassRequest })}>
-            <Text>Try again</Text>
-          </Pressable>}
+          <SmallButton label="Try again" onPress={() => setCompassRequest({ ...compassRequest })} />}
         <Pressable accessibilityRole="button" accessibilityLabel="Dismiss place" onPress={closePlace} hitSlop={10}>
           <X size={20} color={color.ink} />
         </Pressable>

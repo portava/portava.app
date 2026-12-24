@@ -30,6 +30,7 @@ import {
 } from './tripFreeTime.ts';
 
 export function TripFreeTimeCard({ tripId }: { tripId: string }) {
+  'use no memo'; // its words depend on today
   const [pilot,setPilot]=useState<Record<string,string>>({});
   const [free, setFree] = useState<TripRead<FreedomView> | undefined>(undefined);
   const [opps, setOpps] = useState<TripRead<OpportunitiesView> | undefined>(undefined);

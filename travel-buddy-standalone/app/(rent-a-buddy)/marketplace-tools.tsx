@@ -8,6 +8,9 @@ import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
 import { ProductTerms } from '../../src/components/rentabuddy/ProductTerms';
 import { color, space, radius } from '../../src/theme/tokens'; import { errorCopy } from '../../src/lib/errorCopy';
 import { clockTime, dayTime } from '../../src/lib/dateTime/dayTime.ts';
+import { DollarsInput, WhenInput } from '../../src/features/trips/shared/PlainInputs.tsx';
+import { SmallButton } from '../../src/components/ui/SmallButton.tsx';
+import { buddyServiceName } from '../../src/lib/buddyServices.ts';
 type Row = Record<string, any>;
 /** A change that got no answer: it may have been made. */
 class Unanswered extends Error {}
@@ -116,7 +119,7 @@ const studioFields = {
   market: 'Market city',
   service: 'Service category',
   hours: 'Duration (hours)',
-  feeMinor: 'Fixed fee (USD cents)',
+  feeMinor: 'Fixed fee (USD)',
   capacity: 'Maximum participants',
   itinerary: 'Itinerary, one stop per line',
   meeting: 'Public meeting options',
@@ -133,16 +136,25 @@ const gapFields = {
   startArea: 'Public start area',
   finishArea: 'Public return area',
   goal: 'What you want to do',
-  budgetMinor: 'Total budget (USD cents)',
+  budgetMinor: 'Total budget (USD)',
   language: 'Language',
   party: 'Participants',
   minutes: 'Outing duration (minutes)',
   transport: 'Transport needs',
   accessibility: 'Accessibility needs',
-  areaLat: 'Public area latitude (one decimal)',
-  areaLng: 'Public area longitude (one decimal)',
   zone: 'Local time zone',
 };
+/** The area comes with the chosen window; nobody types coordinates. */
+const gapValues = { ...gapFields, areaLat: '', areaLng: '' };
+const monthName = (month: string) => {
+  const d = new Date(month + 'T12:00:00Z');
+  return Number.isNaN(d.getTime()) ? month : d.toLocaleDateString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' });
+};
+const monthBy = (month: string, step: number) => {
+  const d = new Date(month + 'T12:00:00Z');
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + step, 1)).toISOString().slice(0, 10);
+};
+const ANSWERS: Record<string, string> = { yes: 'Yes', no: 'No', skipped: 'I would rather not say', unknown: 'I do not know' };
 const previousMonth = () => {
   const d = new Date();
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1)).toISOString().slice(0, 10);
@@ -313,7 +325,9 @@ export default function MarketplaceTools() {
   );
   const fields = (labels: Record<string, string>) =>
     Object.entries(labels).map(([k, l]) => (
-      <Field key={k} label={l} value={String(f[k] ?? '')} onChange={(v) => put(k, v)} />
+      k.endsWith('Minor')
+        ? <DollarsInput key={k} label={l} value={String(f[k] ?? '')} set={(v) => put(k, v)} />
+        : <Field key={k} label={l} value={String(f[k] ?? '')} onChange={(v) => put(k, v)} />
     ));
   const studio = values(
     f,
@@ -321,7 +335,7 @@ export default function MarketplaceTools() {
     ['hours', 'feeMinor', 'capacity'],
     ['itinerary', 'includes', 'excludes', 'addons'],
   );
-  const brief = values(f, gapFields, ['budgetMinor', 'party', 'minutes', 'areaLat', 'areaLng']);
+  const brief = values(f, gapValues, ['budgetMinor', 'party', 'minutes', 'areaLat', 'areaLng']);
   const chooseEdition = (r: Row) => {
     setSelection(r);
     setPreview(null);
@@ -482,7 +496,7 @@ export default function MarketplaceTools() {
           {(data?.services ?? []).map((s: string) => (
             <Toggle
               key={s}
-              label={s}
+              label={buddyServiceName(s)}
               value={(f.services ?? []).includes(s)}
               onChange={(v) =>
                 put(
@@ -511,7 +525,13 @@ export default function MarketplaceTools() {
           />
         </>
       )}
-      {['insights', 'staffing'].includes(mode) && fields({ month: 'Reporting month (YYYY-MM-01)' })}
+      {['insights', 'staffing'].includes(mode) && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm }}>
+          <SmallButton label="Month before" disabled={busy} onPress={() => put('month', monthBy(f.month, -1))} />
+          <Text style={{ fontWeight: '700', color: color.ink }}>{monthName(f.month)}</Text>
+          <SmallButton label="Month after" disabled={busy || f.month >= monthBy(previousMonth(), 1)} onPress={() => put('month', monthBy(f.month, 1))} />
+        </View>
+      )}
       {mode === 'insights' && data && (
         <>
           <Text>Offers sent · {data.offers}</Text>
@@ -529,11 +549,11 @@ export default function MarketplaceTools() {
           {data.unmetDemand?.length ? (
             data.unmetDemand.map((d: Row) => (
               <Text key={d.service}>
-                {d.service} · {d.travelers} travelers
+                {buddyServiceName(d.service)} · {d.travelers} travelers
               </Text>
             ))
           ) : (
-            <Text>No publishable cohort for this month.</Text>
+            <Text>Too few travelers asked in this month to show numbers.</Text>
           )}
         </>
       )}
@@ -607,11 +627,9 @@ export default function MarketplaceTools() {
           )}
           {enroll?.arm === 'gap' && (
             <>
-              {fields({
-                startsAt: 'Start (ISO date and time with offset)',
-                returnBy: 'Firm return (ISO date and time with offset)',
-                ...gapFields,
-              })}
+              <WhenInput label="Start" value={String(f.startsAt ?? '')} set={(v) => put('startsAt', v)} testID="gap-start" />
+              <WhenInput label="Firm return" value={String(f.returnBy ?? '')} set={(v) => put('returnBy', v)} testID="gap-return" />
+              {fields(gapFields)}
               <Text>
                 Choose public areas. Everything in the shared brief goes to eligible Buddies. Keep private
                 addresses and ticket details out.
@@ -813,17 +831,17 @@ export default function MarketplaceTools() {
             <View key={k}>
               <Text>{k === 'goals' ? 'Did you achieve your outing goals?' : 'Did you return on time?'}</Text>
               {['yes', 'no', 'skipped', 'unknown'].map((v) => (
-                <Toggle key={v} label={v} value={f[k] === v} onChange={() => put(k, v)} />
+                <Toggle key={v} label={ANSWERS[v]!} value={f[k] === v} onChange={() => put(k, v)} />
               ))}
             </View>
           ))}
           {action('Save optional feedback', async () => {
-            const r = await request('gap-feedback', {
+            await request('gap-feedback', {
               booking,
               goals: f.goals ?? 'skipped',
               onTime: f.onTime ?? 'skipped',
             });
-            setMsg('Recorded · goals ' + r.goals + ' · return ' + r.on_time);
+            setMsg('Thank you. Your answers are saved.');
           })}
         </>
       )}

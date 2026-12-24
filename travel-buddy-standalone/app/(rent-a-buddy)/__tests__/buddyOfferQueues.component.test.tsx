@@ -248,6 +248,30 @@ describe('the offer form when its request closed elsewhere', () => {
     await fireEvent.press(screen.getByText(/Send Offer|Submit Offer/i)); await settle();
     expect(alerts()).toEqual(['Request no longer open']);
   });
+
+  it('an outing in a trip gap: times, stops and costs are typed plainly and sent as the server takes them', async () => {
+    api.getRequest.mockResolvedValue(ok({ request: { ...request(), category: 'city', gap: { opens_at: '2030-01-02T10:00:00Z', return_by: '2030-01-02T14:00:00Z',
+      shared: { startArea: 'Old town', finishArea: 'Main station' } } } }));
+    api.submitOffer.mockResolvedValue(ok({}));
+    await render(<OfferCreate />); await settle();
+    expect(screen.getByText(/City Explorer/)).toBeTruthy();
+    expect(screen.queryByText(/with offset|\|/)).toBeNull();
+    await fireEvent.changeText(screen.getByLabelText(/Required stops.*stop 1: area/), 'Market hall');
+    await fireEvent.changeText(screen.getByLabelText(/Required stops.*stop 1: minutes/), '40');
+    await fireEvent.press(screen.getByTestId('add-optional-stop'));
+    await fireEvent.press(screen.getByTestId('add-optional-stop')); // stays empty: no stop
+    await fireEvent.changeText(screen.getByLabelText(/Optional stops.*stop 1: area/), 'River walk');
+    await fireEvent.changeText(screen.getByLabelText(/Optional stops.*stop 1: minutes/), '20');
+    await fireEvent.changeText(screen.getByLabelText(/Costs on the way/), '12.50');
+    await fireEvent.changeText(screen.getByLabelText('If something falls through'), 'Museum');
+    await fireEvent.changeText(screen.getByPlaceholderText('e.g. 80'), '80');
+    await fireEvent.press(screen.getByText(/Send Offer|Submit Offer/i)); await settle();
+    expect(api.submitOffer.mock.calls[0]![1]).toMatchObject({
+      proposedStart: '2030-01-02T10:00:00Z', proposedEnd: '2030-01-02T11:00:00.000Z',
+      gapPlan: { finishArea: 'Main station', expensesMinor: 1250, fallback: 'Museum', stops: [
+        { area: 'Market hall', minutes: 40, required: true }, { area: 'River walk', minutes: 20, required: false }] },
+    });
+  });
 });
 
 it('names how an offer is paid: in the app, partly in cash, or in cash only', async () => {

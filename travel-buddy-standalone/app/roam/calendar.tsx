@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
 import { z } from "zod";
 import { useSession } from "../../src/context/SessionContext";
@@ -10,6 +10,7 @@ import { captureMessagingOwnerRequest } from "../../src/services/messagingOwnerR
 import { fetchOwnedApi } from "../../src/services/ownedApiRequest";
 import { watchRoamRecovery } from "../../src/services/roamRecovery.ts";
 import { dayTime } from "../../src/lib/dateTime/dayTime.ts";
+import { SmallButton } from "../../src/components/ui/SmallButton.tsx";
 
 // The last three fields are absent on an older server. A bad value must not stop
 // the list, and a bad hold or review must not read as a confirmed place.
@@ -109,7 +110,7 @@ function Saved({ viewer }: { viewer: string }) {
   return <ScrollView contentContainerStyle={{ padding: 20, gap: 16 }}>
     <Stack.Screen options={{ title: "Roam calendar", headerShown: true }} />
     <Text>Only you can see this list. Saving or removing a link leaves your booking unchanged.</Text>
-    <Pressable accessibilityRole="button" onPress={() => void read()}><Text>Refresh calendar</Text></Pressable>
+    <SmallButton label="Refresh calendar" onPress={() => void read()} />
     {!!status && <Text>{status}</Text>}
     {items.map(item => {
       const ended = item.status === "ended" || Date.parse(item.endsAt) <= Date.now();
@@ -121,10 +122,8 @@ function Saved({ viewer }: { viewer: string }) {
           && <Text>Joining with someone else, who made the request. See your trip for the current status.</Text>}
         <Text>Meeting revision {item.checkpoint ?? "not available"}{item.acceptedCheckpoint != null ? " · Accepted " + item.acceptedCheckpoint : ""}
           {item.party ? " · Party of " + item.party : ""}</Text>
-        <Pressable accessibilityRole="button" onPress={() => router.push(("/roam/outing/" + item.id) as never)}>
-          <Text>View outing</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" onPress={() => void read(item.id)}><Text>Remove from calendar</Text></Pressable>
+        <SmallButton label="View outing" onPress={() => router.push(("/roam/outing/" + item.id) as never)} />
+        <SmallButton label="Remove from calendar" onPress={() => void read(item.id)} />
       </View>;
     })}
     <InterruptedRoamActions />

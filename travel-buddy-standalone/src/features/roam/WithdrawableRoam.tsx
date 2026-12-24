@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Button, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { useMediaSurfaceActivity } from "../../hooks/useMediaSurfaceActivity.ts";
 import { watchRoamRecovery } from "../../services/roamRecovery.ts"; import { errorCopy } from "../../lib/errorCopy.ts";
 import {
@@ -10,6 +10,7 @@ import {
   type RoamWithdrawal,
 } from "../../services/roamOutings.ts"; import { receiptMessage } from "./receiptWords.ts";
 import { dayTime } from "../../lib/dateTime/dayTime.ts";
+import { SmallButton } from "../../components/ui/SmallButton.tsx";
 
 const outcomes: Record<string, string> = {
   withdrawn: "Your request was withdrawn.",
@@ -134,9 +135,9 @@ export function WithdrawableRoam({ own }: { own?: OwnRequest | null }) {
   const button = (item: RoamWithdrawal) => {
     const when = dayTime(item.startsAt);
     return (
-      <Button
+      <SmallButton
         key={item.kind + item.id}
-        title={
+        label={
           item.kind === "consent"
             ? `Withdraw my approval · ${when}`
             : `Withdraw this request · ${when}`
@@ -163,8 +164,8 @@ export function WithdrawableRoam({ own }: { own?: OwnRequest | null }) {
         </Text>
       )}
       {failed && unsure?.kind !== "consent" && (
-        <Button
-          title="Check for requests I can withdraw"
+        <SmallButton
+          label="Check for requests I can withdraw"
           disabled={busy}
           onPress={() =>
             void run(async () => {
@@ -181,8 +182,8 @@ export function WithdrawableRoam({ own }: { own?: OwnRequest | null }) {
         </Text>
       )}
       {unsure?.kind === "consent" && (
-        <Button
-          title="Check if my approval was withdrawn"
+        <SmallButton
+          label="Check if my approval was withdrawn"
           disabled={busy}
           onPress={() => void run(() => check(unsure))}
         />

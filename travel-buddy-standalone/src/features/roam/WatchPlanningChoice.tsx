@@ -1,6 +1,7 @@
 import { watchTrips } from "../../services/roamOutings.ts";
 import React, { useState } from "react";
-import { Button, Modal, Text, TextInput } from "react-native"; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../../components/ui/ClockRoom.tsx'; import { FormScrollView } from '../../components/ui/FormScrollView.tsx';
+import { Modal, Text, TextInput } from "react-native"; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../../components/ui/ClockRoom.tsx'; import { FormScrollView } from '../../components/ui/FormScrollView.tsx';
+import { SmallButton } from '../../components/ui/SmallButton.tsx';
 export function WatchPlanningChoice({
   city,
   select,
@@ -29,8 +30,8 @@ export function WatchPlanningChoice({
   }
   return (
     <>
-      <Button
-        title={city ? `Planning · ${city}` : "Plan for a city"}
+      <SmallButton
+        label={city ? `Planning · ${city}` : "Plan for a city"}
         onPress={() => {
           setTrips([]);
           setValue(city ?? "");
@@ -46,8 +47,8 @@ export function WatchPlanningChoice({
       ><ClockRoom sheet ground="#fff" />
         <FormScrollView sheetTop={insets.top} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 24, gap: 16 }}>
           <Text>Choose the city for your For You feed</Text>
-          <Button
-            title="Choose one of my trips"
+          <SmallButton
+            label="Choose one of my trips"
             onPress={() => {
               void watchTrips()
                 .then((v) => setTrips(v.trips))
@@ -55,10 +56,10 @@ export function WatchPlanningChoice({
             }}
           />
           {trips.map((t) => (
-            <Button
+            <SmallButton
               key={t.id}
               disabled={busy}
-              title={t.title + " · " + t.city}
+              label={t.title + " · " + t.city}
               onPress={() => void apply(t.city, t.id)}
             />
           ))}
@@ -68,20 +69,20 @@ export function WatchPlanningChoice({
             onChangeText={setValue}
             maxLength={120}
           />
-          <Button
-            title="Use this city for 15 minutes"
+          <SmallButton
+            label="Use this city for 15 minutes"
             disabled={busy || !value.trim()}
             onPress={() => void apply(value.trim())}
           />
           {!!city && (
-            <Button
-              title="Clear planning city"
+            <SmallButton
+              label="Clear planning city"
               disabled={busy}
               onPress={() => void apply(null)}
             />
           )}
-          <Button
-            title="Close"
+          <SmallButton
+            label="Close"
             disabled={busy}
             onPress={() => setOpen(false)}
           />

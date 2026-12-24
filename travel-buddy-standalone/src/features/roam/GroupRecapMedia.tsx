@@ -1,5 +1,5 @@
 import React, { useCallback, useRef, useState } from "react";
-import { Button, Image, Text, View } from "react-native";
+import { Image, Text, View } from "react-native";
 import { Video, ResizeMode } from "expo-av";
 import { useFocusEffect } from "expo-router";
 import { launchImageLibraryAsync } from "expo-image-picker"; import { phonePicker } from "../../lib/media/phonePicker.ts";
@@ -13,6 +13,7 @@ import {
   viewGroupUpload,
 } from "../../services/roamOutings.ts";
 import { dayTime } from "../../lib/dateTime/dayTime.ts";
+import { SmallButton } from "../../components/ui/SmallButton.tsx";
 export function GroupRecapMedia({
   id,
   viewer,
@@ -96,9 +97,9 @@ export function GroupRecapMedia({
   return (
     <View>
       {items.map((item) => (
-        <Button
+        <SmallButton
           key={item.id}
-          title={"View group " + item.kind}
+          label={"View group " + item.kind}
           disabled={busy}
           onPress={() =>
             void run(async (current) => {
@@ -131,8 +132,8 @@ export function GroupRecapMedia({
           />
         ))}
       {canAttach && (
-        <Button
-          title="Add group-only media"
+        <SmallButton
+          label="Add group-only media"
           disabled={busy}
           onPress={() =>
             void run(async (current) => {
@@ -143,8 +144,8 @@ export function GroupRecapMedia({
         />
       )}
       {canAttach && uploads?.uploadEnabled && (
-        <Button
-          title="Upload from my library to the group"
+        <SmallButton
+          label="Upload from my library to the group"
           disabled={busy}
           onPress={() =>
             void run(async (current) => {
@@ -172,10 +173,10 @@ export function GroupRecapMedia({
       )}
       {canAttach &&
         uploads?.items.map((a) => (
-          <Button
+          <SmallButton
             key={a.path}
             disabled={busy}
-            title={
+            label={
               "Attach my " +
               a.kind +
               " · " +

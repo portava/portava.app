@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { Button, Text, TextInput, View } from 'react-native';
+import { Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import { recurringDates } from '../../lib/rentBuddyRecurrence.ts';
 import { appointmentCivilTime } from '../../lib/rentBuddyAppointmentTime.ts';
 import type { BuddyBooking } from '../../services/rentABuddy.ts';
+import { SmallButton } from '../ui/SmallButton.tsx';
 
 export function RecurringDatesPanel({
   anchor,
@@ -48,8 +49,8 @@ export function RecurringDatesPanel({
       <Text>
         Recurring service · {civil.time} in {zone}
       </Text>
-      <Button
-        title={unit === 'week' ? 'Repeat by week' : 'Repeat by day'}
+      <SmallButton
+        label={unit === 'week' ? 'Repeat by week' : 'Repeat by day'}
         onPress={() => setUnit(unit === 'week' ? 'day' : 'week')}
       />
       <Text>Repeat every {unit === 'week' ? 'number of weeks' : 'number of days'}</Text>
@@ -72,9 +73,9 @@ export function RecurringDatesPanel({
             {date} · {civil.time}
           </Text>
           {offers.map((b) => (
-            <Button
+            <SmallButton
               key={b.id}
-              title={
+              label={
                 (picked?.id === b.id ? 'Selected · ' : '') +
                 ('Buddy ' + b.buddyId) +
                 ' · USD ' +
@@ -84,8 +85,8 @@ export function RecurringDatesPanel({
             />
           ))}
           {offers.length === 0 && (
-            <Button
-              title={'Find an exact offer for ' + date}
+            <SmallButton
+              label={'Find an exact offer for ' + date}
               onPress={() =>
                 router.push({
                   pathname: '/(rent-a-buddy)/checkout',
@@ -106,8 +107,8 @@ export function RecurringDatesPanel({
           )}
         </View>
       ))}
-      <Button
-        title="Review these dated offers"
+      <SmallButton
+        label="Review these dated offers"
         disabled={!items.length || items.some((x) => !x.picked)}
         onPress={() => onSelect(items.map((x) => x.picked!.id))}
       />

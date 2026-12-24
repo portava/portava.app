@@ -31,6 +31,7 @@ import { DurationPicker, type DurationOption } from '../../src/components/select
 import {
   fromISODate, fromHHmm, formatDisplayDate, formatDisplayTime, toISODate,
 } from '../../src/lib/dateTime/formatters';
+import { SmallButton } from '../../src/components/ui/SmallButton.tsx';
 
 type AsyncStorageStub = { setItem(k: string, v: string): Promise<void>; getItem(k: string): Promise<string | null> };
 const getStorage = (): AsyncStorageStub | null => {
@@ -689,9 +690,9 @@ export default function RentABuddyCheckout() {
                 onChangeText={label=>setMilestones(rows=>rows.map((r,n)=>i===n?{...r,label}:r))} />
               <TextInput style={styles.input} accessibilityLabel={`Milestone ${i+1} price in USD`} placeholder="USD" keyboardType="decimal-pad" value={m.price}
                 onChangeText={price=>setMilestones(rows=>rows.map((r,n)=>i===n?{...r,price}:r))} />
-              <Pressable accessibilityRole="button" onPress={()=>setMilestones(rows=>rows.filter((_,n)=>n!==i))}><Text>Remove milestone {i+1}</Text></Pressable>
+              <SmallButton label={`Remove milestone ${i+1}`} onPress={()=>setMilestones(rows=>rows.filter((_,n)=>n!==i))}/>
             </View>)}
-            {milestones.length<32 && <Pressable accessibilityRole="button" onPress={()=>setMilestones(rows=>[...rows,{label:'',price:''}])}><Text>Add a priced milestone</Text></Pressable>}
+            {milestones.length<32 && <SmallButton label="Add a priced milestone" onPress={()=>setMilestones(rows=>[...rows,{label:'',price:''}])}/>}
           </>}
         </Section>}
         <Section title="Booking total">

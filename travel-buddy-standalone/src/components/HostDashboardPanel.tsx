@@ -25,6 +25,7 @@ import { Avatar } from './ui.tsx';
 import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
 import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx';
 import { GenerateHeaderSheet } from './events/GenerateHeaderSheet.tsx'; import { EventAttendancePanel } from './events/EventAttendancePanel.tsx'; import { EventCohostsPanel } from './events/EventCohostsPanel.tsx'; import { EventCancelControl } from './events/EventCancelControl.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
+import { SmallButton } from './ui/SmallButton.tsx';
 
 interface Props {
   event: EventDetail;
@@ -316,7 +317,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
               ) : requestsFailed ? (
                 <View style={s.empty}>
                   <Text accessibilityRole="alert" style={s.emptyText}>Couldn't load join requests.</Text>
-                  <Pressable accessibilityRole="button" onPress={loadRequests}><Text>Retry join requests</Text></Pressable>
+                  <SmallButton centered label="Retry join requests" onPress={loadRequests} />
                 </View>
               ) : requests.length === 0 ? (
                 <View style={s.empty}>
@@ -397,7 +398,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
               ) : waitlistFailed ? (
                 <View style={s.empty}>
                   <Text accessibilityRole="alert" style={s.emptyText}>Couldn't load waitlist.</Text>
-                  <Pressable accessibilityRole="button" onPress={loadWaitlist}><Text>Retry waitlist</Text></Pressable>
+                  <SmallButton centered label="Retry waitlist" onPress={loadWaitlist} />
                 </View>
               ) : waitlist.length === 0 ? (
                 <View style={s.empty}><Text style={s.emptyText}>Waitlist is empty</Text></View>

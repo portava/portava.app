@@ -1,7 +1,7 @@
 import { changeNotice, noReply, REPEAT_IS_SAFE } from '../../services/rentABuddyBookingErrors.ts';
 import { isTemporaryFailure } from '../../lib/refreshFailure.ts';
 import React, { useCallback, useRef, useState } from 'react';
-import { Alert, Button, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import {
   appealServiceReview,
@@ -16,6 +16,7 @@ import {
 import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { color, radius, space } from '../../theme/tokens.ts';
 import { dayTime } from '../../lib/dateTime/dayTime.ts';
+import { SmallButton } from '../ui/SmallButton.tsx';
 
 function ReviewReceipt({ receipt, refresh }: { receipt: ServiceReviewReceipt; refresh: () => void }) {
   const [reason, setReason] = useState('');
@@ -55,10 +56,10 @@ function ReviewReceipt({ receipt, refresh }: { receipt: ServiceReviewReceipt; re
             value={reason}
             onChangeText={setReason}
           />
-          <Button title="Submit appeal" disabled={busy || !reason.trim()} onPress={send} />
+          <SmallButton label="Submit appeal" disabled={busy || !reason.trim()} onPress={send} />
         </>
       ) : (
-        <Button title="Appeal this review" onPress={() => setEditing(true)} />
+        <SmallButton label="Appeal this review" onPress={() => setEditing(true)} />
       )}
     </View>
   );
@@ -118,16 +119,16 @@ function CashEntry({
         value={amount}
         onChangeText={setAmount}
       />
-      <Button
-        title={
+      <SmallButton
+        label={
           direction === 'to_buddy'
             ? 'Paid to Buddy · change direction'
             : 'Returned to traveler · change direction'
         }
         onPress={() => setDirection(direction === 'to_buddy' ? 'to_traveler' : 'to_buddy')}
       />
-      <Button
-        title="Save my cash report"
+      <SmallButton
+        label="Save my cash report"
         onPress={save}
         disabled={busy || !/^\d{1,12}$/.test(amount) || !/^[A-Z]{3}$/.test(code)}
       />
@@ -182,8 +183,8 @@ function Receipts({ bookingId }: { bookingId: string }) {
   return (
     <View style={s.section}>
       {review?.eligible && (
-        <Button
-          title="Leave a review"
+        <SmallButton
+          label="Leave a review"
           onPress={() => router.push({ pathname: '/(rent-a-buddy)/review', params: { bookingId } })}
         />
       )}
@@ -236,8 +237,8 @@ function Receipts({ bookingId }: { bookingId: string }) {
                 />
               )}
               {transfers.length > 0 && (!extra || transfers.some((t) => t.transferId === extra)) && (
-                <Button
-                  title="Report another completed cash exchange"
+                <SmallButton
+                  label="Report another completed cash exchange"
                   onPress={async () => {
                     const { uuid } = await import('expo-modules-core');
                     setExtra(uuid.v4());
@@ -246,11 +247,11 @@ function Receipts({ bookingId }: { bookingId: string }) {
               )}
             </>
           )}
-          <Button title="Refresh settlement" onPress={refresh} />
+          <SmallButton label="Refresh settlement" onPress={refresh} />
         </View>
       )}
       {error && (review || settlement) && <Text accessibilityRole="alert">Some of this could not be refreshed and may be out of date.</Text>}
-      {error && <Button title="Retry service receipts" onPress={refresh} />}
+      {error && <SmallButton label="Retry service receipts" onPress={refresh} />}
     </View>
   );
 }

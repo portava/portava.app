@@ -1,10 +1,11 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {Button,Text,TextInput,View} from 'react-native';
+import {Text,TextInput,View} from 'react-native';
 import {z} from 'zod';
 import {captureMessagingOwnerRequest} from '../../services/messagingOwnerRequest.ts';
 import {fetchOwnedApi} from '../../services/ownedApiRequest.ts';
 import type {TripReservation} from '../../services/tripIntel.ts';
 import {usePrivateSurfaceKey} from '../../hooks/usePrivateSurfaceKey.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
+import { SmallButton } from '../ui/SmallButton.tsx';
 
 const place=z.object({id:z.string().uuid(),name:z.string(),city:z.string().nullable()});
 const details=z.object({version:z.number().int().nonnegative(),mode:z.enum(['lodging','timed']).nullable(),places:z.array(place)});
@@ -37,20 +38,20 @@ function Review({trip,reservation}:Props) {
     finally {if(owner.isCurrent())setBusy(false);}
   }
   return <View>
-    {!value && <Button title="Review this reservation for Compass" disabled={busy} onPress={()=>void read()}/>}
+    {!value && <SmallButton label="Review this reservation for Compass" disabled={busy} onPress={()=>void read()}/>}
     {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
     {value && <>
       <Text>{value.mode==='timed'?'Time and locations reviewed.':value.mode==='lodging'?'Lodging only.':'Choose how this reservation affects your schedule.'}</Text>
       <TextInput accessibilityLabel="Search reservation locations" value={search} onChangeText={setSearch}/>
-      <Button title="Find places" disabled={busy || search.trim().length<2} onPress={()=>void read(search)}/>
+      <SmallButton label="Find places" disabled={busy || search.trim().length<2} onPress={()=>void read(search)}/>
       {value.places.map(p=><View key={p.id}><Text>{p.name} · {p.city}</Text>
-        <Button title={'Start at '+p.name} onPress={()=>setFrom(p)}/><Button title={'End at '+p.name} onPress={()=>setTo(p)}/></View>)}
+        <SmallButton label={'Start at '+p.name} onPress={()=>setFrom(p)}/><SmallButton label={'End at '+p.name} onPress={()=>setTo(p)}/></View>)}
       <Text>{from?.name??'Choose a start'} → {to?.name??'Choose an end'}</Text>
-      <Button title="Use these locations and the reservation times" disabled={busy || !from || !to || !reservation.startsAt || !reservation.endsAt}
+      <SmallButton label="Use these locations and the reservation times" disabled={busy || !from || !to || !reservation.startsAt || !reservation.endsAt}
         onPress={()=>void read('',{version:value.version,mode:'timed',origin:from?.id,destination:to?.id})}/>
-      {reservation.type==='stay' && <Button title="Lodging only, with no scheduled check-in or check-out" disabled={busy}
+      {reservation.type==='stay' && <SmallButton label="Lodging only, with no scheduled check-in or check-out" disabled={busy}
         onPress={()=>void read('',{version:value.version,mode:'lodging'})}/>}
-      {value.mode && <Button title="Withdraw this calendar review" disabled={busy} onPress={()=>void read('',{mode:'withdraw',version:value.version})}/>}
+      {value.mode && <SmallButton label="Withdraw this calendar review" disabled={busy} onPress={()=>void read('',{mode:'withdraw',version:value.version})}/>}
     </>}
   </View>;
 }

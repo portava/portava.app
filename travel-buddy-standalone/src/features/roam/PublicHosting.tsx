@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react"; import { errorCopy } from "../../lib/errorCopy.ts";
-import { Button, Text, TextInput, View } from "react-native";
+import { Text, TextInput, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { uuid } from "expo-modules-core";
 import {
@@ -8,6 +8,7 @@ import {
   findRoamVenues,
   type RoamOuting,
 } from "../../services/roamOutings.ts";
+import { SmallButton } from "../../components/ui/SmallButton.tsx";
 export function VenueChoice({
   city,
   select,
@@ -41,8 +42,8 @@ export function VenueChoice({
           select("");
         }}
       />
-      <Button
-        title="Find venues"
+      <SmallButton
+        label="Find venues"
         disabled={query.trim().length < 2}
         onPress={() => {
           const v = ++generation.current;
@@ -59,9 +60,9 @@ export function VenueChoice({
         }}
       />
       {places.map((p) => (
-        <Button
+        <SmallButton
           key={p.id}
-          title={p.name + " · " + p.city}
+          label={p.name + " · " + p.city}
           onPress={() => {
             generation.current++;
             select(p.id);
@@ -93,8 +94,8 @@ export function InviteCohost({
         placeholder="@cohost"
         autoCapitalize="none"
       />
-      <Button
-        title="Invite cohost"
+      <SmallButton
+        label="Invite cohost"
         disabled={!handle.trim()}
         onPress={() => {
           void updateCohost(row.id, {
@@ -149,9 +150,9 @@ export function CohostInvitations({
           </Text>
           {(r.mine ? (["accept", "close"] as const) : (["close"] as const)).map(
             (action) => (
-              <Button
+              <SmallButton
                 key={action}
-                title={
+                label={
                   action === "accept"
                     ? "Accept cohost authority"
                     : r.mine

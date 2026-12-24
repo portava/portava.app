@@ -22,7 +22,7 @@ import { notDone } from '../../lib/notDone.ts';
 import Slider from '@react-native-community/slider';
 import { X, MapPin, Star, AlertTriangle, Check, Map, List, Maximize2, Search } from 'lucide-react-native';
 import { LocationCheckMapPicker } from './LocationCheckMapPicker';
-import { GlobalPlacePicker } from '../selectors/GlobalPlacePicker';
+import { GlobalPlacePicker } from '../selectors/GlobalPlacePicker.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, space, radius, type as t, shadow, dot} from '../../theme/tokens.ts';
 import {

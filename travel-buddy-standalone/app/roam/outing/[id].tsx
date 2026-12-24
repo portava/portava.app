@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useMediaSurfaceActivity } from '../../../src/hooks/useMediaSurfaceActivity.ts';
-import { Pressable, ScrollView, Text } from 'react-native';
+import { ScrollView, Text } from 'react-native';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useSession } from '../../../src/context/SessionContext';
 import { HoldNotice, lapsedHold, partyState } from '../../../src/features/roam/HoldNotice.tsx';
@@ -10,6 +10,7 @@ import { fetchOwnedApi } from '../../../src/services/ownedApiRequest.ts';
 import { openOutingDetail, type RoamOuting } from '../../../src/services/roamOutings.ts';
 import { watchRoamRecovery } from '../../../src/services/roamRecovery.ts';
 import { dayTime } from '../../../src/lib/dateTime/dayTime.ts';
+import { SmallButton } from '../../../src/components/ui/SmallButton.tsx';
 
 export default function OutingDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -91,15 +92,11 @@ function Detail({ id, viewer }: { id: string; viewer: string }) {
           {['approved', 'expired'].includes(mine.state)
             && <HoldNotice state={mine.state} heldUntil={mine.heldUntil} onLapse={reread} />}
         </>}
-        <Pressable accessibilityRole="button" disabled={saved === 'Saving…'} onPress={() => void save()}>
-          <Text>Save to Roam calendar</Text>
-        </Pressable>
+        <SmallButton label="Save to Roam calendar" disabled={saved === 'Saving…'} onPress={() => void save()} />
         {!!saved && <Text>{saved}</Text>}
-        <Pressable accessibilityRole="button" onPress={() => router.push('/roam/calendar' as never)}>
-          <Text>Open Roam calendar</Text>
-        </Pressable>
+        <SmallButton label="Open Roam calendar" onPress={() => router.push('/roam/calendar' as never)} />
       </> : <Text>{status}</Text>}
-      <Pressable accessibilityRole="button" onPress={reread}><Text>Refresh outing</Text></Pressable>
+      <SmallButton label="Refresh outing" onPress={reread} />
       {/* Outside the branch above: people can withdraw when the outing is hidden, blocked or ended. */}
       <InterruptedRoamActions own={ownRequest(row)} />
     </ScrollView>

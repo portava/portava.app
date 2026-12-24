@@ -48,7 +48,7 @@ it('keeps Radar disabled until the provider saves their preferences', async () =
   await screen.findByText('Fixture');
   expect(call.mock.calls.filter((c) => c[1])).toHaveLength(0);
   await fireEvent(screen.getByLabelText('Show eligible nearby requests'), 'valueChange', true);
-  await fireEvent(screen.getByLabelText('culture'), 'valueChange', true);
+  await fireEvent(screen.getByLabelText('Culture'), 'valueChange', true);
   await fireEvent.press(screen.getByText('Save Radar settings'));
   await screen.findByText('Radar settings saved');
   expect(call).toHaveBeenCalledWith(
@@ -190,10 +190,10 @@ it('a change without an answer is not called failed, is sent once, and the tool 
   await screen.findByText('Fixture');
   const reads = () => call.mock.calls.filter((c) => !c[1]).length;
   const before = reads();
-  await fireEvent(screen.getByLabelText('culture'), 'valueChange', true);
+  await fireEvent(screen.getByLabelText('Culture'), 'valueChange', true);
   await fireEvent.press(screen.getByText('Save Radar settings'));
   expect(await screen.findByText(/did not answer, and your changes are not saved yet. What you entered is still here/)).toBeTruthy();
-  expect(screen.getByLabelText('culture').props.value).toBe(true);
+  expect(screen.getByLabelText('Culture').props.value).toBe(true);
   expect(call.mock.calls.filter((c) => c[1])).toHaveLength(1);
   expect(reads()).toBe(before + 1);
 });
@@ -226,4 +226,41 @@ it('a replacement alert whose reply got no answer is read again, not answered ag
   expect(await screen.findByText('Withdraw availability')).toBeTruthy();
   expect(screen.getByText(/The requests below show whether your reply was saved/)).toBeTruthy();
   expect(alerts.mock.calls.filter((c) => c[0])).toHaveLength(1);
+});
+
+it('a gap brief asks for days, times and dollars, and never for coordinates or cents', async () => {
+  mockParams = { mode: 'gaps' };
+  call.mockImplementation(async (p: string) => ok(p === 'trip-options' ? [{ id: 'trip', title: 'My trip' }] : { windows: [{
+    id: 'w', start: '2040-10-01T10:00:00Z', end: '2040-10-01T14:00:00Z',
+    assignment: { id: 'a', arm: 'gap', market: 'Kyoto', service: 'city', areaLat: 35.0116, areaLng: 135.7681 },
+  }] }));
+  await render(<Tools />);
+  await fireEvent.press(await screen.findByText('My trip'));
+  await fireEvent.press(await screen.findByText(/2040.*–/));
+  await screen.findByText('Preview shared brief');
+  expect(screen.queryByText(/ISO|offset|cents|latitude|longitude/i)).toBeNull();
+  await fireEvent.changeText(screen.getByLabelText('Total budget (USD)'), '75.5');
+  await fireEvent.changeText(screen.getByLabelText('What you want to do'), 'Temples');
+  await fireEvent.press(screen.getByText('Preview shared brief'));
+  expect(screen.getByText('Total budget · USD 75.50')).toBeTruthy();
+  expect(screen.getByText('Service · City Explorer')).toBeTruthy();
+  expect(screen.getByText(/^Firm return · .*2040/)).toBeTruthy();
+  await fireEvent.press(screen.getByText('Approve and send brief'));
+  await waitFor(() => expect(call.mock.calls.some((c) => c[1])).toBe(true));
+  expect(call.mock.calls.find((c) => c[1])![1]).toMatchObject({
+    startsAt: '2040-10-01T10:00:00.000Z', returnBy: '2040-10-01T14:00:00Z',
+    shared: { budgetMinor: 7550, areaLat: 35, areaLng: 135.8, service: 'city', goal: 'Temples' },
+  });
+});
+it('the months of the private numbers are named and moved with buttons', async () => {
+  mockParams = { mode: 'insights' };
+  call.mockResolvedValue(ok({ offers: 1, accepted: 0, expired: 0, servedMinutes: 0, gaps: [], unmetDemand: [{ service: 'nightlife', travelers: 6 }] }));
+  await render(<Tools />);
+  await screen.findByText('Nightlife Guide · 6 travelers');
+  const first = String(call.mock.calls[0]![0]);
+  expect(first).toMatch(/month=\d{4}-\d{2}-01$/);
+  expect(screen.queryByText(/YYYY/)).toBeNull();
+  await fireEvent.press(screen.getByText('Month before'));
+  await waitFor(() => expect(call.mock.calls.length).toBeGreaterThan(1));
+  expect(Date.parse(first.slice(-10)) - Date.parse(String(call.mock.calls.at(-1)![0]).slice(-10))).toBeGreaterThan(27 * 86400000);
 });

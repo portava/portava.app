@@ -10,6 +10,8 @@ import type { Place } from '../../src/lib/location/placeTypes';
 import { appointmentCriteria, requestAppointmentInventory } from '../../src/services/rentABuddy';
 import { noReply, REPEAT_IS_SAFE } from '../../src/services/rentABuddyBookingErrors';
 import { color, space, radius, type as typography } from '../../src/theme/tokens';
+import { buddyServiceName } from '../../src/lib/buddyServices.ts';
+import { deviceZone } from '../../src/features/trips/shared/tripWords.ts';
 
 const categories = ['city', 'language', 'shopping', 'arrival', 'content', 'adventure', 'nightlife', 'other'];
 function Choice({
@@ -37,7 +39,7 @@ export default function RequestAppointment() {
   return <AppointmentForm key={epoch}/>;
 }
 function AppointmentForm() {
-  const mounted=useRef(true);
+  const mounted=useRef(true); const [phoneZone] = useState(deviceZone);
   useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
   const insets = useSafeAreaInsets();
   const {
@@ -167,12 +169,12 @@ function AppointmentForm() {
       <Choice selected={flexible} label="Flexible start times" onPress={() => setFlexible(!flexible)} />
       {flexible && <Text>Choose the first possible start and how often to check. You can review each verified offer separately.</Text>}
       <Choice label={place?.name ?? 'Select public meeting place'} onPress={() => setDialog('place')} />
-      <Text>Market</Text>
-      <TextInput style={s.choice} accessibilityLabel="Market" value={market} onChangeText={setMarket} />
+      <Text>City</Text>
+      <TextInput style={s.choice} accessibilityLabel="City" value={market} onChangeText={setMarket} />
       <Text>Service</Text>
       <View style={s.row}>
         {categories.map((c) => (
-          <Choice key={c} label={c} selected={c === service} onPress={() => setService(c)} />
+          <Choice key={c} label={buddyServiceName(c)} selected={c === service} onPress={() => setService(c)} />
         ))}
       </View>
       <Choice label={date || 'Select date'} onPress={() => setDialog('date')} />
@@ -185,6 +187,7 @@ function AppointmentForm() {
         onChangeText={setZone}
         autoCapitalize="none"
       />
+      {!zone && !!phoneZone && <Choice label={`Use this phone's time zone (${phoneZone})`} onPress={() => setZone(phoneZone)} />}
       {showFold && (
         <View style={s.row}>
           {([0, 1] as const).map((v) => (
