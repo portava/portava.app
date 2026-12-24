@@ -130,7 +130,7 @@ function ViewerSettings() {
             const res = await deactivateAccount(owner);
             if (!current()) return;
             if (res.ok) {
-              await signOut();
+              await signOut('everywhere'); // the server ends no login itself, and another device would go on as before
               if (currentDiscoveryScope().viewer === ANONYMOUS_VIEWER) router.replace('/(auth)/sign-in');
             } else {
               Alert.alert('Error', res.message ?? 'Could not deactivate. Try again.');

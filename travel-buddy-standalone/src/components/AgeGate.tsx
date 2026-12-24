@@ -220,7 +220,7 @@ function AgeGateErrorScreen({ onRetry }: { onRetry: () => void }) {
         <TouchableOpacity style={st.primaryBtn} onPress={onRetry} activeOpacity={0.8}>
           <Text style={st.primaryBtnLabel}>Try again</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={st.secondaryBtn} onPress={signOut} activeOpacity={0.7}>
+        <TouchableOpacity style={st.secondaryBtn} onPress={() => signOut()} activeOpacity={0.7}>
           <Text style={st.secondaryBtnLabel}>Sign out</Text>
         </TouchableOpacity>
       </View>
@@ -310,7 +310,7 @@ function AgeGateScreen({ onVerified }: { onVerified: () => void }) {
               'You must be 18 or older to use this app. Signing out will return you to the login screen.',
               [
                 { text: 'Cancel', style: 'cancel' },
-                { text: 'Sign out', style: 'destructive', onPress: signOut },
+                { text: 'Sign out', style: 'destructive', onPress: () => signOut() },
               ],
             );
           }}

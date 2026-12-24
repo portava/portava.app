@@ -81,7 +81,7 @@ function RecoveryScreen({ kind, deadline }: { kind: 'deactivation' | 'deletion';
         >
           {loading ? <ActivityIndicator color={color.onInk} /> : <Text style={styles.primaryBtnLabel}>{personal ? 'Reactivate my account' : 'Recover my profile'}</Text>}
         </TouchableOpacity>
-        <TouchableOpacity accessibilityRole="button" style={styles.secondaryBtn} onPress={signOut} activeOpacity={0.7}>
+        <TouchableOpacity accessibilityRole="button" style={styles.secondaryBtn} onPress={() => signOut()} activeOpacity={0.7}>
           <Text style={styles.secondaryBtnLabel}>Sign out</Text>
         </TouchableOpacity>
       </ScrollView>
@@ -122,7 +122,7 @@ function StatusErrorScreen() {
           ) : (
             <Text style={styles.primaryBtnLabel}>Try again</Text>
           )}
-        </TouchableOpacity><TouchableOpacity accessibilityRole="button" style={styles.secondaryBtn} onPress={signOut} activeOpacity={0.7}><Text style={styles.secondaryBtnLabel}>Sign out</Text></TouchableOpacity>
+        </TouchableOpacity><TouchableOpacity accessibilityRole="button" style={styles.secondaryBtn} onPress={() => signOut()} activeOpacity={0.7}><Text style={styles.secondaryBtnLabel}>Sign out</Text></TouchableOpacity>
       </ScrollView>
     </SafeAreaView>
   );

@@ -138,7 +138,7 @@ interface SessionContextValue {
   isAuthed: boolean;
   loading: boolean;
   configured: boolean;
-  signOut: () => Promise<void>;
+  signOut: (reach?: 'everywhere') => Promise<void>; // on this device only, unless `everywhere`
   role: string | null;
   roleLoaded: boolean;
   accountStatus: AccountStatus | null;
@@ -428,7 +428,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     return () => sub.remove();
   }, [userId]);
 
-  const signOut = useCallback(async () => {
+  const signOut = useCallback(async (reach?: 'everywhere') => {
     const stillOutgoing = () => sessionEpoch.current === publishedEpoch && userIdRef.current === userId;
     if (!stillOutgoing()) return;
     clearPostAuthRedirect();
@@ -477,7 +477,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     if (!stillOutgoing()) return;
     await unregisterPushDeviceOnSignOut({ userId }).catch(() => 'failed');
     if (!stillOutgoing()) return;
-    await svcSignOut(); // TM-social PLAT-F20: DELETE /me/devices/:id needs the OUTGOING token, so it runs before the session is torn down (bounded; never blocks sign-out)
+    await svcSignOut(reach); // TM-social PLAT-F20: DELETE /me/devices/:id needs the OUTGOING token, so it runs before the session is torn down (bounded; never blocks sign-out)
     if (userId && isAccountScopedStorageEnabled() && currentDiscoveryScope().viewer === ANONYMOUS_VIEWER) {
       void clearScopedRemindersForLogout(userId).catch(() => {});
     }
