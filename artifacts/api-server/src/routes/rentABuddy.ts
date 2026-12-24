@@ -5828,19 +5828,19 @@ router.post("/rent-a-buddy/waitlist", async (req, res) => {
     return res.status(waitlistRollout.httpStatus).json({ error: waitlistRollout.code, message: waitlistRollout.message });
   }
 
-  await serviceClient.from("rent_buddy_waitlist").upsert(
-    {
-      user_id: auth.user.id, city, category: category ?? null,
-      lat: typeof lat === "number" && Number.isFinite(lat) ? lat : null,
-      lng: typeof lng === "number" && Number.isFinite(lng) ? lng : null,
-      desired_date: typeof desiredDate === "string" && desiredDate ? desiredDate.slice(0, 32) : null,
-      desired_time: typeof desiredTime === "string" && desiredTime ? desiredTime.slice(0, 32) : null,
-      budget_usd: typeof budgetUsd === "number" && Number.isFinite(budgetUsd) ? budgetUsd : null,
-      notes: typeof notes === "string" && notes ? notes.slice(0, 2000) : null,
-    },
-    { onConflict: "user_id,city" },
-  );
-
+  const { error } = await serviceClient.from("rent_buddy_waitlist").upsert({
+    user_id: auth.user.id, city, category: category ?? null,
+    lat: typeof lat === "number" && Number.isFinite(lat) ? lat : null,
+    lng: typeof lng === "number" && Number.isFinite(lng) ? lng : null,
+    desired_date: typeof desiredDate === "string" && desiredDate ? desiredDate.slice(0, 32) : null,
+    desired_time: typeof desiredTime === "string" && desiredTime ? desiredTime.slice(0, 32) : null,
+    budget_usd: typeof budgetUsd === "number" && Number.isFinite(budgetUsd) ? budgetUsd : null,
+    notes: typeof notes === "string" && notes ? notes.slice(0, 2000) : null,
+    // The person may have a cancelled, matched or expired row for this city. Joining again
+    // starts it anew, as a first join here does: active, not yet notified, no end date.
+    status: "active", notified_at: null, expires_at: null,
+  }, { onConflict: "user_id,city" });
+  if (error) return sendError(res, "db_error", error.message); // never "you're on the list" when nothing was stored
   return res.status(201).json({ ok: true });
 });
 
