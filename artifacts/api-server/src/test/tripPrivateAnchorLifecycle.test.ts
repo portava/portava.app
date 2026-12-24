@@ -25,8 +25,8 @@
  *      and a failed clearing refuses the change), item removed (PATCH /remove
  *      and DELETE, legacy and kernel) — and a change that keeps the item
  *      private clears nothing;
- *   E. an organizer's edit of another member's private item keeps off the
- *      fields that locate or name it, and gets the slot back;
+ *   E. another member's private item is its creator's alone to change (the
+ *      owner's decision of 2026-12-24): one answer to every other edit;
  *   M. migration 3972 by its text: the policy's three clauses, qualified
  *      columns, no read of trip_plan_items inside the helper, both triggers
  *      and their events, the rollback that names the hole it reopens.
@@ -451,7 +451,7 @@ describe("C. grants are cleared where they stop being true", () => {
   });
 });
 
-describe("E. the organizer edits another member's private item only where it does not locate or name it", () => {
+describe("E. nobody but its creator changes a private item, the organizer included", () => {
   it("E1. a change of place or title is refused, and the row is untouched", async () => {
     const c = use(seed());
     for (const body of [{ lat: 1, lng: 1 }, { title: "Renamed" }, { locationName: "Elsewhere" }, { notes: "x" }, { locationIsPrivate: false }]) {
@@ -462,12 +462,12 @@ describe("E. the organizer edits another member's private item only where it doe
     assert.deepEqual([row.title, row.lat, row.location_name, row.location_is_private], ["Casa Segreta", 38.70417, "Rua do Segredo 7", true]);
     assert.equal(grants(c).length, 3);
   });
-  it("E2. a change of time is allowed, and the answer is the withheld slot, not the place", async () => {
-    use(seed());
-    const r = await call(harness.base, "PATCH", `/trips/${TRIP}/plan/items/${HOTEL}`, ORGANIZER, { startsAt: "2026-10-06T21:00:00Z" });
-    assert.equal(r.status, 200, JSON.stringify(r.body));
-    assert.doesNotMatch(JSON.stringify(r.body), SECRET);
-    assert.equal(r.body.locationWithheld, true);
+  it("E2. so is a change of time or of status, and the row is untouched", async () => {
+    const c = use(seed()), was = JSON.stringify(c._store.trip_plan_items[0]);
+    for (const body of [{ startsAt: "2026-10-06T21:00:00Z" }, { dayDate: "2026-10-07" }, { status: "confirmed" }, { status: "done" }, { lockType: "fixed" }]) {
+      const r = await call(harness.base, "PATCH", `/trips/${TRIP}/plan/items/${HOTEL}`, ORGANIZER, body);
+      assert.deepEqual([r.status, JSON.stringify(c._store.trip_plan_items[0])], [403, was], `${JSON.stringify(body)} → ${JSON.stringify(r.body)}`);
+    }
   });
   it("E3. on the kernel path the same refusal holds before any command is sent", async () => {
     const c = use(seed({ kernel: true }), {}, true);
@@ -492,13 +492,13 @@ describe("E-§90. census-trips §90 (TR116): another member's PRIVATE-scoped pla
     const row = c._store.trip_plan_items[0] as any;
     assert.deepEqual([row.privacy_scope, row.title, row.lat], ["private", "Casa Segreta", 38.70417]);
   });
-  it("E-§90.2 a change of time is allowed, and the answer is nothing of the plan (§96: its slot inherits its privacy)", async () => {
-    use(scopedSeed());
-    const r = await call(harness.base, "PATCH", `/trips/${TRIP}/plan/items/${HOTEL}`, ORGANIZER, { startsAt: "2026-10-06T21:00:00Z" });
-    assert.equal(r.status, 200, JSON.stringify(r.body));
+  it("E-§90.2 nor change its time; its place in the list is his, and the answer to that is nothing of the plan (§96: its slot inherits its privacy)", async () => {
+    const c = use(scopedSeed()), was = (c._store.trip_plan_items[0] as any).starts_at;
+    const time = await call(harness.base, "PATCH", `/trips/${TRIP}/plan/items/${HOTEL}`, ORGANIZER, { startsAt: "2026-10-06T21:00:00Z" });
+    assert.deepEqual([time.status, (c._store.trip_plan_items[0] as any).starts_at], [403, was], JSON.stringify(time.body));
+    const r = await call(harness.base, "PATCH", `/trips/${TRIP}/plan/items/${HOTEL}`, ORGANIZER, { sortOrder: 7 });
+    assert.deepEqual([r.status, r.body.hidden, r.body.startsAt], [200, true, undefined], "not even its time window");
     assert.doesNotMatch(JSON.stringify(r.body), SECRET);
-    assert.equal(r.body.hidden, true);
-    assert.equal(r.body.startsAt, undefined, "not even the time window it now holds");
   });
   it("E-§90.3 CONTROL: the creator widens her own plan's scope", async () => {
     const c = use(scopedSeed());
@@ -515,20 +515,20 @@ describe("E-§90. census-trips §90 (TR116): another member's PRIVATE-scoped pla
 });
 
 describe("E. what the refusal of such an edit says", () => {
-  it("E4. the refusal names what was changed in plain words, says that nothing was saved and what the organizer may still change", async () => {
+  it("E4. the refusal is one sentence, whatever was to be changed: it names no field and promises nothing", async () => {
     use(seed());
-    const said = async (body: object) => (await call(harness.base, "PATCH", `/trips/${TRIP}/plan/items/${HOTEL}`, ORGANIZER, body)).body.message;
-    const rest = "Nothing was saved. Its time and status can still be changed.";
-    assert.equal(await said({ title: "Renamed" }), `Only the person who added this private plan can change its title. ${rest}`);
-    assert.equal(await said({ locationName: "Elsewhere", lat: 1, lng: 1 }), `Only the person who added this private plan can change its place. ${rest}`);
-    assert.equal(await said({ title: "Renamed", notes: "x", locationName: "Elsewhere", status: "confirmed" }), `Only the person who added this private plan can change its title, place or notes. ${rest}`);
-    assert.equal(await said({ locationIsPrivate: false }), `Only the person who added this private plan can change its privacy. ${rest}`);
+    const said = async (body: object) => (await call(harness.base, "PATCH", `/trips/${TRIP}/plan/items/${HOTEL}`, ORGANIZER, body)).body;
+    const ONE = { error: "forbidden", message: "Only the person who added this private plan can change it." };
+    assert.deepEqual(await said({ title: "Renamed" }), ONE);
+    assert.deepEqual(await said({ locationName: "Elsewhere", lat: 1, lng: 1 }), ONE);
+    assert.deepEqual(await said({ title: "Renamed", notes: "x", locationName: "Elsewhere", status: "confirmed" }), ONE);
+    assert.deepEqual([await said({ locationIsPrivate: false }), await said({ status: "done" }), await said({ startsAt: "2026-10-06T21:00:00Z" }), await said({ startsAt: "not a time" })], [ONE, ONE, ONE, ONE]);
   });
-  for (const kernel of [false, true]) it(`E5. what the refusal says is true: ${kernel ? "on the kernel path the time is" : "status, time and order are"} saved, and nothing private comes back`, async () => {
+  for (const kernel of [false, true]) it(`E5. what the refusal says is true: the person who added it changes ${kernel ? "its time on the kernel path" : "its status and time, and its order stays the organizer's"}`, async () => {
     const c = use(seed({ kernel }), {}, kernel);
-    const r = await call(harness.base, "PATCH", `/trips/${TRIP}/plan/items/${HOTEL}`, ORGANIZER, { ...(kernel ? {} : { status: "confirmed" }), dayDate: "2026-10-06", startsAt: "2026-10-06T21:00:00" });
+    const r = await call(harness.base, "PATCH", `/trips/${TRIP}/plan/items/${HOTEL}`, ANA, { ...(kernel ? {} : { status: "confirmed" }), dayDate: "2026-10-06", startsAt: "2026-10-06T21:00:00" });
     assert.equal(r.status, 200, JSON.stringify(r.body));
-    assert.doesNotMatch(JSON.stringify(r.body), SECRET);
+    assert.match(JSON.stringify(r.body), SECRET);
     const row = c._store.trip_plan_items[0] as any;
     assert.deepEqual([row.status, row.starts_at.slice(0, 16), row.title, row.location_name], [kernel ? "planned" : "confirmed", "2026-10-06T21:00", "Casa Segreta", "Rua do Segredo 7"]);
     if (kernel) return; // the stand-in models neither CONFIRM_PLAN nor REORDER_PLAN

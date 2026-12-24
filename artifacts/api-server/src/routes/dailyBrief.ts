@@ -45,7 +45,7 @@ import { getLocalContext, type LocalContext } from "../lib/localContext.js";
 import { getEventsNearDestination, type EventsContext } from "../lib/eventsCache.js";
 import { withholdPrivatePlanItems, withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess, planItemVisibility } from "../domain/trips/policies/privateAnchorAccess.js";
 import { planItemAccessFor } from "../server/trips/privateAnchorShares.js";
-import { getServiceClient } from "../lib/supabase.js"; import { withPlanTimes } from "../server/trips/planItemTimes.js"; import { inPlanOrder } from "../domain/trips/services/PlanItemTime.js";
+import { getServiceClient } from "../lib/supabase.js"; import { withPlanTimes } from "../server/trips/planItemTimes.js"; import { inPlanOrder } from "../domain/trips/services/PlanItemTime.js"; import { isSomebodyElsesLayover } from "../domain/trips/policies/layoverInPlan.js";
 import { createHash } from "node:crypto";
 
 /**
@@ -683,7 +683,7 @@ export async function fetchBriefData(client: any, tripId: string, viewerId?: str
       countByMeetup.set(id, (countByMeetup.get(id) ?? 0) + 1);
     }
   }
-  const planItems = withholdDecidedPlanItems(inPlanOrder(await withPlanTimes(getServiceClient() ?? client, tripId, (planResult.data ?? []) as any[])), viewerId && getServiceClient() ? await planItemAccessFor(getServiceClient()!, tripId, viewerId) : ownerOnlyAccess(viewerId ?? "")); if (!planItems) throw new TripAccessUnavailableError("trip_plan_items", "the hidden gems of the plan are unreadable"); // census-trips §81
+  const stored = ((planResult.data ?? []) as any[]).filter((row) => !isSomebodyElsesLayover(row, viewerId ?? "")); /* census-trips TR425: it is no part of this person's day */ const planItems = withholdDecidedPlanItems(inPlanOrder(await withPlanTimes(getServiceClient() ?? client, tripId, stored)), viewerId && getServiceClient() ? await planItemAccessFor(getServiceClient()!, tripId, viewerId) : ownerOnlyAccess(viewerId ?? "")); if (!planItems) throw new TripAccessUnavailableError("trip_plan_items", "the hidden gems of the plan are unreadable"); // census-trips §81
   return {
     planItems,
     meetups: meetups.map((m: any) => ({ ...m, attendee_count: countByMeetup.get(m.id) ?? 0 })),
@@ -827,12 +827,12 @@ async function getLastModifiedTs(client: any, tripId: string, viewerId: string):
   const [planItemRow, rsvpRow] = await Promise.all([
     client
       .from("trip_plan_items")
-      .select("id, updated_at, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
+      .select("id, updated_at, source_type, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
       .eq("trip_id", tripId)
       .is("removed_at", null)
       .order("updated_at", { ascending: false })
       .limit(200)
-      .then(async (r: any) => withholdPrivatePlanItems((r.data ?? []) as any[], getServiceClient() ? await planItemAccessFor(getServiceClient()!, tripId, viewerId) : ownerOnlyAccess(viewerId, "unread"))[0] ?? null),
+      .then(async (r: any) => withholdPrivatePlanItems(((r.data ?? []) as any[]).filter((row) => !isSomebodyElsesLayover(row, viewerId)), getServiceClient() ? await planItemAccessFor(getServiceClient()!, tripId, viewerId) : ownerOnlyAccess(viewerId, "unread"))[0] ?? null),
     meetupIds.length > 0
       ? client
           .from("meetup_invites")

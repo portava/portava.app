@@ -375,7 +375,7 @@ export async function canModifyPlan(
 ): Promise<PolicyDecision & { detail?: CanEditPlanItemResult }> {
   if (!actor.userId) return deny("TRIP_AUTH_UNAUTHENTICATED", "Sign in to edit plans");
   const r = await canEditPlanItem(client, tripId, planItemId, actor.userId, opts.ownerOnly ?? false);
-  if (r.permitted) return { ...allow(`plan:${r.role}`), detail: r };
+  const whose = r.permitted && !opts.ownerOnly ? (await privateItemEditRefusal(client, tripId, planItemId, actor.userId, ["status"])).refusal : null; if (whose?.code === "degraded_unavailable") throw new TripAccessUnavailableError("trip_plan_items", whose.message); if (whose) return deny("TRIP_AUTH_NOT_CREATOR", whose.message); if (r.permitted) return { ...allow(`plan:${r.role}`), detail: r };
   const reason: TripReasonCode =
     r.code === "not_found" ? "TRIP_PRIVACY_NOT_VISIBLE"
     : r.code === "not_member" ? "TRIP_AUTH_NOT_CREW"
@@ -451,3 +451,11 @@ export async function canManageSafety(
 // not duplicated here; the name is exported so the §6.1 set is complete in one
 // place, and it delegates.
 export { resolveExactCoords as canSeePreciseLocation } from "../services/tripCrewLocation.js";
+
+// ── mayChangeFlight ──────────────────────────────────────────────────────────
+
+/** Who may change a flight's times, cancel it or take it out of the trip: the person who entered it, and a host. Pure: the caller has read both. */
+export function mayChangeFlight(flight: { createdBy: string | null }, userId: string, tripRole: string): boolean {
+  return flight.createdBy === userId || (HOST_ROLES as readonly string[]).includes(tripRole);
+}
+import { privateItemEditRefusal } from "../../../server/trips/privateAnchorShares.js"; // a private plan is its creator's alone

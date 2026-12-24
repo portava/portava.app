@@ -16,7 +16,7 @@ import { AddToPlanSheet } from '../../../components/AddToPlanSheet.tsx';
 import { TimelineView, type DayBucket } from '../../../components/itinerary/TimelineView.tsx';
 import { ItineraryMapView } from '../../../components/itinerary/MapView';
 import type { PlanEditBuffer, PlanEditDraft } from './planEditBuffer.ts';
-import { PlanItemSheet } from '../../../components/itinerary/PlanItemSheet.tsx';
+import { PlanItemSheet } from '../../../components/itinerary/PlanItemSheet.tsx'; import { mayEditPlanItem } from '../../../lib/privatePlan.ts';
 import { TripPlanSettingsSheet } from './TripPlanSettingsSheet.tsx';
 import { SafeReturnSetupSheet } from '../../../components/safeReturn/SafeReturnSetupSheet.tsx';
 import { endSafeReturnCheck, useSafeReturnSetup } from '../../../components/safeReturn/useSafeReturnSetup.ts';
@@ -33,7 +33,7 @@ const CAT_CHIPS: { key: TripPlanCategory | 'all'; label: string }[] = [
   { key: 'accommodation', label: 'Stay' },
   { key: 'activity',      label: 'Activity' },
   { key: 'dining',        label: 'Dining' },
-  { key: 'transport',     label: 'Transport' },
+  { key: 'transport',     label: 'Transport' }, { key: 'layover', label: 'Layover' },
   { key: 'meeting_point', label: 'Meetup' },
   { key: 'free_time',     label: 'Free time' },
   { key: 'other',         label: 'Other' },
@@ -221,7 +221,7 @@ function planItemEqual(a: TripPlanItem, b: TripPlanItem): boolean {
   return (
     a.id === b.id &&
     a.updatedAt === b.updatedAt &&
-    a.locationIsPrivate === b.locationIsPrivate &&
+    a.locationIsPrivate === b.locationIsPrivate && (a.privacyScope ?? null) === (b.privacyScope ?? null) && a.mayChange === b.mayChange &&
     a.locationName === b.locationName && a.lat === b.lat && a.lng === b.lng &&
     a.title === b.title && a.notes === b.notes &&
     a.sortOrder === b.sortOrder &&
@@ -414,8 +414,8 @@ export function TripPlanSection({
     const stop = result.items.find(row => row.id === pending.id);
     // The form holds the old title, place and notes, also when only a share ended and updatedAt stayed.
     const nowWithheld = isWithheld(stop) && !isWithheld(itemsRef.current.find(row => row.id === pending.id));
-    if (!result.canEdit || !stop || nowWithheld || stop.tripId !== tripId || pending.tripId !== tripId ||
-        pending.viewer !== currentUserId || (!isOwner && stop.creatorId !== currentUserId) ||
+    if (!stop || nowWithheld || stop.tripId !== tripId || pending.tripId !== tripId ||
+        pending.viewer !== currentUserId || !mayEditPlanItem(stop, { id: currentUserId, isOwner, canEdit: result.canEdit }) ||
         !stop.updatedAt || (reopening && (stop.updatedAt !== pending.updatedAt || editBuffer.current?.time !== planTimeKey(stop))) || isPendingInvite) {
       if (!reopening) Alert.alert('Edit closed', stop ? 'This stop is no longer available to edit.' : 'This stop was removed.');
       setRevision(null);

@@ -24,7 +24,7 @@ import { liveEnvelope, type TripProjectionEnvelope } from "../contracts/TripProj
 import { buildTripFreedomProjection, type TripFreedomProjection } from "./TripFreedomProjection.js";
 import { callsForHelp, operationalState, type SafetySessionRow } from "./TripSafetyProjection.js"; import { whoLetsOthersSee } from "../../../services/location/locationSharingAllowed.js";
 import { deriveTripHealth, surfacePriority, prioritySwitch, type PrioritySwitch, type DisruptionForHealth, type TripHealth, type RiskForHealth, type RegroupForHealth } from "../services/TripHealth.js";
-import { deriveOperationalPhase, localClock, type PhaseDecision, type PhasePlanItem } from "../services/TripOperationalPhase.js"; import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS } from "../policies/privateAnchorAccess.js"; import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { withPlanTimes } from "../../../server/trips/planItemTimes.js"; import { knownMoments } from "../services/PlanItemTime.js";
+import { deriveOperationalPhase, localClock, planForPhaseOf, type PhaseDecision, type PhasePlanItem } from "../services/TripOperationalPhase.js"; import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS } from "../policies/privateAnchorAccess.js"; import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { withPlanTimes } from "../../../server/trips/planItemTimes.js"; import { knownMoments } from "../services/PlanItemTime.js";
 import { recordTripDecision, persistTripDecision, TRIP_ENGINE_VERSIONS } from "../services/TripDecisionLedger.js";
 
 const log = logger.child({ mod: "tripHealthProjection" });
@@ -201,7 +201,7 @@ export async function buildTripHealthProjection(
 
   const phase = deriveOperationalPhase({
     now, timezone: t.timezone ?? null, tripStartDate: t.start_date ?? null, tripEndDate: t.end_date ?? null, tripStatus,
-    planItems, windows: f.windows, disrupted: health.health === "DISRUPTED", safeReturnActive: viewerSafeReturnActive,
+    planItems: planForPhaseOf(viewerId, planItems, (items ?? []) as any[], now.getTime()), windows: f.windows, disrupted: health.health === "DISRUPTED", safeReturnActive: viewerSafeReturnActive, // TR425: a layover is one person's, judged on the rows as stored
   });
 
   const decision = recordTripDecision({
