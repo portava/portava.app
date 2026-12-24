@@ -11,6 +11,15 @@ import { clockTime, dayTime } from '../../src/lib/dateTime/dayTime.ts';
 import { DollarsInput, WhenInput } from '../../src/features/trips/shared/PlainInputs.tsx';
 import { SmallButton } from '../../src/components/ui/SmallButton.tsx';
 import { buddyServiceName } from '../../src/lib/buddyServices.ts';
+import { formatISODay } from '../../src/lib/dateTime/formatters.ts';
+import { countOf, lengthWords } from '../../src/features/trips/shared/tripWords.ts';
+
+/** Where an introduction stands. The server sends only its name for it. */
+const INTRO_STATE: Record<string, string> = {
+  suggested: 'Suggested', requested: 'Waiting for an answer', declined: 'Declined',
+  withdrawn: 'Withdrawn', introduced: 'Introduced',
+};
+const BLOCKS: Record<string, string> = { morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening', latenight: 'Late night' };
 type Row = Record<string, any>;
 /** A change that got no answer: it may have been made. */
 class Unanswered extends Error {}
@@ -535,21 +544,22 @@ export default function MarketplaceTools() {
       {mode === 'insights' && data && (
         <>
           <Text>Offers sent · {data.offers}</Text>
-          <Text>Average time to submit an offer · {data.responseMinutes==null?'Unknown':data.responseMinutes+' minutes'}</Text>
+          <Text>Average time to submit an offer · {data.responseMinutes==null?'No offer sent in this month':lengthWords(data.responseMinutes)}</Text>
           <Text>Offers accepted · {data.accepted}</Text>
           <Text>Offers expired · {data.expired}</Text>
-          <Text>Verified service minutes · {data.servedMinutes}</Text>
+          <Text>Verified service time · {lengthWords(Number(data.servedMinutes) || 0)}</Text>
           <Text>Unbooked blocks on your published schedule</Text>
           {(data.gaps ?? []).map((g: Row) => (
             <Text key={g.date + g.block}>
-              {g.date} · {g.block} · {g.zone}
+              {formatISODay(g.date, 'en-US', { weekday: 'short', month: 'short', day: 'numeric' })} · {BLOCKS[g.block] ?? g.block} · {String(g.zone ?? '').replaceAll('_', ' ')}
             </Text>
           ))}
+          {!data.gaps?.length && <Text>None in the next 30 days.</Text>}
           <Text>Local unmet demand</Text>
           {data.unmetDemand?.length ? (
             data.unmetDemand.map((d: Row) => (
               <Text key={d.service}>
-                {buddyServiceName(d.service)} · {d.travelers} travelers
+                {buddyServiceName(d.service)} · {countOf(d.travelers, 'traveler')}
               </Text>
             ))
           ) : (
@@ -607,6 +617,9 @@ export default function MarketplaceTools() {
                 setWindows((await request('gaps?trip=' + t.id)).windows);
               }),
             )}
+          {!recovery && data?.length === 0 && (
+            <Text>You have no trip yet that this can fill. Add a trip with dates and plans first.</Text>
+          )}
           {trip && (
             <Text>
               {windows.length
@@ -709,7 +722,7 @@ export default function MarketplaceTools() {
           {booking && referral && !referral.isTraveler && referral.scope?.active && (
             <>
               <Text>
-                Traveler requested · {referral.scope.market} · {referral.scope.service}
+                Traveler requested · {referral.scope.market} · {buddyServiceName(referral.scope.service)}
               </Text>
               {action('Find qualified colleagues', async () => {
                 setColleagues(await request('colleagues?booking=' + booking));
@@ -730,10 +743,15 @@ export default function MarketplaceTools() {
               )}
             </>
           )}
+          {data?.length === 0 && (
+            <Text>
+              No introductions yet. After an outing you can ask your Buddy to recommend someone in your next city: open the booking and ask there.
+            </Text>
+          )}
           {(data ?? []).map((r: Row) => (
             <View key={r.id} style={{ gap: space.sm }}>
               <Text>
-                {[r.buddyName, r.market, r.service, r.state].filter(Boolean).join(' · ')}
+                {[r.buddyName, r.market, r.service && buddyServiceName(r.service), INTRO_STATE[r.state] ?? r.state].filter(Boolean).join(' · ')}
               </Text>
               {r.shared && <ProductTerms title="Approved introduction" value={r.shared} />}
               {r.role === 'traveler' && !!r.buddyName?.trim() && r.state === 'suggested' && (

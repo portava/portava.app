@@ -160,7 +160,11 @@ export default function OfferCreate() {
         {priceSuggestion ? (
           <View style={s.suggestionBanner}>
             <DollarSign size={14} color={color.deep} />
-            <Text style={s.suggestionText}>{priceSuggestion.label}</Text>
+            <Text style={s.suggestionText}>
+              {request
+                ? `Suggested range: $${priceSuggestion.minUsd}–$${priceSuggestion.maxUsd} for ${buddyServiceName(request.category)} in ${request.city}`
+                : priceSuggestion.label}
+            </Text>
           </View>
         ) : null}
 

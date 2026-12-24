@@ -264,3 +264,36 @@ it('the months of the private numbers are named and moved with buttons', async (
   await waitFor(() => expect(call.mock.calls.length).toBeGreaterThan(1));
   expect(Date.parse(first.slice(-10)) - Date.parse(String(call.mock.calls.at(-1)![0]).slice(-10))).toBeGreaterThan(27 * 86400000);
 });
+
+it('insights say lengths, days and services in words', async () => {
+  mockParams = { mode: 'insights' };
+  call.mockResolvedValue(ok({
+    offers: 3, accepted: 1, expired: 1, responseMinutes: 95, servedMinutes: 330,
+    gaps: [{ date: '2027-01-04', block: 'latenight', zone: 'Asia/Tokyo' }],
+    unmetDemand: [{ service: 'city', travelers: 1 }],
+  }));
+  await render(<Tools />);
+  expect(await screen.findByText('Average time to submit an offer · 1 h 35 min')).toBeTruthy();
+  expect(screen.getByText('Verified service time · 5 h 30 min')).toBeTruthy();
+  expect(screen.getByText(/Mon, Jan 4 · Late night · Asia\/Tokyo/)).toBeTruthy();
+  expect(screen.getByText(/ · 1 traveler$/)).toBeTruthy();
+  expect(screen.queryByText(/latenight|2027-01-04/)).toBeNull();
+});
+it('an empty list of introductions says how one comes about', async () => {
+  mockParams = { mode: 'introductions' };
+  call.mockResolvedValue(ok([]));
+  await render(<Tools />);
+  expect(await screen.findByText(/^No introductions yet\./)).toBeTruthy();
+});
+it('an introduction says where it stands in words', async () => {
+  mockParams = { mode: 'introductions' };
+  call.mockResolvedValue(ok([{ id: 'i1', role: 'traveler', buddyName: 'Aya', market: 'Kyoto', service: 'city', state: 'requested' }]));
+  await render(<Tools />);
+  expect(await screen.findByText(/^Aya · Kyoto · .+ · Waiting for an answer$/)).toBeTruthy();
+});
+it('a gap page without a usable trip says so', async () => {
+  mockParams = { mode: 'gaps' };
+  call.mockResolvedValue(ok([]));
+  await render(<Tools />);
+  expect(await screen.findByText(/^You have no trip yet that this can fill\./)).toBeTruthy();
+});
