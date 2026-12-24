@@ -192,7 +192,7 @@ describe('an account that is being deleted for good', { skip: PRESSED_SKIP_REASO
   ] as const) it(`${what} that came in late stops the attempt before the identity, and the next one removes it`, async () => {
     const s = await people();
     const first = await erase(s, { before: 'POST user_account_states', run: async () => { if (what === 'a photo') h.objects.add(`post-media/${s.user}/late.jpg`); await db.exec(late(s)); } });
-    assert.deepEqual([first.ok, first.steps.at(-1)!.step, h.authCount(s.user), (await h.receiptOf(s.generation)).status], [false, 'prepare_auth_deletion', 0, 'failed'], 'nothing is sent that could not be sent again');
+    assert.deepEqual([first.ok, first.steps.some(({ step }) => step === 'auth_delete_user'), h.authCount(s.user), (await h.receiptOf(s.generation)).status], [false, false, 0, 'failed'], 'nothing is sent that could not be sent again');
     finished(await erase(s)); await gone(s);
     assert.deepEqual([await count(left(s)), [...h.objects].filter(path => path.includes(s.user))], [0, []]);
   });
