@@ -340,12 +340,12 @@ describe('pictures and videos an AI provider made, when their owner is deleted',
     const me = randomUUID(), mine = await draft(me, { stored: true });
     await db.exec('ALTER TABLE media_generation_jobs RENAME TO elsewhere');
     const absent = makeBridge(engine, { url: 'http://older-database.invalid', tokens: () => ({}) }).client;
-    try { assert.equal(await eraseGeneratedMedia(absent, me, assert.fail, provider), 0); await assertNoGeneratedMedia(absent, me); }
+    try { assert.equal(await eraseGeneratedMedia(absent, me, async () => assert.fail('nothing to mark'), provider), 0); await assertNoGeneratedMedia(absent, me); }
     finally { await db.exec('ALTER TABLE elsewhere RENAME TO media_generation_jobs'); }
     assert.deepEqual(await left(me), [1, 1, 0]);
     const { why, calls } = await attempt(me, { unread: 1 });
     assert.match(why!, /could not be read/); assert.deepEqual([calls, await left(me)], [[`GET ${ROWS}`], [1, 1, 0]]);
-    await assert.rejects(eraseGeneratedMedia({ from: () => { const q: any = { select: () => q, eq: () => q, order: () => q, limit: async () => ({ data: null, error: null }) }; return q; } } as any, me, assert.fail, provider), /could not be read/, 'an answer with neither rows nor an error');
+    await assert.rejects(eraseGeneratedMedia({ from: () => { const q: any = { select: () => q, eq: () => q, order: () => q, limit: async () => ({ data: null, error: null }) }; return q; } } as any, me, async () => assert.fail('nothing to mark'), provider), /could not be read/, 'an answer with neither rows nor an error');
     assert.match(logged.at(-1)!, /"code":"no rows"/, 'the log says why');
     assert.equal(h.objects.has(mine.file), true);
   });

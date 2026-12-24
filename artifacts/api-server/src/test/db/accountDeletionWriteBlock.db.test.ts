@@ -249,9 +249,10 @@ describe('an account that is being deleted for good', { skip: PRESSED_SKIP_REASO
     const before = await named();
     // A missing profile reads as an active account, because a new sign-up has none yet. So these ask, and hear yes.
     const account = await resolveAccountRestriction(db.client, s.user); assert.deepEqual([account.state === 'ok' && account.accountStatus, account.state === 'ok' && account.noProfile], ['active', true]);
-    assert.equal(await noticeAudienceAllowed(db.client, { userId: s.user, category: 'social' }, {}), true);
-    const notice = await new NotificationService(db.client).createDetailed({ userId: s.user, eventType: 'synthetic', category: 'social', title: 'SYNTHETIC', body: 'SYNTHETIC' }, 'send');
-    assert.deepEqual([notice.row, notice.refusal], [null, 'insert_failed'], 'the database refuses it');
+    assert.equal(await noticeAudienceAllowed(db.client, { userId: s.user, category: 'telegraph' }, {}), true);
+    const notify = (userId: string) => new NotificationService(db.client).createDetailed({ userId, eventType: 'synthetic', category: 'telegraph', title: 'SYNTHETIC', body: 'SYNTHETIC' }, 'send');
+    const notice = await notify(s.user), other = await notify((await db.seedUser('write-block-notice')).id);
+    assert.deepEqual([notice.row, notice.refusal, !!other.row], [null, 'insert_failed', true], 'the database refuses it, and takes the same one for somebody who is there');
     await assert.rejects(createMemory(db.client, s.user, { scope: 'long_term', content: 'SYNTHETIC likes trains', source: 'inferred' }), /Could not commit Compass memory/);
     assert.deepEqual(await named(), before);
   });

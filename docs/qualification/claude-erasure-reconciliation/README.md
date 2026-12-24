@@ -808,6 +808,25 @@ What is new in the cases:
 - The provider returned money by itself before the carrier credited any, a credit larger than what is left, and a case that promised money besides a later credit.
 - The cases read the operators' list with the function that the support screen uses (`trail_fare_payment_window`).
 
+### Results for the three steps of 24 December
+
+24 December 2026, PostgreSQL 16, one computer, synthetic people only, on this branch with the release candidate `d67419285`.
+
+| Check | Result |
+|---|---|
+| `accountDeletionInterruption.db.test.ts` | 236 pass |
+| `accountDeletionRecovery` and `accountRecovery` | 83 and 60 pass |
+| `accountDeletionTargetCheck` and `layoverPressedErasure` | 21 and 8 pass |
+| `accountDeletionGeneratedMedia`, `accountDeletionLeftoverFiles` and `accountDeletionWriteBlock`, all new | 30, 46 and 16 pass |
+| Checks of the repository | 49 of 53 pass. The other four ask a hosted test database |
+| Source types of the server and types of the app | No errors |
+| Tests of the app's admin screens and of the request they use | 601 pass |
+| The new rules broken on purpose, in 25 ways, after the last repairs | Each is noticed. Eight were not at first, and got a test |
+
+After the suites on the database only comments, texts and the list of hooks were changed. UNITLINE
+
+No real provider, shared database, device or deployment was used. The AI provider's replies follow its published pages. Nobody has asked it for a deletion yet, so do that once with a synthetic draft before deletion is turned on.
+
 ### The cases with the revised 4395
 
 - Three share a fare, two paid, and the third withdrew, once with a share that was sent and once without. Who is held, before and after an operator ends the share and closes each case. Somebody else with a payment is never held.
