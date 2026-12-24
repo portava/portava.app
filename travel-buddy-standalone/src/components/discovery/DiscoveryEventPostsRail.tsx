@@ -41,7 +41,7 @@ import { Radio } from 'lucide-react-native';
 import { getDiscoveryFeed } from '../../services/discovery.ts'; import { listPartialNotice, listPartialEmptyTitle, LIST_PARTIAL_EMPTY_BODY } from '../../services/discoveryCoverageNotice.ts';  // census-discovery §94 (DV-83): D-W10-S1-2's wording, one home
 import type { DiscoveryEventPost } from '../../types/discovery.ts';
 import { DiscoveryEventPostCard } from './DiscoveryEventPostCard.tsx';
-import { useRankOutcome } from '../../hooks/useRankOutcome.ts';
+import { useRankOutcome } from '../../hooks/useRankOutcome.ts'; import { useReturns } from '../../hooks/useRefreshOnReturn.ts';
 import { color, space, type as t } from '../../theme/tokens.ts';
 
 interface Props {
@@ -70,7 +70,7 @@ function EventPage({ destination, lat, lng, radiusKm }: Props) {
   // Monotonic guard so a slow response for a previous destination can't clobber
   // a newer one.
   const loadIdRef = useRef(0);
-
+  const returns = useReturns();  // each one asks again: the posts stay until the answer is here, and go when there is none
   useEffect(() => {
     if (!destination && (lat == null || lng == null)) {
       setPosts([]);
@@ -103,7 +103,7 @@ function EventPage({ destination, lat, lng, radiusKm }: Props) {
         }
       });
     return () => { cancelled = true; };
-  }, [destination, lat, lng, radiusKm]);
+  }, [destination, lat, lng, radiusKm, returns]);
 
   // Checked BEFORE the empty check below, which is the whole fix: a refused load
   // arrives with zero posts and would otherwise be silently swallowed by it.

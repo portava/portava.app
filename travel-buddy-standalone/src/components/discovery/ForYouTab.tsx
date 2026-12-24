@@ -27,7 +27,7 @@ import type { RankSurface } from '../../hooks/useRankOutcome.ts';
 import { DiscoveryMapView } from './DiscoveryMapView';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { useSession } from '../../context/SessionContext.tsx';
-import { useCommunityDiscovery } from '../../hooks/useCommunityDiscovery.ts';
+import { useCommunityDiscovery } from '../../hooks/useCommunityDiscovery.ts'; import { useReadOnReturn } from '../../hooks/useRefreshOnReturn.ts';
 import { HiddenGemsSection, TravelerPicksSection, prefillSavedPlaceIds } from '../DiscoveryWall.tsx';
 import type { RouteStopDraft } from '../RouteBuilderSheet.tsx';
 import { useCompassCards, compassCardKey, compassDestinationId, compassPlaceId } from '../../hooks/compass/useCompassCards.ts';
@@ -265,8 +265,8 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
   const nearestUserLat = sortBy === 'nearest' ? userLat : null;
   const nearestUserLng = sortBy === 'nearest' ? userLng : null;
 
-  // Always keep the ordinary place page current, including its coverage.
-  const load = useCallback(async (isRefresh = false) => {
+  // Always keep the ordinary place page current, including its coverage. `keep`: the rows that may stay when a return gets no answer.
+  const load = useCallback(async (isRefresh = false, keep: ForYouItem[] | null = null) => {
     if (!destination) return;
     const myId = ++loadIdRef.current;
     const stale = () => loadIdRef.current !== myId;
@@ -286,7 +286,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
       if (stale()) return;
       setPlacesError(osm.ok ? null : osm.error);
       setLoading(false);
-      setRefreshing(false); setLiveUnchecked(osm.ok && liveClaimsUnchecked(osm.data));  // §91 (A07)
+      setRefreshing(false); if (keep?.length && (!osm.ok || osm.data.refusal?.coverage === 'nothing')) { setItems(keep); setOsmPartial(true); return; } setLiveUnchecked(osm.ok && liveClaimsUnchecked(osm.data));  // §91 (A07)
       setOsmPartial(osm.ok && osm.data.refusal?.coverage === 'partial');
       if (osm.ok && osm.data.places.length > 0) {
         setSource('osm');
@@ -297,7 +297,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
         setItems([]);
       }
     }).catch(() => {
-      if (!stale()) { setLoading(false); setRefreshing(false); setPlacesError('Could not load places'); }
+      if (!stale()) { setLoading(false); setRefreshing(false); setPlacesError('Could not load places'); if (keep) { setItems(keep); setOsmPartial(true); } }
     });
 
   }, [destination, isAuthed, sortBy, lat, lng, nearestUserLat, nearestUserLng, contextMode, intentMode]);
@@ -318,7 +318,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
     void load(cachedResult !== null);
     return () => { loadIdRef.current += 1; };
   }, [load, forYouPde, scopeRevision]); // eslint-disable-line react-hooks/exhaustive-deps
-
+  useReadOnReturn(() => { void load(true, baseline.filter(row => nobodyGave(row.place))); }, personalized.length === 0);  // while Compass's list is the one on the screen, it asks for itself (useCompassFeed)
   const handleRefresh = () => {
     setRefreshing(true); setRailRefreshKey((k) => k + 1);  // census-discovery §94.10: a pull asks the Live-from-events rail again, as its refused copy promises
     load(true);
@@ -835,6 +835,12 @@ export default ForYouTab;
  *  place; a corrected Compass item may reuse an ID, so it is hidden by response. */
 function markKey(row: ForYouItem): ForYouItem | string {
   return row.kind === 'osm' ? row.place.id : row;
+}
+
+/** A place of the catalogue or of the map data. Any other row carries somebody's words and
+ *  photo, and only an answer can tell whether that person was blocked meanwhile. */
+function nobodyGave(place: DiscoveryPlace): boolean {
+  return Boolean(place.canonicalPlaceId) || /^(node|way|relation)\//.test(place.id);
 }
 
 /** An event or a gem has its own page; the place sheet cannot show or save one. */

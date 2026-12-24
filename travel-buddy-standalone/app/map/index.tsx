@@ -163,7 +163,7 @@ import {
   type MapObjectKind,
   type MapAction,
 } from '../../src/types/mapObjects.ts';
-import { canonicalUrl } from '../../src/constants/canonicalUrl.ts';
+import { mapPinShare } from '../../src/services/shareAdapters.ts'; import { withLink } from '../../src/lib/shareLink.ts';
 import { rsvpEvent } from '../../src/services/events.ts';
 import { openDirectThread } from '../../src/services/messaging.ts'; import { chatNotOpened } from '../../src/features/telegraph/sharing/chatNotOpened.ts'; import { forThisAccount } from '../../src/services/forThisAccount.ts';
 import { followUser } from '../../src/services/follows.ts';
@@ -371,17 +371,17 @@ function savePayloadForObject(obj: MapObject): AddToTripPayload {
 }
 
 /**
- * §8/§25 `share`. Same message and same origin helper `MapEntityActionRow`
+ * §8/§25 `share`. Same text and same address helper `MapEntityActionRow`
  * uses, so a link shared from the map sheet and one shared from a carousel card
  * are byte-identical rather than two builders drifting apart.
  */
 async function shareMapObject(obj: MapObject): Promise<void> {
-  const path = obj.interaction?.detailRoute;
-  if (!path) return;
+  const pin = mapPinShare(obj.title, obj.interaction?.detailRoute, obj.payload);
+  if (!pin) return;
   try {
-    await Share.share({
-      message: `Check out ${obj.title} on Portava!\n${canonicalUrl(path)}`,
-    });
+    await Share.share(
+      withLink(pin.text, pin.url),
+    );
   } catch {
     // Cancelled, or sharing unavailable — silent, exactly as the action row.
   }

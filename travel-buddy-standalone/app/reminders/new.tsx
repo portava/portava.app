@@ -71,6 +71,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
   // ── Attachment pickers (only loaded when relevant) ────────────────────────
   const [trips, setTrips] = useState<TripRow[]>([]);
   const [tripsLoading, setTripsLoading] = useState(false);
+  const [tripsUnread, setTripsUnread] = useState(false);
   const [planItems, setPlanItems] = useState<TripPlanItem[]>([]);
   const [planItemsLoading, setPlanItemsLoading] = useState(false);
   const [places, setPlaces] = useState<BookmarkedPlace[]>([]);
@@ -78,17 +79,21 @@ function OpenedScreen({ current }: { current: () => boolean }) {
 
   const locked = !!presetTargetType; // came in preselected from a contextual entry point
 
+  const loadTrips = useCallback(() => {
+    setTripsLoading(true);
+    listMyTrips()
+      .then((rows) => { setTrips(rows); setTripsUnread(false); }, () => setTripsUnread(true))
+      .finally(() => setTripsLoading(false));
+  }, []);
+
   useEffect(() => {
     if (!current() || locked) return;
-    if (targetType === 'trip' || targetType === 'plan_item') {
-      setTripsLoading(true);
-      listMyTrips().then(setTrips).catch(() => setTrips([])).finally(() => setTripsLoading(false));
-    }
+    if (targetType === 'trip' || targetType === 'plan_item') loadTrips();
     if (targetType === 'saved_place') {
       setPlacesLoading(true);
       listSaved().then(setPlaces).catch(() => setPlaces([])).finally(() => setPlacesLoading(false));
     }
-  }, [targetType, locked, current]);
+  }, [targetType, locked, current, loadTrips]);
 
   const loadPlanItems = useCallback((forTripId: string) => {
     setPlanItemsLoading(true);
@@ -242,6 +247,10 @@ function OpenedScreen({ current }: { current: () => boolean }) {
             <Text style={styles.subLabel}>{targetType === 'trip' ? 'Which trip?' : 'Which trip is the plan item in?'}</Text>
             {tripsLoading ? (
               <ActivityIndicator color={color.signal} />
+            ) : trips.length === 0 && tripsUnread ? (
+              <Pressable accessibilityRole="button" onPress={loadTrips}>
+                <Text style={styles.emptyText}>Your trips could not be loaded. Tap to try again.</Text>
+              </Pressable>
             ) : trips.length === 0 ? (
               <Text style={styles.emptyText}>No trips yet.</Text>
             ) : (
