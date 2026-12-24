@@ -587,7 +587,7 @@ function TripDetailScreen() {
           )}
           </ScrollView>
         </View>
-        <TripHero trip={trip} timezone={realTrip.timezone} shownStatus={displayStatus} />
+        <TripHero trip={trip} timezone={realTrip.timezone} shownStatus={displayStatus} underHead={live && trip.id ? <TripRunningLayover layovers={layovers} part="now" /> : null} />{/* the layover the person is in: the trip hands over to it, so it comes first */}
 
         {/* Destination city overview card — shows city/country heading + any
             trip notes as a city description; tappable to open in maps */}
@@ -654,7 +654,7 @@ function TripDetailScreen() {
             switch obeyed (a banner first, discovery withheld when the server
             says so) and §10.3's sampling interval stated. An unreadable Today
             renders as unavailable, never as a quiet day. */}
-        {live && trip.id ? <TripTodayCard tripId={trip.id} onAttention={setAttentionMode} /> : null}{live && trip.id ? <TripRunningLayover layovers={layovers} /> : null}{/* the person's own live layover: the trip hands over to it while it runs */}
+        {live && trip.id ? <TripTodayCard tripId={trip.id} onAttention={setAttentionMode} /> : null}{live && trip.id ? <TripRunningLayover layovers={layovers} part="ahead" /> : null}{/* their layovers that have not begun; the one they are in stands under the head of the page */}
 
         {/* ── §17.3 rescue — only under a non-NORMAL switch ───────────────
             The traveller names the problem in the server's vocabulary and gets

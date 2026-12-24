@@ -52,7 +52,7 @@ export function TripTodayCard({ tripId, load = fetchTripToday, onAttention, star
     if (!quietly) setRead(undefined); // quietly: what is shown stays until there is an answer
     try {
       const r = await load(tripId);
-      if (!current() || (quietly && r.state === 'unavailable' && !r.reason)) return; // no reason: the server was not reached
+      if (!current() || (quietly && (r.state === 'off' || (r.state === 'unavailable' && !r.reason)))) return; // the server was not reached, or not asked: a login that ran out is not renewed without a connection
       setRead(r);
       onAttention?.(r.state === 'ok' ? r.today.attention.mode : null);
     } catch (e: any) {
@@ -62,7 +62,7 @@ export function TripTodayCard({ tripId, load = fetchTripToday, onAttention, star
     }
   }, [tripId, load, onAttention, begin]);
 
-  useEffect(() => { void run(); }, [run]); const again = useCallback(() => { void run(true); }, [run]);
+  useEffect(() => { void run(); }, [run]); const again = useCallback((quietly: boolean) => { void run(quietly); }, [run]);
 
   // §10.3's navigation CALLBACK. Reaching Today is the traveller coming back
   // to the app, which is the only return signal this path has; a journey that
@@ -193,7 +193,7 @@ export function TripTodayCard({ tripId, load = fetchTripToday, onAttention, star
 }
 
 const s = StyleSheet.create({
-  phase: { marginTop: space.sm, paddingTop: space.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.haze },
+  phase: { marginTop: space.sm, paddingTop: space.sm, paddingHorizontal: space.lg, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.haze },
   phaseTitle: { ...t.stamp, color: color.signalStrong, fontWeight: '700', letterSpacing: 0.5 },
   navButton: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.sm },
   navText: { ...t.stamp, color: color.signalStrong, fontWeight: '600' },
@@ -225,19 +225,26 @@ const s = StyleSheet.create({
  * and offers no directions: those would also tell the crew that this person is on the way. Its flights and its end are in
  * the card right below this one.
  *
- * Coming back to the page, from the layover or from another app, asks again whether it still runs. Without a connection
- * its end says so.
+ * Whether it still runs is the server's to say. It is asked again when the person comes back to the page, from the layover
+ * or from another app, and at the end of the layover while the page is in front. Before the end, what is shown stays until
+ * there is an answer. After it nothing here holds any more, so Today is read as if it were opened anew.
  */
-function RunningLayover({ plan, again }: { plan: TodayCurrentPlan; again: () => void }) {
-  const [now, setNow] = useState(Date.now);
+function RunningLayover({ plan, again }: { plan: TodayCurrentPlan; again: (quietly: boolean) => void }) {
   const away = useRef(false);
   const opened = useRef(false); // a ref: the second tap of a double tap comes before the next render
+  const ends = useRef(Infinity);
+  useEffect(() => {
+    ends.current = plan.endsAt ? Date.parse(plan.endsAt) : Infinity;
+    const left = ends.current - Date.now();
+    if (!(left > 0 && left < Infinity)) return; // over by the clock of this phone only, or nobody knows when
+    const timer = setTimeout(() => { if (!away.current) again(false); }, left + 5_000); // a little later: over by the server's clock too
+    return () => clearTimeout(timer);
+  }, [plan.endsAt, again]);
   usePrivateFocusEffect(useCallback(() => {
-    if (away.current) { away.current = opened.current = false; setNow(Date.now()); again(); }
+    if (away.current) { away.current = opened.current = false; again(Date.now() < ends.current); }
     return () => { away.current = true; };
   }, [again]));
 
-  if (plan.endsAt && Date.parse(plan.endsAt) <= now) return null;
   const open = () => {
     if (opened.current) return;
     opened.current = true;

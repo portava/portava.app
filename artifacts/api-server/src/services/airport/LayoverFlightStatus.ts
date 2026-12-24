@@ -45,7 +45,7 @@
  *      risk judged (LayoverConnectionDetection.assessMissedConnection), its §5
  *      state advanced on the graph (DEPARTURE_CANCELLED, MATERIAL_DISRUPTION,
  *      BOARDING_STARTED, DEPARTURE_CONFIRMED — LayoverLifecycle decides), and a
- *      terminal change at the connection reported. 6. `afterSync`: the caller's trip-timeline mirror follows.
+ *      terminal change at the connection reported. 6. `afterSync`: the caller's trip-timeline mirror follows. 7. After a traveller's report, once it is answered: the others on the flight are told (LayoverFlightNotice).
  * Terminal observations are projected from the owned linked flights into the
  * canonical inputs. A terminal-only change re-certifies applicable sourced
  * timing; an unknown or mismatched terminal closes scoped timing evidence.
@@ -79,7 +79,7 @@ import {
   advanceSessionLifecycle, readActiveSessionRowsByFlightSubjects, readSessionConnection, readSessionsByIds,
   syncConnectionSessionTimes, normalizeFlightTerminalId, type LayoverSession, type StateWrite,
 } from "./LayoverSessionService.js";
-import { consumerLayoverRecord } from "./LayoverSnapshot.js";
+import { consumerLayoverRecord } from "./LayoverSnapshot.js"; import { afterTheAnswer, tellOthersOfChange } from "./LayoverFlightNotice.js";
 
 const logger = rootLogger.child({ service: "LayoverFlightStatus" });
 
@@ -270,14 +270,14 @@ async function applyToSegment(db: SupabaseClient, u: FlightStatusUpdate, before:
   const after = rowToFlightSegment((kernel.result ?? {}) as Record<string, unknown>);
   const changes = flightChanges(before, after);
   const outcome: SegmentOutcome = { ...base, recorded: true, duplicate: kernel.duplicate, changes };
-  if (kernel.duplicate) return outcome; // already applied, and recalculated, the first time
+  if (kernel.duplicate) return outcome; /* already applied, and recalculated, the first time */ const tellOthers = (): void => { if (u.source === "traveller") afterTheAnswer(before.id, () => tellOthersOfChange(db, { before, after, actorUserId: u.actorUserId! })); };
 
   // The sessions this observation may move: the flight's linked ACTIVE sessions (§24's
   // flight axis) — for a traveller's report, only their own.
   const linked = await readActiveSessionRowsByFlightSubjects(db, [before.id], opts.sessionLimit ?? 200);
-  if (!linked.ok) { outcome.refusal = "sessions_unreadable"; return outcome; }
+  if (!linked.ok) { outcome.refusal = "sessions_unreadable"; tellOthers(); return outcome; }
   const rows = linked.rows.filter((r) => u.source === "feed" || String(r.user_id) === u.actorUserId);
-  return recalculateLinkedSessions(db, outcome, { rows, before, after, changes, source: u.source, feedId: u.feedId, observedAt }, opts);
+  try { return await recalculateLinkedSessions(db, outcome, { rows, before, after, changes, source: u.source, feedId: u.feedId, observedAt }, opts); } finally { tellOthers(); }
 }
 /** Steps 3 to 6 for `rows`, once the Trips write has committed. Exported for LayoverFlightLinkSync: an edited flight moves the layovers linked to it by these rules, not by a second set. */
 export async function recalculateLinkedSessions(db: SupabaseClient, outcome: SegmentOutcome, f: FlightMove, opts: ApplyOptions): Promise<SegmentOutcome> {

@@ -10,6 +10,8 @@
  *                                        When its times moved, the answer also has
  *                                        `replan`: what that changes, worked out and
  *                                        recorded as PATCH /airport/sessions/:id does
+ *   DELETE /airport/sessions/:id/journey the way back: the layover is in no trip and on no
+ *                                        flight, and goes on with the times it has
  *
  * The same question from the trip's side is GET /trips/:tripId/layover-connections
  * (routes/layoverConnections.ts). Both answer from services/airport/LayoverJourney.ts.
@@ -34,7 +36,7 @@ import { asyncHandler } from "../lib/asyncHandler.js";
 import { refuseRetainedTripWrite } from "../lib/tripRetainedRecordGuard.js";
 import { flightSegmentView } from "../server/trips/flightSegmentRoute.js";
 import {
-  attachSessionToFlights, readJourney, type AttachRefusal, type AttachResult, type Journey,
+  attachSessionToFlights, detachSession, readJourney, type AttachRefusal, type AttachResult, type Journey,
 } from "../services/airport/LayoverJourney.js";
 import { withSessionContext, type LayoverSession } from "../services/airport/LayoverSessionService.js";
 import { mirrorSessionToTrip, replanAfterSessionEdit, retireLayoverMirror } from "./airport.js";
@@ -172,5 +174,22 @@ async function replanAfterAttach(sc: any, userId: string, attached: Extract<Atta
     return { replan: { ran: false, reason: "replan_failed", detail: "what the new times change could not be worked out" } };
   }
 }
+
+router.delete("/airport/sessions/:id/journey", asyncHandler(async (req, res) => {
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const { user } = auth;
+  const { id } = req.params;
+  if (!UUID_RE.test(id)) { sendError(res, "invalid_payload", "Invalid session id"); return; }
+  const sc = getServiceClient();
+  if (!sc) { sendError(res, "server_not_configured"); return; }
+  if (!await journeyOpen(sc)) { sendError(res, "feature_disabled", "Layover connections are not enabled yet"); return; }
+  // No access to the trip is asked for: this only takes back what the traveller put there (tripRetainedRecordGuard.ts draws the same line).
+  const detached = await detachSession(sc, { sessionId: id, userId: user.id, nowMs: Date.now() });
+  if (!detached.ok) { sendRefusal(res, detached); return; }
+  // The layover is out. Its line in the plan goes with it, unless its traveller has left the trip: that plan is no longer theirs to change.
+  if (detached.previousTripId !== null) await retireLayoverMirror(sc, detached.sessionId, detached.previousTripId, user.id, "moved");
+  res.json({ ok: true, ...journeyView(detached.journey, user.id) });
+}));
 
 export default router;

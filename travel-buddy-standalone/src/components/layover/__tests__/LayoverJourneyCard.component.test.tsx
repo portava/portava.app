@@ -2,8 +2,10 @@
  * The trip around a layover, on its dashboard: what it says, what it offers, what it sends, and the way back.
  */
 import React from 'react';
+import { Alert } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { LayoverJourneyCard } from '../LayoverJourneyCard.tsx';
+import { useLayoverJourney } from '../../../features/trips/layover/useLayoverJourney.ts';
 
 const mockDismissTo = jest.fn();
 jest.mock('expo-router', () => ({ ...jest.requireActual('expo-router'), router: { dismissTo: (...a: unknown[]) => mockDismissTo(...a) } }));
@@ -23,8 +25,13 @@ const UNLINKED = { placement: place('not_linked'), arrivalFlight: null, departur
 const ok = (over?: Record<string, unknown>) => ({ state: 'ok' as const, data: journey(over) as any });
 const done = (over?: Record<string, unknown>) => ({ state: 'done', status: 200, data: journey(over) });
 
-type Props = React.ComponentProps<typeof LayoverJourneyCard>;
-const card = (over: Partial<Props>) => <LayoverJourneyCard sessionId="s1" status="active" tripId="t1" timezone="Europe/London" place="London" {...over} />;
+type Props = Omit<React.ComponentProps<typeof LayoverJourneyCard>, 'journey'> & Omit<Parameters<typeof useLayoverJourney>[1], 'live'> & { sessionId: string };
+/** The card on a page that holds the read, as the dashboard does. */
+function Page({ sessionId, refreshKey, onChanged, load, tie, takeOut, ...props }: Props) {
+  const journey = useLayoverJourney(sessionId, { live: false, refreshKey, onChanged, load, tie, takeOut });
+  return <LayoverJourneyCard journey={journey} {...props} />;
+}
+const card = (over: Partial<Props>) => <Page sessionId="s1" status="active" tripId="t1" timezone="Europe/London" place="London" {...over} />;
 const show = async (over: Partial<Props>) => { const v = await render(card(over)); await act(async () => {}); return v; };
 const reads = (...answers: unknown[]) => answers.reduce<jest.Mock>((m, a, i) => (i === answers.length - 1 ? m.mockResolvedValue(a) : m.mockResolvedValueOnce(a)), jest.fn()) as any;
 
@@ -136,6 +143,81 @@ it('on the way back to the airport the difference is said, and nothing is offere
   await show({ status: 'returning', load: reads(ok({ agreement: { ...synced, inSync: false, departure: { flight: '2027-06-02T16:50:00Z', layover: LEAVES } } })) });
   expect(screen.getByText('BA1442 leaves Wed 2 Jun 2027, 17:50 (London time)')).toBeTruthy();
   expect(screen.getAllByRole('button')).toHaveLength(1);
+});
+
+describe('"Not part of this trip"', () => {
+  const candidates = [{ tripId: 't1', tripTitle: 'Rome in June', arrivalSegment: ba286, departureSegment: ba1442 }];
+  const out = (over: Record<string, unknown> = {}) => done({ ...UNLINKED, trip: null, candidates, ...over });
+  let ask: jest.SpyInstance;
+  beforeEach(() => { ask = jest.spyOn(Alert, 'alert').mockImplementation(() => {}); });
+  afterEach(() => { ask.mockRestore(); });
+  const leave = () => fireEvent.press(screen.getByText('Not part of this trip'));
+  const answer = (text: string) => act(async () => { ask.mock.calls[ask.mock.calls.length - 1][2].find((b: { text: string }) => b.text === text).onPress(); });
+
+  it('asks first, takes the layover out, and lists the same flights again: attaching them undoes it', async () => {
+    const takeOut = jest.fn().mockResolvedValue(out()) as any, tie = jest.fn().mockResolvedValue(done()) as any, onChanged = jest.fn();
+    await show({ load: reads(ok()), takeOut, tie, onChanged });
+    expect(screen.getAllByRole('button').map((b) => b.props.testID)).toEqual(['layover-journey-back-to-trip', 'layover-journey-leave']);
+    const quiet = screen.getByText('Not part of this trip');
+    await act(async () => { fireEvent.press(quiet); fireEvent.press(quiet); });
+    expect(ask.mock.calls.map((c) => c.slice(0, 2))).toEqual([['Take this layover out of Rome in June?', 'It keeps its times. Your flights stay in the trip.']]);
+    expect(takeOut).not.toHaveBeenCalled();
+    await answer('Take it out');
+    expect(takeOut.mock.calls).toEqual([['s1']]);
+    expect(screen.getByText('Done. This layover is no longer part of Rome in June.')).toBeTruthy();
+    expect(screen.getByText('Is this layover part of a trip?')).toBeTruthy();
+    for (const gone of ['Back to trip', 'Not part of this trip']) expect(screen.queryByText(gone)).toBeNull();
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByText('Attach'));
+    expect(tie.mock.calls).toEqual([['s1', { tripId: 't1', arrivalSegmentId: 'in', departureSegmentId: 'out' }]]);
+    await waitFor(() => screen.getByText('Part of your trip: Rome in June'));
+  });
+
+  it('"Keep it in the trip" sends nothing, and it can be asked again', async () => {
+    const takeOut = jest.fn() as any;
+    await show({ load: reads(ok()), takeOut });
+    await leave();
+    await answer('Keep it in the trip');
+    await leave();
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(takeOut).not.toHaveBeenCalled();
+    expect(screen.getByText('Part of your trip: Rome in June')).toBeTruthy();
+  });
+
+  it('says that it is out also when nothing fits it any more', async () => {
+    await show({ load: reads(ok()), takeOut: jest.fn().mockResolvedValue(out({ candidates: [] })) as any });
+    await leave();
+    await answer('Take it out');
+    expect(screen.getByText('Not part of a trip')).toBeTruthy();
+    expect(screen.getByText('Done. This layover is no longer part of Rome in June.')).toBeTruthy();
+    expect(screen.queryByTestId('layover-journey-no-offers')).toBeNull();
+  });
+
+  it.each(['returning', 'completed', 'cancelled', 'expired'] as const)('is not offered for a layover that is %s', async (status) => {
+    await show({ status, load: reads(ok()) });
+    expect(screen.getByText('Back to trip')).toBeTruthy();
+    expect(screen.queryByText('Not part of this trip')).toBeNull();
+  });
+
+  it('is not offered for a layover that is in no trip', async () => {
+    await show({ load: reads(ok({ ...UNLINKED, trip: null, candidates })) });
+    expect(screen.getByText('Attach')).toBeTruthy();
+    expect(screen.queryByText('Not part of this trip')).toBeNull();
+  });
+
+  it.each([
+    ['a refusal is said in the server\'s words, and the layover stays where it is', { state: 'refused', status: 409, reason: 'session_not_active', detail: 'This layover is over.' }, /^This layover is over\.$/, 0],
+    ['without an answer nothing is claimed, and the dashboard reads what is stored', { state: 'unavailable', detail: 'offline' }, /We could not confirm this change/, 1],
+  ])('%s', async (_, result, text, changes) => {
+    const onChanged = jest.fn(), load = reads(ok());
+    await show({ load, takeOut: jest.fn().mockResolvedValue(result) as any, onChanged });
+    await leave();
+    await answer('Take it out');
+    expect(screen.getByText(text)).toBeTruthy();
+    expect(screen.getByText('Part of your trip: Rome in June')).toBeTruthy();
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(onChanged).toHaveBeenCalledTimes(changes);
+  });
 });
 
 it('two quick taps attach once', async () => {

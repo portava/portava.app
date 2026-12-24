@@ -163,7 +163,7 @@ export function replanDay(inputs: ReplanInputs): ReplanDiff {
   for (const plan of inputs.plans) {
     const start=ms(plan.startsAt), end=ms(plan.endsAt);
     if (start !== null && end !== null && end > start && !["cancelled","skipped","done"].includes(plan.status ?? "")) {
-      occupied.push({planId:plan.id,travelers:plan.participantIds,start,end});
+      occupied.push({planId:plan.id,travelers:plan.takesTimeOf ?? plan.participantIds,start,end});
     }
   }
   // A late arrival propagates: every plan downstream of it shifts by the same

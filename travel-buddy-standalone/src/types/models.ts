@@ -1032,7 +1032,7 @@ export type TripPlanCategory =
   | 'dining'
   | 'transport'
   | 'free_time'
-  | 'meeting_point'
+  | 'meeting_point' | 'layover' // written by the server alone, for a layover that is part of the trip
   | 'other';
 
 export type TripPlanItemStatus =

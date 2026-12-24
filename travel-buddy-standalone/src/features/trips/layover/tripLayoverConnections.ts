@@ -198,6 +198,7 @@ export function recordTripFlightGate(tripId: string, segmentId: string, e: GateE
 //   DELETE /trips/:tripId/flight-segments/:id         take a flight out of the trip
 //   GET    /airport/sessions/:id/journey              the trip around one of my layovers
 //   POST   /airport/sessions/:id/journey              tie that layover to flights, and take their times
+//   DELETE /airport/sessions/:id/journey              take that layover out of its trip
 //
 // Where a layover sits comes from the legs of its two flights, and the server works it out. Nothing here guesses it from an
 // airport or a time. An older server sends none of this: the fields are then absent, and a screen draws what it drew before.
@@ -361,6 +362,18 @@ export function airportClock(iso: string | null | undefined, zone: string | null
   const local = instantInZone(iso, zone), at = local ?? instantInZone(iso, 'UTC');
   if (!at) return null;
   return `${dateWords(at.date)}, ${at.time} ${local ? `(${place ? `${place} time` : 'local time'})` : 'UTC'}`;
+}
+
+/** The same without the day when that is today there: "17:20 (London time)". */
+export function airportClockToday(iso: string | null | undefined, zone: string | null | undefined, place: string | null | undefined, now: number = Date.now()): string | null {
+  const full = airportClock(iso, zone, place), known = usableZone(zone) ?? 'UTC';
+  const today = instantInZone(new Date(now).toISOString(), known)?.date;
+  return full && instantInZone(iso, known)?.date === today ? full.slice(full.indexOf(', ') + 2) : full;
+}
+
+/** Only the hour on those clocks, "17:20", for a text that is about one day. */
+export function airportHour(iso: string | null | undefined, zone: string | null | undefined): string {
+  return instantInZone(iso, zone)?.time ?? `${instantInZone(iso, 'UTC')?.time ?? '--:--'} UTC`;
 }
 
 /** The same instant as somebody types it, "2027-06-02 17:20", or empty when it cannot be shown in that airport's time. */
@@ -550,6 +563,55 @@ export function isOff(f: TripFlight | null): f is TripFlight {
   return f?.status === 'cancelled' || f?.status === 'diverted';
 }
 
+// ── What a layover must not miss about its flights ───────────────────────────
+//
+// Somebody else on the trip can change a flight, and that never moves anybody's layover. So the two can part, and whoever
+// trusts the layover's times has to be told: on its own page, and on the trip's.
+
+export interface FlightNews {
+  /** The same for the same news: which flights, and the times it is about. */
+  key: string;
+  /** The next flight leaves earlier than counted with, or not at all: the old time is too late. */
+  urgent: boolean;
+  /** It is about the next flight's time. */
+  leaves: boolean;
+  cancelled: boolean;
+  /** By its new time the next flight has left. */
+  gone: boolean;
+  said: string;
+}
+
+/** "BA560 now leaves at 15:50, not at 17:20." On the airport's clocks, and with the days only when they are not the same. */
+function movedWords(name: string, verb: 'leave' | 'land', to: string, from: string, zone: string | null, now: number): string | null {
+  const known = usableZone(zone), a = instantInZone(to, known ?? 'UTC'), b = instantInZone(from, known ?? 'UTC');
+  if (!a || !b) return null;
+  const at = (x: { date: string; time: string }) => `${a.date === b.date ? '' : `on ${dateWords(x.date).replace(/ \d{4}$/, '')} `}at ${x.time}${known ? '' : ' UTC'}`;
+  return `${name} ${Date.parse(to) > now ? `now ${verb}s` : `was due to ${verb}`} ${at(a)}, not ${at(b)}.`;
+}
+
+/** What its flights say that `counts`, the times a screen counts with, do not. Null when they agree, or nobody knows better. */
+export function flightNews(
+  flights: { arrival: TripFlight | null; departure: TripFlight | null }, counts: { arrivalTime: string | null; departureTime: string | null },
+  zone: string | null, now: number = Date.now(),
+): FlightNews | null {
+  const { arrival, departure } = flights;
+  const other = (time: string | null | undefined, counted: string | null) => (time && counted && Number.isFinite(Date.parse(time)) && !sameMinute(time, counted) ? time : null);
+  const cancelled = departure?.status === 'cancelled';
+  const leaves = departure && !cancelled ? other(departure.bestKnownDeparture.at, counts.departureTime) : null;
+  const lands = arrival && !cancelled && arrival.status !== 'cancelled' && arrival.status !== 'diverted' ? other(arrival.bestKnownArrival.at, counts.arrivalTime) : null;
+  const said = [
+    cancelled ? `${departure.designator ?? 'Your next flight'} is cancelled in your trip.` : null,
+    departure && leaves ? movedWords(departure.designator ?? 'Your next flight', 'leave', leaves, counts.departureTime!, zone, now) : null,
+    arrival && lands ? movedWords(arrival.designator ?? 'Your arriving flight', 'land', lands, counts.arrivalTime!, zone, now) : null,
+  ].filter((x): x is string => x !== null);
+  const about = (flight: TripFlight | null, to: string | null, from: string | null) => (to ? [flight?.id, Date.parse(to), Date.parse(from ?? '')] : null);
+  return said.length === 0 ? null : {
+    key: JSON.stringify([cancelled ? departure.id : null, about(departure, leaves, counts.departureTime), about(arrival, lands, counts.arrivalTime)]),
+    urgent: cancelled || (leaves !== null && Date.parse(leaves) < Date.parse(counts.departureTime!)),
+    leaves: leaves !== null, cancelled, gone: leaves !== null && Date.parse(leaves) <= now, said: said.join(' '),
+  };
+}
+
 export interface FlightLink { tripId: string; arrivalSegmentId?: string; departureSegmentId?: string }
 
 const linkTo = (tripId: string, arrival: TripFlight | null, departure: TripFlight | null): FlightLink => ({
@@ -577,9 +639,14 @@ export function letGoBy(c: JourneyCandidate, j: LayoverJourney): TripFlight[] {
   return [j.arrivalFlight, j.departureFlight].filter((f): f is TripFlight => f !== null && !taken.includes(f.id));
 }
 
-/** Tie the layover to these flights and give it their times. The server reads every flight again and answers with the new journey. */
-export async function tieLayoverToFlights(sessionId: string, link: FlightLink): Promise<ApiWrite<LayoverJourney>> {
-  const w = await sendTripWrite<unknown>('POST', journeyPath(sessionId), link);
+async function changeJourney(sessionId: string, method: 'POST' | 'DELETE', link?: FlightLink): Promise<ApiWrite<LayoverJourney>> {
+  const w = await sendTripWrite<unknown>(method, journeyPath(sessionId), link);
   if (w.state !== 'done') return w;
   return isJourney(w.data) ? { ...w, data: journeyOf(w.data) } : { state: 'unavailable', detail: 'unreadable response' };
 }
+
+/** Tie the layover to these flights and give it their times. The server reads every flight again and answers with the new journey. */
+export const tieLayoverToFlights = (sessionId: string, link: FlightLink): Promise<ApiWrite<LayoverJourney>> => changeJourney(sessionId, 'POST', link);
+
+/** Take the layover out of its trip. It keeps its times, and the answer says what it can be tied to again. */
+export const takeLayoverOutOfTrip = (sessionId: string): Promise<ApiWrite<LayoverJourney>> => changeJourney(sessionId, 'DELETE');

@@ -411,7 +411,7 @@ export default function LayoverDashboardScreen() {
   const reloadAfterAbort = useCallback(() => { void load(true); }, [load]); const refreshRoutedMap = useCallback(() => { setNowMs(Date.now()); return load(true, false); }, [load]); useRoutedMapRefresh(id, routedMap, comparableOverviewSnapshotId(overview), refreshRoutedMap, nowMs);
   const returnAbort = useSafeReturnAbort(id, reloadAfterAbort);
 
-  const canEdit = overview?.session.status === 'active';
+  const canEdit = overview?.session.status === 'active'; const journey = useLayoverJourney(id, { live: canEdit || sessionStatus === 'returning', refreshKey: Math.max(1, dataEpoch), onChanged: reloadAfterAbort }), warning = useFlightWarning({ journey, overview, failure: loadFailure, kept: { returnTime: cachedDeadline !== null, plan: cachedPlan }, nowMs, say: showToast }); // the trip around this layover: one read for the warning at the top and the card further down (the page's own first load, epoch 1, is no reason to ask again)
 
   /**
    * §24 L265 / §11.1 L99 — is the reminder this screen claims is set still
@@ -736,7 +736,7 @@ export default function LayoverDashboardScreen() {
       : null;
     return (
       <ScrollView style={styles.failureScroll} contentContainerStyle={styles.failureContent} testID="layover-load-error">
-        <Stack.Screen options={{ headerShown: false }} />
+        <Stack.Screen options={{ headerShown: false }} />{warning.card}{/* the return time kept below can be from before a flight was moved */}
         <Text style={styles.centerTitle}>
           {gone ? 'This layover is no longer here' : "Couldn't load this layover"}
         </Text>
@@ -829,17 +829,17 @@ export default function LayoverDashboardScreen() {
         </Pressable>
         <Text style={styles.topTitle}>Layover</Text>
         <View style={{ width: 36 }} />
-      </View>
+      </View>{warning.over ? <ScrollView style={[styles.over, { top: insets.top + avatar.s36 + 2 * space.sm }]} contentContainerStyle={styles.overBody} testID="layover-over-the-page">{warning.card}</ScrollView> : null}{/* a warning that came while the page was being read: over the top of it, so that nothing moves */}
 
       <KeyboardSafeScrollView>
       <ScrollView
         contentContainerStyle={[styles.body, { paddingBottom: canEdit ? 130 + insets.bottom : 40 + insets.bottom }]}
-        keyboardShouldPersistTaps="handled"
+        keyboardShouldPersistTaps="handled" onScroll={warning.onScroll} scrollEventThrottle={100} testID="layover-page"
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(true); }} tintColor={color.signal} />
         }
       >
-        {!canEdit && (
+        {warning.over ? null : warning.card}{!canEdit && (
           <View style={styles.endedBanner}>
             <Text style={styles.endedText}>
               This layover is {session.status}. You're viewing a snapshot.
@@ -924,7 +924,7 @@ export default function LayoverDashboardScreen() {
 
         {/* §15.1 "every active landside plan must expose RETURN TO AIRPORT" —
             directly above the plan it cancels. */}
-        {!returnCardFirst && returnCard}<LayoverJourneyCard sessionId={session.id} status={session.status} tripId={session.tripId} timezone={airport.timezone} place={city ?? airport.iataCode} refreshKey={dataEpoch} onChanged={() => { void load(true); }} />{/* the trip around this layover and the way back to it: its own read, below the return card in both postures */}
+        {!returnCardFirst && returnCard}<LayoverJourneyCard journey={journey} status={session.status} tripId={session.tripId} timezone={airport.timezone} place={city ?? airport.iataCode} warned={warning.stands} />{/* the trip around this layover and the way back to it: below the return card in both postures. What must not be missed about its flights stands at the top of the page. */}
 
         <LayoverPlanSection
           sessionId={session.id}
@@ -1181,7 +1181,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: color.paper },
   topBar:    { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.lg, paddingBottom: space.sm, backgroundColor: color.paper },
   backBtn:   { width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, alignItems: 'center', justifyContent: 'center' },
-  topTitle:  { ...t.heading, color: color.ink },
+  topTitle:  { ...t.heading, color: color.ink }, over: { position: 'absolute', left: 0, right: 0, zIndex: 10, maxHeight: '75%' }, overBody: { paddingHorizontal: space.lg, paddingVertical: space.sm },
   body:      { padding: space.lg, gap: space.md },
 
   centerFill:{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: color.paper, padding: space.xl, gap: space.sm }, failureScroll: { flex: 1, backgroundColor: color.paper }, failureContent: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl, gap: space.sm }, offlineMap: { alignSelf: 'stretch', marginTop: space.sm }, /* census-layover L126: the failure screen scrolls, because the offline map makes it taller than a phone */
@@ -1244,7 +1244,7 @@ import { LayoverObjectiveIntentCard } from '../../src/components/layover/Layover
 import { LayoverTimingEvidenceCard } from '../../src/components/layover/LayoverTimingEvidenceCard.tsx';
 import { LayoverCurrentPositionCard } from '../../src/components/layover/LayoverCurrentPositionCard.tsx';
 import { LayoverAnswerChangesCard } from '../../src/components/layover/LayoverAnswerChangesCard.tsx';
-import { LayoverReentryCard } from '../../src/components/layover/LayoverReentryCard.tsx'; import { LayoverJourneyCard } from '../../src/components/layover/LayoverJourneyCard.tsx';
+import { LayoverReentryCard } from '../../src/components/layover/LayoverReentryCard.tsx'; import { LayoverJourneyCard } from '../../src/components/layover/LayoverJourneyCard.tsx'; import { useFlightWarning } from '../../src/components/layover/LayoverFlightWarning.tsx'; import { useLayoverJourney } from '../../src/features/trips/layover/useLayoverJourney.ts';
 import { candidateFeasibilityByRecId } from '../../src/components/layover/layoverServedContract.ts';
 
 import { clearLayoverOfflineStorage, layoverAccountRevision } from '../../src/lib/layoverOfflineStorage.ts';

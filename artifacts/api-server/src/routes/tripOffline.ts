@@ -114,7 +114,7 @@ router.get("/trips/:tripId/offline-bundle", asyncHandler(async (req, res) => {
   // same gate, each as its own §21.2 decision; either failing to read is said,
   // not refused — the plan and the addresses still travel.
   const routeAndContext = { planTimes, ...(await withRoutesRequestBudget({ userId: user.id, tripId }, () => readRouteAndContextForBundle(sc, tripId, gate.enabled, user.id))) }; // §82: the chain and the windows share one routing budget
-  const bundle = { ...buildOfflineBundle({ tripId, sourceTripVersion: version, commitments, plans, plansUnread: unreadPlanSources(planAccess, (planRows ?? []) as any[]).length > 0, reservations, bookingsNotShown: bookings.notShown, meetingPoints, ...routeAndContext }, Date.now()), viewerId: user.id };
+  const bundle = { ...buildOfflineBundle({ tripId, sourceTripVersion: version, commitments, plans, plansUnread: unreadPlanSources(planAccess, (planRows ?? []) as any[]).length > 0, reservations, bookingsNotShown: bookings.notShown, meetingPoints, viewerId: user.id, storedPlans: (planRows ?? []) as any[], ...routeAndContext }, Date.now()), viewerId: user.id };
   const signed = signOfflineBundle(bundle, secret);
   res.json({ ...signed, readings: { commitments: commitmentsReading, selectedRoute: bundle.notCarried.selectedRoute, certifiedContext: bundle.contents.certifiedContext.windowsReading, staleness: bundleStaleness(bundle, Date.now(), version).detail } });
 }));
@@ -251,7 +251,7 @@ router.post("/trips/:tripId/operations", asyncHandler(async (req, res) => {
       results.push({ operationId: op.operationId, type: op.type, decision: "replay", ok: false, reasonCode: "TRIP_KERNEL_UNAVAILABLE", detail: `${TRIP_KERNEL_FLAG} is off: the queue is held and nothing was applied`, currentVersion: version });
       continue;
     }
-    const result = await executeTripCommand(sc, {
+    const follows = await layoverRefusalOfCommand(sc, { tripId, userId: user.id, type: op.type, payload: op.payload }); if (follows) { results.push({ operationId: op.operationId, type: op.type, decision: "replay", ok: false, reasonCode: follows.reason, detail: follows.message, currentVersion: version }); continue; } const result = await executeTripCommand(sc, {
       commandId: randomUUID(),
       tripId,
       actorUserId: user.id,
@@ -317,4 +317,4 @@ async function applySetOperation(
 }
 
 export default router;
-import { mayListForCrew, storedCopyIds } from "../services/hiddenGems/gemPlanItems.js"; import { asTripCorrelationId } from "../domain/trips/commands/tripKernel.js"; // census-trips hotfix 2026-10-24; at the foot so no cited line moves
+import { mayListForCrew, storedCopyIds } from "../services/hiddenGems/gemPlanItems.js"; import { layoverRefusalOfCommand } from "../server/trips/layoverPlanRow.js"; import { asTripCorrelationId } from "../domain/trips/commands/tripKernel.js"; // census-trips hotfix 2026-10-24; at the foot so no cited line moves

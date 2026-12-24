@@ -37,7 +37,7 @@ import { withDepartureAssumptions } from "../services/TripDepartureAssumptions.j
 import { estimateTransportReliability } from "../services/tripTransportReliability.js";
 import { recordTripDecision, persistTripDecision, TRIP_ENGINE_VERSIONS } from "../services/TripDecisionLedger.js";
 import type { ArrivalAssumption } from "./TripFreedomProjection.js";
-import { ownerOnlyAccess, withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS } from "../policies/privateAnchorAccess.js";
+import { ownerOnlyAccess, withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS } from "../policies/privateAnchorAccess.js"; import { isSomebodyElsesLayover } from "../policies/layoverInPlan.js";
 import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { withPlanTimes } from "../../../server/trips/planItemTimes.js"; import { knownMoments, type ItemTime } from "../services/PlanItemTime.js";
 
 const log = logger.child({ mod: "tripRouteChainProjection" });
@@ -153,7 +153,7 @@ async function buildChainInBudget(sc: any, tripId: string, opts: { now?: Date; v
   // §81: another member's private place reaches this chain as a slot with no
   // point, so it is unplaced and no hop is routed to or from it.
   const access = opts.viewerId ? await planItemAccessFor(sc, tripId, opts.viewerId) : ownerOnlyAccess("");
-  const visibleItems = withholdDecidedPlanItems(await withPlanTimes(sc, tripId, (items ?? []) as any[]), access); if (!visibleItems) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The plan could not be read" };
+  const visibleItems = withholdDecidedPlanItems(await withPlanTimes(sc, tripId, ((items ?? []) as any[]).filter((p) => !isSomebodyElsesLayover(p, opts.viewerId ?? ""))), access); /* TR425: somebody else's layover is no stop of theirs, placed or not */ if (!visibleItems) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The plan could not be read" };
 
   const { data: members, error: mErr } = await sc
     .from("trip_members").select("user_id, status").eq("trip_id", tripId).in("role", ["owner", "co_host", "member", "viewer"]);

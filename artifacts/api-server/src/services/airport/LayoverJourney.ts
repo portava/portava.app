@@ -46,7 +46,7 @@ import { lookupByIata, type AirportProfile } from "./AirportProfileService.js";
 import { detectConnections, isDeletedTrip, proposeLink, TRIP_GONE, type LinkRefusal } from "./LayoverConnectionDetection.js";
 import {
   LAYOVER_LIVE_SESSION_STATUSES, linkSessionToFlights, readLinkedSession, readLiveConnectionSessions,
-  readLiveSessionForConnection, readLiveSessionsInTrip,
+  readLiveSessionForConnection, readLiveSessionsInTrip, unlinkSessionFromTrip,
   type LayoverConnectionType, type LayoverSession, type LinkedSession, type SessionConnection,
 } from "./LayoverSessionService.js";
 import { resolveSessionAirport } from "./LayoverSnapshot.js";
@@ -228,12 +228,13 @@ export interface LinkedFlights {
  * DELETE SET NULL), so an empty side has to be read with what the row still
  * says. `connection_type` is written with a PAIR and only with a pair: beside an
  * empty side it means that one of the two was removed. A layover linked to one
- * flight on purpose has none. A layover that was started from the trip's flights
- * and has none left has lost them. And an id that is still there but names no
- * flight of this trip is a link that no longer holds either.
+ * flight on purpose has none. And an id that is still there but names no flight
+ * of this trip is a link that no longer holds either. How the layover was started
+ * says nothing: one that was started from the trip's flights can be on none
+ * because its traveller took it off them. Its history knows (`linkedNow`).
  */
 export function linkedFlights(
-  link: Pick<SessionConnection, "arrivalSegmentId" | "departureSegmentId" | "connectionType" | "detectedSource">,
+  link: Pick<SessionConnection, "arrivalSegmentId" | "departureSegmentId" | "connectionType">,
   flights: readonly FlightSegment[],
 ): LinkedFlights {
   const find = (id: string | null): FlightSegment | null => (id === null ? null : flights.find((f) => f.id === id) ?? null);
@@ -241,8 +242,7 @@ export function linkedFlights(
   const departure = find(link.departureSegmentId);
   const named = (link.arrivalSegmentId !== null && !arrival) || (link.departureSegmentId !== null && !departure);
   const pairBroken = link.connectionType !== null && (!arrival || !departure);
-  const bornLinked = link.detectedSource === "trip_itinerary" && !arrival && !departure;
-  return { arrival, departure, gone: named || pairBroken || bornLinked };
+  return { arrival, departure, gone: named || pairBroken };
 }
 
 export interface AgreementSide {
@@ -387,16 +387,25 @@ async function withFlightsNamed(
 }
 
 /**
- * `linkedFlights`, and for a layover that is linked to nothing its own history: a layover on ONE flight has no
- * `connection_type`, so once that flight is removed its row cannot say that there was one, and the event
- * LayoverFlightLinkSync wrote then can. A layover that was linked again has a link, and is not asked.
+ * `linkedFlights`, and for a layover that is linked to nothing its own history. Its row cannot say why: a layover on ONE
+ * flight has no `connection_type`, so once that flight is removed it looks like one that never had a flight, or that its
+ * traveller took off it. What happened to its links last does say it: `flightRemoved` (LayoverFlightLinkSync), or
+ * `flightLink`, the traveller's own word (LayoverSessionService). So a flight that was removed does not come back after
+ * they have linked the layover to another one, moved it to another trip or taken it out of this one.
  */
 async function linkedNow(db: SupabaseClient, link: SessionConnection, flights: readonly FlightSegment[]): Promise<LinkedFlights> {
   const linked = linkedFlights(link, flights);
   if (linked.gone || link.arrivalSegmentId !== null || link.departureSegmentId !== null) return linked;
-  const { data, error } = await db.from("layover_events").select("metadata").eq("session_id", link.sessionId).not("metadata->flightRemoved", "is", null).limit(1);
+  const { data, error } = await db
+    .from("layover_events")
+    .select("metadata")
+    .eq("session_id", link.sessionId)
+    .or("metadata->flightLink.not.is.null,metadata->flightRemoved.not.is.null")
+    .order("created_at", { ascending: false })
+    .limit(1);
   if (error) logger.warn({ err: error, sessionId: link.sessionId }, "whether this layover lost a flight could not be read");
-  return { ...linked, gone: error ? null : ((data ?? []) as Array<{ metadata?: { flightRemoved?: unknown } | null }>).some((e) => Boolean(e.metadata?.flightRemoved)) };
+  const last = ((data ?? []) as Array<{ metadata?: { flightRemoved?: unknown } | null }>)[0];
+  return { ...linked, gone: error ? null : Boolean(last?.metadata?.flightRemoved) };
 }
 
 /** The legs two flights could be placed by. They are read only when one of the flights names a leg. */
@@ -611,7 +620,7 @@ export function isHandedOver(session: Pick<LayoverSession, "status" | "arrivalTi
     && Date.parse(session.arrivalTime) <= nowMs && nowMs < Date.parse(session.departureTime);
 }
 
-// ── endpoints 2 and 3: the same, from the layover's side ─────────────────────
+// ── endpoints 2, 3 and 7: the same, from the layover's side ──────────────────
 
 export interface Journey {
   /** null: the layover is in no trip, or in one that was deleted or that its traveller is no longer a member of. */
@@ -676,8 +685,10 @@ export async function readJourney(db: SupabaseClient, args: { sessionId: string;
   const read = await readLinkedSession(db, args.sessionId, args.userId);
   if (!read.ok) return refuseRead("session_unreadable", `Your layover could not be loaded. ${TRY_AGAIN}`);
   if (!read.found) return refuseRead("session_not_found", "Session not found");
-  const { session, connection } = read.found;
+  return journeyOfSession(db, read.found, args);
+}
 
+async function journeyOfSession(db: SupabaseClient, { session, connection }: LinkedSession, args: { userId: string; nowMs: number }): Promise<JourneyRead> {
   let trip: MyTrip | null = null;
   if (session.tripId) {
     const mine = await tripOfMember(db, session.tripId, args.userId);
@@ -830,10 +841,45 @@ export async function attachSessionToFlights(
   };
 }
 
+export type DetachResult =
+  | { ok: true; journey: Journey; sessionId: string; /** For the caller that takes the layover out of that trip's plan; null when it was in no trip. */ previousTripId: string | null }
+  | { ok: false; reason: JourneyRefusal | "session_not_active" | "write_failed"; message: string };
+
+/**
+ * The undo of attachSessionToFlights: one of the traveller's own ACTIVE layovers is no longer part of a trip, and no
+ * flight of one moves it any more. It keeps its times, its state and how it was started.
+ *
+ * WHOSE LAYOVER IT IS DECIDES, AND NOTHING ELSE. The trip is not asked: whoever has left it, or whose trip was deleted,
+ * still has the layover, and it is theirs to take out.
+ *
+ * What is answered is the journey of a layover that is out already, and it is read before the write, so that a layover
+ * that was taken out is never answered with "could not be read". For one that is in no trip nothing is written.
+ */
+export async function detachSession(db: SupabaseClient, args: { sessionId: string; userId: string; nowMs: number }): Promise<DetachResult> {
+  const read = await readLinkedSession(db, args.sessionId, args.userId);
+  if (!read.ok) return refuseRead("session_unreadable", `Your layover could not be loaded. ${TRY_AGAIN}`);
+  if (!read.found) return refuseRead("session_not_found", "Session not found");
+  const { session, connection } = read.found;
+  if (session.status !== "active") return { ok: false, reason: "session_not_active", message: notActiveMessage(session.status) };
+
+  const answer = await journeyOfSession(db, {
+    session: { ...session, tripId: null },
+    connection: { ...connection, arrivalSegmentId: null, departureSegmentId: null, connectionType: null },
+  }, args);
+  if (!answer.ok) return answer;
+  // In no trip and still on its flights: an edit of the trip leaves that behind while flight connections are switched off.
+  if ([session.tripId, connection.arrivalSegmentId, connection.departureSegmentId, connection.connectionType].some((v) => v !== null)) {
+    const written = await unlinkSessionFromTrip(db, session.id, args.userId, session.tripId);
+    if (!written.ok) return { ok: false, reason: "write_failed", message: `Your layover could not be taken out of this trip. ${TRY_AGAIN}` };
+    if (!written.unlinked) return { ok: false, reason: "session_not_active", message: notActiveMessage("completed") }; // it ended while this was being decided
+  }
+  return { ok: true, journey: answer.journey, sessionId: session.id, previousTripId: session.tripId };
+}
+
 const PAIR_IN_USE = "You already have a layover for these two flights.";
 
 function notActiveMessage(status: LayoverSession["status"]): string {
   return status === "returning"
     ? "You are on your way back to the airport, so this layover can no longer be changed."
-    : "This layover has ended, so it cannot be linked to a flight.";
+    : "This layover has ended, so it can no longer be changed.";
 }

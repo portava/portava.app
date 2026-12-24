@@ -10,6 +10,7 @@
  *   D4  a cancelled one, one that was taken out of the trip, one whose owner is gone, a row from before it said "solo"
  *   D5  a layover whose place its owner shared
  *   D6  what Compass is told about the day, on a trip whose whole crew has a layover
+ *   D7  layovers switched off while one runs
  *
  * The clock of the process stands still at the moment a case is about, so it is noon in Tokyo on whatever day this runs.
  * Hong Kong, Singapore and Tokyo never change their clocks.
@@ -239,6 +240,7 @@ describe("Today and the layovers of a trip", { skip: PRESSED_SKIP_REASON }, () =
     assert.deepEqual([r.body.nowState.phase, r.body.currentPlan], ["FREE_TIME", null]);
     await hearsOfNone(r, anas);
     await isIn(await today(tripId, ana!), anas);
+    assert.deepEqual([(await get("pulse", tripId, bob!)).body.context.plans, (await get("pulse", tripId, ana!)).body.context.plans], [0, 1], "nor is it one of the plans his pulse looks at");
   });
 
   it("D6 what Compass is told about the day: a crew with a layover each leaves room for this person's own plans", async () => {
@@ -258,5 +260,23 @@ describe("Today and the layovers of a trip", { skip: PRESSED_SKIP_REASON }, () =
       assert.deepEqual(await day(cy!), ["Dinner in Ginza"], `${sessions.length} of the crew in a layover`);
     }
     assert.deepEqual(await day(crew[0]!), [(await planRow(sessions[0]!)).title, "Dinner in Ginza"], "and the owner has theirs in it");
+  });
+
+  it("D7 with layovers switched off the page of one does not open, so Today does not lead there and says what it said before", async () => {
+    const [ana, bob] = await people("ana", "bob");
+    const tripId = await trip(ana!, [bob!]);
+    clock("10", "00:30");
+    const first = await typed(ana!, tripId, "10");
+    clock("12", "00:30");
+    const middle = await typed(ana!, tripId, "12");
+    const plansOn = async (day: string) => { clock(day, "03:00"); return [(await today(tripId, ana!)).body.currentPlan, (await today(tripId, bob!)).body.currentPlan]; };
+    await db.setFlags({ airport_mode_enabled: false });
+    try {
+      assert.deepEqual((await app.call("GET", `/api/airport/sessions/${middle}/overview`, ana!)).body, { featureEnabled: false }, "what the page would get");
+      const [hers, his] = await plansOn("12");
+      assert.deepEqual([hers.id, hers.layoverSessionId, his], [(await planRow(middle)).id, null, null]);
+      assert.deepEqual(await plansOn("10"), [null, null], "on an edge day no plan was ever said");
+    } finally { await db.setFlags(FLAGS_ON); }
+    for (const [day, session] of [["10", first], ["12", middle]] as const) { clock(day, "03:00"); await isIn(await today(tripId, ana!), session); }
   });
 });

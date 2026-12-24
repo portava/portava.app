@@ -207,6 +207,7 @@ export default router;
 // those layovers' rows in the trip's plan (routes/airport.ts). Both come after the trip's own write has
 // committed: they can be late, never the reason a saved change is reported as failed. An answer says how
 // many of the CALLER'S layovers followed and is the same, to the letter, whether or not anybody else has one.
+// Whoever else has one that now disagrees with the flight is told (services/airport/LayoverFlightNotice.ts).
 //
 // THE SAME REQUEST AGAIN. The Idempotency-Key names a REQUEST, and one here can be two commands, so
 // each command's own key is made from it, the step and what was asked for. A retry is recognised by
@@ -222,6 +223,7 @@ import {
   followFlightChange, layoversLosingFlight, layoversOnFlight, NO_LAYOVERS, noteFlightRemoved,
   type FlightSide, type LayoverCounts, type LayoversLosingFlight,
 } from "../../services/airport/LayoverFlightLinkSync.js";
+import { mayChangeFlight } from "../../domain/trips/policies/tripPolicy.js";
 import { remirrorSyncedSessions } from "../../routes/airport.js";
 
 /** A uuid as PostgreSQL prints it. The looser UUID_RE above also admits text the database cannot read. */
@@ -235,11 +237,6 @@ const editFlightSchema = z.object({
   departureLocal: addFlightSchema.shape.departureLocal.optional(),
   arrivalLocal: addFlightSchema.shape.arrivalLocal.optional(),
 }).strict();
-
-/** Who may change a flight's times, cancel it or take it out of the trip. */
-export function mayChangeFlight(flight: Pick<FlightSegment, "createdBy">, userId: string, tripRole: string): boolean {
-  return flight.createdBy === userId || tripRole === "owner" || tripRole === "co_host";
-}
 
 type OneFlight = { kind: "found"; flight: FlightSegment } | { kind: "absent" } | { kind: "unreadable" };
 

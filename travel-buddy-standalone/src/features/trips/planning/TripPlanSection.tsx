@@ -33,7 +33,7 @@ const CAT_CHIPS: { key: TripPlanCategory | 'all'; label: string }[] = [
   { key: 'accommodation', label: 'Stay' },
   { key: 'activity',      label: 'Activity' },
   { key: 'dining',        label: 'Dining' },
-  { key: 'transport',     label: 'Transport' },
+  { key: 'transport',     label: 'Transport' }, { key: 'layover', label: 'Layover' },
   { key: 'meeting_point', label: 'Meetup' },
   { key: 'free_time',     label: 'Free time' },
   { key: 'other',         label: 'Other' },

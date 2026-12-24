@@ -32,7 +32,7 @@ it.each([
   ['no layover is running', ok([])],
   ['an older server says nothing about it', ok(undefined)],
 ])('draws nothing when %s', async (_, state) => {
-  await render(<TripRunningLayover layovers={state} />);
+  await render(<><TripRunningLayover layovers={state} part="now" /><TripRunningLayover layovers={state} part="ahead" /></>);
   expect(drawn()).toBeNull();
 });
 

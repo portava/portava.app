@@ -154,12 +154,11 @@ export function TripLayoverConnectionsCard({ tripId, layovers, currentUserId = n
                 ) : (
                   <View style={s.inline}>
                     {risky ? <AlertTriangle size={12} color={color.warn} /> : null}
-                    <Text style={[s.detail, risky && { color: color.ink, fontWeight: '600' }]} testID={`trip-layover-risk-${c.key}`}>{riskWords(c.missedConnection)}</Text>
+                    <Text style={[s.detail, s.shrink, risky && { color: color.ink, fontWeight: '600' }]} testID={`trip-layover-risk-${c.key}`}>{riskWords(c.missedConnection)}</Text>
                   </View>
                 )}
-                {legs !== undefined ? <TripLayoverLegControl tripId={tripId} of={c} legs={legs} onSaved={() => void refresh()} /> : null}
                 {c.session ? (
-                  <View style={s.inline}>
+                  <View style={s.session}>
                     <Text style={s.status} testID={`trip-layover-state-${c.key}`}>Layover: {stateWords(c.session.state)}</Text>
                     <Pressable onPress={() => openSession(c.session!.sessionId)} style={s.button} testID={`trip-layover-open-${c.key}`} accessibilityRole="button">
                       <Text style={s.buttonText}>Open</Text>
@@ -174,6 +173,7 @@ export function TripLayoverConnectionsCard({ tripId, layovers, currentUserId = n
                   </Pressable>
                 ) : null}
                 {result && result.state !== 'done' ? <Text style={[s.detail, { color: color.ink, fontWeight: '600' }]} testID={`trip-layover-not-started-${c.key}`}>{writeFailureText(result)}</Text> : null}
+                {legs !== undefined ? <TripLayoverLegControl tripId={tripId} of={c} legs={legs} onSaved={() => void refresh()} /> : null}
               </View>
             );
           })}
@@ -213,7 +213,7 @@ function NotFresh({ onRetry }: { onRetry: () => void }) {
   return (
     <View testID="trip-layovers-stale">
       <Text style={[s.detail, { color: color.ink }]}>We couldn&apos;t check your layovers again. This is what was read last.</Text>
-      <Pressable onPress={onRetry} style={[s.button, s.touch]} testID="trip-layovers-check-again" accessibilityRole="button" accessibilityLabel="Check your layovers again">
+      <Pressable onPress={onRetry} style={s.button} testID="trip-layovers-check-again" accessibilityRole="button" accessibilityLabel="Check your layovers again">
         <Text style={s.buttonText}>Try again</Text>
       </Pressable>
     </View>
@@ -227,10 +227,10 @@ const s = StyleSheet.create({
   detail: { ...t.stamp, color: color.mute, marginTop: 2 },
   connection: { marginTop: space.sm, paddingTop: space.sm, borderTopWidth: 1, borderTopColor: color.haze },
   connTitle: { ...t.small, fontWeight: '600', color: color.ink },
-  status: { ...t.small, color: color.deep, marginTop: space.xs },
-  inline: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: 2 },
-  button: { alignSelf: 'flex-start', paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, marginTop: space.xs },
-  touch: { minHeight: 44, justifyContent: 'center' },
+  status: { ...t.small, color: color.deep, flexShrink: 1 },
+  inline: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: 2 }, shrink: { flexShrink: 1 },
+  button: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, marginTop: space.xs },
+  session: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: space.sm },
   buttonText: { ...t.small, color: color.ink },
   primary: { backgroundColor: color.deep, borderColor: color.deep },
   primaryText: { color: '#fff' },
@@ -238,5 +238,5 @@ const s = StyleSheet.create({
   pair: { flexDirection: 'row', gap: space.sm },
   field: { flex: 1 },
   label: { ...t.stamp, color: color.mute },
-  input: { ...t.small, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.sm, paddingVertical: space.xs, marginTop: 2 },
+  input: { ...t.small, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, minHeight: 44, paddingHorizontal: space.sm, paddingVertical: space.xs, marginTop: 2 },
 });

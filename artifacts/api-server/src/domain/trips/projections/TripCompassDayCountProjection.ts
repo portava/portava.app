@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { liveEnvelope, readTripVersion, type TripProjectionEnvelope } from "../contracts/TripProjectionEnvelope.js";
 import { PLAN_ITEM_PRIVACY_COLUMNS, withholdDecidedPlanItems } from "../policies/privateAnchorAccess.js";
 import { isTripPlanPrivacyScope, type TripPlanPrivacyScope } from "../policies/tripPlanPrivacy.js";
-import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js";
+import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { isSomebodyElsesLayover, LAYOVER_PLAN_SOURCE, type PlanRowForLayover } from "../policies/layoverInPlan.js";
 
 export const COMPASS_DAY_COUNT_SCAN_LIMIT = 50;
 const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -55,17 +55,17 @@ export async function buildTripCompassDayCountProjection(
     || !/^\d{4}-\d{2}-\d{2}$/.test(dayDate) || !Number.isFinite(Date.parse(dayDate))
     || new Date(dayDate).toISOString().slice(0, 10) !== dayDate) return unavailable;
   try {
-    const version = await readTripVersion(sc, tripId).catch(() => null);
-    const { data, error } = await sc.from("trip_plan_items")
-      .select("id, trip_id, day_date, status, removed_at, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
+    const version = await readTripVersion(sc, tripId).catch(() => null); const data = await withoutOthersLayovers(viewerId, COMPASS_DAY_COUNT_SCAN_LIMIT, async (or): Promise<CountRow[] | null> => {
+    const plans = sc.from("trip_plan_items")
+      .select("id, trip_id, day_date, status, removed_at, source_type, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
       .eq("trip_id", tripId)
       .eq("day_date", dayDate)
       .neq("status", "cancelled")
       .is("removed_at", null)
-      .limit(COMPASS_DAY_COUNT_SCAN_LIMIT);
-    if (error || !Array.isArray(data)
-      || !data.every((row: unknown): row is CountRow => isCountRow(row, tripId, dayDate))
-      || data.length > COMPASS_DAY_COUNT_SCAN_LIMIT || new Set(data.map((row) => row.id)).size !== data.length) return unavailable;
+      .limit(COMPASS_DAY_COUNT_SCAN_LIMIT); const { data: rows, error } = await (or ? plans.or(or) : plans);
+    if (error || !Array.isArray(rows)
+      || !rows.every((row: unknown): row is CountRow => isCountRow(row, tripId, dayDate))
+      || rows.length > COMPASS_DAY_COUNT_SCAN_LIMIT || new Set(rows.map((row) => row.id)).size !== rows.length) return null; return rows; }); if (!data) return unavailable; // census-trips TR425: a layover is one person's day
     const access = await planItemAccessFor(sc, tripId, viewerId);
     if (access.status !== "ok" || access.selectionUnread !== undefined) return unavailable; const visible = withholdDecidedPlanItems(data, access); if (!visible) return unavailable;
     return { ok: true, projection: {
@@ -76,4 +76,16 @@ export async function buildTripCompassDayCountProjection(
   } catch {
     return unavailable;
   }
+}
+
+/**
+ * The rows of a read that is cut after `limit` of them, as one person's (policies/layoverInPlan.ts, census-trips TR425).
+ * Somebody else's layover is not theirs, and a crew on the same flights has one each: those would fill the few rows that
+ * are read. So when the read was cut and there are any among them, it is made once more without them, by the filter `or`.
+ * `read` answers null when it failed.
+ */
+export async function withoutOthersLayovers<R extends PlanRowForLayover>(viewerId: string, limit: number, read: (or: string | null) => Promise<R[] | null>): Promise<R[] | null> {
+  let rows = await read(null);
+  if (rows?.length === limit && rows.some((row) => isSomebodyElsesLayover(row, viewerId))) rows = await read(`source_type.neq.${LAYOVER_PLAN_SOURCE},creator_id.eq.${viewerId}`);
+  return rows && rows.filter((row) => !isSomebodyElsesLayover(row, viewerId));
 }

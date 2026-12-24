@@ -14,7 +14,9 @@ import express from "express";
 
 import { _setTestClient } from "../lib/http.js";
 import type { FlightSegment } from "../domain/trips/services/TripFlightSegments.js";
+import { currentLayover } from "../domain/trips/services/TripOperationalPhase.js";
 import { detectConnections, proposeLink, tripConnections } from "../services/airport/LayoverConnectionDetection.js";
+import { layoverOfNow } from "../services/airport/LayoverSessionService.js";
 import {
   agreementOf, CANDIDATE_NEAR_MS, isHandedOver, journeyCandidates, linkedFlights, placementOf, PLACEMENT_STATUSES,
   type LegsById, type TripLeg,
@@ -203,9 +205,9 @@ describe("linkedFlights: an empty side is read with what the row still says", ()
     assert.deepEqual([lost.arrival?.id, lost.departure, lost.gone], ["in", null, true], "a connection type is written with a pair only");
   });
 
-  it("a layover born from the trip's flights with none left has lost them; so has an id that names no flight of this trip", () => {
+  it("a pair with none left has lost them, and so has an id that names no flight of this trip; that a layover was started from the trip's flights says nothing", () => {
     assert.equal(linkedFlights(link({ detectedSource: "trip_itinerary", connectionType: "unknown" }), []).gone, true);
-    assert.equal(linkedFlights(link({ detectedSource: "trip_itinerary" }), flights).gone, true);
+    assert.equal(linkedFlights(link({ detectedSource: "trip_itinerary" }), flights).gone, false, "its traveller may have taken it off them");
     assert.equal(linkedFlights(link({ arrivalSegmentId: "in", departureSegmentId: "elsewhere" }), flights).gone, true);
     const whole = linkedFlights(link({ arrivalSegmentId: "in", departureSegmentId: "out", connectionType: "single_booking", detectedSource: "trip_itinerary" }), flights);
     assert.deepEqual([whole.arrival?.id, whole.departure?.id, whole.gone], ["in", "out", false]);
@@ -459,6 +461,50 @@ function send(method: string, path: string, token: string, body?: unknown): Prom
 const CONNECTIONS = `/api/trips/${TRIP}/layover-connections`;
 const JOURNEY = `/api/airport/sessions/${SESSION}/journey`;
 
+describe("layoverOfNow: THE layover of a traveller who has several, for whoever asks without naming one", () => {
+  type Window = readonly [from: number, to: number];
+  /** "a" was started last, "b" before it. */
+  const layovers = (windows: readonly Window[]) => windows.map(([from, to], i) => ({ id: "abc"[i]!, arrival_time: iso(T0 + from * H), departure_time: iso(T0 + to * H) }));
+  const named = (at: number, ...windows: Window[]) => layoverOfNow(layovers(windows), T0 + at * H)?.id ?? null;
+
+  it("the one under way, from the minute it begins to the minute its flight leaves; else the next; else the one started last", () => {
+    const [london, singapore] = [[2, 8], [21, 27]] as const;
+    const hours = [0, 2, 7.9, 8, 15, 21, 26.9, 27];
+    assert.deepEqual(hours.map((at) => named(at, singapore, london)), ["b", "b", "b", "a", "a", "a", "a", "a"]);
+    assert.deepEqual(hours.map((at) => named(at, london, singapore)), ["a", "a", "a", "b", "b", "b", "b", "a"], "the order they were started in changes nothing until both are over");
+  });
+
+  it("two at once: the one that began last, then the one that ends first; and two that begin together: the one that ends first", () => {
+    assert.equal(named(5, [0, 10], [4, 9], [3, 6]), "b");
+    assert.equal(named(5, [4, 9], [4, 6]), "b");
+    assert.equal(named(1, [4, 9], [4, 6]), "b");
+  });
+
+  it("the only one is always the one, and none is none; one whose times cannot be read does not hide one that is under way", () => {
+    assert.deepEqual([-5, 3, 50].map((at) => named(at, [2, 8])), ["a", "a", "a"]);
+    assert.equal(named(3), null);
+    const [unread, running] = [{ id: "x", arrival_time: "?", departure_time: "?" }, layovers([[2, 8]])[0]!];
+    assert.deepEqual([layoverOfNow([unread, running], T0 + 3 * H)?.id, layoverOfNow([unread], T0 + 3 * H)?.id], ["a", "x"]);
+  });
+
+  it("Today never names another: every way to put three layovers into five hours, at every half hour", () => {
+    const windows: Window[] = [0, 1, 2, 3, 4].flatMap((from) => [1, 2, 3, 4, 5].filter((to) => to > from).map((to) => [from, to] as const));
+    let underWay = 0;
+    for (const x of windows) for (const y of windows) for (const z of windows) {
+      const rows = layovers([x, y, z]);
+      const plan = rows.map((r) => ({ id: `line-${r.id}`, source_type: "layover_session", source_id: r.id, creator_id: ANA, status: "confirmed", starts_at: r.arrival_time, ends_at: r.departure_time }));
+      for (let at = -0.5; at <= 5.5; at += 0.5) {
+        const [today, own] = [currentLayover(plan, ANA, T0 + at * H), layoverOfNow(rows, T0 + at * H)!];
+        const runs = Date.parse(own.arrival_time) <= T0 + at * H && T0 + at * H < Date.parse(own.departure_time);
+        assert.equal(runs, today !== null);
+        // Of two with the very same hours each side takes the first by the id it has.
+        if (today) { underWay++; assert.deepEqual([own.arrival_time, own.departure_time], [today.starts_at, today.ends_at], JSON.stringify([x, y, z, at])); }
+      }
+    }
+    assert.ok(underWay > 20_000, String(underWay));
+  });
+});
+
 describe("the routes: a table that cannot be read is said, and a shut gate reads nothing", () => {
   before(async () => {
     const app = express();
@@ -534,10 +580,12 @@ describe("the routes: a table that cannot be read is said, and a shut gate reads
   });
 
   it("a typed layover without a flight is asked for its history: only a removed flight counts, and one that cannot be read is unknown", async () => {
-    const event = (metadata: unknown) => ({ id: "e", session_id: SESSION, user_id: ANA, event_type: "session_updated", metadata, created_at: iso(Date.now()) });
+    const event = (metadata: unknown, minutesAgo = 0) => ({ id: "e", session_id: SESSION, user_id: ANA, event_type: "session_updated", metadata, created_at: iso(Date.now() - minutesAgo * 60_000) });
+    const removed = { flightRemoved: { segmentId: IN, side: "arrival" } };
     for (const [what, events, failures, status] of [
       ["never linked", [event({}), event({ flightLink: {} })], undefined, "not_linked"],
-      ["lost its flight", [event({ flightRemoved: { segmentId: IN, side: "arrival" } })], undefined, "flight_removed"],
+      ["lost its flight", [event(removed), event({ flightLink: {} }, 5)], undefined, "flight_removed"],
+      ["lost it, and was linked or moved since", [event(removed, 5), event({ flightLink: {} })], undefined, "not_linked"],
       ["unreadable", [], { "layover_events:select": { message: "boom" } }, "unknown"],
     ] as const) {
       stage({ failures });
@@ -585,6 +633,20 @@ describe("the routes: a table that cannot be read is said, and a shut gate reads
     assert.deepEqual([removed.status, removed.body.reason], [404, "flight_not_in_trip"], removed.raw);
   });
 
+  it("the way back: what cannot be read is said before anything is written, and a write the database refuses leaves the layover and its line in the plan", async () => {
+    for (const [failure, reason] of [
+      ["layover_sessions:select", "session_unreadable"], ["airport_profiles:select", "airport_unreadable"], ["trip_members:select", "flights_unreadable"],
+      ["trip_transport_segments:select", "flights_unreadable"], ["layover_sessions:update", "write_failed"],
+    ] as const) {
+      stage({ failures: { [failure]: { message: "boom" } } });
+      tables.trip_plan_items = [{ id: "line", trip_id: TRIP, creator_id: ANA, source_type: "layover_session", source_id: SESSION, status: "confirmed", removed_at: null }];
+      const before = stored();
+      const r = await send("DELETE", JOURNEY, TOKENS.ana);
+      assert.deepEqual([r.status, r.body.error, r.body.reason, r.body.retryable], [503, "degraded_unavailable", reason, true], `${failure}: ${r.raw}`);
+      assert.equal(stored(), before, failure);
+    }
+  });
+
   it("the body names a trip and at least one flight, by id, and nothing else", async () => {
     stage();
     const before = JSON.stringify(tables.layover_sessions);
@@ -606,7 +668,7 @@ describe("the routes: a table that cannot be read is said, and a shut gate reads
       const before = stored();
       for (const [method, path, body] of [
         ["GET", CONNECTIONS, undefined], ["POST", CONNECTIONS, { arrivalSegmentId: IN, departureSegmentId: OUT }],
-        ["GET", JOURNEY, undefined], ["POST", JOURNEY, { tripId: TRIP, arrivalSegmentId: IN }],
+        ["GET", JOURNEY, undefined], ["POST", JOURNEY, { tripId: TRIP, arrivalSegmentId: IN }], ["DELETE", JOURNEY, undefined],
       ] as const) {
         touched = [];
         const r = await send(method, path, TOKENS.ana, body);

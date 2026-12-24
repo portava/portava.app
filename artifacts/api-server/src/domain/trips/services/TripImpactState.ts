@@ -48,7 +48,7 @@ export async function loadImpactState(sc: any, tripId: string, opts: { now?: Dat
   const groupMembers = activeGroups.length ? await read("trip_subgroup_members", sc.from("trip_subgroup_members").select("subgroup_id,user_id")
     .in("subgroup_id",activeGroups.map(g=>g.id)).is("left_at",null)) : [];
   function planTravelers(p: typeof planRows[number]): string[] {
-    const scope = layovers.has(String(p.id)) ? "solo" : String(p.plan_scope ?? "all_crew").toLowerCase(); // a layover is one person's, also in a row written before it said so
+    const scope = (scopeTold(p, layovers) ?? "all_crew").toLowerCase();
     const named = going.get(String(p.id));
     if (scope === "subgroup") {
       const members = groupMembers.filter(m => m.subgroup_id === p.subgroup_id && crewIds.includes(m.user_id)).map(m => String(m.user_id));
@@ -61,7 +61,7 @@ export async function loadImpactState(sc: any, tripId: string, opts: { now?: Dat
     id: String(p.id), title: p.title ?? null, status: p.status ?? null, ...knownMoments(p.plan_time), dayDate: p.day_date ?? null,
     participantIds: planTravelers(p),
     crewVisible: planScopeAdmitsCrew(p) && p.location_is_private === false,
-    planScope: p.plan_scope ?? null, confirmed: p.status === "confirmed" || p.status === "in_progress", ...(layovers.has(String(p.id)) ? { planScope: "solo", layover: layovers.get(String(p.id)) } : {}),
+    planScope: scopeTold(p, layovers), confirmed: p.status === "confirmed" || p.status === "in_progress", ...(layovers.has(String(p.id)) ? { layover: layovers.get(String(p.id)), takesTimeOf: crewIds.filter((id) => id === p.creator_id) } : {}),
   }));
   const bookings = await openBookings(sc, opts.viewerId ?? "", await read("trip_reservations", sc.from("trip_reservations").select("id, title, type, status, starts_at, ends_at, extraction, created_from, cancellation_deadline_at, user_id").eq("trip_id", tripId))); if (bookings.notShown === "unchecked") unread.push("trip_reservations"); const reservationRows = await withBookingTimes(sc, tripId, bookings.open);
   const reservations: StateReservation[] = reservationRows.map((r) => ({
@@ -106,4 +106,14 @@ export function crewView(state: ImpactState): ImpactState {
   const onlyReader = state.safeReturnKnownOnlyTo ?? [];
   const reservations = state.reservations.filter((r) => !isUnsettledBooking(r));
   return { ...state, reservations, reservationsIncomplete: state.reservationsIncomplete || state.reservations.some((r) => r.status === "pending_confirm"), safeReturnActiveFor: state.safeReturnActiveFor.filter((id) => !onlyReader.includes(id)), safeReturnKnownOnlyTo: [] };
+}
+
+/**
+ * For whom a plan is, as the reader is told. A layover is one person's, also in a row written before rows said so. But no
+ * other row says "solo", so to somebody from whom the layover is withheld that would say what it is: they are told what
+ * is said of every private plan, that it is the whole crew's.
+ */
+function scopeTold(p: Record<string, any>, layovers: ReadonlyMap<string, boolean>): string | null {
+  if (!layovers.has(String(p.id))) return p.plan_scope ?? null;
+  return p.location_withheld === true ? "all_crew" : "solo";
 }

@@ -9,8 +9,8 @@ import {
 } from 'lucide-react-native';
 import type { TripPlanItem, TripPlanItemStatus, TripPlanCategory, TripPlanLockType } from '../../types/models.ts';
 import type { PlanEditBuffer, PlanEditDraft } from '../../features/trips/planning/planEditBuffer.ts';
-import { updatePlanItem, removePlanItem, type UpdatePlanItemPayload } from '../../features/trips/planning/tripPlan.ts';
-import { DAY_NEEDED, planDateTimeText, planWhen, planWhenNote, planTimeKey, planWhenPatch } from '../../lib/planTime.ts'; import { planHourZone, type TripZones } from '../../lib/bookingTime.ts'; import { isGemPlanSource } from '../../lib/gemPlanSource.ts'; import { isLayoverPlanSource, ownLayoverOf } from '../../lib/layoverPlanSource.ts'; import { useOncePerVisit } from '../../hooks/useOncePerVisit.ts';
+import { updatePlanItem, removePlanItem, type UpdatePlanItemPayload } from '../../features/trips/planning/tripPlan.ts'; import { planChangeWords } from '../../features/trips/planning/planChangeError.ts';
+import { DAY_NEEDED, planDateTimeText, planWhen, planWhenNote, planTimeKey, planWhenPatch } from '../../lib/planTime.ts'; import { planHourZone, type TripZones } from '../../lib/bookingTime.ts'; import { isGemPlanSource } from '../../lib/gemPlanSource.ts'; import { followsLayover, isLayoverPlanSource, ownLayoverOf } from '../../lib/layoverPlanSource.ts'; import { useOncePerVisit } from '../../hooks/useOncePerVisit.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { DatePickerField } from '../DateTimePickerField';
 import { GlobalPlacePicker } from '../selectors/GlobalPlacePicker.tsx';
@@ -26,6 +26,7 @@ const CAT_LABEL: Record<TripPlanCategory, string> = {
   transport:     'Transport',
   free_time:     'Free time',
   meeting_point: 'Meetup',
+  layover:       'Layover',
   other:         'Other',
 };
 
@@ -36,6 +37,7 @@ const CAT_COLOR: Record<TripPlanCategory, { bg: string; fg: string }> = {
   transport:     { bg: '#EFE7FA', fg: '#7A4DBF' },
   free_time:     { bg: '#F5F0E8', fg: '#8B6914' },
   meeting_point: { bg: '#FFF0D0', fg: '#B07000' },
+  layover:       { bg: '#E3F2FD', fg: '#1565C0' },
   other:         { bg: color.haze, fg: color.mute },
 };
 
@@ -76,9 +78,9 @@ const CAT_OPTIONS: { value: TripPlanCategory; label: string }[] = [
 // ── Edit form ─────────────────────────────────────────────────────────────────
 
 function EditForm({
-  item: shown, mine, tripId, tripZones, onSaved, onCancel, editBuffer, savingStop, resume, viewer, onReloadRevision,
+  item: shown, mine, follows, tripId, tripZones, onSaved, onCancel, editBuffer, savingStop, resume, viewer, onReloadRevision,
 }: {
-  item: TripPlanItem; /** The viewer added it. */ mine: boolean; tripZones?: TripZones | null;
+  item: TripPlanItem; /** The viewer added it. */ mine: boolean; /** The viewer's own live layover decides the rest: only the notes are theirs to change here. Autopilot never moves a layover. */ follows: boolean; tripZones?: TripZones | null;
   tripId: string;
   editBuffer?: PlanEditBuffer;
   savingStop?: React.MutableRefObject<Pick<PlanEditDraft, 'id' | 'tripId' | 'viewer' | 'updatedAt'> | null>;
@@ -125,23 +127,25 @@ function EditForm({
   }, [editBuffer, submitting, viewer, item, tripId, title, category,
       dayDate, startsAt, locationName, status, lockType, notes]);
 
-  const selectedCat = CAT_OPTIONS.find((c) => c.value === category) ?? CAT_OPTIONS[0];
+  const selectedCat = CAT_OPTIONS.find((c) => c.value === category) ?? { value: category, label: CAT_LABEL[category] ?? 'Other' };
   const when = { day: dayDate, hour: startsAt }, read = planHourZone(when, tripZones), whenNote = planWhenNote(item, opened, when, read);
 
   const handleSave = async () => {
     if (submitting || onReloadRevision) return;
-    if (!title.trim()) { setErr('Title is required'); return; }
-    if (startsAt && !dayDate) { setErr(DAY_NEEDED); return; }
+    if (!follows && !title.trim()) { setErr('Title is required'); return; }
+    if (!follows && startsAt && !dayDate) { setErr(DAY_NEEDED); return; }
     // Only what the person changed, or sent before: anything else may be older than what the server holds, or not theirs to state.
     // "Private plan" and an empty place are shown instead of what is withheld: they are never sent back as a choice.
     const withheld = (field: string) => item.locationWithheld === true && (field === 'title' || field === 'locationName' || (field === 'notes' && !mine));
-    const patch: UpdatePlanItemPayload = planWhenPatch(item, opened, when, read, sent.has('dayDate'));
+    const patch: UpdatePlanItemPayload = follows ? {} : planWhenPatch(item, opened, when, read, sent.has('dayDate'));
     const put = <K extends keyof UpdatePlanItemPayload>(field: K, now: UpdatePlanItemPayload[K], was: UpdatePlanItemPayload[K]) => { if (now !== was || (sent.has(field) && !withheld(field))) patch[field] = now; };
-    put('title', title.trim(), item.title.trim());
-    put('category', category, item.category);
-    put('locationName', locationName.trim() || null, item.locationName?.trim() || null);
-    put('status', status, item.status);
-    put('lockType', lockType, item.lockType ?? 'flexible');
+    if (!follows) {
+      put('title', title.trim(), item.title.trim());
+      put('category', category, item.category);
+      put('locationName', locationName.trim() || null, item.locationName?.trim() || null);
+      put('status', status, item.status);
+      put('lockType', lockType, item.lockType ?? 'flexible');
+    }
     put('notes', notes.trim() || null, item.notes?.trim() || null);
     if (Object.keys(patch).length === 0) { onCancel(); return; }
     Object.keys(patch).forEach((field) => sent.add(field));
@@ -176,6 +180,7 @@ function EditForm({
           </Pressable>
         </View>
       )}
+      {follows ? <Text style={ef.follows}>This follows your layover. Change it there.</Text> : <>
       <Text style={ef.label}>Title</Text>
       <TextInput accessibilityLabel="Title" style={ef.input} value={title} onChangeText={setTitle} placeholderTextColor={color.faint} />
 
@@ -249,6 +254,7 @@ function EditForm({
 
       <Text style={ef.label}>Autopilot handling</Text>
       <LockTypeSelector value={lockType} onChange={setLockType} />
+      </>}
 
       <Text style={ef.label}>Notes <Text style={ef.opt}>(optional)</Text></Text>
       <TextInput
@@ -311,7 +317,7 @@ export function PlanItemSheet({
   const cat = CAT_COLOR[item.category] ?? CAT_COLOR.other;
   const st  = STATUS_COLOR[item.status] ?? STATUS_COLOR.tentative;
   const dateTimeStr = planDateTimeText(item);
-  const layover = ownLayoverOf(item, currentUserId);
+  const layover = ownLayoverOf(item, currentUserId), follows = followsLayover(item, currentUserId);
 
   const close = () => { onDiscard?.(); onClose(removing.current === item.id); };
   const handleRemove = () => {
@@ -352,10 +358,12 @@ export function PlanItemSheet({
                   <Pencil size={14} color={color.deep} />
                   <Text style={sh.editBtnText}>Edit</Text>
                 </Pressable>
-                <Pressable style={sh.removeBtn} onPress={handleRemove}>
-                  <Trash2 size={14} color={color.signal} />
-                  <Text style={sh.removeBtnText}>Remove</Text>
-                </Pressable>
+                {!follows && (
+                  <Pressable style={sh.removeBtn} onPress={handleRemove}>
+                    <Trash2 size={14} color={color.signal} />
+                    <Text style={sh.removeBtnText}>Remove</Text>
+                  </Pressable>
+                )}
               </View>
             )}
           </View>
@@ -373,7 +381,7 @@ export function PlanItemSheet({
                 editBuffer={editBuffer}
                 resume={resume}
                 viewer={currentUserId}
-                item={item} mine={item.creatorId === currentUserId} tripZones={tripZones}
+                item={item} mine={item.creatorId === currentUserId} follows={follows} tripZones={tripZones}
                 tripId={tripId}
                 onSaved={(updated) => { onDiscard?.(); setEditing(false); onUpdated(updated); }}
                 onCancel={() => { onDiscard?.(); setEditing(false); }}
@@ -410,7 +418,7 @@ export function PlanItemSheet({
                       </Text>
                     </View>
                   )}
-                  {item.sourceType !== 'manual' && (
+                  {item.sourceType !== 'manual' && item.category !== 'layover' && (
                     <View style={[sh.badge, { backgroundColor: color.haze }]}>
                       <Tag size={10} color={color.mute} />
                       <Text style={[sh.badgeText, { color: color.mute }]}>
@@ -454,6 +462,7 @@ export function PlanItemSheet({
                 {item.sourceId && !isGemPlanSource(item.sourceType) && !layover && (
                   <Text style={sh.sourceHint}>Source ID: {item.sourceId}</Text>
                 )}
+                {follows && <Text style={sh.follows}>This follows your layover. Change it there.</Text>}
                 {layover && (
                   <Pressable
                     style={sh.safeReturnBtn}
@@ -480,7 +489,7 @@ export function PlanItemSheet({
                 )}
 
                 {/* Status quick-change */}
-                {canAct && (
+                {canAct && !follows && (
                   <View style={sh.statusSection}>
                     <Text style={sh.statusLabel}>Status</Text>
                     <View style={sh.statusRow}>
@@ -494,7 +503,9 @@ export function PlanItemSheet({
                               try {
                                 const updated = await updatePlanItem(tripId, item.id, { status: s });
                                 onUpdated(updated);
-                              } catch {}
+                              } catch (e) {
+                                Alert.alert('Error', planChangeWords(e, 'Could not update item.'));
+                              }
                             }}
                           >
                             <CheckCircle2 size={11} color={sc.fg} />
@@ -556,6 +567,7 @@ const sh = StyleSheet.create({
   notesLabel:    { ...t.small, color: color.mute, fontWeight: '600' },
   notesText:     { ...t.body, color: color.ink, lineHeight: 22 },
   sourceHint:    { ...t.small, color: color.faint },
+  follows:       { ...t.small, color: color.mute },
   statusSection: { gap: 8, marginTop: 4 },
   statusLabel:   { ...t.small, color: color.mute, fontWeight: '600' },
   statusRow:     { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
@@ -576,6 +588,7 @@ const ef = StyleSheet.create({
   sectionLabel:         { ...t.title, fontSize: 16, color: color.ink },
   label:                { ...t.small, color: color.mute, fontWeight: '600', marginTop: 2 },
   opt:                  { fontWeight: '400', color: color.faint },
+  follows:              { ...t.small, color: color.mute },
   input:                { backgroundColor: color.haze, borderRadius: radius.md, padding: 10, ...t.body, color: color.ink },
   inputMulti:           { minHeight: 72 },
   picker:               { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: color.haze, borderRadius: radius.md, padding: 10 },

@@ -13,12 +13,14 @@ import assert from "node:assert/strict";
 
 import { detectTimingConflicts, toPlanItem } from "../compass/CompassAutopilotEngine.js";
 import { resolveLayoverOverlap } from "../domain/trips/commands/layoverOverlap.js";
+import { sendKernelRejection } from "../domain/trips/commands/tripKernel.js";
 import { detectPlanOverlaps, type PlanForOverlap } from "../domain/trips/invariants/TripFreedomEngine.js";
 import {
   isLayoverRow, isOwnLayover, isOwnLayoverUnderWay, isSomebodyElsesLayover, layoversAmong, layoverStandsInTheWay, liesInside, overlapCounts, overlaps,
   overlapsToTell, storedSpan, type PlanRowForLayover, type Span,
 } from "../domain/trips/policies/layoverInPlan.js";
 import { previewImpact, type ImpactState, type StatePlan } from "../domain/trips/services/TripImpactPreview.js";
+import { replanDay } from "../domain/trips/services/TripReplan.js";
 import { computeWarnings } from "../routes/trips.js";
 
 const [ANA, BOB] = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
@@ -166,6 +168,13 @@ describe("the warnings on the items of a plan", () => {
     assert.deepEqual(warned([rows[0], rows[1], rows[3]], OWN), []);
     assert.deepEqual(warned([rows[0], rows[1], rows[4]], OWN), ["late", "layover"]);
   });
+  it("follow one's own layover past midnight, as the timeline does", () => {
+    const next = "2031-05-11", past = (id: string, from: number, to: number) => ({ ...row(id, from, to), day_date: next });
+    const night = [row("layover", 22, 34), row("bed", 23, 24), past("breakfast", 30, 31), past("market", 33, 36), past("lunch", 36, 37)];
+    assert.deepEqual(warned(night, OWN), ["layover", "market"], "the market runs past its end the next morning");
+    assert.deepEqual(warned(night, OTHERS), []);
+    assert.deepEqual(warned([row("party", 22, 34), past("market", 33, 36)], new Map()), [], "other plans are compared on one day, as before");
+  });
   it("are as they were for whoever does not name the layovers", () => {
     assert.deepEqual(warned([row("layover", 6, 16), row("lunch", 12, 13)]), ["layover", "lunch"]);
   });
@@ -185,10 +194,34 @@ describe("the impact of a change", () => {
     assert.deepEqual([add(29, 30, state(plan("layover", 20, 32, { layover: true }))), add(31, 34, state(plan("layover", 20, 32, { layover: true })))], [[], ["layover+proposed"]]);
     assert.deepEqual(add(31, 34, state(plan("flight", 20, 32))), [], "another plan of the day before is not compared, as before");
   });
+  it("names no overlap of the reader's layovers on a day that the change does not touch", () => {
+    const [one, other] = [plan("layover", 54, 64, { layover: true }), plan("second", 54.5, 64.5, { layover: true })];
+    assert.deepEqual(add(9, 11, state(one, other)), [], "a day without any plan is not said to be in conflict");
+    assert.deepEqual(add(63, 66, state(one, other)), ["layover+proposed", "layover+second", "second+proposed"], "on their own day they are named, as every overlap of that day is");
+  });
   it("lets a layover that is moved keep the stops inside it", () => {
     const s = state(plan("layover", 6, 16, { layover: true }), plan("lunch", 12, 13));
     const moved = (from: number, to: number) => previewImpact({ kind: "move_plan", targetId: "layover", startsAt: at(from), endsAt: at(to) }, s, 0).commitmentConflicts.map((c) => c.planIds.join("+"));
     assert.deepEqual([moved(7, 17), moved(12.5, 20)], [[], ["lunch+layover"]]);
+  });
+});
+
+describe("the replan of a day", () => {
+  const HOUR = 3_600_000;
+  const plan = (id: string, from: number, to: number, over: Partial<StatePlan>): StatePlan => ({ id, title: id, status: "confirmed", startsAt: at(from), endsAt: at(to), dayDate: DAY, participantIds: [ANA, BOB], planScope: "all_crew", confirmed: true, ...over });
+  /** Where a plan that is in conflict from 9 to 10 is moved to, with somebody else's layover from 6 to 16 told to the reader like any private plan. */
+  const movedTo = (over: Partial<StatePlan>, layoverOver: Partial<StatePlan> = {}) => {
+    const plans = [plan("private", 6, 16, { layover: false, takesTimeOf: [ANA], crewVisible: false, ...layoverOver }), plan("walk", 9, 10, over)];
+    const window = { id: "w", beginsAt: at(6), endsAt: at(22), participants: [ANA, BOB], certified: true, reservedMinutes: 0 } as any;
+    const conflict = { reason: "TRIP_TEMPORAL_CONFLICT", kind: "PLAN_OVERLAP", commitmentIds: [], planIds: ["walk"], shortfallMinutes: 1, overridden: false, detail: "" } as const;
+    const { entries } = replanDay({ now: Date.parse(at(0)), day: DAY, plans, state: { plans, reservations: [], transport: [], commitments: [], safeReturnActiveFor: [], crewIds: [ANA, BOB] }, conflicts: [conflict], signals: [], triggers: [], windows: [window], opportunities: [], actorUserId: BOB });
+    const to = entries.find((e) => e.planId === "walk")!.to?.startsAt;
+    return to ? (Date.parse(to) - Date.parse(at(0))) / HOUR : null;
+  };
+  it("keeps a layover's hours free of plans that its traveller goes to, and of no others", () => {
+    assert.equal(movedTo({ participantIds: [BOB] }), 10, "bob's own walk can be during ana's layover");
+    assert.equal(movedTo({}), 16, "a walk of both waits until she is back");
+    assert.equal(movedTo({ participantIds: [BOB] }, { layover: undefined, takesTimeOf: undefined }), 16, "a private plan that is no layover counts for the whole crew, as before");
   });
 });
 
@@ -205,6 +238,26 @@ describe("the timing conflicts Autopilot finds", () => {
     assert.deepEqual(found(own, plan("lunch", 12, 13), plan("late", 15, 17)), ["timing:layover:late"]);
     assert.deepEqual(found(plan("breakfast", 5, 5.95), own, plan("dinner", 16.1, 17)), ["timing:breakfast:layover", "timing:layover:dinner"], "ten minutes are needed between two plans");
     assert.deepEqual(found(plan("breakfast", 4, 5), own, plan("dinner", 17, 18)), []);
+  });
+  it("are each found once, also when a plan begins together with the layover", () => {
+    assert.deepEqual(found(own, plan("before", 5, 7), plan("same", 6, 17)), ["timing:before:layover", "timing:before:same", "timing:layover:same"]);
+    assert.deepEqual(found(plan("same", 6, 17), own), ["timing:layover:same"]);
+  });
+  it("name two layovers of one person that overlap, once, unless one holds the other", () => {
+    const second = (from: number, to: number) => plan("second", from, to, { source_type: "layover_session" });
+    assert.deepEqual([found(own, second(15, 20)), found(second(15, 20), own), found(second(4, 7), own)], [["timing:layover:second"], ["timing:layover:second"], ["timing:second:layover"]]);
+    assert.deepEqual([found(own, second(8, 12)), found(own, second(5, 17)), found(own, second(18, 20))], [[], [], []]);
+    assert.deepEqual(found(own, second(15, 20), plan("lunch", 12, 13)), ["timing:layover:second"], "the lunch lies inside the first, and is over before the second");
+  });
+});
+
+describe("a plan that is refused", () => {
+  it("is answered as a conflict, in words that do not say whose plan is in the way", () => {
+    const said: unknown[] = [], logged: unknown[] = [];
+    const res = { status(code: number) { said.push(code); return res; }, json(body: unknown) { said.push(body); return res; } };
+    sendKernelRejection(res as never, { ok: false, reason: "TRIP_TEMPORAL_CONFLICT", detail: "the new plan overlaps a confirmed plan; resend with override_conflicts: true", contractVersion: 2 }, { error: (...args) => { logged.push(args); } });
+    assert.deepEqual(said, [409, { error: "conflict", message: "Something in this trip is already fixed at that time. Choose another time.", reason: "TRIP_TEMPORAL_CONFLICT" }]);
+    assert.deepEqual(logged, [], "it is no outage");
   });
 });
 
@@ -235,7 +288,7 @@ describe("looking into a refusal", () => {
   it("gives the refusal back when nothing can be read, or not all of it", async () => {
     const sc = unreadable();
     assert.equal(await resolveLayoverOverlap(sc, command(), refused, never), refused);
-    assert.equal(sc.reads, 1);
+    assert.equal(sc.reads, 2, "the version of the trip, and whether the request was accepted meanwhile");
     assert.equal(await resolveLayoverOverlap(trip([layover({ creator_id: BOB })], { trips: { data: null, error: null } }), command(), refused, never), refused, "a trip without a version");
     const thousand = Array.from({ length: 1000 }, (_, i) => layover({ id: String(i), creator_id: BOB }));
     assert.equal(await resolveLayoverOverlap(trip(thousand), command(), refused, never), refused, "a list as long as the server answers at most: something may be missing from it");
@@ -245,6 +298,22 @@ describe("looking into a refusal", () => {
     for (const payload of [{ title: "Lunch", starts_at: at(9) }, { title: "Lunch", starts_at: at(9), ends_at: at(9) }, { title: "Lunch" }, { title: "Lunch", starts_at: "", ends_at: "" }]) {
       assert.equal(await resolveLayoverOverlap(trip([layover({ creator_id: BOB })]), command({ payload }), refused, never), refused, "a plan without a length is in nobody's way in the database");
     }
+  });
+  it("takes an old row that ends before it starts for what it is in the database, an empty range in nobody's way", async () => {
+    const sent: unknown[] = [];
+    const inverted = { ...layover({ id: "old" }), source_type: "manual", starts_at: at(9.75), ends_at: at(9.25) };
+    const send = async (c: unknown) => { sent.push(c); return { data: { ok: true, result: { id: "p" } }, error: null }; };
+    assert.equal((await resolveLayoverOverlap(trip([layover({ creator_id: BOB }), inverted]), command(), refused, send)).data.ok, true);
+    assert.equal(sent.length, 1);
+    assert.equal(await resolveLayoverOverlap(trip([layover({ creator_id: BOB }), { ...inverted, starts_at: "2031-05-10T09:30:00.2+00:00", ends_at: "2031-05-10T09:30:00.4+00:00" }]), command(), refused, never), refused, "a fifth of a second is a length");
+  });
+  it("sends the command as it came when the same request was accepted meanwhile, and gives the refusal back when that is not known", async () => {
+    const own = { ...layover({ creator_id: BOB }), source_type: "manual" }, receipt = { data: { ok: true, duplicate: true, result: { id: "p", temporal_conflict: { plan_id: "layover" } } }, error: null };
+    const sent: unknown[] = [], first = command();
+    const answer = await resolveLayoverOverlap(trip([own], { trip_command_receipts: { data: { command_type: "ADD_PLAN" }, error: null } }), first, refused, async (c) => { sent.push(c); return receipt; });
+    assert.deepEqual(sent, [first], "without an override: the receipt is looked for before anything is compared");
+    assert.deepEqual(answer.data, { ok: true, duplicate: true, result: { id: "p" } });
+    for (const unknown of [{ data: null, error: null }, { data: null, error: { message: "down" } }]) assert.equal(await resolveLayoverOverlap(trip([own], { trip_command_receipts: unknown }), command(), refused, never), refused, JSON.stringify(unknown));
   });
   it("sends the same command again, once, with the override and the version it was judged at", async () => {
     const sent: unknown[] = [];

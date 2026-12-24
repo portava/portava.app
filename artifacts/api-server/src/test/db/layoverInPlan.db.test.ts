@@ -165,7 +165,8 @@ describe("TR425: a layover in the shared plan of a trip", { skip: PRESSED_SKIP_R
   it("K4 a plan of the traveller that begins before the layover or runs past its end is still refused", async () => {
     const trip = await newTrip(ana, [bob]);
     await layover(ana, trip, 6, 16);
-    await refuses(trip, () => add(ana, trip, "Late lunch", 15, 17), "past the end: the flight leaves first");
+    const told = await refuses(trip, () => add(ana, trip, "Late lunch", 15, 17), "past the end: the flight leaves first");
+    assert.deepEqual([told.status, told.body], [409, { error: "conflict", message: "Something in this trip is already fixed at that time. Choose another time.", reason: "TRIP_TEMPORAL_CONFLICT" }], "in words that say what is wrong");
     await refuses(trip, () => add(ana, trip, "Early walk", 5, 7), "from before it");
     await refuses(trip, () => add(ana, trip, "Whole day", 5, 17), "around it");
     const { body } = await add(ana, trip, "Dinner", 19, 20);
@@ -455,6 +456,69 @@ describe("TR425: a layover in the shared plan of a trip", { skip: PRESSED_SKIP_R
     assert.deepEqual([(await named(trip, "Walk")).map(hours), (await named(trip, "Own long walk")).map(hours)], [[[4, 7]], [[13, 15]]]);
   });
 
+  /** As the plan form sends it: the hours somebody typed, without a zone. */
+  const type = (who: PressedUser, trip: string, title: string, category: string, from: string, to: string) =>
+    app.call("POST", `/api/trips/${trip}/plan/items`, who, { title, category, dayDate: day, startsAt: `${day}T${from}:00`, endsAt: `${day}T${to}:00` });
+
+  it("K22 an hour that nobody can place is not refused for the layover, as the timeline names no overlap for it", async () => {
+    // A ride: nobody knows on whose clock it leaves and arrives. The digits of the first run past 16:00, those of the second lie before 6:00.
+    const trip = await newTrip(ana, [bob], "Asia/Singapore");
+    await layover(ana, trip, 6, 16); // 14:00 to midnight in Singapore
+    for (const [title, category, from, to] of [["Train back to the airport", "transport", "15:30", "16:30"], ["Flight from Dubai", "transport", "05:00", "14:00"], ["Left luggage", "other", "15:30", "16:30"]] as const) {
+      const r = await type(ana, trip, title, category, from, to);
+      assert.equal(r.status, 201, `${title}: ${r.raw}`);
+      assert.equal((await named(trip, title)).length, 1, title);
+    }
+    await refuses(trip, () => type(ana, trip, "Lunch", "dining", "13:00", "15:00"), "a lunch is on the clock of the trip, and at 13:00 the plane is still in the air");
+    assert.deepEqual((await told(ana, trip)).conflicts.filter((c) => c.includes("layover")), []);
+  });
+
+  it("K23 the same for a lunch on a trip whose clocks read the hour differently; what was stored as an instant is one on all of them", async () => {
+    const trip = await newTrip(ana, [bob], "Australia/Sydney");
+    for (const [sequence, timezone, from, to] of [[1, "Europe/Paris", -48, -6], [2, "Australia/Sydney", 30, 100]] as const) {
+      assert.ok((await command(ana, trip, "ADD_STAGE", { sequence, stage_type: "city", city_id: randomUUID(), timezone, starts_at: at(from), ends_at: at(to) })).ok);
+    }
+    await layover(ana, trip, 6, 16);
+    for (const [title, from, to] of [["Lunch", "15:30", "16:30"], ["Breakfast", "05:30", "06:30"], ["Museum", "09:00", "11:00"]] as const) {
+      const r = await type(ana, trip, title, "dining", from, to);
+      assert.equal(r.status, 201, `${title}: ${r.raw}`);
+      assert.equal((await named(trip, title)).length, 1, title);
+    }
+    assert.deepEqual((await told(ana, trip)).conflicts, []);
+    const instant = (from: number, to: number) => command(ana, trip, "ADD_PLAN", { title: `Opportunity ${from}`, source_type: "opportunity", source_id: randomUUID(), category: "activity", day_date: day, starts_at: at(from), ends_at: at(to) });
+    assert.ok((await instant(12, 13)).ok, "inside");
+    const late = await instant(15, 17);
+    assert.deepEqual([late.ok, !late.ok && late.reason, await named(trip, "Opportunity 15")], [false, "TRIP_TEMPORAL_CONFLICT", []], "past the end of the layover");
+  });
+
+  it("K24 the same request sent twice at once is answered with the one plan, both times", async () => {
+    const trip = await newTrip(ana, [bob]);
+    await layover(ana, trip, 6, 16);
+    const [key, from] = [randomUUID(), db.client.from];
+    const send = () => add(bob, trip, "Museum", 9, 11, { status: "confirmed" }, { "idempotency-key": key });
+    let twin: Reply | null = null;
+    // The other one is accepted after this one was refused, just before anybody looks at what is in the way.
+    db.client.from = (table: string) => {
+      const query = from.call(db.client, table), select = query.select;
+      if (table === "trips") query.select = (columns: string, ...rest: unknown[]) => {
+        const read = select.call(query, columns, ...rest), eq = read.eq;
+        if (columns === "version") read.eq = (...args: unknown[]) => {
+          const one = eq.apply(read, args), maybeSingle = one.maybeSingle;
+          one.maybeSingle = async () => { db.client.from = from; twin = await send(); return maybeSingle.call(one); };
+          return one;
+        };
+        return read;
+      };
+      return query;
+    };
+    let late: Reply;
+    try { late = await send(); } finally { db.client.from = from; }
+    assert.deepEqual([twin!.status, late.status, late.body.id], [201, 201, twin!.body.id], late.raw);
+    assert.doesNotMatch(late.raw, /overrid|conflict/i);
+    assert.equal((await named(trip, "Museum")).length, 1);
+    assert.equal(await receipts(trip, key), 1);
+  });
+
   // ── T: what each person is told of the plan ────────────────────────────────
 
   const nameOf = (p: PlanRow) => (p.source_type === "layover_session" ? `layover of ${p.creator_id === ana.id ? "ana" : p.creator_id === cy.id ? "cy" : "somebody"}` : p.title);
@@ -528,15 +592,18 @@ describe("TR425: a layover in the shared plan of a trip", { skip: PRESSED_SKIP_R
 
   it("T5 a layover through the night counts for the next morning", async () => {
     const trip = await newTrip(ana, [bob]);
-    await layover(ana, trip, 20, 32);
-    const next = at(24).slice(0, 10);
-    await put(ana, trip, "Sunrise", 29, 30);
-    await put(ana, trip, "Breakfast", 31, 34);
+    const row = await layover(ana, trip, 14, 26); // from 22:00 in Singapore to 10:00 the next morning
+    const next = at(24).slice(0, 10), dayOf = async (id: string) => (await db.query<{ on: string }>(`SELECT day_date::text AS on FROM public.trip_plan_items WHERE id = '${id}'`))[0]!.on;
+    await put(ana, trip, "Sunrise", 24.25, 24.75);
+    const breakfast = await put(ana, trip, "Breakfast", 25, 28);
     await db.exec(`UPDATE public.trip_plan_items SET day_date = '${next}' WHERE trip_id = '${trip}' AND title IN ('Sunrise', 'Breakfast')`);
-    const names = new Map((await plans(trip)).map((p) => [p.id, nameOf(p)]));
-    const { body } = await app.call("GET", `/api/trips/${trip}/timeline`, ana);
-    assert.deepEqual(body.conflicts.map((c: any) => [c.planIds.map((id: string) => names.get(id)), c.detail]), [[["layover of ana", "Breakfast"], `plan items overlap by 60 min on ${next}`]]);
-    assert.deepEqual((await app.call("GET", `/api/trips/${trip}/timeline`, bob)).body.conflicts, []);
+    assert.deepEqual([await dayOf(row.id), await dayOf(breakfast)], [day, next], "the two stand on different days");
+    const { conflicts, warned, body } = await told(ana, trip);
+    assert.deepEqual(conflicts, ["Breakfast + layover of ana"]);
+    assert.deepEqual(warned, ["Breakfast", "layover of ana"], "and the marks on the items say the same");
+    assert.deepEqual(body.conflicts.map((c: any) => [c.planIds, c.detail]), [[[row.id, breakfast], `plan items overlap by 60 min on ${next}`]]);
+    const his = await told(bob, trip);
+    assert.deepEqual([his.conflicts, his.warned], [[], []]);
   });
 
   it("T6 a typed hour is compared as the moment it means", async () => {
@@ -574,15 +641,58 @@ describe("TR425: a layover in the shared plan of a trip", { skip: PRESSED_SKIP_R
   it("P2 a layover concerns its traveller alone, also when its row was written before it said so", async () => {
     const trip = await newTrip(ana, [bob, cy]);
     const row = await layover(ana, trip, 6, 16);
-    await db.exec(`UPDATE public.trip_plan_items SET plan_scope = 'all_crew' WHERE id = '${row.id}'`);
-    for (const who of [ana, bob]) {
-      const loaded = await loadImpactState(db.client, trip, { viewerId: who.id });
-      assert.ok(loaded.ok, JSON.stringify(loaded));
-      const plan = loaded.state.plans.find((p) => p.id === row.id)!;
-      assert.deepEqual([plan.participantIds, plan.planScope, plan.layover], [[ana.id], "solo", who === ana]);
+    for (const scope of ["solo", "all_crew"]) {
+      await db.exec(`UPDATE public.trip_plan_items SET plan_scope = '${scope}' WHERE id = '${row.id}'`);
+      for (const who of [ana, bob]) {
+        const loaded = await loadImpactState(db.client, trip, { viewerId: who.id });
+        assert.ok(loaded.ok, JSON.stringify(loaded));
+        const plan = loaded.state.plans.find((p) => p.id === row.id)!;
+        assert.deepEqual([plan.takesTimeOf, plan.layover], [[ana.id], who === ana], scope);
+        assert.deepEqual([[...plan.participantIds].sort(), plan.planScope], who === ana ? [[ana.id], "solo"] : [[ana.id, bob.id, cy.id].sort(), "all_crew"], `${scope}: what ${who.handle} is told`);
+      }
+      const moved = await preview(ana, trip, { kind: "move_plan", targetId: row.id, startsAt: at(7), endsAt: at(17) });
+      assert.deepEqual([moved.preview.affectedParticipants, moved.preview.governance.sharedMutation], [[ana.id], false], scope);
     }
-    const moved = await preview(ana, trip, { kind: "move_plan", targetId: row.id, startsAt: at(7), endsAt: at(17) });
-    assert.deepEqual([moved.preview.affectedParticipants, moved.preview.governance.sharedMutation], [[ana.id], false]);
+    await db.exec(`UPDATE public.trip_plan_items SET location_is_private = false WHERE id = '${row.id}'`);
+    const shown = await loadImpactState(db.client, trip, { viewerId: bob.id });
+    assert.deepEqual(shown.ok && shown.state.plans.map((p) => [p.participantIds, p.planScope]), [[[ana.id], "solo"]], "once she lets everybody see it, he is told whose it is");
+  });
+
+  it("P3 whoever may not see a layover is told of it word for word what they are told of any private plan", async () => {
+    const trip = await newTrip(ana, [bob, cy]);
+    const row = await layover(ana, trip, 6, 16);
+    const { body: { id: hotel } } = await add(ana, trip, "Hotel", 20, 22, { locationIsPrivate: true, status: "confirmed" });
+    /** Every answer about one plan, without what the reader sees in the plan anyway: its id and its hours. */
+    const about = async (who: PressedUser, id: string, [from, to]: number[]) => {
+      const cancel = { change: { kind: "cancel_plan", targetId: id } };
+      const answers = [
+        await app.call("POST", `/api/trips/${trip}/proposals/preview`, who, cancel), await app.call("POST", `/api/trips/${trip}/simulate`, who, cancel),
+        await app.call("POST", `/api/trips/${trip}/meeting-point`, who, { planId: id }),
+      ];
+      const { body } = await app.call("POST", `/api/trips/${trip}/replan`, who, { day, dropPlanIds: [id] });
+      return [...answers.map((r) => [r.status, r.raw]), JSON.stringify(body.diff.entries.find((e: any) => e.planId === id))]
+        .map((a) => String(a).replaceAll(id, "it").replaceAll(at(from!), "start").replaceAll(at(to!), "end"));
+    };
+    for (const scope of ["solo", "all_crew"]) {
+      await db.exec(`UPDATE public.trip_plan_items SET plan_scope = '${scope}' WHERE id = '${row.id}'`);
+      const [ofLayover, ofHotel] = [await about(bob, row.id, [6, 16]), await about(bob, hotel, [20, 22])];
+      assert.deepEqual(ofLayover, ofHotel, scope);
+      assert.match(ofLayover[0]!, /Private plan.*3 participant/);
+      assert.doesNotMatch(ofLayover.join(), /layover|solo/i);
+    }
+    assert.notDeepEqual((await about(ana, row.id, [6, 16]))[0], (await about(ana, hotel, [20, 22]))[0], "she is told that it is hers alone");
+  });
+
+  it("P4 two layovers of one person that overlap are no conflict of a change on another day", async () => {
+    const trip = await newTrip(ana, [bob]);
+    await layover(ana, trip, 54, 64);
+    await layover(ana, trip, 54.5, 64.5);
+    const museum = { kind: "add_plan", title: "Museum", startsAt: at(9), endsAt: at(11) };
+    const alone = await preview(ana, trip, museum);
+    assert.deepEqual([alone.conflicts, alone.feasibility], [[], "FEASIBLE"], "nothing at all is planned that day");
+    const there = await preview(ana, trip, { ...museum, startsAt: at(63), endsAt: at(66) });
+    assert.equal(there.feasibility, "INFEASIBLE");
+    assert.ok(there.conflicts.includes("layover of ana + proposed"), JSON.stringify(there.conflicts));
   });
 
   // ── C: the plan that Compass compares ──────────────────────────────────────

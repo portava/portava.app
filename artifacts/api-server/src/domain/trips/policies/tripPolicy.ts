@@ -451,3 +451,10 @@ export async function canManageSafety(
 // not duplicated here; the name is exported so the §6.1 set is complete in one
 // place, and it delegates.
 export { resolveExactCoords as canSeePreciseLocation } from "../services/tripCrewLocation.js";
+
+// ── mayChangeFlight ──────────────────────────────────────────────────────────
+
+/** Who may change a flight's times, cancel it or take it out of the trip: the person who entered it, and a host. Pure: the caller has read both. */
+export function mayChangeFlight(flight: { createdBy: string | null }, userId: string, tripRole: string): boolean {
+  return flight.createdBy === userId || (HOST_ROLES as readonly string[]).includes(tripRole);
+}

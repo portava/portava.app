@@ -48,7 +48,7 @@ const hotel = (over: Row = {}): Row => ({
 /** The trip with these plans. The layover sessions behind them have the times of their rows, so those are exact. */
 function tables(plans: Row[], over: Record<string, Row[]> = {}): Record<string, Row[]> {
   return {
-    ...base(), trip_commitments: [], trip_stages: [], trip_plan_items: plans,
+    ...base(), feature_flags: [...base().feature_flags!, { flag: "airport_mode_enabled", enabled: true }], trip_commitments: [], trip_stages: [], trip_plan_items: plans,
     layover_sessions: plans.filter((p) => p.source_type === "layover_session").map((p) => ({ id: p.source_id, arrival_time: p.starts_at, departure_time: p.ends_at })), ...over,
   };
 }
@@ -176,6 +176,51 @@ describe("Today for the person who is in the layover", () => {
     }
   });
 
+  it("one that ends while Today is being put together is not the current plan any more", async () => {
+    // The phase is judged on an earlier read of the plan than the current plan is taken from.
+    const ending = (after: Row) => {
+      const [first, later] = [[layover()], [layover(after)]].map((plans) => makeClient(tables(plans)) as any);
+      let reads = 0;
+      return { ...first, from: (table: string) => (table === "trip_plan_items" && ++reads > 1 ? later : first).from(table) };
+    };
+    for (const after of [{ status: "done" }, { status: "cancelled" }, { ends_at: T("11:30") }]) {
+      const r = await buildTripTodayProjection(ending(after) as any, TRIP, ANA, { now: new Date(T("12:00")) });
+      assert.ok(r.ok, JSON.stringify(r));
+      assert.equal(r.projection.nowState.evidence.activePlanId, "lay-ana", "control: it was under way when the phase was judged");
+      assert.equal(r.projection.currentPlan, null, JSON.stringify(after));
+    }
+  });
+
+  it("with layovers switched off it is a plan like any other: there is no page to lead into, and an edge day says nothing of it", async () => {
+    const off = { feature_flags: [...base().feature_flags!, { flag: "airport_mode_enabled", enabled: false }] };
+    isIt(await today(ANA, T("12:00"), [layover()], off), { layoverSessionId: null });
+    for (const day of ["11", "12", "15"]) assert.equal((await today(ANA, T("12:00", day), [layover(on(day))], off)).currentPlan, null, day);
+    assert.equal((await today(BOB, T("12:00"), [layover()], off)).currentPlan, null, "and it is still nobody else's");
+  });
+  it("a switch that cannot be read is not taken for one that is off", async () => {
+    const client = makeClient(tables([layover()])) as any;
+    const unread = makeClient(tables([layover()]), ["feature_flags"]) as any;
+    const flags = (table: string) => {
+      if (table !== "feature_flags") return client.from(table);
+      const chain: any = { select: () => chain, eq: (column: string, flag: string) => (flag === "airport_mode_enabled" ? unread : client).from("feature_flags").select().eq(column, flag) };
+      return chain;
+    };
+    const r = await buildTripTodayProjection({ ...client, from: flags } as any, TRIP, ANA, { now: new Date(T("12:00")) });
+    assert.ok(r.ok, JSON.stringify(r));
+    isIt(r.projection);
+  });
+
+  it("rain where the trip is does not upset it, whatever its city is called", async () => {
+    const rain = { weather_cache: [{ destination: "Paris", date_key: "2026-09-13", fetched_at: T("11:00"), forecasts_json: [{ date: "2026-09-13", precipMm: 12, weatherCode: 61 }] }] };
+    const upset = async (plan: Row) => {
+      const p = await today(ANA, T("12:00"), [plan], rain);
+      assert.equal(p.pulseSignals.status, "ok");
+      return [p.pulseSignals.status === "ok" && p.pulseSignals.items.flatMap((s) => s.effects.flatMap((e) => e.subjectIds)), p.riskTriggers.filter((t) => t.fired).map((t) => t.kind)];
+    };
+    assert.deepEqual(await upset(layover({ title: "Layover in Long Beach (LGB)", location_name: "Long Beach Airport" })), [[], []]);
+    assert.deepEqual(await upset(hotel({ id: "swim", category: "activity", title: "A day at the beach", ...on("13") })), [["swim"], ["weather_sensitive"]], "control: a day outside is upset");
+  });
+
   it("when it is over there is no trace of it: done, cancelled, skipped, or its end has passed", async () => {
     for (const plans of [[], [hotel()]]) {
       for (const [now, over] of [["12:00", { status: "done" }], ["12:00", { status: "cancelled" }], ["12:00", { status: "skipped" }], ["16:00", {}], ["17:00", { status: "in_progress" }]] as const) {
@@ -223,6 +268,25 @@ describe("Today for everybody else on the trip", () => {
     const p = await today(bob, T("12:00"), [layover({ id: granted, creator_id: ana })], shared);
     assert.deepEqual(all(p), await without(bob, T("12:00"), [], shared));
     assert.equal((await today(bob, T("12:00"), [hotel({ id: granted, creator_id: ana, location_is_private: true })], shared)).currentPlan?.title, "Hotel Lutetia", "control: the place was really shared");
+  });
+
+  it("their pulse does not know of it either, not even of one whose place was shared with them", async () => {
+    const granted = "aaaaaaaa-0000-4000-8000-000000000001", ana = "11111111-1111-4111-8111-111111111111", bob = "22222222-2222-4222-8222-222222222222";
+    const over = {
+      trip_members: [ana, bob].map((user_id) => ({ trip_id: TRIP, user_id, role: "member", status: "accepted" })), blocks: [],
+      feature_flags: [...base().feature_flags!, { flag: "trip_private_anchor_sharing_enabled", enabled: true }], trip_private_anchor_shares: [{ trip_id: TRIP, plan_item_id: granted, owner_id: ana, member_id: bob }],
+      weather_cache: [{ destination: "Paris", date_key: "2026-09-13", fetched_at: T("11:00"), forecasts_json: [{ date: "2026-09-13", precipMm: 12, weatherCode: 61 }] }],
+    };
+    const pulse = async (plans: Row[]) => {
+      const r = await buildTripPulseProjection(makeClient(tables(plans, over)) as any, TRIP, bob, { now: new Date(T("12:00")) });
+      assert.ok(r.ok, JSON.stringify(r));
+      const { decisionId: _new, derivedFrom: _from, ...rest } = r.projection;
+      return rest;
+    };
+    const hers = layover({ id: granted, creator_id: ana, title: "Layover in Long Beach (LGB)" });
+    assert.deepEqual(await pulse([hers]), await pulse([]));
+    assert.deepEqual(all(await today(bob, T("12:00"), [hers], over)), await without(bob, T("12:00"), [], over));
+    assert.equal((await pulse([hotel({ id: granted, creator_id: ana, location_is_private: true })])).context.plans, 1, "control: another plan of hers is one of the trip's");
   });
 
   it("when it cannot be read what was shared, that is not said because of a layover either", async () => {

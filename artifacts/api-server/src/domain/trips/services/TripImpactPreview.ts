@@ -39,7 +39,7 @@ export interface StatePlan {
   participantIds: string[];
   /** ALL_CREW | OPTIONAL | SUBGROUP | SOLO (2770 plan_scope). */
   planScope: string | null;
-  crewVisible?: boolean; /** Of a layover only (policies/layoverInPlan.ts, layoversAmong): true, the reader's own; false, one that is never in the way of the reader's plans. */ layover?: boolean;
+  crewVisible?: boolean; /** Of a layover only (policies/layoverInPlan.ts, layoversAmong): true, the reader's own; false, one that is never in the way of the reader's plans. */ layover?: boolean; /** Of a layover only: whose time it takes. participantIds is what the reader is told, and of somebody else's layover that is what they are told of every private plan. Never sent. */ takesTimeOf?: string[];
   /** True when the plan is confirmed (§9.4 "changes a confirmed plan"). */
   confirmed: boolean;
 }
@@ -152,12 +152,12 @@ export function previewImpact(change: ProposedChange, state: ImpactState, now: n
   const affectedTransport = target ? state.transport.filter((t) => t.servesId === target.id || overlaps(ms(t.plannedDepartureAt), ms(t.plannedArrivalAt), tS === null ? null : tS - 3 * 3_600_000, tE ?? tS)) : commitment ? state.transport.filter((t) => t.servesId === commitment.id) : [];
   const affectedParticipants = [...new Set([...(target?.participantIds ?? commitment?.participantIds ?? []), ...affectedReservations.flatMap((r) => r.participantIds)])];
 
-  // commitment conflicts: the new slot against the other plans that day, the reader's layovers on any day, and the commitments' approach windows
+  // commitment conflicts: the new slot against the other plans that day, a layover of the reader's that it meets on any day, and the commitments' approach windows
   const conflicts: TemporalConflict[] = [];
   if ((change.kind === "move_plan" || change.kind === "add_plan") && change.startsAt) {
     const nS = ms(change.startsAt); const nE = ms(change.endsAt) ?? (nS !== null ? nS + ((tE ?? tS ?? 0) - (tS ?? 0) || 60 * 60_000) : null);
     const day = change.startsAt.slice(0, 10);
-    const others = state.plans.filter((p) => p.id !== change.targetId && (p.dayDate === day || p.layover === true) && p.status !== "cancelled").map((p) => ({ id: p.id, dayDate: p.dayDate, startsAt: p.startsAt, endsAt: p.endsAt }));
+    const others = state.plans.filter((p) => p.id !== change.targetId && (p.dayDate === day || (p.layover === true && overlaps(nS, nE, ms(p.startsAt), ms(p.endsAt)))) && p.status !== "cancelled").map((p) => ({ id: p.id, dayDate: p.dayDate, startsAt: p.startsAt, endsAt: p.endsAt }));
     conflicts.push(...overlapsToTell([...others, { id: change.targetId ?? "proposed", dayDate: day, startsAt: change.startsAt, endsAt: nE !== null ? new Date(nE).toISOString() : null }], new Map(state.plans.flatMap((p) => (p.layover === undefined ? [] : [[p.id, p.layover] as const])))));
     for (const c of state.commitments) {
       const need = ms(c.requiredArrivalAt) ?? ms(c.startsAt);

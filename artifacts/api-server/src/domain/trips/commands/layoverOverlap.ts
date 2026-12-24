@@ -16,8 +16,8 @@
  * that somebody adds after that makes the database refuse, nothing is written, and everything is looked at once more. A
  * caller that named a version keeps it, and is told that the trip has moved on.
  *
- * WHAT IS NOT KNOWN CHANGES NOTHING. A read that fails, a list that was cut, a trip that does not stop changing: the
- * refusal is given back as the database gave it.
+ * WHAT CANNOT BE READ CHANGES NOTHING. A read that fails, a list that was cut, a trip that does not stop changing: the
+ * refusal is given back as the database gave it. An hour that nobody can place is another matter: see momentsOf.
  */
 import { logger } from "../../../lib/logger.js";
 import { readTripVersion } from "../contracts/TripProjectionEnvelope.js";
@@ -36,7 +36,7 @@ const PAGE = 1000;
 
 /** The command as trip_kernel_execute takes it (§4.1). */
 interface Envelope {
-  trip_id: string; actor_user_id: string | null; actor_role: string; expected_trip_version: number | null; type: string; payload: Record<string, any>;
+  trip_id: string; actor_user_id: string | null; actor_role: string; expected_trip_version: number | null; idempotency_key?: string; type: string; payload: Record<string, any>;
 }
 /** What supabase-js answers to a call. */
 interface Answer { data: any; error: any }
@@ -53,10 +53,10 @@ export async function resolveLayoverOverlap<C extends Envelope>(sc: any, command
   if (answer.data?.reason !== "TRIP_TEMPORAL_CONFLICT") return withoutOverrideNote(answer);
   for (let look = 0; look < LOOKS; look++) {
     const version = await clearAt(sc, command, person);
-    if (version === null) return answer;
+    if (version === null && !(await acceptedMeanwhile(sc, command))) return answer;
     let again: Answer;
     try {
-      again = await send({ ...command, expected_trip_version: version, payload: { ...payload, override_conflicts: true } });
+      again = await send(version === null ? command : { ...command, expected_trip_version: version, payload: { ...payload, override_conflicts: true } });
     } catch (error) {
       return { data: null, error }; // nobody knows whether it was written, so the refusal would be untrue
     }
@@ -73,6 +73,20 @@ export async function resolveLayoverOverlap<C extends Envelope>(sc: any, command
 function withoutOverrideNote(answer: Answer): Answer {
   const { temporal_conflict: note, ...result } = answer.data?.result ?? {};
   return note === undefined ? answer : { ...answer, data: { ...answer.data, result } };
+}
+
+/**
+ * The same request can be under way twice, and the first one accepted after this one was refused. Then its plan is in the
+ * way, and it is the plan that was asked for: the command as it came is answered from the receipt. Of what cannot be read
+ * nothing is claimed.
+ */
+async function acceptedMeanwhile(sc: any, command: Envelope): Promise<boolean> {
+  try {
+    const { data, error } = await sc.from("trip_command_receipts").select("command_type").eq("trip_id", command.trip_id).eq("idempotency_key", command.idempotency_key).maybeSingle();
+    return !error && data?.command_type === command.type;
+  } catch {
+    return false;
+  }
 }
 
 /** The version of the trip at which nothing stands in this person's way. Null: something does, or that is not known. */
@@ -94,8 +108,9 @@ async function nothingInTheWay(sc: any, { trip_id: tripId, type, payload }: Enve
   const rows = await plansInTheWay(sc, tripId, plan);
   if (rows.length === 0 || !rows.every(isLayoverRow)) return false;
   if (type !== "ADD_PLAN" && (await commitmentInTheWay(sc, tripId, { startMs, endMs }))) return false; // for a new plan the database compares none
-  const span = rows.some((row) => isOwnLayover(row, person)) ? await momentsOf(sc, tripId, plan, { startMs, endMs }) : { startMs, endMs };
-  return !rows.some((row) => layoverStandsInTheWay(row, person, span));
+  if (!rows.some((row) => isOwnLayover(row, person))) return true;
+  const span = await momentsOf(sc, tripId, plan, { startMs, endMs });
+  return span === null || !rows.some((row) => layoverStandsInTheWay(row, person, span));
 }
 
 /** The plan as the command would store it, with the database's own defaults. */
@@ -115,8 +130,8 @@ async function changedPlan(sc: any, tripId: string, payload: Record<string, any>
 
 /**
  * The plans the database finds in the way (2795): of this trip, not removed, confirmed or running, and sharing more than
- * an edge with this one. The database compares the stored values itself, so nothing is rounded. A plan without an end, or
- * that ends as it starts, is an empty range there and in nobody's way.
+ * an edge with this one. The database compares the stored values itself, so nothing is rounded. A plan without an end,
+ * that ends as it starts or, in an old row, before that, is an empty range there and in nobody's way.
  */
 async function plansInTheWay(sc: any, tripId: string, plan: PlanTimeRow): Promise<PlanRowForLayover[]> {
   let query = sc.from("trip_plan_items").select("id, source_type, creator_id, status, starts_at, ends_at")
@@ -125,7 +140,7 @@ async function plansInTheWay(sc: any, tripId: string, plan: PlanTimeRow): Promis
   if (plan.id) query = query.neq("id", plan.id);
   const { data, error } = await query;
   if (error) throw error;
-  return allOf<PlanRowForLayover>(data).filter((row) => row.starts_at !== row.ends_at);
+  return allOf<PlanRowForLayover>(data).filter((row) => row.starts_at !== row.ends_at && storedMs(row.ends_at)! >= storedMs(row.starts_at)!);
 }
 
 /**
@@ -153,13 +168,42 @@ function allOf<T>(data: unknown): T[] {
 
 /**
  * When the plan is, beside a layover of the person's own. A layover is kept as true moments, but an hour that somebody
- * typed is kept as its digits (services/PlanItemTime.ts). So the plan's moments count where they are known, and else the
- * stored values, by which the database refused it.
+ * typed is kept as its digits (services/PlanItemTime.ts). These say nothing beside a moment: by them the same lunch would
+ * be refused or not, depending on how far its city is from Greenwich. So only the moments count.
+ *
+ * Null: nobody knows when that is, as of a ride, or where the clocks of the trip read the hour differently. The timeline
+ * names no overlap then, and the plan is not refused for one.
  */
-async function momentsOf(sc: any, tripId: string, plan: PlanTimeRow, stored: Span): Promise<Span> {
+async function momentsOf(sc: any, tripId: string, plan: PlanTimeRow, stored: Span): Promise<Span | null> {
   const { withPlanTimes } = await import("../../../server/trips/planItemTimes.js"); // only here: it brings a lot along, and everything that writes a trip imports the kernel
   const [{ plan_time: time }] = await withPlanTimes(sc, tripId, [plan]);
   if (time.unread) throw new Error("what the hours of the plan mean could not be read");
-  const [startMs, endMs] = [exactly(time.start), exactly(time.end)];
-  return startMs === null || endMs === null ? stored : { startMs, endMs };
+  const startMs = exactly(time.start) ?? (time.kind === "moment" ? stored.startMs : null); // a moment is stored as the instant it is
+  const endMs = exactly(time.end) ?? (time.endKind === "moment" ? stored.endMs : null);
+  return startMs === null || endMs === null ? null : { startMs, endMs };
+}
+
+/**
+ * Does nothing but layovers that are not in this person's way keep the plan of a booking out of the trip?
+ *
+ * trip_confirm_reviewed_reservation (4303) sends the command of that plan itself, without an override, and does not say
+ * why it refuses. So the route asks here, and then brings the plan in by a command of its own, which is looked into like
+ * every other (routes/tripReservations.ts, confirmPastLayovers).
+ *
+ * `time`: what the hours mean once the booking is as it was reviewed. The command cannot find that out, because until
+ * then the booking still has its old ones. What nobody knows the plan is not refused for, as in momentsOf.
+ */
+export async function onlyLayoversInTheWay(sc: any, tripId: string, person: string, plan: PlanTimeRow, time: import("../services/PlanItemTime.js").ItemTime): Promise<boolean> {
+  const [start, end] = [storedMs(plan.starts_at), storedMs(plan.ends_at)];
+  if (start === null || end === null || end <= start || time.unread) return false;
+  const startMs = exactly(time.start) ?? (time.kind === "moment" ? start : null);
+  const endMs = exactly(time.end) ?? (time.endKind === "moment" ? end : null);
+  try {
+    const rows = await plansInTheWay(sc, tripId, plan);
+    return rows.length > 0 && rows.every((row) => isLayoverRow(row)
+      && (startMs === null || endMs === null || !layoverStandsInTheWay(row, person, { startMs, endMs })));
+  } catch (err) {
+    log.warn({ err, tripId }, "what keeps the plan of a booking out could not be read — the refusal stands");
+    return false;
+  }
 }

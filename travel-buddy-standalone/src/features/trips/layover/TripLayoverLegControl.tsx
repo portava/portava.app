@@ -62,10 +62,10 @@ export function TripLayoverLegControl({ tripId, of, legs, onSaved, save = saveLe
       {line ? <Text style={s.detail} testID={`trip-layover-placement-${key}`}>{line}</Text> : null}
       {legs?.length ? (
         <Pressable
-          onPress={() => setOpen((v) => !v)} style={s.button} testID={`trip-layover-leg-choose-${key}`}
+          onPress={() => setOpen((v) => !v)} style={s.quiet} testID={`trip-layover-leg-choose-${key}`}
           accessibilityRole="button" accessibilityLabel={`Choose the leg for ${what}`} accessibilityState={{ expanded: open }}
         >
-          <Text style={s.buttonText}>{placement.status === 'no_leg' ? 'Choose a leg' : 'Change leg'}</Text>
+          <Text style={s.quietText}>{placement.status === 'no_leg' ? 'Choose a leg' : 'Change leg'}</Text>
         </Pressable>
       ) : null}
       {open && legs?.length ? (
@@ -97,8 +97,11 @@ const s = StyleSheet.create({
   detail: { ...t.stamp, color: color.mute, marginTop: 2 },
   problem: { ...t.stamp, color: color.ink, marginTop: space.xs },
   choices: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space.xs },
-  button: { alignSelf: 'flex-start', maxWidth: '100%', minHeight: 44, justifyContent: 'center', paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, marginTop: space.xs },
+  button: { alignSelf: 'flex-start', maxWidth: '100%', minHeight: 44, justifyContent: 'center', paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, marginTop: space.xs },
   buttonText: { ...t.small, color: color.ink },
+  // It is the least important thing on the card, like "Not part of this trip" on the layover's page.
+  quiet: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' },
+  quietText: { ...t.small, color: color.mute, textDecorationLine: 'underline' },
   on: { backgroundColor: color.deep, borderColor: color.deep },
   onText: { color: '#fff' },
   dim: { opacity: 0.5 },

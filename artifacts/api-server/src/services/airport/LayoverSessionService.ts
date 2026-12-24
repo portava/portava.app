@@ -268,7 +268,7 @@ export async function updateSession(
   if (updates.comfortLevel       !== undefined) patch.comfort_level        = updates.comfortLevel;
   if (updates.vibeChips          !== undefined) patch.vibe_chips           = updates.vibeChips;
   if (updates.airportId          !== undefined) patch.airport_id           = updates.airportId;
-  if (updates.tripId             !== undefined) patch.trip_id              = updates.tripId;
+  if (updates.tripId             !== undefined) patch.trip_id              = updates.tripId; const links = await linksAfterTripChange(db, sessionId, userId, updates.tripId); if (!links.ok) return links; Object.assign(patch, links.patch); // census-trips TR425: another trip, so none of the old one's flights
   if (updates.manualAirportName  !== undefined) patch.manual_airport_name  = updates.manualAirportName;
   if (updates.manualCity         !== undefined) patch.manual_city          = updates.manualCity;
   if (updates.manualCountry      !== undefined) patch.manual_country       = updates.manualCountry;
@@ -288,7 +288,7 @@ export async function updateSession(
   }
   if (!data) return { ok: true, session: null };
   const session = await attachConstraintContext(db, rowToSession(data)); // the edited session certifies under the same declared set as the one it replaced
-  await emitEvent(db, session.id, userId, "session_updated");
+  await emitEvent(db, session.id, userId, "session_updated", links.history);
   return { ok: true, session };
 }
 
@@ -402,19 +402,19 @@ export async function getSession(
 export async function getActiveSession(
   db: SupabaseClient,
   userId: string,
+  nowMs: number = Date.now(),
 ): Promise<SessionRead> {
-  const { data, error } = await db
+  const { data: live, error } = await db
     .from("layover_sessions")
     .select("*")
     .eq("user_id", userId)
     .in("status", [...LAYOVER_LIVE_SESSION_STATUSES])
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+    .order("created_at", { ascending: false }).limit(200);
   if (error) {
     logger.warn({ err: error, userId }, "active layover session read failed — refusing rather than reporting 'no active layover'");
     return { ok: false, message: String(error.message ?? "layover_sessions unreadable") };
   }
+  const data = layoverOfNow(live ?? [], nowMs); // a trip can have several, and the one that was started last need not be the one they are in
   if (data && sessionTimesUnreadable(data)) {
     logger.warn({ userId }, "active layover session times unreadable — refusing rather than certifying an unknown clock");
     return { ok: false, message: "layover_sessions departure_time unreadable" };
@@ -424,9 +424,9 @@ export async function getActiveSession(
 
 /**
  * L-CL02c: the caller's LIVE session by status OR clock (`layoverSessionIsLiveAt`).
- * First the status-live session (exactly `getActiveSession`); with none, the
- * terminal-status session with the latest departure, if that departure is
- * still ahead (or unreadable).
+ * First the status-live session (exactly `getActiveSession`); with none, a
+ * terminal-status session whose departure is still ahead (or unreadable), and
+ * of several the one `layoverOfNow` names, as among the status-live ones.
  * Either read failing is a read failure (never "no live layover").
  */
 export async function getLiveLayoverSessionAt(
@@ -434,23 +434,23 @@ export async function getLiveLayoverSessionAt(
   userId: string,
   nowMs: number,
 ): Promise<SessionRead> {
-  const byStatus = await getActiveSession(db, userId);
+  const byStatus = await getActiveSession(db, userId, nowMs);
   if (!byStatus.ok || byStatus.session) return byStatus;
   const { data, error } = await db
     .from("layover_sessions")
     .select("*")
     .eq("user_id", userId)
     .in("status", [...LAYOVER_ENDED_SESSION_STATUSES])
-    // The LATEST departure among the ended sessions: if it has passed, every one
-    // has (departure_time is NOT NULL); if it is ahead, that is the live one.
+    // The LATEST departures among the ended sessions: the ones still ahead come
+    // first, and if the first has passed, every one has (departure_time is NOT NULL).
     .order("departure_time", { ascending: false })
-    .limit(1);
+    .limit(50);
   if (error) {
     logger.warn({ err: error, userId }, "ended-but-not-departed layover session read failed — refusing rather than reporting 'no live layover'");
     return { ok: false, message: String(error.message ?? "layover_sessions unreadable") };
   }
-  const row = (data ?? []).map(rowToSession).find((s) => layoverSessionIsLiveAt(s, nowMs));
-  return { ok: true, session: row ? await attachConstraintContext(db, row) : null };
+  const row = layoverOfNow((data ?? []).filter((r) => layoverSessionIsLiveAt(rowToSession(r), nowMs)), nowMs);
+  return { ok: true, session: row ? await attachConstraintContext(db, rowToSession(row)) : null };
 }
 
 /** List a user's sessions, newest first. Optional status filter. */
@@ -1044,12 +1044,14 @@ async function attachConstraintContexts(db: SupabaseClient, sessions: LayoverSes
 // ─────────────────────────────────────────────────────────────────────────────
 // A LAYOVER AND THE TRIP IT IS PART OF (census-trips TR425)
 // ─────────────────────────────────────────────────────────────────────────────
-// Appended at the tail: this file's lines are citation-anchored. The two reads
-// and the one write that services/airport/LayoverJourney.ts needs of a session's
-// row: its trip, its two flights and its times. The callers have checked
-// `layover_flight_connections_enabled` (the link columns exist only where 3827
-// is applied). Each is scoped to the traveller: a layover is one person's, and
-// somebody else's is never read, named or written here.
+// Appended at the tail: this file's lines are citation-anchored. What
+// services/airport/LayoverJourney.ts reads and writes of a session's row (its
+// trip, its two flights and its times), and what updateSession and
+// getActiveSession above need for the same. The link columns exist only where
+// 3827 is applied, so the callers have asked `layover_flight_connections_enabled`
+// first; linksAfterTripChange asks it itself. Every read and write is scoped to
+// the traveller: a layover is one person's, and somebody else's is never read,
+// named or written here.
 
 /** A session and its connection facts from ONE read of its row, so the two cannot disagree. */
 export interface LinkedSession {
@@ -1169,4 +1171,85 @@ export async function linkSessionToFlights(
 /** A session whose row was read above, as every other loader returns it: with its flights' terminals and its declared constraints. What certifies it needs both. */
 export async function withSessionContext(db: SupabaseClient, session: LayoverSession): Promise<LayoverSession> {
   return attachConstraintContext(db, session);
+}
+
+/**
+ * On no flight, and the kind of connection with it: beside an empty side a `connection_type` says that a flight of a pair
+ * was removed, and here none was.
+ */
+const ON_NO_FLIGHT = { arrival_segment_id: null, departure_segment_id: null, connection_type: null } as const;
+
+/**
+ * What the history of a layover says when its traveller took it off its flights: the mark linkSessionToFlights' caller
+ * leaves, with no flight in it. The last of these marks and of LayoverFlightLinkSync's `flightRemoved` tells a layover that
+ * is on no flight by its traveller's choice from one whose flight was removed. Its row cannot.
+ */
+const onNoFlight = (tripId: string | null, previousTripId: string | null): Record<string, unknown> =>
+  ({ flightLink: { tripId, previousTripId, arrivalSegmentId: null, departureSegmentId: null } });
+
+/**
+ * Take one of the traveller's own ACTIVE sessions out of its trip and off its flights, in one statement. Its times, its
+ * boarding time, its state and how it was started are not in it: the layover goes on as it is.
+ */
+export async function unlinkSessionFromTrip(
+  db: SupabaseClient, sessionId: string, userId: string, previousTripId: string | null,
+): Promise<{ ok: true; /** false: there is no such active session of this traveller. */ unlinked: boolean } | { ok: false; message: string }> {
+  const { data, error } = await db
+    .from("layover_sessions")
+    .update({ trip_id: null, ...ON_NO_FLIGHT, updated_at: new Date().toISOString() })
+    .eq("id", sessionId)
+    .eq("user_id", userId)
+    .eq("status", "active")
+    .select("id")
+    .maybeSingle();
+  if (error) {
+    logger.warn({ err: error, sessionId }, "layover session could not be taken out of its trip");
+    return { ok: false, message: String(error.message ?? "layover_sessions unwritable") };
+  }
+  if (!data) return { ok: true, unlinked: false };
+  await emitEvent(db, sessionId, userId, "session_updated", onNoFlight(null, previousTripId));
+  return { ok: true, unlinked: true };
+}
+
+/**
+ * What else updateSession writes when it puts a session into another trip, or into none. The flights it is linked to are
+ * the old trip's, and a linked flight moves its layover whichever trip that is in (LayoverFlightStatus), so the links go in
+ * the same statement. Nothing while the trip stays the same one, or while the switch is off: then none of these columns is
+ * written and the session is not read for it.
+ */
+async function linksAfterTripChange(
+  db: SupabaseClient, sessionId: string, userId: string, tripId: string | null | undefined,
+): Promise<{ ok: true; patch: Record<string, null>; history?: Record<string, unknown> } | { ok: false; message: string }> {
+  if (tripId === undefined || !await isFlagEnabled(db, "layover_flight_connections_enabled")) return { ok: true, patch: {} };
+  const { data, error } = await db.from("layover_sessions").select("trip_id").eq("id", sessionId).eq("user_id", userId).maybeSingle();
+  if (error) {
+    logger.warn({ err: error, sessionId }, "the trip a layover is in could not be read: it is not put into another one with its old flights");
+    return { ok: false, message: String(error.message ?? "layover_sessions unreadable") };
+  }
+  const previous = (data as { trip_id?: string | null } | null)?.trip_id ?? null;
+  const next = tripId?.toLowerCase() ?? null; // as the database writes it: a uuid in capitals is the same trip
+  if (!data || previous === next) return { ok: true, patch: {} };
+  return { ok: true, patch: { ...ON_NO_FLIGHT }, history: onNoFlight(next, previous) };
+}
+
+/**
+ * THE layover of a traveller who has several live ones, for whoever asks without naming one: the start page of the app, its
+ * safe return, Compass. PURE. Two connections of one trip can both be started, and the traveller sits in one of them.
+ *
+ *   1. The one under way: it has begun and its flight has not left. Of several the one that began last, and of those the
+ *      one that ends first. `currentLayover` (domain/trips/services/TripOperationalPhase.ts) decides so for Today, and the
+ *      two must never name different ones.
+ *   2. None is under way: the one that begins next.
+ *   3. None is ahead either, and no sweep has ended them yet: the one that was started last.
+ *
+ * `newestFirst`: in the order they were started, the last one first. A row whose times cannot be read is not known to be
+ * under way or ahead, so it is taken only when there is no other to take; its reader refuses it then.
+ */
+export function layoverOfNow<T extends { id: string; arrival_time: string; departure_time: string }>(newestFirst: readonly T[], nowMs: number): T | null {
+  const timed = newestFirst.map((row) => ({ row, from: Date.parse(row.arrival_time), to: Date.parse(row.departure_time) }));
+  type Timed = (typeof timed)[number];
+  const endsFirst = (a: Timed, b: Timed): number => a.to - b.to || (a.row.id < b.row.id ? -1 : 1);
+  const [underWay] = timed.filter((s) => s.from <= nowMs && nowMs < s.to).sort((a, b) => b.from - a.from || endsFirst(a, b));
+  const [next] = timed.filter((s) => s.from > nowMs).sort((a, b) => a.from - b.from || endsFirst(a, b));
+  return (underWay ?? next ?? timed[0])?.row ?? null;
 }

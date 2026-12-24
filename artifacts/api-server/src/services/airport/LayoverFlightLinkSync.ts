@@ -9,14 +9,15 @@
  * WHOSE LAYOVER MOVES. The person who made the change, and nobody else, even though a crew-mate may
  * sit on the same flight: a traveller's word is evidence, never proof (the rule applyToSegment holds
  * for a traveller's report), and a deadline is not something one person sets for another. The
- * crew-mate's layover keeps its times; its own journey view says that it and the flight disagree and
- * offers to follow.
+ * crew-mate's layover keeps its times. They are told at once that it and the flight disagree
+ * (LayoverFlightNotice), and its own journey view says so and offers to follow.
  *
  * WHAT THE CALLER LEARNS. How many of THEIR OWN layovers followed, and how many could not. Nothing about
  * anybody else's, not even a number: on a trip for two, "1 layover still has other times" says that the
- * other person has one, and the plan shows that row to nobody but its owner. So other people's layovers
- * are not read when a flight changes. They are read before a removal, for their owners' sake, and what
- * comes of that read (nothing, some, a failure) is logged and changes nothing in what is returned.
+ * other person has one, and the plan shows that row to nobody but its owner. What concerns the others is
+ * done once the answer is on its way (afterTheAnswer), so that not even its timing depends on them. One
+ * read of theirs comes earlier, before a removal, whether there is anybody or not: afterwards nothing
+ * links them. What comes of it (nothing, some, a failure) changes nothing in what is returned.
  *
  * BY WHICH RULES. LayoverFlightStatus's own (recalculateLinkedSessions): the same §11 events, the same
  * refusals by name when the new times leave no layover, the same boarding time dropped when it no
@@ -34,15 +35,14 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../lib/logger.js";
-import { isFlagEnabled } from "../../lib/featureFlags.js";
 import { bestKnownArrival, bestKnownDeparture, type FlightSegment } from "../../domain/trips/services/TripFlightSegments.js";
+import { afterTheAnswer, layoversFollowFlights, LINKED_LIMIT, othersOnFlight, tellOthersOfChange, tellOthersOfRemoval, type FlightSide, type OthersLayover } from "./LayoverFlightNotice.js";
 import { flightChanges, recalculateLinkedSessions, type ApplyOptions, type SegmentOutcome } from "./LayoverFlightStatus.js";
 import { emitLayoverEvent, LAYOVER_LIVE_SESSION_STATUSES } from "./LayoverSessionService.js";
 
 const logger = rootLogger.child({ service: "LayoverFlightLinkSync" });
 
-/** The side of a layover a flight is on: it lands into the layover, or leaves from it. */
-export type FlightSide = "arrival" | "departure";
+export type { FlightSide };
 
 /** The caller's own live layovers on the flight, and nobody else's. `updated`: those that have its times now. `notUpdated`: those that have others. */
 export interface LayoverCounts { updated: number; notUpdated: number }
@@ -51,32 +51,25 @@ export const NO_LAYOVERS: LayoverCounts = { updated: 0, notUpdated: 0 };
 /** `unreadable`: the caller's own layovers could not be read or followed, so the counts say nothing. Never shown as "no layovers". */
 export type FollowReport = { ok: true; layovers: LayoverCounts } | { ok: false; reason: "layovers_unreadable"; layovers: LayoverCounts };
 
-/** Far more layovers than one flight of a trip has; it only keeps a read finite. */
-const LINKED_LIMIT = 200;
-
-/** Both gates, in the order the feature nests: Layover itself, then flight connections. */
-export async function layoversFollowFlights(db: SupabaseClient): Promise<boolean> {
-  return (await isFlagEnabled(db, "airport_mode_enabled")) && (await isFlagEnabled(db, "layover_flight_connections_enabled"));
-}
-
 type LinkedRead = { ok: true; rows: Array<Record<string, any>> } | { ok: false };
 
 /**
- * The LIVE layovers linked to this flight, on either side: this person's, or everybody else's. Never both
- * in one read: a page filled with other people's could then push out their own, and a failure could not be
- * told apart. Two reads each, one per indexed column.
+ * This person's LIVE layovers linked to this flight, on either side. Everybody else's are read apart from
+ * them (othersOnFlight): a page filled with other people's could push out their own, and a failure could
+ * not be told apart. Two reads, one per indexed column.
  */
-async function readLinkedLayovers(db: SupabaseClient, segmentId: string, whose: "own" | "others", userId: string): Promise<LinkedRead> {
+async function readOwnLayovers(db: SupabaseClient, segmentId: string, userId: string): Promise<LinkedRead> {
   const rows = new Map<string, Record<string, any>>();
   for (const side of ["arrival", "departure"] as const) {
-    const linked = db
+    const { data, error } = await db
       .from("layover_sessions")
       .select("*")
       .eq(side === "arrival" ? "arrival_segment_id" : "departure_segment_id", segmentId)
-      .in("status", [...LAYOVER_LIVE_SESSION_STATUSES]);
-    const { data, error } = await (whose === "own" ? linked.eq("user_id", userId) : linked.neq("user_id", userId)).limit(LINKED_LIMIT);
+      .in("status", [...LAYOVER_LIVE_SESSION_STATUSES])
+      .eq("user_id", userId)
+      .limit(LINKED_LIMIT);
     if (error) {
-      logger.warn({ err: error, segmentId, side, whose }, "layovers linked to a changed flight could not be read");
+      logger.warn({ err: error, segmentId, side }, "a person's own layovers on a flight could not be read");
       return { ok: false };
     }
     for (const row of (data ?? []) as Array<Record<string, any>>) rows.set(String(row.id), row);
@@ -96,14 +89,21 @@ function disagrees(row: Record<string, any>, flight: FlightSegment): boolean {
 }
 
 /**
- * A flight was edited or cancelled in the trip: move the caller's own active layovers on it.
+ * A flight was edited or cancelled in the trip: move the caller's own active layovers on it, and tell the
+ * others on it once the caller has their answer.
  * `sides` narrows the answer to the times the caller changed; without it, whatever moved.
  */
-export async function followFlightChange(
-  db: SupabaseClient,
-  a: { before: FlightSegment; after: FlightSegment; actorUserId: string; sides?: readonly FlightSide[] },
-  opts: Pick<ApplyOptions, "nowMs" | "afterSync">,
-): Promise<FollowReport> {
+export async function followFlightChange(db: SupabaseClient, a: FlightChange, opts: Pick<ApplyOptions, "nowMs" | "afterSync">): Promise<FollowReport> {
+  try {
+    return await moveOwnLayovers(db, a, opts);
+  } finally {
+    afterTheAnswer(a.after.id, () => tellOthersOfChange(db, a));
+  }
+}
+
+interface FlightChange { before: FlightSegment; after: FlightSegment; actorUserId: string; sides?: readonly FlightSide[] }
+
+async function moveOwnLayovers(db: SupabaseClient, a: FlightChange, opts: Pick<ApplyOptions, "nowMs" | "afterSync">): Promise<FollowReport> {
   const { before, after, actorUserId } = a;
   const changes = flightChanges(before, after);
   const cancelled = changes.status?.to === "cancelled";
@@ -114,7 +114,7 @@ export async function followFlightChange(
   if (asked.size === 0) return { ok: true, layovers: NO_LAYOVERS }; // a leg, a label: nothing a layover follows
   try {
     if (!await layoversFollowFlights(db)) return { ok: true, layovers: NO_LAYOVERS };
-    const own = await readLinkedLayovers(db, after.id, "own", actorUserId);
+    const own = await readOwnLayovers(db, after.id, actorUserId);
     if (!own.ok) return { ok: false, reason: "layovers_unreadable", layovers: NO_LAYOVERS };
     const concerned = own.rows.filter((r) => asked.has(sideOf(r, after.id)));
     const rows = concerned.filter((r) => r.status === "active" && moved.has(sideOf(r, after.id)));
@@ -138,7 +138,7 @@ export async function followFlightChange(
 export async function layoversOnFlight(db: SupabaseClient, a: { flight: FlightSegment; actorUserId: string; sides: readonly FlightSide[] }): Promise<FollowReport> {
   try {
     if (!await layoversFollowFlights(db)) return { ok: true, layovers: NO_LAYOVERS };
-    const own = await readLinkedLayovers(db, a.flight.id, "own", a.actorUserId);
+    const own = await readOwnLayovers(db, a.flight.id, a.actorUserId);
     if (!own.ok) return { ok: false, reason: "layovers_unreadable", layovers: NO_LAYOVERS };
     const concerned = own.rows.filter((r) => a.sides.includes(sideOf(r, a.flight.id)));
     const behind = concerned.filter((r) => disagrees(r, a.flight)).length;
@@ -150,33 +150,50 @@ export async function layoversOnFlight(db: SupabaseClient, a: { flight: FlightSe
 }
 
 /** A live layover that is about to lose a flight. */
-interface LosingLayover { sessionId: string; userId: string; side: FlightSide }
+type LosingLayover = Pick<OthersLayover, "sessionId" | "userId" | "side">;
 /** `own` is null when the caller's own could not be read. That others' could not is logged where it happened and is not in here: it would tell the caller that there may be some. */
-export interface LayoversLosingFlight { own: LosingLayover[] | null; others: LosingLayover[] }
+export interface LayoversLosingFlight { own: LosingLayover[] | null; others: OthersLayover[] }
 
 /** The live layovers a flight is about to leave behind. Read BEFORE the removal: afterwards nothing links them. */
 export async function layoversLosingFlight(db: SupabaseClient, segmentId: string, callerId: string): Promise<LayoversLosingFlight> {
-  const read = async (whose: "own" | "others"): Promise<LosingLayover[] | null> => {
+  const read = async <T>(whose: "own" | "others", from: () => Promise<T | null>): Promise<T | null> => {
     try {
-      const linked = await readLinkedLayovers(db, segmentId, whose, callerId);
-      return linked.ok ? linked.rows.map((r) => ({ sessionId: String(r.id), userId: String(r.user_id), side: sideOf(r, segmentId) })) : null;
+      return await from();
     } catch (err) {
       logger.warn({ err, segmentId, whose }, "layovers linked to a flight could not be read before its removal");
       return null;
     }
   };
   if (!await layoversFollowFlights(db)) return { own: [], others: [] };
-  return { own: await read("own"), others: (await read("others")) ?? [] };
+  return {
+    own: await read("own", async () => {
+      const linked = await readOwnLayovers(db, segmentId, callerId);
+      return linked.ok ? linked.rows.map((r) => ({ sessionId: String(r.id), userId: String(r.user_id), side: sideOf(r, segmentId) })) : null;
+    }),
+    others: (await read("others", () => othersOnFlight(db, segmentId, callerId))) ?? [],
+  };
 }
 
 /**
  * The flight is gone and the database has unlinked its layovers. Each one's history says which flight it
- * lost and on which side, whoever owns it; the event is the layover owner's own, and names nobody.
- * `session_updated` is the type the CHECK on layover_events accepts for a change to a session that was not
- * the traveller's own edit. What is returned is about the caller's own layovers only.
+ * lost and on which side, whoever owns it, and the others are told besides. What is returned is about the
+ * caller's own layovers only.
  */
 export async function noteFlightRemoved(db: SupabaseClient, flight: FlightSegment, losing: LayoversLosingFlight): Promise<{ ok: boolean; unlinked: number }> {
-  for (const l of [...(losing.own ?? []), ...losing.others]) {
+  await noteInHistory(db, flight, losing.own ?? []);
+  afterTheAnswer(flight.id, async () => {
+    await noteInHistory(db, flight, losing.others);
+    await tellOthersOfRemoval(db, flight, losing.others);
+  });
+  return { ok: losing.own !== null, unlinked: losing.own?.length ?? 0 };
+}
+
+/**
+ * The event is the layover owner's own, and names nobody. `session_updated` is the type the CHECK on
+ * layover_events accepts for a change to a session that was not the traveller's own edit.
+ */
+async function noteInHistory(db: SupabaseClient, flight: FlightSegment, layovers: readonly LosingLayover[]): Promise<void> {
+  for (const l of layovers) {
     try {
       await emitLayoverEvent(db, l.sessionId, l.userId, "session_updated", {
         flightRemoved: { segmentId: flight.id, side: l.side, designator: flight.designator, departureAirport: flight.departureAirport, arrivalAirport: flight.arrivalAirport },
@@ -185,5 +202,4 @@ export async function noteFlightRemoved(db: SupabaseClient, flight: FlightSegmen
       logger.warn({ err, sessionId: l.sessionId, segmentId: flight.id }, "a layover lost its flight and its history does not say so");
     }
   }
-  return { ok: losing.own !== null, unlinked: losing.own?.length ?? 0 };
 }

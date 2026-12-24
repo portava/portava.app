@@ -26,7 +26,7 @@ const CAT_PIN: Record<TripPlanCategory, string> = {
   dining:        '#E76F51',
   transport:     '#7A4DBF',
   free_time:     '#8B6914',
-  meeting_point: '#E9C46A',
+  meeting_point: '#E9C46A', layover: '#1565C0',
   other:         '#888',
 };
 

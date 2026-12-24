@@ -41,7 +41,7 @@ import {
   TRIP_LIFECYCLE_STATES,
   type LifecycleInputs,
 } from "../domain/trips/services/TripLifecycle.js";
-import { operationalState } from "../domain/trips/projections/TripSafetyProjection.js"; import { loadAcceptedMemberIds } from "../domain/trips/services/tripReadiness.js"; import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS } from "../domain/trips/policies/privateAnchorAccess.js"; import { planItemAccessFor } from "../server/trips/privateAnchorShares.js"; import { refuseIfTrustRestricted } from "../lib/discoveryTrustGate.js"; import { refuseIfInviterCannotHost } from "../lib/tripTrustGate.js"; import { refuseIfLinkCreatorMayNotInvite } from "../domain/trips/policies/inviteLinkAuthority.js";
+import { operationalState } from "../domain/trips/projections/TripSafetyProjection.js"; import { loadAcceptedMemberIds } from "../domain/trips/services/tripReadiness.js"; import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS } from "../domain/trips/policies/privateAnchorAccess.js"; import { isSomebodyElsesLayover } from "../domain/trips/policies/layoverInPlan.js"; import { planItemAccessFor } from "../server/trips/privateAnchorShares.js"; import { refuseIfTrustRestricted } from "../lib/discoveryTrustGate.js"; import { refuseIfInviterCannotHost } from "../lib/tripTrustGate.js"; import { refuseIfLinkCreatorMayNotInvite } from "../domain/trips/policies/inviteLinkAuthority.js";
 import {
   isTripKernelEnabled,
   readCommandEnvelope,
@@ -3195,7 +3195,7 @@ export async function readTripLifecycleFacts(
 ): Promise<Pick<LifecycleInputs, "confirmedBookings" | "travelLegs" | "completedPlanItems" | "recordedMemories" | "activeDisruptions">> {
   const [reservations, plans, memories, sessions] = await Promise.all([
     sc.from("trip_reservations").select("id, type, starts_at, ends_at, extraction, created_from").eq("trip_id", tripId).eq("status", "confirmed"),
-    sc.from("trip_plan_items").select("id, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`).eq("trip_id", tripId).eq("status", "done").is("removed_at", null),
+    sc.from("trip_plan_items").select("id, source_type, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`).eq("trip_id", tripId).eq("status", "done").is("removed_at", null),
     sc.from("passport_memories").select("id").eq("trip_id", tripId),
     sc.from("safe_return_sessions")
       .select("id, user_id, status, escalation_level, closed_at, notify_trip_crew_enabled")
@@ -3205,7 +3205,7 @@ export async function readTripLifecycleFacts(
   const rows = (r: any): any[] | null => (r?.error ? null : ((r?.data ?? []) as any[]));
 
   const resRows = rows(reservations);
-  const planRows = rows(plans) === null ? null : withholdDecidedPlanItems(rows(plans)!, await planItemAccessFor(sc, tripId, viewerId)); // census-trips §96: the viewer's lifecycle counts only plans they may see
+  const planRows = rows(plans) === null ? null : withholdDecidedPlanItems(rows(plans)!.filter((p) => !isSomebodyElsesLayover(p, viewerId)), await planItemAccessFor(sc, tripId, viewerId)); // census-trips §96: the viewer's lifecycle counts only plans they may see. TR425: somebody else's layover is nothing that this trip did for them
   const memoryRows = rows(memories);
   const sessionRows = rows(sessions);
   const tripSessions = sessionRows?.length ? await sessionsOfTrip(sc, tripId, ownerId, sessionRows) : sessionRows; // null: not readable, so the fact is not known

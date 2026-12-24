@@ -876,7 +876,7 @@ export function sendKernelRejection(
       return;
     case "TRIP_PARTICIPANT_CAPACITY_REACHED":
       res.status(409).json({ error: "conflict", message: "This trip is full", reason: r.reason });
-      return;
+      return; case "TRIP_TEMPORAL_CONFLICT": res.status(409).json({ error: "conflict", message: "Something in this trip is already fixed at that time. Choose another time.", reason: r.reason }); return; // 2779, 2795: a confirmed plan or a commitment; whose it is is not said
     case "TRIP_RESTORE_REMOVAL_NOT_RECORDED": case "TRIP_RESTORE_NOT_LATEST_REMOVAL":
     case "TRIP_RESTORE_ACCESS_MISMATCH": case "TRIP_RESTORE_TRIP_STATUS_UNKNOWN":
       res.status(409).json({ error: "conflict", message: r.detail ?? "This restoration does not match the trip's record", reason: r.reason });

@@ -230,6 +230,8 @@ async function type(who: PressedUser, over: Record<string, unknown> = {}): Promi
   return session.id;
 }
 const attach = (who: PressedUser, layover: string, body: Record<string, unknown>): Promise<Reply> => post(who, `/airport/sessions/${layover}/journey`, body);
+/** The undo of it: the layover is no longer part of a trip. */
+const takeOut = (who: PressedUser, layover: string): Promise<Reply> => remove(who, `/airport/sessions/${layover}/journey`);
 const report = (who: PressedUser, trip: string, flight: any, what: Record<string, unknown>): Promise<Reply> => post(who, `/trips/${trip}/flight-segments/${flight.id}/status`, what);
 const finish = (who: PressedUser, layover: string, outcome = "completed"): Promise<Reply> => remove(who, `/airport/sessions/${layover}?outcome=${outcome}`);
 const command = (who: PressedUser, trip: string, kind: string, payload: Record<string, unknown>): Promise<Reply> =>
@@ -333,6 +335,36 @@ async function handedBack(who: PressedUser, trip: string, layover: string): Prom
   assert.ok(!live.some((r) => r.id === now.currentPlan?.id), `Today still shows it: ${JSON.stringify(now.currentPlan)}`);
   const shown = await timeline(who, trip);
   for (const row of live) assert.ok(["done", "cancelled", "skipped"].includes(onTimeline(shown, row.id)?.item.status), "the timeline shows it as over");
+}
+
+/** Every way in which the plan itself could change what a layover says in it, and those that would take it away. */
+function changesOf(who: PressedUser, trip: string, row: any): { say: Array<[string, () => Promise<Reply>]>; away: Array<[string, () => Promise<Reply>]> } {
+  const path = `/trips/${trip}/plan/items/${row.id}`;
+  const edit = (what: Record<string, unknown>): [string, () => Promise<Reply>] => [Object.entries(what).join(), () => patch(who, path, what)];
+  return {
+    say: [
+      edit({ title: "In my own words" }), edit({ category: "activity" }), edit({ status: "done" }), edit({ status: "cancelled" }), edit({ dayDate: dayAfter(row.day, 1) }),
+      edit({ startsAt: iso(ms(row.starts_at) + H) }), edit({ endsAt: iso(ms(row.ends_at) - H) }), edit({ locationName: "Somewhere else" }),
+      edit({ title: "In my own words", notes: "and a note" }),
+      ["START_PLAN", () => command(who, trip, "START_PLAN", { item_id: row.id })], ["SKIP_PLAN", () => command(who, trip, "SKIP_PLAN", { item_id: row.id })],
+    ],
+    away: [["PATCH …/remove", () => patch(who, `${path}/remove`, {})], ["DELETE", () => remove(who, path)]],
+  };
+}
+/** The traveller is told where to change it. Nothing changes here. (The door of the commands is shut altogether while the trip kernel is off.) */
+async function followsTheLayover(who: PressedUser, trip: string, layover: string, commands = true): Promise<void> {
+  const row = await rowOf(layover, trip), was = await stored(layover);
+  const { say, away } = changesOf(who, trip, row);
+  for (const [ways, message] of [
+    [say.filter(([what]) => commands || !what.endsWith("_PLAN")), "This follows your layover. Open the layover to change it."],
+    [away, "This follows your layover. To take it out of this trip, open the layover."],
+  ] as const) {
+    for (const [what, change] of ways) {
+      const r = await change();
+      assert.deepEqual([r.status, r.body?.error, r.body?.reason, r.body?.message], [409, "conflict", "TRIP_PLAN_FOLLOWS_LAYOVER", message], `${what}: ${r.status} ${r.raw.slice(0, 300)}`);
+      assert.equal(await stored(layover), was, `${what}: nothing was written`);
+    }
+  }
 }
 
 /** The flight leaves before this plan ends. It is refused as a conflict, or it is kept and the timeline says that the two collide. */
@@ -496,7 +528,7 @@ describe("TR425: a layover nested in one part of a trip", { skip: PRESSED_SKIP_R
     it("A9 giving it up ends the hand-over as finishing it does", async () => {
       const who = await db.seedUser("gives_up");
       const t = await newTrip(who, [], { title: "Given up", zone: LONDON });
-      const flights = await byWayOfLondon(who, t, "QZGIVE");
+      const flights = await byWayOfLondon(who, t, "QZABANDON");
       const given = await start(who, t, flights.inbound, flights.onward);
       await handedOver(who, t, "Given up", given);
       okay(await finish(who, given, "cancelled"));
@@ -616,7 +648,23 @@ describe("TR425: a layover nested in one part of a trip", { skip: PRESSED_SKIP_R
       assert.deepEqual([await plan(who, trip), (await journey(who, layover)).trip], [[], null]);
     });
 
-    it("B7 the server believes the flights and not the request: each of these is refused and changes nothing", async () => {
+    it("B7 a layover on two flights is put into another trip by an edit: it leaves the flights with their trip, and no flight is said to be gone", async () => {
+      const { who, trip, inbound, onward } = await traveller("bibi");
+      const layover = await start(who, trip, inbound, onward);
+      const other = await newTrip(who, [], { title: "Without flights", zone: LONDON });
+      okay(await patch(who, `/airport/sessions/${layover}`, { tripId: other }));
+      const s = await sessionRow(layover);
+      assert.deepEqual([s.trip_id, s.arrival_segment_id, s.departure_segment_id, s.status], [other, null, null, "active"]);
+      await handedOver(who, other, "Without flights", layover);
+      await handedBack(who, trip, layover);
+      assert.deepEqual([(await connections(who, trip)).connections.map((c: any) => c.session), await plan(who, trip)], [[null], []]);
+      const j = await journey(who, layover);
+      assert.deepEqual([j.placement.status, j.arrivalFlight, j.departureFlight], ["not_linked", null, null]);
+      okay(await report(who, trip, inbound, { estimatedArrivalLocal: typed("LHR", -0.5) }));
+      assert.deepEqual(await timesOf(layover), [h(-1), h(8)], "the flights of a trip that it is not in do not move it");
+    });
+
+    it("B8 the server believes the flights and not the request: each of these is refused and changes nothing", async () => {
       const { who, trip, inbound, onward } = await traveller("brit");
       const [stranger, friend] = [await db.seedUser("stranger"), await db.seedUser("friend")];
       await join(trip, friend);
@@ -795,25 +843,26 @@ describe("TR425: a layover nested in one part of a trip", { skip: PRESSED_SKIP_R
     });
 
     it("D4 on a night on which the clocks change the layover is as long as it lasts, an hour less in the one and an hour more in the other", async () => {
-      /** The next night, after the coming days, on which the clocks of that airport change, and by how much. */
-      const change = (airport: string): { evening: string; by: number } => {
+      /** The next two nights, after the coming days, on which the clocks of that airport change, and by how much. */
+      const changes = (airport: string): Array<{ evening: string; by: number }> => {
         const offset = (at: number): number => ms(`${wall(CLOCK[airport]!, at)}:00Z`) - Math.floor(at / MIN) * MIN;
-        for (let at = Math.ceil((T0 + 3 * DAY) / H) * H; ; at += H) {
+        const found: Array<{ evening: string; by: number }> = [];
+        for (let at = Math.ceil((T0 + 3 * DAY) / H) * H; found.length < 2; at += H) {
           const by = offset(at + H) - offset(at);
-          if (by !== 0) return { evening: dayAfter(dayAt(CLOCK[airport]!, at), -1), by: by / MIN };
+          if (by !== 0) found.push({ evening: dayAfter(dayAt(CLOCK[airport]!, at), -1), by: by / MIN });
           assert.ok(at < T0 + 400 * DAY, `the clocks at ${airport} do not change`);
         }
+        return found;
       };
       const seen: number[] = [];
-      for (const [hub, from, to] of [["LHR", "JFK", "EDI"], ["SYD", "AKL", "AKL"]] as const) {
-        const { evening, by } = change(hub);
+      for (const [hub, from, to] of [["LHR", "JFK", "EDI"], ["SYD", "AKL", "AKL"]] as const) for (const { evening, by } of changes(hub)) {
         const [lands, goes] = [`${evening}T23:40`, `${dayAfter(evening, 1)}T06:10`];
         const [leaves, arrives] = [wall(CLOCK[from]!, instant(hub, lands) - 7 * H), wall(CLOCK[to]!, instant(hub, goes) + 3 * H)];
-        const story = await night(`the_clocks_change_at_${hub}`, "Asia/Dubai", from, leaves, hub, lands, goes, to, arrives);
+        const story = await night(`the_clocks_change_at_${hub}_by_${by}`, "Asia/Dubai", from, leaves, hub, lands, goes, to, arrives);
         await stands(story, hub, lands, goes, 390 - by);
         seen.push(390 - by);
       }
-      assert.deepEqual([...seen].sort(), [330, 450], "one of each: the seasons of the two are opposite");
+      assert.deepEqual([...seen].sort(), [330, 330, 450, 450], "one of each at both airports");
     });
   });
 
@@ -959,28 +1008,29 @@ describe("TR425: a layover nested in one part of a trip", { skip: PRESSED_SKIP_R
       assert.deepEqual([...leaks], []);
     });
 
-    it("E10 one of them finishes: only that person's hand-over ends", async () => {
+    it("E10 whoever touches the slot of somebody else's layover can change nothing about it, and learns nothing by it", async () => {
+      // Ada is the trip's host and may otherwise change every plan in it; Cleo may change her own.
+      for (const [who, layover, words] of [
+        [ada, bens, /^Only the person who added this plan can change it\.$/], [cleo, bens, /./], [cleo, adas, /./],
+      ] as const) {
+        const { say, away } = changesOf(who, trip, await rowOf(layover, trip)), was = await stored(layover);
+        for (const [what, change] of [...say, ...away]) {
+          const r = await change();
+          assert.deepEqual([r.status, r.body?.error, words.test(r.body?.message)], [403, "forbidden", true], `${who.handle}, ${what}: ${r.status} ${r.raw.slice(0, 300)}`);
+          assert.deepEqual(mentions(r.body), [], `${who.handle}, ${what}`);
+          assert.equal(await stored(layover), was, `${who.handle}, ${what}: nothing was written`);
+        }
+      }
+      assert.deepEqual([...leaks], []);
+      await handedOver(ada, trip, title, adas);
+      await handedOver(ben, trip, title, bens);
+    });
+
+    it("E11 one of them finishes: only that person's hand-over ends", async () => {
       okay(await finish(ben, bens));
       await handedBack(ben, trip, bens);
       await handedOver(ada, trip, title, adas);
       assert.deepEqual([...leaks], []);
-    });
-
-    it("E11 whoever touches the slot of somebody else's layover learns nothing by it", async () => {
-      const slot = await rowOf(adas, trip);
-      const path = `/trips/${trip}/plan/items/${slot.id}`;
-      for (const [what, tried] of [
-        ["starts it", () => command(cleo, trip, "START_PLAN", { item_id: slot.id })],
-        ["renames it", () => patch(cleo, path, { title: "Mine now" })],
-        ["moves it", () => patch(cleo, path, { startsAt: iso(h(3)), endsAt: iso(h(4)) })],
-        ["skips it", () => command(cleo, trip, "SKIP_PLAN", { item_id: slot.id })],
-        ["removes it", () => remove(cleo, path)],
-      ] as Array<[string, () => Promise<Reply>]>) {
-        const r = await tried();
-        assert.deepEqual(mentions(r.body), [], `${what}: ${r.status} ${r.raw.slice(0, 400)}`);
-      }
-      assert.deepEqual([...leaks], []);
-      assert.equal((await sessionRow(adas)).status, "active", "and the layover itself is not theirs to end");
     });
   });
 
@@ -1378,8 +1428,12 @@ describe("TR425: a layover nested in one part of a trip", { skip: PRESSED_SKIP_R
       assert.equal(await only(`SELECT 1 FROM public.trip_members WHERE trip_id = '${trip}' AND user_id = '${guest.id}'`), undefined);
       refused(await get(guest, `/trips/${trip}/layover-connections`), "the trip is closed to him", 403, 404);
       refused(await attach(guest, layover, { tripId: trip, arrivalSegmentId: inbound.id, departureSegmentId: onward.id }), "and so are its flights", 403, 404);
-      await alone(guest, host, layover, [inbound, onward]);
       assert.deepEqual((await connections(host, trip)).running, []);
+      // The slot that he leaves in the plan follows nobody any more: the host can clear it away.
+      const left = await rowOf(layover, trip);
+      okay(await remove(host, `/trips/${trip}/plan/items/${left.id}`), 204);
+      assert.deepEqual(await plan(host, trip), []);
+      await alone(guest, host, layover, [inbound, onward]);
     });
 
     it("H2 he leaves", async () => {
@@ -1414,6 +1468,7 @@ describe("TR425: a layover nested in one part of a trip", { skip: PRESSED_SKIP_R
         ["POST", `/trips/${trip}/layover-connections`, { arrivalSegmentId: inbound.id, departureSegmentId: onward.id }],
         ["GET", `/airport/sessions/${layover}/journey`],
         ["POST", `/airport/sessions/${layover}/journey`, { tripId: trip, arrivalSegmentId: inbound.id, departureSegmentId: onward.id }],
+        ["DELETE", `/airport/sessions/${layover}/journey`],
       ],
       flights: (trip: string, inbound: any): Array<[string, string, unknown?]> => [
         ["GET", `/trips/${trip}/flight-segments`],
@@ -1497,6 +1552,7 @@ describe("TR425: a layover nested in one part of a trip", { skip: PRESSED_SKIP_R
         okay(await report(who, trip, inbound, { estimatedArrivalLocal: typed("LHR", -0.5) }));
         assert.deepEqual([await timesOf(layover), await timesOf(theirs)], [[h(-0.5), h(8)], [h(-1), h(8)]]);
         assert.equal((await handedOver(who, trip, "Without the kernel", layover)).id, row.id);
+        await followsTheLayover(who, trip, layover, false);
         okay(await finish(who, layover));
         await handedBack(who, trip, layover);
         await handedOver(beside, trip, "Without the kernel", theirs);
@@ -1507,6 +1563,9 @@ describe("TR425: a layover nested in one part of a trip", { skip: PRESSED_SKIP_R
         await handedOver(who, trip, "Without the kernel", typedOne);
         await handedBack(who, other, typedOne);
         assert.deepEqual(await plan(who, other), []);
+        okay(await takeOut(who, typedOne));
+        await handedBack(who, trip, typedOne);
+        assert.deepEqual((await rowsOf(typedOne)).filter((r) => r.removed_at === null), []);
       });
     });
   });
@@ -1596,6 +1655,167 @@ describe("TR425: a layover nested in one part of a trip", { skip: PRESSED_SKIP_R
       assert.equal((await sessionRow(layover)).status, "completed");
       assert.equal((await rowsOf(layover)).length, 1);
       await handedBack(who, trip, layover);
+    });
+  });
+
+  describe("K. the layover is taken out of the trip again", () => {
+    const title = "Not part of it after all";
+    async function linked(name: string, how: "started" | "attached"): Promise<{ who: PressedUser; trip: string; inbound: any; onward: any; layover: string }> {
+      const who = await db.seedUser(name);
+      const trip = await newTrip(who, [], { title, zone: LONDON });
+      const { inbound, onward } = await byWayOfLondon(who, trip, `QZ${name.toUpperCase().replace("_", "")}`);
+      if (how === "started") return { who, trip, inbound, onward, layover: await start(who, trip, inbound, onward) };
+      const layover = await type(who, { tripId: trip, boardingTime: iso(h(6.5)) });
+      okay(await attach(who, layover, { tripId: trip, arrivalSegmentId: inbound.id, departureSegmentId: onward.id }));
+      return { who, trip, inbound, onward, layover };
+    }
+
+    for (const how of ["started", "attached"] as const) {
+      it(`K1 ${how}: it goes on as it was, the trip keeps nothing of it, and it can be attached again`, async () => {
+        const { who, trip, inbound, onward, layover } = await linked(`una_${how}`, how);
+        okay(await report(who, trip, inbound, { estimatedArrivalLocal: typed("LHR", -0.5) }));
+        await handedOver(who, trip, title, layover);
+        const [was, flights] = [await sessionRow(layover), [await flightRow(inbound.id), await flightRow(onward.id)]];
+        const answer = okay(await takeOut(who, layover));
+        const now = await sessionRow(layover);
+        assert.deepEqual([now.trip_id, now.arrival_segment_id, now.departure_segment_id, now.connection_type], [null, null, null, null]);
+        for (const kept of ["arrival_time", "departure_time", "boarding_time", "state", "detected_source", "status"]) assert.deepEqual(now[kept], was[kept], kept);
+        assert.deepEqual([await flightRow(inbound.id), await flightRow(onward.id)], flights, "the flights are the trip's, and stay as they are");
+        // The trip: nothing in the plan, nothing that runs, a connection that has no layover.
+        assert.deepEqual((await rowsOf(layover)).filter((r) => r.removed_at === null), []);
+        await handedBack(who, trip, layover);
+        const c = await connections(who, trip);
+        assert.deepEqual([await plan(who, trip), c.running, c.connections.map((x: any) => x.session)], [[], [], [null]]);
+        // The layover: in no trip, and with the same flights to choose from.
+        const j = await journey(who, layover);
+        assert.deepEqual(
+          [j.trip, j.placement, j.arrivalFlight, j.departureFlight, j.agreement],
+          [null, { status: "not_linked", arrivalLeg: null, departureLeg: null, stageId: null }, null, null, { inSync: true, arrival: null, departure: null }],
+        );
+        assert.ok(j.candidates.some((x: any) => x.tripId === trip && x.arrivalSegment?.id === inbound.id && x.departureSegment?.id === onward.id), JSON.stringify(j.candidates).slice(0, 600));
+        assert.deepEqual(Object.fromEntries(Object.keys(j).map((field) => [field, answer[field]])), j, "it answers as asking does");
+        // What the flights do is nothing to it now.
+        okay(await report(who, trip, inbound, { estimatedArrivalLocal: typed("LHR", -0.25) }));
+        assert.deepEqual(await timesOf(layover), [h(-0.5), h(8)]);
+        okay(await attach(who, layover, { tripId: trip, arrivalSegmentId: inbound.id, departureSegmentId: onward.id }));
+        assert.deepEqual(await timesOf(layover), [h(-0.25), h(8)]);
+        await handedOver(who, trip, title, layover);
+      });
+    }
+
+    it("K2 who may, and when: its traveller, also when he is off the trip; and only while it has not begun its way back or ended", async () => {
+      const host = await db.seedUser("host"), vic = await db.seedUser("vic"), other = await db.seedUser("other");
+      const trip = await newTrip(host, [vic, other], { title, zone: LONDON });
+      const { inbound, onward } = await byWayOfLondon(host, trip, "QZVICHOST");
+      const layover = await start(vic, trip, inbound, onward);
+      const was = await stored(layover);
+      for (const who of [host, other]) {
+        refused(await takeOut(who, layover), `${who.handle} takes out somebody else's`, 404);
+        assert.equal(await stored(layover), was);
+      }
+      okay(await remove(host, `/trips/${trip}/members/${vic.id}`));
+      okay(await takeOut(vic, layover));
+      const s = await sessionRow(layover);
+      assert.deepEqual([s.trip_id, s.arrival_segment_id, s.departure_segment_id, s.status], [null, null, null, "active"], "it is his layover");
+      // In no trip: nothing to take it out of.
+      const alone = await stored(layover);
+      for (let i = 0; i < 2; i++) assert.equal(okay(await takeOut(vic, layover)).trip, null);
+      assert.equal(await stored(layover), alone);
+      // On the way back, and ended.
+      const later = await linked("wyn", "started");
+      for (const [what, end] of [
+        ["on the way back", () => post(later.who, `/airport/sessions/${later.layover}/return-now`, {})],
+        ["ended", () => finish(later.who, later.layover)],
+      ] as Array<[string, () => Promise<Reply>]>) {
+        okay(await end());
+        const before = await stored(later.layover);
+        const r = await takeOut(later.who, later.layover);
+        assert.deepEqual([r.status, r.body?.reason], [409, "session_not_active"], `${what}: ${r.raw.slice(0, 300)}`);
+        assert.equal(await stored(later.layover), before, what);
+      }
+      assert.deepEqual((await journey(later.who, later.layover)).trip, { id: later.trip, title }, "the way back to the trip stays");
+    });
+
+    it("K3 twice at once: it is taken out once", async () => {
+      const { who, trip, layover } = await linked("xan", "started");
+      const { id } = await rowOf(layover, trip);
+      for (const r of await Promise.all([takeOut(who, layover), takeOut(who, layover)])) assert.equal(okay(r).trip, null);
+      assert.ok((await planRow(id)).removed_at !== null);
+      assert.equal(await eventsOf(trip, "trip.plan_removed", id), 1);
+      await handedBack(who, trip, layover);
+    });
+  });
+
+  describe("L. its row in the plan follows the layover, and is changed there and nowhere else", () => {
+    const title = "One truth";
+    async function running(name: string): Promise<{ who: PressedUser; trip: string; inbound: any; onward: any; layover: string; path: string; row: any }> {
+      const who = await db.seedUser(name);
+      const trip = await newTrip(who, [], { title, zone: LONDON });
+      const { inbound, onward } = await byWayOfLondon(who, trip, `QZ${name.toUpperCase().replace("_", "")}`);
+      const layover = await start(who, trip, inbound, onward);
+      const row = await rowOf(layover, trip);
+      return { who, trip, inbound, onward, layover, path: `/trips/${trip}/plan/items/${row.id}`, row };
+    }
+
+    it("L1 while it is live its traveller is sent to the layover, from every door of the plan", async () => {
+      const { who, trip, layover } = await running("yan");
+      await followsTheLayover(who, trip, layover);
+      await handedOver(who, trip, title, layover);
+      okay(await post(who, `/airport/sessions/${layover}/return-now`, {}));
+      await followsTheLayover(who, trip, layover);
+      await handedOver(who, trip, title, layover);
+    });
+
+    it("L2 what the layover does not say is the traveller's to change, and stays when the layover moves", async () => {
+      const { who, trip, inbound, layover, path, row } = await running("zoe");
+      okay(await patch(who, path, { notes: "Meet Tom at the gate" }));
+      okay(await patch(who, path, { lockType: "fixed", sortOrder: 4 }));
+      okay(await patch(who, path, { privacyScope: "private" }));
+      // The form of the app sends every field: what comes back as it was is no change.
+      const shown = (await plan(who, trip)).find((i) => i.id === row.id);
+      const { title: name, category, status, dayDate, startsAt, endsAt, locationName } = shown;
+      okay(await patch(who, path, { title: name, category, status, dayDate, startsAt, endsAt, locationName, notes: "Meet Tom at gate A10" }));
+      const own = async (): Promise<unknown[]> => { const r = await planRow(row.id); return [r.notes, r.lock_type, r.sort_order, r.privacy_scope]; };
+      assert.deepEqual(await own(), ["Meet Tom at gate A10", "fixed", 4, "private"]);
+      const after = await planRow(row.id);
+      const changed = Object.keys(row).filter((column) => JSON.stringify(after[column]) !== JSON.stringify(row[column]));
+      assert.deepEqual(changed.filter((column) => !["updated_at", "version", "visibility"].includes(column)).sort(), ["lock_type", "notes", "privacy_scope", "sort_order"], "and nothing else"); // the first three follow by themselves
+      okay(await report(who, trip, inbound, { estimatedArrivalLocal: typed("LHR", -0.5) }));
+      assert.deepEqual(await own(), ["Meet Tom at gate A10", "fixed", 4, "private"]);
+      await handedOver(who, trip, title, layover);
+    });
+
+    it("L3 once the layover is over or gone, or while layovers are switched off, the row is like any other", async () => {
+      for (const [how, end] of [
+        ["finished", async (who, layover) => { okay(await finish(who, layover)); }],
+        ["given_up", async (who, layover) => { okay(await finish(who, layover, "cancelled")); }],
+        ["flown", (_who, layover) => db.exec(`UPDATE public.layover_sessions SET departure_time = '${iso(Date.now() - MIN)}' WHERE id = '${layover}'`)], // and nobody told the server
+        ["vanished", (_who, layover) => db.exec(`DELETE FROM public.layover_sessions WHERE id = '${layover}'`)],
+      ] as Array<[string, (who: PressedUser, layover: string) => Promise<void>]>) {
+        const { who, layover, path, row } = await running(how);
+        await end(who, layover);
+        okay(await patch(who, path, { title: "How it was" }));
+        assert.equal((await planRow(row.id)).title, "How it was", how);
+        okay(await remove(who, path), 204);
+        assert.ok((await planRow(row.id)).removed_at !== null, how);
+      }
+      const { who, trip, layover, path, row } = await running("switched");
+      await withSwitches({ airport_mode_enabled: false }, async () => {
+        okay(await patch(who, path, { title: "While it is off" }));
+        assert.equal((await planRow(row.id)).title, "While it is off");
+      });
+      await followsTheLayover(who, trip, layover);
+    });
+
+    it("L4 when nobody can read whether the layover still runs, nothing is changed and nothing is guessed", async () => {
+      const { who, trip, layover, row } = await running("ulla");
+      const { say, away } = changesOf(who, trip, row), was = await stored(layover);
+      await db.exec("ALTER TABLE public.layover_sessions RENAME TO layover_sessions_out_of_reach");
+      try {
+        for (const [what, change] of [...say, ...away]) { const r = await change(); assert.equal(r.status, 503, `${what}: ${r.status} ${r.raw.slice(0, 300)}`); }
+      } finally { await db.exec("ALTER TABLE public.layover_sessions_out_of_reach RENAME TO layover_sessions"); }
+      assert.equal(await stored(layover), was);
+      await handedOver(who, trip, title, layover);
     });
   });
 

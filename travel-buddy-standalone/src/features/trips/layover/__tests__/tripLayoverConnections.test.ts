@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import {
   LAYOVER_STATE_WORDS, airportClock, airportWallTime, airportsUnread, bookingWords, candidateLink, changeTripFlightTimes, fetchLayoverConnections,
   fetchLayoverJourney, flightEntryProblem, flightRemovedWords, flightTimesChange, gapWords, isChosen, layoverTitle, legChoices, legName, legSaveWords,
-  letGoBy, linkedAgain, oneFlight, otherFlights, placementWords, removeTripFlight, riskWords, saveLeg, stateWords, tieLayoverToFlights, timesApart,
+  letGoBy, linkedAgain, oneFlight, otherFlights, placementWords, removeTripFlight, riskWords, saveLeg, stateWords, takeLayoverOutOfTrip, tieLayoverToFlights, timesApart,
   timesSavedWords, unknownWords, type LayoverJourney, type Placement, type TripFlight, type TripLeg,
 } from '../tripLayoverConnections.ts';
 import { _setTestToken } from '../../shared/auth.ts';
@@ -302,5 +302,12 @@ describe('on the wire', () => {
     assert.equal((await tieLayoverToFlights('s1', { tripId: 't1', arrivalSegmentId: 'in' })).state, 'unavailable');
     respond = () => json({ ok: false, error: 'conflict', reason: 'pair_in_use', message: 'You already have a layover for these two flights.' }, 409);
     assert.deepEqual(await tieLayoverToFlights('s1', { tripId: 't1', arrivalSegmentId: 'in' }), { state: 'refused', status: 409, reason: 'pair_in_use', detail: 'You already have a layover for these two flights.' });
+  });
+
+  it('taking a layover out of its trip sends no body, and answers with what it can be tied to again', async () => {
+    respond = () => json({ ok: true, trip: null, placement: { status: 'not_linked' }, agreement: { inSync: true }, candidates: [{ tripId: 't1', tripTitle: 'Rome', arrivalSegment: { id: 'in' }, departureSegment: { id: 'out' } }] });
+    const w = await takeLayoverOutOfTrip('s 1');
+    assert.deepEqual(said().map((c) => c.slice(0, 3)), [['DELETE', '/airport/sessions/s%201/journey', undefined]]);
+    assert.ok(w.state === 'done' && w.data.trip === null && w.data.candidates.length === 1);
   });
 });

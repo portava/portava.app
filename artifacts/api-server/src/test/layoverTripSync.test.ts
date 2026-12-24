@@ -10,8 +10,10 @@ import {
   bestKnownArrival, bestKnownDeparture, editFlightPayload, overtakenObservation, rowToFlightSegment, TRANSPORT_SEGMENT_STATES,
   type FlightObservation, type FlightSegment,
 } from "../domain/trips/services/TripFlightSegments.js";
-import { flightSegmentView, mayChangeFlight } from "../server/trips/flightSegmentRoute.js";
+import { mayChangeFlight } from "../domain/trips/policies/tripPolicy.js";
+import { flightSegmentView } from "../server/trips/flightSegmentRoute.js";
 import { flightChanges, eventsForChanges, lifecycleEventFor } from "../services/airport/LayoverFlightStatus.js";
+import { newsFor, wordsFor } from "../services/airport/LayoverFlightNotice.js";
 import { assessMissedConnection } from "../services/airport/LayoverConnectionDetection.js";
 
 const iso = (hhmm: string) => `2030-06-01T${hhmm}:00.000Z`;
@@ -88,6 +90,28 @@ describe("who may change a flight", () => {
       assert.equal(mayChangeFlight(f, user, role), may, `${user} as ${role}`);
     }
     assert.equal(mayChangeFlight({ createdBy: null }, "bob", "member"), false);
+  });
+});
+
+describe("what is said to the others on a changed flight", () => {
+  const leaving = { side: "departure", countsWith: iso("10:00") } as const, landing = { side: "arrival", countsWith: iso("17:00") } as const;
+  const departs = (hhmm: string) => newsFor(flight({ estimated_departure_at: iso(hhmm) }), leaving);
+  const lands = (hhmm: string) => newsFor(flight({ estimated_arrival_at: iso(hhmm) }), landing);
+
+  it("an earlier departure always, a later one from five minutes on, another landing from ten: only the earlier departure is important", () => {
+    assert.deepEqual(["09:59", "10:00", "10:04", "10:05"].map((t) => departs(t)?.important ?? null), [true, null, null, false]);
+    assert.deepEqual(["16:50", "16:51", "17:09", "17:10"].map((t) => lands(t)?.important ?? null), [false, null, null, false]);
+    assert.equal(newsFor(flight({ planned_arrival_at: null }), landing), null, "a flight that does not say when it lands contradicts nobody");
+    assert.deepEqual(newsFor(flight({ state: "cancelled", estimated_departure_at: iso("08:00") }), leaving), { what: "cancelled", at: null, important: true });
+  });
+
+  it("where nobody knows the airport's clock no time is said, and a flight without a number is still told apart", () => {
+    const earlier = departs("08:30")!;
+    assert.deepEqual(wordsFor(flight(), leaving, earlier, "Asia/Singapore"), { title: "SQ638 now leaves at 16:30", body: "Your layover still counts with 18:00. Open it to use the new time." });
+    assert.deepEqual(wordsFor(flight(), leaving, earlier, null), { title: "SQ638 now leaves at another time", body: "Your layover still counts with the old one. Open it to use the new time." });
+    assert.equal(wordsFor({ designator: null }, leaving, earlier, null).title, "Your next flight now leaves at another time");
+    const gone = { what: "removed", at: null, important: false } as const;
+    assert.deepEqual(wordsFor({ designator: null }, landing, gone, null), { title: "The flight you arrive on was taken out of your trip", body: "Your layover still counts with it. Open it to check your plans." });
   });
 });
 

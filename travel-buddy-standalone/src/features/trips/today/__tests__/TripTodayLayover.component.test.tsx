@@ -157,15 +157,70 @@ it('coming back from another app asks again too, and a glance at the notificatio
   expect(row()).toBeNull();
 });
 
-it('without a connection the card stays, but nobody is in a layover any more once its end has passed', async () => {
-  await card(ok(LAYOVER), noAnswer);
+it.each([
+  ['the server is not reached', noAnswer],
+  ['the login ran out and could not be renewed', { state: 'off' } as TodayRead], // so nothing was asked
+])('without a connection the card stays while the layover lasts, and is not told as the day after its end: %s', async (_, read) => {
+  await card(ok(LAYOVER), read);
   await back();
   expect(words(row())).toEqual(['You are in this layover now', 'Open layover']);
   now = Date.parse(LAYOVER.endsAt!);
   await back();
-  expect(row()).toBeNull();
-  expect(directions()).toBeNull(); // not to the airport they have left either
-  expect(screen.getByTestId('trip-today-card')).toBeTruthy();
+  expect(screen.queryByTestId('trip-today-card')).toBeNull();
+  expect(words(screen.toJSON()).join(' ')).not.toMatch(/layover/i); // not as the answer to "Where am I now?" either
+});
+
+it('says that Today could not be read when the layover ended without a connection', async () => {
+  await card(ok(LAYOVER), noAnswer);
+  now = Date.parse(LAYOVER.endsAt!);
+  await back();
+  expect(words(screen.getByTestId('trip-today-unavailable')).join('')).toContain('Network request failed. This is not a quiet day; it could not be read.');
+});
+
+describe('while the page stays in front', () => {
+  beforeEach(() => { jest.useFakeTimers({ doNotFake: ['Date'] }); });
+  afterEach(() => { jest.useRealTimers(); });
+  /** The clock of the phone, and what waits for it. */
+  const pass = async (ms: number) => { now += ms; await act(async () => { jest.advanceTimersByTime(ms); }); };
+  const HOUR = 3_600_000, MOMENT = 5_000;
+
+  it('it asks again at the end of the layover, once, and the trip goes on', async () => {
+    const { load } = await card(ok(LAYOVER), ok(MUSEUM));
+    await pass(4 * HOUR);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(row()).toBeTruthy();
+    await pass(MOMENT);
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(words(screen.toJSON()).join(' ')).not.toMatch(/layover/i);
+    expect(screen.getByRole('button', { name: 'Navigate to Musée du Louvre' })).toBeTruthy();
+    await pass(4 * HOUR);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it('a flight that leaves later moves the end, and the server is believed over the clock of the phone', async () => {
+    const later = ok({ ...LAYOVER, endsAt: '2026-09-13T18:00:00.000Z' });
+    const { load } = await card(ok(LAYOVER), later, later, ok(null));
+    await pass(4 * HOUR + MOMENT);
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(row()).toBeTruthy(); // two hours more
+    await pass(2 * HOUR);
+    expect(load).toHaveBeenCalledTimes(3);
+    expect(row()).toBeTruthy(); // by the phone it is over, by the server it is not
+    await pass(4 * HOUR);
+    expect(load).toHaveBeenCalledTimes(3); // and it does not ask on and on
+    await back();
+    expect(row()).toBeNull();
+  });
+
+  it('while the person is on another page nothing is asked at the end, only when they come back', async () => {
+    const { load } = await card(ok(LAYOVER), ok(null));
+    await act(async () => { leave(); });
+    await pass(5 * HOUR);
+    expect(load).toHaveBeenCalledTimes(1);
+    await act(async () => { comeBack(); });
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(row()).toBeNull();
+  });
 });
 
 it('a server that was reached and refuses is believed', async () => {

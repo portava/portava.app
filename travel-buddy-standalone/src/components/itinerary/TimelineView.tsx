@@ -3,15 +3,17 @@ import {
   View, Text, Pressable, StyleSheet, Modal, Alert, ScrollView, Animated, PanResponder,
 } from 'react-native';
 import {
-  MapPin, Clock, MoreHorizontal, CheckCircle2, Pencil, Trash2, AlertTriangle, Tag, GripVertical,
+  MapPin, Clock, MoreHorizontal, CheckCircle2, Pencil, Trash2, AlertTriangle, Tag, GripVertical, Plane,
 } from 'lucide-react-native';
 import { router } from 'expo-router';
 import { useOncePerVisit } from '../../hooks/useOncePerVisit.ts';
 import type { TripPlanItem, TripPlanCategory, TripPlanItemStatus } from '../../types/models.ts';
 import { removePlanItem, updatePlanItem, reorderTimelineStops } from '../../features/trips/planning/tripPlan.ts';
+import { planChangeWords } from '../../features/trips/planning/planChangeError.ts';
+import { closeThenRun } from '../../lib/deferredNavigate.ts';
 import { LOCK_LABEL, LOCK_STYLE } from './LockTypeSelector.tsx';
 import { color, space, radius, type as t, dot } from '../../theme/tokens.ts';
-import { planDay, planTimeText, samePlanSlot } from '../../lib/planTime.ts'; import { isGemPlanSource } from '../../lib/gemPlanSource.ts'; import { isLayoverPlanSource, ownLayoverOf } from '../../lib/layoverPlanSource.ts';
+import { planDay, planTimeText, samePlanSlot } from '../../lib/planTime.ts'; import { isGemPlanSource } from '../../lib/gemPlanSource.ts'; import { followsLayover, isLayoverPlanSource, ownLayoverOf } from '../../lib/layoverPlanSource.ts';
 
 // ── Category / status maps ─────────────────────────────────────────────────────
 
@@ -22,6 +24,7 @@ export const CAT_STYLE: Record<TripPlanCategory, { bg: string; fg: string; label
   transport:     { bg: '#EFE7FA', fg: '#7A4DBF',     label: 'Transport' },
   free_time:     { bg: '#F5F0E8', fg: '#8B6914',     label: 'Free time' },
   meeting_point: { bg: '#FFF0D0', fg: '#B07000',     label: 'Meetup' },
+  layover:       { bg: '#E3F2FD', fg: '#1565C0',     label: 'Layover' },
   other:         { bg: color.haze, fg: color.mute,  label: 'Other' },
 };
 
@@ -120,6 +123,8 @@ function PlanItemCard({
   const hasWarnings = item.warnings && item.warnings.length > 0;
   // A row of the viewer's own layover leads into the layover. Its details stay under Options.
   const layover = ownLayoverOf(item, currentUserId);
+  // Asked each time the menu opens, because the layover ends on its own.
+  const follows = menuOpen && followsLayover(item, currentUserId);
 
   return (
     <>
@@ -146,7 +151,7 @@ function PlanItemCard({
                 </Text>
               </View>
             )}
-            {item.sourceType !== 'manual' && (
+            {item.sourceType !== 'manual' && item.category !== 'layover' && (
               <View style={ic.sourceBadge}>
                 <Tag size={9} color={color.mute} />
                 <Text style={ic.sourceText}>{item.sourceType === 'meetup' ? 'Meetup' : isGemPlanSource(item.sourceType) ? 'Hidden Gem' : isLayoverPlanSource(item.sourceType) ? 'Layover' : 'Place'}</Text>
@@ -209,7 +214,7 @@ function PlanItemCard({
               <>
                 <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onEditPress(item); }}>
                   <Pencil size={16} color={color.deep} />
-                  <Text style={ic.menuItemText}>Edit / Reschedule</Text>
+                  <Text style={ic.menuItemText}>{follows ? 'Edit' : 'Edit / Reschedule'}</Text>
                 </Pressable>
 
                 {onEarlier && (
@@ -223,30 +228,41 @@ function PlanItemCard({
                   </Pressable>
                 )}
 
-                {planDay(item) && (
+                {follows && layover && (
+                  <>
+                    <Text style={ic.menuNote}>This follows your layover. Change it there.</Text>
+                    <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => closeThenRun(() => setMenuOpen(false), () => onOpenLayover(layover))}>
+                      <Plane size={16} color={color.deep} />
+                      <Text style={ic.menuItemText}>Open this layover</Text>
+                    </Pressable>
+                  </>
+                )}
+                {!follows && planDay(item) && (
                   <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onMoveToUnscheduled(item.id); }}>
                     <Clock size={16} color={color.mute} />
                     <Text style={ic.menuItemText}>Move to unscheduled</Text>
                   </Pressable>
                 )}
 
-                {item.status !== 'done' && (
+                {!follows && item.status !== 'done' && (
                   <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onMarkDone(item.id); }}>
                     <CheckCircle2 size={16} color={color.success} />
                     <Text style={ic.menuItemText}>Mark as done</Text>
                   </Pressable>
                 )}
-                {item.status !== 'tentative' && (
+                {!follows && item.status !== 'tentative' && (
                   <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onMarkTentative(item.id); }}>
                     <Clock size={16} color={color.mute} />
                     <Text style={ic.menuItemText}>Mark as tentative</Text>
                   </Pressable>
                 )}
 
-                <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onRemove(item.id); }}>
-                  <Trash2 size={16} color={color.signal} />
-                  <Text style={[ic.menuItemText, { color: color.signal }]}>Remove from plan</Text>
-                </Pressable>
+                {!follows && (
+                  <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onRemove(item.id); }}>
+                    <Trash2 size={16} color={color.signal} />
+                    <Text style={[ic.menuItemText, { color: color.signal }]}>Remove from plan</Text>
+                  </Pressable>
+                )}
               </>
             )}
 
@@ -576,8 +592,8 @@ function DayGroup({
           try {
             await removePlanItem(tripId, itemId);
             onItemsChanged((prev) => prev.filter((i) => i.id !== itemId));
-          } catch {
-            Alert.alert('Error', 'Could not remove item. Please try again.');
+          } catch (e) {
+            Alert.alert('Error', planChangeWords(e, 'Could not remove item. Please try again.'));
           }
         },
       },
@@ -588,8 +604,8 @@ function DayGroup({
     try {
       const updated = await updatePlanItem(tripId, itemId, { status: 'done' });
       onItemsChanged((prev) => prev.map((i) => i.id === itemId ? updated : i));
-    } catch {
-      Alert.alert('Error', 'Could not update item.');
+    } catch (e) {
+      Alert.alert('Error', planChangeWords(e, 'Could not update item.'));
     }
   };
 
@@ -597,8 +613,8 @@ function DayGroup({
     try {
       const updated = await updatePlanItem(tripId, itemId, { status: 'tentative' });
       onItemsChanged((prev) => prev.map((i) => i.id === itemId ? updated : i));
-    } catch {
-      Alert.alert('Error', 'Could not update item.');
+    } catch (e) {
+      Alert.alert('Error', planChangeWords(e, 'Could not update item.'));
     }
   };
 
@@ -606,8 +622,8 @@ function DayGroup({
     try {
       const updated = await updatePlanItem(tripId, itemId, { dayDate: null, startsAt: null, endsAt: null });
       onItemsChanged((prev) => prev.map((i) => i.id === itemId ? updated : i));
-    } catch {
-      Alert.alert('Error', 'Could not update item.');
+    } catch (e) {
+      Alert.alert('Error', planChangeWords(e, 'Could not update item.'));
     }
   };
 
@@ -749,6 +765,7 @@ const ic = StyleSheet.create({
   menuTitle:   { ...t.small, color: color.mute, fontWeight: '600', marginBottom: 8 },
   menuItem:    { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: color.haze },
   menuItemText:{ ...t.body, color: color.ink },
+  menuNote:    { ...t.small, color: color.mute, paddingTop: 11 },
   menuCancel:  { alignItems: 'center', paddingVertical: 12, marginTop: 4 },
   menuCancelText:{ ...t.body, color: color.mute, fontWeight: '600' },
 });

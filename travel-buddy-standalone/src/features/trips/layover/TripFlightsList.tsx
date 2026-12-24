@@ -218,6 +218,7 @@ export function TripFlightsList({
       <Pressable onPress={() => setOpen((v) => !v)} style={s.button} testID="trip-flights-toggle" accessibilityRole="button" accessibilityState={{ expanded: open }}>
         <Text style={s.buttonText}>{open ? 'Hide flights' : 'Flights on this trip'}</Text>
       </Pressable>
+      {open && notice?.id === null ? <Text style={s.problem} accessibilityRole="alert" testID="trip-flights-notice">{notice.text}</Text> : null}
       {!open ? null : read === undefined ? (
         <ActivityIndicator size="small" color={color.signal} style={s.waiting} testID="trip-flights-loading" accessibilityLabel="Reading this trip's flights" />
       ) : read.state === 'off' ? (
@@ -232,7 +233,6 @@ export function TripFlightsList({
       ) : read.data.segments.length === 0 ? (
         <Text style={s.detail} testID="trip-flights-none">No flights yet.</Text>
       ) : read.data.segments.map(row)}
-      {open && notice?.id === null ? <Text style={s.detail} accessibilityRole="alert" testID="trip-flights-notice">{notice.text}</Text> : null}
       {open && stale && read?.state === 'ok' ? <Text style={s.detail} testID="trip-flights-stale">We couldn&apos;t read the flights again. This is what was read last.</Text> : null}
     </View>
   );
@@ -248,7 +248,7 @@ const s = StyleSheet.create({
   label: { ...t.stamp, color: color.mute, marginTop: space.xs },
   input: { ...t.small, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, minHeight: 44, paddingHorizontal: space.sm, marginTop: 2 },
   buttons: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space.sm },
-  button: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', paddingHorizontal: space.md, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, marginTop: space.xs },
+  button: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, marginTop: space.xs },
   buttonText: { ...t.small, color: color.ink },
   primary: { backgroundColor: color.deep, borderColor: color.deep },
   primaryText: { color: '#fff' },

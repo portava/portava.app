@@ -12,6 +12,8 @@
  *   G  the same three commands through POST /trips/:id/commands
  *   B  a booking reference is for the person who entered it
  *   N  nobody learns that somebody else has a layover
+ *   P  while the layover is live its row is changed in the layover, and by no door of the plan
+ *   T  whoever has a layover on a flight that somebody else changed is told, and whoever changed it hears nothing
  *   F  the flags off
  *
  * The airports are Hong Kong, Singapore and Tokyo: none of them ever changes its clocks, so no local
@@ -23,11 +25,16 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { _setTestClient } from "../../lib/http.js";
+import { _setTestFetch } from "../../lib/push.js";
+import { rowToFlightSegment } from "../../domain/trips/services/TripFlightSegments.js";
+import { _othersTold, tellOthersOfChange } from "../../services/airport/LayoverFlightNotice.js";
 import { answer } from "../../lib/providers/providerRefusal.js";
 import { PRESSED_SKIP_REASON, openPressedLayoverDb, type PressedDb, type PressedUser } from "./pressedLayoverDb.js";
 import { productionBaseFlags, startPressedLayoverApp, type PressedApp, type Reply } from "./pressedLayoverApp.js";
 import { applyFlightStatusUpdate, refreshFlightStatusFromFeed, type FlightStatusFeed } from "../../services/airport/LayoverFlightStatus.js";
 import { mirrorSessionToTrip, remirrorSyncedSessions, retireLayoverMirror } from "../../routes/airport.js";
+import { layoverRefusalOfCommand } from "../../server/trips/layoverPlanRow.js";
+import { applyProposal, buildRepairProposals, defaultAutopilotSettings, fetchPlanItems, type TripIssue } from "../../compass/CompassAutopilotEngine.js";
 
 const H = 3_600_000;
 const HKG = "Asia/Hong_Kong", SIN = "Asia/Singapore", NRT = "Asia/Tokyo";
@@ -56,10 +63,18 @@ describe("a trip and the layovers inside it agree", { skip: PRESSED_SKIP_REASON 
     db = await openPressedLayoverDb();
     await productionBaseFlags(db);
     await db.setFlags(FLAGS_ON);
-    const routers = await Promise.all([import("../../routes/layoverConnections.js"), import("../../server/trips/flightSegmentRoute.js"), import("../../server/trips/commandRoute.js")]);
+    const routers = await Promise.all([import("../../routes/layoverConnections.js"), import("../../server/trips/flightSegmentRoute.js"), import("../../server/trips/commandRoute.js"), import("../../routes/trips.js"), import("../../routes/tripOffline.js")]);
     app = await startPressedLayoverApp(db, { extraRouters: routers.map((m) => (m as any).default) });
+    // Nothing leaves this suite: what would go to a phone is kept here.
+    _setTestFetch((async (_url: unknown, init: { body: string }) => {
+      const messages = JSON.parse(init.body) as any[];
+      pushed.push(...messages);
+      return new Response(JSON.stringify({ data: messages.map(() => ({ status: "ok", id: randomUUID() })) }), { status: 200 });
+    }) as any);
   });
-  after(async () => { await app?.close(); await db?.close(); });
+  after(async () => { await _othersTold(); _setTestFetch(null); await app?.close(); await db?.close(); });
+  /** What was sent to phones, as the provider would have received it. */
+  const pushed: any[] = [];
 
   // ── the world ──────────────────────────────────────────────────────────────
 
@@ -76,7 +91,7 @@ describe("a trip and the layovers inside it agree", { skip: PRESSED_SKIP_REASON 
     assert.equal(live.length, 1, `one live row for the layover, found ${live.length}`);
     return live[0];
   };
-  const eventsOf = (sessionId: string) => db.query<any>(`SELECT * FROM public.layover_events WHERE session_id = '${sessionId}' ORDER BY created_at, id`);
+  const eventsOf = async (sessionId: string) => { await _othersTold(); return db.query<any>(`SELECT * FROM public.layover_events WHERE session_id = '${sessionId}' ORDER BY created_at, id`); };
   const commandsOf = async (tripId: string) => (await db.query<any>(`SELECT payload_json->>'command_type' AS cmd FROM public.trip_events WHERE trip_id = '${tripId}' ORDER BY sequence`)).map((r) => r.cmd);
 
   async function kernel(tripId: string, actor: PressedUser, type: string, payload: Record<string, unknown>): Promise<any> {
@@ -124,6 +139,8 @@ describe("a trip and the layovers inside it agree", { skip: PRESSED_SKIP_REASON 
     return planRow(tripId, sessionId);
   }
   const people = async (...names: string[]) => Promise.all(names.map((n) => db.seedUser(n)));
+  /** The flight of this layover has left, and nothing has closed the layover yet. */
+  const hasLeft = (sessionId: string) => db.exec(`UPDATE public.layover_sessions SET arrival_time = now() - interval '6 hours', departure_time = now() - interval '1 minute' WHERE id = '${sessionId}'`);
 
   /** The service client, with every `.from(table)` and every direct insert seen, and optionally one table that cannot be read, or only not with this filter. */
   function watched(broken?: string, filter?: string): { client: any; tables: string[]; inserts: Array<{ table: string; row: any }> } {
@@ -662,15 +679,17 @@ describe("a trip and the layovers inside it agree", { skip: PRESSED_SKIP_REASON 
     assert.deepEqual(await segment(f.onward), before);
   });
 
-  it("E14 a layover that was moved to another trip still follows the flight it is on, and its row there follows it", async () => {
+  it("E14 a layover that was moved to another trip has left its flights behind: a change of one of them does not reach it", async () => {
     const [ana] = await people("ana");
     const [tripId, elsewhere] = [await trip(ana), await trip(ana)];
     const f = await flights(ana, tripId);
     const sessionId = await startLayover(ana, tripId, f);
     await app.call("PATCH", `/api/airport/sessions/${sessionId}`, ana, { tripId: elsewhere });
+    const [moved, row] = [await layover(sessionId), await planRow(elsewhere, sessionId)];
+    assert.deepEqual([moved.trip_id, moved.arrival_segment_id, moved.departure_segment_id, moved.connection_type], [elsewhere, null, null, null], "the links are gone");
     const r = await edit(ana, tripId, f.onward, { departureLocal: wall(SIN, t0 + 9 * H) });
-    assert.deepEqual(r.body.layovers, { updated: 1, notUpdated: 0 }, r.raw);
-    assert.equal(at((await planRow(elsewhere, sessionId)).ends_at), t0 + 9 * H);
+    assert.deepEqual(r.body.layovers, { updated: 0, notUpdated: 0 }, r.raw);
+    assert.deepEqual([await layover(sessionId), await planRow(elsewhere, sessionId)], [moved, row], "the layover and its row are as they were");
     assert.equal((await planRows(tripId, sessionId)).filter((x) => x.removed_at === null).length, 0, "and no row comes back to the trip it left");
   });
 
@@ -1010,16 +1029,599 @@ describe("a trip and the layovers inside it agree", { skip: PRESSED_SKIP_REASON 
   it("N3 a member who starts or skips what they are shown as a private plan is not told what it was", async () => {
     const [ana, bob] = await people("ana", "bob");
     const tripId = await trip(ana, { member: [bob] });
-    const [first, second] = [await typeLayover(ana, tripId), await typeLayover(ana, tripId)];
+    /** A layover whose flight has left. Its row is like any other by now, and still says what it was. */
+    const gone = async () => { const id = await typeLayover(ana, tripId); await hasLeft(id); return id; };
+    const [first, second] = [await gone(), await gone()];
     for (const [sessionId, type, status] of [[first, "START_PLAN", "in_progress"], [second, "SKIP_PLAN", "skipped"]] as const) {
       const row = await planRow(tripId, sessionId);
       const his = await command(bob, tripId, type, { item_id: row.id });
       assert.deepEqual([his.status, his.body.result.id, his.body.result.status, his.body.result.title], [200, row.id, status, "Private plan"], his.raw);
       for (const word of ["solo", "Singapore", "SIN", "ayover", sessionId]) assert.ok(!his.raw.includes(word), `${type} says "${word}": ${his.raw.slice(0, 700)}`);
     }
-    const third = await typeLayover(ana, tripId);
+    const third = await gone();
     const own = await command(ana, tripId, "START_PLAN", { item_id: (await planRow(tripId, third)).id });
     assert.deepEqual([own.body.result.title, own.body.result.plan_scope, own.body.result.source_id], ["Layover in Singapore (SIN)", "solo", third], own.raw);
+  });
+
+  // ── P: its row is changed in the layover, and by no door of the plan ───────
+
+  const HERS = "This follows your layover. Open the layover to change it.";
+  const HERS_TO_TAKE_OUT = "This follows your layover. To take it out of this trip, open the layover.";
+  const NOT_THEIRS = "Only the person who added this plan can change it.";
+  const GIVES_IT_AWAY = ["ayover", "LAYOVER", "Singapore", "SIN", "Changi", "solo"];
+
+  const byId = (itemId: string) => one(`SELECT * FROM public.trip_plan_items WHERE id = '${itemId}'`);
+  const change = (who: PressedUser, tripId: string, itemId: string, body: Record<string, unknown>) => app.call("PATCH", `/api/trips/${tripId}/plan/items/${itemId}`, who, body);
+  const takeOut = (who: PressedUser, tripId: string, itemId: string): Array<[string, () => Promise<Reply>]> => [
+    ["PATCH …/remove", () => app.call("PATCH", `/api/trips/${tripId}/plan/items/${itemId}/remove`, who, {})],
+    ["DELETE", () => app.call("DELETE", `/api/trips/${tripId}/plan/items/${itemId}`, who)],
+  ];
+  const listed = async (who: PressedUser, tripId: string, itemId: string) => (await app.call("GET", `/api/trips/${tripId}/plan`, who)).body.items.find((i: any) => i.id === itemId);
+  /** Every field that the layover says, changed; one of them beside a field that is the traveller's. */
+  const edits: Array<Record<string, unknown>> = [
+    { title: "Lunch in the city" }, { category: "dining" }, { status: "done" }, { status: "cancelled" }, { status: "tentative" },
+    { dayDate: wall(SIN, t0 + 25 * H).slice(0, 10) }, { dayDate: null }, { startsAt: iso(t0 + 2 * H) }, { startsAt: iso(t0 + H + 60_000) }, { startsAt: null }, { endsAt: iso(t0 + 6 * H) },
+    { startsAt: iso(t0 + 9 * H), endsAt: iso(t0 + 8 * H) }, { locationName: "Marina Bay" }, { title: "Lunch in the city", notes: "window seat" },
+  ];
+  interface OnePlan { ana: PressedUser; bob: PressedUser; cy: PressedUser; tripId: string; sessionId: string; row: any }
+  /** A layover of Ana's, in a trip that is Bob's and that Cy is on too. */
+  async function onePlan(): Promise<OnePlan> {
+    const [ana, bob, cy] = await people("ana", "bob", "cy");
+    const tripId = await trip(bob!, { member: [ana!, cy!] });
+    const sessionId = await typeLayover(ana!, tripId);
+    return { ana: ana!, bob: bob!, cy: cy!, tripId, sessionId, row: await planRow(tripId, sessionId) };
+  }
+  /** Each of these cases as production writes a plan, and again with the trip kernel off. */
+  function bothWays(name: string, work: (w: OnePlan, kernelOn: boolean) => Promise<void>): void {
+    for (const kernelOn of [true, false]) {
+      it(`${name}${kernelOn ? "" : " (with the trip kernel off)"}`, async () => {
+        const w = await onePlan();
+        await db.setFlags({ trip_kernel_enabled: kernelOn });
+        try { await work(w, kernelOn); } finally { await db.setFlags({ trip_kernel_enabled: true }); }
+      });
+    }
+  }
+  /** The row without what is the traveller's in it, and without the marks of a write. */
+  const rest = ({ notes: _n, lock_type: _l, sort_order: _s, privacy_scope: _p, visibility: _d, location_is_private: _i, updated_at: _u, version: _v, ...others }: any) => others;
+
+  bothWays("P1 its traveller is sent to the layover by every door that would change it or take it out, and nothing is written", async ({ ana, tripId, sessionId, row }) => {
+    const [l, cmds] = [await layover(sessionId), await commandsOf(tripId)];
+    assert.deepEqual([row.title, row.status, at(row.starts_at), at(row.ends_at)], ["Layover in Singapore (SIN)", "confirmed", at(l.arrival_time), at(l.departure_time)]);
+    const sentThere = async (what: string, r: Reply, message: string) => {
+      assert.deepEqual([r.status, r.body.error, r.body.reason, r.body.message], [409, "conflict", "TRIP_PLAN_FOLLOWS_LAYOVER", message], `${what}: ${r.raw}`);
+      assert.deepEqual(await byId(row.id), row, `${what}: the row is as it was`);
+    };
+    for (const body of [...edits, { locationName: null }]) await sentThere(JSON.stringify(body), await change(ana, tripId, row.id, body), HERS);
+    for (const [door, go] of takeOut(ana, tripId, row.id)) await sentThere(door, await go(), HERS_TO_TAKE_OUT);
+    for (const type of ["START_PLAN", "SKIP_PLAN"]) await sentThere(type, await command(ana, tripId, type, { item_id: row.id }), HERS);
+    assert.deepEqual(await commandsOf(tripId), cmds, "and no command was issued");
+    // On the way back to the airport it is still under way.
+    await db.exec(`UPDATE public.layover_sessions SET status = 'returning' WHERE id = '${sessionId}'`);
+    await sentThere("returning", await change(ana, tripId, row.id, { status: "done" }), HERS);
+  });
+
+  bothWays("P2 what the layover does not say stays the traveller's, and is still there after the layover has moved", async ({ ana, bob, tripId, sessionId, row }) => {
+    for (const body of [{ notes: "Meet Tom at gate A10" }, { lockType: "fixed" }, { sortOrder: 4 }, { privacyScope: "private" }, { locationIsPrivate: false }]) {
+      const r = await change(ana, tripId, row.id, body);
+      assert.equal(r.status, 200, `${JSON.stringify(body)}: ${r.raw}`);
+    }
+    const hers = async () => { const r = await byId(row.id); return [r.notes, r.lock_type, r.sort_order, r.privacy_scope, r.location_is_private]; };
+    assert.deepEqual(await hers(), ["Meet Tom at gate A10", "fixed", 4, "private", false]);
+    const moved = await app.call("POST", `/api/trips/${tripId}/plan/items/${row.id}/reorder`, bob, { sortOrder: 9 });
+    assert.equal(moved.status, 200, moved.raw);
+    assert.deepEqual([(await hers())[2], rest(await byId(row.id))], [9, rest(row)], "its order is the owner's to change, and nothing else has");
+    assert.equal((await app.call("PATCH", `/api/airport/sessions/${sessionId}`, ana, { departureTime: iso(t0 + 8 * H) })).status, 200);
+    assert.equal(at((await planRow(tripId, sessionId)).ends_at), t0 + 8 * H);
+    assert.deepEqual(await hers(), ["Meet Tom at gate A10", "fixed", 9, "private", false]);
+  });
+
+  bothWays("P3 a form that sends every field back with a changed note changes the note alone: as the plan gives them, and as older apps sent them", async ({ ana, bob, tripId, sessionId, row }, kernelOn) => {
+    // Somebody's dinner at the same hours. An hour that counted as sent would be refused as a conflict with it.
+    await kernel(tripId, bob, "ADD_PLAN", { title: "Dinner in Ginza", status: "confirmed", starts_at: iso(t0 + 2 * H), ends_at: iso(t0 + 4 * H), override_conflicts: true });
+    const saved = async (what: string, form: Record<string, unknown>) => {
+      const before = await byId(row.id);
+      const r = await change(ana, tripId, row.id, { ...form, notes: what });
+      assert.equal(r.status, 200, `${what}: ${r.raw}`);
+      const now = await byId(row.id);
+      assert.equal(now.notes, what);
+      assert.deepEqual(rest(now), rest(before), `${what}: nothing but the note`);
+      if (kernelOn) assert.equal((await commandsOf(tripId)).at(-1), "UPDATE_PLAN", `${what}: neither moved nor confirmed again`);
+      const { lockType: _hers, ...layovers } = form;
+      const again = await change(ana, tripId, row.id, layovers);
+      assert.deepEqual([again.status, again.body.id, again.body.notes, again.body.title], [200, row.id, what, row.title], again.raw);
+      assert.deepEqual(await byId(row.id), now, `${what}: sent back with nothing changed, nothing is written`);
+    };
+    const { title, category, status, lockType, locationName, dayDate, startsAt, endsAt, timeZone } = await listed(ana, tripId, row.id);
+    assert.deepEqual([category, timeZone], ["layover", NRT], "the plan shows its hours on the trip's clock");
+    await saved("as the plan gives them", { title, category, status, lockType, locationName, dayDate, startsAt, endsAt });
+    const older = { title, category, status, lockType, locationName, dayDate, startsAt: `${wall(NRT, t0 + H)}:00` };
+    await saved("as older apps sent them", older);
+    // A form knows the minute, and drops a space at the end. A layover that began some seconds into it begins there still.
+    assert.equal((await app.call("PATCH", `/api/airport/sessions/${sessionId}`, ana, { arrivalTime: iso(t0 + H + 33_000) })).status, 200);
+    await db.exec(`UPDATE public.trip_plan_items SET location_name = location_name || ' ' WHERE id = '${row.id}'`);
+    await saved("to the minute", older);
+    assert.equal(at((await byId(row.id)).starts_at), t0 + H + 33_000);
+  });
+
+  it("P4 the people whom its traveller chooses are saved, also when the form sends everything else back", async () => {
+    const { ana, bob, cy, tripId, row } = await onePlan();
+    const flag = "trip_plan_selected_participants_enabled", was = (await db.flag(flag)) === true;
+    await db.setFlags({ [flag]: true });
+    try {
+      const chosen = async () => (await db.query<any>(`SELECT member_id FROM public.trip_plan_item_audience WHERE plan_item_id = '${row.id}'`)).map((r) => r.member_id);
+      const first = await change(ana, tripId, row.id, { privacyScope: "selected_participants", selectedMemberIds: [bob.id] });
+      assert.deepEqual([first.status, await chosen()], [200, [bob.id]], first.raw);
+      const { title, category, status, dayDate, startsAt, endsAt, locationName } = await listed(ana, tripId, row.id);
+      const second = await change(ana, tripId, row.id, { title, category, status, dayDate, startsAt, endsAt, locationName, selectedMemberIds: [cy.id] });
+      assert.deepEqual([second.status, await chosen()], [200, [cy.id]], second.raw);
+      assert.deepEqual(rest(await byId(row.id)), rest(row));
+    } finally {
+      await db.setFlags({ [flag]: was });
+    }
+  });
+
+  bothWays("P5 the trip's owner hears that it is not theirs to change, in words that fit any plan, and a guess at what it is is not confirmed", async ({ ana, bob, cy, tripId, sessionId, row }) => {
+    const told = async (what: string, r: Reply, command = false) => {
+      const said = { error: "forbidden", message: NOT_THEIRS };
+      assert.deepEqual([r.status, r.body], [403, command ? { ok: false, ...said, reason: "TRIP_AUTH_NOT_CREATOR", detail: NOT_THEIRS } : said], `${what}: ${r.raw}`);
+      for (const word of [...GIVES_IT_AWAY, sessionId]) assert.ok(!r.raw.includes(word), `${what} says "${word}"`);
+      assert.deepEqual(await byId(row.id), row, `${what}: the row is as it was`);
+    };
+    const guesses = [{ title: row.title }, { category: "layover" }, { locationName: row.location_name }];
+    for (const body of [...edits, ...guesses, { notes: "window seat" }, { locationIsPrivate: false }]) await told(JSON.stringify(body), await change(bob, tripId, row.id, body));
+    for (const [door, go] of takeOut(bob, tripId, row.id)) await told(door, await go());
+    for (const who of [bob, cy]) for (const type of ["START_PLAN", "SKIP_PLAN"]) await told(`${who.handle}, ${type}`, await command(who, tripId, type, { item_id: row.id }), true);
+    // The form as he is shown it, with the one thing changed that is his to change.
+    const { title, category, status, dayDate, startsAt, endsAt, locationName, notes } = await listed(bob, tripId, row.id);
+    const r = await change(bob, tripId, row.id, { title, category, status, dayDate, startsAt, endsAt, locationName, notes, lockType: "fixed" });
+    assert.deepEqual([r.status, r.body.title, r.body.lockType], [200, "Private plan", "fixed"], r.raw);
+    for (const word of [...GIVES_IT_AWAY, sessionId]) assert.ok(!r.raw.includes(word), `it says "${word}": ${r.raw}`);
+    const now = await byId(row.id);
+    assert.deepEqual([now.lock_type, rest(now)], ["fixed", rest(row)]);
+    // Once she keeps it to herself he is shown none of it, and a guess at its hours is not confirmed either.
+    assert.equal((await change(ana, tripId, row.id, { privacyScope: "private" })).status, 200);
+    const hidden = await byId(row.id);
+    for (const body of [{ status }, { dayDate }, { startsAt }, { endsAt }, { title: row.title }]) {
+      const guess = await change(bob, tripId, row.id, body);
+      assert.deepEqual([guess.status, guess.body, await byId(row.id)], [403, { error: "forbidden", message: NOT_THEIRS }, hidden], `${JSON.stringify(body)}: ${guess.raw}`);
+    }
+  });
+
+  it("P6 a row that follows no live layover is like any other: it is changed and taken out", async () => {
+    const cases: Array<[string, (w: OnePlan) => Promise<unknown>]> = [
+      ["completed", ({ ana, sessionId }) => app.call("DELETE", `/api/airport/sessions/${sessionId}?outcome=completed`, ana)],
+      ["cancelled", ({ ana, sessionId }) => app.call("DELETE", `/api/airport/sessions/${sessionId}`, ana)],
+      ["expired", ({ sessionId }) => db.exec(`UPDATE public.layover_sessions SET status = 'expired' WHERE id = '${sessionId}'`)],
+      ["left, and not closed yet", ({ sessionId }) => hasLeft(sessionId)],
+      ["gone", ({ sessionId }) => db.exec(`DELETE FROM public.layover_sessions WHERE id = '${sessionId}'`)],
+      ["in no trip any more", ({ sessionId }) => db.exec(`UPDATE public.layover_sessions SET trip_id = NULL WHERE id = '${sessionId}'`)],
+    ];
+    for (const [name, comes] of cases) for (const door of [0, 1]) {
+      const w = await onePlan();
+      await comes(w);
+      const edited = await change(w.ana, w.tripId, w.row.id, { title: "How it was" });
+      assert.deepEqual([edited.status, (await byId(w.row.id)).title], [200, "How it was"], `${name}: ${edited.raw}`);
+      const [how, go] = takeOut(w.ana, w.tripId, w.row.id)[door]!;
+      const r = await go();
+      assert.ok(r.status === 200 || r.status === 204, `${name}, ${how}: ${r.raw}`);
+      assert.notEqual((await byId(w.row.id)).removed_at, null, `${name}, ${how}`);
+    }
+    // One that was finished in the plan before this rule keeps what it says, so that can be changed. Taken out, the next change of the layover would bring it back.
+    const finished = await onePlan();
+    await kernel(finished.tripId, finished.ana, "SKIP_PLAN", { item_id: finished.row.id });
+    assert.equal((await change(finished.ana, finished.tripId, finished.row.id, { title: "How it was" })).status, 200);
+    assert.equal((await byId(finished.row.id)).title, "How it was");
+    for (const [how, go] of takeOut(finished.ana, finished.tripId, finished.row.id)) {
+      const r = await go();
+      assert.deepEqual([r.status, r.body.message, (await byId(finished.row.id)).removed_at], [409, HERS_TO_TAKE_OUT, null], `${how}: ${r.raw}`);
+    }
+    // While layovers are switched off nothing writes the row, and so it follows nothing.
+    const { ana, tripId, row } = await onePlan();
+    await db.setFlags({ airport_mode_enabled: false });
+    try {
+      assert.equal((await change(ana, tripId, row.id, { title: "While it is off" })).status, 200);
+    } finally {
+      await db.setFlags(FLAGS_ON);
+    }
+    assert.equal((await byId(row.id)).title, "While it is off");
+    assert.equal((await change(ana, tripId, row.id, { title: "And on again" })).status, 409);
+  });
+
+  it("P7 what somebody left behind who is no longer on the trip can be cleared away by its owner", async () => {
+    const { ana, bob, tripId, sessionId, row } = await onePlan();
+    assert.equal((await change(bob, tripId, row.id, { status: "tentative" })).status, 403);
+    await db.exec(`DELETE FROM public.trip_members WHERE trip_id = '${tripId}' AND user_id = '${ana.id}'`);
+    assert.equal((await layover(sessionId)).status, "active", "the layover itself goes on");
+    const edited = await change(bob, tripId, row.id, { status: "tentative" });
+    assert.deepEqual([edited.status, (await byId(row.id)).status], [200, "tentative"], edited.raw);
+    for (const word of [...GIVES_IT_AWAY, sessionId]) assert.ok(!edited.raw.includes(word), `it says "${word}": ${edited.raw}`);
+    assert.equal((await takeOut(bob, tripId, row.id)[1]![1]()).status, 204);
+    assert.notEqual((await byId(row.id)).removed_at, null);
+  });
+
+  it("P8 while it cannot be read whether the row follows a layover it is not changed, and every other plan is as before", async () => {
+    const { ana, bob, tripId, row } = await onePlan();
+    const dinner = await kernel(tripId, ana, "ADD_PLAN", { title: "Dinner in Ginza", status: "confirmed" });
+    const unread = "We could not check this plan right now, so nothing was changed. Please try again shortly.";
+    for (const broken of ["layover_sessions", "feature_flags"]) {
+      await withClient(watched(broken).client, async () => {
+        for (const who of [ana, bob]) {
+          for (const [door, go] of [["PATCH", () => change(who, tripId, row.id, { status: "done" })], ...takeOut(who, tripId, row.id)] as Array<[string, () => Promise<Reply>]>) {
+            const r = await go();
+            assert.deepEqual([r.status, r.body.error, r.body.message], [503, "degraded_unavailable", unread], `${broken}, ${who.handle}, ${door}: ${r.raw}`);
+          }
+          const r = await command(who, tripId, "SKIP_PLAN", { item_id: row.id });
+          assert.deepEqual([r.status, r.body.error, r.body.message], [503, "degraded_unavailable", unread], `${broken}, ${who.handle}: ${r.raw}`);
+        }
+        assert.equal((await change(ana, tripId, row.id, { notes: broken })).status, 200, "a note asks nothing of the layover");
+      });
+      assert.deepEqual(rest(await byId(row.id)), rest(row), broken);
+    }
+    const blind = await withClient(watched("trip_plan_items").client, () => command(ana, tripId, "SKIP_PLAN", { item_id: row.id }));
+    assert.deepEqual([blind.status, blind.body.message, (await byId(row.id)).status], [503, unread, "confirmed"], blind.raw);
+    await withClient(watched("layover_sessions").client, async () => {
+      assert.equal((await change(ana, tripId, dinner.id, { title: "Supper in Ginza", status: "tentative" })).status, 200);
+      assert.equal((await command(bob, tripId, "SKIP_PLAN", { item_id: dinner.id })).status, 200);
+      assert.equal((await takeOut(ana, tripId, dinner.id)[1]![1]()).status, 204);
+    });
+  });
+
+  it("P9 a proposal to move it or to cancel it is not accepted by anybody while the layover is live, and is once it is over", async () => {
+    const { ana, bob, cy, tripId, sessionId, row } = await onePlan();
+    const propose = async (proposal_type: string, payload_json: Record<string, unknown>): Promise<string> => {
+      const r = await command(cy, tripId, "CREATE_PROPOSAL", { proposal_type, decision_rule: "anyone", payload_json });
+      assert.equal(r.status, 200, r.raw);
+      return r.body.result.id;
+    };
+    const status = async (id: string) => (await one(`SELECT status FROM public.trip_proposals WHERE id = '${id}'`)).status;
+    const [move, cancel] = [await propose("move_plan", { plan_id: row.id, starts_at: iso(t0 + 2 * H), ends_at: iso(t0 + 5 * H) }), await propose("cancel_plan", { plan_id: row.id })];
+    for (const id of [move, cancel]) {
+      const hers = await command(ana, tripId, "ACCEPT_PROPOSAL", { proposal_id: id });
+      assert.deepEqual([hers.status, hers.body.reason, hers.body.message], [409, "TRIP_PLAN_FOLLOWS_LAYOVER", HERS], hers.raw);
+      for (const who of [bob, cy]) {
+        const r = await command(who, tripId, "ACCEPT_PROPOSAL", { proposal_id: id });
+        assert.deepEqual([r.status, r.body.reason, r.body.message], [403, "TRIP_AUTH_NOT_CREATOR", NOT_THEIRS], r.raw);
+        for (const word of [...GIVES_IT_AWAY, sessionId]) assert.ok(!r.raw.includes(word), `it says "${word}": ${r.raw}`);
+      }
+      assert.deepEqual([await status(id), await byId(row.id)], ["pending", row]);
+    }
+    // One about another plan is decided as ever.
+    const dinner = await kernel(tripId, bob, "ADD_PLAN", { title: "Dinner in Ginza", status: "confirmed" });
+    assert.equal((await command(cy, tripId, "ACCEPT_PROPOSAL", { proposal_id: await propose("cancel_plan", { plan_id: dinner.id }) })).status, 200);
+    assert.equal((await byId(dinner.id)).status, "cancelled");
+    const blind = await layoverRefusalOfCommand(watched("trip_proposals").client, { tripId, userId: ana.id, type: "ACCEPT_PROPOSAL", payload: { proposal_id: move } });
+    assert.equal(blind?.status, 503, "nor one that cannot be read");
+    await hasLeft(sessionId);
+    const key = randomUUID();
+    assert.equal((await command(bob, tripId, "ACCEPT_PROPOSAL", { proposal_id: move }, key)).status, 200);
+    assert.deepEqual([await status(move), at((await byId(row.id)).starts_at)], ["accepted", t0 + 2 * H]);
+    // What was decided stays decided: asked again, also while the layover is live once more, it is answered as it was.
+    await db.exec(`UPDATE public.layover_sessions SET departure_time = now() + interval '5 hours' WHERE id = '${sessionId}'`);
+    const again = await command(bob, tripId, "ACCEPT_PROPOSAL", { proposal_id: move }, key);
+    assert.deepEqual([again.status, again.body.duplicate], [200, true], again.raw);
+  });
+
+  it("P10 what a phone queued while it was offline is refused the same way, and the rest of its queue goes through", async () => {
+    const { ana, bob, tripId, sessionId, row } = await onePlan();
+    const dinner = await kernel(tripId, ana, "ADD_PLAN", { title: "Dinner in Ginza", status: "confirmed" });
+    const op = (type: string, item_id: string) => ({
+      operationId: randomUUID(), tripId, type, payload: type === "COMPLETE_ACTIVITY" ? { item_id, patch: { status: "done" } } : { item_id }, clientOccurredAt: new Date().toISOString(), idempotencyKey: randomUUID(),
+    });
+    const replay = async (who: PressedUser, ...operations: unknown[]) => { const r = await app.call("POST", `/api/trips/${tripId}/operations`, who, { operations }); assert.equal(r.status, 200, r.raw); return r; };
+    const onIt = () => ["START_PLAN", "SKIP_PLAN", "COMPLETE_ACTIVITY"].map((type) => op(type, row.id));
+    /** What came of each, by the plan it is about. */
+    const outcome = (r: Reply, ops: Array<{ operationId: string }>) => ops.map((o) => r.body.results.find((x: any) => x.operationId === o.operationId)).map((x) => [x.ok, x.reasonCode ?? null, x.ok ? null : x.detail]);
+    const [first, second, third, another] = [onIt(), onIt(), onIt(), op("COMPLETE_ACTIVITY", dinner.id)];
+    const his = await replay(bob, ...first);
+    assert.deepEqual(outcome(his, first), first.map(() => [false, "TRIP_AUTH_NOT_CREATOR", NOT_THEIRS]));
+    for (const word of [...GIVES_IT_AWAY, sessionId]) assert.ok(!his.raw.includes(word), `it says "${word}": ${his.raw}`);
+    const unread = await withClient(watched("layover_sessions").client, () => replay(ana, ...second));
+    assert.deepEqual(outcome(unread, second).map(([ok, reason]) => [ok, reason]), second.map(() => [false, "TRIP_KERNEL_UNAVAILABLE"]), "the phone keeps these and sends them again");
+    const hers = await replay(ana, ...third, another);
+    assert.deepEqual(outcome(hers, [...third, another]), [...third.map(() => [false, "TRIP_PLAN_FOLLOWS_LAYOVER", HERS]), [true, null, null]]);
+    assert.deepEqual([await byId(row.id), (await byId(dinner.id)).status], [row, "done"]);
+  });
+
+  it("P11 nobody can choose the category that only a layover has, and trying it tells nobody which plan was one", async () => {
+    const { ana, bob, tripId, sessionId, row } = await onePlan();
+    const dinner = await kernel(tripId, ana, "ADD_PLAN", { title: "Dinner in Ginza", status: "confirmed", location_is_private: true });
+    await hasLeft(sessionId);
+    const refused = async (who: PressedUser, id: string) => {
+      const before = await byId(id);
+      const r = await change(who, tripId, id, { category: "layover" });
+      assert.deepEqual([r.status, r.body], [400, { error: "invalid_payload", message: "This category cannot be chosen." }], r.raw);
+      assert.deepEqual(await byId(id), before);
+    };
+    await refused(ana, dinner.id);
+    await refused(bob, dinner.id);
+    await refused(bob, row.id);
+    // Her own form may send it back, also when the layover is over.
+    const r = await change(ana, tripId, row.id, { category: "layover", title: "How it was" });
+    assert.deepEqual([r.status, (await byId(row.id)).title, (await byId(row.id)).category], [200, "How it was", "layover"], r.raw);
+  });
+
+  it("P12 autopilot does not suggest to move a layover, and does not when an earlier suggestion says so", async () => {
+    const { ana, tripId, row } = await onePlan();
+    const breakfast = await kernel(tripId, ana, "ADD_PLAN", { title: "A long breakfast", status: "confirmed", starts_at: iso(t0), ends_at: iso(t0 + 2 * H), override_conflicts: true });
+    const later = await kernel(tripId, ana, "ADD_PLAN", { title: "A walk", status: "confirmed", starts_at: iso(t0 + 30 * H), ends_at: iso(t0 + 31 * H) });
+    const read = await fetchPlanItems(db.client, tripId, ana.id);
+    assert.ok(read.status === "ok" && read.items.some((i) => i.id === row.id), "she has it among her plans");
+    // The breakfast runs into the layover; the layover itself is late, closed and rained upon.
+    const issue = (type: TripIssue["type"], meta: Record<string, unknown>): TripIssue => ({ type, severity: "attention", itemIds: [], reason: "", dedupeKey: type, meta });
+    const issues = [
+      issue("timing_conflict", { earlierItemId: breakfast.id, laterItemId: row.id, shortfallMin: 60 }),
+      issue("transport_delay", { itemId: row.id, delayMinutes: 30 }), issue("closure", { itemId: row.id }), issue("weather_clash", { itemId: row.id }),
+    ];
+    const suggested = buildRepairProposals(read.items, issues, defaultAutopilotSettings()).flatMap((p) => p.changes.map((c) => c.itemId));
+    assert.deepEqual(suggested, [breakfast.id], "only the breakfast can give way");
+    const shift = (item: any) => ({
+      itemId: item.id, title: item.title, lockType: "flexible" as const,
+      before: { startsAt: iso(at(item.starts_at)), endsAt: iso(at(item.ends_at)) }, after: { startsAt: iso(at(item.starts_at) + H), endsAt: iso(at(item.ends_at) + H) },
+    });
+    const done = await applyProposal(db.client, { id: randomUUID(), trip_id: tripId, user_id: ana.id, changes: [shift(row), shift(later)] });
+    assert.deepEqual([done.applied, done.blocked], [1, ["Layover in Singapore (SIN): it follows your layover. Open the layover to change it."]]);
+    assert.deepEqual([await byId(row.id), at((await byId(later.id)).starts_at)], [row, t0 + 31 * H]);
+  });
+
+  // ── T: the other traveller is told ─────────────────────────────────────────
+
+  /** A day soon after tomorrow, so that no clock time below is ever past or on another day than it says. */
+  const day = wall(SIN, Date.now() + 48 * H).slice(0, 10), next = wall(SIN, Date.now() + 72 * H).slice(0, 10);
+  const on = (hhmm: string, of = day) => ({ departureLocal: `${of}T${hhmm}` });
+  /** SQ 893 lands in Singapore at 10:00 and SQ 638 leaves at 17:20. Whoever is named first owns the trip and entered both. */
+  async function together(...names: string[]): Promise<{ who: PressedUser[]; tripId: string; f: { inbound: string; onward: string } }> {
+    const who = await people(...names);
+    const tripId = await trip(who[0]!, { member: who.slice(1) });
+    const f = await flights(who[0]!, tripId, {
+      inbound: { departureLocal: `${day}T06:00`, arrivalLocal: `${day}T10:00` }, onward: { departureLocal: `${day}T17:20`, arrivalLocal: `${next}T01:20` },
+    });
+    return { who, tripId, f };
+  }
+  /** What this person was told about flights, oldest first, once nobody is being told any more. */
+  const toldTo = async (who: PressedUser) => { await _othersTold(); return db.query<any>(`SELECT * FROM public.notifications WHERE user_id = '${who.id}' ORDER BY created_at, id`); };
+  const said = async (who: PressedUser) => (await toldTo(who)).map((n) => [n.title, n.body, n.priority]);
+  const LEAVES_1550 = ["SQ638 now leaves at 15:50", "Your layover still counts with 17:20. Open it to use the new time.", "important"];
+  const okay = (r: Reply): Reply => { assert.equal(r.status, 200, r.raw); return r; };
+  const report = (who: PressedUser, tripId: string, segmentId: string, body: Record<string, unknown>) => app.call("POST", `/api/trips/${tripId}/flight-segments/${segmentId}/status`, who, body);
+
+  it("T1 the host moves a flight to an earlier hour: the other traveller is told at once, by their flight and nobody's name, and their layover stays as it is", async () => {
+    const { who: [host, ana], tripId, f } = await together("host", "ana");
+    const sessionId = await startLayover(ana!, tripId, f);
+    const before = await layover(sessionId);
+    okay(await edit(host!, tripId, f.onward, on("15:50")));
+    const [n, ...more] = await toldTo(ana!);
+    assert.deepEqual(more, [], "one notice");
+    assert.deepEqual([n.title, n.body, n.priority], LEAVES_1550);
+    assert.deepEqual([n.category, n.event_type, n.action_url, n.source_type, n.actor_id], ["airport", "layover.flight_changed", `/airport/sessions/${sessionId}`, "layover_flight", null]);
+    assert.equal(n.source_id, `${sessionId}:${f.onward}:departure:${new Date((await segment(f.onward)).planned_departure_at).toISOString()}`);
+    assert.deepEqual(n.metadata.attention, { relevance: "trip_stop", urgency: 0.9, subjectId: `layover:${sessionId}` });
+    for (const word of [host!.id, host!.handle, "host"]) assert.ok(!JSON.stringify(n).includes(word), `the notice names who did it: ${JSON.stringify(n)}`);
+    const after = await layover(sessionId);
+    assert.deepEqual([after.arrival_time, after.departure_time, after.boarding_time], [before.arrival_time, before.departure_time, before.boarding_time]);
+    assert.deepEqual(await toldTo(host!), []);
+  });
+
+  it("T2 a later departure is told from five minutes on, counted from what the layover has and not from the last step", async () => {
+    const { who: [host, ana], tripId, f } = await together("host", "ana");
+    await startLayover(ana!, tripId, f);
+    for (const hhmm of ["17:22", "17:24"]) { okay(await edit(host!, tripId, f.onward, on(hhmm))); assert.deepEqual(await said(ana!), [], hhmm); }
+    okay(await edit(host!, tripId, f.onward, on("17:25")));
+    assert.deepEqual(await said(ana!), [["SQ638 now leaves at 17:25", "Your layover still counts with 17:20. Open it to use the new time.", "normal"]]);
+    okay(await edit(host!, tripId, f.onward, on("17:19")));
+    assert.deepEqual((await said(ana!)).at(-1), ["SQ638 now leaves at 17:19", "Your layover still counts with 17:20. Open it to use the new time.", "important"], "one minute earlier is told");
+  });
+
+  it("T3 a landing at another hour is told from ten minutes on, sooner or later", async () => {
+    const { who: [host, ana], tripId, f } = await together("host", "ana");
+    await startLayover(ana!, tripId, f);
+    const lands = (hhmm: string) => edit(host!, tripId, f.inbound, { arrivalLocal: `${day}T${hhmm}` });
+    for (const hhmm of ["10:09", "09:51"]) { okay(await lands(hhmm)); assert.deepEqual(await said(ana!), [], hhmm); }
+    for (const hhmm of ["10:10", "09:50"]) {
+      okay(await lands(hhmm));
+      assert.deepEqual((await said(ana!)).at(-1), [`SQ893 now lands at ${hhmm}`, "Your layover still counts with 10:00. Open it to use the new time.", "normal"]);
+    }
+    assert.equal((await said(ana!)).length, 2);
+  });
+
+  it("T4 a cancelled flight is told on either side of the layover, once, and a new time for it is no news after that", async () => {
+    const { who: [host, ana, cy], tripId, f } = await together("host", "ana", "cy");
+    await startLayover(ana!, tripId, f);
+    okay(await command(host!, tripId, "SET_TRANSPORT_STATE", { segment_id: f.onward, state: "cancelled" }));
+    assert.deepEqual(await said(ana!), [["SQ638 is cancelled", "Your layover still counts with its departure at 17:20. Open it to check your plans.", "important"]]);
+    okay(await command(host!, tripId, "UPDATE_TRANSPORT_SEGMENT", { segment_id: f.onward, patch: { planned_departure_at: iso(at((await segment(f.onward)).planned_departure_at) - 2 * H) } }));
+    assert.equal((await said(ana!)).length, 1);
+    okay(await report(cy!, tripId, f.inbound, { status: "cancelled" }));
+    assert.deepEqual((await said(ana!)).slice(1), [["SQ893 is cancelled", "Your layover still counts with its landing at 10:00. Open it to check your plans.", "important"]]);
+    // It goes after all, at another hour.
+    okay(await report(cy!, tripId, f.inbound, { status: "scheduled", estimatedArrivalLocal: `${day}T11:30` }));
+    assert.deepEqual((await said(ana!)).slice(2), [["SQ893 now lands at 11:30", "Your layover still counts with 10:00. Open it to use the new time.", "normal"]]);
+  });
+
+  it("T5 a flight that was taken out of the trip is told, through either door, and stands in the layover's own history", async () => {
+    for (const door of ["DELETE", "command"]) {
+      const { who: [host, ana], tripId, f } = await together("host", "ana");
+      const sessionId = await startLayover(ana!, tripId, f);
+      okay(door === "DELETE" ? await remove(host!, tripId, f.onward) : await command(host!, tripId, "REMOVE_TRANSPORT_SEGMENT", { segment_id: f.onward }));
+      assert.deepEqual(await said(ana!), [["SQ638 was taken out of your trip", "Your layover still counts with its departure at 17:20. Open it to check your plans.", "normal"]], door);
+      assert.equal((await toldTo(ana!))[0].action_url, `/airport/sessions/${sessionId}`);
+      assert.equal((await eventsOf(sessionId)).at(-1).metadata.flightRemoved?.segmentId, f.onward, door);
+      assert.deepEqual(await toldTo(host!), []);
+    }
+  });
+
+  it("T6 what a fellow traveller reports about a flight, or tells their own layover of it, is told to the others on it", async () => {
+    const { who: [host, ana, cy], tripId, f } = await together("host", "ana", "cy");
+    const [hosts, anas, cys] = [await startLayover(host!, tripId, f), await startLayover(ana!, tripId, f), await startLayover(cy!, tripId, f)];
+    okay(await report(cy!, tripId, f.onward, { estimatedDepartureLocal: `${day}T15:50` }));
+    for (const who of [host!, ana!]) assert.deepEqual(await said(who), [LEAVES_1550], who.handle);
+    // The other way round: the host tells their own layover that the flight is late.
+    okay(await app.call("POST", `/api/airport/sessions/${hosts}/disruption`, host!, { kind: "delay", newDepartureTime: iso(at((await layover(hosts)).departure_time) + H) }));
+    const later = (counts: string) => ["SQ638 now leaves at 18:20", `Your layover still counts with ${counts}. Open it to use the new time.`, "normal"];
+    assert.deepEqual([(await said(ana!)).slice(1), await said(cy!), (await said(host!)).slice(1)], [[later("17:20")], [later("15:50")], []]);
+    assert.deepEqual([wall(SIN, at((await layover(anas)).departure_time)), wall(SIN, at((await layover(cys)).departure_time))], [`${day}T17:20`, `${day}T15:50`]);
+  });
+
+  it("T7 the same request again and the same edit again say nothing new; going back to an earlier word after another one does", async () => {
+    const { who: [host, ana], tripId, f } = await together("host", "ana");
+    await startLayover(ana!, tripId, f);
+    const key = randomUUID();
+    for (let i = 0; i < 2; i++) okay(await edit(host!, tripId, f.onward, on("15:50"), key));
+    okay(await edit(host!, tripId, f.onward, on("15:50")));
+    assert.deepEqual(await said(ana!), [LEAVES_1550]);
+    // Back to what the layover has, and away again: what was said last still holds, however long ago it was.
+    await db.exec(`UPDATE public.notifications SET created_at = now() - interval '2 days' WHERE user_id = '${ana!.id}'`);
+    okay(await edit(host!, tripId, f.onward, on("17:20")));
+    okay(await edit(host!, tripId, f.onward, on("15:50")));
+    assert.deepEqual(await said(ana!), [LEAVES_1550]);
+    // Another time was said in between: without a new word the last one would be wrong.
+    for (const hhmm of ["16:10", "15:50"]) okay(await edit(host!, tripId, f.onward, on(hhmm)));
+    assert.deepEqual((await said(ana!)).map(([title]) => title), ["SQ638 now leaves at 15:50", "SQ638 now leaves at 16:10", "SQ638 now leaves at 15:50"]);
+    for (const hhmm of ["16:10", "15:50"]) okay(await edit(host!, tripId, f.onward, on(hhmm)));
+    assert.equal((await said(ana!)).length, 5, "also within minutes");
+  });
+
+  it("T8 somebody who has left the trip, or only keeps its record, is told nothing of it any more", async () => {
+    const { who: [host, ana, cy, dee], tripId, f } = await together("host", "ana", "cy", "dee");
+    for (const who of [ana!, cy!, dee!]) await startLayover(who, tripId, f);
+    await db.exec(`DELETE FROM public.trip_members WHERE trip_id = '${tripId}' AND user_id = '${ana!.id}'`);
+    await db.exec(`UPDATE public.trip_members SET permissions = '{"access":"retained_record_only"}'::jsonb WHERE trip_id = '${tripId}' AND user_id = '${cy!.id}'`);
+    okay(await edit(host!, tripId, f.onward, on("15:50")));
+    assert.deepEqual([await said(ana!), await said(cy!), await said(dee!)], [[], [], [LEAVES_1550]]);
+    okay(await remove(host!, tripId, f.inbound));
+    assert.deepEqual([(await said(ana!)).length, (await said(cy!)).length, (await said(dee!)).length], [0, 0, 2]);
+  });
+
+  it("T9 a flight between two layovers of one person says to each what concerns it, on that airport's own clock", async () => {
+    const { who: [host, ana], tripId, f } = await together("host", "ana");
+    const third = await app.call("POST", `/api/trips/${tripId}/flight-segments`, host!, { flight: "KE 704", departureAirport: "NRT", arrivalAirport: "ICN", departureLocal: `${next}T09:00`, arrivalLocal: `${next}T11:30` });
+    assert.equal(third.status, 201, third.raw);
+    const [singapore, tokyo] = [await startLayover(ana!, tripId, f), await startLayover(ana!, tripId, { inbound: f.onward, onward: third.body.segment.id })];
+    okay(await edit(host!, tripId, f.onward, { departureLocal: `${day}T18:00`, arrivalLocal: `${next}T02:00` }));
+    const told = new Map((await toldTo(ana!)).map((n) => [n.action_url, [n.title, n.body]]));
+    assert.deepEqual([told.size, told.get(`/airport/sessions/${singapore}`), told.get(`/airport/sessions/${tokyo}`)], [
+      2,
+      ["SQ638 now leaves at 18:00", "Your layover still counts with 17:20. Open it to use the new time."],
+      ["SQ638 now lands at 02:00", "Your layover still counts with 01:20. Open it to use the new time."],
+    ]);
+    // Past midnight the hour alone would not say which day is meant.
+    okay(await edit(host!, tripId, f.onward, { departureLocal: `${next}T00:20`, arrivalLocal: `${next}T08:20` }));
+    const date = (d: string) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${d}T00:00:00Z`));
+    const last = (await toldTo(ana!)).filter((n) => n.action_url === `/airport/sessions/${singapore}`).at(-1);
+    assert.deepEqual([last.title, last.body], [`SQ638 now leaves at 00:20 on ${date(next)}`, `Your layover still counts with 17:20 on ${date(day)}. Open it to use the new time.`]);
+  });
+
+  it("T10 nobody is told of their own change, and a layover that is over is told nothing", async () => {
+    const { who: [host, ana, cy, dee], tripId, f } = await together("host", "ana", "cy", "dee");
+    const [own, over, back, finished] = [await startLayover(host!, tripId, f), await startLayover(ana!, tripId, f), await startLayover(cy!, tripId, f), await startLayover(dee!, tripId, f)];
+    await hasLeft(over);
+    await db.exec(`UPDATE public.layover_sessions SET status = 'returning' WHERE id = '${back}'`);
+    okay(await app.call("DELETE", `/api/airport/sessions/${finished}?outcome=completed`, dee!));
+    const r = okay(await edit(host!, tripId, f.onward, on("15:50")));
+    assert.deepEqual(r.body.layovers, { updated: 1, notUpdated: 0 });
+    assert.equal(wall(SIN, at((await layover(own)).departure_time)), `${day}T15:50`);
+    assert.deepEqual([await said(host!), await said(ana!), await said(dee!), await said(cy!)], [[], [], [], [LEAVES_1550]], "somebody on their way back to the airport needs it most");
+    okay(await remove(host!, tripId, f.onward));
+    assert.deepEqual([(await said(host!)).length, (await said(ana!)).length, (await said(dee!)).length, (await said(cy!)).length], [0, 0, 0, 2]);
+  });
+
+  it("T11 with either switch off nothing about anybody is read and nothing is sent", async () => {
+    const { who: [host, ana], tripId, f } = await together("host", "ana");
+    await startLayover(ana!, tripId, f);
+    for (const off of ["layover_flight_connections_enabled", "airport_mode_enabled"]) {
+      await db.setFlags({ [off]: false });
+      try {
+        const w = watched();
+        await withClient(w.client, async () => {
+          okay(await edit(host!, tripId, f.onward, on("15:50")));
+          await _othersTold();
+          okay(await edit(host!, tripId, f.onward, on("17:20")));
+          await _othersTold();
+        });
+        assert.ok(w.tables.includes("trip_transport_segments"), "the watch sees what is read");
+        assert.deepEqual(w.tables.filter((t) => t.startsWith("layover_") || t === "notifications"), [], off);
+      } finally {
+        await db.setFlags(FLAGS_ON);
+      }
+    }
+    await db.setFlags({ airport_mode_enabled: false });
+    try { okay(await remove(host!, tripId, f.onward)); await _othersTold(); } finally { await db.setFlags(FLAGS_ON); }
+    assert.deepEqual(await toldTo(ana!), []);
+  });
+
+  it("T12 the person who changed it hears nothing of this: their answer does not wait for it, does not change with it, and does not fail with it", async () => {
+    const [mine, nobodys] = [await together("host", "ana"), await together("host", "ana")];
+    await startLayover(mine.who[1]!, mine.tripId, mine.f);
+    // Everything that is asked about others is held back until `go`.
+    let go = (): void => {};
+    const gate = new Promise<void>((open) => { go = open; });
+    const held = new Proxy(db.client, {
+      get(target, key) {
+        const v = Reflect.get(target, key, target);
+        if (key !== "from") return typeof v === "function" ? v.bind(target) : v;
+        return (table: string) => {
+          const query = target.from(table) as any;
+          if (table !== "notifications" && table !== "layover_sessions") return query;
+          const wrap = (q: any, others: boolean): any => new Proxy(q, {
+            get(at, k) {
+              const m = Reflect.get(at, k, at);
+              if (typeof m !== "function") return m;
+              if (k === "then") return (ok: any, no: any) => (others ? gate : Promise.resolve()).then(() => at).then(ok, no);
+              return (...args: any[]) => { const n = m.apply(at, args); return n && typeof n === "object" ? wrap(n, others || k === "neq") : n; };
+            },
+          });
+          return wrap(query, table === "notifications");
+        };
+      },
+    });
+    const asked = withClient(held, () => edit(mine.who[0]!, mine.tripId, mine.f.onward, on("15:50")));
+    const with_ = await Promise.race([asked, new Promise<null>((late) => { setTimeout(late, 5_000, null); })]);
+    if (!with_) { go(); await asked; assert.fail("the answer waited for what is asked about others"); }
+    const without = await edit(nobodys.who[0]!, nobodys.tripId, nobodys.f.onward, on("15:50"));
+    assert.equal(plain(with_), plain(without), "word for word what somebody hears on whose trip nobody has a layover");
+    assert.equal(await count(`public.notifications WHERE user_id = '${mine.who[1]!.id}'`), 0, "the answer was there first");
+    go();
+    assert.deepEqual(await said(mine.who[1]!), [LEAVES_1550]);
+    // And when it cannot be done at all.
+    const broken = await withClient(watched("notifications").client, async () => { const r = await edit(mine.who[0]!, mine.tripId, mine.f.onward, on("16:30")); await _othersTold(); return r; });
+    assert.equal(plain(broken), plain(await edit(nobodys.who[0]!, nobodys.tripId, nobodys.f.onward, on("16:30"))));
+    assert.equal((await said(mine.who[1]!)).length, 1);
+    namesNobody(with_, [mine.who[1]!]);
+  });
+
+  it("T13 it reaches the phone with the layover to open, and what is sent names nobody either", async () => {
+    const { who: [host, ana], tripId, f } = await together("host", "ana");
+    const sessionId = await startLayover(ana!, tripId, f);
+    const was = (await db.flag("push_notifications_enabled")) === true;
+    await db.setFlags({ push_notifications_enabled: true });
+    try {
+      await db.exec(`UPDATE public.profiles SET expo_push_token = 'ExponentPushToken[${ana!.handle}]' WHERE id = '${ana!.id}'`);
+      pushed.length = 0;
+      okay(await edit(host!, tripId, f.onward, on("15:50")));
+      okay(await edit(host!, tripId, f.onward, on("18:00")));
+      await _othersTold();
+      assert.deepEqual(pushed.map((m) => [m.to, m.title, m.body, m.data.actionUrl, m.data.priority]), [
+        [`ExponentPushToken[${ana!.handle}]`, ...LEAVES_1550.slice(0, 2), `/airport/sessions/${sessionId}`, "important"],
+        [`ExponentPushToken[${ana!.handle}]`, "SQ638 now leaves at 18:00", LEAVES_1550[1], `/airport/sessions/${sessionId}`, "normal"],
+      ]);
+      for (const word of [host!.id, host!.handle]) assert.ok(!JSON.stringify(pushed).includes(word), JSON.stringify(pushed));
+    } finally {
+      await db.setFlags({ push_notifications_enabled: was });
+    }
+  });
+
+  it("T14 when the flight was changed again before anybody could be told, only how it stands now is said", async () => {
+    const { who: [host, ana], tripId, f } = await together("host", "ana");
+    await startLayover(ana!, tripId, f);
+    const before = rowToFlightSegment(await segment(f.onward));
+    okay(await edit(host!, tripId, f.onward, on("16:10")));
+    await _othersTold();
+    const overtaken = { ...before, scheduledDepartureAt: iso(at(before.scheduledDepartureAt) - 90 * 60_000) };
+    await tellOthersOfChange(db.client, { before, after: overtaken, actorUserId: host!.id });
+    assert.deepEqual((await said(ana!)).map(([title]) => title), ["SQ638 now leaves at 16:10"]);
+    okay(await remove(host!, tripId, f.onward));
+    await _othersTold();
+    await tellOthersOfChange(db.client, { before, after: overtaken, actorUserId: host!.id });
+    assert.deepEqual((await said(ana!)).map(([title]) => title), ["SQ638 now leaves at 16:10", "SQ638 was taken out of your trip"]);
   });
 
   // ── F: the flags off ───────────────────────────────────────────────────────

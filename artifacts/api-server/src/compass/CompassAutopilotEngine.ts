@@ -188,7 +188,7 @@ function hhmm(iso: string | null): string {
 }
 
 function isMovable(item: PlanItem, settings: AutopilotSettings): boolean {
-  if (item.lockType === "fixed") return false; // never, regardless of settings
+  if (item.lockType === "fixed" || item.sourceType === LAYOVER_PLAN_SOURCE) return false; // never, regardless of settings; a layover moves with its flights (server/trips/layoverPlanRow.ts)
   if (item.lockType === "flexible") return settings.allowMoveFlexible;
   return settings.allowMoveOptional;
 }
@@ -938,7 +938,7 @@ export async function applyProposal(
   for (const c of changes) {
     const live = byId.get(c.itemId);
     if (!live) { if (c.after?.status !== "cancelled") blocked.push(`${c.title}: item no longer exists`); continue; } // one that was to be cancelled is gone already, perhaps by an earlier try
-    if (live.lockType === "fixed") { blocked.push(`${c.title}: item is Fixed — never auto-moved`); continue; }
+    if (live.lockType === "fixed") { blocked.push(`${c.title}: item is Fixed — never auto-moved`); continue; } if (live.sourceType === LAYOVER_PLAN_SOURCE) { blocked.push(`${c.title}: it follows your layover. Open the layover to change it.`); continue; }
     if (!isMovable(live, settings)) { blocked.push(`${c.title}: not permitted by your autopilot settings`); continue; }
     const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
     for (const [k, col] of Object.entries(APPLYABLE_FIELDS)) {
@@ -1123,17 +1123,18 @@ function nameUnreadTimes(items: PlanItem[], unreadSources: string[]): void {
  * The lists of one day in which each item is compared with the next. A layover of the person's own holds the plans inside
  * it (domain/trips/policies/layoverInPlan.ts), and a long one stands between two others. So the plans are compared without
  * it, and then it is compared with the last one that begins before it and the first one after that, of those that do not
- * lie inside. A layover of somebody else is not among the items (TripCompassPlanProjection).
+ * lie inside. A second layover of theirs is one of these, unless one of the two holds the other. A layover of somebody
+ * else is not among the items (TripCompassPlanProjection).
  */
 function neighbours(items: PlanItem[]): PlanItem[][] {
-  const plans = items.filter((i) => i.sourceType !== LAYOVER_PLAN_SOURCE);
+  const plans = items.filter((i) => i.sourceType !== LAYOVER_PLAN_SOURCE), layovers = items.filter((i) => i.sourceType === LAYOVER_PLAN_SOURCE);
   const span = ({ start, end }: { start: number; end: number | null }): Span => ({ startMs: start, endMs: end ?? start });
-  return [plans, ...items.filter((i) => i.sourceType === LAYOVER_PLAN_SOURCE).map((layover) => {
-    const beside = plans.flatMap((plan) => {
-      const spans = spansOf(layover, plan);
-      return spans && !liesInside(span(spans[1]), span(spans[0])) ? [{ plan, after: spans[1].start - spans[0].start }] : [];
+  return [plans, ...layovers.map((layover, n) => {
+    const beside = [...plans, ...layovers.slice(n + 1)].flatMap((item) => {
+      const [own, its] = (spansOf(layover, item) ?? []).map(span);
+      return !own || !its || liesInside(its, own) || (item.sourceType === LAYOVER_PLAN_SOURCE && liesInside(own, its)) ? [] : [{ item, after: its.startMs - own.startMs }];
     }).sort((a, b) => a.after - b.after);
     const [before, after] = [beside.filter((b) => b.after < 0).slice(-1), beside.filter((b) => b.after >= 0).slice(0, 1)];
-    return [...before, ...after].map(({ plan }) => plan).concat(layover);
+    return [...before.map((b) => b.item), layover, ...after.map((b) => b.item)]; // in this order: of two that begin together the layover comes first
   })];
 }

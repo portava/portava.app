@@ -3,41 +3,39 @@
  *
  * Which trip and which leg, the flight before and the flight after, all from GET /airport/sessions/:id/journey. When a
  * flight and the layover count with different times it says both and offers to take the flight's. When a flight is missing
- * it lists the flights the server found for it, and "Attach" ties the layover to exactly those.
+ * it lists the flights the server found for it, and "Attach" ties the layover to exactly those. "Take it out of this trip"
+ * undoes that, after a question; the answer lists the same flights, so that is easily undone.
  *
- * It has its own read, which the dashboard never waits for, and it sits below the return cards. The feature off, an older
- * server and somebody else's layover draw nothing. A read that failed says so and keeps the way back. When a layover is
- * over, only its trip and the way back are left.
+ * The read is the page's (useLayoverJourney), shared with the warning at the top, and the dashboard never waits for it. The
+ * card sits below the return cards. The feature off, an older server and somebody else's layover draw nothing. A read that
+ * failed says so and keeps the way back. When a layover is over, only its trip and the way back are left.
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useRef } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Route } from 'lucide-react-native';
 import { router } from 'expo-router';
 
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
+import { showAlert } from '../../lib/showAlert.ts';
+import { forThisAccount } from '../../services/forThisAccount.ts';
 import type { LayoverSession } from '../../services/layover.ts';
-import { useLatestRead } from '../../features/trips/shared/latestRead.ts';
-import { keepsLast, mayBeStored, writeFailureText, type ApiRead } from '../../features/trips/shared/tripApi.ts';
+import { keepsLast } from '../../features/trips/shared/tripApi.ts';
 import {
-  airportClock, candidateLink, fetchLayoverJourney, isOff, letGoBy, linkedAgain, otherFlights, placementWords, tieLayoverToFlights, timesApart,
-  type FlightLink, type JourneyCandidate, type LayoverJourney, type TripFlight,
+  airportClock, candidateLink, isOff, letGoBy, linkedAgain, otherFlights, placementWords, timesApart, type FlightLink, type JourneyCandidate, type TripFlight,
 } from '../../features/trips/layover/tripLayoverConnections.ts';
+import { NEW_TIME, type LayoverJourneyState } from '../../features/trips/layover/useLayoverJourney.ts';
 
 interface Props {
-  sessionId: string;
+  journey: LayoverJourneyState;
   status: LayoverSession['status'];
   /** The trip as the layover itself names it, for the way back when this card's own read failed. */
   tripId: string | null;
   timezone: string | null;
   /** What to call the airport's time: its city, or its code. */
   place: string | null;
-  /** Changes when the dashboard was read again. */
-  refreshKey?: number;
-  /** The layover has, or may have, other times now: everything on the dashboard follows from them. */
-  onChanged?: () => void;
-  /** Test seams. */
-  load?: typeof fetchLayoverJourney;
-  tie?: typeof tieLayoverToFlights;
+  /** The warning at the top of the page stands, and offers the flight's times already. */
+  warned?: boolean;
+  /** Test seam. */
   openTrip?: (tripId: string) => void;
 }
 
@@ -48,55 +46,29 @@ const leaving = (f: TripFlight): string => `${nameOf(f)}${f.arrivalAirport ? ` t
 /** Back to the trip that is under this screen when there is one, instead of another copy of it on top. */
 const backToTrip = (tripId: string): void => router.dismissTo(`/trip/${encodeURIComponent(tripId)}` as any);
 
-/** One card per layover: nothing that was read, sent or said for one can show up on the next. */
-export function LayoverJourneyCard(props: Props) {
-  return <Journey key={props.sessionId} {...props} />;
-}
+export function LayoverJourneyCard({ journey, status, tripId, timezone, place, warned = false, openTrip = backToTrip }: Props) {
+  const { read, stale, sending, refresh } = journey;
+  // What came of a change made in the warning is said there.
+  const result = journey.result && journey.result.by !== NEW_TIME ? journey.result : null;
+  // Set at once, so that two quick taps ask one question.
+  const asking = useRef(false);
 
-function Journey({
-  sessionId, status, tripId, timezone, place, refreshKey = 0, onChanged,
-  load = fetchLayoverJourney, tie = tieLayoverToFlights, openTrip = backToTrip,
-}: Props) {
-  const [read, setRead] = useState<ApiRead<LayoverJourney> | undefined>(undefined);
-  /** The newest read failed, and what is shown is from before it. */
-  const [stale, setStale] = useState(false);
-  const [sending, setSending] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  // Set at once, so that the second of two quick taps finds it.
-  const busy = useRef(false);
-
-  const begin = useLatestRead();
-  const run = useCallback(async () => {
-    const current = begin();
-    const answer = await load(sessionId).catch((e: unknown): ApiRead<LayoverJourney> => ({ state: 'unavailable', detail: e instanceof Error ? e.message : 'unexpected error' }));
-    if (!current()) return;
-    setRead((last) => (keepsLast(answer) && last?.state === 'ok' ? last : answer));
-    setStale(keepsLast(answer));
-  }, [sessionId, load, begin]);
-  useEffect(() => { void run(); }, [run, refreshKey]);
-
-  async function send(key: string, link: FlightLink) {
-    if (busy.current) return;
-    busy.current = true;
-    setSending(key);
-    setNotice(null);
-    const w = await tie(sessionId, link);
-    busy.current = false;
-    setSending(null);
-    setNotice(w.state === 'done' ? 'Saved. This layover now has the flight’s times.' : writeFailureText(w));
-    if (w.state === 'done') {
-      begin(); // a read that was asked for before this change is older than it
-      setRead({ state: 'ok', data: w.data });
-      setStale(false);
-    } else void run(); // a refusal can mean that a flight changed or went meanwhile
-    if (w.state === 'done' || mayBeStored(w)) onChanged?.();
+  function askToLeave(title: string | null) {
+    if (sending !== null || asking.current) return;
+    asking.current = true;
+    const answered = () => { asking.current = false; };
+    const leave = forThisAccount(() => { void journey.leave('leave', `Done. This layover is no longer part of ${title ?? 'that trip'}.`); });
+    showAlert(`Take this layover out of ${title ?? 'this trip'}?`, 'It keeps its times. Your flights stay in the trip.', [
+      { text: 'Keep it in the trip', style: 'cancel', onPress: answered },
+      { text: 'Take it out', onPress: () => { answered(); leave(); } },
+    ], { cancelable: true, onDismiss: answered });
   }
 
   if (read === undefined || read.state === 'off') return null;
   const failed = (
     <View style={styles.part} testID="layover-journey-unavailable">
       <Text style={styles.mute}>We couldn&apos;t check this layover&apos;s trip just now.</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel="Check this layover's trip again" testID="layover-journey-retry" style={styles.btn} onPress={() => void run()}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Check this layover's trip again" testID="layover-journey-retry" style={styles.btn} onPress={() => void refresh()}>
         <Text style={styles.btnText}>Try again</Text>
       </Pressable>
     </View>
@@ -116,35 +88,41 @@ function Journey({
   const j = read.data;
   const live = status === 'active' || status === 'returning', canTie = status === 'active';
   const offers = canTie ? otherFlights(j) : [];
-  if (!j.trip && offers.length === 0) return null;
+  if (!j.trip && offers.length === 0 && result === null) return null;
 
   const { arrivalFlight: from, departureFlight: to } = j;
   // "Not yet" is for a layover that can still get there.
   const placed = live || !['no_leg', 'not_linked', 'unknown'].includes(j.placement.status);
-  const apart = timesApart(j), again = canTie ? linkedAgain(j) : null;
+  const apart = timesApart(j), again = canTie && !warned ? linkedAgain(j) : null;
   const clock = (iso: string | null) => airportClock(iso, timezone, place) ?? 'at a time we cannot read';
   const button = (key: string, label: string, a11y: string, link: FlightLink) => (
     <Pressable
       accessibilityRole="button" accessibilityLabel={a11y} accessibilityState={{ disabled: sending !== null, busy: sending === key }}
-      testID={`layover-journey-${key}`} style={[styles.btn, styles.primary]} disabled={sending !== null} onPress={() => void send(key, link)}
+      testID={`layover-journey-${key}`} style={[styles.btn, styles.primary]} disabled={sending !== null}
+      onPress={() => void journey.attach(key, link)}
     >
       {sending === key ? <ActivityIndicator size="small" color="#fff" /> : <Text style={[styles.btnText, styles.primaryText]}>{label}</Text>}
     </Pressable>
   );
 
+  // Said inside the suggestion that was pressed, as long as it is still one.
+  const keyOf = (c: JourneyCandidate) => `attach-${c.arrivalSegment?.id ?? 'none'}-${c.departureSegment?.id ?? 'none'}`;
+  const said = result ? <Text style={styles.line} accessibilityRole="alert" testID="layover-journey-notice">{result.text}</Text> : null;
+
   const offer = (c: JourneyCandidate) => {
     const { arrivalSegment: a, departureSegment: d } = c;
-    const key = `attach-${a?.id ?? 'none'}-${d?.id ?? 'none'}`;
+    const key = keyOf(c);
     const names = [a, d].filter((f): f is TripFlight => f !== null).map(nameOf).join(' and ');
     const gone = letGoBy(c, j).map(nameOf);
     const other = c.tripId !== j.trip?.id;
     return (
-      <View key={`${c.tripId}:${key}`} style={styles.part} testID={`layover-journey-offer-${a?.id ?? 'none'}-${d?.id ?? 'none'}`}>
+      <View key={`${c.tripId}:${key}`} style={styles.offer} testID={`layover-journey-offer-${a?.id ?? 'none'}-${d?.id ?? 'none'}`}>
         {a ? <Text style={styles.line}>{arriving(a)} lands {clock(a.bestKnownArrival.at)}</Text> : null}
         {d ? <Text style={styles.line}>{leaving(d)} leaves {clock(d.bestKnownDeparture.at)}</Text> : null}
         {other ? <Text style={styles.mute}>From your trip{c.tripTitle ? ` ${c.tripTitle}` : ''}.{j.trip ? ' The layover moves to that trip.' : ''}</Text> : null}
         {gone.length > 0 ? <Text style={styles.mute}>{gone.join(' and ')} will no longer be tied to this layover.</Text> : null}
         {button(key, 'Attach', `Attach ${names} to this layover`, candidateLink(c))}
+        {result?.by === key ? said : null}
       </View>
     );
   };
@@ -153,7 +131,7 @@ function Journey({
     <View style={styles.card} testID="layover-journey-card">
       <View style={styles.head}>
         <Route size={16} color={color.deep} />
-        <Text style={styles.title}>{j.trip ? `Part of your trip${j.trip.title ? `: ${j.trip.title}` : ''}` : 'Is this layover part of a trip?'}</Text>
+        <Text style={styles.title}>{j.trip ? `Part of your trip${j.trip.title ? `: ${j.trip.title}` : ''}` : offers.length > 0 ? 'Is this layover part of a trip?' : 'Not part of a trip'}</Text>
       </View>
       {from || to ? (
         <Text style={styles.line} testID="layover-journey-flights">
@@ -180,10 +158,18 @@ function Journey({
           <Text style={styles.mute}>When you attach a flight, this layover takes its times.</Text>
           {offers.map(offer)}
         </View>
-      ) : canTie && (!from || !to || isOff(from) || isOff(to)) ? <Text style={styles.mute} testID="layover-journey-no-offers">Add your flights to the trip, and you can attach them here.</Text> : null}
-      {notice ? <Text style={styles.line} accessibilityRole="alert" testID="layover-journey-notice">{notice}</Text> : null}
+      ) : j.trip && canTie && (!from || !to || isOff(from) || isOff(to)) ? <Text style={styles.mute} testID="layover-journey-no-offers">Add your flights to the trip, and you can attach them here.</Text> : null}
+      {offers.some((c) => keyOf(c) === result?.by) ? null : said}
       {stale ? failed : null}
       {j.trip ? back(j.trip.id, j.trip.title) : null}
+      {j.trip && canTie ? (
+        <Pressable
+          accessibilityRole="button" accessibilityState={{ disabled: sending !== null, busy: sending === 'leave' }} testID="layover-journey-leave"
+          style={styles.quiet} disabled={sending !== null} onPress={() => askToLeave(j.trip?.title ?? null)}
+        >
+          {sending === 'leave' ? <ActivityIndicator size="small" color={color.mute} /> : <Text style={styles.quietText}>Take it out of this trip</Text>}
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -196,8 +182,11 @@ const styles = StyleSheet.create({
   line:        { ...t.small, color: color.ink },
   mute:        { ...t.small, color: color.mute },
   part:        { gap: space.xs },
-  btn:         { alignSelf: 'flex-start', minHeight: 44, minWidth: 64, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.lg, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
+  offer:       { gap: space.xs, marginTop: space.sm, paddingTop: space.md, borderTopWidth: 1, borderTopColor: color.haze },
+  btn:         { alignSelf: 'flex-start', minHeight: 44, minWidth: 64, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.lg, paddingVertical: space.sm, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
   btnText:     { ...t.small, color: color.ink, fontWeight: '600' },
   primary:     { backgroundColor: color.deep, borderColor: color.deep },
   primaryText: { color: '#fff' },
+  quiet:       { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' },
+  quietText:   { ...t.small, color: color.mute, textDecorationLine: 'underline' },
 });
