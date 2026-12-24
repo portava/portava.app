@@ -855,7 +855,7 @@ The suites that delete accounts turn the switch on for themselves. The server in
 |---|---|
 | `accountDeletionInterruption.db.test.ts`, four cases more | 240 pass |
 | `accountDeletionRecovery` and `accountRecovery` | 82 and 60 pass |
-| `accountDeletionTargetCheck`, `layoverPressedErasure`, `layoverServiceAuditBoundary` and `layoverObjectiveErasure` | 21, 8, 7 and 2 pass |
+| `accountDeletionTargetCheck`, one case more, `layoverPressedErasure`, `layoverServiceAuditBoundary` and `layoverObjectiveErasure` | 22, 8, 7 and 2 pass |
 | `trailWithdrawalFence` and `trailPaymentCancellation`, with 4411 | 70 and 264 pass |
 | The unit files and registries named before | 1,956 pass |
 | Types of the server's tests | No errors |
@@ -863,6 +863,8 @@ The suites that delete accounts turn the switch on for themselves. The server in
 | 4411, 4403 and 4395 undone and installed again, without payments and with payments on record | As before |
 
 The four cases are a payer who takes a credit in the same moment as the claim, or as the last step. The deletion waits each time. If the payer's request stands, it is refused, the identity stays, and the next attempt completes once the money went back. At the claim nothing is claimed or erased, and the account can still be recovered. If the request comes to nothing, the deletion completes.
+
+The case in `accountDeletionTargetCheck.db.test.ts` is a database on which 4403 was undone while 4411 is still there. Only the former rollback of 4403 leads to that, the current one refuses. The question of 4403 is gone then, so the guard of 4411 ends with an error, and neither a claim nor a last step goes through, also for somebody without any payment. Once 4403 is back both do. The case notices a guard without the second look, one that leaves it out when the question is missing, one that passes over the error, and one that asks only at the claim.
 
 ## Buddy deletion preflight on December 18
 
