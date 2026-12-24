@@ -58,11 +58,14 @@ function emptyForm(): PackageForm {
 
 function EditSheet({
   pkg,
+  approvedAs,
   busy,
   onClose,
   onSave,
 }: {
   pkg: PackageForm;
+  /** The service our team approved it for, or null. */
+  approvedAs: string | null;
   /** What is happening to the last save, or null. */
   busy: string | null;
   onClose: () => void;
@@ -109,6 +112,9 @@ function EditSheet({
               ))}
             </View>
           </ScrollView>
+          {approvedAs && form.category !== approvedAs ? (
+            <Text style={[pc.desc, { marginTop: -space.sm, marginBottom: space.lg }]}>Our team checks a changed service again. Until then travellers cannot see or book this package.</Text>
+          ) : null}
 
           {/* Duration + Price */}
           <View style={{ flexDirection: 'row', gap: space.sm, marginBottom: space.lg }}>
@@ -213,6 +219,7 @@ function PackageCard({
   onEdit: () => void;
   onDelete: () => void;
 }) {
+  const shown = pkg.isActive && pkg.adminReviewStatus !== 'pending' && pkg.adminReviewStatus !== 'disabled';
   return (
     <TravelCard style={{ padding: space.lg }}>
       <View style={pc.row}>
@@ -223,10 +230,12 @@ function PackageCard({
         <Text style={pc.price}>${pkg.priceUsd}</Text>
       </View>
       {pkg.description ? <Text style={pc.desc} numberOfLines={2}>{pkg.description}</Text> : null}
+      {pkg.adminReviewStatus === 'pending' ? <Text style={pc.desc}>Our team checks it first. Until then travellers cannot see or book it.</Text> : null}
+      {pkg.adminReviewStatus === 'disabled' ? <Text style={pc.desc}>Our team took this package down. Travellers cannot see or book it.</Text> : null}
       <View style={pc.footer}>
-        <View style={[pc.status, { backgroundColor: pkg.isActive ? '#E6F4ED' : color.haze }]}>
-          <Text style={[pc.statusText, { color: pkg.isActive ? color.success : color.mute }]}>
-            {pkg.isActive ? 'ACTIVE' : 'INACTIVE'}
+        <View style={[pc.status, { backgroundColor: shown ? '#E6F4ED' : color.haze }]}>
+          <Text style={[pc.statusText, { color: shown ? color.success : color.mute }]}>
+            {pkg.adminReviewStatus === 'pending' ? 'UNDER REVIEW' : pkg.adminReviewStatus === 'disabled' ? 'TAKEN DOWN' : pkg.isActive ? 'ACTIVE' : 'INACTIVE'}
           </Text>
         </View>
         <View style={{ flexDirection: 'row', gap: space.md }}>
@@ -281,7 +290,8 @@ export default function BuddyPackages() {
       if (editing.pkg) {
         const res = await rentABuddy.updatePackage(editing.pkg.id, payload);
         if (!res.ok) { Alert.alert(...changeNotice(res, 'Error', undefined, REPEAT_IS_SAFE)); return; }
-        setPackages((prev) => prev.map((p) => p.id === editing.pkg!.id ? { ...p, ...payload } : p));
+        const review = res.data.adminReviewStatus ? { adminReviewStatus: res.data.adminReviewStatus } : {};
+        setPackages((prev) => prev.map((p) => p.id === editing.pkg!.id ? { ...p, ...payload, ...review } : p));
       } else {
         const res = await rentABuddy.createPackage(payload as any);
         if (noReply(res)) {
@@ -373,7 +383,8 @@ export default function BuddyPackages() {
       />}
 
       {editing && (
-        <EditSheet pkg={editing.form} busy={busy} onClose={() => setEditing(null)} onSave={(form) => { void handleSave(form); }} />
+        <EditSheet pkg={editing.form} approvedAs={editing.pkg?.adminReviewStatus === 'approved' ? editing.pkg.category : null}
+          busy={busy} onClose={() => setEditing(null)} onSave={(form) => { void handleSave(form); }} />
       )}
     </View>
   );

@@ -49,7 +49,7 @@ import {
   getEventReminders, createEventReminder, deleteEventReminder,
   type EventDetail, type EventRsvpStatus, type EventReminder,
 } from '../../src/services/events';
-import { scheduleLocalNotificationAt, cancelScheduledNotification } from '../../src/lib/safeNotifications';
+import { dropEventAlert, eventAlertHere, keepEventAlert } from '../../src/lib/eventReminderAlerts.ts';
 import { checkCityAvailable, getTopInCity, type BuddyProfile } from '../../src/services/rentABuddy';
 import { BuddyCard, BuddyCardSkeleton } from '../../src/components/BuddyCard'; import { MenuFocusList, MenuFocusHost } from '../../src/components/interaction/MenuFocusScope';
 import { useRentABuddyFlag } from '../../src/hooks/useRentABuddyFlag';
@@ -147,6 +147,9 @@ function openMap(locationName: string | null, lat: number | null, lng: number | 
   });
 }
 
+/** Notifications are off, or it was set on another phone. */
+const NO_ALERT_HERE = 'This phone does not ring for it. Allow notifications for this app in the phone\'s settings, then set the reminder again.';
+
 export default function EventDetailScreen() {
   const scope = usePrivateSurfaceKey();
   const params = useLocalSearchParams<EventDetailParams>();
@@ -222,7 +225,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
   // Reminders — the viewer's own upcoming (unsent) reminder for this event, if any.
   const [reminder, setReminder] = useState<EventReminder | null>(null);
   const [reminderBusy, setReminderBusy] = useState(false);
-  const reminderNotifIdRef = useRef<string | null>(null);
+  const [reminderRings, setReminderRings] = useState(false); // whether this phone holds the alert
 
   const [seatUnconfirmed, setSeatUnconfirmed] = useState(false);
   const loadRevision = useRef(0);
@@ -470,6 +473,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
       if (cancelled || !res.ok) return;
       const upcoming = (res.data?.reminders ?? []).find((r) => !r.sent) ?? null;
       setReminder(upcoming);
+      if (upcoming) void eventAlertHere(upcoming.id).then((here) => { if (!cancelled) setReminderRings(here); });
     });
     return () => { cancelled = true; };
   }, [event?.id]);
@@ -495,12 +499,13 @@ function EventDetail({ params }: { params: EventDetailParams }) {
       return;
     }
     setReminder(res.data);
-    const notifId = await scheduleLocalNotificationAt(remindAt, {
+    const rings = await keepEventAlert(res.data.id, remindAt, {
       title: event.title,
       body: `Starting soon — ${formatEventLocationLine(event.locationName, event.city)}`.trim(),
       data: { actionUrl: `/event/${event.id}`, url: `/event/${event.id}` },
     });
-    reminderNotifIdRef.current = notifId;
+    setReminderRings(rings);
+    if (!rings) Alert.alert('Saved, but it will not ring', NO_ALERT_HERE);
   }
 
   async function handleCancelReminder() {
@@ -512,8 +517,8 @@ function EventDetail({ params }: { params: EventDetailParams }) {
       Alert.alert('Could not remove reminder', errorCopy(res.message, 'Something went wrong.'));
       return;
     }
-    await cancelScheduledNotification(reminderNotifIdRef.current);
-    reminderNotifIdRef.current = null;
+    await dropEventAlert(reminder.id);
+    setReminderRings(false);
     setReminder(null);
   }
 
@@ -532,7 +537,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
         }
         return;
       }
-      Alert.alert('Reminder set', `We'll remind you at ${dayTime(reminder.remindAt)}.`, [
+      Alert.alert('Reminder set', reminderRings ? `We'll remind you at ${dayTime(reminder.remindAt)}.` : `It is saved for ${dayTime(reminder.remindAt)}. ${NO_ALERT_HERE}`, [
         { text: 'Keep it', style: 'cancel' },
         { text: 'Remove reminder', style: 'destructive', onPress: forThisAccount(handleCancelReminder) },
       ]);

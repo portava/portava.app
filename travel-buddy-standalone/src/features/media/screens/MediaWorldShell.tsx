@@ -208,6 +208,9 @@ function MediaWorldShellInner({ cityId, cityName: cityNameProp = null, lat, lng,
             center={center}
             onOpenCluster={(c) => void openClusterOrPlacePage(c)}
             onOpenPlace={(placeId) => router.push(`/place/${encodeURIComponent(placeId)}` as never)}
+            onOpenGem={openGem}
+            onOpenExperience={(x) => router.push(`/media-world?lens=experiences&experienceId=${encodeURIComponent(x.id)}` as never)}
+            onOpenPerson={(p) => { if (p.username) router.push(`/u/${encodeURIComponent(p.username)}` as never); }}
           />
         )}
       </View>

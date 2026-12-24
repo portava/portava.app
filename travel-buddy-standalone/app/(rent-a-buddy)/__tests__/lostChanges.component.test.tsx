@@ -9,11 +9,12 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
 
+let mockHandedOver: Record<string, string> = {};
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true },
   useRouter: () => ({ push: jest.fn(), back: jest.fn(), replace: jest.fn() }),
-  useLocalSearchParams: () => ({ requestId: 'req-1', id: 'bk-1', bookingId: 'bk-1', buddyId: 'buddy-77' }),
+  useLocalSearchParams: () => ({ requestId: 'req-1', id: 'bk-1', bookingId: 'bk-1', buddyId: 'buddy-77', ...mockHandedOver }),
   useFocusEffect: (effect: () => void | (() => void)) => require('react').useEffect(effect, [effect]),
 }));
 jest.mock('react-native-safe-area-context', () => ({
@@ -59,7 +60,7 @@ jest.mock('../../../src/services/rentABuddy', () => ({
   getBuddyProfile: jest.fn(), createBooking: jest.fn(), checkoutAppointmentOptions: jest.fn(), createRequest: jest.fn(), findSentRequest: jest.fn(), createBuddyOffer: jest.fn(), submitOffer: jest.fn(), getPricingSuggestion: jest.fn(), findSentOffer: jest.fn(),
   submitReview: jest.fn(), getReviewRight: jest.fn(), getRequest: jest.fn(), getRequestOffers: jest.fn(), acceptOffer: jest.fn(), declineOffer: jest.fn(),
   getDashboardRequests: jest.fn(), acceptBooking: jest.fn(), suggestChanges: jest.fn(), getBookingChangeRequests: jest.fn(), listMyBuddySessions: jest.fn(), startBooking: jest.fn(),
-  getDashboardPackages: jest.fn(), createPackage: jest.fn(), getMySavedBuddies: jest.fn(), unsaveBuddy: jest.fn(), getMyRequests: jest.fn(), feelUnsafe: jest.fn(),
+  getDashboardPackages: jest.fn(), createPackage: jest.fn(), updatePackage: jest.fn(), getMySavedBuddies: jest.fn(), unsaveBuddy: jest.fn(), getMyRequests: jest.fn(), feelUnsafe: jest.fn(),
   getDashboardAddons: jest.fn(), createAddon: jest.fn(), joinWaitlist: jest.fn(), updateOffer: jest.fn(), getAvailabilitySettings: jest.fn(), getMyBuddyProfile: jest.fn(), setAvailableNow: jest.fn(),
   endBookingEarly: jest.fn(), saveMatchPreferences: jest.fn(), searchBuddies: jest.fn(), getAvailableNow: jest.fn(), getLaunchStatus: jest.fn(),
 }));
@@ -538,6 +539,16 @@ describe('what the server takes once', () => {
     expect(on('joinWaitlist')).toHaveBeenCalledTimes(1);
   });
 
+  it('the waitlist takes over what the Match quiz asked: city, budget and answers', async () => {
+    mockHandedOver = { city: 'Lisbon', budget: '40', notes: 'From Match quiz: food · slow' };
+    try {
+      on('joinWaitlist').mockResolvedValue({ ok: true, data: { ok: true } });
+      await render(<Waitlist />); await settle();
+      await press(screen.getByText('Notify me when a Buddy is matched'));
+      expect(on('joinWaitlist').mock.calls.at(-1)).toEqual(['Lisbon', undefined, undefined, expect.objectContaining({ budgetUsd: 40, notes: 'From Match quiz: food · slow' })]);
+    } finally { mockHandedOver = {}; }
+  });
+
   it('the waitlist sends the budget that was chosen', async () => {
     on('joinWaitlist').mockResolvedValue({ ok: true, data: { ok: true } });
     await render(<Waitlist />); await settle();
@@ -695,4 +706,27 @@ it.each([
   const go = node.props.onPress ?? node.props.onClick;
   await act(async () => { go({ stopPropagation() {} }); go({ stopPropagation() {} }); });
   expect(on(create)).toHaveBeenCalledTimes(1);
+});
+
+describe('a package as the server reviews it', () => {
+  const kept = { id: 'p1', title: 'Night market', description: null, category: 'food', durationH: 2, maxGroup: 4, priceUsd: 60, isActive: true, stops: [], meetupRules: null };
+  it.each([['approved', 'ACTIVE'], ['pending', 'UNDER REVIEW'], ['disabled', 'TAKEN DOWN']])('%s is shown as %s', async (adminReviewStatus, label) => {
+    on('getDashboardPackages').mockResolvedValue(ok({ packages: [{ ...kept, adminReviewStatus }] }));
+    await render(<Packages />); await settle();
+    expect(screen.getByText(label)).toBeTruthy();
+    expect(screen.queryAllByText(/cannot see or book it/)).toHaveLength(adminReviewStatus === 'approved' ? 0 : 1);
+  });
+
+  it('another service is checked again: said before it is saved, and shown afterwards', async () => {
+    on('getDashboardPackages').mockResolvedValue(ok({ packages: [{ ...kept, adminReviewStatus: 'approved' }] }));
+    on('updatePackage').mockResolvedValue(ok({ ok: true, adminReviewStatus: 'pending' }));
+    await render(<Packages />); await settle();
+    await press(screen.getByLabelText('Edit Night market'));
+    expect(screen.queryByText(/checks a changed service again/)).toBeNull();
+    await press(screen.getByText('Nightlife'));
+    expect(screen.getByText(/checks a changed service again/)).toBeTruthy();
+    await press(screen.getByText('Save package'));
+    expect(on('updatePackage')).toHaveBeenCalledWith('p1', expect.objectContaining({ category: 'nightlife' }));
+    expect(screen.getByText('UNDER REVIEW')).toBeTruthy();
+  });
 });

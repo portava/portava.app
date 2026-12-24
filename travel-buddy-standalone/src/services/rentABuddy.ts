@@ -99,6 +99,8 @@ export interface BuddyPackage {
   stops?: string[];
   /** Meetup instructions/rules shown after booking. */
   meetupRules?: string | null;
+  /** Travellers see only an approved one. */
+  adminReviewStatus?: 'pending' | 'approved' | 'disabled';
   createdAt: string;
   updatedAt: string;
 }
@@ -737,7 +739,7 @@ export async function createPackage(pkg: Omit<BuddyPackage, 'id' | 'buddyId' | '
   });
 }
 
-export async function updatePackage(packageId: string, patch: Partial<BuddyPackage>): Promise<ApiResult<{ ok: boolean }>> {
+export async function updatePackage(packageId: string, patch: Partial<BuddyPackage>): Promise<ApiResult<{ ok: boolean; adminReviewStatus?: BuddyPackage['adminReviewStatus'] }>> {
   return apiFetch(`/api/rent-a-buddy/dashboard/packages/${packageId}`, {
     method: 'PATCH',
     body: JSON.stringify(patch),

@@ -29,9 +29,13 @@ const CATEGORIES: { key: BuddyCategory; label: string }[] = [
 /** The most a person wants to pay an hour, in dollars; "Flexible" names none. */
 const BUDGETS: Record<string, number | undefined> = { 'Under $20/hr': 20, '$20–$40/hr': 40, '$40–$70/hr': 70, Flexible: undefined };
 
+/** The choice that covers this price, or none. */
+const budgetFor = (max: string | undefined) =>
+  Number(max) > 0 ? Object.keys(BUDGETS).find((name) => (BUDGETS[name] ?? Infinity) >= Number(max)) ?? '' : '';
+
 export default function RentABuddyWaitlist() {
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ city?: string }>();
+  const params = useLocalSearchParams<{ city?: string; budget?: string; notes?: string }>(); // the Match quiz hands over all three
 
   const [city, setCity] = useState(params.city ?? '');
   const [cityCoords, setCityCoords] = useState<{ lat: number; lng: number } | null>(null);
@@ -41,8 +45,8 @@ export default function RentABuddyWaitlist() {
   const [desiredTime, setDesiredTime] = useState('');
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showTimePicker, setShowTimePicker] = useState(false);
-  const [budget, setBudget] = useState('');
-  const [notes, setNotes] = useState('');
+  const [budget, setBudget] = useState(() => budgetFor(params.budget));
+  const [notes, setNotes] = useState(params.notes ?? '');
   const [submitting, setSubmitting] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [queuePosition, setQueuePosition] = useState<number | null>(null);

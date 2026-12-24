@@ -6128,16 +6128,30 @@ router.post("/rent-a-buddy/dashboard/availability", async (req, res) => {
 
 // ── Dashboard — Packages ──────────────────────────────────────────────────────
 
+/** A package and an extra as the Buddy's own pages read them. */
+const ownPackage = (row: any) => row && ({
+  id: row.id, buddyId: row.buddy_id, title: row.title, description: row.description ?? null, category: row.category,
+  durationH: Number(row.duration_h ?? 0), priceUsd: Number(row.price_usd ?? 0), maxGroup: row.max_group ?? 1, isActive: row.is_active,
+  stops: row.stops ?? [], meetupRules: row.meetup_rules ?? null, adminReviewStatus: row.admin_review_status ?? "pending",
+  createdAt: row.created_at, updatedAt: row.updated_at,
+});
+const ownAddon = (row: any) => row && ({
+  id: row.id, buddyId: row.buddy_id, title: row.title, description: row.description ?? null, priceUsd: Number(row.price_usd ?? 0),
+  isActive: row.is_active, createdAt: row.created_at,
+});
+
 router.get("/rent-a-buddy/dashboard/packages", async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const serviceClient = sc(auth.client);
   if (!await requireRentBuddyEnabled(serviceClient, res)) return;
 
-  const { data: bp } = await serviceClient.from("rent_buddy_profiles").select("id").eq("user_id", auth.user.id).maybeSingle();
+  const { data: bp, error: profileError } = await serviceClient.from("rent_buddy_profiles").select("id").eq("user_id", auth.user.id).maybeSingle();
+  if (profileError) return sendError(res, "db_error", profileError.message);
   if (!bp) return res.json({ packages: [] });
-  const { data } = await serviceClient.from("rent_buddy_packages").select("*").eq("buddy_id", (bp as any).id).order("created_at");
-  return res.json({ packages: data ?? [] });
+  const { data, error } = await serviceClient.from("rent_buddy_packages").select("*").eq("buddy_id", (bp as any).id).order("created_at");
+  if (error) return sendError(res, "db_error", error.message);
+  return res.json({ packages: (data ?? []).map(ownPackage) });
 });
 
 router.post("/rent-a-buddy/dashboard/packages", async (req, res) => {
@@ -6166,7 +6180,7 @@ router.post("/rent-a-buddy/dashboard/packages", async (req, res) => {
   }).select().maybeSingle();
   if (error) return sendError(res, "db_error", error.message);
 
-  return res.status(201).json({ pkg: data });
+  return res.status(201).json({ pkg: ownPackage(data) });
 });
 
 router.patch("/rent-a-buddy/dashboard/packages/:packageId", async (req, res) => {
@@ -6188,10 +6202,19 @@ router.patch("/rent-a-buddy/dashboard/packages/:packageId", async (req, res) => 
   if (body.isActive !== undefined)    patch.is_active   = body.isActive;
   if (body.stops !== undefined)       patch.stops       = Array.isArray(body.stops) ? body.stops.filter((s: unknown) => typeof s === "string" && s).slice(0, 20) : [];
   if (body.meetupRules !== undefined) patch.meetup_rules = typeof body.meetupRules === "string" && body.meetupRules ? body.meetupRules.slice(0, 2000) : null;
+  if (body.category !== undefined) {
+    if (typeof body.category !== "string" || !body.category.trim()) return sendError(res, "invalid_payload", "category must be a service.");
+    const { data: now, error: unread } = await serviceClient.from("rent_buddy_packages").select("category, admin_review_status").eq("id", req.params.packageId).eq("buddy_id", (bp as any).id).maybeSingle();
+    if (unread) return sendError(res, "db_error", unread.message);
+    if (now && (now as any).category !== body.category) {
+      patch.category = body.category;
+      if ((now as any).admin_review_status === "approved") patch.admin_review_status = "pending"; // it was approved as another service
+    }
+  }
 
   const write=await serviceClient.from("rent_buddy_packages").update(patch).eq("id", req.params.packageId).eq("buddy_id", (bp as any).id);
   if(write.error)return res.status(write.error.message==="purchased_edition_immutable"?409:503).json({error:write.error.message==="purchased_edition_immutable"?"edit_in_experience_studio":"package_write_unavailable"});
-  return res.json({ ok: true });
+  return res.json({ ok: true, ...(patch.admin_review_status ? { adminReviewStatus: patch.admin_review_status } : {}) });
 });
 
 router.delete("/rent-a-buddy/dashboard/packages/:packageId", async (req, res) => {
@@ -6215,10 +6238,12 @@ router.get("/rent-a-buddy/dashboard/addons", async (req, res) => {
   const serviceClient = sc(auth.client);
   if (!await requireRentBuddyEnabled(serviceClient, res)) return;
 
-  const { data: bp } = await serviceClient.from("rent_buddy_profiles").select("id").eq("user_id", auth.user.id).maybeSingle();
+  const { data: bp, error: profileError } = await serviceClient.from("rent_buddy_profiles").select("id").eq("user_id", auth.user.id).maybeSingle();
+  if (profileError) return sendError(res, "db_error", profileError.message);
   if (!bp) return res.json({ addons: [] });
-  const { data } = await serviceClient.from("rent_buddy_addons").select("*").eq("buddy_id", (bp as any).id).order("created_at");
-  return res.json({ addons: data ?? [] });
+  const { data, error } = await serviceClient.from("rent_buddy_addons").select("*").eq("buddy_id", (bp as any).id).order("created_at");
+  if (error) return sendError(res, "db_error", error.message);
+  return res.json({ addons: (data ?? []).map(ownAddon) });
 });
 
 router.post("/rent-a-buddy/dashboard/addons", async (req, res) => {
@@ -6238,7 +6263,7 @@ router.post("/rent-a-buddy/dashboard/addons", async (req, res) => {
   }).select().maybeSingle();
   if (error) return sendError(res, "db_error", error.message);
 
-  return res.status(201).json({ addon: data });
+  return res.status(201).json({ addon: ownAddon(data) });
 });
 
 router.patch("/rent-a-buddy/dashboard/addons/:addonId", async (req, res) => {
