@@ -94,7 +94,7 @@ export type AccountRestriction =
  * moderation row. `unavailable` — either read failed; nothing is known.
  */
 export type AccountRestrictionRead =
-  | { state: "ok"; accountStatus: string; restriction: AccountRestriction; /** There is no profile row: a sign-up that is not finished, or an account that is gone (file foot). */ noProfile?: true }
+  | { state: "ok"; accountStatus: string; restriction: AccountRestriction; /** There is no profile row: a sign-up that is not finished, or an account that is gone (file foot). A job that saves something in their name has to look at this: `accountStatus` says "active" for both. */ noProfile?: true }
   | { state: "unavailable"; reason: string };
 
 /**

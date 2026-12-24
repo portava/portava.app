@@ -11,7 +11,8 @@
  *                        one finishes
  *   the start            not in the first minute, only once, and an account that was still active is
  *                        closed first
- *   the end              a server that still remembers the sign-in saves nothing for somebody who is gone
+ *   the end              a server that still remembers the sign-in saves nothing for somebody who is gone,
+ *                        and neither does a job that takes them for an active account
  *
  * Only the sign-in service and the file storage are stand-ins (helpers/accountDeletionInterruption.ts).
  *
@@ -24,13 +25,19 @@ import { createServer, type Server } from 'node:http';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import express from 'express';
 import sharp from 'sharp';
+import { createMemory } from '../../compass/CompassMemoryService.js';
+import { resolveAccountRestriction } from '../../lib/accountStateGate.js';
 import { _setTestClient } from '../../lib/http.js';
 import { globalErrorHandler } from '../../lib/errorEnvelope.js';
 import { _markHotPathCacheableForTest, _resetHotPathCachesForTest } from '../../lib/hotPathCache.js';
+import { GENERATION_POLICY } from '../../lib/media/generation/higgsfield.js';
 import { _resetRateLimit } from '../../lib/rateLimit.js';
 import router from '../../routes/index.js';
+import { createMediaGenerationRouter } from '../../routes/mediaGeneration.js';
 import { executeAccountDeletion, type DeletionOutcome } from '../../services/accountDeletion/AccountDeletionService.js';
 import { _setClosingWaitForTest } from '../../services/accountDeletion/accountClosing.js';
+import { noticeAudienceAllowed } from '../../services/notifications/noticeAudience.js';
+import { NotificationService } from '../../services/notifications/NotificationService.js';
 import { interruptionHarness, nth, type Fault, type Row } from '../helpers/accountDeletionInterruption.js';
 import { enableSyntheticDeletion } from '../helpers/permanentDeletionRollout.js';
 import { openPressedLayoverDb, PRESSED_SKIP_REASON, type PressedDb } from './pressedLayoverDb.js';
@@ -51,7 +58,11 @@ describe('an account that is being deleted for good', { skip: PRESSED_SKIP_REASO
     photo = await sharp({ create: { width: 8, height: 8, channels: 3, background: 'red' } }).png().toBuffer();
     db.client.storage.from = ((bucket: string) => ({ upload: async (path: string) => { stored.push(`${bucket}/${path}`); return { data: { path }, error: null }; } })) as any;
     const app = express(), quiet = { info() {}, debug() {}, warn() {}, error() {} };
-    app.use((req: any, _res, next) => { req.log = quiet; next(); }); app.use(express.json()); app.use('/api', router); app.use(globalErrorHandler);
+    app.use((req: any, _res, next) => { req.log = quiet; next(); }); app.use(express.json());
+    // The routes for AI drafts as they are once a provider is set up. The queue behind them is not, so nothing is ever sent.
+    app.use('/api', createMediaGenerationRouter({ HIGGSFIELD_CREDENTIALS: 'synthetic:synthetic', HIGGSFIELD_OUTPUT_HOSTS: 'media.example.com', HIGGSFIELD_DATA_POLICY_REVIEWED: 'true', HIGGSFIELD_WEBHOOK_BASE_URL: 'https://app.example.com',
+      HIGGSFIELD_WEBHOOK_SECRET: `whsec_${Buffer.alloc(32, 7).toString('base64')}`, REDIS_URL: 'redis://synthetic.invalid' }));
+    app.use('/api', router); app.use(globalErrorHandler);
     _setTestClient(db.client, true);
     server = createServer(app); await new Promise<void>(done => server.listen(0, '127.0.0.1', done)); base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
   });
@@ -111,6 +122,25 @@ describe('an account that is being deleted for good', { skip: PRESSED_SKIP_REASO
     assert.deepEqual([first.ok, (await h.receiptOf(s.generation)).status], [false, 'failed']);
     assert.deepEqual(await saveAll(s.token, s.chat, 'SYNTHETIC late'), [REFUSED, REFUSED, REFUSED, REFUSED]);
     assert.equal((await call(s.friend.token, 'POST', `/threads/${s.chat}/messages`, { body: 'SYNTHETIC reply' })).status, 201);
+    finished(await erase(s)); await gone(s);
+  });
+
+  // Its table names the person and has no foreign key to them, so nothing would ever take a late row away.
+  it('reserves no AI draft for them any more, and takes none back', async () => {
+    const s = await people(), theirs = `media_generation_jobs WHERE owner_user_id='${s.user}'`, late = randomUUID();
+    const draft = async () => (await call(s.token, 'POST', '/media/generation', { requestId: randomUUID(), kind: 'image', prompt: 'SYNTHETIC beach', aspectRatio: '1:1', consentVersion: GENERATION_POLICY })).said;
+    // A new draft is announced over Realtime, which this database has not.
+    const announce = (state: 'ENABLE' | 'DISABLE') => db.exec(`ALTER TABLE media_generation_jobs ${state} TRIGGER media_generation_changed`);
+    await db.setFlag('higgsfield_generation_enabled', true); await announce('DISABLE');
+    try {
+      // Without the queue the answer is a fault. By then the row is saved.
+      await draft(); assert.equal(await count(theirs), 1, 'who only asked still gets one'); await db.exec(`DELETE FROM ${theirs}`);
+      assert.equal((await erase(s, undefined, { mode: 'refused', at: nth('rpc/erase_memory_for_user') })).ok, false);
+      assert.deepEqual([await draft(), await count(theirs)], [REFUSED, 0]);
+      await db.exec(`INSERT INTO media_generation_jobs(id,owner_user_id,client_request_id,request_hash,kind,model,provider_input,consent_version,estimated_cost_usd) VALUES('${late}','${s.user}','${randomUUID()}','${'0'.repeat(64)}','image','synthetic','{}','${GENERATION_POLICY}',0.01)`);
+      assert.deepEqual([(await call(s.token, 'DELETE', `/media/generation/${late}`)).said, await count(`${theirs} AND NOT delete_requested`)], [REFUSED, 1]);
+      await db.exec(`DELETE FROM ${theirs}`);
+    } finally { await announce('ENABLE'); }
     finished(await erase(s)); await gone(s);
   });
 
@@ -207,6 +237,21 @@ describe('an account that is being deleted for good', { skip: PRESSED_SKIP_REASO
       assert.equal((await call(signIn, 'POST', '/compass/me/memories/teach', note)).status, 401);
       assert.equal(await count(`compass_memories WHERE user_id='${s.user}'`), 0, 'no foreign key would have refused it, and nobody would have found it');
     } finally { _resetHotPathCachesForTest(); }
+  });
+
+  it('a job that takes somebody who is gone for an active account leaves nothing that names them', async () => {
+    const s = await people(); finished(await erase(s)); await gone(s);
+    // Every table that holds their id anywhere in a row, with the number of rows.
+    const named = async () => Object.fromEntries((await all(`SELECT * FROM (SELECT c.oid::regclass::text AS name, (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %s t WHERE t::text LIKE %L', c.oid::regclass, '%${s.user}%'), false, true, '')))[1]::text::int AS n
+      FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE c.relkind IN ('r','p') AND n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg\\_%') found WHERE n>0`)).map(({ name, n }) => [name, n]));
+    const before = await named();
+    // A missing profile reads as an active account, because a new sign-up has none yet. So these ask, and hear yes.
+    const account = await resolveAccountRestriction(db.client, s.user); assert.deepEqual([account.state === 'ok' && account.accountStatus, account.state === 'ok' && account.noProfile], ['active', true]);
+    assert.equal(await noticeAudienceAllowed(db.client, { userId: s.user, category: 'social' }, {}), true);
+    const notice = await new NotificationService(db.client).createDetailed({ userId: s.user, eventType: 'synthetic', category: 'social', title: 'SYNTHETIC', body: 'SYNTHETIC' }, 'send');
+    assert.deepEqual([notice.row, notice.refusal], [null, 'insert_failed'], 'the database refuses it');
+    await assert.rejects(createMemory(db.client, s.user, { scope: 'long_term', content: 'SYNTHETIC likes trains', source: 'inferred' }), /Could not commit Compass memory/);
+    assert.deepEqual(await named(), before);
   });
 
   it('opening the chat of their circle creates nothing that would stop the deletion', async () => {

@@ -21,7 +21,7 @@
  * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
  *   node --import tsx/esm --test src/test/accountErasureGate.test.ts
  */
-import { describe, it, beforeEach, afterEach, mock } from "node:test";
+import { describe, it, before, beforeEach, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { _setTestClient, _clearTestClient, getGatedUser, optionalUser, optionalUserFromToken, requireUser, requireUserFromToken, AccountStatusUnavailableError } from "../lib/http.js";
 import { ACCOUNT_DELETION_STARTED, ACCOUNT_DELETION_STARTED_MESSAGE, asksAboutErasure, ERASURE_OPEN_ROUTES, erasureOpenRoute, erasureStarted, mayStillSaveFor, readErasureClaim } from "../lib/accountErasureGate.js";
@@ -29,7 +29,10 @@ import { _markHotPathCacheableForTest, _resetHotPathCachesForTest } from "../lib
 import { SIGN_IN_CHECK_LIMIT_MS } from "../lib/signInCheckLimit.js";
 import { syncCircleChatMembers as chatFromLib } from "../lib/chatSync.js";
 import { syncCircleChatMembers as chatFromService } from "../services/groupChatSync.js";
+import { awaitLoggerTransportReady } from "./helpers/loggerTransportReady.js";
 import { makeFakeClient } from "./telegraphCertificationHarness.js";
+
+before(async () => { await awaitLoggerTransportReady(); }); // one test below mocks setTimeout (testTimerLoggerReady)
 
 const USER = "11111111-1111-4111-8111-111111111111", OTHER = "22222222-2222-4222-8222-222222222222";
 const TOKEN = `x.${Buffer.from(JSON.stringify({ sub: USER, exp: Math.floor(Date.now() / 1000) + 86_400 })).toString("base64url")}.x`;

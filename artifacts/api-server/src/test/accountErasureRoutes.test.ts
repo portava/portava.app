@@ -93,6 +93,14 @@ describe("every route that writes", () => {
     assert.ok(refused > 1000, String(refused));
   });
 
+  // Named once more, because a row that one of these two saves too late would stay for good: it holds the
+  // words and the id of the person, and has no foreign key to them (media_generation_jobs, 4025).
+  it("asking the AI provider for a picture and taking a draft back are among them", async () => {
+    const drafts = ["POST /media/generation", "DELETE /media/generation/:id"];
+    for (const key of drafts) { const got = await send(key); assert.deepEqual([routes.includes(key), got.refused, got.written], [true, true, []], key); }
+    row.status = "pending"; try { for (const key of drafts) assert.equal((await send(key)).refused, false, `${key}: who only asked goes on`); } finally { row.status = "executing"; }
+  });
+
   it("an open one lets it through, unless what was sent is not the thing that is open there", async () => {
     for (const { method, path, only } of ERASURE_OPEN_ROUTES) {
       const key = `${method} ${path.replace("/api", "")}`, got = await send(key);
