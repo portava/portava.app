@@ -10,7 +10,7 @@ import React, { useState, useCallback } from 'react';
 import {
   View, Text, Modal, ScrollView, Pressable, TextInput,
   StyleSheet, ActivityIndicator, AccessibilityInfo, Platform,
-} from 'react-native';
+} from 'react-native'; import { ClockRoom } from './ui/ClockRoom.tsx';
 import { X, Route, Trash2, MapPin, ChevronRight, Plus } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, space, radius, type as t, icon } from '../theme/tokens.ts';
@@ -267,7 +267,7 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
 
   return (
     <>
-      <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+      <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
         <KeyboardSafeScrollView offset={insets.top} style={styles.root}>
           <View style={styles.header}>
             <View style={styles.headerLeft}>

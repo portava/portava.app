@@ -20,11 +20,11 @@ import {
   FlatList,
   Pressable,
   RefreshControl,
-  SafeAreaView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context'; // React Native's own keeps clear of the clock on an iPhone only
 import { router } from 'expo-router';
 import { ArrowLeft, Clock, MapPin, XCircle, Zap } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../src/theme/tokens';

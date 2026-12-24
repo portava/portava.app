@@ -12,7 +12,7 @@ import { RouteBuilderSheet } from '../../src/components/RouteBuilderSheet';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity, Pressable,
   ActivityIndicator, Alert, Modal, TextInput, FlatList,
-} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
+} from 'react-native'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../../src/components/ui/ClockRoom.tsx'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { CachedImage } from '../../src/components/CachedImage';
 import { resolveHeaderImage } from '../../src/lib/visuals/resolveHeaderImage';
 import { fallbackUriFor } from '../../src/lib/visuals/fallbackAssets';
@@ -97,7 +97,7 @@ function CheckinModal({
   const done = result != null;
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet ground="#0A1628" />
       <View style={styles.modal}>
         <View style={styles.modalHeader}>
           <Text style={styles.modalTitle}>Verify Your Visit</Text>
@@ -172,13 +172,13 @@ const REPORT_REASONS = [
 ];
 
 function ReportModal({ visible, gemId, onClose }: { visible: boolean; gemId: string; onClose: () => void }) {
-  const { report, loading, done } = useGemReport();
+  const insets = useSafeAreaInsets(); const { report, loading, done } = useGemReport();
   const [reason, setReason]       = useState('');
   const [notes, setNotes]         = useState('');
 
   if (done) {
     return (
-      <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+      <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet ground="#0A1628" />
         <View style={styles.modal}>
           <Ionicons name="checkmark-circle" size={56} color="#4CAF7D" style={styles.modalIcon} />
           <Text style={styles.modalSuccessTitle}>Report Submitted</Text>
@@ -192,8 +192,8 @@ function ReportModal({ visible, gemId, onClose }: { visible: boolean; gemId: str
   }
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={styles.root} contentContainerStyle={[styles.modal, { flex: 0 }]}>
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet ground="#0A1628" />
+      <FormScrollView sheetTop={insets.top} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={styles.root} contentContainerStyle={[styles.modal, { flex: 0 }]}>
         <View style={styles.modalHeader}>
           <Text style={styles.modalTitle}>Report this Gem</Text>
           <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close report" style={styles.closeBtn} onPress={onClose}>

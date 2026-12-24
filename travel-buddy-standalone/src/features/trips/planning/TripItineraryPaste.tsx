@@ -29,7 +29,7 @@
  * not rendered — the same rule `SmartInput` applies (`no_assistance` → plain).
  */
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'; import { ClockRoom } from '../../../components/ui/ClockRoom.tsx';
 import { AlertTriangle, CalendarClock, CheckCircle2 } from 'lucide-react-native'; import { KeyboardSafeView } from '../../../components/ui/KeyboardSafeView.tsx';
 
 import { color, radius, space, type as t } from '../../../theme/tokens.ts';
@@ -219,7 +219,7 @@ export function TripItineraryPaste({
       </Pressable>
 
       <Modal visible={open} animationType={reduceMotion ? 'none' : 'slide'} onRequestClose={close} statusBarTranslucent testID="itinerary-paste-modal">
-        <View style={s.screen} accessibilityViewIsModal testID="itinerary-paste-sheet">
+        <ClockRoom /><View style={s.screen} accessibilityViewIsModal testID="itinerary-paste-sheet">
           <View style={s.header}>
             <Text style={s.title} accessibilityRole="header">{phase === 'review' ? 'Review before adding' : 'Paste an itinerary'}</Text>
             <Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Close" hitSlop={8} testID="itinerary-paste-close">
@@ -432,7 +432,7 @@ function StopRow({ stop, send, ticked, busy, onTick, onFix }: {
 const s = StyleSheet.create({
   entry: { flexDirection: 'row', alignItems: 'center', gap: space.xs, alignSelf: 'flex-start', marginTop: space.sm, paddingVertical: space.xs },
   entryText: { ...t.small, color: color.deep, fontWeight: '600' },
-  screen: { flex: 1, backgroundColor: color.paper, paddingTop: space.xxl, paddingHorizontal: space.md },
+  screen: { flex: 1, backgroundColor: color.paper, paddingTop: space.md, paddingHorizontal: space.md },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: space.md },
   title: { ...t.heading, color: color.ink, flex: 1 },
   link: { ...t.bodyStrong, color: color.deep },

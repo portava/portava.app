@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, FlatList, StyleSheet, Pressable, Alert,
   TextInput, Modal, RefreshControl, ScrollView, AppState,
-} from 'react-native';
+} from 'react-native'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
 import { ArrowLeft, Star, X, Check, Edit2, AlertCircle } from 'lucide-react-native';
@@ -43,7 +43,7 @@ function DeclineSheet({
   const [custom, setCustom] = useState('');
   const insets = useSafeAreaInsets();
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
       <View style={[modal.wrap, { paddingBottom: insets.bottom + space.lg }]}>
         <View style={modal.header}>
           <Text style={modal.title}>Decline booking</Text>
@@ -148,7 +148,7 @@ function SuggestSheet({
   }
 
   return (
-    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
       <View style={[modal.wrap, { paddingBottom: insets.bottom + space.lg }]}>
         <View style={modal.header}>
           <Text style={modal.title}>Suggest changes</Text>

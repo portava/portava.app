@@ -22,7 +22,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, Modal, Pressable, StyleSheet,
   ActivityIndicator, Alert, Image, ScrollView, PanResponder,
-} from 'react-native';
+} from 'react-native'; import { ClockRoom } from './ui/ClockRoom.tsx';
 import { MentionInput, type MentionInputHandle } from './MentionInput.tsx';
 import { MentionSuggestionList } from './MentionSuggestionList.tsx';
 import { WritingAssistControl } from '../platform/input-assistance/compass/WritingAssistControl.tsx';
@@ -556,8 +556,8 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
       animationType="slide"
       presentationStyle="pageSheet"
       onRequestClose={handleClose}
-    >
-      <View style={[s.root, { paddingTop: insets.top }]}>
+    ><ClockRoom sheet />
+      <View style={s.root}>
         {/* Header */}
         <View style={s.header}>
           <Pressable accessibilityRole="button" accessibilityLabel="Close postcard composer" style={s.headerBtn} onPress={handleClose} hitSlop={8}>

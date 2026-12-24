@@ -9,7 +9,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   View, Text, Modal, ScrollView, Pressable, Switch,
   TextInput, StyleSheet, ActivityIndicator, Platform,
-} from 'react-native';
+} from 'react-native'; import { ClockRoom } from '../ui/ClockRoom.tsx';
 import { useRouter } from 'expo-router';
 import {
   X, Plane, Clock, MapPin, AlertCircle, CalendarDays, Moon, BadgeCheck,
@@ -256,7 +256,7 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
     : 'Pick an airport from the list so times use its local timezone';
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
       <KeyboardSafeScrollView offset={insets.top} style={styles.container}>
         <View style={styles.header}>
           <Pressable onPress={onClose} style={styles.closeBtn} accessibilityLabel="Close" hitSlop={8}>

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
   View, Text, ScrollView, StyleSheet, Pressable, Alert, Modal, TextInput, ActivityIndicator, Linking, AppState,
-} from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
+} from 'react-native'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
 import {
@@ -89,7 +89,7 @@ function ReasonSheet({
   const insets = useSafeAreaInsets();
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
       <View style={[modal.wrap, { paddingBottom: insets.bottom + space.lg }]}>
         <View style={modal.header}>
           <Text style={modal.title}>{title}</Text>
@@ -97,7 +97,7 @@ function ReasonSheet({
             <X size={20} color={color.mute} />
           </Pressable>
         </View>
-        <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets showsVerticalScrollIndicator={false}>
+        <FormScrollView sheetTop={insets.top} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets showsVerticalScrollIndicator={false}>
           <Text style={modal.about}>{about}</Text>
           <Text style={modal.sub}>{sub}</Text>
           {reasons.map((r) => (

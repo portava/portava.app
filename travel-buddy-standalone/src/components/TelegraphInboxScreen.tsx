@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   View, Text, FlatList, Image, Pressable, StyleSheet,
   ScrollView, TextInput, ActivityIndicator, Alert, Modal,
-} from 'react-native';
+} from 'react-native'; import { ClockRoom } from './ui/ClockRoom.tsx';
 import { Avatar } from './ui/Avatar.tsx';
 import { router, useFocusEffect } from 'expo-router';
 import { Zap, Users, Globe, BellOff, Search, MessageCirclePlus, Compass, Bot, ShieldOff, Flag, UserCheck, UserMinus } from 'lucide-react-native';
@@ -515,7 +515,7 @@ export function TelegraphInboxScreen({ topInset = 0 }: Props) {
             animationType="slide"
             onRequestClose={() => setMessageSearchOpen(false)}
           >
-            <View style={s.messageSearchModal}>
+            <ClockRoom ground={palette.surface} /><View style={s.messageSearchModal}>
               <TelegraphSearchScreen
                 initialQuery={search.trim()}
                 onClose={() => setMessageSearchOpen(false)}

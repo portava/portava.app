@@ -12,7 +12,7 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 import {
   View, Text, Modal, Pressable, TextInput, ScrollView, StyleSheet,
   ActivityIndicator,
-} from 'react-native'; import { FormScrollView } from '../ui/FormScrollView.tsx';
+} from 'react-native'; import { ClockRoom } from '../ui/ClockRoom.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X, MapPin, Star, ChevronDown, ChevronUp } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
@@ -183,7 +183,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
       animationType="slide"
       presentationStyle="pageSheet"
       onRequestClose={handleClose}
-    >
+    ><ClockRoom sheet />
       <KeyboardSafeScrollView offset={insets.top}>
         <View style={styles.container} accessibilityViewIsModal onAccessibilityEscape={handleClose}>
           {/* Header */}

@@ -1,5 +1,5 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'; import { ClockRoom } from '../ui/ClockRoom.tsx';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSession } from '../../context/SessionContext.tsx';
 import { capturePostDestinationOwner, listPostDestinationMemories } from '../../services/postDestinations.ts';
@@ -80,7 +80,7 @@ function SourcePicker({row,owner,onClose,onChanged}:{row:PeopleMemory;owner:Mess
     // re-reads the actual association before any new command can be attempted.
     setError(errorCopy(result.message, 'The album could not be linked. Refresh before trying again.'));setSaving(false);
   };
-  return <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+  return <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
     <ScrollView contentContainerStyle={s.wrap}>
       <Text style={s.heading}>Link an album</Text><Text>This changes your private People view. It does not add people or change either memory’s audience.</Text>
       {albums.map(album=><Pressable key={album.id} accessibilityRole="button" disabled={loading||saving||busy.current} onPress={()=>void save(album.id)} style={s.section}><Text>{album.title||'Untitled album'}</Text></Pressable>)}

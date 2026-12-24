@@ -5,7 +5,7 @@ import React, { useState, useCallback } from 'react';
 import {
   View, Text, StyleSheet, Pressable, Image, ScrollView,
   ActivityIndicator, Modal, TextInput, Alert,
-} from 'react-native'; import { FormScrollView } from './ui/FormScrollView.tsx';
+} from 'react-native'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from './ui/ClockRoom.tsx'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { CachedImage } from './CachedImage.tsx';
 import * as ImagePicker from 'expo-image-picker';
 import { KeyboardSafeView } from './ui/KeyboardSafeView.tsx';
@@ -148,7 +148,7 @@ function PickPlaceRow({ onPress, testID, disabled }: { onPress: () => void; test
 }
 
 function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalProps) {
-  const [title, setTitle] = useState('');
+  const insets = useSafeAreaInsets(); const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [city, setCity] = useState('');
   const [country, setCountry] = useState('');
@@ -271,8 +271,8 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
   }
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <KeyboardSafeView>
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
+      <KeyboardSafeView offset={insets.top}>
         <View style={cm.header}>
           <Text style={cm.title}>Edit Memory</Text>
           <Pressable accessibilityRole="button" accessibilityLabel="Close memory editor" onPress={onClose} hitSlop={8} disabled={isBusy}>
@@ -559,7 +559,7 @@ interface CreateModalProps {
 }
 
 export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalProps) {
-  const [title, setTitle] = useState('');
+  const insets = useSafeAreaInsets(); const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [city, setCity] = useState('');
   const [country, setCountry] = useState('');
@@ -663,8 +663,8 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
   const isBusy = saving || uploading;
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={handleClose}>
-      <KeyboardSafeView>
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={handleClose}><ClockRoom sheet />
+      <KeyboardSafeView offset={insets.top}>
         <View style={cm.header}>
           <Text style={cm.title}>New Memory</Text>
           <Pressable accessibilityRole="button" accessibilityLabel="Close new memory" onPress={handleClose} hitSlop={8}><X size={22} color={color.ink} /></Pressable>
@@ -992,7 +992,7 @@ function MemoryList({ memories, loading, onReload, collapsed, trips, unreadable 
               />
             )}
             {viewVideoMemory?.photoUrl && (
-              <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setViewVideoMemory(null)}>
+              <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setViewVideoMemory(null)}><ClockRoom sheet ground="#000" />
                 <View style={vv.container}>
                   <View style={vv.header}>
                     <Text style={vv.title} numberOfLines={1}>{viewVideoMemory.title ?? 'Memory'}</Text>
@@ -1152,7 +1152,7 @@ function MemoryList({ memories, loading, onReload, collapsed, trips, unreadable 
         />
       )}
       {viewVideoMemory?.photoUrl && (
-        <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setViewVideoMemory(null)}>
+        <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setViewVideoMemory(null)}><ClockRoom sheet ground="#000" />
           <View style={vv.container}>
             <View style={vv.header}>
               <Text style={vv.title} numberOfLines={1}>{viewVideoMemory.title ?? 'Memory'}</Text>

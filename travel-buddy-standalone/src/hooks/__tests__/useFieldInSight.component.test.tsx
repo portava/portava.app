@@ -1,7 +1,7 @@
 /**
  * The text field in use must not stay behind the keyboard: on an iPhone a field for several lines, on Android every field
  * of a list that nothing makes smaller. Node lays nothing out, so the places of the boxes are given here, as measured on
- * the phones.
+ * the phones. They are given for `measure` only: `measureInWindow` leaves out the bar with the clock on Android.
  */
 import React from 'react';
 import { DeviceEventEmitter, Keyboard, Platform, StyleSheet, TextInput, type ScrollView } from 'react-native';
@@ -20,8 +20,8 @@ async function draw(form: (ref: React.Ref<ScrollView>) => React.ReactElement, at
   await render(form(list));
   const box = list.current as any;
   box.scrollTo = ({ y }: { y: number }) => { moved.push(y); };
-  box.getNativeScrollRef = () => ({ measureInWindow: (done: any) => { const [top, height] = places.list ?? [0, KEYBOARD]; done(0, top, 402, height); } });
-  box.getInnerViewRef = () => ({ measureInWindow: (done: any) => done(0, (places.list?.[0] ?? 0) - (places.scrolled ?? 0), 402, 900) });
+  box.getNativeScrollRef = () => ({ measure: (done: any) => { const [top, height] = places.list ?? [0, KEYBOARD]; done(0, 0, 402, height, 0, top); } });
+  box.getInnerViewRef = () => ({ measure: (done: any) => done(0, 0, 402, 900, 0, (places.list?.[0] ?? 0) - (places.scrolled ?? 0)) });
   jest.spyOn(TextInput.State, 'currentlyFocusedInput').mockReturnValue({
     measureLayout: (_in: unknown, done: any, not: any) => (places.elsewhere ? not() : done(16, places.field[0], 370, places.field[1])),
   } as any);
@@ -44,6 +44,11 @@ describe('an iPhone', () => {
   ])('%s', async (_what, at, to) => {
     await (await draw(wrapped, at)).up();
     expect(moved).toEqual(to);
+  });
+
+  it('in a page sheet without a wrapper, places count from the top of the sheet', async () => {
+    await (await draw(ref => <FormScrollView ref={ref} testID="list" sheetTop={62} automaticallyAdjustKeyboardInsets><TextInput multiline /></FormScrollView>, { field: [622, 44], list: [53, 759] })).up();
+    expect(moved).toEqual([53 + 622 + 44 + 12 - (KEYBOARD - 62)]);
   });
 
   it('a field that grows while somebody writes at its end is followed, and not one that somebody changes further up', async () => {

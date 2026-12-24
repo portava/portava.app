@@ -10,7 +10,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, Pressable, Modal, FlatList, ActivityIndicator, Alert, StyleSheet,
-} from 'react-native';
+} from 'react-native'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
 import { router } from 'expo-router';
 import { useSession } from '../../../src/context/SessionContext';
 import { usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey.ts';
@@ -392,7 +392,7 @@ function ViewerConnected({userId}: {userId:string | null}) {
         animationType="slide"
         presentationStyle="pageSheet"
         onRequestClose={() => setLangPickerVisible(false)}
-      >
+      ><ClockRoom sheet />
         <View style={styles.modalRoot}>
           <View style={styles.modalHeader}>
             <Text style={styles.modalTitle}>Translation language</Text>

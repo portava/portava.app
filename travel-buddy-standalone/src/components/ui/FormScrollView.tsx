@@ -8,11 +8,14 @@ import { useFieldInSight } from '../../hooks/useFieldInSight.ts';
  * Inside KeyboardSafeScrollView, or a sheet with `avoidKeyboard`, use it as it is: the wrapper makes the room. Without
  * one give it `automaticallyAdjustKeyboardInsets`, which React Native knows on an iPhone only; Android gets the same here.
  * KeyboardSafeView has this list built in.
+ *
+ * `sheetTop`: in a `Modal` with `presentationStyle="pageSheet"` and without a wrapper, `insets.top`: there an iPhone
+ * begins the sheet, and all places in it count from there.
  */
-export function FormScrollView({ ref, style, onContentSizeChange, ...props }: ScrollViewProps & { ref?: React.Ref<ScrollView> }) {
+export function FormScrollView({ ref, style, onContentSizeChange, sheetTop = 0, ...props }: ScrollViewProps & { ref?: React.Ref<ScrollView>; sheetTop?: number }) {
   const list = useRef<ScrollView>(null);
   useImperativeHandle(ref, () => list.current!);
-  const { room, onHeight } = useFieldInSight(list, !!props.automaticallyAdjustKeyboardInsets);
+  const { room, onHeight } = useFieldInSight(list, !!props.automaticallyAdjustKeyboardInsets, sheetTop);
   return (
     <ScrollView
       keyboardShouldPersistTaps="handled"

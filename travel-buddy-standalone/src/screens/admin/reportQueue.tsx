@@ -1,6 +1,6 @@
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, Text } from 'react-native';
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { ClockRoom } from '../../components/ui/ClockRoom.tsx';
 import { useSession } from '../../context/SessionContext.tsx';
 import { useRequireAdmin } from '../../hooks/useRequireAdmin.ts';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
@@ -18,9 +18,9 @@ export function ReportQueueGate({ queue: Queue }: { queue: React.ComponentType<R
   if (adminLoading || loading || !roleLoaded) return <ActivityIndicator />;
   if (!isAuthed || role !== 'admin') return null;
   if (!operator?.isCurrent() || operator.ownerId !== userId) {
-    return <Pressable accessibilityRole="button" onPress={() => router.replace('/admin/console')}>
+    return <><ClockRoom /><Pressable accessibilityRole="button" style={{ padding: 16 }} onPress={() => router.replace('/admin/console')}>
       <Text>Return to the admin console</Text>
-    </Pressable>;
+    </Pressable></>;
   }
   return <Queue key={scope} operator={operator} />;
 }

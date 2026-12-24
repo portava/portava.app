@@ -148,3 +148,39 @@ test('a plain list around a field for several lines, or one that only an iPhone 
 test('every form of the app uses FormScrollView or KeyboardSafeView', () => {
   assert.deepEqual(plainFormLists(appSources()).filter(l => !OTHER.test(l)), [], 'Use FormScrollView in place of ScrollView.');
 });
+
+/**
+ * An iPhone shows a page sheet below the clock, and everything in it counts from the top of the sheet, but the keyboard
+ * from the top of the screen. A wrapper that is not told so ends that much behind the keyboard.
+ */
+export function sheetsWithoutTheirTop(sources: Map<string, string>): string[] {
+  const { load } = readApp(sources), found: string[] = [];
+  for (const file of sources.keys()) {
+    if (!file.endsWith('.tsx')) continue;
+    const source = load(file);
+    (function visit(n: ts.Node, sheet: boolean) {
+      if (isTag(n)) {
+        const name = lastName(n);
+        if (name === 'Modal') sheet = /pageSheet|formSheet/.test(attribute(n, 'presentationStyle')?.getText() ?? '');
+        const wrapper = /^KeyboardSafe(Scroll)?View$|^KeyboardAvoidingView$/.test(name);
+        if (sheet && (wrapper || name === 'FormScrollView')) {
+          const told = wrapper ? /insets\.top/.test(`${attribute(n, 'offset')?.getText()}`) : /insets\.top/.test(`${attribute(n, 'sheetTop')?.getText()}`);
+          if (!told) found.push(`${place(source, n)} <${name}>`);
+          if (wrapper) sheet = false; // a list inside ends where the wrapper ends
+        }
+      }
+      ts.forEachChild(n, child => visit(child, sheet));
+    })(source.tree, false);
+  }
+  return found;
+}
+
+test('a form in a page sheet that does not know where the sheet begins is found', () => {
+  const of = (body: string, props = 'presentationStyle="pageSheet"') => sheetsWithoutTheirTop(new Map([['app/page.tsx', `export default () => <Modal ${props}><View>${body}</View></Modal>;`]])).length;
+  assert.deepEqual([of('<KeyboardSafeView />'), of('<FormScrollView automaticallyAdjustKeyboardInsets />'), of('<KeyboardSafeScrollView offset={0} />')], [1, 1, 1]);
+  assert.deepEqual([of('<KeyboardSafeView offset={insets.top} />'), of('<FormScrollView sheetTop={insets.top} />'), of('<KeyboardSafeScrollView offset={insets.top + 8}><FormScrollView /></KeyboardSafeScrollView>'), of('<KeyboardSafeView />', 'transparent')], [0, 0, 0, 0]);
+});
+
+test('every form in a page sheet of the app knows where the sheet begins', () => {
+  assert.deepEqual(sheetsWithoutTheirTop(appSources()), [], 'Give KeyboardSafeView offset={insets.top}, or FormScrollView sheetTop={insets.top}.');
+});

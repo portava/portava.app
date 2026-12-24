@@ -8,7 +8,7 @@ import {
   TextInput,
   Modal,
   ActivityIndicator,
-} from 'react-native';
+} from 'react-native'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../ui/ClockRoom.tsx';
 import { showAlert } from '../../lib/showAlert.ts';
 import { endSafeReturnCheck } from '../safeReturn/useSafeReturnSetup.ts';
 import { KeyboardSafeView } from '../ui/KeyboardSafeView.tsx';
@@ -43,7 +43,7 @@ export function MeetingPointCard({
   onUpdate,
   showUpdateAction = false,
 }: Props) {
-  const [editOpen, setEditOpen] = useState(false);
+  const insets = useSafeAreaInsets(); const [editOpen, setEditOpen] = useState(false);
   const [placePickerOpen, setPlacePickerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [editState, setEditState] = useState<EditState>({
@@ -171,8 +171,8 @@ export function MeetingPointCard({
         animationType="slide"
         presentationStyle="pageSheet"
         onRequestClose={() => setEditOpen(false)}
-      >
-        <KeyboardSafeView>
+      ><ClockRoom sheet />
+        <KeyboardSafeView offset={insets.top}>
           <View style={m.header}>
             <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => setEditOpen(false)} hitSlop={8}>
               <X size={22} color={color.ink} />

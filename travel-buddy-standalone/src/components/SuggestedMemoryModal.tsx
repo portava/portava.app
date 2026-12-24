@@ -10,7 +10,7 @@ import React, { useState } from 'react';
 import {
   View, Text, Modal, Pressable, StyleSheet,
   TextInput, ActivityIndicator,
-} from 'react-native';
+} from 'react-native'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from './ui/ClockRoom.tsx';
 import { KeyboardSafeView } from './ui/KeyboardSafeView.tsx';
 import { X, MapPin, Globe, Users, Eye, Lock, Shield } from 'lucide-react-native';
 import type { PassportMemory, MemoryVisibility } from '../services/passportStamps.ts';
@@ -51,7 +51,7 @@ interface Props {
 }
 
 export function SuggestedMemoryModal({ suggestion, visible, onClose, onAccepted, onDismissed }: Props) {
-  const [editing, setEditing] = useState(false);
+  const insets = useSafeAreaInsets(); const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState('');
   const [visibility, setVisibility] = useState<MemoryVisibility>('private');
   const [saving, setSaving] = useState(false);
@@ -96,8 +96,8 @@ export function SuggestedMemoryModal({ suggestion, visible, onClose, onAccepted,
   };
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <KeyboardSafeView>
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
+      <KeyboardSafeView offset={insets.top}>
         <View style={s.header}>
           <View style={s.headerLeft}>
             <Shield size={18} color={color.signal} />
