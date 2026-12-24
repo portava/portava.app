@@ -92,7 +92,7 @@ Written by `node --import tsx/esm src/scripts/checkDeletionCoverage.ts --proposa
 
 **Why:** The team has to be able to show what it did, and to protect others. It does not need the name for that.
 
-25 tables: 1 goes already, 3 would go, 21 would stay without the person. **Not approved.**
+25 tables: 1 goes already, 3 would go, 21 would stay without the person. **Approved on 2026-12-24.**
 
 [Every table of this group](proposals/reports.md). Digest `8a4d17153fd3`.
 

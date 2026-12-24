@@ -46,15 +46,14 @@ const namesOf = (proposals: readonly TableProposal[]) => proposals.map(({ table 
 after(() => { assert.equal(readFileSync(REAL, 'utf8'), asFound, 'no test wrote to the real approvals'); });
 
 describe('what counts as approved', () => {
-  it('the owner said yes to 14 groups on 24 December 2026, and has to say it again for one whose step was corrected since', () => {
+  it('the owner said yes to 14 groups on 24 December 2026, and has not answered about the last one', () => {
     // Whoever writes down another yes, or takes one back, changes this line with it.
-    const waits = ['reports', 'returning'], open = TABLE_PROPOSALS.filter(({ group }) => waits.includes(group));
     assert.deepEqual([...new Set(APPROVALS.map(({ on }) => on))], ['2026-12-24']);
-    assert.deepEqual(APPROVALS.map(({ group }) => group), PROPOSAL_GROUPS.map(({ id }) => id).filter(id => !waits.includes(id)));
+    assert.deepEqual(APPROVALS.map(({ group }) => group).sort(), PROPOSAL_GROUPS.map(({ id }) => id).filter(id => id !== 'returning').sort());
     assert.deepEqual(readApprovals(asFound), APPROVALS, 'and the script reads the same from the file');
     const { approved, problems } = approvedProposals(TABLE_PROPOSALS);
     assert.deepEqual(problems, [], 'the list is still the one that the owner saw');
-    assert.deepEqual(TABLE_PROPOSALS.filter(each => !approved.includes(each)), open);
+    assert.deepEqual(TABLE_PROPOSALS.filter(each => !approved.includes(each)).map(({ table }) => table), ['rent_buddy_user_limits']);
   });
 
   it('counts the tables of an approved group and of no other', () => {

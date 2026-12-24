@@ -2,7 +2,7 @@
 
 24 December 2026. Branch `claude/deletion-table-rulings-20261224`, made from `638d9a8`, with the release branch as of `d674192`. Made-up people and throwaway databases only. No provider was contacted, nothing was deployed, and account deletion stays switched off (`ACCOUNT_DELETION_ENABLED` is not set).
 
-For 312 tables nobody had decided what a deletion does (`UNCLASSIFIED_BACKLOG` and `DENOMINATOR_CORRECTION_BACKLOG` in `src/lib/deletionDispositions.ts`). Now each of them has a proposal with its evidence. **On 24 December 2026 the owner said yes to 14 of the 15 groups.** One of them, `reports`, waits for another yes: its step for the copy of a reported conversation was corrected afterwards, so that the photos in it stay as evidence. The last one, somebody who was banned and comes back, is still open. Nothing is carried out yet: the steps below have to be done first, and account deletion is switched off. Paths that begin with `src/` are below `artifacts/api-server/`.
+For 312 tables nobody had decided what a deletion does (`UNCLASSIFIED_BACKLOG` and `DENOMINATOR_CORRECTION_BACKLOG` in `src/lib/deletionDispositions.ts`). Now each of them has a proposal with its evidence. **On 24 December 2026 the owner said yes to 14 of the 15 groups.** One of them, `reports`, was corrected that day, so that the photos in the copy of a reported conversation stay as evidence, and the owner said yes to it again. The last one, somebody who was banned and comes back, is still open. Nothing is carried out yet: the steps below have to be done first, and account deletion is switched off. Paths that begin with `src/` are below `artifacts/api-server/`.
 
 | File | What it is |
 | --- | --- |
