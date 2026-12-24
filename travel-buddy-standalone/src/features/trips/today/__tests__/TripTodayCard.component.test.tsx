@@ -10,7 +10,7 @@
  *
  * Run with: pnpm test:component
  */
-import React from 'react';
+import React from 'react'; import { shownText } from '../../../../i18n/testing/shownText.ts';
 import { render, waitFor, fireEvent } from '@testing-library/react-native';
 
 import { TripTodayCard } from '../TripTodayCard.tsx';
@@ -108,7 +108,7 @@ describe('TripTodayCard', () => {
     expect(getByTestId('trip-today-phase-name').props.children).toBe('REST');
     expect(queryByTestId('trip-today-phase-opportunities')).toBeNull();
     const withheld = getByTestId('trip-today-phase-withheld-opportunities');
-    expect(withheld.props.children.join('')).toMatch(/low-value interruptions/);
+    expect(shownText(withheld)).toMatch(/low-value interruptions/);
   });
 
   it('§3.2: a phase the server did not send renders no phase block at all', async () => {

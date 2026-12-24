@@ -8,7 +8,7 @@
  *
  * @jest-environment ./src/jest.timeZoneEnv.js
  */
-import React from 'react';
+import React from 'react'; import { shownText } from '../../i18n/testing/shownText.ts';
 import { act, cleanup, render, screen } from '@testing-library/react-native';
 import { AppState } from 'react-native';
 import TelegraphThread from '../../../app/messages/[id].tsx';
@@ -77,7 +77,7 @@ const stored = (over: Record<string, unknown>) => ({ ok: true, data: {
 const UNREAD = { ok: false, data: null, message: 'offline' };
 /** The card's one line for the time; the Going button is the mark alone. */
 const TIME_LINE = /^(✅|🗓) ./u;
-const when = () => screen.getByText(TIME_LINE).props.children.join('');
+const when = () => shownText(screen.getByText(TIME_LINE));
 
 async function thread(subtype: 'meetup' | 'meetup_confirmed' | 'meetup_cancelled', body: Record<string, unknown>, served: Record<string, unknown> = {}) {
   mockMessages.push({ id: 'msg', senderId: 'other', threadId: 'thread', createdAt: '2026-01-05T15:00:00Z', msgType: 'system', subtype,

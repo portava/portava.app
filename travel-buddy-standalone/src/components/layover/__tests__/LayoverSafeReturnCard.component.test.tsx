@@ -15,7 +15,7 @@
  * which carries `ok:false` AND `returnContract` AND `posture`. A UI that
  * rendered a generic error on that path fails the partial-abort test.
  */
-import React from 'react';
+import React from 'react'; import { shownText } from '../../../i18n/testing/shownText.ts';
 import { Alert } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
@@ -378,7 +378,7 @@ test('a successful abort renders the hard return time, the time left and what wa
   fireEvent.press(screen.getByTestId('return-to-airport-btn'));
 
   await waitFor(() => expect(screen.getByTestId('return-contract')).toBeTruthy());
-  expect(screen.getByTestId('contract-hard-time').props.children.join('')).toMatch(/42m left/);
+  expect(shownText(screen.getByTestId('contract-hard-time'))).toMatch(/42m left/);
   expect(screen.getByTestId('contract-cancelled-count')).toBeTruthy();
   // No routing provider exists — the absence is stated, not silently omitted.
   expect(screen.getByTestId('contract-route-unavailable')).toBeTruthy();
@@ -459,7 +459,7 @@ test('past staleAfter the deadline is relabelled and captioned with its age', as
 test('the certification line names when the answer was computed and by which rules', async () => {
   await render(<CardUnderTest overview={overviewFixture()} nowMs={CERTIFIED_MS} canAbort />);
   const line = screen.getByTestId('safe-return-certification');
-  const text = (line.props.children as unknown[]).join('');
+  const text = shownText(line);
   expect(text).toContain('engine 2026.09.02-3');
   expect(text).toContain('feasibility 2026.09.05-1');
   expect(text).toContain('confidence low');

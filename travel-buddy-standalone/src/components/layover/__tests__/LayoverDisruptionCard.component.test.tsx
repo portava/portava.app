@@ -22,7 +22,7 @@
  * tap (case 7), or that forgot the server's recorded answer on a reload
  * (case 9).
  */
-import React from 'react';
+import React from 'react'; import { shownText } from '../../../i18n/testing/shownText.ts';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -131,7 +131,7 @@ describe('L148 — the traveller reports, the server decides the state', () => {
     expect(calls[0].init.headers.Authorization).toBe('Bearer test-token');
     expect(sentBody()).toEqual({ kind: 'delay', newDepartureLocal: '2026-09-08 23:30' });
     // The server's previous state and where it came from.
-    expect(String(screen.getByTestId('layover-disruption-previous').props.children.join(''))).toMatch(/On schedule — nothing had been reported/);
+    expect(shownText(screen.getByTestId('layover-disruption-previous'))).toMatch(/On schedule — nothing had been reported/);
     // The source is said: there is no flight feed.
     expect(screen.getByText(/Source: your report\. Portava has no flight feed\./)).toBeTruthy();
     expect(screen.getByText(/Total delay counted from your original departure: 30m/)).toBeTruthy();
@@ -153,7 +153,7 @@ describe('L148 — the traveller reports, the server decides the state', () => {
     // The WORDS a traveller reads are the server's state too, not only the testID.
     expect(screen.getByTestId('layover-disruption-state-SEVERE_DELAY').props.children).toBe('Severely delayed');
     // The previous state is the ledger's, and the card says nothing about "nothing reported".
-    expect(String(screen.getByTestId('layover-disruption-previous').props.children.join(''))).toBe('Before this report: Delayed');
+    expect(shownText(screen.getByTestId('layover-disruption-previous'))).toBe('Before this report: Delayed');
   });
 
   it('3. a state this build has no label for is shown as its own code, not mapped onto a neighbour', async () => {
@@ -286,7 +286,7 @@ describe('L231 — a cancellation moves to CANCELLED, states the recovery postur
     await fireEvent.press(screen.getByTestId('layover-disruption-report-rebooking_offered'));
     await waitFor(() => expect(screen.getByTestId('layover-disruption-state-REBOOKING')).toBeTruthy());
     expect(sentBody(1)).toEqual({ kind: 'rebooking_offered' });
-    expect(String(screen.getByTestId('layover-disruption-previous').props.children.join(''))).toBe('Before this report: Cancelled');
+    expect(shownText(screen.getByTestId('layover-disruption-previous'))).toBe('Before this report: Cancelled');
 
     await fireEvent.press(screen.getByTestId('layover-disruption-report-rebooking_confirmed'));
     await waitFor(() => expect(screen.getByTestId('layover-disruption-state-RECOVERY')).toBeTruthy());

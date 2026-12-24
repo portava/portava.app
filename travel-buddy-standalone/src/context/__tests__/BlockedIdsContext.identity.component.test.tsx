@@ -15,7 +15,7 @@
  *
  * Run with: pnpm test:component
  */
-import React from 'react';
+import React from 'react'; import { shownText } from '../../i18n/testing/shownText.ts';
 import { Text } from 'react-native';
 import { render, waitFor, screen, cleanup, act } from '@testing-library/react-native';
 import { BlockedIdsProvider, useBlockedIds } from '../BlockedIdsContext.tsx';
@@ -53,7 +53,7 @@ function Probe() {
   );
 }
 
-const probe = () => screen.getByTestId('probe').props.children.join('');
+const probe = () => shownText(screen.getByTestId('probe'));
 
 function listFor(user: string, blocked: string[], blockers: string[]) {
   mockGetBlockList.mockImplementation(async () => ({ ok: true, data: blocked.map((id) => ({ id })) }));

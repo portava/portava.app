@@ -6,7 +6,7 @@
  *
  * Run with: pnpm test:component
  */
-import React from 'react';
+import React from 'react'; import { shownText } from '../../../../i18n/testing/shownText.ts';
 import { render, fireEvent, waitFor } from '@testing-library/react-native';
 
 import { TripFreeTimeCard } from '../TripFreeTimeCard.tsx';
@@ -78,7 +78,7 @@ describe('TRIP-F21 TripFreeTimeCard', () => {
   it('under a non-NORMAL switch the options are withheld, in the server\'s words', async () => {
     serve(base({ 'GET /opportunities': OPPS('SAFETY_EVENT') }));
     const { findByTestId, queryByTestId } = await render(<TripFreeTimeCard tripId={TRIP} />);
-    expect((await findByTestId('trip-opps-suppressed')).props.children.join('')).toMatch(/held back while the trip is in safety event — portfolio compiled/);
+    expect(shownText(await findByTestId('trip-opps-suppressed'))).toMatch(/held back while the trip is in safety event — portfolio compiled/);
     expect(queryByTestId(`trip-window-option-${EXP.id}`)).toBeNull();
   });
 
@@ -130,8 +130,8 @@ describe('TRIP-F21 TripReplanCard', () => {
   it('pulse names the source it could not read', async () => {
     serve((m, p) => (m === 'GET' && p.endsWith('/pulse') ? PULSE : undefined));
     const { findByTestId, getByTestId } = await render(<TripReplanCard tripId={TRIP} />);
-    expect((await findByTestId('trip-pulse-counts')).props.children.join('')).toMatch(/^2 signals that matter to this trip; 1 filtered out\./);
-    expect(getByTestId('trip-pulse-unread').props.children.join('')).toMatch(/transit/);
+    expect(shownText(await findByTestId('trip-pulse-counts'))).toMatch(/^2 signals that matter to this trip; 1 filtered out\./);
+    expect(shownText(getByTestId('trip-pulse-unread'))).toMatch(/transit/);
   });
 
   it.each([['Pacific/Kiritimati', '05:30'], ['Pacific/Pago_Pago', '04:30']])('a replan for a trip in %s shows the slot there', async (timezone, shown) => {

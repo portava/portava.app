@@ -9,7 +9,7 @@
  *
  * RNTL v14: always await render().
  */
-import React from 'react';
+import React from 'react'; import { shownText } from '../../i18n/testing/shownText.ts';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 
 import { TripDecisionsCard } from '../../features/trips/planning/TripDecisionsCard.tsx';
@@ -252,7 +252,7 @@ describe('TripDecisionsCard — the trip\'s goals', () => {
       <TripDecisionsCard tripId={TRIP_ID} load={loader(ok(board({ goals: [goal(), { id: 'bad' } as never] })))} />,
     );
     expect(await findByTestId('trip-goal-g1')).toBeTruthy();
-    expect((await findByTestId('trip-goals-partly-unreadable')).props.children.join('')).toBe("1 goal couldn't be read.");
+    expect(shownText(await findByTestId('trip-goals-partly-unreadable'))).toBe("1 goal couldn't be read.");
   });
 
   it('an unavailable board draws no goal state of its own: the card-level sentence covers it', async () => {

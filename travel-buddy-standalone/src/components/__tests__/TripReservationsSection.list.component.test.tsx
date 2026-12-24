@@ -10,7 +10,7 @@
  * Run with:  pnpm test:component
  */
 
-import React from 'react';
+import React from 'react'; import { shownText } from '../../i18n/testing/shownText.ts';
 import { render, waitFor } from '@testing-library/react-native';
 
 // ── expo-router mock ──────────────────────────────────────────────────────────
@@ -150,7 +150,7 @@ describe('TripReservationsSection — list display', () => {
     getService().mockResolvedValue([PENDING_RES, { ...CONFIRMED_RES, confirmationRef: null }]);
     const view = await render(<TripReservationsSection tripId="trip-abc" />);
     await view.findByText('Hotel Grand');
-    expect(view.getAllByTestId('booking-code').map((node) => node.props.children.join(''))).toEqual(['Confirmation AA-XXXXXX · only you see this']);
+    expect(view.getAllByTestId('booking-code').map((node) => shownText(node))).toEqual(['Confirmation AA-XXXXXX · only you see this']);
   });
 
   it.each([

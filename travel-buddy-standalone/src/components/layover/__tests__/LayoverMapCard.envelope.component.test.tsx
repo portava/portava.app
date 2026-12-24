@@ -36,7 +36,7 @@
  * carries the band vocabulary.
  */
 
-import React from 'react';
+import React from 'react'; import { shownText } from '../../../i18n/testing/shownText.ts';
 import { StyleSheet } from 'react-native';
 import { act, render, screen } from '@testing-library/react-native';
 import { LayoverMapCard } from '../LayoverMapCard.tsx';
@@ -150,9 +150,9 @@ describe('L121 / L116 — the safe envelope is drawn, and it contracts', () => {
 
     expect(screen.getByTestId('layover-map-safe-envelope')).toBeTruthy();
     // The PROVED edge — outside it nothing fits at any speed.
-    expect(screen.getByTestId('layover-map-envelope-proved-label').props.children.join('')).toContain('40 km');
+    expect(shownText(screen.getByTestId('layover-map-envelope-proved-label'))).toContain('40 km');
     // The CONTRACTED planning edge, and what it cost.
-    expect(screen.getByTestId('layover-map-envelope-planned-label').props.children.join('')).toContain('30 km');
+    expect(shownText(screen.getByTestId('layover-map-envelope-planned-label'))).toContain('30 km');
     expect(screen.getByText(/60 min .*held back/i)).toBeTruthy();
   });
 
@@ -215,7 +215,7 @@ describe('L121 / L116 — the safe envelope is drawn, and it contracts', () => {
     const proved = widthOf(screen.getByTestId('layover-map-envelope-proved-ring'));
     const planned = widthOf(screen.getByTestId('layover-map-envelope-planned-ring'));
     expect(planned).toBeLessThan(proved);
-    expect(screen.getByTestId('layover-map-envelope-scale').props.children.join('')).toContain('compressed to fit');
+    expect(shownText(screen.getByTestId('layover-map-envelope-scale'))).toContain('compressed to fit');
   });
 
   it('never claims a pin is SAFE — no band on this tree certifies a fit', async () => {
@@ -539,7 +539,7 @@ describe('L126 offline — the map card renders from the cached plan, never as l
     expect(screen.getByTestId('layover-map-offline-not-a-clearance')).toBeTruthy();
     // The route still ends with the return leg and the last certified deadline.
     expect(screen.getByText(/Back at TPE by 17:30 — last certified, not live/)).toBeTruthy();
-    expect(screen.getAllByTestId('layover-map-offline-route-leg').map((n) => String(n.props.children.join('')))).toEqual(['1. Raohe Night Market']);
+    expect(screen.getAllByTestId('layover-map-offline-route-leg').map((n) => shownText(n))).toEqual(['1. Raohe Night Market']);
     // Nothing that needs the network is offered: no return-now button, no budget chips.
     expect(screen.queryByTestId('layover-map-airport-return-btn')).toBeNull();
     expect(screen.queryByTestId('layover-map-budget-chips')).toBeNull();
