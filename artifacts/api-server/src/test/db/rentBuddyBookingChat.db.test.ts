@@ -130,7 +130,7 @@ describe("the chat of a Buddy booking", { skip }, () => {
     });
     app.use("/api", api);
     app.use((err: any, _req: any, res: any, _next: any) => { res.status(500).json({ error: "threw", message: String(err) }); });
-    server = createServer(app);
+    server = createServer(app); server.keepAliveTimeout = 0; // psql blocks this process, at times longer than an idle connection is kept (5 s), and the next request would be reset
     await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
     origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
