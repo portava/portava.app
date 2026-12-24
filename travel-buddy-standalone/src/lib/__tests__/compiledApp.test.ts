@@ -39,10 +39,14 @@ const FIRST_ANSWER_IS_RIGHT: Record<string, string> = {
   'src/hooks/usePopularCities.ts usePopularCities': 'the stored cities are only the first value of a state; an effect reads them again',
 };
 
-/** Stores that give the same answer for the same key as long as the app runs. */
+/** What a module keeps and never changes while the app runs, or not for the same key. */
 const SAME_FOR_EVER: Record<string, string> = {
   'src/features/map/time/timeMachine.ts dtfCache': 'one formatter for each time zone',
   'src/platform/input-assistance/paste/itineraryTimes.ts formatters': 'one formatter for each time zone',
+  'src/i18n/core.ts activeCatalog': 'the language of this run: set before the app loads, and choosing another one restarts it',
+  'src/i18n/core.ts activeLocale': 'as activeCatalog',
+  'src/i18n/core.ts deviceTag': 'as activeCatalog',
+  'src/i18n/format.ts clock24': 'the 12/24-hour setting, read once with the language',
 };
 
 const HOOK = /^use[A-Z]/;
@@ -136,7 +140,7 @@ class Sources {
       const own = (t.isExportNamedDeclaration(item) || t.isExportDefaultDeclaration(item)) && item.declaration ? item.declaration : item;
       if (t.isFunctionDeclaration(own)) { if (own.id) bodies.push([own.id.name, own]); if (t.isExportDefaultDeclaration(item)) bodies.push(['default', own]); }
       if (t.isVariableDeclaration(own)) for (const one of own.declarations) if (t.isIdentifier(one.id)) {
-        if (t.isFunction(one.init)) bodies.push([one.id.name, one.init]); else if (own.kind === 'let' || (isStore(one.init) && filled.has(one.id.name) && !this.isSame(file, one.id.name))) changing.add(one.id.name);
+        if (t.isFunction(one.init)) bodies.push([one.id.name, one.init]); else if ((own.kind === 'let' || (isStore(one.init) && filled.has(one.id.name))) && !this.isSame(file, one.id.name)) changing.add(one.id.name);
       }
     }
     for (const [name, body] of bodies) {

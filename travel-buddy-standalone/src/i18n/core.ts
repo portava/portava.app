@@ -56,7 +56,7 @@ function lookup(catalog: Catalog | null, key: string): string | PluralEntry | un
   return catalog?.[key.slice(0, dot)]?.[key.slice(dot + 1)];
 }
 
-/** The text for a key before its values go in. Shared with trx (rich.tsx). */
+/** The text for a key before its values go in. Shared with trx (rich.ts). */
 export function messageTemplate(key: string, count: unknown): string {
   const translated = lookup(activeCatalog, key);
   const entry = translated ?? lookup(en as unknown as Catalog, key);
