@@ -33,7 +33,8 @@ const SILENT_CALLS = /^(setRequestHeader|log|warn|error|info|debug|trace|require
 
 const LETTERS = /\p{L}{2,}/u;
 const IDENTIFIER = /^[A-Z][a-z]+(?:[A-Z][a-z]+)+$|^[\p{Ll}\d]+(?:[-_./:#][\p{L}\d]+)*$|^[a-z]+(?:[A-Z][a-z\d]*)+$|^[A-Z\d]+(?:_[A-Z\d]+)+$/u;
-const MACHINE = /^(Bearer |WEBVTT|[?&]\w+=|https?:|wss?:|mailto:|tel:|data:|file:|geo:|[a-z][\w+.-]*:\/\/|#[\da-fA-F]{3,8}$|&[a-z]+=|rgba?\(|\/|\.\/|@)|^[\w-]+\/[\w.+*-]+$|^(YYYY|yyyy|HH|hh|MM|DD)\b|^[A-Z][a-z]+_\d{3}\w*$|\b[A-Z\d]+(_[A-Z\d]+){2,}\b/;
+// "API 500" and "HTTP 404" are markers other code recognises, not messages.
+const MACHINE = /^(API|HTTP)( (\{\}|X\b|\d)|$)|Bearer |WEBVTT|[?&]\w+=|https?:|wss?:|mailto:|tel:|data:|file:|geo:|[a-z][\w+.-]*:\/\/|#[\da-fA-F]{3,8}$|&[a-z]+=|rgba?\(|\/|\.\/|@)|^[\w-]+\/[\w.+*-]+$|^(YYYY|yyyy|HH|hh|MM|DD)\b|^[A-Z][a-z]+_\d{3}\w*$|\b[A-Z\d]+(_[A-Z\d]+){2,}\b/;
 
 export const hasWords = (text) => LETTERS.test(text);
 /** A word or sentence a person could read, for places that are known to be read. */

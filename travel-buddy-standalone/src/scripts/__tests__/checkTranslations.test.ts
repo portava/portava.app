@@ -110,6 +110,7 @@ describe('what counts as a text in the code', () => {
       type Mode = 'On Time' | 'Too Late';
       <Text>{' · '}{count}</Text>;
       fetch(\`/api/trips/\${id ?? 'new'}/media\${open ? '?planningOpen=1' : ''}\`, { headers: { Authorization: \`Bearer \${token}\` } });
+      const failed = { ok: false, error: \`API \${status}\`, message: \`HTTP \${status}\` };
       <Row testID={\`row-\${on ? 'on' : 'off'}\`} style={{ resizeMode: wide ? 'contain' : 'cover' }} />;
       const place = { displayName: 'Da Nang, Vietnam', city: 'Ho Chi Minh City', country: 'South Africa' };
     `), []);
