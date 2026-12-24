@@ -17,6 +17,7 @@ import {
   TextInput,
   View,
 } from 'react-native'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
+import { notDone } from '../../../src/lib/notDone';
 import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { useFocusEffect } from 'expo-router';
 import { Plus, X, ShieldCheck } from 'lucide-react-native';
@@ -654,7 +655,7 @@ export default function PassportManagerScreen() {
           text: 'Delete',
           style: 'destructive',
           onPress: async () => {
-            await deletePassport(passport.id);
+            if (!(await deletePassport(passport.id))) notDone('delete this passport');
             await load();
           },
         },
