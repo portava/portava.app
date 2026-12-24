@@ -22,7 +22,7 @@ import { useLocationContext } from '../../src/context/LocationContext';
 import { getDiscoveryCategoryCountsBatch, getDiscoveryPlaces } from '../../src/services/discovery';
 import { LocationPermissionPrompt } from '../../src/components/LocationPermissionPrompt'; import { ManualCityPicker } from '../../src/components/ManualCityPicker';
 import { floatingTabBarMetrics, FLOATING_TAB_BAR_MAX_FONT_SCALE } from '../../src/components/navigation/floatingTabBarGeometry.ts';
-import { isTabPathActive } from '../../src/navigation/tabPath.ts'; import { onlyFrontPage } from '../../src/navigation/onlyFrontPage.ts';
+import { isTabPathActive } from '../../src/navigation/tabPath.ts'; import { onlySignIn } from '../../src/navigation/onlySignIn.ts';
 
 const NAV_ITEMS = [
   { href: '/(tabs)/', label: 'Pulse', icon: Activity, match: ['/(tabs)/', '/(tabs)/trips', '/(tabs)/events'] },
@@ -359,7 +359,7 @@ export default function TabLayout() {
 
   const navigation = useNavigation(); useEffect(() => {
     if (configured && !loading && !isAuthed) {
-      navigation.dispatch(onlyFrontPage); router.replace('/(auth)/sign-in' as any); // these tabs too: they would stay below the next person's
+      void Promise.resolve().then(() => navigation.dispatch(onlySignIn)); // these tabs go too. Not at once: a page with unsaved edits first has to take its question back
     }
   }, [configured, loading, isAuthed, navigation]);
 

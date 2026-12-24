@@ -206,7 +206,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       if (uid && uid === outgoingUserId) notifyMediaCredentialsChanged();
       const publish = () => {
         if (!active || epoch !== authEpoch) return;
-        cleanup = undefined;
+        if (uid) cleanup = undefined;
         telegraphRealtime.setViewer(uid);
         setUserId(uid);
         setPublishedEpoch(sessionEpoch.current);
@@ -221,7 +221,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
           // The queue names no account, so it must be gone before the next one reads it.
           endedUid && uid ? clearPrivateAsyncKeys() : undefined]);
       }
-      if (cleanup) void cleanup.then(publish);
+      // An ended login is known at once; only whoever signs in next waits for the erasure. While the old account was
+      // still published without a status, the account gate drew its waiting screen in the place of every page. Pages that
+      // vanish like that leave no time to close what lies above them: with the camera or the photo library open, the
+      // picture of the post form stayed on the iPhone's screen for good and nothing reacted any more.
+      if (cleanup && uid) void cleanup.then(publish);
       else publish();
     });
     return () => { active = false; unsub(); telegraphRealtime.setViewer(null); };
