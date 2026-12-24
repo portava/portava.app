@@ -17,11 +17,15 @@ import assert from "node:assert/strict";
 import { makeFakeClient } from "./telegraphCertificationHarness.js";
 import {
   deliverSocialNotification,
+  notifyCircleInvited,
   notifyCommentReplied,
   notifyFollowed,
+  notifyFriendAccepted,
   notifyFriendRequested,
+  notifyMeetupInvited,
   notifyPostCommented,
   notifyPostLiked,
+  notifyTripInviteAccepted,
   socialPreview,
   SOCIAL_PREVIEW_MAX,
 } from "../services/notifications/socialActivityNotifier.js";
@@ -97,6 +101,25 @@ describe("socialActivityNotifier", () => {
     );
     assert.equal(await notifyPostLiked(sc as any, { actorId: ALICE, postId: POST, authorId: BOB }), false);
     assert.equal((sc._store.notifications as any[]).length, 0);
+  });
+
+  it("an accepted request, a circle and a trip invitation tell the other person, and open the right page", async () => {
+    const sc = db(), TRIP = "20000000-0000-4000-8000-000000000008";
+    assert.equal(await notifyFriendAccepted(sc as any, { actorId: BOB, requesterId: ALICE, requestId: REQ }), true);
+    assert.equal(await notifyCircleInvited(sc as any, { actorId: ALICE, recipientId: BOB, inviteId: REQ }), true);
+    assert.equal(await notifyTripInviteAccepted(sc as any, { actorId: CARA, hostId: ALICE, tripId: TRIP }), true);
+    assert.deepEqual(rows(sc).map((n) => [n.user_id, n.event_type, n.title, n.action_url]), [
+      [ALICE, "trip_crew.friend_accepted", "@bob accepted your request", `/profile/${BOB}`],
+      [BOB, "trip_crew.circle_invite", "@alice invited you to their Circle", "/notifications"],
+      [ALICE, "trip.invite_accepted", "@cara_5e6f joined your trip", `/trip/${TRIP}`],
+    ]);
+  });
+
+  it("everybody invited to a meetup is told, never across a block and never the host", async () => {
+    const sc = db({ blocks: [{ blocker_id: CARA, blocked_id: ALICE }] }), MEET = "30000000-0000-4000-8000-000000000009";
+    assert.equal(await notifyMeetupInvited(sc as any, { actorId: ALICE, recipientIds: [ALICE, CARA, BOB], meetupId: MEET, title: "Coffee" }), 1);
+    const [n] = rows(sc);
+    assert.deepEqual([n.user_id, n.title, n.body, n.action_url], [BOB, "@alice invited you to a meetup", "Coffee", `/meetup/${MEET}`]);
   });
 
   it("a comment carries an excerpt and opens the post", async () => {

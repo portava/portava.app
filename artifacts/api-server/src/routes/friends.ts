@@ -9,7 +9,7 @@ import {
   isUuid,
 } from "../lib/friendDecisions";
 import { getServiceClient } from "../lib/supabase";
-import { notifyFriendRequested } from "../services/notifications/socialActivityNotifier.js";
+import { notifyCircleInvited, notifyFriendAccepted, notifyFriendRequested } from "../services/notifications/socialActivityNotifier.js";
 import { closeCircleChatSeat, syncCircleChatSoon } from "../lib/chatSync"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js";
 import { acceptCircleInvite, circleInvitationsPaused, closeCircleInvite, sendCircleRefusal } from "../lib/circleStanding.js";
 import { resolveInteractionPermissions } from "../services/interactionPermissions";
@@ -168,6 +168,7 @@ router.post("/users/:userId/friend-request", async (req, res) => {
       sendError(res, "db_error", autoFriendshipErr.message);
       return;
     }
+    void notifyFriendAccepted(sc, { actorId: user.id, requesterId: recipientId, requestId: incoming.id });
     res.status(200).json({ requestId: incoming.id, status: "friends", autoAccepted: true });
     return;
   }
@@ -245,6 +246,7 @@ router.post("/friend-requests/:requestId/accept", async (req, res) => {
     return;
   }
 
+  void notifyFriendAccepted(sc, { actorId: user.id, requesterId: fr.requester_id, requestId });
   res.status(200).json({ status: "friends", requestId });
 });
 
@@ -808,6 +810,7 @@ router.post("/circle-invites", async (req, res) => {
       sendError(res, "db_error", reactivateErr.message);
       return;
     } if (Array.isArray(reopened) && reopened.length === 0) { sendError(res, "degraded_unavailable", "We could not check your existing circle invites right now. Please try again shortly."); return; }
+    void notifyCircleInvited(sc, { actorId: user.id, recipientId, inviteId: (existing as any).id });
     res.status(200).json({ inviteId: (existing as any).id, status: "pending", reactivated: true });
     return;
   }
@@ -822,6 +825,7 @@ router.post("/circle-invites", async (req, res) => {
   // outcome; link it back to the originating Compass recommendation.
   void linkOutcomeSignal(sc, user.id, recipientId, "invited", "route:circle_invite");
 
+  void notifyCircleInvited(sc, { actorId: user.id, recipientId, inviteId: (invite as any).id });
   res.status(201).json({ inviteId: (invite as any).id, status: "pending" });
 });
 
