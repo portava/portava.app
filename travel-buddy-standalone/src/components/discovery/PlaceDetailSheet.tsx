@@ -1,3 +1,6 @@
+import { discoveryTarget, readGlobal, writeGlobal } from '../../services/discoverySaveTarget.ts';
+import { restaurantInfo, isDiningVenue } from './restaurantInfo.ts';
+import { mealDetails, useRestaurantGallery, RestaurantGallery } from './RestaurantGallery.tsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useFsqPhoto } from '../../hooks/useFsqPhoto.ts';
 import { resolveHeaderImage } from '../../lib/visuals/resolveHeaderImage.ts';
@@ -86,7 +89,13 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
   const effectiveHeaderSource = localAiHeaderUrl ? 'ai_generated' : (place?.headerImageSource ?? null);
   const isAiHeader = effectiveHeaderSource === 'ai_generated';
   const fsqPassthrough = isAiHeader ? undefined : (effectiveHeaderUrl ?? undefined);
-  const photoUrl = useFsqPhoto(place?.name ?? '', place?.lat, place?.lng, fsqPassthrough, place?.id, visible && !!place);
+  const gallery = useRestaurantGallery(visible ? place : null);
+  const restaurant = place ? restaurantInfo(place) : null;
+  const meals = mealDetails(restaurant?.details, gallery?.offerings);
+  const listed = gallery?.hours.join('\n') || restaurant?.menu?.hours || place?.openingHours || restaurant?.hours;
+  const isFood = !!place && isDiningVenue(place);
+  const fallbackPhoto = useFsqPhoto(place?.name ?? '', place?.lat, place?.lng, fsqPassthrough, place?.id, visible && !!place && (!isFood || gallery === null));
+  const photoUrl = gallery?.photos[0]?.url ?? fallbackPhoto;
 
   // Reset local override and enrichment when a different place is shown.
   useEffect(() => {
@@ -150,7 +159,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
     setSaved(false); const ticket = ++saveTicket.current;
     if (!place) return;
     let cancelled = false;
-    checkSaved('place', place.id)
+    (discoveryTarget(place) ? readGlobal(place) : checkSaved('place', place.id))
       .then(({ saved, ok }) => { if (!cancelled && ticket === saveTicket.current && ok !== false) setSaved(saved); })
       .catch(() => {});
     return () => { cancelled = true; };
@@ -269,6 +278,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
 
         {/* Image header — category fallback when no real image available */}
         <View style={styles.imageWrap}>
+          {gallery?.photos.length ? <RestaurantGallery key={place.id} photos={gallery.photos} name={place.name} height={SHEET_IMAGE_HEIGHT} /> : <>
           <DisplayMediaImage
             uri={resolvedSheet?.url ?? null}
             width={0}
@@ -300,6 +310,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
           ) : resolvedSheet?.isRepresentation ? (
             <AiRepresentationLabel style={styles.aiLabel} testID="place-sheet-ai-label" />
           ) : null}
+          </>}
           {/* Open/closed overlay on image */}
           {liveOpenNow != null && (
             <View
@@ -336,7 +347,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
               {/* Specific place type label */}
               {(place.type || place.category) ? (
                 <Text style={[styles.type, { color: accent }]}>
-                  {capitalize(place.type ?? place.category)}
+                  {capitalize(gallery?.kind || restaurant?.kind || place.type || place.category)}
                 </Text>
               ) : null}
             </View>
@@ -347,7 +358,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
               if (!place) return;
               const next = !saved;
               setSaved(next); const ticket = ++saveTicket.current;
-              toggleSave('place', place.id, !next)
+              (discoveryTarget(place) ? writeGlobal(place, next) : toggleSave('place', place.id, !next))
                 .then((nowSaved) => {
                   if (ticket === saveTicket.current) setSaved(nowSaved);
                   // Outcomes follow the API, not the tap: only a CONFIRMED save.
@@ -371,6 +382,19 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
           showsVerticalScrollIndicator={false}
           onScrollBeginDrag={dwell.noteInteraction}
         >
+          {isFood && <>
+            {!!meals && <Text style={[styles.infoText,{flex:0}]}>{meals}</Text>}
+            {gallery && gallery.photos.length > 1 && <Text style={{color:color.mute}}>Swipe through {gallery.photos.length} photos</Text>}
+            {restaurant?.menu && (
+              <View style={{gap:8}} testID="restaurant-menu">
+                <Text style={{color:color.ink,fontWeight:'700',fontSize:17}}>Menu highlights</Text>
+                {restaurant.menu.items.map(item=><Text key={item} style={{color:color.ink,fontSize:15,lineHeight:21}}>{item}</Text>)}
+                <Text style={{color:color.mute,fontSize:12}}>{restaurant.menu.source} · Availability may change</Text>
+              </View>
+            )}
+            {!listed && gallery !== undefined && <Text style={{color:color.mute}}>Hours unavailable</Text>}
+            {restaurant && <Text style={{color:color.mute,fontSize:11}} onPress={()=>void Linking.openURL('https://www.openstreetmap.org/copyright').catch(()=>{})}>© OpenStreetMap contributors</Text>}
+          </>}
           {/* Distance + travel time */}
           {distanceKm != null && (
             <View style={styles.infoRow} testID="place-sheet-distance">
@@ -405,11 +429,11 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
           )}
 
           {/* Opening hours */}
-          {place.openingHours && (
+          {listed && (
             <View style={styles.infoRow}>
               <Clock size={15} color={color.mute} />
               <Text style={styles.infoText} testID="place-detail-listed-hours">
-                {listedHoursText(place.openingHours)}
+                {gallery?.hours.length ? 'Listed hours · Google Maps\n' + listed : listedHoursText(listed)}
                 {liveStatus != null && liveOpenNow == null ? (
                   <Text style={styles.lastKnownNote}>  · {LISTED_HOURS_UNVERIFIED_NOTE}</Text>
                 ) : null}

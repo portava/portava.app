@@ -27,7 +27,7 @@
  */
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
-  AccessibilityInfo, View, Text, ScrollView, Pressable, StyleSheet, Alert,
+  AccessibilityInfo, View, Text, FlatList, ScrollView, Pressable, StyleSheet, Alert,
 } from 'react-native';
 import { useMediaSurfaceActivity } from '../../hooks/useMediaSurfaceActivity.ts';
 import { useInputAccountEpoch } from '../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
@@ -395,11 +395,11 @@ function TravelerMatches({ city, limit }: Props) {
         <Users size={13} color={color.signal} />
         <Text style={s.headerText}>Travelers You May Vibe With</Text>
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.strip}>
-        {items.map((item) => (
-          <TravelerCard key={item.id} item={item} />
-        ))}
-      </ScrollView>
+      <FlatList horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.strip}
+        initialNumToRender={3} windowSize={3} maxToRenderPerBatch={2}
+        data={items} keyExtractor={item => item.id}
+        renderItem={({item}) => <TravelerCard item={item} />}
+      />
     </View>
   );
 }

@@ -1,3 +1,4 @@
+import { dispatchApi } from './dispatchApi.ts';
 /**
  * Collections & Saves service
  *
@@ -48,9 +49,8 @@ async function ownedFetch(url: string, init: Omit<RequestInit, 'headers'> & { he
   const endpoint = new URL(url);
   if (base.protocol !== 'https:' || base.username || base.password || base.pathname !== '/' || base.search || base.hash
     || endpoint.origin !== base.origin || endpoint.hash) throw new Error('A secure Saved API origin is required.');
-  const response = await bounded(request, () => fetch(endpoint.href, { ...init, headers: request.headers,
+  const response = await bounded(request, () => dispatchApi(endpoint.href, { ...init, headers: request.headers,
     signal: request.controller.signal, redirect: 'error', credentials: 'omit', cache: 'no-store' }));
-  if (response.redirected || response.url && new URL(response.url).href !== endpoint.href) throw new Error('Saved request redirected.');
   return { ok: response.ok, status: response.status, json: () => bounded(request, () => response.json()) };
 }
 

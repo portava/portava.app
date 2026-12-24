@@ -790,7 +790,8 @@ router.get("/places/photo", async (req, res) => {
   // current credentials. Serving it before the key check means a rotated or
   // missing Google key stops NEW resolutions without blanking every card that
   // was already resolved.
-  const stored = placeKey ? await readStoredPlacePhoto(placeKey) : null;
+  const gallery = req.query.gallery === "1";
+  const stored = !gallery && placeKey ? await readStoredPlacePhoto(placeKey) : null;
   if (stored) {
     const mintedUrl = mintPhotoUrl(stored);
     if (mintedUrl) {
@@ -828,6 +829,14 @@ router.get("/places/photo", async (req, res) => {
   try {
     const body: Record<string, unknown> = { textQuery: name };
     if (lat != null && lng != null && Number.isFinite(lat) && Number.isFinite(lng)) {
+      if (gallery && Math.abs(lat) < 89 && Math.abs(lng) < 179.8) {
+        // Search around the actual venue instead of competing with namesakes citywide.
+        const dx = 0.002 / Math.cos(lat * Math.PI / 180);
+        body.locationRestriction = {rectangle:{
+          low:{latitude:lat-0.002,longitude:lng-dx},
+          high:{latitude:lat+0.002,longitude:lng+dx},
+        }};
+      } else
       body.locationBias = { circle: { center: { latitude: lat, longitude: lng }, radius: 5000 } };
     }
 
@@ -836,7 +845,9 @@ router.get("/places/photo", async (req, res) => {
       headers: {
         "Content-Type": "application/json",
         "X-Goog-Api-Key": key,
-        "X-Goog-FieldMask": "places.id,places.displayName,places.location,places.photos",
+        "X-Goog-FieldMask": gallery
+          ? "places.id,places.displayName,places.location,places.photos,places.primaryTypeDisplayName,places.regularOpeningHours,places.googleMapsUri,places.utcOffsetMinutes,places.servesBreakfast,places.servesLunch,places.servesDinner,places.servesBrunch,places.servesCoffee,places.servesDessert,places.servesVegetarianFood,places.takeout,places.outdoorSeating"
+          : "places.id,places.displayName,places.location,places.photos",
       },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(4000),
@@ -861,11 +872,33 @@ router.get("/places/photo", async (req, res) => {
     const gBody = (await gRes.json()) as any;
     // A text-search result is only a candidate. Location bias alone does not
     // bind it to this branch (and an unrelated first result used to win).
-    const photoName = (Array.isArray(gBody?.places) ? gBody.places : [])
-      .filter((candidate: any) => isSameVenue(name, anchor, { name: candidate.displayName?.text, latitude: candidate.location?.latitude, longitude: candidate.location?.longitude }))
-      .flatMap((candidate: any) => (Array.isArray(candidate.photos) ? candidate.photos : [])
-        .map((photo: any) => photo?.name)
-        .filter((ref: unknown) => typeof ref === "string" && PHOTO_REF_RE.test(ref) && ref.startsWith(`places/${candidate.id}/photos/`)))[0] as string | undefined;
+    const matches = (Array.isArray(gBody?.places) ? gBody.places : [])
+      .filter((candidate: any) => isSameVenue(name, anchor, { name: candidate.displayName?.text, latitude: candidate.location?.latitude, longitude: candidate.location?.longitude }));
+    const validPhotos = (venue: any) => (Array.isArray(venue?.photos) ? venue.photos : [])
+      .filter((p: any) => typeof p?.name === "string" && PHOTO_REF_RE.test(p.name) && p.name.startsWith(`places/${venue.id}/photos/`));
+    const venue = matches.find((m: any) => validPhotos(m).length) ?? matches[0];
+    const photos = validPhotos(venue);
+    if (gallery && venue) {
+      res.set("Cache-Control", "private, no-store");
+      res.json({
+        source: "google", kind: venue.primaryTypeDisplayName?.text ?? null,
+        hours: venue.regularOpeningHours?.weekdayDescriptions ?? [],
+        offset: venue.utcOffsetMinutes ?? null,
+        offerings: Object.entries({
+          servesBreakfast: "Breakfast", servesBrunch: "Brunch", servesLunch: "Lunch", servesDinner: "Dinner",
+          servesCoffee: "Coffee", servesDessert: "Dessert", servesVegetarianFood: "Vegetarian options",
+          takeout: "Takeaway", outdoorSeating: "Outdoor seating",
+        }).filter(([field]) => venue[field] === true).map(([, label]) => label),
+        maps: venue.googleMapsUri ?? null,
+        photos: photos.slice(0, 10).map((p: any) => ({
+          url: photoProxyUrl(p.name),
+          authors: (Array.isArray(p.authorAttributions) ? p.authorAttributions : [])
+            .map((a: any) => ({ name: a.displayName, uri: a.uri })),
+        })),
+      });
+      return;
+    }
+    const photoName = photos[0]?.name;
     if (!photoName) {
       res.json({ photoUrl: null, reason: "no_photo_found" });
       return;

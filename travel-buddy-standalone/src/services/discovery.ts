@@ -2,6 +2,7 @@
  *  when signed out; sent WITH the viewer's token when signed in, and device-cached per viewer (VIEWER SCOPE, foot of file). */
 // The token helper is required LAZILY in freshToken below: a static apiToken → lib/supabase → react-native edge would stop
 // this module loading (and type-checking) under Node, where the route→client leg drives it (census-discovery §60, DC-33).
+import { searchCityName } from '../lib/searchCityName.ts';
 import type { DiscoveryEventPost } from '../types/discovery.ts';
 import { openDiscoveryLease, currentDiscoveryScope, isCurrentDiscoveryRequest, viewerKeyForToken, isCurrentDiscoveryScope, isLeaseViewerCurrent, onDiscoveryScopeChange, VIEWER_CHANGED_ERROR, type DiscoveryLease, type DiscoveryScope } from './discoveryViewerScope.ts';
 import { stampCandidateReceipt } from '../features/discovery/candidateProjection.ts';
@@ -497,7 +498,7 @@ export async function getCommunityPlaces(
   const params = new URLSearchParams({ city, type, limit: String(limit) });
   if (sortBy) params.set('sortBy', sortBy);
   const requested = currentDiscoveryScope();
-  const deadline = requestDeadline(DISCOVERY_FEED_TIMEOUT_MS);
+  const deadline = requestDeadline(DISCOVERY_PLACES_TIMEOUT_MS);
   try {
     const token = await deadline.wait(freshToken);
     if (!canOpenDiscoveryLease(requested, token)) return { ok: false, error: VIEWER_CHANGED_ERROR };
@@ -755,7 +756,23 @@ export function isDiscoveryCacheFresh(
   return !!e && Date.now() - e.at < CLIENT_CACHE_TTL;
 }
 
-export async function getDiscoveryPlaces(
+// Share only an identical in-flight baseline. Never retain a result or cross
+// viewer epochs. Paging, explicit browsing signals and other feeds stay separate.
+const pendingBaseline = new Map<string, ReturnType<typeof readDiscoveryPlaces>>();
+export function getDiscoveryPlaces(...args: Parameters<typeof readDiscoveryPlaces>) {
+  const [city, category, filters, page = 1, contextMode, ageFilter, customMinAge, customMaxAge, lat, lng, userLat, userLng, emit, walk] = args;
+  if (category !== 'for_you' || page !== 1 || emit || walk) return readDiscoveryPlaces(...args);
+  const scope = currentDiscoveryScope();
+  const key = JSON.stringify([scope.epoch, scope.viewer, _discoveryCacheKey(city, category, filters.radiusKm, page, filters.intentMode,
+    { ...filters, contextMode, ageFilter, customMinAge, customMaxAge, lat, lng, userLat, userLng })]);
+  const pending = pendingBaseline.get(key);
+  if (pending) return pending;
+  const request = readDiscoveryPlaces(...args).finally(() => pendingBaseline.delete(key));
+  pendingBaseline.set(key, request);
+  return request;
+}
+
+async function readDiscoveryPlaces(
   destination: string,
   category: DiscoveryCategory,
   filters: DiscoveryFilters,
@@ -785,7 +802,7 @@ export async function getDiscoveryPlaces(
   if (!base) return { ok: false, error: 'API not configured' };
 
   const params = new URLSearchParams({
-    destination,
+    destination: searchCityName(destination),
     category,
     radiusKm: String(filters.radiusKm),
     page: String(page),
@@ -805,7 +822,7 @@ export async function getDiscoveryPlaces(
   });
   if (walk) params.set('walk', walk);
   const requested = currentDiscoveryScope();
-  const deadline = requestDeadline(DISCOVERY_FEED_TIMEOUT_MS);
+  const deadline = requestDeadline(DISCOVERY_PLACES_TIMEOUT_MS);
   try {
     const token = await deadline.wait(freshToken);
     if (!canOpenDiscoveryLease(requested, token)) return { ok: false, error: VIEWER_CHANGED_ERROR };
@@ -872,7 +889,7 @@ export async function getDiscoveryPlaces(
 }
 
 /**
- * Fetch total result counts for every countable Discovery category in parallel.
+ * Fetch category totals one at a time so visible requests have priority.
  * Uses broad defaults (radius 25 km, no open-now, no min-rating) so the counts
  * reflect the full set of available places for the destination.
  * Skips `for_you` — the personalised feed has no stable total count.
@@ -892,29 +909,31 @@ export async function getDiscoveryCategoryCounts(
   ageFilter?: DiscoveryAgeFilter | null,
   customMinAge?: number | null,
   customMaxAge?: number | null,
+  background?: { lat?: number | null; lng?: number | null; userLat?: number | null; userLng?: number | null; cancelled: () => boolean; update: (counts: Partial<Record<DiscoveryCategory, number>>) => void },
 ): Promise<Partial<Record<DiscoveryCategory, number>>> {
-  const results = await Promise.allSettled(
-    COUNTABLE_CATEGORIES.map((cat) =>
-      getDiscoveryPlaces(destination, cat, filters, 1, contextMode, ageFilter, customMinAge, customMaxAge),
-    ),
-  );
   const counts: Partial<Record<DiscoveryCategory, number>> = {};
-  results.forEach((result, i) => {
-    if (result.status !== 'fulfilled' || !result.value.ok) return;
-    // `ok: true` IS NOT "the server counted". A refusal arrives as `ok: true`
-    // with a `refusal` on the body and `total: 0`, so testing `ok` alone let a
-    // category the server never read contribute a real-looking ZERO — and the
-    // badge row then said "0" about a category nobody counted. That is not the
-    // "silently dropped failure" this function's own docstring promises; it is a
-    // fabricated number, the exact thing getDiscoveryCountsResult's type comment
-    // warns about for the batch sibling.
-    //
-    // An ABSENT key is the only honest value this return type can carry for
-    // "not counted". `coverage: "partial"` is NOT this case — the total it
-    // carries is a real count over real rows, so it is reported.
-    if (refusedEverything(result.value.data.refusal)) return;
-    counts[COUNTABLE_CATEGORIES[i]] = result.value.data.total;
-  });
+  const scope = currentDiscoveryScope();
+  const {lat, lng, userLat, userLng} = background ?? {};
+  const options = {...filters, contextMode, ageFilter, customMinAge, customMaxAge, lat, lng, userLat, userLng};
+  const cancelled = () => background?.cancelled() || !isCurrentDiscoveryScope(scope);
+  // Warm the exact first page used by each tab. Bound concurrency so visible
+  // galleries retain bandwidth, and never replay a refused or private no-store page.
+  const queue = [...COUNTABLE_CATEGORIES];
+  async function worker() {
+    while (!cancelled()) {
+      const category = queue.shift();
+      if (!category) return;
+      const cached = background && getCachedDiscoveryPlaces(destination, category, filters.radiusKm, 1, filters.intentMode, options);
+      const result = cached ? {ok:true as const, data:cached}
+        : await getDiscoveryPlaces(destination, category, filters, 1, contextMode, ageFilter, customMinAge, customMaxAge,
+          lat, lng, userLat, userLng).catch(() => null);
+      if (cancelled()) return;
+      if (!result?.ok || refusedEverything(result.data.refusal)) continue;
+      counts[category] = result.data.total;
+      background?.update({ ...counts });
+    }
+  }
+  await Promise.all(background ? [worker(), worker()] : [worker()]);
   return counts;
 }
 
@@ -946,7 +965,7 @@ export async function getDiscoveryCategoryCountsBatch(
 ): Promise<DiscoveryCountsResult> {
   const base = apiBase();
   if (!base) return { counts: {} };
-  const params = new URLSearchParams({ destination, radiusKm: String(radiusKm) });
+  const params = new URLSearchParams({ destination: searchCityName(destination), radiusKm: String(radiusKm) });
   if (lat != null) params.set('lat', String(lat));
   if (lng != null) params.set('lng', String(lng));
   try {
@@ -1029,7 +1048,7 @@ export async function getDiscoveryFeed(
   }
 
   const params = new URLSearchParams();
-  if (destination) params.set('city', destination);
+  if (destination) params.set('city', searchCityName(destination));
   if (lat != null) params.set('lat', String(lat));
   if (lng != null) params.set('lng', String(lng));
   if (radiusKm != null) params.set('radiusKm', String(radiusKm));
@@ -1206,7 +1225,7 @@ export async function searchUnified(
   if (opts?.lat != null) params.set('lat',  String(opts.lat));
   if (opts?.lng != null) params.set('lng',  String(opts.lng));
   if (opts?.tz)          params.set('tz',   opts.tz);
-  if (opts?.city)        params.set('city', opts.city);
+  if (opts?.city)        params.set('city', searchCityName(opts.city));
   if (opts?.intentParams) {
     for (const [k, v] of Object.entries(opts.intentParams)) {
       if (v) params.set(k, v);
@@ -1271,7 +1290,7 @@ export async function getSearchSuggestions(
   const params = new URLSearchParams({ q: query });
   if (opts?.lat != null) params.set('lat', String(opts.lat));
   if (opts?.lng != null) params.set('lng', String(opts.lng));
-  if (opts?.city) params.set('city', opts.city);
+  if (opts?.city) params.set('city', searchCityName(opts.city));
 
   try {
     const res = await fetch(`${base}/api/discovery/suggest?${params}`, privateRead(token, signal));
@@ -1479,6 +1498,7 @@ export function _setDiscoveryTokenSourceForTests(source: (() => Promise<string |
  * clock. Declared at the foot so no cited line above moves; read only at call time.
  */
 export const DISCOVERY_FEED_TIMEOUT_MS = 15_000;
+export const DISCOVERY_PLACES_TIMEOUT_MS = 30_000;
 
 // A fresh first-page token can establish the viewer when auth events were missed.
 // A token requested before an intervening change cannot undo that change.

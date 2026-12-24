@@ -214,9 +214,15 @@ describe('DiscoveryHub — context mode chips', () => {
 
   it('loads category counts once when stored filters match and skips an unused trip lookup', async () => {
     mockLocationState = { place: { city: 'Cebu', country: 'Philippines' }, coords: { lat: 10.3, lng: 123.9 } };
-    await render(<DiscoveryHub />);
-    await act(async () => {});
-    expect(getDiscoveryCategoryCounts).toHaveBeenCalledTimes(1);
+    jest.useFakeTimers();
+    try {
+      await render(<DiscoveryHub />);
+      expect(getDiscoveryCategoryCounts).not.toHaveBeenCalled();
+      await act(async () => { await jest.advanceTimersByTimeAsync(8000); });
+      expect(getDiscoveryCategoryCounts).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
     expect(listMyTrips).not.toHaveBeenCalled();
   });
 

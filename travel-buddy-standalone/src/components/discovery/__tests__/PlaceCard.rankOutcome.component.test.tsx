@@ -288,3 +288,13 @@ it('shows the pending bookmark immediately, ignores a second tap, and reconciles
   expect(button().props.accessibilityState.selected).toBe(true);
   expect(mockReportSave).not.toHaveBeenCalled();
 });
+
+jest.mock('../../../services/discoverySaveTarget.ts', () => ({
+  discoveryTarget: () => true,
+  readGlobal: () => mockCheckSaved(),
+  writeGlobal: async (place: {id:string}, next:boolean) => {
+    const ok = await (next ? mockSaveItem : mockUnsaveItem)(...(['place',place.id] as unknown as []));
+    if (!ok) throw new Error('Not confirmed');
+    return next;
+  },
+}));

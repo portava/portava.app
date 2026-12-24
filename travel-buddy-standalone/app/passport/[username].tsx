@@ -98,7 +98,7 @@ function PassportDocumentScreenInner() {
   }, [via]);
 
   const {
-    profile, postcards, loading, error, isPrivate, isFriend, friendRequestPending,
+    profile, postcards, loading, error, reload: reloadPassport, isPrivate, isFriend, friendRequestPending,
     previewProfile, privateProfileId, notFound, isBlocked, postcardSentinel,
   } = usePublicPassport(username);
   const { isAuthed, userId: viewerUserId } = useSession();
@@ -385,6 +385,9 @@ function PassportDocumentScreenInner() {
         <View style={vs.stateCenter}>
           <Text style={vs.stateTitle}>Couldn't load Passport</Text>
           <Text style={vs.stateSub}>{error ?? 'Unknown error'}</Text>
+          <Pressable accessibilityRole="button" onPress={reloadPassport} style={{padding:16}}>
+            <Text style={{color:'#087976',fontWeight:'700'}}>Try again</Text>
+          </Pressable>
         </View>
       </View>
     );

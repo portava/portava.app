@@ -21,10 +21,10 @@
     "memory_import_batch_items": { "note": "3992, local and unapplied: private source references and command identities managed by the importer and erasure triggers. No client grants or policies.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [] },
     "memory_resurfacing_policy_heads": { "note": "3993, local and unapplied: owner-policy command sequence, service-only and erased by auth.users cascade. No client grants or policies.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [] },
     "local_guide_profiles": {
-      "note": "2144 — guide self-promotion. bio/city_expertise client-editable; guide_level/accuracy_score/status/verified server-owned.",
-      "tableGrants": { "anon": ["SELECT"], "authenticated": ["SELECT"] },
+      "note": "2144 — guide self-promotion. bio/city_expertise client-editable; guide_level/accuracy_score/status/verified server-owned. 4399: no client right is left; the API is the only reader and writer.",
+      "tableGrants": {},
       "insertCols": {},
-      "updateCols": { "authenticated": ["bio", "city_expertise"] },
+      "updateCols": {},
       "policies": [
         { "name": "lgp_insert", "cmd": "INSERT", "permissive": true, "roles": ["public"] },
         { "name": "lgp_own_read", "cmd": "SELECT", "permissive": true, "roles": ["public"] },
@@ -33,10 +33,10 @@
       ]
     },
     "rent_buddy_profiles": {
-      "note": "2145 — buddy self-verification. profile/pricing/scheduling editable; verification/status/approval server-owned.",
-      "tableGrants": { "anon": ["SELECT"], "authenticated": ["SELECT"] },
+      "note": "2145 — buddy self-verification. profile/pricing/scheduling editable; verification/status/approval server-owned. 4399: no client right is left; the API is the only reader and writer.",
+      "tableGrants": {},
       "insertCols": {},
-      "updateCols": { "authenticated": ["arrival_rate_usd","availability_blocks","available_now","available_now_until","bio","buffer_minutes","cover_photo_url","display_name","energy_type","full_day_rate_usd","gallery_urls","half_day_rate_usd","hourly_rate_usd","intro_video_url","languages","max_bookings_per_day","max_group_size","meetup_base_lat","meetup_base_lng","min_notice_hours","nightlife_rate_usd","preferred_meetup_zones","tagline","vibe_tags"] },
+      "updateCols": {},
       "policies": [
         { "name": "rb_profiles_own", "cmd": "ALL", "permissive": true, "roles": ["public"] },
         { "name": "rb_profiles_read", "cmd": "SELECT", "permissive": true, "roles": ["public"] },
@@ -44,8 +44,8 @@
       ]
     },
     "rent_buddy_applications": {
-      "note": "2146 — buddy application self-approval. SELECT-only for clients; all writes service-role.",
-      "tableGrants": { "authenticated": ["SELECT"] },
+      "note": "2146 — buddy application self-approval. SELECT-only for clients; all writes service-role. 4399: no client right is left; the API is the only reader and writer.",
+      "tableGrants": {},
       "insertCols": {},
       "updateCols": {},
       "policies": [
@@ -54,10 +54,10 @@
       ]
     },
     "hidden_gems": {
-      "note": "2147 — gem self-publish. 10 content fields editable; status/verification/moderation server-owned.",
-      "tableGrants": { "anon": ["SELECT"], "authenticated": ["SELECT"] },
+      "note": "2147 — gem self-publish. 10 content fields editable; status/verification/moderation server-owned. 4399: no client right is left; the API is the only reader and writer.",
+      "tableGrants": {},
       "insertCols": {},
-      "updateCols": { "authenticated": ["best_time_to_go","description","layover_safe","local_etiquette","minimum_layover_minutes","name","price_range","safety_notes","sensitivity_level","vibe_tags"] },
+      "updateCols": {},
       "policies": [
         { "name": "hidden_gems_insert", "cmd": "INSERT", "permissive": true, "roles": ["public"] },
         { "name": "hidden_gems_owner_read", "cmd": "SELECT", "permissive": true, "roles": ["public"] },
@@ -66,7 +66,7 @@
       ]
     },
     "posts": {
-      "note": "2148 — location-verification forgery. SELECT-only for clients; all writes service-role. 3362 (census-media §44): the table-level client SELECT is REVOKED; anon and authenticated read 40 named columns by column grant, never the location columns.",
+      "note": "2148 — location-verification forgery. SELECT-only for clients; all writes service-role. 3362 (census-media §44): the table-level client SELECT is REVOKED; anon and authenticated read 40 named columns by column grant, never the location columns. 4399: no client right is left; the API is the only reader and writer.",
       "tableGrants": {},
       "insertCols": {},
       "updateCols": {},
@@ -80,10 +80,10 @@
       ]
     },
     "passport_stamps": {
-      "note": "2149 — stamp self-verification. content editable; verification_level/source_type/catalog_id/artwork_override server-owned. user_id INSERT-only.",
-      "tableGrants": { "anon": ["SELECT"], "authenticated": ["SELECT"] },
-      "insertCols": { "authenticated": ["city","country","neighborhood","place_id","plan_id","stamp_type","trip_id","user_id","visibility"] },
-      "updateCols": { "authenticated": ["city","country","neighborhood","place_id","plan_id","stamp_type","trip_id","visibility"] },
+      "note": "2149 — stamp self-verification. content editable; verification_level/source_type/catalog_id/artwork_override server-owned. user_id INSERT-only. 4399: no client right is left; the API is the only reader and writer.",
+      "tableGrants": {},
+      "insertCols": {},
+      "updateCols": {},
       "policies": [
         { "name": "passport_stamps_own", "cmd": "ALL", "permissive": true, "roles": ["public"] },
         { "name": "passport_stamps_owner_read", "cmd": "SELECT", "permissive": true, "roles": ["public"] },
@@ -95,10 +95,10 @@
       ]
     },
     "passport_memories": {
-      "note": "2150 — memory self-verification. content + status(accept/dismiss) + visibility editable; verification_level + provenance server-owned. user_id INSERT-only.",
-      "tableGrants": { "anon": ["SELECT"], "authenticated": ["SELECT"] },
-      "insertCols": { "authenticated": ["body","category","city","country","description","media_type","neighborhood","photo_url","status","title","user_id","visibility"] },
-      "updateCols": { "authenticated": ["body","category","city","country","description","media_type","neighborhood","photo_url","status","title","visibility"] },
+      "note": "2150 — memory self-verification. content + status(accept/dismiss) + visibility editable; verification_level + provenance server-owned. user_id INSERT-only. 4399: no client right is left; the API is the only reader and writer.",
+      "tableGrants": {},
+      "insertCols": {},
+      "updateCols": {},
       "policies": [
         { "name": "passport_memories_own", "cmd": "ALL", "permissive": true, "roles": ["public"] },
         { "name": "passport_memories_owner_all", "cmd": "ALL", "permissive": true, "roles": ["public"] },
@@ -109,10 +109,10 @@
       ]
     },
     "passport_postcards": {
-      "note": "2151+2152 — location-verification forgery + moderation-status bypass. content editable; location_verified/verification_method/verified_*/stamp_*/status server-owned. post_id+user_id INSERT-only. 3363 (census-media §44): the table-level client SELECT is REVOKED; clients read 20 named columns by column grant, never the location/verification columns.",
+      "note": "2151+2152 — location-verification forgery + moderation-status bypass. content editable; location_verified/verification_method/verified_*/stamp_*/status server-owned. post_id+user_id INSERT-only. 3363 (census-media §44): the table-level client SELECT is REVOKED; clients read 20 named columns by column grant, never the location/verification columns. 4399: no client right is left; the API is the only reader and writer.",
       "tableGrants": {},
-      "insertCols": { "authenticated": ["caption","location_city","location_country","location_name","media_url","note","pinned_at","post_id","user_id","visibility"] },
-      "updateCols": { "authenticated": ["caption","location_city","location_country","location_name","media_url","note","pinned_at","visibility"] },
+      "insertCols": {},
+      "updateCols": {},
       "policies": [
         { "name": "postcards_delete", "cmd": "DELETE", "permissive": true, "roles": ["authenticated"] },
         { "name": "postcards_insert", "cmd": "INSERT", "permissive": true, "roles": ["authenticated"] },
@@ -121,8 +121,8 @@
       ]
     },
     "discovery_places": {
-      "note": "2153 — INSERT forge + submitter impersonation. SELECT-only for clients; all writes service-role. 3390 (census-discovery, explicit RLS): three RESTRICTIVE client-deny policies (INSERT, UPDATE, DELETE for anon+authenticated), so no later permissive policy or re-GRANT can reopen a client write. 4009 adds restrictive SELECT moderation for canonical-place links; submitters retain access to retract their own listing. No new client write grants.",
-      "tableGrants": { "anon": ["SELECT"], "authenticated": ["SELECT"] },
+      "note": "2153 — INSERT forge + submitter impersonation. SELECT-only for clients; all writes service-role. 3390 (census-discovery, explicit RLS): three RESTRICTIVE client-deny policies (INSERT, UPDATE, DELETE for anon+authenticated), so no later permissive policy or re-GRANT can reopen a client write. 4009 adds restrictive SELECT moderation for canonical-place links; submitters retain access to retract their own listing. No new client write grants. 4399: no client right is left; the API is the only reader and writer.",
+      "tableGrants": {},
       "insertCols": {},
       "updateCols": {},
       "policies": [
@@ -140,9 +140,9 @@
       ]
     },
     "hidden_gem_visits": {
-      "note": "2154 — trust_level verification forge. manual self-visit content editable (INSERT); trust_level/is_suspicious/distance_m server-owned. No client UPDATE. anon has no grant.",
-      "tableGrants": { "authenticated": ["SELECT"] },
-      "insertCols": { "authenticated": ["gem_id","latitude","longitude","user_id","visited_at"] },
+      "note": "2154 — trust_level verification forge. manual self-visit content editable (INSERT); trust_level/is_suspicious/distance_m server-owned. No client UPDATE. anon has no grant. 4399: no client right is left; the API is the only reader and writer.",
+      "tableGrants": {},
+      "insertCols": {},
       "updateCols": {},
       "policies": [
         { "name": "hgvis_insert", "cmd": "INSERT", "permissive": true, "roles": ["public"] },
@@ -150,10 +150,10 @@
       ]
     },
     "buddy_services": {
-      "note": "2155 — buddy service self-approval. content/pricing editable; approved/approved_at server-owned.",
-      "tableGrants": { "anon": ["SELECT"], "authenticated": ["SELECT"] },
-      "insertCols": { "authenticated": ["buddy_id","category","description","full_day_usd","half_day_usd","hourly_rate_usd","is_active","max_group_size","max_hours","min_hours","title"] },
-      "updateCols": { "authenticated": ["category","description","full_day_usd","half_day_usd","hourly_rate_usd","is_active","max_group_size","max_hours","min_hours","title"] },
+      "note": "2155 — buddy service self-approval. content/pricing editable; approved/approved_at server-owned. 4399: no client right is left; the API is the only reader and writer.",
+      "tableGrants": {},
+      "insertCols": {},
+      "updateCols": {},
       "policies": [
         { "name": "bs_own_write", "cmd": "ALL", "permissive": true, "roles": ["public"] },
         { "name": "bs_svc", "cmd": "ALL", "permissive": true, "roles": ["public"] },
@@ -162,10 +162,10 @@
       ]
     },
     "rent_buddy_addons": {
-      "note": "2156 — buddy add-on admin-override. content editable; admin_approved/requires_admin_approval server-owned.",
-      "tableGrants": { "anon": ["SELECT"], "authenticated": ["SELECT"] },
-      "insertCols": { "authenticated": ["buddy_id","category","description","is_active","price_usd","title"] },
-      "updateCols": { "authenticated": ["category","description","is_active","price_usd","title"] },
+      "note": "2156 — buddy add-on admin-override. content editable; admin_approved/requires_admin_approval server-owned. 4399: no client right is left; the API is the only reader and writer.",
+      "tableGrants": {},
+      "insertCols": {},
+      "updateCols": {},
       "policies": [
         { "name": "rb_addon_own", "cmd": "ALL", "permissive": true, "roles": ["public"] },
         { "name": "rb_addon_svc", "cmd": "ALL", "permissive": true, "roles": ["public"] },
@@ -173,21 +173,21 @@
       ]
     },
     "rent_buddy_packages": {
-      "note": "2157 — buddy package self-review. content editable; admin_review_status/admin_reviewed_by/admin_reviewed_at server-owned.",
-      "tableGrants": { "anon": ["SELECT"], "authenticated": ["SELECT"] },
-      "insertCols": { "authenticated": ["addon_ids","base_price","buddy_id","category","city","deposit_percent","deposit_required","description","duration_h","included_services","included_stops","is_active","max_group","meetup_rules","payment_modes_allowed","price_usd","stops","title"] },
-      "updateCols": { "authenticated": ["addon_ids","base_price","category","city","deposit_percent","deposit_required","description","duration_h","included_services","included_stops","is_active","max_group","meetup_rules","payment_modes_allowed","price_usd","stops","title"] },
+      "note": "2157 — buddy package self-review. content editable; admin_review_status/admin_reviewed_by/admin_reviewed_at server-owned. 4399: authenticated keeps SELECT on ten named columns, admins only (rent_buddy_packages_client_scope); rb_pkg_own is dropped.",
+      "tableGrants": {},
+      "insertCols": {},
+      "updateCols": {},
       "policies": [
-        { "name": "rb_pkg_own", "cmd": "ALL", "permissive": true, "roles": ["public"] },
+        { "name": "rent_buddy_packages_client_scope", "cmd": "SELECT", "permissive": false, "roles": ["anon","authenticated"] },
         { "name": "rb_pkg_svc", "cmd": "ALL", "permissive": true, "roles": ["public"] },
         { "name": "rb_pkg_read", "cmd": "SELECT", "permissive": true, "roles": ["public"] }
       ]
     },
     "post_media": {
-      "note": "2158 — media self-moderation. descriptor cols (urls/dimensions/sort) editable; moderation_status/processing_status/phash/dedup_processed/canonical_place_id/feed_*/stamp_overlay server-owned. post_id+user_id INSERT-only. 3363 (census-media §44): the table-level client SELECT is REVOKED; clients read 23 named columns by column grant, never the place copies. 3909 (2098, production's D3 split): 0103's FOR ALL post_media_owner_write is replaced by owner insert/update/delete TO authenticated (storage-key ownership + moderation-ledger pins) and post_media_service_role_all; 3909 is applied to no database by its PR, so until it is the CI database still carries post_media_owner_write and this check says so there.",
+      "note": "2158 — media self-moderation. descriptor cols (urls/dimensions/sort) editable; moderation_status/processing_status/phash/dedup_processed/canonical_place_id/feed_*/stamp_overlay server-owned. post_id+user_id INSERT-only. 3363 (census-media §44): the table-level client SELECT is REVOKED; clients read 23 named columns by column grant, never the place copies. 3909 (2098, production's D3 split): 0103's FOR ALL post_media_owner_write is replaced by owner insert/update/delete TO authenticated (storage-key ownership + moderation-ledger pins) and post_media_service_role_all; 3909 is applied to no database by its PR, so until it is the CI database still carries post_media_owner_write and this check says so there. 4399: no client right is left; the API is the only reader and writer.",
       "tableGrants": {},
-      "insertCols": { "authenticated": ["duration_seconds","file_size_bytes","height","media_type","mime_type","post_id","public_url","sort_order","storage_bucket","storage_path","thumbnail_storage_path","thumbnail_url","user_id","width"] },
-      "updateCols": { "authenticated": ["duration_seconds","file_size_bytes","height","media_type","mime_type","public_url","sort_order","storage_bucket","storage_path","thumbnail_storage_path","thumbnail_url","width"] },
+      "insertCols": {},
+      "updateCols": {},
       "policies": [
         { "name": "post_media_owner_insert", "cmd": "INSERT", "permissive": true, "roles": ["authenticated"] },
         { "name": "post_media_owner_update", "cmd": "UPDATE", "permissive": true, "roles": ["authenticated"] },
@@ -198,8 +198,8 @@
       ]
     },
     "geo_zones": {
-      "note": "2159 — verified/featured forge + created_by impersonation + system-zone edit. SELECT-only for clients; all writes service-role. (The auth_insert/owner_update RLS policies remain but are unreachable without a write grant.)",
-      "tableGrants": { "anon": ["SELECT"], "authenticated": ["SELECT"] },
+      "note": "2159 — verified/featured forge + created_by impersonation + system-zone edit. SELECT-only for clients; all writes service-role. (The auth_insert/owner_update RLS policies remain but are unreachable without a write grant.) 4399: no client right is left; the API is the only reader and writer.",
+      "tableGrants": {},
       "insertCols": {},
       "updateCols": {},
       "policies": [
@@ -226,8 +226,8 @@
       "policies": []
     },
     "layover_recommendations": {
-      "note": "2335 — server-computed safety fields (safety_rating, return_buffer_min, hard_return_time) must not be client-writable. 0127 shipped a FOR ALL policy with no WITH CHECK plus the default ALL grant; 2335 made the policy FOR SELECT and narrowed grants to authenticated=SELECT, anon=nothing. Every writer is service-role (services/airport/LayoverRecommendationService.ts, routes/airport.ts). Applied to CI only as of 2026-09-07; production still carries the 0127 state (owner decision).",
-      "tableGrants": { "authenticated": ["SELECT"] },
+      "note": "2335 — server-computed safety fields (safety_rating, return_buffer_min, hard_return_time) must not be client-writable. 0127 shipped a FOR ALL policy with no WITH CHECK plus the default ALL grant; 2335 made the policy FOR SELECT and narrowed grants to authenticated=SELECT, anon=nothing. Every writer is service-role (services/airport/LayoverRecommendationService.ts, routes/airport.ts). Applied to CI only as of 2026-09-07; production still carries the 0127 state (owner decision). 4399: no client right is left; the API is the only reader and writer.",
+      "tableGrants": {},
       "insertCols": {},
       "updateCols": {},
       "policies": [
@@ -235,8 +235,8 @@
       ]
     },
     "layover_sessions": {
-      "note": "3620 (owner decision L199-b, census L200): authenticated=SELECT, anon=nothing. 0127's FOR ALL owner policy is column-blind, and the default-privileges grant underneath it let a traveller write their session's status, return_reminder_at and share_city_status through PostgREST. Every writer is service-role (routes/airport.ts via getServiceClient; services/airport/LayoverSessionService.ts takes an injected client), so the client roles need the owner-scoped read and nothing else. The policy is unchanged; with no write grant its write branches are unreachable. Until 3620 is applied to a database, that database is WIDER than this entry and check:authorization-contract reports it there.",
-      "tableGrants": { "authenticated": ["SELECT"] },
+      "note": "3620 (owner decision L199-b, census L200): authenticated=SELECT, anon=nothing. 0127's FOR ALL owner policy is column-blind, and the default-privileges grant underneath it let a traveller write their session's status, return_reminder_at and share_city_status through PostgREST. Every writer is service-role (routes/airport.ts via getServiceClient; services/airport/LayoverSessionService.ts takes an injected client), so the client roles need the owner-scoped read and nothing else. The policy is unchanged; with no write grant its write branches are unreachable. Until 3620 is applied to a database, that database is WIDER than this entry and check:authorization-contract reports it there. 4399: no client right is left; the API is the only reader and writer.",
+      "tableGrants": {},
       "insertCols": {},
       "updateCols": {},
       "policies": [
@@ -244,8 +244,8 @@
       ]
     },
     "layover_plan_stops": {
-      "note": "3620 (owner decision L199-b): authenticated=SELECT, anon=nothing. Every writer is service-role (routes/airport.ts stops endpoints); the FOR ALL owner policy is unchanged and its write branches are unreachable with no write grant. Until 3620 is applied to a database, that database is WIDER than this entry.",
-      "tableGrants": { "authenticated": ["SELECT"] },
+      "note": "3620 (owner decision L199-b): authenticated=SELECT, anon=nothing. Every writer is service-role (routes/airport.ts stops endpoints); the FOR ALL owner policy is unchanged and its write branches are unreachable with no write grant. Until 3620 is applied to a database, that database is WIDER than this entry. 4399: no client right is left; the API is the only reader and writer.",
+      "tableGrants": {},
       "insertCols": {},
       "updateCols": {},
       "policies": [
@@ -253,8 +253,8 @@
       ]
     },
     "layover_events": {
-      "note": "3620 (owner decision L199-b): authenticated=SELECT, anon=nothing. Audit trail: the only policy is SELECT (own rows); every writer is service-role (LayoverSessionService, LayoverNotificationService, LayoverRecommendationService). Until 3620 is applied to a database, that database is WIDER than this entry.",
-      "tableGrants": { "authenticated": ["SELECT"] },
+      "note": "3620 (owner decision L199-b): authenticated=SELECT, anon=nothing. Audit trail: the only policy is SELECT (own rows); every writer is service-role (LayoverSessionService, LayoverNotificationService, LayoverRecommendationService). Until 3620 is applied to a database, that database is WIDER than this entry. 4399: no client right is left; the API is the only reader and writer.",
+      "tableGrants": {},
       "insertCols": {},
       "updateCols": {},
       "policies": [
@@ -262,8 +262,8 @@
       ]
     },
     "airport_profiles": {
-      "note": "3620 (owner decision L199-b): authenticated=SELECT, anon=nothing. Curated airport intelligence; `verified` and the buffer columns are server-owned facts a traveller's return deadline is computed from, written only by admin routes on the service client. The one policy is SELECT USING (true) to authenticated, unchanged. Until 3620 is applied to a database, that database is WIDER than this entry.",
-      "tableGrants": { "authenticated": ["SELECT"] },
+      "note": "3620 (owner decision L199-b): authenticated=SELECT, anon=nothing. Curated airport intelligence; `verified` and the buffer columns are server-owned facts a traveller's return deadline is computed from, written only by admin routes on the service client. The one policy is SELECT USING (true) to authenticated, unchanged. Until 3620 is applied to a database, that database is WIDER than this entry. 4399: no client right is left; the API is the only reader and writer.",
+      "tableGrants": {},
       "insertCols": {},
       "updateCols": {},
       "policies": [
@@ -327,6 +327,127 @@
         { "name": "memory_items_public_read", "cmd": "SELECT", "permissive": true, "roles": ["public"] },
         { "name": "memory_items_via_memory", "cmd": "ALL", "permissive": true, "roles": ["public"] }
       ]
-    }
+    },
+    "trips": {
+      "note": "4399: authenticated holds column SELECT on the 32 columns of TRIP_ROW_COLUMNS, for the owner and accepted crew. No client write right, and nothing for anon.",
+      "tableGrants": {},
+      "insertCols": {},
+      "updateCols": {},
+      "policies": [
+        { "name": "trips_client_scope", "cmd": "SELECT", "permissive": false, "roles": ["anon","authenticated"] },
+        { "name": "trips_delete", "cmd": "DELETE", "permissive": true, "roles": ["public"] },
+        { "name": "trips_insert", "cmd": "INSERT", "permissive": true, "roles": ["authenticated"] },
+        { "name": "trips_insert_test", "cmd": "INSERT", "permissive": true, "roles": ["authenticated"] },
+        { "name": "trips_select", "cmd": "SELECT", "permissive": true, "roles": ["public"] },
+        { "name": "trips_service_all", "cmd": "ALL", "permissive": true, "roles": ["service_role"] },
+        { "name": "trips_update", "cmd": "UPDATE", "permissive": true, "roles": ["public"] }
+      ]
+    },
+    "trip_members": {
+      "note": "4399: authenticated holds column SELECT on trip_id, user_id and role, own rows. No client write right, and nothing for anon.",
+      "tableGrants": {},
+      "insertCols": {},
+      "updateCols": {},
+      "policies": [
+        { "name": "trip_keep_inactive_memberships", "cmd": "DELETE", "permissive": false, "roles": ["anon","authenticated"] },
+        { "name": "trip_members_client_scope", "cmd": "SELECT", "permissive": false, "roles": ["anon","authenticated"] },
+        { "name": "trip_members_delete", "cmd": "DELETE", "permissive": true, "roles": ["public"] },
+        { "name": "trip_members_insert", "cmd": "INSERT", "permissive": true, "roles": ["public"] },
+        { "name": "trip_members_select", "cmd": "SELECT", "permissive": true, "roles": ["public"] },
+        { "name": "trip_members_service_all", "cmd": "ALL", "permissive": true, "roles": ["service_role"] }
+      ]
+    },
+    "profiles": {
+      "note": "4399: authenticated holds column SELECT on eight columns, own row. No client write right, and nothing for anon.",
+      "tableGrants": {},
+      "insertCols": {},
+      "updateCols": {},
+      "policies": [
+        { "name": "profiles_client_scope", "cmd": "SELECT", "permissive": false, "roles": ["anon","authenticated"] },
+        { "name": "profiles_insert", "cmd": "INSERT", "permissive": true, "roles": ["public"] },
+        { "name": "profiles_select", "cmd": "SELECT", "permissive": true, "roles": ["public"] },
+        { "name": "profiles_update", "cmd": "UPDATE", "permissive": true, "roles": ["public"] }
+      ]
+    },
+    "user_follows": {
+      "note": "4399: authenticated holds column SELECT on three columns, own follows, not of somebody on either side of a block. No client write right, and nothing for anon.",
+      "tableGrants": {},
+      "insertCols": {},
+      "updateCols": {},
+      "policies": [
+        { "name": "follows_delete", "cmd": "DELETE", "permissive": true, "roles": ["authenticated"] },
+        { "name": "follows_insert", "cmd": "INSERT", "permissive": true, "roles": ["authenticated"] },
+        { "name": "user_follows_client_scope", "cmd": "SELECT", "permissive": false, "roles": ["anon","authenticated"] },
+        { "name": "user_follows_own_read", "cmd": "SELECT", "permissive": true, "roles": ["authenticated"] },
+        { "name": "user_follows_own_write", "cmd": "ALL", "permissive": true, "roles": ["authenticated"] },
+        { "name": "user_follows_service_all", "cmd": "ALL", "permissive": true, "roles": ["service_role"] }
+      ]
+    },
+    "circles": {
+      "note": "4399: authenticated holds column SELECT on id, name and owner_id, own circles and those the person is in. No client write right, and nothing for anon.",
+      "tableGrants": {},
+      "insertCols": {},
+      "updateCols": {},
+      "policies": [
+        { "name": "circles_client_scope", "cmd": "SELECT", "permissive": false, "roles": ["anon","authenticated"] },
+        { "name": "circles_owner_write", "cmd": "ALL", "permissive": true, "roles": ["public"] },
+        { "name": "circles_read", "cmd": "SELECT", "permissive": true, "roles": ["public"] },
+        { "name": "circles_svc", "cmd": "ALL", "permissive": true, "roles": ["public"] }
+      ]
+    },
+    "rent_buddy_fee_rules": {
+      "note": "4399: authenticated holds column SELECT on four columns, admins only. No client write right, and nothing for anon.",
+      "tableGrants": {},
+      "insertCols": {},
+      "updateCols": {},
+      "policies": [
+        { "name": "rb_fee_rules_read", "cmd": "SELECT", "permissive": true, "roles": ["public"] },
+        { "name": "rb_fee_rules_svc", "cmd": "ALL", "permissive": true, "roles": ["public"] },
+        { "name": "rent_buddy_fee_rules_client_scope", "cmd": "SELECT", "permissive": false, "roles": ["anon","authenticated"] }
+      ]
+    },
+    "trip_notes": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "trip_notes_delete", "cmd": "DELETE", "permissive": true, "roles": ["public"]}, {"name": "trip_notes_insert", "cmd": "INSERT", "permissive": true, "roles": ["public"]}, {"name": "trip_notes_select", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "trip_notes_update", "cmd": "UPDATE", "permissive": true, "roles": ["public"]}] },
+    "trip_documents": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "trip_documents_delete", "cmd": "DELETE", "permissive": true, "roles": ["public"]}, {"name": "trip_documents_insert", "cmd": "INSERT", "permissive": true, "roles": ["public"]}, {"name": "trip_documents_members", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "trip_documents_update", "cmd": "UPDATE", "permissive": true, "roles": ["public"]}] },
+    "trip_saved_places": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "trip_saved_places_delete", "cmd": "DELETE", "permissive": true, "roles": ["public"]}, {"name": "trip_saved_places_insert", "cmd": "INSERT", "permissive": true, "roles": ["public"]}, {"name": "trip_saved_places_members", "cmd": "SELECT", "permissive": true, "roles": ["public"]}] },
+    "trip_checklists": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "trip_checklists_delete", "cmd": "DELETE", "permissive": true, "roles": ["public"]}, {"name": "trip_checklists_insert", "cmd": "INSERT", "permissive": true, "roles": ["public"]}, {"name": "trip_checklists_members", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "trip_checklists_update", "cmd": "UPDATE", "permissive": true, "roles": ["public"]}] },
+    "trip_checklist_items": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "trip_checklist_items_delete", "cmd": "DELETE", "permissive": true, "roles": ["public"]}, {"name": "trip_checklist_items_insert", "cmd": "INSERT", "permissive": true, "roles": ["public"]}, {"name": "trip_checklist_items_members", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "trip_checklist_items_update", "cmd": "UPDATE", "permissive": true, "roles": ["public"]}] },
+    "trip_destinations": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "trip_destinations_manage", "cmd": "ALL", "permissive": true, "roles": ["public"]}, {"name": "trip_destinations_select", "cmd": "SELECT", "permissive": true, "roles": ["public"]}] },
+    "circle_memberships": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "circle_delete", "cmd": "DELETE", "permissive": true, "roles": ["public"]}, {"name": "circle_insert", "cmd": "INSERT", "permissive": true, "roles": ["public"]}, {"name": "circle_select", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "circle_update", "cmd": "UPDATE", "permissive": true, "roles": ["public"]}] },
+    "event_invites": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "event_invites_inviter_insert", "cmd": "INSERT", "permissive": true, "roles": ["public"]}, {"name": "event_invites_participant_read", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "event_invites_participant_update", "cmd": "UPDATE", "permissive": true, "roles": ["public"]}] },
+    "posts_comments": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "posts_comments_insert", "cmd": "INSERT", "permissive": true, "roles": ["public"]}, {"name": "posts_comments_update", "cmd": "UPDATE", "permissive": true, "roles": ["public"]}, {"name": "users_delete_own_comment", "cmd": "DELETE", "permissive": true, "roles": ["public"]}, {"name": "users_insert_post_comment", "cmd": "INSERT", "permissive": true, "roles": ["public"]}, {"name": "users_view_post_comments", "cmd": "SELECT", "permissive": true, "roles": ["authenticated"]}] },
+    "rent_buddy_safety_events": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "rb_safety_evt_own", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "rb_safety_evt_svc", "cmd": "ALL", "permissive": true, "roles": ["public"]}] },
+    "rent_buddy_reviews": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "rb_review_own", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "rb_review_svc", "cmd": "ALL", "permissive": true, "roles": ["public"]}] },
+    "event_reviews": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "event_reviews_own_write", "cmd": "ALL", "permissive": true, "roles": ["authenticated"]}, {"name": "event_reviews_public_read", "cmd": "SELECT", "permissive": true, "roles": ["authenticated"]}, {"name": "event_reviews_service_all", "cmd": "ALL", "permissive": true, "roles": ["service_role"]}] },
+    "reviews": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "Authors can delete own place reviews", "cmd": "DELETE", "permissive": true, "roles": ["public"]}, {"name": "Authors can insert own reviews", "cmd": "INSERT", "permissive": true, "roles": ["public"]}, {"name": "Authors can read own reviews", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "Authors can update own reviews", "cmd": "UPDATE", "permissive": true, "roles": ["public"]}, {"name": "Public reads published public reviews", "cmd": "SELECT", "permissive": true, "roles": ["public"]}] },
+    "rent_buddy_tag_consents": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "rb_tc_insert", "cmd": "INSERT", "permissive": true, "roles": ["public"]}, {"name": "rb_tc_parties", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "rb_tc_svc", "cmd": "ALL", "permissive": true, "roles": ["public"]}, {"name": "rb_tc_update", "cmd": "UPDATE", "permissive": true, "roles": ["public"]}] },
+    "trip_reservations": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "trip_reservations_member_read", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "trip_reservations_owner_insert", "cmd": "INSERT", "permissive": true, "roles": ["public"]}, {"name": "trip_reservations_owner_update", "cmd": "UPDATE", "permissive": true, "roles": ["public"]}, {"name": "trip_reservations_svc", "cmd": "ALL", "permissive": true, "roles": ["public"]}] },
+    "meetups": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "meetups_circle_select", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "meetups_creator", "cmd": "ALL", "permissive": true, "roles": ["public"]}, {"name": "meetups_invitee_select", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "meetups_trip_select", "cmd": "SELECT", "permissive": true, "roles": ["public"]}] },
+    "meetup_invites": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "mi_circle_select", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "mi_creator_select", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "mi_creator_write", "cmd": "INSERT", "permissive": true, "roles": ["public"]}, {"name": "mi_own", "cmd": "ALL", "permissive": true, "roles": ["public"]}, {"name": "mi_trip_select", "cmd": "SELECT", "permissive": true, "roles": ["public"]}] },
+    "route_plans": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "route_plans_member_select", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "route_plans_owner_delete", "cmd": "DELETE", "permissive": true, "roles": ["public"]}, {"name": "route_plans_owner_insert", "cmd": "INSERT", "permissive": true, "roles": ["public"]}, {"name": "route_plans_owner_select", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "route_plans_owner_update", "cmd": "UPDATE", "permissive": true, "roles": ["public"]}] },
+    "route_stops": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "route_stops_member_select", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "route_stops_owner_all", "cmd": "ALL", "permissive": true, "roles": ["public"]}] },
+    "safe_return_sessions": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "srs_own", "cmd": "ALL", "permissive": true, "roles": ["public"]}] },
+    "highlights": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "highlights_insert", "cmd": "INSERT", "permissive": true, "roles": ["public"]}, {"name": "highlights_insert_own", "cmd": "INSERT", "permissive": true, "roles": ["authenticated"]}, {"name": "highlights_select", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "highlights_select_active", "cmd": "SELECT", "permissive": true, "roles": ["authenticated"]}, {"name": "highlights_update_own", "cmd": "UPDATE", "permissive": true, "roles": ["authenticated"]}] },
+    "rent_buddy_availability": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "rb_avail_own", "cmd": "ALL", "permissive": true, "roles": ["public"]}, {"name": "rb_avail_read", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "rb_avail_svc", "cmd": "ALL", "permissive": true, "roles": ["public"]}] },
+    "buddy_availability_exceptions": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "bae_own_read", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "bae_own_write", "cmd": "ALL", "permissive": true, "roles": ["public"]}, {"name": "bae_public_read", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "bae_svc", "cmd": "ALL", "permissive": true, "roles": ["public"]}] },
+    "event_share_links": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "event_share_links_creator_manage", "cmd": "ALL", "permissive": true, "roles": ["public"]}, {"name": "event_share_links_service_all", "cmd": "ALL", "permissive": true, "roles": ["service_role"]}] },
+    "event_posts": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "event_posts_author_write", "cmd": "ALL", "permissive": true, "roles": ["public"]}, {"name": "event_posts_participant_read", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "event_posts_service_all", "cmd": "ALL", "permissive": true, "roles": ["service_role"]}] },
+    "event_media": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "event_media_participant_read", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "event_media_service_all", "cmd": "ALL", "permissive": true, "roles": ["service_role"]}, {"name": "event_media_uploader_write", "cmd": "ALL", "permissive": true, "roles": ["public"]}] },
+    "messages": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "messages_hide_blocked_sender", "cmd": "SELECT", "permissive": false, "roles": ["public"]}, {"name": "messages_live_reference_service_read", "cmd": "SELECT", "permissive": false, "roles": ["public"]}, {"name": "msg_insert", "cmd": "INSERT", "permissive": true, "roles": ["public"]}, {"name": "msg_select", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "msg_update", "cmd": "UPDATE", "permissive": true, "roles": ["public"]}, {"name": "trip_chat_return_history", "cmd": "SELECT", "permissive": false, "roles": ["authenticated"]}] },
+    "rent_buddy_safety_checkins": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "rb_checkin_own", "cmd": "ALL", "permissive": true, "roles": ["public"]}, {"name": "rb_checkin_svc", "cmd": "ALL", "permissive": true, "roles": ["public"]}] },
+    "trip_crew_location_sessions": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "crew_loc_sessions_own", "cmd": "ALL", "permissive": true, "roles": ["public"]}, {"name": "crew_loc_sessions_service", "cmd": "ALL", "permissive": true, "roles": ["service_role"]}, {"name": "crew_loc_sessions_trip_member_read", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "crew_session_owner_insert", "cmd": "INSERT", "permissive": true, "roles": ["public"]}, {"name": "crew_session_owner_select", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "crew_session_owner_update", "cmd": "UPDATE", "permissive": true, "roles": ["public"]}, {"name": "crew_sessions_recipients_read", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "crew_sessions_self", "cmd": "ALL", "permissive": true, "roles": ["public"]}] },
+    "trip_crew_location_events": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "crew_events_members_read", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "crew_events_trip_members", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "crew_loc_events_own_read", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "crew_loc_events_service", "cmd": "ALL", "permissive": true, "roles": ["service_role"]}] },
+    "hidden_gem_verifications": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "hgv_insert", "cmd": "INSERT", "permissive": true, "roles": ["public"]}, {"name": "hgv_select", "cmd": "SELECT", "permissive": true, "roles": ["public"]}] },
+    "hashtag_usage": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "hashtag_usage_admin_write", "cmd": "ALL", "permissive": true, "roles": ["public"]}, {"name": "hashtag_usage_public_read", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "hashtag_usage_select", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "hashtag_usage_service_write", "cmd": "ALL", "permissive": true, "roles": ["service_role"]}] },
+    "story_replies": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "Owner and sender read story replies", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "Sender inserts own replies", "cmd": "INSERT", "permissive": true, "roles": ["public"]}] },
+    "posts_likes": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "posts_likes_delete", "cmd": "DELETE", "permissive": true, "roles": ["public"]}, {"name": "posts_likes_insert", "cmd": "INSERT", "permissive": true, "roles": ["public"]}, {"name": "users_delete_own_like", "cmd": "DELETE", "permissive": true, "roles": ["public"]}, {"name": "users_insert_post_like", "cmd": "INSERT", "permissive": true, "roles": ["public"]}, {"name": "users_view_post_likes", "cmd": "SELECT", "permissive": true, "roles": ["authenticated"]}] },
+    "trip_join_requests": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "trip_join_requests_insert", "cmd": "INSERT", "permissive": true, "roles": ["public"]}, {"name": "trip_join_requests_select", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "trip_join_requests_update", "cmd": "UPDATE", "permissive": true, "roles": ["public"]}] },
+    "passport_stamps_gps": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "psg_insert_own", "cmd": "INSERT", "permissive": true, "roles": ["public"]}, {"name": "psg_select_own", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "psg_update_own", "cmd": "UPDATE", "permissive": true, "roles": ["public"]}, {"name": "users_insert_own_gps_stamp", "cmd": "INSERT", "permissive": true, "roles": ["public"]}, {"name": "users_view_own_gps_stamps", "cmd": "SELECT", "permissive": true, "roles": ["public"]}] },
+    "local_guide_contributions": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "lgc_insert", "cmd": "INSERT", "permissive": true, "roles": ["public"]}, {"name": "lgc_own_read", "cmd": "SELECT", "permissive": true, "roles": ["public"]}] },
+    "event_rsvps": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "event_rsvps_host_read", "cmd": "SELECT", "permissive": true, "roles": ["authenticated"]}, {"name": "event_rsvps_own_read", "cmd": "SELECT", "permissive": true, "roles": ["authenticated"]}, {"name": "event_rsvps_service_all", "cmd": "ALL", "permissive": true, "roles": ["service_role"]}] },
+    "events": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "events_host_read", "cmd": "SELECT", "permissive": true, "roles": ["authenticated"]}, {"name": "events_participant_read", "cmd": "SELECT", "permissive": true, "roles": ["authenticated"]}, {"name": "events_public_read", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "events_service_all", "cmd": "ALL", "permissive": true, "roles": ["service_role"]}] },
+    "user_friendships": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "user_friendships_own_read", "cmd": "SELECT", "permissive": true, "roles": ["authenticated"]}, {"name": "user_friendships_service_all", "cmd": "ALL", "permissive": true, "roles": ["service_role"]}] },
+    "user_locations": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "loc_insert", "cmd": "INSERT", "permissive": true, "roles": ["public"]}, {"name": "loc_select", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "loc_update", "cmd": "UPDATE", "permissive": true, "roles": ["public"]}] },
+    "user_location_privacy": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "locpriv_insert", "cmd": "INSERT", "permissive": true, "roles": ["public"]}, {"name": "locpriv_select", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "locpriv_update", "cmd": "UPDATE", "permissive": true, "roles": ["public"]}] },
+    "map_pins": { "note": "4399: no client right. The policies stay but admit nobody.", "tableGrants": {}, "insertCols": {}, "updateCols": {}, "policies": [{"name": "pins_delete", "cmd": "DELETE", "permissive": true, "roles": ["public"]}, {"name": "pins_insert", "cmd": "INSERT", "permissive": true, "roles": ["public"]}, {"name": "pins_select", "cmd": "SELECT", "permissive": true, "roles": ["public"]}, {"name": "pins_update", "cmd": "UPDATE", "permissive": true, "roles": ["public"]}] }
   }
 }

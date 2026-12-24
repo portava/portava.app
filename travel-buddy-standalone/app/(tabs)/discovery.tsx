@@ -1,3 +1,4 @@
+import { guidePlaces } from '../../src/components/discovery/CityGuide.tsx';
 import { tripWindowEnded } from '../../src/lib/tripCalendar.ts';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/useInputAccountEpoch.ts';
@@ -270,7 +271,9 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
       rating: null,
       isOpenNow: null,
     };
-    setSelectedPlace(synthetic);
+    const dining = params.category === 'food' && params.placeCity
+      ? guidePlaces(params.placeCity, 'food').find(p => p.id === params.placeId) : undefined;
+    setSelectedPlace(dining ?? synthetic);
     setDetailVisible(true);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.placeId, closePlace]);
@@ -647,24 +650,26 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
     return () => clearTimeout(timer);
   }, [destination, destinationLat, destinationLng]);
 
-  // Fetch per-category result counts whenever the destination, filters, context
-  // mode, or age filter changes. Both the city (debouncedDestination) and custom
-  // age inputs use debounced values: city to guard Foursquare quota on rapid
-  // picker scrolling, age to avoid 7 parallel requests per keystroke.
-  // countsLoading gates tab dimming so no tab flickers "dimmed" before the full
-  // batch resolves.
+  // Let the visible page start first. A badge uses the same personalized
+  // query as a full page, so never fan out seven of them on entry.
+  const nearestLat = activeFilters.sortBy === 'nearest' ? locationState.coords?.lat ?? null : null;
+  const nearestLng = activeFilters.sortBy === 'nearest' ? locationState.coords?.lng ?? null : null;
   useEffect(() => {
     setCategoryCounts({});
-    if (!debouncedDestination.trim()) { setCountsLoading(false); return; }
-    setCountsLoading(true);
+    setCountsLoading(false);
+    if (!debouncedDestination.trim()) return;
     let cancelled = false;
-    getDiscoveryCategoryCounts(debouncedDestination, activeFilters, contextMode, ageFilter, debouncedAgeRange.min, debouncedAgeRange.max).then((counts) => {
-      if (!cancelled) { setCategoryCounts(counts); setCountsLoading(false); }
-    }).catch(() => {
-      if (!cancelled) setCountsLoading(false);
-    });
-    return () => { cancelled = true; };
-  }, [debouncedDestination, activeFilters, contextMode, ageFilter, debouncedAgeRange]);
+    const timer = setTimeout(() => {
+      void getDiscoveryCategoryCounts(debouncedDestination, effectiveIntentMode ? {...activeFilters, intentMode:effectiveIntentMode} : activeFilters, contextMode, ageFilter,
+        debouncedAgeRange.min, debouncedAgeRange.max, {
+          lat: debouncedDestLat, lng: debouncedDestLng,
+          userLat: nearestLat, userLng: nearestLng,
+          cancelled: () => cancelled,
+          update: counts => { if (!cancelled) setCategoryCounts(counts); },
+        }).catch(() => { /* Badges are optional. */ });
+    }, 600);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [debouncedDestination, debouncedDestLat, debouncedDestLng, nearestLat, nearestLng, effectiveIntentMode, audienceEpoch, activeFilters, contextMode, ageFilter, debouncedAgeRange]);
 
   // Upgrade to the user's actual trip destination once trips load.
   // Only overrides if the user hasn't set a location yet.
@@ -723,7 +728,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
     setActiveTab(key);
     setViewMode('list');
     const savedSort = getCachedSortForCategory(key);
-    setActiveFilters((prev) => ({ ...prev, sortBy: savedSort }));
+    setActiveFilters((prev) => (prev.sortBy ?? null) === savedSort ? prev : { ...prev, sortBy: savedSort });
   };
 
 

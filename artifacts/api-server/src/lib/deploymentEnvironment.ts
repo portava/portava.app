@@ -119,7 +119,7 @@ export const PRODUCTION_API_HOST = "portava.replit.app";
  * identical to scripts/deployment-env-guard.sh's host alternation and to KNOWN_DEPLOYMENTS in
  * travel-buddy-standalone/src/lib/deploymentConsistency.ts (scripts/src/beta-deployment-guard.test.ts).
  */
-export const PRODUCTION_API_HOSTS: readonly string[] = [PRODUCTION_API_HOST, "rumazi.com"];
+export const PRODUCTION_API_HOSTS: readonly string[] = [PRODUCTION_API_HOST, "rumazi.com", "rumazi-production-api.onrender.com"];
 
 /** The beta API / web origin host (the expected name of the Replit fork; docs/ops/beta-runtime-runbook.md). */
 export const BETA_API_HOST = "portava-beta.replit.app";

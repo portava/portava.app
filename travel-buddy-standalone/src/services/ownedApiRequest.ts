@@ -1,3 +1,4 @@
+import { dispatchApi } from './dispatchApi.ts';
 import { captureMessagingOwnerRequest, messagingOwnerToken, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
 
 export interface OwnedApiContext {
@@ -53,16 +54,11 @@ export async function fetchOwnedApi(path: string, options: OwnedApiContext & { m
   // The deadline also covers session preparation. The network sample starts
   // at dispatch and ends when fetch returns, before decoding the response.
   const dispatchedAt = Date.now();
-  const response = await bounded(() => fetch(endpoint.href, {
+  const response = await bounded(() => dispatchApi(endpoint.href, {
     method: options.method ?? 'GET', redirect: 'error', credentials: 'omit', cache: 'no-store', signal: controller.signal,
     headers: { ...options.headers, Authorization: `Bearer ${token}`, ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }) },
     ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
   }));
-  // React Native's URL constructor appends '/' when parsing an absolute URL
-  // without a query. Re-parsing response.url rejects successful responses when
-  // that implementation is installed. Compare the transport's final URL directly
-  // with the exact URL we sent; a changed destination still fails closed.
   const timeToHeadersMs = Date.now() - dispatchedAt;
-  if (response.redirected || response.url && response.url !== endpoint.href) throw new Error('API request redirected.');
   return { ok: response.ok, status: response.status, headers: response.headers, timeToHeadersMs, json: () => bounded(() => response.json()) };
 }

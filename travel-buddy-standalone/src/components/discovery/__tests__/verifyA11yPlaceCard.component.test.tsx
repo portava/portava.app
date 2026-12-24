@@ -107,6 +107,7 @@ jest.mock('../../../services/collections', () => ({
 // Supabase; the Set return is all that matters.
 jest.mock('../../../services/discoveryBookmarks', () => ({
   getSavedListIds: jest.fn().mockResolvedValue(new Set()),
+  toggleSave: jest.fn().mockResolvedValue({added:true,synced:true}),
 }));
 
 // NOTE: intentionally exhaustive — the real controller renders the whole picker

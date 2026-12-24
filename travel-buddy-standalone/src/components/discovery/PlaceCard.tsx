@@ -1,3 +1,6 @@
+import { discoveryTarget, readGlobal, writeGlobal } from '../../services/discoverySaveTarget.ts';
+import { restaurantInfo, isDiningVenue } from './restaurantInfo.ts';
+import { mealDetails, venueHours, useRestaurantGallery, PhotoCredit } from './RestaurantGallery.tsx';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, Pressable, StyleSheet, Linking, PixelRatio, useWindowDimensions } from 'react-native';
 import { MapPin, Plus, Check, ChevronRight, Bookmark, Navigation, Route, ListPlus, ThumbsUp, ThumbsDown } from 'lucide-react-native';
@@ -107,7 +110,13 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
   // For all other sources the existing URL is already the best photo available.
   const isAiHeader = place.headerImageSource === 'ai_generated';
   const fsqPassthrough = isAiHeader ? undefined : (place.headerImageUrl ?? undefined);
-  const photoUrl = useFsqPhoto(place.name, place.lat, place.lng, fsqPassthrough, place.id);
+  const gallery = useRestaurantGallery(place);
+  const restaurant = place ? restaurantInfo(place) : null;
+  const meals = mealDetails(restaurant?.details, gallery?.offerings);
+  const listed = gallery?.hours.join('\n') || restaurant?.menu?.hours || place?.openingHours || restaurant?.hours;
+  const isFood = !!place && isDiningVenue(place);
+  const fallbackPhoto = useFsqPhoto(place.name, place.lat, place.lng, fsqPassthrough, place.id, !isFood || gallery === null);
+  const photoUrl = gallery?.photos[0]?.url ?? fallbackPhoto;
 
   // Build candidates with correct source metadata so the resolver can set
   // isRepresentation correctly for the AI disclosure label.
@@ -168,7 +177,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
 
   const readSaved = useCallback(async (ticket: number) => {
     try {
-      const answer = await checkSaved('place', place.id);
+      const answer = await (discoveryTarget(place) ? readGlobal(place) : checkSaved('place', place.id));
       if (ticket === revision.current && answer.ok !== false) setSaved(answer.saved);
     } catch { /* An unreadable result cannot replace the last confirmed state. */ }
   }, [place.id]);
@@ -204,7 +213,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
     const next = !saved;
     setSavePending(true); setSaveError(false); setSaved(next);
     try {
-      const ok = await (next ? saveItem('place', place.id) : unsaveItem('place', place.id));
+      const ok = discoveryTarget(place) ? (await writeGlobal(place, next)) === next : await (next ? saveItem('place', place.id) : unsaveItem('place', place.id));
       if (revision.current !== ticket) return;
       if (!ok) throw new Error('unacknowledged bookmark');
       if (next) reportSave(place.id, place.recommendationId);
@@ -268,6 +277,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
           testID={`place-card-img-${place.id}`}
         />
         <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={openPlace} />
+        {gallery?.photos[0] && resolved?.url === gallery.photos[0].url && <PhotoCredit photo={gallery.photos[0]} />}
         {/* Image source badge — accuracy pipeline labels supersede legacy AI representation label */}
         {placeImage.sourceLabel !== null ? (
           <ImageSourceBadge
@@ -354,7 +364,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
               {(place.type || place.category) && (
                 <View style={[styles.typePill, { backgroundColor: accent + '22' }]}>
                   <Text style={[styles.typeText, { color: accent }]} numberOfLines={1}>
-                    {capitalize(place.type ?? place.category)}
+                    {capitalize(gallery?.kind || restaurant?.kind || place.type || place.category)}
                   </Text>
                 </View>
               )}
@@ -368,11 +378,16 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
                   </Text>
                 </View>
               )}
-              {place.openingHours ? ( // lead ruling D-67: stored hours are a listing, never a live check — labelled as such
-                <Text style={styles.hours} numberOfLines={1} testID="place-card-listed-hours">{listedHoursText(formatHoursShort(place.openingHours))}</Text>
+              {listed && !isFood ? ( // lead ruling D-67: stored hours are a listing, never a live check — labelled as such
+                <Text style={styles.hours} numberOfLines={1} testID="place-card-listed-hours">{listedHoursText(formatHoursShort(listed))}</Text>
               ) : null}
             </View>
 
+            {isFood && <>
+              {!!meals && <Text style={styles.desc}>{meals}</Text>}
+              {restaurant?.menu && <Text style={styles.desc} numberOfLines={2}>{restaurant.menu.items[0]}</Text>}
+              <Text testID={listed ? "place-card-listed-hours" : undefined} style={styles.desc} numberOfLines={2}>{gallery?.hours.length ? listedHoursText(venueHours(gallery)) : listed ? listedHoursText(listed) : 'Hours unavailable'}</Text>
+            </>}
             {/* Neighborhood + address line */}
             {(place.neighborhood || place.address) && (
               <View style={styles.addressRow}>
@@ -392,7 +407,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
                 stale why-now) and DC-22 (reason labels). Additive: renders nothing
                 at all unless the server attached a `candidate`, which it only does
                 with `discovery_candidate_projection_enabled` on. */}
-            <DiscoveryCandidateChips candidate={place.candidate} />
+            {!isFood && <DiscoveryCandidateChips candidate={place.candidate} />}
 
             {/* Tags — raw OSM node/way/relation IDs (e.g. "osm:node/123") are
                 internal data and must never be shown to users. */}

@@ -950,6 +950,9 @@ function PublicPassportScreenNative() {
           <View style={styles.center}>
             <Text style={styles.stateTitle}>Couldn't load Passport</Text>
             <Text style={styles.stateSub}>{error}</Text>
+          <Pressable accessibilityRole="button" onPress={reloadPassport} style={{padding:16}}>
+            <Text style={{color:'#087976',fontWeight:'700'}}>Try again</Text>
+          </Pressable>
           </View>
         </View>
       );

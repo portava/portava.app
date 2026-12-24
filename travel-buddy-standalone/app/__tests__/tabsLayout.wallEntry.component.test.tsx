@@ -251,8 +251,8 @@ describe('(tabs)/_layout — primary navigation', () => {
     jest.useFakeTimers(); mockPathname = pathname; mockCity = 'Cebu';
     await render(<TabLayout />);
     await act(async () => { jest.advanceTimersByTime(300); });
-    expect(mockPrefetchCounts).toHaveBeenCalledWith('Cebu', 10);
-    expect(mockPrefetchPlaces).toHaveBeenCalledWith('Cebu', 'for_you', { radiusKm: 25, openNow: false, minRating: null });
+    expect(mockPrefetchCounts).not.toHaveBeenCalled();
+    expect(mockPrefetchPlaces).toHaveBeenCalledWith('Cebu', 'for_you', { radiusKm: 25, openNow: false, minRating: null, sortBy: null }, 1, 'in_city', null, null, null, null, null, null, null);
   });
 
   it('does not warm Discovery from an unrelated similarly prefixed route', async () => {

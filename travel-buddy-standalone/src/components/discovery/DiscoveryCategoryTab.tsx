@@ -1,3 +1,5 @@
+import { CityGuide, guidePlaces } from './CityGuide.tsx';
+import { restaurantInfo } from './restaurantInfo.ts';
 import { EventMenuFlatList } from '../../features/eventMenu/EventMenuScrollView.tsx';
 import {VisibleRecommendation} from './VisibleRecommendation.tsx';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -604,7 +606,16 @@ export function DiscoveryCategoryTab({
     }
     walk.current = res.data.pageWalk;
 
-    const filtered = applyClientFilters(res.data.places); const pagePartial = res.data.refusal?.coverage === 'partial'; setPartial((prev) => (nextPage === 1 ? pagePartial : prev || pagePartial)); // §80: page 1 decides; a later partial page keeps the line up
+    const eligible = applyClientFilters(res.data.places);
+    // Keep explicit sort and intent rankings intact. Within each unfiltered
+    // Food page, lead with listings that can describe the meal or hours.
+    const filtered = category === 'food' && !currentFilters.sortBy && !intentMode
+      ? eligible.map(place => {
+          const local = restaurantInfo(place);
+          return {place, quality: Number(!!(local?.hours || place.openingHours)) +
+            Number(!!(local?.details || place.description)) + Number(!!place.osmImageUrl)};
+        }).sort((a,b) => b.quality - a.quality).map(row => row.place)
+      : eligible; const pagePartial = res.data.refusal?.coverage === 'partial'; setPartial((prev) => (nextPage === 1 ? pagePartial : prev || pagePartial)); // §80: page 1 decides; a later partial page keeps the line up
     setTotal(res.data.total); setLiveUnchecked((prev) => (nextPage === 1 ? false : prev) || liveClaimsUnchecked(res.data));  // §91 (A07): a new page-1 query restates it; a later page can only add it
     // Replace on page-1 (new query), append on subsequent pages (pagination).
     setPlaces((prev) => { const shown = new Set(nextPage === 1 ? [] : prev.map((p) => p.id)); const fresh = filtered.filter((p) => !shown.has(p.id) && shown.add(p.id)); return nextPage === 1 ? fresh : [...prev, ...fresh]; });  // one card, one exposure per place: the set can shift between pages
@@ -681,9 +692,21 @@ export function DiscoveryCategoryTab({
     onRefresh?.();
   };
 
+  const guide = (category === 'food' || (loading && !places.length)) && viewMode === 'list' && !filters.openNow &&
+    filters.minRating == null && !filters.sortBy && !intentMode && (!ageFilter || ageFilter === 'any')
+      ? guidePlaces(destination,category,lat,lng,filters.radiusKm) : [];
+  // Keep one keyed list for local and live Food cards. Only rows actually
+  // returned by the service survive refresh. Never retain a removed venue.
+  const previewFood = category === 'food' && loading && places.length === 0 && guide.length > 0;
+  const displayPlaces = React.useMemo(() => {
+    if (previewFood) return guide;
+    if (category !== 'food' || guide.length === 0) return places;
+    const order = new Map(guide.slice(0, 3).map((p,i) => [p.id,i] as const));
+    return [...places].sort((a,b) => (order.get(a.id) ?? 3) - (order.get(b.id) ?? 3));
+  }, [places, guide, previewFood, category]);
   const reachedEnd = walk.current === undefined ? places.length >= total : walk.current === null;
   const handleLoadMore = () => {
-    if (loadingMore.current || reachedEnd) return;
+    if (loading || refreshing || loadingMore.current || reachedEnd) return;
     loadingMore.current = true;
     load(page + 1, filters, false);
   };
@@ -705,8 +728,8 @@ export function DiscoveryCategoryTab({
 
       {viewMode === 'map' ? (
         <DiscoveryMapView key={destination} places={places} placesLoading={loading || refreshing} placesError={error} placesPartial={partial} onRetryPlaces={handleRefresh} onSelectPlace={onSelectPlace} fallbackLat={lat} fallbackLng={lng} userLat={userLat} userLng={userLng} fallbackZoom={fallbackZoom} topInset={listTopInset} bottomInset={mapBottomInset ?? bottomInset ?? 0} />
-      ) : loading && places.length === 0 ? (
-        <PlaceSkeletonList count={6} />
+      ) : loading && places.length === 0 && !previewFood ? (
+        guide.length ? <CityGuide places={guide} top={listTopInset} onSelect={onSelectPlace}/> : <PlaceSkeletonList count={6} />
       ) : error && places.length === 0 ? (
         <View style={styles.center}>
           <Text style={styles.emptyTitle}>Couldn't load places</Text>
@@ -715,7 +738,7 @@ export function DiscoveryCategoryTab({
             <Text style={styles.retryText}>Try again</Text>
           </Pressable>
         </View>
-      ) : places.length === 0 && partial ? (<View style={styles.center} testID="discovery-category-partial-empty"><Text style={styles.emptyTitle}>{listPartialEmptyTitle('places')}</Text><Text style={styles.emptyDesc}>{LIST_PARTIAL_EMPTY_BODY}</Text><Pressable style={styles.retryBtn} onPress={() => load(1, filters, true)}><Text style={styles.retryText}>Try again</Text></Pressable></View>) : places.length === 0 ? (
+      ) : displayPlaces.length === 0 && partial ? (<View style={styles.center} testID="discovery-category-partial-empty"><Text style={styles.emptyTitle}>{listPartialEmptyTitle('places')}</Text><Text style={styles.emptyDesc}>{LIST_PARTIAL_EMPTY_BODY}</Text><Pressable style={styles.retryBtn} onPress={() => load(1, filters, true)}><Text style={styles.retryText}>Try again</Text></Pressable></View>) : displayPlaces.length === 0 ? (
         <View style={styles.center}>
           <Text style={styles.emptyTitle}>No places found</Text>
           <Text style={styles.emptyDesc}>
@@ -725,7 +748,14 @@ export function DiscoveryCategoryTab({
       ) : (
         <EventMenuFlatList
           testID="main-scroll"
-          data={places} ListHeaderComponent={partial ? <Text style={styles.emptyDesc} testID="discovery-category-partial">{listPartialNotice('places')}</Text> : null}
+          {...((category === 'food' || category === 'nightlife') ? {initialNumToRender:3, maxToRenderPerBatch:3, windowSize:3} : {})}
+          data={displayPlaces}
+          ListHeaderComponent={partial ?
+            <Text style={styles.emptyDesc} testID="discovery-category-partial">{listPartialNotice('places')}</Text>
+            : category === 'food' && guide.length > 0 ?
+              <Text numberOfLines={1} style={{height:28,fontSize:13,color:color.mute}}>
+                {previewFood ? 'City guide · Updating Discovery…' : 'Food · ' + destination}
+              </Text> : null}
           keyExtractor={(item) => item.id}
           renderItem={({ item }) => (
             <VisibleRecommendation item={item.id} token={item.recommendationId}><PlaceCard
@@ -736,7 +766,7 @@ export function DiscoveryCategoryTab({
               showDistance={filters.sortBy === 'nearest'}
               // Served by GET /discovery, whose impression rows are written
               // under surface 'discovery' (lib/rankLog.ts, lib/discoveryServeLog.ts).
-              rankSurface="discovery"
+              rankSurface={previewFood ? null : "discovery"}
               // "Not interested". Reached only after the server ACCEPTED the
               // dismissal, so this removes a card that the next GET /discovery
               // will also leave out — `dismissGatedPlaces` applies the same
@@ -748,7 +778,7 @@ export function DiscoveryCategoryTab({
               // prints ("N places found") and the one the cursor arithmetic
               // walks; leaving it alone would make the footer disagree with the
               // list by one for every dismissal.
-              onDismissed={(placeId) => {
+              onDismissed={previewFood ? undefined : (placeId) => {
                 setPlaces((prev) => {
                   const next = prev.filter((p) => p.id !== placeId);
                   if (next.length !== prev.length) setTotal((n) => Math.max(0, n - 1));
@@ -769,8 +799,8 @@ export function DiscoveryCategoryTab({
           // While page ≥ 2 is refused, scrolling does not re-ask: during an outage that
           // would re-send the same request on every scroll. The footer's retry does.
           onEndReached={moreRefused ? undefined : handleLoadMore}
-          onEndReachedThreshold={0.4}
-          ListFooterComponent={
+          onEndReachedThreshold={1.75}
+          ListFooterComponent={previewFood ? null :
             moreRefused ? (
               <View style={styles.moreRefused} testID="discovery-category-more-refused">
                 <Text style={styles.emptyDesc}>We couldn't load places just now — this is on our side, not your filters.</Text>

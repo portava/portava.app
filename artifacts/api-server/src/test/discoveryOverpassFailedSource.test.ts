@@ -334,3 +334,25 @@ describe("§126 — the stale-L2 background revalidation does not write a trunca
     assert.ok(l2Writes().some((x) => JSON.stringify(x.payload).includes("OSM Taco")), "the background refresh wrote the fresh city");
   });
 });
+
+describe('Regional Discovery catalog during production outages', () => {
+  for (const [city,lat,lng,category] of [
+    ['Paris',48.8566,2.3522,'for_you'],['Paris',48.8566,2.3522,'food'],
+    ['London',51.507,-0.128,'places'],['Đà Nẵng',16.0685,108.224,'beaches']
+  ] as const) {
+    it('uses local OSM matches for '+city+' '+category+' on provider failure', async () => {
+      const old=process.env.PORTAVA_DEPLOYMENT_ENV;
+      try {
+        process.env.PORTAVA_DEPLOYMENT_ENV='production';
+        use(world()); overpass='429';
+        const body=await get('/discovery?destination='+encodeURIComponent(city)+'&lat='+lat+'&lng='+lng+'&radiusKm=10&category='+category);
+        assert.ok(body.sourceSummary.osmCount>0);
+        assert.ok(body.places.some((p:any)=>p.attribution?.includes('OpenStreetMap') && p.distanceKm<=10));
+        assert.equal(body.refusal,undefined);
+      } finally {
+        if(old===undefined) delete process.env.PORTAVA_DEPLOYMENT_ENV;
+        else process.env.PORTAVA_DEPLOYMENT_ENV=old;
+      }
+    });
+  }
+});

@@ -1,4 +1,4 @@
-import { getDiscoveryPlaces, getCommunityPlaces, _setDiscoveryTokenSourceForTests, DISCOVERY_FEED_TIMEOUT_MS } from '../discovery.ts';
+import { getDiscoveryPlaces, getCommunityPlaces, _setDiscoveryTokenSourceForTests, DISCOVERY_PLACES_TIMEOUT_MS } from '../discovery.ts';
 import { _resetDiscoveryViewerScopeForTests } from '../discoveryViewerScope.ts';
 
 const realFetch = globalThis.fetch;
@@ -28,7 +28,7 @@ for (const [name, read] of Object.entries(reads)) {
       ok: true, json: () => new Promise(() => {}),
     } as Response));
     const pending = read();
-    await jest.advanceTimersByTimeAsync(DISCOVERY_FEED_TIMEOUT_MS + 1);
+    await jest.advanceTimersByTimeAsync(DISCOVERY_PLACES_TIMEOUT_MS + 1);
     expect(await pending).toEqual({ ok: false, error: 'Places took too long to load. Try again.' });
     if (stage === 'token') {
       finishToken(null); await Promise.resolve(); await Promise.resolve();

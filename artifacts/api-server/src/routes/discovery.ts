@@ -705,7 +705,7 @@ function queryOverpassDeduped(
   // the same destination yields byte-identical values. Rounding would merge
   // queries the caller asked to keep separate.
   const key = `${lat}:${lng}:${radiusM}:${category}`;
-  return _overpassInflight.run(key, () => queryOverpass(lat, lng, radiusM, category));
+  return _overpassInflight.run(key, () => discoverOsmPlaces(lat, lng, radiusM, category));
 }
 
 /** Category chips first, then attribute chips, capped so the card's tag row
@@ -1780,6 +1780,13 @@ router.get("/discovery", async (req, res) => {
     if (sortBy === "nearest") {
       list = [...list].sort((a, b) => (a.distanceKm ?? 99999) - (b.distanceKm ?? 99999));
     }
+    if (category === "food" && !sortBy && !req.query.intentMode && !openNow) {
+      // Order before pagination, keeping server order within each group.
+      list = list.map(p => {
+        const hours = !p.openingHours && catalogHours(p.id, p.name);
+        return hours ? {...p, openingHours: hours} : p;
+      }).sort((a,b) => Number(!!b.openingHours) - Number(!!a.openingHours));
+    }
     return list;
   }
 
@@ -2473,27 +2480,16 @@ router.get("/discovery/counts", async (req, res) => {
       COUNTABLE_CATS.map(async (cat) => {
         const k   = cacheKey(destination, cat, radiusKm);
         const hit = cache.get(k);
-        if (hit && isFresh(hit)) {
-          // Cache warm — zero network calls needed.
-          return { cat, total: hit.places.length };
-        }
-        // Cache cold — fetch Overpass + DB, then populate cache for subsequent requests.
-        const [osmPlaces, dbPlaces] = await Promise.all([
-          queryOverpassDeduped(coords.lat, coords.lng, radiusM, cat),
-          // /discovery/counts resolves no caller, so there is no block
-          // relationship to apply. A count can therefore include a row a
-          // signed-in viewer would not be shown; this route returns totals,
-          // never place content.
-          queryDbPlaces(destination, cat, coords.lat, coords.lng, new Set<string>()),
+        // Cache A only stores OSM rows. Include both database sources on
+        // every request, just as the anonymous unfiltered results page does.
+        const cached = hit && isFresh(hit) ? hit.places : undefined;
+        const [osmPlaces, {places: dbPlaces, failedSources}] = await Promise.all([
+          cached ?? queryOverpassDeduped(coords.lat, coords.lng, radiusM, cat),
+          loadCuratedAndCanonicalPlaces(destination, cat, coords.lat, coords.lng, new Set<string>()),
         ]);
-        // D11: `null` is "discovery_places could not be read", not "no rows". A
-        // count taken over the OSM half alone is not a smaller number, it is a
-        // DIFFERENT number — and a category badge reading 12 when the real
-        // answer is unknown is exactly the corrupt accounting the ruling names.
-        // Rejecting routes it into the failed-category set below.
-        if (dbPlaces === null) throw new Error(`discovery_places unreadable for ${cat}`); if (overpassReadFailed(osmPlaces)) throw new Error(`overpass unreadable for ${cat}`);  // census-discovery §94.10: the same rule for the OSM half
-        const enriched = osmPlaces.length > 0 ? await enrichOsmSavedCounts(osmPlaces) : osmPlaces;
-        if (enriched.length > 0) setCacheA(k, { places: enriched, cachedAt: Date.now() });
+        if (failedSources.length || overpassReadFailed(osmPlaces)) throw new Error(`incomplete discovery count for ${cat}`);
+        const enriched = cached ?? (osmPlaces.length > 0 ? await enrichOsmSavedCounts(osmPlaces) : osmPlaces);
+        if (!cached && enriched.length > 0) setCacheA(k, { places: enriched, cachedAt: Date.now() });
         return { cat, total: mergeAndDedup(enriched, dbPlaces).length };
       }),
     );
@@ -4687,3 +4683,19 @@ export async function readCompassPlace(userId: string, id: string, excluded: Set
   const row = visible.places.find(place => place.id === "db/" + id);
   return row ? toPublic(row) : null;
 }
+
+
+import { photonPlaces } from '../lib/discoveryPhoton.js';
+
+async function discoverOsmPlaces(lat:number, lng:number, radiusM:number, category:string) {
+  const primary = await queryOverpass(lat, lng, radiusM, category);
+  if (!overpassReadFailed(primary) || process.env.PORTAVA_DEPLOYMENT_ENV !== 'production') return primary;
+  const local = catalogPlaces(lat, lng, radiusM, category);
+  const alternate = local.length ? local : await photonPlaces(lat, lng, radiusM, category);
+  if (!alternate.length) return primary;
+  const attribution = '© OpenStreetMap contributors via Photon' + (local.length ? ' · ' + catalogDate : '');
+  return alternate.map(el => ({...mapOsmElementToPlace(el, category, lat, lng), attribution}))
+    .sort((a,b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity));
+}
+
+import { catalogDate, catalogPlaces, catalogHours } from '../lib/discoveryCatalog.js';

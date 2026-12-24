@@ -101,7 +101,14 @@ export function usePublicPassport(username: string): PublicPassportState {
         if (res.errorKind === 'not_found') {
           setState({ ...cleared, notFound: true });
         } else {
-          setState({ ...cleared, error: 'Failed to load passport' });
+          const problem = res.message ?? '';
+          const hint = problem.includes('redirected') ? 'Unexpected address. Please retry.'
+            : problem.includes('timed out') ? 'The request timed out.'
+            : problem.includes('Sign in') ? 'Please sign in again.'
+            : problem.includes('ended') || problem.includes('changed') ? 'Session changed. Please retry.'
+            : res.errorKind === 'network_unreachable' ? 'Check your connection.'
+            : 'Failed to load passport';
+          setState({ ...cleared, error: hint });
         }
         return;
       }
@@ -151,12 +158,12 @@ export function usePublicPassport(username: string): PublicPassportState {
 
       const profile = res.data as PublicProfile;
       if (!profile || typeof profile.id !== 'string' || !profile.id) {
-        setState({ ...cleared, error: 'Failed to load passport' });
+        setState({ ...cleared, error: 'The profile response was incomplete.' });
         return;
       }
       setState({ ...cleared, profile });
 
-      const pcRes = await getPublicPostcards(username);
+      const pcRes = await getPublicPostcards(username).catch(() => ({ ok: false as const, data: null, sentinel: null }));
       if (alive) {
         setState((s) => ({
           ...s,

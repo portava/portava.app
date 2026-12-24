@@ -1,3 +1,4 @@
+import { CityGuide, guidePlaces } from './CityGuide.tsx';
 /**
  * For You tab — Compass-powered recommendations with OSM fallback.
  *
@@ -297,7 +298,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
         setItems([]);
       }
     }).catch(() => {
-      if (!stale()) { setLoading(false); setRefreshing(false); setPlacesError('Could not load places'); }
+      if (!stale()) { setLoading(false); setRefreshing(false); setPlacesError('Could not load places'); setSource('none'); setOsmPartial(false); setItems([]); }
     });
 
   }, [destination, isAuthed, sortBy, lat, lng, nearestUserLat, nearestUserLng, contextMode, intentMode]);
@@ -369,6 +370,12 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
   }
 
   if (loading && items.length === 0) {
+    const guide = !intentMode && !sortBy ? guidePlaces(destination,'for_you',lat,lng) : [];
+    if (guide.length) return <>
+      <CityGuide places={guide} top={listTopInset ?? 0} onSelect={place=>setDetail({kind:'osm',place})}/>
+      <PlaceDetailSheet place={detail} city={destination} visible={detail !== null} onClose={()=>setDetail(null)}
+        onAddToPlan={p=>{setDetail(null);onAddToPlan({id:p.id,name:p.name,category:p.category,address:p.address,rankSurface:null});}}/>
+    </>;
     return <PlaceSkeletonList count={5} />;
   }
 
@@ -486,15 +493,23 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
           );
         })}
 
-        {source === 'none' && osmPartial && (<View style={styles.empty} testID="for-you-partial-empty"><Sparkles size={28} color={color.faint} /><Text style={styles.emptyTitle}>{listPartialEmptyTitle('places')}</Text><Text style={styles.emptyDesc}>{LIST_PARTIAL_EMPTY_BODY}</Text></View>)}{source === 'none' && !osmPartial && (
+        {source === 'none' && osmPartial && (<View style={styles.empty} testID="for-you-partial-empty"><Sparkles size={28} color={color.faint} /><Text style={styles.emptyTitle}>{listPartialEmptyTitle('places')}</Text><Text style={styles.emptyDesc}>{LIST_PARTIAL_EMPTY_BODY}</Text></View>)}
+        {source === 'none' && !osmPartial && (
           <View style={styles.empty}>
             <Sparkles size={28} color={color.faint} />
-            <Text style={styles.emptyTitle}>No recommendations yet</Text>
-            <Text style={styles.emptyDesc}>
-              {isAuthed
-                ? `Couldn't load recommendations for ${destination}. Pull to refresh.`
-                : `Sign in to get personalised picks for ${destination}.`}
+            <Text style={styles.emptyTitle}>
+              {placesError ? 'Couldn’t load recommendations' : 'No recommendations yet'}
             </Text>
+            <Text style={styles.emptyDesc}>
+              {placesError
+                ? (placesError.startsWith('Places took too long') ? placesError : `Please try loading ${destination} again.`)
+                : isAuthed ? `No picks for ${destination} right now.` : `Sign in to get personalised picks for ${destination}.`}
+            </Text>
+            {placesError && (
+              <Pressable accessibilityRole="button" onPress={handleRefresh} disabled={refreshing} style={{ padding: 14 }}>
+                <Text style={{ color: color.signal }}>Try again</Text>
+              </Pressable>
+            )}
           </View>
         )}
 

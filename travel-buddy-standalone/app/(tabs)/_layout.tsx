@@ -19,7 +19,7 @@ import { useSession } from '../../src/context/SessionContext';
 import { navBarProgress } from '../../src/hooks/useNavBarCollapse';
 import { CreateHubSheet } from '../../src/components/create/CreateHubSheet';
 import { useLocationContext } from '../../src/context/LocationContext';
-import { getDiscoveryCategoryCountsBatch, getDiscoveryPlaces } from '../../src/services/discovery';
+import { getDiscoveryPlaces } from '../../src/services/discovery';
 import { LocationPermissionPrompt } from '../../src/components/LocationPermissionPrompt';
 import { floatingTabBarMetrics, FLOATING_TAB_BAR_MAX_FONT_SCALE } from '../../src/components/navigation/floatingTabBarGeometry.ts';
 import { isTabPathActive } from '../../src/navigation/tabPath.ts';
@@ -332,21 +332,18 @@ export default function TabLayout() {
   // from cache when the user navigates there. Fires once per city change, after a
   // 300 ms delay so it doesn't compete with the active tab's own data fetches.
   const prefetchCity = resolvedLocation.place.city ?? null;
+  const cityLat = resolvedLocation.coords?.lat ?? null;
+  const cityLng = resolvedLocation.coords?.lng ?? null;
   useEffect(() => {
-    if (!prefetchCity) return;
-    const onAdjacentTab = isTabPathActive(pathname, NAV_ITEMS[0].match);
-    if (!onAdjacentTab) return;
+    if (!prefetchCity || !isTabPathActive(pathname, NAV_ITEMS[0].match)) return;
     const timer = setTimeout(() => {
-      // Warm the batch counts endpoint (1 request covers all 7 category tabs)
-      getDiscoveryCategoryCountsBatch(prefetchCity, 10).catch(() => {});
-      // Warm the For You OSM baseline (populates the client result cache)
-      getDiscoveryPlaces(
-        prefetchCity, 'for_you',
-        { radiusKm: 25, openNow: false, minRating: null },
-      ).catch(() => {});
+      // Match the actual default tab query, including city centre and context.
+      getDiscoveryPlaces(prefetchCity, 'for_you',
+        { radiusKm: 25, openNow: false, minRating: null, sortBy: null },
+        1, 'in_city', null, null, null, cityLat, cityLng, null, null).catch(() => {});
     }, 300);
     return () => clearTimeout(timer);
-  }, [pathname, prefetchCity]);
+  }, [pathname, prefetchCity, cityLat, cityLng]);
 
   useEffect(() => {
     if (configured && !loading && !isAuthed) {

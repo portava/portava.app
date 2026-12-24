@@ -1,3 +1,4 @@
+import { PulseDining } from '../../src/components/discovery/PulseDining.tsx';
 import { EventMenuScrollView } from '../../src/features/eventMenu/EventMenuScrollView.tsx';
 import React, { useState, useEffect } from 'react';
 import { View, Text, ScrollView, Pressable, StyleSheet, RefreshControl } from 'react-native';
@@ -145,6 +146,7 @@ function Pulse() {
         </View>
         {activeCity && <EventSession scope={{surface:"pulse",city:activeCity}} onPublished={refreshCity}/>}
         <LivePulseRail pulse={livePulse} />
+        {activeCity && <PulseDining city={activeCity} lat={locationState.coords?.lat} lng={locationState.coords?.lng}/>}
 
         {activeCity ? (
           cityError ? (

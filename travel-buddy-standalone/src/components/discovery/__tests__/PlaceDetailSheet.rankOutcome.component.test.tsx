@@ -227,3 +227,9 @@ describe('PlaceDetailSheet — rank outcome wiring', () => {
     expect(mockReportSave).not.toHaveBeenCalled();
   });
 });
+
+jest.mock('../../../services/discoverySaveTarget.ts', () => ({
+  discoveryTarget: () => true,
+  readGlobal: async () => ({ok:true,saved:false}),
+  writeGlobal: (place: {id:string}, next:boolean) => mockToggleSave(...(['place',place.id,!next] as unknown as [])),
+}));

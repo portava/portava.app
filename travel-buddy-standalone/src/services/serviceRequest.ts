@@ -1,3 +1,4 @@
+import { dispatchApi } from './dispatchApi.ts';
 import { requestDeadline } from '../lib/requestDeadline.ts';
 import { currentDiscoveryScope, isCurrentDiscoveryScope, viewerKeyForToken } from './discoveryViewerScope.ts';
 
@@ -37,10 +38,9 @@ export async function withServiceRequest<T>(
       return token;
     },
     async fetch(url, init = {}) {
-      const response = await wait(() => globalThis.fetch(url, {
+      const response = await wait(() => dispatchApi(url, {
         ...init, signal: budget.signal, redirect: 'error',
       }));
-      if (response.redirected || response.url && response.url !== url) throw new Error('API request redirected.');
       return {
         ok: response.ok, status: response.status, headers: response.headers,
         json: () => wait(() => response.json()),
