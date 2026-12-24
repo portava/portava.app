@@ -257,6 +257,16 @@ describe("§23 canPublishMemory — refuses exactly the audiences nobody could r
     if (!d.ok) assert.equal(d.reason, "not_owner");
   });
 
+  it("refuses a crew audience when the owner's place on the trip is only a restored record, and nothing else changes", async () => {
+    const db = tables();
+    db.trip_members.find((r) => r.user_id === OWNER)!.permissions = { access: "retained_record_only" };
+    const onTrip = row({ trip_id: TRIP_WITH_OWNER, allowed_user_ids: [ALLOWED] }) as any;
+    const d = await canPublishMemory(makeClient(db), OWNER, onTrip, "trip_crew");
+    assert.equal(d.ok, false);
+    if (!d.ok) assert.equal(d.reason, "trip_crew_owner_not_crew");
+    for (const v of VISIBILITY_VALUES) if (v !== "trip_crew") assert.equal((await canPublishMemory(makeClient(db), OWNER, onTrip, v)).ok, true, v);
+  });
+
   it("fails CLOSED on an unreadable trip_members, and does NOT call it 'you are not on the trip'", async () => {
     const sc = makeClient(tables(), new Set(["trip_members"]));
     const d = await canPublishMemory(sc, OWNER, row({ trip_id: TRIP_WITH_OWNER }) as any, "trip_crew");
@@ -346,6 +356,24 @@ describe("§23 canPublishMemory is on the write path, not beside it", () => {
     try {
       const r = await call(app, "POST", "/api/memories", OWNER, { title: "x", visibility: "trip_crew", tripId: TRIP_WITH_OWNER });
       assert.equal(r.status, 201, JSON.stringify(r.body));
+    } finally { await app.close(); }
+  });
+
+  it("with only a restored record: POST and PATCH refuse the crew audience, and an older Memory for the crew can still be edited", async () => {
+    const db = tables();
+    db.trip_members.find((r) => r.user_id === OWNER)!.permissions = { access: "retained_record_only" };
+    db.memories.push(row({ id: M_CUSTOM, visibility: "trip_crew", trip_id: TRIP_WITH_OWNER }));
+    const app = await startApp(db);
+    try {
+      const made = await call(app, "POST", "/api/memories", OWNER, { title: "x", visibility: "trip_crew", tripId: TRIP_WITH_OWNER });
+      assert.equal(made.status, 409);
+      assert.equal(made.body.reason, "trip_crew_owner_not_crew");
+      assert.equal(db.memories.length, 1, "nothing written");
+      assert.equal((await call(app, "PATCH", `/api/memories/${M_CUSTOM}`, OWNER, { caption: "mine" })).status, 200);
+      assert.equal(db.memories[0]!.caption, "mine");
+      assert.equal((await call(app, "PATCH", `/api/memories/${M_CUSTOM}`, OWNER, { visibility: "only_me" })).status, 200);
+      assert.equal((await call(app, "PATCH", `/api/memories/${M_CUSTOM}`, OWNER, { visibility: "trip_crew" })).status, 409);
+      assert.equal(db.memories[0]!.visibility, "only_me", "the refused audience was not saved");
     } finally { await app.close(); }
   });
 

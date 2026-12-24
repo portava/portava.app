@@ -33,7 +33,7 @@
  *
  * `routes/memories.ts` imports every symbol here and re-derives none of them.
  */
-import { logger } from "../../lib/logger.js"; import { withoutBlockedMembers } from "../../lib/circleMembers.js"; import { isBlockedBetween } from "../../lib/blockGuard.js"; import { readBlockExclusions } from "../../lib/exclusionSet.js";
+import { logger } from "../../lib/logger.js"; import { withoutBlockedMembers } from "../../lib/circleMembers.js"; import { isBlockedBetween } from "../../lib/blockGuard.js"; import { readBlockExclusions } from "../../lib/exclusionSet.js"; import { isCurrentCrew } from "../../lib/tripRetainedRecordGuard.js";
 
 // ── Visibility helpers ─────────────────────────────────────────────────────────
 
@@ -224,8 +224,8 @@ async function readMemoryRelationship(
  * See the note in canReadMemory's trip_crew branch. The rule is duplicated
  * rather than imported because that is already this repo's shape for it
  * (lib/circleAccessGuard.ts, lib/mediaEligibility.ts, routes/geofence.ts,
- * routes/highlights.ts, routes/stories.ts); one home for all of them is worth
- * doing and is not this change.
+ * and others). A seat restored only as a record, after the trip had ended, is no
+ * current crew: that half is the shared `isCurrentCrew`, as for Stories.
  *
  * FAIL CLOSED: both reads check `.error` and the caller withholds.
  * ============================================================================ */
@@ -237,29 +237,29 @@ export function isAcceptedMembershipRow(r: { role?: string | null; status?: stri
 }
 
 /**
- * The accepted crew of `tripId` — accepted trip_members rows, plus the
- * trips.owner_id fallback when the owner holds no row (the row wins when one
- * exists, so an owner whose own row says status='removed' is NOT crew).
+ * `ids`: the current crew of `tripId`, plus the trips.owner_id fallback when the
+ * owner holds no row (the row wins when one exists). `seated`: also those restored
+ * only as a record, for callers that must not miss anybody; it shows them nothing.
  */
 export async function acceptedCrewOfTrip(
   sc: any,
   tripId: string,
-): Promise<{ ok: true; ids: Set<string> } | { ok: false; error: unknown }> {
+): Promise<{ ok: true; ids: Set<string>; seated: Set<string> } | { ok: false; error: unknown }> {
   const [rows, trip] = await Promise.all([
-    sc.from("trip_members").select("user_id, role, status").eq("trip_id", tripId),
+    sc.from("trip_members").select("user_id, role, status, permissions").eq("trip_id", tripId),
     sc.from("trips").select("owner_id").eq("id", tripId).maybeSingle(),
   ]);
   if (rows.error) return { ok: false, error: rows.error };
   if (trip.error) return { ok: false, error: trip.error };
-  const ids = new Set<string>();
+  const ids = new Set<string>(), records = new Set<string>();
   const rowUsers = new Set<string>();
   for (const r of (rows.data ?? []) as any[]) {
     rowUsers.add(r.user_id as string);
-    if (isAcceptedMembershipRow(r)) ids.add(r.user_id as string);
+    if (isAcceptedMembershipRow(r)) (isCurrentCrew(r) ? ids : records).add(r.user_id as string);
   }
   const ownerId = (trip.data as any)?.owner_id as string | null | undefined;
   if (ownerId && !rowUsers.has(ownerId)) ids.add(ownerId);
-  return { ok: true, ids };
+  return { ok: true, ids, seated: new Set([...ids, ...records]) };
 }
 
 /** Check blocks in both directions. Returns true if blocked. */
@@ -388,7 +388,7 @@ export const PUBLISH_REFUSAL_MESSAGE: Readonly<Record<PublishRefusalReason, stri
   not_owner: "Only the owner of a Memory may choose its audience.",
   unknown_audience: "That is not an audience this app can publish to.",
   trip_crew_without_trip: "This Memory is not attached to a trip, so there is no crew to share it with. Attach it to a trip, or choose another audience.",
-  trip_crew_owner_not_crew: "You are not an accepted member of that trip, so nobody on it would be able to see this Memory.",
+  trip_crew_owner_not_crew: "You are not a current member of that trip, so nobody on it would be able to see this Memory.",
   trip_crew_unreadable: "The trip's membership could not be checked just now, so this audience cannot be confirmed. Try again in a moment.",
   custom_without_allow_list: "A custom audience with nobody on the list shares this Memory with no one. Add at least one person, or choose another audience.",
 });
