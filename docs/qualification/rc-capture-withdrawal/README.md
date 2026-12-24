@@ -322,7 +322,7 @@ What this does not do: an entry is no refund of the processor. It is in no journ
 goes on saying that the payment was charged. If the carrier credits money that the payer never asked back, nothing about it is stored until somebody
 reads the payment, or the daily look does. Until then it does not stop the deletion of an account. If the account is gone by then, the money goes back all the same. While the payer's bank decides, the carrier's credits are not read. After it took some of the money
 the payer's page does not read them any more, but the daily look does: such a credit does not go back by itself, and an operator has to say what it is (`back`, K120). Without that look nobody would hear of it.
-A refund that comes after the payer's profile is gone is booked on the account on which the payment itself was booked, because no account can be made for that person any more (K128). A lost dispute of such a payer stays with Finance, as before.
+A refund that comes after the payer's profile is gone is booked on the account on which the payment itself was booked, because no account can be made for that person any more (K128, K142). A lost dispute of such a payer stays with Finance, as before.
 **No refund is sent, and none is sent again, while the payer's bank has not decided a dispute or has taken money** (K67m): the database looks at that under its lock right before.
 
 A refund that the processor accepted, but whose final event never came, is listed as `refund_accepted`. Closing
@@ -726,6 +726,7 @@ the processor's file, not from what a worker says.
 | What was taken over counts as if it had left: two credits that do not both fit into the charge, in every order, also at the same moment. In the end all of the charge has gone back and nothing more | K139 |
 | A case says in one way at a time what it sends: by taking a credit over, or by closing with an amount. Both count for everything else of that payment until they are on record | K140 |
 | A credit that a case has is never there for its payer. When an entry about it was wrong and the case has it again, what somebody else said about it before or meanwhile does not count | K141 |
+| Its payer asked for it, and their account is gone before the refund has ended: it goes back once and is booked, or an operator is asked when the processor refuses it or takes it back. The same as with an account that stays | K142 |
 | The test harness itself | K21: a message to a worker that was just killed is reported as a lost worker, and nothing else is |
 | Withdrawals from before 4395, and during its installation | K16 |
 | Generated cancellations | K17: seed 4395. Nobody is told canceled or released and then charged or held, and the payer alone can settle every payment |

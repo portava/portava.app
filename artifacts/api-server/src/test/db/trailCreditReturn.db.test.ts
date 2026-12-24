@@ -432,6 +432,27 @@ describe("PROPOSED: a credit goes back although its payer never asks for it", { 
       if (first) { assert.deepEqual(await stands(), [[["a", 700, "waits", null, null]], "credit_short", []], why); assert.equal((await byHand(o, first, C, "b")).owed, 700, why); }
       assert.deepEqual(await stands(), [[["a", 700, "waits", 24, null]], "", []], why); await passes(o, 23); assert.deepEqual(await stands(), [[["a", 700, "waits", 1, null]], "", []], why); await passes(o, 1.5); await settled(o, [["a", 700]], why, charged);
     }
+    // The day of a begins with the answer about a, and not with a later one about another credit.
+    const late = await paid(); await seen(late, "b"); late.credit("a", 700); await late.opens(); await ownMoney(late, "a", C); await later(late, 10); await ownMoney(late, "b", C); assert.equal((await byHand(late, 300, C, "b")).owed, 700);
+    assert.deepEqual(await byItself(late), [["a", 700, "waits", 14, null]]); await passes(late, 15); await settled(late, [["a", 700]], "ten hours between the answers", 1000);
+    // Support closed the case and sent nothing for r. As long as that is owed by hand, a does not go by itself, however old the answer about it is.
+    const behind = await paid(), its = async (p: Paid, credit = "a") => (await byItself(p)).filter((c: unknown[]) => c[0] === credit); await refused(behind, "r", 200); await closes(behind, C); behind.credit("a", 700); await behind.opens(); await ownMoney(behind, "a", C); assert.equal(await offer(behind), 700);
+    for (let day = 0; day < 2; day++) { await passes(behind, 25); assert.deepEqual([await its(behind), await refunds(behind)], [[["a", 700, "waits", null, null]], []], "support has to send 200 for r"); }
+    assert.equal((await byHand(behind, 200, C, "r")).owed, 700); await passes(behind, 1.5); await settled(behind, [["a", 700]], "r is on record as sent", 900);
+    // Its payer asked for x, and that is on its way. The carrier states a again, so a is offered beside it. It waits until x is in the books.
+    const beside = await paid(); await seen(beside, "x", 100); beside.credit("a", 700); await beside.opens(); for (const credit of ["a", "x"]) await ownMoney(beside, credit, C); beside.credit("x", 100); assert.equal(await offer(beside), 100);
+    w.loseReply("refundPayment", "before"); await assert.rejects(beside.presses(await w.worker()), WorkerGone); beside.credit("a", 700); assert.equal(await offer(beside), 700);
+    assert.deepEqual([(await states(beside)).find(([credit]: unknown[]) => credit === "x")[1], await its(beside)], ["asked", [["a", 700, "waits", null, null]]], "the processor never got x");
+    await later(beside, 1 / 20); await tick(); assert.deepEqual([(await states(beside)).find(([credit]: unknown[]) => credit === "x")[1], await refunds(beside), await its(beside)], ["accepted", [["x", 100]], [["a", 700, "waits", null, null]]], "the processor has x");
+    await w.deliver(other); assert.deepEqual(await its(beside), [["a", 700, "waits", 24, null]], "x is in the books"); await passes(beside, 25); await settled(beside, [["x", 100], ["a", 700]], "one after the other", 800);
+    // Money goes back on the processor's website, so support has to say again what a is, and then the processor takes that money back. When what they said last does not count any more, the day of a is the one of the answer before.
+    for (const [why, speaks] of Object.entries<(p: Paid) => Promise<unknown>>({
+      "it was that money": async (p) => { assert.ok((await same(p, "a", null, C)).entry); await showsOnly(p, 0); },
+      "it was money of its own once more, and that was wrong": async (p) => { const { entry } = await byHand(p, 0, C, "a"); assert.ok(entry); await showsOnly(p, 0); await corrects(entry, C); assert.equal(await reasons(p), "refund_undone"); assert.ok((await byHand(p, 300, C, null)).entry, "support sends what the processor took back"); } })) {
+      const p = await paid(); await refused(p, "r", 200); await closes(p, C, 200); assert.equal((await byHand(p, 200, C, "r")).owed, 0); p.credit("a"); await p.opens(); await ownMoney(p, "a", C); assert.deepEqual(await its(p), [["a", 300, "waits", 24, null]], why);
+      await later(p, 10); await onItsSite(p, 300); await w.deliver(other); assert.deepEqual((await states(p)).find(([credit]: unknown[]) => credit === "a"), ["a", "held", 300, "back"], why); await speaks(p);
+      assert.equal(await offer(p), 300, why); assert.deepEqual([await its(p), await reasons(p)], [[["a", 300, "waits", 14, null]], ""], `${why}: support has nothing to do`);
+    }
   });
 
   it("K123 support takes a credit over: neither its payer nor the server gets it any more, and it goes back once, by hand or, as money of its own, as before", async () => {
@@ -582,6 +603,34 @@ describe("PROPOSED: a credit goes back although its payer never asks for it", { 
       const x = p.credit(`c-128-${who}`); await later(p, 25); await tick(); assert.deepEqual([await owes(p), await waits(who), await refunds(p)], [300, yes, []], what);
       await passes(p, 23); assert.deepEqual(await refunds(p), [], what); await passes(p, 1.5);
       assert.deepEqual([await refunds(p), await booked(p), await owes(p), await waits(who), await listed(p)], [[[x, 300]], [300], 0, no, null], what);
+    }
+  });
+
+  it("K142 its payer asked for a refund, and their account is gone before it has ended: it goes back once and is in the books, and when the processor does not return it, support has it on their list", async () => {
+    await ownClone(); const C = "CASE-190";
+    const dies = async (p: Paid, when: "before" | "after") => { w.loseReply("refundPayment", when); await assert.rejects(p.presses(await w.worker()), WorkerGone); };
+    const back = [[["x", 300]], [300], 0, null] as unknown[], accepted = async (p: Paid) => assert.deepEqual(await p.presses(), { state: "partially_refunded" });
+    // Where the refund is when the account goes, what happens after that, and how it stands then: what the processor returned, what is booked, what is owed and why support is asked.
+    const cases: [string, (p: Paid) => Promise<unknown>, (p: Paid) => Promise<unknown>, unknown[]][] = [
+      ["the processor never got it", (p) => dies(p, "before"), (p) => passes(p, 1), back],
+      ["nobody heard the processor's answer", (p) => dies(p, "after"), (p) => passes(p, 1), back],
+      ["the processor accepted it, and its message comes later", accepted, () => w.deliver(other), back],
+      ["the processor never got it, and refuses it later", (p) => dies(p, "before"), (p) => refusing(() => passes(p, 1)), [[], [], 300, "refund_refused"]],
+      ["it is in the books, and the processor takes it back later", async (p) => { await accepted(p); await w.deliver(other); }, (p) => fallsBack(p, "x", 0), [[["x", 300]], [300], 300, "refund_refused"]],
+    ];
+    for (let from = 0; from < cases.length; from += 3) {
+      if (from) { await stop(); await start(); } const some = cases.slice(from, from + 3), who = ["cam", "ben", "ana"] as const, made: Paid[] = [];
+      const stands = async (p: Paid) => [await refunds(p), await booked(p), await owes(p), await reasons(p)];
+      const ends = async (p: Paid, [why, , after, want]: typeof cases[number], account: string) => {
+        await after(p); assert.deepEqual(await stands(p), want, `${why}, ${account}`); for (let day = 0; day < 2; day++) await passes(p, 25); assert.deepEqual(await stands(p), want, `${why}, ${account}: two days later`);
+        if (want[2]) { assert.equal((await byHand(p, 300, C, "x")).owed, 0, why); await passes(p, 25); assert.deepEqual([await owes(p), await listed(p)], [0, null], `${why}, ${account}, and support sends it`); }
+      };
+      // The same with an account that stays comes first, because it has to end in the same way.
+      for (const [i, one] of some.entries()) { const p = await paid(who[i]!); await seen(p, "x"); await one[1](p); await ends(p, one, "with an account"); }
+      for (const i of some.keys()) made.push(await paid(who[i]!));
+      for (const [i, [, before]] of some.entries()) { await seen(made[i]!, "x"); await before(made[i]!); }
+      for (const [i, [why]] of some.entries()) { await w.all("DELETE FROM auth.users WHERE id=$1", [w.id[who[i]!]]); assert.equal(await w.one("SELECT count(*)::int FROM public.profiles WHERE id=$1", [w.id[who[i]!]]), 0, why); }
+      for (const [i, one] of some.entries()) await ends(made[i]!, one, "and the account is gone");
     }
   });
 
@@ -848,6 +897,8 @@ describe("PROPOSED: a credit goes back although its payer never asks for it", { 
       const had = await kept(p); assert.deepEqual([await p.presses(), await kept(p)], [null, had], `${why}: its payer presses`); for (let day = 0; day < 2; day++) await passes(p, 25); assert.deepEqual([await asked(p), await refunds(p)], [[], []], why);
       assert.equal((await byHand(p, 700, A, "x")).owed, 500, why); assert.equal((await byHand(p, 500, B, "y")).owed, 0, why); await settled(p, [], why);
     }
+    // y is x under another name. So what A has is this same money, and A can put it on record under either name.
+    p = await two(); assert.ok((await same(p, "y", "x", A)).entry); assert.equal(await takesOver(p, "x", A), 700); assert.equal((await byHand(p, 700, A, "y")).owed, 0, "A sent it, and calls it y"); await settled(p, [], "one and the same", 700);
     // What does fit goes back as always, beside x.
     p = await paid(); await seen(p, "x", 700); p.credit("y", 500); await p.opens(); assert.equal(await takesOver(p, "x", A), 700); await ownMoney(p, "y", B); assert.equal(await offer(p), 500); await p.presses(); await w.deliver(other); assert.equal((await byHand(p, 700, A, "x")).owed, 0); await settled(p, [["y", 500]], "both fit");
     // The same, and nobody hears from the processor what became of y. That money is not there for a third one either: what A has and y are all of the charge.
@@ -923,6 +974,12 @@ describe("PROPOSED: a credit goes back although its payer never asks for it", { 
       "x was on record as sent": async (p) => { const { entry } = await byHand(p, 700, A, "x"); await ownMoney(p, "y", A); assert.equal(await offer(p), null, "500 are left"); await corrects(entry, A); return ["y", "x"]; } })) {
       p = await two(); await closes(p, A, 700); const [own, sent] = await make(p); assert.equal(await offer(p), 700, how); const had = await kept(p); assert.deepEqual([await p.presses(), await kept(p)], [null, had], `${how}: its payer presses`);
       for (let day = 0; day < 2; day++) await passes(p, 25); assert.deepEqual([await asked(p), await refunds(p)], [[], []], how); await records(p, 700, sent, 500); assert.equal(await offer(p), null, how); await records(p, 500, own, 0); await settled(p, [], how);
+    }
+    // The processor refused 100, and the case closes with 400. So 300 of that are for something that nobody had credited. z can be a part of it, but nobody has said so. All of the 400 may have left, and x has to fit beside them.
+    for (const [minor, fits] of [[850, false], [800, true]] as const) {
+      const p = await paid(); await refused(p, "r", 100); await closes(p, A, 400); p.credit("z", 200); await p.opens(); p.credit("x", minor); await p.opens();
+      if (!fits) { await refuses(p, full, `${minor} beside 400`, () => byHand(p, 0, A, "x")); continue; }
+      await ownMoney(p, "x", A); assert.equal(await offer(p), minor, `${minor} beside 400`); await p.presses(); await w.deliver(other); assert.deepEqual(await booked(p), [minor], `${minor} beside 400`);
     }
   });
 
