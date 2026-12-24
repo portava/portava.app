@@ -273,7 +273,6 @@ export function claimsCaptureProtection(text: string): boolean {
  */
 export const REVIEWED_CLAIM_SHAPED_COPY: readonly { readonly text: string; readonly why: string }[] = [
   { text: "The payer's bank has not decided a dispute about this payment, so it may take the money back itself. Nothing was recorded, and the payer cannot take this credit yet.", why: "Explains why an unresolved bank dispute blocks the credit. Recording refers to the payment ledger." },
-  { text: "This refund has no outcome yet, so nobody can say that another one stands for it. Nothing was recorded. Wait for it first.", why: "This describes an unresolved refund and a missing ledger entry. It makes no claim about copying or screenshots." },
   { text: "Unable to verify this record. Check your access and reload.", why: "Trust administration could not verify a database record. The advice concerns read access." },
   { text: "Unable to verify the complete trust record. Check access and try again.", why: "The admin detail view withholds an incomplete trust record and suggests a fresh read." },
   { text: "Unable to confirm the decision. Reload the record to check its current status.", why: "A trust action has an uncertain outcome. The administrator should fetch the current decision before retrying." },
