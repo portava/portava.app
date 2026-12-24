@@ -6,12 +6,13 @@ export const CONVERSATION_VIEWABILITY = { itemVisiblePercentThreshold: 65, minim
 /**
  * Loaded rows are not seen rows. Keep the reader's position when new rows arrive.
  * Who reads the newest message keeps it (`follow`), also when a row grows or a bar takes some of the list's height.
+ * Only a move up in an unchanged list lets go of it: the list's own jumps to an estimated end land short of the real one.
  */
 export function useConversationViewport(threadId: string | null, viewerId: string | null, messages: readonly ReadStateMessage[], list: RefObject<Pick<FlatList, 'scrollToEnd'> | null>) {
   const identity = `${viewerId ?? ''}:${threadId ?? ''}`;
   const [view, setView] = useState({ identity, visible: [] as string[], pending: [] as string[], away: false });
-  const scope = useRef({ identity, initialized: false, known: new Set<string>(), newest: null as ReadStateMessage | null, follow: true, away: false });
-  if (scope.current.identity !== identity) scope.current = { identity, initialized: false, known: new Set(), newest: null, follow: true, away: false };
+  const scope = useRef({ identity, initialized: false, known: new Set<string>(), newest: null as ReadStateMessage | null, follow: true, away: false, last: null as { content: number; height: number; y: number } | null });
+  if (scope.current.identity !== identity) scope.current = { identity, initialized: false, known: new Set(), newest: null, follow: true, away: false, last: null };
   const currentMessages = useRef(messages); currentMessages.current = messages;
   useLayoutEffect(() => {
     const state = scope.current;
@@ -42,7 +43,10 @@ export function useConversationViewport(threadId: string | null, viewerId: strin
     const below = contentSize.height - layoutMeasurement.height - contentOffset.y;
     const away = below > 120;
     scope.current.away = away;
-    scope.current.follow = below <= 40;
+    const now = { content: contentSize.height, height: layoutMeasurement.height, y: contentOffset.y }, last = scope.current.last;
+    scope.current.last = now;
+    if (below <= 40) scope.current.follow = true;
+    else if (last && last.content === now.content && last.height === now.height && now.y < last.y) scope.current.follow = false;
     setView(previous => ({ ...previous, away }));
   }, []);
   const holdTheEnd = useCallback(() => {
