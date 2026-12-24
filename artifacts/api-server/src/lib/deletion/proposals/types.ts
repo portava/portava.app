@@ -23,6 +23,9 @@ export interface RulingStep {
   prefix?: string;
   /** The id does not fill the column: it stands somewhere inside this text or document. `replace` then changes only the id, wherever it stands. */
   inside?: true;
+  /** For `replace` with `inside`: the id stays where it is the folder in the address of a stored file. Otherwise the address would
+   * lead nowhere, and nobody could find the file any more. For what is kept as evidence. */
+  addresses?: 'stay';
   /** `replace` uses one number for each table. Steps with the same word here use the same one, for tables that are compared with each other. */
   number?: string;
   /** For rows that do not name the person themselves: `column` holds the `key` of a row in this table, and `by` names the person there.

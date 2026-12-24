@@ -8,6 +8,7 @@
  *
  * An empty list means that nothing is approved, and then no table is touched under these
  * proposals. The owner said yes to 14 of the 15 groups on 24 December 2026.
+ * One step of "reports" was corrected afterwards, so that group waits for another yes.
  *
  * The digest names the tables of a group and what happens to each. When a table joins or
  * leaves the group, or something else is to happen to one, the yes no longer covers it:
@@ -29,7 +30,6 @@ export const APPROVALS: readonly Approval[] = [
   { group: 'chats', digest: '90e7945c41e079158fdd22334cdafa42661c3fb23608f1170aec99b191a806fa', on: '2026-12-24' },
   { group: 'knowledge', digest: '7efcbbff982389dcdf047e5c9b5f20fe94e50345473d49f02c94d1bbbf67f6fd', on: '2026-12-24' },
   { group: 'reviews', digest: 'e58be5fe7a3af39020fa5ad54b6b4b229c82da9fd8411eb4fe791de991df5b8c', on: '2026-12-24' },
-  { group: 'reports', digest: 'eaaebf3f4e24e05933b9c22463aa4cd07eeda28d16bf8ed9881762199422dd74', on: '2026-12-24' },
   { group: 'trust', digest: '44f6423ef1fff9d29467a30df58850d70d1383fe9c5b6529df34ac56bebece37', on: '2026-12-24' },
   { group: 'safety', digest: '3079881b531cfbf8131fc17d6fee489dafdc36bb1ab0fdc25d60337c1b0d2359', on: '2026-12-24' },
   { group: 'bookings', digest: 'cb849e689f26ff10f785d91362761c93cf01c962c54724d76500cc2303d92df3', on: '2026-12-24' },

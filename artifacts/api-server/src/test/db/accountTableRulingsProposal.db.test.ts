@@ -39,6 +39,8 @@ const SAMPLE = [
   proposal("reports", { act: "clear", column: "reporter_id" }, { act: "clear", column: "moderation_notes", inside: true, empty: ["notes"] }),
   // The person stands somewhere in what is written about somebody else.
   proposal("event_activity_log", { act: "replace", column: "metadata", inside: true }), proposal("trip_activity_log", { act: "clear", column: "metadata", inside: true }), proposal("compass_analytics_events", { act: "delete", column: "metadata", inside: true }),
+  // Evidence for a report: the address of a file stays, or nobody could find it any more.
+  proposal("telegraph_report_evidence", { act: "clear", column: "author_id" }, { act: "replace", column: "context", inside: true, addresses: "stay" }),
   // What stands there is the id of something of theirs: a post in a document and after a prefix, a notice, a Buddy page in a list.
   proposal("place_living_cache", { act: "delete", column: "payload", inside: true, through: POSTS_OF_THEIRS }), proposal("external_place_references", { act: "delete", column: "provider_place_id", prefix: "post:", through: POSTS_OF_THEIRS }),
   proposal("push_retry_queue", { act: "replace", column: "payload", inside: true, through: { table: "notifications", key: "id", by: "actor_id" } }),
@@ -78,6 +80,7 @@ describe("the list in the migration", () => {
       ["nothing left to empty", [proposal("t", step({ act: "delete", empty: ["b"] }))]], ["changed and emptied", [proposal("t", step({ empty: ["a"] }))]],
       ["is no prefix", [proposal("t", step({ prefix: "" }))]],
       ["by itself", [proposal("t", step({ inside: true, prefix: "user:" }))]], ["by itself", [proposal("t", step({ inside: true, act: "take out" }))]],
+      ...[{ act: "clear", inside: true }, { act: "replace" }, { act: "replace", inside: true, through: { table: "o", key: "id", by: "b" } }].map((more) => ["an address can only stay", [proposal("t", step({ ...more, addresses: "stay" }))]]),
       ["a plain word", [proposal("t", step({ act: "replace", number: "a:b" }))]], ["a plain word", [proposal("t", step({ number: "word" }))]],
       ["nothing would be done", [proposal("t", step({ only: { column: "s", in: [] } }))]], ["who else could be concerned", [proposal("t", step({ alone: [] }))]], ["would end the list", [proposal("t", step({ prefix: "$list$" }))]],
     ] as Array<[string, TableProposal[]]>) {
@@ -204,6 +207,23 @@ describe("PROPOSED: rulings about single tables, installed in a copy", { skip: !
     assert.deepEqual(await rowsOf("compass_abuse_flags", flags), [{ ...was[0], involved_users: [ana, ben], admin_notes: null, evidence: {} }, was[1], was[2]]);
     assert.deepEqual((await rowsOf("reviews", reviews)).map(({ reported_by }) => reported_by), [[ben], said[1]!.reported_by], "both mentions, and not in a state that was not named");
     assert.deepEqual((await rowsOf("user_suggestion_seen", [ana, ben, cam], "user_id")).map(({ seen_ids }) => seen_ids), [[ben], [ana], []]);
+  });
+
+  it("replace, and addresses stay: the id goes from the authors and from the words, and every address of a stored file still leads to the file", async () => {
+    const c = await leaving(), ana = await person("ana"), id = c.user, up = id.toUpperCase();
+    const kept = [`post-media/${id}/1700.jpg`, `https://x.invalid/storage/v1/object/public/post-media/stories/${up}/a.jpg?token=1`, `https://x.invalid/object/sign/profile-media/avatars/${id}/me.png`, `/api/media/file/post-media/${id}/b.jpg`,
+      `post-media%2Fmemories%2F${id}%2Fc.jpg`, `covers/${id}/d.webp`, JSON.stringify({ kind: "MEDIA_ALBUM", payload: { assets: [{ url: `post-media/${id}/1.jpg`, thumbnailUrl: `post-media/${id}/1.thumb.jpg` }, { url: `post-media/message-upload-parts/${id}/2.jpg` }] } })];
+    const words = [`I am ${id}`, `see https://x.invalid/u/${up}/posts`, `my post-media/${id}`, `${id}/1.jpg`, `my-post-media-${id}/x`], message = (authorId: string, body: string) => ({ id: randomUUID(), authorId, body });
+    const report = await add("reports", { reporter_id: ana, target_type: "thread", target_id: randomUUID(), reason_code: "spam" }), messages = [...kept, ...words].map((body) => message(id, body)), other = message(ana, `post-media/${ana}/x.jpg`);
+    const row = await add("telegraph_report_evidence", { report_id: report, target_type: "thread", target_id: randomUUID(), author_id: id, context: { window: "most_recent", messages: [...messages, other] } });
+    // In this one the id stands only in an address, so there is nothing to do, and it does not hold the table up.
+    const only = await add("telegraph_report_evidence", { report_id: report, target_type: "thread", target_id: randomUUID(), author_id: null, context: { messages: [message(ana, kept[0]!)] } });
+    assert.deepEqual(await changing(() => apply(c, "telegraph_report_evidence")), { answer: { touched: 2, done: true }, changed: ["account_table_ruling_numbers", "telegraph_report_evidence"] });
+    const [after, untouched] = await rowsOf("telegraph_report_evidence", [row, only]), said = after!.context.messages as Json[], number = said[0]!.authorId as string;
+    assert.equal(after!.author_id, null); assert.match(number, /^[0-9a-f]{8}-[0-9a-f]{4}-4/); assert.notEqual(number, id);
+    assert.deepEqual(said, [...messages.map(({ body, ...rest }, at) => ({ ...rest, authorId: number, body: at < kept.length ? body : body.replace(new RegExp(id, "gi"), number) })), other]);
+    assert.deepEqual(untouched!.context.messages.map(({ body }: Json) => body), [kept[0]]);
+    assert.deepEqual(await changing(() => apply(c, "telegraph_report_evidence")), { answer: { touched: 0, done: true }, changed: [] }, "and a second time there is nothing left to do");
   });
 
   /** The last thing a deletion does. */

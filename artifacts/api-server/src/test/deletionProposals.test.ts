@@ -46,14 +46,15 @@ const namesOf = (proposals: readonly TableProposal[]) => proposals.map(({ table 
 after(() => { assert.equal(readFileSync(REAL, 'utf8'), asFound, 'no test wrote to the real approvals'); });
 
 describe('what counts as approved', () => {
-  it('the owner said yes to 14 groups on 24 December 2026, and has not answered about the last one', () => {
+  it('the owner said yes to 14 groups on 24 December 2026, and has to say it again for one whose step was corrected since', () => {
     // Whoever writes down another yes, or takes one back, changes this line with it.
+    const waits = ['reports', 'returning'], open = TABLE_PROPOSALS.filter(({ group }) => waits.includes(group));
     assert.deepEqual([...new Set(APPROVALS.map(({ on }) => on))], ['2026-12-24']);
-    assert.deepEqual(APPROVALS.map(({ group }) => group), PROPOSAL_GROUPS.map(({ id }) => id).filter(id => id !== 'returning'));
+    assert.deepEqual(APPROVALS.map(({ group }) => group), PROPOSAL_GROUPS.map(({ id }) => id).filter(id => !waits.includes(id)));
     assert.deepEqual(readApprovals(asFound), APPROVALS, 'and the script reads the same from the file');
     const { approved, problems } = approvedProposals(TABLE_PROPOSALS);
     assert.deepEqual(problems, [], 'the list is still the one that the owner saw');
-    assert.deepEqual(TABLE_PROPOSALS.filter(each => !approved.includes(each)).map(({ table }) => table), ['rent_buddy_user_limits']);
+    assert.deepEqual(TABLE_PROPOSALS.filter(each => !approved.includes(each)), open);
   });
 
   it('counts the tables of an approved group and of no other', () => {
@@ -339,6 +340,7 @@ describe('what the check and the file for the owner say', () => {
       [{ act: 'take out', column: 'told', through: { table: 'pages', key: 'id', by: 'owner' } }, 'what leads to the person is taken out of `told` where it leads to a row of `pages` whose `owner` is the person'],
       [{ act: 'delete', column: 'page', inside: true }, 'the rows go where `page` has the person somewhere inside'],
       [{ act: 'delete', column: 'page', inside: true, through: { table: 'posts', key: 'id', by: 'author_id' } }, 'the rows go where `page` names somewhere inside a row of `posts` whose `author_id` is the person'],
+      [{ act: 'replace', column: 'copy', inside: true, addresses: 'stay' }, 'a number that leads to nobody takes the place of the person in `copy` where it has the person somewhere inside, but not in the address of a stored file'],
       [{ act: 'replace', column: 'details', inside: true, number: 'coordinator' }, 'a number that leads to nobody takes the place of the person in `details` where it has the person somewhere inside, the same one as in the other tables with `coordinator`'],
       [{ act: 'delete', column: 'owner_id', alone: [{ table: 'chats', key: 'trip_id', by: 'id' }] }, 'the rows go where `owner_id` is the person, only where `chats` has no row whose `trip_id` is its `id`'],
       [{ act: 'replace', column: 'actor', only: { column: 'state', in: ['closed', 'void'] } }, 'a number that leads to nobody takes the place of the person in `actor`, only where `state` is `closed` or `void`'],

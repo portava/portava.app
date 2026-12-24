@@ -70,7 +70,7 @@ index 68c47c79b..655d3905b 100644
      doubt: 'Every trip gets a chat when it is made (src/routes/trips.ts:428), and a trip with a chat refuses its own delete (src/migrations/3770_trip_hard_delete_thread_guard.sql:84). So the owner has to say yes to the chats and the trips together (OD-1012-DEL-1). Without a yes for the chats almost every trip stays, and the second sentence of the reason is not true. Somebody who left the trip still counts as somebody else, because a condition cannot look at the state of a membership; such a trip stays without its organizer. Whether the cover goes was left open by the owner (TRI-13). Title and notes can contain a name, and nobody can tell. When the last person leaves a trip whose organizer is already gone, the trip stays with nobody.',
    },
 diff --git a/artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts b/artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts
-index 39db8fceb..b894c66b9 100644
+index 27e576e14..1d128b948 100644
 --- a/artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts
 +++ b/artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts
 @@ -1,5 +1,5 @@
@@ -432,7 +432,7 @@ index eab6ee9ec..eea0a62b5 100644
   *
   * Each worker is its own process with its own database sessions. It is killed
 diff --git a/artifacts/api-server/src/test/db/accountDeletionLeftoverFiles.db.test.ts b/artifacts/api-server/src/test/db/accountDeletionLeftoverFiles.db.test.ts
-index 29618174b..0152db9d4 100644
+index 940c8c742..9a3fc9cf4 100644
 --- a/artifacts/api-server/src/test/db/accountDeletionLeftoverFiles.db.test.ts
 +++ b/artifacts/api-server/src/test/db/accountDeletionLeftoverFiles.db.test.ts
 @@ -5,7 +5,7 @@
@@ -471,7 +471,7 @@ index f1ac7d116..719bbb387 100644
  import { createHash, randomUUID } from 'node:crypto';
  import { readFileSync } from 'node:fs'; import { RECEIPT_CAVEATS } from '../../services/accountDeletion/receiptEvidence.js';
 diff --git a/artifacts/api-server/src/test/db/accountDeletionWriteBlock.db.test.ts b/artifacts/api-server/src/test/db/accountDeletionWriteBlock.db.test.ts
-index 712aad802..af5715def 100644
+index 5ba887471..3fa69c785 100644
 --- a/artifacts/api-server/src/test/db/accountDeletionWriteBlock.db.test.ts
 +++ b/artifacts/api-server/src/test/db/accountDeletionWriteBlock.db.test.ts
 @@ -19,7 +19,7 @@

@@ -54,7 +54,7 @@ export function stepWords(step: RulingStep): string {
     delete: `the rows go where ${meant(column, step)}`,
     clear: `${column} is emptied${where}`,
     'take out': `${step.through ? 'what leads to the person' : 'the person'} is taken out of ${column}${where}`,
-    replace: `a number that leads to nobody takes the place of the person in ${column}${where}${step.number ? `, the same one as in the other tables with ${code(step.number)}` : ''}`,
+    replace: `a number that leads to nobody takes the place of the person in ${column}${where}${step.addresses ? ', but not in the address of a stored file' : ''}${step.number ? `, the same one as in the other tables with ${code(step.number)}` : ''}`,
   }[act];
   // The number of a row is never the person, so with `id`, or with the key itself, any row counts, whoever it is about.
   const nobodyElse = alone.map(({ table, key, by, of = 'id' }) => (by === 'id' || by === key ? `${code(table)} has no row whose ${code(key)} is its ${code(of)}` : `no row of ${code(table)} whose ${code(key)} is its ${code(of)} names somebody else in ${code(by)}`));

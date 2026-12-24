@@ -2,7 +2,7 @@
 
 24 December 2026. Branch `claude/deletion-table-rulings-20261224`, made from `638d9a8`, with the release branch as of `d674192`. Made-up people and throwaway databases only. No provider was contacted, nothing was deployed, and account deletion stays switched off (`ACCOUNT_DELETION_ENABLED` is not set).
 
-For 312 tables nobody had decided what a deletion does (`UNCLASSIFIED_BACKLOG` and `DENOMINATOR_CORRECTION_BACKLOG` in `src/lib/deletionDispositions.ts`). Now each of them has a proposal with its evidence. **On 24 December 2026 the owner said yes to 14 of the 15 groups.** The last one, somebody who was banned and comes back, is still open. Nothing is carried out yet: the steps below have to be done first, and account deletion is switched off. Paths that begin with `src/` are below `artifacts/api-server/`.
+For 312 tables nobody had decided what a deletion does (`UNCLASSIFIED_BACKLOG` and `DENOMINATOR_CORRECTION_BACKLOG` in `src/lib/deletionDispositions.ts`). Now each of them has a proposal with its evidence. **On 24 December 2026 the owner said yes to 14 of the 15 groups.** One of them, `reports`, waits for another yes: its step for the copy of a reported conversation was corrected afterwards, so that the photos in it stay as evidence. The last one, somebody who was banned and comes back, is still open. Nothing is carried out yet: the steps below have to be done first, and account deletion is switched off. Paths that begin with `src/` are below `artifacts/api-server/`.
 
 | File | What it is |
 | --- | --- |
@@ -34,7 +34,7 @@ The yes is to groups, exactly as they stand in [proposals.md](proposals.md) that
    | `proposals/account_table_rulings.sql` | The list of steps, and the function that carries out one table. Written from the proposals by `src/scripts/renderTableRulings.ts --write` | Changes no row |
    | `proposals/account_table_doors.sql` | Lets exactly these steps through where a table refuses every change | Changes no row |
 
-3. Put the lines into the deletion service, after `claude/rc-erasure-files-and-writes` is joined and the four files have a number: `git apply -3 docs/qualification/deletion-table-rulings/service-lines.patch`. The patch was made on the join of this branch with `7ee1753`.
+3. Put the lines into the deletion service, after `claude/rc-erasure-files-and-writes` is joined and the four files have a number: `git apply -3 docs/qualification/deletion-table-rulings/service-lines.patch`. The patch was made on the join of this branch with `151d244`.
    - **In the service:** the question before the claim, the two moments, the records that stop holding a deletion, the words for an administrator, and new version numbers for the rules and the worker. No line that others cite moves.
    - **In the proposals:** "needed first" goes where the other branch has built what was missing.
    - **In the tests:** the older tests of the deletion import `src/test/helpers/withoutRulings.ts`. Their stand-ins for the database know nothing of the approved steps, and some of them expect rows that now go earlier.
@@ -55,7 +55,7 @@ Tried on 24 December 2026 in a private copy: both branches joined, `service-line
 - **What stops a deletion.** Of 1,170 links between tables, 71 stop a deletion today. With a yes, 56 of them no longer do. Of the other 15, three are lines in the earnings ledger (3512), four are media records whose file is not known to be theirs, one is an old kind of request, and seven are combinations that no code writes, because both rows always belong to the same person. Open bookings, disputes and payments stop a deletion on purpose, with and without a yes.
 - **Cut off at every step, with the yes.** The older database tests of the deletion were run once with the yes and the four changes in place: 492 tests in seven files. 464 give the same result. The other 28 expect what the yes changes:
   - An old booking, a support report, evidence for a report, a circle chat, a small group's plan or a doubled caption no longer stops a deletion.
-  - Albums keep what the others put in and lose what the person put in. An uploaded cover goes, and a report that the person filed stays with its evidence.
+  - Albums keep what the others put in and lose what the person put in. An uploaded cover goes, and a report that the person filed stays with its evidence. Photos, albums and GIFs that only the copy of a reported message or conversation still names stay in storage as long as the report does.
   - A dispute, a no-show or a credit that turns up in the last moments before the identity goes is caught earlier: the step that takes the name off a booking asks for open disputes and money itself, and for Trail payments the database asks again with the number that stands in for the person.
   - The deletion asks the database five questions more.
 - **Without a yes.** The same lines change nothing: all 1,332 unit tests of the deletion and the 236 database tests that cut a deletion off at every step pass with them. The patch keeps these tests that way (`withoutRulings.ts`). What the yes does is tested in `accountTableRulingsService.db.test.ts` and in the tests of the four files.

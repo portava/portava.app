@@ -267,7 +267,7 @@ LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path='' AS $fn$
 "story_purge_queue":{"digest":"547e2c1912c33c97dfe5e96521559b1b6e0c94a7890accd047efdc9ea4ec5ac2","steps":[{"act":"delete","column":"owner_id"}]},
 "telegraph_forward_media_jobs":{"digest":"8c8e838db1499800fa4f4f0a85ff25f05be86ae880c34b8ad5df17ab11733f2c","steps":[{"act":"delete","column":"forwarder_id","only":{"column":"state","in":["ready"]}}]},
 "telegraph_outbox":{"digest":"82789841b227cd17964fa200219a06f6b4aec40207d1b08d79ef98528ab3a27c","steps":[{"act":"delete","column":"actor_id"}]},
-"telegraph_report_evidence":{"digest":"e8b133dd777612f5f5b27fb51c29fb04eae7be90012cc97c7dfd6c521dec21de","steps":[{"act":"clear","column":"author_id"},{"act":"replace","column":"context","inside":true}]},
+"telegraph_report_evidence":{"digest":"ed8ed788fa4f2620cc1e12fccc70cbb6439a6a5de621e586ed92286622231c73","steps":[{"act":"clear","column":"author_id"},{"act":"replace","column":"context","inside":true,"addresses":"stay"}]},
 "thread_reports":{"digest":"381785567461e6544f85b8455cf9fa657627a7df558b5597831a07d4bd68554e","steps":[{"act":"clear","column":"reporter_id"}]},
 "trail_edges":{"digest":"59ad067dd022ab65944eeaa870c1dfb4d68bf4919b32ac205d90fcb7c87214f3","steps":[{"act":"clear","column":"declared_by"}]},
 "trail_fare_bookings":{"digest":"fc19cafd0b86b963693bcec0a1fd91f2057c492696d179e9a84a849925d6eff0","steps":[{"act":"replace","column":"invoice","inside":true,"number":"trail_plan"}]},
@@ -378,7 +378,15 @@ DECLARE
   change pg_catalog.text[] := '{}'; changed pg_catalog.text[] := '{}'; emptied pg_catalog.jsonb := coalesce(p_step->'empty','[]');
   part pg_catalog.jsonb; other pg_catalog.jsonb; key pg_catalog.jsonb; named pg_catalog.jsonb; its pg_catalog.jsonb; name pg_catalog.text;
   doors pg_catalog.jsonb := '{}'; opened boolean;
+  -- With `addresses` the id stays where it is the folder of a stored file: after the name of a bucket or of a folder that has
+  -- one for each person, and before a slash, also a slash as an address writes it. These are the folders that the clean-up of
+  -- the files reads (services/accountDeletion/ownFolders.ts). Everywhere else the id goes.
+  stays boolean := p_step ? 'addresses';
+  slash CONSTANT pg_catalog.text := '(?:/|%2f|%252f)';
+  folder CONSTANT pg_catalog.text := '(?:stories|memories|avatars|covers|message-upload-parts)'||slash;
+  before_it CONSTANT pg_catalog.text := '(?:(?:post-media|profile-media|generated-media-private)'||slash||'(?:'||folder||')?|'||folder||')';
 BEGIN
+  IF stays AND (p_step->>'addresses'<>'stay' OR act IS DISTINCT FROM 'replace' OR NOT inside OR p_step ? 'through') THEN RETURN NULL; END IF;
   IF own IS NULL OR act IS NULL OR act NOT IN ('delete','clear','take out','replace') OR (act<>'delete' AND (own->>'computed')::boolean) THEN RETURN NULL; END IF;
   IF inside THEN
     IF listed OR kind NOT IN ('text','json','jsonb') OR prefix<>'' OR act='take out' THEN RETURN NULL; END IF;
@@ -400,6 +408,10 @@ BEGIN
     ELSE theirs := pg_catalog.format('EXISTS (SELECT 1 FROM public.%I o WHERE %s||pg_catalog.lower(o.%I::pg_catalog.text COLLATE pg_catalog."C")=pg_catalog.lower(%%s::pg_catalog.text COLLATE pg_catalog."C") AND %s)',part->>'table',starts,part->>'key',name); END IF;
   ELSIF inside THEN
     who := pg_catalog.format('pg_catalog.strpos(%s,$1::pg_catalog.text)>0',written); sought := '$1::pg_catalog.text';
+    IF stays THEN
+      sought := pg_catalog.format('(%L||$1::pg_catalog.text||%L||$1::pg_catalog.text||%L)','(?:(?<!'||before_it||')','|','(?!'||slash||'))');
+      who := who||pg_catalog.format(' AND %s ~ %s',written,sought);
+    END IF;
   ELSE theirs := (read_as->>kind)||'='||CASE WHEN prefix='' THEN person->>kind ELSE '('||starts||'||$1::pg_catalog.text)' END; END IF;
   who := coalesce(who,CASE WHEN listed THEN pg_catalog.format('EXISTS (SELECT 1 FROM pg_catalog.unnest(t.%I) x(id) WHERE %s)',col,pg_catalog.format(theirs,'x.id'))
     ELSE pg_catalog.format(theirs,pg_catalog.format('t.%I',col)) END);

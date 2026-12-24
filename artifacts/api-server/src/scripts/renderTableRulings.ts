@@ -29,7 +29,7 @@ export function rulingProblems(proposals: readonly TableProposal[]): string[] {
     if (seen.has(table)) wrong('is proposed twice');
     seen.add(table);
     if (steps.length > 0 && fate !== 'remove' && fate !== 'unname') wrong(`"${fate}" changes nothing, and it has steps`);
-    for (const { act, column, prefix, inside, number, through, empty, only, alone } of steps) {
+    for (const { act, column, prefix, inside, addresses, number, through, empty, only, alone } of steps) {
       const names = [table, column, ...(empty ?? []), ...(through ? [through.table, through.key, through.by] : []), ...(only ? [only.column] : []),
         ...(alone ?? []).flatMap(({ table: other, key, by, of }) => [other, key, by, of ?? 'id'])];
       for (const name of names) if (!/^[a-z_][a-z0-9_]{0,62}$/.test(name)) wrong(`${JSON.stringify(name)} is no name of a table or a column`);
@@ -38,6 +38,7 @@ export function rulingProblems(proposals: readonly TableProposal[]): string[] {
       if (empty?.includes(column)) wrong(`${column} is changed and emptied`);
       if (prefix === '') wrong('an empty prefix is no prefix');
       if (inside && (prefix || act === 'take out')) wrong('an id inside a text is only looked for by itself');
+      if (addresses !== undefined && (addresses !== 'stay' || act !== 'replace' || !inside || through)) wrong('an address can only stay where the id of the person is replaced inside a text');
       if (number !== undefined && (act !== 'replace' || !/^[a-z][a-z0-9 _-]*$/.test(number))) wrong('a number has a plain word for a name, and only `replace` uses one');
       if (only && only.in.length === 0) wrong(`no state of ${only.column} is named, so nothing would be done`);
       if (alone?.length === 0) wrong('it does not say who else could be concerned');
