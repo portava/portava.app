@@ -159,7 +159,7 @@ export function FilterStrip({
       </View>
 
       {/* Sort order */}
-      <View style={fs.row2}>
+      <View style={[fs.row2, { flexWrap: 'wrap', gap: space.sm }]}>
         <Text style={fs.ratingLabel}>Sort:</Text>
         {Object.entries(SORT_LABELS).map(([key, label]) => {
           const isActive = filters.sortBy === key;
@@ -253,7 +253,7 @@ const fs = StyleSheet.create({
   },
   chip: {
     paddingHorizontal: space.sm + 2,
-    paddingVertical: space.xs + 1, minHeight: 44, justifyContent: 'center',
+    paddingVertical: space.xs + 1, minHeight: 44, justifyContent: 'center', flexDirection: 'row', alignItems: 'center',
     borderRadius: radius.pill,
     borderWidth: 1,
     borderColor: color.haze,

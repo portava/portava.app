@@ -45,7 +45,7 @@ export function DiscoveryExploreLinks({ city, onNavigate, onLayover }: { city: s
 }
 
 const s = StyleSheet.create({
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, paddingHorizontal: space.lg, paddingTop: space.xs },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.xs },
   chip: {
     flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingHorizontal: space.md, paddingVertical: space.xs,
     borderRadius: radius.pill, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, minHeight: 44,
