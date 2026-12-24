@@ -722,7 +722,7 @@ async function withinSignInBudget<T>(deadline: number | undefined, read: () => P
 // Appended at the foot so every cited line above keeps its number. The rule and
 // the list of what stays open are there. Here is only where it is asked, inside
 // the time limit of the sign-in check.
-import { ACCOUNT_DELETION_STARTED, ACCOUNT_DELETION_STARTED_MESSAGE, asksAboutErasure, erasureOpenRoute, readErasureClaim, readsOnly } from "./accountErasureGate.js";
+import { ACCOUNT_DELETION_STARTED, ACCOUNT_DELETION_STARTED_MESSAGE, asksAboutErasure, erasureOpenRoute, helpUnlessStarted, readErasureClaim, readsOnly } from "./accountErasureGate.js";
 
 /** Why this request may save nothing. An active account and a request that only reads are asked nothing. */
 type SaveRefusal = { why: "started" | "unread" | "signed out"; error?: unknown };
@@ -735,16 +735,18 @@ async function saveRefusal(
     const claim = await withinSignInBudget(deadline, () => readErasureClaim(client, userId));
     if (claim === "claimed") return { why: "started" };
     if (claim === "free") return null;
-    log?.error?.({ userId }, "whether permanent deletion has started is unreadable — refusing to save anything");
-    return { why: "unread" };
+    const help = helpUnlessStarted(req);
+    log?.error?.({ userId, served: help }, `whether permanent deletion has started is unreadable — ${help ? "a call for help is served" : "refusing to save anything"}`);
+    return help ? null : { why: "unread" };
   }
   // Somebody without a profile, for whom this server only remembers the sign-in: a sign-up that is not
   // finished, or an account that another server erased in the last 30 seconds. What the second saves would
   // name nobody, and where no foreign key looks after it, it would stay for good. Only the sign-in service
   // can tell the two apart, so it is asked now. Whoever has a profile never comes here. A call for help
-  // does not wait for that service: what stays open for an account that is being deleted is open here too.
-  if (read.noProfile && rememberedToken && req && !readsOnly(req) && !erasureOpenRoute(req)) {
+  // and what stays open for an account that is being deleted are refused only on a clear no.
+  if (read.noProfile && rememberedToken && req && !readsOnly(req)) {
     const { data, error } = await verifiedBearerUser(client, rememberedToken, "current", true, deadline);
+    if (error && authServiceDidNotAnswer(error) && (erasureOpenRoute(req) || helpUnlessStarted(req))) return null;
     if (error || !data?.user) return { why: "signed out", error };
   }
   return null;

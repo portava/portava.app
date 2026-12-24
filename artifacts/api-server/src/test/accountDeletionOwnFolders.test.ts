@@ -196,6 +196,12 @@ describe('files that somebody else has', () => {
     ['a post names the original', { post_media: [post(stranger, { storage_path: `${person}/1700000000001.jpg` })] }],
     ['a post names the small copy', { post_media: [post(stranger, { thumbnail_storage_path: `${person}/1700000000001.thumb.jpg` })] }],
     ['a post names the middle copy', { post_media: [post(stranger, { feed_storage_path: `${person}/1700000000001.feed.jpg` })] }],
+    ['a post names it with a query behind it', { post_media: [post(stranger, { storage_path: `${person}/1700000000001.jpg?v=2` })] }],
+    ['a post names it with a slash in front', { post_media: [post(stranger, { storage_path: `/${person}/1700000000001.jpg` })] }],
+    ['a post has the id in capitals', { post_media: [post(stranger, { storage_path: `${PERSON}/1700000000001.jpg` })] }],
+    ['a post has only its address', { post_media: [post(stranger, { public_url: `https://project.supabase.co/storage/v1/object/public/post-media/${person}/1700000000001.jpg` })] }],
+    ['a post has only the address of the small copy', { post_media: [post(stranger, { thumbnail_url: `/api/media/file/post-media/${person}/1700000000001.thumb.jpg` })] }],
+    ['a media record names it with a query behind it', { media_assets: [asset(stranger, { storage_path: `${person}/1700000000001.jpg?v=2` })] }],
   ] as const) it(`${who}: the whole upload stays, is named and marks the receipt`, async () => {
     const { client, fixture, left } = world({ rows: rows as unknown as Record<string, Row[]> }); fixture.objects.clear(); for (const file of [...files, beside]) fixture.objects.add(file);
     const result = await clearOwnFolders(client, person);

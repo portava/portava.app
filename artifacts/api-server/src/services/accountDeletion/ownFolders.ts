@@ -183,13 +183,31 @@ export async function neededFiles(sc: any, userId: string): Promise<(file: Named
   return file => texts.find(([text]) => isNamedIn(text, file))?.[1];
 }
 
+/** The columns in which a media record or a post names a file, and those that say whose it is. */
+const NAMING_COLUMNS: ReadonlyArray<readonly [table: string, whose: readonly string[], columns: readonly string[]]> = [
+  ['media_assets', ['owner_user_id', 'uploader_user_id'], ['storage_path', 'thumbnail_path', 'public_url', 'thumbnail_url']], ['post_media', ['user_id'], ['storage_path', 'thumbnail_storage_path', 'feed_storage_path', 'public_url', 'thumbnail_url', 'feed_url']],
+];
+/** Which files the rows of somebody else name, however they spell it: an old post can have
+ * the name with a query or as an address. The rows of the person are gone by now, so what
+ * still has their id in a name are a few rows. */
+async function namedByOthers(sc: any, userId: string): Promise<(file: NamedFile) => boolean> {
+  const id = userId.toLowerCase(), texts: string[] = [];
+  for (const [table, whose, columns] of NAMING_COLUMNS) for (const column of columns)
+    for (const row of await everyRow(table, () => sc.from(table).select(`${whose.join(', ')}, storage_bucket, ${column}`).ilike(column, `%${id}%`))) {
+      if (whose.some(of => String(row[of] ?? '').toLowerCase() === id)) continue;
+      const name = String(row[column] ?? '');
+      texts.push(readings(column.endsWith('_url') ? name : `${row.storage_bucket}/${name.replace(/^\/+/, '')}`)); // a path has its bucket beside it, and an address has it inside
+    }
+  return file => texts.some(text => isNamedIn(text, file));
+}
+
 /** `others`: a media record or a post of somebody else has it. `doubt`: its name could lead
  * out of the folder, so nothing is asked of Storage under it. */
 type Fate = Because | 'others' | 'doubt' | 'goes';
 async function fatesOf(sc: any, userId: string, files: readonly StoredFile[]): Promise<Map<StoredFile, Fate>> {
   const fates = new Map<StoredFile, Fate>();
   if (files.length === 0) return fates;
-  const because = await neededFiles(sc, userId);
+  const because = await neededFiles(sc, userId), byOthers = await namedByOthers(sc, userId);
   for (const file of files) fates.set(file, leavesItsFolder(file.path) ? 'doubt' : because(file) ?? 'goes');
   for (const bucket of Object.keys(PERSON_FOLDERS)) {
     const open = files.filter(file => file.bucket === bucket && fates.get(file) === 'goes');
@@ -198,7 +216,7 @@ async function fatesOf(sc: any, userId: string, files: readonly StoredFile[]): P
     const person = userId.toLowerCase(), written = (path: string) => [path, encodeURI(path), keyInAddress(path)];
     const { kept, taken } = await otherNamesOf(sc, { owner_user_id: person, storage_bucket: bucket }, [...new Set(open.flatMap(({ path }) => written(path)))], person).catch(error => { throw unread(NEEDS_UNREAD, 'media_assets, post_media', error); });
     if (kept.length > 0) throw new Error(MEDIA_RECORD_MADE);
-    const others = new Set(taken), theirs = new Set(open.filter(({ path }) => written(path).some(name => others.has(name))).map(uploadOf));
+    const others = new Set(taken), theirs = new Set(open.filter(file => written(file.path).some(name => others.has(name)) || byOthers(file)).map(uploadOf));
     for (const file of open) if (theirs.has(uploadOf(file))) fates.set(file, 'others');
   }
   return fates;

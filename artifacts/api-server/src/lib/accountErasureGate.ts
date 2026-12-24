@@ -123,12 +123,23 @@ export const ERASURE_OPEN_ROUTES: readonly ErasureOpenRoute[] = Object.freeze(([
   { method: "POST", path: "/api/rent-a-buddy/search", why: "a search that also works without a sign-in; as nobody they would be shown the people they blocked" },
 ] satisfies ErasureOpenRoute[]).map((route) => Object.freeze(route)));
 
+/** Calls for help that save more than an account may once its deletion has started. They are
+ * refused to that account. Somebody who only asked for a deletion has them, and if nobody can
+ * read which of the two it is, they are served: a call for help must not gain a new way to
+ * fail (lib/sensitiveRoutes.ts). */
+export const HELP_UNLESS_STARTED: readonly string[] = Object.freeze([
+  "/api/rent-a-buddy/bookings/:bookingId/check-in",
+  "/api/rent-a-buddy/bookings/:bookingId/report",
+  "/api/rent-a-buddy/bookings/:bookingId/safety/checkin",
+  "/api/rent-a-buddy/bookings/:bookingId/support/report",
+  "/api/trips/:tripId/regroup",
+]);
+
 const READS: ReadonlySet<string> = new Set(["GET", "HEAD", "OPTIONS"]);
 
-const PATTERNS = ERASURE_OPEN_ROUTES.map((route) => ({
-  route,
-  pattern: new RegExp(`^${route.path.split("/").map((part) => (part.startsWith(":") ? "[^/]+" : part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))).join("/")}$`),
-}));
+const patternOf = (path: string) => new RegExp(`^${path.split("/").map((part) => (part.startsWith(":") ? "[^/]+" : part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))).join("/")}$`);
+const PATTERNS = ERASURE_OPEN_ROUTES.map((route) => ({ route, pattern: patternOf(route.path) }));
+const HELP_PATTERNS = HELP_UNLESS_STARTED.map(patternOf);
 
 type Asked = Pick<Request, "method" | "originalUrl" | "url" | "baseUrl" | "body">;
 
@@ -143,6 +154,10 @@ export function erasureOpenRoute(req: Partial<Asked>): ErasureOpenRoute | undefi
   const method = String(req.method ?? "").toUpperCase(), path = pathOf(req);
   return PATTERNS.find(({ route, pattern }) => route.method === method && pattern.test(path) && (!route.only || route.only(req.body)))?.route;
 }
+
+/** Whether this is a call for help that only a deletion which has certainly started refuses. */
+export const helpUnlessStarted = (req: Partial<Asked> | undefined): boolean =>
+  !!req && String(req.method ?? "").toUpperCase() === "POST" && HELP_PATTERNS.some((pattern) => pattern.test(pathOf(req)));
 
 /** Whether this request only reads. One without a method counts as a write. */
 export const readsOnly = (req: Partial<Asked>): boolean => READS.has(String(req.method ?? "").toUpperCase());

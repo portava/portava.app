@@ -25,7 +25,7 @@ import { readFileSync } from "node:fs";
 import { describe, it, before, beforeEach, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { _setTestClient, _clearTestClient, getGatedUser, optionalUser, optionalUserFromToken, requireUser, requireUserFromToken, AccountStatusUnavailableError } from "../lib/http.js";
-import { ACCOUNT_DELETION_STARTED, ACCOUNT_DELETION_STARTED_MESSAGE, asksAboutErasure, ERASURE_OPEN_ROUTES, erasureOpenRoute, erasureStarted, mayStillSaveFor, readErasureClaim } from "../lib/accountErasureGate.js";
+import { ACCOUNT_DELETION_STARTED, ACCOUNT_DELETION_STARTED_MESSAGE, asksAboutErasure, ERASURE_OPEN_ROUTES, HELP_UNLESS_STARTED, erasureOpenRoute, erasureStarted, mayStillSaveFor, readErasureClaim } from "../lib/accountErasureGate.js";
 import { _markHotPathCacheableForTest, _resetHotPathCachesForTest } from "../lib/hotPathCache.js";
 import { SIGN_IN_CHECK_LIMIT_MS } from "../lib/signInCheckLimit.js";
 import { syncCircleChatMembers as chatFromLib } from "../lib/chatSync.js";
@@ -153,6 +153,30 @@ describe("everybody else", () => {
   });
 });
 
+const address = (path: string) => path.replace(/:\w+/g, OTHER);
+/** The list is kept in sensitiveRouteClassification.test.ts, where a new route waits until somebody decides. */
+function classified(heading: string): string[] {
+  const text = readFileSync(new URL("./sensitiveRouteClassification.test.ts", import.meta.url), "utf8"), from = text.indexOf(`["${heading}`);
+  assert.ok(from >= 0, `the list was found: ${heading}`);
+  return (/\[([^\]]*)\]/.exec(text.slice(from + heading.length))?.[1]?.match(/"POST [^"]+"/g) ?? []).map((entry) => `/api${entry.slice(6, -1)}`);
+}
+
+describe("a call for help", () => {
+  it("is served to somebody who only asked for the deletion when the table does not answer, and refused once it has started", async () => {
+    for (const path of HELP_UNLESS_STARTED) {
+      claim = () => ({ data: null, error: { message: "synthetic outage" } }); assert.deepEqual((await ask("POST", address(path))).answer, SERVED, path);
+      assert.equal((await ask("POST", `${address(path)}/more`)).answer.status, 503, path); assert.equal((await ask("DELETE", address(path))).answer.status, 503, path);
+      claim = request("pending"); assert.deepEqual((await ask("POST", address(path))).answer, SERVED, path);
+      claim = request("executing"); assert.deepEqual((await ask("POST", address(path))).answer, STARTED, path);
+    }
+  });
+  it("is every route that the classification calls one", () => {
+    const listed = classified("A call for help: it must not gain another way to fail"), known = [...ERASURE_OPEN_ROUTES.map(({ path }) => path), ...HELP_UNLESS_STARTED];
+    assert.ok(listed.length >= 10, String(listed.length));
+    assert.deepEqual(listed.filter((path) => !known.includes(path)), []);
+  });
+});
+
 describe("an answer that nobody has", () => {
   const no = { status: 503, body: { error: "degraded_unavailable", message: "Could not verify account status. Please try again.", retryable: true } };
   it("saves nothing and says that it can be tried again", async () => {
@@ -216,7 +240,6 @@ describe("the other ways to know who is asking", () => {
 });
 
 describe("what stays open", () => {
-  const address = (path: string) => path.replace(/:\w+/g, OTHER);
   /** For an address that carries more than one thing: what is open there, and what is not. */
   const BODIES: Readonly<Record<string, { open: unknown[]; closed: unknown[] }>> = {
     "/api/threads/:threadId/coordination": { open: [{ kind: "COORDINATION", payload: { state: "NEED_HELP" } }], closed: [undefined, {}, { kind: "COORDINATION" }, { kind: "COORDINATION", payload: { state: "ON_MY_WAY" } }, { kind: "LOCATION", payload: { state: "NEED_HELP" } }] },
@@ -252,11 +275,10 @@ describe("what stays open", () => {
   });
 
   it("whatever stops or delays a false alarm is open", () => {
-    // The list is kept in sensitiveRouteClassification.test.ts, where a new route waits until somebody decides.
-    const text = readFileSync(new URL("./sensitiveRouteClassification.test.ts", import.meta.url), "utf8"), listed = /\["Stops or delays a Safe Return alarm[^\[]*\[([^\]]*)\]/.exec(text)?.[1]?.match(/"POST [^"]+"/g)?.map((entry) => entry.slice(6, -1)) ?? [];
-    assert.ok(listed.length >= 3, "the list was found");
+    const listed = classified("Stops or delays a Safe Return alarm");
+    assert.ok(listed.length >= 3, String(listed.length));
     const open = ERASURE_OPEN_ROUTES.map(({ path }) => path);
-    assert.deepEqual(listed.filter((path) => !open.includes(`/api${path}`)), []);
+    assert.deepEqual(listed.filter((path) => !open.includes(path)), []);
   });
 
   it("the address is the one the route is found by, also when an old one was rewritten", () => {
@@ -288,6 +310,14 @@ describe("an account that is gone", () => {
     account = null; await ask("GET"); signIn = () => SILENT;
     const { answer } = await ask("POST");
     assert.deepEqual([answer.status, answer.body.reason, answer.body.retryable], [503, "sign_in_unchecked", true]);
+  });
+
+  it("still gets a call for help through while the sign-in service is silent, and not once it says no", async () => {
+    for (const path of ["/api/rent-a-buddy/bookings/:bookingId/safety/feel-unsafe", "/api/me/safe-return/sessions/:id/confirm", ...HELP_UNLESS_STARTED]) {
+      _resetHotPathCachesForTest(); account = null; signIn = signedIn; await ask("GET");
+      signIn = () => SILENT; assert.deepEqual((await ask("POST", address(path))).answer, SERVED, path);
+      signIn = () => SIGNED_OUT; assert.equal((await ask("POST", address(path))).answer.status, 401, path);
+    }
   });
 
   it("is nobody where the sign-in is optional", async () => {
