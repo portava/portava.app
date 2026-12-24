@@ -474,8 +474,8 @@ export function LivePlaceSheet({
   );
 
   const scrimOpacity = translateY.interpolate({
-    inputRange: [offsetFor('half'), offsetFor('full')],
-    outputRange: [0, 1],
+    inputRange: [offsetFor('full'), offsetFor('half')], // the range must rise: Full lies highest
+    outputRange: [1, 0],
     extrapolate: 'clamp',
   });
 
