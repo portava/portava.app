@@ -5474,7 +5474,7 @@
         "artifacts/api-server/src/test/db/fixtures/hiddenGemPublicReadRollbackProposal.sql": "a66fe5d7939085af694c9bf44dfd8951705000a8",
         "artifacts/api-server/src/test/db/fixtures/tripPlanItemOriginProposal.sql": "29758c3de3d673624f360e1c57770827bbef2cde",
         "artifacts/api-server/src/test/db/fixtures/tripPlanItemOriginRollbackProposal.sql": "53c252a66de476516f9a82b573dfbef7b966e724",
-        "travel-buddy-standalone/src/features/trips/planning/__tests__/TripPlanSection.incomplete.component.test.tsx": "7b20facb1d70d42164f3d5874c75b9679a8c8865",
+        "travel-buddy-standalone/src/features/trips/planning/__tests__/TripPlanSection.incomplete.component.test.tsx": "630c31037cb7c60e7e1594dff6e0e0c14c82b219",
         "travel-buddy-standalone/src/features/trips/today/__tests__/TripTodayCard.component.test.tsx": "73eef3fbf91fa35d6bf440dd0baed9d0e2d650ce",
         "travel-buddy-standalone/src/features/trips/today/tripToday.ts": "ab10e93f907419508998acca3d0b8a52f1c57b57"
       },
@@ -6710,7 +6710,7 @@
         "artifacts/api-server/src/test/helpers/failClosedSupabase.ts": "9495e965768ef6adbf3b613d220f78f861aa1e8c",
         "artifacts/api-server/src/routes/events.ts": "8916fd67487d976387c4b6767368a5194e4bc805",
         "artifacts/api-server/src/test/db/eventWaitlistSeatLock.db.test.ts": "3e2b396d417918dbfe67f7074d731d9f2544fd0d",
-        "artifacts/api-server/src/test/eventFailedReads.test.ts": "c7488917e5d43d67070355ff07d77111bec03037",
+        "artifacts/api-server/src/test/eventFailedReads.test.ts": "dda377ce4abb09e9365cc91ec7aac3804ee0858b",
         "artifacts/api-server/src/test/eventsWaitlistAcceptAndHostSeat.test.ts": "a4704108011b9ae4d3a1b61da12858ac3e31c0d9",
         "artifacts/api-server/src/test/eventsWaitlistFreedSeatToQueue.test.ts": "95ee73c9538f8c2e370c423d5294d14cd1f3c189",
         "artifacts/api-server/src/test/eventsWaitlistHeldSeatAndOfferNotice.test.ts": "30b6b505184a6d354d2812d433660149672f1306",

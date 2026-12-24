@@ -262,7 +262,7 @@ before(async () => {
   app.use(adminRouter);
   app.use(eventsRouter);
   app.use(globalErrorHandler);
-  server = http.createServer(app);
+  server = http.createServer(app); server.keepAliveTimeout = 0; // building a PostgreSQL in this process can take longer than an idle connection is kept (5 s), and the next request would be reset
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${(server.address() as any).port}`;
 });
