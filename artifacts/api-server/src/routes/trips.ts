@@ -30,7 +30,7 @@ import {
 import { isMissingColumnError } from "../lib/capability/schemaCapability.js";
 import { isIanaTimeZoneName } from "../domain/trips/services/tripStageAnchors.js";
 import { sendTripRefusal } from "../domain/trips/contracts/tripReasonCodes.js";
-import { toCamel, readPlanItemsInOrder } from "./plan.js"; import { planTimesById, planTimesForChange, planTimesForCreate, readTripZones, withPlanTime, withPlanTimes } from "../server/trips/planItemTimes.js"; import { comparable, comparesAsStored } from "../domain/trips/services/PlanItemTime.js"; import { possibleDays } from "../lib/dailyBriefEngine.js"; import { withholdDecidedPlanItems, unreadPlanSources, redactWithheldPlanItem, planScopeAdmitsCrew } from "../domain/trips/policies/privateAnchorAccess.js"; import { asGemPlanItem, closedGemPlanItems, mayCopyGem, sentCopyId } from "../services/hiddenGems/gemPlanItems.js"; import { planItemAccessFor, readAcceptedTripMembers, privateItemEditRefusal, clearAnchorGrantsForItem, clearAnchorGrantsForMember, findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; import { PLAN_ITEM_AUDIENCE_MAX, selectedScopeGate, writeCreatedAudience, decidePlanPatchScope, finishAudienceWrite, audienceOnlyPatch, planPatchAnswer, leaveOutWithheldValues, GEMS_OF_PLAN_UNREAD } from "../server/trips/planItemAudience.js"; import { readTripVersion } from "../domain/trips/contracts/TripProjectionEnvelope.js"; import { refuseTripActionIfRestricted, readTripAcceptanceHost } from "../lib/tripTrustGate.js"; import { tripRetainedRecordWriteGuard } from "../lib/tripRetainedRecordGuard.js";
+import { toCamel, readPlanItemsInOrder } from "./plan.js"; import { planTimesById, planTimesForChange, planTimesForCreate, readTripZones, withPlanTime, withPlanTimes } from "../server/trips/planItemTimes.js"; import { comparable, comparesAsStored, daysInTheWay } from "../domain/trips/services/PlanItemTime.js"; import { possibleDays } from "../lib/dailyBriefEngine.js"; import { withholdDecidedPlanItems, unreadPlanSources, redactWithheldPlanItem, planScopeAdmitsCrew } from "../domain/trips/policies/privateAnchorAccess.js"; import { asGemPlanItem, closedGemPlanItems, mayCopyGem, sentCopyId } from "../services/hiddenGems/gemPlanItems.js"; import { planItemAccessFor, readAcceptedTripMembers, privateItemEditRefusal, clearAnchorGrantsForItem, clearAnchorGrantsForMember, findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; import { PLAN_ITEM_AUDIENCE_MAX, selectedScopeGate, writeCreatedAudience, decidePlanPatchScope, finishAudienceWrite, audienceOnlyPatch, planPatchAnswer, leaveOutWithheldValues, GEMS_OF_PLAN_UNREAD } from "../server/trips/planItemAudience.js"; import { readTripVersion } from "../domain/trips/contracts/TripProjectionEnvelope.js"; import { refuseTripActionIfRestricted, readTripAcceptanceHost } from "../lib/tripTrustGate.js"; import { tripRetainedRecordWriteGuard } from "../lib/tripRetainedRecordGuard.js";
 import { logTripActivity, findTripActivityByKey } from "../domain/trips/events/tripActivityLog.js";
 import { syncTripChatMembers } from "../lib/chatSync.js";
 import { refuseIfTrustRestricted } from "../lib/discoveryTrustGate.js";
@@ -1666,12 +1666,12 @@ export function computeWarnings(
     }
   }
 
-  // 2. Time overlap: items on same day with truly overlapping time windows (not just start proximity)
+  // 2. Time overlap: items on same day, or running into it from an earlier one, with truly overlapping time windows (not just start proximity)
   const byDay = new Map<string, any[]>();
   for (const item of items) {
     const day = item.plan_time?.day ?? item.day_date; if (day && item.starts_at && comparesAsStored(item)) { // the day it is shown on; no overlap is claimed from an hour nobody can place
-      if (!byDay.has(day)) byDay.set(day, []);
-      byDay.get(day)!.push(item);
+      for (const on of daysInTheWay(item, day))
+        byDay.set(on, [...(byDay.get(on) ?? []), item]);
     }
   }
   for (const dayItems of byDay.values()) {

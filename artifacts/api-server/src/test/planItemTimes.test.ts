@@ -944,6 +944,21 @@ describe("GET /trips/:id/plan", () => {
     assert.deepEqual([(await read()).flatMap((i) => i.warnings), await conflicts()], [["time_overlap", "time_overlap"], 1], "CONTROL");
   });
 
+  it("compares a plan with what is on the days it runs into, save for a stay", async () => {
+    const hike = item(15, { title: "Hike", day_date: "2031-05-10", starts_at: "2031-05-10T09:00:00+00:00", ends_at: "2031-05-12T18:00:00+00:00" });
+    const show = item(16, { title: "Show", day_date: "2031-05-12", starts_at: "2031-05-12T17:00:00+00:00", ends_at: "2031-05-12T20:00:00+00:00" });
+    const seen = async (...items: Row[]) => {
+      plan(...items);
+      const t = (await call("GET", `/trips/${TRIP}/timeline`)).body;
+      return [(await read()).map((i) => i.warnings.includes("time_overlap")), t.conflicts.map((c: any) => c.shortfallMinutes), t.days.filter((d: any) => d.conflictIds.length > 0).map((d: any) => d.iso)];
+    };
+    assert.deepEqual(await seen(hike, show), [[true, true], [60], ["2031-05-10", "2031-05-12"]]);
+    assert.deepEqual(await seen(hike, { ...show, starts_at: "2031-05-12T18:00:00+00:00" }), [[false, false], [], []], "it begins as the other ends");
+    assert.deepEqual(await seen({ ...hike, category: "accommodation" }, show), [[false, false], [], []], "people go out during a stay");
+    assert.deepEqual(await seen(hike, { ...show, title: "Fair", day_date: "2031-05-11", starts_at: "2031-05-11T10:00:00+00:00" }), [[true, true], [1920], ["2031-05-10", "2031-05-11"]], "two that share two days are one conflict");
+    assert.deepEqual(await seen({ ...hike, ends_at: "9999-12-31T00:00:00+00:00" }, { ...show, day_date: "2031-06-20", starts_at: "2031-06-20T10:00:00+00:00", ends_at: "2031-06-20T11:00:00+00:00" }), [[false, false], [], []], "a slip of the pen is not followed for ever");
+  });
+
   it("compares a written hour with an instant by when they happen, not by their digits", async () => {
     const hours = (from: string, to: string | null) => ({ starts_at: `2031-05-10T${from}:00+00:00`, ends_at: to && `2031-05-10T${to}:00+00:00` });
     const event = flight({ day_date: "2031-05-10", ...hours("12:00", "13:00") }); // 19:00 to 20:00 in Bangkok

@@ -200,7 +200,7 @@ router.get("/trips/:tripId/timeline", asyncHandler(async (req, res) => {
   // §7.2: a conflict is not silently rendered as a normal itinerary. Plan
   // items that overlap on a day are returned as conflicts AND named on their
   // day, so a renderer that only reads days still sees the mark.
-  const scales = overlapScales(rows.filter(comparesAsStored) as any[]); const known = new Set(scales.moments.map((i) => i.id)); const conflicts = [...detectPlanOverlaps(scales.moments), ...detectPlanOverlaps(scales.digits).filter((c) => !c.planIds.every((id) => known.has(id)))]; // moments where both are known, digits only between two written hours, on the day each is shown
+  const scales = overlapScales(rows.filter(comparesAsStored) as any[]); const known = new Set(scales.moments.map((i) => i.id)); const conflicts = [...detectPlanOverlaps(scales.moments), ...detectPlanOverlaps(scales.digits).filter((c) => !c.planIds.every((id) => known.has(id)))].filter((c, i, all) => all.findIndex((d) => d.planIds.join() === c.planIds.join()) === i); // moments where both are known, digits only between two written hours, on each day that one is shown on or runs into; two that share several days are one conflict
   for (const c of conflicts) incrementTripMetric("temporal_conflict_total", { kind: c.kind });
   const conflicted = new Set(conflicts.flatMap((c) => c.planIds));
   // Instant order within a day (TR424): readPlanItemsInOrder sorted the rows by
