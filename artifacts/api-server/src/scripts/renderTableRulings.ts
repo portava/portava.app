@@ -18,7 +18,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { ACTS, stepsDigest, TABLE_PROPOSALS, type TableProposal } from '../lib/deletion/proposals/index.js';
 
-export const RULINGS_FILE = new URL('../test/db/proposals/account_table_rulings.sql', import.meta.url);
+export const RULINGS_FILE = new URL('../migrations/4420_account_table_rulings.sql', import.meta.url);
 const BEGIN = '-- @@ rendered list: begin\n', END = '-- @@ rendered list: end\n', QUOTE = '$list$';
 
 /** What no schema could carry out. Whether a table and its columns exist is a question for the database. */

@@ -1,6 +1,6 @@
 /**
  * PROPOSED: the doors of the tables that refuse a change which the owner can say yes to
- * (proposals/account_table_doors.sql), here in a throwaway copy of the real schema.
+ * (4421_account_table_doors.sql), here in a throwaway copy of the real schema.
  *
  * Every door is tried from both sides. The one change goes through while the ruling function makes
  * it, with the steps that are proposed today. Every other one is refused with the words and the code
@@ -22,8 +22,8 @@ import { refused, tableRulingsWorld, type Json } from "./tableRulingsWorld.js";
 
 const it = (name: string, run: () => Promise<void> | void, timeout = 60_000) => test(name, { timeout }, run);
 const file = (name: string) => readFileSync(new URL(`./${name}.sql`, import.meta.url), "utf8");
-const DOORS = file("proposals/account_table_doors"), DOORS_ROLLBACK = file("proposals/account_table_doors.rollback"), RULINGS_ROLLBACK = file("proposals/account_table_rulings.rollback");
-const EVENTS = file("fixtures/eventManagerErasureProposal"), EVENTS_ROLLBACK = file("fixtures/eventManagerErasureRollbackProposal");
+const DOORS = file("../../migrations/4421_account_table_doors"), DOORS_ROLLBACK = file("../../../../../db/rollback/2026-12-24-4421-account-table-doors-rollback"), RULINGS_ROLLBACK = file("../../../../../db/rollback/2026-12-24-4420-account-table-rulings-rollback");
+const EVENTS = file("../../migrations/4418_event_manager_erasure"), EVENTS_ROLLBACK = file("../../../../../db/rollback/2026-12-24-4418-event-manager-erasure-rollback");
 /** For a transaction of somebody else, which ends without leaving anything. */
 const bare = (sql: string) => sql.replace(/^(BEGIN|COMMIT);$/gm, "");
 

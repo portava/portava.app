@@ -156,7 +156,7 @@ Would go. One of the 312 undecided tables.
 
 - **Holds:** Who came to an event, who did not, and who noted it.
 - **Why:** Whether you came goes with you. What you noted about others stays for them, without your name.
-- **Needed first:** The repair is written and tested (src/test/db/fixtures/eventManagerErasureProposal.sql) and needs a number. Until it is installed, the deletion of everybody who ever decided about a guest breaks at its last step, after the content is gone.
+- **Needed first:** The repair is written, tested and numbered (src/migrations/4418_event_manager_erasure.sql). Until it is installed, the deletion of everybody who ever decided about a guest breaks at its last step, after the content is gone.
 - **Who else notices:** The host loses the record that this person came or stayed away.
 - **Shown by:** measured: user_id gone; confirmed_by unnamed; no_show_by unnamed, but the made-up row had no decision in it. With one the deletion breaks: the key empties the name, the guard event_manager_attendance runs and finds that nobody decided (src/migrations/4358_event_attendance_manager.sql:30, 45, 62; asked for an empty name, it answers "Attendance authority changed"). Once the guard lets an emptied name pass, the database does it. Written at src/routes/events.ts:4004, 4163, 4170; ruling EVE-4 (2138).
 
@@ -176,7 +176,7 @@ Would go. One of the 312 undecided tables.
 
 - **Holds:** Who asked to join an event, with a message, and who decided.
 - **Why:** Your own request goes with you. A request you decided on stays for the other person, without your name.
-- **Needed first:** The repair is written and tested (src/test/db/fixtures/eventManagerErasureProposal.sql) and needs a number. Until it is installed, the deletion of everybody who ever decided about a guest breaks at its last step, after the content is gone.
+- **Needed first:** The repair is written, tested and numbered (src/migrations/4418_event_manager_erasure.sql). Until it is installed, the deletion of everybody who ever decided about a guest breaks at its last step, after the content is gone.
 - **Shown by:** measured: user_id gone; reviewed_by unnamed, but the made-up request was still open. For one that was approved or declined the deletion breaks: the key empties the name, the guard event_manager_review runs and finds that nobody decided (src/migrations/4358_event_attendance_manager.sql:41, 60). Once the guard lets an emptied name pass, the database does it. The message stays and belongs to the person who asked. Written at src/routes/events.ts:3694, 5467 (request), 3818, 3863, 5521, 5593 (decision); ruling EVE-4 (2138).
 
 ## `layover_crew_plan_branches`

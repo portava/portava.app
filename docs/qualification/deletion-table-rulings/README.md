@@ -25,14 +25,14 @@ For 312 tables nobody had decided what a deletion does (`UNCLASSIFIED_BACKLOG` a
 The yes is to groups, exactly as they stand in [proposals.md](proposals.md) that day. Each group has a digest there. If a step changes later, the yes for that group no longer counts, and the check says so.
 
 1. **Done.** The yes stands in `src/lib/deletion/approvals.ts`, one line for each group. A later one is written with `node --import tsx/esm src/scripts/approveDeletionProposals.ts --groups ... --on ...`. The test about it in `src/test/deletionProposals.test.ts` has to say the same.
-2. Number and install these files, in this order. Each has its rollback and a database test beside it. None has a number yet, because the release chat gives those.
+2. Install these files, in this order. They got their numbers with the join into the release on 24 December 2026, and none is installed anywhere yet. Each has its rollback in `db/rollback/` and a database test.
 
-   | File in `src/test/db/` | What it does | Without a yes |
+   | File in `src/migrations/` | What it does | Without a yes |
    | --- | --- | --- |
-   | `fixtures/eventManagerErasureProposal.sql` | Lets the name of whoever decided about a guest go. **Without it the deletion of every host who ever confirmed a guest breaks at its last step, today already** | Works at once |
-   | `proposals/booking_records_without_person.sql` | Lets a Buddy booking stay without its traveller, and a Buddy page as an empty shell. Money that is still open stops the deletion of both people | Opens nothing by itself |
-   | `proposals/account_table_rulings.sql` | The list of steps, and the function that carries out one table. Written from the proposals by `src/scripts/renderTableRulings.ts --write` | Changes no row |
-   | `proposals/account_table_doors.sql` | Lets exactly these steps through where a table refuses every change | Changes no row |
+   | `4418_event_manager_erasure.sql` | Lets the name of whoever decided about a guest go. **Without it the deletion of every host who ever confirmed a guest breaks at its last step, today already** | Works at once |
+   | `4419_booking_records_without_person.sql` | Lets a Buddy booking stay without its traveller, and a Buddy page as an empty shell. Money that is still open stops the deletion of both people | Opens nothing by itself |
+   | `4420_account_table_rulings.sql` | The list of steps, and the function that carries out one table. Written from the proposals by `src/scripts/renderTableRulings.ts --write` | Changes no row |
+   | `4421_account_table_doors.sql` | Lets exactly these steps through where a table refuses every change | Changes no row |
 
 3. Put the lines into the deletion service, after `claude/rc-erasure-files-and-writes` is joined and the four files have a number: `git apply -3 docs/qualification/deletion-table-rulings/service-lines.patch`. The patch was made on the join of this branch with `151d244`.
    - **In the service:** the question before the claim, the two moments, the records that stop holding a deletion, the words for an administrator, and new version numbers for the rules and the worker. No line that others cite moves.
@@ -44,7 +44,7 @@ The yes is to groups, exactly as they stand in [proposals.md](proposals.md) that
 
 The deletion then asks the database, before it claims an account, whether it has exactly the approved steps. If not, it does not start.
 
-The rollbacks go in the reverse order. Once `account_table_doors.sql` has a number, the test "runs twice, and back and forth" in `src/test/db/rentBuddyBookingChat.db.test.ts` has to take it back first, because it applies 4405 again, and 4405 refuses a rule that was changed after it.
+The rollbacks go in the reverse order. The test "runs twice, and back and forth" in `src/test/db/rentBuddyBookingChat.db.test.ts` takes 4421 back first, because it applies 4405 again, and 4405 refuses a rule that was changed after it.
 
 ## The rehearsal
 
@@ -88,11 +88,11 @@ A table can refuse to let go of a person, and nothing asks it before the deletio
 
 | Guard | Who it stops today | What ends it |
 | --- | --- | --- |
-| Decisions about guests (`event_guard_manager_decision`) | **Every host who ever confirmed a guest or answered a request to join** | `eventManagerErasureProposal.sql` |
-| Approved tours (`rab_protect_studio_package`) | A member of the team who approved a tour from the studio | `booking_records_without_person.sql` |
+| Decisions about guests (`event_guard_manager_decision`) | **Every host who ever confirmed a guest or answered a request to join** | `4418_event_manager_erasure.sql` |
+| Approved tours (`rab_protect_studio_package`) | A member of the team who approved a tour from the studio | `4419_booking_records_without_person.sql` |
 | Safe returns of a layover (`layover_safe_return_timer_guard`) | Somebody whose small group on a trip was used by another person for a safe return that also belongs to a layover. The server takes such a request, the app never sends one | Nothing yet. With a yes the group loses its founder first, so it should not come up. Smallest repair: `3893_layover_safe_return_links.sql:68` asks about the time only when the person, the time or the status changes |
 
-Four more would refuse as soon as somebody writes their column. Nothing does today: `passport_postcards.stamp_revoked_by`, `intel_evidence.media_asset_id`, `message_attachments.media_asset_id` and `rent_buddy_bookings.group_lead_id` (the last one is repaired by `booking_records_without_person.sql`). No trigger writes a person who is leaving into a row that stays.
+Four more would refuse as soon as somebody writes their column. Nothing does today: `passport_postcards.stamp_revoked_by`, `intel_evidence.media_asset_id`, `message_attachments.media_asset_id` and `rent_buddy_bookings.group_lead_id` (the last one is repaired by `4419_booking_records_without_person.sql`). No trigger writes a person who is leaving into a row that stays.
 
 ## What only the owner can still say
 

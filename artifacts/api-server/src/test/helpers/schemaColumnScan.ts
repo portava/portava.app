@@ -1010,18 +1010,6 @@ export function provenance(): Provenance {
   const outcomeFunctions = declarationsIn(fs.readFileSync(path.join(API_ROOT, outcomeProposal), "utf8")).functions;
   if (!outcomeFunctions.has("compass_outcome_transition")) throw new Error("Missing Compass outcome command");
   note(out.functions, "compass_outcome_transition", outcomeProposal);
-  // What carries out the owner's answers about an account deletion. Three files, because each can be installed by itself.
-  for (const [file, fns] of Object.entries({
-    "src/test/db/proposals/account_table_rulings.sql": ["account_table_rulings_ready", "apply_account_table_ruling"],
-    "src/test/db/proposals/account_table_doors.sql": ["account_table_doors_ready"],
-    "src/test/db/proposals/booking_records_without_person.sql": ["account_booking_records_ready"],
-  })) {
-    const declared = declarationsIn(fs.readFileSync(path.join(API_ROOT, file), "utf8")).functions;
-    for (const fn of fns) {
-      if (!declared.has(fn)) throw new Error(`Missing deletion function ${fn}`);
-      note(out.functions, fn, file);
-    }
-  }
   const shareReceipt = "src/test/db/fixtures/safeReturnShareReceiptProposal.sql";
   const shareFunctions = declarationsIn(fs.readFileSync(path.join(API_ROOT, shareReceipt), "utf8")).functions;
   if (!shareFunctions.has("safe_return_start_live_share")) throw new Error("Missing Safe Return receipt command");

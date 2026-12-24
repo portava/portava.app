@@ -1,5 +1,4 @@
--- PROPOSAL, not a migration. No number is claimed: the release assigns one, after account_table_rulings.sql, which it needs.
--- Nothing applies this file except the database tests of these rulings.
+-- After 4420_account_table_rulings.sql, which it needs. Tested by accountTableDoorsProposal.db.test.ts.
 --
 -- Six tables refuse a change that the owner can say yes to. Here each of them lets through exactly that change, for one
 -- person, while apply_account_table_ruling makes it. Everything else is refused as before, by the same rule and with the
@@ -23,9 +22,9 @@
 -- whichever of the two keys the database made first.
 --
 -- One guard of the same kind is opened somewhere else. Whoever answered a request to join an event, or confirmed a guest,
--- cannot be deleted before fixtures/eventManagerErasureProposal.sql is applied. account_table_doors_ready() asks for both.
+-- cannot be deleted before 4418_event_manager_erasure.sql is applied. account_table_doors_ready() asks for both.
 --
--- Rollback: account_table_doors.rollback.sql, before the one of account_table_rulings.
+-- Rollback: db/rollback/2026-12-24-4421-account-table-doors-rollback.sql, before the one of 4420.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 
@@ -246,7 +245,7 @@ BEGIN
   IF public.account_table_doors_ready() IS DISTINCT FROM true THEN
     IF (SELECT strpos(prosrc,'public.profiles')>0 FROM pg_proc WHERE oid=to_regprocedure('public.event_guard_manager_decision()'))
       THEN RAISE EXCEPTION 'POSTCONDITION FAILED (account_table_doors): not everything is in place'; END IF;
-    RAISE NOTICE 'account_table_doors: the server gets a no until fixtures/eventManagerErasureProposal.sql is applied as well';
+    RAISE NOTICE 'account_table_doors: the server gets a no until 4418_event_manager_erasure.sql is applied as well';
   END IF;
 END $check$;
 COMMIT;

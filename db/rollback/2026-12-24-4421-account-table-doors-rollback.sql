@@ -1,4 +1,4 @@
--- PROPOSAL. Takes back account_table_doors.sql: five guards and two lines of trip_kernel_execute get the text that they had,
+-- Takes back 4421_account_table_doors.sql: five guards and two lines of trip_kernel_execute get the text that they had,
 -- two row rules want the person in every row again, and two columns, five functions and four triggers go. Nothing else. No
 -- row that a deletion changed comes back.
 --

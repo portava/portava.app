@@ -1,5 +1,5 @@
 /** PROPOSED: a Rent-a-Buddy booking stays without the person who left it
- * (proposals/booking_records_without_person.sql), in real deletions on a throwaway copy.
+ * (4419_booking_records_without_person.sql), in real deletions on a throwaway copy.
  *
  * Two people with finished bookings of every kind, and beside them a row in every table that
  * can hang on a booking, on a Buddy page or on a request, one for each column that can name
@@ -29,8 +29,8 @@ import { HAVE_DB, LOCAL_DB_URL } from './localDb.js';
 import { takeBackRulingChanges } from '../helpers/withoutRulingChanges.js';
 
 const it = (name: string, run: () => Promise<void>, timeout = 120_000) => test(name, { timeout }, run);
-const proposed = (name: string) => readFileSync(new URL(`./proposals/${name}`, import.meta.url), 'utf8');
-const MIGRATION = proposed('booking_records_without_person.sql'), ROLLBACK = proposed('booking_records_without_person.rollback.sql');
+const proposed = (name: string) => readFileSync(new URL(`../../${name}`, import.meta.url), 'utf8');
+const MIGRATION = proposed('migrations/4419_booking_records_without_person.sql'), ROLLBACK = proposed('../../../db/rollback/2026-12-24-4419-booking-records-without-person-rollback.sql');
 
 /** What is proposed for bookings, for the Buddy page and for all that hangs on them, as one question. Nobody has said yes
  * to it. Here somebody does, and what a proposal still waits for (`needs`) counts as built. */
@@ -429,7 +429,7 @@ describe('PROPOSED: booking records without the person who left', { skip: HAVE_D
   });
 
   it('every other hold ends as well, once its question has a yes', async () => {
-    await installed(); for (const file of ['../fixtures/eventManagerErasureProposal.sql', 'account_table_doors.sql']) await world.db.query(proposed(file));
+    await installed(); for (const file of ['migrations/4418_event_manager_erasure.sql', 'migrations/4421_account_table_doors.sql']) await world.db.query(proposed(file));
     const all = PROPOSED.filter(({ group }) => ['chats', 'trips', 'reports', 'gatherings', 'trust'].includes(group)), texts = all.map(each => (each.table === 'shared_moment_contributions' ? { ...each, first: true as const } : each));
     const holds: Record<string, (user: string, other: string) => Promise<Array<[string, Json]>>> = {
       circle_chat: async (user, other) => { const chat = await make('message_threads', { thread_type: 'circle', circle_owner_id: user, created_by: user, trip_id: null, title: 'Synthetic' }); await make('message_thread_members', { thread_id: chat.id, user_id: other }); return [['message_threads', chat]]; },

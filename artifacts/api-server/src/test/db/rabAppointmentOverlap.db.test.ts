@@ -1,6 +1,6 @@
 /**
  * A confirmed Buddy appointment in the hours of another confirmed plan of its trip
- * (proposals/rab_appointment_overlap.sql, over the installed 4209).
+ * (4416_rab_appointment_overlap.sql, over 4209).
  *
  * As installed, Trips refuses the appointment and it is tried again on every sweep; the first test keeps that on
  * record. With the proposal both plans stand, the event records the override, and the timeline tells the traveler.
@@ -24,8 +24,8 @@ import { lit, makeBridge } from "./postgrestSqlBridge.ts";
 
 type Json = Record<string, any>;
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
-const PROPOSAL = read("./proposals/rab_appointment_overlap.sql");
-const ROLLBACK = read("./proposals/rab_appointment_overlap.rollback.sql");
+const PROPOSAL = read("../../migrations/4416_rab_appointment_overlap.sql");
+const ROLLBACK = read("../../../../../db/rollback/2026-12-24-4416-rab-appointment-overlap-rollback.sql");
 const DEFINITION = "SELECT pg_get_functiondef(p.oid)||coalesce(p.proacl::text,'') FROM pg_proc p WHERE p.oid='public.rab_repair_trip_projection(uuid)'::regprocedure";
 
 describe("a Buddy appointment beside another confirmed plan", { skip: !HAVE_DB }, () => {

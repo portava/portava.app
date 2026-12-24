@@ -1,6 +1,4 @@
--- PROPOSAL, not a migration. Unnumbered; the integration owner assigns a number and a place after 4307, which patches the
--- same branch of the function, and after whichever migration last changed public.trip_kernel_execute. Nothing applies this
--- file except votedPlanVisible.db.test.ts.
+-- After 4307, which patches the same branch of public.trip_kernel_execute. Tested by votedPlanVisible.db.test.ts.
 --
 -- A plan that the group votes into a trip was stored as the private plan of whoever accepted it: 2775's ACCEPT_PROPOSAL
 -- (proposal type add_plan) does not name location_is_private, whose default is true, and writes the accepting person as
@@ -17,9 +15,9 @@
 --     Two exceptions stay as 4307 wrote them: a replacement of a solo plan belongs to the owner of the plan it replaces, and
 --     a replacement whose original has become private, or is for chosen people, is refused.
 --
--- Plans that were accepted earlier are not touched: voted_plan_visible.report.sql lists them.
+-- Plans that were accepted earlier are not touched: src/test/db/proposals/voted_plan_visible.report.sql lists them.
 -- It replaces three exact passages and refuses when they are not there once each. A second run changes nothing.
--- Rollback: voted_plan_visible.rollback.sql restores the function exactly.
+-- Rollback: db/rollback/2026-12-24-4417-voted-plan-visible-rollback.sql restores the function exactly.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 DO $patch$

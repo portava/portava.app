@@ -1,5 +1,4 @@
--- PROPOSAL, not a migration. Unnumbered; the integration owner assigns a number and a place after 4209, which last
--- defined public.rab_repair_trip_projection. Nothing applies this file except rabAppointmentOverlap.db.test.ts.
+-- After 4209, which last defined public.rab_repair_trip_projection. Tested by rabAppointmentOverlap.db.test.ts.
 --
 -- A confirmed Buddy appointment never reached the plan of its trip when another confirmed plan was in the same hours.
 -- Trips refuses such a plan unless the command says override_conflicts (2779, 2795), this function did not say it, and
@@ -11,7 +10,7 @@
 --
 -- Deploy the server first: an older one also works, but ends its sweep at the first 'refused'.
 -- It refuses to replace a definition other than 4209's or its own.
--- Rollback: rab_appointment_overlap.rollback.sql restores the function exactly.
+-- Rollback: db/rollback/2026-12-24-4416-rab-appointment-overlap-rollback.sql restores the function exactly.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 DO $guard$

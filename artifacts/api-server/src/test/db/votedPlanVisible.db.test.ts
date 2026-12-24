@@ -1,7 +1,7 @@
 /**
  * A plan that the group votes into a trip is the group's: everybody on the trip reads what they voted for, and it belongs
- * to the person who proposed it, not to whoever tapped "accept". The change is SQL, so it is a proposal
- * (proposals/voted_plan_visible.sql); this suite applies it to the migrated schema and takes it back again, through the
+ * to the person who proposed it, not to whoever tapped "accept". The change is SQL, so it is a migration
+ * (4417_voted_plan_visible.sql); this suite applies it to the migrated schema and takes it back again, through the
  * real supabase-js client and the real routers. Every case reads the row back (CONTRIBUTING.md, "Testing rule").
  *
  *   A  the fault, as it is without the proposal
@@ -23,8 +23,8 @@ import { productionBaseFlags, startPressedLayoverApp, type PressedApp } from "./
 const H = 3_600_000;
 const iso = (ms: number) => new Date(ms).toISOString();
 const WITHHELD = "Private plan";
-const sql = (name: string) => readFileSync(new URL(`./proposals/${name}`, import.meta.url), "utf8");
-const [APPLY, UNDO, REPORT] = [sql("voted_plan_visible.sql"), sql("voted_plan_visible.rollback.sql"), sql("voted_plan_visible.report.sql")];
+const sql = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+const [APPLY, UNDO, REPORT] = [sql("../../migrations/4417_voted_plan_visible.sql"), sql("../../../../../db/rollback/2026-12-24-4417-voted-plan-visible-rollback.sql"), sql("./proposals/voted_plan_visible.report.sql")];
 
 interface World { host: PressedUser; ben: PressedUser; cy: PressedUser; dee: PressedUser; tripId: string }
 

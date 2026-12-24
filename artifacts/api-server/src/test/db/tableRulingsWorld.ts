@@ -1,4 +1,4 @@
-/** For the tests of proposals/account_table_*.sql: a throwaway copy of the real schema, somebody whose deletion is claimed
+/** For the tests of 4420 and 4421: a throwaway copy of the real schema, somebody whose deletion is claimed
  * right now, and ways to see over a connection of its own what a call left behind. */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";

@@ -1,5 +1,4 @@
--- PROPOSAL, not a migration. No number is claimed: the release assigns one, after 4403 and 4411. Nothing applies this
--- file except the database tests of these rulings.
+-- After 4403 and 4411. Tested by accountTableRulingsProposal.db.test.ts and accountTableRulingsService.db.test.ts.
 --
 -- What happens to the tables that a deletion leaves is a list of proposals (lib/deletion/proposals), and the owner says
 -- yes to it group by group. This lets the deletion carry out the ones with a yes. It decides nothing: the server asks
@@ -19,14 +18,15 @@
 --
 -- A table that refuses a change by a trigger is not talked out of it. Only the door that such a trigger has itself, for
 -- a declared erasure (portava.erasure_in_progress), is opened, for that one statement. Six tables of the list refuse and
--- have no door. They wait for account_table_doors.sql, and until it is applied the answer for them is no.
+-- have no door. They wait for 4421_account_table_doors.sql, and until it is applied the answer for them is no.
 --
 -- One thing changes at once, also without a yes: a column that needs a person today, and that a step of the list
 -- empties, does not need one any more. No key changes. As long as nothing empties it, its rows go with the account as
 -- before.
 --
 -- What stands between the two marks is written by src/scripts/renderTableRulings.ts --write. Everything else is written
--- here. Applying the file again replaces the list. Rollback: account_table_rulings.rollback.sql
+-- here. Applying the file again replaces the list. Rollback:
+-- db/rollback/2026-12-24-4420-account-table-rulings-rollback.sql
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 

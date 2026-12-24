@@ -1,8 +1,8 @@
--- PROPOSAL. Takes back account_table_rulings.sql: six functions, three tables, one trigger, and the columns that it allowed
+-- Takes back 4420_account_table_rulings.sql: six functions, three tables, one trigger, and the columns that it allowed
 -- to be empty. Nothing else. No row that a deletion changed comes back.
 --
 -- It refuses for three reasons, and then takes back nothing:
--- 1. account_table_doors.sql is still there. Its doors ask one of these tables.
+-- 1. 4421_account_table_doors.sql is still there. Its doors ask one of these tables.
 -- 2. A person who paid for a Trail fare is not gone yet, and a number stands in for them there. Only this file knows whose
 --    number it is, and so whether a dispute of that payment has to stop the deletion. It ends with that deletion.
 -- 3. A deletion has kept rows without their person. Their column cannot need a person again, and only somebody who decides

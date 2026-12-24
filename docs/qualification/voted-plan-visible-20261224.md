@@ -1,6 +1,6 @@
 # A plan the group voted for is the group's
 
-Branch `claude/voted-plan-visible-20261224`, made from the release branch at `10b464e31`. **Nothing changes until the release gives the proposal a migration number and applies it.** No server or app code changes, so a server without it works as today.
+Branch `claude/voted-plan-visible-20261224`, made from the release branch at `10b464e31`. Joined into the release as migration 4417 on 24 December 2026. **Nothing changes until 4417 is applied.** No server or app code changes, so a server without it works as today.
 
 ## The fault
 
@@ -10,7 +10,7 @@ On `claude/layover-trip-leg-20261224` (`c243ca600`) neither the trip's owner nor
 
 ## What the proposal does
 
-Files in `artifacts/api-server/src/test/db/proposals/`: `voted_plan_visible.sql`, its `.rollback.sql`, and `.report.sql`, which only reads.
+`artifacts/api-server/src/migrations/4417_voted_plan_visible.sql`, its way back `db/rollback/2026-12-24-4417-voted-plan-visible-rollback.sql`, and `artifacts/api-server/src/test/db/proposals/voted_plan_visible.report.sql`, which only reads.
 
 - **The crew reads it.** Only the title, the status and the times are taken from a proposal, and `GET /trips/:id/decisions` shows the whole payload to every member while they vote. So the crew learns nothing new. The app's ballot shows only the title beside the plan, not the one in it or its scope (`travel-buddy-standalone/src/features/trips/planning/tripBallots.ts:98#export function proposalTitle(`). The replan writes both titles alike.
 - **Less stays less.** `privacy_scope` `private` or `selected_participants`, or a `location_is_private` that is anything but false, keeps the place private. So do those wishes in camelCase or beside the plan, which the kernel does not read as a scope. A replacement that asks for a narrower scope now keeps it, where 4307 gave it the scope of the original.

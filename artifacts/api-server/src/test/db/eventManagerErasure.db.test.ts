@@ -1,6 +1,6 @@
 /**
- * PROPOSED (D26-1): erasing a person who decided a join request or attendance
- * (fixtures/eventManagerErasureProposal.sql, on top of 4358), in a throwaway clone.
+ * Erasing a person who decided a join request or attendance
+ * (4418_event_manager_erasure.sql, on top of 4358), in a throwaway clone.
  * The control runs the same erasures on 4358 alone and must see them refused.
  */
 import { after, before, describe, it } from "node:test";
@@ -10,8 +10,8 @@ import { readFileSync } from "node:fs";
 import { HAVE_DB, seedUser } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
 
-const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}.sql`, import.meta.url), "utf8");
-const LAYER = fixture("eventManagerErasureProposal"), UNDO = fixture("eventManagerErasureRollbackProposal");
+const file = (path: string) => readFileSync(new URL(`../../${path}.sql`, import.meta.url), "utf8");
+const LAYER = file("migrations/4418_event_manager_erasure"), UNDO = file("../../../db/rollback/2026-12-24-4418-event-manager-erasure-rollback");
 const CATALOG = `SELECT jsonb_build_object(
   'function',(SELECT jsonb_build_array(md5(prosrc),prosecdef,proconfig,proacl::text,proowner) FROM pg_proc WHERE oid='public.event_guard_manager_decision()'::regprocedure),
   'triggers',(SELECT jsonb_agg(pg_get_triggerdef(oid)||tgenabled::text ORDER BY tgname) FROM pg_trigger WHERE tgfoid='public.event_guard_manager_decision()'::regprocedure)) v`;

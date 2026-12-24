@@ -1,4 +1,4 @@
--- Restores public.trip_kernel_execute as it was before voted_plan_visible.sql. Plans that were accepted in between keep what
+-- Restores public.trip_kernel_execute as it was before 4417_voted_plan_visible.sql. Plans that were accepted in between keep what
 -- they were stored with: the crew has read them. It refuses when the three passages are not there once each; run before
 -- that file, or twice, it changes nothing.
 BEGIN;

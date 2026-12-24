@@ -1,6 +1,6 @@
 /**
  * PROPOSED: what the owner says yes to about a table is carried out inside the database
- * (proposals/account_table_rulings.sql), here in a throwaway copy of the real schema.
+ * (4420_account_table_rulings.sql), here in a throwaway copy of the real schema.
  *
  * The list is made up. The tables, the rows, the claim and every trigger are real. After each call
  * the state is read over a connection of its own, and mostly the state of ALL tables: a digest of
@@ -18,8 +18,8 @@ import { HAVE_DB } from "./localDb.js";
 import { proposal, refused, tableRulingsWorld, type Claim, type Json } from "./tableRulingsWorld.js";
 
 const it = (name: string, run: () => Promise<void> | void, timeout = 60_000) => test(name, { timeout }, run);
-const sql = (name: string) => readFileSync(new URL(`./proposals/${name}.sql`, import.meta.url), "utf8");
-const FILE = readFileSync(RULINGS_FILE, "utf8"), ROLLBACK = sql("account_table_rulings.rollback"), DOORS = sql("account_table_doors"), DOORS_ROLLBACK = sql("account_table_doors.rollback");
+const sql = (path: string) => readFileSync(new URL(`../../${path}.sql`, import.meta.url), "utf8");
+const FILE = readFileSync(RULINGS_FILE, "utf8"), ROLLBACK = sql("../../../db/rollback/2026-12-24-4420-account-table-rulings-rollback"), DOORS = sql("migrations/4421_account_table_doors"), DOORS_ROLLBACK = sql("../../../db/rollback/2026-12-24-4421-account-table-doors-rollback");
 
 const TRIPS_OF_THEIRS = { table: "trips", key: "id", by: "owner_id" }, POSTS_OF_THEIRS = { table: "posts", key: "id", by: "author_id" }, NOBODY_ELSE_ON_IT = { table: "trip_members", key: "trip_id", by: "user_id" };
 const SAMPLE = [
@@ -536,7 +536,7 @@ describe("PROPOSED: rulings about single tables, installed in a copy", { skip: !
   /** With the one function of account_table_doors.sql that a whole trip needs where the key from the trip to its history was made
    * before the one to its reservations. A database that was restored can have that order. */
   const withHistoryDoor = (run: () => Promise<void>) => async () => {
-    const door = /CREATE OR REPLACE FUNCTION public\.trip_reservation_events_no_direct_delete\(\)[\s\S]*?\$fn\$;\n/.exec(sql("account_table_doors"))![0];
+    const door = /CREATE OR REPLACE FUNCTION public\.trip_reservation_events_no_direct_delete\(\)[\s\S]*?\$fn\$;\n/.exec(sql("migrations/4421_account_table_doors"))![0];
     const before = (await witness.query("SELECT pg_get_functiondef('public.trip_reservation_events_no_direct_delete()'::regprocedure) AS body")).rows[0].body as string;
     await owner.query(door); try { await run(); } finally { await owner.query(before); }
   };
@@ -720,7 +720,7 @@ describe("PROPOSED: rulings about single tables, installed in a copy", { skip: !
 
   it("one person with a row for every step at once: in the order of the service nothing refuses, and the identity can go", async () => {
     // Everything that the yes to all questions needs, on a database where the test before this one may not have run.
-    await owner.query(renderTableRulings()); for (const file of [sql("booking_records_without_person"), DOORS, readFileSync(new URL("./fixtures/eventManagerErasureProposal.sql", import.meta.url), "utf8")]) await owner.query(file);
+    await owner.query(renderTableRulings()); for (const file of [sql("migrations/4419_booking_records_without_person"), DOORS, sql("migrations/4418_event_manager_erasure")]) await owner.query(file);
     const { schema, make } = await maker(), listed = TABLE_PROPOSALS.filter(({ steps }) => steps.length > 0), user = await person("everything"), rows = new Map<string, Json[]>(listed.map(({ table }) => [table, []]));
     // A second row of theirs can be one too many for a unique key. The first one is there then.
     for (const { table, steps } of listed) for (const step of steps) rows.get(table)!.push(...(await rowsFor(table, step, user).catch(() => [])).map(({ row }) => row));

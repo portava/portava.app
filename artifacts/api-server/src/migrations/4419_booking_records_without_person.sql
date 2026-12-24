@@ -1,12 +1,12 @@
--- PROPOSAL, not a migration. No number is claimed: the release assigns one, after 4402, 4403 and 4412 and after the
--- newest change of the functions in part 4. Nothing applies this file except the database test beside it.
+-- After 4402, 4403 and 4412 and after the newest change of the functions in part 4. Tested by
+-- bookingRecordsWithoutPersonProposal.db.test.ts.
 --
 -- What the other person and the books need of a Rent-a-Buddy booking stays, without the name (owner's rulings 3 and 4,
 -- OD-PAY-8). Today a booking cannot stay without its traveller, and a Buddy page cannot stay without its Buddy. So the
 -- booking goes with the traveller, or, more often, nobody with an old booking can be deleted at all.
 --
 -- This only makes it POSSIBLE that a person is taken out. The step that does it is one of the list in
--- account_table_rulings.sql, and it runs only after the owner's yes. That file also lets each column be empty that a step
+-- 4420_account_table_rulings.sql, and it runs only after the owner's yes. That file also lets each column be empty that a step
 -- empties. The order of the two does not matter. Here it is about these columns, and the step for each is `clear`:
 --   rent_buddy_bookings.traveler_id, rent_buddy_tips.traveler_id, rent_buddy_reviews.reviewer_id,
 --   rent_buddy_profiles.user_id (the Buddy page), rab_finance_followups.owner_id, rab_staffing_cases.owner_id,
@@ -27,7 +27,7 @@
 -- 5. What only the old booking itself held until now: an open dispute holds the Buddy as well, and money of a booking
 --    that is still on its way holds both.
 --
--- Rollback: booking_records_without_person.rollback.sql. It refuses once a row has lost its person.
+-- Rollback: db/rollback/2026-12-24-4419-booking-records-without-person-rollback.sql. It refuses once a row has lost its person.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 

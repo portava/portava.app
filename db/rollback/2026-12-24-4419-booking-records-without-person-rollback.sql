@@ -1,4 +1,4 @@
--- PROPOSAL. Takes back booking_records_without_person.sql: the line it put into each of thirteen functions, ten functions of
+-- Takes back 4419_booking_records_without_person.sql: the line it put into each of thirteen functions, ten functions of
 -- its own and nine triggers, and one trigger listens to every column again. Nothing else. The text of the thirteen is then
 -- what it was.
 --
@@ -7,7 +7,7 @@
 -- the tables and takes back nothing. Only somebody who decides what happens to those rows can go further.
 --
 -- Afterwards an old booking stops the deletion of both people again: the server asks account_booking_records_ready before
--- it lets go of a hold, and gets no answer. The order with account_table_rulings.rollback.sql does not matter.
+-- it lets go of a hold, and gets no answer. The order with the rollback of 4420 does not matter.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 

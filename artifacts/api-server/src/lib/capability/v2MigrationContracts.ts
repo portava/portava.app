@@ -180,4 +180,7 @@ export const migrationContracts: readonly [string, string, readonly string[]][] 
   ["4412_rab_attach_booking_addons.sql", "46bc67c1b2e2ba0f63eecdef353da91042dbaba6d23bc028e801973ddba253ff", ["rab_attach_booking_addons()"]],
   ["4413_safe_return_missed_alerts.sql", "5851b9c5a5a9f63eedd4fbfb7803130d3916c807bae5d380044f86e2d9a3b949", ["safe_return_pending_alerts"]],
   ["4414_push_ended_sessions.sql", "f1bebd0e21718da0b1705cf0496b87834c3fdcd1113ceb4d7b2e6a93ab4ced9d", ["auth_sessions_ended()", "notification_devices.auth_session_at", "notification_devices.auth_session_id"]],
+  ["4419_booking_records_without_person.sql", "7c550f7f935c767dd9ea233327078829a2d24a60158acf89dfe12735bf62adf5", ["account_booking_records_ready()"]],
+  ["4420_account_table_rulings.sql", "d58bf0416a8276f50374a974e94acd85e31dbc904834f5f64b2edf7074de0b76", ["account_table_rulings_ready()", "apply_account_table_ruling()"]],
+  ["4421_account_table_doors.sql", "3618eef1caab3aadfc00b060a3705b4cf2a8742ce91a41c0a05dfecea0256f8b", ["account_table_doors_ready()"]],
 ];
