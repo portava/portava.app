@@ -6,7 +6,7 @@
  * Distinct from the tab discovery screen (/(tabs)/events) which shows
  * horizontal sections, date presets, and category rows.
  */
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, ScrollView, Pressable, ActivityIndicator,
   StyleSheet, RefreshControl, TextInput, Alert,
@@ -15,7 +15,7 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Plus, Search, CalendarX, X } from 'lucide-react-native';
 import {
-  listEvents, rsvpEvent,
+  listEvents, rsvpEvent, saveEvent, unsaveEvent,
   type EventListItem, type EventState,
 } from '../../src/services/events';
 import {
@@ -24,6 +24,8 @@ import {
 import { EventDiscoveryCard } from '../../src/components/EventDiscoveryCard';
 import { EventComposerSheet } from '../../src/components/EventComposerSheet';
 import { useSession } from '../../src/context/SessionContext';
+import { useOneAtATime } from '../../src/hooks/useOneAtATime';
+import { notDone } from '../../src/lib/notDone';
 import { color, space, radius, type as t, shadow } from '../../src/theme/tokens';
 import { usePlainBottomInset } from '../../src/hooks/useBottomInset'; import { errorCopy } from '../../src/lib/errorCopy';
 
@@ -64,21 +66,31 @@ export default function EventsScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [stateFilter, setStateFilter] = useState<EventState | 'all'>('open');
-  const [cityFilter, setCityFilter] = useState(initialCity);
+  const [cityFilter, setCityFilter] = useState(initialCity.trim());
+  const [cityInput, setCityInput] = useState(initialCity);
   const [datePreset, setDatePreset] = useState<DatePreset>(initialDatePreset);
   const [showCreate, setShowCreate] = useState(false);
 
+  // One search when the typing pauses, not one for every letter.
+  useEffect(() => {
+    const pause = setTimeout(() => setCityFilter(cityInput.trim()), 400);
+    return () => clearTimeout(pause);
+  }, [cityInput]);
+
+  const asked = useRef(0);
   const load = useCallback(async () => {
     if (!configured || !isAuthed) { setLoading(false); return; }
+    const turn = ++asked.current; // an answer for an earlier city or filter must not replace a later one
     setLoading(true);
     setError(null);
     const dateRange = datePresetToRange(datePreset);
     const res = await listEvents({
       ...dateRange,
       state: stateFilter,
-      city: cityFilter.trim() || undefined,
+      city: cityFilter || undefined,
       limit: 30,
     });
+    if (turn !== asked.current) return;
     if (!res.ok) setError(errorCopy(res.message, 'Failed to load events'));
     else setEvents(res.data?.events ?? []);
     setLoading(false);
@@ -109,6 +121,18 @@ export default function EventsScreen() {
     }
   }
 
+  // Shown only where the server could read whether it is saved.
+  const saveOnce = useOneAtATime();
+  const toggleSave = (ev: EventListItem) => void saveOnce(async () => {
+    const saved = ev.isSaved === true;
+    const mark = (isSaved: boolean) => setEvents((prev) => prev.map((e) => (e.id === ev.id ? { ...e, isSaved } : e)));
+    mark(!saved);
+    const res = await (saved ? unsaveEvent(ev.id) : saveEvent(ev.id)).catch(() => null);
+    if (res?.ok) return;
+    mark(saved);
+    notDone(saved ? 'take this event off your saved ones' : 'save this event', res?.message);
+  });
+
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
       {/* Header */}
@@ -131,9 +155,9 @@ export default function EventsScreen() {
             style={styles.searchInput}
             placeholder="City…"
             placeholderTextColor={color.faint}
-            value={cityFilter}
-            onChangeText={setCityFilter}
-            onSubmitEditing={load}
+            value={cityInput}
+            onChangeText={setCityInput}
+            onSubmitEditing={() => setCityFilter(cityInput.trim())}
             returnKeyType="search"
           />
         </View>
@@ -224,6 +248,9 @@ export default function EventsScreen() {
               event={ev}
               onRsvp={(status) => handleRsvp(ev.id, status)}
               onPress={() => router.push(`/event/${ev.id}` as any)}
+              onHostPress={(hostId) => router.push(`/u/${encodeURIComponent(ev.hostHandle || hostId)}` as any)}
+              isSaved={ev.isSaved === true}
+              onToggleSave={typeof ev.isSaved === 'boolean' ? () => toggleSave(ev) : undefined}
             />
           ))}
         </ScrollView>
