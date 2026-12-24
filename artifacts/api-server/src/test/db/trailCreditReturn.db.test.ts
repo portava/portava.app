@@ -324,6 +324,13 @@ describe("PROPOSED: a credit goes back although its payer never asks for it", { 
       assert.deepEqual([(await refunds(p)).slice(before), (await asked(p)).filter(([credit]) => credit === "x")], [[], []], `${why}: nothing goes back for it`);
       assert.deepEqual([await owes(p), await states(p), await reasons(p), await byItself(p), await offer(p)], [owed, stands, reason, [], null], why);
     }
+    // Its payer has seen it, and then something happens after which it is a question at the next look. Until that look support reads no time at which it goes back by itself.
+    for (const [why, happens] of Object.entries<(p: Paid) => Promise<unknown>>({ "money went back on the processor's website": async (p) => { await onItsSite(p, 300); await w.deliver(other); },
+      "and the processor took it back": async (p) => { await onItsSite(p, 300); await w.deliver(other); await showsOnly(p, 0); },
+      "a case about somebody else's share was closed": (p) => w.all("UPDATE public.trail_fare_instructions SET case_closed_at=clock_timestamp(),case_closed_by=$2,case_closed_ref='CASE-118d' WHERE id=$1", [p.id, w.id.admin]) })) {
+      const p = await paid(); await seen(p, "x"); assert.deepEqual(await byItself(p), [["x", 300, "waits", 24, null]], why); await happens(p); const before = await refunds(p);
+      assert.deepEqual(await byItself(p), [["x", 300, "waits", null, null]], `${why}: no time is given`); await passes(p, 25); assert.deepEqual([await byItself(p), (await states(p)).map((c: unknown[]) => c[1]), await refunds(p)], [[], ["held"], before], `${why}: it is a question`); assert.match((await reasons(p))!, /credit_held/, why);
+    }
   });
 
   it("K119 only the first credit of a payment goes back by itself, because the carrier can state the same money once more under another name: its payer can take a further one, and after a week support says what it is", async () => {
@@ -897,6 +904,10 @@ describe("PROPOSED: a credit goes back although its payer never asks for it", { 
       for (const credit of ["x", "y"]) await refuses(p, { error: "promised" }, `${credit}, while there is both`, () => takesOver(p, credit, A)); await notOwn(p, "y", "there is both"); if (way === "it is on record") await records(p, 500, "y", 700); else await closes(p, A);
       assert.equal(await takesOver(p, "x", A), 700, way); await records(p, 700, "x", way === "it is on record" ? 0 : 500); if (way !== "it is on record") await records(p, 500, "y", 0); await settled(p, [], way);
     }
+    // The same with two cases: B had said that y is money of its own, A closed and sends 500 for x, and then what B said was wrong. B puts nothing on record beside that, and A cannot say another amount. So A has to be able to say that they send nothing after all.
+    p = await two(); why = "B has y again beside what A sends"; assert.equal(await takesOver(p, "y", B), 700); const wrongly = (await byHand(p, 0, B, "y")).entry; await closes(p, A, 500); await corrects(wrongly, B); assert.deepEqual(await has(p), [["y", "taken", B]], why);
+    await refuses(p, theirs, `${why}: B sent it`, () => byHand(p, 700, B, "y")); await refuses(p, { error: "other_case", case: B }, `${why}: A sends less`, () => closing(p, A, 300)); await closes(p, A);
+    await records(p, 700, "y", 500, B); assert.equal(await takesOver(p, "x", A), 500, why); await records(p, 500, "x", 0); await settled(p, [], why);
 
     // One of them is offered to its payer although A sends 700: the carrier states the older one once more, or A had put on record what they sent, and that was wrong. Its payer presses, or a day passes, and nothing goes back until that is on record.
     for (const [how, make] of Object.entries<(p: Paid) => Promise<[own: string, sent: string]>>({
@@ -964,7 +975,7 @@ describe("PROPOSED: a credit goes back by itself, in generated orders", { skip: 
    */
   type Run = { p: Paid; money: { ref: string; lot: number; minor: number }[]; away: (() => void) | null; bank: "" | "under_review" | "won"; site: number | null; hand: [string, number][]; sent: Sent[]; entries: Entry[]; has: Map<string, string>; took: Map<string, { by: string; then: Entry[] }>;
     own: Set<string>; clock: number; since: Map<string, number>; doomed: Worker | null; log: string[] };
-  type Refund = { credit: string; state: string; owes: number; asks: string | null; same_as: string | null };
+  type Refund = { credit: string; amount: number; state: string; owes: number; asks: string | null; same_as: string | null };
   type Said = { error?: string; case?: string; entry?: string; owed?: number };
   const ONE = "CASE-180", TWO = "CASE-181", UNDERWAY = ["asked", "accepted", "accepted_after_close"], sum = (all: [string, number][]) => all.reduce((n, [, minor]) => n + minor, 0), lots = (r: Run) => [...new Set(r.money.map((m) => m.lot))];
   const lotOf = (r: Run, ref: string) => ref === "site" ? r.site : r.money.find((m) => m.ref === ref)!.lot, newest = (r: Run, lot: number) => r.money.filter((m) => m.lot === lot).at(-1)!;
@@ -997,6 +1008,9 @@ describe("PROPOSED: a credit goes back by itself, in generated orders", { skip: 
   /** They sent money for this and did not put it on record yet, or somebody returned it on the website. */
   const gone = (r: Run, by: string, ref: string) => r.site === lotOf(r, ref) || r.sent.some((s) => s.by === by && lotOf(r, s.ref) === lotOf(r, ref));
 
+  /** Before they send money by hand they look at the processor's page. There is money that somebody returned there and that is not known here yet, so they wait for its report. */
+  const unseen = async (r: Run) => r.site !== null && await left(r) > 1200 - sum([...await refunds(r.p) as [string, number][], ...r.hand]) + r.sent.reduce((n, s) => n + s.minor, 0);
+
   /** An operator takes over the first credit that they can, or the last one, and sends what the answer says. `alone`: nothing else happens at that moment. */
   const takesOne = async (r: Run, by: string, { only, alone = true, via = other }: { only?: string; alone?: boolean; via?: Worker } = {}) => {
     const had = await row(r), all = [...had.by_itself.filter((c) => c.how === "waits"), ...had.refunds.filter((x) => x.asks)].map((c) => c.credit), credit = (steps(r) % 2 ? all : all.reverse()).find((ref) => (only ?? ref) === ref && !gone(r, by, ref) && !twin(r, had.refunds, ref)); if (!credit) return null;
@@ -1020,8 +1034,8 @@ describe("PROPOSED: a credit goes back by itself, in generated orders", { skip: 
     return `${by} put ${one.minor} for ${one.ref} on record${came}`;
   };
   /** The last thing that they have on record was wrong, for example the number of a transfer. That money has left all the same, and goes on record again later. If they had the credit until then, and nobody else took it over since, they have it again. */
-  const wrong = async (r: Run, by: string) => {
-    const at = r.entries.map((e) => e.by === by && (e.what !== "sent" || e.theirs)).lastIndexOf(true); if (at < 0) return null; const [{ entry, ref, what, minor }] = r.entries.splice(at, 1) as [Entry]; await corrects(entry, by);
+  const wrong = async (r: Run, by: string, this_one = (e: Entry) => e.what !== "sent" || e.theirs) => {
+    const at = r.entries.map((e) => e.by === by && this_one(e)).lastIndexOf(true); if (at < 0) return null; const [{ entry, ref, what, minor }] = r.entries.splice(at, 1) as [Entry]; await corrects(entry, by);
     if (what === "sent") r.sent.push({ by, ref, minor }); for (const one of r.sent) one.again = true; const open = !(await asked(r.p)).some(([credit]) => credit === ref);
     if (what === "own" && open) { const own = r.entries.filter((e) => e.ref === ref && e.what === "own").at(-1); if (own) r.since.set(ref, own.at); else { r.own.delete(ref); r.since.delete(ref); } }
     const took = r.took.get(ref); if (open && took?.by === by && !r.entries.some((e) => e.by === by && e.ref === ref && !took.then.includes(e))) r.has.set(ref, by);
@@ -1032,7 +1046,7 @@ describe("PROPOSED: a credit goes back by itself, in generated orders", { skip: 
   /** They close the case. They see at the processor what it did, so they wait for the message about a refund that it made. `sends`: they say that they send all that is owed, as far as there is something left, or what is owed for the first one, and do it. */
   const shuts = async (r: Run, by: string, sends?: "all" | "first") => {
     const now = await row(r), { refunds: rows } = now, made = (await refunds(r.p)).map(([ref]) => ref), due = rows.filter((x) => x.owes && x.state !== "offered"), out: [string, number][] = []; if (rows.some((x) => x.state === "asked" && made.includes(x.credit))) return null;
-    if (sends && (!due.length || due.some((x) => ["back", "changed"].includes(x.asks ?? "") || gone(r, by, x.credit) || twin(r, rows, x.credit)))) return null;
+    if (sends && (!due.length || await unseen(r) || due.some((x) => ["back", "changed"].includes(x.asks ?? "") || gone(r, by, x.credit) || twin(r, rows, x.credit)))) return null;
     if (sends) for (const x of sends === "all" ? due : due.slice(0, 1)) { const minor = Math.min(x.owes, await left(r) - sum(out)); if (minor > 0) out.push([x.credit, minor]); }
     const said = await closing(r.p, by, sum(out)); if (!said.closed) { if (!["conflict", "already_closed"].includes(said.error)) await mayRefuse(r, by, "close", said, now); return `${by} cannot close: ${JSON.stringify(said)}`; }
     return `${by} closed${out.map(([ref, minor]) => `, ${leaves(r, by, ref, minor)}`).join("")}`;
@@ -1043,6 +1057,8 @@ describe("PROPOSED: a credit goes back by itself, in generated orders", { skip: 
     /** They say it, and hear whether it counts. */
     const say = async (what: string, said: Said, ref: string, is: Entry["what"], sent = 0) => { if (said.entry) { enters(r, by, ref, said.entry, is, sent); return `${by}: ${what}, ${said.owed} left`; } await mayRefuse(r, by, what, said, now); no.push(`${what}: ${said.error}`); return null; };
     for (const { ref, minor, x } of open) {
+      // The carrier states more now than when they said that it went back on the website, and more did go back there. They correct that entry and say it again.
+      if (r.site === lotOf(r, ref) && !x.asks && (await refunds(r.p) as [string, number][]).some(([one, there]) => one === "site" && there > x.amount - x.owes)) { const done = await wrong(r, by, (e) => e.ref === ref && e.what === "same"); if (done) return done; }
       if (gone(r, by, ref) && !(r.site === lotOf(r, ref) && x.asks === "back")) continue; // They put that on record first, or wait until the processor's report shows it.
       const also = twin(r, rows, ref);
       if (also) {
@@ -1054,12 +1070,13 @@ describe("PROPOSED: a credit goes back by itself, in generated orders", { skip: 
       if (r.site === lotOf(r, ref)) { const done = await say(`${ref} went back on the website`, await same(r.p, ref, null, by), ref, "same"); if (done) return done; continue; }
       if (x.asks && (own || x.asks !== "new")) { const done = await say(`${ref} is money of its own`, await byHand(r.p, 0, by, ref), ref, "own"); if (done) { r.since.set(ref, r.clock); r.own.add(ref); return done; } continue; }
       if (x.asks) { const done = await takesOne(r, by, { only: ref }); if (done?.includes('"taken"')) return done; no.push(done!); continue; }
-      const most = Math.min(x.owes, await left(r)); if (!most) continue;
+      const most = Math.min(x.owes, await left(r)); if (!most || await unseen(r)) continue;
       const done = await say(`${most} by hand for ${ref}`, await byHand(r.p, most, by, ref), ref, "sent", most); if (done) { r.hand.push([ref, most]); return done; }
     }
     if (no.length) return `${by} is told no: ${no.join("; ")}`;
     // Nothing is left to say. What else brought the payment on their list they have looked at, and a refund without an end is not theirs to end.
-    const why = await reasons(r.p); return open.length || !why || /refund_(accepted|unanswered)/.test(why) ? null : shuts(r, by);
+    // Of what is owed nothing can be sent any more once all of the charge went back.
+    const why = await reasons(r.p); return open.some(({ x }) => x.asks) || open.length && await left(r) > 0 || !why || /refund_(accepted|unanswered)/.test(why) ? null : shuts(r, by);
   };
   /** A server dies when it asks the processor for a refund: before that arrived, or after it took effect. */
   const dies = async (r: Run, when: "before" | "after", f: (by: Worker) => Promise<unknown>) => {
@@ -1148,7 +1165,8 @@ describe("PROPOSED: a credit goes back by itself, in generated orders", { skip: 
     }
     const read = new Map((await w.all<{ credit: string; minor: number }>(`SELECT h.key AS credit,(h.value->>'amount_minor')::int AS minor FROM public.trail_fare_instructions g CROSS JOIN LATERAL jsonb_each(g.held_credits) h WHERE g.id=$1
       UNION ALL SELECT credit,amount_minor::int FROM public.trail_fare_credit_requests WHERE instruction=$1`, [r.p.id])).map((c) => [c.credit, c.minor]));
-    const went = await refunds(r.p) as [string, number][], due = lots(r).map((lot) => read.get(r.money.filter((m) => m.lot === lot && read.has(m.ref)).at(-1)?.ref ?? "") ?? (r.site === lot ? newest(r, lot).minor : 0));
+    // What somebody returned on the website was as much as the carrier said then, also if nobody here has read that.
+    const went = await refunds(r.p) as [string, number][], site = went.find(([ref]) => ref === "site")?.[1] ?? 0, due = lots(r).map((lot) => Math.max(read.get(r.money.filter((m) => m.lot === lot && read.has(m.ref)).at(-1)?.ref ?? "") ?? 0, r.site === lot ? site : 0));
     assert.equal(sum([...went, ...r.hand]), Math.min(due.reduce((n, minor) => n + minor, 0), 1200), "all of it went back, as far as it was charged, and nothing else"); assert.deepEqual(r.sent, [], "all of it is on record");
     assert.deepEqual([(await booked(r.p)).reduce((n, minor) => n + minor, 0), await offer(r.p)], [sum(went), null], "the books have what the processor returned, and the payer is offered nothing more");
     await day(); assert.deepEqual([await refunds(r.p), await owes(r.p), await listed(r.p)], [went, 0, null], "that was all");
