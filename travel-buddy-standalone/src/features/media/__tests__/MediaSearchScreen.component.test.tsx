@@ -148,7 +148,7 @@ describe('My World — "Search my world" (§30, MD228)', () => {
     respond = (url) => (url.includes('/api/media/me')
       ? { generatedAt: '2026-09-26T00:00:00Z', buckets: [{ key: 'all', label: 'All', ownerOnly: false, count: 1, media: [{ id: 'mine', mediaType: 'image', observationClass: 'observed' }] }] }
       : { ...FULL_RESULTS,
-        hiddenGems: [{ gemId: 'g1', title: 'Quiet stairs', city: 'Bangkok', perspectiveCount: 1 }],
+        hiddenGems: [{ gemId: 'g1', placeId: U1, name: 'Quiet stairs' }],
         experiences: [{ id: 'x1', kind: 'event', title: 'Lantern night', placeIds: [], perspectiveCount: 2 }], undetermined: [] });
     const gem = jest.fn(), experience = jest.fn(), person = jest.fn();
     await render(<MyWorldMediaScreen mode="grid" onOpenGem={gem} onOpenExperience={experience} onOpenPerson={person} />);

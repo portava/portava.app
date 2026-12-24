@@ -71,7 +71,7 @@ export async function requestRescue(tripId: string, problem: RescueProblem): Pro
 
 const ESCALATE_TO: Record<string, string> = {
   airline: 'the airline', airport: 'the airport', rail_or_transit_operator: 'the train or bus company', property: 'the place where you are staying',
-  embassy_consulate: 'your embassy or consulate', local_emergency: 'the local emergency number', human_support: 'customer support', trip_crew: 'your crew', trusted_circle: 'people you trust',
+  embassy_consulate: 'your embassy or consulate', local_emergency: 'the local emergency number', human_support: 'the support of the company you booked with', trip_crew: 'your crew', trusted_circle: 'people you trust',
 };
 const ESCALATE_WHEN: Record<string, string> = { now: 'Contact', if_unresolved: 'If that does not help, contact', if_unsafe: 'If somebody is in danger, contact' };
 

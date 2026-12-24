@@ -11,7 +11,7 @@ import { render, fireEvent, waitFor } from '@testing-library/react-native';
 
 import { TripFreeTimeCard } from '../TripFreeTimeCard.tsx';
 import { TripReplanCard } from '../TripReplanCard.tsx';
-import { changeOf, tripClock, tripZoneNote, unreadWords } from '../tripFreeTime.ts';
+import { changeOf, entryWords, tripClock, tripZoneNote, unreadWords } from '../tripFreeTime.ts';
 import { _setLiveTestToken } from '../../../live/liveApi.ts';
 import { _resetDiscoveryViewerScopeForTests, setDiscoveryViewerFromSession } from '../../../../services/discoveryViewerScope.ts';
 
@@ -125,6 +125,12 @@ describe('the clock of the trip, not of the phone', () => {
 });
 
 describe('TRIP-F21 TripReplanCard', () => {
+  it('another day is compared in words, without a raw date', () => {
+    const entry = (reason: string, detail: string) => entryWords({ op: 'move', reason, detail } as never);
+    expect(entry('ALTERNATE_DATE', 'Available time on 2026-12-30')).toBe('There is free time for it on that day');
+    expect(entry('NO_CHANGE_NEEDED', 'No alternative slot was found on 2026-12-30')).toBe('No other time was found on that day');
+  });
+
   const PULSE = { status: 200, body: { ...ENVELOPE(), tripId: TRIP, decisionId: 'd', attention: { mode: 'NORMAL' }, signals: [{ kind: 'rain_arriving' }, { kind: 'rain_arriving' }, { kind: 'a_new_kind' }], dropped: [{}], sources: [{ name: 'weather', status: 'ok' }, { name: 'transit', status: 'unread' }], transportReliability: [], context: {}, derivedFrom: {}, reading: 'two signals kept' } };
   const ENTRY = { op: 'move', planId: 'p1', title: 'Museum', from: { startsAt: '2026-09-29T14:00:00Z', endsAt: null }, to: { startsAt: '2026-09-29T15:30:00Z', endsAt: '2026-09-29T16:30:00Z' }, reason: 'PLAN_IN_CONFLICT', detail: 'clashes with lunch', sharedMutation: true, impact: null, experienceId: null };
   const REPLAN = (created: unknown[] = [], skipped: string | null = null) => ({ status: 200, body: { tripId: TRIP, sourceTripVersion: 7, reviewToken:'current', unread: [], diff: { day: '2026-09-29', entries: [{ ...ENTRY, op: 'keep' }, ENTRY], counts: {}, proposals: [ENTRY], requiresUserConfirmation: false, summary: '1 move' }, proposals: { created, skipped } } });

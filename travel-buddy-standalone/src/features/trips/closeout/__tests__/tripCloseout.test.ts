@@ -39,9 +39,9 @@ describe('fetchTripCloseout / answerCloseoutQuestion', () => {
     assert.equal(r.state, 'ok');
     if (r.state !== 'ok') return;
     assert.equal(r.closeout.questions[0]!.question, 'Did you make it to Hoi An?');
-    assert.equal(mod.closeoutSummary(r.closeout), 'Your answers finish this trip.');
-    assert.equal(mod.closeoutSummary(closeout({ steps: [{ step: 'x', status: 'performed', detail: '' }, { step: 'y', status: 'failed', detail: '' }], unread: ['trip_plan_items'] }) as any), 'Your answers finish this trip. One part could not be finished. Open the trip again to retry. Some of this trip could not be read, so something may be missing here.');
-    assert.equal(mod.closeoutSummary(closeout({ steps: [], questions: [] }) as any), 'This trip is ready to be finished.');
+    assert.equal(mod.closeoutSummary(r.closeout), 'Your answers are kept with this trip.');
+    assert.equal(mod.closeoutSummary(closeout({ steps: [{ step: 'x', status: 'performed', detail: '' }, { step: 'y', status: 'failed', detail: '' }], unread: ['trip_plan_items'] }) as any), 'Your answers are kept with this trip. One part could not be finished. Open the trip again to retry. Some of this trip could not be read, so something may be missing here.');
+    assert.equal(mod.closeoutSummary(closeout({ steps: [], questions: [] }) as any), '');
   });
   it('an answer is POSTed as { planId, answer } with the bearer token, and a 201 with the kernel receipt is "recorded"', async () => {
     respond = () => new Response(JSON.stringify({ ok: true, planId: 'p1', answer: 'completed', kernel: { version: 3, eventId: 'e1', duplicate: false } }), { status: 201 });

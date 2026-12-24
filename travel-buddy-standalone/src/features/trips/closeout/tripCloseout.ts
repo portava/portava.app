@@ -88,7 +88,7 @@ export async function answerCloseoutQuestion(tripId: string, planId: string, ans
 export function closeoutSummary(c: TripCloseout): string {
   const failed = c.steps.filter((x) => x.status === 'failed').length;
   return [
-    c.questions.length > 0 ? 'Your answers finish this trip.' : 'This trip is ready to be finished.',
+    c.questions.length > 0 ? 'Your answers are kept with this trip.' : '',
     failed > 0 ? `${failed === 1 ? 'One part' : `${failed} parts`} could not be finished. Open the trip again to retry.` : '',
     c.unread.length > 0 ? 'Some of this trip could not be read, so something may be missing here.' : '',
   ].filter(Boolean).join(' ');

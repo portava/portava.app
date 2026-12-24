@@ -239,6 +239,11 @@ it('a gap brief asks for days, times and dollars, and never for coordinates or c
   await fireEvent.press(await screen.findByText(/2040.*–/));
   await screen.findByText('Preview shared brief');
   expect(screen.queryByText(/ISO|offset|cents|latitude|longitude/i)).toBeNull();
+  for (const wrong of ['12.345', '1.2.3', '0', '']) {
+    await fireEvent.changeText(screen.getByLabelText('Total budget (USD)'), wrong);
+    await fireEvent.press(screen.getByText('Preview shared brief'));
+    expect(screen.queryByText('What Buddies will see')).toBeNull();
+  }
   await fireEvent.changeText(screen.getByLabelText('Total budget (USD)'), '75.5');
   await fireEvent.changeText(screen.getByLabelText('What you want to do'), 'Temples');
   await fireEvent.press(screen.getByText('Preview shared brief'));

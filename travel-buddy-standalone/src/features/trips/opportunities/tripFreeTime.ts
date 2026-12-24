@@ -191,11 +191,12 @@ export function entryWords(e: ReplanEntry): string {
     case 'CONSTRAINT_DROP': return 'You asked to leave it out';
     case 'PLAN_INVALIDATED_BY_SIGNAL': return 'Something changed that day, for example the weather';
     case 'FALLBACK_OPPORTUNITY': return 'Fits into the same time';
+    case 'ALTERNATE_DATE': return 'There is free time for it on that day';
     case 'PLAN_IN_CONFLICT': {
       const clash = conflictWords(e.detail.split(':')[0]!) ?? 'It clashes with something else on the plan';
       return e.op === 'cancel' ? `${clash}, and no other time that day fits` : `${clash}. This is the first time that fits`;
     }
-    default: return plainSentence(e.detail);
+    default: return /^No alternative slot/.test(e.detail) ? 'No other time was found on that day' : plainSentence(e.detail);
   }
 }
 

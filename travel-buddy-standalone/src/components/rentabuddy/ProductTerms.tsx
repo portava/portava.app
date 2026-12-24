@@ -50,6 +50,7 @@ const labels: Record<string, string> = {
 const INSTANTS = ['returnBy', 'return_by', 'opens_at'];
 function lines(value: unknown, key = '', depth = 0): string[] {
   if (value == null || value === '' || depth > 5) return [];
+  if (typeof value === 'number' && !Number.isFinite(value)) return []; // typed, but no number
   if (Array.isArray(value)) return value.flatMap((v) => lines(v, key, depth + 1));
   if (typeof value === 'object')
     return Object.entries(value)

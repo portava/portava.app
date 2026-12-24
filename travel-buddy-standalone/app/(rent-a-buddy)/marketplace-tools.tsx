@@ -649,6 +649,7 @@ export default function MarketplaceTools() {
               </Text>
               <Action
                 label="Preview shared brief"
+                disabled={!(Number.isInteger(brief.budgetMinor) && Number(brief.budgetMinor) > 0)}
                 onPress={() => setPreview({ ...brief, returnBy: f.returnBy, opens_at: f.startsAt })}
               />
               {preview && (

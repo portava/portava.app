@@ -199,8 +199,10 @@ export function previewImpact(change: ProposedChange, state: ImpactState, now: n
   };
 
   const safety: string[] = [];
+  const lateAtNight = change.kind === "move_plan" && isLateAtNight(change.startsAt, state.timezone);
   for (const id of affectedParticipants) if (state.safeReturnActiveFor.includes(id)) safety.push(`${id} has an active Safe Return session; a changed return time must reach it`);
-  if (change.kind === "move_plan" && isLateAtNight(change.startsAt, state.timezone)) safety.push("the new slot is late at night; return logistics change");
+  const openReturns = safety.length;
+  if (lateAtNight) safety.push("the new slot is late at night; return logistics change");
 
   const affectsOthers = affectedParticipants.some((id) => id !== change.proposedBy);
   const sharedMutation = (target?.planScope ?? "ALL_CREW").toUpperCase() !== "SOLO" && affectsOthers;
@@ -217,18 +219,19 @@ export function previewImpact(change: ProposedChange, state: ImpactState, now: n
   ].filter(Boolean);
   const does = { move_plan: "moves", cancel_plan: "cancels", remove_plan: "removes", add_plan: "adds", move_commitment: "moves" }[change.kind];
   const named = target?.title ?? change.title;
-  const summaryOf = (safetyCount: number) => [
+  const summaryOf = (returns: number) => [
     `This ${does} ${named ? `"${named}"` : change.kind === "move_commitment" ? "a fixed time" : "a plan"}`,
     changesConfirmedPlan ? "The plan is already confirmed" : null,
     touched.length > 0 ? `It affects ${touched.length > 1 ? `${touched.slice(0, -1).join(", ")} and ${touched.at(-1)}` : touched[0]}` : null,
     conflicts.length > 0 ? `It clashes with ${count(conflicts.length, "fixed time")}` : "It clashes with nothing that is fixed",
     bookingsAtRisk.length > 0 ? `${count(bookingsAtRisk.length, "booking")} would be at risk, so check ${bookingsAtRisk.length === 1 ? "it" : "them"} first` : null, more ? `Careful: ${more}` : null,
-    safetyCount > 0 ? `There ${safetyCount === 1 ? "is" : "are"} ${count(safetyCount, "safety implication")}` : null,
+    returns > 0 ? `${count(returns, "person", "people")} on it ${returns === 1 ? "has" : "have"} an open Safe Return, so tell them about the change` : null,
+    lateAtNight ? "The new time is late at night, so check how everybody gets back" : null,
   ].filter((line): line is string => !!line).map((line) => (/[.!?]$/.test(line) ? line : `${line}.`)).join(" ");
   const onlyReader = affectedParticipants.filter((id) => state.safeReturnKnownOnlyTo?.includes(id)).length;
   return {
     change, changesConfirmedPlan, affectedReservations, affectedTransport, affectedParticipants, commitmentConflicts: conflicts,
-    cancellationCosts, safetyImplications: safety, bookingSideEffects: sideEffects, governance, summary: summaryOf(safety.length), crewSummary: summaryOf(safety.length - onlyReader),
+    cancellationCosts, safetyImplications: safety, bookingSideEffects: sideEffects, governance, summary: summaryOf(openReturns), crewSummary: summaryOf(openReturns - onlyReader),
   };
 }
 
