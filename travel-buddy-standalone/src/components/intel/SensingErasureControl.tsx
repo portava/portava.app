@@ -37,7 +37,7 @@ export function SensingErasureControl() {
       onPress={() => Alert.alert('Delete recent contributions?', 'This removes recent area-sensing contributions from this device. Previously published anonymous aggregates may remain until expiry. Your consent settings stay the same.', [
         { text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: () => { void erase(); } },
       ])} />
-    {pending && !busy ? <FieldHint>Area sensing is paused on this device until deletion is confirmed.</FieldHint> : null}
-    {feedback ? <FieldHint tone={feedback.failed ? 'error' : undefined}>{feedback.text}</FieldHint> : null}
+    {pending && !busy ? <FieldHint inRow>Area sensing is paused on this device until deletion is confirmed.</FieldHint> : null}
+    {feedback ? <FieldHint inRow tone={feedback.failed ? 'error' : undefined}>{feedback.text}</FieldHint> : null}
   </>;
 }

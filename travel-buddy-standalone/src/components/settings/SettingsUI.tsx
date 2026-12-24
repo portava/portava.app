@@ -196,8 +196,9 @@ export function SettingsRow({
     <>
       {icon ? <View style={[st.rowIcon, danger && st.rowIconDanger]}>{icon}</View> : null}
       <View style={{ flex: 1 }}>
-        <Text style={[st.rowTitle, danger && st.rowTitleDanger]} numberOfLines={1}>{title}</Text>
-        {subtitle ? <Text style={st.rowSubtitle} numberOfLines={2}>{subtitle}</Text> : null}
+        <Text style={[st.rowTitle, danger && st.rowTitleDanger]}>{title}</Text>
+        {/* Never cut off: several of these are the terms a person agrees to by the switch beside them. */}
+        {subtitle ? <Text style={st.rowSubtitle}>{subtitle}</Text> : null}
       </View>
       {right !== undefined
         ? right
@@ -349,9 +350,10 @@ export function FieldLabel({ children, right }: { children: React.ReactNode; rig
   );
 }
 
-export function FieldHint({ children, tone }: { children: React.ReactNode; tone?: 'error' | 'success' }) {
+/** `inRow`: the hint stands on a section's card itself, where nothing around it keeps it off the edge. */
+export function FieldHint({ children, tone, inRow }: { children: React.ReactNode; tone?: 'error' | 'success'; inRow?: boolean }) {
   return (
-    <Text style={[st.fieldHint, tone === 'error' && st.hintError, tone === 'success' && st.hintSuccess]}>
+    <Text style={[st.fieldHint, inRow && st.fieldHintInRow, tone === 'error' && st.hintError, tone === 'success' && st.hintSuccess]}>
       {children}
     </Text>
   );
@@ -471,6 +473,7 @@ const st = StyleSheet.create({
     color: PP.inkMuted, letterSpacing: 1.2, textTransform: 'uppercase',
   },
   fieldHint: { ...t.small, color: PP.inkMuted, fontSize: 11, marginTop: 2, lineHeight: 15 },
+  fieldHintInRow: { paddingHorizontal: space.lg, paddingVertical: space.sm, marginTop: 0 },
   hintError: { color: PP.seal },
   hintSuccess: { color: '#2E7D5B' },
   input: {
