@@ -212,7 +212,7 @@ export const KNOWN_WRITERLESS_READS: Record<
       "as venue reference data, not personal location. Populated out of band.",
   },
   canonical_locations: {
-    readers: 11, // 11 since 2026-12-23: routes/memories.ts `loadNamedLocations` reads id/kind/lat/lng of the locations a Memory's own rows name, in ONE batched .in('id', …), to tell whether the Memory was made at a protected hidden gem — a SELECT only, and a failed read is thrown, never taken for "no gem". 10 since 2026-10-17: server/trips/readRoutes/tripStageMapLayer.ts `cityCentres` reads id/kind/lat/lng for a trip's city-anchored stages in ONE batched .in('id', …) — a SELECT only, failing CLOSED to an unread stage layer (census-trips wave-5 follow-up)
+    readers: 12, // 12 since 2026-12-24: services/airport/LayoverJourney.ts `stageLabels` reads id/kind/name/city for the stages that a trip's legs join, in ONE batched .in('id', …), to name a leg by its cities — a SELECT only, and a failed read leaves the kind of stage as the name and is said (`leg_labels_unreadable`), never taken for "no city". 11 since 2026-12-23: routes/memories.ts `loadNamedLocations` reads id/kind/lat/lng of the locations a Memory's own rows name, in ONE batched .in('id', …), to tell whether the Memory was made at a protected hidden gem — a SELECT only, and a failed read is thrown, never taken for "no gem". 10 since 2026-10-17: server/trips/readRoutes/tripStageMapLayer.ts `cityCentres` reads id/kind/lat/lng for a trip's city-anchored stages in ONE batched .in('id', …) — a SELECT only, failing CLOSED to an unread stage layer (census-trips wave-5 follow-up)
     classification: "external-seed",
     note:
       "Canonical city/region reference rows, also in REFERENCE_LOCATION_TABLES. Populated out " +

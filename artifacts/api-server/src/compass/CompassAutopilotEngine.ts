@@ -25,7 +25,7 @@ import { getWeatherContext, type DailyWeather } from "../lib/weatherCache.js";
 import { tripKernelClient, executeTripCommand, planCommandTypeForPatch } from "../domain/trips/commands/tripKernel.js";
 import { COMPASS_AUTOPILOT_ALGORITHM_VERSION } from "./CompassAlgorithmVersion.js";
 import { recordOpportunityCompletion } from "../domain/trips/services/tripOpportunityMetrics.js";
-import { buildTripCompassPlanProjection } from "../domain/trips/projections/TripCompassPlanProjection.js"; import { planTimesForShift } from "../server/trips/planItemTimes.js"; import { comparable, comparesAsStored, exactly, type ItemTime } from "../domain/trips/services/PlanItemTime.js"; import { buildTripCompassTripSummaryProjection, type TripCompassTripSummary } from "../domain/trips/projections/TripCompassTripSummaryProjection.js"; import { acceptTripProjection, TRIP_PROJECTION_SCHEMA_VERSION } from "../domain/trips/contracts/TripProjectionEnvelope.js"; // CT-02
+import { buildTripCompassPlanProjection } from "../domain/trips/projections/TripCompassPlanProjection.js"; import { planTimesForShift } from "../server/trips/planItemTimes.js"; import { comparable, comparesAsStored, exactly, type ItemTime } from "../domain/trips/services/PlanItemTime.js"; import { LAYOVER_PLAN_SOURCE, liesInside, type Span } from "../domain/trips/policies/layoverInPlan.js"; import { buildTripCompassTripSummaryProjection, type TripCompassTripSummary } from "../domain/trips/projections/TripCompassTripSummaryProjection.js"; import { acceptTripProjection, TRIP_PROJECTION_SCHEMA_VERSION } from "../domain/trips/contracts/TripProjectionEnvelope.js"; // CT-02
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -333,7 +333,7 @@ export async function fetchPlanItems(sc: SupabaseClient, tripId: string, viewerI
 /**
  * Detect timing conflicts: for each day, sort timed items and flag pairs where
  * the gap between one item's end and the next item's start is less than the
- * estimated transit time between them (or where they plainly overlap).
+ * estimated transit time between them (or where they plainly overlap). What lies inside a layover of theirs is no conflict with it: neighbours().
  */
 export function detectTimingConflicts(items: PlanItem[]): TripIssue[] {
   const issues: TripIssue[] = [];
@@ -344,7 +344,7 @@ export function detectTimingConflicts(items: PlanItem[]): TripIssue[] {
     if (!byDay.has(day)) byDay.set(day, []);
     byDay.get(day)!.push(it);
   }
-  for (const [, dayItems] of byDay) {
+  for (const dayItems of [...byDay.values()].flatMap(neighbours)) {
     const sorted = [...dayItems].sort((a, b) => (a.time?.order ?? Date.parse(a.startsAt!)) - (b.time?.order ?? Date.parse(b.startsAt!)));
     for (let i = 0; i < sorted.length - 1; i++) {
       const a = sorted[i];
@@ -1117,4 +1117,23 @@ const dayOfItem = (item: PlanItem): string | null => item.dayDate ?? item.starts
 /** Without this a plan whose hours cannot be compared just now would count as one without a clash. */
 function nameUnreadTimes(items: PlanItem[], unreadSources: string[]): void {
   if (items.some((i) => i.startsAt && i.timeUnread)) unreadSources.push("trip_plan_item_times");
+}
+
+/**
+ * The lists of one day in which each item is compared with the next. A layover of the person's own holds the plans inside
+ * it (domain/trips/policies/layoverInPlan.ts), and a long one stands between two others. So the plans are compared without
+ * it, and then it is compared with the last one that begins before it and the first one after that, of those that do not
+ * lie inside. A layover of somebody else is not among the items (TripCompassPlanProjection).
+ */
+function neighbours(items: PlanItem[]): PlanItem[][] {
+  const plans = items.filter((i) => i.sourceType !== LAYOVER_PLAN_SOURCE);
+  const span = ({ start, end }: { start: number; end: number | null }): Span => ({ startMs: start, endMs: end ?? start });
+  return [plans, ...items.filter((i) => i.sourceType === LAYOVER_PLAN_SOURCE).map((layover) => {
+    const beside = plans.flatMap((plan) => {
+      const spans = spansOf(layover, plan);
+      return spans && !liesInside(span(spans[1]), span(spans[0])) ? [{ plan, after: spans[1].start - spans[0].start }] : [];
+    }).sort((a, b) => a.after - b.after);
+    const [before, after] = [beside.filter((b) => b.after < 0).slice(-1), beside.filter((b) => b.after >= 0).slice(0, 1)];
+    return [...before, ...after].map(({ plan }) => plan).concat(layover);
+  })];
 }

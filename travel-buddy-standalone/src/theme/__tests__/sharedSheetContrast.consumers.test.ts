@@ -442,7 +442,7 @@ function tokenAdopters(): TokenAdopter[] {
     pairs: [{ id: 'tripNearby.action', fg: color.signalStrong, on: 'sheetPaperRaised', kind: 'text',
       at: [[nearbyCard, 'action:{...t.bodyStrong,color:color.signalStrong},'], [nearbyCard, /card:\{[^}]*backgroundColor:color\.paperRaised/], [nearbyCard, '<Text style={s.action}>']],
       component: nearbyCard, consumer: 'intrinsic' }],
-  }, itineraryPasteAdopter(), crewSharesAdopter(), ...tripsCardAdopters()]; // census-input-intelligence G160: TripItineraryPaste; wave-5 D: its sibling trips cards — both measured at the tail so no line above moves
+  }, itineraryPasteAdopter(), crewSharesAdopter(), tripFlightsAdopter(), ...tripsCardAdopters()]; // census-input-intelligence G160: TripItineraryPaste; wave-5 D: its sibling trips cards — both measured at the tail so no line above moves
 }
 
 test('every new-token adopter outside §33 is enumerated, anchored, and clears AA on its own ground', () => {
@@ -898,5 +898,16 @@ function crewSharesAdopter(): TokenAdopter {
     id: 'crewSharesInView.stop', fg: color.signalStrong, on: 'settingsCard', kind: 'text', component: f, consumer: screen,
     at: [[f, "buttonText: { ...t.small, fontWeight: '800', color: color.signalStrong },"], [f, '<Text style={s.buttonText}>'], [screen, /<CrewSharesInView shares=\{sharesInView\} \/>\s*<\/SettingsSection>/],
       [card, '<View style={st.sectionCard}>{children}</View>'], [card, /sectionCard: \{\s*backgroundColor: '#FFFDF7',/]],
+  }] };
+}
+
+/** "Remove" on a flight of the trip (TripFlightsList): an outlined button in a list that paints no ground, on the connections card. */
+function tripFlightsAdopter(): TokenAdopter {
+  const f = 'src/features/trips/layover/TripFlightsList.tsx', card = 'src/features/trips/layover/TripLayoverConnectionsCard.tsx';
+  return { file: f, draws: /<TripFlightsList\b/, consumers: [card], pairs: [{
+    id: 'tripFlights.remove', fg: color.signalStrong, on: 'sheetPaperRaised', kind: 'text', component: f, consumer: card,
+    at: [[f, '{sending ? <ActivityIndicator size="small" color={color.signalStrong} /> : <Text style={[s.buttonText, { color: color.signalStrong }]}>Remove</Text>}'],
+      [f, /\bbutton: \{(?:(?!backgroundColor)[^}])*\}/], [f, /\bflight: \{(?:(?!backgroundColor)[^}])*\}/], [f, /\bwrap: \{(?:(?!backgroundColor)[^}])*\}/],
+      [card, '<View style={s.wrap} testID="trip-layovers-card">'], [card, /\bwrap: \{[^}]*backgroundColor: color\.paperRaised,/]],
   }] };
 }

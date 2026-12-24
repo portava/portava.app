@@ -25,22 +25,22 @@
  *     with no `sourceTripVersion` says so.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
-import { Layers, CloudOff, AlertTriangle, MapPinOff } from 'lucide-react-native';
+import { View, Text, ActivityIndicator, Pressable, StyleSheet } from 'react-native'; import { router } from 'expo-router';
+import { Layers, CloudOff, AlertTriangle, MapPinOff, Plane } from 'lucide-react-native';
 
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
 import {
   fetchTripMapProjection, allPoints, unreadLayers, isAttributable, LAYER_LABEL,
   stagesNotDrawn, coarseStagePoints,
   type ProjectionRead,
-} from './tripMapProjection.ts';
+} from './tripMapProjection.ts'; import { layoverRoute, layoversNotDrawn, ownLayovers, type TripLayoverPoint } from './tripLayoverPoints.ts';
 
 interface Props {
   tripId: string;
-  load?: typeof fetchTripMapProjection;
+  load?: typeof fetchTripMapProjection; /** Test seam. */ openLayover?: (sessionId: string) => void;
 }
 
-export function TripMapLayersCard({ tripId, load = fetchTripMapProjection }: Props) {
+export function TripMapLayersCard({ tripId, load = fetchTripMapProjection, openLayover = (id) => router.push(layoverRoute(id) as any) }: Props) {
   const [read, setRead] = useState<ProjectionRead | undefined>(undefined);
 
   const run = useCallback(async () => {
@@ -88,11 +88,11 @@ export function TripMapLayersCard({ tripId, load = fetchTripMapProjection }: Pro
   // census-trips wave-5 follow-up: a stage with no known position is not drawn,
   // and a city-anchored one is drawn at its city's centre. Both are said here.
   const notDrawn = stagesNotDrawn(p) ?? [];
-  const coarse = coarseStagePoints(p).length;
+  const coarse = coarseStagePoints(p).length; const layovers = ownLayovers(p), layoversAway = layoversNotDrawn(p); // TR425: the viewer's own; the server sends nobody else's
 
   // Read, and genuinely nothing to show, and nothing failed, and no stage left
   // off the map. The one honest blank.
-  if (shown === 0 && missing.length === 0 && notDrawn.length === 0) return null;
+  if (shown === 0 && missing.length === 0 && notDrawn.length === 0 && layoversAway.length === 0) return null;
 
   return (
     <View style={[s.wrap, missing.length > 0 && s.wrapWarn]} testID="trip-map-layers-card">
@@ -111,7 +111,7 @@ export function TripMapLayersCard({ tripId, load = fetchTripMapProjection }: Pro
           )}
         </View>
       </View>
-
+      {layovers.map((l) => <LayoverOnMap key={l.sessionId} layover={l} open={openLayover} />)}{layoversAway.map((l) => <LayoverNotOnMap key={l.sessionId} title={l.title} />)}
       {coarse > 0 && (
         <View style={s.row} testID="trip-map-stages-coarse">
           <Layers size={14} color={color.mute} />
@@ -172,3 +172,32 @@ const s = StyleSheet.create({
   title: { ...t.small, fontWeight: '600', color: color.ink },
   detail: { ...t.stamp, color: color.mute, marginTop: 2 },
 });
+
+/** The viewer's own layover, said as the marker on the trip's map says it, and with the same way in. */
+function LayoverOnMap({ layover, open }: { layover: TripLayoverPoint; open: (sessionId: string) => void }) {
+  return (
+    <Pressable
+      style={s.row} testID={`trip-map-layover-${layover.sessionId}`} onPress={() => open(layover.sessionId)}
+      accessibilityRole="button" accessibilityLabel={`${layover.title}, on the map at its airport. Open layover`}
+    >
+      <Plane size={14} color={color.deep} />
+      <View style={{ flex: 1 }}>
+        <Text style={s.title}>{layover.title}</Text>
+        <Text style={s.detail}>{layover.underWay ? 'Under way now. ' : ''}On the map at its airport.</Text>
+      </View>
+    </Pressable>
+  );
+}
+
+/** A layover the map leaves out, because nobody knows where its airport is. An absent marker would read as no layover. */
+function LayoverNotOnMap({ title }: { title: string }) {
+  return (
+    <View style={s.row} testID="trip-map-layover-not-drawn">
+      <MapPinOff size={14} color={color.mute} />
+      <View style={{ flex: 1 }}>
+        <Text style={s.title}>{title} is not on the map</Text>
+        <Text style={s.detail}>No position is known for its airport.</Text>
+      </View>
+    </View>
+  );
+}

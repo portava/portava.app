@@ -8,6 +8,8 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react-nativ
 import { TripLayoverConnectionsCard } from '../TripLayoverConnectionsCard.tsx';
 
 jest.mock('expo-router', () => ({ ...jest.requireActual('expo-router'), router: { push: jest.fn() } }));
+const mockFlights = jest.fn();
+jest.mock('../tripLayoverConnections.ts', () => ({ ...jest.requireActual('../tripLayoverConnections.ts'), fetchTripFlights: (...a: unknown[]) => mockFlights(...a), airportZone: async () => null }));
 
 const flight = (id: string, designator: string, over: Record<string, unknown> = {}) => ({
   id, designator, departureAirport: 'SFO', arrivalAirport: 'LHR', scheduledDepartureAt: null, scheduledArrivalAt: null,
@@ -116,4 +118,54 @@ it('Add a flight: a bad entry is caught before sending; a good one is sent once 
   expect(first[1]).toEqual(expect.objectContaining({ flight: 'BA286', departureAirport: 'SFO', arrivalAirport: 'LHR', departureLocal: '2030-06-01 17:00' }));
   expect(second[2]).toBe(first[2]);
   await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+});
+
+// ── the page's read, and what a newer server adds ────────────────────────────
+
+const shared = (read: unknown, stale = false) => ({ read: read as any, stale, refresh: jest.fn(async () => {}), retry: jest.fn(async () => {}) });
+const newer = (connections: unknown[], over: Record<string, unknown> = {}) => { const o = ok(connections); return { ...o, data: { ...o.data, legs: [], running: [], ...over } }; };
+
+it('with the page\'s read it asks nothing itself, and asks the page to read again after a start', async () => {
+  const load = jest.fn(), layovers = shared(ok([connection()]));
+  const start = jest.fn().mockResolvedValue({ state: 'done', status: 201, data: { session: { id: 's1' }, existed: false } });
+  await render(<TripLayoverConnectionsCard tripId="t1" layovers={layovers} load={load} start={start} open={jest.fn()} />);
+  await fireEvent.press(screen.getByTestId('trip-layover-start-in:out'));
+  await waitFor(() => expect(layovers.refresh).toHaveBeenCalledTimes(1));
+  expect(load).not.toHaveBeenCalled();
+});
+
+it('when the page could not read again, the last answer stays with a word that it is not fresh, and can be asked for again', async () => {
+  const layovers = shared(ok([connection()]), true);
+  const view = await render(<TripLayoverConnectionsCard tripId="t1" layovers={layovers} />);
+  expect(screen.getByText(/We couldn't check your layovers again/)).toBeTruthy();
+  expect(screen.getByText('LHR · 6h 00m')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Check your layovers again' }));
+  expect(layovers.refresh).toHaveBeenCalledTimes(1);
+  await view.rerender(<TripLayoverConnectionsCard tripId="t1" layovers={shared(ok([connection()]))} />);
+  expect(screen.queryByTestId('trip-layovers-stale')).toBeNull();
+});
+
+it('only an airport that could not be read is said to be one', async () => {
+  const view = await render(<TripLayoverConnectionsCard tripId="t1" layovers={shared(newer([connection()], { degraded: true, degradedReasons: ['leg_labels_unreadable'] }))} />);
+  expect(screen.queryByTestId('trip-layovers-degraded')).toBeNull();
+  await view.rerender(<TripLayoverConnectionsCard tripId="t1" layovers={shared(newer([connection()], { degraded: true, degradedReasons: ['airport_profiles_unreadable'] }))} />);
+  expect(screen.getByTestId('trip-layovers-degraded')).toBeTruthy();
+});
+
+it('the list of flights is there without a connection too, and an open one has the flight that was just added', async () => {
+  mockFlights.mockResolvedValueOnce({ state: 'ok', data: { segments: [] } }).mockResolvedValue({ state: 'ok', data: { segments: [{ ...flight('in', 'BA286'), createdBy: 'me' }] } });
+  const layovers = shared(newer([]));
+  const addFlight = jest.fn().mockResolvedValue({ state: 'done', status: 201, data: { segment: { id: 'in' } } });
+  await render(<TripLayoverConnectionsCard tripId="t1" currentUserId="me" layovers={layovers} addFlight={addFlight} />);
+  expect(screen.getByTestId('trip-layovers-none')).toBeTruthy();
+  expect(screen.queryByTestId('trip-layovers-no-legs')).toBeNull(); // nothing to put in a leg yet
+  await fireEvent.press(screen.getByTestId('trip-flights-toggle'));
+  await waitFor(() => screen.getByTestId('trip-flights-none'));
+  await fireEvent.press(screen.getByTestId('trip-flight-add'));
+  for (const [field, typed] of [['flight', 'BA286'], ['departureAirport', 'SFO'], ['arrivalAirport', 'LHR'], ['departureLocal', '2030-06-01 17:00'], ['arrivalLocal', '2030-06-02 11:05']]) {
+    await fireEvent.changeText(screen.getByTestId(`trip-flight-${field}`), typed);
+  }
+  await fireEvent.press(screen.getByTestId('trip-flight-save'));
+  await waitFor(() => screen.getByRole('button', { name: 'Remove BA286 from this trip' })); // the viewer added it
+  expect(mockFlights).toHaveBeenCalledTimes(2);
 });

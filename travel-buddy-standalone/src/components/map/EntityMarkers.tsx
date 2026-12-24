@@ -37,7 +37,7 @@ import {
 } from '../../types/mapCardPayloads.ts';
 import { avatar, dot, color } from '../../theme/tokens.ts';
 import { mayRenderAsLive, type FreshnessState } from '../../types/mapObjects.ts';
-import { freshnessLabel } from '../../features/map/truth/liveTruth.ts';
+import { freshnessLabel } from '../../features/map/truth/liveTruth.ts'; import { layoverMarker } from '../../features/trips/map/tripLayoverPoints.ts';
 
 /**
  * A `places` entity that came THROUGH the projection — its payload is a
@@ -78,7 +78,7 @@ export function clusterEntities(entities: MapEntity[], zoom: number): EntityClus
   // Group by type + cell
   const buckets = new Map<string, MapEntity[]>();
   for (const e of entities) {
-    const cellKey = `${e.type}:${Math.floor(e.lng / cellDeg)}:${Math.floor(e.lat / cellDeg)}`;
+    const cellKey = layoverMarker(e) ? `layover:${e.id}` : `${e.type}:${Math.floor(e.lng / cellDeg)}:${Math.floor(e.lat / cellDeg)}`; // the viewer's own layover is never one of a count: its marker has to read
     const arr = buckets.get(cellKey);
     if (arr) arr.push(e);
     else buckets.set(cellKey, [e]);
@@ -546,7 +546,7 @@ function renderMarkerBody(
     case 'gems':
       return <GemMarker entity={entity} {...t} />;
     case 'trips':
-      return <TripMarker entity={entity} {...t} />;
+      return layoverMarker(entity) ? <LayoverMarker entity={entity} {...t} /> : <TripMarker entity={entity} {...t} />;
     case 'friends':
       return <FriendMarker entity={entity} {...t} />;
     case 'stamps':
@@ -655,3 +655,44 @@ export function EntityMapLayers({
     </>
   );
 }
+
+// ── Layover marker (the trip's map) ───────────────────────────────────────────
+
+/**
+ * The viewer's own layover, at its airport (features/trips/map/tripLayoverPoints.ts). A pin with only a glyph would say
+ * "a trip" like every other pin of the Trips layer, so this one says what it is, for the eye and for a screen reader.
+ */
+function LayoverMarker({ entity, onPress, onLongPress }: { entity: MapEntity; onPress: (e: MapEntity) => void; onLongPress?: MarkerLongPress }) {
+  const cfg = MAP_LAYER_CONFIG.trips;
+  const title = layoverMarker(entity)?.title;
+  return (
+    <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress} accessibilityLabel={title}>
+      <View testID="entity-pin-layover" style={[layoverPin.pill, { backgroundColor: cfg.color }]}>
+        <Plane size={12} color="#fff" />
+        <Text style={layoverPin.text} numberOfLines={2}>{title}</Text>
+      </View>
+      <View style={[pin.dot, { backgroundColor: cfg.color }]} />
+    </MarkerTouch>
+  );
+}
+
+const layoverPin = StyleSheet.create({
+  pill: {
+    minHeight: avatar.s32,
+    maxWidth: 220,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderRadius: avatar.s32 / 2,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderWidth: 2,
+    borderColor: '#fff',
+    shadowColor: '#000',
+    shadowOpacity: 0.2,
+    shadowRadius: 3,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 3,
+  },
+  text: { flexShrink: 1, color: '#fff', fontSize: 12, fontWeight: '700' },
+});

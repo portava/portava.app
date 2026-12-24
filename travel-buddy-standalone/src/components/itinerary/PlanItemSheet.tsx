@@ -5,12 +5,12 @@ import {
   Alert, StyleSheet,
 } from 'react-native';
 import {
-  MapPin, Clock, Tag, FileText, AlertTriangle, Pencil, Trash2, X, CheckCircle2, ChevronDown, Shield, ChevronRight, Gem,
+  MapPin, Clock, Tag, FileText, AlertTriangle, Pencil, Trash2, X, CheckCircle2, ChevronDown, Shield, ChevronRight, Gem, Plane,
 } from 'lucide-react-native';
 import type { TripPlanItem, TripPlanItemStatus, TripPlanCategory, TripPlanLockType } from '../../types/models.ts';
 import type { PlanEditBuffer, PlanEditDraft } from '../../features/trips/planning/planEditBuffer.ts';
 import { updatePlanItem, removePlanItem, type UpdatePlanItemPayload } from '../../features/trips/planning/tripPlan.ts';
-import { DAY_NEEDED, planDateTimeText, planWhen, planWhenNote, planTimeKey, planWhenPatch } from '../../lib/planTime.ts'; import { planHourZone, type TripZones } from '../../lib/bookingTime.ts'; import { isGemPlanSource } from '../../lib/gemPlanSource.ts';
+import { DAY_NEEDED, planDateTimeText, planWhen, planWhenNote, planTimeKey, planWhenPatch } from '../../lib/planTime.ts'; import { planHourZone, type TripZones } from '../../lib/bookingTime.ts'; import { isGemPlanSource } from '../../lib/gemPlanSource.ts'; import { isLayoverPlanSource, ownLayoverOf } from '../../lib/layoverPlanSource.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { DatePickerField } from '../DateTimePickerField';
 import { GlobalPlacePicker } from '../selectors/GlobalPlacePicker.tsx';
@@ -310,6 +310,7 @@ export function PlanItemSheet({
   const cat = CAT_COLOR[item.category] ?? CAT_COLOR.other;
   const st  = STATUS_COLOR[item.status] ?? STATUS_COLOR.tentative;
   const dateTimeStr = planDateTimeText(item);
+  const layover = ownLayoverOf(item, currentUserId);
 
   const close = () => { onDiscard?.(); onClose(removing.current === item.id); };
   const handleRemove = () => {
@@ -412,7 +413,7 @@ export function PlanItemSheet({
                     <View style={[sh.badge, { backgroundColor: color.haze }]}>
                       <Tag size={10} color={color.mute} />
                       <Text style={[sh.badgeText, { color: color.mute }]}>
-                        {item.sourceType === 'meetup' ? 'From Meetup' : isGemPlanSource(item.sourceType) ? 'From Hidden Gem' : 'From Place'}
+                        {item.sourceType === 'meetup' ? 'From Meetup' : isGemPlanSource(item.sourceType) ? 'From Hidden Gem' : isLayoverPlanSource(item.sourceType) ? 'From Layover' : 'From Place'}
                       </Text>
                     </View>
                   )}
@@ -449,8 +450,18 @@ export function PlanItemSheet({
                 )}
 
                 {/* Source ID for non-manual items */}
-                {item.sourceId && !isGemPlanSource(item.sourceType) && (
+                {item.sourceId && !isGemPlanSource(item.sourceType) && !layover && (
                   <Text style={sh.sourceHint}>Source ID: {item.sourceId}</Text>
+                )}
+                {layover && (
+                  <Pressable
+                    style={sh.safeReturnBtn}
+                    accessibilityRole="button"
+                    onPress={() => { closeThenNavigate(close, `/layover/${encodeURIComponent(layover)}`); }}
+                  >
+                    <Plane size={14} color={color.deep} />
+                    <Text style={sh.safeReturnBtnText}>Open this layover</Text>
+                  </Pressable>
                 )}
                 {/* A gem opens with this trip: some show their exact place only on it. */}
                 {item.sourceId && isGemPlanSource(item.sourceType) && (

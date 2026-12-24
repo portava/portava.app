@@ -280,7 +280,7 @@ export interface TripConnectionView extends DetectedConnection {
 }
 
 export type DetectFromTripResult =
-  | { ok: true; connections: TripConnectionView[]; degradedReasons: string[] }
+  | { ok: true; connections: TripConnectionView[]; degradedReasons: string[]; /** The trip's flights they were found in, so that a caller does not read them again. */ segments: FlightSegment[] }
   | { ok: false; reason: "segments_unreadable" | "sessions_unreadable"; message: string };
 
 /** §18 detectFromTrip: the trip's connections, each with its risk and the traveller's session for it. */
@@ -319,7 +319,7 @@ export async function detectFromTrip(db: SupabaseClient, userId: string, tripId:
           basis: { arrival: c.arrival.basis, departure: c.departure.basis }, reasons: [hub.ok ? "connection_airport_unknown" : "airport_profiles_unreadable"] };
     out.push({ ...c, missedConnection, facts, session: session ? { sessionId: session.sessionId, status: session.status, state: session.state } : null });
   }
-  return { ok: true, connections: out, degradedReasons: [...degraded] };
+  return { ok: true, connections: out, degradedReasons: [...degraded], segments: read.segments };
 }
 
 export type StartConnectionRefusal =
@@ -327,7 +327,7 @@ export type StartConnectionRefusal =
   | "already_departed" | "connection_missed" | "window_too_long" | "write_failed";
 
 export type StartConnectionResult =
-  | { ok: true; session: LayoverSession; existed: boolean; connection: TripConnectionView | DetectedConnection; facts: ConnectionFacts }
+  | { ok: true; session: LayoverSession; existed: boolean; connection: TripConnectionView | DetectedConnection; facts: ConnectionFacts; /** The connection's airport, for the caller that puts the layover in the trip's plan. */ airport: AirportProfile }
   | { ok: false; reason: StartConnectionRefusal; message: string; unknowns?: string[] };
 
 const REFUSE = (reason: StartConnectionRefusal, message: string, unknowns?: string[]): StartConnectionResult => ({ ok: false, reason, message, ...(unknowns ? { unknowns } : {}) });
@@ -364,7 +364,7 @@ export async function startConnectionSession(
     connection: hub.airport.countryCode ?? null,
     destination: destination.ok ? destination.airport?.countryCode ?? null : null,
   });
-  if (existing.session) return { ok: true, session: existing.session, existed: true, connection: c, facts };
+  if (existing.session) return { ok: true, session: existing.session, existed: true, connection: c, facts, airport: hub.airport };
 
   const arrivalMs = Date.parse(c.arrival.at!);
   const departureMs = Date.parse(c.departure.at!);
@@ -396,9 +396,9 @@ export async function startConnectionSession(
   if (!created.ok || !created.session) {
     // A concurrent tap may have won the unique pair; its session is the answer.
     const again = await readLiveSessionForConnection(db, args.userId, args.arrivalSegmentId, args.departureSegmentId);
-    if (again.ok && again.session) return { ok: true, session: again.session, existed: true, connection: c, facts };
+    if (again.ok && again.session) return { ok: true, session: again.session, existed: true, connection: c, facts, airport };
     logger.warn({ tripId: args.tripId, reason: created.ok ? "no row" : created.message }, "connection session insert failed");
     return REFUSE("write_failed", "Your layover could not be started. Please try again.");
   }
-  return { ok: true, session: created.session, existed: false, connection: c, facts };
+  return { ok: true, session: created.session, existed: false, connection: c, facts, airport };
 }

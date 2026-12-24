@@ -10,7 +10,7 @@ import { PortavaShareIcon } from '../../src/components/icons/PortavaShareIcon';
 import { useRentABuddyFlag } from '../../src/hooks/useRentABuddyFlag';
 import { useScreenTiming } from '../../src/hooks/useScreenTiming';
 import { useNextBestAction } from '../../src/hooks/useNextBestAction';
-import { LayoverModeSheet } from '../../src/components/layover/LayoverModeSheet'; import { TripLayoverConnectionsCard } from '../../src/features/trips/layover/TripLayoverConnectionsCard.tsx'; // census-layover L267 / L11: the trip's flights, its connections and their layover status
+import { LayoverModeSheet } from '../../src/components/layover/LayoverModeSheet'; import { TripLayoverConnectionsCard } from '../../src/features/trips/layover/TripLayoverConnectionsCard.tsx'; import { TripRunningLayover } from '../../src/features/trips/layover/TripRunningLayover.tsx'; import { useTripLayovers } from '../../src/features/trips/layover/useTripLayovers.ts'; // census-layover L267 / L11: the trip's flights, its connections and their layover status
 import type { ReadinessRead, ReadinessSummary } from '../../src/services/tripIntel';
 import {
   TripHero, TodayNextUp, TripSavedPlacesSection,
@@ -254,7 +254,7 @@ function TripDetailScreen() {
     if (y != null) pageScrollRef.current?.scrollTo({ y: Math.max(0, y - 16), animated: true });
   };
 
-  const visibleTripId = live && realTrip?.id === id ? id : undefined;
+  const visibleTripId = live && realTrip?.id === id ? id : undefined; const layovers = useTripLayovers(visibleTripId, stagesKey); // one read for the running layover and the connections card, again when a leg was added
   useEffect(() => {
     if (!visibleTripId) { setRoleRead(null); return; }
     let current = true;
@@ -654,7 +654,7 @@ function TripDetailScreen() {
             switch obeyed (a banner first, discovery withheld when the server
             says so) and §10.3's sampling interval stated. An unreadable Today
             renders as unavailable, never as a quiet day. */}
-        {live && trip.id ? <TripTodayCard tripId={trip.id} onAttention={setAttentionMode} /> : null}
+        {live && trip.id ? <TripTodayCard tripId={trip.id} onAttention={setAttentionMode} /> : null}{live && trip.id ? <TripRunningLayover layovers={layovers} /> : null}{/* the person's own live layover: the trip hands over to it while it runs */}
 
         {/* ── §17.3 rescue — only under a non-NORMAL switch ───────────────
             The traveller names the problem in the server's vocabulary and gets
@@ -836,7 +836,7 @@ function TripDetailScreen() {
           </Pressable>
         )}
 
-        {/* Layover Mode entry — shown between the circle banners and CompassTripBrief */}{live && trip.id ? <TripLayoverConnectionsCard tripId={trip.id} /> : null}
+        {/* Layover Mode entry — shown between the circle banners and CompassTripBrief */}{live && trip.id ? <TripLayoverConnectionsCard tripId={trip.id} layovers={layovers} currentUserId={userId} isHost={realTrip.ownerId === userId || memberRole === 'co_host'} /> : null}
         <Pressable style={styles.layoverBanner} onPress={() => setLayoverOpen(true)}>
           <View style={styles.layoverBannerIcon}>
             <Plane size={18} color="#1565C0" />

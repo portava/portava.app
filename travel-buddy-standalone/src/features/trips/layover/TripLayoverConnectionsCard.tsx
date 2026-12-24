@@ -12,12 +12,12 @@
  *   * the traveller's own layover for it, by §4.1 state ("Flight changed —
  *     rechecking"), with Open; or Start, which hands the two flights to the
  *     server, which re-reads them and starts the DETECTED session;
- *   * "Add a flight": carrier + number, the two airports, and each time in its
- *     own airport's local time (the server converts with the airport's zone, or
- *     refuses).
- * Off (either flag): nothing is drawn. A failed read says so, with a retry.
+ *   * the leg of the trip it belongs to, and the trip's flights, with "Add a
+ *     flight" (each time in its own airport's local time; the server converts).
+ * Off (either flag): nothing is drawn. A failed read says so, with a retry. An
+ * older server sends no legs: then neither a leg nor the list of flights.
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Plane, CloudOff, AlertTriangle } from 'lucide-react-native';
 import { router } from 'expo-router';
@@ -25,15 +25,21 @@ import { router } from 'expo-router';
 import { color, radius, shadow, space, type as t } from '../../../theme/tokens.ts';
 import { intentKey, writeFailureText, type ApiWrite } from '../shared/tripApi.ts';
 import {
-  addTripFlight, bookingWords, fetchLayoverConnections, flightEntryProblem, gapWords, riskWords, startLayoverFromConnection,
-  stateWords, unknownWords, type ConnectionsBody, type FlightEntry, type LayoverConnection,
+  addTripFlight, airportsUnread, bookingWords, fetchLayoverConnections, flightEntryProblem, gapWords, recordTripFlightGate, riskWords,
+  startLayoverFromConnection, stateWords, unknownWords, type FlightEntry, type LayoverConnection,
 } from './tripLayoverConnections.ts';
-import type { ApiRead } from '../shared/tripApi.ts';
-import { recordTripFlightGate } from './tripLayoverConnections.ts';
 import { TripFlightGateControl } from './TripFlightGateControl.tsx';
+import { TripFlightsList } from './TripFlightsList.tsx';
+import { TripLayoverLegControl } from './TripLayoverLegControl.tsx';
+import { useTripLayovers, type TripLayovers } from './useTripLayovers.ts';
 
 interface Props {
   tripId: string;
+  /** The page's read, shared with the running layover. Without it the card reads for itself. */
+  layovers?: TripLayovers;
+  /** Who is looking, and whether they are the trip's owner or a co-host: what they may change about a flight. */
+  currentUserId?: string | null;
+  isHost?: boolean;
   /** Test seams. */
   load?: typeof fetchLayoverConnections;
   start?: typeof startLayoverFromConnection;
@@ -44,8 +50,8 @@ interface Props {
 
 const EMPTY_ENTRY: FlightEntry = { flight: '', departureAirport: '', arrivalAirport: '', departureLocal: '', arrivalLocal: '' };
 
-export function TripLayoverConnectionsCard({ tripId, load = fetchLayoverConnections, start = startLayoverFromConnection, addFlight = addTripFlight, open, recordGate = recordTripFlightGate }: Props) {
-  const [read, setRead] = useState<ApiRead<ConnectionsBody> | undefined>(undefined);
+export function TripLayoverConnectionsCard({ tripId, layovers, currentUserId = null, isHost = false, load = fetchLayoverConnections, start = startLayoverFromConnection, addFlight = addTripFlight, open, recordGate = recordTripFlightGate }: Props) {
+  const own = useTripLayovers(layovers ? undefined : tripId, 0, load), { read, stale, refresh, retry } = layovers ?? own;
   const [starting, setStarting] = useState<string | null>(null);
   const [startResult, setStartResult] = useState<Record<string, ApiWrite<unknown>>>({});
   const [entryOpen, setEntryOpen] = useState(false);
@@ -54,15 +60,9 @@ export function TripLayoverConnectionsCard({ tripId, load = fetchLayoverConnecti
   const [adding, setAdding] = useState(false);
   const [addResult, setAddResult] = useState<ApiWrite<unknown> | null>(null);
   const addKey = useRef<string | null>(null);
+  const [added, setAdded] = useState(0); // an open list of flights reads again
 
   const openSession = useCallback((id: string) => (open ? open(id) : router.push(`/layover/${id}` as any)), [open]);
-
-  const run = useCallback(async () => {
-    setRead(undefined);
-    try { setRead(await load(tripId)); }
-    catch (e: any) { setRead({ state: 'unavailable', detail: String(e?.message ?? 'unexpected error') }); }
-  }, [tripId, load]);
-  useEffect(() => { void run(); }, [run]);
 
   async function onStart(c: LayoverConnection) {
     setStarting(c.key);
@@ -72,7 +72,7 @@ export function TripLayoverConnectionsCard({ tripId, load = fetchLayoverConnecti
     if (w.state === 'done') {
       const id = (w.data as any)?.session?.id;
       if (typeof id === 'string') openSession(id);
-      void run();
+      void refresh();
     }
   }
 
@@ -90,7 +90,7 @@ export function TripLayoverConnectionsCard({ tripId, load = fetchLayoverConnecti
       addKey.current = null; // the next flight is a new intent
       setEntry(EMPTY_ENTRY);
       setEntryOpen(false);
-      void run();
+      setAdded((n) => n + 1); void refresh();
     }
   }
 
@@ -106,7 +106,7 @@ export function TripLayoverConnectionsCard({ tripId, load = fetchLayoverConnecti
           <View style={{ flex: 1 }}>
             <Text style={s.title}>Layovers unavailable</Text>
             <Text style={s.detail}>We couldn&apos;t read this trip&apos;s flights. Nothing about your connections was decided.</Text>
-            <Pressable onPress={() => void run()} style={s.button} testID="trip-layovers-retry" accessibilityRole="button">
+            <Pressable onPress={() => void retry()} style={s.button} testID="trip-layovers-retry" accessibilityRole="button">
               <Text style={s.buttonText}>Try again</Text>
             </Pressable>
           </View>
@@ -115,7 +115,7 @@ export function TripLayoverConnectionsCard({ tripId, load = fetchLayoverConnecti
     );
   }
 
-  const { connections } = read.data;
+  const { connections, legs } = read.data;
   const field = (k: keyof FlightEntry, label: string, placeholder: string) => (
     <View style={s.field}>
       <Text style={s.label}>{label}</Text>
@@ -137,7 +137,7 @@ export function TripLayoverConnectionsCard({ tripId, load = fetchLayoverConnecti
         <Plane size={14} color={color.deep} />
         <View style={{ flex: 1 }}>
           <Text style={s.title}>Layovers on this trip</Text>
-          {read.data.degraded ? <Text style={s.detail} testID="trip-layovers-degraded">Some airport details could not be read; a risk may show as unknown.</Text> : null}
+          {airportsUnread(read.data) ? <Text style={s.detail} testID="trip-layovers-degraded">Some airport details could not be read; a risk may show as unknown.</Text> : null}{stale ? <NotFresh onRetry={() => void refresh()} /> : null}
           {connections.length === 0 ? (
             <Text style={s.detail} testID="trip-layovers-none">No connection between this trip&apos;s flights yet. Add your flights and a layover between them appears here.</Text>
           ) : connections.map((c) => {
@@ -148,7 +148,7 @@ export function TripLayoverConnectionsCard({ tripId, load = fetchLayoverConnecti
                 <Text style={s.connTitle}>{c.airport} · {c.status === 'detected' ? gapWords(c.gapMinutes) : 'gap unknown'}</Text>
                 <Text style={s.detail}>{c.arrivalSegment.designator ?? 'Flight'} → {c.departureSegment.designator ?? 'flight'} · {bookingWords(c.connectionType)}</Text>
                 {c.terminalChange ? <Text style={s.detail} testID={`trip-layover-terminal-${c.key}`}>Terminal change: {c.arrivalSegment.arrivalTerminal} → {c.departureSegment.departureTerminal}</Text> : null}
-                <TripFlightGateControl tripId={tripId} flight={c.departureSegment} record={recordGate} onRecorded={() => void run()} />{/* census-layover L153: the gate the traveller sees */}
+                <TripFlightGateControl tripId={tripId} flight={c.departureSegment} record={recordGate} onRecorded={() => void refresh()} />{/* census-layover L153: the gate the traveller sees */}
                 {c.status === 'undetermined' ? (
                   <Text style={s.detail} testID={`trip-layover-undetermined-${c.key}`}>Not enough to go on: {unknownWords(c.unknowns)}.</Text>
                 ) : (
@@ -157,6 +157,7 @@ export function TripLayoverConnectionsCard({ tripId, load = fetchLayoverConnecti
                     <Text style={[s.detail, risky && { color: color.ink, fontWeight: '600' }]} testID={`trip-layover-risk-${c.key}`}>{riskWords(c.missedConnection)}</Text>
                   </View>
                 )}
+                {legs !== undefined ? <TripLayoverLegControl tripId={tripId} connection={c} legs={legs} onSaved={() => void refresh()} /> : null}
                 {c.session ? (
                   <View style={s.inline}>
                     <Text style={s.status} testID={`trip-layover-state-${c.key}`}>Layover: {stateWords(c.session.state)}</Text>
@@ -176,6 +177,9 @@ export function TripLayoverConnectionsCard({ tripId, load = fetchLayoverConnecti
               </View>
             );
           })}
+          {legs?.length === 0 && connections.length > 0 ? <Text style={s.detail} testID="trip-layovers-no-legs">This trip has no legs yet. You can add one further up, under “Add a stage, leg, commitment or goal”.</Text> : null}
+          {legs === null ? <Text style={s.detail} testID="trip-layovers-legs-unread">We couldn&apos;t read this trip&apos;s legs just now.</Text> : null}
+          {legs !== undefined ? <TripFlightsList key={tripId} tripId={tripId} currentUserId={currentUserId} isHost={isHost} refreshKey={added} onChanged={() => void refresh()} /> : null}
           {entryOpen ? (
             <View style={s.entry} testID="trip-flight-entry">
               {field('flight', 'Flight', 'BA286')}
@@ -204,6 +208,18 @@ export function TripLayoverConnectionsCard({ tripId, load = fetchLayoverConnecti
   );
 }
 
+/** A newer read failed, so what is shown is from before it, the risk too. */
+function NotFresh({ onRetry }: { onRetry: () => void }) {
+  return (
+    <View testID="trip-layovers-stale">
+      <Text style={[s.detail, { color: color.ink }]}>We couldn&apos;t check your layovers again. This is what was read last.</Text>
+      <Pressable onPress={onRetry} style={[s.button, s.touch]} testID="trip-layovers-check-again" accessibilityRole="button" accessibilityLabel="Check your layovers again">
+        <Text style={s.buttonText}>Try again</Text>
+      </Pressable>
+    </View>
+  );
+}
+
 const s = StyleSheet.create({
   wrap: { marginHorizontal: space.lg, marginTop: space.md, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, ...shadow.card, overflow: 'hidden' },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md },
@@ -214,6 +230,7 @@ const s = StyleSheet.create({
   status: { ...t.small, color: color.deep, marginTop: space.xs },
   inline: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: 2 },
   button: { alignSelf: 'flex-start', paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, marginTop: space.xs },
+  touch: { minHeight: 44, justifyContent: 'center' },
   buttonText: { ...t.small, color: color.ink },
   primary: { backgroundColor: color.deep, borderColor: color.deep },
   primaryText: { color: '#fff' },

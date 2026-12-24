@@ -958,12 +958,12 @@ export async function recordProjectedSessionState(db: SupabaseClient, sessionId:
 export async function syncConnectionSessionTimes(
   db: SupabaseClient,
   sessionId: string,
-  patch: { arrivalTime?: string; departureTime?: string },
+  patch: { arrivalTime?: string; departureTime?: string; boardingTime?: string | null },
   metadata: Record<string, unknown>,
 ): Promise<SessionWrite> {
   const update: Record<string, unknown> = { updated_at: new Date().toISOString() };
   if (patch.arrivalTime !== undefined) update.arrival_time = patch.arrivalTime;
-  if (patch.departureTime !== undefined) update.departure_time = patch.departureTime;
+  if (patch.departureTime !== undefined) update.departure_time = patch.departureTime; if (patch.boardingTime !== undefined) update.boarding_time = patch.boardingTime; // null clears a boarding time the moved window no longer holds
   const { data, error } = await db
     .from("layover_sessions")
     .update(update)
@@ -1039,4 +1039,129 @@ async function attachConstraintContext(db: SupabaseClient, session: LayoverSessi
 }
 async function attachConstraintContexts(db: SupabaseClient, sessions: LayoverSession[]): Promise<LayoverSession[]> {
   return attachStoredConstraintContexts(db, await Promise.all(sessions.map(session => attachFlightTerminalContext(db, session))));
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A LAYOVER AND THE TRIP IT IS PART OF (census-trips TR425)
+// ─────────────────────────────────────────────────────────────────────────────
+// Appended at the tail: this file's lines are citation-anchored. The two reads
+// and the one write that services/airport/LayoverJourney.ts needs of a session's
+// row: its trip, its two flights and its times. The callers have checked
+// `layover_flight_connections_enabled` (the link columns exist only where 3827
+// is applied). Each is scoped to the traveller: a layover is one person's, and
+// somebody else's is never read, named or written here.
+
+/** A session and its connection facts from ONE read of its row, so the two cannot disagree. */
+export interface LinkedSession {
+  session: LayoverSession;
+  connection: SessionConnection;
+}
+
+export type LinkedSessionRead =
+  | { ok: true; found: LinkedSession | null }
+  | { ok: false; message: string };
+
+export type LinkedSessionListRead =
+  | { ok: true; sessions: LinkedSession[] }
+  | { ok: false; message: string };
+
+function rowToLinkedSession(row: Record<string, any>): LinkedSession {
+  return { session: rowToSession(row), connection: rowToSessionConnection(row) };
+}
+
+/** One of the traveller's own sessions, whatever its status, with what it is linked to. */
+export async function readLinkedSession(db: SupabaseClient, sessionId: string, userId: string): Promise<LinkedSessionRead> {
+  const { data, error } = await db
+    .from("layover_sessions")
+    .select("*")
+    .eq("id", sessionId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) {
+    logger.warn({ err: error, sessionId }, "linked layover session read failed: refusing rather than reporting 'not found'");
+    return { ok: false, message: String(error.message ?? "layover_sessions unreadable") };
+  }
+  if (data && sessionTimesUnreadable(data)) return { ok: false, message: "layover_sessions departure_time unreadable" };
+  return { ok: true, found: data ? rowToLinkedSession(data as Record<string, any>) : null };
+}
+
+/** The traveller's own live sessions in one trip, the hand-typed ones too, in the order they begin. */
+export async function readLiveSessionsInTrip(db: SupabaseClient, userId: string, tripId: string): Promise<LinkedSessionListRead> {
+  const { data, error } = await db
+    .from("layover_sessions")
+    .select("*")
+    .eq("user_id", userId)
+    .eq("trip_id", tripId)
+    .in("status", [...LAYOVER_LIVE_SESSION_STATUSES])
+    .order("arrival_time", { ascending: true })
+    .limit(200);
+  if (error) {
+    logger.warn({ err: error, userId, tripId }, "a trip's live layover sessions could not be read: refusing rather than reporting 'none'");
+    return { ok: false, message: String(error.message ?? "layover_sessions unreadable") };
+  }
+  const rows = (data ?? []) as Record<string, any>[];
+  if (rows.some(sessionTimesUnreadable)) return { ok: false, message: "layover_sessions departure_time unreadable" };
+  return { ok: true, sessions: rows.map(rowToLinkedSession) };
+}
+
+/** What linking a session to its trip's flights writes. `detected_source` is not in it: how the layover was started does not change. */
+export interface SessionFlightLink {
+  tripId: string;
+  arrivalSegmentId: string | null;
+  departureSegmentId: string | null;
+  /** What the two flights' booking references say. Null when one flight is linked, so a value here beside an empty side means that a flight was removed. */
+  connectionType: LayoverConnectionType | null;
+  arrivalTime: string;
+  departureTime: string;
+  boardingTime: string | null;
+  /** Written only when it is given: the stored state no longer describes the layover. */
+  state?: LayoverState;
+}
+
+export type SessionLinkWrite =
+  | { ok: true; linked: LinkedSession | null }
+  | { ok: false; refusal: "pair_in_use" | "flight_gone" | "unwritable"; message: string };
+
+/**
+ * Link one of the traveller's own ACTIVE sessions to flights of a trip, and move
+ * its times to them, in one statement. The checks (membership, the airport, the
+ * pair, the window) are the CALLER's and come first; what the database itself
+ * refuses is told apart, because each is another answer: another live session
+ * holds this pair (3827's unique index), a flight that was removed in the
+ * meantime (the foreign key), or a table that cannot be written.
+ */
+export async function linkSessionToFlights(
+  db: SupabaseClient,
+  sessionId: string,
+  userId: string,
+  link: SessionFlightLink,
+  metadata: Record<string, unknown>,
+): Promise<SessionLinkWrite> {
+  const { data, error } = await db
+    .from("layover_sessions")
+    .update({
+      trip_id: link.tripId,
+      arrival_segment_id: link.arrivalSegmentId,
+      departure_segment_id: link.departureSegmentId,
+      connection_type: link.connectionType,
+      arrival_time: link.arrivalTime,
+      departure_time: link.departureTime,
+      boarding_time: link.boardingTime,
+      ...(link.state === undefined ? {} : { state: link.state }),
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", sessionId)
+    .eq("user_id", userId)
+    .eq("status", "active")
+    .select("*")
+    .maybeSingle();
+  if (error) {
+    const refusal = error.code === "23505" ? "pair_in_use" as const : error.code === "23503" ? "flight_gone" as const : "unwritable" as const;
+    logger.warn({ err: error, sessionId, refusal }, "layover session could not be linked to its flights");
+    return { ok: false, refusal, message: String(error.message ?? "layover_sessions unwritable") };
+  }
+  if (!data) return { ok: true, linked: null };
+  const linked = rowToLinkedSession(data as Record<string, any>);
+  await emitEvent(db, sessionId, userId, "session_updated", metadata);
+  return { ok: true, linked };
 }

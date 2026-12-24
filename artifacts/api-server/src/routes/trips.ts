@@ -30,7 +30,7 @@ import {
 import { isMissingColumnError } from "../lib/capability/schemaCapability.js";
 import { isIanaTimeZoneName } from "../domain/trips/services/tripStageAnchors.js";
 import { sendTripRefusal } from "../domain/trips/contracts/tripReasonCodes.js";
-import { toCamel, readPlanItemsInOrder } from "./plan.js"; import { planTimesById, planTimesForChange, planTimesForCreate, readTripZones, withPlanTime, withPlanTimes } from "../server/trips/planItemTimes.js"; import { comparable, comparesAsStored } from "../domain/trips/services/PlanItemTime.js"; import { possibleDays } from "../lib/dailyBriefEngine.js"; import { withholdDecidedPlanItems, unreadPlanSources, redactWithheldPlanItem, planScopeAdmitsCrew } from "../domain/trips/policies/privateAnchorAccess.js"; import { asGemPlanItem, closedGemPlanItems, mayCopyGem, sentCopyId } from "../services/hiddenGems/gemPlanItems.js"; import { planItemAccessFor, readAcceptedTripMembers, privateItemEditRefusal, clearAnchorGrantsForItem, clearAnchorGrantsForMember, findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; import { PLAN_ITEM_AUDIENCE_MAX, selectedScopeGate, writeCreatedAudience, decidePlanPatchScope, finishAudienceWrite, audienceOnlyPatch, planPatchAnswer, leaveOutWithheldValues, GEMS_OF_PLAN_UNREAD } from "../server/trips/planItemAudience.js"; import { readTripVersion } from "../domain/trips/contracts/TripProjectionEnvelope.js"; import { refuseTripActionIfRestricted, readTripAcceptanceHost } from "../lib/tripTrustGate.js"; import { tripRetainedRecordWriteGuard } from "../lib/tripRetainedRecordGuard.js";
+import { toCamel, readPlanItemsInOrder } from "./plan.js"; import { planTimesById, planTimesForChange, planTimesForCreate, readTripZones, withPlanTime, withPlanTimes } from "../server/trips/planItemTimes.js"; import { comparable, comparesAsStored } from "../domain/trips/services/PlanItemTime.js"; import { layoversAmong, overlapCounts } from "../domain/trips/policies/layoverInPlan.js"; import { possibleDays } from "../lib/dailyBriefEngine.js"; import { withholdDecidedPlanItems, unreadPlanSources, redactWithheldPlanItem, planScopeAdmitsCrew } from "../domain/trips/policies/privateAnchorAccess.js"; import { asGemPlanItem, closedGemPlanItems, mayCopyGem, sentCopyId } from "../services/hiddenGems/gemPlanItems.js"; import { planItemAccessFor, readAcceptedTripMembers, privateItemEditRefusal, clearAnchorGrantsForItem, clearAnchorGrantsForMember, findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; import { PLAN_ITEM_AUDIENCE_MAX, selectedScopeGate, writeCreatedAudience, decidePlanPatchScope, finishAudienceWrite, audienceOnlyPatch, planPatchAnswer, leaveOutWithheldValues, GEMS_OF_PLAN_UNREAD } from "../server/trips/planItemAudience.js"; import { readTripVersion } from "../domain/trips/contracts/TripProjectionEnvelope.js"; import { refuseTripActionIfRestricted, readTripAcceptanceHost } from "../lib/tripTrustGate.js"; import { tripRetainedRecordWriteGuard } from "../lib/tripRetainedRecordGuard.js";
 import { logTripActivity, findTripActivityByKey } from "../domain/trips/events/tripActivityLog.js";
 import { syncTripChatMembers } from "../lib/chatSync.js";
 import { refuseIfTrustRestricted } from "../lib/discoveryTrustGate.js";
@@ -1650,7 +1650,7 @@ export function computeWarnings(
   items: any[],
   tripStartDate: string | null | undefined,
   tripEndDate: string | null | undefined,
-  cancelledMeetupIds: Set<string> = new Set(),
+  cancelledMeetupIds: Set<string> = new Set(), layovers: ReadonlyMap<string, boolean> = new Map(), // of layoversAmong, asked of the rows as stored
 ): Map<string, string[]> {
   const warnMap = new Map<string, string[]>();
   for (const item of items) warnMap.set(item.id, []);
@@ -1683,7 +1683,7 @@ export function computeWarnings(
         // Default 1-hour duration when ends_at is absent, or only a date
         const aEnd = spans[0].end ?? aStart + 3_600_000;
         const bEnd = spans[1].end ?? bStart + 3_600_000;
-        if (aStart < bEnd && bStart < aEnd) {
+        if (aStart < bEnd && bStart < aEnd && overlapCounts(layovers, { id: a.id, ...spans[0] }, { id: b.id, ...spans[1] })) {
           if (!warnMap.get(a.id)!.includes("time_overlap")) warnMap.get(a.id)!.push("time_overlap");
           if (!warnMap.get(b.id)!.includes("time_overlap")) warnMap.get(b.id)!.push("time_overlap");
         }
@@ -1807,7 +1807,7 @@ router.get("/trips/:tripId/plan", async (req, res) => {
     }
   }
 
-  const warnMap = computeWarnings(rows, tripStartDate, tripEndDate, cancelledMeetupIds);
+  const warnMap = computeWarnings(rows, tripStartDate, tripEndDate, cancelledMeetupIds, layoversAmong((data as any[]) ?? [], user.id));
 
   res.json({
     items: rows.map((row) => toCamel(row, { warnings: warnMap.get(row.id) ?? [] })),

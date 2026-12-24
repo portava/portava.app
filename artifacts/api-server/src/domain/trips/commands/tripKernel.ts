@@ -83,7 +83,7 @@ import { randomUUID } from "node:crypto";
 import type { Request, Response } from "express";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isFlagEnabled } from "../../../lib/featureFlags.js";
-import { getServiceClient } from "../../../lib/supabase.js";
+import { getServiceClient } from "../../../lib/supabase.js"; import { resolveLayoverOverlap } from "./layoverOverlap.js";
 
 export const TRIP_KERNEL_FLAG = "trip_kernel_enabled";
 
@@ -779,7 +779,7 @@ export async function executeTripCommand(sc: any, cmd: TripCommand, evidence?: {
   } catch (e) {
     error = e;
   }
-  if (evidence && error?.code==='42501') return {ok:false,reason:'TRIP_EVENT_LIST_STALE',detail:'Event list is unavailable',contractVersion:null}; if (isTripFull(error)) { countRejection('TRIP_PARTICIPANT_CAPACITY_REACHED'); return {ok:false,reason:'TRIP_PARTICIPANT_CAPACITY_REACHED',contractVersion:null}; }
+  ({ data, error } = await resolveLayoverOverlap(sc, p_command, { data, error }, (again) => evidence ? sc.rpc('event_menu_kernel_add',{p_command:again,b:evidence.response,d:evidence.device,action_at:evidence.actionAt}) : sc.rpc("trip_kernel_execute", { p_command: again }))); if (evidence && error?.code==='42501') return {ok:false,reason:'TRIP_EVENT_LIST_STALE',detail:'Event list is unavailable',contractVersion:null}; if (isTripFull(error)) { countRejection('TRIP_PARTICIPANT_CAPACITY_REACHED'); return {ok:false,reason:'TRIP_PARTICIPANT_CAPACITY_REACHED',contractVersion:null}; }
   if (error || !data || typeof data !== "object") {
     countRejection("TRIP_KERNEL_UNAVAILABLE");
     return {

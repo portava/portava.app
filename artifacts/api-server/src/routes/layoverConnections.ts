@@ -5,16 +5,21 @@
  * step 1). Layover 165 program, lane B1-F.
  *
  *   GET  /trips/:tripId/layover-connections            the trip's connections, each with its
- *                                                       missed-connection risk and the caller's
- *                                                       session for it (status + §4.1 state)
+ *                                                       missed-connection risk, the caller's
+ *                                                       session for it (status + §4.1 state) and
+ *                                                       the part of the trip it lies in; the
+ *                                                       trip's legs; and the caller's OWN live
+ *                                                       layovers in this trip, typed ones too
  *   POST /trips/:tripId/layover-connections            start the DETECTED session for one
- *                                                       connection, linked to both flights
+ *                                                       connection, linked to both flights, and
+ *                                                       put it in the trip's plan
  *   POST /trips/:tripId/flight-segments/:segmentId/status
  *                                                       the traveller's own flight update (gate,
  *                                                       terminal, delay, cancellation), through
  *                                                       the flight-status adapter: recorded on
- *                                                       the Trips segment and their linked
- *                                                       sessions recalculated
+ *                                                       the Trips segment, their linked
+ *                                                       sessions recalculated and the trip's
+ *                                                       plan brought after them
  *
  * A separate router rather than routes/airport.ts: that file is line-anchored
  * by census citations (routes/layoverConstraints.ts gives the same reason).
@@ -37,9 +42,11 @@ import { refuseIfRetainedRecordOnly } from "../lib/tripTrustGate.js";
 import { readFlightSegmentsByIds, type FlightObservation, FLIGHT_STATUSES } from "../domain/trips/services/TripFlightSegments.js";
 import { flightSegmentView } from "../server/trips/flightSegmentRoute.js";
 import { detectFromTrip, startConnectionSession, type TripConnectionView } from "../services/airport/LayoverConnectionDetection.js";
+import { readTripNesting, type Placement } from "../services/airport/LayoverJourney.js";
 import { applyFlightStatusUpdate } from "../services/airport/LayoverFlightStatus.js";
 import { lookupByIata } from "../services/airport/AirportProfileService.js";
 import { wallTimeToUtc } from "../services/airport/AirportTime.js";
+import { mirrorSessionToTrip, remirrorSyncedSessions } from "./airport.js";
 
 const router = Router();
 const log = logger.child({ mod: "layoverConnections" });
@@ -50,15 +57,15 @@ async function connectionsOpen(sc: any): Promise<boolean> {
   return (await isFlagEnabled(sc, "airport_mode_enabled")) && (await isFlagEnabled(sc, "layover_flight_connections_enabled"));
 }
 
-/** A connection as the Trips card reads it. */
-export function connectionView(c: TripConnectionView) {
+/** A connection as the Trips card of `viewerId` reads it. The flights are the trip's; a booking reference goes only to the person who entered it. */
+export function connectionView(c: TripConnectionView, viewerId: string, placement: Placement) {
   return {
     key: c.key,
     status: c.status,
     unknowns: c.unknowns,
     airport: c.airport,
-    arrivalSegment: flightSegmentView(c.arrivalSegment),
-    departureSegment: flightSegmentView(c.departureSegment),
+    arrivalSegment: flightSegmentView(c.arrivalSegment, viewerId),
+    departureSegment: flightSegmentView(c.departureSegment, viewerId),
     scheduledGapMinutes: c.scheduledGapMinutes,
     arrival: c.arrival,
     departure: c.departure,
@@ -68,6 +75,7 @@ export function connectionView(c: TripConnectionView) {
     missedConnection: c.missedConnection,
     facts: c.facts,
     session: c.session,
+    placement,
   };
 }
 
@@ -87,11 +95,21 @@ router.get("/trips/:tripId/layover-connections", asyncHandler(async (req, res) =
     sendError(res, "degraded_unavailable", "This trip's connections could not be read. Please try again.");
     return;
   }
+  const nested = await readTripNesting(sc, { userId: auth.user.id, tripId, flights: detected.segments, nowMs: Date.now() });
+  if (!nested.ok) {
+    log.warn({ tripId, reason: nested.reason }, "the caller's layovers in this trip are unreadable");
+    sendError(res, "degraded_unavailable", "Your layovers in this trip could not be read. Please try again.");
+    return;
+  }
+  const { legs, running, placementOfPair } = nested.nesting;
+  const degradedReasons = [...new Set([...detected.degradedReasons, ...nested.nesting.degradedReasons])];
   res.json({
     ok: true,
-    connections: detected.connections.map(connectionView),
-    degraded: detected.degradedReasons.length > 0,
-    degradedReasons: detected.degradedReasons,
+    connections: detected.connections.map((c) => connectionView(c, auth.user.id, placementOfPair(c.arrivalSegment, c.departureSegment))),
+    legs,
+    running,
+    degraded: degradedReasons.length > 0,
+    degradedReasons,
   });
 }));
 
@@ -125,6 +143,9 @@ router.post("/trips/:tripId/layover-connections", asyncHandler(async (req, res) 
     res.status(status).json({ ok: false, error: status === 503 ? "degraded_unavailable" : "invalid_payload", reason: started.reason, message: started.message, ...(started.unknowns ? { unknowns: started.unknowns } : {}) });
     return;
   }
+  // The layover belongs in the trip's plan, as one typed into the sheet does (POST /airport/sessions). On a second tap
+  // too: the first answer may have been lost before the plan was written, and a layover has one row in a plan (trip_plan_items_source_uniq).
+  await mirrorSessionToTrip(sc, sc, started.session, started.airport, user.id);
   res.status(started.existed ? 200 : 201).json({
     ok: true,
     existed: started.existed,
@@ -201,6 +222,8 @@ router.post("/trips/:tripId/flight-segments/:segmentId/status", asyncHandler(asy
     res.status(status).json({ ok: false, error: status === 403 ? "forbidden" : status === 409 ? "conflict" : status === 503 ? "degraded_unavailable" : "invalid_payload", reason: refusal });
     return;
   }
+  // The caller's own layover followed the flight; its line in the trip's plan follows the layover.
+  await remirrorSyncedSessions(sc, outcome);
   res.json({ ok: true, outcome });
 }));
 

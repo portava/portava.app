@@ -924,7 +924,7 @@ export default function LayoverDashboardScreen() {
 
         {/* §15.1 "every active landside plan must expose RETURN TO AIRPORT" —
             directly above the plan it cancels. */}
-        {!returnCardFirst && returnCard}
+        {!returnCardFirst && returnCard}<LayoverJourneyCard sessionId={session.id} status={session.status} tripId={session.tripId} timezone={airport.timezone} place={city ?? airport.iataCode} refreshKey={dataEpoch} onChanged={() => { void load(true); }} />{/* the trip around this layover and the way back to it: its own read, below the return card in both postures */}
 
         <LayoverPlanSection
           sessionId={session.id}
@@ -1244,7 +1244,7 @@ import { LayoverObjectiveIntentCard } from '../../src/components/layover/Layover
 import { LayoverTimingEvidenceCard } from '../../src/components/layover/LayoverTimingEvidenceCard.tsx';
 import { LayoverCurrentPositionCard } from '../../src/components/layover/LayoverCurrentPositionCard.tsx';
 import { LayoverAnswerChangesCard } from '../../src/components/layover/LayoverAnswerChangesCard.tsx';
-import { LayoverReentryCard } from '../../src/components/layover/LayoverReentryCard.tsx';
+import { LayoverReentryCard } from '../../src/components/layover/LayoverReentryCard.tsx'; import { LayoverJourneyCard } from '../../src/components/layover/LayoverJourneyCard.tsx';
 import { candidateFeasibilityByRecId } from '../../src/components/layover/layoverServedContract.ts';
 
 import { clearLayoverOfflineStorage, layoverAccountRevision } from '../../src/lib/layoverOfflineStorage.ts';

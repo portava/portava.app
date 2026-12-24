@@ -1,0 +1,64 @@
+/**
+ * A layover in a trip's plan leads into the layover, for the person whose it is and for nobody else.
+ */
+import React from 'react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { TimelineView } from '../TimelineView.tsx';
+import { PlanItemSheet } from '../PlanItemSheet.tsx';
+
+const mockPush = jest.fn();
+jest.mock('expo-router', () => ({ ...jest.requireActual('expo-router'), router: { push: (...a: unknown[]) => mockPush(...a) } }));
+// NOTE: stubs: native date and place pickers belong to the edit form only.
+jest.mock('../../DateTimePickerField', () => ({ DatePickerField: () => null }));
+// NOTE: stub: see above.
+jest.mock('../../selectors/GlobalPlacePicker.tsx', () => ({ GlobalPlacePicker: () => null }));
+
+const DAY = '2097-03-06';
+const row = (over: Record<string, unknown> = {}) => ({
+  id: 'row', tripId: 'trip', creatorId: 'me', title: 'Layover in London (LHR)', category: 'layover', status: 'confirmed', sourceType: 'layover_session', sourceId: 'sess-1',
+  dayDate: DAY, startsAt: null, endsAt: null, locationName: 'Heathrow', notes: null, sortOrder: 0, visibility: 'members', lat: null, lng: null, locationIsPrivate: true,
+  warnings: [], createdAt: DAY, updatedAt: DAY, ...over,
+}) as any;
+const details = jest.fn();
+const list = (item: unknown) => (
+  <TimelineView buckets={[{ key: DAY, items: [item as any] }]} tripId="trip" currentUserId="me" isOwner canEdit onItemPress={details} onEditPress={jest.fn()} onItemsChanged={jest.fn()} />
+);
+beforeEach(() => { mockPush.mockClear(); details.mockClear(); });
+
+it('one\'s own layover opens from its row, and its details are still under Options', async () => {
+  await render(list(row()));
+  expect(screen.getByText('Layover')).toBeTruthy();
+  await fireEvent.press(screen.getByText('Layover in London (LHR)'));
+  expect(mockPush.mock.calls).toEqual([['/layover/sess-1']]);
+  expect(details).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Options for Layover in London (LHR)' }));
+  await fireEvent.press(screen.getByText('View details'));
+  expect(details).toHaveBeenCalledTimes(1);
+  expect(mockPush).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  ['somebody else\'s, sent without its source', row({ title: 'Private plan', creatorId: 'other', sourceType: 'manual', sourceId: null })],
+  ['somebody else\'s, shared with its source', row({ creatorId: 'other' })],
+  ['one without its source', row({ sourceId: null })],
+  ['another kind of plan', row({ sourceType: 'place', sourceId: 'p-1' })],
+])('%s shows its details as before', async (_, item) => {
+  await render(list(item));
+  await fireEvent.press(screen.getByText(item.title));
+  expect(details).toHaveBeenCalledWith(item);
+  expect(mockPush).not.toHaveBeenCalled();
+});
+
+it('the details of one\'s own layover lead into it once the sheet is gone, and those of somebody else\'s do not', async () => {
+  const onClose = jest.fn();
+  const sheet = (item: unknown) => <PlanItemSheet item={item as any} tripId="trip" currentUserId="me" isOwner onClose={onClose} onUpdated={jest.fn()} onRemoved={jest.fn()} />;
+  const view = await render(sheet(row()));
+  expect(screen.getByText('From Layover')).toBeTruthy();
+  expect(screen.queryByText(/Source ID/)).toBeNull();
+  await fireEvent.press(screen.getByText('Open this layover'));
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(mockPush).not.toHaveBeenCalled();
+  await waitFor(() => expect(mockPush.mock.calls).toEqual([['/layover/sess-1']]));
+  await view.rerender(sheet(row({ creatorId: 'other' })));
+  expect(screen.queryByText('Open this layover')).toBeNull();
+});

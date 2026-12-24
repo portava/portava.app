@@ -65,7 +65,7 @@ import { noSource, ok as okLayer, unread, type Layer } from "./TripMapProjection
 import type { FreedomWindow } from "../invariants/TripFreedomEngine.js";
 import { nextRoutineOccurrence } from "../services/TripRoutineContext.js";
 import type { RoutineSummary } from "../invariants/TripRecurrence.js";
-import type { PhaseDecision } from "../services/TripOperationalPhase.js";
+import { currentLayover, type PhaseDecision } from "../services/TripOperationalPhase.js"; import { isOwnLayover, isSomebodyElsesLayover } from "../policies/layoverInPlan.js";
 import type { HealthReason, TripHealthLevel } from "../services/TripHealth.js";
 import { recordTripDecision, persistTripDecision, TRIP_ENGINE_VERSIONS } from "../services/TripDecisionLedger.js";
 import { withholdDecidedPlanItems, unreadPlanSources, PLAN_ITEM_PRIVACY_COLUMNS } from "../policies/privateAnchorAccess.js";
@@ -86,7 +86,7 @@ const ATTENDING_STATES = new Set(["going", "maybe", "interested"]);
 
 export interface TodayCurrentPlan {
   id: string; title: string | null; category: string | null; status: string | null;
-  startsAt: string | null; endsAt: string | null; locationName: string | null;
+  startsAt: string | null; endsAt: string | null; locationName: string | null; /** The session of the viewer's own layover when that is what runs now (census-trips TR425); null for every other plan. */ layoverSessionId: string | null;
 }
 export interface TodayNextCommitment {
   id: string; type: string; arriveBy: string; startsAt: string | null; placeId: string | null;
@@ -313,11 +313,11 @@ export async function buildTripTodayProjection(
     log.warn({ err: iErr.message, tripId }, "today: trip_plan_items unreadable — refusing");
     return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The plan could not be read" };
   }
-  const planAccess = await planItemAccessFor(sc, tripId, viewerId); const visibleItems = withholdDecidedPlanItems(await withPlanTimes(sc, tripId, (items ?? []) as any[]), planAccess); if (!visibleItems) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The plan could not be read" }; // census-trips §81: a slot, not a place
-  const active = visibleItems.find((p) => p.id === health.phase.evidence.activePlanId) ?? null;
+  const planAccess = await planItemAccessFor(sc, tripId, viewerId); const ofViewer = ((items ?? []) as any[]).filter((p) => !isSomebodyElsesLayover(p, viewerId)); const visibleItems = withholdDecidedPlanItems(await withPlanTimes(sc, tripId, ofViewer), planAccess); if (!visibleItems) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The plan could not be read" }; // census-trips §81: a slot, not a place. TR425: a layover is one person's day, so somebody else's is not in this one; asked of the rows as stored
+  const activeId = currentLayover(ofViewer, viewerId, nowMs)?.id ?? health.phase.evidence.activePlanId; const active = visibleItems.find((p) => p.id === activeId) ?? null; // while their own runs, the trip hands over to it, whatever the phase clause says
   const currentPlan: TodayCurrentPlan | null = active ? {
     id: String(active.id), title: active.title ?? null, category: active.category ?? null, status: active.status ?? null,
-    ...momentsTold(active), locationName: active.location_name ?? null,
+    ...momentsTold(active), locationName: active.location_name ?? null, layoverSessionId: isOwnLayover(active, viewerId) && typeof active.source_id === "string" ? active.source_id : null, // of a row withheld from the viewer neither is left
   } : null;
 
   const { data: commitments, error: cErr } = await sc

@@ -5,11 +5,12 @@ import {
 import {
   MapPin, Clock, MoreHorizontal, CheckCircle2, Pencil, Trash2, AlertTriangle, Tag, GripVertical,
 } from 'lucide-react-native';
+import { router } from 'expo-router';
 import type { TripPlanItem, TripPlanCategory, TripPlanItemStatus } from '../../types/models.ts';
 import { removePlanItem, updatePlanItem, reorderTimelineStops } from '../../features/trips/planning/tripPlan.ts';
 import { LOCK_LABEL, LOCK_STYLE } from './LockTypeSelector.tsx';
 import { color, space, radius, type as t, dot } from '../../theme/tokens.ts';
-import { planDay, planTimeText, samePlanSlot } from '../../lib/planTime.ts'; import { isGemPlanSource } from '../../lib/gemPlanSource.ts';
+import { planDay, planTimeText, samePlanSlot } from '../../lib/planTime.ts'; import { isGemPlanSource } from '../../lib/gemPlanSource.ts'; import { isLayoverPlanSource, ownLayoverOf } from '../../lib/layoverPlanSource.ts';
 
 // ── Category / status maps ─────────────────────────────────────────────────────
 
@@ -115,6 +116,8 @@ function PlanItemCard({
   const canAct = canEdit && (isOwner || item.creatorId === currentUserId);
   const timeStr = planTimeText(item);
   const hasWarnings = item.warnings && item.warnings.length > 0;
+  // A row of the viewer's own layover leads into the layover. Its details stay under Options.
+  const layover = ownLayoverOf(item, currentUserId);
 
   return (
     <>
@@ -127,7 +130,8 @@ function PlanItemCard({
 
         <Pressable
           style={[ic.card, hasWarnings && ic.cardWarn, { flex: 1 }]}
-          accessibilityRole="button" onPress={() => onPress(item)}
+          accessibilityRole="button" accessibilityHint={layover ? 'Opens this layover' : undefined}
+          onPress={() => { if (layover) router.push(`/layover/${encodeURIComponent(layover)}` as any); else onPress(item); }}
         >
           <View style={ic.top}>
             <View style={[ic.catBadge, { backgroundColor: cat.bg }]}>
@@ -143,7 +147,7 @@ function PlanItemCard({
             {item.sourceType !== 'manual' && (
               <View style={ic.sourceBadge}>
                 <Tag size={9} color={color.mute} />
-                <Text style={ic.sourceText}>{item.sourceType === 'meetup' ? 'Meetup' : isGemPlanSource(item.sourceType) ? 'Hidden Gem' : 'Place'}</Text>
+                <Text style={ic.sourceText}>{item.sourceType === 'meetup' ? 'Meetup' : isGemPlanSource(item.sourceType) ? 'Hidden Gem' : isLayoverPlanSource(item.sourceType) ? 'Layover' : 'Place'}</Text>
               </View>
             )}
             <View style={{ flex: 1 }} />
