@@ -45,7 +45,7 @@ import { ShareSheet } from '../../../../components/ShareSheet.tsx';
 import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../../../../services/discoveryViewerScope.ts';
 import { useInputAccountEpoch } from '../../../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import { useWallActionOptions, type WallActionOptions } from '../WallActionContext.tsx';
-import { followUser } from '../../../../services/follows.ts';
+import { CONNECTED_INSTEAD, followUser } from '../../../../services/follows.ts';
 import { bumpSocialVersion } from '../../../../hooks/useSocialVersion.ts';
 import { openDirectThread } from '../../../../services/messaging.ts'; import { chatNotOpened } from '../../../../features/telegraph/sharing/chatNotOpened.ts'; import { errorCopy } from '../../../../lib/errorCopy.ts';
 import type {
@@ -256,6 +256,7 @@ export async function runWallAction(action: WallAction, projection: WallProjecti
         if (!current()) return false;
         const res = await followUser(target);
         if (!current()) return false;
+        if (res.ok && res.data?.friendRequest) { bumpSocialVersion(); Alert.alert(...CONNECTED_INSTEAD[res.data.status ?? 'outgoing_pending']); return false; }
         if (!res.ok || res.data?.following !== true) throw new Error(res.message ?? 'Please try again.');
         bumpSocialVersion();
         trackFollowFromFeed(projection, projection.objectType === 'discovery');

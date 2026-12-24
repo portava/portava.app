@@ -37,8 +37,9 @@ export interface FollowStatus {
   userId: string;
   isFollowing: boolean;
   followsYou: boolean;
-  followersCount: number;
-  followingCount: number;
+  /** null: a private account shows its numbers only to its followers. */
+  followersCount: number | null;
+  followingCount: number | null;
 }
 
 export interface FollowUser {
@@ -100,6 +101,12 @@ export async function followUser(userId: string, context?: OwnedApiContext): Pro
     return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
   }
 }
+
+/** What to say when following a private account became a connection instead of a follow. */
+export const CONNECTED_INSTEAD: Record<'outgoing_pending' | 'friends', [title: string, message: string]> = {
+  outgoing_pending: ['Friend request sent', 'This account is private, so they have to accept you first.'],
+  friends: ['You are friends now', 'They had already sent you a friend request.'],
+};
 
 /* ---------- Unfollow ---------- */
 

@@ -411,7 +411,7 @@ function PassportDocumentScreenInner() {
     { n: postcards.length, label: 'Postcards' },
     { n: countries,        label: 'Countries' },
     { n: cities,           label: 'Cities' },
-    { n: follow.followersCount, label: 'Followers' },
+    { n: follow.followersCount ?? '—', label: 'Followers' },
   ];
 
   return (
