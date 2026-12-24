@@ -169,8 +169,8 @@
         "travel-buddy-standalone/app/passport/journeys.tsx": "6984480312166aea7d2707222e85df0a2e6d8072",
         "travel-buddy-standalone/src/features/passport/JourneysScreen.tsx": "bf16ab4425ddd6bf79642d2e0e4d891994c02275",
         "travel-buddy-standalone/src/features/passport/__tests__/JourneysScreen.component.test.tsx": "0c66bef750446fda4ef9b4a4be88797fda0f8baf",
-        "artifacts/api-server/src/routes/compass.ts": "e74cf66accfdcbcd977ae7245c56b43233ab889d",
-        "artifacts/api-server/src/routes/discovery.ts": "bdaa4ca50ab769328af60a993378f99f7e38d3c3",
+        "artifacts/api-server/src/routes/compass.ts": "71370ea93dda76424b973b97b959a9709cee8ad3",
+        "artifacts/api-server/src/routes/discovery.ts": "302c29def371ccfdb74109e14f916812c664c09e",
         "travel-buddy-standalone/app/passport/country/[country].tsx": "79e77e28d97db4c18acca5df303264f1810cb45e",
         "artifacts/api-server/src/migrations/4076_place_contributor_stamp_tiers.sql": "d47809bc8486186b4e3b10718995faaac436e09e",
         "artifacts/api-server/src/test/passportStampTypeVocabulary.test.ts": "f6b97dbdbe6f12fd067c9c33fd488e45ed352162",
@@ -211,7 +211,8 @@
       "review20261223Chat15Gems": "Gem fixtures declare visibility while retaining pending, merged and protected cases.",
       "review20261223ReleaseRepairs": "Safe Return answers and the reset of the Compass personalisation changed. Neither reads or writes stamps, visits, the public passport or its visibility. The shared picture leaves the number of stamps out while it is not known. Log out asks about a running location share with a trip's crew first. The previews on a profile are left out of React Compiler, so that the offer to make a plan is for whoever is signed in now, in the finished app too. A trip that is over by its dates gives the stamps of a completed trip, which need a check-in as before, and the Passport no longer says that somebody is travelling on it. The events on a profile are those whose page opens to the reader. Which stamps, visits and sections a public passport shows is unchanged.",
       "review20261223EmergencyAndVoice": "A Passport names nobody to somebody whom its owner blocked; one that is not available names nobody across a block either, nor while blocks cannot be read. In the file of the Compass routes only two things changed: the visibility switch is told and set where the ranking reads it, and the settings say when the city could not be read. The people that Discovery and Compass show from the Passport, and the fields that they show, are the same. Safe Return says so when a plan, or the gem behind its place, could not be read; before, that looked like a plan without a place. The Passport is unchanged by that.",
-      "review20261224PlanTimes": "Whether a Safe Return timer is suggested for a plan goes by the hour on the plan's own clock. When that hour cannot be read the answer is 503, and not that there is nothing to suggest. Who may see a plan, who hears about a timer and what is stored are unchanged."
+      "review20261224PlanTimes": "Whether a Safe Return timer is suggested for a plan goes by the hour on the plan's own clock. When that hour cannot be read the answer is 503, and not that there is nothing to suggest. Who may see a plan, who hears about a timer and what is stored are unchanged.",
+      "review20261224CompassChoices": "routes/compass.ts reads and saves the Compass preferences through one store, puts the choices into the cache key and leaves out refused candidates before ranking; what the routes return is otherwise unchanged apart from an added `feedback` field. routes/discovery.ts asks the viewer's choices after its caches, for suggestions only; typed searches, sources and ranking formulas are unchanged. No grade moves."
     },
     {
       "review20261222BookingFinance": "Registers accounting, refund and administrator decision tests. Discovery behavior is unchanged.",
@@ -992,13 +993,13 @@
       "review20261216": "Candidate 6fe9fddd2, docs/qualification/census-review-20261216.md. DV-40 and section 21.2. The signed recommendation remains the source of the item ID. Rejecting the wrong viewer or kind changes feedback acceptance, leaving issuance and exposure counting untouched. The Search test still asserts partial and empty responses separately and now exercises retirement of stale suggestions.",
       "reviewedBlobs": {
         "artifacts/api-server/src/test/discoveryLiveRankRoute.test.ts": "62eb0b0c7775e05fc2dd09fe29d769eb8112fb8e",
-        "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "f43b15bfd37e8e627875d8af4fbbe87955e5ada4",
+        "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "a9c4e31dfa00139e828c8912c6d867afbc0ef48a",
         "travel-buddy-standalone/app/__tests__/search.refusal.component.test.tsx": "97e7c7fa8d7acce2f1eb06be57090de2162417b6",
         "travel-buddy-standalone/app/profile/edit/connected.tsx": "f6db12e426047763cc929b898595759ce6702526",
-        "artifacts/api-server/package.json": "600563b10c8f2db080b247b699c9d57a9d6b67c7",
+        "artifacts/api-server/package.json": "7e68867813143885ff5b29bc6ebf4e54574a8b3b",
         "travel-buddy-standalone/app/search.tsx": "bc889d777dd7c8fc75821cc8dde96b676d77c7e8",
-        "artifacts/api-server/src/routes/compass.ts": "e74cf66accfdcbcd977ae7245c56b43233ab889d",
-        "artifacts/api-server/src/routes/discovery.ts": "bdaa4ca50ab769328af60a993378f99f7e38d3c3",
+        "artifacts/api-server/src/routes/compass.ts": "71370ea93dda76424b973b97b959a9709cee8ad3",
+        "artifacts/api-server/src/routes/discovery.ts": "302c29def371ccfdb74109e14f916812c664c09e",
         "travel-buddy-standalone/app/(tabs)/discovery.tsx": "4472a6a116c6bf2af224b516c2e7bd5aa938600a",
         "travel-buddy-standalone/src/components/DiscoveryCardMessage.tsx": "b299406a09d5c9cfd4b22de19cd5cbcfc7f035e7",
         "artifacts/api-server/src/routes/postcardMediaTransport.ts": "093394be89aa3bf3129225bf0e42804a0563f975",
@@ -1033,7 +1034,7 @@
         "artifacts/api-server/src/test/discoveryTrailProvenance.test.ts": "c0770e39a0926a820b88457e914d79e906fae8ad",
         "artifacts/api-server/src/test/discoveryPlaceWriteBoundary.test.ts": "16d62760230f906c459fea9a79ef26a6c9e1214f",
         "artifacts/api-server/src/services/tagging/TaggingService.ts": "395ad96b0a1ec527ab1d52b137e73b44f703d6cb",
-        "artifacts/api-server/src/test/fixtures/searchPlatformGolden.json": "d576e754e17ef46c7a735d28b2379e64de67ac68",
+        "artifacts/api-server/src/test/fixtures/searchPlatformGolden.json": "1654c81bc8b6ec654fb41f76559816ff12785e84",
         "artifacts/api-server/src/services/hiddenGems/HiddenGemContributionService.ts": "f45722ea782c4f77817e6b9f42b0cd0eab42d21c"
       },
       "review20261216ChatSuggestions": "Connected settings now reset at viewer changes. This changes chat preference display and confirmation only. Ranking, creator credit and catalog access are unchanged. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
@@ -1106,7 +1107,8 @@
       "review20261223ReleaseRepairs": "The API package registers new tests. The Compass route changes only the reset of the personalisation, which also clears stored ranking steps. The page that sets who can tag a person says when that could not be read and shows no choice then. The Discovery tab is left out of React Compiler, so that it follows a change of account in the finished app too. A Live Pulse test gives its present person the sharing settings that the circle's own list asks for. Retrieval, ranking and the pages of Discovery are unchanged.",
       "review20261223EmergencyAndVoice": "The API package registers one new test. The page that sets who can tag a person says when the language of its translations could not be read and offers to read it again; before, it named no language. Retrieval, ranking and the pages of Discovery are unchanged. Two more new tests are registered: about names in circles, trips and calls across a block, and about booking lists of Rent a Buddy that cannot be read. The switch \"Boost my visibility\" is stored once, where the ranking reads it: the preferences tell and set that one, and the settings say when the city could not be read. Four new tests about hidden gems and their copies are registered. Search now also reads the viewer's circles and the plan entries made from gems, to leave out what was not shared with them; the recorded answers of the search tests are the same but for one, because their stand-in database reads grouped filters now: the search for somebody to write to finds the person it did not find before. The recorded reads are longer. The visit, vote and note of a gem ask the same rule as its page.",
       "review20261224PlanTimes": "The list of test files in the server's package file is longer. No dependency, Discovery code, cache or access rule is changed by it.",
-      "review20261224PhoneReads": "The list of test files in the server's package file names one more test. It covers a step before all routes that takes the time stamp of a phone's uncached reads out of the address. No dependency, Discovery code, cache or access rule is changed by it."
+      "review20261224PhoneReads": "The list of test files in the server's package file names one more test. It covers a step before all routes that takes the time stamp of a phone's uncached reads out of the address. No dependency, Discovery code, cache or access rule is changed by it.",
+      "review20261224CompassChoices": "Hide and mute are stored as choices and no longer lower a weight; the other feedback actions are unchanged. package.json only registers the new tests. routes/compass.ts reads and saves the Compass preferences through one store, puts the choices into the cache key and leaves out refused candidates before ranking; what the routes return is otherwise unchanged apart from an added `feedback` field. routes/discovery.ts asks the viewer's choices after its caches, for suggestions only; typed searches, sources and ranking formulas are unchanged. The golden file only records the added or reordered preference reads; all response bodies and statuses are identical. No grade moves."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -2070,7 +2072,7 @@
         "artifacts/api-server/src/routes/notifications.ts": "9003e1e12bc2b381d1cdaf6e1b55fb2e89af9ce7",
         "artifacts/api-server/src/services/notifications/NotificationService.ts": "0b728f35f1aa82e473c2cf64d9770600f6b67aa6",
         "artifacts/api-server/src/services/notifications/NotificationDigestService.ts": "fb61e07fbe0b41ae2c54140364d1fec7aeb40ee4",
-        "artifacts/api-server/src/routes/events.ts": "8916fd67487d976387c4b6767368a5194e4bc805",
+        "artifacts/api-server/src/routes/events.ts": "82fdede85ee63bcc9852f88ee4f091ab4dc5604e",
         "travel-buddy-standalone/src/features/telegraph/requests/CancelRequestButton.tsx": "f9c936422bb692e3f1516228bc50bcf85e94c897",
         "travel-buddy-standalone/src/features/telegraph/__tests__/cancelRequestButton.component.test.tsx": "686da5447355cdf427c739543c48a7ec615c2387",
         "travel-buddy-standalone/src/features/telegraph/__tests__/cancelRequestBanner.component.test.tsx": "42f1a909caa4993d8476d5b4296ce3ab84917f21",
@@ -2198,7 +2200,8 @@
       "review20261223ReleaseRepairs": "Messages, statuses, shared cards and meetups are sent once, and an answer that never came is called unknown, not sent or not sent. A recording whose answer was lost is kept and can be sent again as the same message; a photo that timed out is stopped, or said to be possibly on its way. A call for help keeps its own state and always ends in words. Reads that fail keep what is on the screen; only a refusal by the server closes a chat. A block ends a running call without naming a reason to either side, and a call that cannot be checked is not reported as no call. Messages about an event, and notices about its circle or a trip's circle, ask again when they are sent who may still hear of it. The one exception is a call for help to the host, which is sent across a block on purpose. Joining the chat of an event asks whether the event is open to the person. The chat of an event that was postponed or cancelled stays open to whoever answered \"going\" or \"maybe\", unless a block with the host or a closed circle or trip closes it. The status card of a circle stores no place. The inventory gained two places that pass a type on and write no message. Clocks and the recap of a chat follow the time and \"Try again\" in the finished app, which is compiled. Kinds, delivery, encryption and who may read a chat they are already in are otherwise unchanged.",
       "review20261223EmergencyAndVoice": "A recording whose send failed after its sheet was closed is kept for that chat and account until it is sent, discarded or the login changes, only in memory, and its sound file goes when nobody needs it any more. A share whose first try had arrived after all is said to be there already, the same share half an hour later is a new one, and somebody who may not write in a chat is told that. A repetition of a share or a text that is stored already is no longer refused by slow mode or the burst limit; mutes, restrictions and blocks still refuse it. A repeated notice is not told to somebody who joined after it. The person can end their own timed location when its message is not loaded, because the strip's own item names its end. The inventory counts one more route in the Rent a Buddy file, the one that takes every emergency alert; it writes no message. Kinds, delivery, encryption and who may read a chat are unchanged. The room of a call and the list of open calls name nobody across a block or while blocks cannot be read, and a message whose sender loses the name to a block is drawn again without it. A kept recording has one send at a time: a sheet that is opened again shows the one that runs, with Cancel. The screen of the phone stays on while somebody records. Two more tests look at the end of a cancelled upload of a voice message. Safe Return says so when a plan, or the gem behind its place, could not be read; before, that looked like a plan without a place. A person's own places no longer list a gem that they removed. Messages, receipts and their notices are unchanged by that.",
       "review20261224OpenSheets": "The form that reports a message lies inside the message's menu, and the place searches of the route builder inside the builder, because an iPhone shows no sheet beside an open one. An incoming or running call lies above whatever is open. Messages, calls, evidence and who may do what are unchanged.",
-      "review20261224PlanTimes": "Whether a Safe Return timer is suggested for a plan goes by the hour on the plan's own clock. When that hour cannot be read the answer is 503, and not that there is nothing to suggest. Who may see a plan, who hears about a timer and what is stored are unchanged. No message is read there."
+      "review20261224PlanTimes": "Whether a Safe Return timer is suggested for a plan goes by the hour on the plan's own clock. When that hour cannot be read the answer is 503, and not that there is nothing to suggest. Who may see a plan, who hears about a timer and what is stored are unchanged. No message is read there.",
+      "review20261224CompassChoices": "Event lists leave out refused suggestions and fill the page again; events that somebody joined, saved or waits for stay. RSVP, waitlist and host rules are unchanged. No grade moves."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -2447,12 +2450,12 @@
         "artifacts/api-server/src/compass/CompassExplanationEngine.ts": "ae02e5328361e8254a4555c81b2e806fe692b451",
         "artifacts/api-server/src/services/passport/PassportConsumerAccess.ts": "5ec35d1b7247a777d2de4c00b8b6b44ce45a3ea3",
         "artifacts/api-server/src/compass/CompassOutcomeTransition.ts": "3247e7f3b57c954c28be8dfff21626e171f87561",
-        "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "f43b15bfd37e8e627875d8af4fbbe87955e5ada4",
+        "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "a9c4e31dfa00139e828c8912c6d867afbc0ef48a",
         "artifacts/api-server/src/test/memoryPassportRemembers.test.ts": "f7ffd2ecf55cdc71b87520868d6fe2bbc7e8ef7a",
         "artifacts/api-server/src/routes/telegraphChat.ts": "370417b3a09801893343292231914347ab5aa5f5",
         "artifacts/api-server/src/services/telegraphChatSuggestions.ts": "aea77609d0711aef23e1ec9aa4446b8da78ba5a2",
-        "artifacts/api-server/src/routes/compass.ts": "e74cf66accfdcbcd977ae7245c56b43233ab889d",
-        "travel-buddy-standalone/src/services/compass.ts": "a9acd24afe2271718a3b7121371b40624d6d3849",
+        "artifacts/api-server/src/routes/compass.ts": "71370ea93dda76424b973b97b959a9709cee8ad3",
+        "travel-buddy-standalone/src/services/compass.ts": "34545860457e41618fc2493a19e6251893d5f287",
         "artifacts/api-server/src/compass/CompassMemoryService.ts": "4cff1515162606cf60d74db4309f45c0a758a9b0",
         "artifacts/api-server/src/services/media/MyWorldMemoryService.ts": "12080e7a6837c57250611932d8f1fde4ef7aae74",
         "artifacts/api-server/src/compass/CompassEventAccess.ts": "861263a49d41010835daa0568c676a217cbe343f",
@@ -2509,7 +2512,8 @@
       "review20261223Chat15Gems": "Memory hydration now omits inaccessible gem names. Visit history and ownership stay unchanged.",
       "review20261223ReleaseRepairs": "A reset of the personalisation now also clears the stored ranking steps and is reported complete only when both are gone. The client service changes a comment only: the server counts an outcome once per person, item and stage for 30 days. My World lists a matched experience once per item. An event is named only while the person may still open it, so a save outlives neither a block nor a place in the circle, and what could not be read is not reported as no event. The suggestions of a circle are closed to a person while a block lies between them and the host. No new source, prompt or decision type, so the graded rows stay as they are.",
       "review20261223EmergencyAndVoice": "The client service can now bind the reading and saving of the Compass preferences to the person who is signed in; the requests themselves are the same. The preferences page shows no choices until the stored ones were read, so a failed read no longer ends in a list with one entry, and it says when a change was not confirmed. The first questions appear only when both answers were read. Sources, prompts, ranking and decision types are unchanged. The switch \"Boost my visibility\" is stored once, where the ranking reads it: the preferences tell and set that one, and the settings say when the city could not be read. The job that computes the ranking no longer writes the switch, and one that it could not read counts as off for that run. The first questions start with the stored answers and send only what was changed. A person's own places no longer list a gem that they removed.",
-      "review20261224PlanTimes": "A signal about the weather of a day is matched with a plan by the days on which the plan stands, no longer by the first characters of its stored times. The app is told when a decided Autopilot proposal had ended, because what it was to repair is gone. Which signals are read, who may decide and what is stored are unchanged by these files."
+      "review20261224PlanTimes": "A signal about the weather of a day is matched with a plan by the days on which the plan stands, no longer by the first characters of its stored times. The app is told when a decided Autopilot proposal had ended, because what it was to repair is gone. Which signals are read, who may decide and what is stored are unchanged by these files.",
+      "review20261224CompassChoices": "Hide and mute are stored as choices and no longer lower a weight; the other feedback actions are unchanged. routes/compass.ts reads and saves the Compass preferences through one store, puts the choices into the cache key and leaves out refused candidates before ranking; what the routes return is otherwise unchanged apart from an added `feedback` field. The app changes add hide and mute rows to card menus and say when a postcard waits; upload, retry and sharing are unchanged. No grade moves."
     },
     {
       "review20261222DraftProposal": "The keyed postcard HTTP test double now projects only the columns inserted by the SQL function. The 4338 control documents lost draft state and the proposed version tests deferred publication. The proposal is not deployed. No production media verdict is upgraded.",
@@ -3422,15 +3426,15 @@
         "travel-buddy-standalone/src/components/media/WatchFeedList.tsx": "a33b3e61c8d0acc4cb4b6cd8c48214371e7fd6ed",
         "travel-buddy-standalone/src/components/media/__tests__/WatchFeedList.component.test.tsx": "e434082a635c3951db3e9429cda419ddbb21d5b5",
         "travel-buddy-standalone/app/gems/submit.tsx": "203fa4228221b6fff1130491fad0f404a5833297",
-        "artifacts/api-server/src/routes/compass.ts": "e74cf66accfdcbcd977ae7245c56b43233ab889d",
+        "artifacts/api-server/src/routes/compass.ts": "71370ea93dda76424b973b97b959a9709cee8ad3",
         "artifacts/api-server/src/lib/postcardMediaTransport.ts": "7e5d9d61ff053bb950e4f3d45113775e2f2d99f9",
         "artifacts/api-server/src/routes/postcardMediaTransport.ts": "093394be89aa3bf3129225bf0e42804a0563f975",
         "artifacts/api-server/src/test/mediaVideoTransport.test.ts": "f93559949e72e1f11c63207d76ff7c839c4e798d",
         "travel-buddy-standalone/src/services/media/__tests__/androidUploadLifetime.test.ts": "6612bb5862859cb285d4789c8c88a728ddee867e",
         "travel-buddy-standalone/src/services/media/__tests__/mediaUploadTransport.test.ts": "462f2ed460a2f36755db9192fafca72b9f16b567",
         "travel-buddy-standalone/src/services/media/androidBackgroundUpload.ts": "577f41242f4a8c15f4ef5e9a4c8bc773c182bff7",
-        "travel-buddy-standalone/src/services/media/postcardUploadDevice.ts": "5d27a6edf5d4b6eaa551974961ee010cfb580d46",
-        "travel-buddy-standalone/src/services/media/postcardUploadPipeline.ts": "f815219e9610c31210c0b641625115a023ce4228",
+        "travel-buddy-standalone/src/services/media/postcardUploadDevice.ts": "1894c4fbb7409c06302b5b888eb72f95dd7086fc",
+        "travel-buddy-standalone/src/services/media/postcardUploadPipeline.ts": "30e4f1bfe296fab0c2e0f3838f2da6457ea0b2da",
         "travel-buddy-standalone/src/services/media/resumableUpload.ts": "667f81b2d40533ec11441b202cea06ba188064a5",
         "travel-buddy-standalone/src/services/messaging.ts": "5406630d2ba139f9d2eb802bd7fda323eda18e67",
         "travel-buddy-standalone/src/components/media/GridTile.tsx": "ff4d5350a3ad19f51b4ae98f4311b058d1474468",
@@ -3450,13 +3454,13 @@
         "travel-buddy-standalone/src/components/media/__tests__/GridFeed.owner.component.test.tsx": "70584649140ab069fee6a41b09afa42644ed99b2",
         "travel-buddy-standalone/src/hooks/useGridFeed.ts": "67de88a7e40a9be914068bf02fc0ef2023bbbf9b",
         "travel-buddy-standalone/src/lib/viewerContext.ts": "7e7f6452ad07dcc40d59b8f2d6b0772c36edad7d",
-        "travel-buddy-standalone/src/services/mediaFeed.ts": "66885c3f01602eabfa1a5e61ad44f354d435978d",
+        "travel-buddy-standalone/src/services/mediaFeed.ts": "b1991b5c881eb146cae8d149bff8115e4528317b",
         "travel-buddy-standalone/src/stores/mediaStore.ts": "fa469b43a0e25cd2b2d0f2d445cdf07412e2e040",
-        "artifacts/api-server/src/routes/mediaFeed.ts": "f1b157a1a97d138c6fa7ae781b11a09ca97ec8a8",
+        "artifacts/api-server/src/routes/mediaFeed.ts": "91eb31ba2faa42ae716dc98472ad52ba7c7be9c9",
         "artifacts/api-server/src/test/mediaReportIntent.test.ts": "a72e225ab239d70c552c7d2d026dbe1b280a60ce",
-        "travel-buddy-standalone/src/components/media/GemsFeed.tsx": "f4544e7a9980a30e3664d1ec67dd1ad818b106c5",
-        "travel-buddy-standalone/src/components/media/MediaMoreMenu.tsx": "4f7814a995db28c9f2a18429b67d14030e5f7e93",
-        "travel-buddy-standalone/src/components/media/WatchFeed.tsx": "239d01b13b9e02486058ee7cdd76699bf6e50d1e",
+        "travel-buddy-standalone/src/components/media/GemsFeed.tsx": "c10e4c3a85e8c9eeaf828983bf645a1b225d7adf",
+        "travel-buddy-standalone/src/components/media/MediaMoreMenu.tsx": "53881a13eeff206e9bfdba5a147c47be09e97792",
+        "travel-buddy-standalone/src/components/media/WatchFeed.tsx": "505fb384489e5e81c388c3238a0e9655e2861186",
         "travel-buddy-standalone/src/components/media/__tests__/MediaPreferences.component.test.tsx": "2a77b5fd42791df621dd8f113ed60dbef7080888",
         "travel-buddy-standalone/src/features/media/__tests__/mediaContrast.test.ts": "278ee2358566864fd9d8e42098b0055b7bd86719",
         "travel-buddy-standalone/src/hooks/useGemsFeed.ts": "46379849b60523ecaca462eb21ef4103ae45977e",
@@ -3655,7 +3659,8 @@
       "review20261223ReleaseRepairs": "My World lists one matched experience per item, from its latest outcome, and one that was forgotten stays hidden when the item is recommended again. It still reads the existing memory records and stores none. A shared card whose answer was lost is called unknown and is not sent twice. The picker of past events asks for past events on their own, and a test pins it. The media viewer says when a post is gone or could not be loaded, with \"Try again\" for the second. The lenses keep \"nothing yet\" for an answer that was empty, and Places and Experiences wait for the lists that they are made of; a new test pins the words for reading, not read and nothing. A destination of the Passport says which of its parts could not be loaded. A photo can be linked only to an event whose page opens to the person. What somebody hides in a grid stays hidden for that person only, in the finished app too. Storage, renditions and playback are unchanged.",
       "review20261223EmergencyAndVoice": "A shared card says when its first try had arrived after all, and tells somebody who may not write in the chat so, not to try again. A destination of the Passport writes no number beside a part that was not read, shows that a part is loading, and offers to read it again. The form for a Hidden Gem offers no map in a browser. Storage, renditions and playback are unchanged. The switch \"Boost my visibility\" is stored once, where the ranking reads it: the preferences tell and set that one, and the settings say when the city could not be read. Sharing a post or a memory into a chat where the person may not write says so as well. The feed and the menu follow the rules of hidden gems: near a gem with a hidden place the place is judged by where it is registered, not by the name of the city; a gem that its submitter removed is marked and shown to nobody; the menu asks before that, says when a removal or a deletion was not confirmed, and does nothing for an account that signed in since. The approximate point of a gem is always worked out by the server, and the submitter cannot loosen the level that an administrator chose. A person's own places no longer list a gem that they removed. A request to see a place near a gem with a hidden place is answered like any other, stored as closed and sent to nobody; before, it was refused, which told the person that there is such a gem. The new files hold who may have a gem, what its copies show and how its submitter removes it.",
       "review20261224PlanTimes": "A report about a hidden gem names the gem itself. The menu says when a report arrived, and when a report or a change of who can see a post was refused or could not be confirmed. What can be reported, and who may change what, are unchanged.",
-      "review20261224TripDays": "The month beside a trip on the page of a destination is that of the stored day, also west of Greenwich. Which pictures, postcards and memories the page shows, and how, is unchanged."
+      "review20261224TripDays": "The month beside a trip on the page of a destination is that of the stored day, also west of Greenwich. Which pictures, postcards and memories the page shows, and how, is unchanged.",
+      "review20261224CompassChoices": "routes/compass.ts reads and saves the Compass preferences through one store, puts the choices into the cache key and leaves out refused candidates before ranking; what the routes return is otherwise unchanged apart from an added `feedback` field. The app changes add hide and mute rows to card menus and say when a postcard waits; upload, retry and sharing are unchanged. Suggested media ask the same choices and carry `feedback`; audience, processing and withdrawal checks are unchanged. No grade moves."
     },
     {
       "census": "census-sensing.md",
@@ -3943,9 +3948,9 @@
         "artifacts/api-server/src/migrations/4324_telegraph_live_reference_visibility.sql": "cea5fb524ff1c2c2958a8f1c4f26b0939ec92b6e",
         "artifacts/api-server/src/test/db/telegraphLiveReferences.db.test.ts": "9ae029ed4530b988e02cab2d63da0ff59c277ddd",
         "artifacts/api-server/src/services/notifications/NotificationPreferenceService.ts": "e5c1e1b2cff42eb3122be7ea5f99416b5697eaed",
-        "artifacts/api-server/src/routes/compass.ts": "e74cf66accfdcbcd977ae7245c56b43233ab889d",
-        "artifacts/api-server/src/routes/discovery.ts": "bdaa4ca50ab769328af60a993378f99f7e38d3c3",
-        "travel-buddy-standalone/src/services/compass.ts": "a9acd24afe2271718a3b7121371b40624d6d3849",
+        "artifacts/api-server/src/routes/compass.ts": "71370ea93dda76424b973b97b959a9709cee8ad3",
+        "artifacts/api-server/src/routes/discovery.ts": "302c29def371ccfdb74109e14f916812c664c09e",
+        "travel-buddy-standalone/src/services/compass.ts": "34545860457e41618fc2493a19e6251893d5f287",
         "artifacts/api-server/src/lib/discoveryShadow.ts": "34b25c859303ee4e392b11de741a41ed1a94fd45",
         "artifacts/api-server/src/test/db/safetyCandidate.db.test.ts": "3b083c8a21a1a97732f4136604dcfd1746ee45cb",
         "artifacts/api-server/src/services/intel/LocalExpertRecognition.ts": "7252ccceb62d687e0acbffcc47308674cdc9496a",
@@ -3982,7 +3987,8 @@
       "review20261223Chat15Gems": "Contributions require a visible gem. No change to sensing inputs or storage.",
       "review20261223ReleaseRepairs": "The Compass route clears stored ranking steps with a reset of the personalisation. The client service changes a comment only. No signal, estimate, consent or retention rule changed.",
       "review20261223EmergencyAndVoice": "The client service can now bind the reading and saving of the Compass preferences to the person who is signed in. The preferences page says when a change of the Compass Sense switches was not confirmed. No signal, estimate, consent or retention rule changed. The switch \"Boost my visibility\" is stored once, where the ranking reads it: the preferences tell and set that one, and the settings say when the city could not be read. The visit, vote and note of a hidden gem ask the same rule as its page, with the viewer's circles. No signal, estimate, consent or retention rule changed by that. The live information about the stops of a route leaves out a stop made from a gem that is closed to the viewer, and says that it could not be read when the gems could not be read.",
-      "review20261224PlanTimes": "The app is told when a decided Autopilot proposal had ended, because what it was to repair is gone. No signal, its source or the time it is kept is changed by this file."
+      "review20261224PlanTimes": "The app is told when a decided Autopilot proposal had ended, because what it was to repair is gone. No signal, its source or the time it is kept is changed by this file.",
+      "review20261224CompassChoices": "routes/compass.ts reads and saves the Compass preferences through one store, puts the choices into the cache key and leaves out refused candidates before ranking; what the routes return is otherwise unchanged apart from an added `feedback` field. routes/discovery.ts asks the viewer's choices after its caches, for suggestions only; typed searches, sources and ranking formulas are unchanged. The app changes add hide and mute rows to card menus and say when a postcard waits; upload, retry and sharing are unchanged. No grade moves."
     },
     {
       "review20261218PayoutReceipts": "Two new dispute and payout suites and five existing disposable fixture files changed at 0342ca619. The tests now check disputed payment display, refusal to roll back an unbooked loss and retention of the confirmed Trail reservation after chargeback. Proposal SQL remains outside active migrations. These additions do not establish live settlement or change the Trips census grades.",
@@ -5349,9 +5355,9 @@
         "artifacts/api-server/src/lib/pushWithRetry.ts": "b575b74e8e428f9ada7d03fefae1e9ed9f3cd881",
         "travel-buddy-standalone/app/trip/[id].tsx": "21ac6e22c5d8fe19dc11186c096b610f2931bf2c",
         "travel-buddy-standalone/app/trip/__tests__/TripDetail.scrollArchitecture.component.test.tsx": "e24cb432f9cbda9aa4e0f27169403b57aa66382f",
-        "artifacts/api-server/src/routes/compass.ts": "e74cf66accfdcbcd977ae7245c56b43233ab889d",
+        "artifacts/api-server/src/routes/compass.ts": "71370ea93dda76424b973b97b959a9709cee8ad3",
         "travel-buddy-standalone/src/components/TripPage.tsx": "e6c5925bf68fca35623428f7288ca77c75271e13",
-        "travel-buddy-standalone/src/services/compass.ts": "a9acd24afe2271718a3b7121371b40624d6d3849",
+        "travel-buddy-standalone/src/services/compass.ts": "34545860457e41618fc2493a19e6251893d5f287",
         "artifacts/api-server/src/test/db/discoveryLegacyCases.ts": "2b5e1319a57918a61eedc382d0156d1b2cde7be7",
         "artifacts/api-server/src/test/db/layoverStoredCohortDb.ts": "86c4bdb6073b0b911a28453f943f82dac4b24ddf",
         "artifacts/api-server/src/test/db/layoverStoredCohortRoundTrip.db.test.ts": "60460f8d92b36fd00a79402268abcb9d38d08d50",
@@ -5360,7 +5366,7 @@
         "artifacts/api-server/src/test/db/trailRetiredReplacement.db.test.ts": "1230caab695c9d6c876636b84a4bfe610cc306d5",
         "artifacts/api-server/src/test/db/trailServiceEvidence.db.test.ts": "4aa9c4efe82dca78072ec1ea5cb5459a524ec62d",
         "travel-buddy-standalone/src/components/__tests__/TripReadinessCard.component.test.tsx": "1313b764dac31d31bf5177847f3cb2cedfc677ef",
-        "artifacts/api-server/src/routes/pulse.ts": "ce917f3aa15443a6fb601959bffb0b597be1e46f",
+        "artifacts/api-server/src/routes/pulse.ts": "071887db566cffe465959b01b55cc92395b9b36b",
         "artifacts/api-server/src/test/db/rabPlanWriteDeadline.db.test.ts": "fb5c0d9195d6a1032794c0c58864a055f850a37a",
         "artifacts/api-server/src/test/db/fixtures/legacyNotificationInbox.ts": "0355cc95f3d0456150498147d602ccddcc2506c8",
         "artifacts/api-server/src/test/db/fixtures/legacyPushRetryQueue.ts": "6da01d59cd526acd83390a0eb9c29936e0d98f7c",
@@ -5684,7 +5690,8 @@
       "review20261224OpenSheets": "The trip page shows a sign on the page while Safe Return is being checked, in place of a second sheet, and the question after a missed check-in lies above whatever is open there. In a chat the form that reports a message lies inside the message's menu. Plans, readiness, rights and what is stored are unchanged.",
       "review20261224PlanTimes": "New files say what the time of a plan item is (a moment, an hour as written, a date without an hour, or not known), what of a booking leaves the server and for whom, and which plans show another hour once the dates of a stage changed. The check of the stages and the weather signals go by the days and moments that these give. An edit of a plan item that was interrupted remembers what its hour meant, and is not opened again when that has changed; an hour needs a day. The readiness list and the arrival board tell a booking that waits for its owner's confirmation to its owner alone, and give a landing as a moment only where that is known exactly. A Safe Return timer is suggested by the hour on the plan's own clock, and an unread hour is answered with 503; opening one of the page's own sheets calls a waiting check off. The app is told when a decided Autopilot proposal had ended. The two database suites also cover a Trail payment that is sent back once, and a deletion that waits until a credit went back.",
       "review20261224TripDays": "The year at the head of a trip is that of its stored last day, also west of Greenwich. What the page reads, derives and offers is unchanged.",
-      "review20261224BuddyPayments": "The unnumbered drafts of Finance and of a further charge for a Buddy booking, their rollbacks and their database tests are in their latest form: bank transfers that Finance confirmed, money that a traveller has twice, and a second payment in place of a first one, run together on disposable databases. What a payment was taken for is looked up without reading the whole payments table, with the same answers. They are in the Trips scope by their folder only. No trip route, plan item or permission changed, nothing of it is installed anywhere, and no rating moves."
+      "review20261224BuddyPayments": "The unnumbered drafts of Finance and of a further charge for a Buddy booking, their rollbacks and their database tests are in their latest form: bank transfers that Finance confirmed, money that a traveller has twice, and a second payment in place of a first one, run together on disposable databases. What a payment was taken for is looked up without reading the whole payments table, with the same answers. They are in the Trips scope by their folder only. No trip route, plan item or permission changed, nothing of it is installed anywhere, and no rating moves.",
+      "review20261224CompassChoices": "routes/compass.ts reads and saves the Compass preferences through one store, puts the choices into the cache key and leaves out refused candidates before ranking; what the routes return is otherwise unchanged apart from an added `feedback` field. The app changes add hide and mute rows to card menus and say when a postcard waits; upload, retry and sharing are unchanged. Pulse leaves out refused posts and reads on until its page is full; blocks, audience and place disclosure are asked as before. No grade moves."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
@@ -6373,7 +6380,7 @@
         "travel-buddy-standalone/src/platform/input-assistance/creation/duplicateDetection.ts": "d87a1715a6d7390d14fe6ff77d6b2923fcac7c5f",
         "artifacts/api-server/src/lib/countryCodes.ts": "82c5a2f82642cc15a187dcbde02bc5ca8a4b3883",
         "travel-buddy-standalone/src/platform/input-assistance/services/__tests__/localRecentsBlock.component.test.ts": "1a446c6fa1d10eec36f38910c440b189a211d280",
-        "artifacts/api-server/src/test/fixtures/searchPlatformGolden.json": "d576e754e17ef46c7a735d28b2379e64de67ac68"
+        "artifacts/api-server/src/test/fixtures/searchPlatformGolden.json": "1654c81bc8b6ec654fb41f76559816ff12785e84"
       },
       "review20261216ChatSuggestions": "G320 still reports send results, regardless of AI availability. The picker uses authorized trip titles, and the composer supplies a confirmed message ID. No new free text collection. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217ClockAndWithdrawal": "The existing zone formatter map now bounds successful and unavailable zones together. Trip labels consume its parts without caching typed text, labels or instants. The message screen only forwards the status loading flag to the cancellation control. No change to suggestions, clipboard handling or user consent.",
@@ -6446,7 +6453,8 @@
       "review20261223ReleaseRepairs": "The chat screen still reports the result of a thread's send for the recipient that was picked. It now sends each message once and says when nobody knows whether it arrived. Its sheet that adds a message to a plan is left out of React Compiler, so that it closes for a person who is no longer signed in, in the finished app too. Safe Return answers changed, not its inputs. The inventory of inputs and their handling is unchanged.",
       "review20261223EmergencyAndVoice": "A share from an object that somebody picked now says so when its first try had arrived after all, in place of nothing; the confirmation before it is the same. The form for a Hidden Gem does not offer \"Drop a pin\" in a browser, which has no map to pick on. The inventory of inputs and their handling is unchanged. Sharing a picked object into a chat where the person may not write says so, not to try again. The form for a Hidden Gem says of \"Trip Members Only\" that the exact place shows only in trips where the submitter adds it to the plan; the choice itself is the same. The recorded answers of the search tests are the same but for one, because their stand-in database reads grouped filters now: the search for somebody to write to finds the person it did not find before. The recorded reads are longer. Safe Return says so when a plan, or the gem behind its place, could not be read; before, that looked like a plan without a place.",
       "review20261224OpenSheets": "The form that reports a message lies inside the message's menu now, and the review of a pasted confirmation inside the place chooser, because an iPhone shows no sheet beside an open one. A review that is taken away stops its reading. The inputs, what they offer and what they send are unchanged.",
-      "review20261224PlanTimes": "Whether a Safe Return timer is suggested for a plan goes by the hour on the plan's own clock. When that hour cannot be read the answer is 503, and not that there is nothing to suggest. Who may see a plan, who hears about a timer and what is stored are unchanged. The inputs of the form are unchanged."
+      "review20261224PlanTimes": "Whether a Safe Return timer is suggested for a plan goes by the hour on the plan's own clock. When that hour cannot be read the answer is 503, and not that there is nothing to suggest. Who may see a plan, who hears about a timer and what is stored are unchanged. The inputs of the form are unchanged.",
+      "review20261224CompassChoices": "The golden file only records the added or reordered preference reads; all response bodies and statuses are identical. No grade moves."
     },
     {
       "review20261222RehearsalTests": "The event harness models a missing refund RPC and the waitlist fixture keeps the event in the future. These synthetic conditions do not verify the hosted routes or change the historical grade.",
@@ -6757,7 +6765,7 @@
         "travel-buddy-standalone/app/settings/index.tsx": "6023873b988c585a2e5563eee2706877b11c8bed",
         "artifacts/api-server/src/lib/http.ts": "8b0d084347e2cfe1d0188a2e067fa4d2f29beca6",
         "artifacts/api-server/src/test/helpers/failClosedSupabase.ts": "9495e965768ef6adbf3b613d220f78f861aa1e8c",
-        "artifacts/api-server/src/routes/events.ts": "8916fd67487d976387c4b6767368a5194e4bc805",
+        "artifacts/api-server/src/routes/events.ts": "82fdede85ee63bcc9852f88ee4f091ab4dc5604e",
         "artifacts/api-server/src/test/db/eventWaitlistSeatLock.db.test.ts": "3e2b396d417918dbfe67f7074d731d9f2544fd0d",
         "artifacts/api-server/src/test/eventFailedReads.test.ts": "dda377ce4abb09e9365cc91ec7aac3804ee0858b",
         "artifacts/api-server/src/test/eventsWaitlistAcceptAndHostSeat.test.ts": "a4704108011b9ae4d3a1b61da12858ac3e31c0d9",
@@ -6768,10 +6776,10 @@
         "artifacts/api-server/src/routes/safeReturn.ts": "dd2c9d9f121a7fabce8787a63ece3a57818789ab",
         "travel-buddy-standalone/app/explore-portava.tsx": "7354cb8e8a51423d7b7545db870ca13971f55d4b",
         "travel-buddy-standalone/app/u/[username].tsx": "4c4017ad8510589dd3febcc568c540f7bb0f425d",
-        "artifacts/api-server/src/routes/compass.ts": "e74cf66accfdcbcd977ae7245c56b43233ab889d",
-        "artifacts/api-server/src/routes/discovery.ts": "bdaa4ca50ab769328af60a993378f99f7e38d3c3",
+        "artifacts/api-server/src/routes/compass.ts": "71370ea93dda76424b973b97b959a9709cee8ad3",
+        "artifacts/api-server/src/routes/discovery.ts": "302c29def371ccfdb74109e14f916812c664c09e",
         "travel-buddy-standalone/src/components/AccountStatusGate.tsx": "3aa7dc47a88bc4dac71eb8dbb80eb9310baec1b4",
-        "artifacts/api-server/src/routes/pulse.ts": "ce917f3aa15443a6fb601959bffb0b597be1e46f",
+        "artifacts/api-server/src/routes/pulse.ts": "071887db566cffe465959b01b55cc92395b9b36b",
         "artifacts/api-server/src/services/hiddenGems/gemSubmissionReplay.ts": "7bd0be80576e18d11bdd6274ddfaf12f07017f77",
         "artifacts/api-server/src/services/hiddenGems/HiddenGemDiscoveryService.ts": "cb1775f2f36b2173e3fce0e110647818cfbd471a",
         "artifacts/api-server/src/lib/contentOwner.ts": "108378575829bc7043fe60a2a0d53cea68a64ba4",
@@ -6843,7 +6851,8 @@
       "review20261223Chat15Gems": "Pulse and nearby ranking filter blocked or unavailable gems and use visible coordinates. No change to block ownership or grants. The shared readers narrow gem identity in memories, Compass and contributions. Ranking receives the visible point only. This adds no new messaging or trip operations.",
       "review20261223ReleaseRepairs": "The doors of an event ask about blocks and about who may see it before anything else, writing a review and setting a reminder included. An event that was postponed or cancelled stays open to whoever answered \"going\" or \"maybe\", unless a block with the host or a closed circle or trip closes it. The events on a profile are those whose page opens to the reader. A refused approval gives the host one sentence for a block, a ban, an age or a missing check, so that it says nothing about the person. A message about an event, and a notice about its circle, asks again when it is sent, except a call for help to the host, which is sent across a block on purpose. The live feed and the suggestions of a circle count only people whom the circle's own list shows to the reader, and nobody when that cannot be read. Log out asks about a running location share with a trip's crew first. Reads that fail say so instead of looking empty, and the tests pin that. The cited gates for hosts under moderation and for trust are the same. A trip gives no credit when it was written down after its last day. Safe Return and the reset of the Compass personalisation add no trust signal.",
       "review20261223EmergencyAndVoice": "Settings says when the account status could not be read and offers neither Deactivate nor Reactivate then; before, an unread status looked like an active account. The fake database of the tests sorts by every column it is asked to. The privacy surfaces and the cited gates are unchanged, and nothing adds a trust signal. The switch \"Boost my visibility\" is stored once, where the ranking reads it: the preferences tell and set that one, and the settings say when the city could not be read. The rules of hidden gems are asked by every reader of a gem or of a copy: the submitter's circle for \"My circle\", the newer one of two records for the level of an administrator, the server's own approximate point, and a mark for a gem that was removed. Nothing here adds a trust signal. Safe Return says so when a plan, or the gem behind its place, could not be read; before, that looked like a plan without a place. Four new files hold these rules: who may have a gem, in whose circles a viewer is, what the copies of a gem show, and how its submitter removes it.",
-      "review20261224PlanTimes": "Whether a Safe Return timer is suggested for a plan goes by the hour on the plan's own clock. When that hour cannot be read the answer is 503, and not that there is nothing to suggest. Who may see a plan, who hears about a timer and what is stored are unchanged."
+      "review20261224PlanTimes": "Whether a Safe Return timer is suggested for a plan goes by the hour on the plan's own clock. When that hour cannot be read the answer is 503, and not that there is nothing to suggest. Who may see a plan, who hears about a timer and what is stored are unchanged.",
+      "review20261224CompassChoices": "Event lists leave out refused suggestions and fill the page again; events that somebody joined, saved or waits for stay. RSVP, waitlist and host rules are unchanged. routes/compass.ts reads and saves the Compass preferences through one store, puts the choices into the cache key and leaves out refused candidates before ranking; what the routes return is otherwise unchanged apart from an added `feedback` field. routes/discovery.ts asks the viewer's choices after its caches, for suggestions only; typed searches, sources and ranking formulas are unchanged. Pulse leaves out refused posts and reads on until its page is full; blocks, audience and place disclosure are asked as before. No grade moves."
     },
     {
       "census": "census-wall.md",
@@ -7014,7 +7023,7 @@
         ]
       },
       "reviewedBlobs": {
-        "artifacts/api-server/src/test/wallContextThread.test.ts": "2f1fe1ab714228c3561ed74bab178eae517740b6",
+        "artifacts/api-server/src/test/wallContextThread.test.ts": "f6b05bd9525b183cf06683e747e5abb6c22d41b7",
         "artifacts/api-server/src/test/wallLiveStripDedup.test.ts": "f08c6527adf023cc4fb00ac0ca02d5f2825dcf68",
         "travel-buddy-standalone/src/services/mediaUrl.ts": "e095437189ebe001e8daea66b0c55b5da8072937",
         "travel-buddy-standalone/src/components/ui/SharedVideoPlayer.tsx": "59066a168e4c4c44de12198245151f4facc214c6",
@@ -7025,7 +7034,8 @@
       "review20261217GridStamps": "Private single-image lookups share one pending turn per epoch and transform. The upload paths, revocation, fallback and cache owner remain in place.",
       "review20261217VideoPoster": "The shared player keeps the original poster reference for the image owner. It draws a single foreground or blurred fill. Playback still waits for a usable video source and retains the source race, dubbing and sound tests.",
       "review20261219Discovery": "The first page keeps the existing TTL and eligibility rules. Account scoping and serialized cache operations prevent a known block or two overlapping removals from restoring old posts. Mounted tests cover offline reopen and account changes.",
-      "review20261223ReleaseRepairs": "The card of a shared moment asks the time whenever it is drawn, so that \"crossed paths 2 days ago\" does not stand still in the finished app, which is compiled. What the Wall shows, ranks and links is unchanged. NO ROW MOVES."
+      "review20261223ReleaseRepairs": "The card of a shared moment asks the time whenever it is drawn, so that \"crossed paths 2 days ago\" does not stand still in the finished app, which is compiled. What the Wall shows, ranks and links is unchanged. NO ROW MOVES.",
+      "review20261224CompassChoices": "The Wall test covers Buddies who do not want to be suggested. No grade moves."
     },
     {
       "review20261223Chat15Circles": "Highlight reply replay distinguishes old replies from removals. It does not restore deleted text or certify delivery on another device.",
@@ -7431,7 +7441,7 @@
         "artifacts/api-server/src/test/memoryPlannedNotExperienced.test.ts": "05a46bb8c8f090630e401f445f19690a5f60c950",
         "artifacts/api-server/src/test/telegraphShare.test.ts": "efe805fbdd67ec2329002ad470181d51cab3e0fa",
         "artifacts/api-server/src/routes/safeReturn.ts": "dd2c9d9f121a7fabce8787a63ece3a57818789ab",
-        "artifacts/api-server/src/routes/compass.ts": "e74cf66accfdcbcd977ae7245c56b43233ab889d",
+        "artifacts/api-server/src/routes/compass.ts": "71370ea93dda76424b973b97b959a9709cee8ad3",
         "artifacts/api-server/src/routes/geofence.ts": "37906aea8882753c29a630c2acb0f728bfb5cfd1",
         "artifacts/api-server/src/server/trips/projectionWorkers/tripReminderScheduler.ts": "ce8196ff67349a71f9c24bc02351a19f02a32dcd",
         "travel-buddy-standalone/src/features/highlights/HighlightPrivacySheet.tsx": "7bb4ddd7db74292a2895ac8fb1ee2a0e4da79d02"
@@ -7516,7 +7526,8 @@
       "review20261223Chat15Gems": "Share fixtures now explicitly declare gem visibility. Message delivery and encryption are unchanged.",
       "review20261223ReleaseRepairs": "Safe Return tells a contact once about a retried share, lets the owner close a missed timer after its layover has ended and says why a start was refused. The privacy question of a Highlight counts as no when it is dismissed. The Compass route changes only the reset of the personalisation. When the meeting point of a trip moves further than its check-in radius, the arrivals at the old place are taken off it and stay on record. The hourly run of the trip reminders also gives a trip that is over by its dates the stamps, the credit and the question that a completed trip gives; a stamp needs a check-in as before, and the run writes no Memory. A trip Memory is accepted once the trip is over by its dates, not only when it is stored as completed, and not for a cancelled or archived one. \"Try again\" on Life Chapters works in the finished app, which is compiled. No Highlight is created, published or changed by this, and no rating moves.",
       "review20261223EmergencyAndVoice": "The attendance list of a trip gives the status of somebody across a block without a name, and names nobody while blocks cannot be read. The routes for what Compass remembers are the same; in their file only the visibility switch and the unread city of the Compass settings changed. A notice about being tagged in a memory says \"Someone\" then, and the tag can still be removed. No other rule of a memory, a stamp or a highlight changed. Safe Return says so when a plan, or the gem behind its place, could not be read; before, that looked like a plan without a place. No rule of a memory, a stamp or a highlight changed by that.",
-      "review20261224PlanTimes": "Whether a Safe Return timer is suggested for a plan goes by the hour on the plan's own clock. When that hour cannot be read the answer is 503, and not that there is nothing to suggest. Who may see a plan, who hears about a timer and what is stored are unchanged. No highlight or memory is read or written there."
+      "review20261224PlanTimes": "Whether a Safe Return timer is suggested for a plan goes by the hour on the plan's own clock. When that hour cannot be read the answer is 503, and not that there is nothing to suggest. Who may see a plan, who hears about a timer and what is stored are unchanged. No highlight or memory is read or written there.",
+      "review20261224CompassChoices": "routes/compass.ts reads and saves the Compass preferences through one store, puts the choices into the cache key and leaves out refused candidates before ranking; what the routes return is otherwise unchanged apart from an added `feedback` field. No grade moves."
     },
     {
       "review20261222CrewAndEvent": "D42-7 updates the existing crew location card and component test. Expiry and refresh now remove unavailable positions from both card and map. Late responses cannot restore them after unmount. No grant, precision or retention policy changed. A remote stop still requires a fresh read.",
@@ -8096,8 +8107,8 @@
         "travel-buddy-standalone/app/(tabs)/passport.tsx": "39c77f524e0d4b533e21936675eeff4c1d328249",
         "travel-buddy-standalone/app/gems/__tests__/submit.zeroStateActions.component.test.tsx": "8991a7ad0dd1ede6aae2fcb7ebb390996f3a784a",
         "travel-buddy-standalone/app/trip/[id].tsx": "21ac6e22c5d8fe19dc11186c096b610f2931bf2c",
-        "artifacts/api-server/src/routes/compass.ts": "e74cf66accfdcbcd977ae7245c56b43233ab889d",
-        "artifacts/api-server/src/routes/discovery.ts": "bdaa4ca50ab769328af60a993378f99f7e38d3c3",
+        "artifacts/api-server/src/routes/compass.ts": "71370ea93dda76424b973b97b959a9709cee8ad3",
+        "artifacts/api-server/src/routes/discovery.ts": "302c29def371ccfdb74109e14f916812c664c09e",
         "artifacts/api-server/src/services/layover/replay/layoverEngineRunFormat.ts": "8fdf69e77325977f46ac838f1ef60960447156f7",
         "artifacts/api-server/src/services/layover/replay/layoverStoredCohort.ts": "c5350956281884fcb683507e654b7cad8c4ffaa7",
         "artifacts/api-server/src/services/layover/LayoverDecisionStore.ts": "f235097e0288b17f5907058815a4af9b0cb0e46a",
@@ -8138,7 +8149,8 @@
       "review20261223ReleaseRepairs": "A repeated start of a live share says that the contact was told only when that is recorded. The list of notices leaves out a reminder of an event that is closed to the reader. The trip page shows a running Safe Return timer with its buttons, and keeps Stop for one's own location share when the trip itself cannot be shown. Stop for a layover location share stays reachable and is confirmed only when the share is gone. Before a layover share starts, the server names the end that counts and the card says that one: the boarding time, the scheduled departure when no boarding time is known, the end of the crew or the longest share. The first report of being back at the airport after a share began ends it for good; when that cannot be checked, nobody sees the place. The card keeps apart what this phone asked for and what another phone shares, and warns after Stop while somebody is still sharing. The question before a log-out is about shares with a trip's crew and not about layover shares. The Compass route changes only the reset of the personalisation. Windows, feasibility, gates and the tables of a layover are unchanged.",
       "review20261223EmergencyAndVoice": "One test of the form for a Hidden Gem was added: a browser, which has no map to pick on, is not offered one. Windows, feasibility, gates and the tables of a layover are unchanged. The switch \"Boost my visibility\" is stored once, where the ranking reads it: the preferences tell and set that one, and the settings say when the city could not be read. Several missed returns are alerted side by side, so that one whose reads hang does not hold up the others. Nothing about a layover changed by that.",
       "review20261224OpenSheets": "The trip page shows a sign on the page while Safe Return is being checked, in place of a second sheet, and opens the form once the answer is there. The rules for a layover's own timer, and what the page says about a layover, are unchanged.",
-      "review20261224PlanTimes": "Opening one of the trip page's own sheets calls a Safe Return check off that is still waiting, because an iPhone loses a form that comes up beside another sheet. What the page says about a layover, and the rules for its timer, are unchanged."
+      "review20261224PlanTimes": "Opening one of the trip page's own sheets calls a Safe Return check off that is still waiting, because an iPhone loses a form that comes up beside another sheet. What the page says about a layover, and the rules for its timer, are unchanged.",
+      "review20261224CompassChoices": "routes/compass.ts reads and saves the Compass preferences through one store, puts the choices into the cache key and leaves out refused candidates before ranking; what the routes return is otherwise unchanged apart from an added `feedback` field. routes/discovery.ts asks the viewer's choices after its caches, for suggestions only; typed searches, sources and ranking formulas are unchanged. No grade moves."
     }
   ],
   "retired": [
