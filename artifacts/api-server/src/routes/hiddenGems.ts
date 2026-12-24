@@ -34,7 +34,7 @@ import { isCanonicalPlaceAdmissionError } from '../lib/discoveryPlaceGovernance.
  */
 import { Router } from "express";
 import { randomUUID } from "node:crypto"; import { recordGemContributionSignal, recordGemAcceptedSignal, recordGemArrivalIfAttributable } from "../lib/mediaAnalytics.js"; import { notifyGemApproved } from "../services/notifications/gemApprovalNotifier.js";
-import { z } from "zod";
+import { z } from "zod"; import { heldColumns, holdsNewPosts } from "../lib/delayedPosting.js";
 import { requireUser, sendError, canEditPlan, optionalUserFromToken } from "../lib/http.js"; import { guardTelegraphThreadWrite, sendThreadWriteRefusal } from "../lib/telegraphThreadWrite.js"; import { textOfPayload } from "../domain/telegraph/policies/groupControlsPolicy.js";
 import { getServiceClient } from "../lib/supabase.js"; import { canSeePlanItemLocation, gemsUndecided, planScopeAdmitsViewer, PLAN_ITEM_PRIVACY_COLUMNS, type PlanItemAccess, type PlanRowLike } from "../domain/trips/policies/privateAnchorAccess.js"; import { planItemAccessFor, findVisibleSourcedPlanItem, readAcceptedTripMembers } from "../server/trips/privateAnchorShares.js"; import { refuseIfTrustRestricted } from "../lib/discoveryTrustGate.js"; import { refuseTripActionIfRestricted } from "../lib/tripTrustGate.js";
 import {
@@ -1073,7 +1073,7 @@ router.post("/hidden-gems/:id/verify-visit", async (req, res) => {
             author_id: user.id,
             content: `Just verified a hidden gem: "${(gem as any).name}" in ${(gem as any).city} 📍`,
             visibility: "public",
-            category: "hidden_gem_checkin",
+            category: "hidden_gem_checkin", ...((await holdsNewPosts(sc, user.id)) ? { ...heldColumns(null), location_privacy_mode: "city_only", location_city: (gem as any).city ?? null, location_country: (gem as any).country ?? null, location_lat: latitude, location_lng: longitude, location_source: "gps" } : {}), // written by Rumazi on the spot, so it waits like any other post with a place
           });
           if (postErr) {
             req.log?.warn(

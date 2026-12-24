@@ -3744,7 +3744,7 @@ gates; **Recent nudges** lists it, and **Check now** runs a check on demand.
   another ~1 km cell or city (≥ 2 min apart); it is mounted beside the geofence monitor
   (`travel-buddy-standalone/app/(tabs)/_layout.tsx:395#useGeofenceMonitor(); useSenseAutoCheck(`).
 - `travel-buddy-standalone/src/features/live/SenseNudgesPanel.tsx:42#export function SenseNudgesPanel(` in the Sense section
-  (`travel-buddy-standalone/app/compass-preferences.tsx:245#<SenseNudgesPanel />`): **Check now** says what was
+  (`travel-buddy-standalone/app/compass-preferences.tsx:260#<SenseNudgesPanel />`): **Check now** says what was
   delivered and held back and why — never "nothing to nudge you about" — and **Recent nudges** opens
   each nudge's surface. A failed Sense settings read is now said with Try again instead of an
   invisible section.

@@ -367,8 +367,8 @@ export interface CompassPreferences {
   delayed_post_default?: boolean;
   visibility_sub_controls?: Record<string, boolean>;
   safety_preference?: string;
-  rent_buddy_discoverable?: boolean;
-}
+  rent_buddy_discoverable?: boolean; avoid_styles?: string[]; verified_users_only?: boolean; public_meetups_only?: boolean;
+} export type CompassListKey = 'interests' | 'travel_styles' | 'preferred_languages' | 'hidden_categories' | 'muted_hashtags' | 'exclude_budget_styles' | 'avoid_styles'; export type CompassPreferencesPatch = Partial<CompassPreferences> & { list_changes?: Partial<Record<CompassListKey, { add?: string[]; remove?: string[] }>> }; // one entry in or out of a list, whatever another phone saved meanwhile
 
 // ── City confidence ───────────────────────────────────────────────────────────
 
@@ -492,7 +492,7 @@ export async function fetchCompassPreferences(session?: MessagingOwnerRequest): 
 }
 
 export async function patchCompassPreferences(
-  patch: Partial<CompassPreferences>, session?: MessagingOwnerRequest,
+  patch: CompassPreferencesPatch, session?: MessagingOwnerRequest,
 ): Promise<{ ok: boolean; data?: CompassPreferences; error?: string }> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   try {
@@ -502,7 +502,7 @@ export async function patchCompassPreferences(
     });
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
     const body = await r.json();
-    return { ok: true, data: body.preferences };
+    if (session?.isCurrent()) await clearCachedFeed(session.ownerId).catch(() => {}); return { ok: true, data: body.preferences }; // picks kept on the phone were made for the old choices
   } catch {
     return { ok: false, error: 'network_error' };
   }

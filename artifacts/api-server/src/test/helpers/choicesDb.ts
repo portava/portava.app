@@ -42,6 +42,10 @@ export function makeChoicesDb(tables: Record<string, Row[]> = {}): ChoicesDb {
       is: (k: string, v: unknown) => { filters.push((row) => (row[k] ?? null) === v); return b; },
       in: (k: string, vs: unknown[]) => { filters.push((row) => vs.includes(row[k])); return b; },
       order: () => b, limit: () => b, range: () => b,
+      lte: (k: string, v: any) => { filters.push((row) => row[k] != null && row[k] <= v); return b; },
+      gt: (k: string, v: any) => { filters.push((row) => row[k] != null && row[k] > v); return b; },
+      gte: (k: string, v: any) => { filters.push((row) => row[k] != null && row[k] >= v); return b; },
+      or: () => b, not: () => b, filter: () => b, // not applied: what they would leave out is served
       insert: (sent: Row | Row[]) => { write = () => { const made = [sent].flat(); rowsOf(name).push(...structuredClone(made)); return made; }; return b; },
       update: (patch: Row) => {
         write = () => { db.beforeUpdate?.(name); const hit = match(); for (const row of hit) Object.assign(row, structuredClone(patch)); return hit; };

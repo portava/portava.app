@@ -260,7 +260,7 @@ interface CreatePostInput {
   mediaThumbnailUrl?: string | null;
   mediaDurationSeconds?: number | null;
   // delayed geotag options
-  locationPrivacyMode?: LocationPrivacyMode;
+  locationPrivacyMode?: LocationPrivacyMode; /** The person tapped "now" for this one post, over their own default. */ showPlaceNow?: boolean;
   publishAfterTime?: string | null;
   geofenceRadiusMeters?: number | null;
   venueName?: string | null;
@@ -311,7 +311,7 @@ export async function createPost(input: CreatePostInput, owner?: MessagingOwnerR
         mediaThumbnailUrl: input.mediaThumbnailUrl ?? null,
         mediaDurationSeconds: input.mediaDurationSeconds ?? null,
         // delayed geotag options
-        locationPrivacyMode: input.locationPrivacyMode ?? undefined,
+        locationPrivacyMode: input.locationPrivacyMode ?? undefined, ...(input.showPlaceNow ? { showPlaceNow: true } : {}),
         publishAfterTime: input.publishAfterTime ?? null,
         geofenceRadiusMeters: input.geofenceRadiusMeters ?? null,
         venueName: input.venueName ?? null,

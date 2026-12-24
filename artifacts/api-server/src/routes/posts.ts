@@ -11,7 +11,7 @@ import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine";
 const postsLogger = rootLogger.child({ route: "posts" });
 import { nameVisibilitySet, sanitizeIdentity, presentedName } from "../lib/publicIdentity";
 import { recordTrustEvent } from "../services/trust/TrustEventService.js";
-import { decidePostReadable, isPostPublished, needsTripMembershipCheck, needsFollowerCheck } from "../lib/postVisibility.js"; import { isExcluded, readPairExclusion } from "../lib/exclusionSet.js";
+import { newPostMode } from "../lib/delayedPosting.js"; import { decidePostReadable, isPostPublished, needsTripMembershipCheck, needsFollowerCheck } from "../lib/postVisibility.js"; import { isExcluded, readPairExclusion } from "../lib/exclusionSet.js";
 import {
   requireUser,
   sendError,
@@ -24,7 +24,7 @@ import {
   listPostsQuerySchema,
   locationPrivacyPatchSchema,
   sensitivityLevel,
-  defaultPrivacyMode,
+  // defaultPrivacyMode is asked by lib/delayedPosting
   geofenceRadius,
   safeLocationLabel,
   mapPublicPost,
@@ -663,7 +663,7 @@ router.post("/posts", async (req, res) => {
 
   const uploadPlan = planPostMediaUploads(mediaUrls ?? [], user.id, mediaType ?? null); if (!uploadPlan.ok) { sendError(res, uploadPlan.code, uploadPlan.message); return; } const moderatedKeys = await moderatedUploadKeys(flagSc, uploadPlan.uploads); if (moderatedKeys === null) { sendError(res, "degraded_unavailable", POST_MEDIA_UNREADABLE_MESSAGE); return; } if (uploadPlan.uploads.some((u) => moderatedKeys.has(u.path))) { sendError(res, "conflict", POST_MEDIA_HELD_MESSAGE); return; } // ── Delayed geotag: compute sensitivity / privacy mode / geofence radius ── (and, before it, 2026-10-24 video playback part B: uploads become post_media rows per 2083/2098; a key that is not the author's or carries a moderation verdict is refused before anything is written)
   const sens = sensitivityLevel(venueName ?? null); const vantageDecision = await decidePerspectiveVantageWrite(flagSc, perspectiveVantage ?? null, category ?? null); if (!vantageDecision.ok) { sendError(res, vantageDecision.code, vantageDecision.message); return; } // §12 vantage: refused while media_perspective_vantage_enabled is off, and outside the category's §12 groups (census-media §36)
-  const privacyMode: LocationPrivacyMode = reqPrivacyMode ?? defaultPrivacyMode(locationSource, sens);
+  const { mode: privacyMode, waits } = await newPostMode(flagSc!, user.id, parsed.data); // also "Use delayed posting by default", lib/delayedPosting
   const radius = geofenceRadius(sens, geofenceRadiusMeters ?? undefined);
   const publicLabel = safeLocationLabel(locationName ?? null, locationCity ?? null, locationCountry ?? null, privacyMode, sens);
 
@@ -671,7 +671,7 @@ router.post("/posts", async (req, res) => {
   let delayedStatus: string = 'published';
   let publishAfterExitFlag = false;
   let publishEligibleAt: string | null = null;
-  if (privacyMode === 'delayed_until_exit') {
+  if (waits) {
     delayedStatus = 'pending_location_exit';
     publishAfterExitFlag = true;
   } else if (privacyMode === 'delayed_until_time' && publishAfterTime) {
