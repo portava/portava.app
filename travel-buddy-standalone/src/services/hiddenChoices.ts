@@ -9,7 +9,7 @@ import { useSyncExternalStore } from 'react';
 import { choiceName, choiceSlug, hideableCategory } from '../lib/compassPreferenceOptions.ts';
 import { patchCompassPreferences } from './compass.ts';
 import { captureMessagingOwnerRequest } from './messagingOwnerRequest.ts';
-import { currentDiscoveryScope } from './discoveryViewerScope.ts';
+import { currentDiscoveryScope, onDiscoveryScopeChange } from './discoveryViewerScope.ts';
 
 export type HiddenKind = 'category' | 'topic';
 export interface HiddenNotice { id: number; text: string; undo?: () => void }
@@ -83,12 +83,16 @@ export const isHiddenCard = (now: Pick<State, 'category' | 'topic'>, card: Hidea
   return (category !== null && now.category.has(category)) || (card.topics ?? []).some((topic) => now.topic.has(choiceSlug(topic)));
 };
 
-const subscribe = (tell: () => void) => { listeners.add(tell); return () => { listeners.delete(tell); }; };
+const subscribe = (tell: () => void) => {
+  listeners.add(tell);
+  const off = onDiscoveryScopeChange(tell); // another account on this phone
+  return () => { listeners.delete(tell); off(); };
+};
 const EMPTY = nothing(undefined);
+const shown = () => (state.viewer === currentDiscoveryScope().viewer ? state : EMPTY);
 /** What was hidden since the app started. Only that: the server already leaves out the rest. */
 export function useHiddenChoices(): State {
-  const now = useSyncExternalStore(subscribe, () => state, () => EMPTY);
-  return now.viewer === currentDiscoveryScope().viewer ? now : EMPTY;
+  return useSyncExternalStore(subscribe, shown, () => EMPTY);
 }
 
 export function _resetHiddenChoices(): void { queue = Promise.resolve(); set(nothing(undefined)); }

@@ -46,8 +46,7 @@ function statusLabel(post: PendingPostRow): string {
       if (post.publishEligibleAt) {
         const d = new Date(post.publishEligibleAt);
         const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-        return d.toDateString() === new Date().toDateString() ? `Publishing at ${time}`
-          : `Publishing ${d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}, ${time}`;
+        return `Publishing ${d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}, ${time}`;
       }
       return 'Pending delay';
     case 'pending_safety_review': return 'Under review';
