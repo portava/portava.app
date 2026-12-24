@@ -1,4 +1,4 @@
-import { captureMessagingOwnerRequest, messagingOwnerToken, type MessagingOwnerRequest } from './messagingOwnerRequest.ts'; import { markSignInMissing, signInMissing } from './signInMissing.ts';
+import { captureMessagingOwnerRequest, messagingOwnerToken, type MessagingOwnerRequest } from './messagingOwnerRequest.ts'; import { markSignInMissing, signInMissing } from './signInMissing.ts'; import { answeredElsewhere } from '../lib/answerAddress.ts';
 
 export interface OwnedApiContext {
   owner?: MessagingOwnerRequest;
@@ -88,11 +88,11 @@ export async function fetchOwnedApi(path: string, options: OwnedApiContext & { m
     const unsent = new RequestNotSentError(error instanceof Error ? error.message : 'Request failed.');
     throw signInMissing(error) ? markSignInMissing(unsent) : unsent;
   }
-  // React Native's URL constructor appends '/' when parsing an absolute URL
-  // without a query. Re-parsing response.url rejects successful responses when
-  // that implementation is installed. Compare the transport's final URL directly
-  // with the exact URL we sent; a changed destination still fails closed.
+  // Compare the transport's final URL directly with the exact URL we sent; a
+  // changed destination still fails closed. What a phone does to that URL, and
+  // why response.url is never parsed again, stands with the shared check in
+  // lib/answerAddress.ts.
   const timeToHeadersMs = Date.now() - dispatchedAt!;
-  if (response.redirected || response.url && response.url !== endpoint.href) throw new Error('API request redirected.');
+  if (answeredElsewhere(response, endpoint.href)) throw new Error('API request redirected.');
   return { ok: response.ok, status: response.status, headers: response.headers, timeToHeadersMs, json: () => bounded(() => response.json()) };
 }

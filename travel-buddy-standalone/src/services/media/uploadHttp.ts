@@ -12,7 +12,7 @@
 import type { ResumableTransport } from './resumableUpload.ts';
 import { extractVideoPoster } from './mediaProcessing.ts';
 import { captureObservedOwnerSnapshot } from '../observedOwnerSnapshot.ts';
-import { messagingOwnerToken } from '../messagingOwnerRequest.ts';
+import { messagingOwnerToken } from '../messagingOwnerRequest.ts'; import { answeredElsewhere } from '../../lib/answerAddress.ts';
 import type { UploadLifetime } from './uploadLifetime.ts';
 
 function uploadApiUrl(path: string): string {
@@ -55,7 +55,7 @@ async function boundedFetch(url: string, options: RequestInit, lifetime?: Upload
   lifetime?.signal.addEventListener('abort', abort);
   try {
     const response = await deadline(() => fetch(url, { ...options, redirect: 'error', credentials: 'omit', cache: 'no-store', signal: controller.signal }), controller.signal, milliseconds);
-    if (response.redirected || response.url && response.url !== url) throw new Error('Upload API redirected');
+    if (answeredElsewhere(response, url)) throw new Error('Upload API redirected');
     const body: unknown = await deadline(() => response.json(), controller.signal, milliseconds).catch((error: unknown) => {
       if (controller.signal.aborted || error instanceof Error && /interrupted|timed out/.test(error.message)) throw error;
       return null;

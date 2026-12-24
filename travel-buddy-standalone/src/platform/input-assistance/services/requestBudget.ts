@@ -1,6 +1,6 @@
 import {
   currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange, viewerKeyForToken,
-} from '../../../services/discoveryViewerScope.ts';
+} from '../../../services/discoveryViewerScope.ts'; import { answeredElsewhere } from '../../../lib/answerAddress.ts';
 
 export const SUGGEST_TIMEOUT_MS = 5000;
 
@@ -54,7 +54,7 @@ export function withInputBudget(outer?: AbortSignal) {
         ...init, redirect: 'error', credentials: 'omit', cache: 'no-store', signal,
         headers: { ...init.headers, Authorization: `Bearer ${token}` },
       }));
-      if (response.redirected || response.url && response.url !== endpoint) throw new Error('Input request redirected');
+      if (answeredElsewhere(response, endpoint)) throw new Error('Input request redirected');
       return response;
     },
     done() { clearTimeout(timer); unsubscribe(); outer?.removeEventListener('abort', cancel); },

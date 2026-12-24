@@ -4,7 +4,7 @@
  * Wraps the /api/saves and /api/users/me/collections endpoints.
  * Saves are private — content owners are never notified.
  */
-import { isSupabaseConfigured } from '../lib/supabase.ts';
+import { isSupabaseConfigured } from '../lib/supabase.ts'; import { answeredElsewhere } from '../lib/answerAddress.ts';
 import { captureMessagingOwnerRequest, messagingOwnerToken, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
 
 function apiBase(): string { return process.env.EXPO_PUBLIC_API_BASE_URL ?? ''; }
@@ -50,7 +50,7 @@ async function ownedFetch(url: string, init: Omit<RequestInit, 'headers'> & { he
     || endpoint.origin !== base.origin || endpoint.hash) throw new Error('A secure Saved API origin is required.');
   const response = await bounded(request, () => fetch(endpoint.href, { ...init, headers: request.headers,
     signal: request.controller.signal, redirect: 'error', credentials: 'omit', cache: 'no-store' }));
-  if (response.redirected || response.url && new URL(response.url).href !== endpoint.href) throw new Error('Saved request redirected.');
+  if (answeredElsewhere(response, endpoint.href)) throw new Error('Saved request redirected.');
   return { ok: response.ok, status: response.status, json: () => bounded(request, () => response.json()) };
 }
 

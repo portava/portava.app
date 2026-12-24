@@ -1,5 +1,5 @@
 import { captureMessagingOwnerRequest, messagingOwnerToken } from '../messagingOwnerRequest.ts';
-import { errorAbortController } from '../../lib/errorAbortController.ts';
+import { errorAbortController } from '../../lib/errorAbortController.ts'; import { answeredElsewhere } from '../../lib/answerAddress.ts';
 
 export interface TimedCaptionCue { startMs: number; endMs: number; text: string }
 export interface CaptionProcessingReceipt { provider: 'local' | 'deepgram'; modelVersion: string; configVersion: string; disclosureVersion: string }
@@ -63,7 +63,7 @@ async function call(path: string, method = 'GET', body?: unknown, signal?: Abort
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
       requireActive();
-      if (response.redirected || response.url && new URL(response.url).href !== endpoint) throw new Error('Caption request redirected.');
+      if (answeredElsewhere(response, endpoint)) throw new Error('Caption request redirected.');
       let result: any;
       try { result = await response.json(); }
       catch (error) {

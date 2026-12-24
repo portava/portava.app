@@ -19,7 +19,7 @@
  * eligibility-gated server-side, §47) — it never invents or re-enables one.
  */
 import type { ProjectionResult, ProjectionErrorKind } from '../types/media.ts';
-import { errorAbortController } from '../../../lib/errorAbortController.ts';
+import { errorAbortController } from '../../../lib/errorAbortController.ts'; import { answeredElsewhere } from '../../../lib/answerAddress.ts';
 import { captureObservedOwnerSnapshot, type MessagingOwnerRequest } from '../../../services/observedOwnerSnapshot.ts';
 import type {
   MediaAction,
@@ -493,7 +493,7 @@ async function mediaRequest<T>(path: string, method: string, read: (response: Re
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
       active();
-      if (response.redirected || response.url && new URL(response.url).href !== endpoint.href) throw new MediaRequestFailure('server', 'Media request redirected');
+      if (answeredElsewhere(response, endpoint.href)) throw new MediaRequestFailure('server', 'Media request redirected');
       const result = await read(response);
       active();
       return result;

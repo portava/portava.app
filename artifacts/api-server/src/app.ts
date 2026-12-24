@@ -11,7 +11,7 @@ import router from "./routes";
 import { createDiscoveryMenuShadow } from "./lib/masterRanking/reader.js";
 import { logger, requestLogPath } from "./lib/logger";
 import { globalErrorHandler } from "./lib/errorEnvelope";
-import { specAliasRewrite } from "./lib/specAliasRewrite";
+import { specAliasRewrite } from "./lib/specAliasRewrite"; import { dropCacheStamp } from "./lib/dropCacheStamp";
 import { BOOT_HRTIME } from "./lib/bootTime";
 import { callsWebhookHandler, callsWebhookRawParser } from "./routes/callsWebhook";
 import { generationWebhookHandler, generationWebhookRawParser } from "./routes/mediaGenerationWebhook.js";
@@ -169,7 +169,7 @@ app.use(
   }),
 );
 
-app.use(specAliasRewrite);
+app.use(dropCacheStamp); app.use(specAliasRewrite); // the stamp first: no route below may see it
 
 // ── Static assets (generic cover placeholders, etc.) ─────────────────────────
 // Served at /api/static/* — registered before the API router so the router

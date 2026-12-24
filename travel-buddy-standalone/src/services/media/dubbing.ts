@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { AVPlaybackSourceObject } from 'expo-av';
 import { captureMessagingOwnerRequest, messagingOwnerToken } from '../messagingOwnerRequest.ts';
 import { supabase } from '../../lib/supabase.ts';
-import { errorAbortController } from '../../lib/errorAbortController.ts';
+import { errorAbortController } from '../../lib/errorAbortController.ts'; import { answeredElsewhere } from '../../lib/answerAddress.ts';
 
 export const DUBBING_LABEL = 'AI-generated translated audio';
 export const DUBBING_DISCLOSURE_VERSION = 'synthetic-dubbing-v1';
@@ -61,7 +61,7 @@ async function request(identity: DubbingIdentity, uri: string, method: string, b
       const headers = { Authorization: `Bearer ${token}`, 'Cache-Control': 'no-store', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) };
       const response = await fetch(uri, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: controller.signal, redirect: 'error', cache: 'no-store', credentials: 'omit' });
       requireActive();
-      if (response.redirected || (response.url && response.url !== uri)) throw new DubbingRequestError('unavailable');
+      if (answeredElsewhere(response, uri)) throw new DubbingRequestError('unavailable');
       if (!response.ok) {
         let code: unknown;
         try { code = (await response.json()).error; } catch {}
@@ -115,7 +115,7 @@ export async function dubbingAudioSource(identity: DubbingIdentity, targetLangua
   const { response, headers } = await request(identity, uri, 'HEAD', undefined, signal);
   const cache = response.headers.get('cache-control')?.toLowerCase() ?? '';
   const bytes = Number(response.headers.get('content-length'));
-  if (response.url !== uri || response.headers.get('x-ai-generated') !== 'synthetic-dubbing' || !response.headers.get('content-type')?.toLowerCase().startsWith('audio/wav') || !cache.includes('private') || !cache.includes('no-store') || !Number.isSafeInteger(bytes) || bytes < 44 || bytes > 14_400_044) throw new DubbingRequestError('unavailable');
+  if (!response.url || answeredElsewhere(response, uri) || response.headers.get('x-ai-generated') !== 'synthetic-dubbing' || !response.headers.get('content-type')?.toLowerCase().startsWith('audio/wav') || !cache.includes('private') || !cache.includes('no-store') || !Number.isSafeInteger(bytes) || bytes < 44 || bytes > 14_400_044) throw new DubbingRequestError('unavailable');
   return { uri, headers, overrideFileExtensionAndroid: 'wav' };
 }
 
