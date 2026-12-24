@@ -64,7 +64,7 @@ import { CallRealtimeBinding } from '../src/components/calls/CallRealtimeBinding
 import { CallSurface } from '../src/components/calls/CallSurface';
 import { createLiveKitBridge } from '../src/services/livekitBridge';
 import { AccountStatusGate } from '../src/components/AccountStatusGate';
-import { AgeGate } from '../src/components/AgeGate';
+import { AgeGate } from '../src/components/AgeGate'; import { EndedLogin } from '../src/navigation/EndedLogin.tsx';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { reportCrash } from '@/src/lib/crashReporter';
 import { useCryptoInit } from '../src/hooks/useCryptoInit';
@@ -368,7 +368,7 @@ function RootLayoutApp() { // the app; RootLayout (at the foot) renders it only 
                         <Stack.Screen name="intel/moment" options={{ presentation: 'modal' }} />
                         <Stack.Screen name="settings/intel-prompts" /><Stack.Screen name="media/add-gem" options={{ presentation: 'transparentModal', animation: 'slide_from_bottom', contentStyle: { backgroundColor: 'transparent' } }} />{/* owner's iPhone 2026-10-22: unregistered, add-gem pushed as an opaque card and a grey band showed above its sheet instead of the Media tab; a transparent modal keeps the tab visible under the dimmed backdrop. Shares this line so no cited line moves */}
                       </Stack>
-                      <RecoveryNavigation request={recoveryRequest} />
+                      <RecoveryNavigation request={recoveryRequest} /><EndedLogin />
                       <CallSurface /><CompactPlaybackHost />{/* §6.3 T62: the one thread-video player — after the Stack, outside every list */}
                       </CallProvider>
                       </AgeGate>

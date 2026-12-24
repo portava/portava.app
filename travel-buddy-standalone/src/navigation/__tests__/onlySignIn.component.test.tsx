@@ -1,10 +1,13 @@
 /** Once a login has ended, nothing is left but the sign-in page. */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import * as React from 'react';
 import { Alert, Text } from 'react-native';
 import { act, render, screen } from '@testing-library/react-native';
 import {
   createNavigationContainerRef, createNavigatorFactory, NavigationContainer, StackActions, StackRouter, useNavigation, useNavigationBuilder,
 } from '@react-navigation/native';
+import { EndedLogin } from '../EndedLogin.tsx';
 import { onlySignIn } from '../onlySignIn.ts';
 import { useLeaveQuestion } from '../../hooks/useLeaveQuestion.ts';
 
@@ -19,6 +22,8 @@ jest.mock('../../context/SessionContext.tsx', () => {
   });
   return { useSession };
 });
+let mockContainer: unknown;
+jest.mock('expo-router', () => ({ ...jest.requireActual<object>('expo-router'), useNavigationContainerRef: () => mockContainer }));
 const { useSession } = jest.requireMock<{ useSession: () => { isAuthed: boolean } }>('../../context/SessionContext.tsx');
 
 /** A stack with the real rules that draws every page it holds, as the phone's does. */
@@ -26,8 +31,8 @@ function Pages(props: { children: React.ReactNode }) {
   const { state, descriptors, NavigationContent } = useNavigationBuilder(StackRouter, props);
   return <NavigationContent>{state.routes.map((route) => <React.Fragment key={route.key}>{descriptors[route.key]!.render()}</React.Fragment>)}</NavigationContent>;
 }
-const stack = () => (createNavigatorFactory(Pages as never) as unknown as () => { Navigator: React.ComponentType<{ children: React.ReactNode }>; Screen: React.ComponentType<{ name: string; component: React.ComponentType }> })();
-const Outer = stack(), Inner = stack();
+const stack = () => (createNavigatorFactory(Pages as never) as unknown as () => { Navigator: React.ComponentType<{ children: React.ReactNode; initialRouteName?: string }>; Screen: React.ComponentType<{ name: string; component: React.ComponentType }> })();
+const Whole = stack(), Outer = stack(), Inner = stack();
 
 const page = (name: string) => () => <Text>{name}</Text>;
 function Tabs() {
@@ -43,25 +48,28 @@ const Auth = () => <Inner.Navigator><Inner.Screen name="onboarding" component={O
 const Settings = page('settings'), Create = page('create'), SignIn = page('sign-in'), Onboarding = page('onboarding');
 const names = () => screen.queryAllByText(/./).map((line) => line.props.children);
 
-async function app() {
-  mockAuthed = true;
-  const ref = createNavigationContainerRef();
-  await render(
-    <NavigationContainer ref={ref}>
-      <Outer.Navigator>
+/** `first`: the page the app begins with. A link opens one of its own, with no tabs below. */
+async function app(first = '(tabs)', signedIn = true) {
+  mockAuthed = signedIn;
+  const ref = createNavigationContainerRef(); mockContainer = ref;
+  const Root = () => ( // expo-router puts the pages of app/_layout.tsx into a stack of its own, too
+    <>
+      <Outer.Navigator initialRouteName={first}>
         <Outer.Screen name="(tabs)" component={Tabs} />
         <Outer.Screen name="settings" component={Settings} />
         <Outer.Screen name="edits" component={Edits} />
         <Outer.Screen name="create" component={Create} />
         <Outer.Screen name="(auth)" component={Auth} />
       </Outer.Navigator>
-    </NavigationContainer>,
+      <EndedLogin />
+    </>
   );
-  const seen: string[] = [];
-  ref.addListener('state', () => { seen.push(ref.getRootState().routes.map(({ name }) => name).join(' > ')); });
+  await render(<NavigationContainer ref={ref}><Whole.Navigator><Whole.Screen name="__root" component={Root} /></Whole.Navigator></NavigationContainer>);
+  const seen: string[] = [], pages = () => ref.getRootState().routes[0]!.state!;
+  ref.addListener('state', () => { seen.push(pages().routes.map(({ name }) => name).join(' > ')); });
   const go = (action: Parameters<typeof ref.dispatch>[0]) => act(async () => { ref.dispatch(action); });
-  const signedIn = (now: boolean) => act(async () => { mockAuthed = now; mockListeners.forEach((l) => l()); });
-  return { ref, go, seen, signedIn };
+  const signedInNow = (now: boolean) => act(async () => { mockAuthed = now; mockListeners.forEach((l) => l()); });
+  return { ref, go, seen, pages, signedIn: signedInNow };
 }
 let asked: jest.SpyInstance;
 beforeEach(() => { asked = jest.spyOn(Alert, 'alert').mockImplementation(() => {}); });
@@ -101,4 +109,36 @@ it('is not held up by a page with unsaved edits, in front or below', async () =>
   await again.go(StackActions.push('edits')); await again.go(StackActions.push('settings'));
   await again.signedIn(false);
   expect([names(), asked.mock.calls]).toEqual([['sign-in'], []]);
+});
+
+describe('in an app that a link had opened, with no tabs below', () => {
+  it('the end of the login leads to the sign-in page as well', async () => {
+    const { ref, go, seen, signedIn } = await app('settings');
+    await go(StackActions.push('edits')); await go(StackActions.push('create'));
+    seen.length = 0;
+    await signedIn(false);
+    expect([names(), asked.mock.calls]).toEqual([['sign-in'], []]);
+    expect([...new Set(seen)]).toEqual(['(auth)']);
+    expect(ref.canGoBack()).toBe(false);
+    await signedIn(true); await go(StackActions.replace('settings')); await signedIn(false); // and once more
+    expect(names()).toEqual(['sign-in']);
+  });
+
+  it('a page that somebody without a login has opened stays', async () => {
+    const { signedIn } = await app('settings', false);
+    await signedIn(false);
+    expect(names()).toEqual(['settings']);
+  });
+});
+
+it.each(['(tabs)', 'settings'])('a sign-in page that is in front already stays as it is, alone (above %s)', async (first) => {
+  const { go, pages, signedIn } = await app(first);
+  await go(StackActions.push('(auth)'));
+  const front = pages().routes[1]!.key;
+  await signedIn(false);
+  expect(pages().routes.map(({ key }) => key)).toEqual([front]);
+});
+
+it('the root layout has that step beside its pages', () => {
+  expect(readFileSync(join(__dirname, '../../../app/_layout.tsx'), 'utf8')).toMatch(/<\/Stack>\s*<RecoveryNavigation [^>]*\/><EndedLogin \/>/);
 });
