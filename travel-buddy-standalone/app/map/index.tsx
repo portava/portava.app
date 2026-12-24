@@ -1967,7 +1967,7 @@ function FullScreenMapScreenInner() {
     carouselRef.current?.scrollToIndex(bestIndex);
     // Pan the camera to the selected entity.
     const entity = entities[bestIndex];
-    if (entity && cameraRef.current && live?.mayGoToPin(entity.id) !== false) { // not back to it after a drag, and not away from "centre on me"
+    if (entity && cameraRef.current && live?.mayGoToPin(entity.id, compassOverrideEntities ?? mode ?? null) !== false) { // not away from where a hand, a link or "centre on me" put the map
       if (cameraRef.current && typeof cameraRef.current.easeTo === 'function') {
         cameraRef.current.easeTo({
           center: [entity.lng, entity.lat],

@@ -22,14 +22,15 @@ const mockLayers: { current: Record<string, boolean> } = { current: {} };
 const mockCamera: { [K in keyof CameraRef]: jest.Mock } = {
   jumpTo: jest.fn(), easeTo: jest.fn(), flyTo: jest.fn(), fitBounds: jest.fn(), zoomTo: jest.fn(), setStop: jest.fn(),
 };
-const mockMap: { settled?: (e: unknown) => void } = {};
+const mockMap: { settled?: (e: unknown) => void; starts?: (e: unknown) => void } = {};
 // NOTE: intentionally exhaustive — MapLibre's native modules are unavailable under jest.
 jest.mock('@maplibre/maplibre-react-native', () => {
   const RN = jest.requireActual('react-native');
   const R = jest.requireActual('react');
   const Pass = ({ children }: { children?: React.ReactNode }) => <RN.View>{children}</RN.View>;
   return {
-    Map: (props: { children?: React.ReactNode; onRegionDidChange?: (e: unknown) => void }) => {
+    Map: (props: { children?: React.ReactNode; onRegionDidChange?: (e: unknown) => void; onRegionWillChange?: (e: unknown) => void }) => {
+      mockMap.starts = props.onRegionWillChange;
       mockMap.settled = props.onRegionDidChange;
       return <RN.View testID="map">{props.children}</RN.View>;
     },
@@ -92,16 +93,18 @@ jest.mock('../../../src/services/livePulse', () => ({
   getLivePulseItems: jest.fn().mockResolvedValue({ ok: true, items: [] }),
 }));
 
+const mockPosition = { known: true };
 const ME = { lat: 14.6, lng: 120.98 };
 // NOTE: intentional stub — a precise position of this device, which the screen may use.
 jest.mock('../../../src/context/LocationContext', () => {
-  const mockMe = { lat: 14.6, lng: 120.98 };
-  const value = {
-    locationState: { coords: mockMe, place: null, permissionStatus: 'granted', source: 'gps' },
-    resolvedLocation: { place: null, coords: mockMe, source: 'gps', freshness: 'live' },
-    requireLocation: jest.fn(),
-  };
-  return { useLocationContext: () => value };
+  const coords = { lat: 14.6, lng: 120.98 };
+  const value = (source: string) => ({
+    locationState: { coords, place: null, permissionStatus: 'granted', source },
+    resolvedLocation: { place: null, coords, source: 'gps', freshness: 'live' },
+    requireLocation: async () => {},
+  });
+  const known = value('gps'), old = value('last_known');
+  return { useLocationContext: () => (mockPosition.known ? known : old) };
 });
 
 // NOTE: intentional stub — sheet reads AsyncStorage at import; not under test.
@@ -164,12 +167,16 @@ const sentTo = () => mockCamera.easeTo.mock.calls.map(([move]) => move.center);
 /** The map came to rest somewhere, by a hand or by its own move. */
 const settle = (lat: number, lng: number, userInteraction: boolean) => act(async () => {
   jest.advanceTimersByTime(1000);
+  mockMap.starts!({ nativeEvent: { userInteraction } });
   mockMap.settled!({ nativeEvent: { center: [lng, lat], zoom: 13, bearing: 0, userInteraction } });
 });
 
-beforeEach(async () => {
+beforeEach(() => {
+  mockPosition.known = true;
   jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] });
   mockLayers.current = {};
+  mockParams.current = {};
+  mockCamera.easeTo.mockClear();
   pins(event('near', 14.62, 120.99), event('far', 14.9, 121.3));
 });
 afterEach(() => { jest.useRealTimers(); });
@@ -196,7 +203,29 @@ describe('the full-screen map leaves the camera where the person put it', () => 
     mockCamera.easeTo.mockClear();
     await settle(14.7, 121.1, true);
     await settle(14.8, 121.2, true);
+    pins(event('nearer', 14.601, 120.981)); // the area that came into view has its own pins
+    await act(async () => { mockSource.draw!(); });
     expect(sentTo()).toEqual([]);
+  });
+
+  it('stays on the pin that a link names when other pins arrive', async () => {
+    mockParams.current = { focusId: 'far' };
+    await open();
+    expect(sentTo()).toEqual([[121.3, 14.9]]);
+    pins(event('nearer', 14.601, 120.981), event('far', 14.9, 121.3));
+    await act(async () => { mockSource.draw!(); });
+    await settle(14.9, 121.3, false);
+    expect(sentTo()).toEqual([[121.3, 14.9]]);
+  });
+
+  it('goes to the nearest pin once the position is known, if nobody moved the map', async () => {
+    pins(event('far', 14.9, 121.3), event('near', 14.62, 120.99));
+    mockPosition.known = false;
+    await open();
+    expect(sentTo()).toEqual([[121.3, 14.9]]);
+    mockPosition.known = true;
+    await act(async () => { mockSource.draw!(); });
+    expect(sentTo()).toEqual([[121.3, 14.9], [120.99, 14.62]]);
   });
 
   it('keeps to the person after "centre on me", also when other pins arrive', async () => {

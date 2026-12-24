@@ -591,7 +591,7 @@ export function DiscoveryMapView({
         }}
         logo={false}
         attribution={false}
-        onRegionWillChange={(e) => { if (e?.nativeEvent?.userInteraction) live?.unfollow(); onCameraUnsettled?.(); }}
+        onRegionWillChange={(e) => { if (e?.nativeEvent?.userInteraction) live?.place(); onCameraUnsettled?.(); }}
         onRegionDidChange={handleRegionChange}
         onLongPress={onLongPressMap ? handleLongPress : undefined}
       >

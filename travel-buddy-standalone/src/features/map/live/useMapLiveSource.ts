@@ -74,8 +74,9 @@ export function useMapLiveSource(live: MapLive | null, allowed: boolean): void {
         },
         again,
       );
+      watch?.remove(); // one that failed before it had begun, and was tried again
+      watch = started;
       if (ended) started.remove();
-      else watch = started;
     };
     start().catch(again);
     return () => {

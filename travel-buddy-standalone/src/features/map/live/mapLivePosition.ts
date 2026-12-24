@@ -33,16 +33,19 @@ export interface MapLive {
   /** Keep to the person. `settleMs`: how long the move that brings the map to them takes. */
   follow: (settleMs: number) => void;
   unfollow: () => void;
+  /** A hand, or a move of the screen, puts the map somewhere: that ends the following. */
+  place: () => void;
   /** Another move of the camera needs this long; a step after the person would cut it off half way. */
   hold: (ms: number) => void;
   heldFor: () => number;
   /** Whether "centre on me" already went to this place itself. */
   isReached: (lat: number, lng: number) => boolean;
   /**
-   * Whether the screen may go to the nearest pin by itself: once for each pin, and not while the map keeps
-   * to the person. The screen asks again whenever its list is made anew, also after a drag.
+   * Whether the screen may go to the nearest pin by itself. It asks each time it is drawn. It may until a
+   * hand, a link or a button has put the map somewhere, once for each pin; and again when `source`, what
+   * the pins come from, is another one, such as a new search.
    */
-  mayGoToPin: (id: string) => boolean;
+  mayGoToPin: (id: string, source: unknown) => boolean;
 }
 
 const NOTHING: LiveState = { fix: null, following: false, bearing: 0 };
@@ -52,11 +55,16 @@ export function createMapLive(): MapLive {
   let heldUntil = 0;
   let reached: LiveFix | null = null;
   let lastPin: string | null = null;
+  let lastSource: unknown;
+  /** Somebody or something put the map where it is, other than the step to the nearest pin. */
+  let placed = false;
+  let goingToPin = false;
   const listeners = new Set<() => void>();
   const set = (next: Partial<LiveState>) => {
     state = { ...state, ...next };
     for (const changed of [...listeners]) changed();
   };
+  const unfollow = () => { if (state.following) set({ following: false }); };
   const hold = (ms: number) => { heldUntil = Date.now() + ms; };
   return {
     get: () => state,
@@ -64,14 +72,22 @@ export function createMapLive(): MapLive {
     setFix: (fix) => { if (fix || state.fix) set({ fix }); },
     setBearing: (bearing) => { if (bearing !== state.bearing) set({ bearing }); },
     follow: (settleMs) => { hold(settleMs); reached = state.fix; if (!state.following) set({ following: true }); },
-    unfollow: () => { if (state.following) set({ following: false }); },
+    unfollow,
+    place: () => {
+      if (!goingToPin) placed = true;
+      goingToPin = false;
+      unfollow();
+    },
     hold,
     heldFor: () => Math.max(0, heldUntil - Date.now()),
     isReached: (lat, lng) => reached !== null && reached.lat === lat && reached.lng === lng,
-    mayGoToPin: (id) => {
-      const isNew = id !== lastPin;
+    mayGoToPin: (id, source) => {
+      const otherSource = lastSource !== undefined && source !== lastSource;
+      const may = otherSource || (!placed && id !== lastPin);
       lastPin = id;
-      return isNew && !state.following;
+      lastSource = source;
+      if (may) { placed = false; goingToPin = true; }
+      return may;
     },
   };
 }
@@ -91,13 +107,13 @@ export function useMapLive(live: MapLive | null): LiveState {
  */
 export function cameraThatEndsFollowing(camera: CameraRef, live: MapLive): CameraRef {
   return {
-    jumpTo: (options) => { live.unfollow(); camera.jumpTo(options); },
-    easeTo: (options) => { live.unfollow(); camera.easeTo(options); },
-    flyTo: (options) => { live.unfollow(); camera.flyTo(options); },
-    fitBounds: (bounds, options) => { live.unfollow(); camera.fitBounds(bounds, options); },
+    jumpTo: (options) => { live.place(); camera.jumpTo(options); },
+    easeTo: (options) => { live.place(); camera.easeTo(options); },
+    flyTo: (options) => { live.place(); camera.flyTo(options); },
+    fitBounds: (bounds, options) => { live.place(); camera.fitBounds(bounds, options); },
     zoomTo: (zoom, options) => { live.hold(options?.duration ?? 500); camera.zoomTo(zoom, options); },
     setStop: (stop) => {
-      if ('center' in stop || 'bounds' in stop) live.unfollow();
+      if ('center' in stop || 'bounds' in stop) live.place();
       else live.hold(stop.duration ?? 500);
       return camera.setStop(stop);
     },

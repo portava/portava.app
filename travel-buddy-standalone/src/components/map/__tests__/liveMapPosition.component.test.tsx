@@ -250,6 +250,18 @@ describe('when GPS runs', () => {
     expect(mockGps.remove).toHaveBeenCalledTimes(1);
   });
 
+  it('leaves no GPS running when one fails before it has begun', async () => {
+    let started!: () => void;
+    mockGps.starts = new Promise((done) => { started = done; });
+    const view = await render(<MapScreen />);
+    await act(async () => { mockGps.fail!('no position'); });
+    await act(async () => { started(); });
+    await pass(RETRY_MS);
+    await view.unmount();
+    expect(mockGps.watch).toHaveBeenCalledTimes(2);
+    expect(mockGps.remove).toHaveBeenCalledTimes(2);
+  });
+
   it('forgets the person when the screen may not use the position any more', async () => {
     const view = await render(<MapScreen />);
     await fix(38.71, -9.19);
