@@ -109,7 +109,7 @@ describe('Emergency', () => {
     await press();
     expect(last()[1]).not.toMatch(/not sure/);
     await choose('Notify safety team');
-    expect(bodies).toEqual([{ bookingId: 'running', details: 'Emergency button pressed from Safety Tools.', guessed: true, tzOffsetMinutes: -new Date().getTimezoneOffset() }]);
+    expect(bodies).toEqual([{ bookingId: 'running', details: 'Emergency button pressed from Safety Tools.', guessed: true, tzOffsetMinutes: -new Date().getTimezoneOffset() + 0 }]); // on a machine in UTC the first part is -0, which is not 0
     expect(last()[1]).not.toMatch(/not sure/);
     expect(last()[2]!.map((b) => b.text)).toEqual(['OK', 'Call emergency services']);
   });
