@@ -139,6 +139,8 @@ export function planDay(item: PlanTimes): string | null {
 /** Whether both stand at the same place of the plan, so that only the order the people chose tells which comes first. */
 export function samePlanSlot(a: PlanTimes, b: PlanTimes): boolean {
   if (planDay(a) !== planDay(b)) return false;
+  const [one, other] = [a, b].map((i) => !!i.startsAt && planTimeKind(i) !== 'day');
+  if (!one && !other) return true; // without an hour it does not matter what an hour would mean
   const [x, y] = [a, b].map((i) => knownInstant(planTimeKind(i), i.startsAt, i.timeZone));
   if (x !== null && x === y) return true;
   return (a.startsAt ?? null) === (b.startsAt ?? null) && planTimeKind(a) === planTimeKind(b) && (a.timeZone ?? null) === (b.timeZone ?? null);

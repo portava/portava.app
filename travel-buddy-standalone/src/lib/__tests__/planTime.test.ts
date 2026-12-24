@@ -108,7 +108,10 @@ describe('two stops at the same place in the plan', () => {
     const nowhere = { ...dinner, timeZone: null };
     assert.equal(samePlanSlot(nowhere, { ...nowhere, sourceId: 'p2' }), true);
     assert.equal(samePlanSlot(nowhere, { ...nowhere, timeKind: 'unsettled' }), false);
-    assert.equal(samePlanSlot({ ...dinner, startsAt: null }, { ...event, startsAt: null, timeKind: 'written', effectiveDay: '2031-05-10' }), true, 'both without an hour');
+    // Without an hour it does not matter what an hour would mean: an event, a note and a booking that names only a date.
+    const without = [{ ...dinner, startsAt: null }, { ...event, startsAt: null, effectiveDay: '2031-05-10' }, { ...lost, startsAt: null }, booking];
+    for (const a of without) for (const b of without) assert.equal(samePlanSlot(a, b), true, `${a.timeKind} and ${b.timeKind}`);
+    for (const none of without) assert.equal(at({}, none) || samePlanSlot(none, { ...without[0], effectiveDay: '2031-05-11' }), false, `${none.timeKind} beside an hour, or on another day`);
   });
 });
 
