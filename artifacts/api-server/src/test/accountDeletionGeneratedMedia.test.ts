@@ -61,7 +61,7 @@ describe('pictures and videos an AI provider made, when their owner is deleted',
       CREATE TABLE public.profiles(id uuid PRIMARY KEY,account_status text); CREATE TABLE public.user_account_states(user_id uuid CONSTRAINT user_account_states_user_id_fkey REFERENCES public.profiles(id),state text,expires_at timestamptz);
       GRANT SELECT ON public.feature_flags,public.profiles,public.user_account_states TO service_role; GRANT USAGE ON SCHEMA realtime TO service_role;`);
     await db.exec(MIGRATION); await awaitLoggerTransportReady(); // some cases stop the clock
-    mock.method(logger, 'warn', (...line: unknown[]) => { logged.push(JSON.stringify(line)); });
+    for (const level of ['trace', 'debug', 'info', 'warn', 'error', 'fatal'] as const) mock.method(logger, level, (...line: unknown[]) => { logged.push(JSON.stringify(line)); });
   });
   after(async () => { mock.restoreAll(); await db.close(); });
 
@@ -112,7 +112,7 @@ describe('pictures and videos an AI provider made, when their owner is deleted',
     const worker = h.worker(owner, fault, pause), calls: string[] = []; let dead = false, marked = 0; logged.length = 0;
     const reaches = (call: string) => { dead ||= dies?.(call, calls.length) ?? false; if (!dead) calls.push(call); return !dead; };
     const gate: BridgeFault = ({ method, target }) => { const call = target.startsWith('rpc/') ? target : `${method} ${target}`;
-      return reaches(call) && !(call === `GET ${ROWS}` && calls.filter(made => made === call).length === unread) ? null : { status: 500, body: { code: 'XX000', message: 'Synthetic 500' } }; };
+      return reaches(call) && !(call === `GET ${ROWS}` && calls.filter(made => made === call).length === unread) ? null : { status: 500, body: { code: 'XX000', message: `Synthetic 500 for ${owner}: ${WISH}` } }; }; // what a database says can hold anything
     const places = storage ?? worker.client.storage, gated = { getBucket: (id: string) => places.getBucket(id), from: (bucket: string) => { const api = places.from(bucket);
       return { info: (name: string) => api.info(name), remove: async (names: string[]) => reaches('storage.remove') ? api.remove(names) : down }; } };
     const client = new Proxy(worker.client, { get: (target, key) => key === 'storage' ? gated : Reflect.get(target, key) });
@@ -280,7 +280,7 @@ describe('pictures and videos an AI provider made, when their owner is deleted',
   it('the wait is longer than what every request tells the provider', async () => {
     let told = 0; const request = randomUUID();
     await new HiggsfieldProvider(ENV, (async (_: string, init: RequestInit) => { told = Number((init.headers as Record<string, string>)['Hf-Expires-After']); return json({ request_id: request, status_url: receipt(request).statusUrl }); }) as unknown as typeof fetch).submit(randomUUID(), 'image', {});
-    assert.equal(told, 3 * 60 * 60, 'the reasons speak of three hours'); assert.ok(told * 1000 < PROVIDER_KEEPS_MS / 2, 'and it has to wait for its turn and be made before they begin');
+    assert.equal(told, 3 * 60 * 60, 'the reasons speak of three hours'); assert.equal(PROVIDER_KEEPS_MS, 24 * HOUR, 'and it has to wait for its turn and be made before they begin: the document says a day');
   });
   it('the worker writes down when it sent a request last, not when it sent the first one', async () => {
     const me = randomUUID(), mine = await draft(me, { state: 'running', model: models.image.id, submission_started_at: ago(PROVIDER_KEEPS_MS) });
@@ -380,6 +380,26 @@ describe('pictures and videos an AI provider made, when their owner is deleted',
     assert.match(why!, /working on one of these drafts/); assert.deepEqual([(await rows(me)).map(({ id }) => id), await left(other)], [[first!.id], [1, 1, 0]]);
     assert.equal(calls.filter(call => call === `GET ${ROWS}`).length, 4, 'two pages, the end of the list, and the question about the one that stays');
     await leasesEnd(me); assert.deepEqual(outcome(await attempt(me)), done(1));
+  });
+  it('a second page that cannot be read is not the end of the list', async () => {
+    const me = randomUUID();
+    await db.exec(`INSERT INTO media_generation_jobs(owner_user_id,client_request_id,request_hash,kind,model,provider_input,consent_version,estimated_cost_usd,state,provider_cleaned) SELECT '${me}',gen_random_uuid(),'a','image','synthetic','{}','v1',0.01,'deleted',true FROM generate_series(1,203)`);
+    const { why } = await attempt(me, { unread: 2 });
+    assert.equal(why, 'A draft, or the list of them, could not be read. Start the next attempt, which goes on.'); assert.equal((await rows(me)).length, 3);
+  });
+  it('drafts that stay for different reasons are each named, and an answer that is missing for one does not keep the others or hold it', async () => {
+    const me = randomUUID(), [busy, making, lost, unclear, free] = [await draft(me, { copied: true }), await draft(me, { copied: true }), await draft(me, { submission_started_at: ago(MINUTE) }), await draft(me, { copied: true }), await draft(me, { stored: true, copied: true })];
+    await set(busy, `lease_until=now()+interval '30 seconds'`); says.set(making.request, [() => json({}, 409)]);
+    // The deletion of one row gets no answer, and neither does the question whether it is gone.
+    let failing = 0; const gate: BridgeFault = ({ method, target, params }) => { if (method === 'DELETE' && target === ROWS && params.get('id') === `eq.${unclear.id}`) failing = 1; else if (!(failing === 1 && method === 'GET' && target === ROWS)) return null; else failing = 2; return { status: 500, body: { code: 'XX000', message: 'Synthetic 500' } }; };
+    bridge.faults.push(gate);
+    try {
+      const { why } = await attempt(me);
+      for (const reason of [/working on one of these drafts/, /still making one of these drafts/, /The answer to a request for a draft was lost/, /could not be read/, /an attempt goes on even if/]) assert.match(why!, reason);
+      assert.equal(failing, 2, 'both questions were asked');
+      assert.deepEqual((await rows(me)).map(({ id }) => id).sort(), [busy, making, lost, unclear].map(({ id }) => id).sort());
+      assert.deepEqual([(await rows(me)).find(({ id }) => id === unclear.id)!.lease_until, [...h.objects].some(file => file.includes(free.id))], [null, false], 'the unclear one is free again, and the last one is gone');
+    } finally { bridge.faults.splice(bridge.faults.indexOf(gate), 1); }
   });
   it('two attempts at the same time take each draft once', async () => {
     const me = randomUUID(), mine = await Promise.all(Array.from({ length: 6 }, () => draft(me, { stored: true, copied: true })));
