@@ -336,7 +336,7 @@ describe('Memory social actions in the detail session', () => {
     await fireEvent.press(link);
     expect(Share.share).toHaveBeenCalledTimes(mode === 'unchanged' ? 1 : 0);
     if (mode === 'unchanged') {
-      expect(Share.share).toHaveBeenCalledWith(expect.objectContaining({url: expect.stringContaining('/memory/' + first)}));
+      expect(Share.share).toHaveBeenCalledWith({url: expect.stringContaining('/memory/' + first)}); // the link once, not as a message too
       expect(requests.filter(url => url.endsWith(gatePath))).toHaveLength(2);
     } else {
       expect(screen.queryByTestId('memory-share-link')).toBeNull();

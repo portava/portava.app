@@ -48,7 +48,7 @@ import { PostWrongPlaceSheet } from './PostWrongPlaceSheet.tsx';
 import { useStamp } from '../hooks/useStamp.ts';
 import { useDoubleTapToStamp } from '../hooks/useDoubleTapToStamp.ts';
 import { PostCardStampBurst, type PostCardStampBurstHandle } from './stamps/PostCardStampBurst.tsx';
-import { canonicalUrl } from '../constants/canonicalUrl.ts';
+import { canonicalUrl } from '../constants/canonicalUrl.ts'; import { withLink } from '../lib/shareLink.ts';
 import { useMediaSurfaceActivity } from '../hooks/useMediaSurfaceActivity.ts';
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
@@ -100,7 +100,7 @@ function AuthorRow({
   async function sharePost() {
     const permalink = canonicalUrl(`/posts/${item.id}`);
     try {
-      await Share.share({ message: `Check out this post!\n${permalink}`, url: permalink });
+      await Share.share(withLink('Check out this post!', permalink));
     } catch {
       // user cancelled or share unavailable — silent
     }

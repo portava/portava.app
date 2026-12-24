@@ -17,7 +17,7 @@
  */
 import React from 'react';
 import { RouteBackButton } from '../../src/components/ui/RouteBackButton.tsx';
-import { StatusBar } from 'expo-status-bar';
+import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx';
 import { useLocalSearchParams } from 'expo-router';
 import { MediaWorldShell } from '../../src/features/media/screens/MediaWorldShell.tsx';
 import { useActiveLocation } from '../../src/hooks/useActiveLocation.ts';
@@ -32,7 +32,7 @@ export default function MediaWorldRoute() {
 
   return (
     <>
-      <StatusBar style="light" />
+      <FrontStatusBar style="light" />
       <MediaWorldShell
         headerAccessory={<RouteBackButton dark fallback="/(tabs)/media" />}
         cityId={cityId}

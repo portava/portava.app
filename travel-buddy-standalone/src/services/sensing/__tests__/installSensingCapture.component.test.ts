@@ -26,7 +26,7 @@ type Consent = { capture: boolean; upload: boolean; surface: boolean } | 'unread
 let mockConsent: Consent = { capture: false, upload: false, surface: false };
 const mockListeners = new Set<() => void>();
 const mockTransportSubmit = jest.fn(async () => ({ status: 'sent' }));
-const mockTransportReset = jest.fn();
+const mockTransportReset = jest.fn(); let mockTransportDeps: { commitmentFor: (epoch: number) => Promise<string | null> } | null = null;
 const mockStop = jest.fn();
 let mockCaptureDeps: { submit: (p: unknown) => void | Promise<void> } | null = null;
 let mockStarts = 0;
@@ -54,7 +54,7 @@ jest.mock('../sensingCapture.ts', () => ({
 }));
 // NOTE: exhaustive-by-design — the real transport issues sessions over the network.
 jest.mock('../sensingTransport.ts', () => ({
-  createSensingTransport: () => ({ submit: mockTransportSubmit, reset: mockTransportReset }),
+  createSensingTransport: (deps: typeof mockTransportDeps) => { mockTransportDeps = deps; return { submit: mockTransportSubmit, reset: mockTransportReset }; },
 }));
 // NOTE: exhaustive-by-design — expo-sensors / expo-location / the microphone are not available under jest.
 jest.mock('../deviceSensorSources.ts', () => ({
@@ -136,6 +136,15 @@ describe('installSensingCapture obeys OD-MAP-6 on the device', () => {
     await mockCaptureDeps!.submit(PAYLOAD);
     expect(mockTransportSubmit).toHaveBeenCalledTimes(1);
     expect(mockTransportSubmit).toHaveBeenCalledWith(PAYLOAD);
+  });
+
+  it('the device can commit to an upload, without which the transport sends nothing (the store refuses what a phone refuses)', async () => {
+    mockConsent = { capture: true, upload: true, surface: false };
+    await install();
+    const commitment = await mockTransportDeps!.commitmentFor(495_000);
+    expect(commitment).toMatch(/^[0-9a-f]{64}$/);
+    expect(await mockTransportDeps!.commitmentFor(495_000)).toBe(commitment);
+    expect(await mockTransportDeps!.commitmentFor(495_001)).not.toBe(commitment);
   });
 
   it('withdrawing UPLOAD in Settings: the next submit is dropped and the transport session is reset; a fresh local loop resumes only after revalidation', async () => {

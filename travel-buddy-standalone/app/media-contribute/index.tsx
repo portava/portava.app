@@ -8,7 +8,7 @@
  */
 import React, { useCallback } from 'react';
 import { RouteBackButton, returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
-import { StatusBar } from 'expo-status-bar';
+import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx';
 import { View, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams } from 'expo-router';
@@ -45,7 +45,7 @@ export default function MediaContributeRoute() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <StatusBar style="light" />
+      <FrontStatusBar style="light" />
       <RouteBackButton dark fallback="/(tabs)/media" />
       <View style={styles.body}>
         {typeof placeId === 'string' && placeId ? (

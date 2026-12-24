@@ -14,6 +14,7 @@
 import { Alert, Share } from 'react-native';
 import { shareEvent } from '../services/events.ts';
 import { canonicalUrl } from '../constants/canonicalUrl.ts';
+import { withLink } from './shareLink.ts';
 
 export async function shareEventLink(eventId: string, title: string, current: () => boolean): Promise<void> {
   const res = await shareEvent(eventId).catch(() => null);
@@ -26,10 +27,6 @@ export async function shareEventLink(eventId: string, title: string, current: ()
   const path = `/event/${encodeURIComponent(eventId)}`;
   const url = canonicalUrl(token ? `${path}?share=${encodeURIComponent(token)}` : path);
   try {
-    await Share.share({
-      title,
-      message: `Check out this event on Portava: ${title}\n${url}`,
-      url,
-    });
+    await Share.share({ title, ...withLink(`Check out this event on Portava: ${title}`, url) });
   } catch { }
 }

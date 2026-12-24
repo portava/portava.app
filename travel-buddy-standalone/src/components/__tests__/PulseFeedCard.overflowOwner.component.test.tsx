@@ -11,7 +11,7 @@
  */
 
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, Share } from 'react-native';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 
 // ── expo-router ───────────────────────────────────────────────────────────────
@@ -255,6 +255,15 @@ describe('PulseFeedCard AuthorRow — overflow menu owner gating', () => {
     expect(labels).toContain('Share post');
     expect(labels).toContain('Report');
     expect(labels).toContain('Hide from feed');
+  });
+
+  it('"Share post" sends the link once: an iPhone takes it beside the message', async () => {
+    const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+    await render(<PulseFeedCard item={makePostItem()} />);
+    fireEvent.press(screen.getByTestId('overflow-menu-btn'));
+    alertSpy.mock.calls[0][2].find((b: { text: string }) => b.text === 'Share post').onPress();
+    expect(share).toHaveBeenCalledWith({ message: 'Check out this post!', url: expect.stringMatching(/^https:.+\/posts\/post-abc$/) });
+    share.mockRestore();
   });
 });
 

@@ -14,7 +14,7 @@ import {
   ScrollView,
   Pressable,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { DarkPage } from '../../src/components/ui/DarkPage.tsx';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Bookmark } from 'lucide-react-native';
@@ -147,7 +147,7 @@ export default function BookmarkPreviewScreen() {
   if (!__DEV__) return null;
 
   return (
-    <SafeAreaView style={styles.root} edges={['top']}>
+    <DarkPage style={styles.root} edges={['top']}>
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.header}>
           <Pressable
@@ -194,7 +194,7 @@ export default function BookmarkPreviewScreen() {
           visual review.
         </Text>
       </ScrollView>
-    </SafeAreaView>
+    </DarkPage>
   );
 }
 

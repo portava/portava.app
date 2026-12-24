@@ -13,7 +13,7 @@ import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator, StyleSheet, Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { DarkPage } from '../../src/components/ui/DarkPage.tsx';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView';
@@ -83,19 +83,19 @@ export default function BecomeGuideScreen() {
 
   if (checking) {
     return (
-      <SafeAreaView style={styles.root} edges={['top']}>
+      <DarkPage style={styles.root} edges={['top']}>
         {header}
         <View style={styles.center}><ActivityIndicator size="large" color="#4C8BF5" /></View>
-      </SafeAreaView>
+      </DarkPage>
     );
   }
 
   if (!userId) {
     return (
-      <SafeAreaView style={styles.root} edges={['top']}>
+      <DarkPage style={styles.root} edges={['top']}>
         {header}
         <View style={styles.center}><Text style={styles.body}>Sign in to apply.</Text></View>
-      </SafeAreaView>
+      </DarkPage>
     );
   }
 
@@ -106,7 +106,7 @@ export default function BecomeGuideScreen() {
       paused: { icon: 'pause-circle-outline', title: 'Your guide profile is paused', body: 'Your Local Guide profile is not active right now, so it is not shown to travellers. A Portava reviewer can make it active again.' },
     }[outcome];
     return (
-      <SafeAreaView style={styles.root} edges={['top']}>
+      <DarkPage style={styles.root} edges={['top']}>
         {header}
         <View style={styles.center} testID={`guide-apply-${outcome}`}>
           <Ionicons name={done.icon as any} size={48} color="#4C8BF5" />
@@ -122,12 +122,12 @@ export default function BecomeGuideScreen() {
             </TouchableOpacity>
           )}
         </View>
-      </SafeAreaView>
+      </DarkPage>
     );
   }
 
   return (
-    <SafeAreaView style={styles.root} edges={['top']}>
+    <DarkPage style={styles.root} edges={['top']}>
       {header}
       <KeyboardSafeView style={{ flex: 1 }} contentContainerStyle={styles.scroll}>
         <Text style={styles.body}>
@@ -175,7 +175,7 @@ export default function BecomeGuideScreen() {
           {sending ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryBtnText}>Send application</Text>}
         </TouchableOpacity>
       </KeyboardSafeView>
-    </SafeAreaView>
+    </DarkPage>
   );
 }
 

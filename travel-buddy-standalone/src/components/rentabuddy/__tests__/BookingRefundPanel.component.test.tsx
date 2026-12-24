@@ -216,3 +216,10 @@ it('amounts follow the currency', () => {
   expect(['', '0', '-1', '1.005', '1,234', '1,234.50', 'x'].map((x) => toMinor(x, 'USD'))).toEqual([null, null, null, null, null, null, null]);
   expect(toMinor('5.5', 'JPY')).toBeNull();
 });
+
+it('amounts have the server\'s decimals, whatever the device\'s Intl says of them (an iPhone 2 for IDR, Node 0)', async () => {
+  expect([toMinor('150000', 'IDR'), toMinor('150000.50', 'IDR')]).toEqual([15000000, 15000050]);
+  payments = [payment(1, { currency: 'IDR', amountMinor: 15000000, remainingMinor: 15000000 })];
+  const ui = await render(<BookingRefundPanel bookingId="b1" />);
+  expect(await ui.findByText(/^IDR\s150,000\.00 · Visa card$/)).toBeTruthy();
+});

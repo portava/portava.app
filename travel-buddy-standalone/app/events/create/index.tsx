@@ -42,7 +42,7 @@ import { listMyTrips, type TripRow } from '../../../src/services/trips';
 import { searchUsers, type TravelerSearchResult } from '../../../src/services/follows';
 import { uploadMedia, validateMedia } from '../../../src/services/media';
 import { formatEventLocation } from '../../../src/lib/location/formatEventLocation';
-import { resolvePickedPlace } from '../../../src/lib/location/applyPickedPlace';
+import { resolvePickedPlace } from '../../../src/lib/location/applyPickedPlace'; import { showClock } from '../../../src/lib/meetupTime.ts';
 import { GlobalCalendarPicker } from '../../../src/components/selectors/GlobalCalendarPicker';
 import { GlobalTimePicker } from '../../../src/components/selectors/GlobalTimePicker';
 import {
@@ -75,8 +75,8 @@ function formatDateLabel(dateStr: string): string {
 }
 
 function formatTimeLabel(timeStr: string): string {
-  const d = composeLocalDate('2000-01-01', timeStr);
-  return d ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : timeStr;
+  // An hour without a day passes through none on the phone's clock: on an old day it could be shown as another hour.
+  return composeLocalDate('2000-01-01', timeStr) ? showClock(timeStr) : timeStr;
 }
 
 function todayLocalDateStr(): string {

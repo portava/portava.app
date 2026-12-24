@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { DarkPage } from '../../src/components/ui/DarkPage.tsx';
 import { submitGem, type GemCategory, type GemSensitivity } from '../../src/services/hiddenGems';
 import { useMediaPicker } from '../../src/hooks/useMediaPicker.ts';
 import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView';
@@ -683,7 +683,7 @@ export default function SubmitGemScreen() {
   }, [step, form, router]);
 
   return (
-    <SafeAreaView style={styles.root} edges={['top']}>
+    <DarkPage style={styles.root} edges={['top']}>
       {/* Header */}
       <View style={styles.wizardHeader}>
         <TouchableOpacity testID="gem-wizard-back" onPress={() => step > 0 ? setStep((s) => s - 1) : router.back()} accessibilityRole="button" accessibilityLabel={step > 0 ? `Back to ${STEPS[step - 1]}` : 'Go back'}>
@@ -736,7 +736,7 @@ export default function SubmitGemScreen() {
               </Text>}
         </TouchableOpacity>
       </View>
-    </SafeAreaView>
+    </DarkPage>
   );
 }
 

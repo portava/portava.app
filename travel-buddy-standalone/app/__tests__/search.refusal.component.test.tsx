@@ -29,7 +29,7 @@
  */
 
 import React from 'react';
-import { invalidateDiscoveryCaches } from '../../src/services/discoveryViewerScope.ts';
+import { invalidateDiscoveryCaches } from '../../src/services/discoveryViewerScope.ts'; import { coverablePage } from '../../src/__fixtures__/coverablePage.tsx';
 import { router } from 'expo-router';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import SearchScreen from '../search.tsx';
@@ -460,4 +460,17 @@ it('clears submitted results without replaying the previous search when the audi
   expect(view.queryByTestId('result-r1')).toBeNull();
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 600)); });
   expect(mockSearchUnified).toHaveBeenCalledTimes(before);
+});
+
+it('takes the old words out of its address when the audience changes, but only while it is in front: the call changes the address of the page in front', async () => {
+  mockSearchUnified.mockClear().mockResolvedValue({ ok: true, data: { results: [], nextCursor: null } });
+  const setParams = jest.mocked(router.setParams);
+  setParams.mockClear();
+  const { Page, front } = coverablePage();
+  await render(<Page><SearchScreen /></Page>);
+  await act(async () => { front(false); });
+  await act(async () => invalidateDiscoveryCaches());
+  expect(setParams).not.toHaveBeenCalled();
+  await act(async () => { front(true); });
+  expect(setParams.mock.calls).toEqual([[{ q: undefined, type: undefined }]]);
 });
