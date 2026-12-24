@@ -4,6 +4,7 @@ import {
   RefreshControl,
 } from 'react-native';
 import { router } from 'expo-router';
+import { useReadAfterLeaving } from '../../src/hooks/useRefreshOnReturn.ts';
 import { ArrowLeft, Calendar, Trash2, Star, MessageSquarePlus } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow, layout, avatar } from '../../src/theme/tokens';
 import {
@@ -114,6 +115,7 @@ export default function RentABuddySaved() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+  useReadAfterLeaving(useCallback(() => { void load(true); }, [load]));
 
   const handleRemove = (buddy: BuddyProfile) => {
     Alert.alert(

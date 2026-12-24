@@ -17,6 +17,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, FlatList, Pressable, StyleSheet, Alert, RefreshControl, ActivityIndicator } from 'react-native';
 import { router } from 'expo-router';
+import { useReadAfterLeaving } from '../../../src/hooks/useRefreshOnReturn.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
 import { ArrowLeft, Play, CheckCircle, ChevronRight } from 'lucide-react-native';
 import { color, space, radius, type as t, layout } from '../../../src/theme/tokens';
@@ -59,6 +60,7 @@ export default function BuddySessions() {
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+  useReadAfterLeaving(useCallback(() => { void load(true); }, [load]));
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);

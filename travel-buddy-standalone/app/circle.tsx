@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'; import { showAlert } from '../src/lib/showAlert.ts';
 import { View, Text, Image, Pressable, StyleSheet, ActivityIndicator, RefreshControl, TextInput } from 'react-native'; import { FormScrollView } from '../src/components/ui/FormScrollView.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
+import { useReadAfterLeaving } from '../src/hooks/useRefreshOnReturn.ts';
 import { MessageCircle, CalendarClock, ChevronDown, ChevronUp, Compass, Shield, UserPlus } from 'lucide-react-native';
 import { localDateKey } from '../src/utils/localDate';
 import { AppHeader } from '../src/components/ui/AppHeader';
@@ -194,13 +195,15 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
     setLoading(false);
   }, [scope, guests.reload]);
 
-  useEffect(() => {
+  const readAvailability = useCallback(() => {
     if (live && userId) {
       getCircleAvailability(userId).then((res) => {
         if (res.ok && res.data) setAvMembers(res.data.members);
       });
     }
   }, [live, userId]);
+  useEffect(readAvailability, [readAvailability]);
+  useReadAfterLeaving(readAvailability); // one's own days are changed on another page
 
   useEffect(() => { load(); }, [load]);
 

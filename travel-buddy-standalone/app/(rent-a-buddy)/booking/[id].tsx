@@ -5,6 +5,7 @@ import {
   TextInput,
 } from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
+import { useReadAfterLeaving } from '../../../src/hooks/useRefreshOnReturn.ts';
 import {
   MessageCircle, Clock, MapPin, Shield,
   CheckCircle, AlertTriangle, Star, Flag, ChevronDown, ChevronUp,
@@ -491,6 +492,7 @@ function BookingForViewer() {
   }, [id,userId]);
 
   useEffect(() => { void load(); return ()=>{reads.current++;}; }, [load]);
+  useReadAfterLeaving(useCallback(() => { void load(); }, [load])); // the session, a refund or a review may have changed it
 
   // `intent=cancel` (Live Pulse's "Cancel" on a pending request) opens this
   // page's own "Cancel booking?" confirmation once the booking has loaded, so

@@ -3,6 +3,7 @@ import {
   View, Text, ScrollView, StyleSheet, Pressable, RefreshControl, Alert,
 } from 'react-native';
 import { router } from 'expo-router';
+import { useReadAfterLeaving } from '../../../src/hooks/useRefreshOnReturn.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { DarkTop } from '../../../src/components/ui/DarkPage.tsx';
 import { ArrowLeft, AlertCircle, ChevronRight, DollarSign, Clock, TrendingUp, Flag } from 'lucide-react-native';
 import {
@@ -104,6 +105,7 @@ function EarningsView() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+  useReadAfterLeaving(useCallback(() => { void load(true); }, [load]));
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);

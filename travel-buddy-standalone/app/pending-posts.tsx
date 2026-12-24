@@ -26,6 +26,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context'; // React Native's own keeps clear of the clock on an iPhone only
 import { router } from 'expo-router';
+import { useReadAfterLeaving } from '../src/hooks/useRefreshOnReturn.ts';
 import { ArrowLeft, Clock, MapPin, XCircle, Zap } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../src/theme/tokens';
 import {
@@ -136,6 +137,7 @@ export default function PendingPostsScreen() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+  useReadAfterLeaving(load);
 
   async function handleMakePrivate(post: PendingPostRow) {
     Alert.alert(
