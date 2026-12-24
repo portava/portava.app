@@ -13,9 +13,9 @@
  *   - `KeyboardSafeScrollView` — bare KeyboardAvoidingView wrapper for
  *     screens/sheets that already render their own list (a form: FormScrollView).
  *
- * Both use `behavior="padding"` on iOS and `"height"` on Android, and accept
- * an `offset` prop (→ keyboardVerticalOffset) for content rendered behind a
- * header or inside a pageSheet modal. A page that is one long list can use FormScrollView with
+ * Both use `behavior="padding"` on iOS and `"height"` on Android, and find their
+ * own place on the screen, below whatever header. Only a page sheet has to be named: `offset`.
+ * A page that is one long list can use FormScrollView with
  * `automaticallyAdjustKeyboardInsets` instead: it needs no offset.
  *
  * Tapping outside an input dismisses the keyboard, while a button acts on the
@@ -25,6 +25,8 @@ import React from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
+  type HostInstance,
+  type KeyboardMetrics,
   type ScrollView,
   type ScrollViewProps,
   type StyleProp,
@@ -34,9 +36,26 @@ import { FormScrollView } from './FormScrollView.tsx';
 
 const BEHAVIOR = Platform.OS === 'ios' ? 'padding' : 'height';
 
+/** What React Native's wrapper has inside, and its types leave out. */
+type Inside = { viewRef: { current: HostInstance | null }; _relativeKeyboardHeight(keyboard: KeyboardMetrics): Promise<number> };
+const inside = KeyboardAvoidingView.prototype as unknown as Inside;
+
+/**
+ * React Native's wrapper takes its place inside its parent for its place on the screen. With a header above the parent
+ * it ended that much behind the keyboard, and the last fields and buttons with it. Here the keyboard is moved up by the
+ * same distance, so both count from the parent. (0 is the iPhone's word for a keyboard without a place.)
+ */
+export class KeyboardRoom extends KeyboardAvoidingView {
+  _relativeKeyboardHeight(keyboard: KeyboardMetrics): Promise<number> {
+    let parent = 0;
+    (this as unknown as Inside).viewRef.current?.measure((_x, y, _width, _height, _pageX, pageY) => { parent = pageY - y; });
+    return inside._relativeKeyboardHeight.call(this, keyboard.screenY ? { ...keyboard, screenY: keyboard.screenY - parent } : keyboard);
+  }
+}
+
 export interface KeyboardSafeScrollViewProps {
   children: React.ReactNode;
-  /** Extra keyboardVerticalOffset, e.g. header height or pageSheet inset. */
+  /** In a `Modal` with `presentationStyle="pageSheet"`: `insets.top`. There an iPhone begins the sheet, and places count from its top. Android knows no such sheets. */
   offset?: number;
   style?: StyleProp<ViewStyle>;
 }
@@ -59,13 +78,13 @@ export function KeyboardSafeScrollView({
   style,
 }: KeyboardSafeScrollViewProps) {
   return (
-    <KeyboardAvoidingView
+    <KeyboardRoom
       behavior={BEHAVIOR}
-      keyboardVerticalOffset={offset}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? offset : 0}
       style={[{ flex: 1 }, style]}
     >
       {children}
-    </KeyboardAvoidingView>
+    </KeyboardRoom>
   );
 }
 
@@ -90,9 +109,9 @@ export function KeyboardSafeView({
   scrollViewRef,
 }: KeyboardSafeViewProps) {
   return (
-    <KeyboardAvoidingView
+    <KeyboardRoom
       behavior={BEHAVIOR}
-      keyboardVerticalOffset={offset}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? offset : 0}
       style={[{ flex: 1 }, style]}
     >
       <FormScrollView
@@ -104,6 +123,6 @@ export function KeyboardSafeView({
       >
         {children}
       </FormScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardRoom>
   );
 }

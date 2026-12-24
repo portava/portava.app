@@ -11,10 +11,10 @@
  * UNSAFE_getByProps helpers.
  */
 import React from 'react';
-import { Text, Platform, KeyboardAvoidingView, ScrollView } from 'react-native';
+import { Keyboard, Text, Platform, ScrollView, StyleSheet } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
 import {
-  KeyboardSafeView,
+  KeyboardRoom, KeyboardSafeView,
   KeyboardSafeScrollView,
 } from '../KeyboardSafeView.tsx';
 
@@ -35,7 +35,7 @@ describe('KeyboardSafeView', () => {
         <Text>hello</Text>
       </KeyboardSafeView>,
     );
-    const kav = tr.root.findByType(KeyboardAvoidingView);
+    const kav = tr.root.findByType(KeyboardRoom);
     expect(kav.props.behavior).toBe(expectedBehavior);
     expect(kav.props.keyboardVerticalOffset).toBe(42);
 
@@ -53,7 +53,7 @@ describe('KeyboardSafeView', () => {
       </KeyboardSafeView>,
     );
     expect(
-      tr.root.findByType(KeyboardAvoidingView).props.keyboardVerticalOffset,
+      tr.root.findByType(KeyboardRoom).props.keyboardVerticalOffset,
     ).toBe(0);
   });
 });
@@ -65,7 +65,7 @@ describe('KeyboardSafeScrollView', () => {
         <Text>body</Text>
       </KeyboardSafeScrollView>,
     );
-    const kav = tr.root.findByType(KeyboardAvoidingView);
+    const kav = tr.root.findByType(KeyboardRoom);
     expect(kav.props.behavior).toBe(expectedBehavior);
     expect(kav.props.keyboardVerticalOffset).toBe(7);
     expect(tr.root.findAllByType(ScrollView)).toHaveLength(0);
@@ -77,9 +77,38 @@ describe('KeyboardSafeScrollView', () => {
         <Text>s</Text>
       </KeyboardSafeScrollView>,
     );
-    const kav = tr.root.findByType(KeyboardAvoidingView);
+    const kav = tr.root.findByType(KeyboardRoom);
     const flat = Object.assign({}, ...[kav.props.style].flat(Infinity));
     expect(flat.flex).toBe(1);
     expect(flat.justifyContent).toBe('flex-end');
+  });
+});
+
+describe('the place of the wrapper on the screen', () => {
+  const sent: Record<string, (event: unknown) => void> = {};
+  beforeEach(() => { jest.spyOn(Keyboard, 'addListener').mockImplementation((name, listener) => { sent[name] = listener as never; return { remove: jest.fn() } as never; }); });
+  afterEach(() => { jest.restoreAllMocks(); });
+  /** The room below the content once the keyboard is open: the wrapper begins `y` below its parent, and that one `above` below the top of the screen. */
+  const room = async (above: number, y: number, height: number, screenY: number, offset = 0) => {
+    const tr = create(<KeyboardSafeScrollView offset={offset}><Text>body</Text></KeyboardSafeScrollView>);
+    const wrapper = tr.root.findByType(KeyboardRoom);
+    wrapper.instance.viewRef.current = { measure: (done: (...at: number[]) => void) => done(0, y, 400, height, 0, above + y) };
+    const view = () => wrapper.children[0] as TestRenderer.ReactTestInstance;
+    await act(async () => { view().props.onLayout({ persist() {}, nativeEvent: { layout: { x: 0, y, width: 400, height } } }); });
+    await act(async () => { sent.keyboardWillShow({ duration: 0, easing: 'keyboard', endCoordinates: { screenX: 0, screenY, width: 400, height: 874 - screenY } }); });
+    return StyleSheet.flatten(view().props.style as never as object as { paddingBottom: number }).paddingBottom;
+  };
+
+  it('ends at the keyboard, whatever lies above its parent', async () => {
+    expect(await room(0, 0, 874, 546)).toBe(328);
+    expect(await room(0, 110, 764, 546)).toBe(328);
+    expect(await room(110, 0, 764, 546)).toBe(328); // a page below a header of its own
+    expect(await room(133, 24, 717, 546)).toBe(328);
+  });
+
+  it('counts the page sheet on top of that, and leaves a keyboard without a place alone', async () => {
+    expect(await room(50, 0, 762, 546, 62)).toBe(328);
+    expect(await room(110, 0, 764, 0)).toBe(764);
+    expect(await room(110, 0, 300, 546)).toBe(0);
   });
 });

@@ -526,7 +526,6 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
         ) : null}
 
         <KeyboardSafeView
-          offset={insets.top}
           scrollViewProps={{ style: { flex: 1 } }}
           contentContainerStyle={{ padding: space.lg, gap: space.lg }}
         >
