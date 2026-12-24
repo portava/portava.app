@@ -10,7 +10,7 @@ import {
 import type { TripPlanItem, TripPlanItemStatus, TripPlanCategory, TripPlanLockType } from '../../types/models.ts';
 import type { PlanEditBuffer, PlanEditDraft } from '../../features/trips/planning/planEditBuffer.ts';
 import { updatePlanItem, removePlanItem, type UpdatePlanItemPayload } from '../../features/trips/planning/tripPlan.ts'; import { planChangeWords } from '../../features/trips/planning/planChangeError.ts';
-import { DAY_NEEDED, planDateTimeText, planWhen, planWhenNote, planTimeKey, planWhenPatch } from '../../lib/planTime.ts'; import { planHourZone, type TripZones } from '../../lib/bookingTime.ts'; import { isGemPlanSource } from '../../lib/gemPlanSource.ts'; import { followsLayover, isLayoverPlanSource, ownLayoverOf } from '../../lib/layoverPlanSource.ts'; import { useOncePerVisit } from '../../hooks/useOncePerVisit.ts';
+import { DAY_NEEDED, planDateTimeText, planWhen, planWhenNote, planTimeKey, planWhenPatch } from '../../lib/planTime.ts'; import { planHourZone, type TripZones } from '../../lib/bookingTime.ts'; import { isGemPlanSource } from '../../lib/gemPlanSource.ts'; import { mayChangePlanItem, mayEditPlanItem } from '../../lib/privatePlan.ts'; import { followsLayover, isLayoverPlanSource, ownLayoverOf } from '../../lib/layoverPlanSource.ts'; import { useOncePerVisit } from '../../hooks/useOncePerVisit.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { DatePickerField } from '../DateTimePickerField';
 import { GlobalPlacePicker } from '../selectors/GlobalPlacePicker.tsx';
@@ -313,7 +313,7 @@ export function PlanItemSheet({
 
   if (!item) return null;
 
-  const canAct = canEdit && (isOwner || item.creatorId === currentUserId);
+  const viewer = { id: currentUserId, isOwner, canEdit }, canAct = mayChangePlanItem(item, viewer), mayEdit = mayEditPlanItem(item, viewer), formOpen = editing && mayEdit;
   const cat = CAT_COLOR[item.category] ?? CAT_COLOR.other;
   const st  = STATUS_COLOR[item.status] ?? STATUS_COLOR.tentative;
   const dateTimeStr = planDateTimeText(item);
@@ -352,12 +352,12 @@ export function PlanItemSheet({
             <Pressable accessibilityRole="button" accessibilityLabel="Close plan item" onPress={close} hitSlop={8} style={sh.closeBtn}>
               <X size={20} color={color.mute} />
             </Pressable>
-            {canAct && !editing && (
+            {canAct && !formOpen && (
               <View style={sh.actionBtns}>
-                <Pressable style={sh.editBtn} onPress={() => setEditing(true)}>
+                {mayEdit && <Pressable style={sh.editBtn} onPress={() => setEditing(true)}>
                   <Pencil size={14} color={color.deep} />
                   <Text style={sh.editBtnText}>Edit</Text>
-                </Pressable>
+                </Pressable>}
                 {!follows && (
                   <Pressable style={sh.removeBtn} onPress={handleRemove}>
                     <Trash2 size={14} color={color.signal} />
@@ -373,7 +373,7 @@ export function PlanItemSheet({
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
           >
-            {editing && canAct ? (
+            {formOpen ? (
               <EditForm
                 key={JSON.stringify([item.id, item.updatedAt])}
                 onReloadRevision={onReloadRevision}

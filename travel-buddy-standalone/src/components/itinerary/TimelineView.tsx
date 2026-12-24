@@ -13,7 +13,7 @@ import { planChangeWords } from '../../features/trips/planning/planChangeError.t
 import { closeThenRun } from '../../lib/deferredNavigate.ts';
 import { LOCK_LABEL, LOCK_STYLE } from './LockTypeSelector.tsx';
 import { color, space, radius, type as t, dot } from '../../theme/tokens.ts';
-import { planDay, planTimeText, samePlanSlot } from '../../lib/planTime.ts'; import { isGemPlanSource } from '../../lib/gemPlanSource.ts'; import { followsLayover, isLayoverPlanSource, ownLayoverOf } from '../../lib/layoverPlanSource.ts'; import { formatISODay } from '../../lib/dateTime/formatters.ts';
+import { planDay, planTimeText, samePlanSlot } from '../../lib/planTime.ts'; import { isGemPlanSource } from '../../lib/gemPlanSource.ts'; import { mayChangePlanItem, mayEditPlanItem } from '../../lib/privatePlan.ts'; import { followsLayover, isLayoverPlanSource, ownLayoverOf } from '../../lib/layoverPlanSource.ts'; import { formatISODay } from '../../lib/dateTime/formatters.ts';
 
 // ── Category / status maps ─────────────────────────────────────────────────────
 
@@ -118,7 +118,7 @@ function PlanItemCard({
   'use no memo'; const [menuOpen, setMenuOpen] = useState(false);
   const cat = CAT_STYLE[item.category] ?? CAT_STYLE.other;
   const statusStyle = STATUS_STYLE[item.status] ?? STATUS_STYLE.tentative;
-  const canAct = canEdit && (isOwner || item.creatorId === currentUserId);
+  const viewer = { id: currentUserId, isOwner, canEdit }, canAct = mayChangePlanItem(item, viewer), mayEdit = mayEditPlanItem(item, viewer), hasMenu = canAct || !!onEarlier || !!onLater; // "View details" alone is no menu: a tap on the row does that
   const timeStr = planTimeText(item);
   const hasWarnings = item.warnings && item.warnings.length > 0;
   // A row of the viewer's own layover leads into the layover. Its details stay under Options.
@@ -161,7 +161,7 @@ function PlanItemCard({
             <View style={[ic.statusBadge, { backgroundColor: statusStyle.bg }]}>
               <Text style={[ic.statusText, { color: statusStyle.fg }]}>{item.status}</Text>
             </View>
-            {canAct && <View style={{width:20}} />}
+            {hasMenu && <View style={{width:20}} />}
           </View>
 
           <Text style={[ic.title, item.status === 'done' && ic.titleDone]} numberOfLines={2}>
@@ -192,7 +192,7 @@ function PlanItemCard({
             </View>
           )}
         </Pressable>
-        {canAct && (
+        {hasMenu && (
           <Pressable accessibilityRole="button" accessibilityLabel={`Options for ${item.title}`}
             hitSlop={4} onPress={() => setMenuOpen(true)} style={ic.moreBtn}>
             <MoreHorizontal size={16} color={color.mute} />
@@ -200,7 +200,7 @@ function PlanItemCard({
         )}
       </View>
 
-      <Modal visible={menuOpen && canAct} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
+      <Modal visible={menuOpen && hasMenu} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
         <Pressable accessible={false} style={ic.menuOverlay} onPress={() => setMenuOpen(false)}>
           <ScrollView style={{ maxHeight: '90%', flexGrow: 0 }} contentContainerStyle={ic.menuSheet}>
             <Text style={ic.menuTitle} numberOfLines={1}>{item.title}</Text>
@@ -210,12 +210,12 @@ function PlanItemCard({
               <Text style={ic.menuItemText}>View details</Text>
             </Pressable>
 
-            {canAct && (
+            {hasMenu && (
               <>
-                <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onEditPress(item); }}>
+                {mayEdit && <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onEditPress(item); }}>
                   <Pencil size={16} color={color.deep} />
                   <Text style={ic.menuItemText}>{follows ? 'Edit' : 'Edit / Reschedule'}</Text>
-                </Pressable>
+                </Pressable>}
 
                 {onEarlier && (
                   <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onEarlier(); }}>
@@ -237,27 +237,27 @@ function PlanItemCard({
                     </Pressable>
                   </>
                 )}
-                {!follows && planDay(item) && (
+                {mayEdit && !follows && planDay(item) && (
                   <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onMoveToUnscheduled(item.id); }}>
                     <Clock size={16} color={color.mute} />
                     <Text style={ic.menuItemText}>Move to unscheduled</Text>
                   </Pressable>
                 )}
 
-                {!follows && item.status !== 'done' && (
+                {canAct && !follows && item.status !== 'done' && (
                   <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onMarkDone(item.id); }}>
                     <CheckCircle2 size={16} color={color.success} />
                     <Text style={ic.menuItemText}>Mark as done</Text>
                   </Pressable>
                 )}
-                {!follows && item.status !== 'tentative' && (
+                {canAct && !follows && item.status !== 'tentative' && (
                   <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onMarkTentative(item.id); }}>
                     <Clock size={16} color={color.mute} />
                     <Text style={ic.menuItemText}>Mark as tentative</Text>
                   </Pressable>
                 )}
 
-                {!follows && (
+                {canAct && !follows && (
                   <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onRemove(item.id); }}>
                     <Trash2 size={16} color={color.signal} />
                     <Text style={[ic.menuItemText, { color: color.signal }]}>Remove from plan</Text>

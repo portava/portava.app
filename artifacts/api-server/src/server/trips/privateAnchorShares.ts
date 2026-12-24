@@ -25,7 +25,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { isAbsentTableError } from "../../lib/absentTableError.js"; import { isExcluded, readBlockExclusions } from "../../lib/exclusionSet.js";
 import {
-  anchorsVisibleTo, ownerOnlyAccess, canSeePlanItemLocation, gemItemClosedTo, gemsUndecided, withholdDecidedPlanItems, planScopeAdmitsCrew, type AnchorGrantRead, type PlanItemAccess, type PlanRowLike,
+  anchorsVisibleTo, ownerOnlyAccess, canSeePlanItemLocation, gemItemClosedTo, gemsUndecided, withholdDecidedPlanItems, type AnchorGrantRead, type PlanItemAccess, type PlanRowLike,
 } from "../../domain/trips/policies/privateAnchorAccess.js";
 import { ok, unread, type Layer, type MapPoint } from "../../domain/trips/projections/TripMapProjection.js";
 import { readSelectedPlanItemIds, selectionsAcrossNoBlock } from "./planItemAudience.js"; import { closedGemCopies, closedGemPlanItems, mayCopyGem, storedCopyIds } from "../../services/hiddenGems/gemPlanItems.js";
@@ -222,42 +222,42 @@ export async function clearAnchorGrantsForItem(sc: SupabaseClient, planItemId: s
 }
 
 /**
- * Fields that locate, name or un-privatise a plan item. On another member's
- * private item, only its creator may change them: the organizer's edit would
- * read the place back, or flip it public (OD-TRIP-3: "trip membership or
- * organizer status alone does not grant access"). The rest — status, time,
- * order — stays editable by whoever the trip's plan rules allow, and the answer
- * they receive is the withheld slot.
+ * What locates or names a plan item, or says who may see it. When its creator has left the trip, the trip's owner can
+ * clear a private plan away or finish it, but these stay the creator's: the owner's edit would read the place back, or
+ * flip it public (OD-TRIP-3: "trip membership or organizer status alone does not grant access").
  */
 export const PRIVATE_ITEM_CREATOR_ONLY_FIELDS: ReadonlySet<string> = new Set([
   "location_is_private", "lat", "lng", "location_name", "title", "notes", "description", "place_id", "source_id",
-  // census-trips §90 (TR116): on a plan whose §6.3 scope is its creator's
-  // (`private`, `selected_participants`, unread), widening the scope would
-  // serve the plan to the crew — so only its creator may move it.
-  "privacy_scope", "visibility",
+  "privacy_scope", "visibility", "selected_member_ids",
 ]);
 
 /**
- * Returns the refusal to send, or null to proceed (with `withheld` telling the
- * caller to redact its answer). An unreadable item refuses (503) rather than
- * letting the edit through blind.
+ * May this person make this change to a plan? Every door asks that changes a plan or takes it out; `changed` names the
+ * columns, "removed_at" for a removal. A private plan is its creator's alone (isSomebodyElsesPrivatePlan), with one
+ * answer whatever is asked, so that nothing about it can be guessed. Its place in the list is the trip's to change.
+ *
+ * The one exception: when its creator has left the trip, the trip's owner can clear it away or finish it.
+ *
+ * Returns the refusal to send, or null to proceed (with `withheld` telling the caller to redact its answer). What
+ * cannot be read refuses (503) rather than letting the change through blind. That there is no such plan on this trip
+ * is not said here: the caller's own not-found handling answers.
  */
 export async function privateItemEditRefusal(
-  sc: SupabaseClient, tripId: string, itemId: string, userId: string, patchKeys: readonly string[],
+  sc: SupabaseClient, tripId: string, itemId: string, userId: string, changed: readonly string[],
 ): Promise<{ refusal: null | { code: "forbidden" | "degraded_unavailable"; message: string }; withheld: boolean }> {
-  const { data, error } = await sc.from("trip_plan_items").select("trip_id, creator_id, location_is_private, privacy_scope").eq("id", itemId).maybeSingle();
-  if (error) return { refusal: { code: "degraded_unavailable", message: "We could not check this plan item right now. Please try again shortly." }, withheld: true };
-  const row = data as { trip_id?: string; creator_id?: string | null; location_is_private?: boolean | null; privacy_scope?: string | null } | null;
-  if (!row || row.trip_id !== tripId) return { refusal: null, withheld: false }; // the caller's own not-found handling answers
-  if (row.creator_id === userId) return { refusal: null, withheld: false };
-  // §90: a public place on a plan whose scope admits the crew is the crew's to edit; a plan
-  // whose scope is its creator's (or unread) is handled exactly like a private place.
-  if (row.location_is_private === false && planScopeAdmitsCrew(row)) return { refusal: null, withheld: false };
-  const touched = patchKeys.filter((k) => PRIVATE_ITEM_CREATOR_ONLY_FIELDS.has(k));
-  if (touched.length > 0) {
-    return { refusal: { code: "forbidden", message: `Only the person who added this private plan can change its ${wordsFor(touched)}. Nothing was saved. Its time and status can still be changed.` }, withheld: true };
+  try {
+    const { data: row, error } = await sc.from("trip_plan_items").select("creator_id, location_is_private, privacy_scope, source_type")
+      .eq("id", itemId).eq("trip_id", tripId).is("removed_at", null).maybeSingle();
+    if (error && error.code !== NOT_A_UUID) throw error;
+    if (!row || !isSomebodyElsesPrivatePlan(row, userId)) return { refusal: null, withheld: false };
+    if (changesOnlyItsPlace(changed)) return { refusal: null, withheld: true };
+    const locatesOrNames = changed.some((column) => PRIVATE_ITEM_CREATOR_ONLY_FIELDS.has(column));
+    if (!locatesOrNames && (await leftToItsOwner(sc, tripId, row.creator_id, userId))) return { refusal: null, withheld: true };
+    return { refusal: PRIVATE_PLAN_REFUSED, withheld: true };
+  } catch (err) {
+    log.warn({ err, tripId, itemId }, "whether a plan is somebody else's private one could not be read: refusing the change");
+    return { refusal: PRIVATE_PLAN_UNREAD, withheld: true };
   }
-  return { refusal: null, withheld: true };
 }
 
 /**
@@ -386,9 +386,63 @@ export async function closedGemStops(
   return { closed, unread: gems.unread || closedItems.unread };
 }
 
-/** Those fields in the words of the refusal that a person reads. */
-const FIELD_WORDS: Readonly<Record<string, string>> = { title: "title", notes: "notes", description: "notes", location_is_private: "privacy", privacy_scope: "privacy", visibility: "privacy" };
-function wordsFor(fields: readonly string[]): string {
-  const words = [...new Set(fields.map((f) => FIELD_WORDS[f] ?? "place"))];
-  return words.length > 1 ? `${words.slice(0, -1).join(", ")} or ${words.at(-1)}` : words[0]!;
+// ── Whose a private plan is to change (privateItemEditRefusal) ────────────────
+
+const PRIVATE_PLAN_REFUSED = { code: "forbidden", message: "Only the person who added this private plan can change it." } as const;
+const PRIVATE_PLAN_UNREAD = { code: "degraded_unavailable", message: "We could not check this plan item right now. Please try again shortly." } as const;
+/** The database's word for an id that is none: then there is no such plan, and whoever takes the id says so. */
+export const NOT_A_UUID = "22P02";
+
+/** Does this change where the plan stands in the list, and nothing of the plan? A change of nothing is still a write of the row. */
+function changesOnlyItsPlace(changed: readonly string[]): boolean {
+  return changed.length === 0 || (changed.includes("sort_order") && changed.every((column) => column === "sort_order" || column === "updated_at"));
 }
+
+/** Somebody who only keeps the record of the trip has left it, and so has a creator whose account is gone. Throws when that cannot be read. */
+const hasLeft = async (sc: SupabaseClient, tripId: string, creatorId: string | null): Promise<boolean> => creatorId === null || !(await isLiveTripMember(sc, tripId, creatorId));
+const isTheTripsOwner = async (sc: SupabaseClient, tripId: string, userId: string): Promise<boolean> => (await requireTripMember(sc, tripId, userId, { liveAudience: true }))?.role === "owner";
+
+/** Has the creator of this plan left the trip, and is this person the trip's owner? Throws when that cannot be read. */
+async function leftToItsOwner(sc: SupabaseClient, tripId: string, creatorId: string | null, userId: string): Promise<boolean> {
+  return (await isTheTripsOwner(sc, tripId, userId)) && (await hasLeft(sc, tripId, creatorId));
+}
+
+/**
+ * What an app is told of the same rule, for it cannot know who has left: beside each of these plans that is private and
+ * somebody else's, whether this person may finish it or clear it away. Nothing beside any other plan. That it cannot be
+ * read is a no, for then the change would be refused too. Give it the rows as stored, before anything is withheld.
+ */
+export async function mayChangeOthersPlans(
+  sc: SupabaseClient, tripId: string, userId: string, rows: ReadonlyArray<PlanRowLike>,
+): Promise<(itemId: unknown) => { mayChange?: boolean }> {
+  const theirs = rows.filter((row) => isSomebodyElsesPrivatePlan(row, userId));
+  const creatorOf = (row: PlanRowLike): string | null => (typeof row.creator_id === "string" ? row.creator_id : null);
+  const left = new Set<string | null>();
+  if (theirs.length > 0 && (await isTheTripsOwner(sc, tripId, userId).catch(() => false))) {
+    await Promise.all([...new Set(theirs.map(creatorOf))].map(async (creator) => { if (await hasLeft(sc, tripId, creator).catch(() => false)) left.add(creator); }));
+  }
+  const may = new Map(theirs.map((row) => [String(row.id), left.has(creatorOf(row))]));
+  return (itemId) => { const mayChange = may.get(String(itemId)); return mayChange === undefined ? {} : { mayChange }; };
+}
+
+/** The same at a door that answers with a code and a sentence. True when the change was refused, and answered. */
+export async function refusePrivateItemChange(
+  res: Response, sc: SupabaseClient, a: { tripId: string; itemId: string; userId: string }, changed: readonly string[],
+): Promise<boolean> {
+  const { refusal } = await privateItemEditRefusal(sc, a.tripId, a.itemId, a.userId, changed);
+  if (refusal) sendError(res, refusal.code, refusal.message);
+  return refusal !== null;
+}
+
+/**
+ * The columns by which a PATCH is judged first, before anything else is looked at. The same for whatever it asks: only of
+ * a plan whose creator has left does it matter which field it is, and that is judged on what is left to write.
+ */
+export function columnsAskedBy(patch: Record<string, unknown>): string[] {
+  const asked = Object.keys(patch).filter((name) => patch[name] !== undefined && name !== "expectedUpdatedAt");
+  if (asked.length === 1 && asked[0] === "sortOrder") return ["sort_order"];
+  return asked.includes("privacyScope") || asked.includes("selectedMemberIds") ? ["privacy_scope"] : ["status"];
+}
+import type { Response } from "express";
+import { isSomebodyElsesPrivatePlan } from "../../domain/trips/policies/privateAnchorAccess.js"; import { isLiveTripMember, requireTripMember, sendError } from "../../lib/http.js"; import { logger } from "../../lib/logger.js";
+const log = logger.child({ mod: "privateAnchorShares" });

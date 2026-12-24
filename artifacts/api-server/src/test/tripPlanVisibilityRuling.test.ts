@@ -551,17 +551,17 @@ describe("O. the organizer narrows, never widens, never chooses people, and lear
     assert.doesNotMatch(JSON.stringify(r.body), /surprise/);
     assert.equal(s.trip_plan_items[0].privacy_scope, "private");
   });
-  it("O4. narrowing a selected_participants plan he is not in to private: allowed, and the answer is nothing of it", async () => {
+  it("O4. a plan that is not the crew's already is Ana's alone to change (2026-12-24): he cannot narrow it either, and Ben keeps his access", async () => {
     const s = baseState(); s.trip_plan_items.push(plan({ privacy_scope: "selected_participants" }));
     s.trip_plan_item_audience = [{ plan_item_id: ITEM, trip_id: TRIP, member_id: BEN, added_by: ANA }];
     const r = await withServer(s, (call) => call(ORG, "PATCH", `/trips/${TRIP}/plan/items/${ITEM}`, { privacyScope: "private" }));
-    assert.equal(r.status, 200, JSON.stringify(r.body));
-    assert.doesNotMatch(JSON.stringify(r.body), /surprise|2026-10-20/);
-    assert.equal(s.trip_plan_items[0].privacy_scope, "private");
-    assert.deepEqual(audienceOf(s), [], "Ben's access ends with the narrowing");
+    assert.equal(r.status, 403, JSON.stringify(r.body));
+    assert.deepEqual(r.body, { error: "forbidden", message: "Only the person who added this private plan can change it." });
+    assert.equal(s.trip_plan_items[0].privacy_scope, "selected_participants");
+    assert.deepEqual(audienceOf(s), [BEN], "nothing was written");
   });
   it("O5. the organizer cannot choose who sees Ana's plan", async () => {
-    const s = baseState(); s.trip_plan_items.push(plan({ privacy_scope: "selected_participants" }));
+    const s = baseState(); s.trip_plan_items.push(plan()); // a crew plan: one that is private already is refused as a whole (O4)
     const r = await withServer(s, (call) => call(ORG, "PATCH", `/trips/${TRIP}/plan/items/${ITEM}`, { selectedMemberIds: [ORG] }));
     assert.equal(r.status, 403);
     assert.equal(r.body.reason, "TRIP_PLAN_AUDIENCE_AUTHOR_ONLY");

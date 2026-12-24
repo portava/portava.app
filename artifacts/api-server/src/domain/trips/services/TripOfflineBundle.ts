@@ -46,7 +46,7 @@ export interface BundleCommitment {
 }
 export interface BundlePlan {
   id: string; title: string; status: string; dayDate: string | null;
-  startsAt: string | null; endsAt: string | null; locationName: string | null;
+  startsAt: string | null; endsAt: string | null; locationName: string | null; /** Beside somebody else's private plan alone: may the viewer finish it or clear it away (mayChangeOthersPlans)? */ mayChange?: boolean;
 }
 export interface BundleAddress {
   /** "reservation" | "commitment" | "plan" */

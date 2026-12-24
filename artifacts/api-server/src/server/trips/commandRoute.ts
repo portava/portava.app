@@ -207,7 +207,7 @@ router.post("/trips/:tripId/commands", asyncHandler(async (req, res) => {
 
   if (body.correlation_id !== undefined && body.correlation_id !== null && asTripCorrelationId(body.correlation_id) === null) { sendError(res, "invalid_payload", "correlation_id must be a uuid"); return; } const membership = await requireTripMember(sc, tripId, user.id); // census-trips hotfix 2026-10-24: a non-uuid correlation_id is refused at the door
   if (!membership) { sendError(res, "forbidden", "Not a trip member"); return; } if (type === "CREATE_PROPOSAL" ? await refuseTripActionIfRestricted(res, sc, tripId, user.id, "create_proposal") : !SAFETY_COMMANDS.has(type) && await refuseIfRetainedRecordOnly(res, sc, tripId, user.id)) return; if (type === "ACCEPT_PROPOSAL" && await refuseStaleVenue(res, sc, tripId, payload)) return; // census-trips §84 / TRV2-08; §85 (R5): a retained-record-only member changes nothing but a safety path
-  if (await refuseLayoverCommand(res, sc, { tripId, userId: user.id, type, payload })) return; const transport = await openTransportDoor(res, sc, { tripId, userId: user.id, tripRole: membership.role, type, payload }); if (!transport) return; // a leg or stage of another trip, and a flight that is not this person's to change, are refused before anything is issued
+  if (await refusePlanItemCommand(res, sc, { tripId, userId: user.id, type, payload })) return; const transport = await openTransportDoor(res, sc, { tripId, userId: user.id, tripRole: membership.role, type, payload }); if (!transport) return; // a leg or stage of another trip, and a flight that is not this person's to change, are refused before anything is issued
   const result = await executeTripCommand(sc, {
     commandId: randomUUID(),
     tripId,
@@ -392,11 +392,11 @@ async function refuseStaleVenue(res: Response, sc: any, tripId: string, payload:
   return true;
 }
 import { closeTransportDoor, openTransportDoor } from "./flightSegmentRoute.js"; // the typed flight routes' rules, asked at this door too
-import { planPatchAnswer } from "./planItemAudience.js"; import { refuseLayoverCommand } from "./layoverPlanRow.js";
+import { planPatchAnswer } from "./planItemAudience.js"; import { refusePlanItemCommand } from "./planItemCommands.js";
 
 /**
- * START_PLAN and SKIP_PLAN answer with the stored row, whoever's plan it is. A member who skipped what the timeline
- * shows them as "Private plan" was told its title, its place and what it was made from. They get what the timeline shows
+ * START_PLAN and SKIP_PLAN answer with the stored row, whoever's plan it is. The trip's owner, who finishes a "Private
+ * plan" that somebody left behind, was told its title, its place and what it was made from. They get what the timeline shows
  * them, by the rule of PATCH /trips/:id/plan/items/:itemId (planPatchAnswer), and the neutral scope beside the neutral
  * title. The command has committed: a row that cannot be judged is answered by its id and new status alone.
  */

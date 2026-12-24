@@ -1619,7 +1619,7 @@ describe("PATCH /trips/:id/plan/items/:itemId", () => {
     }
     secret({ source_type: "event" });
     const time = await patch(11, { startsAt: "2031-05-10T10:00:00" });
-    assert.deepEqual([time.status, time.body.message, time.row.starts_at], [400, "This time cannot be saved for this plan.", "2031-05-10T11:00:00+00:00"]);
+    assert.deepEqual([time.status, time.body.message, time.row.starts_at], [403, "Only the person who added this private plan can change it.", "2031-05-10T11:00:00+00:00"]);
   });
 
   it("answers the fields when only the people of a plan are chosen anew", async () => {

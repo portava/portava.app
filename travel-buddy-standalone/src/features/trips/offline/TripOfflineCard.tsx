@@ -147,7 +147,7 @@ function OfflineTrip({
         </View>
       </View>
 
-      {stored && c && !staleness?.stale && c.plans.filter(p=>p.status==='confirmed' || p.status==='active').map(plan=>{
+      {stored && c && !staleness?.stale && c.plans.filter(p=>(p.status==='confirmed' || p.status==='active') && p.mayChange!==false).map(plan=>{
         const queued=pending.some(e=>e.op.type==='COMPLETE_ACTIVITY' && e.op.payload.item_id===plan.id);
         return <Pressable key={plan.id} accessibilityRole="button" disabled={busy!==null || queued}
           style={s.button} testID={'trip-offline-complete-'+plan.id}
@@ -172,7 +172,7 @@ function OfflineTrip({
                       refreshed <= (e.op.expectedTripVersion??-1)) {
                     return <Text style={s.detail}>Refresh the offline copy to review the current trip.</Text>;
                   }
-                  if (target && (!item || item.status==='done' || item.status==='cancelled')) {
+                  if (target && (!item || item.status==='done' || item.status==='cancelled' || (item.mayChange===false && e.op.type==='COMPLETE_ACTIVITY'))) {
                     return <Text style={s.detail}>This activity is no longer available for the saved change.</Text>;
                   }
                   return <>

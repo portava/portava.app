@@ -54,7 +54,7 @@ import {
 import { buildTripRouteChainProjection } from "../domain/trips/projections/TripRouteChainProjection.js";
 import { buildTripFreedomProjection } from "../domain/trips/projections/TripFreedomProjection.js";
 import { withholdDecidedPlanItems, unreadPlanSources, PLAN_ITEM_PRIVACY_COLUMNS } from "../domain/trips/policies/privateAnchorAccess.js";
-import { planItemAccessFor } from "../server/trips/privateAnchorShares.js"; import { withRoutesRequestBudget } from "../domain/trips/contracts/RoutesRequestBudget.js";
+import { mayChangeOthersPlans, planItemAccessFor } from "../server/trips/privateAnchorShares.js"; import { withRoutesRequestBudget } from "../domain/trips/contracts/RoutesRequestBudget.js";
 
 const router = Router();
 const log = logger.child({ mod: "tripOffline" });
@@ -103,7 +103,7 @@ router.get("/trips/:tripId/offline-bundle", asyncHandler(async (req, res) => {
     commitmentsReading = "trip_operational_projections_enabled is off: commitments are not in this bundle";
   } const planTimes = await planTimesById(sc, tripId, planRows as any[]);
   // §81: another member's private place travels in the bundle as a slot.
-  const planAccess = await planItemAccessFor(sc, tripId, user.id); const shownPlans = withholdDecidedPlanItems((planRows ?? []) as any[], planAccess); if (!shownPlans) { sendTripRefusal(res, "degraded_unavailable", "TRIP_PROJECTION_UNAVAILABLE", "The plan could not be read; a bundle without it would be a lie about the trip"); return; } const plans: BundlePlan[] = shownPlans.map((p) => ({ id: String(p.id), title: String(p.title ?? ""), status: String(p.status ?? ""), dayDate: p.day_date ?? null, startsAt: p.starts_at ?? null, endsAt: p.ends_at ?? null, locationName: p.location_name ?? null }));
+  const planAccess = await planItemAccessFor(sc, tripId, user.id); const shownPlans = withholdDecidedPlanItems((planRows ?? []) as any[], planAccess); if (!shownPlans) { sendTripRefusal(res, "degraded_unavailable", "TRIP_PROJECTION_UNAVAILABLE", "The plan could not be read; a bundle without it would be a lie about the trip"); return; } const may = await mayChangeOthersPlans(sc, tripId, user.id, (planRows ?? []) as any[]); const plans: BundlePlan[] = shownPlans.map((p) => ({ id: String(p.id), title: String(p.title ?? ""), status: String(p.status ?? ""), dayDate: p.day_date ?? null, startsAt: p.starts_at ?? null, endsAt: p.ends_at ?? null, locationName: p.location_name ?? null, ...may(p.id) }));
   const bookings = await openBookings(sc, user.id, (resRows ?? []) as any[]); const reservations = bookings.open.filter((r) => r.status !== "cancelled" && r.status !== "dismissed")
     .map((r) => ({ id: String(r.id), title: String(r.title ?? ""), locationName: r.location_name ?? null, startsAt: r.starts_at ?? null }));
 
@@ -251,7 +251,7 @@ router.post("/trips/:tripId/operations", asyncHandler(async (req, res) => {
       results.push({ operationId: op.operationId, type: op.type, decision: "replay", ok: false, reasonCode: "TRIP_KERNEL_UNAVAILABLE", detail: `${TRIP_KERNEL_FLAG} is off: the queue is held and nothing was applied`, currentVersion: version });
       continue;
     }
-    const follows = await layoverRefusalOfCommand(sc, { tripId, userId: user.id, type: op.type, payload: op.payload }); if (follows) { results.push({ operationId: op.operationId, type: op.type, decision: "replay", ok: false, reasonCode: follows.reason, detail: follows.message, currentVersion: version }); continue; } const result = await executeTripCommand(sc, {
+    const refused = await planItemRefusalOfCommand(sc, { tripId, userId: user.id, type: op.type, payload: op.payload }); if (refused) { results.push({ operationId: op.operationId, type: op.type, decision: "replay", ok: false, reasonCode: refused.reason, detail: refused.message, currentVersion: version }); continue; } const result = await executeTripCommand(sc, {
       commandId: randomUUID(),
       tripId,
       actorUserId: user.id,
@@ -317,4 +317,4 @@ async function applySetOperation(
 }
 
 export default router;
-import { mayListForCrew, storedCopyIds } from "../services/hiddenGems/gemPlanItems.js"; import { layoverRefusalOfCommand } from "../server/trips/layoverPlanRow.js"; import { asTripCorrelationId } from "../domain/trips/commands/tripKernel.js"; // census-trips hotfix 2026-10-24; at the foot so no cited line moves
+import { mayListForCrew, storedCopyIds } from "../services/hiddenGems/gemPlanItems.js"; import { planItemRefusalOfCommand } from "../server/trips/planItemCommands.js"; import { asTripCorrelationId } from "../domain/trips/commands/tripKernel.js"; // census-trips hotfix 2026-10-24; at the foot so no cited line moves

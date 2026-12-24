@@ -25,7 +25,7 @@ import { getWeatherContext, type DailyWeather } from "../lib/weatherCache.js";
 import { tripKernelClient, executeTripCommand, planCommandTypeForPatch } from "../domain/trips/commands/tripKernel.js";
 import { COMPASS_AUTOPILOT_ALGORITHM_VERSION } from "./CompassAlgorithmVersion.js";
 import { recordOpportunityCompletion } from "../domain/trips/services/tripOpportunityMetrics.js";
-import { buildTripCompassPlanProjection } from "../domain/trips/projections/TripCompassPlanProjection.js"; import { planTimesForShift } from "../server/trips/planItemTimes.js"; import { comparable, comparesAsStored, exactly, type ItemTime } from "../domain/trips/services/PlanItemTime.js"; import { LAYOVER_PLAN_SOURCE, liesInside, type Span } from "../domain/trips/policies/layoverInPlan.js"; import { buildTripCompassTripSummaryProjection, type TripCompassTripSummary } from "../domain/trips/projections/TripCompassTripSummaryProjection.js"; import { acceptTripProjection, TRIP_PROJECTION_SCHEMA_VERSION } from "../domain/trips/contracts/TripProjectionEnvelope.js"; // CT-02
+import { buildTripCompassPlanProjection } from "../domain/trips/projections/TripCompassPlanProjection.js"; import { planTimesForShift } from "../server/trips/planItemTimes.js"; import { privateItemEditRefusal } from "../server/trips/privateAnchorShares.js"; import { isSomebodyElsesPrivatePlan } from "../domain/trips/policies/privateAnchorAccess.js"; import { comparable, comparesAsStored, exactly, type ItemTime } from "../domain/trips/services/PlanItemTime.js"; import { LAYOVER_PLAN_SOURCE, liesInside, type Span } from "../domain/trips/policies/layoverInPlan.js"; import { buildTripCompassTripSummaryProjection, type TripCompassTripSummary } from "../domain/trips/projections/TripCompassTripSummaryProjection.js"; import { acceptTripProjection, TRIP_PROJECTION_SCHEMA_VERSION } from "../domain/trips/contracts/TripProjectionEnvelope.js"; // CT-02
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -53,7 +53,7 @@ export interface PlanItem {
   lng: number | null;
   sourceType: string;
   sourceId: string | null;
-  sortOrder: number;
+  sortOrder: number; /** Somebody else's private plan: nobody but its creator changes it. */ notTheirs?: true;
 }
 
 export interface TripIssue {
@@ -188,7 +188,7 @@ function hhmm(iso: string | null): string {
 }
 
 function isMovable(item: PlanItem, settings: AutopilotSettings): boolean {
-  if (item.lockType === "fixed" || item.sourceType === LAYOVER_PLAN_SOURCE) return false; // never, regardless of settings; a layover moves with its flights (server/trips/layoverPlanRow.ts)
+  if (item.lockType === "fixed" || item.sourceType === LAYOVER_PLAN_SOURCE || item.notTheirs) return false; // never, regardless of settings; a layover moves with its flights (server/trips/layoverPlanRow.ts), and a private plan is its creator's
   if (item.lockType === "flexible") return settings.allowMoveFlexible;
   return settings.allowMoveOptional;
 }
@@ -323,7 +323,7 @@ export async function fetchPlanItems(sc: SupabaseClient, tripId: string, viewerI
   }).accepted) {
     return { status: "unread", reason: "trip_plan_items could not be read" };
   } if (built.projection.accessStatus !== "ok") return { status: "unread", reason: "who may see this plan could not be read" };
-  return { status: "ok", items: built.projection.rows.map(toPlanItem) };
+  return { status: "ok", items: built.projection.rows.map((row) => ({ ...toPlanItem(row), ...(isSomebodyElsesPrivatePlan(row, viewerId) && { notTheirs: true as const }) })) };
   // (No try/catch: the projection settles its own read failures into `ok: false`,
   // which the branch above reports as unread.)
 }
@@ -555,7 +555,7 @@ export function buildRepairProposals(
       // pull the same day's next movable item earlier into the freed slot.
       // Everything else on the trip is untouched (partial re-plan, never full).
       const broken = byId.get(String(issue.meta?.itemId ?? issue.itemIds[0] ?? ""));
-      if (!broken) continue;
+      if (!broken || broken.notTheirs) continue;
       const changes: ItemChange[] = [{
         itemId: broken.id,
         title: broken.title,
@@ -936,10 +936,10 @@ export async function applyProposal(
   let applied = 0, unread = false;
   const blocked: string[] = [];
   for (const c of changes) {
-    const live = byId.get(c.itemId);
+    const live = byId.get(c.itemId), { refusal } = await privateItemEditRefusal(sc, proposal.trip_id, c.itemId, proposal.user_id, Object.keys(c.after ?? {}).map((k) => APPLYABLE_FIELDS[k] ?? k)); if (refusal) { blocked.push(`${c.title}: ${refusal.message}`); unread ||= refusal.code !== "forbidden"; continue; }
     if (!live) { if (c.after?.status !== "cancelled") blocked.push(`${c.title}: item no longer exists`); continue; } // one that was to be cancelled is gone already, perhaps by an earlier try
     if (live.lockType === "fixed") { blocked.push(`${c.title}: item is Fixed — never auto-moved`); continue; } if (live.sourceType === LAYOVER_PLAN_SOURCE) { blocked.push(`${c.title}: it follows your layover. Open the layover to change it.`); continue; }
-    if (!isMovable(live, settings)) { blocked.push(`${c.title}: not permitted by your autopilot settings`); continue; }
+    if (!isMovable({ ...live, notTheirs: undefined }, settings)) { blocked.push(`${c.title}: not permitted by your autopilot settings`); continue; }
     const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
     for (const [k, col] of Object.entries(APPLYABLE_FIELDS)) {
       if (c.after && Object.prototype.hasOwnProperty.call(c.after, k)) patch[col] = (c.after as any)[k];

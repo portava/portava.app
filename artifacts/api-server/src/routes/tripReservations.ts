@@ -509,7 +509,7 @@ router.post("/trips/:tripId/reservations/:id/confirm", asyncHandler(async (req, 
     sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid body");
     return;
   }
-  const { addToPlan } = parsed.data; if (addToPlan && await refuseTripActionIfRestricted(res, sc, (trip as any).id, userId, "change_shared_plan")) return; // census-trips §84 / TRV2-08 (lane C reading): adding it to a GROUP trip's plan is hosting; refused before the confirm so nothing is half-done
+  const { addToPlan } = parsed.data; if (addToPlan && await refuseTripActionIfRestricted(res, sc, (trip as any).id, userId, "change_shared_plan")) return; if (addToPlan && await refuseLinkedPrivatePlan(res, sc, reservation, userId)) return; // census-trips §84 / TRV2-08 (lane C reading): adding it to a GROUP trip's plan is hosting; refused before the confirm so nothing is half-done
 
   const review=reviewAsWritten(reservation,parsed.data.reviewed); if(!review.ok)return sendError(res,review.code,review.message); const {reviewed,extraction}=review;
   const planClient=addToPlan ? await tripKernelClient(sc) : null;
@@ -704,7 +704,7 @@ router.delete("/trips/:tripId/reservations/:id", asyncHandler(async (req, res) =
         .eq("source_id", reservation.id).is("removed_at", null).maybeSingle();
       if (planError) return sendError(res, "degraded_unavailable", "Could not verify the linked plan. Please retry.");
       if (plan) {
-        if (await refuseTripActionIfRestricted(res, sc, trip.id, userId, "change_shared_plan")) return;
+        if (await refuseTripActionIfRestricted(res, sc, trip.id, userId, "change_shared_plan")) return; if (plan.status !== "cancelled" && reservation.user_id !== userId && await refusePrivateItemChange(res, sc, { tripId: trip.id, itemId: plan.id, userId }, ["status"])) return;
         const { data, error } = await sc.rpc("trip_cancel_reviewed_reservation", {
           actor: userId, target: trip.id, item: reservation.id, expected_version: reservation.version,
           plan_id: plan.id, expected_plan_version: plan.version,
@@ -867,3 +867,17 @@ async function confirmPastLayovers(
   if (!back.ok) log.error({ reservationId: booking.id, reason: back.reason }, "the booking changed while it was confirmed, and its plan could not be taken back");
   return answer;
 }
+
+/**
+ * Somebody else's booking, confirmed into the plan: is its item on the plan already, and a private one that is not theirs
+ * to change (privateItemEditRefusal)? One's own booking keeps its item in step, whoever made that private. True when it
+ * was refused, and answered: before anything is written, so that the booking is not confirmed without its plan.
+ */
+async function refuseLinkedPrivatePlan(res: any, sc: any, booking: { id: string; trip_id: string; user_id: string }, userId: string): Promise<boolean> {
+  if (booking.user_id === userId) return false;
+  const { data: linked, error } = await sc.from("trip_plan_items").select("id")
+    .eq("trip_id", booking.trip_id).eq("source_type", "manual").eq("source_id", booking.id).is("removed_at", null).maybeSingle();
+  if (error) { sendError(res, "degraded_unavailable", "Could not verify the linked plan. Please retry."); return true; }
+  return linked !== null && refusePrivateItemChange(res, sc, { tripId: booking.trip_id, itemId: linked.id, userId }, ["starts_at", "ends_at", "status"]);
+}
+import { refusePrivateItemChange } from "../server/trips/privateAnchorShares.js";

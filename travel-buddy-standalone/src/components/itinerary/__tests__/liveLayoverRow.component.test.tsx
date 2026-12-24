@@ -100,8 +100,6 @@ it.each([
   ['it was skipped', { ...LIVE, status: 'skipped' }],
   ['its end has passed', { endInstant: '2020-01-01T00:00:00Z' }],
   ['the server does not say when it ends, as an older one', {}],
-  ['it is somebody else\'s, as the owner of the trip sees it', { ...LIVE, title: 'Private plan', creatorId: 'other', sourceType: 'manual', sourceId: null }],
-  ['it is somebody else\'s, shared together with its source', { ...LIVE, creatorId: 'other' }],
   ['it is another kind of plan', { ...LIVE, sourceType: 'place', sourceId: 'p-1' }],
 ])('the row is like any other when %s', async (_, over) => {
   const view = await render(list(row(over)));
@@ -120,9 +118,22 @@ it.each([
   expect(screen.queryByText(NOTE)).toBeNull();
 });
 
+it.each([
+  ['as the owner of the trip sees it', { title: 'Private plan', sourceType: 'manual', sourceId: null }],
+  ['shared together with its source', {}],
+  ['opened to the whole trip', { locationIsPrivate: false, privacyScope: 'crew' }],
+])('somebody else\'s layover, %s, is theirs alone to change: no menu, and nothing in its details', async (_, over) => {
+  const item = row({ ...LIVE, creatorId: 'other', ...over });
+  const view = await render(list(item));
+  expect(screen.queryByRole('button', { name: /^Options for/ })).toBeNull();
+  await view.unmount();
+  await render(sheet(item));
+  for (const gone of ['Edit', 'Remove', 'Mark Done', NOTE, 'Open this layover']) expect(screen.queryByText(gone)).toBeNull();
+});
+
 describe('a change the server refuses, as from a screen that is out of date, is told in its own words', () => {
   const CHANGE = 'This follows your layover. Open the layover to change it.', REMOVE = 'This follows your layover. To take it out of this trip, open the layover.';
-  const OTHERS = 'Only the person who added this plan can change it.';
+  const OTHERS = 'Only the person who added this private plan can change it.';
 
   it.each(['Move to unscheduled', 'Mark as done', 'Mark as tentative'])('"%s" in the menu', async (what) => {
     refuse(409, CHANGE);
@@ -159,9 +170,9 @@ describe('a change the server refuses, as from a screen that is out of date, is 
     expect(await screen.findByText(CHANGE)).toBeTruthy();
   });
 
-  it('for somebody else\'s row, whose words name no layover; and the app\'s own words when the server sent none', async () => {
+  it('for a row that somebody else has just closed, whose words name no layover; and the app\'s own words when the server sent none', async () => {
     refuse(403, OTHERS);
-    await render(list(row({ title: 'Private plan', creatorId: 'other', sourceType: 'manual', sourceId: null })));
+    await render(list(row({ title: 'Lunch', category: 'dining', creatorId: 'other', sourceType: 'manual', sourceId: null, locationIsPrivate: false })));
     await openMenu();
     await fireEvent.press(screen.getByText('Mark as done'));
     await waitFor(() => expect(told.mock.calls).toEqual([['Error', OTHERS]]));
