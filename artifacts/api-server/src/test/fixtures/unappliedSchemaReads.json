@@ -206,6 +206,14 @@
     "why": "Settlement asks whether the dispatched identity is still present before it locks the receipt (4040/4043). An error or a non-boolean answer returns 'outcome unavailable' and the claim stays held; nothing is erased, sent or finished on it. The settlement RPC decides by itself either way."
   },
   {
+    "file": "src/services/accountDeletion/accountClosing.ts",
+    "verdict": "fail-soft",
+    "names": [
+      "column user_deletion_requests.recovery_generation"
+    ],
+    "why": "Read once right before the claim, to see whether the person asked for the deletion less than a minute ago. The worker has asked for the readiness of protocol 4 by then, so a database without 4040 does not get here. If the read fails all the same, the deletion does not start: nothing is claimed or erased, and the account can still be recovered."
+  },
+  {
     "file": "src/services/accountDeletion/DeletionReconciliation.ts",
     "verdict": "fail-soft",
     "names": [
