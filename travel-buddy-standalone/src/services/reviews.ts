@@ -1,4 +1,4 @@
-import { supabase } from '../lib/supabase.ts';
+import { supabase } from '../lib/supabase.ts'; import { storedAnswer } from './storedAnswer.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
 
 export type ReviewEntityType = 'event' | 'trip' | 'rent_buddy_booking' | 'place';
@@ -97,7 +97,7 @@ export async function createReview(params: {
       code: (json as any).error,
     });
   }
-  return res.json();
+  return storedAnswer<Review>(res);
 }
 
 export async function getTripReviews(
@@ -188,7 +188,7 @@ export async function updateReview(
       { code: (json as any).error },
     );
   }
-  return res.json();
+  return storedAnswer<UpdatedReview>(res);
 }
 
 export async function deleteReview(reviewId: string): Promise<void> {
@@ -241,7 +241,7 @@ export async function createEventReview(params: {
       { code: (json as any).error },
     );
   }
-  return res.json();
+  return storedAnswer<Review>(res);
 }
 
 export async function getEventReviews(
