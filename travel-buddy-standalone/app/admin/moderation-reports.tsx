@@ -42,7 +42,7 @@ import {
 import { useSession } from '../../src/context/SessionContext';
 import { ReportQueueGate, useReportQueue, type ReportQueueProps } from '../../src/screens/admin/reportQueue.tsx';
 import { usePrivateFocusEffect } from '../../src/hooks/usePrivateSurfaceKey.ts';
-import { ReasonPromptModal } from '../../src/components/ReasonPromptModal';
+import { ReasonPromptModal } from '../../src/components/ReasonPromptModal'; import { ReportPhotos } from '../../src/components/admin/ReportPhotos';
 import { reportModerationHandoff } from '../../src/services/adminUsers';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../src/services/messagingOwnerRequest';
 import { onDiscoveryScopeChange } from '../../src/services/discoveryViewerScope';
@@ -425,6 +425,7 @@ function ModerationQueue({ operator }: ReportQueueProps) {
                 <Text style={s.status} testID={`modq-status-${r.id}`}>{r.status}</Text>
               </View>
               {r.details ? <Text style={s.details}>Reporter: “{r.details}”</Text> : null}
+              <ReportPhotos reportId={r.id} count={r.photos ?? 0} />
               <Text
                 style={[s.snapshot, r.subject_snapshot?.state === 'unavailable' && s.snapshotBad]}
                 testID={`modq-snapshot-${r.id}`}
