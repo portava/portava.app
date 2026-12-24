@@ -13,6 +13,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Modal,
   Pressable,
   ScrollView,
@@ -40,11 +41,14 @@ import {
   importReservations,
   confirmReservation,
   dismissReservation,
+  removeReservation,
   type TripBookings, type TripReservation,
 } from '../../services/tripIntel.ts';
 import {uuid} from 'expo-modules-core';
 import {ReservationLinks} from './ReservationLinks.tsx';
 import {ReservationCalendar} from './ReservationCalendar.tsx';
+import { useOneAtATime } from '../../hooks/useOneAtATime.ts';
+import { notDone } from '../../lib/notDone.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
 import { bookingDraft, bookingDraftNote, bookingTimeText, bookingZone, bookingZoneNote, reviewedTimes, showsDeadline } from '../../lib/bookingTime.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
@@ -73,7 +77,7 @@ function TypeIcon({ type, size = 16 }: { type: string; size?: number }) {
 
 // ── Reservation card ──────────────────────────────────────────────────────────
 
-function ReservationCard({ item, zone: tripZone }: { item: TripReservation; zone?: string | null }) {
+function ReservationCard({ item, zone: tripZone, onRemove }: { item: TripReservation; zone?: string | null; onRemove?: () => void }) {
   'use no memo'; const zone = bookingZone(item, tripZone);
   const soon = showsDeadline(item, zone, Date.now());
   const note = bookingZoneNote(item, zone);
@@ -107,6 +111,11 @@ function ReservationCard({ item, zone: tripZone }: { item: TripReservation; zone
           </Text>
         </View>
       )}
+      {onRemove ? (
+        <Pressable style={s.removeBtn} onPress={onRemove} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Remove ${item.title} from the trip`}>
+          <Text style={s.dismissText}>Remove</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -127,6 +136,15 @@ interface DraftRow {
   confirmed: boolean;
   error?: string | null;
 }
+
+const draftRow = (r: TripReservation, zone?: string | null): DraftRow => ({
+  id: r.id, version: r.version, source: r,
+  type: (RESERVATION_TYPES.includes(r.type as ReservationType) ? r.type : 'other') as ReservationType,
+  title: r.title,
+  startsAt: bookingDraft(r, 'startsAt', bookingZone(r, zone)),
+  endsAt: bookingDraft(r, 'endsAt', bookingZone(r, zone)),
+  dismissed: false, confirming: false, confirmed: false,
+});
 
 function ReviewRow({
   row,
@@ -256,12 +274,15 @@ export function ImportSheet({
   tripId,
   zone,
   visible,
+  waiting,
   onDismiss,
   onImported,
 }: {
   tripId: string;
   zone?: string | null;
   visible: boolean;
+  /** Bookings read earlier and not decided yet: the sheet opens with these instead of the text box. */
+  waiting?: readonly TripReservation[];
   onDismiss: () => void;
   onImported: () => void;
 }) {
@@ -277,12 +298,14 @@ export function ImportSheet({
   // Reset on open
   useEffect(() => {
     if (visible) {
-      setStep('paste');
+      setStep(waiting?.length ? 'review' : 'paste');
       setText('');
       setLoading(false);
       setExtractionError(null);
-      setRows([]);
+      setAmbiguous(0);
+      setRows((waiting ?? []).map((r) => draftRow(r, zone)));
     }
+    // Only as it opens: a decided row must keep saying so when the list behind is read again.
   }, [visible]);
 
   function handleCancel() {
@@ -323,18 +346,7 @@ export function ImportSheet({
       return;
     }
     setAmbiguous(result.ambiguousReferences??0);
-    setRows(
-      result.reservations.map((r) => ({
-        id: r.id,version:r.version,source:r,
-        type: (RESERVATION_TYPES.includes(r.type as ReservationType) ? r.type : 'other') as ReservationType,
-        title: r.title,
-        startsAt: bookingDraft(r, 'startsAt', bookingZone(r, zone)),
-        endsAt: bookingDraft(r, 'endsAt', bookingZone(r, zone)),
-        dismissed: false,
-        confirming: false,
-        confirmed: false,
-      })),
-    );
+    setRows(result.reservations.map((r) => draftRow(r, zone)));
     setStep('review');
   }
 
@@ -380,7 +392,7 @@ export function ImportSheet({
           {/* Header */}
           <View style={sh.header}>
             <Text style={sh.title}>
-              {step === 'paste' ? 'Paste a confirmation' : 'Review extracted reservations'}
+              {step === 'paste' ? 'Paste a confirmation' : waiting ? 'Bookings to confirm' : 'Review extracted reservations'}
             </Text>
             <Pressable accessibilityRole="button" accessibilityLabel="Close reservation import" onPress={onDismiss} hitSlop={8}>
               <X size={20} color={color.ink} />
@@ -477,10 +489,11 @@ const NOT_SHOWN = {
 
 // ── Main section ──────────────────────────────────────────────────────────────
 
-export function TripReservationsSection({ tripId, zone }: { tripId: string; zone?: string | null }) {
+export function TripReservationsSection({ tripId, zone, isOwner = false }: { tripId: string; zone?: string | null; isOwner?: boolean }) {
   const [reservations, setReservations] = useState<TripBookings | null>(null);
   const [loading, setLoading] = useState(false);
-  const [importOpen, setImportOpen] = useState(false);
+  const [sheet, setSheet] = useState<'paste' | 'review' | null>(null);
+  const once = useOneAtATime();
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -499,6 +512,16 @@ export function TripReservationsSection({ tripId, zone }: { tripId: string; zone
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
+  const askRemove = (r: TripReservation) => Alert.alert(
+    'Take this booking off the trip?',
+    `“${r.title}” and its entry in the plan are removed here. It stays booked where you booked it.`,
+    [{ text: 'Keep it', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: () => void once(async () => {
+      const done = await removeReservation(tripId, r);
+      if (done !== true) notDone('remove this booking', done || undefined);
+      await load(); // also after a refusal: it may have changed or be gone already
+    }) }],
+  );
+
   // null means feature is off — render nothing
   if (reservations === null && !loading) return null;
 
@@ -514,7 +537,7 @@ export function TripReservationsSection({ tripId, zone }: { tripId: string; zone
         <Text style={s.headTitle}>Reservations</Text>
         <Pressable
           style={s.pasteBtn}
-          onPress={() => setImportOpen(true)}
+          onPress={() => setSheet('paste')}
           testID="paste-confirmation-btn"
         >
           <ClipboardPaste size={14} color={color.signal} />
@@ -537,12 +560,16 @@ export function TripReservationsSection({ tripId, zone }: { tripId: string; zone
             <View>
               <Text style={s.groupLabel}>Awaiting confirmation</Text>
               {pending.map((r) => <ReservationCard key={r.id} item={r} zone={zone} />)}
+              <Pressable style={s.reviewBtn} onPress={() => setSheet('review')} accessibilityRole="button" testID="review-waiting-btn">
+                <Check size={14} color={color.onInk} />
+                <Text style={s.confirmText}>{pending.length === 1 ? 'Check and confirm it' : `Check and confirm these ${pending.length}`}</Text>
+              </Pressable>
             </View>
           )}
           {confirmed.length > 0 && (
             <View>
               <Text style={s.groupLabel}>Confirmed</Text>
-              {confirmed.map((r) => <View key={r.id}><ReservationCard item={r} zone={zone}/>
+              {confirmed.map((r) => <View key={r.id}><ReservationCard item={r} zone={zone} onRemove={isOwner || r.canReviewCalendar ? () => askRemove(r) : undefined}/>
                 {r.canReviewCalendar && r.version != null && <ReservationLinks trip={tripId} reservation={{id:r.id,version:r.version}}/>}
                 {r.canReviewCalendar && <ReservationCalendar key={r.id+'/'+r.version} trip={tripId} reservation={r}/>}
               </View>)}
@@ -556,8 +583,9 @@ export function TripReservationsSection({ tripId, zone }: { tripId: string; zone
       <ImportSheet
         tripId={tripId}
         zone={zone}
-        visible={importOpen}
-        onDismiss={() => setImportOpen(false)}
+        visible={sheet !== null}
+        waiting={sheet === 'review' ? pending : undefined}
+        onDismiss={() => setSheet(null)}
         onImported={load}
       />
     </View>
@@ -607,6 +635,12 @@ const s = StyleSheet.create({
     marginBottom: space.sm,
     letterSpacing: 1,
     textTransform: 'uppercase',
+  },
+
+  removeBtn: { alignSelf: 'flex-end', minHeight: 32, justifyContent: 'center' },
+  reviewBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 44,
+    marginHorizontal: space.lg, marginBottom: space.md, borderRadius: radius.pill, backgroundColor: color.ink,
   },
 
   card: {

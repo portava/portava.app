@@ -15,7 +15,7 @@ import { FullscreenPhoto } from '../../../../components/ui/FullscreenPhoto.tsx';
  */
 
 import React from 'react';
-import { View, Text, Pressable, StyleSheet, useWindowDimensions, Alert } from 'react-native';
+import { View, Text, Pressable, StyleSheet, useWindowDimensions, Alert, type StyleProp, type TextStyle } from 'react-native';
 import { CachedImage } from '../../../../components/CachedImage.tsx'; import { avatarImageUri } from '../../../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
 import { router } from 'expo-router';
 import {
@@ -370,6 +370,21 @@ export function WallImage({
   </>;
   return media?.kind === 'image' ? <FullscreenPhoto uri={media.url ?? uri} style={frameStyle}>{image}</FullscreenPhoto>
     : <View style={frameStyle}>{image}</View>;
+}
+
+// ── Text of a post ────────────────────────────────────────────────────────────
+
+/** The words of a post, cut off after `lines`. A press opens the post: the rest of them, its comments and its stamps. */
+export function WallPostText({ projection, lines, style }: { projection: WallProjection; lines: number; style: StyleProp<TextStyle> }) {
+  const [opened, setOpened] = React.useState(false);
+  if (!projection.text) return null;
+  return <>
+    <Text style={style} numberOfLines={lines} accessibilityRole="button" accessibilityHint="Opens the post"
+      onPress={() => { trackAction(projection, 'tap'); setOpened(true); }}>
+      {projection.text}
+    </Text>
+    {opened && <PostTakeover postId={projection.canonicalObjectId} onClose={() => setOpened(false)} />}
+  </>;
 }
 
 // ── Actor byline ─────────────────────────────────────────────────────────────

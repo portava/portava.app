@@ -42,13 +42,14 @@ interface ContextGroup {
 
 function WatcherRow({ watcher }: { watcher: CircleWatcher }) {
   return (
-    <View style={s.watcherRow}>
+    <Pressable style={s.watcherRow} disabled={!watcher.username} accessibilityRole="button" accessibilityHint="Opens the profile"
+      onPress={() => router.push(`/u/${encodeURIComponent(watcher.username!)}` as any)}>
       <Avatar uri={watcher.avatarUrl} name={watcher.displayName || watcher.username} size={36} />
       <View style={{ flex: 1 }}>
         <Text style={s.watcherName}>{watcher.displayName || watcher.username}</Text>
         {watcher.username ? <Text style={s.watcherHandle}>@{watcher.username}</Text> : null}
       </View>
-    </View>
+    </Pressable>
   );
 }
 

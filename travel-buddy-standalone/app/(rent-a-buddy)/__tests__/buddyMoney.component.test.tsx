@@ -71,6 +71,20 @@ describe('the Buddy ledger', () => {
     expect(jest.mocked(router.push).mock.calls).toEqual([['/(rent-a-buddy)/buddy-dashboard/earnings-ledger']]);
   });
 
+  it('opens the booking behind a line, there and on the earnings page', async () => {
+    on('getEarningsSummary').mockResolvedValue(summary());
+    on('getEarningsLedger').mockResolvedValue(page(1, entry(1, 36)));
+    await render(<EarningsLedger />);
+    await fireEvent.press(await screen.findByRole('button', { name: /booking 1/ }));
+    on('getDashboardEarnings').mockResolvedValue(ok({ totalUsd: 36, thisMonthUsd: 36, completedBookings: 1, breakdown: [] }));
+    on('listMyBuddyBookings').mockResolvedValue(ok({ bookings: [
+      { id: 'b2', bookingDate: '2026-12-30', category: 'Food', durationH: 2, city: 'Tokyo', totalUsd: 40, status: 'scheduled', paymentMode: 'cash' },
+    ] }));
+    await render(<Earnings />);
+    await fireEvent.press((await screen.findAllByRole('button', { name: /Food · 2h · Tokyo/ }))[0]!);
+    expect(jest.mocked(router.push).mock.calls.slice(-2).map(([to]) => (to as unknown as { params: object }).params)).toEqual([{ id: 'b1' }, { id: 'b2' }]);
+  });
+
   it('shows a credited amount, a shortfall and an estimate for what each is', async () => {
     on('getEarningsSummary').mockResolvedValue(summary({ awaitingPayoutUsd: -8 }));
     on('getEarningsLedger').mockResolvedValue(page(3, entry(1, 36), entry(2, -8), entry(3, 18, { isEstimated: true, warning: undefined })));

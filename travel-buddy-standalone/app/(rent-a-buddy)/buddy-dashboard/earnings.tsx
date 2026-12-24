@@ -53,7 +53,7 @@ function BookingRow({ booking }: { booking: BuddyBooking }) {
     confirmed: color.warn,
   };
   return (
-    <View style={bk.row}>
+    <Pressable style={bk.row} accessibilityRole="button" accessibilityHint="Opens the booking" onPress={() => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: booking.id } })}>
       <View style={{ flex: 1 }}>
         <Text style={bk.date}>{date}</Text>
         <Text style={bk.meta}>{booking.category} · {booking.durationH}h · {booking.city}</Text>
@@ -64,7 +64,7 @@ function BookingRow({ booking }: { booking: BuddyBooking }) {
           {booking.status.toUpperCase()}
         </Text>
       </View>
-    </View>
+    </Pressable>
   );
 }
 

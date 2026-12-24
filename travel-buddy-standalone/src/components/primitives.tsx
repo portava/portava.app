@@ -69,6 +69,7 @@ export function TravelChip({ label, active, onPress, icon: leading }: { label: s
       onPress={onPress}
       style={({ pressed }) => [chip.base, active && chip.active, pressed && { opacity: layout.pressedOpacity }]}
       accessibilityRole="button"
+      accessibilityState={active === undefined ? undefined : { selected: active }}
     >
       {leading}
       <Text style={[chip.text, active && chip.textActive]}>{label}</Text>

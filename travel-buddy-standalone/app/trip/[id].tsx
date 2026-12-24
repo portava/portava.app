@@ -777,7 +777,7 @@ function TripDetailScreen() {
           />
         </View>{live && trip.id && userId ? <TripPlanPrivacyCard tripId={trip.id} currentUserId={userId} loadPlans={cardReads?.plan} /> : null}{/* census-trips TR116: §6.3 scope, read and set */}{live && trip.id && userId ? <TripPlanAttendanceCard tripId={trip.id} currentUserId={userId} loadPlans={cardReads?.plan} /> : null}{/* census-trips TR149: §9.1 attendance */}
         {live && trip.id ? (
-          <><TripReservationsSection tripId={trip.id} zone={realTrip.timezone} /><TripGeofenceCard tripId={trip.id} isOwner={realTrip.ownerId === userId} isMember={realTrip.ownerId === userId || (!!memberRole && memberRole !== 'invited' && !isPendingInvite)} /></>
+          <><TripReservationsSection tripId={trip.id} zone={realTrip.timezone} isOwner={realTrip.ownerId === userId} /><TripGeofenceCard tripId={trip.id} isOwner={realTrip.ownerId === userId} isMember={realTrip.ownerId === userId || (!!memberRole && memberRole !== 'invited' && !isPendingInvite)} /></>
         ) : null}
         {live && trip.id ? (
           <TripAvailabilitySection
