@@ -360,7 +360,7 @@ describe('census G159 — the paste surface is only on a field that takes one pl
   });
 
   it('a picker with no assist context has none either', async () => {
-    const r = await render(picker({ assistContext: undefined, assistFieldId: undefined }));
+    mockRequest.mockResolvedValue(served([])); const r = await render(picker({ assistContext: undefined, assistFieldId: undefined }));
     expect(r.queryByTestId('place-paste')).toBeNull();
   });
 

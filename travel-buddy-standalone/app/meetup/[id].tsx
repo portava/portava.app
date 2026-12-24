@@ -12,7 +12,6 @@ import {
 } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { Avatar } from '../../src/components/ui/Avatar';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
-import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowLeft, MapPin, CalendarClock, Check, ThumbsUp, ThumbsDown,
@@ -598,9 +597,10 @@ export default function MeetupScreen() {
         {/* Confirmed time banner — visible without scrolling on any phone */}
         <ConfirmedTimeBanner meetup={meetup} />
 
-        {/* Status + title (edit mode or view mode) */}
+        {/* Status + title (edit mode or view mode). The form has no keyboard wrapper: this list makes the room, and
+            inside a list a wrapper adds its room again each time it has grown. */}
         {editing ? (
-          <KeyboardSafeScrollView>
+          <View>
             <View style={s.card}>
               <Text style={s.editLabel}>Title</Text>
               <TextInput
@@ -715,7 +715,7 @@ export default function MeetupScreen() {
                 </View>
               )}
             </View>
-          </KeyboardSafeScrollView>
+          </View>
         ) : (
           <View style={s.card}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.sm, flexWrap: 'wrap' }}>

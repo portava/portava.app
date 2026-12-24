@@ -674,7 +674,7 @@ export function HighlightViewer({
 
         {/* Bottom: caption + actions — keyboard-safe so the reply input stays
             above the keyboard when open */}
-        <KeyboardSafeScrollView style={s.bottomWrap}>
+        <KeyboardSafeScrollView hangsAtBottom style={s.bottomWrap}>
         <View style={[s.bottom, { paddingBottom: Math.max(insets.bottom, 24) }]}>
           {current.caption ? (
             <Text style={s.caption} numberOfLines={3}>{current.caption}</Text>
@@ -927,7 +927,6 @@ const s = StyleSheet.create({
     right: 0,
     bottom: 0,
     zIndex: 10,
-    flex: 0,
   },
   bottom: {
     padding: space.lg,

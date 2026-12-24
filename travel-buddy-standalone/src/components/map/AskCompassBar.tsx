@@ -5,7 +5,7 @@
  * via onResults so the map can filter its visible markers.
  *
  * Prompt chips appear when the input is empty (idle state).
- * Keyboard-aware via KeyboardAvoidingView so the bar lifts above the keyboard
+ * Keyboard-aware via KeyboardSafeScrollView so the bar lifts above the keyboard
  * without resizing the map itself.
  */
 import React, { useRef, useState } from 'react';
@@ -17,11 +17,11 @@ import {
   ScrollView,
   StyleSheet,
   ActivityIndicator,
-  KeyboardAvoidingView,
   Platform,
   Animated,
 } from 'react-native';
 import { Compass, Send, X } from 'lucide-react-native';
+import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
 import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
 import {
   fetchCompassRecommendations,
@@ -209,11 +209,7 @@ export function AskCompassBar({
   }
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      keyboardVerticalOffset={0}
-      pointerEvents="box-none"
-    >
+    <KeyboardSafeScrollView hangsAtBottom>
       <View style={[s.container, { paddingBottom: Math.max(bottomInset, space.md) }]}>
         {/* Error toast */}
         {errorMsg && !loading && (
@@ -281,7 +277,7 @@ export function AskCompassBar({
           ) : null}
         </View>
       </View>
-    </KeyboardAvoidingView>
+    </KeyboardSafeScrollView>
   );
 }
 

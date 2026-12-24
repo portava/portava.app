@@ -487,7 +487,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
           </Pressable>
         </View>
 
-        {pending && !stamp.pending && !posting && <Text accessibilityRole="alert" style={s.retentionUnavailableText}>
+        {pending && !stamp.pending && !posting && <Text accessibilityRole="alert" style={[s.retentionNote, { color: color.signal }]}>
           Your story may already be shared. Check status to look for it without sharing again.
         </Text>}
         {/* Three states, and none of them is silence. The loading state is

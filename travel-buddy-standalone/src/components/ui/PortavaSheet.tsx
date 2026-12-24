@@ -96,6 +96,7 @@ export function PortavaSheet({
       style={[
         s.sheet,
         { paddingBottom: insets.bottom + space.md, maxHeight: `${maxHeightPercent}%` },
+        avoidKeyboard && { position: 'relative' }, // the wrapper lifts it with padding, and padding does not move an absolute box
         style,
       ]}
     >

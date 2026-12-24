@@ -89,8 +89,8 @@ describe('the place of the wrapper on the screen', () => {
   beforeEach(() => { jest.spyOn(Keyboard, 'addListener').mockImplementation((name, listener) => { sent[name] = listener as never; return { remove: jest.fn() } as never; }); });
   afterEach(() => { jest.restoreAllMocks(); });
   /** The room below the content once the keyboard is open: the wrapper begins `y` below its parent, and that one `above` below the top of the screen. */
-  const room = async (above: number, y: number, height: number, screenY: number, offset = 0) => {
-    const tr = create(<KeyboardSafeScrollView offset={offset}><Text>body</Text></KeyboardSafeScrollView>);
+  const room = async (above: number, y: number, height: number, screenY: number, offset = 0, hangsAtBottom = false) => {
+    const tr = create(<KeyboardSafeScrollView offset={offset} hangsAtBottom={hangsAtBottom}><Text>body</Text></KeyboardSafeScrollView>);
     const wrapper = tr.root.findByType(KeyboardRoom);
     wrapper.instance.viewRef.current = { measure: (done: (...at: number[]) => void) => done(0, y, 400, height, 0, above + y) };
     const view = () => wrapper.children[0] as TestRenderer.ReactTestInstance;
@@ -104,6 +104,18 @@ describe('the place of the wrapper on the screen', () => {
     expect(await room(0, 110, 764, 546)).toBe(328);
     expect(await room(110, 0, 764, 546)).toBe(328); // a page below a header of its own
     expect(await room(133, 24, 717, 546)).toBe(328);
+  });
+
+  it('lifts a bar that hangs at the bottom by what the keyboard covers, on both phones', async () => {
+    expect(await room(688, 60, 118, 546, 0, true)).toBe(320); // the overlay around it leaves 8 below
+    jest.isolateModules(() => {
+      jest.requireActual<typeof import('react-native')>('react-native').Platform.OS = 'android'; // a copy of its own
+      const { KeyboardSafeScrollView: Android } = jest.requireActual<typeof import('../KeyboardSafeView.tsx')>('../KeyboardSafeView.tsx');
+      const bar = Android({ children: null, hangsAtBottom: true, style: { bottom: 0 } }).props;
+      expect(bar).toMatchObject({ behavior: 'padding', style: { bottom: 0 }, pointerEvents: 'box-none' });
+      expect(StyleSheet.flatten(bar.style)).not.toHaveProperty('flex');
+      expect(Android({ children: null }).props.behavior).toBe('height');
+    });
   });
 
   it('counts the page sheet on top of that, and leaves a keyboard without a place alone', async () => {

@@ -10,6 +10,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import ts from 'typescript';
 import { appSources, attribute, everyList, isTag, lastName, place, readApp, tagName, upwards, type Kind, type Made, type Source, type Tag } from './appTree.ts';
+import { sheetsOf, styleOf } from './appStyles.ts';
 
 const WRAPPER = /^(KeyboardSafeView|KeyboardSafeScrollView|KeyboardAvoidingView|KeyboardAwareScrollView)$/;
 /** A window of its own: nothing outside it makes room in it. */
@@ -183,4 +184,68 @@ test('a form in a page sheet that does not know where the sheet begins is found'
 
 test('every form in a page sheet of the app knows where the sheet begins', () => {
   assert.deepEqual(sheetsWithoutTheirTop(appSources()), [], 'Give KeyboardSafeView offset={insets.top}, or FormScrollView sheetTop={insets.top}.');
+});
+
+/** Every tag that `hit` names and that is drawn inside one that `start` names (or is that one: `itself`), also by a component of its own. A window ends the search. */
+function drawnInside(sources: Map<string, string>, start: (n: Tag, kind: Kind, source: Source) => boolean, hit: (n: Tag) => boolean, itself = false): string[] {
+  const { load, kindOf, draws, drawnByName } = readApp(sources), found = new Set<string>();
+  for (const file of sources.keys()) {
+    if (!file.endsWith('.tsx')) continue;
+    const source = load(file);
+    (function visit(n: ts.Node) {
+      if (isTag(n) && start(n, kindOf(source, n), source)) {
+        const seen = new Set<ts.Node>();
+        const inside = (from: Source, node: ts.Node) => {
+          if (seen.has(node)) return;
+          seen.add(node);
+          (function look(x: ts.Node) {
+            if (x !== node && (ts.isVariableDeclaration(x) && x.initializer && draws(x.initializer) || ts.isFunctionDeclaration(x))) return; // counts where it is drawn
+            if (isTag(x) && (x !== n || itself)) {
+              if (WINDOW.test(lastName(x)) || lastName(x) === 'SaveToCollectionSheet' && !attribute(x, 'embedded')) return; // that sheet draws its window itself, unless it is embedded
+              if (hit(x)) { found.add(`${place(from, x)} <${tagName(x)}> in ${place(source, n)} <${tagName(n)}>`); return; }
+              if (ROOM.test(lastName(x))) { ts.forEachChild(x, look); return; } // its inside is the shared wrapper itself
+              const { made } = kindOf(from, x);
+              if (made) inside(made.source, made.node);
+            } else if (!isTag(x)) { const named = drawnByName(from, x); if (named) inside(named.source, named.node); }
+            ts.forEachChild(x, look);
+          })(node);
+        };
+        inside(source, n);
+      }
+      ts.forEachChild(n, visit);
+    })(source.tree);
+  }
+  return [...found].sort();
+}
+
+/**
+ * Inside a list nothing bounds a wrapper: it is as tall as what it holds and the room it adds. So the room makes it
+ * taller, being taller makes it count again, and the page grows for as long as the keyboard is open.
+ */
+const ROOM = /^(KeyboardSafeView|KeyboardSafeScrollView|KeyboardAvoidingView|KeyboardRoom)$/;
+export const wrappersInLists = (sources: Map<string, string>) => drawnInside(sources, (n, kind) => !!kind.lists && !attribute(n, 'horizontal'), n => ROOM.test(lastName(n)));
+
+/**
+ * A bar at the bottom is only as tall as what it holds. Android's "height" would have to take more from it than it has,
+ * and then takes nothing; and the wrapper of React Native alone counts from the bar's own box.
+ */
+export const barsWithoutRoom = (sources: Map<string, string>) => drawnInside(sources, (n, _kind, source) => {
+  const s = styleOf(n, sheetsOf(source.tree));
+  return s.position === 'absolute' && 'bottom' in s && !('top' in s) && !('height' in s) && !WINDOW.test(lastName(n));
+}, n => ROOM.test(lastName(n)) && !attribute(n, 'hangsAtBottom'), true);
+
+test('a wrapper inside a list, and one at the bottom that does not know it hangs there, are found', () => {
+  const app = (body: string) => new Map([
+    ['src/Bar.tsx', "export const Bar = () => <KeyboardSafeScrollView><TextInput /></KeyboardSafeScrollView>; export const Lifted = () => <KeyboardSafeScrollView hangsAtBottom><TextInput /></KeyboardSafeScrollView>;"],
+    ['app/page.tsx', `import { FlatList, Modal, ScrollView, StyleSheet, View } from 'react-native'; import { Bar, Lifted } from '../src/Bar.tsx';\nconst s = StyleSheet.create({ low: { position: 'absolute', bottom: 0 }, all: { position: 'absolute', top: 0, bottom: 0 } });\nexport default function Page() { return ${body}; }`],
+  ]);
+  for (const body of ['<ScrollView><View><Bar /></View></ScrollView>', '<ScrollView><KeyboardSafeView /></ScrollView>', '<FlatList ListHeaderComponent={<Bar />} />']) assert.equal(wrappersInLists(app(body)).length, 1, body);
+  for (const body of ['<ScrollView><Modal><Bar /></Modal></ScrollView>', '<KeyboardSafeScrollView><ScrollView /></KeyboardSafeScrollView>', '<View><Bar /><ScrollView /></View>']) assert.equal(wrappersInLists(app(body)).length, 0, body);
+  for (const body of ['<View style={s.low}><Bar /></View>', '<KeyboardSafeScrollView style={s.low} />', '<View style={[s.low, { left: 0 }]}><View><KeyboardAvoidingView /></View></View>']) assert.equal(barsWithoutRoom(app(body)).length, 1, body);
+  for (const body of ['<View style={s.low}><Lifted /></View>', '<View style={s.all}><Bar /></View>', '<View style={s.low}><Modal><Bar /></Modal></View>', '<KeyboardSafeScrollView hangsAtBottom style={s.low} />']) assert.equal(barsWithoutRoom(app(body)).length, 0, body);
+});
+
+test('no keyboard wrapper of the app stands inside a list, and every bar at the bottom is lifted', () => {
+  assert.deepEqual(wrappersInLists(appSources()), [], 'Take the wrapper away: FormScrollView with automaticallyAdjustKeyboardInsets makes the room.');
+  assert.deepEqual(barsWithoutRoom(appSources()), [], 'Use KeyboardSafeScrollView with hangsAtBottom.');
 });

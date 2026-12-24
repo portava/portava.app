@@ -71,17 +71,22 @@ export interface KeyboardSafeScrollViewProps {
  *
  * This constraint is enforced by scripts/check-ksv-inner-scroll.mjs
  * (run via `pnpm lint:ksv`).
+ *
+ * `hangsAtBottom`: for a bar that is only as tall as what it holds and hangs at the bottom of the screen. It is lifted
+ * from below on both phones: "height" would have to take more from it than it has, and then takes nothing.
  */
 export function KeyboardSafeScrollView({
   children,
   offset = 0,
   style,
-}: KeyboardSafeScrollViewProps) {
+  hangsAtBottom = false,
+}: KeyboardSafeScrollViewProps & { hangsAtBottom?: boolean }) {
   return (
     <KeyboardRoom
-      behavior={BEHAVIOR}
+      behavior={hangsAtBottom ? 'padding' : BEHAVIOR}
       keyboardVerticalOffset={Platform.OS === 'ios' ? offset : 0}
-      style={[{ flex: 1 }, style]}
+      pointerEvents={hangsAtBottom ? 'box-none' : undefined}
+      style={hangsAtBottom ? style : [{ flex: 1 }, style]}
     >
       {children}
     </KeyboardRoom>

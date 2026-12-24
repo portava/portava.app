@@ -11,7 +11,6 @@ import {
   View, Text, TextInput, Pressable, ScrollView, StyleSheet, Modal,
   ActivityIndicator, Alert,
 } from 'react-native';
-import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import { useLocalSearchParams } from 'expo-router';
 import { NavigationRouteContext } from '@react-navigation/native';
 import { singleQueryText } from '../lib/routeParams.ts';
@@ -152,7 +151,8 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
   }
 
   return (
-    <KeyboardSafeScrollView>
+    // No keyboard wrapper: the page's list makes the room, and inside a list a wrapper would grow without end.
+    <View>
       <View style={s.wrap}>
         {/* Header */}
         <View style={s.header}>
@@ -237,7 +237,7 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
         onConfirm={() => confirmAction && doConfirm(confirmAction.commandId, confirmAction.action)}
         onDecline={handleDecline}
       />
-    </KeyboardSafeScrollView>
+    </View>
   );
 });
 
