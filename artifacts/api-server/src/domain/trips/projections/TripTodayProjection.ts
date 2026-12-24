@@ -128,6 +128,8 @@ export interface TripTodayProjection extends TripProjectionEnvelope {
   decisionId: string;
   stageId: string | null;
   stageReading: string;
+  /** The trip's own zone, as the free windows state it ("UTC" when the trip has none): every time here is an instant, and the reader's phone may be in another zone. */
+  timezone: string | null;
   nowState: PhaseDecision;
   health: TripHealthLevel;
   healthReasons: HealthReason[];
@@ -515,6 +517,7 @@ export async function buildTripTodayProjection(
       decisionId: decision.decisionId,
       stageId: stage ? String(stage.id) : null,
       stageReading,
+      timezone: freedom.tripBounds?.timezone ?? null,
       nowState: health.phase,
       health: health.health,
       healthReasons: health.reasons,

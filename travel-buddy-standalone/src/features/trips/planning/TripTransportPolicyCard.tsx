@@ -72,7 +72,7 @@ export function TripTransportPolicyCard({ tripId, isOwner, load = fetchTripFeasi
           <Route size={14} color={color.mute} />
           <View style={{ flex: 1 }}>
             <Text style={s.title}>Transport rules</Text>
-            <Text style={s.detail}>Transport rules can&apos;t be read or set on this deployment yet, so travel between plans is checked by every mode.</Text>
+            <Text style={s.detail}>Transport rules can&apos;t be set yet. The way between two plans is checked for every kind of transport.</Text>
           </View>
         </View>
       </View>

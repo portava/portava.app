@@ -119,7 +119,7 @@ async function momentRead<T>(path: string, pick: (body: any) => T | null, init?:
       return failWith(known ?? (res.status === 401 ? 'unauthorized' : res.status === 404 ? 'not_found' : 'server'), body?.message);
     }
     const data = body === null ? null : pick(body);
-    return data === null ? failWith('server', 'The server answered in a shape this app does not understand.') : { ok: true, data };
+    return data === null ? failWith('server', 'The answer could not be read. Please try again.') : { ok: true, data };
   } catch {
     return failWith('network');
   }

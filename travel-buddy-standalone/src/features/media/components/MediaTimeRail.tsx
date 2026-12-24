@@ -148,7 +148,7 @@ function LikelyNextRow({ band }: { band: TimelineBand }) {
           </View>
         </View>
       ))}
-      <Text style={styles.forecastNote}>Forecast — shown as “Likely”, never presented as fact (§17).</Text>
+      <Text style={styles.forecastNote}>This is a forecast, so it is only likely, not certain.</Text>
     </View>
   );
 }

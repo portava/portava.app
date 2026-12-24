@@ -107,7 +107,7 @@ export function MediaPlacesScreen({
       <LensStateView
         status={world === 'loading' ? 'loading' : world === 'unread' ? 'error' : 'empty'} onRetry={world === 'unread' ? onReload : undefined}
         title={world === 'unread' ? undefined : 'No places around you yet'}
-        message={world === 'unread' ? undefined : "Places fill in as the World lens learns what's near you."}
+        message={world === 'unread' ? undefined : "Places show up here once there is something to see near you."}
       />
     );
   }

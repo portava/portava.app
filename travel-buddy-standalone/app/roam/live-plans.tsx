@@ -282,7 +282,7 @@ function Panel({ assisted }: { assisted: boolean }) {
       {publishing && (
         <>
           {!sources.length && (
-            <Text>No eligible public posts with a canonical venue.</Text>
+            <Text>You have no public post yet that names a place.</Text>
           )}
           {sources.map((s) => (
             <Button

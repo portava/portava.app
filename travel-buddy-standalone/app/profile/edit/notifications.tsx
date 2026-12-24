@@ -319,7 +319,7 @@ function NotificationSettings({ settings }: { settings: ReturnType<typeof useNot
       </SettingsSection>
 
       {/* Quiet hours */}
-      <SettingsSection title="Quiet hours" subtitle="Suppress push during your quiet window.">
+      <SettingsSection title="Quiet hours" subtitle="No notifications during these hours.">
         <View style={st.tzRow}>
           <Text style={st.tzText}>
             {`Quiet hours use ${prefs.timezone ? 'your saved timezone' : 'your device timezone'}: ${prefs.timezone ?? getDeviceTimezone() ?? 'unknown'}`}
@@ -329,7 +329,7 @@ function NotificationSettings({ settings }: { settings: ReturnType<typeof useNot
         <ToggleRow
           disabled={saving}
           title="Enable quiet hours"
-          subtitle="Suppress push during your quiet window"
+          subtitle="No notifications during these hours"
           value={prefs.quietHoursEnabled}
           onValueChange={(v) => handleGlobalToggle('quietHoursEnabled', v)}
         />

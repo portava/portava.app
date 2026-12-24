@@ -649,16 +649,13 @@ function tripsCardAdopters(): TokenAdopter[] {
     card(today, /<TripTodayCard\b/, [TRIP], [
       err(today, 'today.attention.title', todayCard, '<Text style={[s.title, { color: color.signalStrong }]}>{banner.title}</Text>',
         [[today, '<View style={[s.row, s.banner]} testID="trip-today-attention">'], [today, 'banner: { borderBottomWidth: 1, borderBottomColor: color.haze },']]),
-      err(today, 'today.action.critical', todayCard, "<Text key={`${u.kind}-${i}`} style={[s.detail, u.severity === 'critical' && { color: color.signalStrong }]}>",
+      err(today, 'today.action.critical', todayCard, "<Text key={u.text} style={[s.detail, u.urgent && { color: color.signalStrong }]}>",
         [[today, '<View style={s.actions} testID="trip-today-actions">'], [today, 'actions: { paddingHorizontal: space.lg, paddingBottom: space.sm },']]),
-      err(today, 'today.phase.name', todayCard, "phaseTitle: { ...t.stamp, color: color.signalStrong, fontWeight: '700', letterSpacing: 0.5 },",
-        [[today, '<View style={s.phase} testID="trip-today-phase">'], [today, 'phase: { marginTop: space.sm, paddingTop: space.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.haze },'],
-          [today, '<Text style={s.phaseTitle} testID="trip-today-phase-name">']]),
       err(today, 'today.navigate.label', todayCard, "navText: { ...t.stamp, color: color.signalStrong, fontWeight: '600' },",
-        [[today, "navButton: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.sm },"], [today, '<Text style={s.navText}>Navigate to {today.currentPlan.locationName}</Text>']]),
+        [[today, "navButton: { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingHorizontal: space.lg, paddingBottom: space.md },"], [today, '<Text style={s.navText}>Navigate to {today.currentPlan.locationName}</Text>']]),
       faint(today, 'today.answer.question', todayCard, 'question: { ...t.stamp, color: color.mute },', [[today, '<Text style={s.question}>{a.question}</Text>']]),
-      faint(today, 'today.sensing', todayCard, 'sensing: { ...t.stamp, color: color.mute, paddingHorizontal: space.lg, paddingBottom: space.md },',
-        [[today, '<Text style={s.sensing} testID="trip-today-sensing">{sensingLine(today)}</Text>']]),
+      faint(today, 'today.zone', todayCard, 'zone: { ...t.stamp, color: color.mute, paddingHorizontal: space.lg, paddingBottom: space.md },',
+        [[today, '<Text style={s.zone} testID="trip-today-zone">{tripZoneNote(today.timezone)}</Text>']]),
     ]),
     card(att, /<TripPlanAttendanceCard\b/, [TRIP], [
       err(att, 'attendance.readFailed', '<View style={s.wrap} testID="plan-attendance-read-failed">',
@@ -777,7 +774,7 @@ function tripsCardAdopters(): TokenAdopter[] {
     card(tc, /<TripTimelineConflictsCard\b/, [TRIP], [
       err(tc, 'conflicts.headline', tcCard, '<Text style={[s.title, { color: color.signalStrong }]}>',
         [[tc, "<Text style={[s.title, { color: color.signalStrong }]}>\n            {days.length === 1 ? '1 day has a conflict' : `${days.length} days have conflicts`}"]]),
-      faint(tc, 'conflicts.reading', tcCard, 'reading: { ...t.stamp, color: color.mute, marginTop: space.sm },', [[tc, '<Text style={s.reading}>{read.timeline.atRiskReading}</Text>']]),
+      faint(tc, 'conflicts.reading', tcCard, 'reading: { ...t.stamp, color: color.mute, marginTop: space.sm },', [[tc, '<Text style={s.reading}>Open one of them in the plan below to change its time.</Text>']]),
     ]),
     card(rsc, /<TripRescueEntry\b/, [TRIP], [
       err(rsc, 'rescue.headline', rscCard, '<Text style={[s.title, { color: color.signalStrong }]}>Need help right now?</Text>'),

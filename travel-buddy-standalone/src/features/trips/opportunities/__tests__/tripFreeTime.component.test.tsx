@@ -65,7 +65,7 @@ describe('TRIP-F21 TripFreeTimeCard', () => {
     serve(base({ [`POST /opportunities/${encodeURIComponent(EXP.id)}/accept`]: { status: 503, body: { ok: false, reason: 'TRIP_KERNEL_UNAVAILABLE', detail: null } } }));
     const { findByTestId, getByTestId } = await render(<TripFreeTimeCard tripId={TRIP} />);
     fireEvent.press(await findByTestId(`trip-window-option-${EXP.id}-add`));
-    await waitFor(() => expect(getByTestId(`trip-window-option-${EXP.id}-result`).props.children).toMatch(/^Not added: plan changes are written only through the trip kernel/));
+    await waitFor(() => expect(getByTestId(`trip-window-option-${EXP.id}-result`).props.children).toBe('Not added. Changing the plan from here is not available yet. You can add it to the plan yourself.'));
   });
 
   it('a projection §19.1 refuses (another schema) is a failure, never a free day', async () => {
@@ -75,10 +75,10 @@ describe('TRIP-F21 TripFreeTimeCard', () => {
     expect(queryByTestId('trip-free-none')).toBeNull();
   });
 
-  it('under a non-NORMAL switch the options are withheld, in the server\'s words', async () => {
+  it('under a non-NORMAL switch the options are withheld, and the card says why', async () => {
     serve(base({ 'GET /opportunities': OPPS('SAFETY_EVENT') }));
     const { findByTestId, queryByTestId } = await render(<TripFreeTimeCard tripId={TRIP} />);
-    expect((await findByTestId('trip-opps-suppressed')).props.children.join('')).toMatch(/held back while the trip is in safety event — portfolio compiled/);
+    expect((await findByTestId('trip-opps-suppressed')).props.children).toBe('Ideas are on hold until everybody is safe.');
     expect(queryByTestId(`trip-window-option-${EXP.id}`)).toBeNull();
   });
 
@@ -91,19 +91,20 @@ describe('TRIP-F21 TripFreeTimeCard', () => {
       }
       return base()(m, p);
     });
-    const { findByTestId, getByTestId } = await render(<TripFreeTimeCard tripId={TRIP} />);
+    const { findByTestId, getByTestId, queryByTestId } = await render(<TripFreeTimeCard tripId={TRIP} />);
     fireEvent.press(await findByTestId('trip-bored'));
     expect((await findByTestId('trip-bored-failed')).props.children).toBe("Couldn't load what you could do now. This is not an empty answer; it could not be read.");
     ok = true;
     fireEvent.press(getByTestId('trip-bored'));
     await findByTestId('trip-bored-answer');
     expect(getByTestId(`trip-bored-option-${EXP.id}`)).toBeTruthy();
-    expect(getByTestId('trip-bored-reading').props.children).toBe('1 executable, 0 uncertain, 0 not executable');
+    expect(getByTestId('trip-bored-window').props.children).toMatch(/^You are free until .*\d\d:\d\d\. That is 2 h from now\.$/);
+    expect(queryByTestId('trip-bored-reading')).toBeNull(); // the idea itself is listed; the server's count is no text for a traveler
   });
 });
 
 describe('the clock of the trip, not of the phone', () => {
-  const ZONES = [['Pacific/Kiritimati', '03:30–06:30', '03:00–07:00 · 240 min (estimate)'], ['Pacific/Pago_Pago', '02:30–05:30', '02:00–06:00 · 240 min (estimate)']];
+  const ZONES = [['Pacific/Kiritimati', '03:30–06:30', '03:00–07:00 · 4 h (estimate)'], ['Pacific/Pago_Pago', '02:30–05:30', '02:00–06:00 · 4 h (estimate)']];
   const textOf = (n: any): string => (typeof n === 'string' ? n : (n?.children ?? []).map(textOf).join(''));
   it.each(ZONES)('in %s a window and a venue visit read in local hours, and the zone is named', async (timezone, visit, windowLine) => {
     serve(base({ 'GET /freedom-windows': { status: 200, body: { ...FREEDOM.body, tripBounds: { start: null, end: null, timezone } } } }));
@@ -111,7 +112,8 @@ describe('the clock of the trip, not of the phone', () => {
     await findByTestId(`trip-window-option-${EXP.id}`);
     const all = textOf({ children: [toJSON()].flat() });
     expect(all).toContain(windowLine);
-    expect(all).toContain(`${visit} · 150 min there`);
+    expect(all).toContain(`${visit} · 2 h 30 min there`);
+    expect(all).toMatch(/(Tue 29|Wed 30) Sep, 0[23]:00–/); // on another day than today, the day is named
     if (timezone !== Intl.DateTimeFormat().resolvedOptions().timeZone) expect(all).toContain(`Times are in ${timezone.replace(/_/g, ' ')}.`);
   });
   it('an unknown or missing zone falls back to the device clock without naming one', () => {
@@ -123,18 +125,20 @@ describe('the clock of the trip, not of the phone', () => {
 });
 
 describe('TRIP-F21 TripReplanCard', () => {
-  const PULSE = { status: 200, body: { ...ENVELOPE(), tripId: TRIP, decisionId: 'd', attention: { mode: 'NORMAL' }, signals: [{}, {}], dropped: [{}], sources: [{ name: 'weather', status: 'ok' }, { name: 'transit', status: 'unread' }], transportReliability: [], context: {}, derivedFrom: {}, reading: 'two signals kept' } };
+  const PULSE = { status: 200, body: { ...ENVELOPE(), tripId: TRIP, decisionId: 'd', attention: { mode: 'NORMAL' }, signals: [{ kind: 'rain_arriving' }, { kind: 'rain_arriving' }, { kind: 'a_new_kind' }], dropped: [{}], sources: [{ name: 'weather', status: 'ok' }, { name: 'transit', status: 'unread' }], transportReliability: [], context: {}, derivedFrom: {}, reading: 'two signals kept' } };
   const ENTRY = { op: 'move', planId: 'p1', title: 'Museum', from: { startsAt: '2026-09-29T14:00:00Z', endsAt: null }, to: { startsAt: '2026-09-29T15:30:00Z', endsAt: '2026-09-29T16:30:00Z' }, reason: 'PLAN_IN_CONFLICT', detail: 'clashes with lunch', sharedMutation: true, impact: null, experienceId: null };
   const REPLAN = (created: unknown[] = [], skipped: string | null = null) => ({ status: 200, body: { tripId: TRIP, sourceTripVersion: 7, reviewToken:'current', unread: [], diff: { day: '2026-09-29', entries: [{ ...ENTRY, op: 'keep' }, ENTRY], counts: {}, proposals: [ENTRY], requiresUserConfirmation: false, summary: '1 move' }, proposals: { created, skipped } } });
 
-  it('pulse names the source it could not read', async () => {
+  it('pulse says what is new in words, each once, and names the source it could not read', async () => {
     serve((m, p) => (m === 'GET' && p.endsWith('/pulse') ? PULSE : undefined));
-    const { findByTestId, getByTestId } = await render(<TripReplanCard tripId={TRIP} />);
-    expect((await findByTestId('trip-pulse-counts')).props.children.join('')).toMatch(/^2 signals that matter to this trip; 1 filtered out\./);
+    const { findByTestId, getByTestId, getAllByText, queryByText } = await render(<TripReplanCard tripId={TRIP} />);
+    expect((await findByTestId('trip-pulse-counts')).props.children).toBe('New around your trip:');
+    expect(getAllByText('• Rain is coming. An outdoor plan may need another idea.', { normalizer: (x) => x }).length).toBe(1);
+    expect(queryByText(/signal|kept|filtered/)).toBeNull();
     expect(getByTestId('trip-pulse-unread').props.children.join('')).toMatch(/transit/);
   });
 
-  it.each([['Pacific/Kiritimati', '05:30'], ['Pacific/Pago_Pago', '04:30']])('a replan for a trip in %s shows the slot there', async (timezone, shown) => {
+  it.each([['Pacific/Kiritimati', 'Wed 30 Sep, 05:30'], ['Pacific/Pago_Pago', '04:30']])('a replan for a trip in %s shows the slot there', async (timezone, shown) => {
     serve((m, p) => (m === 'GET' && p.endsWith('/pulse') ? PULSE : m === 'POST' && p.endsWith('/replan') ? { ...REPLAN(), body: { ...REPLAN().body, timezone } } : undefined));
     const { findByTestId, getByText } = await render(<TripReplanCard tripId={TRIP} />);
     fireEvent.press(await findByTestId('trip-replan'));
@@ -156,10 +160,10 @@ describe('TRIP-F21 TripReplanCard', () => {
     expect(queryByTestId('trip-replan-entry-0')).toBeNull(); // `keep` is not a change
     expect(calls.find((c) => c.path.endsWith('/replan'))!.body).toEqual({});
     fireEvent.press(getByTestId('trip-replan-entry-1-simulate'));
-    await waitFor(() => expect(getByTestId('trip-replan-entry-1-simulation').props.children).toBe('Feasible. fits 15:30–16:30'));
+    await waitFor(() => expect(getByTestId('trip-replan-entry-1-simulation').props.children).toBe('This works with the rest of the plan.'));
     expect(calls.find((c) => c.path.endsWith('/simulate'))!.body).toEqual({ change: { kind: 'move_plan', targetId: 'p1', startsAt: '2026-09-29T15:30:00Z', endsAt: '2026-09-29T16:30:00Z' } });
     fireEvent.press(getByTestId('trip-replan-entry-1-impact'));
-    await waitFor(() => expect(getByTestId('trip-replan-entry-1-impact-result').props.children).toBe('Moves Museum; 2 people affected · decided by majority'));
+    await waitFor(() => expect(getByTestId('trip-replan-entry-1-impact-result').props.children).toBe('It touches 2 travelers. Most of the crew has to agree.'));
     fireEvent.press(getByTestId('trip-replan-propose'));
     await waitFor(() => expect(getByTestId('trip-replan-sent').props.children).toBe('1 proposal sent to the crew.'));
     expect(calls.filter((c) => c.path.endsWith('/replan'))[1].body).toEqual({ createProposals: true,day:'2026-09-29',reviewToken:'current' });
@@ -305,7 +309,7 @@ describe('TRIP-F21 TripReplanCard', () => {
     const { findByTestId, getByTestId } = await render(<TripReplanCard tripId={TRIP} />);
     fireEvent.press(await findByTestId('trip-replan'));
     fireEvent.press(await findByTestId('trip-replan-propose'));
-    await waitFor(() => expect(getByTestId('trip-replan-sent').props.children).toBe('No proposals were created: trip_kernel_enabled is false.'));
+    await waitFor(() => expect(getByTestId('trip-replan-sent').props.children).toBe('Nothing was sent to the crew. Sending proposals from here is not available yet.'));
   });
 
   it('changeOf: cancel and add map to §9.4 kinds; keep is no change', () => {

@@ -213,10 +213,10 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
     const validStops = stops.filter((s) => s.lat != null && s.lng != null);
     const skipped    = stops.length - validStops.length;
     if (skipped > 0) {
-      showAlert('Missing locations', `${skipped} stop(s) are missing coordinates and will be skipped.`);
+      showAlert('Missing locations', `${skipped === 1 ? 'One stop has' : `${skipped} stops have`} no place on the map and will be left out.`);
     }
     if (validStops.length < 2) {
-      showAlert('Not enough stops', 'At least 2 stops must have coordinates to create a route.');
+      showAlert('Not enough stops', 'At least 2 stops need a place on the map to create a route.');
       return;
     }
 

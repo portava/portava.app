@@ -97,14 +97,14 @@ export function replanLines(replan: Extract<ReplanOutcome, { ran: true }>): stri
     );
   }
   if (d.candidatesLost.length > 0) {
-    lines.push(`${d.candidatesLost.length} planned stop(s) no longer fit your window.`);
+    lines.push(`${d.candidatesLost.length === 1 ? '1 planned stop no longer fits' : `${d.candidatesLost.length} planned stops no longer fit`} your window.`);
   }
   if (d.candidatesGained.length > 0) {
-    lines.push(`${d.candidatesGained.length} planned stop(s) fit again.`);
+    lines.push(`${d.candidatesGained.length === 1 ? '1 planned stop fits' : `${d.candidatesGained.length} planned stops fit`} again.`);
   }
   if (d.verdictChanged) lines.push('The can-I-leave answer changed.');
   if (d.returnStateChanged) lines.push('Your return state changed.');
-  if (d.tierChanged) lines.push('Your layover tier changed.');
+  if (d.tierChanged) lines.push('The time you have on this layover is different now.');
   if (lines.length === 0) lines.push('Nothing you can act on moved.');
   return lines;
 }

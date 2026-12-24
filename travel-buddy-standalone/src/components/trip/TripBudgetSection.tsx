@@ -551,6 +551,12 @@ function ManualBudgetRow({
 // Main component
 // ---------------------------------------------------------------------------
 
+/** Why there is no estimate, by the server's code for it. */
+const NO_ESTIMATE: Record<string, string> = {
+  dates_not_set: 'Add dates to this trip to see an estimate of what it costs.',
+  invalid_dates: 'Check the dates of this trip. The last day is before the first one.',
+};
+
 export function TripBudgetSection(props: TripBudgetSectionProps) {
   // Trip Detail owns the viewer/focus lifetime. Only a different trip or
   // home currency needs a new estimate when the member role resolves.
@@ -792,7 +798,7 @@ function BudgetContent({ tripId, isOwnerOrCohost, isOwner, estimate, converted }
         /* Unavailable state — show reason honestly */
         <View style={styles.unavailableBox}>
           <Text style={styles.unavailableText}>
-            {estimate.reason ?? 'No cost estimate available for this destination yet.'}
+            {NO_ESTIMATE[estimate.reason ?? ''] ?? 'No cost estimate available for this destination yet.'}
           </Text>
         </View>
       )}

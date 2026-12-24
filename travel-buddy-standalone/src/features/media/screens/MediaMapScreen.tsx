@@ -101,7 +101,7 @@ export function MediaMapScreen({
         title={state.status === 'error' ? 'The Media Map could not load' : emptyTitle}
         message={
           state.status === 'error'
-            ? 'We could not read perspective counts right now. Nothing here means "no one is out" — try again.'
+            ? 'We could not load this right now. It does not mean that nobody is out. Please try again.'
             : emptyMessage
         }
         onRetry={reload}

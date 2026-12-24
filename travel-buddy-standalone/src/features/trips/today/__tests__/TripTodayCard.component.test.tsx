@@ -90,8 +90,8 @@ describe('TripTodayCard', () => {
       <TripTodayCard tripId={TRIP_ID} load={loader({ state: 'ok', today: today({ currentPlan: PLAN, nowState: { phase: 'ACTIVE_PLAN', reason: 'a plan is running', primaryFocus: 'Current activity, participants, next constraint, leave-by time if relevant.' } }), lagSeconds: 1 })} {...navSeams()} />,
     );
     await findByTestId('trip-today-phase');
-    expect(getByTestId('trip-today-phase-name').props.children).toBe('ACTIVE PLAN');
-    expect(getByTestId('trip-today-phase-focus').props.children).toMatch(/leave-by time/);
+    expect(getByTestId('trip-today-headline').props.children).toBe('On a plan');
+    expect(getByTestId('trip-today-why').props.children).toBe('One of your plans is under way.');
     expect(getByTestId('trip-today-phase-plan')).toBeTruthy();
     expect(getByTestId('trip-today-phase-commitment')).toBeTruthy();
     expect(queryByTestId('trip-today-phase-windows')).toBeNull();
@@ -105,10 +105,10 @@ describe('TripTodayCard', () => {
       <TripTodayCard tripId={TRIP_ID} load={loader({ state: 'ok', today: today({ nowState: { phase: 'REST', reason: 'resting', primaryFocus: null } }), lagSeconds: 1 })} {...navSeams()} />,
     );
     await findByTestId('trip-today-phase');
-    expect(getByTestId('trip-today-phase-name').props.children).toBe('REST');
+    expect(getByTestId('trip-today-headline').props.children).toBe('Resting');
     expect(queryByTestId('trip-today-phase-opportunities')).toBeNull();
     const withheld = getByTestId('trip-today-phase-withheld-opportunities');
-    expect(withheld.props.children.join('')).toMatch(/low-value interruptions/);
+    expect(withheld.props.children).toBe('Ideas are hidden while you rest.');
   });
 
   it('§3.2: a phase the server did not send renders no phase block at all', async () => {
@@ -127,31 +127,32 @@ describe('TripTodayCard', () => {
     expect(getByText(/^This is not a quiet day; it could not be read\.$/)).toBeTruthy();
   });
 
-  it('answers §11.2\'s five questions in order, with the phase as the headline and the sensing line last', async () => {
-    const { findByTestId, getByText, queryByTestId } = await render(<TripTodayCard tripId={TRIP_ID} load={loader({ state: 'ok', today: today(), lagSeconds: 1 })} />);
+  it('answers §11.2\'s five questions in order, with the phase as the headline', async () => {
+    const { findByTestId, getByTestId, getByText, getAllByText, queryByText, queryByTestId } = await render(<TripTodayCard tripId={TRIP_ID} load={loader({ state: 'ok', today: today({ timezone: 'UTC' }), lagSeconds: 1 })} />);
     await findByTestId('trip-today-card');
-    expect(getByText('Free time')).toBeTruthy();
+    expect(getByTestId('trip-today-headline').props.children).toBe('Free time');
     for (const [i, key] of ['now', 'next', 'who', 'canDo', 'changed'].entries()) {
       expect(queryByTestId(`trip-today-answer-${i}-${key}`)).not.toBeNull();
     }
-    expect(getByText('dinner, arrive by 18:00 — leave by 17:30')).toBeTruthy();
-    expect(getByText('330 min free until 17:30 (not certified) — 1 thing(s) you could do')).toBeTruthy();
-    expect(getByText('Checking location every 15 min (idle)')).toBeTruthy();
+    expect(getAllByText(/^Dinner, be there by .*18:00\. Leave by .*17:30\.$/).length).toBeGreaterThan(0);
+    expect(getByText(/^Free time: .*until .*17:30 \(estimate\)\. 1 idea for it\.$/)).toBeTruthy();
+    expect(queryByText(/Checking location/)).toBeNull(); // the app never samples by that number
+    expect(queryByText(/certified|§|thing\(s\)|leave-by/)).toBeNull();
     expect(queryByTestId('trip-today-attention')).toBeNull();
   });
 
   it('a SAFETY_EVENT switch puts the banner first and withholds discovery in the server\'s words', async () => {
     const t = today({
-      health: 'CRITICAL', healthReasons: [{ code: 'SAFE_RETURN_ACTIVE', level: 'CRITICAL', subjectIds: ['u2'], detail: 'a Safe Return is active' }],
-      attention: { mode: 'SAFETY_EVENT', priority: ['safety', 'official help', 'location coordination'], suppression: { commercial: true, discovery: true, reason: 'TRIP_DISRUPTION_SUPPRESSED', detail: 'Discovery is paused while a safety event is open' } },
+      health: 'DISRUPTED', healthReasons: [{ code: 'SAFE_RETURN_ACTIVE', level: 'CRITICAL', subjectIds: ['u2'], detail: 'a Safe Return is active' }],
+      attention: { mode: 'SAFETY_EVENT', priority: ['safety', 'official_help', 'location_coordination'], suppression: { commercial: true, discovery: true, reason: 'TRIP_DISRUPTION_SUPPRESSED', detail: 'Discovery is paused while a safety event is open' } },
       unresolvedActions: [{ kind: 'check_on_member', subjectIds: ['u2'], detail: 'Check on Alex', severity: 'critical' }],
     });
-    const { findByTestId, getByText, queryByText, toJSON } = await render(<TripTodayCard tripId={TRIP_ID} load={loader({ state: 'ok', today: t, lagSeconds: 1 })} />);
+    const { findByTestId, getByText, getAllByText, queryByText, toJSON } = await render(<TripTodayCard tripId={TRIP_ID} load={loader({ state: 'ok', today: t, lagSeconds: 1 })} />);
     await findByTestId('trip-today-attention');
     expect(getByText('Safety first')).toBeTruthy();
-    expect(getByText('safety → official help → location coordination. Discovery is paused while a safety event is open')).toBeTruthy();
+    expect(getByText('First: staying safe, then official help, then finding each other. Discovery is paused while a safety event is open')).toBeTruthy();
     // The suppression sentence is the answer to "what can I do"; the museum is not offered.
-    expect(getByText('Discovery is paused while a safety event is open')).toBeTruthy();
+    expect(getAllByText('Discovery is paused while a safety event is open').length).toBeGreaterThan(0);
     expect(queryByText(/Museum/)).toBeNull();
     expect(getByText('• Check on Alex')).toBeTruthy();
     // The banner precedes the headline in the rendered tree.

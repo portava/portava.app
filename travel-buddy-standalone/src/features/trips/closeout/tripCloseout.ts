@@ -84,16 +84,14 @@ export async function answerCloseoutQuestion(tripId: string, planId: string, ans
 
 /* ── pure readings ──────────────────────────────────────────────────────── */
 
-/** What the closeout card says about the steps: performed / deferred / failed counts in one line. */
+/** What the closeout card says about the steps: only what the traveler can do something about. */
 export function closeoutSummary(c: TripCloseout): string {
-  const n = (s: CloseoutStep['status']) => c.steps.filter((x) => x.status === s).length;
-  const parts: string[] = [];
-  if (n('performed') > 0) parts.push(`${n('performed')} step(s) performed`);
-  if (n('actionable') > 0) parts.push(`${n('actionable')} step(s) would act on completion`);
-  if (n('deferred') > 0) parts.push(`${n('deferred')} deferred here`);
-  if (n('failed') > 0) parts.push(`${n('failed')} failed`);
-  if (c.unread.length > 0) parts.push(`${c.unread.length} input(s) not read`);
-  return parts.length > 0 ? parts.join(' · ') : 'Nothing to do at closeout';
+  const failed = c.steps.filter((x) => x.status === 'failed').length;
+  return [
+    c.questions.length > 0 ? 'Your answers finish this trip.' : 'This trip is ready to be finished.',
+    failed > 0 ? `${failed === 1 ? 'One part' : `${failed} parts`} could not be finished. Open the trip again to retry.` : '',
+    c.unread.length > 0 ? 'Some of this trip could not be read, so something may be missing here.' : '',
+  ].filter(Boolean).join(' ');
 }
 
 /** The answer words for the two outcomes, in the spec's register. */
