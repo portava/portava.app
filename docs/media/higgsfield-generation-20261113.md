@@ -40,3 +40,11 @@ Provision the migration/Realtime permissions, deploy API and client code, valida
 Automated coverage includes provider contracts, bounded transport, hostile response URLs, signature/timestamp/tampering checks, owner isolation, duplicate billing prevention, webhook wait behavior, real local PostgreSQL budget/lease/role checks, and client session/subscription behavior. Mocked provider tests are not evidence of real model quality.
 
 Official references checked 2026-11-13: [API and billing](https://higgsfield.ai/creator-hub/help-center/integrations/what-is-the-higgsfield-api), [Soul 2](https://open.higgsfield.ai/models/higgsfield-ai/soul/v2/standard/api-reference), [Seedance 2.5](https://open.higgsfield.ai/models/bytedance/seedance-2.5/text-to-video/api-reference), [webhooks](https://docs.higgsfield.ai/docs/how-to/webhooks), [idempotency](https://docs.higgsfield.ai/docs/concepts/idempotency), [retention](https://docs.higgsfield.ai/docs/enterprise/data-retention), [training exclusion](https://docs.higgsfield.ai/docs/enterprise/model-training), [Realtime authorization](https://supabase.com/docs/guides/realtime/authorization).
+
+## When an account is deleted
+
+Added on 24 December 2026. A permanent deletion takes every draft of the person, also those they had deleted before: the file, the copy at the provider, and the row with the words of the request ([generatedMedia.ts](../../artifacts/api-server/src/services/accountDeletion/generatedMedia.ts)). It stops while one of them is not confirmed gone.
+
+- **Keep the settings above on the server for as long as the provider has a copy, also after creation was switched off.** Without them nobody can ask the provider to delete it, and the deletion of that person waits. How many drafts that concerns, read only: `SELECT count(*) FROM public.media_generation_jobs WHERE provider_receipt IS NOT NULL AND NOT provider_cleaned;`
+- An event or an expiry timer that still names a deleted draft counts as done. Before, it failed eight times and then stopped the consumer for everybody.
+- `submission_started_at` is the time of the last request to the provider. It was the time of the first one. When the answer to a request is lost, nothing names the copy. The deletion then waits four hours from that time, because every request tells the provider to delete what it made after three.

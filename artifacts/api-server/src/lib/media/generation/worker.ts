@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { getServiceClient } from "../../supabase.js";
 import { boundedServiceFetch } from "../../boundedServiceFetch.js";
 import { configuration, GenerationError } from "./higgsfield.js";
-import { processGenerationJob, type GenerationJob } from "./service.js";
+import { leaseGenerationJob } from "./lease.js"; import { processGenerationJob, type GenerationJob } from "./service.js";
 
 const STREAM = "portava:media-generation:v1";
 const GROUP = "generation-workers";
@@ -63,11 +63,11 @@ async function recoverGenerationHandoffs() {
 }
 
 /** BLOCK 0 sleeps in Redis until an event arrives. No interval scans or provider status polling. */
-async function deliver(sc: any, id: string) {
-  const result = await sc.rpc("media_generation_claim", { p_job: id });
-  if (result.error) throw new GenerationError("generation_queue_unavailable", true);
-  const job = result.data?.[0] as GenerationJob | undefined;
-  if (!job) throw new GenerationError("generation_lease_busy", true);
+export async function deliver(sc: any, id: string) {
+  const job = await leaseGenerationJob(sc, id);
+  // An account deletion takes the row with it. An event or a timer that still names it is
+  // finished work: eight tries that fail would stop the consumer for everybody.
+  if (job === "gone") return; if (job === "leased") throw new GenerationError("generation_lease_busy", true);
   await processGenerationJob(sc, job); // Also releases the lease for deleted tombstones.
   scheduleExpiry(job);
 }

@@ -65,7 +65,7 @@ clear | user_friendships | user_a user_b | who is friends with whom
 clear | message_reactions | user_id | reactions to messages of other people
 clear | media_stamp_reactions | user_id | stamps on posts of other people
 clear | media_ranking_snapshots | viewer_id | what was shown to them, and in which order
-clear | media_generation_jobs | owner_user_id | pictures they asked for, with the request text
+gone | media_generation_jobs | owner_user_id | pictures and videos they asked for, with the request text (erase_generated_media)
 clear | canonical_events | actor_id subject_id | what they did in the app, one row for each action; the table refuses a DELETE
 clear | map_telemetry_events | viewer_id | use of the map, kept for 90 days
 clear | map_telemetry_drops | viewer_id | lost use data of the map, kept for 90 days

@@ -131,7 +131,7 @@ export async function processGenerationJob(sc: any, job: GenerationJob, env: Env
       const account = await resolveAccountRestriction(sc, job.owner_user_id);
       if (account.state !== "ok") throw new GenerationError("generation_owner_unavailable", true);
       if (account.accountStatus !== "active" || account.restriction.kind !== "none") throw new GenerationError("generation_owner_restricted");
-      await update({ state: "running", submission_started_at: job.submission_started_at ?? new Date(Date.now()).toISOString() });
+      await update({ state: "running", submission_started_at: new Date(Date.now()).toISOString() }); // the latest try: while its answer is missing, an account deletion counts from here how long the provider may have a copy
       job.provider_receipt = await provider.submit(job.id, job.kind, job.provider_input, job.model);
       await update({ provider_receipt: job.provider_receipt });
     }

@@ -53,7 +53,7 @@ const SEED_STORAGE_HOOKS: readonly StorageCleanupHook[] = [
   { id: "story_objects", tables: ["stories"], columns: ["media_url"], implementedBy: "collect_story_media_paths" },
   { id: "message_objects", tables: ["messages"], columns: ["media_url", "media_thumbnail_url"], implementedBy: "collect_message_media_paths" },
   { id: "hidden_gem_objects", tables: ["hidden_gems"], columns: ["image_url"], implementedBy: "collect_hidden_gem_media_paths" },
-  { id: "review_objects", tables: ["reviews"], columns: ["photos"], implementedBy: "collect_review_photo_paths" },
+  { id: "review_objects", tables: ["reviews"], columns: ["photos"], implementedBy: "collect_review_photo_paths" }, { id: "generated_media_objects", tables: ["media_generation_jobs"], columns: ["storage_path"], implementedBy: "erase_generated_media" },
 ];
 
 const storageHooks = new Map<string, StorageCleanupHook>(SEED_STORAGE_HOOKS.map((h) => [h.id, h]));

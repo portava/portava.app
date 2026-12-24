@@ -69,7 +69,7 @@ import { eraseAccountComposerUploads } from './composerUploads.js';
  *     stories.media_url                                 → delete_stories
  *     messages.media_url / media_thumbnail_url          → delete_messages
  *     hidden_gems.image_url                             → delete_hidden_gems
- *     reviews.photos (text[])                           → delete_reviews
+ *     reviews.photos (text[])                           → delete_reviews; media_generation_jobs.storage_path, in the bucket generated-media-private → erase_generated_media (generatedMedia.ts), which settles the file, the provider's copy and the row together
  *
  *     highlights, passport_memories, passport_postcards, Buddy profiles and
  *     reviews, event media, posts and drafts, collections, appeals, albums and
@@ -588,7 +588,7 @@ async function executeAccountDeletionSteps(
 
   const draftUploadsOk = await step(steps, 'erase_account_composer_uploads', () => eraseAccountComposerUploads(sc, userId));
   if (!draftUploadsOk) { warnings.push('Draft upload cleanup unconfirmed — the account deletion is unfinished; retry is safe'); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
-
+  if (!await step(steps, 'erase_generated_media', () => eraseGeneratedMedia(sc, userId, text => warnings.push(text)))) { warnings.push(`AI drafts of this person, pictures or videos, are left — the account deletion is unfinished; retry is safe. ${steps.at(-1)!.error}`); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
   // ── 1. Collect storage paths BEFORE the rows that hold them are deleted ────
   const storageTargets = fileTargets();
 
@@ -1612,7 +1612,7 @@ async function executeAccountDeletionSteps(
     return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
   }
 
-  const mediaBeforeAuth = await step(steps, "confirm_account_media_before_auth", () => assertAccountMediaEmpty(sc, userId));
+  const mediaBeforeAuth = await step(steps, "confirm_account_media_before_auth", async () => { await assertAccountMediaEmpty(sc, userId); await assertNoGeneratedMedia(sc, userId); });
   if (!mediaBeforeAuth) {
     warnings.push("Media cleanup changed or unreadable — auth deletion withheld and the account deletion is unfinished");
     return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
@@ -2049,3 +2049,4 @@ function assertFilesNamed({ unread, inDoubt }: FileTargets, canKeep: boolean): v
   if (!canKeep && inDoubt.length > 0) throw new Error(`${inDoubt.length} file(s) may be left, and there is no receipt to keep their names`);
 }
 import { FILE_NAMES_UNREAD } from './erasureHolds.js';
+import { assertNoGeneratedMedia, eraseGeneratedMedia } from './generatedMedia.js';
