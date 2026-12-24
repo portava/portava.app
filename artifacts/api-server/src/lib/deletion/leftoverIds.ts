@@ -47,7 +47,7 @@ gone | layover_certified_computations | user_id | how long a layover leaves (wit
 gone | message_edits | editor_id | earlier texts of their message (with the message)
 gone | safe_return_start_receipts | user_id | that a safe return was started (with the safe return)
 gone | user_deletion_requests | execution_subject_id | whose identity is being deleted (cleared when the receipt is completed)
-gone | account_table_ruling_now | user_id | whose row a step of the deletion changes right now (apply_account_table_ruling removes it before it answers)
+gone | account_table_ruling_now | user_id | whose row a step of the deletion changes right now (carry_out_approved_rulings)
 no person | event_menu_contexts | seen_ids hidden_ids | events shown and hidden in a menu
 no person | event_menu_legacy_actions | owner_item | the plan item an event became
 no person | event_trips_group_reviews | candidate | the event a group looks at
