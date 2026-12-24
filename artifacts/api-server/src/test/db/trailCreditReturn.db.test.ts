@@ -850,6 +850,11 @@ describe("PROPOSED: a credit goes back although its payer never asks for it", { 
     }
     // What does fit goes back as always, beside x.
     p = await paid(); await seen(p, "x", 700); p.credit("y", 500); await p.opens(); assert.equal(await takesOver(p, "x", A), 700); await ownMoney(p, "y", B); assert.equal(await offer(p), 500); await p.presses(); await w.deliver(other); assert.equal((await byHand(p, 700, A, "x")).owed, 0); await settled(p, [["y", 500]], "both fit");
+    // The same, and nobody hears from the processor what became of y. That money is not there for a third one either: what A has and y are all of the charge.
+    p = await paid(); await seen(p, "x", 700); p.credit("y", 500); await p.opens(); assert.equal(await takesOver(p, "x", A), 700); await ownMoney(p, "y", B); assert.equal(await offer(p), 500);
+    w.refuse({ method: "refundPayment", answer: silent }); try { await p.presses(); await later(p, 3); p.credit("z", 200); assert.equal(await offer(p), null);
+      assert.deepEqual(await states(p), [["x", "held", 700, "new"], ["y", "asked", 0, null], ["z", "held", 200, "new"]]); await refuses(p, full, "y is on its way, and B says that z is money of its own", () => byHand(p, 0, B, "z")); } finally { w.refuse(null); }
+    assert.equal(await offer(p), null); await passes(p, 1); assert.equal((await byHand(p, 700, A, "x")).owed, 0); await settled(p, [["y", 500]], "nothing is left for z");
   });
 
   it("K140 a case says in one way at a time what it sends, by taking a credit over or by closing with an amount: while one is not on record the other is refused, and nothing goes back that does not fit beside it", async () => {
@@ -904,6 +909,9 @@ describe("PROPOSED: a credit goes back although its payer never asks for it", { 
       for (const credit of ["x", "y"]) await refuses(p, { error: "promised" }, `${credit}, while there is both`, () => takesOver(p, credit, A)); await notOwn(p, "y", "there is both"); if (way === "it is on record") await records(p, 500, "y", 700); else await closes(p, A);
       assert.equal(await takesOver(p, "x", A), 700, way); await records(p, 700, "x", way === "it is on record" ? 0 : 500); if (way !== "it is on record") await records(p, 500, "y", 0); await settled(p, [], way);
     }
+    // A has x again, and what they said by closing was for x or y. For x that is the same money, so it does not count twice, and y fits beside it.
+    p = await paid(); why = "what A has does not count twice"; await seen(p, "x", 700); assert.equal(await takesOver(p, "x", A), 700); const nought = (await byHand(p, 0, A, "x")).entry; p.credit("y"); await p.opens(); await closes(p, A, 700); await corrects(nought, A); assert.deepEqual(await has(p), [["x", "taken", A]], why);
+    await ownMoney(p, "y", A); assert.equal(await offer(p), 300, why); await p.presses(); await w.deliver(other); await records(p, 700, "x", 0); await settled(p, [["y", 300]], why, 1000);
     // The same with two cases: B had said that y is money of its own, A closed and sends 500 for x, and then what B said was wrong. B puts nothing on record beside that, and A cannot say another amount. So A has to be able to say that they send nothing after all.
     p = await two(); why = "B has y again beside what A sends"; assert.equal(await takesOver(p, "y", B), 700); const wrongly = (await byHand(p, 0, B, "y")).entry; await closes(p, A, 500); await corrects(wrongly, B); assert.deepEqual(await has(p), [["y", "taken", B]], why);
     await refuses(p, theirs, `${why}: B sent it`, () => byHand(p, 700, B, "y")); await refuses(p, { error: "other_case", case: B }, `${why}: A sends less`, () => closing(p, A, 300)); await closes(p, A);
