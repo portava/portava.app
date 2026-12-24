@@ -625,6 +625,28 @@ describe("support chooses the payment that is refunded", () => {
     for (const seenFailedRefundIds of ["x", ["x"], [1]]) assert.equal((await refund({ paymentId: SECOND, amountMinor: 5, seenFailedRefundIds })).status, 400);
   });
 
+  it("money given back by hand had covered a refund that failed, and 11.00 of it came back: the failed one is shown and has to be seen, but not when the traveller has 11.00 of another refund twice", async () => {
+    await paid(2);
+    for (const [amountMinor, seenRemainingMinor] of [[1100, 4400], [3300, 3300]] as const) {
+      assert.equal((await refund({ paymentId: FIRST, amountMinor, seenRemainingMinor }, `first-one-${amountMinor}`)).status, 202);
+      await deliverAllOverHttp();
+    }
+    const [made, bounced] = [...store.refunds.values()].map((r) => r.id) as [string, string];
+    fake.control.failRefund(store.refunds.get(bounced)!.refundRef!);
+    await deliverAllOverHttp();
+    store.refunds.set(bounced, { ...store.refunds.get(bounced)!, notRepeatedBy: "00000000-0000-4000-8000-0000000000bb", givenUpMinor: 3300, paidOutsideMinor: 0, givenUpByHandMinor: 3300 });
+    const p = store.payments.get(FIRST)!;
+    // 11.00 by the refund that was made, and what is left of the 33.00 that were given back by hand.
+    store.payments.set(FIRST, { ...p, state: "partially_refunded", amountRefundedMinor: 3300 });
+    const shown = async () => (await call("GET", LIST, "t-admin")).body.payments.map((x: any) => x.failedRefunds.map((f: any) => f.refundId));
+    const no = await refund({ paymentId: SECOND, amountMinor: 1100 }, "of-the-second");
+    assert.deepEqual([await shown(), no.status, no.body.error, no.body.undecidedFailedRefundIds], [[[bounced], []], 409, "failed_refund_not_seen", [bounced]], JSON.stringify(no.body));
+    deps = { ...deps, transfers: { forBooking: async () => ({ ok: true, value: [{ paymentId: FIRST, refundId: made, amountMinor: 1100, twice: true }] }), keptMinor: async () => ({ ok: true, value: 0 }) } };
+    // Nothing more is owed now. A refusal would name a refund that support is not shown, so nobody could ever answer it.
+    const yes = await refund({ paymentId: SECOND, amountMinor: 1100 }, "of-the-second");
+    assert.deepEqual([await shown(), yes.status, store.refunds.size], [[[], []], 202, 3], JSON.stringify(yes.body));
+  });
+
   it("the other payment was refunded or is disputed: the one that is left is not refunded unless it is named", async () => {
     await paid(2);
     assert.equal((await refund({ paymentId: FIRST })).status, 202);

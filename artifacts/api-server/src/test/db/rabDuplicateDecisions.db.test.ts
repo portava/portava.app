@@ -919,7 +919,7 @@ for (const all of [false, true]) describe(`Finance decides about a booking that 
     const settled = String((await f.settledMade(refund, minor)).body["decisionId"]);
     await settleRef(refund, "failed");
     const before = sentRefunds(), anew = (key: string, amountMinor: number) => requestBookingRefund(deps, { bookingId: b.booking, paymentId: late.id, actorUserId: fin, actorIsAdmin: true, trigger: "support_decision", amountMinor, requestKey: key });
-    const same = await askAgain(b, late.id, refund), other = await anew("all-that-is-left", 4400), repeated = await anew(`back-${minor}`, minor);
+    const same = await askAgain(b, late.id, refund), other = await anew("all-that-is-left", 4400), repeated = await anew(`back-${late.id}-${minor}`, minor);
     assert.deepEqual([sentRefunds() - before, same.httpStatus, same.body["error"], same.body["hadMinor"], other.body["error"], repeated.body["error"]], [0, 409, "refund_had_twice", minor, "amount_exceeds_refundable", "refund_had_twice"], JSON.stringify([same.body, other.body, repeated.body]));
     assert.deepEqual([await listed(refund), await position(b, late.id)], [[["failed_refund_had_twice", minor]], { owed: minor, unclear: 0 }], "the report names the amount, and the refund is Finance's");
     assert.deepEqual(await backWith(late.id), { refunded: 0, outside: 0, left: 4400 }, "nothing of it counts as back until Finance has closed it with the transfer");

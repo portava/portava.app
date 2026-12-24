@@ -760,7 +760,8 @@ END $$;
 CREATE FUNCTION public.rab_payment_was_for(p public.rent_buddy_booking_payments) RETURNS text
 LANGUAGE sql STABLE SET search_path=pg_catalog,public SET jit=off AS $$
  WITH RECURSIVE way(id) AS (SELECT p.id UNION SELECT d.replaces_id FROM way JOIN public.rab_finance_decisions d ON d.payment_id=way.id AND d.kind='duplicate_replacement'),
-  sure AS (SELECT DISTINCT public.rab_payment_made_for(x) AS slot FROM way JOIN public.rent_buddy_booking_payments x ON x.id=way.id WHERE coalesce(to_jsonb(x)->>'capture_class','original') IN ('original','supplementary'))
+  -- OFFSET 0: only the payments on the way are read. As a plain join the whole table was read and converted for every payment.
+  sure AS (SELECT DISTINCT public.rab_payment_made_for(o.x) AS slot FROM way CROSS JOIN LATERAL (SELECT x FROM public.rent_buddy_booking_payments x WHERE x.id=way.id OFFSET 0) o WHERE coalesce(to_jsonb(o.x)->>'capture_class','original') IN ('original','supplementary'))
  SELECT CASE (SELECT count(*) FROM sure) WHEN 1 THEN (SELECT slot FROM sure) WHEN 0 THEN CASE WHEN public.rab_duplicate_standing(p.id)<>'undecided' THEN public.rab_payment_made_for(p) END END
 $$;
 -- The other payments that took money for the same thing.

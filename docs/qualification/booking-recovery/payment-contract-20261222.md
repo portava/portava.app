@@ -359,6 +359,10 @@ To settle before the drafts are installed anywhere:
 
 - The app's refund screen shows the refusal `already_has_money` but cannot repeat the figure that the server asks for (`alreadyHasMinor`).
   It has to, or support cannot refund such a payment from the app.
+- The same screen calls everything that was repaid outside the provider "entered but not confirmed", because the list of payments does not
+  send `confirmedOutsideMinor`. With the drafts it has to: the transfers that Finance confirmed, and what Finance found to be there twice.
+- The runbook `reconcile-refund.md` lists the migrations that it needs under "Before the first use". Finance's drafts belong there:
+  "The traveller has it twice" works only with them.
 - Four release suites (`rabSinglePayoutPath`, `rabCancelledBookingStop`, `rabRefundReconciliation`, `rabLossShare`) write a second payment or
   another price straight into the table, or take Finance's first draft off alone. With all six drafts installed that is refused. Their set-up
   changes in the commit that gives the drafts their numbers.
