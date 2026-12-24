@@ -241,6 +241,11 @@ const BOTH_ALLOWED = new Set([ "test/MemorySnapshotLockFixture.ts",
   "test/helpers/accountFileColumns.ts",
   // The same for every column that can keep a person's id. It reads and writes no table.
   "lib/deletion/leftoverIds.ts",
+  // What is proposed for each table when an account is deleted, and the file that is
+  // written from it. Each log has its own line with its own steps, and none of them is
+  // carried out before the owner said yes to that group.
+  "lib/deletion/proposals/usage.ts",
+  "test/db/proposals/account_table_rulings.sql",
   // The guard registry's `responsibility` string states what this check is FOR,
   // which cannot be said without naming both logs. It is a description, not a
   // reference: nothing in that file reads or writes either table. Caught by

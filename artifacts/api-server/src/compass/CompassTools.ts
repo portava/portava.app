@@ -1077,7 +1077,7 @@ async function toolSearchEvents(
   let q: any = sc
     .from("events")
     .select("id, title, description, city, country, starts_at, category, host_id, state, visibility, price_type, tags")
-    .eq("visibility", "public")
+    .eq("visibility", "public").not("host_id", "is", null) // without a host an event is offered to nobody new
     // `event_state` is an ENUM: draft | open | full | waitlist | started |
     // completed | cancelled | archived. `deleted` and `banned` are NOT labels,
     // and Postgres rejects an unknown enum literal outright (22P02) rather than
@@ -2267,7 +2267,7 @@ async function toolGroupRecommendation(
     let q: any = sc
       .from("events")
       .select("id, title, description, city, country, starts_at, category, host_id, state, visibility, price_type, max_attendees, going_count, age_min, verified_only, tags")
-      .eq("visibility", "public")
+      .eq("visibility", "public").not("host_id", "is", null) // without a host an event is offered to nobody new
       // Same dead-literal repair as toolSearchEvents above: `deleted` / `banned`
       // are not `event_state` labels, so this read failed 22P02 and the group
       // recommendation lane could never return an event.

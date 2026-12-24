@@ -1003,7 +1003,7 @@
         "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "a9c4e31dfa00139e828c8912c6d867afbc0ef48a",
         "travel-buddy-standalone/app/__tests__/search.refusal.component.test.tsx": "f674043cf636445866cbacfadacb1dcc08732c5b",
         "travel-buddy-standalone/app/profile/edit/connected.tsx": "4d5345f20d6829dc638f8b043f979d24fa9a75ac",
-        "artifacts/api-server/package.json": "9e291fc5e1d7a5ec1fb5f1c9668e5e8f245ed00b",
+        "artifacts/api-server/package.json": "d96e75b014ecb1f3ae6d32b884d69f8848ba0cb5",
         "travel-buddy-standalone/app/search.tsx": "db4a3f9d96e63c3f86fcbfbd62bf9cd0346bd6bc",
         "artifacts/api-server/src/routes/compass.ts": "71370ea93dda76424b973b97b959a9709cee8ad3",
         "artifacts/api-server/src/routes/discovery.ts": "b99aaad96bb6443b88c90e574ecba99ce7bc844a",
@@ -1122,7 +1122,8 @@
       "review20261224LayoverInJourney": "Only the list of the server's unit tests changed: the new layover and trip suites were added to it. No Discovery code, route or reader is touched, and no requirement or grade changes.",
       "review20261224JoinedLayover": "The list of unit tests now holds what the Compass settings and the layover branch each added. No Discovery code changes by the join and no grade moves.",
       "review20261224VotedPlan": "Only the list of the server's tests changed: one database suite for a trip proposal was added to it. No Discovery code, route or reader is touched, and no requirement or grade changes.",
-      "review20261224JoinedVotedPlans": "The list of unit tests now also holds the test of the voted plans. No Discovery code changes by the join and no grade moves."
+      "review20261224JoinedVotedPlans": "The list of unit tests now also holds the test of the voted plans. No Discovery code changes by the join and no grade moves.",
+      "review20261224JoinedTableRulings": "The list of unit tests now also holds the tests of the table rulings for account deletion. No Discovery code changes by the join and no grade moves."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -2085,7 +2086,7 @@
         "artifacts/api-server/src/routes/notifications.ts": "9003e1e12bc2b381d1cdaf6e1b55fb2e89af9ce7",
         "artifacts/api-server/src/services/notifications/NotificationService.ts": "0b728f35f1aa82e473c2cf64d9770600f6b67aa6",
         "artifacts/api-server/src/services/notifications/NotificationDigestService.ts": "fb61e07fbe0b41ae2c54140364d1fec7aeb40ee4",
-        "artifacts/api-server/src/routes/events.ts": "8c3bd13421c6fb3dc206b18fa2f4b13d8e93c05c",
+        "artifacts/api-server/src/routes/events.ts": "afd97c1568cb5f64d3fc80c8dca5b0c8198f5ac5",
         "travel-buddy-standalone/src/features/telegraph/requests/CancelRequestButton.tsx": "f9c936422bb692e3f1516228bc50bcf85e94c897",
         "travel-buddy-standalone/src/features/telegraph/__tests__/cancelRequestButton.component.test.tsx": "686da5447355cdf427c739543c48a7ec615c2387",
         "travel-buddy-standalone/src/features/telegraph/__tests__/cancelRequestBanner.component.test.tsx": "42f1a909caa4993d8476d5b4296ce3ab84917f21",
@@ -2220,7 +2221,8 @@
       "review20261224CompassChoices": "Event lists leave out refused suggestions and fill the page again; events that somebody joined, saved or waits for stay. RSVP, waitlist and host rules are unchanged. No grade moves.",
       "review20261224HideOnMap": "Event lists begin with what is not over and fill each page; who may see an event, RSVP and waitlist are unchanged. No grade moves.",
       "review20261224LayoverInJourney": "The door that adds an event to a trip now answers in words when something in the trip is already fixed at that hour, where it answered as an outage with an internal code. What it reads and writes, and who may use it, is unchanged. No requirement or grade changes.",
-      "review20261224JoinedLayover": "Two reviewed changes now stand in routes/events.ts: the event lists leave out refused suggestions, and the door that adds an event to a trip answers in words when that hour is taken. They are different routes. No grade moves."
+      "review20261224JoinedLayover": "Two reviewed changes now stand in routes/events.ts: the event lists leave out refused suggestions, and the door that adds an event to a trip answers in words when that hour is taken. They are different routes. No grade moves.",
+      "review20261224JoinedTableRulings": "routes/events.ts joins the filter of refused suggestions with the rule that an event without a host is offered to nobody new. Both hold for the events near a trip. No grade moves."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -5378,7 +5380,7 @@
         "artifacts/api-server/src/test/tripKernelFamiliesWiring.test.ts": "175dbf61348cbd01afeb27856b269b373914c6e4",
         "artifacts/api-server/src/test/db/discoveryAudience.postgrest.local.ts": "71a85945ef2aee0c435b7081223ccc425f46a5c9",
         "artifacts/api-server/src/test/db/discoveryVisibleServe.db.test.ts": "6182b90ac176530b56a6770a6b736a4e58ac1707",
-        "artifacts/api-server/src/domain/trips/commands/tripInviteResponse.ts": "9e8d5ba3d6817f09e7171fad3d57e2450a8ec219",
+        "artifacts/api-server/src/domain/trips/commands/tripInviteResponse.ts": "4819c5785e8da2d28e2b89a9176af55d6e7521aa",
         "artifacts/api-server/src/domain/trips/services/ReviewedVenueHours.ts": "ecf21eabcd932f5c566db0aa3569ef54a976cb80",
         "artifacts/api-server/src/test/db/rabOfferDevices.db.test.ts": "acd9a0b5552414e5001a47de38c30c76d3e64dd8",
         "artifacts/api-server/src/test/db/safeReturnAccess.db.test.ts": "ffb04fcfb7c4ca487da3f78eebebc283a057ff7a",
@@ -5455,7 +5457,7 @@
         "artifacts/api-server/src/test/db/trailRetiredReplacement.db.test.ts": "1230caab695c9d6c876636b84a4bfe610cc306d5",
         "artifacts/api-server/src/test/db/trailServiceEvidence.db.test.ts": "4aa9c4efe82dca78072ec1ea5cb5459a524ec62d",
         "travel-buddy-standalone/src/components/__tests__/TripReadinessCard.component.test.tsx": "1313b764dac31d31bf5177847f3cb2cedfc677ef",
-        "artifacts/api-server/src/routes/pulse.ts": "d9820a0d8bc51b95c26a2f6f7e02138c16b9d23f",
+        "artifacts/api-server/src/routes/pulse.ts": "165561154b333ef8b578041da77f98f92be62a77",
         "artifacts/api-server/src/test/db/rabPlanWriteDeadline.db.test.ts": "fb5c0d9195d6a1032794c0c58864a055f850a37a",
         "artifacts/api-server/src/test/db/fixtures/legacyNotificationInbox.ts": "0355cc95f3d0456150498147d602ccddcc2506c8",
         "artifacts/api-server/src/test/db/fixtures/legacyPushRetryQueue.ts": "6da01d59cd526acd83390a0eb9c29936e0d98f7c",
@@ -5535,7 +5537,7 @@
         "artifacts/api-server/src/test/db/creatorBookingRates.db.test.ts": "615e386b5e731482acc5926eee6077aa510f33b6",
         "artifacts/api-server/src/test/db/localExpertRecognition.db.test.ts": "ae3069e14fc29529a0e966a80ccad369259319ab",
         "artifacts/api-server/src/domain/trips/services/tripCounts.ts": "c24dc0732330654658e54e8232b0a9975ca24085",
-        "artifacts/api-server/src/server/trips/projectionWorkers/tripReminderScheduler.ts": "ce8196ff67349a71f9c24bc02351a19f02a32dcd",
+        "artifacts/api-server/src/server/trips/projectionWorkers/tripReminderScheduler.ts": "8979b0f6a05bc383ce46594cc62554117a73f196",
         "artifacts/api-server/src/test/db/fixtures/tripLeaveProposal.sql": "a13bc708b5945bb01e320850a15b540db239d71a",
         "artifacts/api-server/src/test/db/fixtures/tripLeaveRollbackOrderProposal.sql": "a0b6fb5065a95e92853c96d5d5d245324dfac23b",
         "artifacts/api-server/src/test/db/fixtures/tripLeaveRollbackProposal.sql": "bbb1ea13ffdda43183026ef1f83a22d8a40579a0",
@@ -5621,7 +5623,7 @@
         "artifacts/api-server/src/test/db/guardedLiveSuites.http.db.test.ts": "eb132a47c6a5924789ba60f24f00deaa0dadfae1",
         "artifacts/api-server/src/domain/trips/commands/layoverOverlap.ts": "b58af0c21a4333ee2fbdf7f9877b6c80787561b2",
         "artifacts/api-server/src/domain/trips/policies/layoverInPlan.ts": "4fa0f452f307530c936ec408ff4df89a709e0449",
-        "artifacts/api-server/src/domain/trips/policies/tripPolicy.ts": "b525419cdad0fe6576517584d6d84d80cd95656c",
+        "artifacts/api-server/src/domain/trips/policies/tripPolicy.ts": "ffbd3de049d4c6122620abdbe671a92451054b19",
         "artifacts/api-server/src/domain/trips/services/TripOperationalPhase.ts": "270b52aee91165977ac22ea6c84efffc720981f0",
         "artifacts/api-server/src/migrations/3827_layover_sessions_flight_connection.sql": "4e7a51254e0ba5bd51a28ae299073a262c15451b",
         "artifacts/api-server/src/routes/layoverJourney.ts": "46043e5ade497a61508be925bfd6aad658f63939",
@@ -5841,7 +5843,8 @@
       "review20261224HideOnMap": "The app offers to hide a category or mute a topic on more cards and on the map, and its buttons fit small phones; what is read, sent and shown otherwise is unchanged. Live Pulse answers carry the category and hashtags that a card may hide; audience, blocks and place disclosure are unchanged. guardedLiveSuites.http.db.test.ts belongs to hiding things on the map, to event lists that begin with what is not over, or to their tests. No grade moves.",
       "review20261224LayoverInJourney": "A layover belongs to the part of the trip its flights are in: the trip hands over to the traveller's own layover while it runs, the layover leads back to the trip, and a flight can be placed on a leg, given new times and removed. A layover's row in the plan is one person's for every reader of the plan. A private plan is changed, finished or removed by the person who added it and by nobody else, by the owner's decision of the same day. The correction for TR425 restates TR425, TR54, TR130, TR182, TR264, TR129 and TR148. No other requirement and no grade changes.",
       "review20261224BuddyAppointment": "An unnumbered draft enters a confirmed Buddy appointment in its trip beside a plan that it overlaps, by the override that the kernel already has and records (TR54, TR129), and stops retrying a refusal every sweep. With its rollback and database test it is in the Trips scope by its folder only. The kernel, the timeline and its conflicts are unchanged, nothing of it is installed anywhere, and no rating moves.",
-      "review20261224VotedPlan": "An unnumbered SQL proposal, its rollback, a report that only reads and their database suite. Nothing applies them outside the suite. Once a release does, a plan accepted from an add_plan proposal is readable by the crew that voted for it and belongs to the person who proposed it. No application code changes and no requirement or grade changes."
+      "review20261224VotedPlan": "An unnumbered SQL proposal, its rollback, a report that only reads and their database suite. Nothing applies them outside the suite. Once a release does, a plan accepted from an add_plan proposal is readable by the crew that voted for it and belongs to the person who proposed it. No application code changes and no requirement or grade changes.",
+      "review20261224JoinedTableRulings": "A trip, an invitation, a reminder or an event may have lost its organizer. These four files answer that as the database does: nobody follows such a trip any more, its invitation has changed, nobody is reminded in the organizer's place, and an event without a host is offered to nobody new. The rules for flights and private plans beside them are unchanged. No grade moves."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
@@ -6971,7 +6974,7 @@
         "travel-buddy-standalone/app/settings/index.tsx": "e191be8be180a49e47fd88edaea994337600ddf4",
         "artifacts/api-server/src/lib/http.ts": "8b0d084347e2cfe1d0188a2e067fa4d2f29beca6",
         "artifacts/api-server/src/test/helpers/failClosedSupabase.ts": "9495e965768ef6adbf3b613d220f78f861aa1e8c",
-        "artifacts/api-server/src/routes/events.ts": "8c3bd13421c6fb3dc206b18fa2f4b13d8e93c05c",
+        "artifacts/api-server/src/routes/events.ts": "afd97c1568cb5f64d3fc80c8dca5b0c8198f5ac5",
         "artifacts/api-server/src/test/db/eventWaitlistSeatLock.db.test.ts": "3e2b396d417918dbfe67f7074d731d9f2544fd0d",
         "artifacts/api-server/src/test/eventFailedReads.test.ts": "dda377ce4abb09e9365cc91ec7aac3804ee0858b",
         "artifacts/api-server/src/test/eventsWaitlistAcceptAndHostSeat.test.ts": "a4704108011b9ae4d3a1b61da12858ac3e31c0d9",
@@ -6985,10 +6988,10 @@
         "artifacts/api-server/src/routes/compass.ts": "71370ea93dda76424b973b97b959a9709cee8ad3",
         "artifacts/api-server/src/routes/discovery.ts": "b99aaad96bb6443b88c90e574ecba99ce7bc844a",
         "travel-buddy-standalone/src/components/AccountStatusGate.tsx": "b86c0a34adb874982f4840f8d9fd5c1e101cbb20",
-        "artifacts/api-server/src/routes/pulse.ts": "d9820a0d8bc51b95c26a2f6f7e02138c16b9d23f",
+        "artifacts/api-server/src/routes/pulse.ts": "165561154b333ef8b578041da77f98f92be62a77",
         "artifacts/api-server/src/services/hiddenGems/gemSubmissionReplay.ts": "7bd0be80576e18d11bdd6274ddfaf12f07017f77",
         "artifacts/api-server/src/services/hiddenGems/HiddenGemDiscoveryService.ts": "cb1775f2f36b2173e3fce0e110647818cfbd471a",
-        "artifacts/api-server/src/lib/contentOwner.ts": "108378575829bc7043fe60a2a0d53cea68a64ba4",
+        "artifacts/api-server/src/lib/contentOwner.ts": "57ab3a4b99171816c4e2a12d934afdb78df829d9",
         "artifacts/api-server/src/lib/requireAdmin.ts": "ef10d671a0aa71754fcb507c2bb1e6d0ed2e1fc5",
         "artifacts/api-server/src/services/identityVerification/retention.ts": "f2a576c2a5db4693a2c3b391889020b644c05417",
         "artifacts/api-server/src/test/verification.test.ts": "75caf74b8e345ba0f90ae0ce6834785730159fcd",
@@ -7062,7 +7065,8 @@
       "review20261224CompassChoices": "Event lists leave out refused suggestions and fill the page again; events that somebody joined, saved or waits for stay. RSVP, waitlist and host rules are unchanged. routes/compass.ts reads and saves the Compass preferences through one store, puts the choices into the cache key and leaves out refused candidates before ranking; what the routes return is otherwise unchanged apart from an added `feedback` field. routes/discovery.ts asks the viewer's choices after its caches, for suggestions only; typed searches, sources and ranking formulas are unchanged. Pulse leaves out refused posts and reads on until its page is full; blocks, audience and place disclosure are asked as before. No grade moves.",
       "review20261224HideOnMap": "Event lists begin with what is not over and fill each page; who may see an event, RSVP and waitlist are unchanged. Discovery answers carry the category and hashtags that a card may hide; what is served, its order and its sources are unchanged. Live Pulse answers carry the category and hashtags that a card may hide; audience, blocks and place disclosure are unchanged. eventsWaitlistSeatLockRace.test.ts belongs to hiding things on the map, to event lists that begin with what is not over, or to their tests. No grade moves.",
       "review20261224LayoverInJourney": "The door that adds an event to a trip now answers in words when something in the trip is already fixed at that hour, where it answered as an outage with an internal code. What it reads and writes, and who may use it, is unchanged. No requirement or grade changes.",
-      "review20261224JoinedLayover": "Two reviewed changes now stand in routes/events.ts: the event lists leave out refused suggestions, and the door that adds an event to a trip answers in words when that hour is taken. Who may see or use an event is unchanged. No grade moves."
+      "review20261224JoinedLayover": "Two reviewed changes now stand in routes/events.ts: the event lists leave out refused suggestions, and the door that adds an event to a trip answers in words when that hour is taken. Who may see or use an event is unchanged. No grade moves.",
+      "review20261224JoinedTableRulings": "routes/events.ts and routes/pulse.ts offer an event without a host to nobody new, beside the filter of refused suggestions. contentOwner.ts can say that a reported account is gone, asked only after the database refused a note about it. No grade moves."
     },
     {
       "census": "census-wall.md",
@@ -7658,7 +7662,7 @@
         "artifacts/api-server/src/routes/safeReturn.ts": "dd2c9d9f121a7fabce8787a63ece3a57818789ab",
         "artifacts/api-server/src/routes/compass.ts": "71370ea93dda76424b973b97b959a9709cee8ad3",
         "artifacts/api-server/src/routes/geofence.ts": "37906aea8882753c29a630c2acb0f728bfb5cfd1",
-        "artifacts/api-server/src/server/trips/projectionWorkers/tripReminderScheduler.ts": "ce8196ff67349a71f9c24bc02351a19f02a32dcd",
+        "artifacts/api-server/src/server/trips/projectionWorkers/tripReminderScheduler.ts": "8979b0f6a05bc383ce46594cc62554117a73f196",
         "travel-buddy-standalone/src/features/highlights/HighlightPrivacySheet.tsx": "1b3a87710e55fc2e444a2706d6f0e10b68e116f9"
       },
       "review20261217StartReceipt": "Only the reviewed timer start changed. Safe Return stamp and memory behavior are unchanged.",
@@ -7743,7 +7747,8 @@
       "review20261223EmergencyAndVoice": "The attendance list of a trip gives the status of somebody across a block without a name, and names nobody while blocks cannot be read. The routes for what Compass remembers are the same; in their file only the visibility switch and the unread city of the Compass settings changed. A notice about being tagged in a memory says \"Someone\" then, and the tag can still be removed. No other rule of a memory, a stamp or a highlight changed. Safe Return says so when a plan, or the gem behind its place, could not be read; before, that looked like a plan without a place. No rule of a memory, a stamp or a highlight changed by that.",
       "review20261224PlanTimes": "Whether a Safe Return timer is suggested for a plan goes by the hour on the plan's own clock. When that hour cannot be read the answer is 503, and not that there is nothing to suggest. Who may see a plan, who hears about a timer and what is stored are unchanged. No highlight or memory is read or written there.",
       "review20261224PhoneFaults": "A refusal or a fault is told in plain words where a raw code or an English technical text could appear before; the server's own sentence for a person stays. That is the only change, in the sheet for who may see a highlight. Who may see it, what is stored and when it ends are unchanged.",
-      "review20261224CompassChoices": "routes/compass.ts reads and saves the Compass preferences through one store, puts the choices into the cache key and leaves out refused candidates before ranking; what the routes return is otherwise unchanged apart from an added `feedback` field. No grade moves."
+      "review20261224CompassChoices": "routes/compass.ts reads and saves the Compass preferences through one store, puts the choices into the cache key and leaves out refused candidates before ranking; what the routes return is otherwise unchanged apart from an added `feedback` field. No grade moves.",
+      "review20261224JoinedTableRulings": "tripReminderScheduler.ts reminds nobody in place of an organizer who deleted the account; everybody else is reminded as before. No grade moves."
     },
     {
       "review20261222CrewAndEvent": "D42-7 updates the existing crew location card and component test. Expiry and refresh now remove unavailable positions from both card and map. Late responses cannot restore them after unmount. No grant, precision or retention policy changed. A remote stop still requires a fresh read.",

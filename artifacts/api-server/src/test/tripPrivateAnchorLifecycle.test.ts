@@ -372,11 +372,11 @@ describe("Accepted membership response integrity", () => {
     assert.equal(layer.status, "ok");
     assert.match(JSON.stringify(layer), /Private stay/);
   });
-  for (const [name, trip] of [["missing owner", {}], ["null owner", { owner_id: null }], ["padded owner", { owner_id: ` ${ORGANIZER}` }]] as const) {
+  for (const [name, trip] of [["missing owner", {}], ["empty owner", { owner_id: "" }], ["padded owner", { owner_id: ` ${ORGANIZER}` }]] as const) {
     it(`refuses a malformed ${name} record`, async () => {
-      assert.equal(await readAcceptedTripMembers(reader([acceptedAuthor], trip), TRIP), null);
-    });
-  }
+      assert.equal(await readAcceptedTripMembers(reader([acceptedAuthor], trip), TRIP), null); }); }
+  it("a trip whose organizer deleted the account has its accepted members, and nobody else", async () => {
+    assert.deepEqual(await readAcceptedTripMembers(reader([acceptedAuthor, { user_id: BEN, role: "invited", status: "invited" }], { owner_id: null }), TRIP), new Set([ANA])); });
   for (const table of ["trips", "trip_members"]) {
     it(`keeps a returned ${table} failure unread`, async () => {
       assert.equal(await readAcceptedTripMembers(reader([acceptedAuthor], { owner_id: ORGANIZER }, table), TRIP), null);

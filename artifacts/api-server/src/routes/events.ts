@@ -191,7 +191,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { requireTripMember, requireUser, sendError, type ApiErrorCode } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js"; import { findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; // census-trips §87.3 (D-65)
-import { logger } from "../lib/logger.js"; import { readEventViewAccess, savedEventIds, whoMayHearOfEvent, EventAccessUnavailableError } from "../lib/eventViewAccess.js"; import { HOURS_WITHOUT_AN_END, pagedEventWindow, afterPlace, byStart, eventWindow, openPlace, sealPlace } from "../lib/eventListWindow.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { refuseHostWriteUnderModeration, guardHostVisibilityWrite, recordHostVisibilityChange, decideRestoredEventVisibility, type HostVisibilityGuard } from "../lib/eventModerationClaim.js"; // the moderation hold (wave 5)
+import { logger } from "../lib/logger.js"; import { readEventViewAccess, savedEventIds, whoIsPartOf, whoMayHearOfEvent, EventAccessUnavailableError } from "../lib/eventViewAccess.js"; import { HOURS_WITHOUT_AN_END, pagedEventWindow, afterPlace, byStart, eventWindow, openPlace, sealPlace } from "../lib/eventListWindow.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { refuseHostWriteUnderModeration, guardHostVisibilityWrite, recordHostVisibilityChange, decideRestoredEventVisibility, type HostVisibilityGuard } from "../lib/eventModerationClaim.js"; // the moderation hold (wave 5)
 import { detectAndStoreLanguage, invalidateContentTranslations } from "../services/contentTranslation.js";
 import { nameVisibilitySet, sanitizeIdentity } from "../lib/publicIdentity.js";
 import { isFlagEnabled, isKillSwitchEngaged } from "../lib/featureFlags.js"; import { readFlagState } from "../lib/capability/schemaCapability.js";  // census-trust §30: eventTrustGatesRun
@@ -265,7 +265,7 @@ async function getEventRole(
     .eq("event_id", eventId)
     .eq("user_id", userId)
     .maybeSingle(); if (rErr) throw new EventAccessUnavailableError("event_roles", rErr); // a co-host's failed role read was "no role" (wave 5)
-  const role = (r as any)?.role ?? null; if (role !== "co_host" && role !== "moderator") return role; const blocks = await readBlockExclusions(sc, userId, { among: [(ev as any).host_id] }); if (!blocks.ok) throw new EventAccessUnavailableError("blocks", blocks.reason); return isExcluded(blocks, (ev as any).host_id) ? null : role; // across a block with the host a helper has no role: the event page is closed to them
+  const role = (r as any)?.role ?? null; if (role !== "co_host" && role !== "moderator") return role; const blocks = await readBlockExclusions(sc, userId, { among: [(ev as any).host_id].filter(Boolean) }); if (!blocks.ok) throw new EventAccessUnavailableError("blocks", blocks.reason); return isExcluded(blocks, (ev as any).host_id) ? null : role; // across a block with the host a helper has no role: the event page is closed to them
 }
 
 /**
@@ -773,7 +773,7 @@ export async function checkEventEligibility(
   if (bannedErr) {
     return { ok: false, errorCode: "degraded_unavailable", message: "Event access check is temporarily unavailable", unavailable: true };
   }
-  if (bannedRole) return { ok: false, errorCode: "forbidden", message: "You are banned from this event" };
+  if (bannedRole) return { ok: false, errorCode: "forbidden", message: "You are banned from this event" }; if (ev.host_id === null) { const part = await whoIsPartOf(sc, ev.id, [userId]).catch(() => null); if (!part?.has(userId)) return part ? { ok: false, errorCode: "not_found", message: "Event not found" } : { ok: false, errorCode: "degraded_unavailable", message: "Event access check is temporarily unavailable", unavailable: true }; } // its host deleted the account: it takes nobody new, and stays for whoever has a role on it or answered it
 
   // Trust / age / verified gates
   const trustGatesEnabled = await eventTrustGatesRun(sc);  // census-trust §30: an UNREAD flag keeps the gates on (was two-state: unread = "gates off")
@@ -1063,7 +1063,7 @@ async function filterEventCards(
   // staff bypass, ban, and trust/age/verified gates) but with a fixed number of
   // queries regardless of page size — important now that city is optional and
   // the default feed can return a full unfiltered page.
-  const otherHostIds = [...new Set(rows.map((e: any) => e.host_id as string))].filter((h) => h !== user.id);
+  const otherHostIds = [...new Set(rows.map((e: any) => e.host_id as string))].filter((h) => h && h !== user.id); // host_id is null once the host deleted the account. One null among the ids and the database refuses the read: the whole list would fail
 
   // Blocks in either direction. Both queries discarded `error`, so an
   // unreadable `blocks` table produced an EMPTY blockedHosts set — identical to
@@ -1084,7 +1084,7 @@ async function filterEventCards(
 
   // Friendships, only for hosts of friends_only events
   const friendsOnlyHosts = [...new Set(
-    rows.filter((e: any) => e.visibility === "friends_only" && e.host_id !== user.id)
+    rows.filter((e: any) => e.visibility === "friends_only" && e.host_id && e.host_id !== user.id)
         .map((e: any) => e.host_id as string),
   )];
   const friendHosts = new Set<string>();
@@ -1192,7 +1192,7 @@ async function filterEventCards(
   }
 
   return rows.filter((ev: any) => {
-    if (ev.host_id === user.id) return true;
+    if (ev.host_id === user.id) return true; if (!visible && !ev.host_id) return false; // nobody hosts it any more: the feed offers it to nobody. In a list of what somebody already has, `visible` decides
     if (blockedHosts.has(ev.host_id as string)) return false;
     if (visible ? !visible.has(ev.id) : ev.visibility === "friends_only" && !friendHosts.has(ev.host_id)) return false;
     const role = eventRoles.get(ev.id);
@@ -1471,7 +1471,7 @@ router.get("/events/city/:city", async (req, res) => {
 
   const filtered: any[] = [];
   for (const ev of (events as any[]) ?? []) {
-    if (await isBlocked(sc, user.id, (ev as any).host_id)) continue;
+    if (!(ev as any).host_id || await isBlocked(sc, user.id, (ev as any).host_id)) continue; // without a host it is offered to nobody new
     if ((ev as any).visibility === "friends_only" && (ev as any).host_id !== user.id) {
       const { data: friendship, error: friendErr } = await sc
         .from("user_friendships")
@@ -1574,7 +1574,7 @@ router.get("/events/nearby", async (req, res) => {
 
   const filtered: any[] = [];
   for (const ev of (events as any[]) ?? []) {
-    if (await isBlocked(sc, user.id, (ev as any).host_id)) continue;
+    if (!(ev as any).host_id || await isBlocked(sc, user.id, (ev as any).host_id)) continue; // without a host it is offered to nobody new
     if ((ev as any).visibility === "friends_only" && (ev as any).host_id !== user.id) {
       const { data: friendship, error: friendErr } = await sc
         .from("user_friendships")
@@ -1656,7 +1656,7 @@ router.get("/events/search", async (req, res) => {
   for (const ev of [...((byTitle as any[]) ?? []), ...((byCity as any[]) ?? [])]) {
     if (seen.has((ev as any).id)) continue;
     seen.add((ev as any).id);
-    if (await isBlocked(sc, user.id, (ev as any).host_id)) continue;
+    if (!(ev as any).host_id || await isBlocked(sc, user.id, (ev as any).host_id)) continue; // without a host it is offered to nobody new
     if ((ev as any).visibility === "friends_only" && (ev as any).host_id !== user.id) {
       const { data: friendship, error: friendErr } = await sc
         .from("user_friendships")
@@ -1821,7 +1821,7 @@ router.get("/events/circles", async (req, res) => {
   const { events: filtered, rsvps } = page;
 
   // Step 4 — Batch-fetch host profiles for card display
-  const hostIdSet = [...new Set(filtered.map((e: any) => e.host_id as string))];
+  const hostIdSet = [...new Set(filtered.map((e: any) => e.host_id as string))].filter(Boolean);
   const hpMap: Record<string, { name?: string | null; avatar_url?: string | null }> = {};
   if (hostIdSet.length > 0) {
     const { data: hps, error: hpsErr } = await sc.from("profiles").select("id, name, handle, avatar_url").in("id", hostIdSet); if (hpsErr) req.log?.warn({ err: hpsErr }, "circle events: host profiles unreadable — cards served without host names");
@@ -1979,8 +1979,8 @@ router.get("/events/invites", async (req, res) => {
   }
 
   // An invitation is no answer yet, so it counts as one here: it stands while the person could accept it, and
-  // not across a block with the host, after a ban or when the event is off.
-  const open = await openEventIds(req, res, sc, user, Object.values(eventMap), new Map(eventIds.map((id) => [id, "invited"])));
+  // not across a block with the host, after a ban or when the event is off. Without a host it is offered to nobody new.
+  const open = await openEventIds(req, res, sc, user, Object.values(eventMap).filter((e: any) => e.host_id), new Map(eventIds.map((id) => [id, "invited"])));
   if (!open) return; // the refusal is sent
   res.json({
     invites: (await authorizedInvites(sc, inviteRows.filter((inv: any) => open.has(inv.event_id)))).map((inv: any) => ({
@@ -2031,8 +2031,8 @@ router.get("/events/requests", async (req, res) => {
 
   // A request that was granted counts as an answer. One that waits opens nothing: it stays in the list, with `event` null while the page of the event is locked.
   const answers = eventIds.length > 0 ? await readViewerEventRsvps(sc, user, eventIds) : new Map<string, string>();
-  for (const r of reqRows) if (r.status === "approved" && !answers.has(r.event_id)) answers.set(r.event_id, "asked");
-  const asked = Object.values(eventMap), blocks = await readBlockExclusions(sc, user.id, { among: [...new Set(asked.map((e: any) => e.host_id as string))].filter((h) => h !== user.id) }), openEvents = await filterEventCards(req, res, sc, user, asked, answers, blocks, true);
+  for (const r of reqRows) if (r.status === "approved" && !answers.has(r.event_id) && eventMap[r.event_id]?.host_id) answers.set(r.event_id, "asked");
+  const asked = Object.values(eventMap), blocks = await readBlockExclusions(sc, user.id, { among: [...new Set(asked.map((e: any) => e.host_id as string))].filter((h) => h && h !== user.id) }), openEvents = await filterEventCards(req, res, sc, user, asked, answers, blocks, true);
   if (!openEvents) return; const open = new Set(openEvents.map((e: any) => e.id as string)), waits = (r: any) => r.status === "pending" && !!eventMap[r.event_id] && eventMap[r.event_id].visibility !== "public" && !isExcluded(blocks, eventMap[r.event_id].host_id); // without a list the refusal is sent
   res.json({
     requests: reqRows.filter((r: any) => open.has(r.event_id) || waits(r)).map((r: any) => ({
@@ -2370,8 +2370,8 @@ router.get("/events/share-link/:token/preview", async (req, res) => {
   }
 
   const { data: ev, error: evErr } = await sc.from("events").select("*").eq("id", (link as any).event_id).maybeSingle(); if (evErr) throw new EventAccessUnavailableError("events", evErr); // wave 5 (event reads): was 404
-  if (!ev || ["cancelled","archived"].includes((ev as any).state) || await isBlocked(sc, (ctx as any).user.id, (ev as any).host_id)) {
-    sendError(res, "not_found", "Event not found"); return; // blocked with the host = not found, exactly as GET /events/:id answers
+  if (!ev || ["cancelled","archived"].includes((ev as any).state) || await isBlocked(sc, (ctx as any).user.id, (ev as any).host_id) || !(ev as any).host_id && !await viewableOrThrow(sc, ev, (ctx as any).user.id)) {
+    sendError(res, "not_found", "Event not found"); return; // blocked with the host = not found, exactly as GET /events/:id answers. Without a host it is offered to nobody new, not by a link either
   }
 
   // Increment use count (non-fatal)
@@ -2439,7 +2439,7 @@ router.get("/events/near-trip/:tripId", async (req, res) => {
 
   const filtered: any[] = []; const answers = await comingAnswers(sc, user.id, (events as any[]) ?? []); // what they go to is no suggestion
   for (const ev of await onlySuggestable(sc, user.id, (events as any[]) ?? [], (e) => ({ type: answers[e.id] ? "own" : "event", personId: e.host_id }))) {
-    if (await isBlocked(sc, user.id, (ev as any).host_id)) continue;
+    if (!(ev as any).host_id || await isBlocked(sc, user.id, (ev as any).host_id)) continue; // without a host it is offered to nobody new
     // Enforce friends_only: viewer must be friends with the host
     if ((ev as any).visibility === "friends_only" && (ev as any).host_id !== user.id) {
       const { data: friendship, error: friendErr } = await sc
@@ -2615,7 +2615,7 @@ router.get("/events/:id", async (req, res) => {
     sc.from("event_roles").select("role").eq("event_id", id).eq("user_id", user.id).maybeSingle(),
     sc.from("event_attendee_states").select("*").eq("event_id", id).eq("user_id", user.id).maybeSingle(),
     sc.from("event_rsvps").select("user_id, status").eq("event_id", id).in("status", ["going", "maybe"]),
-    sc.from("profiles").select("id, handle, name, avatar_url").eq("id", (ev as any).host_id).maybeSingle(),
+    (ev as any).host_id ? sc.from("profiles").select("id, handle, name, avatar_url").eq("id", (ev as any).host_id).maybeSingle() : { data: null, error: null },
     sc.from("event_join_requests").select("status").eq("event_id", id).eq("user_id", user.id).maybeSingle(),
     sc.from("event_saves").select("event_id").eq("event_id", id).eq("user_id", user.id).maybeSingle(),
   ]); { const unread = ([["event_rsvps", rsvpResult], ["event_waitlist", waitlistResult], ["event_roles", roleResult], ["event_attendee_states", attendeeResult], ["event_rsvps", goingResult], ["event_join_requests", joinReqResult]] as Array<[string, any]>).find(([, r]) => r?.error); if (unread) throw new EventAccessUnavailableError(unread[0], unread[1].error); if ((hostResult as any).error) req.log?.warn({ err: (hostResult as any).error, eventId: id }, "event detail: host profile unreadable — served without the host card"); } // wave 5 (event reads): each was served as "none" / 0
@@ -2976,7 +2976,7 @@ router.post("/events/:id/rsvp", async (req, res) => {
 
   // Central eligibility check (block / ban / trust / age / verified)
   const elig = await checkEventEligibility(sc, ev as any, user.id);
-  if (!elig.ok) { sendError(res, elig.errorCode as any, elig.message); return; }
+  if (!elig.ok) { sendError(res, elig.errorCode as any, elig.message); return; } if ((ev as any).host_id === null) (ev as any).visibility = "public"; // without a host only whoever is part of it came this far: they may change their answer, whatever its audience was
 
   // Invite-only: require an approved join request or an accepted invitation
   if ((ev as any).visibility === "invite_only") {
@@ -3220,7 +3220,7 @@ router.post("/events/:id/join", async (req, res) => {
   if (["draft","cancelled","archived"].includes(evData.state)) {
     sendError(res, "not_found", "Event not available"); return;
   }
-  if (evData.rsvp_closed) { sendError(res, "forbidden", "RSVPs are closed for this event"); return; }
+  if (evData.rsvp_closed) { sendError(res, "forbidden", "RSVPs are closed for this event"); return; } if (evData.host_id === null) evData.visibility = "public"; // as in /rsvp: checkEventEligibility asks below who is part of it
   if (evData.visibility === "invite_only") {
     sendError(res, "forbidden", "This event requires an invitation to join"); return;
   }
@@ -3357,7 +3357,7 @@ router.post("/events/:id/leave", async (req, res) => {
  */
 async function checkEventJoinVisibility(
   sc: any, ev: any, eventId: string, userId: string,
-): Promise<{ ok: true } | { ok: false; message: string }> {
+): Promise<{ ok: true } | { ok: false; message: string }> { if (ev.host_id === null) return { ok: true }; // as in /rsvp: both callers ask who is part of it
   if ((ev as any).visibility === "invite_only") {
     if (!await hasInviteOnlyAdmission(sc, eventId, userId)) {
       return { ok: false, message: "This event requires host approval to join" };
@@ -3425,7 +3425,7 @@ router.post("/events/:id/waitlist", async (req, res) => {
   }
 
   // Block / ban gate
-  if (await isBlocked(sc, user.id, (ev as any).host_id)) {
+  if (await isBlocked(sc, user.id, (ev as any).host_id) || (ev as any).host_id === null && !(await whoIsPartOf(sc, id, [user.id])).has(user.id)) { // without a host it takes nobody new
     sendError(res, "forbidden", "Cannot join waitlist for this event"); return;
   }
   const { data: bannedRoleWl, error: bannedErrWl } = await sc
@@ -3679,7 +3679,7 @@ router.post("/events/:id/requests", async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
   const { data: ev, error: evErr } = await sc.from("events").select("visibility, state, host_id, title").eq("id", id).maybeSingle(); if (evErr) throw new EventAccessUnavailableError("events", evErr); // wave 5 (event reads): was 404
-  if (!ev || await isBlocked(sc, user.id, (ev as any).host_id)) { sendError(res, "not_found", "Event not found"); return; }
+  if (!ev || (ev as any).host_id === null || await isBlocked(sc, user.id, (ev as any).host_id)) { sendError(res, "not_found", "Event not found"); return; } // without a host it takes nobody new
 
   if ((ev as any).visibility !== "invite_only") {
     sendError(res, "forbidden", "This event does not require a join request"); return;
@@ -5458,7 +5458,7 @@ router.post("/events/:id/join-request", async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
   const { data: ev, error: evErr } = await sc.from("events").select("visibility, state, host_id, title").eq("id", id).maybeSingle(); if (evErr) throw new EventAccessUnavailableError("events", evErr); // wave 5 (event reads): was 404
-  if (!ev || await isBlocked(sc, user.id, (ev as any).host_id)) { sendError(res, "not_found", "Event not found"); return; }
+  if (!ev || (ev as any).host_id === null || await isBlocked(sc, user.id, (ev as any).host_id)) { sendError(res, "not_found", "Event not found"); return; } // without a host it takes nobody new
   if ((ev as any).visibility !== "invite_only") { sendError(res, "forbidden", "This event does not require a join request"); return; }
   if (!["open","full","waitlist"].includes((ev as any).state)) { sendError(res, "forbidden", "Event is not accepting requests"); return; }
 
@@ -7223,7 +7223,7 @@ async function checkInGateFor(
   if (!ev) return { code: "not_found", message: "Event not found" };
   const refusal = eventCheckInRefusal(ev, Date.now());
   if (refusal) return { code: "conflict", message: refusal };
-  if (!ev.host_id || !await canUseEvent(sc, ev, viewer))
+  if (!await canUseEvent(sc, ev, viewer)) // also without a host: it stays for those who go to it
     return { code: "not_found", message: "Event not found or access denied" };
   return null;
 }

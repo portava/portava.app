@@ -72,7 +72,7 @@ export const CHECKOUT_LEASE_MS = 60_000;
 export async function withIntent(deps: PaymentSliceDeps, p: BookingPaymentRecord): Promise<BookingPaymentRecord> {
   if (p.intentRef || p.state !== "creating" || Math.abs(deps.now().getTime() - Date.parse(p.updatedAt)) < CHECKOUT_LEASE_MS) return p;
   const b = await deps.store.loadBooking(p.bookingId);
-  if (!b.ok || !b.value) return p;
+  if (!b.ok || !b.value?.travelerId) return p; // nothing is created for a traveller who has left
   const q = await quoteBookingCharge({ serviceMinor: p.components.serviceMinor, tipMinor: p.components.tipMinor, currency: p.amount.currency, buyerMarket: p.buyerMarket, sellerMarket: p.sellerMarket }, deps.tax);
   if (!q.ok) return p;
   const r = await deps.provider.createPaymentIntent(creationOf(p, b.value.travelerId, q.quote.tax)), made = "value" in r ? r.value : undefined;

@@ -133,7 +133,7 @@ async function callInternalStampAward(
 export async function awardTripCompletionStamps(
   sc: SupabaseClient,
   tripId: string,
-  ownerId: string,
+  ownerId: string | null, // null: the organizer deleted the account. The others still earn theirs
   trip: Record<string, any>,
   log?: StampLogger,
 ): Promise<boolean> {
@@ -164,7 +164,7 @@ export async function awardTripCompletionStamps(
   }
 
   const memberIds: string[] = membersData.map((m: any) => m.user_id as string);
-  if (!memberIds.includes(ownerId)) memberIds.push(ownerId);
+  if (ownerId && !memberIds.includes(ownerId)) memberIds.push(ownerId);
   const memberCount = memberIds.length;
 
   const city: string | undefined    = trip["destination_city"]    ?? undefined;
@@ -203,10 +203,10 @@ export async function awardTripCompletionStamps(
   }
 
   // ── Owner-only stamps ──────────────────────────────────────────────────────
-  if (memberCount === 1) awards.push({ userId: ownerId, slug: "solo_traveler" });
-  if (memberCount >= 3)  awards.push({ userId: ownerId, slug: "group_tripper" });
+  if (ownerId && memberCount === 1) awards.push({ userId: ownerId, slug: "solo_traveler" });
+  if (ownerId && memberCount >= 3)  awards.push({ userId: ownerId, slug: "group_tripper" });
   // good_host: owner hosted a trip that completed with at least one other participant
-  if (memberCount >= 2)  awards.push({ userId: ownerId, slug: "good_host" });
+  if (ownerId && memberCount >= 2)  awards.push({ userId: ownerId, slug: "good_host" });
 
   // Milestone stamps — count owner's completed trips (patch has already
   // committed). A FAILED COUNT IS NOT ZERO: `count ?? 0` silently withheld
@@ -217,7 +217,7 @@ export async function awardTripCompletionStamps(
   // H4: a milestone counts only completed trips the owner has occurrence
   // evidence for (services/passport/tripCompletionPresence.ts). The calendar
   // completes a plan nobody took; five of those are not five trips.
-  const { count: completedCount, error: countErr } =
+  const { count: completedCount, error: countErr } = !ownerId ? { count: 0, error: null } :
     await countEvidencedCompletedTrips(sc, ownerId);
 
   if (countErr || completedCount == null) {
@@ -226,7 +226,7 @@ export async function awardTripCompletionStamps(
       "awardTripCompletionStamps: completed-trip count unavailable — milestone stamps skipped. " +
       "A count read as 0 would withhold a milestone that was earned.",
     );
-  } else {
+  } else if (ownerId) {
     const n = completedCount;
     if (n >= 5)  awards.push({ userId: ownerId, slug: "road_warrior" });
     if (n >= 10) awards.push({ userId: ownerId, slug: "frequent_flyer" });

@@ -248,7 +248,7 @@ export interface RefundRequest {
   /** This refund carries out the reviewed settlement of the booking: it returns the fee that review approved. */
   readonly reviewed?: true;
   /** No person is asking (rentBuddyRequestSweeper.ts): nothing is sent while a person has to decide about one that failed. */
-  readonly worker?: true;
+  readonly worker?: true; /** Whoever asked for this refund first has left. It goes on in their role and with their party, as its record has them. */ readonly inNameOf?: Pick<RefundRecord, "requestedByRole" | "requestedByPartyId">;
 }
 
 const READ_FAILED = refusal(503, "degraded_unavailable", "We couldn't load this booking's payment. Nothing was refunded. Please try again.");
@@ -450,7 +450,7 @@ export async function requestBookingRefund(deps: PaymentSliceDeps, req: RefundRe
   if (!b.value) return refusal(404, "not_found", "Booking not found.");
   const booking = b.value;
   const role: RefundActorRole | null = req.actorIsAdmin
-    ? "admin"
+    ? "admin" : req.inNameOf ? req.inNameOf.requestedByRole
     : booking.travelerId === req.actorUserId ? "traveler"
     : booking.buddyUserId === req.actorUserId ? "buddy"
     : null;
@@ -471,8 +471,8 @@ export async function requestBookingRefund(deps: PaymentSliceDeps, req: RefundRe
   if (!ps.ok) return READ_FAILED;
   // Who asked is recorded by ROLE and, for a traveller or a buddy, by their
   // payment party — never by profile id (OD-PAY-8). Support is recorded as a role.
-  let requesterParty: string | null = null;
-  if (role !== "admin") {
+  let requesterParty: string | null = req.inNameOf?.requestedByPartyId ?? null;
+  if (role !== "admin" && !req.inNameOf) {
     const p = await deps.store.partyForProfile(req.actorUserId);
     if (!p.ok) return READ_FAILED;
     requesterParty = p.value;

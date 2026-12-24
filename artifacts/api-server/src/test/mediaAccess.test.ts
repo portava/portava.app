@@ -2009,3 +2009,27 @@ describe('media account snapshot is required before cached or path-owner authori
     assert.equal(await authorizeMediaAccess(sc,VIEWER,'profile-media',path),false);_clearMediaAccessCache();
   });
 });
+
+describe("the cover drawn for a trip whose organizer deleted the account", () => {
+  const COVERED = "b2000000-0000-4000-a000-000000000002";
+  const hero = `generated-visuals/trip/${COVERED}/e3000000-0000-4000-a000-000000000002/hero.webp`;
+  const asks = (viewer: string, owner_id: string | null, over: FakeState = {}) => authorizeMediaAccess(makeClient({
+    generatedVisuals: [{ hero_path: hero, entity_type: "trip", entity_id: COVERED, owner_user_id: owner_id, status: "ready" }],
+    trips: [{ id: COVERED, owner_id }],
+    tripMembers: [{ trip_id: COVERED, user_id: VIEWER, role: "member", status: "accepted" }],
+    ...over,
+  }), viewer, "post-media", hero);
+  // The question who hid whom names two people. The database refuses it when one of them is null.
+  const refused = { columnErrors: { "circle_member_visibility_overrides.target_user_id": { code: "22P02", message: 'invalid input syntax for type uuid: "null"' } } };
+
+  it("still opens to the people on the trip, and to nobody else", async () => {
+    assert.equal(await asks(VIEWER, null, refused), true);
+    assert.equal(await asks("a1000000-0000-4000-a000-000000000009", null, refused), false);
+  });
+
+  it("with the organizer it is as before: it opens to the people on the trip, unless one of the two hid the other", async () => {
+    const hidden = { user_id: OWNER, target_user_id: VIEWER, context_type: "trip", context_id: COVERED, direction: "hide_me_from", hidden: true };
+    assert.equal(await asks(VIEWER, OWNER), true);
+    assert.equal(await asks(VIEWER, OWNER, { visibilityOverrides: [hidden] }), false);
+  });
+});

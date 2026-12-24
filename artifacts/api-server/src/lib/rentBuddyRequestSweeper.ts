@@ -569,14 +569,7 @@ async function tickOnce(): Promise<void> {
     }
     if(db && await isFlagEnabled(db,RAB_MASTER_FLAG)) await deliverSlotAlerts(db).catch(err=>logger.warn({err},"RAB slot alerts await retry"));
     if(db) await deliverAppointmentNotices(db).catch(err=>logger.warn({err},"RAB appointment notices await retry")); if(db) await retryTravellerRefundRequests(db).catch(err=>logger.warn({err},"RAB refund requests await retry")); if(db) await stopPaymentsOfCancelledBookings(db).catch(err=>logger.warn({err},"RAB payments of cancelled bookings await retry"));
-    if(db) {
-      for(let i=0;i<50;i++) {
-        const repair=await db.rpc("rab_repair_trip_projection",{p_request:null});
-        if (repair.error || repair.data==="retry") logger.warn({err:repair.error},"RAB itinerary repair pending");
-        if (repair.data==="refused") logger.warn("Trips refused a RAB appointment; rab_trip_projections.last_error says why");
-        if (repair.error || !["applied","released_before_projection","refused"].includes(repair.data)) break; // one refused is not due again now
-      }
-    }
+    if(db) await repairTripProjections(db);
     _status.lastRunAt = new Date().toISOString();
     _status.lastExpired = r.expired;
     _status.lastAutoCompleted = r.autoCompleted;
@@ -619,6 +612,23 @@ export function startBuddyRequestSweeper(): void {
 
 export function stopBuddyRequestSweeper(): void {
   _generation += 1; if (_timer !== null) { clearTimeout(_timer); _timer = null; }
+}
+
+/**
+ * Bring the itineraries in step with the Buddy bookings, one booking at a time. "retry" says that one could not be
+ * repaired. The database puts it back by a minute, so the next call takes another one. Once its traveller or its trip is
+ * gone it can never be repaired, and it must not hold up the others. After an error nothing was put back: the pass ends.
+ */
+export async function repairTripProjections(db: NonNullable<ReturnType<typeof getServiceClient>>): Promise<void> {
+  let waiting = 0;
+  for (let i = 0; i < 50; i++) {
+    const repair = await db.rpc("rab_repair_trip_projection", { p_request: null });
+    if (repair.error) logger.warn({ err: repair.error }, "RAB itinerary repair pending");
+    if (repair.data === "refused") logger.warn("Trips refused a RAB appointment; rab_trip_projections.last_error says why");
+    if (repair.error || !["applied", "released_before_projection", "retry", "refused"].includes(repair.data)) break; // one refused is not due again now
+    if (repair.data === "retry") waiting++;
+  }
+  if (waiting > 0) logger.warn({ waiting }, "RAB itinerary repair pending");
 }
 
 /**

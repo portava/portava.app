@@ -200,7 +200,7 @@ async function fetchEvents(
           "id, host_id, title, category, starts_at, ends_at, city, max_attendees, going_count, " +
           "visibility, state, location_lat, location_lng, location_name, cover_url, show_exact_location, tags, original_language",
         )
-        .eq("visibility", "public")
+        .eq("visibility", "public").not("host_id", "is", null) // without a host an event is offered to nobody new
         .in("state", ["open", "full", "waitlist"])
         .gte("starts_at", now)
         .lte("starts_at", windowEnd)

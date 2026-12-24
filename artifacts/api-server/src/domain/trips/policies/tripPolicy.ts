@@ -157,7 +157,7 @@ export async function canViewTrip(
   if (vis === "public") return { allowed: true, view: "preview", via: "public", trip };
 
   if (vis === "buddies") {
-    if (!actor.userId) {
+    if (!actor.userId || trip.owner_id === null) { // null: the organizer deleted the account, and nobody follows them any more
       return { allowed: false, reason: "TRIP_PRIVACY_BUDDIES_ONLY", message: "This trip is visible to buddies only", trip };
     }
     const [a, b] = await Promise.all([

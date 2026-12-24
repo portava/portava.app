@@ -62,8 +62,8 @@ export async function readAcceptedTripMembers(sc: SupabaseClient, tripId: string
       sc.from("trips").select("owner_id").eq("id", tripId).maybeSingle(),
     ]);
     if (mErr || tErr || !Array.isArray(members)) return null;
-    if (trip !== null && (typeof trip !== "object" || Array.isArray(trip)
-      || typeof trip.owner_id !== "string" || !CANONICAL_UUID.test(trip.owner_id))) return null;
+    if (trip !== null && (typeof trip !== "object" || Array.isArray(trip) // an owner_id of null is an organizer who deleted the account: the others are still on the trip
+      || (trip.owner_id !== null && (typeof trip.owner_id !== "string" || !CANONICAL_UUID.test(trip.owner_id))))) return null;
     const out = new Set<string>();
     const withRow = new Set<string>();
     for (const member of members) {
