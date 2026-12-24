@@ -13,6 +13,12 @@ import { asyncHandler } from "../lib/asyncHandler";
 import { invalidateCompassHomeCache } from "./compassHome";
 import { _clearMapTravelersCache } from "../lib/mapTravelers.js"; import { ownSharesInView } from "../domain/trips/services/TripCrewSharesAgain.js"; import { presenceFusion } from "../presence/fusion/store.js";
 
+/** "Private" that was saved on the Compass page wins over what is stored here, until the person switches sharing on again here. */
+async function forgetPrivateCopy(db: NonNullable<ReturnType<typeof getServiceClient>>, userId: string, log: { warn: (o: object, m: string) => void }) {
+  const { error } = await db.from("compass_user_preferences").update({ location_privacy_mode: "city_only" }).eq("user_id", userId).eq("location_privacy_mode", "private");
+  if (error) log.warn({ err: error }, "location-preferences: the private copy of the Compass page stays, so location stays hidden");
+}
+
 const router = Router();
 
 const VALID_MODES = ["off", "city_only", "nearby", "live_during_activity", "trusted_circle_live"] as const;
@@ -118,7 +124,7 @@ router.patch("/me/location-preferences", asyncHandler(async (req, res) => {
     return;
   }
 
-  invalidateCompassHomeCache(user.id);
+  invalidateCompassHomeCache(user.id); if (d.sharingPaused === false || (d.locationMode !== undefined && d.locationMode !== "off")) await forgetPrivateCopy(db, user.id, req.log);
   // Drop the shared discovery-map candidate cache so an opt-out (e.g. reducing
   // discovery visibility or trusted-circle sharing) takes effect immediately,
   // instead of leaving the user visible on the map for up to the 20s cache TTL.

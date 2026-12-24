@@ -93,7 +93,7 @@ import {
   type NetworkHint,
   type BatteryHint,
 } from "../compass/CompassFrontLoadEngine.js";
-import { captureCacheBuild, getCachedFeed, setCachedFeed, invalidate as invalidateCompassFeed } from "../compass/CompassCacheEngine.js";
+import { describePreferences, forgetCachedChoices, saveCompassPreferences } from "../compass/CompassPreferencesStore.js"; import { compassPreferencesPatchSchema } from "../lib/compassChoices.js"; import { captureCacheBuild, getCachedFeed, setCachedFeed, invalidate as invalidateCompassFeed } from "../compass/CompassCacheEngine.js";
 import {
   resolveExplanation,
   isSensitiveKey,
@@ -2716,41 +2716,41 @@ router.get("/compass/me/preferences", async (req, res) => {
     .eq("user_id", user.id)
     .maybeSingle(), readBoostPreference(sc, user.id)]); // the switch is told as the ranking uses it, never from its copy in this table
 
-  if (error || boost === null) {
+  const described = error ? null : await describePreferences(sc, user.id, data); if (!described || boost === null) {
     req.log.warn({ err: error, userId: user.id }, "compass/me/preferences: read failed");
     sendError(res, "db_error", "Could not load preferences", { exposeDetail: true });
     return;
   }
 
-  res.json({ preferences: { ...(data ?? { user_id: user.id }), boost_visibility_enabled: boost } });
+  res.json({ preferences: { ...described, boost_visibility_enabled: boost } });
 });
 
 // ── PATCH /api/compass/me/preferences ────────────────────────────────────────
 // Partially updates the user's Compass personalisation preferences.
 
-const patchPreferencesSchema = z.object({
-  interests:                z.array(z.string().max(60)).max(30).optional(),
-  travel_styles:            z.array(z.string().max(60)).max(10).optional(),
-  preferred_languages:      z.array(z.string().max(20)).max(10).optional(),
-  hidden_categories:        z.array(z.string().max(80)).max(50).optional(),
-  muted_hashtags:           z.array(z.string().max(120)).max(200).optional(),
-  exclude_budget_styles:    z.array(z.string().max(60)).max(10).optional(),
-  category_weights:         z.record(z.string(), z.number().min(0).max(10)).optional(),
-  notification_preferences: z.record(z.string(), z.boolean()).optional(),
-  boost_visibility_enabled: z.boolean().optional(),
-  location_privacy_mode:    z.string().max(40).optional(),
-  delayed_post_default:     z.boolean().optional(),
-  visibility_sub_controls:  z.record(z.string(), z.boolean()).optional(),
-  safety_preference:        z.string().max(40).optional(),
-  rent_buddy_discoverable:  z.boolean().optional(),
-});
+// The values that are accepted, and the one reader of them, are in
+// lib/compassChoices.ts; how a change is put into what is stored, and which
+// caches it clears, is in compass/CompassPreferencesStore.ts.
+//
+//   - `notification_preferences` and `visibility_sub_controls` change only the
+//     switches that are sent. The object is never replaced.
+//   - `list_changes` puts single entries into a list or takes them out. A whole
+//     list still replaces the list, for apps that send one.
+//   - `location_privacy_mode` is saved into location_preferences, which is what
+//     the map and the crew read.
+//   - `travel_styles` that are taken off also leave the profile.
+//   - `boost_visibility_enabled` is stored where the ranking reads it.
+//
+//
+//
+//
 
 router.patch("/compass/me/preferences", async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
 
-  const parsed = patchPreferencesSchema.safeParse(req.body);
+  const parsed = compassPreferencesPatchSchema.safeParse(req.body);
   if (!parsed.success) {
     sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid body");
     return;
@@ -2760,8 +2760,8 @@ router.patch("/compass/me/preferences", async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client not available"); return; }
 
   const { boost_visibility_enabled: chosen, ...preferences } = parsed.data, switched = chosen === undefined ? null : await saveBoostPreference(sc, user.id, chosen);
-  const { error } = switched?.error ? switched : await sc.from("compass_user_preferences")
-    .upsert({ ...preferences, user_id: user.id }, { onConflict: "user_id" });
+  const { error } = switched?.error ? switched // nothing else to save: only the caches have to forget the old switch
+    : Object.keys(preferences).length > 0 ? await saveCompassPreferences(sc, user.id, preferences) : (await forgetCachedChoices(sc, user.id), { error: null });
 
   if (error) {
     req.log.warn({ err: error, userId: user.id }, "compass/me/preferences: upsert failed");
@@ -2781,7 +2781,7 @@ router.patch("/compass/me/preferences", async (req, res) => {
   if (readBackErr) {
     req.log.warn({ err: readBackErr, userId: user.id }, "compass/me/preferences: saved, but read-back failed; echoing request body");
   }
-  const { boost_visibility_enabled: _copy, ...echo }: Record<string, unknown> = updated ?? { user_id: user.id, ...preferences }, boost = (await readBoostPreference(sc, user.id)) ?? chosen;
+  const { boost_visibility_enabled: _copy, ...echo }: Record<string, unknown> = (readBackErr ? null : await describePreferences(sc, user.id, updated)) ?? { user_id: user.id, ...preferences, list_changes: undefined }, boost = (await readBoostPreference(sc, user.id)) ?? chosen;
   res.json({ preferences: boost === undefined ? echo : { ...echo, boost_visibility_enabled: boost } });
 });
 

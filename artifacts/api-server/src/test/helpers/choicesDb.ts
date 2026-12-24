@@ -1,0 +1,69 @@
+/**
+ * An in-memory database for the Compass choices: enough of PostgREST for the
+ * store (conditional updates, first saves that meet) and for simple readers.
+ * `unreadable` tables answer every read with an error, as PostgREST does;
+ * `beforeUpdate` runs between a read and the write that follows it.
+ */
+type Row = Record<string, any>;
+export interface ChoicesDb { from: (table: string) => any; tables: Record<string, Row[]>; unreadable: Set<string>; beforeUpdate: ((table: string) => void) | null }
+
+/** The value that a filter names, as the type the column holds. */
+function sameValue(held: unknown, wanted: unknown): boolean {
+  if (Array.isArray(held) && typeof wanted === "string") {
+    const inner = wanted.slice(1, -1);
+    const parts = inner === "" ? [] : [...inner.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!.replace(/\\(.)/g, "$1"));
+    return JSON.stringify(held) === JSON.stringify(parts);
+  }
+  if (held && typeof held === "object" && typeof wanted === "string") {
+    const sorted = (o: Row) => JSON.stringify(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)));
+    return sorted(held as Row) === sorted(JSON.parse(wanted) as Row);
+  }
+  return held === wanted;
+}
+
+export function makeChoicesDb(tables: Record<string, Row[]> = {}): ChoicesDb {
+  const db: ChoicesDb = { tables, unreadable: new Set(), beforeUpdate: null, from: (name: string) => builder(name) };
+  const rowsOf = (name: string) => (tables[name] ??= []);
+
+  function builder(name: string) {
+    const filters: ((row: Row) => boolean)[] = [];
+    let write: (() => Row[]) | null = null;
+    let returning = false;
+    const match = () => rowsOf(name).filter((row) => filters.every((f) => f(row)));
+    const run = () => {
+      if (!write && db.unreadable.has(name)) return { data: null, error: { message: `${name} unreadable` } };
+      const rows = structuredClone(write ? write() : match());
+      return { data: write && !returning ? null : rows, error: null };
+    };
+    const b: any = {
+      select: () => { returning = true; return b; },
+      eq: (k: string, v: unknown) => { filters.push((row) => sameValue(row[k], v)); return b; },
+      neq: (k: string, v: unknown) => { filters.push((row) => row[k] !== v); return b; },
+      is: (k: string, v: unknown) => { filters.push((row) => (row[k] ?? null) === v); return b; },
+      in: (k: string, vs: unknown[]) => { filters.push((row) => vs.includes(row[k])); return b; },
+      order: () => b, limit: () => b, range: () => b,
+      insert: (sent: Row | Row[]) => { write = () => { const made = [sent].flat(); rowsOf(name).push(...structuredClone(made)); return made; }; return b; },
+      update: (patch: Row) => {
+        write = () => { db.beforeUpdate?.(name); const hit = match(); for (const row of hit) Object.assign(row, structuredClone(patch)); return hit; };
+        return b;
+      },
+      upsert: (sent: Row, options?: { onConflict?: string; ignoreDuplicates?: boolean }) => {
+        write = () => {
+          db.beforeUpdate?.(name);
+          const key = options?.onConflict ?? "id";
+          const held = rowsOf(name).find((row) => row[key] === sent[key]);
+          if (held && options?.ignoreDuplicates) return [];
+          if (held) Object.assign(held, structuredClone(sent)); else rowsOf(name).push(structuredClone(sent));
+          return [sent];
+        };
+        return b;
+      },
+      delete: () => { write = () => { const gone = match(); tables[name] = rowsOf(name).filter((row) => !gone.includes(row)); return gone; }; return b; },
+      maybeSingle: async () => { const r = run(); return { data: r.data?.[0] ?? null, error: r.error }; },
+      single: async () => { const r = run(); return { data: r.data?.[0] ?? null, error: r.error ?? (r.data?.length ? null : { message: "no rows" }) }; },
+      then: (done: any, failed: any) => Promise.resolve().then(run).then(done, failed),
+    };
+    return b;
+  }
+  return db;
+}
