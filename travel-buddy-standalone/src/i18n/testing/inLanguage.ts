@@ -11,7 +11,7 @@
  *
  * Import the screen's types only (`import type`): a normal import at the top would load it in English.
  */
-import type * as Rntl from '@testing-library/react-native';
+import { jest } from '@jest/globals'; import type * as Rntl from '@testing-library/react-native';
 import type { Catalog, PluralEntry } from '../core.ts';
 import type { AppLocale } from '../locales.ts';
 
