@@ -10,11 +10,13 @@ import * as captions from '../../../services/media/captions.ts';
 import * as dubbing from '../../../services/media/dubbing.ts';
 import { WatchFeedList } from '../WatchFeedList.tsx';
 import { mediaEvents } from '../../../lib/mediaEvents.ts';
+import { coverablePage } from '../../../__fixtures__/coverablePage.tsx';
 
 type FocusEntry = { enter: () => (() => void); leave?: () => void };
 const mockFocusEntries = new Set<FocusEntry>();
 const mockAppListeners = new Set<(state: string) => void>();
 let mockTapToPlay = false;
+let mockBehind = false; // another page is in front when the feed is drawn
 let mockMeasureViews = false;
 let mockListProps: FlatListProps<MediaFeedItem>;
 let mockListInstance: unknown;
@@ -42,7 +44,7 @@ jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   useFocusEffect: (enter: FocusEntry['enter']) => {
     require('react').useEffect(() => {
-      const entry = { enter, leave: enter() };
+      const entry = { enter, leave: mockBehind ? undefined : enter() };
       mockFocusEntries.add(entry);
       return () => { entry.leave?.(); mockFocusEntries.delete(entry); };
     }, [enter]);
@@ -167,7 +169,7 @@ async function selectAudio(view: Awaited<ReturnType<typeof render>>) {
 beforeEach(async () => {
   await AsyncStorage.clear();
   jest.clearAllMocks(); mockFocusEntries.clear(); mockAppListeners.clear(); mockSounds.length = 0;
-  mockPendingPause = undefined; mockPendingLoad = undefined; mockTapToPlay = false;
+  mockPendingPause = undefined; mockPendingLoad = undefined; mockTapToPlay = false; mockBehind = false;
   jest.spyOn(global, 'fetch').mockRejectedValue(new Error('Unexpected network request'));
   jest.mocked(captions.resolveCaptionSource).mockResolvedValue(source);
   jest.mocked(captions.readCaptionTrack).mockResolvedValue(track);
@@ -245,6 +247,19 @@ it('preserves a manual tap pause across focus restoration without admitting auxi
   await waitFor(() => expect(view.getByLabelText('Audio language options')).toBeTruthy());
   expect(mockShouldPlay).toBe(true);
   expect(mockSounds).toHaveLength(0);
+});
+
+it('a feed that answers, or starts over, while another page is in front plays nothing until its own page is', async () => {
+  mockBehind = true;
+  const { Page } = coverablePage(false);
+  const view = await render(<Page><WatchFeedList {...feedProps} /></Page>);
+  await act(async () => { mockNativeStatus({ ...playingStatus, isPlaying: false } as AVPlaybackStatus); });
+  expect(mockShouldPlay).toBe(false);
+  expect(mockVideo.playAsync).not.toHaveBeenCalled();
+  expect(view.queryByLabelText('Audio language options')).toBeNull();
+  await act(async () => { focus(); });
+  expect(mockShouldPlay).toBe(true);
+  expect(mockVideo.playAsync).toHaveBeenCalled();
 });
 
 describe('Watch exposure from the mounted list', () => {

@@ -55,7 +55,7 @@ import { fetchMediaFeedItemById } from '../../src/services/mediaFeed.ts';
 import { VerifiedLocationStamp } from '../../src/components/media/VerifiedLocationStamp.tsx';
 import { useMediaSave } from '../../src/hooks/useMediaSave.ts';
 import { SaveToCollectionSheet } from '../../src/components/SaveToCollectionSheet.tsx';
-import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
+import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts'; import { useOnScreen } from '../../src/hooks/useIsOnScreen.ts';
 import { StampButton } from '../../src/components/stamps/StampButton.tsx';
 import { recordMediaShare } from '../../src/services/mediaInteractions.ts'; import { UNREAD_COUNT_MARK, unreadCountLabel } from '../../src/lib/unreadCount.ts';
 import { MediaCommentSheet } from '../../src/components/media/MediaCommentSheet.tsx';
@@ -471,20 +471,20 @@ interface ViewerPageProps {
 }
 
 function ViewerPage({ item, isActive, isMuted, postData, unread, onRetry }: ViewerPageProps) {
-  const videoRef = useRef<InstanceType<typeof Video>>(null);
+  const videoRef = useRef<InstanceType<typeof Video>>(null); const inFront = useOnScreen(); // under a page that was opened from here it waits, without a sound, where it is
   const [showPoster, setShowPoster] = useState(true);
 
   // Autoplay/pause based on active state
   useEffect(() => {
     if (item.mediaType !== 'video') return;
     if (isActive) {
-      videoRef.current?.playAsync().catch(() => {});
+      (inFront ? videoRef.current?.playAsync() : videoRef.current?.pauseAsync())?.catch(() => {});
     } else {
       videoRef.current?.pauseAsync().catch(() => {});
       videoRef.current?.setPositionAsync(0).catch(() => {});
       setShowPoster(true);
     }
-  }, [isActive, item.mediaType]);
+  }, [isActive, inFront, item.mediaType]);
 
   // Media URL: from full post data when available, thumbnail for images
   const mediaUrl = postData?.mediaUrl
@@ -512,7 +512,7 @@ function ViewerPage({ item, isActive, isMuted, postData, unread, onRetry }: View
             source={{ uri: mediaUrl }}
             style={pg.video}
             resizeMode={ResizeMode.CONTAIN}
-            shouldPlay={isActive}
+            shouldPlay={isActive && inFront}
             isLooping
             isMuted={isMuted}
             useNativeControls={false}

@@ -23,15 +23,18 @@ test('no page of the app is frozen while another one is in front', () => {
       if (entry.name === 'node_modules' || entry.name === '__tests__') continue;
       const path = join(dir, entry.name);
       if (entry.isDirectory()) { walk(path); continue; }
-      if (!/\.tsx?$/.test(entry.name)) continue;
-      for (const [what] of readFileSync(path, 'utf8').matchAll(/freezeOnBlur\s*[:=](?!\s*false\b)[^,}\n]*|\benableFreeze\s*\(|from ['"]react-freeze['"]/g)) found.push(`${path.slice(root.length + 1)}: ${what.trim()}`);
+      if (!/\.[cm]?[jt]sx?$/.test(entry.name)) continue;
+      // Every mention counts, in whatever spelling, except the setting that keeps it off.
+      const lines = readFileSync(path, 'utf8').replaceAll('freezeOnBlur: false,', '').split('\n');
+      lines.forEach((line, i) => { if (/freezeOnBlur|enableFreeze|react-freeze/.test(line)) found.push(`${path.slice(root.length + 1)}:${i + 1} ${line.trim()}`); });
     }
   };
   walk(join(root, 'app')); walk(join(root, 'src'));
   assert.deepEqual(found, []);
 });
 
-// If this one fails after an update of React, the fault is gone there, and freezing may come back.
+// If this one fails after an update of React, the fault is gone in this renderer. The phone has its own copy inside
+// React Native: open each tab once in a finished app, several times over, before hidden pages are frozen again.
 test('the reason still holds: with two frozen pages, a change never comes to an end', async () => {
   let commits = 0;
   Object.assign(globalThis, { __REACT_DEVTOOLS_GLOBAL_HOOK__: {
@@ -46,16 +49,20 @@ test('the reason still holds: with two frozen pages, a change never comes to an 
     if (first) change = () => again((n: number) => n + 1);
     return h('navigator', null, h(Freeze, { freeze: false } as never, h('page')), h(Freeze, { freeze } as never, h('page')));
   });
-  const commitsPerChange = async (freeze: boolean) => {
+  /** Does React go on by itself after one of so many changes, when nobody changes anything any more? */
+  const goesOn = async (freeze: boolean, changes: number) => {
     const drawn = create(h(React.Fragment, null, h(Navigator, { freeze, first: true }), h(Navigator, { freeze })), { unstable_isConcurrent: true } as never);
     await pause(30);
-    const seen: number[] = [];
-    for (let i = 0; i < 8 && !seen.some((n) => n > 20); i++) { commits = 0; change(); await pause(40); seen.push(commits); }
-    await pause(40); commits = 0; await pause(40); // nobody changes anything now
-    const still = commits; drawn.unmount(); await pause(20);
-    return { seen, still };
+    let on = false;
+    for (let i = 0; i < changes && !on; i++) {
+      commits = 0; change();
+      for (let waited = 0; commits === 0 && waited < 2000; waited += 5) await pause(5);
+      await pause(40); commits = 0; await pause(40);
+      on = commits > 0;
+    }
+    drawn.unmount(); await pause(20);
+    return on;
   };
-  assert.deepEqual(await commitsPerChange(false), { seen: Array(8).fill(1), still: 0 }, 'pages that are not frozen');
-  const { seen, still } = await commitsPerChange(true);
-  assert.ok(still > 0, `React came to an end each time (${seen.join(', ')} commits): hidden pages may be frozen again`);
+  assert.equal(await goesOn(false, 8), false, 'pages that are not frozen');
+  assert.equal(await goesOn(true, 25), true, 'React comes to an end each time: hidden pages may be frozen again, once a phone has shown it too');
 });

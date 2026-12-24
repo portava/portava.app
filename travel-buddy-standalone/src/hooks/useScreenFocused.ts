@@ -7,17 +7,20 @@
  * post you opened a profile from went on talking under the profile. Players
  * fold this into whether they play.
  *
- * Starts true, so a component rendered outside a navigator (a test, a web
- * render with no screen around it) behaves exactly as before. State is only
+ * Starts with what the navigator says, because a component can be drawn for the
+ * first time while its screen is covered, and starts true outside a navigator (a
+ * test, a web render with no screen around it). State is only
  * set when it CHANGES (the ref), so a focus callback run during render — as
  * some component tests' useFocusEffect stand-ins do — never loops.
  */
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useContext, useRef, useState } from 'react';
+import { NavigationContext } from '@react-navigation/native';
 import { useFocusEffect } from 'expo-router';
 
 export function useScreenFocused(): boolean {
-  const [focused, setFocused] = useState(true);
-  const focusedRef = useRef(true);
+  const navigation = useContext(NavigationContext);
+  const [focused, setFocused] = useState(() => navigation?.isFocused() ?? true);
+  const focusedRef = useRef(focused);
   useFocusEffect(
     useCallback(() => {
       if (!focusedRef.current) {
