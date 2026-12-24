@@ -58,7 +58,8 @@ function makeFakeClient(posts: any[]) {
           update: (patch: any) => ({
             eq: (_col: string, id: string) => {
               updates.push({ table, patch, id });
-              return Promise.resolve({ data: null, error: null });
+              const done: any = Object.assign(Promise.resolve({ data: null, error: null }), { eq: () => done, select: () => done }); // further conditions; the race itself is test/db/postPlacePrivacy
+              return done;
             },
           }),
         };

@@ -31,7 +31,7 @@ import { sendError } from "../lib/http.js";
 import { requireAdmin } from "../lib/requireAdmin.js";
 import { listMemoryMediaBindings, reconcileMemoryMediaBinding, MemoryMediaBindingConflict } from "../services/memory/memoryMediaBinding.js";
 import { resolveStoragePath } from "../lib/storagePath.js";
-import { resolveContentOwnerDetailed, type ContentOwnerOutcome } from "../lib/contentOwner.js";
+import { resolveContentOwnerDetailed, type ContentOwnerOutcome } from "../lib/contentOwner.js"; import { syncPostPlace } from "../lib/places/postPlace.js";
 import { logModerationAction, checkContentReportLink } from "../lib/moderationAudit.js"; import { UNRESOLVED_REPORT_STATUSES, exactListCount, listTotalRefusal, parseLegacyReportStatusFilter, parseListPage } from "../lib/moderationCounts.js"; import { moveLegacyReport, LEGACY_REPORT_CLOSE_READ } from "../lib/legacyReportClose.js";
 import { keptReportsOr500, leaveOutIds, readWithoutKept, refusedAsOwnReport } from "../lib/adminOwnCases.js"; import { affectedRows } from "../lib/affectedRows.js"; import { applyCanonicalModerationDecision, type CanonicalModerationOutcome } from "../services/media/MediaModerationService.js"; import { NOT_WITHDRAWN_FILTER } from "../services/hiddenGems/gemWithdrawal.js";
 
@@ -755,7 +755,7 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
       res.status(404).json({ error: "not_found", message: "Post not found" });
       return;
     }
-
+    await syncPostPlace(sc, id); // a post taken down takes the place it had added off the shared list; one approved adds it (lib/places/postPlace)
     // Audit against the post OWNER (fail-closed). Skip the user-scoped row only
     // when no accountable owner resolves — never fabricate one, and never skip
     // it in silence (see resolveOwnerLoudly / auditOutcome above).

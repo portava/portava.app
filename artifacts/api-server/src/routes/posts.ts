@@ -64,7 +64,7 @@ import {
   ALLOWED_MEDIA_MIME,
 } from "../lib/mediaPipeline.js";
 import { recordMediaAssetDetailed, capturedAtFromImageBytes, capturedAtFromPhotoMetadata, recordPostMediaAttachments, MEDIA_SOURCE_UNDECLARED } from "../lib/mediaAssets.js";
-import { resolvePostPlace } from "../lib/places/placeResolve.js";
+import { resolvePostPlace, syncPostPlace, withdrawPostPlace } from "../lib/places/postPlace.js"; import { roundedPointSlackMeters } from "../lib/phonePosition.js";
 import { classifyBuckets, incrementBucketCounts } from "../lib/places/bucketClassifier.js";
 import { ensurePlaceDay, isEligiblePlaceDayPost } from "../lib/places/placeDays.js";
 import { detectAndStoreLanguage, invalidateContentTranslations } from "../services/contentTranslation.js";
@@ -664,7 +664,7 @@ router.post("/posts", async (req, res) => {
   const uploadPlan = planPostMediaUploads(mediaUrls ?? [], user.id, mediaType ?? null); if (!uploadPlan.ok) { sendError(res, uploadPlan.code, uploadPlan.message); return; } const moderatedKeys = await moderatedUploadKeys(flagSc, uploadPlan.uploads); if (moderatedKeys === null) { sendError(res, "degraded_unavailable", POST_MEDIA_UNREADABLE_MESSAGE); return; } if (uploadPlan.uploads.some((u) => moderatedKeys.has(u.path))) { sendError(res, "conflict", POST_MEDIA_HELD_MESSAGE); return; } // ── Delayed geotag: compute sensitivity / privacy mode / geofence radius ── (and, before it, 2026-10-24 video playback part B: uploads become post_media rows per 2083/2098; a key that is not the author's or carries a moderation verdict is refused before anything is written)
   const sens = sensitivityLevel(venueName ?? null); const vantageDecision = await decidePerspectiveVantageWrite(flagSc, perspectiveVantage ?? null, category ?? null); if (!vantageDecision.ok) { sendError(res, vantageDecision.code, vantageDecision.message); return; } // §12 vantage: refused while media_perspective_vantage_enabled is off, and outside the category's §12 groups (census-media §36)
   const privacyMode: LocationPrivacyMode = reqPrivacyMode ?? defaultPrivacyMode(locationSource, sens);
-  const radius = geofenceRadius(sens, geofenceRadiusMeters ?? undefined);
+  const radius = geofenceRadius(sens, geofenceRadiusMeters ?? undefined) + roundedPointSlackMeters(locationLat, locationLng); // a tagged point GET /places/reverse rounded: without the slack the fence can already leave its author outside, and "after I leave" would publish while they are there
   const publicLabel = safeLocationLabel(locationName ?? null, locationCity ?? null, locationCountry ?? null, privacyMode, sens);
 
   // Determine delayed-publish status from chosen privacy mode
@@ -1074,14 +1074,14 @@ router.post("/posts", async (req, res) => {
   if (locationName && locationLat != null && locationLng != null) {
     const placeSc = getServiceClient();
     if (placeSc) {
-      void resolvePostPlace(placeSc, {
-        postId: (data as any).id,
-        locationName,
-        latitude: locationLat,
-        longitude: locationLng,
-        city: locationCity ?? null,
-        countryCode: locationCountry ?? null,
-      }).then(async (result) => {
+      // `places` is served to everybody. Whether this post may ADD its place there is
+      // decided in lib/places/postPlace.ts, from the post as it is stored when the
+      // row is written: only a published post that everybody may see, and that shows
+      // its place for good, adds one. A private, trip-only, held-back, hidden or
+      // moderated post can only be matched to a place that exists already. A post
+      // that is published, or made public, later adds its place then: that is
+      // syncPostPlace, called wherever a post's audience or status changes.
+      void resolvePostPlace(placeSc, (data as any).id).then(async (result) => {
         const callbackNow = new Date();
         if (result?.placeId) {
           await placeSc
@@ -1092,7 +1092,7 @@ router.post("/posts", async (req, res) => {
           // A day only materializes from activity that is already eligible for
           // the public place surface. Private, delayed, hidden, or moderated
           // source content must not reveal an activity anchor.
-          if (isEligiblePlaceDayPost(data)) {
+          if (result.listed && isEligiblePlaceDayPost(result.post)) {
             void ensurePlaceDay(placeSc, result.placeId, new Date((data as any).created_at ?? callbackNow));
           }
 
@@ -2218,14 +2218,14 @@ router.patch("/posts/:postId/location-privacy", async (req, res) => {
       metadata: { new_mode: newMode, new_status: patch.post_status },
     });
     await invalidateCompassCache(sc, user.id, "post_privacy_change");
-    if (
-      patch.post_status === "published" &&
-      (updated as any)?.canonical_place_id &&
-      isEligiblePlaceDayPost(updated)
-    ) {
+    // The new setting decides whether this post's place belongs on the shared
+    // list: it is added now, or what the post had added is taken away. Only a
+    // place the post is listed under opens a public day.
+    const place = await syncPostPlace(sc, postId);
+    if (place.listed && place.placeId) {
       await ensurePlaceDay(
         sc,
-        (updated as any).canonical_place_id,
+        place.placeId,
         new Date((updated as any).created_at ?? nowMs),
       );
     }
@@ -2266,8 +2266,8 @@ router.post("/posts/:postId/publish-now-without-location", async (req, res) => {
       post_status: "published",
       published_at: now,
       location_privacy_mode: "hidden",
-      // Strip public coordinates — this post publishes without location
-      public_lat: null,
+      // Strip public coordinates and the place — this post publishes without location
+      canonical_place_id: null, public_lat: null,
       public_lng: null,
       public_location_label: null,
       venue_name: null,
@@ -2283,15 +2283,15 @@ router.post("/posts/:postId/publish-now-without-location", async (req, res) => {
     await logDelayedEvent(sc, postId, user.id, "publish_without_location", {
       metadata: { published_at: now },
     });
-    if (
-      (updated as any)?.canonical_place_id &&
-      isEligiblePlaceDayPost(updated)
-    ) {
-      await ensurePlaceDay(
-        sc,
-        (updated as any).canonical_place_id,
-        new Date((updated as any).created_at ?? nowMs),
-      );
+    // The place goes with the location: whatever only this post had put on the
+    // shared list, which everybody sees, is taken off it before this says it is
+    // done. If that fails the exact point is still there, so the answer is not a
+    // success. The post is already published without its location by then, and
+    // asking again repeats only what is left to do.
+    if (!(await withdrawPostPlace(sc, postId))) {
+      sendError(res, "degraded_unavailable",
+        "Your post is published without its location, but the place it had added could not be removed yet. Please try again.");
+      return;
     }
   }
 
@@ -2333,7 +2333,7 @@ router.post("/posts/:postId/cancel-delayed-publish", async (req, res) => {
 
   const sc = getServiceClient();
   if (sc) {
-    await logDelayedEvent(sc, postId, user.id, "canceled");
+    await logDelayedEvent(sc, postId, user.id, "canceled"); await syncPostPlace(sc, postId);
     await invalidateCompassCache(sc, user.id, "delayed_post_cancel");
   }
 
@@ -2447,7 +2447,7 @@ router.patch("/posts/:postId", async (req, res) => {
     return;
   }
 
-  // Record edit history when caption/body content changes (non-fatal fire-and-forget)
+  if (parsed.data.visibility !== undefined || parsed.data.status !== undefined) { const placeSc = getServiceClient(); if (placeSc) await syncPostPlace(placeSc, postId); } // who may see the post changed, so its place joins the shared list or leaves it. Next: record edit history when caption/body content changes (non-fatal fire-and-forget)
   if (parsed.data.content !== undefined && (existing as any).content !== parsed.data.content) {
     const sc = getServiceClient();
     if (sc) {
@@ -2544,7 +2544,7 @@ router.delete("/posts/:postId", async (req, res) => {
   }
 
   // Invalidate compass feed cache — await so stale content is never served after 204
-  await invalidateCompassCache(getServiceClient(), user.id, "post_delete");
+  await invalidateCompassCache(getServiceClient(), user.id, "post_delete"); { const placeSc = getServiceClient(); if (placeSc) await syncPostPlace(placeSc, postId); } // the place only this post had added goes with it
 
   res.status(204).send();
 });
@@ -3313,7 +3313,7 @@ router.post("/posts/:postId/archive", async (req, res) => {
     sendError(res, "db_error", error.message);
     return;
   }
-
+  await syncPostPlace(sc, postId); // the place only this post had added goes with it
   res.status(200).json({ ok: true, archived: true });
 });
 
