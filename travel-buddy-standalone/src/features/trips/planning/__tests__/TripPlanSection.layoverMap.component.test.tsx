@@ -84,6 +84,8 @@ const showMap = async (plan: TripPlanItem[]) => {
 };
 const markers = () => screen.queryAllByTestId(/^marker /).map((m) => m.props.testID);
 const camera = () => JSON.parse(screen.getByTestId('camera').props.accessibilityValue.text) as { center: [number, number]; zoom: number };
+/** Every text that speaks of a layover. One is always there: the button that shows only the layovers. */
+const layoverWords = () => screen.queryAllByText(/layover/i).map((t) => [t.props.children].flat().join(''));
 const pick = (chip: string) => act(async () => { fireEvent.press(screen.getAllByText(chip)[0]!); });
 
 beforeEach(() => { comeBack(); mockPush.mockClear(); mockProjection.mockReset().mockResolvedValue(knows()); });
@@ -123,9 +125,11 @@ it('follows the days and kinds the viewer picks, and the map comes back to the t
   await pick('All');
   expect(markers()).toHaveLength(4);
   expect(camera().center[0]).toBeCloseTo(139.735, 3);
+  await pick('Layover');
+  expect(markers()).toEqual([LONDON, 'marker 51.61,25.27']);
   await pick('Dining');
   expect(markers()).toEqual(['marker 139.7,35.66']);
-  expect(screen.queryByText(/layover/i)).toBeNull();
+  expect(layoverWords()).toEqual(['Layover']);
 });
 
 it('through one airport there and back: both markers can be seen, say which one they are and open it', async () => {
@@ -162,7 +166,7 @@ it.each<[string, ProjectionRead]>([
   mockProjection.mockResolvedValue(read);
   await showMap([LAYOVER, SUSHI]);
   expect(markers()).toEqual(['marker 139.7,35.66']);
-  expect(screen.queryByText(/layover/i)).toBeNull();
+  expect(layoverWords()).toEqual(['Layover']);
   await pick('May 10');
   expect(screen.getByText('No items for this day')).toBeTruthy();
 });
@@ -189,7 +193,7 @@ it('one that is over is not missed when a read fails: neither alone in the plan 
   mockProjection.mockResolvedValue(FAILED);
   for (const ended of [{ ...LAYOVER, status: 'done' as const }, { ...LAYOVER, status: 'cancelled' as const }, { ...LAYOVER, ...over }]) {
     await showMap([ended, SUSHI]);
-    expect(screen.queryByText(/layover/i)).toBeNull();
+    expect(layoverWords()).toEqual(['Layover']);
     await screen.unmount();
   }
   mockProjection.mockResolvedValue(knows({ safetyPoints: { status: 'ok', items: [DOHA] } }));
@@ -210,7 +214,7 @@ it('somebody else\'s layover is none of the viewer\'s, also when its row was sha
   for (const theirs of [{ ...LAYOVER, creatorId: 'ben' }, { ...LAYOVER, creatorId: 'ben', title: 'Private plan', sourceType: 'manual' as const, sourceId: null }]) {
     await showMap([theirs, SUSHI]);
     expect(markers()).toEqual(['marker 139.7,35.66']);
-    expect(screen.queryByText(/layover/i)).toBeNull();
+    expect(layoverWords()).toEqual(['Layover']);
     await screen.unmount();
   }
   expect(mockProjection).not.toHaveBeenCalled();

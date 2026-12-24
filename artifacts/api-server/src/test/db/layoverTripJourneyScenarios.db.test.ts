@@ -1781,7 +1781,7 @@ describe("TR425: a layover nested in one part of a trip", { skip: PRESSED_SKIP_R
       assert.deepEqual(await own(), ["Meet Tom at gate A10", "fixed", 4, "private"]);
       const after = await planRow(row.id);
       const changed = Object.keys(row).filter((column) => JSON.stringify(after[column]) !== JSON.stringify(row[column]));
-      assert.deepEqual(changed.filter((column) => !["updated_at", "version", "visibility"].includes(column)).sort(), ["lock_type", "notes", "privacy_scope", "sort_order"], "and nothing else"); // the first three follow by themselves
+      assert.deepEqual(changed.filter((column) => !["updated_at", "version", "visibility"].includes(column)).sort(), ["lock_type", "notes", "privacy_scope", "sort_order"], "and nothing else"); // the three that are left out follow by themselves
       okay(await report(who, trip, inbound, { estimatedArrivalLocal: typed("LHR", -0.5) }));
       assert.deepEqual(await own(), ["Meet Tom at gate A10", "fixed", 4, "private"]);
       await handedOver(who, trip, title, layover);
@@ -1846,16 +1846,16 @@ describe("TR425: a layover nested in one part of a trip", { skip: PRESSED_SKIP_R
       assert.equal(fresh.length, count, `${who.handle}: ${JSON.stringify(fresh.map((n) => [n.title, n.body]))}`);
       return fresh;
     }
-    /** That time on the clocks of the airport, as a text may write it. */
-    const written = (airport: string, at: number): string[] => {
+    /** That time on the clocks of the airport, as a text may write it: 16:05, or 4:05. */
+    const written = (airport: string, at: number): RegExp => {
       const [hour, minute] = wall(CLOCK[airport]!, at).slice(11).split(":") as [string, string];
-      return [`${hour}:${minute}`, `${Number(hour)}:${minute}`, `${(Number(hour) + 11) % 12 + 1}:${minute}`];
+      return new RegExp(`(?<!\\d)(?:0?${Number(hour)}|${(Number(hour) + 11) % 12 + 1}):${minute}(?!\\d)`);
     };
     /** It is about this flight, says these times of Dubai, opens the layover, and names nobody. */
     function about(notice: any, flight: any, layover: string, everybody: PressedUser[], ...times: number[]): void {
       const text = `${notice.title} ${notice.body}`;
       assert.ok(text.includes(flight.designator), text);
-      for (const at of times) assert.ok(written("DXB", at).some((t) => text.includes(t)), `${written("DXB", at)[0]} at Dubai is not in: ${text}`);
+      for (const at of times) assert.match(text, written("DXB", at), `${wall(CLOCK["DXB"]!, at)} at Dubai is not in it`);
       assert.ok(String(notice.actionUrl).includes(layover), `it opens the layover: ${notice.actionUrl}`);
       for (const who of everybody) assert.ok(![who.id, who.handle].some((name) => JSON.stringify({ ...notice, userId: null }).includes(name)), `${who.handle} is named: ${JSON.stringify(notice)}`);
     }

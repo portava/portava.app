@@ -1437,6 +1437,33 @@ describe("a trip and the layovers inside it agree", { skip: PRESSED_SKIP_REASON 
     assert.deepEqual((await said(ana!)).slice(2), [["SQ893 now lands at 11:30", "Your layover still counts with 10:00. Open it to use the new time.", "normal"]]);
   });
 
+  it("T16 a flight that goes after all, or is changed back, is told once more to whoever was told otherwise", async () => {
+    const { who: [host, ana, cy], tripId, f } = await together("host", "ana", "cy");
+    await startLayover(ana!, tripId, f);
+    okay(await report(host!, tripId, f.onward, { status: "cancelled" }));
+    okay(await report(host!, tripId, f.onward, { status: "scheduled" }));
+    const fits = ["SQ638 leaves at 17:20 after all", "Your layover counts with 17:20, so there is nothing to change.", "normal"];
+    assert.deepEqual((await said(ana!)).slice(1), [fits]);
+    for (let i = 0; i < 2; i++) okay(await edit(host!, tripId, f.onward, on(i === 0 ? "17:21" : "17:20")));
+    assert.equal((await said(ana!)).length, 2, "what fits and still fits is no news");
+
+    okay(await edit(host!, tripId, f.onward, on("15:50")));
+    await startLayover(cy!, tripId, f); // with the new time
+    okay(await edit(host!, tripId, f.onward, on("17:22")));
+    assert.deepEqual((await said(ana!)).slice(2), [LEAVES_1550, ["SQ638 leaves at 17:22 after all", fits[1], fits[2]]]);
+    assert.deepEqual(await said(cy!), [["SQ638 now leaves at 17:22", "Your layover still counts with 15:50. Open it to use the new time.", "normal"]], "each by what their own layover counts with");
+  });
+
+  it("T17 a time that its traveller took over is not told again when the flight moves by a minute or two", async () => {
+    const { who: [host, ana], tripId, f } = await together("host", "ana");
+    const sessionId = await startLayover(ana!, tripId, f);
+    okay(await edit(host!, tripId, f.onward, on("15:50")));
+    assert.deepEqual(await said(ana!), [LEAVES_1550]);
+    okay(await app.call("PATCH", `/api/airport/sessions/${sessionId}`, ana!, { departureTime: iso(at((await segment(f.onward)).planned_departure_at)) }));
+    okay(await edit(host!, tripId, f.onward, on("15:52")));
+    assert.deepEqual(await said(ana!), [LEAVES_1550]);
+  });
+
   it("T5 a flight that was taken out of the trip is told, through either door, and stands in the layover's own history", async () => {
     for (const door of ["DELETE", "command"]) {
       const { who: [host, ana], tripId, f } = await together("host", "ana");
@@ -1468,11 +1495,12 @@ describe("a trip and the layovers inside it agree", { skip: PRESSED_SKIP_REASON 
     for (let i = 0; i < 2; i++) okay(await edit(host!, tripId, f.onward, on("15:50"), key));
     okay(await edit(host!, tripId, f.onward, on("15:50")));
     assert.deepEqual(await said(ana!), [LEAVES_1550]);
-    // Back to what the layover has, and away again: what was said last still holds, however long ago it was.
+    // However long ago it was said.
     await db.exec(`UPDATE public.notifications SET created_at = now() - interval '2 days' WHERE user_id = '${ana!.id}'`);
-    okay(await edit(host!, tripId, f.onward, on("17:20")));
-    okay(await edit(host!, tripId, f.onward, on("15:50")));
+    okay(await edit(host!, tripId, f.onward, { ...on("15:50"), arrivalLocal: `${next}T01:25` }));
+    okay(await report(host!, tripId, f.onward, { estimatedDepartureLocal: `${day}T15:50` }));
     assert.deepEqual(await said(ana!), [LEAVES_1550]);
+    okay(await report(host!, tripId, f.onward, { estimatedDepartureLocal: null }));
     // Another time was said in between: without a new word the last one would be wrong.
     for (const hhmm of ["16:10", "15:50"]) okay(await edit(host!, tripId, f.onward, on(hhmm)));
     assert.deepEqual((await said(ana!)).map(([title]) => title), ["SQ638 now leaves at 15:50", "SQ638 now leaves at 16:10", "SQ638 now leaves at 15:50"]);

@@ -13,7 +13,7 @@ import {
 import { mayChangeFlight } from "../domain/trips/policies/tripPolicy.js";
 import { flightSegmentView } from "../server/trips/flightSegmentRoute.js";
 import { flightChanges, eventsForChanges, lifecycleEventFor } from "../services/airport/LayoverFlightStatus.js";
-import { newsFor, wordsFor } from "../services/airport/LayoverFlightNotice.js";
+import { backToFitting, newsFor, wordsFor } from "../services/airport/LayoverFlightNotice.js";
 import { assessMissedConnection } from "../services/airport/LayoverConnectionDetection.js";
 
 const iso = (hhmm: string) => `2030-06-01T${hhmm}:00.000Z`;
@@ -112,6 +112,21 @@ describe("what is said to the others on a changed flight", () => {
     assert.equal(wordsFor({ designator: null }, leaving, earlier, null).title, "Your next flight now leaves at another time");
     const gone = { what: "removed", at: null, important: false } as const;
     assert.deepEqual(wordsFor({ designator: null }, landing, gone, null), { title: "The flight you arrive on was taken out of your trip", body: "Your layover still counts with it. Open it to check your plans." });
+  });
+});
+
+describe("what is said when a flight fits a layover again", () => {
+  const back = (told: string | null, over: Record<string, unknown> = {}) => backToFitting(flight(over), "departure", told)?.what ?? null;
+  it("only to somebody whose last word is no longer true", () => {
+    assert.deepEqual([back(null), back("fits"), back("cancelled"), back(iso("08:30"))], [null, null, "fits", "fits"]);
+    assert.deepEqual(["09:55", "09:56", "10:04", "10:05"].map((t) => back(iso(t))), ["fits", null, null, "fits"], "a word that is off by less than counts still holds");
+    const lands = (told: string) => backToFitting(flight(), "arrival", told)?.what ?? null;
+    assert.deepEqual(["16:50", "16:51", "17:09", "17:10"].map((t) => lands(iso(t))), ["fits", null, null, "fits"]);
+  });
+  it("in words, also where nobody knows the airport's clock", () => {
+    const leaving = { side: "departure", countsWith: iso("10:00") } as const, news = backToFitting(flight(), "departure", "cancelled")!;
+    assert.deepEqual(wordsFor(flight(), leaving, news, "Asia/Singapore"), { title: "SQ638 leaves at 18:00 after all", body: "Your layover counts with 18:00, so there is nothing to change." });
+    assert.deepEqual(wordsFor(flight(), leaving, news, null), { title: "SQ638 leaves as planned after all", body: "Your layover counts with that, so there is nothing to change." });
   });
 });
 

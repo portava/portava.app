@@ -304,6 +304,7 @@ describe('the page cannot be loaded and shows the return time it kept', () => {
     await waitFor(() => screen.getByTestId('layover-cached-deadline-time'));
     expect(words(screen.toJSON()).slice(0, 2)).toEqual([EARLIER, 'The return time below is still from before that.']);
     expect(screen.queryByText('Use the new time')).toBeNull();
+    expect(spoken).toHaveBeenCalledTimes(1); // the same news, only in other words
   });
 
   it('but not for a layover that is gone', async () => {

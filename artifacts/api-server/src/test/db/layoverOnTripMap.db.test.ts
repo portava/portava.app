@@ -24,7 +24,7 @@ import { openPressedLayoverDb, PRESSED_SKIP_REASON, type PressedDb, type Pressed
 
 const H = 3_600_000;
 const iso = (ms: number) => new Date(ms).toISOString();
-const FLAGS_ON = { airport_mode_enabled: true, trip_flight_segments_enabled: true, layover_flight_connections_enabled: true };
+const FLAGS_ON = { airport_mode_enabled: true, trip_flight_segments_enabled: true, layover_flight_connections_enabled: true, trip_operational_projections_enabled: true }; // the last one is on in production, and off in the default base
 
 interface Point { id: string; kind: string; lat: number; lng: number; label: string | null; meta: Record<string, unknown> }
 

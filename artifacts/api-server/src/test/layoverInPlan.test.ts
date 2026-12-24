@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 import { detectTimingConflicts, toPlanItem } from "../compass/CompassAutopilotEngine.js";
 import { resolveLayoverOverlap } from "../domain/trips/commands/layoverOverlap.js";
 import { sendKernelRejection } from "../domain/trips/commands/tripKernel.js";
-import { detectPlanOverlaps, type PlanForOverlap } from "../domain/trips/invariants/TripFreedomEngine.js";
+import { detectPlanOverlaps, type FreedomWindow, type PlanForOverlap, type TemporalConflict } from "../domain/trips/invariants/TripFreedomEngine.js";
 import {
   isLayoverRow, isOwnLayover, isOwnLayoverUnderWay, isSomebodyElsesLayover, layoversAmong, layoverStandsInTheWay, liesInside, overlapCounts, overlaps,
   overlapsToTell, storedSpan, type PlanRowForLayover, type Span,
@@ -210,18 +210,26 @@ describe("the replan of a day", () => {
   const HOUR = 3_600_000;
   const plan = (id: string, from: number, to: number, over: Partial<StatePlan>): StatePlan => ({ id, title: id, status: "confirmed", startsAt: at(from), endsAt: at(to), dayDate: DAY, participantIds: [ANA, BOB], planScope: "all_crew", confirmed: true, ...over });
   /** Where a plan that is in conflict from 9 to 10 is moved to, with somebody else's layover from 6 to 16 told to the reader like any private plan. */
-  const movedTo = (over: Partial<StatePlan>, layoverOver: Partial<StatePlan> = {}) => {
+  const movedTo = (over: Partial<StatePlan>, layoverOver: Partial<StatePlan> = {}, inConflict = "walk") => {
     const plans = [plan("private", 6, 16, { layover: false, takesTimeOf: [ANA], crewVisible: false, ...layoverOver }), plan("walk", 9, 10, over)];
-    const window = { id: "w", beginsAt: at(6), endsAt: at(22), participants: [ANA, BOB], certified: true, reservedMinutes: 0 } as any;
-    const conflict = { reason: "TRIP_TEMPORAL_CONFLICT", kind: "PLAN_OVERLAP", commitmentIds: [], planIds: ["walk"], shortfallMinutes: 1, overridden: false, detail: "" } as const;
+    const window: FreedomWindow = {
+      id: "w", position: "between", beginsAt: at(6), endsAt: at(22), durationMinutes: 960, origin: null, requiredDestination: null, participants: [ANA, BOB],
+      hardConstraints: [], confidence: "HIGH", certified: true, reservedMinutes: 0, afterCommitmentId: null, beforeCommitmentId: null,
+    };
+    const conflict: TemporalConflict = { reason: "TRIP_TEMPORAL_CONFLICT", kind: "PLAN_OVERLAP", commitmentIds: [], planIds: [inConflict], shortfallMinutes: 1, overridden: false, detail: "" };
     const { entries } = replanDay({ now: Date.parse(at(0)), day: DAY, plans, state: { plans, reservations: [], transport: [], commitments: [], safeReturnActiveFor: [], crewIds: [ANA, BOB] }, conflicts: [conflict], signals: [], triggers: [], windows: [window], opportunities: [], actorUserId: BOB });
-    const to = entries.find((e) => e.planId === "walk")!.to?.startsAt;
+    const to = entries.find((e) => e.planId === inConflict)!.to?.startsAt;
     return to ? (Date.parse(to) - Date.parse(at(0))) / HOUR : null;
   };
   it("keeps a layover's hours free of plans that its traveller goes to, and of no others", () => {
     assert.equal(movedTo({ participantIds: [BOB] }), 10, "bob's own walk can be during ana's layover");
     assert.equal(movedTo({}), 16, "a walk of both waits until she is back");
     assert.equal(movedTo({ participantIds: [BOB] }, { layover: undefined, takesTimeOf: undefined }), 16, "a private plan that is no layover counts for the whole crew, as before");
+  });
+  it("leaves the reader's own layover where the flights have it, although it is in conflict", () => {
+    const theirs = { participantIds: [BOB], takesTimeOf: [BOB], startsAt: at(6), endsAt: at(8) };
+    assert.equal(movedTo({}, { ...theirs, layover: true }, "private"), 6);
+    assert.equal(movedTo({}, { ...theirs, layover: undefined }, "private"), 10, "any other plan of theirs is moved out of the way");
   });
 });
 

@@ -6797,7 +6797,7 @@ router.post("/events/:id/add-to-trip", async (req, res) => {
         return;
       }
       if (r.reason === "TRIP_EVENT_LIST_STALE") { sendError(res, "conflict", EVENT_LIST_STALE); return; } req.log.warn({ reason: r.reason, detail: r.detail, tripId, eventId: id }, "ADD_PLAN refused");
-      sendError(res, "db_error", `Could not add this event to the trip (${r.reason})`);
+      if (r.reason === "TRIP_TEMPORAL_CONFLICT") { sendError(res, "conflict", "Something in this trip is already fixed at that time."); return; } sendError(res, "db_error", `Could not add this event to the trip (${r.reason})`); // 2795: a confirmed plan is in the way; whose it is is not said
       return;
     }
     res.setHeader(TRIP_VERSION_RESPONSE_HEADER, String(r.version));

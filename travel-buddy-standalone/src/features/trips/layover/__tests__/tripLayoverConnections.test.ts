@@ -198,7 +198,8 @@ describe('the trip around one layover', () => {
 
 describe('what a layover must not miss about its flights', () => {
   const ZONE = 'Europe/London', NOW = Date.parse('2027-06-02T11:00:00Z'); // 12:00 there
-  const COUNTS = { arrivalTime: '2027-06-02T10:05:00Z', departureTime: '2027-06-02T16:20:00Z' };
+  // A page that could not be loaded knows when the layover ends, and not when it began.
+  const COUNTS: Parameters<typeof flightNews>[1] = { arrivalTime: '2027-06-02T10:05:00Z', departureTime: '2027-06-02T16:20:00Z' };
   const lands = (at: string | null, over: Partial<TripFlight> = {}): TripFlight => ({ ...flight('in', 'BA286'), bestKnownArrival: { at, basis: 'scheduled' }, ...over });
   const leaves = (at: string | null, over: Partial<TripFlight> = {}): TripFlight => ({ ...flight('out', 'BA560'), bestKnownDeparture: { at, basis: 'scheduled' }, ...over });
   const news = (arrival: TripFlight | null, departure: TripFlight | null, zone: string | null = ZONE, counts = COUNTS) => flightNews({ arrival, departure }, counts, zone, NOW);
@@ -231,7 +232,7 @@ describe('what a layover must not miss about its flights', () => {
 
   it('the same news has the same key, however its times are written, and other news another', () => {
     const key = (at: string, counts = COUNTS) => news(ON_TIME, leaves(at), ZONE, counts)?.key;
-    assert.equal(key('2027-06-02T14:50:00Z'), key('2027-06-02T14:50:00.000+00:00', { arrivalTime: null as never, departureTime: '2027-06-02T17:20:00+01:00' }));
+    assert.equal(key('2027-06-02T14:50:00Z'), key('2027-06-02T14:50:00.000+00:00', { arrivalTime: null, departureTime: '2027-06-02T17:20:00+01:00' }));
     assert.notEqual(key('2027-06-02T14:50:00Z'), key('2027-06-02T14:55:00Z'));
   });
 });
