@@ -8,7 +8,7 @@
  *
  * `release` stands in for a decision the owner has not made, and `leasesEnd` and `later`
  * for the time that passes. They are SQL in a disposable database, and nothing in the product does them. */
-import { after, before, describe, it as test } from 'node:test';
+import { after, before, describe, it as test } from 'node:test'; import '../helpers/withoutRulings.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';

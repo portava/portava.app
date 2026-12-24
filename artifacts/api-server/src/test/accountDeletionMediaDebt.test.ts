@@ -1,4 +1,4 @@
-import { PERMANENT_DELETION_TEST_OPTIONS } from './helpers/accountDeletionAuthorizationFixture.js';
+import { PERMANENT_DELETION_TEST_OPTIONS } from './helpers/accountDeletionAuthorizationFixture.js'; import './helpers/withoutRulings.js';
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { executeAccountDeletion } from '../services/accountDeletion/AccountDeletionService.js';

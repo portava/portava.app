@@ -10,7 +10,7 @@
  * Ruling 3 — a completed deletion receipt stops naming a person, and carries the
  *            policy and worker versions plus per-domain counts.
  */
-import { describe, it } from "node:test";
+import { describe, it } from "node:test"; import './helpers/withoutRulings.js';
 import assert from "node:assert/strict";
 import { accountPostFixture, accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { withFolders } from "./helpers/storageFolders.js";
 import {

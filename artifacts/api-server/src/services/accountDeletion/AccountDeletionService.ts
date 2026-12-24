@@ -1,5 +1,5 @@
 import { eraseAccountMediaEvents } from './mediaEvents.js';
-import { eraseAccountComposerUploads } from './composerUploads.js';
+import { eraseAccountComposerUploads } from './composerUploads.js'; import { approvedRulingsReady, carryOutApprovedRulings, rowsIn, rulingStopped } from './approvedRulings.js';
 /**
  * AccountDeletionService
  *
@@ -140,8 +140,8 @@ const REFERENCE_BUCKETS: readonly string[] = [POST_MEDIA_BUCKET, PROFILE_MEDIA_B
  * to, or because the worker of the day had a bug. Bump the worker version when
  * the STEPS change; bump the policy version when the RULES do.
  */
-export const DELETION_POLICY_VERSION = "d6-2026-08-23";
-export const DELETION_WORKER_VERSION = "2026-12-24.1";
+export const DELETION_POLICY_VERSION = "d6-2026-12-24";
+export const DELETION_WORKER_VERSION = "2026-12-24.2";
 
 /** Per-step outcome. Steps are independent so one failure cannot hide another. */
 export interface DeletionStepResult {
@@ -493,7 +493,7 @@ export async function executeAccountDeletion(sc: any, userId: string, opts: Exec
   if (!opts.actorId || !opts.generation || !opts.reason?.trim()) return refused('Explicit admin permanent deletion is required');
   try {
     const readiness = await sc.rpc('account_deletion_terminal_ready', { p_protocol: 4 });
-    const rules = readiness.error || readiness.data !== true ? readiness : await sc.rpc('account_deletion_rules_ready'); if (rules.error || rules.data !== true) return refused(RULES_UNAVAILABLE); const checks = await sc.rpc('account_deletion_checks_ready'); if (checks.error || checks.data !== true) return refused(RULES_UNAVAILABLE);
+    const rules = readiness.error || readiness.data !== true ? readiness : await sc.rpc('account_deletion_rules_ready'); if (rules.error || rules.data !== true) return refused(RULES_UNAVAILABLE); const checks = await sc.rpc('account_deletion_checks_ready'); if (checks.error || checks.data !== true) return refused(RULES_UNAVAILABLE); if (!await approvedRulingsReady(sc)) return refused(RULES_UNAVAILABLE);
   } catch { return refused(RULES_UNAVAILABLE); }
   const hold = await accountErasureHold(sc, userId) ?? await askedJustNow(sc, userId, opts.generation); if (hold) return refused(hold); const token = randomUUID();
   // The readiness and hold reads can take time. Recheck before claiming.
@@ -573,7 +573,7 @@ async function executeAccountDeletionSteps(
     const eventsOk = await step(steps, 'erase_account_media_events', async () => {
       const deleted = await eraseAccountMediaEvents(sc, userId, receipt); deletedCounts.media_events = deleted; return deleted;
     });
-    if (!eventsOk) { warnings.push('Media event erasure unconfirmed — the deletion is unfinished and no content was removed by this attempt'); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
+    if (!eventsOk) { warnings.push('Media event erasure unconfirmed — the deletion is unfinished and no content was removed by this attempt'); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; } if (!await step(steps, "carry_out_first_rulings", async () => rowsIn(await carryOutApprovedRulings(sc, userId, { request: deletionRequestId!, token: executionToken! }, 'first')))) { warnings.push(rulingStopped(steps.at(-1)?.error, 'first')); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
   }
   if (!await step(steps, 'delete_sourceless_moment_contributions', () => deleteSourcelessContributions(sc, userId, !opts.contentOnly))) { warnings.push('Shared moment contributions could not be removed — nothing they point at was erased; retry is safe'); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
   const mediaOk = await step(steps, "erase_canonical_account_media", () =>
@@ -1650,7 +1650,7 @@ async function executeAccountDeletionSteps(
   // record, which goes with the account. That key is checked at commit, after
   // the dispatch, so let go of it first.
   if (!await step(steps, "release_kept_profile_shares", () => releaseKeptProfileShares(sc, userId))) return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
-  if (!await step(steps, "confirm_lasting_removals", () => assertLastingRemovals(steps))) return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
+  if (!await step(steps, "carry_out_approved_rulings", async () => rowsIn(await carryOutApprovedRulings(sc, userId, { request: deletionRequestId!, token: executionToken! }, 'last')))) { warnings.push(rulingStopped(steps.at(-1)?.error, 'last')); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; } if (!await step(steps, "confirm_lasting_removals", () => assertLastingRemovals(steps))) return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
   // Every named step has run by now, whatever a vendor did. Rows with no step of
   // their own go with the sign-in identity, and so do the records that tie a vendor's
   // copy to the person. A refusal stops here; silence keeps a reference without them.
@@ -2008,7 +2008,7 @@ async function reportKeptRestorations(sc: any, steps: DeletionStepResult[], warn
 }
 
 /** The same four holds, refused by the database itself (4402, 4403, 4411), and the one question it may find no answer to. */
-const HELD_IN_DATABASE: Readonly<Record<string, string>> = { buddy_booking_underway: `${ERASURE_HELD}:buddy_booking`, buddy_dispute_open: `${ERASURE_HELD}:open_dispute`, trail_payment_open: `${ERASURE_HELD}:trail_payment`, trail_payment_needs_operator: `${ERASURE_HELD}:trail_payment_operator`, trail_payment_operator_unknown: ERASURE_HOLD_UNREADABLE };
+const HELD_IN_DATABASE: Readonly<Record<string, string>> = { buddy_booking_underway: `${ERASURE_HELD}:buddy_booking`, buddy_dispute_open: `${ERASURE_HELD}:open_dispute`, buddy_payment_open: `${ERASURE_HELD}:buddy_payment`, trail_payment_open: `${ERASURE_HELD}:trail_payment`, trail_payment_needs_operator: `${ERASURE_HELD}:trail_payment_operator`, trail_payment_operator_unknown: ERASURE_HOLD_UNREADABLE };
 const heldInDatabase = (error: any): string | null => error?.code === 'P0001' && Object.hasOwn(HELD_IN_DATABASE, error.message) ? HELD_IN_DATABASE[error.message]! : null;
 function heldOrReply<T extends { error?: any }>(reply: T): T { const held = heldInDatabase(reply?.error); if (held) throw new Error(held); return reply; }
 

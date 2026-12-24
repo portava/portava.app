@@ -83,9 +83,8 @@ export const own: GroupProposals = { group: {
     steps: [],
     holds: 'Pictures and videos somebody asked the app to draw, with their own wording.',
     why: 'The request and the draft are yours alone. They go as soon as the draft and the copy at the outside service are removed.',
-    evidence: 'measured: owner_user_id left, it has no key. Written by media_generation_reserve (src/migrations/4025_higgsfield_generation_jobs.sql:67), changed at src/lib/media/generation/service.ts:110. provider_input holds the wording until the job is finished, and storage_path begins with the number of the person. Drafts end after 7 days (src/lib/media/generation/service.ts:26), but the row stays for good. It is the only link to the private file and to the copy at the outside service, so no step may take it before both are gone. Ruling 1.',
+    evidence: 'measured: owner_user_id left, it has no key. Written by media_generation_reserve (src/migrations/4025_higgsfield_generation_jobs.sql:67), changed at src/lib/media/generation/service.ts:110. provider_input holds the wording until the job is finished, and storage_path begins with the number of the person. Drafts end after 7 days (src/lib/media/generation/service.ts:26), but the row stays for good. It is the only link to the private file and to the copy at the outside service, so nothing may take it before both are gone. The deletion does it: erase_generated_media removes the file, the copy at the outside service and then the row, and stops while one of them is not confirmed (src/services/accountDeletion/generatedMedia.ts). Ruling 1.',
     lawyer: 'Whether the outside picture service has to confirm that its copy of the request and of the result was deleted.',
-    needs: 'A step in the deletion that removes the file, the copy at the outside service and then the row, and stops while one of them is not confirmed. The branch claude/rc-erasure-files-and-writes has built it (erase_generated_media). Once that branch is joined, nothing is missing here.',
   },
   {
     table: 'media_stamp_reactions', fate: 'remove',

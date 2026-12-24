@@ -1,4 +1,4 @@
-import { mediaObjectPurgeFixture, purgePathsFixture } from './helpers/mediaObjectPurgeFixture.js'; import { withFolders } from "./helpers/storageFolders.js";
+import { mediaObjectPurgeFixture, purgePathsFixture } from './helpers/mediaObjectPurgeFixture.js'; import { withFolders } from "./helpers/storageFolders.js"; import './helpers/withoutRulings.js';
 /**
  * Account deletion — the storage collectors must PAGE
  *

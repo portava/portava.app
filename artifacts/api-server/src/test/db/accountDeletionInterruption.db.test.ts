@@ -1,4 +1,4 @@
-import { pr827Root } from './replayHistory.js';
+import { pr827Root } from './replayHistory.js'; import '../helpers/withoutRulings.js';
 /** Account deletion interrupted by real process death, then replayed.
  *
  * Each worker is its own process with its own database sessions. It is killed

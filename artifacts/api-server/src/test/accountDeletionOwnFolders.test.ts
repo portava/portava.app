@@ -2,7 +2,7 @@
  * which folders are read, what stays, and when the deletion has to stop. The folders
  * answer like Storage's own function does, see helpers/storageFolders.ts. Real deletions
  * over PostgreSQL are in db/accountDeletionLeftoverFiles.db.test.ts. */
-import { PERMANENT_DELETION_TEST_OPTIONS } from './helpers/accountDeletionAuthorizationFixture.js';
+import { PERMANENT_DELETION_TEST_OPTIONS } from './helpers/accountDeletionAuthorizationFixture.js'; import './helpers/withoutRulings.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, describe, it } from 'node:test';

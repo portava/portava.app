@@ -1,7 +1,7 @@
 /** The read-only target check names every leftover that makes a database unsafe
  * for the current deletion worker. Each world is built inside one transaction
  * and rolled back, so nothing here survives. */
-import { describe, it } from 'node:test';
+import { describe, it } from 'node:test'; import '../helpers/withoutRulings.js';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs'; import { RECEIPT_CAVEATS } from '../../services/accountDeletion/receiptEvidence.js';

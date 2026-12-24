@@ -5,7 +5,7 @@
  * How the folders answer is Storage's own function, storage.search. The last cases ask it
  * and the stand-in of all these tests the same questions, and run the removal over it.
  * Nothing here reaches a provider. */
-import assert from 'node:assert/strict';
+import assert from 'node:assert/strict'; import '../helpers/withoutRulings.js';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

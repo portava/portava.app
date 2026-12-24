@@ -6,7 +6,7 @@
  * The HTTP handlers are installed here, in every worker, because a handler set
  * in the parent does not exist in a child. They send each call to the database,
  * to the synthetic providers, or nowhere: any other host is refused. */
-import { createClient } from '@supabase/supabase-js';
+import { createClient } from '@supabase/supabase-js'; import './withoutRulings.js';
 import pg from 'pg';
 import { _markPostgrestBackedForTest } from '../../lib/supabase.js';
 import { executeAccountDeletion, reconcileAccountDeletion } from '../../services/accountDeletion/AccountDeletionService.js';

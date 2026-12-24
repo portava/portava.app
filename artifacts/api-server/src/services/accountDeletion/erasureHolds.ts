@@ -26,7 +26,7 @@
  * catalog: foreign keys that refuse, columns set to null under a check, a unique
  * key that treats nulls as equal, and delete triggers that can raise. A new one of
  * those fails the test. A refusal from an update trigger is not covered. */
-import { logger } from '../../lib/logger.js';
+import { logger } from '../../lib/logger.js'; import { heldAfterApproval } from './approvedHolds.js';
 import { MORE_MEDIA_RECORDS, removalAccepts } from './accountMediaDeletion.js'; import { ACCEPTED_STATUSES } from '../../lib/rentBuddyBookingStatus.js';
 import { UNRESOLVED_REPORT_STATUSES } from '../../lib/moderationCounts.js';
 import { goesWithAsset, LASTING_REMOVALS, namesOwnFiles, unwrittenFiles } from './accountFiles.js'; import { otherNamesOf } from '../../lib/media/purgePaths.js'; import { ownFoldersRefusal } from './ownFolders.js';
@@ -53,7 +53,7 @@ import { ACCOUNT_DELETION_SETTING, DELETION_SWITCHED_OFF } from './deletionSwitc
 export const PERMANENT_DELETION_PAUSED = DELETION_SWITCHED_OFF;
 export const RULES_UNAVAILABLE = 'Permanent deletion reconciliation schema is unavailable';
 export type ErasureHold = 'ledger_records' | 'rent_a_buddy_records' | 'report_evidence' | 'moment_recap' | 'trust_restriction'
-  | 'circle_chat' | 'trip_subgroup_plan' | 'moment_contributions' | 'open_dispute' | 'buddy_booking' | 'trail_payment' | 'trail_payment_operator' | MediaHold;
+  | 'circle_chat' | 'trip_subgroup_plan' | 'moment_contributions' | 'open_dispute' | 'buddy_booking' | 'trail_payment' | 'trail_payment_operator' | 'buddy_payment' | MediaHold;
 /** The record names a file that is not known to be theirs. A post names the same file
  * and disagrees about whose it is. Nothing says where a copy of the file is. */
 export type MediaHold = 'foreign_media_file' | 'media_post_conflict' | 'unlocated_media_copy';
@@ -138,8 +138,8 @@ async function isHeld(sc: any, userId: string, { owned, by, references }: typeof
       }
       const [table, column] = reference;
       let query = readReference(sc, reference).in(column, ids);
-      // A booking with oneself goes with the account; only another person's stays.
-      if (owned === 'rent_buddy_profiles' && table === 'rent_buddy_bookings') query = query.neq('traveler_id', userId);
+      // A booking with oneself goes with the account; only another person's stays, also when that person has left. The database does not count a missing traveller as another one.
+      if (owned === 'rent_buddy_profiles' && table === 'rent_buddy_bookings') { if ((await rowsOf(table, readReference(sc, reference).in(column, ids).is('traveler_id', null).limit(1))).length > 0) return true; query = query.neq('traveler_id', userId); }
       // A plan for the whole crew may lose its subgroup; only a subgroup's own cannot.
       if (table === 'trip_plan_items') query = query.eq('plan_scope', 'subgroup');
       if ((await rowsOf(table, query.limit(1))).length > 0) return true;
@@ -249,8 +249,8 @@ export async function readErasureHolds(sc: any, userId: string): Promise<{ holds
   for (const [table, read] of Object.entries(LEDGER_READS)) {
     await check('ledger_records', async () => (await rowsOf(table, read(sc).eq('beneficiary_user_id', userId).limit(1))).length > 0);
   }
-  for (const entry of REFUSING_REFERENCES) await check(entry.hold, () => isHeld(sc, userId, entry));
-  await check('moment_contributions', () => contributionsCollide(sc, userId));
+  const still = await heldAfterApproval(sc, REFUSING_REFERENCES); for (const entry of still.references) await check(entry.hold, () => isHeld(sc, userId, entry));
+  if (still.contributions) await check('moment_contributions', () => contributionsCollide(sc, userId));
   await check('open_dispute', () => disputeOpen(sc, userId)); await check('buddy_booking', async () => await bookingsUnderway(sc, userId) > 0); await check('trail_payment', () => trailPaymentOpen(sc, userId)); await check('trail_payment_operator', () => trailPaymentNeedsOperator(sc, userId));
   await check('foreign_media_file', async () => { await mediaHolds(sc, userId, found => holds.add(found)); return false; });
   if (failures.length > 0) logger.warn({ unread: failures.map(({ table, sqlstate }) => ({ table, sqlstate })) }, 'account deletion holds could not be read');
@@ -299,7 +299,7 @@ export const MEDIA_REFUSALS: ReadonlyArray<readonly [hold: MediaHold, text: stri
   ['media_post_conflict', 'A post names the same file as a media record of theirs, and the two disagree about whose files these are. If the post is somebody else\'s, no correction exists, and the owner has to decide. If it is their own and still up, somebody with database access can correct where it says the copy is.'],
   ['unlocated_media_copy', 'A post that was taken down showed a smaller copy of their file, and where that copy is stored was never recorded. No correction exists, and the owner has to decide.'],
 ];
-export const BOOKING_HOLDS = 'This person has a Buddy booking that is agreed, under way or waiting for confirmation, as the traveller or as the Buddy. It has to be finished or cancelled first.';
+export const BOOKING_HOLDS = 'This person has a Buddy booking that is agreed, under way or waiting for confirmation, as the traveller or as the Buddy. It has to be finished or cancelled first.'; /** Money of a Buddy booking, refused by the database itself (booking_records_without_person). */ export const BUDDY_PAYMENT_HOLDS = 'This person has a Buddy booking whose money is not settled yet: a payment that can still be taken, one that the bank disputes, a refund that is owed or asked for, or cash on which the two people disagree. It has to be settled first.';
 /** Sent to the payment provider and not settled there, or a refund or a dispute that
  * has no result yet. No table of Trail's payments can be read here (4403). */
 export const PAYMENT_HOLDS = 'This person has a Trail payment that is still open: it is waiting to be taken, cancelled or refunded, or it is disputed. It has to be settled with the payment provider first.';
@@ -309,7 +309,7 @@ export const PAYMENT_HOLDS = 'This person has a Trail payment that is still open
 export const OPERATOR_HOLDS = "This person has a Trail payment that was taken and is not settled yet. Usually an operator has to settle it: somebody else's share of the same fare cannot follow, somebody who shares the fare asked to withdraw and that is paused, a newer fare waits until this money went back, the money went back twice, or money that was granted back did not arrive. The operators' list of Trail payments shows which one it is. It ends once an operator closes the case, or nothing is left to settle. While a withdrawal is paused, an operator has to end that share before the case can be closed. For money that did not arrive, closing the case is not enough. That ends once the payment provider reports it as returned, or an operator records that they sent it back by hand. If the payment is not on that list, the carrier credited money that this person has not asked for yet. Closing a case does not help then, and no operator can settle it: only this person can take the credit, as long as the carrier still offers it. It ends once the payment provider reports that money as returned.";
 /** Holds that somebody can end today, with the words for it. Nothing about them waits for
  * the owner, and none of them keeps the database from removing the identity. */
-export const ENDING_HOLDS: Readonly<Partial<Record<ErasureHold, string>>> = { buddy_booking: BOOKING_HOLDS, trail_payment: PAYMENT_HOLDS, trail_payment_operator: OPERATOR_HOLDS };
+export const ENDING_HOLDS: Readonly<Partial<Record<ErasureHold, string>>> = { buddy_booking: BOOKING_HOLDS, buddy_payment: BUDDY_PAYMENT_HOLDS, trail_payment: PAYMENT_HOLDS, trail_payment_operator: OPERATOR_HOLDS };
 const holdsIn = (error: string) => error.slice(ERASURE_HELD.length + 1).split(',') as ErasureHold[];
 const toDecide = (error: string) => holdsIn(error).filter(hold => !(hold in ENDING_HOLDS)).join(', ').replaceAll('_', ' ');
 const heldBy = (error: string) => (error.startsWith(`${ERASURE_HELD}:`)

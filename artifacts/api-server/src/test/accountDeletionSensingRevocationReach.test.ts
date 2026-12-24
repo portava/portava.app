@@ -17,7 +17,7 @@
  * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
  *      node --import tsx/esm --test src/test/accountDeletionSensingRevocationReach.test.ts
  */
-import { describe, it, beforeEach } from "node:test";
+import { describe, it, beforeEach } from "node:test"; import './helpers/withoutRulings.js';
 import assert from "node:assert/strict";
 import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { withFolders } from "./helpers/storageFolders.js";
 import {

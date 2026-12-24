@@ -19,7 +19,7 @@
  * Run: PATH=/usr/lib/postgresql/16/bin:$PATH LOCAL_DB_URL=… PRESSED_SNAPSHOT_ROOT=… \
  *   node --import tsx/esm --test src/test/db/accountDeletionWriteBlock.db.test.ts
  */
-import assert from 'node:assert/strict';
+import assert from 'node:assert/strict'; import '../helpers/withoutRulings.js';
 import { randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { after, before, beforeEach, describe, test } from 'node:test';

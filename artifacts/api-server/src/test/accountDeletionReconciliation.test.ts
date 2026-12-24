@@ -2,7 +2,7 @@
  * vendor journal, the schema holds, the read-only report and its admin route.
  * The same behaviour over real PostgreSQL and killed processes is in
  * db/accountDeletionInterruption.db.test.ts. Nothing here reaches a provider. */
-import { after, before, describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test'; import './helpers/withoutRulings.js';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import express from 'express';

@@ -1,4 +1,4 @@
-import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
+import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import './helpers/withoutRulings.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { eraseAccountMediaEvents } from '../services/accountDeletion/mediaEvents.js';

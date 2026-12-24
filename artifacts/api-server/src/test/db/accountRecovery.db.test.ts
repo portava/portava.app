@@ -1,4 +1,4 @@
-import { installMediaDeliveryFixture } from "../helpers/mediaDeliveryFixture.js";
+import { installMediaDeliveryFixture } from "../helpers/mediaDeliveryFixture.js"; import '../helpers/withoutRulings.js';
 /** Account recovery and permanent deletion contend on one existing receipt. */
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';

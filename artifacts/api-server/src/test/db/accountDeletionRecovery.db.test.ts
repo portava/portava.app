@@ -4,7 +4,7 @@
  * step. Claim contention across independent sessions and the individual SQL
  * owners are covered by accountRecovery.db.test.ts. Results and limits:
  * docs/qualification/claude-account-deletion-recovery-dec18.md. */
-import { after, before, describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test'; import '../helpers/withoutRulings.js';
 import assert from 'node:assert/strict';
 import { executeAccountDeletion, reconcileAccountDeletion, DELETION_WORKER_VERSION } from '../../services/accountDeletion/AccountDeletionService.js';
 import { processDueDeletions } from '../../lib/accountDeletionScheduler.js';
