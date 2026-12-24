@@ -11,10 +11,11 @@
  *
  * The waitlist: told are the people whose entry is active and not over, at most once a day each, and only while the city is
  * open for bookings. `notified_at` is claimed first, so two Buddies who come at the same moment do not tell somebody twice.
- * Never told: the Buddy themself, and anybody across a block (block list unreadable: nobody).
+ * Never told: of a Buddy who cannot be booked yet (payout setup not finished); the Buddy themself, and anybody across a block (block list unreadable: nobody).
  */
 import { NotificationService } from "./NotificationService.js";
 import { NotificationRouter } from "./NotificationRouter.js";
+import { buddyPaymentReadiness } from "../payments/bookingPayments/recipientReadiness.js";
 import { isExcluded, readBlockExclusions } from "../../lib/exclusionSet.js";
 import { escapeLikePattern } from "../../lib/postgrestFilter.js";
 import { logger as rootLogger } from "../../lib/logger.js";
@@ -43,8 +44,13 @@ export async function tellBuddyPerson(sc: any, userId: string, notice: BuddyNoti
   }
 }
 
-/** A Buddy was approved, or is available now. Returns how many people were told. */
-export function notifyWaitlistedTravelers(sc: any, buddy: ComingBuddy, now: number = Date.now()): Promise<number> {
+/**
+ * A Buddy was approved, or is available now. Returns how many people were told.
+ * Only of a Buddy who can be booked: one whose payout setup is not finished would refuse every booking. The people who wait
+ * are told when that Buddy switches "available now" on, which asks for the setup first.
+ */
+export async function notifyWaitlistedTravelers(sc: any, buddy: ComingBuddy, now: number = Date.now()): Promise<number> {
+  if (!sc || (await buddyPaymentReadiness(sc, buddy.user_id)).state !== "ready") return 0;
   const offered = (buddy.categories ?? []).filter((category) => /^[a-z_]+$/.test(category));
   return tellWaiting(sc, buddy.city, now, "waitlist_match", { buddyId: buddy.id }, {
     offered: offered.join(","), buddyUser: buddy.user_id,

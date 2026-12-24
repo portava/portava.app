@@ -33,9 +33,16 @@ const entry = (n: number, over: object = {}) => ({
   id: id(10_000 + n), user_id: id(n), city: "Lisbon", category: null, status: "active", notified_at: null, expires_at: null, created_at: at(-n * HOUR), ...over,
 });
 type Db = ReturnType<typeof makeFakeClient>;
+/** Whose payout setup is finished. */
+const payable = (...users: string[]) => ({
+  payment_parties: users.map((user) => ({ id: `party-${user}`, profile_id: user })),
+  rent_buddy_payment_recipients: users.map((user) => ({
+    party_id: `party-${user}`, provider: "stripe", provider_account_id: "acct", onboarding: "verified", onboarding_status: "verified", charges_enabled: true, payouts_enabled: true,
+  })),
+});
 const db = (waitlist: object[], extra: Record<string, any[]> = {}, errors: object = {}): Db => makeFakeClient({
   rent_buddy_waitlist: waitlist, blocks: [], notifications: [], rent_buddy_city_rollouts: [{ id: "r1", city: "Lisbon", status: "public_mvp" }],
-  profiles: [1, 2, 3, 9].map((n) => ({ id: id(n), handle: `p${n}`, username: `p${n}`, role: "user" })), ...extra,
+  profiles: [1, 2, 3, 9].map((n) => ({ id: id(n), handle: `p${n}`, username: `p${n}`, role: "user" })), ...payable(BUDDY_USER, id(8), ME), ...extra,
 }, { errors } as any);
 const notices = (sc: Db) => sc._store.notifications as Array<Record<string, any>>;
 const told = (sc: Db) => notices(sc).map((n) => n.user_id).sort();
@@ -66,6 +73,16 @@ describe("a Buddy comes to a city where people wait", () => {
       assert.equal(closed._store.rent_buddy_waitlist[0].notified_at, null, "and is still to be told");
     }
     assert.deepEqual(told(sc), []);
+  });
+
+  it("N2a: says nothing of a Buddy who cannot be booked yet, and they are still to be told", async () => {
+    const [ready] = payable(BUDDY_USER).rent_buddy_payment_recipients;
+    for (const rows of [[], [{ ...ready, onboarding: "pending", onboarding_status: "pending" }], [{ ...ready, charges_enabled: false }]]) {
+      const sc = db([entry(1)], { rent_buddy_payment_recipients: rows });
+      assert.equal(await come(sc), 0);
+      assert.equal(sc._store.rent_buddy_waitlist[0].notified_at, null);
+    }
+    assert.equal(await come(db([entry(1)], {}, { rent_buddy_payment_recipients: { message: "down" } })), 0, "not known: nobody is told");
   });
 
   it("N3: tells nobody across a block, and nobody when the blocks cannot be read", async () => {
@@ -156,6 +173,25 @@ describe("the routes", () => {
 
     use(waiting(down("rent_buddy_applications", "update"))); refused(await call("PATCH", path, { status: "rejected" }, ADMIN)); await quiet();
     use(waiting(down("rent_buddy_profiles", "upsert"))); refused(await call("PATCH", path, { status: "approved" }, ADMIN)); await quiet();
+  });
+
+  it("R2a: the Buddy page of a rejected applicant says so, a Buddy stays one, and applying again is under review", async () => {
+    const path = "/rent-a-buddy/admin/applications/app1";
+    const applied = (status: string, errors: object = {}) => db([], {
+      ...open, profiles: admins, rent_buddy_applications: [{ id: "app1", user_id: ME, city: "Lisbon", categories: ["city"], languages: [], status: "under_review" }],
+      rent_buddy_profiles: [{ id: "b1", user_id: ME, city: "Lisbon", status }, { id: "b2", user_id: id(2), city: "Lisbon", status: "pending" }],
+    }, errors);
+    const shown = () => (store._store.rent_buddy_profiles as any[]).slice(0, 2).map((p) => p.status);
+    use(applied("pending")); assert.equal((await call("PATCH", path, { status: "rejected" }, ADMIN)).status, 200);
+    assert.deepEqual(shown(), ["rejected", "pending"]);
+    assert.equal((await call("PATCH", path, { status: "under_review" }, ADMIN)).status, 200);
+    assert.deepEqual(shown(), ["pending", "pending"], "looked at once more");
+    use(applied("active")); assert.equal((await call("PATCH", path, { status: "rejected" }, ADMIN)).status, 200);
+    assert.deepEqual(shown(), ["active", "pending"]);
+    use(applied("pending", down("rent_buddy_profiles", "update"))); refused(await call("PATCH", path, { status: "rejected" }, ADMIN)); await quiet();
+    use(applied("rejected")); const again = await call("POST", "/rent-a-buddy/apply", { city: "Lisbon", categories: ["city"] });
+    assert.equal(again.status, 201, JSON.stringify(again.body));
+    assert.deepEqual(shown(), ["pending", "pending"]);
   });
 
   it("R3: a traveller is told of an offer on the open request", async () => {
