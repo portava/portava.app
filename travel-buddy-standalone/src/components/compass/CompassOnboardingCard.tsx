@@ -44,11 +44,14 @@ const INTERESTS = [
   'wellness', 'photography', 'shopping', 'luxury', 'nature',
 ];
 
-type TravelStyle = 'solo' | 'groups' | 'mixed';
+type TravelStyle = 'solo' | 'group' | 'both';
+/** The words of the preferences page. */
+const STYLES_OF: Record<TravelStyle, string[]> = { solo: ['solo'], group: ['group'], both: ['solo', 'group'] };
+const answerOf = (styles: string[] = []): TravelStyle | null => { const solo = styles.includes('solo'), group = styles.includes('group'); return solo && group ? 'both' : solo ? 'solo' : group ? 'group' : null; };
 const TRAVEL_STYLES: { value: TravelStyle; label: string }[] = [
   { value: 'solo',   label: 'Solo'   },
-  { value: 'groups', label: 'Groups' },
-  { value: 'mixed',  label: 'Both'   },
+  { value: 'group',  label: 'Groups' },
+  { value: 'both',   label: 'Both'   },
 ];
 
 // ── Chip ──────────────────────────────────────────────────────────────────────
@@ -109,7 +112,7 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
       const before = prefs.data ?? {};
       setStored(before);
       setInterests(new Set(before.interests ?? []));
-      setTravelStyle(TRAVEL_STYLES.find((style) => before.travel_styles?.includes(style.value))?.value ?? null);
+      setTravelStyle(answerOf(before.travel_styles));
       setVerifiedOnly(before.verified_users_only === true || before.safety_preference === VERY_SAFE);
       // Show for genuine cold-start: not completed AND (no interests OR no city).
       // An answer that could not be read says nothing about that.
@@ -148,8 +151,8 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
     const before = stored.interests ?? [];
     const add = Array.from(interests).filter((one) => !before.includes(one)), remove = before.filter((one) => !interests.has(one));
     if (interests.size > 0 && add.length + remove.length > 0) lists.interests = { add, remove };
-    if (travelStyle && !stored.travel_styles?.includes(travelStyle)) {
-      lists.travel_styles = { add: [travelStyle], remove: TRAVEL_STYLES.map((style) => style.value).filter((one) => one !== travelStyle) };
+    if (travelStyle && travelStyle !== answerOf(stored.travel_styles)) {
+      lists.travel_styles = { add: STYLES_OF[travelStyle], remove: STYLES_OF.both.filter((one) => !STYLES_OF[travelStyle].includes(one)) };
     }
     if (Object.keys(lists).length > 0) patch.list_changes = lists;
     if (lastAnswered && !verySafe && verifiedOnly !== (stored.verified_users_only === true)) patch.verified_users_only = verifiedOnly;

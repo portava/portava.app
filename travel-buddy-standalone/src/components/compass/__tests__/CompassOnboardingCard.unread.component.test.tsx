@@ -90,7 +90,7 @@ it('O2 CONTROL: a newcomer gets the questions, and the answers are sent', async 
   await answer();
   await finish();
   await waitFor(() => expect(patchCompassSettings).toHaveBeenCalledWith(...DONE()));
-  expect(save).toHaveBeenCalledWith({ list_changes: { interests: { add: ['food'], remove: [] }, travel_styles: { add: ['solo'], remove: ['groups', 'mixed'] } } }, me);
+  expect(save).toHaveBeenCalledWith({ list_changes: { interests: { add: ['food'], remove: [] }, travel_styles: { add: ['solo'], remove: ['group'] } } }, me);
   expect(alert).not.toHaveBeenCalled();
 });
 
@@ -105,9 +105,27 @@ it('O3 answers that were not saved are told, and can be sent again', async () =>
   expect(save).toHaveBeenCalledTimes(2);
 });
 
-const STORED = { user_id: 'me', interests: ['beach', 'culture', 'art'], travel_styles: ['family', 'groups'], safety_preference: 'very_safe' };
+const STORED = { user_id: 'me', interests: ['beach', 'culture', 'art'], travel_styles: ['family', 'group'], safety_preference: 'very_safe' };
 const chosen = (name: string) => screen.getByRole('button', { name }).props.accessibilityState.selected;
 const next = () => fireEvent.press(screen.getByText('Next'));
+
+it('O2 "Both" is saved as the two chips of the preferences page, and shown again as "Both"', async () => {
+  prefs.mockResolvedValue({ ok: true, data: { user_id: 'me', travel_styles: ['solo'] } });
+  const view = await render(<CompassOnboardingCard />);
+  await screen.findByText(FIRST);
+  await fireEvent.press(screen.getByText('food'));
+  await next();
+  await fireEvent.press(screen.getByText('Both'));
+  await next();
+  await finish();
+  await waitFor(() => expect(save).toHaveBeenCalledWith({ list_changes: { interests: { add: ['food'], remove: [] }, travel_styles: { add: ['solo', 'group'], remove: [] } } }, me));
+  await view.unmount();
+  prefs.mockResolvedValue({ ok: true, data: { user_id: 'me', travel_styles: ['solo', 'group'] } });
+  await render(<CompassOnboardingCard />);
+  await screen.findByText(FIRST);
+  await fireEvent.press(screen.getAllByText('Skip')[0]!);
+  expect(screen.getByRole('button', { name: 'Both' }).props.accessibilityState.selected).toBe(true);
+});
 
 it('O4 keeps the stored answers of somebody whose city is not known', async () => {
   prefs.mockResolvedValue({ ok: true, data: STORED });
@@ -123,7 +141,7 @@ it('O4 keeps the stored answers of somebody whose city is not known', async () =
   await waitFor(() => expect(patchCompassSettings).toHaveBeenCalledWith(...DONE()));
   // "art" and "family" cannot be shown here, and stay. The safety setting was not touched, so it is not sent.
   expect(save).toHaveBeenCalledTimes(1);
-  expect(save).toHaveBeenCalledWith({ list_changes: { interests: { add: ['food'], remove: [] }, travel_styles: { add: ['solo'], remove: ['groups', 'mixed'] } } }, me);
+  expect(save).toHaveBeenCalledWith({ list_changes: { interests: { add: ['food'], remove: [] }, travel_styles: { add: ['solo'], remove: ['group'] } } }, me);
 });
 
 it('O4 sends nothing when nothing was changed, and takes a stored answer back only when it was', async () => {
@@ -163,7 +181,7 @@ it('O6 skipping the last question keeps the answers given before, and not the on
   await fireEvent(screen.getByRole('switch', { name: 'Verified users only' }), 'valueChange', true);
   await fireEvent.press(screen.getByText('Skip'));
   await waitFor(() => expect(patchCompassSettings).toHaveBeenCalledWith(...DONE()));
-  expect(save).toHaveBeenCalledWith({ list_changes: { interests: { add: ['food'], remove: [] }, travel_styles: { add: ['solo'], remove: ['groups', 'mixed'] } } }, me);
+  expect(save).toHaveBeenCalledWith({ list_changes: { interests: { add: ['food'], remove: [] }, travel_styles: { add: ['solo'], remove: ['group'] } } }, me);
   expect(screen.queryByText('Safety preference')).toBeNull();
   // The answers before it were kept, so the questions were answered and not skipped.
   expect(counted()).toEqual([['compass_onboarding_completed', me]]);
@@ -193,11 +211,11 @@ async function answerWithStored() {
 it('O7 what was chosen on the preferences page while the card was open stays', async () => {
   await answerWithStored();
   // "nature" and "couple" were added there, "art" was taken away, and only verified people were asked for.
-  prefs.mockResolvedValue({ ok: true, data: { user_id: 'me', interests: ['beach', 'culture', 'nature'], travel_styles: ['family', 'couple', 'groups'], safety_preference: 'strict' } });
+  prefs.mockResolvedValue({ ok: true, data: { user_id: 'me', interests: ['beach', 'culture', 'nature'], travel_styles: ['family', 'couple', 'group'], safety_preference: 'strict' } });
   await finish();
   await waitFor(() => expect(patchCompassSettings).toHaveBeenCalledWith(...DONE()));
   // Only what was tapped here is sent, so nothing of it is overwritten.
-  expect(save.mock.calls).toEqual([[{ list_changes: { interests: { add: ['food'], remove: ['beach'] }, travel_styles: { add: ['solo'], remove: ['groups', 'mixed'] } } }, me]]);
+  expect(save.mock.calls).toEqual([[{ list_changes: { interests: { add: ['food'], remove: ['beach'] }, travel_styles: { add: ['solo'], remove: ['group'] } } }, me]]);
 });
 
 it('O7 "Verified users only" is its own choice, and shows as chosen when the card comes again', async () => {
@@ -261,7 +279,7 @@ it('O8 the same person may have signed in again meanwhile', async () => {
   me = signIn('me');
   await finish();
   await waitFor(() => expect(patchCompassSettings).toHaveBeenCalledWith(...DONE()));
-  expect(save).toHaveBeenCalledWith({ list_changes: { interests: { add: ['food'], remove: ['beach'] }, travel_styles: { add: ['solo'], remove: ['groups', 'mixed'] } } }, me);
+  expect(save).toHaveBeenCalledWith({ list_changes: { interests: { add: ['food'], remove: ['beach'] }, travel_styles: { add: ['solo'], remove: ['group'] } } }, me);
   await waitFor(() => expect(router.push).toHaveBeenCalledWith('/compass-preferences'));
 });
 

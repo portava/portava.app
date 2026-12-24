@@ -190,6 +190,27 @@ it('a change made in the location settings is there when the page comes back', a
   await waitFor(() => expect(isPicked('Private')).toBe(true));
 });
 
+it('coming back while a change is still being saved does not bring the old value back', async () => {
+  await open();
+  const answer = global.fetch as jest.Mock, serve = answer.getMockImplementation()!;
+  let saved!: () => void;
+  // The save waits; a read that started meanwhile answers last, with what was stored when it started.
+  answer.mockImplementation(async (url: string, init: { method?: string }) => {
+    if (!new URL(url).pathname.endsWith('/me/preferences')) return serve(url, init);
+    if (init.method === 'PATCH') { await new Promise<void>((resolve) => { saved = resolve; }); return serve(url, init); }
+    const old = await serve(url, init), body = await old.json();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    return { ...old, json: async () => body };
+  });
+  const tapped = tap('Private'); // ends only with the save
+  while (!saved) await new Promise((resolve) => setTimeout(resolve, 5));
+  await act(async () => { mockFocus.at(-1)!(); });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); saved(); await new Promise((resolve) => setTimeout(resolve, 250)); });
+  await tapped;
+  expect(stored.location_privacy_mode).toBe('private');
+  expect(isPicked('Private')).toBe(true);
+});
+
 it('what a card hid is listed here, and taking it off shows such cards again', async () => {
   let hidden!: ReturnType<typeof useHiddenChoices>;
   const Probe = () => { hidden = useHiddenChoices(); return null; };

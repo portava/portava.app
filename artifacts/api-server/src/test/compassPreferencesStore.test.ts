@@ -136,6 +136,27 @@ describe("one truth", () => {
   });
 });
 
+describe("the words of the old welcome card", () => {
+  const shown = async (db: any) => ((await describePreferences(db, ME, stored(db))) as any).travel_styles;
+
+  it("are shown as the chips of the page, and can be taken off there", async () => {
+    const db = world({ travel_styles: ["groups", "family"] });
+    assert.deepEqual(await shown(db), ["group", "family"]);
+    await save(db, { list_changes: { travel_styles: { remove: ["group"] } } });
+    assert.deepEqual(await shown(db), ["family"]);
+    const both = world({ travel_styles: ["mixed"] });
+    assert.deepEqual(await shown(both), ["solo", "group"]);
+    await save(both, { list_changes: { travel_styles: { remove: ["solo"] } } });
+    assert.deepEqual(await shown(both), ["group"]);
+  });
+
+  it("are stored as the page's words when an older app sends them", async () => {
+    const db = world();
+    await save(db, { travel_styles: ["mixed", "slow"] });
+    assert.deepEqual(stored(db).travel_styles, ["solo", "group", "slow"]);
+  });
+});
+
 describe("what is accepted and how it is read", () => {
   it("only known values", () => {
     for (const body of [
