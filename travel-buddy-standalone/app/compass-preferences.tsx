@@ -210,14 +210,11 @@ function SenseSection() {
     return () => { mounted = false; };
   }, [reloadKey]);
 
-  // Shown at once and saved one after the other: a second quick tap was lost before.
-  const save = useCallback((patch: { presenceLevel?: CompassSensePresence; categories?: Record<string, boolean> }) => {
-    const mine = ++newest.current;
-    setSense((prev) => prev && { ...prev, ...patch, categories: { ...prev.categories, ...patch.categories } });
+  const save = useCallback((patch: { presenceLevel?: CompassSensePresence; categories?: Record<string, boolean> }) => { // Shown at once and saved one after the other: a second quick tap was lost before.
+    const mine = ++newest.current; setSense((prev) => prev && { ...prev, ...patch, categories: { ...prev.categories, ...patch.categories } });
     queue.current = queue.current.then(async () => {
       const r = await putCompassSenseSettings(patch);
-      if (r.ok && r.data) stored.current = r.data; else sayNotConfirmed();
-      if (mine === newest.current) setSense(stored.current);
+      if (r.ok && r.data) stored.current = r.data; else sayNotConfirmed(); if (mine === newest.current) setSense(stored.current);
     });
   }, []);
 

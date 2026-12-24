@@ -78,10 +78,7 @@ const s = StyleSheet.create({
     overflow: 'hidden',
     ...shadow.float,
   },
-  mediaWrap: { width: '100%' },
-  below: { flexDirection: 'row', alignItems: 'flex-start' },
-  chips: { flex: 1 },
-  menu: { marginTop: space.xs }, // level with the chips
+  mediaWrap: { width: '100%' }, below: { flexDirection: 'row', alignItems: 'flex-start' }, chips: { flex: 1 }, menu: { marginTop: space.xs }, // the menu level with the chips
   dateStamp: {
     position: 'absolute',
     top: space.sm,
