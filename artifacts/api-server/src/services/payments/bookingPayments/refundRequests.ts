@@ -23,9 +23,11 @@ import { logger } from "../../../lib/logger.js";
 import { CANCELLABLE_STATUSES } from "../../../lib/rentBuddyBookingStatus.js";
 import { readPaymentOutcome, type BookingPaymentOutcome } from "./cancelledBookingPayment.js";
 import { asksAgain, cancelledInTime, isByTheRules, isCancelled, LOOKED_AT_FOR_MS, nothingIsTaken, refundByTheRules, refundRule, whyNotByItself, type ForSupport } from "./cancelledBookingStop.js";
+import { readRefunds } from "./confirmedTransfers.js";
 import { outcome, refusal, stampAfter, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
 import type { BookingForPayment, BookingPaymentRecord, Read, Write } from "./model.js";
 import { CHECKOUT_LEASE_MS, endOpenAttempts, mayStillBeTaken } from "./openAttempts.js";
+import { hadTwiceMinor } from "./refundAttempts.js";
 
 export const REFUND_REASONS = {
   cancelled: "The booking was cancelled",
@@ -137,21 +139,25 @@ const decision = (why: string) => `${why[0]!.toUpperCase()}${why.slice(1)}`;
  *   "unanswered"  another refund, one that support made, was never answered by the provider. Nothing else is refunded
  *                 before Finance has settled it, because it may have gone out.
  *   STILL_HELD    the refund process did what it does, and nothing is on its way for this money
+ *   "returned"    nothing is missing: the traveller has the rest by a bank transfer beside a refund that was made after all
  */
-async function notComing(deps: PaymentSliceDeps, asked: readonly BookingPaymentRecord[], b: BookingForPayment, done: boolean): Promise<"unanswered" | typeof STILL_HELD | null> {
+async function notComing(deps: PaymentSliceDeps, asked: readonly BookingPaymentRecord[], b: BookingForPayment, done: boolean): Promise<"unanswered" | typeof STILL_HELD | "returned" | null> {
   const payments = await deps.store.listPaymentsForBooking(b.bookingId);
   if (!payments.ok) return null;
-  let held = false;
-  for (const p of payments.value.filter((x) => x.amountCapturedMinor > x.amountRefundedMinor && x.state !== "reversed" && asked.some((a) => a.id === x.id && a.amountCapturedMinor > 0))) {
-    const rows = await deps.store.listRefundsForPayment(p.id);
+  const kept = payments.value.filter((x) => x.amountCapturedMinor > x.amountRefundedMinor);
+  let held = false, returned = 0;
+  for (const p of kept.filter((x) => x.state !== "reversed" && asked.some((a) => a.id === x.id && a.amountCapturedMinor > 0))) {
+    const rows = await readRefunds(deps, p);
     if (!rows.ok) return null;
     const under = rows.value.filter((x) => x.state === "requested" || x.state === "pending");
     if (under.some((x) => x.refundRef === null && !isByTheRules(x))) return "unanswered";
     // One that the provider has finished is booked by its own report, which can be late.
     const sent = rows.value.reduce((sum, x) => sum + (x.state === "succeeded" ? x.amountMinor ?? p.amountCapturedMinor : 0), 0);
-    if (!under.length && sent <= p.amountRefundedMinor) held = true;
+    if (under.length || sent > p.amountRefundedMinor) continue;
+    if (p.amountCapturedMinor > p.amountRefundedMinor + hadTwiceMinor(rows.value)) held = true;
+    else returned++;
   }
-  return held && done ? STILL_HELD : null;
+  return held && done ? STILL_HELD : returned > 0 && returned === kept.length ? "returned" : null;
 }
 
 const LOOK = {
@@ -190,7 +196,7 @@ async function work(deps: PaymentSliceDeps, requests: RefundRequestStore, b: Boo
   const payments = await deps.store.listPaymentsForBooking(b.bookingId);
   if (!payments.ok) return;
   const left = await endOpenAttempts(deps, payments.value.filter(mine), "requested_by_payer");
-  let decide: string | null = null, missing: "unanswered" | typeof STILL_HELD | null = null;
+  let decide: string | null = null, missing: Awaited<ReturnType<typeof notComing>> = null;
   const between = await read();
   if (between === "captured" || between === "captured_and_pending") {
     const asked = isCancelled(b) ? await refundByTheRules(deps, b, "traveller") : null;
@@ -201,9 +207,9 @@ async function work(deps: PaymentSliceDeps, requests: RefundRequestStore, b: Boo
     }
   }
   const after = await read(), now = await deps.store.listPaymentsForBooking(b.bookingId), all = now.ok ? now.value : payments.value;
-  if (SETTLED.includes(after)) {
+  if (SETTLED.includes(after) || (missing === "returned" && after === "captured")) {
     if (after === "ended" && now.ok) await nothingIsTaken(deps, b.bookingId, all);
-    await note(settledNote(after), "resolved");
+    await note(settledNote(after === "captured" ? "returned" : after), "resolved");
     return;
   }
   if (decide) {
@@ -212,7 +218,7 @@ async function work(deps: PaymentSliceDeps, requests: RefundRequestStore, b: Boo
     await note(goesOn ? automatic(`, and ${decide} ${goesOn}`) : decision(decide));
     return;
   }
-  if (missing) { await look(LOOK.unanswered); return; }
+  if (missing === "unanswered") { await look(LOOK.unanswered); return; }
   // A checkout that is still creating its attempt records the reference within this time.
   if (all.some((p) => mine(p) && mayStillBeTaken(p) && !p.intentRef && deps.now().getTime() - Date.parse(p.createdAt) >= CHECKOUT_LEASE_MS)) { await look(LOOK.noReference); return; }
   if (!waitsLong) { await note(WAITING); return; }

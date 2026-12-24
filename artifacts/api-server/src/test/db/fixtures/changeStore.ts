@@ -35,9 +35,10 @@ const answerOf = (v: unknown): Record<string, unknown> => (typeof v === "object"
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the service-role client, untyped as in supabaseStore.ts
 export const supabaseTransferFinance = (sc: any): TransferFinance => ({
   isOperator: (userId) => isFinanceOperator(sc, userId),
-  confirm: (d) => financeRead(sc.rpc("rab_confirm_transfer", { p_operator: d.operatorUserId, p_refund: d.refundId, p_amount: d.amountMinor, p_currency: d.currency, p_reference: d.reference, p_paid_on: d.paidOn, p_reason: d.reason }), answerOf),
+  confirm: (d) => financeRead(sc.rpc("rab_confirm_transfer", { p_operator: d.operatorUserId, p_refund: d.refundId, p_amount: d.amountMinor, p_currency: d.currency, p_reference: d.reference, p_paid_on: d.paidOn, p_reason: d.reason, p_after: d.afterDecisionId }), answerOf),
   takeBack: (d) => financeRead(sc.rpc("rab_take_back_transfer", { p_operator: d.operatorUserId, p_confirmation: d.confirmationId, p_reason: d.reason }), answerOf),
   reopen: (d) => financeRead(sc.rpc("rab_reopen_refund", { p_operator: d.operatorUserId, p_refund: d.refundId, p_closed_by: d.closedBy, p_reason: d.reason }), answerOf),
+  settleMade: (d) => financeRead(sc.rpc("rab_settle_made_refund", { p_operator: d.operatorUserId, p_refund: d.refundId, p_closed_by: d.closedBy, p_twice: d.twiceMinor, p_reason: d.reason, p_reference: d.reference }), answerOf),
 });
 
 type Row = Readonly<Record<string, unknown>>;
@@ -116,7 +117,7 @@ export function supabaseDuplicateDecisions(sc: any): DuplicateDecisions {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- as above
 export function supabaseConfirmedTransfers(sc: any): ConfirmedTransfers {
   return {
-    forBooking: (bookingId) => list(sc.rpc("rab_booking_transfers", { p_booking: bookingId }), (r) => ({ paymentId: text(r["payment_id"]), refundId: text(r["refund_id"]), amountMinor: minor(r["amount_minor"]) })),
+    forBooking: (bookingId) => list(sc.rpc("rab_booking_transfers", { p_booking: bookingId }), (r) => ({ paymentId: text(r["payment_id"]), refundId: text(r["refund_id"]), amountMinor: minor(r["amount_minor"]), ...(r["twice"] === true && { twice: true }), ...(r["short"] === true && { short: true }) })),
     async keptMinor(paymentId) {
       try {
         const { data, error } = (await sc.rpc("rab_kept_for_transfers", { p_payment: paymentId })) as Answer;

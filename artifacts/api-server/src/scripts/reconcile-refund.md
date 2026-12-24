@@ -79,7 +79,7 @@ src/scripts/give-up-refund <refund-uuid> --owed 1100 --paid-outside 1100 --reaso
 ```
 
 - `--owed` is the amount from the report. It is 0 when the report shows `refund_failed_still_counted`.
-- `--paid-outside` is how much of that the traveller was paid outside Stripe, for example by bank transfer or in cash. You have to state it every time. Write 0 when nothing was: a new refund through this platform took its place, or the traveller is owed nothing.
+- `--paid-outside` is how much of that the traveller was paid outside Stripe, for example by bank transfer or in cash. You have to state it every time. Write 0 when nothing was: a new refund through this platform took its place, or the traveller is owed nothing. The one exception is a refund that the report lists as `failed_refund_had_twice`: see [The traveller has it twice](#the-traveller-has-it-twice).
 
 Pay the traveller first, and then give the refund up with the amount you paid. No refund of this charge sends that amount again: not a cancellation, not a worker, not support. Wait while another refund of the same charge is still on its way. Stripe may count it already, so the figures are final only when it has ended, and what you pay outside Stripe would reach the traveller besides.
 
@@ -93,6 +93,23 @@ A wrong figure is put right with a new refund, and not here:
 - Too much was stated as paid outside. Support decides a new refund for what the traveller should still get. It answers `amount_exceeds_refundable` when the wrong figure takes up what is left on the charge. Then refund that amount by hand at Stripe.
 
 `settlement_open` means this refund carries out a reviewed settlement that is not finished. It cannot be given up, because only money that goes back on the charge settles the review. Send it again, or refund the same amount by hand at Stripe and settle the review again. When the review still waits after that, the report shows `refund_fee_not_returned` for the charge: return that much of Portava's fee at Stripe too, and settle once more. Then this refund can be given up with 0. A refund of everything that support asked for on an older server is treated the same while the booking's review is open, because its record does not say whether it belongs to the review. A refund that can never reach the traveller through Stripe has no end here: it stays listed, the Buddy's charge stays out of payouts, and the owner decides who bears it.
+
+### The traveller has it twice
+
+A refund can fail, be paid by bank transfer, and then go through at Stripe after all. Finance then records how much of it the traveller has twice. That much counts as given back already: a later refund sends only what is missing beside it. Three things can follow:
+
+- **`failed_refund_had_twice`**: the refund failed again after that. The traveller has the money once now, by the transfer. `repeat-refund` and support's own request for it answer `refund_had_twice`, and nothing is sent. Give the refund up, with the listed amount as `--paid-outside`. With less it is refused as `had_twice`, and `hadMinor` names that amount: without it nothing would say any more that the traveller has the money, and a later refund would send it again. If the money came back since, give the refund up with that amount all the same, and then open it again. If the transfer turns out to belong to another refund, confirm it there first. This refund can be given up with 0 after that.
+- **`already_has_money`**: support asked for another amount on the same payment while such a refund waits. Nothing was recorded or sent. `refundIds` names the refunds, `hadMinor` is what the traveller already has, and `leftMinor` is what can still be refunded. If the traveller should get the new amount as well, send the request again with `alreadyHasMinor` set to the figure of `hadMinor`. Otherwise give the refund up as above.
+- **`full_refund_incomplete`**: a refund of everything was sent smaller, because the traveller had a part twice, and that part is gone since. The traveller returned it, or the transfer counts for another refund. The charge is kept out of payouts until support makes a new refund for the listed amount, under a new request.
+
+When a confirmed transfer is taken back, the answer has a list `countsFor`. It names each earlier refund for which that transfer counts again, `amountMinor` as its part of what the traveller has twice there, `settledBy`, the decision on record, and `failed`, whether that refund has failed again since. Find out why the transfer was taken back:
+
+- It had only been confirmed for the wrong refund, and belongs to the one in the list. Nothing is left to do.
+- The bank sent the money back, or it belongs to neither. Then the traveller does not have it. Settle each refund in the list again, with what the traveller still has twice without this transfer, 0 when that is nothing. Otherwise a later refund sends that much too little. Do not subtract `amountMinor` to get that figure: it can be too high when the traveller had returned money before, and a later refund would then send too much.
+
+A refund in the list with `failed: true` cannot be settled again: that answers `refund_not_made`. The report lists it as `failed_refund_had_twice`. Give it up with the listed amount as `--paid-outside`. When the traveller has nothing of that amount left, open it again after that. When another transfer still stands for a part, confirm that one again, pay the rest by a new transfer, and confirm the new one.
+
+When another transfer turns out to have arrived, settle the refund again with all that the traveller has twice now, and name the reference of that transfer. Without the reference, the amount counts for the transfers that are on record already, and the new one could be used for another refund as well. Do the same when a transfer on record turns out to have brought more than was entered. When the traveller had not returned the money after all, settle the refund again without a reference. Put one thing right at a time: first such a return, counting each transfer only with its amount on record, and then each transfer, with its own reference. The whole difference is recorded for the transfer you name.
 
 ### Given up, and listed again
 

@@ -55,6 +55,12 @@ const ENV = { STRIPE_SECRET_KEY: "sk_test_local_only", STRIPE_WEBHOOK_SECRET: "w
 const file = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 const ROLLBACK = readFileSync(file("../../../../../db/rollback/2026-12-18-4394-rab-single-payout-path-rollback.sql"), "utf8");
 const MIGRATION = readFileSync(file("../../migrations/4394_rab_single_payout_path.sql"), "utf8");
+/**
+ * Finance's proposal, where it is installed (rabFinanceRollbackProposals.db.test.ts proves its rollback). It changes 4394's guard:
+ * it comes off before 4394 and goes on after it.
+ */
+const PROPOSAL = readFileSync(file("./fixtures/rabDuplicateDecisionsProposal.sql"), "utf8");
+const PROPOSAL_ROLLBACK = readFileSync(file("./fixtures/rabDuplicateDecisionsRollbackProposal.sql"), "utf8");
 /** PR 827's file, unchanged. It is in no migration directory of this tree. */
 const PR_827 = readFileSync(file("../fixtures/pr827-4082-payout-dispatch.sql"), "utf8");
 const SCRIPT = file("../../scripts/reconcile-payout");
@@ -1845,10 +1851,14 @@ describe("PR 827's payout path is shut, whichever of the two is applied first", 
       END IF;
     END $fixture$;`);
   }
+  const hasProposal = (w: World) => w.one<boolean>("SELECT to_regprocedure('public.rab_payout_guard_extended()') IS NOT NULL");
   /** One database with the release schema as it was before 4394, and what may have been on it. */
   async function older({ replay4082 = false } = {}) {
-    const w = await world();
+    const w = await world(), proposal = await hasProposal(w);
+    if (proposal) await w.db.query(PROPOSAL_ROLLBACK);
     await w.db.query(ROLLBACK);
+    /** 4394, and on it what was there before. */
+    const migrate = async () => { await w.db.query(MIGRATION); if (proposal) await w.db.query(PROPOSAL); };
     if (replay4082) await prepare4082Replay(w);
     const party = async (name: string) => {
       const id = randomUUID();
@@ -1878,7 +1888,7 @@ describe("PR 827's payout path is shut, whichever of the two is applied first", 
       } catch (e) { return `${(e as Json)["code"]} ${(e as Json)["message"]}`; } finally { await c.query("ROLLBACK"); await c.end(); }
     };
     const claim = async (id: string) => asApi("SELECT public.claim_rent_buddy_payout_dispatch($1,$2)", [id, (await at(id))["updated_at"]]);
-    return { w, party, buddy, debtor, planned, held, owing, insert, at, asApi, claim };
+    return { w, migrate, party, buddy, debtor, planned, held, owing, insert, at, asApi, claim };
   }
   type Older = Awaited<ReturnType<typeof older>>;
   const FENCE = "23514 payout dispatch belongs to the release worker", CLOSED = "23514 this payout may have been sent: only the answer to it can be recorded";
@@ -1951,14 +1961,14 @@ describe("PR 827's payout path is shut, whichever of the two is applied first", 
     const sent = await o.insert({ recipient_party_id: o.buddy, period: "2026-06" });
     await o.w.db.query("SELECT public.claim_rent_buddy_payout_dispatch($1,$2)", [sent, (await o.at(sent))["updated_at"]]);
     assert.deepEqual([(await o.at(sent))["clock"] !== null, (await o.at(sent))["failure_code"]], [true, null], "premise: release cannot see that PR 827 sent it");
-    await o.w.db.query(MIGRATION);
+    await o.migrate();
     assert.match(String(await o.claim(sent)), /^42501 permission denied for function/, "the API may not call the claim");
     await shut(o, sent);
   });
 
   it("4082 last: it still applies, its own backfill is marked, and its claim is refused although it grants it", async () => {
     const o = await older({ replay4082: true });
-    await o.w.db.query(MIGRATION);
+    await o.migrate();
     for (const id of [o.planned, o.held, o.owing]) assert.deepEqual([(await o.at(id))["failure_code"], (await o.at(id))["clock"], recent(await o.at(id))], ["no_answer_recorded", null, true]);
     // Planned after 4394 for a Buddy who owes, and not sent: 4082 takes it for sent, and it waits for Finance.
     const later = await o.insert({ recipient_party_id: o.debtor, period: "2026-05", created_at: new Date(Date.now() - 3_600_000).toISOString() });
@@ -1971,7 +1981,7 @@ describe("PR 827's payout path is shut, whichever of the two is applied first", 
 
   it("without 4082: the same marks, and no clock anywhere", async () => {
     const o = await older();
-    await o.w.db.query(MIGRATION);
+    await o.migrate();
     for (const id of [o.planned, o.held, o.owing]) assert.deepEqual([(await o.at(id))["failure_code"], (await o.at(id))["clock"], recent(await o.at(id))], ["no_answer_recorded", null, true]);
     const fresh = await o.insert({ recipient_party_id: o.buddy, period: "2026-08" });
     assert.equal(await o.asApi("UPDATE public.rent_buddy_monthly_payouts SET amount_minor=450 WHERE id=$1 RETURNING amount_minor::int", [fresh]), 450);
@@ -1996,7 +2006,7 @@ describe("PR 827's payout path is shut, whichever of the two is applied first", 
     ];
     const made: Array<[string, string | null]> = [];
     for (const [i, [needs, over]] of rows.entries()) made.push([await o.insert({ recipient_party_id: o.buddy, period: `2025-0${i + 1}`, ...over }), needs]);
-    await o.w.db.query(MIGRATION);
+    await o.migrate();
     assert.deepEqual(await Promise.all(made.map(([id]) => o.w.one("SELECT proof_needed FROM public.rent_buddy_monthly_payouts WHERE id=$1", [id]))), made.map(([, needs]) => needs));
     assert.deepEqual(await o.w.all("SELECT record, finding FROM public.rab_payout_findings() WHERE finding<>'payout_outcome_unknown' ORDER BY record"),
       made.filter(([, needs]) => needs).map(([record, finding]) => ({ record, finding })).sort((a, b) => (a.record < b.record ? -1 : 1)));
@@ -2008,7 +2018,7 @@ describe("PR 827's payout path is shut, whichever of the two is applied first", 
   it("the owner can leave a payout unsettled by name: the other Buddies are paid, and that one stays blocked", async () => {
     const o = await older(), third = await o.party("third"), other = await o.party("other");
     const closed = await o.insert({ recipient_party_id: third, state: "failed" });
-    await o.w.db.query(MIGRATION);
+    await o.migrate();
     const open = [o.planned, o.held, o.owing, closed];
     const on = (names: unknown, by = "database owner", why = "Nobody can prove these") => refusedWith(o.w.db.query("SELECT public.rab_enable_payouts($1,$2,$3::uuid[])", [by, why, names]));
     assert.match(await on(open.slice(1)), /^RB409 Payouts stay off: nobody has settled 1 of the records/);
@@ -2034,7 +2044,7 @@ describe("PR 827's payout path is shut, whichever of the two is applied first", 
 
   it("what an API server may write to a payout, whatever its version: a plan, and the provider's answer", async () => {
     const o = await older();
-    await o.w.db.query(MIGRATION);
+    await o.migrate();
     const set = (change: string, id: string) => o.asApi(`UPDATE public.rent_buddy_monthly_payouts SET ${change} WHERE id=$1 RETURNING state`, [id]);
     const PROVEN = "23514 a payout is paid only on the provider's own report of it";
     const paid = (ref: string) => `state='paid', failure_code=NULL, payout_ref='${ref}', last_snapshot=jsonb_build_object('payoutRef','po_1','state','paid')`;
@@ -2100,7 +2110,7 @@ describe("PR 827's payout path is shut, whichever of the two is applied first", 
     const o = await older({ replay4082: true }), owner = await o.w.session(), on = await o.w.session();
     try {
       await o.w.db.query("DELETE FROM public.rent_buddy_monthly_payouts WHERE state IN ('planned','held')");
-      await o.w.db.query(MIGRATION);
+      await o.migrate();
       await o.insert({ recipient_party_id: o.buddy });
       await owner.query(PR_827.replace(/COMMIT;\s*$/, ""));
       let done = false;
@@ -2161,6 +2171,14 @@ describe("PR 827's payout path is shut, whichever of the two is applied first", 
       assert.deepEqual(await shape(), before);
     };
     await refuseEarlier("4394");
+    // Finance's proposal changes 4394's guard. Where it is installed, 4394 cannot be taken off under it, and the attempt
+    // changes nothing. The proposal goes first, and the rest is the same with it and without it.
+    if (await hasProposal(w)) {
+      const with_ = await shape();
+      assert.match(await back(), /cannot drop function (public\.)?rab_payout_api_guard\(\) because other objects depend on it|cannot drop desired object\(s\) because other objects depend on them/);
+      assert.deepEqual(await shape(), with_);
+      await w.db.query(PROPOSAL_ROLLBACK);
+    }
     const used = await shape(), posts = await journal();
     assert.deepEqual([posts.split(again).length, posts.split(once).length], [2, 1]);
     assert.equal(await back(), "allowed");
@@ -2190,6 +2208,7 @@ describe("PR 827's payout path is shut, whichever of the two is applied first", 
     await prepare4082Replay(w);
     await w.db.query(PR_827);
     assert.equal(await may(), true, "premise");
+    if (await hasProposal(w)) await w.db.query(PROPOSAL_ROLLBACK);
     await w.db.query(ROLLBACK);
     assert.equal(await may(), false);
   });

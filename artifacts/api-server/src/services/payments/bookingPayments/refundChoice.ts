@@ -8,9 +8,10 @@
  * provider each time and are not stored: the kind and, for a card, its brand. Card digits are not passed on (OD-PAY-8).
  */
 import { intentHandle, type PaymentIntentSnapshot } from "../PaymentProvider.js";
+import { readRefunds } from "./confirmedTransfers.js";
 import { outcome, refusal, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
 import type { BookingPaymentRecord, RefundRecord } from "./model.js";
-import { overFrom, paidOutsideMinor, undecidedFailures } from "./refundAttempts.js";
+import { heldForOutsideMinor, overFrom, undecidedFailures } from "./refundAttempts.js";
 import { leftToRefund, REFUNDABLE_STATES } from "./refunds.js";
 
 const UNREAD = refusal(503, "degraded_unavailable", "The payments of this booking could not be read. Please try again.");
@@ -31,7 +32,8 @@ export async function listRefundChoices(deps: PaymentSliceDeps, bookingId: strin
   if (!all.ok) return UNREAD;
   const taken: { readonly p: BookingPaymentRecord; readonly refunds: readonly RefundRecord[] }[] = [];
   for (const p of all.value.filter((x) => x.amountCapturedMinor > 0).sort((a, b) => a.attemptNo - b.attemptNo)) {
-    const rows = await deps.store.listRefundsForPayment(p.id);
+    // Read as the refund itself reads them: what is shown as left is what the refund compares with.
+    const rows = await readRefunds(deps, p);
     if (!rows.ok) return UNREAD;
     taken.push({ p, refunds: rows.value });
   }
@@ -57,8 +59,8 @@ export async function listRefundChoices(deps: PaymentSliceDeps, bookingId: strin
       refundNotReportedMinor: refunded - p.amountRefundedMinor,
       refundUnderWay: underWay,
       underWayMinor: Math.max(0, p.amountCapturedMinor - remaining - refunded),
-      /** Entered by Finance as repaid outside the provider. Nothing here says that it arrived. */
-      paidOutsideMinor: paidOutsideMinor(refunds),
+      /** Repaid outside the provider: what was entered for a refund that failed, or what the traveller has twice. Nothing here says that it arrived. */
+      paidOutsideMinor: heldForOutsideMinor(refunds),
       /** Failed, and nobody has decided about it: the traveller may still be owed it. */
       failedRefunds: undecidedFailures(p, refunds).map((r) => ({ refundId: r.id, amountMinor: r.amountMinor ?? p.amountCapturedMinor, failedAt: new Date(overFrom(r)).toISOString(), refundedElsewhereSinceMinor: since(p, r) })),
       remainingMinor: refundable ? Math.max(0, left) : 0,

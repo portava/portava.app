@@ -23,6 +23,7 @@ import { guardPaymentProvider, type WebhookDelivery } from "../services/payments
 import { enforcePaymentPolicy } from "../services/payments/providerRegistry.js";
 import { createFakeTaxProvider } from "../services/payments/TaxProvider.js";
 import type { PaymentSliceDeps } from "../services/payments/bookingPayments/deps.js";
+import type { RefundRecord } from "../services/payments/bookingPayments/model.js";
 import { repeatFailedRefund } from "../services/payments/bookingPayments/failedRefunds.js";
 import { requestBookingRefund } from "../services/payments/bookingPayments/refunds.js";
 import type { PayoutFinance } from "../services/payments/bookingPayments/payoutReconciliation.js";
@@ -375,6 +376,49 @@ describe("money routes require an Idempotency-Key bound to the caller's payment 
     const c = await call("POST", "/api/rent-a-buddy/bookings/5b0f3c1a-0000-4000-8000-000000000001/payment/refund", "t-admin", { trigger: "support_decision", amountMinor: 500, paymentId, seenRemainingMinor: 3900 }, "support-click-2");
     assert.equal(c.status, 202, JSON.stringify(c.body));
     assert.equal(store.refunds.size, 2);
+  });
+
+  /** Support asks for 5.00 of the only payment, as its list shows the payment at that moment. */
+  async function asking() {
+    let n = 0;
+    deps = { ...deps, newId: () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}` };
+    await paid();
+    const shown = async () => (await call("GET", "/api/admin/rent-a-buddy/bookings/5b0f3c1a-0000-4000-8000-000000000001/payments", "t-admin")).body.payments[0];
+    const ask = async (key: string, more: Record<string, unknown> = {}) => {
+      const p = await shown();
+      return call("POST", "/api/rent-a-buddy/bookings/5b0f3c1a-0000-4000-8000-000000000001/payment/refund", "t-admin", { trigger: "support_decision", amountMinor: 500, paymentId: p.paymentId, seenRemainingMinor: p.remainingMinor, seenFailedRefundIds: p.failedRefunds.map((f: any) => f.refundId), ...more }, key);
+    };
+    assert.equal((await ask("support-click-1")).status, 202);
+    /** From now on Finance's records say that the traveller has this much of the first refund by a bank transfer as well. */
+    const hasTwice = (r: RefundRecord, amountMinor: number) => { deps = { ...deps, transfers: { forBooking: async () => ({ ok: true, value: [{ paymentId: r.bookingPaymentId, refundId: r.id, amountMinor, twice: true }] }), keptMinor: async () => ({ ok: true, value: 0 }) } }; };
+    return { shown, ask, hasTwice, first: [...store.refunds.values()][0]! };
+  }
+
+  it("the traveller already has 5.00 of a refund that failed: support reads how much, and its refund goes out once the request repeats that figure", async () => {
+    const { shown, ask, hasTwice, first } = await asking();
+    store.refunds.set(first.id, { ...first, state: "failed" });
+    hasTwice(first, 500);
+    const p = await shown();
+    assert.deepEqual([p.remainingMinor, p.paidOutsideMinor, p.failedRefunds.length], [3900, 500, 1], JSON.stringify(p));
+    const no = await ask("support-click-2");
+    assert.deepEqual([no.status, no.body.error, no.body.refundIds, no.body.hadMinor, no.body.leftMinor, store.refunds.size], [409, "already_has_money", [first.id], 500, 3900, 1], JSON.stringify(no.body));
+    for (const alreadyHasMinor of [-500, 5.5, "much"]) { const r = await ask("support-click-2", { alreadyHasMinor }); assert.deepEqual([r.status, store.refunds.size], [400, 1], JSON.stringify(r.body)); }
+    const yes = await ask("support-click-2", { alreadyHasMinor: 500 });
+    assert.deepEqual([yes.status, store.refunds.size], [202, 2], JSON.stringify(yes.body));
+  });
+
+  it("a refund that was closed as paid outside was made after all, and Finance found 3.00 of it twice: the list shows as left what the refund compares with", async () => {
+    const { shown, ask, hasTwice, first } = await asking();
+    await deliverAllOverHttp();
+    store.refunds.set(first.id, { ...store.refunds.get(first.id)!, notRepeatedBy: "00000000-0000-4000-8000-0000000000bb", givenUpMinor: 500, paidOutsideMinor: 500, givenUpByHandMinor: 0 });
+    // Until Finance has looked, the whole entry is held back.
+    const before = await shown();
+    assert.deepEqual([before.refundedMinor, before.paidOutsideMinor, before.remainingMinor], [500, 500, 3400], JSON.stringify(before));
+    hasTwice(first, 300);
+    const after = await shown();
+    assert.deepEqual([after.refundedMinor, after.paidOutsideMinor, after.remainingMinor], [500, 300, 3600], JSON.stringify(after));
+    const r = await ask("support-click-2", { amountMinor: 3600 });
+    assert.deepEqual([r.status, store.refunds.size], [202, 2], JSON.stringify(r.body));
   });
 
   it("PAY-P5 O5: the Buddy's refund retried with the SAME key after the provider settled it is that refund (200), not 'No payment was taken'", async () => {

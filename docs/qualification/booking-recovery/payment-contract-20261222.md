@@ -3,8 +3,9 @@
 2026-12-22. Draft 34, replaces Drafts 1 to 33. (Draft 4 reported payments to the booking side; that is gone.) For Chat 01 (authorization and capture), Chat 02 (Finance) and Chat 05 (bookings).
 Nothing here is numbered, installed, registered or reachable from a route. Trail migration 4395 is not touched by it.
 
-Versions that belong together, as named in review: Chat 01 `2fc4e0de4`, Finance `7ffbcfd6f`, Chat 05 `a59ca8d9e`. The joint tests
-are `261acb455`, and `acdead983` with two more. For confirmed bank transfers, not reviewed yet: Finance `1b2896674`, joint tests `3013ded87`. The six drafts go in together or not at all, and hosted CI has not run with them.
+Versions that belong together: Finance `cd8deb422`, Chat 01 `1d427ff67` with the later changes to its draft, its rollback and the joint
+tests, and Chat 05 `a59ca8d9e`. The release branch has all of them since 2026-12-24, fitted to its own code for choosing a payment (see "On
+the release branch"). The six drafts go in together or not at all.
 
 ## The owner's decisions of 2026-12-22, after those versions
 
@@ -40,11 +41,11 @@ What they settle of the open points (question numbers from Finance's contract):
 | S116, a second payment of another amount | Open as to whether it may take the first one's place. That it can be refunded is not in question |
 
 Who does what: the first two are Finance's rules, and the third is `claude/rc-booking-refund-choice`. Both sides use one rule for money that went
-back outside the provider: `rab_confirmed_outside(payment)`, agreed with Finance. It is asked each time and its answer is not stored. The
+back outside the provider: `rab_all_outside(payment)`, Finance's own. It is what confirmed transfers brought, and what the traveller has twice because the refund was made after all. It is asked each time and its answer is not stored. The
 installation of this part refuses to go in without that function. Nobody may call it directly, not even the server, so every function of this
 part that leads to it and that the server may call runs with the rights of its owner. `rab_counted_payment` did not in the accepted version: the
-server was refused there for a booking with a replaced payment. Finance has not committed its version yet, so this one has run with the test
-stand-in only.
+server was refused there for a booking with a replaced payment. The joint tests run this with Finance's own functions, and the suite of this
+part with the test stand-in.
 
 An amount that was entered as paid outside before this, without a confirmation, is not turned into a confirmed one. It counts for nothing here until
 Finance confirms it. A replacement that relied on such an amount does not hold then, and its payment stays out of payouts. The accepted draft counted
@@ -232,7 +233,7 @@ it does, it stops with 503 at that payment and plans nobody after it. The same r
 
 `rab_record_replacement(payment)` records Finance's decision when both payments match (booking, amount, currency, recipient,
 purpose), the replacement is whole, and all of the replaced payment went back by the provider's own total. A refund made by hand at
-the provider counts, unless a refund recorded here did not succeed and is not closed: the total could still include that one. When Finance closes a failed refund (`rab_close_failed_refund`, 4393), what was only entered as paid outside the provider does not count, and neither does what it gave up. A transfer counts once Finance has confirmed it with its reference (`rab_confirmed_outside`; owner, 2026-12-22). The class stays `duplicate`. A first payment that the payer got back through a dispute at their bank counts as returned as well, once Finance's decision names
+the provider counts, unless a refund recorded here did not succeed and is not closed: the total could still include that one. When Finance closes a failed refund (`rab_close_failed_refund`, 4393), what was only entered as paid outside the provider does not count, and neither does what it gave up. A transfer counts once Finance has confirmed it with its reference (owner, 2026-12-22), and so does what the traveller has twice, by the refund and by the transfer (owner, 2026-12-23). Both are in `rab_all_outside`. The class stays `duplicate`. A first payment that the payer got back through a dispute at their bank counts as returned as well, once Finance's decision names
 it (owner, 2026-12-22). The dispute has to be recorded as lost, with no other report open or contradicting it, and what was lost
 together with any refunds has to be at least the whole payment. Lost for a part only is not enough.
 
@@ -336,4 +337,31 @@ that a numbered migration needs (deletion coverage, hashes, drain).
 
 ## Combined rehearsal
 
-The joint suite loads the Finance proposals in a disposable database. The isolated capture suite uses its stand-in. The test adapter remains in `src/test/db/fixtures/supplementStore.ts`. The combined proposal preserves the coordinated booking price check and verifies that each clearance was saved. Replacing a previously paid out capture requires the Finance debt and dispute protections. Hosted verification and independent review remain outstanding.
+The joint suite loads the Finance proposals in a disposable database. The isolated capture suite uses its stand-in. The test adapters remain in `src/test/db/fixtures/supplementStore.ts` and `src/test/db/fixtures/changeStore.ts`. The combined proposal preserves the coordinated booking price check and verifies that each clearance was saved. Replacing a previously paid out capture requires the Finance debt and dispute protections.
+
+## On the release branch
+
+Since 2026-12-24 the release branch has Finance's rules for confirmed transfers and for money that the traveller has twice, this part in its
+latest form, and the joint tests with all of them.
+
+The running server reads no transfers yet, because it is not given the adapter that would (`transfers` in `deps.ts`). Until the drafts are
+installed it therefore never answers `already_has_money`. One rule applies at once: a refund that Finance closed and that the provider
+reports as made after all counts like any other that was made.
+
+Support's list of a booking's payments and the refund itself read the refunds the same way, confirmed transfers and Finance's decisions
+included (`readRefunds`). So what is shown as left is what the refund compares with, also when a part of the money arrived twice.
+
+Run on a disposable local PostgreSQL 17 with the whole migration chain of the release and all drafts: `bookingPaymentDraftsTogether` 41,
+`bookingFullReturn` 72, `bookingSupplementaryCapture` 51, `rabChangeFinance` 65, `rabDuplicateDecisions` 362 and
+`rabFinanceRollbackProposals` 10, all passed.
+
+To settle before the drafts are installed anywhere:
+
+- The app's refund screen shows the refusal `already_has_money` but cannot repeat the figure that the server asks for (`alreadyHasMinor`).
+  It has to, or support cannot refund such a payment from the app.
+- Four release suites (`rabSinglePayoutPath`, `rabCancelledBookingStop`, `rabRefundReconciliation`, `rabLossShare`) write a second payment or
+  another price straight into the table, or take Finance's first draft off alone. With all six drafts installed that is refused. Their set-up
+  changes in the commit that gives the drafts their numbers.
+- An older server knows no transfers. When it plans a payment with money that the traveller has twice together with other bookings of the
+  Buddy, the database refuses the whole payout, so the other bookings wait as well until the older server is gone.
+- While a payment that counts again has a refund on its way, a further charge for the booking is refused for that time.

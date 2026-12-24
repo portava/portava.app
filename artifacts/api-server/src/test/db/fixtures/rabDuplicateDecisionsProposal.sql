@@ -16,6 +16,10 @@
 --   * Nobody decides about a booking of their own.
 --   * A lost dispute that is won after all gives the Buddy nothing by itself once the other payment has been paid out.
 --   * Both payments, their class and every earlier decision stay as they are.
+--
+-- Order: deploy the servers that know of confirmed transfers (deps.transfers) first and then run this file, or keep payouts off in
+-- between. A server without them plans a payment whose transfer is not confirmed again and again, together with the Buddy's other
+-- bookings. The database refuses that payout each time, so nothing is paid wrongly, but the other bookings are not paid either.
 BEGIN;
 SET LOCAL lock_timeout='5s';
 
@@ -34,8 +38,8 @@ ALTER TABLE public.rab_finance_decisions
  DROP CONSTRAINT rab_finance_decisions_kind_check,
  DROP CONSTRAINT rfd_subject,
  DROP CONSTRAINT rfd_refund,
- ADD CONSTRAINT rfd_refund CHECK((kind IN ('refund_not_repeated','transfer_confirmed','transfer_taken_back','refund_open_again'))=(refund_id IS NOT NULL)),
- ADD CONSTRAINT rab_finance_decisions_kind_check CHECK(kind IN ('dispute_settled','debt_written_off','write_off_taken_back','fare_loss_written_off','refund_not_repeated','duplicate_returned','duplicate_replacement','transfer_confirmed','transfer_taken_back','refund_open_again')),
+ ADD CONSTRAINT rfd_refund CHECK((kind IN ('refund_not_repeated','transfer_confirmed','transfer_taken_back','refund_open_again','refund_made_after_all'))=(refund_id IS NOT NULL)),
+ ADD CONSTRAINT rab_finance_decisions_kind_check CHECK(kind IN ('dispute_settled','debt_written_off','write_off_taken_back','fare_loss_written_off','refund_not_repeated','duplicate_returned','duplicate_replacement','transfer_confirmed','transfer_taken_back','refund_open_again','refund_made_after_all')),
  ADD CONSTRAINT rfd_subject CHECK(CASE kind
   WHEN 'refund_not_repeated' THEN payment_id IS NOT NULL AND dispute_ref IS NULL AND party_id IS NULL AND fare_key IS NULL AND amount_minor=0
   WHEN 'dispute_settled' THEN payment_id IS NOT NULL AND dispute_ref IS NOT NULL AND party_id IS NULL AND fare_key IS NULL AND amount_minor>=0
@@ -46,13 +50,14 @@ ALTER TABLE public.rab_finance_decisions
    AND coalesce(evidence->>'amountMinor' ~ '^[1-9][0-9]{0,14}$' AND length(evidence->>'reference')>=4 AND evidence ? 'paidOn',false)
   WHEN 'transfer_taken_back' THEN payment_id IS NOT NULL AND dispute_ref IS NULL AND party_id IS NULL AND fare_key IS NULL AND amount_minor=0 AND coalesce(evidence->>'confirmation'<>'',false)
   WHEN 'refund_open_again' THEN payment_id IS NOT NULL AND dispute_ref IS NULL AND party_id IS NULL AND fare_key IS NULL AND amount_minor=0 AND coalesce(evidence->>'closedBy'<>'',false)
+  WHEN 'refund_made_after_all' THEN payment_id IS NOT NULL AND dispute_ref IS NULL AND party_id IS NULL AND fare_key IS NULL AND amount_minor=0 AND coalesce(evidence->>'closedBy'<>'' AND evidence->>'twiceMinor' ~ '^(0|[1-9][0-9]{0,14})$',false)
   ELSE payment_id IS NOT NULL AND dispute_ref IS NULL AND party_id IS NULL AND fare_key IS NULL AND amount_minor=0 AND coalesce(jsonb_typeof(evidence->'lost')='array',false) END),
  ADD CONSTRAINT rfd_replaces CHECK((kind='duplicate_replacement')=(replaces_id IS NOT NULL) AND (replaces_id IS NULL OR replaces_id<>payment_id));
 CREATE INDEX rfd_duplicate ON public.rab_finance_decisions(payment_id) WHERE kind IN ('duplicate_returned','duplicate_replacement');
 CREATE INDEX rfd_replaced ON public.rab_finance_decisions(replaces_id) WHERE replaces_id IS NOT NULL;
 CREATE INDEX rfd_transfer ON public.rab_finance_decisions(payment_id) WHERE kind IN ('transfer_confirmed','transfer_taken_back');
 CREATE UNIQUE INDEX rfd_transfer_back_once ON public.rab_finance_decisions((evidence->>'confirmation')) WHERE kind='transfer_taken_back';
-CREATE UNIQUE INDEX rfd_open_again_once ON public.rab_finance_decisions((evidence->>'closedBy')) WHERE kind='refund_open_again';
+CREATE UNIQUE INDEX rfd_open_again_once ON public.rab_finance_decisions((evidence->>'closedBy')) WHERE kind IN ('refund_open_again','refund_made_after_all');
 COMMENT ON COLUMN public.rab_finance_decisions.replaces_id IS
  'For duplicate_replacement: the payment of the same booking whose place payment_id takes. All of its money had gone back.';
 
@@ -61,12 +66,93 @@ COMMENT ON COLUMN public.rab_finance_decisions.replaces_id IS
 -- somebody entered it. It counts as a refund once Finance has confirmed the transfer, with the bank's reference and its day.
 -- Until then it counts for nothing in this file, and no refund sends it again either (4393). Each confirmation is a decision of
 -- its own. So is taking one back, because the transfer came back or was entered wrongly: what relied on it ends with it.
--- Should the provider report after all that the refund itself went through, that refund counts and the transfer does not.
+-- Should the provider report after all that the refund itself went through, that refund counts and the transfer does not. The
+-- report says so until Finance has looked at it (rab_settle_made_refund). A confirmation belongs to the entry it was made for: it
+-- is over once Finance opened the refund again or settled it so, and that transfer can then be confirmed for another refund.
 CREATE FUNCTION public.rab_transfers(p_payment uuid) RETURNS TABLE(id uuid,refund_id uuid,amount_minor bigint,reference text,paid_on text,refund_failed boolean,stands boolean)
 LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
  SELECT d.id,d.refund_id,(d.evidence->>'amountMinor')::bigint,d.evidence->>'reference',d.evidence->>'paidOn',r.state IN ('failed','canceled'),
    r.state IN ('failed','canceled') AND r.not_repeated_by IS NOT NULL AND NOT EXISTS(SELECT FROM public.rab_finance_decisions t WHERE t.kind='transfer_taken_back' AND t.evidence->>'confirmation'=d.id::text)
   FROM public.rab_finance_decisions d JOIN public.rent_buddy_payment_refunds r ON r.id=d.refund_id WHERE d.payment_id=p_payment AND d.kind='transfer_confirmed'
+   AND NOT EXISTS(SELECT FROM public.rab_finance_decisions e WHERE e.refund_id=d.refund_id AND e.kind IN ('refund_open_again','refund_made_after_all') AND (e.recorded_at,e.id)>(d.recorded_at,d.id))
+$$;
+-- The decision that ended this confirmation, or null while it is on record as one: it was taken back, or its entry is over.
+CREATE FUNCTION public.rab_transfer_ended(d public.rab_finance_decisions) RETURNS uuid
+LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
+ SELECT e.id FROM public.rab_finance_decisions e WHERE e.kind='transfer_taken_back' AND e.evidence->>'confirmation'=d.id::text
+  OR e.kind IN ('refund_open_again','refund_made_after_all') AND e.refund_id=d.refund_id AND (e.recorded_at,e.id)>(d.recorded_at,d.id) ORDER BY e.recorded_at DESC,e.id DESC LIMIT 1
+$$;
+-- The decision that ended the last closing of this refund, or null: nobody closed it, or it was never opened again. Whoever
+-- closes it once more names that decision, so that a command which is only repeated does not undo it.
+CREATE FUNCTION public.rab_refund_opened_by(p_refund uuid) RETURNS uuid
+LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
+ SELECT e.id FROM public.rab_finance_decisions e WHERE e.refund_id=p_refund AND e.kind IN ('refund_open_again','refund_made_after_all') ORDER BY e.recorded_at DESC,e.id DESC LIMIT 1
+$$;
+-- Whose transfer is it? Each refund that counts this reference now: by a confirmation that is on record, or because the refund was
+-- made after all and its settlement names the transfer. The later refund has it (`at`).
+CREATE FUNCTION public.rab_transfer_claims(p_reference text) RETURNS TABLE(refund_id uuid,minor bigint,at timestamptz)
+LANGUAGE sql STABLE SET search_path=pg_catalog,public SET jit=off AS $$
+ WITH named AS (SELECT d.*,CASE WHEN d.kind='transfer_confirmed' THEN d.evidence->>'amountMinor' ELSE d.evidence->'transfers'->>p_reference END::bigint AS minor FROM public.rab_finance_decisions d
+   WHERE d.kind='transfer_confirmed' AND d.evidence->>'reference'=p_reference OR d.kind='refund_made_after_all' AND d.evidence->'transfers' ? p_reference)
+ SELECT n.refund_id,max(n.minor),coalesce((SELECT max(c.recorded_at) FROM named c WHERE c.refund_id=n.refund_id AND c.kind='transfer_confirmed'),(SELECT min(c.recorded_at) FROM named c WHERE c.refund_id=n.refund_id)) FROM named n
+  WHERE CASE n.kind WHEN 'transfer_confirmed' THEN NOT EXISTS(SELECT FROM public.rab_finance_decisions e WHERE e.kind='transfer_taken_back' AND e.evidence->>'confirmation'=n.id::text OR e.kind IN ('refund_open_again','refund_made_after_all') AND e.refund_id=n.refund_id AND (e.recorded_at,e.id)>(n.recorded_at,n.id))
+   ELSE NOT EXISTS(SELECT FROM public.rab_finance_decisions e WHERE e.kind IN ('refund_not_repeated','refund_open_again','refund_made_after_all') AND e.refund_id=n.refund_id AND (e.recorded_at,e.id)>(n.recorded_at,n.id)) END
+  GROUP BY 1
+$$;
+-- The bookings whose travellers had this transfer twice, at some time: what they have changes when it counts for another refund.
+CREATE FUNCTION public.rab_transfer_bookings(p_reference text) RETURNS SETOF uuid
+LANGUAGE sql STABLE SET search_path=pg_catalog,public SET jit=off AS $$
+ SELECT DISTINCT q.booking_id FROM public.rab_finance_decisions d JOIN public.rent_buddy_booking_payments q ON q.id=d.payment_id WHERE d.kind='refund_made_after_all' AND d.evidence->'transfers' ? p_reference
+$$;
+-- How much of these transfers of a refund, by their references, counts for another refund since. When it went on from there to a
+-- third one, what was returned in between is not back here: the largest of them says how much left this refund.
+CREATE FUNCTION public.rab_transfers_moved(p_refund uuid,p_transfers jsonb) RETURNS bigint
+LANGUAGE sql STABLE SET search_path=pg_catalog,public SET jit=off AS $$
+ SELECT coalesce(sum(least(t.minor::bigint,o.minor)),0)::bigint FROM jsonb_each_text(p_transfers) t(reference,minor)
+  CROSS JOIN LATERAL (SELECT c.minor FROM public.rab_transfer_claims(t.reference) c WHERE c.refund_id<>p_refund AND c.at>(SELECT m.at FROM public.rab_transfer_claims(t.reference) m WHERE m.refund_id=p_refund) ORDER BY c.minor DESC LIMIT 1) o
+$$;
+-- The provider had made a refund after all, and Finance found that the traveller has that money by bank transfer as well
+-- (`twiceMinor`). It counts as given back already: a later refund sends only what is missing then (owner, 2026-12-23: "Only the
+-- missing $22.00"). It is not the Buddy's: what comes off their earnings follows the refunds, and Portava bears this. When the
+-- traveller returns it, Finance settles the refund once more with what they still have (rab_settle_made_refund).
+-- `failed`: the refund failed again after that. So the traveller has it by that transfer now, and nobody sends that refund once
+-- more. It ends when Finance closes the refund again, with that transfer. Did the money come back, Finance opens the refund after
+-- that. It is less by what its transfers count for on another refund since the settlement (`movedMinor`: what they did then).
+-- And never more than was entered as paid outside, also when a transfer counts here in full again beside the one that replaced it.
+CREATE FUNCTION public.rab_had_twice(p_payment uuid) RETURNS TABLE(refund_id uuid,request text,amount_minor bigint,failed boolean)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public SET jit=off AS $$
+ SELECT x.id,x.request,x.minor,x.failed FROM (
+  SELECT r.id,r.state IN ('failed','canceled') AS failed,regexp_replace(r.idempotency_key,':again:[0-9]{1,6}$','') AS request,
+    least((s.evidence->>'paidOutsideMinor')::bigint,(s.evidence->>'twiceMinor')::bigint+(s.evidence->>'movedMinor')::bigint-public.rab_transfers_moved(r.id,s.evidence->'transfers')) AS minor
+   FROM public.rent_buddy_payment_refunds r CROSS JOIN LATERAL (SELECT d.kind,d.evidence FROM public.rab_finance_decisions d WHERE d.refund_id=r.id AND d.kind IN ('refund_not_repeated','refund_open_again','refund_made_after_all') ORDER BY d.recorded_at DESC,d.id DESC LIMIT 1) s
+   WHERE r.booking_payment_id=p_payment AND s.kind='refund_made_after_all') x WHERE x.minor>0
+$$;
+-- What of it is beside refunds that stand.
+CREATE FUNCTION public.rab_twice_standing(p_payment uuid) RETURNS bigint
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public SET jit=off AS $$
+ SELECT coalesce(sum(t.amount_minor),0)::bigint FROM public.rab_had_twice(p_payment) t WHERE NOT t.failed
+$$;
+-- A refund of everything was sent smaller because the traveller had a part twice, or was thought to have it. Then that money went:
+-- the traveller returned it, the refund beside it failed again, or its transfer counts for another one. The refund stays as small as
+-- it was made, so somebody has to refund the rest, by an amount of its own. The first function names such refunds, the last one first.
+-- One that support decided is for the amount it states. So is one that Finance closed because nothing of it was owed.
+-- The second one says how much is missing: the payment, less all that went back or was decided to, that Finance gave up, that was
+-- lost in a dispute, and that the traveller has twice.
+-- The provider's total can include a refund that is still on its way, or not yet. So nothing is added for that: while one is, the
+-- figure can be too high where somebody refunded by hand as well, and never too low.
+CREATE FUNCTION public.rab_full_refunds(p_payment uuid) RETURNS SETOF uuid
+LANGUAGE sql STABLE SET search_path=pg_catalog,public SET jit=off AS $$
+ SELECT a.id FROM public.rab_refund_attempts(p_payment) a WHERE a.idempotency_key~':full(:again:[0-9]{1,6})?$' AND a.idempotency_key!~':support_decision:full(:again:[0-9]{1,6})?$'
+   AND NOT (a.state IN ('failed','canceled') AND a.not_repeated_by IS NOT NULL AND a.paid_outside_minor=0)
+   AND EXISTS(SELECT FROM public.rab_finance_decisions d WHERE d.kind='refund_made_after_all' AND d.payment_id=p_payment) ORDER BY a.created_at DESC,a.id
+$$;
+CREATE FUNCTION public.rab_refund_short(p public.rent_buddy_booking_payments) RETURNS bigint
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public SET jit=off AS $$
+ SELECT CASE WHEN EXISTS(SELECT FROM public.rab_full_refunds(p.id)) THEN (
+  SELECT greatest(0,p.amount_captured_minor-public.rab_twice_standing(p.id)-coalesce(sum(a.given_up_minor) FILTER(WHERE a.closed),0)
+     -coalesce((SELECT sum((x.value#>>'{accepted,amountMinor}')::bigint) FROM jsonb_each(p.disputes) x WHERE x.value#>>'{accepted,state}'='lost'),0)
+     -greatest(p.amount_refunded_minor,coalesce(sum(CASE WHEN a.closed THEN a.given_up_by_hand_minor ELSE a.minor END),0)))
+   FROM (SELECT r.*,coalesce(r.amount_minor,p.amount_captured_minor) AS minor,r.state IN ('failed','canceled') AND r.not_repeated_by IS NOT NULL AS closed FROM public.rab_refund_attempts(p.id) r) a) ELSE 0 END::bigint
 $$;
 -- How much of this payment the traveller has back by confirmed transfers. Never null: 0 for none, and for no such payment. The
 -- capture side asks this as well (Chat 01), from functions that run as their owner. Ask it every time: it is less once a
@@ -75,50 +161,112 @@ CREATE FUNCTION public.rab_confirmed_outside(p_payment uuid) RETURNS bigint
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $$
  SELECT coalesce(sum(t.amount_minor) FILTER(WHERE t.stands),0)::bigint FROM public.rab_transfers(p_payment) t
 $$;
+-- And with what they have twice: for the question whether all of the payment is back with the traveller.
+CREATE FUNCTION public.rab_all_outside(p_payment uuid) RETURNS bigint
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public SET jit=off AS $$
+ SELECT public.rab_confirmed_outside(p_payment)+public.rab_twice_standing(p_payment)
+$$;
+-- For how much of what went back on this charge Portava's part of the fee goes back with it, and how much that is:
+--   * every refund of ours that was made, also one that Finance had closed before (returnRefundFee);
+--   * once the payout of this payment arrived, what somebody refunded by hand since (rab_refund_fees_owed, 4394, has the same sum);
+--   * of a charge that was lost, all of it: what the loss owes includes it (returnLossFee).
+CREATE FUNCTION public.rab_fee_basis(p public.rent_buddy_booking_payments) RETURNS TABLE(refunded_minor bigint,fee_minor bigint)
+LANGUAGE sql STABLE SET search_path=pg_catalog,public SET jit=off AS $$
+ WITH ours AS (
+  SELECT o.minor,n.fee_target_minor AS fee FROM (SELECT least(p.amount_refunded_minor,coalesce(sum(coalesce(r.amount_minor,p.amount_captured_minor)),0))::bigint AS minor FROM public.rent_buddy_payment_refunds r WHERE r.booking_payment_id=p.id AND r.state='succeeded') o
+   CROSS JOIN LATERAL public.rab_loss_share(jsonb_populate_record(p,jsonb_build_object('amount_refunded_minor',o.minor))) n
+ ), whole AS (
+  SELECT n.fee_target_minor-CASE WHEN p.state='reversed' THEN 0 ELSE (
+    SELECT greatest(0,least(greatest(0,m.fee_target_minor-w.fee),b.fee_target_minor)-greatest(0,l.fee_back_minor-w.fee))
+     FROM public.rent_buddy_monthly_payouts o CROSS JOIN LATERAL (SELECT to_jsonb(o)->'refunds_counted'->p.id::text AS c,to_jsonb(o)->>'proof_needed' AS proof) k
+      CROSS JOIN LATERAL (SELECT (k.c->>'refundedMinor')::bigint AS refunded,(k.c->>'feeReturnedMinor')::bigint AS fee) w
+      CROSS JOIN LATERAL public.rab_refunded_low(p,(k.c->>'at')::timestamptz,w.refunded,w.fee) l
+      CROSS JOIN LATERAL public.rab_loss_share(jsonb_populate_record(p,jsonb_build_object('amount_refunded_minor',l.refunded_minor))) b
+      CROSS JOIN LATERAL public.rab_loss_share(jsonb_populate_record(p,jsonb_build_object('amount_refunded_minor',w.refunded))) m
+     WHERE o.id=p.payout_id AND o.state='paid' AND k.proof IS NULL AND k.c<>'null') END AS fee FROM public.rab_loss_share(p) n
+ )
+ SELECT CASE WHEN whole.fee>ours.fee THEN p.amount_refunded_minor ELSE ours.minor END,greatest(ours.fee,whole.fee)::bigint FROM ours CROSS JOIN whole
+$$;
 -- What of this payment is not the Buddy's because of them. The money is still on their balance at the provider, and Portava paid
 -- the traveller. So it is as much as a refund there would have taken from the Buddy, with Portava's part of the fee returned
--- where that is not back already (it stays with the Buddy when a refund fails; and none goes back for what somebody refunded by
--- hand beside ours, as refundDecidedMinor in refundAttempts.ts has it), and Portava's share of a lost dispute as it
--- would be then. A transfer that was taken back is still owed to the traveller, so its part stays kept back until another one is
--- confirmed, or the refund is opened again: then 4393 holds it.
-CREATE FUNCTION public.rab_transfer_held(p public.rent_buddy_booking_payments) RETURNS bigint
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public SET jit=off AS $$
+-- where that is not back already (it stays with the Buddy when a refund fails), and Portava's share of a lost dispute as it
+-- would be then.
+CREATE FUNCTION public.rab_outside_kept(p public.rent_buddy_booking_payments,p_minor bigint) RETURNS bigint
+LANGUAGE sql STABLE SET search_path=pg_catalog,public SET jit=off AS $$
  SELECT coalesce((SELECT greatest(0,t.minor-fee.minor-(z.adjustment_minor-x.adjustment_minor))
-  FROM (SELECT coalesce(sum(least(c.minor,coalesce(r.paid_outside_minor,0))),0)::bigint AS minor FROM (SELECT x.refund_id,sum(x.amount_minor) AS minor FROM public.rab_transfers(p.id) x WHERE x.refund_failed GROUP BY 1) c
-     JOIN public.rent_buddy_payment_refunds r ON r.id=c.refund_id) t
+  FROM (SELECT p_minor AS minor) t
    CROSS JOIN LATERAL public.rab_loss_share(p) x
    CROSS JOIN LATERAL jsonb_populate_record(p,jsonb_build_object('amount_refunded_minor',p.amount_refunded_minor+t.minor)) q
-   CROSS JOIN LATERAL (SELECT greatest(0,o.fee_target_minor-greatest(n.fee_target_minor,p.platform_fee_refunded_minor)) AS minor
-     FROM (SELECT least(p.amount_refunded_minor,coalesce(sum(coalesce(a.amount_minor,p.amount_captured_minor)) FILTER(WHERE a.not_repeated_by IS NULL AND a.state='succeeded'),0))::bigint AS minor FROM public.rab_refund_attempts(p.id) a) ours
-      CROSS JOIN LATERAL public.rab_loss_share(jsonb_populate_record(p,jsonb_build_object('amount_refunded_minor',ours.minor))) n
-      CROSS JOIN LATERAL public.rab_loss_share(jsonb_populate_record(p,jsonb_build_object('amount_refunded_minor',ours.minor+t.minor))) o) fee
+   CROSS JOIN LATERAL (SELECT greatest(0,b.fee_minor+o.fee_target_minor-n.fee_target_minor-greatest(b.fee_minor,p.platform_fee_refunded_minor)) AS minor
+     FROM public.rab_fee_basis(p) b
+      CROSS JOIN LATERAL public.rab_loss_share(jsonb_populate_record(p,jsonb_build_object('amount_refunded_minor',b.refunded_minor))) n
+      CROSS JOIN LATERAL public.rab_loss_share(jsonb_populate_record(p,jsonb_build_object('amount_refunded_minor',b.refunded_minor+t.minor))) o) fee
    CROSS JOIN LATERAL jsonb_populate_record(q,jsonb_build_object('platform_fee_refunded_minor',p.platform_fee_refunded_minor+fee.minor)) s
    CROSS JOIN LATERAL public.rab_loss_share(s) z WHERE t.minor>0),0)::bigint
 $$;
--- The same for the planner on the server (payouts.ts), which asks by the payment's id. Null: there is no such payment.
-CREATE FUNCTION public.rab_kept_for_transfers(p_payment uuid) RETURNS bigint
+-- A transfer that was taken back is still owed to the traveller, so its part stays kept back until another one is confirmed, or
+-- the refund is opened again: then 4393 holds it.
+CREATE FUNCTION public.rab_transfer_held(p public.rent_buddy_booking_payments) RETURNS bigint
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public SET jit=off AS $$
- SELECT public.rab_transfer_held(p) FROM public.rent_buddy_booking_payments p WHERE p.id=p_payment
+ SELECT public.rab_outside_kept(p,coalesce(sum(least(c.minor,coalesce(r.paid_outside_minor,0))),0)::bigint) FROM (SELECT x.refund_id,sum(x.amount_minor) AS minor FROM public.rab_transfers(p.id) x WHERE x.refund_failed GROUP BY 1) c
+  JOIN public.rent_buddy_payment_refunds r ON r.id=c.refund_id
 $$;
--- The confirmed transfers of a booking, for the server: the same rows as above, so that nobody counts them a second way.
-CREATE FUNCTION public.rab_booking_transfers(p_booking uuid) RETURNS TABLE(payment_id uuid,refund_id uuid,amount_minor bigint)
+-- The confirmed transfers of a booking, for the server: the same rows as above, so that nobody counts them a second way. And
+-- what the traveller has twice (`twice`), and what a refund of everything lacks because of that (`short`). Neither is such a transfer.
+CREATE FUNCTION public.rab_booking_transfers(p_booking uuid) RETURNS TABLE(payment_id uuid,refund_id uuid,amount_minor bigint,twice boolean,short boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public SET jit=off AS $$
- SELECT p.id,t.refund_id,t.amount_minor FROM public.rent_buddy_booking_payments p CROSS JOIN LATERAL public.rab_transfers(p.id) t WHERE p.booking_id=p_booking AND t.stands ORDER BY p.id,t.id
+ SELECT p.id,x.refund_id,x.minor,x.twice,x.short FROM public.rent_buddy_booking_payments p CROSS JOIN LATERAL (
+   SELECT t.id,t.refund_id,t.amount_minor AS minor,false AS twice,false AS short FROM public.rab_transfers(p.id) t WHERE t.stands UNION ALL SELECT h.refund_id,h.refund_id,h.amount_minor,true,false FROM public.rab_had_twice(p.id) h
+   UNION ALL SELECT f.id,f.id,s.minor,false,true FROM (SELECT public.rab_refund_short(p) AS minor) s CROSS JOIN LATERAL (SELECT g AS id FROM public.rab_full_refunds(p.id) g LIMIT 1) f WHERE s.minor>0) x
+  WHERE p.booking_id=p_booking ORDER BY p.id,x.short,x.twice,x.id
 $$;
--- What somebody entered as paid outside the provider and nobody has confirmed, also from before this file: the traveller may
--- have nothing. Finance confirms the transfer, or takes the entry back (rab_reopen_refund).
-CREATE FUNCTION public.rab_unconfirmed_transfers() RETURNS TABLE(refund_id uuid,payment_id uuid,booking_id uuid,currency text,entered_minor bigint,confirmed_minor bigint,open_minor bigint,closed_by uuid,entered_at timestamptz)
+-- How much was entered as paid outside the provider for this failed refund and is not confirmed: the traveller may have nothing.
+CREATE FUNCTION public.rab_transfer_open(r public.rent_buddy_payment_refunds) RETURNS bigint
+LANGUAGE sql STABLE SET search_path=pg_catalog,public SET jit=off AS $$
+ SELECT CASE WHEN r.state IN ('failed','canceled') AND r.paid_outside_minor>0 THEN r.paid_outside_minor-coalesce((SELECT sum(t.amount_minor) FROM public.rab_transfers(r.booking_payment_id) t WHERE t.stands AND t.refund_id=r.id),0) ELSE 0 END::bigint
+$$;
+-- Until that is confirmed the Buddy is not paid for this payment (owner, 2026-12-22, asked whether the payout should wait for it:
+-- "Yes, make it wait"). 4393 released the money with the entry. Finance ends the waiting: it confirms the transfer, or takes the
+-- entry back (rab_reopen_refund), and then the payment waits for the refund as for any that is owed.
+CREATE FUNCTION public.rab_transfer_waits(p_payment uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public SET jit=off AS $$
- SELECT r.id,p.id,p.booking_id,r.currency::text,r.paid_outside_minor,c.minor,r.paid_outside_minor-c.minor,r.not_repeated_by,(SELECT d.recorded_at FROM public.rab_finance_decisions d WHERE d.id=r.not_repeated_by)
+ SELECT EXISTS(SELECT FROM public.rent_buddy_payment_refunds r WHERE r.booking_payment_id=p_payment AND public.rab_transfer_open(r)>0)
+$$;
+-- A payment that was paid out before cannot wait. What came back to it since does: it is not paid out beside other bookings. That
+-- is what the entry would take, and never more than what this payment has now beyond all that the Buddy was paid and charged for
+-- it (`settled`, 4394, of every payout that left): so nothing is taken from other bookings before the transfer is confirmed.
+-- One figure for each payment, which the balance, what a payout notes and the list of what the Buddy owes (4393) all count.
+-- A payout from before 4394 does not say what it settled for whom. For a Buddy with one, what came back counts as not paid out yet
+-- as far as there is anything to pay at all: it may be another booking's, and it is theirs once the transfer is settled. Where
+-- another booking's debt uses that up, up to as much as that debt can be paid out before the transfer is confirmed.
+CREATE FUNCTION public.rab_transfers_waiting(p_party uuid,p_currency text,p_exclude uuid) RETURNS TABLE(payment_id uuid,minor bigint)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public SET jit=off AS $$
+ WITH open AS MATERIALIZED (SELECT p.id FROM public.rent_buddy_booking_payments p WHERE p.recipient_party_id=p_party AND p.currency=p_currency AND p.payout_id IS NOT NULL AND public.rab_transfer_waits(p.id)),
+  sent AS MATERIALIZED (SELECT s.id,s.amount_minor,CASE WHEN jsonb_typeof(to_jsonb(o)->'settled')='object' THEN to_jsonb(o)->'settled' END AS settled
+    FROM public.rab_sent_payouts(p_party,p_currency,p_exclude) s JOIN public.rent_buddy_monthly_payouts o ON o.id=s.id WHERE EXISTS(SELECT FROM open)),
+  off AS MATERIALIZED (SELECT x.payment_id AS id,sum(x.standing) AS standing FROM public.rab_write_offs(p_party,p_currency,p_exclude) x WHERE EXISTS(SELECT FROM open) GROUP BY 1),
+  charge AS MATERIALIZED (SELECT p.id,p.payout_id IN (SELECT sent.id FROM sent) AS paid_out,CASE WHEN p.payout_id IN (SELECT sent.id FROM sent) THEN c.net_minor-c.held_minor ELSE least(c.net_minor,0) END-c.beyond_minor+coalesce((SELECT off.standing FROM off WHERE off.id=p.id),0) AS worth
+    FROM public.rent_buddy_booking_payments p CROSS JOIN LATERAL public.rab_charge_position(p) c WHERE EXISTS(SELECT FROM open) AND p.recipient_party_id=p_party AND p.currency=p_currency),
+  has AS (SELECT p.id,least(greatest(0,public.rab_outside_kept(p,(SELECT sum(r.paid_outside_minor)::bigint FROM public.rent_buddy_payment_refunds r WHERE r.booking_payment_id=p.id AND r.state IN ('failed','canceled')))-public.rab_transfer_held(p)),
+     CASE WHEN n.known THEN greatest(0,c.worth-coalesce((SELECT sum((s.settled->>p.id::text)::bigint) FROM sent s),0)) END) AS minor,CASE WHEN NOT n.known THEN n.minor END AS most
+    FROM open JOIN public.rent_buddy_booking_payments p ON p.id=open.id JOIN charge c ON c.id=p.id AND c.paid_out
+     CROSS JOIN (SELECT (SELECT bool_and(s.settled IS NOT NULL) FROM sent s) AS known,greatest(0,(SELECT sum(x.worth) FROM charge x)-(SELECT sum(s.amount_minor) FROM sent s)) AS minor) n)
+ SELECT h.id,(CASE WHEN h.most IS NULL THEN h.minor ELSE greatest(0,least(h.minor,h.most-(sum(h.minor) OVER (ORDER BY h.id)-h.minor))) END)::bigint FROM has h
+$$;
+-- All of them, also from before this file. Where the Buddy was already paid for the payment, nothing is asked back by itself:
+-- what the transfer takes from them comes off their later payouts once Finance confirms it.
+CREATE FUNCTION public.rab_unconfirmed_transfers() RETURNS TABLE(refund_id uuid,payment_id uuid,booking_id uuid,currency text,entered_minor bigint,confirmed_minor bigint,open_minor bigint,closed_by uuid,entered_at timestamptz,already_paid_out boolean)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public SET jit=off AS $$
+ SELECT r.id,p.id,p.booking_id,r.currency::text,r.paid_outside_minor,r.paid_outside_minor-o.minor,o.minor,r.not_repeated_by,(SELECT d.recorded_at FROM public.rab_finance_decisions d WHERE d.id=r.not_repeated_by),
+   EXISTS(SELECT FROM public.rab_sent_payouts(p.recipient_party_id,p.currency,NULL) s WHERE s.id=p.payout_id)
   FROM public.rent_buddy_payment_refunds r JOIN public.rent_buddy_booking_payments p ON p.id=r.booking_payment_id
-   CROSS JOIN LATERAL (SELECT coalesce(sum(t.amount_minor),0)::bigint AS minor FROM public.rab_transfers(p.id) t WHERE t.stands AND t.refund_id=r.id) c
-  WHERE r.paid_outside_minor>c.minor AND r.state IN ('failed','canceled') ORDER BY 9,1
+   CROSS JOIN LATERAL (SELECT public.rab_transfer_open(r) AS minor) o WHERE o.minor>0 ORDER BY 9,1
 $$;
 -- The payment as the rescue of its booking sees it: refunded, once transfers have brought back what the provider did not.
 CREATE FUNCTION public.rab_with_transfers(p public.rent_buddy_booking_payments) RETURNS public.rent_buddy_booking_payments
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public SET jit=off AS $$
  SELECT CASE WHEN p.state IN ('succeeded','partially_refunded') AND t.minor>0 AND p.amount_refunded_minor+t.minor>=p.amount_captured_minor
-   THEN jsonb_populate_record(p,'{"state":"refunded"}') ELSE p END FROM (SELECT public.rab_confirmed_outside(p.id) AS minor) t
+   THEN jsonb_populate_record(p,'{"state":"refunded"}') ELSE p END FROM (SELECT public.rab_all_outside(p.id) AS minor) t
 $$;
 
 -- ── Does it stand? ───────────────────────────────────────────────────────────
@@ -137,11 +285,11 @@ $$;
 CREATE FUNCTION public.rab_duplicate_decision_stands(d public.rab_finance_decisions) RETURNS boolean
 LANGUAGE sql STABLE SET search_path=pg_catalog,public SET jit=off AS $$
  SELECT d.kind IN ('duplicate_returned','duplicate_replacement') AND coalesce((
-  SELECT NOT public.rab_refund_waits(g) AND CASE WHEN jsonb_array_length(d.evidence->'lost')=0 THEN g.amount_refunded_minor+public.rab_confirmed_outside(g.id)>=g.amount_captured_minor
+  SELECT NOT public.rab_refund_waits(g) AND CASE WHEN jsonb_array_length(d.evidence->'lost')=0 THEN g.amount_refunded_minor+public.rab_all_outside(g.id)>=g.amount_captured_minor
     ELSE NOT EXISTS(SELECT FROM jsonb_each(g.disputes) x WHERE x.value->'reconcile' IS DISTINCT FROM 'null'::jsonb)
      AND NOT EXISTS(SELECT FROM jsonb_array_elements(d.evidence->'lost') l CROSS JOIN LATERAL (SELECT g.disputes->(l->>'disputeRef')->'accepted' AS now) a
        WHERE NOT coalesce(a.now->>'state'='lost' AND (a.now->>'amountMinor')::bigint=(l->>'amountMinor')::bigint AND (a.now->>'updatedAt')::timestamptz=(l->>'updatedAt')::timestamptz,false))
-     AND (SELECT count(*)=count(DISTINCT l->>'disputeRef') AND g.amount_refunded_minor+public.rab_confirmed_outside(g.id)+sum((l->>'amountMinor')::bigint)>=g.amount_captured_minor FROM jsonb_array_elements(d.evidence->'lost') l) END
+     AND (SELECT count(*)=count(DISTINCT l->>'disputeRef') AND g.amount_refunded_minor+public.rab_all_outside(g.id)+sum((l->>'amountMinor')::bigint)>=g.amount_captured_minor FROM jsonb_array_elements(d.evidence->'lost') l) END
   FROM public.rent_buddy_booking_payments g WHERE g.id=coalesce(d.replaces_id,d.payment_id) AND g.amount_captured_minor>0
    AND (d.replaces_id IS NULL OR EXISTS(SELECT FROM public.rent_buddy_booking_payments o WHERE o.id=d.payment_id AND o.booking_id=g.booking_id AND o.amount_captured_minor>0))),false)
 $$;
@@ -202,20 +350,21 @@ BEGIN
  RETURN CASE WHEN relation IS NULL OR relation ? 'refused' THEN coalesce(relation->>'refused','replacement_not_recorded') END;
 END $$;
 
--- Is this person the traveller or the Buddy of the booking? They do not decide about its money, also as an operator.
+-- Is this person the traveller, the one who leads the group, or the Buddy of the booking? They do not decide about its money, also as an operator.
 CREATE FUNCTION public.rab_own_booking(p_user uuid,p_booking uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $$
- SELECT EXISTS(SELECT FROM public.rent_buddy_bookings b LEFT JOIN public.rent_buddy_profiles y ON y.id=b.buddy_id WHERE b.id=p_booking AND p_user IN (b.traveler_id,y.user_id))
+ SELECT EXISTS(SELECT FROM public.rent_buddy_bookings b LEFT JOIN public.rent_buddy_profiles y ON y.id=b.buddy_id WHERE b.id=p_booking AND p_user IN (b.traveler_id,b.group_lead_id,y.user_id))
 $$;
 
 -- ── Finance confirms a transfer ──────────────────────────────────────────────
 -- The transfer that paid the traveller what the failed refund `p_refund` did not, or a part of it. Finance has closed that refund
 -- before, with the amount that was paid outside the provider (rab_close_failed_refund). One transfer counts once: the same
--- reference again answers with the confirmation on record, and is refused for any other refund. Only the bank's own reference
+-- reference again answers with the confirmation on record, and is refused for any other refund. Once that confirmation was ended,
+-- it is confirmed again for the same refund only by naming the decision that ended it (`p_after`). Only the bank's own reference
 -- belongs here, no account number and no name: this record is never deleted. Nothing is paid, refunded or booked.
-CREATE FUNCTION public.rab_confirm_transfer(p_operator uuid,p_refund uuid,p_amount bigint,p_currency text,p_reference text,p_paid_on date,p_reason text) RETURNS jsonb
+CREATE FUNCTION public.rab_confirm_transfer(p_operator uuid,p_refund uuid,p_amount bigint,p_currency text,p_reference text,p_paid_on date,p_reason text,p_after uuid DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public SET jit=off AS $$
-DECLARE p public.rent_buddy_booking_payments; r public.rent_buddy_payment_refunds; ref text:=upper(regexp_replace(coalesce(p_reference,''),'\s+','','g')); known record; confirmed bigint; decision uuid;
+DECLARE p public.rent_buddy_booking_payments; r public.rent_buddy_payment_refunds; ref text:=upper(regexp_replace(coalesce(p_reference,''),'\s+','','g')); known record; ended uuid; confirmed bigint; asked timestamptz; decision uuid; had bigint;
 BEGIN
  IF NOT public.rab_finance_operator(p_operator) THEN RETURN '{"refused":"not_a_finance_operator"}'; END IF;
  IF p_refund IS NULL OR coalesce(p_amount,0) NOT BETWEEN 1 AND 999999999999999 OR p_paid_on IS NULL OR coalesce(p_currency,'')='' OR length(ref) NOT BETWEEN 4 AND 140 OR coalesce(length(trim(p_reason)),0) NOT BETWEEN 5 AND 2000 THEN RETURN '{"refused":"invalid_request"}'; END IF;
@@ -231,7 +380,7 @@ BEGIN
  IF (upper(p_currency),upper(p_currency)) IS DISTINCT FROM (upper(r.currency::text),upper(p.currency::text)) THEN RETURN jsonb_build_object('refused','currency_differs','currency',r.currency); END IF;
  PERFORM pg_advisory_xact_lock(hashtextextended('rab_transfer:'||ref,0));
  SELECT d.id,d.refund_id,(d.evidence->>'amountMinor')::bigint AS minor,d.evidence->>'paidOn' AS paid_on INTO known FROM public.rab_finance_decisions d
-  WHERE d.kind='transfer_confirmed' AND d.evidence->>'reference'=ref AND NOT EXISTS(SELECT FROM public.rab_finance_decisions t WHERE t.kind='transfer_taken_back' AND t.evidence->>'confirmation'=d.id::text);
+  WHERE d.kind='transfer_confirmed' AND d.evidence->>'reference'=ref AND public.rab_transfer_ended(d) IS NULL;
  SELECT coalesce(sum(t.amount_minor),0) INTO confirmed FROM public.rab_transfers(p.id) t WHERE t.stands AND t.refund_id=r.id;
  IF known.id IS NOT NULL THEN
   IF (known.refund_id,known.minor,known.paid_on) IS DISTINCT FROM (r.id,p_amount,to_char(p_paid_on,'YYYY-MM-DD')) THEN RETURN '{"refused":"transfer_already_used"}'; END IF;
@@ -239,21 +388,35 @@ BEGIN
  END IF;
  IF r.state NOT IN ('failed','canceled') THEN RETURN jsonb_build_object('refused','refund_not_failed','state',r.state); END IF;
  IF coalesce(r.paid_outside_minor,0)=0 THEN RETURN '{"refused":"nothing_paid_outside"}'; END IF;
+ -- The traveller has it twice, for another refund that was made after all. It can count for this one instead, but not what they returned.
+ SELECT coalesce((SELECT t.amount_minor FROM public.rab_had_twice(x.booking_payment_id) t WHERE t.refund_id=x.id),0) INTO had FROM public.rab_transfer_claims(ref) c JOIN public.rent_buddy_payment_refunds x ON x.id=c.refund_id WHERE c.refund_id<>r.id ORDER BY c.at DESC LIMIT 1;
+ IF FOUND AND p_amount>had THEN RETURN jsonb_build_object('refused','returned_since','leftMinor',had,'currency',r.currency); END IF;
+ -- The same transfer was confirmed for this refund before, and somebody ended that. The same command run again must not undo it.
+ SELECT public.rab_transfer_ended(d) INTO ended FROM public.rab_finance_decisions d WHERE d.kind='transfer_confirmed' AND d.refund_id=r.id AND d.evidence->>'reference'=ref ORDER BY d.recorded_at DESC,d.id DESC LIMIT 1;
+ IF p_after IS DISTINCT FROM ended THEN RETURN CASE WHEN ended IS NULL THEN '{"refused":"not_confirmed_before"}' ELSE jsonb_build_object('refused','taken_back_since','decisionId',ended) END; END IF;
  IF p_amount>r.paid_outside_minor-confirmed THEN RETURN jsonb_build_object('refused','more_than_recorded','leftToConfirmMinor',r.paid_outside_minor-confirmed,'currency',r.currency); END IF;
  -- Refunds, lost disputes and transfers together never bring back more than the payment took.
  IF p_amount>public.rab_money_left(p) THEN RETURN jsonb_build_object('refused','more_than_the_payment','leftMinor',public.rab_money_left(p),'currency',r.currency); END IF;
- -- A day either way for the time zones. It cannot have left before the refund was asked for, nor arrive tomorrow.
- IF p_paid_on NOT BETWEEN (r.created_at AT TIME ZONE 'UTC')::date-1 AND (clock_timestamp() AT TIME ZONE 'UTC')::date+1 THEN RETURN '{"refused":"day_does_not_fit"}'; END IF;
+ -- A day either way for the time zones. It cannot have left before the refund was first asked for, nor arrive tomorrow. A refund
+ -- that failed and was asked for again is still the same one. And a transfer that was confirmed for another refund before may have
+ -- been made for that one.
+ SELECT min(e.created_at) INTO STRICT asked FROM public.rent_buddy_payment_refunds x JOIN public.rent_buddy_payment_refunds e ON e.booking_payment_id=x.booking_payment_id AND regexp_replace(e.idempotency_key,':again:[0-9]{1,6}$','')=regexp_replace(x.idempotency_key,':again:[0-9]{1,6}$','')
+  WHERE x.id=r.id OR x.id IN (SELECT d.refund_id FROM public.rab_finance_decisions d WHERE d.kind='transfer_confirmed' AND d.evidence->>'reference'=ref OR d.kind='refund_made_after_all' AND d.evidence->'transfers' ? ref);
+ IF p_paid_on NOT BETWEEN (asked AT TIME ZONE 'UTC')::date-1 AND (clock_timestamp() AT TIME ZONE 'UTC')::date+1 THEN RETURN '{"refused":"day_does_not_fit"}'; END IF;
  INSERT INTO public.rab_finance_decisions(kind,payment_id,refund_id,currency,amount_minor,operator_id,reason,evidence,previous)
- VALUES('transfer_confirmed',p.id,r.id,r.currency,0,p_operator,trim(p_reason),jsonb_build_object('amountMinor',p_amount,'reference',ref,'paidOn',to_char(p_paid_on,'YYYY-MM-DD'),'closedBy',r.not_repeated_by),
+ VALUES('transfer_confirmed',p.id,r.id,r.currency,0,p_operator,trim(p_reason),jsonb_build_object('amountMinor',p_amount,'reference',ref,'paidOn',to_char(p_paid_on,'YYYY-MM-DD'),'closedBy',r.not_repeated_by)||CASE WHEN p_after IS NULL THEN '{}' ELSE jsonb_build_object('after',p_after) END,
    jsonb_build_object('paidOutsideMinor',r.paid_outside_minor,'confirmedMinor',confirmed,'capturedMinor',p.amount_captured_minor,'refundedMinor',p.amount_refunded_minor,'payoutId',p.payout_id)) RETURNING id INTO decision;
- -- A closed rescue waited for this, as in rab_close_failed_refund.
- UPDATE public.rab_late_rescues SET finance_state='reconcile',retry_at=public.rab_rescue_now() WHERE offer_id=p.booking_id AND outcome IN ('closed','replaced');
+ -- A closed rescue waited for this, as in rab_close_failed_refund. So does the one of a booking whose traveller had this transfer twice.
+ UPDATE public.rab_late_rescues SET finance_state='reconcile',retry_at=public.rab_rescue_now() WHERE (offer_id=p.booking_id OR offer_id IN (SELECT public.rab_transfer_bookings(ref))) AND outcome IN ('closed','replaced');
  RETURN jsonb_build_object('decisionId',decision,'refundId',r.id,'paymentId',p.id,'confirmedMinor',p_amount,'leftToConfirmMinor',r.paid_outside_minor-confirmed-p_amount,'currency',r.currency,'replayed',false);
 END $$;
 
 -- The transfer came back, or was entered wrongly. What relied on it is Finance's again, and the traveller is owed the money.
 -- Another transfer is confirmed as a new one. Or Finance opens the refund again (rab_reopen_refund), and the provider sends it.
+-- The transfer may have been had twice for an earlier refund before. It counts for that one again, which is right when it was only
+-- confirmed for the wrong one here. `countsFor` names these refunds, how much of what the traveller has twice there is this transfer,
+-- and the decision that settled it: did the bank send the money back, Finance settles that refund again without it. One that has
+-- failed again (`failed`) cannot be settled: Finance gives it up with what the traveller has twice, and then opens it again.
 CREATE FUNCTION public.rab_take_back_transfer(p_operator uuid,p_confirmation uuid,p_reason text) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public SET jit=off AS $$
 DECLARE d public.rab_finance_decisions; p public.rent_buddy_booking_payments; known uuid; decision uuid; replayed boolean:=false;
@@ -273,9 +436,12 @@ BEGIN
   INSERT INTO public.rab_finance_decisions(kind,payment_id,refund_id,currency,amount_minor,operator_id,reason,evidence,previous)
   VALUES('transfer_taken_back',d.payment_id,d.refund_id,d.currency,0,p_operator,trim(p_reason),jsonb_build_object('confirmation',d.id,'reference',d.evidence->>'reference','amountMinor',d.evidence->'amountMinor'),
     jsonb_build_object('confirmedMinor',public.rab_confirmed_outside(d.payment_id),'payoutId',p.payout_id)) RETURNING id INTO decision;
-  UPDATE public.rab_late_rescues SET finance_state='reconcile',retry_at=public.rab_rescue_now() WHERE offer_id=p.booking_id AND outcome IN ('closed','replaced');
+  UPDATE public.rab_late_rescues SET finance_state='reconcile',retry_at=public.rab_rescue_now() WHERE (offer_id=p.booking_id OR offer_id IN (SELECT public.rab_transfer_bookings(d.evidence->>'reference'))) AND outcome IN ('closed','replaced');
  END IF;
- RETURN jsonb_build_object('decisionId',decision,'confirmation',d.id,'refundId',d.refund_id,'paymentId',d.payment_id,'takenBackMinor',(d.evidence->>'amountMinor')::bigint,'currency',d.currency,'replayed',replayed);
+ RETURN jsonb_build_object('decisionId',decision,'confirmation',d.id,'refundId',d.refund_id,'paymentId',d.payment_id,'takenBackMinor',(d.evidence->>'amountMinor')::bigint,'currency',d.currency,'replayed',replayed,'countsFor',(
+  SELECT coalesce(jsonb_agg(jsonb_build_object('refundId',h.refund_id,'amountMinor',h.minor,'settledBy',public.rab_refund_opened_by(h.refund_id),'failed',h.failed) ORDER BY h.at DESC),'[]') FROM (
+   SELECT c.refund_id,c.at,t.failed,least(t.amount_minor,c.minor-public.rab_transfers_moved(c.refund_id,jsonb_build_object(d.evidence->>'reference',c.minor))) AS minor FROM public.rab_transfer_claims(d.evidence->>'reference') c
+    JOIN public.rent_buddy_payment_refunds x ON x.id=c.refund_id CROSS JOIN LATERAL public.rab_had_twice(x.booking_payment_id) t WHERE t.refund_id=c.refund_id) h WHERE h.minor>0));
 END $$;
 
 -- Nobody paid the traveller outside the provider after all. The refund is owed again as it was before it was closed: its money
@@ -311,26 +477,127 @@ BEGIN
  END IF;
  RETURN jsonb_build_object('decisionId',decision,'refundId',r.id,'paymentId',p.id,'closedBy',p_closed_by,'currency',r.currency,'replayed',replayed);
 END $$;
--- The report names what was entered and is not confirmed, by the refund that the two commands above take. It keeps no payout
--- from leaving: rab_payout_findings (4394) reads other findings.
+-- The refund was closed as paid outside the provider, and the provider says since that it was made after all. It counts as any
+-- refund that was made, and the entry for nothing. But while the entry is there nothing more is sent beside it (4393), and the
+-- traveller may have that money twice. Finance looks, and says how much of it arrived by bank transfer as well: `p_twice`, 0 when
+-- none did. That ends the entry. Nothing is asked back here: how Portava gets that money back is not decided by this record. Should
+-- the refund fail once more, that much is not sent again, and a later refund sends only what is missing beside it (rab_had_twice).
+-- When the traveller returns it, or a part, or the first figure was wrong, or a transfer arrives late, Finance settles the refund once
+-- more: with that earlier decision in place of p_closed_by, and what the traveller has twice now, up to what had been entered.
+-- What they have twice came by transfers, and each one counts once (`transfers`): those that were confirmed when the refund was made,
+-- and for more than these the reference of the one that brought it (p_reference). When one of them counts for another refund by now
+-- and there is no room for the new one beside it, the new one takes its place, and the old one counts for nothing here any more.
+-- The transfer that p_reference names is noted with what the traveller has now, less what the others must have brought of it, and
+-- never with less than before. So it is on record with all that it brought, also when it was noted with too little at first, or the
+-- money of another one had been returned. When Finance only puts right a return that it entered wrongly, nothing new arrived, and no
+-- reference belongs there. Named all the same, the only transfer on the list keeps its amount; beside others it can get too much.
+CREATE FUNCTION public.rab_settle_made_refund(p_operator uuid,p_refund uuid,p_closed_by uuid,p_twice bigint,p_reason text,p_reference text DEFAULT NULL) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public SET jit=off AS $$
+DECLARE p public.rent_buddy_booking_payments; r public.rent_buddy_payment_refunds; d public.rab_finance_decisions; decision uuid; entered bigint; again boolean; ref text:=nullif(upper(regexp_replace(coalesce(p_reference,''),'\s+','','g')),'');
+ by_ jsonb; named bigint; moved bigint; had bigint; noted bigint;
+BEGIN
+ IF NOT public.rab_finance_operator(p_operator) THEN RETURN '{"refused":"not_a_finance_operator"}'; END IF;
+ IF p_refund IS NULL OR p_closed_by IS NULL OR coalesce(p_twice,-1) NOT BETWEEN 0 AND 999999999999999 OR length(ref) NOT BETWEEN 4 AND 140 OR coalesce(length(trim(p_reason)),0) NOT BETWEEN 5 AND 2000 THEN RETURN '{"refused":"invalid_request"}'; END IF;
+ SELECT q.* INTO p FROM public.rent_buddy_booking_payments q JOIN public.rent_buddy_payment_refunds x ON x.booking_payment_id=q.id WHERE x.id=p_refund;
+ IF NOT FOUND THEN RETURN '{"refused":"not_found"}'; END IF;
+ IF public.rab_own_booking(p_operator,p.booking_id) THEN RETURN '{"refused":"own_booking"}'; END IF;
+ PERFORM pg_advisory_xact_lock(hashtextextended(p.recipient_party_id::text||p.currency,0));
+ PERFORM FROM public.rent_buddy_bookings WHERE id=p.booking_id FOR UPDATE;
+ SELECT * INTO STRICT p FROM public.rent_buddy_booking_payments WHERE id=p.id FOR UPDATE;
+ PERFORM FROM public.rent_buddy_payment_refunds x WHERE x.booking_payment_id=p.id ORDER BY x.id FOR UPDATE;
+ SELECT * INTO STRICT r FROM public.rent_buddy_payment_refunds WHERE id=p_refund;
+ SELECT x.* INTO d FROM public.rab_finance_decisions x WHERE x.kind='refund_made_after_all' AND x.refund_id=r.id AND x.evidence->>'closedBy'=p_closed_by::text;
+ IF FOUND THEN
+  IF (d.evidence->>'twiceMinor')::bigint<>p_twice OR ref IS NOT NULL AND NOT d.evidence->'transfers' ? ref THEN RETURN jsonb_build_object('refused','already_settled','decisionId',d.id,'twiceMinor',(d.evidence->>'twiceMinor')::bigint,'currency',d.currency); END IF;
+  RETURN jsonb_build_object('decisionId',d.id,'refundId',r.id,'paymentId',p.id,'closedBy',p_closed_by,'twiceMinor',p_twice,'currency',d.currency,'replayed',true);
+ END IF;
+ SELECT x.* INTO d FROM public.rab_finance_decisions x WHERE x.refund_id=r.id AND x.kind IN ('refund_not_repeated','refund_open_again','refund_made_after_all') ORDER BY x.recorded_at DESC,x.id DESC LIMIT 1;
+ again:=coalesce(d.kind='refund_made_after_all' AND d.id=p_closed_by,false); entered:=CASE WHEN again THEN (d.evidence->>'paidOutsideMinor')::bigint ELSE r.paid_outside_minor END;
+ IF NOT again AND r.not_repeated_by IS DISTINCT FROM p_closed_by THEN RETURN jsonb_build_object('refused','not_the_last_decision','closedBy',r.not_repeated_by); END IF;
+ IF r.state<>'succeeded' THEN RETURN jsonb_build_object('refused','refund_not_made','state',r.state); END IF;
+ IF entered=0 THEN RETURN '{"refused":"nothing_paid_outside"}'; END IF;
+ IF again THEN by_:=d.evidence->'transfers';
+ ELSE SELECT coalesce(jsonb_object_agg(c.evidence->>'reference',c.evidence->'amountMinor'),'{}') INTO by_ FROM public.rab_finance_decisions c WHERE c.kind='transfer_confirmed' AND c.refund_id=r.id AND public.rab_transfer_ended(c) IS NULL; END IF;
+ -- As in rab_confirm_transfer the references come last: another refund may name one of them just now.
+ PERFORM pg_advisory_xact_lock(hashtextextended('rab_transfer:'||x.reference,0)) FROM (SELECT k AS reference FROM jsonb_object_keys(by_) k UNION SELECT ref WHERE ref IS NOT NULL ORDER BY 1) x;
+ SELECT coalesce(sum(t.minor::bigint),0) INTO named FROM jsonb_each_text(by_) t(reference,minor);
+ -- A transfer that Finance confirmed did arrive. When it did not, that confirmation is taken back first.
+ IF NOT again AND p_twice<named THEN RETURN jsonb_build_object('refused','transfer_confirmed','confirmedMinor',named,'currency',r.currency); END IF;
+ IF p_twice>entered THEN RETURN jsonb_build_object('refused','more_than_entered','paidOutsideMinor',entered,'currency',r.currency); END IF;
+ -- What counts for another refund by now is not twice here. Whether another transfer brought that much as well is asked below.
+ moved:=public.rab_transfers_moved(r.id,by_);
+ IF p_twice>entered-moved THEN
+  SELECT coalesce(jsonb_object_agg(t.reference,t.minor::bigint),'{}'),coalesce(sum(t.minor::bigint),0) INTO by_,named FROM jsonb_each_text(by_) t(reference,minor) WHERE public.rab_transfers_moved(r.id,jsonb_build_object(t.reference,t.minor))<t.minor::bigint;
+  moved:=public.rab_transfers_moved(r.id,by_);
+ END IF;
+ IF ref IS NOT NULL AND EXISTS(SELECT FROM public.rab_transfer_claims(ref) c WHERE c.refund_id<>r.id) THEN RETURN '{"refused":"transfer_already_used"}'; END IF;
+ -- What is new since the last figure came by the transfer that is named. The others stay on the list with what the traveller returned of them.
+ had:=CASE WHEN again THEN coalesce((SELECT t.amount_minor FROM public.rab_had_twice(p.id) t WHERE t.refund_id=r.id),0) ELSE named-moved END; noted:=coalesce((by_->>ref)::bigint,0);
+ IF ref IS NOT NULL AND p_twice>had THEN by_:=by_||jsonb_build_object(ref,greatest(noted,p_twice-greatest(0,had-noted)));
+ ELSIF ref IS NOT NULL AND NOT by_ ? ref THEN RETURN '{"refused":"reference_not_needed"}';
+ ELSIF p_twice>named-moved THEN RETURN jsonb_build_object('refused','reference_needed','missingMinor',p_twice-named+moved,'currency',r.currency); END IF;
+ INSERT INTO public.rab_finance_decisions(kind,payment_id,refund_id,currency,amount_minor,operator_id,reason,evidence,previous)
+ VALUES('refund_made_after_all',p.id,r.id,r.currency,0,p_operator,trim(p_reason),jsonb_build_object('closedBy',p_closed_by,'paidOutsideMinor',entered,'twiceMinor',p_twice,'transfers',by_,'movedMinor',moved,'refundRef',r.refund_ref),
+   jsonb_build_object('givenUpMinor',r.given_up_minor,'paidOutsideMinor',r.paid_outside_minor,'coveredByHandMinor',r.given_up_by_hand_minor,'confirmedMinor',CASE WHEN again THEN 0 ELSE named END,'state',r.state,'refundedMinor',p.amount_refunded_minor,'payoutId',p.payout_id)) RETURNING id INTO decision;
+ UPDATE public.rent_buddy_payment_refunds SET not_repeated_by=NULL,given_up_minor=NULL,paid_outside_minor=NULL,given_up_by_hand_minor=NULL,updated_at=greatest(clock_timestamp(),r.updated_at+interval '1 millisecond') WHERE id=r.id AND NOT again;
+ UPDATE public.rab_late_rescues SET finance_state='reconcile',retry_at=public.rab_rescue_now() WHERE offer_id=p.booking_id AND outcome IN ('closed','replaced');
+ RETURN jsonb_build_object('decisionId',decision,'refundId',r.id,'paymentId',p.id,'closedBy',p_closed_by,'twiceMinor',p_twice,'currency',r.currency,'replayed',false);
+END $$;
+-- The report names what was entered and is not confirmed, by the refund that the commands above take: for this the payout of
+-- the payment waits. And a refund that was made after it had been closed so, with the amount that the traveller may have twice.
+-- Neither keeps payouts from being switched on: rab_payout_findings (4394) reads other findings.
 DO $findings$
 DECLARE was text:=pg_get_functiondef('public.rab_loss_findings()'::regprocedure); end_ text:=' WHERE s.payout_id=o.id AND s.short_minor>0'||chr(10);
 BEGIN
  IF (length(was)-length(replace(was,end_,'')))/length(end_)<>1 THEN RAISE EXCEPTION 'rab_loss_findings is not the one of 4393'; END IF;
- EXECUTE replace(was,end_,end_||' UNION ALL SELECT u.refund_id,''transfer_not_confirmed'',u.currency,u.open_minor FROM public.rab_unconfirmed_transfers() u'||chr(10));
+ EXECUTE replace(was,end_,end_||' UNION ALL SELECT u.refund_id,''transfer_not_confirmed'',u.currency,u.open_minor FROM public.rab_unconfirmed_transfers() u'||chr(10)
+  ||' UNION ALL SELECT r.id,''closed_refund_made'',r.currency::text,r.paid_outside_minor FROM public.rent_buddy_payment_refunds r WHERE r.state=''succeeded'' AND r.paid_outside_minor>0'||chr(10)
+  ||' UNION ALL SELECT t.refund_id,''failed_refund_had_twice'',p.currency::text,t.amount_minor FROM public.rent_buddy_booking_payments p CROSS JOIN LATERAL public.rab_had_twice(p.id) t WHERE t.failed AND p.id IN (SELECT d.payment_id FROM public.rab_finance_decisions d WHERE d.kind=''refund_made_after_all'')'||chr(10)
+  ||' UNION ALL SELECT (SELECT g FROM public.rab_full_refunds(p.id) g LIMIT 1),''full_refund_incomplete'',p.currency::text,s.minor FROM public.rent_buddy_booking_payments p CROSS JOIN LATERAL public.rab_refund_short(p) s(minor) WHERE s.minor>0 AND p.id IN (SELECT d.payment_id FROM public.rab_finance_decisions d WHERE d.kind=''refund_made_after_all'')'||chr(10));
 END $findings$;
--- 4393 lets nobody change what a decision wrote about a refund, except by the next decision. This is one more such decision.
+-- 4393 lets nobody change what a decision wrote about a refund, except by the next decision. These are two more such decisions.
+-- And nobody sends what the traveller has by a transfer already, also not a server that does not know of it.
 CREATE FUNCTION public.rab_refund_open_again(was public.rent_buddy_payment_refunds,now_ public.rent_buddy_payment_refunds) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $$
  SELECT num_nonnulls(now_.not_repeated_by,now_.given_up_minor,now_.paid_outside_minor,now_.given_up_by_hand_minor)=0 AND now_.id=was.id
-  AND EXISTS(SELECT FROM public.rab_finance_decisions d WHERE d.kind='refund_open_again' AND d.refund_id=was.id AND d.evidence->>'closedBy'=was.not_repeated_by::text)
+  AND EXISTS(SELECT FROM public.rab_finance_decisions d WHERE d.kind IN ('refund_open_again','refund_made_after_all') AND d.refund_id=was.id AND d.evidence->>'closedBy'=was.not_repeated_by::text)
 $$;
 DO $guard$
 DECLARE was text:=pg_get_functiondef('public.rab_refund_not_repeated_guard()'::regprocedure); end_ text:='(d.evidence->>''coveredByHandMinor'')::bigint) THEN';
+ last_ text:=' IF TG_OP=''UPDATE'' AND NEW.state=''pending'' AND was.state=''requested'' THEN'; sum_ text:='SELECT coalesce(sum(r.paid_outside_minor),0),';
 BEGIN
- IF (length(was)-length(replace(was,end_,'')))/length(end_)<>1 THEN RAISE EXCEPTION 'rab_refund_not_repeated_guard is not the one of 4393'; END IF;
- EXECUTE replace(was,end_,'(d.evidence->>''coveredByHandMinor'')::bigint) AND NOT public.rab_refund_open_again(was,NEW) THEN');
+ IF (length(was)-length(replace(was,end_,'')))/length(end_)<>1 OR (length(was)-length(replace(was,last_,'')))/length(last_)<>1 OR (length(was)-length(replace(was,sum_,'')))/length(sum_)<>1 THEN RAISE EXCEPTION 'rab_refund_not_repeated_guard is not the one of 4393'; END IF;
+ EXECUTE replace(replace(replace(was,end_,'(d.evidence->>''coveredByHandMinor'')::bigint) AND NOT public.rab_refund_open_again(was,NEW) THEN'),
+  last_,' IF NEW.state IN (''requested'',''pending'') AND EXISTS(SELECT FROM public.rab_had_twice(NEW.booking_payment_id) t WHERE t.failed AND t.refund_id<>NEW.id AND t.request=regexp_replace(NEW.idempotency_key,'':again:[0-9]{1,6}$'','''')) THEN'||chr(10)||
+  '  RAISE EXCEPTION ''The traveller has the money of this refund by bank transfer already.'' USING ERRCODE=''RB409'';'||chr(10)||' END IF;'||chr(10)||last_),
+  sum_,'SELECT coalesce(sum(r.paid_outside_minor),0)+coalesce((SELECT sum(t.amount_minor) FROM public.rab_had_twice(p.id) t),0),');
 END $guard$;
+-- 4393's closing command: a refund that was opened again is closed once more only by naming the decision that opened it. And what the
+-- traveller has twice covers a refund as money given back by hand does: not owed for it now, and owed again when that money goes.
+-- And when they have the money of this very refund by a transfer, it is not closed with less than that as paid outside: nothing would
+-- say any more that they have it, and a later refund would send it again. Did the money come back, Finance opens the refund after that.
+DO $close$
+DECLARE was text:=pg_get_functiondef('public.rab_close_failed_refund(uuid,uuid,bigint,bigint,text,uuid)'::regprocedure); first_ text:=' IF r.not_repeated_by IS NULL AND p_after IS NOT NULL THEN RETURN ''{"refused":"not_given_up_before"}''; END IF;';
+ hand_ text:='greatest(0,p.amount_refunded_minor-coalesce(sum(CASE WHEN x.state=''succeeded'''; differs_ text:='''refused'',''amount_differs'',''owedMinor'',owed,''currency'',r.currency); END IF;';
+BEGIN
+ IF (length(was)-length(replace(was,first_,'')))/length(first_)<>1 OR (length(was)-length(replace(was,hand_,'')))/length(hand_)<>1 OR (length(was)-length(replace(was,differs_,'')))/length(differs_)<>1 THEN RAISE EXCEPTION 'rab_close_failed_refund is not the one of 4393'; END IF;
+ EXECUTE replace(replace(replace(was,differs_,differs_||chr(10)||' IF p_outside<least(owed,coalesce((SELECT t.amount_minor FROM public.rab_had_twice(p.id) t WHERE t.refund_id=r.id AND t.failed),0)) THEN RETURN jsonb_build_object(''refused'',''had_twice'',''hadMinor'',coalesce((SELECT t.amount_minor FROM public.rab_had_twice(p.id) t WHERE t.refund_id=r.id AND t.failed),0),''currency'',r.currency); END IF;'),hand_,'greatest(0,p.amount_refunded_minor+public.rab_twice_standing(p.id)-coalesce(sum(CASE WHEN x.state=''succeeded'''),first_,' IF r.not_repeated_by IS NULL AND public.rab_refund_opened_by(r.id) IS NOT NULL THEN IF p_after IS DISTINCT FROM public.rab_refund_opened_by(r.id) THEN RETURN jsonb_build_object(''refused'',''opened_again'',''decisionId'',public.rab_refund_opened_by(r.id)); END IF;'||chr(10)||
+  ' ELSIF r.not_repeated_by IS NULL AND p_after IS NOT NULL THEN RETURN ''{"refused":"not_given_up_before"}''; END IF;');
+END $close$;
+-- 4393's figures of what a charge still owes the traveller: a closed refund counts as closed only while it stays failed. One that
+-- was made after all counts like any other that was made (givenUp in refundAttempts.ts). What the traveller has twice is not owed to
+-- them, and what a refund of everything lacks is (rab_refund_short).
+CREATE FUNCTION public.rab_attempts_as_made(p_payment uuid) RETURNS SETOF public.rent_buddy_payment_refunds
+LANGUAGE sql STABLE SET search_path=pg_catalog,public SET jit=off AS $$
+ SELECT CASE WHEN a.state NOT IN ('failed','canceled') AND a.not_repeated_by IS NOT NULL THEN jsonb_populate_record(a,'{"not_repeated_by":null,"given_up_minor":null,"paid_outside_minor":null,"given_up_by_hand_minor":null}') ELSE a END FROM public.rab_refund_attempts(p_payment) a
+$$;
+DO $figures$
+DECLARE was text:=pg_get_functiondef('public.rab_refund_position(public.rent_buddy_booking_payments)'::regprocedure); from_ text:='FROM public.rab_refund_attempts(p.id) r';
+ most_ text:='-coalesce(sum(outside),0) AS most,'; owed_ text:='-p.amount_refunded_minor) AS owed,'; open_ text:='-p.amount_refunded_minor) AS open FROM t';
+BEGIN
+ IF (length(was)-length(replace(was,from_,'')))/length(from_)<>1 OR (length(was)-length(replace(was,most_,'')))/length(most_)<>1 OR (length(was)-length(replace(was,owed_,'')))/length(owed_)<>1 OR (length(was)-length(replace(was,open_,'')))/length(open_)<>1 THEN RAISE EXCEPTION 'rab_refund_position is not the one of 4393'; END IF;
+ EXECUTE replace(replace(replace(replace(was,from_,'FROM public.rab_attempts_as_made(p.id) r'),most_,'-coalesce(sum(outside),0)-public.rab_twice_standing(p.id) AS most,'),owed_,'-p.amount_refunded_minor)+s.short AS owed,'),open_,'-p.amount_refunded_minor)+s.short AS open FROM t CROSS JOIN (SELECT public.rab_refund_short(p) AS short) s');
+END $figures$;
 
 -- ── Finance decides ──────────────────────────────────────────────────────────
 -- p_replaces NULL: p_payment was one too many. Otherwise p_payment takes the place of p_replaces. The operator says which and
@@ -396,14 +663,14 @@ BEGIN
  IF public.rab_refund_waits(g) THEN RETURN '{"refused":"refund_open"}'; END IF;
  IF public.rab_dispute_unsettled(g.disputes) THEN RETURN '{"refused":"dispute_open"}'; END IF;
  -- A dispute is named only where the refunds do not cover all of it: otherwise its outcome makes no difference.
- outside:=public.rab_confirmed_outside(g.id);
+ outside:=public.rab_all_outside(g.id);
  IF g.amount_refunded_minor+outside<g.amount_captured_minor THEN
   SELECT coalesce(jsonb_agg(jsonb_build_object('disputeRef',x.key,'amountMinor',(x.value#>>'{accepted,amountMinor}')::bigint,'updatedAt',x.value#>>'{accepted,updatedAt}') ORDER BY x.key),'[]'),coalesce(sum((x.value#>>'{accepted,amountMinor}')::bigint),0)
    INTO lost,lost_minor FROM jsonb_each(g.disputes) x WHERE x.value#>>'{accepted,state}'='lost' AND x.value#>>'{accepted,currency}'=g.currency;
  END IF;
  IF g.amount_refunded_minor+outside+lost_minor<g.amount_captured_minor THEN
   -- What was entered as paid outside the provider would do, and nobody has confirmed it yet.
-  SELECT coalesce(sum(r.paid_outside_minor),0)-outside INTO entered FROM public.rent_buddy_payment_refunds r WHERE r.booking_payment_id=g.id;
+  SELECT coalesce(sum(r.paid_outside_minor),0)-outside INTO entered FROM public.rent_buddy_payment_refunds r WHERE r.booking_payment_id=g.id AND r.state IN ('failed','canceled');
   RETURN jsonb_build_object('refused',CASE WHEN g.amount_refunded_minor+outside+entered+lost_minor>=g.amount_captured_minor THEN 'transfer_not_confirmed' ELSE 'money_not_back' END,
    'leftMinor',g.amount_captured_minor-g.amount_refunded_minor-outside-lost_minor,'currency',g.currency); END IF;
  -- It is, or was, in a payout that may have left. One that was closed without proof has let its charges go, so its own lists are asked too.
@@ -433,14 +700,15 @@ END $$;
 
 -- ── Who has to wait for it ───────────────────────────────────────────────────
 -- A worker, also one of an older server, marks a payout right before it sends it (4386). It cannot mark one with a payment of
--- such a booking. The outcome of a payout that did leave is not touched by this: rab_reconcile_payout writes no mark.
+-- such a booking, nor one with a payment whose bank transfer nobody has confirmed. rab_close_failed_refund takes the same lock. The outcome of a payout that did leave is not touched by this: rab_reconcile_payout writes no mark.
 CREATE FUNCTION public.rab_second_payment_payout_guard() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public SET jit=off AS $$
 BEGIN
  PERFORM pg_advisory_xact_lock(hashtextextended(NEW.recipient_party_id::text||NEW.currency,0));
  IF EXISTS(SELECT FROM public.rent_buddy_booking_payments p WHERE p.id=ANY(NEW.booking_payment_ids) AND public.rab_second_payment_waits(p.booking_id)) THEN RAISE EXCEPTION 'second_payment_undecided'; END IF;
- -- Nor for more than its payments have, where a confirmed transfer keeps a part of one: an older server does not know of that.
- IF EXISTS(SELECT FROM public.rent_buddy_booking_payments p WHERE p.id=ANY(NEW.booking_payment_ids) AND public.rab_transfer_held(p)>0)
+ IF EXISTS(SELECT FROM unnest(NEW.booking_payment_ids) x(id) WHERE public.rab_transfer_waits(x.id)) THEN RAISE EXCEPTION 'transfer_not_confirmed'; END IF;
+ -- Nor for more than its payments have, where a part of one is kept or waits: an older server does not know of that.
+ IF EXISTS(SELECT FROM public.rent_buddy_booking_payments p WHERE p.id=ANY(NEW.booking_payment_ids) AND (public.rab_transfer_held(p)>0 OR public.rab_credit_waits(p)))
   AND NEW.amount_minor>public.rab_payout_balance(NEW.recipient_party_id,NEW.currency,NEW.id)+(SELECT coalesce(sum(greatest(c.net_minor,0)-c.held_minor),0) FROM public.rent_buddy_booking_payments p CROSS JOIN LATERAL public.rab_charge_position(p) c WHERE p.id=ANY(NEW.booking_payment_ids))
   THEN RAISE EXCEPTION 'transfer_not_counted'; END IF;
  RETURN NEW;
@@ -460,21 +728,21 @@ CREATE TRIGGER zz_rab_second_payment_replacement_guard BEFORE INSERT ON public.r
  FOR EACH ROW WHEN (NEW.rab_supersedes IS NOT NULL) EXECUTE FUNCTION public.rab_second_payment_replacement_guard();
 
 -- And the rescue of such a booking waits for a person (4393's function, with one case before the others). A payment that confirmed
--- transfers have brought back counts as refunded there.
+-- transfers have brought back counts as refunded there, and one that a refund of everything has left something of waits for a person.
 DO $rescue$
 DECLARE was text:=pg_get_functiondef('public.rab_rescue_finance_state(public.rent_buddy_bookings)'::regprocedure); first_ text:='WHEN EXISTS(SELECT FROM pay WHERE state IN (''disputed'',''reversed'')) THEN ''payment_review''';
- pay_ text:='FROM public.rent_buddy_booking_payments p CROSS JOIN LATERAL (';
+ pay_ text:='FROM public.rent_buddy_booking_payments p CROSS JOIN LATERAL ('; waits_ text:='(f.undecided OR f.all_given_up OR';
 BEGIN
  IF (length(was)-length(replace(was,first_,'')))/length(first_)<>1 THEN RAISE EXCEPTION 'rab_rescue_finance_state is not the one of 4393'; END IF;
- IF (length(was)-length(replace(was,pay_,'')))/length(pay_)<>1 THEN RAISE EXCEPTION 'rab_rescue_finance_state is not the one of 4393'; END IF;
- EXECUTE replace(replace(was,first_,'WHEN public.rab_second_payment_waits(b.id) THEN ''payment_review'' '||first_),pay_,'FROM public.rent_buddy_booking_payments q CROSS JOIN LATERAL public.rab_with_transfers(q) p CROSS JOIN LATERAL (');
+ IF (length(was)-length(replace(was,pay_,'')))/length(pay_)<>1 OR (length(was)-length(replace(was,waits_,'')))/length(waits_)<>1 THEN RAISE EXCEPTION 'rab_rescue_finance_state is not the one of 4393'; END IF;
+ EXECUTE replace(replace(replace(was,waits_,'(public.rab_refund_short(p)>0 OR f.undecided OR f.all_given_up OR'),first_,'WHEN public.rab_second_payment_waits(b.id) THEN ''payment_review'' '||first_),pay_,'FROM public.rent_buddy_booking_payments q CROSS JOIN LATERAL public.rab_with_transfers(q) p CROSS JOIN LATERAL (');
 END $rescue$;
 
 -- ── What a loss may be written off for ───────────────────────────────────────
 -- What the traveller has not got back of this payment, by a refund, by a confirmed transfer or by a lost dispute.
 CREATE FUNCTION public.rab_money_left(p public.rent_buddy_booking_payments) RETURNS bigint
 LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
- SELECT greatest(0,p.amount_captured_minor-p.amount_refunded_minor-public.rab_confirmed_outside(p.id)-coalesce((SELECT sum((x.value#>>'{accepted,amountMinor}')::bigint) FROM jsonb_each(p.disputes) x WHERE x.value#>>'{accepted,state}'='lost'),0))::bigint
+ SELECT greatest(0,p.amount_captured_minor-p.amount_refunded_minor-public.rab_all_outside(p.id)-coalesce((SELECT sum((x.value#>>'{accepted,amountMinor}')::bigint) FROM jsonb_each(p.disputes) x WHERE x.value#>>'{accepted,state}'='lost'),0))::bigint
 $$;
 -- What this payment's own row was made for: the booking, or the change that a further charge was agreed for. A charge that is
 -- asked for anew is a new one for the same change. The column and the table are the capture side's, and come together.
@@ -512,23 +780,45 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,public SET jit=off AS $$
  SELECT public.rab_duplicate_standing(p_payment)<>'undecided' AND NOT public.rab_duplicate_returned(p_payment)
   OR EXISTS(SELECT FROM public.rent_buddy_booking_payments p CROSS JOIN LATERAL public.rab_paid_for_the_same(p) o WHERE p.id=p_payment AND public.rab_money_left(o)>0)
 $$;
--- 4393's function, with one refusal more. It holds the lock of rab_resolve_duplicate, so neither runs inside the other.
+-- 4393's function, with one refusal more. It holds the lock of rab_resolve_duplicate, so neither runs inside the other. And what has to
+-- be taken back first is so on any payment for the same thing, not only on this one: the new write-off would hide that as well.
 DO $write_off$
-DECLARE was text:=pg_get_functiondef('public.rab_write_off_debt(uuid,uuid,text,uuid,bigint,bigint,text)'::regprocedure); next_ text:=' -- One charge''s earlier write-off first:';
+DECLARE was text:=pg_get_functiondef('public.rab_write_off_debt(uuid,uuid,text,uuid,bigint,bigint,text)'::regprocedure); next_ text:=' -- One charge''s earlier write-off first:'; own_ text:='w WHERE w.payment_id=p_payment AND w.written_off>w.standing';
 BEGIN
- IF (length(was)-length(replace(was,next_,'')))/length(next_)<>1 THEN RAISE EXCEPTION 'rab_write_off_debt is not the one of 4393'; END IF;
- EXECUTE replace(was,next_,' IF public.rab_debt_is_repaid(p_payment) THEN RETURN jsonb_build_object(''refused'',''payment_replaced'')||before_; END IF;'||chr(10)||next_);
+ IF (length(was)-length(replace(was,next_,'')))/length(next_)<>1 OR (length(was)-length(replace(was,own_,'')))/length(own_)<>1 THEN RAISE EXCEPTION 'rab_write_off_debt is not the one of 4393'; END IF;
+ EXECUTE replace(replace(was,own_,'w WHERE (w.payment_id=p_payment OR w.payment_id IN (SELECT o.id FROM public.rab_paid_for_the_same(p) o)) AND w.written_off>w.standing'),next_,' IF public.rab_debt_is_repaid(p_payment) THEN RETURN jsonb_build_object(''refused'',''payment_replaced'')||before_; END IF;'||chr(10)||next_);
 END $write_off$;
 
 -- And after it: a dispute about another payment for the same thing is won, or its refund fails, so that one has money again.
 -- The loss that Portava bore is none then, or a smaller one. What that payment has for the Buddy comes off the write-off first,
 -- so it is not paid out beside it. rab_loss_findings names what covers nothing any more, and Finance takes it back as always.
 -- It counts once it was paid out, or can be: while a payment is held, nothing is kept back for it from other earnings.
+-- And it counts once in all (owner, 2026-12-22: "up to the amount received"). What came in is counted from the last write-off for the
+-- same thing on: Finance knew all that was there before, and no other payment had any then (rab_debt_is_repaid). Each payment's money
+-- pays for its own write-off first, and the rest for the others in the order they were made, as they were written off at that
+-- time. So it does not matter which of them were taken back since, or whether money went and came back, or another payment
+-- brought it anew. When the money is gone and Finance has written that off as well, on whichever payment, it begins anew.
+-- One whose payout came back at the bank is none: the Buddy has returned that money.
+-- What a write-off that was taken back says about its payment (`had`, 4393) has the money of the others in it. That part
+-- (`byAnotherMinor`) is counted still when it begins anew, unless Finance has written this very payment off again.
 CREATE FUNCTION public.rab_paid_by_another(p public.rent_buddy_booking_payments) RETURNS bigint
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public SET jit=off AS $$
- SELECT coalesce(sum(greatest(0,c.net_minor-c.held_minor)),0)::bigint FROM public.rab_paid_for_the_same(p) o CROSS JOIN LATERAL public.rab_charge_position(o) c
-  WHERE o.recipient_party_id=p.recipient_party_id AND o.currency=p.currency
-   AND (o.payout_id IN (SELECT s.id FROM public.rab_sent_payouts(p.recipient_party_id,p.currency,NULL) s) OR NOT public.rab_second_payment_waits(p.booking_id))
+ WITH sent AS MATERIALIZED (SELECT s.id FROM public.rab_sent_payouts(p.recipient_party_id,p.currency,NULL) s),
+ same AS MATERIALIZED (SELECT p AS x UNION ALL SELECT o FROM public.rab_paid_for_the_same(p) o WHERE o.recipient_party_id=p.recipient_party_id AND o.currency=p.currency),
+ off AS MATERIALIZED (
+  SELECT d.payment_id,d.kind,d.recorded_at,d.id,sum(d.amount_minor) OVER (PARTITION BY d.payment_id ORDER BY d.recorded_at,d.id) AS total,coalesce((d.evidence->>'byAnotherMinor')::bigint,0) AS by_another
+   FROM same s JOIN public.rab_finance_decisions d ON d.payment_id=(s.x).id AND d.kind IN ('debt_written_off','write_off_taken_back') AND d.paid_again_in IS NULL AND CASE WHEN d.payout_id IS NULL THEN (s.x).payout_id IS NULL ELSE d.payout_id IN (SELECT sent.id FROM sent) END
+ ), last AS (SELECT o.recorded_at,o.id FROM off o WHERE o.kind='debt_written_off' ORDER BY 1 DESC,2 DESC LIMIT 1),
+ then_ AS MATERIALIZED (SELECT o.* FROM off o JOIN last l ON (o.recorded_at,o.id)<=(l.recorded_at,l.id)),
+ each AS MATERIALIZED (
+  SELECT (s.x).id,(s.x).attempt_no,coalesce((SELECT o.total FROM then_ o WHERE o.payment_id=(s.x).id ORDER BY o.recorded_at DESC,o.id DESC LIMIT 1),0) AS off,
+    greatest(0,CASE WHEN (s.x).payout_id IN (SELECT sent.id FROM sent) OR NOT public.rab_second_payment_waits(p.booking_id) THEN c.net_minor-c.held_minor ELSE 0 END
+     -greatest(0,coalesce((SELECT t.level_minor FROM public.rab_charge_steps((s.x).id) t WHERE t.at<=l.recorded_at ORDER BY t.at DESC LIMIT 1),0))) AS came
+   FROM last l CROSS JOIN same s CROSS JOIN LATERAL public.rab_charge_position(s.x) c
+ )
+ SELECT coalesce((SELECT greatest(0,least(e.off-e.came,(SELECT sum(greatest(0,o.came-o.off)) FROM each o)-coalesce((SELECT sum(greatest(0,o.off-o.came)) FROM each o WHERE o.attempt_no<e.attempt_no),0)))
+   +coalesce((SELECT max(o.total+o.by_another) FROM then_ o WHERE o.payment_id=e.id AND NOT EXISTS(SELECT FROM then_ t WHERE t.payment_id=e.id AND t.kind='write_off_taken_back' AND (t.recorded_at,t.id)>(o.recorded_at,o.id))),0)-e.off
+  FROM each e WHERE e.id=p.id),0)::bigint
 $$;
 -- 4393's function: what a write-off covers, and what one that is taken back had covered, both come from here.
 DO $with$
@@ -541,14 +831,23 @@ END $with$;
 -- While nothing was written off: that dispute is won after all, so the charge has its money again. The other payment has been paid
 -- out by then, less this debt, and the traveller has paid for both. What came back is held, as it was while the dispute was
 -- lost, until Finance has decided again: the Buddy would otherwise get it with the next payout. While the other payment has
--- not left, that one waits, and this one is the Buddy's. A charge whose decision stands has nothing that could be held.
+-- not left, that one waits, and this one is the Buddy's.
+-- A charge whose decision stands went back whole. All it can still have is the Buddy's part of what the traveller has twice, and that
+-- is held while the other payment has money: that one pays for the booking, and not both. Without any other it is the Buddy's.
 -- Where Finance had decided about more than one of them, the first one is the Buddy's and the later ones wait.
 CREATE FUNCTION public.rab_credit_waits(p public.rent_buddy_booking_payments) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public SET jit=off AS $$
  WITH said AS (SELECT DISTINCT coalesce(d.replaces_id,d.payment_id) AS id FROM public.rab_finance_decisions d JOIN public.rent_buddy_booking_payments x ON x.id=d.payment_id
    WHERE x.booking_id=p.booking_id AND d.kind IN ('duplicate_returned','duplicate_replacement'))
- SELECT p.id IN (SELECT id FROM said) AND EXISTS(SELECT FROM public.rab_paid_for_the_same(p) o WHERE public.rab_money_left(o)>0 AND public.rab_duplicate_standing(o.id)<>'settled'
-   AND (o.id NOT IN (SELECT id FROM said) OR o.attempt_no<p.attempt_no) AND o.payout_id IN (SELECT s.id FROM public.rab_sent_payouts(p.recipient_party_id,p.currency,NULL) s))
+ SELECT CASE WHEN p.id IN (SELECT id FROM said) THEN EXISTS(SELECT FROM public.rab_paid_for_the_same(p) o WHERE public.rab_money_left(o)>0 AND public.rab_duplicate_standing(o.id)<>'settled'
+   AND (public.rab_duplicate_standing(p.id)='settled'
+     OR (o.id NOT IN (SELECT id FROM said) OR o.attempt_no<p.attempt_no) AND o.payout_id IN (SELECT s.id FROM public.rab_sent_payouts(p.recipient_party_id,p.currency,NULL) s))) ELSE false END
+$$;
+-- What of a payment the planner on the server (payouts.ts) leaves out, by the payment's id: what confirmed transfers keep, and all of
+-- one whose credit waits. It is the rule of the next function. Null: there is no such payment.
+CREATE FUNCTION public.rab_kept_for_transfers(p_payment uuid) RETURNS bigint
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public SET jit=off AS $$
+ SELECT CASE WHEN public.rab_credit_waits(p) THEN p.amount_captured_minor ELSE public.rab_transfer_held(p) END FROM public.rent_buddy_booking_payments p WHERE p.id=p_payment
 $$;
 -- 4393's function: what a payout pays, and what it says it paid for each charge (4394), both come from here. What confirmed
 -- transfers brought back is kept from the Buddy here as well, and comes off later earnings where it was paid out before.
@@ -558,13 +857,105 @@ BEGIN
  IF (length(was)-length(replace(was,then_,'')))/length(then_)<>1 THEN RAISE EXCEPTION 'rab_charge_position is not the one of 4393'; END IF;
  EXECUTE replace(was,then_,'CASE WHEN unknown OR public.rab_credit_waits(p) THEN greatest(net,0) ELSE least(held+public.rab_transfer_held(p)+');
 END $position$;
+-- 4393's function: what came back to payments that were paid out is not the Buddy's while its transfer is not confirmed.
+DO $balance$
+DECLARE was text:=pg_get_functiondef('public.rab_payout_position(uuid,text,uuid)'::regprocedure); sent_ text:='-coalesce((SELECT sum(amount_minor) FROM sent),0)';
+BEGIN
+ IF (length(was)-length(replace(was,sent_,'')))/length(sent_)<>1 THEN RAISE EXCEPTION 'rab_payout_position is not the one of 4393'; END IF;
+ EXECUTE replace(was,sent_,sent_||'-coalesce((SELECT sum(x.minor) FROM public.rab_transfers_waiting(p_party,p_currency,p_exclude) x),0)');
+END $balance$;
+-- 4394's guard, which has the same sum payment by payment (`settled`): a payout that leaves meanwhile did not pay what waits.
+DO $settled$
+DECLARE was text:=pg_get_functiondef('public.rab_payout_api_guard()'::regprocedure); off_ text:='FROM public.rab_write_offs(NEW.recipient_party_id,NEW.currency,NEW.id) w GROUP BY 1)';
+BEGIN
+ IF (length(was)-length(replace(was,off_,'')))/length(off_)<>1 THEN RAISE EXCEPTION 'rab_payout_api_guard is not the one of 4394'; END IF;
+ EXECUTE replace(was,off_,'FROM (SELECT o.payment_id,o.standing FROM public.rab_write_offs(NEW.recipient_party_id,NEW.currency,NEW.id) o UNION ALL SELECT x.payment_id,-x.minor FROM public.rab_transfers_waiting(NEW.recipient_party_id,NEW.currency,NEW.id) x) w GROUP BY 1)');
+END $settled$;
+-- 4394's rollback takes that guard away, and 4394 applied once more brings one without this: the payouts would note wrong amounts
+-- again, and nothing would say so. This function is there for its reference only. With it the database refuses to drop the
+-- guard, so this file goes back before 4394 does.
+CREATE FUNCTION public.rab_payout_guard_extended() RETURNS regprocedure LANGUAGE sql STABLE SET search_path=pg_catalog,public
+ RETURN 'public.rab_payout_api_guard()'::regprocedure;
+-- And 4393's list of what the Buddy owes for which payment: what waits does not pay for what another one took, and neither does
+-- what a confirmed transfer keeps. A payment whose transfer was confirmed too late is not on it: that is no debt to write off.
+DO $short$
+DECLARE was text:=pg_get_functiondef('public.rab_charge_shortfalls(uuid,text)'::regprocedure); with_ text:=' WITH sent AS ('; worth_ text:='ELSE c.net_minor END AS worth';
+ sum_ text:='(SELECT sum(worth) FROM charge)';
+BEGIN
+ IF (length(was)-length(replace(was,with_,'')))/length(with_)<>1 OR (length(was)-length(replace(was,worth_,'')))/length(worth_)<>1 OR (length(was)-length(replace(was,sum_,'')))/length(sum_)<>1 THEN RAISE EXCEPTION 'rab_charge_shortfalls is not the one of 4393'; END IF;
+ EXECUTE replace(replace(replace(was,sum_,'(SELECT sum(charge.worth-CASE WHEN charge.payout IS NULL THEN 0 ELSE public.rab_transfer_held(charge.of) END) FROM charge)'),with_,' WITH waits AS MATERIALIZED (SELECT x.payment_id,x.minor FROM public.rab_transfers_waiting(p_party,p_currency,NULL) x), sent AS ('),worth_,'ELSE c.net_minor END-coalesce((SELECT x.minor FROM waits x WHERE x.payment_id=p.id),0) AS worth');
+END $short$;
 
-REVOKE ALL ON FUNCTION public.rab_transfers(uuid),public.rab_booking_transfers(uuid),public.rab_unconfirmed_transfers(),public.rab_kept_for_transfers(uuid),public.rab_confirmed_outside(uuid),public.rab_transfer_held(public.rent_buddy_booking_payments),public.rab_with_transfers(public.rent_buddy_booking_payments),public.rab_confirm_transfer(uuid,uuid,bigint,text,text,date,text),public.rab_take_back_transfer(uuid,uuid,text),
- public.rab_reopen_refund(uuid,uuid,uuid,text),public.rab_refund_open_again(public.rent_buddy_payment_refunds,public.rent_buddy_payment_refunds),
+-- ── A refund that a write-off knew fails, and a transfer takes its place ─────
+-- Finance wrote a debt off, and a refund was part of it. The refund fails at the bank, and the traveller is paid by bank transfer
+-- instead. The write-off goes on covering that part (owner, 2026-12-23: "Yes, it stays waived"): the Buddy owes nothing again
+-- for it. Never more than was written off, and no refund that was asked for later. One that the provider sends once more is
+-- 4393's: that write-off is taken back, and made anew.
+-- A write-off notes the refunds it knew (`knew`): each request with its amount, how much had gone back with them in all, and what
+-- of the Buddy's part rested on transfers then. What takes the place of such a refund now: the transfers that keep something from
+-- the Buddy, the same ones as in rab_transfer_held. With p_open what they can still come to: all that was entered, and what is still
+-- owed of the refunds that nobody has repeated or closed.
+CREATE FUNCTION public.rab_refunds_replaced(p public.rent_buddy_booking_payments,p_knew jsonb,p_refunded bigint,p_open boolean) RETURNS bigint
+LANGUAGE sql STABLE SET search_path=pg_catalog,public SET jit=off AS $$
+ SELECT CASE WHEN (p_knew->>'refundedMinor')::bigint>p_refunded THEN least((p_knew->>'refundedMinor')::bigint-p_refunded,(
+  SELECT CASE WHEN p_open THEN coalesce(sum(x.closed),0)+least(coalesce(sum(x.undecided),0),(SELECT o.owed_minor FROM public.rab_refund_position(p) o)) ELSE coalesce(sum(least(x.closed,x.sent)),0) END
+   FROM (SELECT CASE WHEN a.not_repeated_by IS NOT NULL AND a.state IN ('failed','canceled') THEN least(k.minor::bigint,a.paid_outside_minor) ELSE 0 END AS closed,
+      CASE WHEN a.not_repeated_by IS NULL AND a.state<>'succeeded' THEN least(k.minor::bigint,coalesce(a.amount_minor,p.amount_captured_minor)) ELSE 0 END AS undecided,
+      (SELECT coalesce(sum(t.amount_minor),0) FROM public.rab_transfers(p.id) t WHERE t.refund_failed AND t.refund_id=a.id) AS sent
+     FROM jsonb_each_text(p_knew->'refunds') k(request,minor) JOIN public.rab_refund_attempts(p.id) a ON regexp_replace(a.idempotency_key,':again:[0-9]{1,6}$','')=k.request) x)) ELSE 0 END::bigint
+$$;
+CREATE FUNCTION public.rab_write_off_kept(p public.rent_buddy_booking_payments,p_knew jsonb,p_refunded bigint,p_open boolean) RETURNS bigint
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public SET jit=off AS $$
+ SELECT public.rab_outside_kept(p,public.rab_refunds_replaced(p,p_knew,p_refunded,p_open))
+$$;
+-- What the next decision about this write-off has to know: all that the last one knew, and with p_now the refunds that stand. Without any
+-- refund there is nothing to remember, and the decision carries no such note.
+CREATE FUNCTION public.rab_write_off_knows(p public.rent_buddy_booking_payments,p_payout uuid,p_again uuid,p_refunded bigint,p_now boolean) RETURNS jsonb
+LANGUAGE sql STABLE SET search_path=pg_catalog,public SET jit=off AS $$
+ WITH was AS (
+  SELECT d.evidence->'knew'->'refunds' AS refunds,public.rab_refunds_replaced(p,d.evidence->'knew',l.refunded_minor,true) AS still FROM public.rab_finance_decisions d CROSS JOIN LATERAL public.rab_refunded_low(p,d.recorded_at,d.refunded_minor,0) l
+   WHERE d.kind IN ('debt_written_off','write_off_taken_back') AND (d.payment_id,d.payout_id,d.paid_again_in) IS NOT DISTINCT FROM (p.id,p_payout,p_again) ORDER BY d.recorded_at DESC,d.id DESC LIMIT 1
+ ), n AS (SELECT coalesce((SELECT was.still FROM was),0) AS still)
+ SELECT jsonb_build_object('refundedMinor',p_refunded+n.still,'keptMinor',public.rab_outside_kept(p,n.still),'refunds',coalesce((SELECT was.refunds FROM was),'{}')||(
+   SELECT coalesce(jsonb_object_agg(regexp_replace(a.idempotency_key,':again:[0-9]{1,6}$',''),coalesce(a.amount_minor,p.amount_captured_minor)),'{}') FROM public.rab_refund_attempts(p.id) a WHERE p_now AND a.state IN ('pending','succeeded'))) FROM n
+$$;
+-- 4393's functions. `standing` counts what is confirmed. What is not yet is no reason to take the write-off back: afterwards nothing
+-- could bring it back. So whatever asks for that, or does it, goes by the most that can still stand (rab_write_offs_at_most).
+DO $covers$
+DECLARE part text[]; was text;
+BEGIN
+ FOREACH part SLICE 1 IN ARRAY ARRAY[
+  ['public.rab_write_offs(uuid,text,uuid)','SELECT f.payment_id,f.payout_id,f.paid_again_in,f.losses,','SELECT f.evidence->''knew'' AS knew,f.payment_id,f.payout_id,f.paid_again_in,f.losses,'],
+  ['public.rab_write_offs(uuid,text,uuid)','-public.rab_charge_with(p,d.losses,l.refunded_minor)) AS covers','-public.rab_charge_with(p,d.losses,l.refunded_minor)+CASE WHEN (d.knew->>''refundedMinor'')::bigint>l.refunded_minor THEN public.rab_write_off_kept(p,d.knew,l.refunded_minor,false) ELSE 0 END) AS covers']] LOOP
+  was:=pg_get_functiondef(part[1]::regprocedure);
+  IF (length(was)-length(replace(was,part[2],'')))/length(part[2])<>1 THEN RAISE EXCEPTION '% is not the one of 4393',part[1]; END IF;
+  EXECUTE replace(was,part[2],part[3]);
+ END LOOP;
+ EXECUTE replace(replace(pg_get_functiondef('public.rab_write_offs(uuid,text,uuid)'::regprocedure),'FUNCTION public.rab_write_offs(','FUNCTION public.rab_write_offs_at_most('),'l.refunded_minor,false)','l.refunded_minor,true)');
+ FOREACH part SLICE 1 IN ARRAY ARRAY[
+  ['public.rab_buddy_debt(uuid,text)','''unusedWriteOffMinor'',x.written_off-x.standing,','''unusedWriteOffMinor'',x.written_off-(SELECT coalesce(sum(m.standing),0)::bigint FROM public.rab_write_offs_at_most(p_party,p_currency,NULL) m),'],
+  ['public.rab_loss_findings()','CROSS JOIN LATERAL public.rab_payout_position(w.party_id,w.currency,NULL) x WHERE x.written_off>x.standing',
+   'CROSS JOIN LATERAL (SELECT sum(m.written_off)::bigint AS written_off,sum(m.standing)::bigint AS standing FROM public.rab_write_offs_at_most(w.party_id,w.currency,NULL) m) x WHERE x.written_off>x.standing'],
+  ['public.rab_take_back(uuid,uuid,text,uuid,text,jsonb)','AS unused FROM public.rab_write_offs(p_party,p_currency,NULL) x','AS unused FROM public.rab_write_offs_at_most(p_party,p_currency,NULL) x'],
+  ['public.rab_take_back(uuid,uuid,text,uuid,text,jsonb)','public.rab_charge_with(p,known,refunded),public.rab_credit_payouts(','public.rab_charge_with(p,known,refunded)-(k.knew->>''keptMinor'')::bigint,public.rab_credit_payouts('],
+  ['public.rab_take_back(uuid,uuid,text,uuid,text,jsonb)','p_evidence,before_ FROM public.rent_buddy_booking_payments p WHERE','p_evidence||CASE WHEN k.knew->''refunds''=''{}'' THEN ''{}'' ELSE jsonb_build_object(''knew'',k.knew) END||CASE WHEN k.other=0 THEN ''{}'' ELSE jsonb_build_object(''byAnotherMinor'',k.other) END,before_ FROM public.rent_buddy_booking_payments p CROSS JOIN LATERAL (SELECT public.rab_write_off_knows(p,w.payout_id,w.paid_again_in,refunded,false) AS knew,public.rab_paid_by_another(p) AS other) k WHERE'],
+  ['public.rab_write_off_debt(uuid,uuid,text,uuid,bigint,bigint,text)','EXISTS(SELECT FROM public.rab_write_offs(p_party','EXISTS(SELECT FROM public.rab_write_offs_at_most(p_party'],
+  ['public.rab_write_off_debt(uuid,uuid,text,uuid,bigint,bigint,text)','DECLARE before_ jsonb;','DECLARE knew jsonb; before_ jsonb;'],
+  ['public.rab_write_off_debt(uuid,uuid,text,uuid,bigint,bigint,text)',' INSERT INTO public.rab_finance_decisions(kind,',' knew:=public.rab_write_off_knows(p,short.payout_id,CASE WHEN p.payout_id<>short.payout_id THEN p.payout_id END,p.amount_refunded_minor,true);'||chr(10)||' INSERT INTO public.rab_finance_decisions(kind,'],
+  ['public.rab_write_off_debt(uuid,uuid,text,uuid,bigint,bigint,text)','p.amount_refunded_minor,short.net_minor,','p.amount_refunded_minor,short.net_minor-(knew->>''keptMinor'')::bigint,'],
+  ['public.rab_write_off_debt(uuid,uuid,text,uuid,bigint,bigint,text)','jsonb_build_object(''debtSeenMinor'',p_seen)','jsonb_build_object(''debtSeenMinor'',p_seen)||CASE WHEN knew->''refunds''=''{}'' THEN ''{}'' ELSE jsonb_build_object(''knew'',knew) END']] LOOP
+  was:=pg_get_functiondef(part[1]::regprocedure);
+  IF (length(was)-length(replace(was,part[2],'')))/length(part[2])<>1 THEN RAISE EXCEPTION '% is not the one of 4393',part[1]; END IF;
+  EXECUTE replace(was,part[2],part[3]);
+ END LOOP;
+END $covers$;
+
+REVOKE ALL ON FUNCTION public.rab_transfer_claims(text),public.rab_transfer_bookings(text),public.rab_transfers_moved(uuid,jsonb),public.rab_twice_standing(uuid),public.rab_full_refunds(uuid),public.rab_refund_short(public.rent_buddy_booking_payments),public.rab_all_outside(uuid),public.rab_refunds_replaced(public.rent_buddy_booking_payments,jsonb,bigint,boolean),public.rab_write_off_kept(public.rent_buddy_booking_payments,jsonb,bigint,boolean),public.rab_write_off_knows(public.rent_buddy_booking_payments,uuid,uuid,bigint,boolean),public.rab_write_offs_at_most(uuid,text,uuid),public.rab_had_twice(uuid),public.rab_fee_basis(public.rent_buddy_booking_payments),public.rab_transfer_ended(public.rab_finance_decisions),public.rab_refund_opened_by(uuid),public.rab_outside_kept(public.rent_buddy_booking_payments,bigint),public.rab_transfer_open(public.rent_buddy_payment_refunds),public.rab_transfer_waits(uuid),public.rab_transfers_waiting(uuid,text,uuid),public.rab_payout_guard_extended(),public.rab_transfers(uuid),public.rab_booking_transfers(uuid),public.rab_unconfirmed_transfers(),public.rab_kept_for_transfers(uuid),public.rab_confirmed_outside(uuid),public.rab_transfer_held(public.rent_buddy_booking_payments),public.rab_with_transfers(public.rent_buddy_booking_payments),public.rab_confirm_transfer(uuid,uuid,bigint,text,text,date,text,uuid),public.rab_take_back_transfer(uuid,uuid,text),
+ public.rab_attempts_as_made(uuid),public.rab_settle_made_refund(uuid,uuid,uuid,bigint,text,text),public.rab_reopen_refund(uuid,uuid,uuid,text),public.rab_refund_open_again(public.rent_buddy_payment_refunds,public.rent_buddy_payment_refunds),
  public.rab_own_booking(uuid,uuid),public.rab_money_left(public.rent_buddy_booking_payments),public.rab_payment_made_for(public.rent_buddy_booking_payments),public.rab_payment_was_for(public.rent_buddy_booking_payments),public.rab_paid_for_the_same(public.rent_buddy_booking_payments),public.rab_paid_by_another(public.rent_buddy_booking_payments),public.rab_debt_is_repaid(uuid),public.rab_credit_waits(public.rent_buddy_booking_payments),public.rab_refund_waits(public.rent_buddy_booking_payments),public.rab_duplicate_decision_stands(public.rab_finance_decisions),public.rab_duplicate_returned(uuid),public.rab_replacement_refused(uuid),public.rab_duplicate_standing(uuid),public.rab_finance_duplicate_decision(uuid),
  public.rab_payment_slot(public.rent_buddy_booking_payments),public.rab_second_payment_waits(uuid),public.rab_resolve_duplicate(uuid,uuid,uuid,text,timestamptz,jsonb),
  public.rab_second_payment_payout_guard(),public.rab_second_payment_replacement_guard() FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION public.rab_booking_transfers(uuid),public.rab_unconfirmed_transfers(),public.rab_kept_for_transfers(uuid),public.rab_transfer_held(public.rent_buddy_booking_payments),public.rab_with_transfers(public.rent_buddy_booking_payments),public.rab_confirm_transfer(uuid,uuid,bigint,text,text,date,text),public.rab_take_back_transfer(uuid,uuid,text),
- public.rab_reopen_refund(uuid,uuid,uuid,text),public.rab_refund_open_again(public.rent_buddy_payment_refunds,public.rent_buddy_payment_refunds),
+GRANT EXECUTE ON FUNCTION public.rab_twice_standing(uuid),public.rab_refund_short(public.rent_buddy_booking_payments),public.rab_write_off_kept(public.rent_buddy_booking_payments,jsonb,bigint,boolean),public.rab_write_offs_at_most(uuid,text,uuid),public.rab_had_twice(uuid),public.rab_transfer_waits(uuid),public.rab_transfers_waiting(uuid,text,uuid),public.rab_booking_transfers(uuid),public.rab_unconfirmed_transfers(),public.rab_kept_for_transfers(uuid),public.rab_transfer_held(public.rent_buddy_booking_payments),public.rab_with_transfers(public.rent_buddy_booking_payments),public.rab_confirm_transfer(uuid,uuid,bigint,text,text,date,text,uuid),public.rab_take_back_transfer(uuid,uuid,text),
+ public.rab_attempts_as_made(uuid),public.rab_settle_made_refund(uuid,uuid,uuid,bigint,text,text),public.rab_reopen_refund(uuid,uuid,uuid,text),public.rab_refund_open_again(public.rent_buddy_payment_refunds,public.rent_buddy_payment_refunds),
  public.rab_credit_waits(public.rent_buddy_booking_payments),public.rab_paid_by_another(public.rent_buddy_booking_payments),public.rab_finance_duplicate_decision(uuid),public.rab_second_payment_waits(uuid),public.rab_resolve_duplicate(uuid,uuid,uuid,text,timestamptz,jsonb) TO service_role;
 COMMIT;

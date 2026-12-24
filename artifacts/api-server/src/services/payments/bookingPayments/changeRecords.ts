@@ -10,13 +10,13 @@
  * it no booking has changes, and everything that asks here behaves as it did before.
  */
 import { disputeHolds, planCancellation, planPriceChanges, readInstructions, type Checked, supplementsOf, walkPrices, waitsByItself, priceRefundKey, type AdjustmentInstruction, type AdjustmentPart, type ChangeInput, type DeliveredPay, type DeliveryDecision, type Held, type HeldReason, type Outstanding, type SupplementLink } from "./changeAccounting.js";
-import { confirmedMinor, transfersOf, type ConfirmedTransfer } from "./confirmedTransfers.js";
+import { confirmedMinor, transfersOf, withTransfers, type ConfirmedTransfer } from "./confirmedTransfers.js";
 import type { PaymentSliceDeps } from "./deps.js";
 import { duplicateStanding } from "./duplicateDecisions.js";
 import type { BookingPaymentRecord, Read, RefundRecord, Write } from "./model.js";
 import { mayStillBeTaken } from "./openAttempts.js";
 import { lostMinor } from "./lossShare.js";
-import { attemptOf, CLOCKS_MS, ended, fullRefundGivenUp, lastAttempts, paidOutsideMinor, refundHold, refundPosition } from "./refundAttempts.js";
+import { attemptOf, CLOCKS_MS, ended, fullRefundGivenUp, givenUp, hadTwiceMinor, lastAttempts, paidOutsideMinor, refundHold, refundPosition } from "./refundAttempts.js";
 
 /** An adjustment as it is kept: the amounts by component, the change they come from, and the refund that carries them out. */
 export interface AdjustmentRecord extends AdjustmentPart {
@@ -74,6 +74,7 @@ export interface ChangeView extends ChangeInput {
   readonly charges: readonly BookingPaymentRecord[];
   readonly recorded: readonly AdjustmentRecord[];
   readonly delivery: DeliveryDecision | null;
+  /** With what the traveller has twice of each, and what each lacks (confirmedTransfers.ts). */
   readonly refunds: readonly RefundRecord[];
   readonly covers: readonly RefundCover[];
   /**
@@ -100,11 +101,11 @@ export async function readChanges(deps: PaymentSliceDeps, bookingId: string): Pr
   const recorded = await deps.changes.listAdjustments(bookingId), delivery = await deps.changes.readDelivery(bookingId), charges = await deps.store.listPaymentsForBooking(bookingId);
   const covers = await deps.changes.listRefundCovers(bookingId), booking = await deps.store.loadBooking(bookingId);
   if (!recorded.ok || !delivery.ok || !charges.ok || !covers.ok || !booking.ok || !booking.value) return "unreadable";
-  const refunds: RefundRecord[] = [];
+  const rows: RefundRecord[] = [];
   for (const c of charges.value) {
     const own = await deps.store.listRefundsForPayment(c.id);
     if (!own.ok) return "unreadable";
-    refunds.push(...own.value);
+    rows.push(...own.value);
   }
   const lost = new Map<string, number>();
   for (const c of charges.value.filter((x) => x.state === "reversed")) {
@@ -116,6 +117,7 @@ export async function readChanges(deps: PaymentSliceDeps, bookingId: string): Pr
   const decisions = deps.duplicates ? await deps.duplicates.forBooking(bookingId) : { ok: true as const, value: [] };
   const transfers = await transfersOf(deps, bookingId);
   if (!decisions.ok || !transfers.ok) return "unreadable";
+  const refunds = withTransfers(rows, transfers.value);
   const settled: string[] = [], reopened: string[] = [];
   for (const c of charges.value) {
     const standing = await duplicateStanding(deps.store, async (id) => ({ ok: true, value: refunds.filter((r) => r.bookingPaymentId === id) }), c, charges.value, decisions.value, transfers.value);
@@ -148,11 +150,15 @@ const lostOn = (c: Pick<BookingPaymentRecord, "id">, view: ChangeView): number =
 /** Everything the charge took is with the traveller, by whatever refund, by a lost dispute or outside the provider, and no refund of it is open. */
 const allGone = (c: BookingPaymentRecord, view: ChangeView): boolean => {
   const own = refundsOf(view, c.id);
-  return c.amountRefundedMinor + lostOn(c, view) + paidOutsideMinor(own) >= c.amountCapturedMinor && refundHold(c, own) === null;
+  return c.amountRefundedMinor + lostOn(c, view) + paidOutsideMinor(own) + hadTwiceMinor(own) >= c.amountCapturedMinor && refundHold(c, own) === null;
 };
 
 /** Nothing of this charge goes back any more: all of it is gone, or Finance closed the refund of everything. */
 export const chargeClosed = (c: BookingPaymentRecord, view: ChangeView): boolean => allGone(c, view) || (fullRefundGivenUp(refundsOf(view, c.id)) && refundHold(c, refundsOf(view, c.id)) === null);
+
+/** All of this charge was refunded, and a part of it is missing because the traveller returned what they had twice. Support refunds that by its amount. */
+export const refundIncomplete = (c: BookingPaymentRecord, view: ChangeView): Held | null =>
+  refundHold(c, refundsOf(view, c.id)) === "refund_incomplete" ? { ok: false, reason: "refund_incomplete", detail: `the refund of everything on ${c.id} lacks what the traveller had twice, and has not any more: ${refundPosition(c, refundsOf(view, c.id)).owedMinor} are missing` } : null;
 
 /** Was this refund first asked for before a change was decided then? Then it was for something else. */
 const askedBefore = (r: RefundRecord, decidedAt: string, own: readonly RefundRecord[]): boolean =>
@@ -164,7 +170,7 @@ const askedBefore = (r: RefundRecord, decidedAt: string, own: readonly RefundRec
 function otherRefundSince(decidedAt: string, c: BookingPaymentRecord, own: readonly RefundRecord[]): boolean {
   const last = lastAttempts(own);
   if (last.some((r) => !byPrice(r) && !askedBefore(r, decidedAt, own))) return true;
-  return c.amountRefundedMinor > last.reduce((n, r) => n + (r.notRepeatedBy ? r.givenUpByHandMinor ?? 0 : r.amountMinor ?? c.amountCapturedMinor), 0);
+  return c.amountRefundedMinor > last.reduce((n, r) => n + (givenUp(r) ? r.givenUpByHandMinor ?? 0 : r.amountMinor ?? c.amountCapturedMinor), 0);
 }
 
 /**
@@ -215,7 +221,7 @@ function partStanding(part: Part, view: ChangeView, before: readonly Part[] = []
   const c = view.charges.find((x) => x.id === part.paymentId)!, own = refundsOf(view, c.id), last = lastAttempts(own);
   if (allGone(c, view)) return "done";
   const mine = ownRefund(part, c, last);
-  if (mine?.notRepeatedBy) return Math.min(mine.givenUpByHandMinor ?? 0, refundPosition(c, own).againMinor) > 0 ? "owed" : "done";
+  if (mine && givenUp(mine)) return Math.min(mine.givenUpByHandMinor ?? 0, refundPosition(c, own).againMinor) > 0 ? "owed" : "done";
   if (mine) return mine.state === "succeeded" ? "done" : "owed";
   if (last.some((r) => standsNow(r) && requestOf(r).endsWith(":full"))) return "goes_with_all";
 
@@ -293,7 +299,7 @@ export async function bookingMoney(deps: Pick<PaymentSliceDeps, "tax">, view: Ch
     // A bank transfer counts as a refund once Finance has confirmed it, and as one that is on its way before that.
     const outside = paidOutsideMinor(own), confirmed = Math.min(outside, confirmedMinor(view.transfers, { paymentId: c.id }));
     capturedMinor += c.amountCapturedMinor; refundedMinor += gone - onItsWay + lostOn(c, view) + confirmed; refundOnItsWayMinor += onItsWay + outside - confirmed;
-    const left = Math.max(0, c.amountCapturedMinor - outside - lostOn(c, view) - gone);
+    const left = Math.max(0, c.amountCapturedMinor - outside - hadTwiceMinor(own) - lostOn(c, view) - gone);
     if (cancelled.value) refundOwedMinor += cancelled.value.disputed.includes(c.id) || chargeClosed(c, view) ? 0 : left;
     else {
       // Every refund that failed and that nobody closed is owed, one of support as well as one for a lower price.
@@ -333,7 +339,7 @@ export function changesHold(p: Pick<BookingPaymentRecord, "id">, view: ChangeVie
   // What was paid outside the provider counts once Finance has confirmed the transfer.
   const own = refundsOf(view, c.id), last = lastAttempts(own), short = cuts.reduce((n, x) => n + x.refundMinor, 0) - c.amountRefundedMinor - lostOn(c, view) - confirmedMinor(view.transfers, { paymentId: c.id });
   // Money returned by hand made up for what it had covered when Finance closed that refund, and does for what nobody has explained since.
-  const closed = cuts.reduce((n, x) => { const mine = ownRefund(x, c, last); return n + (mine?.notRepeatedBy && lastWord(x, view) !== true ? Math.max(0, x.refundMinor - (mine.givenUpByHandMinor ?? 0) - confirmedMinor(view.transfers, { refundId: mine.id })) : 0); }, 0);
+  const closed = cuts.reduce((n, x) => { const mine = ownRefund(x, c, last); return n + (mine && givenUp(mine) && lastWord(x, view) !== true ? Math.max(0, x.refundMinor - (mine.givenUpByHandMinor ?? 0) - confirmedMinor(view.transfers, { refundId: mine.id })) : 0); }, 0);
   // Nobody says which money Finance meant, so a change that it named may have had all that was returned by hand.
   const named = view.recorded.reduce((n, a) => n + (a.paymentId === c.id && paidByOther(a, view) ? a.refundMinor : 0), 0);
   // And what Finance named has to be gone still, also where the change had a refund of its own.

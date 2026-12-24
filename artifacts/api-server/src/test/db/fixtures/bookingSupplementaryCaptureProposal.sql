@@ -42,8 +42,8 @@ BEGIN
    OR NOT EXISTS (SELECT FROM pg_proc WHERE oid=to_regprocedure('public.rab_paid_for_the_same(public.rent_buddy_booking_payments)') AND prosrc LIKE '%rab_payment_was_for%')
    OR NOT EXISTS (SELECT FROM pg_proc WHERE oid=to_regprocedure('public.rab_payment_was_for(public.rent_buddy_booking_payments)') AND prosrc LIKE '%rab_payment_made_for%')
  THEN RAISE EXCEPTION 'supplementary_capture_prerequisite_missing' USING HINT='rab_paid_for_the_same has to know what a payment was taken for, also once it counts for nothing.'; END IF;
- IF to_regprocedure('public.rab_confirmed_outside(uuid)') IS NULL THEN
-  RAISE EXCEPTION 'supplementary_capture_prerequisite_missing' USING HINT='Finance has to say which transfers outside the provider are confirmed with a reference.'; END IF;
+ IF to_regprocedure('public.rab_all_outside(uuid)') IS NULL THEN
+  RAISE EXCEPTION 'supplementary_capture_prerequisite_missing' USING HINT='Finance has to say how much the traveller has outside the provider, by confirmed transfers and by what they have twice.'; END IF;
  IF to_regclass('public.rab_duplicate_capture_reports') IS NOT NULL THEN RAISE EXCEPTION 'capture_rehearsal_present'; END IF;
 END $pre$;
 
@@ -113,19 +113,20 @@ CREATE UNIQUE INDEX rbbp_one_original ON public.rent_buddy_booking_payments(book
 CREATE UNIQUE INDEX rbbp_one_supplementary ON public.rent_buddy_booking_payments(supplementary_charge_id) WHERE capture_class='supplementary';
 
 -- Did all of this payment go back? By refunds, on the provider's own total; by transfers outside the provider that Finance has
--- confirmed with their reference (owner, 2026-12-22), and not by what was only entered when a failed refund was given up (4393); or by a dispute the payer won at their bank (`reversed`), alone or with
+-- confirmed with their reference (owner, 2026-12-22), and not by what was only entered when a failed refund was given up (4393);
+-- by what the traveller has twice, because such a refund was made after all (owner, 2026-12-23: only what is missing is sent); or by a dispute the payer won at their bank (`reversed`), alone or with
 -- those. More than all of it is all of it. A refund made by hand at the provider is on no record here: it counts, unless a
 -- refund recorded here did not succeed and Finance has not closed it, because the total could then still include that one.
 -- A loss that later evidence contradicts, or another dispute that is still open, is not a return.
 CREATE FUNCTION public.rab_payment_returned(p_payment uuid) RETURNS boolean
- LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $returned$
+ LANGUAGE sql STABLE SET search_path=pg_catalog,public SET jit=off AS $returned$
  SELECT coalesce((SELECT o.amount_captured_minor>0 AND (r.back=o.amount_refunded_minor OR r.back<o.amount_refunded_minor AND r.undone=0) AND CASE
     WHEN o.state IN ('succeeded','partially_refunded','refunded') THEN o.amount_refunded_minor+r.outside>=o.amount_captured_minor
     WHEN o.state='reversed' THEN public.rab_dispute_lost(o.disputes) AND NOT public.rab_dispute_unsettled(o.disputes) AND o.amount_refunded_minor+r.outside+l.lost>=o.amount_captured_minor
     ELSE false END
   FROM public.rent_buddy_booking_payments o
   CROSS JOIN LATERAL (SELECT coalesce(sum(coalesce(f.amount_minor,o.amount_captured_minor)) FILTER (WHERE f.state='succeeded'),0) AS back,
-    count(*) FILTER (WHERE f.state<>'succeeded' AND f.not_repeated_by IS NULL) AS undone,public.rab_confirmed_outside(o.id) AS outside
+    count(*) FILTER (WHERE f.state<>'succeeded' AND f.not_repeated_by IS NULL) AS undone,public.rab_all_outside(o.id) AS outside
    FROM public.rab_refund_attempts(o.id) f) r
   CROSS JOIN LATERAL (SELECT coalesce(sum((x.value->'accepted'->>'amountMinor')::bigint),0) AS lost FROM jsonb_each(o.disputes) x
     WHERE x.value->'accepted'->>'state'='lost' AND x.value->'accepted'->>'currency'=o.currency) l
@@ -143,23 +144,48 @@ CREATE FUNCTION public.rab_replacement_stands(p_payment uuid) RETURNS boolean
    AND (d.answer->>'replaces')::uuid=r.replaces_id
   FROM public.rab_payment_replacements r CROSS JOIN LATERAL (SELECT public.rab_finance_duplicate_decision(r.payment_id) AS answer) d WHERE r.payment_id=p_payment),false) $stands$;
 
+-- Is nothing about this payment under way or open? No refund that is unfinished, or failed and not closed, or made and not in the
+-- charge's own total yet: that total comes a moment later. And no open dispute, also when only the payment's state says so.
+CREATE FUNCTION public.rab_payment_quiet(p_payment uuid) RETURNS boolean
+ LANGUAGE sql STABLE SET search_path=pg_catalog,public SET jit=off AS $quiet$
+ SELECT coalesce((SELECT p.state<>'disputed' AND NOT public.rab_dispute_unsettled(p.disputes) AND r.undone=0 AND r.back<=p.amount_refunded_minor
+  FROM public.rent_buddy_booking_payments p
+  CROSS JOIN LATERAL (SELECT coalesce(sum(coalesce(f.amount_minor,p.amount_captured_minor)) FILTER (WHERE f.state='succeeded'),0) AS back,
+    count(*) FILTER (WHERE f.state<>'succeeded' AND f.not_repeated_by IS NULL) AS undone FROM public.rab_refund_attempts(p.id) f) r
+  WHERE p.id=p_payment),false) $quiet$;
+
 -- Does a payment that was replaced count again? Its money is back with us, and Finance has decided `returned` for everything
--- that had taken its place, and all of that is gone. The record of the replacement stays.
+-- that had taken its place, and all of that is gone. Not while a refund or a dispute of it is open: whose money that is, is not
+-- known yet. The record of the replacement stays.
 CREATE FUNCTION public.rab_replacement_undone(p_replaced uuid) RETURNS boolean
  LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $undone$
  WITH RECURSIVE later(id) AS (
   SELECT payment_id FROM public.rab_payment_replacements WHERE replaces_id=p_replaced
   UNION SELECT r.payment_id FROM later JOIN public.rab_payment_replacements r ON r.replaces_id=later.id)
- SELECT EXISTS (SELECT FROM later) AND NOT public.rab_payment_returned(p_replaced)
+ SELECT EXISTS (SELECT FROM later) AND NOT public.rab_payment_returned(p_replaced) AND public.rab_payment_quiet(p_replaced)
   AND NOT EXISTS (SELECT FROM later WHERE public.rab_finance_duplicate_decision(later.id)->>'outcome' IS DISTINCT FROM 'returned' OR NOT public.rab_payment_returned(later.id))
   AND NOT EXISTS (SELECT FROM public.rent_buddy_booking_payments WHERE id=p_replaced AND capture_class='duplicate' AND NOT public.rab_replacement_stands(id)) $undone$;
+
+-- Did a payment that was replaced and is itself all back stop being replaced? It is then what a booking's only payment would be:
+-- what it still brings the Buddy is Finance's figure, which is nothing after an ordinary return, and their part of what the
+-- traveller has twice (agreed with Finance, 2026-12-23). Only when everything that had taken its place went back and Finance
+-- decided so, and nothing is open on any of them. Not after a dispute that was lost. It still pays for nothing: rab_counted_payment.
+CREATE FUNCTION public.rab_replacements_gone(p_replaced uuid) RETURNS boolean
+ LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $gone$
+ WITH RECURSIVE later(id) AS (
+  SELECT payment_id FROM public.rab_payment_replacements WHERE replaces_id=p_replaced
+  UNION SELECT r.payment_id FROM later JOIN public.rab_payment_replacements r ON r.replaces_id=later.id)
+ SELECT EXISTS (SELECT FROM later) AND public.rab_payment_returned(p_replaced) AND public.rab_payment_quiet(p_replaced)
+  AND NOT EXISTS (SELECT FROM public.rent_buddy_booking_payments WHERE id=p_replaced AND public.rab_dispute_lost(disputes))
+  AND NOT EXISTS (SELECT FROM later WHERE public.rab_finance_duplicate_decision(later.id)->>'outcome' IS DISTINCT FROM 'returned'
+   OR NOT public.rab_payment_returned(later.id) OR NOT public.rab_payment_quiet(later.id)) $gone$;
 
 -- Why this captured payment cannot be put into a payout, or null. An integrity rule and not a decision to pay out: Finance's
 -- planner reads it to leave the payment out, and the guards below hold it.
 CREATE FUNCTION public.rab_payment_payout_refusal(p_payment uuid) RETURNS text
  LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $refusal$
  SELECT CASE WHEN p.capture_class IN ('duplicate','unauthorized') AND NOT public.rab_replacement_stands(p.id) THEN 'duplicate_capture_unresolved'
-   WHEN EXISTS (SELECT FROM public.rab_payment_replacements WHERE replaces_id=p.id) AND NOT public.rab_replacement_undone(p.id) THEN 'payment_replaced' END
+   WHEN EXISTS (SELECT FROM public.rab_payment_replacements WHERE replaces_id=p.id) AND NOT public.rab_replacement_undone(p.id) AND NOT public.rab_replacements_gone(p.id) THEN 'payment_replaced' END
  FROM public.rent_buddy_booking_payments p WHERE p.id=p_payment $refusal$;
 
 -- The payment that pays for the booking itself: its original, or the last one that Finance put in its place.
@@ -515,7 +541,7 @@ CREATE TRIGGER rab_replacement_fixed BEFORE UPDATE OR DELETE ON public.rab_payme
 -- Put a second capture in the place of the payment it doubled. Finance decided it; this checks that the two payments can
 -- stand for one another, and keeps the relation. The class is not touched. Sent again, it answers with the same record.
 CREATE FUNCTION public.rab_record_replacement(p_payment uuid) RETURNS jsonb
- LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $replace$
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public SET jit=off AS $replace$
 DECLARE p public.rent_buddy_booking_payments; o public.rent_buddy_booking_payments; d jsonb; at_booking uuid; known public.rab_payment_replacements;
 BEGIN
  SELECT booking_id INTO at_booking FROM public.rent_buddy_booking_payments WHERE id=p_payment;
@@ -645,7 +671,7 @@ CREATE VIEW public.rab_payment_classes WITH (security_invoker=true) AS
 REVOKE ALL ON public.rab_payment_classes FROM PUBLIC,anon,authenticated,service_role;
 GRANT SELECT ON public.rab_payment_classes TO service_role;
 
-REVOKE ALL ON FUNCTION public.rab_payment_was_captured(bigint,text),public.rab_counted_payment(uuid),public.rab_payment_returned(uuid),public.rab_replacement_stands(uuid),public.rab_replacement_undone(uuid),public.rab_payment_payout_refusal(uuid),public.rab_payout_capture_guard(),public.rab_supplement_problem(uuid,uuid,uuid,uuid),public.rab_end_supplement_attempt(uuid),
+REVOKE ALL ON FUNCTION public.rab_payment_was_captured(bigint,text),public.rab_counted_payment(uuid),public.rab_payment_returned(uuid),public.rab_replacement_stands(uuid),public.rab_replacement_undone(uuid),public.rab_payment_quiet(uuid),public.rab_replacements_gone(uuid),public.rab_payment_payout_refusal(uuid),public.rab_payout_capture_guard(),public.rab_supplement_problem(uuid,uuid,uuid,uuid),public.rab_end_supplement_attempt(uuid),
  public.rab_supplement_due(uuid,uuid,uuid),public.rab_authorize_supplement(uuid,uuid,uuid,uuid,bigint,bigint,text),public.rab_clear_supplement_capture(uuid,uuid),
  public.rab_record_replacement(uuid),public.rab_classify_capture(),public.rab_revision_ends_attempts(),public.rab_clearance_guard(),public.rab_supplement_fixed(),
  public.rab_one_open_attempt(),public.rab_reserved_price_refusal(uuid,bigint,text),public.rab_supplement_recheck(uuid),public.rab_attempts_to_end(uuid,integer),public.rab_decided_price(uuid),public.rab_first_price(uuid),public.rab_first_attempt_outdated(public.rent_buddy_booking_payments),public.rab_price_write_ends_attempts(),public.rab_check_repriced_charge(),public.rab_clear_first_capture(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;

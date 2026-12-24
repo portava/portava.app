@@ -1465,7 +1465,7 @@ describe("the installation meets payments from before, and can be taken back", {
       ["the other payment", "ALTER FUNCTION public.rab_paid_by_another(public.rent_buddy_booking_payments) RENAME TO not_there"], ["its use", body(WITH, "public.rab_paid_by_another(p)+", "")],
       ["what it was for", `ALTER FUNCTION ${WAS} RENAME TO not_there`], ["asked of the others", body(SAME, "public.rab_payment_was_for(o)=public.rab_payment_was_for(p)", "true")],
       ["what it was made for", "ALTER FUNCTION public.rab_payment_made_for(public.rent_buddy_booking_payments) RENAME TO not_there"], ["and its use", body(WAS, "public.rab_payment_made_for(p)", "NULL::text")],
-      ["the confirmed transfers", "ALTER FUNCTION public.rab_confirmed_outside(uuid) RENAME TO not_there"]] as const) {
+      ["what came back outside the provider", "ALTER FUNCTION public.rab_all_outside(uuid) RENAME TO not_there"]] as const) {
       await w.db.query(`BEGIN; ${without}`);
       assert.equal(await c.raised(fixture("bookingSupplementaryCaptureProposal").replace("BEGIN;\nSET LOCAL", "SET LOCAL")), "supplementary_capture_prerequisite_missing", name);
       await w.db.query("ROLLBACK");

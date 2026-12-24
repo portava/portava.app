@@ -188,7 +188,10 @@ SELECT 'payment', x.finding, p.id::text, p.intent_ref, p.currency, x.minor, p.up
        AND NOT EXISTS (SELECT FROM public.rent_buddy_payment_refunds f WHERE f.booking_payment_id = p.id AND f.state <> 'refused'
          AND (f.reason = 'support_decision' OR f.not_repeated_by IS NOT NULL) AND f.created_at >= coalesce(b.cancelled_at, 'infinity'))
       THEN p.amount_captured_minor - p.amount_refunded_minor - (SELECT o.owed_minor FROM public.rab_refund_position(p) o)
-       - (SELECT coalesce(sum(f.paid_outside_minor), 0) FROM public.rent_buddy_payment_refunds f WHERE f.booking_payment_id = p.id) ELSE 0 END AS minor) c CROSS JOIN LATERAL (VALUES
+       - (SELECT coalesce(sum(f.paid_outside_minor), 0) FROM public.rent_buddy_payment_refunds f WHERE f.booking_payment_id = p.id)
+       -- What the traveller has twice is given back already. Asked for by its name: that rule is not installed everywhere yet.
+       - CASE WHEN to_regprocedure('public.rab_twice_standing(uuid)') IS NULL THEN 0
+          ELSE substring(query_to_xml(format('SELECT public.rab_twice_standing(%L) AS minor', p.id), false, true, '')::text FROM '<minor>([0-9]+)</minor>')::bigint END ELSE 0 END AS minor) c CROSS JOIN LATERAL (VALUES
     ('payment_end_not_confirmed', p.provider_cancel_owed, p.amount_minor),
     ('cancelled_booking_paid', c.minor > 0, c.minor::bigint)) AS x(finding, found, minor)
  WHERE x.found

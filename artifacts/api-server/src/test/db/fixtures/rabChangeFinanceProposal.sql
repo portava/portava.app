@@ -15,13 +15,15 @@ SET LOCAL lock_timeout='5s';
 
 DO $pre$
 BEGIN
- IF to_regclass('public.rab_material_changes') IS NULL OR to_regprocedure('public.rab_confirmed_outside(uuid)') IS NULL OR to_regprocedure('public.rab_duplicate_standing(uuid)') IS NULL OR to_regprocedure('public.rab_payment_slot(public.rent_buddy_booking_payments)') IS NULL
+ IF to_regclass('public.rab_material_changes') IS NULL OR to_regprocedure('public.rab_confirmed_outside(uuid)') IS NULL OR to_regprocedure('public.rab_all_outside(uuid)') IS NULL OR to_regprocedure('public.rab_duplicate_standing(uuid)') IS NULL OR to_regprocedure('public.rab_payment_slot(public.rent_buddy_booking_payments)') IS NULL
    OR to_regprocedure('public.rab_own_booking(uuid,uuid)') IS NULL OR to_regprocedure('public.rab_paid_by_another(public.rent_buddy_booking_payments)') IS NULL
    -- Earlier versions of that draft had the same names, and other answers.
    OR to_regprocedure('public.rab_payment_made_for(public.rent_buddy_booking_payments)') IS NULL
    OR coalesce(position('rab_payment_was_for' IN pg_get_functiondef(to_regprocedure('public.rab_paid_for_the_same(public.rent_buddy_booking_payments)'))),0)=0
    -- A stand-in for tests has this name too, and answers with what nobody confirmed.
    OR coalesce(position('public.rab_transfers(p_payment)' IN pg_get_functiondef(to_regprocedure('public.rab_confirmed_outside(uuid)'))),0)=0
+   -- An earlier version of the agreed prices does not say who keeps the full refund after terms that were taken back.
+   OR NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid=to_regclass('public.rab_material_changes') AND attname='kept_from' AND NOT attisdropped)
  THEN RAISE EXCEPTION 'change_finance_prerequisite_missing'; END IF;
 END $pre$;
 
@@ -235,7 +237,7 @@ END $$;
 
 -- Finance says what other money on a charge was for. Said the same way twice, it answers with the first one.
 CREATE FUNCTION public.rab_decide_other_refund(p_operator uuid,p_change uuid,p_payment uuid,p_covers boolean,p_reason text) RETURNS jsonb
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public SET jit=off AS $$
 DECLARE c public.rab_material_changes; v public.rab_refund_covers; a public.rab_change_adjustments; decision uuid;
 BEGIN
  IF NOT public.rab_finance_operator(p_operator) THEN RETURN '{"refused":"not_a_finance_operator"}'; END IF;
@@ -253,7 +255,7 @@ BEGIN
  IF FOUND AND v.covers=p_covers THEN RETURN jsonb_build_object('decisionId',v.id,'replayed',true); END IF;
  -- Paid by other money, or by its own refund: one that was made, is under way, or failed and is still to be settled.
  SELECT * INTO a FROM public.rab_change_adjustments WHERE change_id=c.id AND payment_id=p_payment;
- IF FOUND AND (a.covered_by IS NOT NULL OR EXISTS(SELECT FROM public.rab_refund_attempts(p_payment) r WHERE r.not_repeated_by IS NULL AND regexp_replace(r.idempotency_key,':again:[0-9]{1,6}$','')=a.request)) THEN RETURN '{"refused":"carried_out_already"}'; END IF;
+ IF FOUND AND (a.covered_by IS NOT NULL OR EXISTS(SELECT FROM public.rab_refund_attempts(p_payment) r WHERE (r.not_repeated_by IS NULL OR r.state NOT IN ('failed','canceled')) AND regexp_replace(r.idempotency_key,':again:[0-9]{1,6}$','')=a.request)) THEN RETURN '{"refused":"carried_out_already"}'; END IF;
  INSERT INTO public.rab_refund_covers(change_id,payment_id,booking_id,covers,operator_id,reason) VALUES(c.id,p_payment,c.booking_id,p_covers,p_operator,btrim(p_reason)) RETURNING id INTO decision;
  RETURN jsonb_build_object('decisionId',decision,'replayed',false);
 END $$;
@@ -282,7 +284,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public SET jit=o
   -- A booking that is cancelled the ordinary way has nothing more to pay, and one that is paid in cash is not paid here.
   'booking',(SELECT jsonb_build_array(b.status::text LIKE 'cancelled%',b.payment_mode) FROM public.rent_buddy_bookings b WHERE b.id=p_booking),
   'delivery',(SELECT max(d.seq) FROM public.rab_delivery_decisions d JOIN public.rab_material_changes c ON c.id=d.change_id WHERE c.booking_id=p_booking),
-  'payments',(SELECT coalesce(jsonb_agg(jsonb_build_array(p.id,p.state,p.amount_captured_minor,p.amount_refunded_minor,public.rab_duplicate_standing(p.id),public.rab_payment_slot(p),public.rab_confirmed_outside(p.id),
+  'payments',(SELECT coalesce(jsonb_agg(jsonb_build_array(p.id,p.state,p.amount_captured_minor,p.amount_refunded_minor,public.rab_duplicate_standing(p.id),public.rab_payment_slot(p),
+      -- With what the traveller has twice: that changes without any of the refunds.
+      public.rab_all_outside(p.id),
       -- A dispute that was lost took money as well, and how much of it.
       (SELECT jsonb_agg(jsonb_build_array(x.key,x.value#>>'{accepted,state}',x.value#>>'{accepted,amountMinor}',x.value->'reconcile'='null'::jsonb) ORDER BY x.key) FROM jsonb_each(p.disputes) x)) ORDER BY p.id),'[]')
     FROM public.rent_buddy_booking_payments p WHERE p.booking_id=p_booking AND p.amount_captured_minor>0),

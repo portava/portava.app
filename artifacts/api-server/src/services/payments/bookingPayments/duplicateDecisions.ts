@@ -19,10 +19,10 @@
  * that does not hold any more is over once Finance has decided later that this very payment is the one that stays, and that
  * holds: otherwise nothing could ever end it.
  */
-import { confirmedMinor, type ConfirmedTransfer } from "./confirmedTransfers.js";
+import { confirmedMinor, withTransfers, type ConfirmedTransfer } from "./confirmedTransfers.js";
 import { heldDispute } from "./disputeEvidence.js";
 import type { BookingPaymentRecord, BookingPaymentStore, Read, RefundRecord } from "./model.js";
-import { refundHold } from "./refundAttempts.js";
+import { hadTwiceMinor, refundHold } from "./refundAttempts.js";
 
 /** A lost dispute as Finance saw it: the report that said so, and about how much. */
 export interface LossReliedOn {
@@ -89,8 +89,9 @@ async function countsForNothing(store: Pick<BookingPaymentStore, "readDisputeEvi
   if (about.length === 0) return "undecided";
   const refunds = await refundsOf(p.id);
   if (!refunds.ok) return "unreadable";
-  if (refundHold(p, refunds.value)) return "reopened";
-  const backMinor = p.amountRefundedMinor + confirmedMinor(transfers, { paymentId: p.id });
+  const own = withTransfers(refunds.value, transfers);
+  if (refundHold(p, own)) return "reopened";
+  const backMinor = p.amountRefundedMinor + confirmedMinor(transfers, { paymentId: p.id }) + hadTwiceMinor(own);
   if (backMinor >= p.amountCapturedMinor && about.some((d) => d.lost.length === 0)) return "settled";
   if (about.every((d) => d.lost.length === 0)) return "reopened";
   const disputes = await store.readDisputeEvidence(p.id);

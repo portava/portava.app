@@ -26,7 +26,7 @@ import type { PaymentSliceDeps } from "../../services/payments/bookingPayments/d
 import { settleDispute, supabaseDisputeFinance, writeOffDebt } from "../../services/payments/bookingPayments/disputeReconciliation.ts";
 import { supabaseDuplicateFinance } from "./fixtures/changeStore.ts";
 import { resolveDuplicatePayment } from "../../services/payments/bookingPayments/duplicateResolution.ts";
-import { repeatRefund } from "../../services/payments/bookingPayments/refunds.ts";
+import { repeatRefund, requestBookingRefund } from "../../services/payments/bookingPayments/refunds.ts";
 import type { StripeSimulator } from "../helpers/stripeSimulator.ts";
 import { NET, financeProposalWorld, raised, type Earned, type FinanceWorld } from "./financeProposalWorld.ts";
 import { HAVE_DB, currentDatabaseUrl } from "./localDb.ts";
@@ -599,11 +599,103 @@ describe("the agreed changes of a paid booking", { skip: !HAVE_DB || (missing.le
     await given(b);
     // The bank sends it back: Ana is owed it again, and that payment waits. The further charge has nothing to do with it.
     await f.transferBack(String(sent.body["decisionId"]));
-    assert.deepEqual([await f.planning(1, [b.payment, more], deps), await owes(b)], [["change_money_kept", null], [0, 1100]]);
+    assert.deepEqual([await f.planning(1, [b.payment, more], deps), await owes(b)], [["transfer_not_confirmed", null], [0, 1100]]);
     assert.equal((await f.transfer(r!["id"], 1100)).httpStatus, 200);
     await done(b);
     // 30.00 and 5.00 less 10% commission. The 11.00 on the Buddy's balance are not in it.
     assert.deepEqual([await payout(b), (await f.payoutRow((await f.payoutOf(more))!))["amount"]], [2700, 450]);
+  });
+
+  it("the refund of a lower price failed, Finance closed it as paid by transfer, and Stripe made it after all: it counts once. 5.00 more can be charged, no other refund can be named for that price, and the Buddy is paid for both", async () => {
+    const b = await paid("closed_and_made"), lower = await opened(b, 3000);
+    await done(b);
+    const [r] = await w.all<Json>("SELECT id, refund_ref FROM public.rent_buddy_payment_refunds WHERE booking_payment_id=$1", [b.payment]);
+    sim.control.settleRefund(r!["refund_ref"], "failed");
+    await f.deliver(deps);
+    const change = await accepted(b, 3500);
+    assert.equal((await w.one<Json>("SELECT public.rab_close_failed_refund($1,$2,1100,1100,$3)", [fin, r!["id"], WHY]))["refused"], undefined);
+    assert.deepEqual([await settle(b), await workOut(b), await owes(b)], ["settled", "answered", [500, 1100]], "nobody has confirmed the transfer");
+    await new Promise((later) => setTimeout(later, 1001 - (Date.now() % 1000)));
+    sim.control.settleRefund(r!["refund_ref"], "succeeded");
+    await f.deliver(deps);
+    assert.deepEqual([await settle(b), await workOut(b), await owes(b), (await charges(b))[0]!["back"], asked(b)], ["settled", "answered", [500, 0], 1100, 1]);
+    assert.deepEqual(await covers(fin, lower, b.payment, true), { refused: "carried_out_already" }, "its own refund was made");
+    const more = await paysMore(b, change);
+    await done(b);
+    assert.equal((await f.settledMade(r!["id"], 0)).httpStatus, 200);
+    await done(b);
+    assert.deepEqual([await owes(b), asked(b)], [[0, 0], 1], "Finance has looked, and no amount changes by that");
+    await given(b);
+    assert.deepEqual([await payout(b), await f.payoutOf(more)], [2700 + 450, await f.payoutOf(b.payment)], "in one payout");
+  });
+
+  const byStripe = async (refundRef: string, as: "failed" | "succeeded") => { await new Promise((later) => setTimeout(later, 1001 - (Date.now() % 1000))); sim.control.settleRefund(refundRef, as); await f.deliver(deps); };
+  /** This refund of 11.00 fails, is paid by transfer, and is made after all: Ana has the 11.00 twice. Answers Finance's decision about it. */
+  async function hadTwice(refund: Json, over: Json = {}): Promise<string> {
+    await byStripe(refund["refund_ref"], "failed");
+    assert.equal((await w.one<Json>("SELECT public.rab_close_failed_refund($1,$2,1100,1100,$3)", [fin, refund["id"], WHY]))["refused"], undefined);
+    assert.equal((await f.transfer(refund["id"], 1100, over)).httpStatus, 200);
+    await byStripe(refund["refund_ref"], "succeeded");
+    const settled = await f.settledMade(refund["id"], 1100);
+    assert.equal(settled.httpStatus, 200, JSON.stringify(settled.body));
+    return String(settled.body["decisionId"]);
+  }
+  const lastRefund = async (b: Earned) => (await w.all<Json>("SELECT id, refund_ref FROM public.rent_buddy_payment_refunds WHERE booking_payment_id=$1 ORDER BY created_at DESC, id LIMIT 1", [b.payment]))[0]!;
+
+  it("Ana has the refund of a lower price twice, and then the bank turns it down as well: it is Finance's, and the sweep says so", async () => {
+    const b = await paid("price_had_twice");
+    await opened(b, 3000);
+    await done(b);
+    const refund = await lastRefund(b);
+    await hadTwice(refund);
+    assert.equal(await settle(b), "settled");
+    await byStripe(refund["refund_ref"], "failed");
+    const seen: unknown[] = [], before = asked(b);
+    assert.equal(await settle(b), "held:refund_had_twice");
+    await settleChangedBookings(deps, async (id, found) => { if (id === b.booking) seen.push(found.reason); });
+    assert.deepEqual([[...new Set(seen)], asked(b)], [["refund_had_twice"], before]);
+  });
+
+  for (const how of ["the change is declined", "the price came down since"] as const) it(`all of the booking went back beside 11.00 that Ana had twice, and ${how}. When she returns the 11.00 it is Finance's, until support has sent the rest`, async () => {
+    const declined = how.endsWith("declined"), b = await paid(`rest_missing_${declined}`), support = (amountMinor: number) => requestBookingRefund(deps, { bookingId: b.booking, paymentId: b.payment, actorUserId: fin, actorIsAdmin: true, trigger: "support_decision", amountMinor, requestKey: `sent-${amountMinor}` });
+    await f.refunded(b, b.payment, 1100, deps);
+    const refund = await lastRefund(b), id = await hadTwice(refund);
+    if (declined) assert.equal((await answered(b, await opened(b, 5000), "decline"))["state"], "declined");
+    else {
+      assert.equal((await requestBookingRefund(deps, { bookingId: b.booking, paymentId: b.payment, actorUserId: fin, actorIsAdmin: true, trigger: "safety_issue_upheld" })).httpStatus, 202);
+      await f.deliver(deps);
+      await opened(b, 3000);
+    }
+    await settle(b);
+    await f.deliver(deps);
+    assert.deepEqual([await settle(b), (await charges(b)).map((c) => c["back"]), asked(b)], ["settled", [3300], 2], f.trouble());
+    assert.equal((await f.settledMade(refund["id"], 0, { closedBy: id })).httpStatus, 200);
+    assert.deepEqual([await settle(b), await settle(b), asked(b)], ["held:refund_incomplete", "held:refund_incomplete", 2]);
+    assert.equal((await support(1100)).httpStatus, 202);
+    assert.match(await settle(b), /^waiting:|^settled$/);
+    await f.deliver(deps);
+    assert.deepEqual([await settle(b), (await charges(b)).map((c) => c["back"]), asked(b)], ["settled", [4400], 3], f.trouble());
+  });
+
+  for (const how of ["Ana returns them", "that transfer counts for another booking's refund"] as const) it(`everything went back beside 11.00 that Ana had twice, and Finance's answer said so. Then ${how}: the answer is out of date, the sweep finds the booking, and 11.00 are to go back`, async () => {
+    const name = how.startsWith("Ana"), b = await paid(`basis_${name}`), listed = async () => (await w.all<Json>("SELECT public.rab_changed_bookings(NULL,500) AS id")).some((r) => r["id"] === b.booking);
+    const toGoBack = () => w.one<number>("SELECT refund_minor::int FROM public.rab_finance_answers WHERE booking_id=$1", [b.booking]);
+    await f.refunded(b, b.payment, 1100, deps);
+    const refund = await lastRefund(b), id = await hadTwice(refund, { reference: `BASIS-${name}` });
+    assert.equal((await answered(b, await opened(b, 5000), "decline"))["state"], "declined");
+    await done(b);
+    assert.deepEqual([await toGoBack(), (await charges(b)).map((c) => c["back"]), await listed()], [0, [3300], false], f.trouble());
+    if (name) assert.equal((await f.settledMade(refund["id"], 0, { closedBy: id })).httpStatus, 200);
+    else {
+      const other = await paid("basis_other");
+      await f.refunded(other, other.payment, 1100, deps);
+      const theirs = await lastRefund(other);
+      await byStripe(theirs["refund_ref"], "failed");
+      assert.equal((await w.one<Json>("SELECT public.rab_close_failed_refund($1,$2,1100,1100,$3)", [fin, theirs["id"], WHY]))["refused"], undefined);
+      const r = await f.transfer(theirs["id"], 1100, { reference: `BASIS-${name}` });
+      assert.equal(r.httpStatus, 200, JSON.stringify(r.body));
+    }
+    assert.deepEqual([await listed(), await workOut(b), await toGoBack(), await listed()], [true, "answered", 1100, true], f.trouble());
   });
 
   /** What the change gives back is on record, and then the database is down before the refund's own row is written. */
@@ -613,6 +705,27 @@ describe("the agreed changes of a paid booking", { skip: !HAVE_DB || (missing.le
     try { assert.match(await settle(b), /^waiting:/); } finally { await w.db.query("DROP FUNCTION public.aa_down() CASCADE"); }
     assert.deepEqual([(await records(b)).map((x) => x["covered"]), await refunds(b)], [[null], []]);
   }
+
+  it("the refund of a lower price failed and Finance closed it without a payment. A confirmed transfer for another failed refund of that payment does not count for the lower price", async () => {
+    const b = await paid("other_transfer");
+    await opened(b, 3000);
+    await done(b);
+    const failed = async (key: string) => {
+      const [r] = await w.all<Json>(`SELECT id, refund_ref, amount_minor::int AS minor FROM public.rent_buddy_payment_refunds WHERE booking_payment_id=$1 AND reason ${key} 'price_reduced'`, [b.payment]);
+      sim.control.settleRefund(r!["refund_ref"], "failed");
+      await f.deliver(deps);
+      return r!;
+    };
+    const lower = await failed("="), closed = async (r: Json, outside: number) => assert.equal((await w.one<Json>("SELECT public.rab_close_failed_refund($1,$2,$3,$4,$5)", [fin, r["id"], r["minor"], outside, WHY]))["refused"], undefined);
+    await closed(lower, 0);
+    await f.refunded(b, b.payment, 1100, deps);
+    const other = await failed("<>");
+    await closed(other, 1100);
+    assert.equal((await f.transfer(other["id"], 1100)).httpStatus, 200);
+    await done(b);
+    await given(b);
+    assert.deepEqual([await f.planning(2, [b.payment], deps), await f.payoutOf(b.payment)], [["change_money_kept"], null], "Ana still has nothing for the lower price");
+  });
 
   it("the refund of a lower price failed, Finance closed it, and support made another one in its place: the Buddy waits until Finance names it, and is then paid for the lower price", async () => {
     const b = await paid("made_instead"), change = await opened(b, 3000);
@@ -908,7 +1021,7 @@ describe("the agreed changes of a paid booking", { skip: !HAVE_DB || (missing.le
 
   it("the time to answer ended at the moment the service was to begin: it had not begun, and everything goes back by itself", async () => {
     const b = await paid("ended_at_the_start"), change = await opened(b, 5000, { seconds: 1 });
-    await w.db.query("BEGIN; SET LOCAL session_replication_role=replica; UPDATE public.rab_material_changes SET starts_at=deadline WHERE id='" + change + "'; COMMIT");
+    await w.db.query("BEGIN; SET LOCAL session_replication_role=replica; UPDATE public.rab_material_changes SET starts_at=deadline WHERE id='" + change + "'; UPDATE public.rab_material_change_steps SET effective_start=(SELECT c.deadline FROM public.rab_material_changes c WHERE c.id=change_id) WHERE change_id='" + change + "'; COMMIT");
     await new Promise((r) => setTimeout(r, 1_100));
     await w.one("SELECT public.rab_material_change_expire_due()");
     await done(b);

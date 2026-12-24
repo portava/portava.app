@@ -108,6 +108,8 @@ export type HeldReason =
   | "charge_terms_differ"
   | "charge_disputed"
   | "other_refund_on_charge"
+  /** A refund of the whole charge lacks what the traveller had twice and returned (confirmedTransfers.ts). */
+  | "refund_incomplete"
   | "tax_rules_changed"
   | "delivery_unknown"
   | "delivery_review_required"

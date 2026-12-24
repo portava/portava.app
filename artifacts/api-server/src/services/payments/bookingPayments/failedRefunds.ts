@@ -9,7 +9,8 @@
  *   also when the charge's payout has left, as long as the money that came back is still there.
  *   GIVE IT UP. The traveller was paid some other way, or is owed nothing. Only a Finance operator decides that, with a
  *   reason, the amount they were shown, and how much of it the traveller was paid outside the provider: no later refund of
- *   the charge sends that much. It is one row in rab_finance_decisions, and the Buddy has the money again.
+ *   the charge sends that much. It is one row in rab_finance_decisions, and the Buddy has the money again. Where Finance
+ *   confirms such transfers (confirmedTransfers.ts), the Buddy's money waits until it has confirmed this one.
  *
  * The refund of a reviewed settlement cannot be given up while that settlement is open: only money that goes back on the
  * charge settles it. It is asked for again, or made by hand at the provider.
@@ -51,7 +52,9 @@ const REFUSED: Record<string, readonly [number, string]> = {
   refund_not_failed: [409, "This refund has not failed. Nothing was changed."],
   asked_again_since: [409, "This refund was asked for again since. Look at the later attempt. Nothing was changed."],
   already_given_up: [409, "This refund was given up before, with the amounts on record. Nothing was changed. When it is listed again, name that decision to give it up once more. When an amount is wrong, support decides a new refund for what the traveller should still get."],
+  opened_again: [409, "This refund was given up before, and Finance opened it again since. Nothing was changed. Look at it again: to give it up once more, name the decision that opened it."],
   not_given_up_before: [409, "This refund was never given up, so no decision can be named for it. Nothing was changed."],
+  had_twice: [409, "The traveller has this money by a bank transfer that arrived. Close the refund with at least that much as paid outside the payment provider. If the money came back since, open the refund again after that. Nothing was changed."],
   settlement_open: [409, "This refund carries out a reviewed settlement that is still open, and only money that goes back on the charge settles it. Ask for the refund again, or make it by hand at the payment provider. Nothing was changed."],
   amount_differs: [409, "That is not what is still owed for this refund. Look at it again. Nothing was changed."],
 };

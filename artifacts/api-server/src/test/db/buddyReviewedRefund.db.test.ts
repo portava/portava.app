@@ -192,7 +192,7 @@ describe("a reviewed refund returns the fee Finance approved", { skip: !HAVE_DB 
     assert.deepEqual([await listed(failed.id), await planned()], [[["refund_failed_not_repeated", 3080]], []]);
     assert.equal((await failed.giveUp(3080, 3080))["releasedMinor"], 3080);
     // Where Finance confirms bank transfers (the draft rabDuplicateDecisionsProposal), one that is only entered stays on the list.
-    const confirms = await w.one<string | null>("SELECT to_regprocedure('public.rab_confirm_transfer(uuid,uuid,bigint,text,text,date,text)')::text");
+    const confirms = await w.one<string | null>("SELECT to_regproc('public.rab_confirm_transfer')::text");
     assert.deepEqual([await listed(failed.id), await planned()], [confirms ? [["transfer_not_confirmed", 3080]] : [], [4385]]);
     if (!confirms) return;
     const sent = await w.one<Record<string, unknown>>("SELECT public.rab_confirm_transfer($1,$2,3080,'USD','REVIEW-CASE-7',(now() AT TIME ZONE 'UTC')::date,'Arrived at her bank')", [finance, failed.id]);
