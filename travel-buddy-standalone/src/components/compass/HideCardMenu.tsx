@@ -14,14 +14,14 @@ import type { HideableCard } from '../../services/hiddenChoices.ts';
 
 const focusReturn = { onSchedule: holdForWindowReturn };
 
-interface Props { card: HideableCard; label?: string; style?: StyleProp<ViewStyle>; tint?: string }
+interface Props { card: HideableCard; label?: string; style?: StyleProp<ViewStyle>; /** Drawn around the icon; the area to tap is larger. */ face?: StyleProp<ViewStyle>; tint?: string }
 
 export function HideCardMenu(props: Props) {
   const { rows } = useHideRows(props.card, false);
   return rows.length > 0 ? <Menu {...props} /> : null;
 }
 
-function Menu({ card, label = 'Hide category or mute topic', style, tint = color.mute }: Props) {
+function Menu({ card, label = 'Hide category or mute topic', style, face, tint = color.mute }: Props) {
   const [open, setOpen] = useState(false);
   const { rows, choosing } = useHideRows(card, open);
   const focus = useMenuFocusReturn(open, focusReturn);
@@ -33,8 +33,8 @@ function Menu({ card, label = 'Hide category or mute topic', style, tint = color
   };
   return (
     <>
-      <Pressable ref={focus.opener} style={style} onPress={() => setOpen(true)} hitSlop={8} accessibilityRole="button" accessibilityLabel={label}>
-        <MoreHorizontal size={icon.s16} color={tint} />
+      <Pressable ref={focus.opener} style={[s.trigger, style]} onPress={() => setOpen(true)} accessibilityRole="button" accessibilityLabel={label}>
+        <View style={face}><MoreHorizontal size={icon.s16} color={tint} /></View>
       </Pressable>
       <Modal visible={open} transparent animationType={Platform.OS === 'android' ? 'fade' : 'slide'} onRequestClose={close}
         onDismiss={() => { holdAnnouncements(); focus.onDismiss(); }}>
@@ -58,6 +58,8 @@ function Menu({ card, label = 'Hide category or mute topic', style, tint = color
 }
 
 const s = StyleSheet.create({
+  // Its real size, not hitSlop: Android gives a hitSlop no room outside the parent.
+  trigger: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
   sheet: {
     backgroundColor: color.paper, borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '70%',

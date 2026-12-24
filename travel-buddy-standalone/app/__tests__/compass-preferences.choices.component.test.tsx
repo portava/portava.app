@@ -51,6 +51,7 @@ jest.mock('expo-router', () => ({
 
 type Row = Record<string, any>;
 let stored: Row, sent: Row[], refuse: boolean, echo: boolean; // echo: the answer holds only what was sent, as after a failed read-back
+let sense: { presenceLevel: string; categories: Row }, sentSense: Row[], slow: Promise<void>;
 const originalFetch = global.fetch, origin = process.env.EXPO_PUBLIC_API_BASE_URL;
 
 beforeEach(() => {
@@ -61,6 +62,7 @@ beforeEach(() => {
     verified_users_only: true, public_meetups_only: false, boost_visibility_enabled: false,
     notification_preferences: { event_match: false }, visibility_sub_controls: { recommend_crew: false },
   };
+  sense = { presenceLevel: 'active', categories: {} }; sentSense = []; slow = Promise.resolve();
   sent = []; refuse = false; echo = false; mockFocus = [];
   setDiscoveryViewerFromSession('mira');
   seedObservedOwnerSession('mira', 'first');
@@ -77,6 +79,10 @@ beforeEach(() => {
           stored[key] = [...stored[key].filter((one: string) => !remove.includes(one) && !add.includes(one)), ...add];
         }
       }
+    }
+    if (path.endsWith('/sense/settings')) {
+      if (init?.method === 'PUT') { const patch = JSON.parse(init.body!); sentSense.push(patch); await slow; if (!refuse) Object.assign(sense.categories, patch.categories); }
+      return { ok: !(refuse && init?.method === 'PUT'), status: 200, json: async () => ({ compassEnabled: true, settings: structuredClone(sense) }) } as unknown as Response;
     }
     const ok = mine && !(refuse && init.method === 'PATCH');
     return { ok, status: ok ? 200 : 503, url, redirected: false, headers: new Headers(), json: async () => ({ preferences: echo && init.method === 'PATCH' ? { ...sent.at(-1), list_changes: undefined } : structuredClone(stored) }) } as unknown as Response;
@@ -225,4 +231,21 @@ it('what a card hid is listed here, and taking it off shows such cards again', a
   expect(isHiddenCard(hidden, { category: 'nightlife' })).toBe(false);
   await again(view);
   expect(screen.getAllByRole('button', { name: 'nightlife' })).toHaveLength(1);
+});
+
+it('Compass Sense: two quick taps on two switches are both saved, and a refused one goes back', async () => {
+  await open();
+  await screen.findByRole('switch', { name: 'Saved events' });
+  let answer = () => {};
+  slow = new Promise((resolve) => { answer = resolve; });
+  await turn('Saved events', false);
+  await turn('Weather changes', false); // before the first one was answered
+  expect([isOn('Saved events'), isOn('Weather changes')]).toEqual([false, false]);
+  await act(async () => { answer(); });
+  await waitFor(() => expect(sentSense).toEqual([{ categories: { events: false } }, { categories: { weather: false } }]));
+  await waitFor(() => expect([isOn('Saved events'), isOn('Weather changes')]).toEqual([false, false]));
+  refuse = true;
+  await turn('Saved events', true);
+  await waitFor(() => expect(Alert.alert).toHaveBeenCalled());
+  expect(isOn('Saved events')).toBe(false);
 });

@@ -369,7 +369,7 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
               </View>
               {placeHeld ? (
                 <View style={s.placeNow}>
-                  <Text style={s.placeNowText}>
+                  <Text style={s.placeNowText}><Text style={{ color: color.ink, fontWeight: '700' }}>Show the place now{'\n'}</Text>
                     {showPlaceNow ? 'The place is shown as soon as you share this.'
                       : delayed === 'on' ? 'You use delayed posting. A Highlight cannot wait, so it is shared without the place.'
                       : 'Your setting for delayed posting could not be read, so this is shared without the place.'}

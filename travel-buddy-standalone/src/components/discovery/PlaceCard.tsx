@@ -299,7 +299,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
         )}
         {/* Rating overlay on image */}
         {place.rating != null && (
-          <View pointerEvents="none" style={styles.ratingOverlay}>
+          <View pointerEvents="none" style={[styles.ratingOverlay, saveId !== null && { right: 46 }]}>{/* the stamp stands in the corner */}
             <Text style={styles.ratingOverlayStar}>★</Text>
             <Text style={styles.ratingOverlayValue}>{place.rating.toFixed(1)}</Text>
           </View>
@@ -512,7 +512,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
               that names the place (the card is one of many identical rows) and
               `selected` so the saved state is not carried by colour alone.
             */}
-            {saveId !== null && <Pressable
+            <View style={styles.iconRow}>{saveId !== null && <Pressable
               style={({ pressed }) => [styles.saveBtn, saved && styles.saveBtnActive, pressed && { opacity: 0.7 }]}
               onPress={toggleSaved}
               disabled={savePending}
@@ -576,7 +576,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
               >
                 <ThumbsDown size={14} color={dismissFailed ? color.signal : color.faint} />
               </Pressable>
-            ) : null}{hideable ? <HideCardMenu card={hideable} label={`Hide or mute from ${place.name}`} style={styles.wishlistBtn} tint={color.deep} /> : null}
+            ) : null}{hideable ? <HideCardMenu card={hideable} label={`Hide or mute from ${place.name}`} style={styles.hideMenu} face={styles.wishlistBtn} tint={color.deep} /> : null}</View>
           </View>
           {dismissFailed ? (
             /*
@@ -827,7 +827,7 @@ const styles = StyleSheet.create({
     marginTop: space.xs,
   },
   actionRow: {
-    flexDirection: 'row',
+    flexDirection: 'row', flexWrap: 'wrap', // Plan, Route, Directions and four icons are wider than a phone
     alignItems: 'center',
     gap: space.md,
     marginTop: space.xs,
@@ -849,8 +849,8 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
   },
+  iconRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginLeft: 'auto' }, hideMenu: { margin: -8 },
   saveBtn: {
-    marginLeft: 'auto',
     width: avatar.s28, height: avatar.s28,
     borderRadius: avatar.s28 / 2,
     backgroundColor: color.haze,

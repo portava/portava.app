@@ -40,7 +40,8 @@ const s = StyleSheet.create({
   toast: {
     position: 'absolute', left: space.lg, right: space.lg, zIndex: 9999, ...shadow.float, elevation: 20,
     flexDirection: 'row', alignItems: 'center', gap: space.md,
-    backgroundColor: color.ink, borderRadius: radius.md, paddingVertical: space.md, paddingHorizontal: space.lg,
+    backgroundColor: color.ink, borderWidth: 1, borderColor: 'rgba(255,255,255,0.3)', borderRadius: radius.md, // the line is for Watch and Gems, which are black as well
+    paddingVertical: space.md, paddingHorizontal: space.lg,
   },
   text: { ...t.small, color: color.onInk, flex: 1 },
   undo: { ...t.small, color: color.onInk, fontWeight: '700', textDecorationLine: 'underline' },
