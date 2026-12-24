@@ -14,6 +14,7 @@ import { useMediaSurfaceActivity } from "../../../src/hooks/useMediaSurfaceActiv
 import { offerApplication } from "../../../src/features/roam/offerApplication.ts";
 import { usePrivateSurfaceKey } from "../../../src/hooks/usePrivateSurfaceKey.ts";
 import { useSession } from "../../../src/context/SessionContext.tsx";
+import { dayTime } from "../../../src/lib/dateTime/dayTime.ts";
 
 export default function NamedOffer() {
   const { token } = useLocalSearchParams<{ token: string }>();
@@ -86,7 +87,7 @@ function Review({ token }: { token: string }) {
         <>
           <Text>
             {card.meeting} · revision {card.checkpoint} · expires{" "}
-            {new Date(card.expires).toLocaleString()}
+            {dayTime(card.expires)}
           </Text>
           <DeadlineButton
             label={`Apply for ${card.party} places`}

@@ -6,6 +6,7 @@ import { approachAction, type ApproachGrant, type BuddyBooking } from '../../ser
 import { space, type as typography } from '../../theme/tokens.ts'; import { isTemporaryFailure } from '../../lib/refreshFailure.ts';
 import { elapsedMs, moment, surelyElapsedMs, timeLeftMs, type Moment, type TimeGrant } from '../../lib/liveShareTime.ts';
 import { useAccountKey } from '../../hooks/useAccountKey.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
+import { clockTime } from '../../lib/dateTime/dayTime.ts';
 
 const UNAVAILABLE = 'Approach sharing is unavailable. Use the agreed meeting point.';
 
@@ -264,7 +265,7 @@ function Approach({ booking }: { booking: BuddyBooking }) {
       {visible && (
         <>
           <Text>
-            Last updated {new Date(grant!.measuredAt!).toLocaleTimeString()} · accuracy{' '}
+            Last updated {clockTime(grant!.measuredAt!)} · accuracy{' '}
             {Math.round(grant!.accuracy!)} m
           </Text>
           <Button
@@ -276,7 +277,7 @@ function Approach({ booking }: { booking: BuddyBooking }) {
         </>
       )}
       {!visible && grant?.measuredAt && (
-        <Text>Last update {new Date(grant.measuredAt).toLocaleTimeString()}. Use the meeting point.</Text>
+        <Text>Last update {clockTime(grant.measuredAt)}. Use the meeting point.</Text>
       )}
       {stopPending && !stopping && (
         <Text>{stopPending.refused ? 'Portava did not accept the Stop. Sharing may still be on. Refresh the booking or try again.' : 'Portava did not answer. Sharing may still be on. Try again.'}</Text>

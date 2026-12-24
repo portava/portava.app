@@ -17,6 +17,7 @@ import {
   type TripPartyReview,
 } from "../../services/roamOutings.ts";
 import { Button, DeadlineButton } from "../sharedMoments/RoamOutingsPanel.tsx"; import { errorCopy } from "../../lib/errorCopy.ts";
+import { dayTime } from "../../lib/dateTime/dayTime.ts";
 
 // Match 4384. These request outcomes never created a party. Unknown receipts
 // and admitted parties (including a later withdrawal) keep their reservation.
@@ -233,7 +234,7 @@ export function TripRoamPanel({
           <View key={c.stop + c.outing}>
             <Text>
               {c.title} · {c.activity} · {c.meeting} ·{" "}
-              {new Date(c.starts_at).toLocaleString()}
+              {dayTime(c.starts_at)}
             </Text>
             {earlier && (
               <Text>
@@ -284,7 +285,7 @@ export function TripRoamPanel({
         <View key={l.id}>
           <Text>
             {l.title} · {l.meeting} · revision {l.checkpoint}. Meet by{" "}
-            {new Date(l.meetUntil).toLocaleString()}.
+            {dayTime(l.meetUntil)}.
           </Text>
           <Text>
             {l.attendees
@@ -310,7 +311,7 @@ export function TripRoamPanel({
           {!l.receipt && canReview(l) && l.coordinator !== undefined && (
             <Text>
               {l.coordinator
-                ? `Coordinator: ${coordinatorName(l.coordinator)}. They can request places once everyone has confirmed and the booker hands over, until ${new Date(l.coordinator.expiresAt).toLocaleString()}.`
+                ? `Coordinator: ${coordinatorName(l.coordinator)}. They can request places once everyone has confirmed and the booker hands over, until ${dayTime(l.coordinator.expiresAt)}.`
                 : "This trip has no coordinator who can request places right now."}
             </Text>
           )}
@@ -421,7 +422,7 @@ export function TripRoamPanel({
                     {proposal.handle || proposal.principal} can submit for{" "}
                     {proposal.attendees.length} travelers at {proposal.meeting},
                     revision {proposal.checkpoint}. Permission expires{" "}
-                    {new Date(proposal.expiresAt).toLocaleString()}.
+                    {dayTime(proposal.expiresAt)}.
                   </Text>
                   <DeadlineButton
                     label="Authorize coordinator and request this party"

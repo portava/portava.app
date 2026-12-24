@@ -9,6 +9,7 @@ import {
   tripPartyAction,
   type RoamWithdrawal,
 } from "../../services/roamOutings.ts"; import { receiptMessage } from "./receiptWords.ts";
+import { dayTime } from "../../lib/dateTime/dayTime.ts";
 
 const outcomes: Record<string, string> = {
   withdrawn: "Your request was withdrawn.",
@@ -131,7 +132,7 @@ export function WithdrawableRoam({ own }: { own?: OwnRequest | null }) {
   const hidden = items.filter((item) => !same(item, own));
   if (!own && !hidden.length && !failed && !message && !unsure) return null;
   const button = (item: RoamWithdrawal) => {
-    const when = new Date(item.startsAt).toLocaleString();
+    const when = dayTime(item.startsAt);
     return (
       <Button
         key={item.kind + item.id}

@@ -33,6 +33,7 @@ import {
   typography,
   type as typeStyle,
 } from "../../theme/tokens.ts";
+import { dayTime } from "../../lib/dateTime/dayTime.ts";
 
 export function Button({
   label,
@@ -148,7 +149,7 @@ const dateLabels = {
   decisionUntil: "Host decisions close",
   meetUntil: "Meeting deadline",
 };
-const display = (time: string | number) => new Date(time).toLocaleString();
+const display = (time: string | number) => dayTime(time);
 
 const scheduleDraft = z.object({
   form: z.object({

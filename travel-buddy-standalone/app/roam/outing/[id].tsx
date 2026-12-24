@@ -9,6 +9,7 @@ import { captureMessagingOwnerRequest } from '../../../src/services/messagingOwn
 import { fetchOwnedApi } from '../../../src/services/ownedApiRequest.ts';
 import { openOutingDetail, type RoamOuting } from '../../../src/services/roamOutings.ts';
 import { watchRoamRecovery } from '../../../src/services/roamRecovery.ts';
+import { dayTime } from '../../../src/lib/dateTime/dayTime.ts';
 
 export default function OutingDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -81,9 +82,9 @@ function Detail({ id, viewer }: { id: string; viewer: string }) {
       <Stack.Screen options={{ title: 'Outing details', headerShown: true }} />
       {row ? <>
         <Text>Meeting place · {row.meeting}</Text>
-        <Text>Meet by {new Date(row.meetUntil).toLocaleString()}</Text>
-        <Text>Starts {new Date(row.startsAt).toLocaleString()}</Text>
-        <Text>Ends {new Date(row.endsAt).toLocaleString()}</Text>
+        <Text>Meet by {dayTime(row.meetUntil)}</Text>
+        <Text>Starts {dayTime(row.startsAt)}</Text>
+        <Text>Ends {dayTime(row.endsAt)}</Text>
         <Text>{row.active && row.open ? `${row.remaining} places available` : 'Requests closed'}</Text>
         {mine && <>
           <Text>Your party of {mine.party} · {partyState(mine).replaceAll('_', ' ')}</Text>

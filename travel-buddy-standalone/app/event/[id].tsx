@@ -83,6 +83,7 @@ import { getVenueInfoByCoords, clearVenueInfoCache, getCanonicalPlace, type Venu
 import type { CanonicalPlace } from '../../src/types/canonicalPlace';
 import { shareEventLink } from '../../src/lib/shareEventLink.ts';
 import { readFeedSession } from '../../src/lib/feedAttribution.ts'; import { openableTicketLink } from '../../src/lib/ticketLink.ts'; import { errorCopy } from '../../src/lib/errorCopy.ts';
+import { dayTime } from '../../src/lib/dateTime/dayTime.ts';
 
 /**
  * Composes the location subtitle line, avoiding a duplicated city when
@@ -525,13 +526,13 @@ function EventDetail({ params }: { params: EventDetailParams }) {
       // trip" web fallback).
       if (Platform.OS === 'web') {
         if (typeof window !== 'undefined' && window.confirm(
-          `Reminder set for ${new Date(reminder.remindAt).toLocaleString()}. Remove it?`
+          `Reminder set for ${dayTime(reminder.remindAt)}. Remove it?`
         )) {
           handleCancelReminder();
         }
         return;
       }
-      Alert.alert('Reminder set', `We'll remind you at ${new Date(reminder.remindAt).toLocaleString()}.`, [
+      Alert.alert('Reminder set', `We'll remind you at ${dayTime(reminder.remindAt)}.`, [
         { text: 'Keep it', style: 'cancel' },
         { text: 'Remove reminder', style: 'destructive', onPress: forThisAccount(handleCancelReminder) },
       ]);

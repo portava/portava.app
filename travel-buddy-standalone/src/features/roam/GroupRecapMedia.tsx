@@ -12,6 +12,7 @@ import {
   groupUploads,
   viewGroupUpload,
 } from "../../services/roamOutings.ts";
+import { dayTime } from "../../lib/dateTime/dayTime.ts";
 export function GroupRecapMedia({
   id,
   viewer,
@@ -178,7 +179,7 @@ export function GroupRecapMedia({
               "Attach my " +
               a.kind +
               " · " +
-              new Date(a.created_at).toLocaleString()
+              dayTime(a.created_at)
             }
             onPress={() => void run((current) => attach(a.path, current))}
           />

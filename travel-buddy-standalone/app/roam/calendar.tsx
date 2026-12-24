@@ -9,6 +9,7 @@ import { useMediaSurfaceActivity } from "../../src/hooks/useMediaSurfaceActivity
 import { captureMessagingOwnerRequest } from "../../src/services/messagingOwnerRequest";
 import { fetchOwnedApi } from "../../src/services/ownedApiRequest";
 import { watchRoamRecovery } from "../../src/services/roamRecovery.ts";
+import { dayTime } from "../../src/lib/dateTime/dayTime.ts";
 
 // The last three fields are absent on an older server. A bad value must not stop
 // the list, and a bad hold or review must not read as a confirmed place.
@@ -114,7 +115,7 @@ function Saved({ viewer }: { viewer: string }) {
       const ended = item.status === "ended" || Date.parse(item.endsAt) <= Date.now();
       return <View key={item.id} style={{ gap: 6, paddingVertical: 12, borderTopWidth: 1, borderColor: "#879495" }}>
         <Text style={{ fontSize: 17, fontWeight: "600" }}>{item.meeting}</Text>
-        <Text>{Number.isFinite(Date.parse(item.startsAt)) ? new Date(item.startsAt).toLocaleString() : "Start time not available"}</Text>
+        <Text>{Number.isFinite(Date.parse(item.startsAt)) ? dayTime(item.startsAt) : "Start time not available"}</Text>
         {ended ? <Text>Ended</Text> : bookingStatus(item, () => void read())}
         {item.guestInParty && !ended && !closed.includes(item.membership ?? "")
           && <Text>Joining with someone else, who made the request. See your trip for the current status.</Text>}

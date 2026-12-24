@@ -36,6 +36,7 @@ import {
   AssistancePanel,
   HostAssistance,
 } from "../../src/features/roam/AssistedOffers.tsx";
+import { dayTime } from "../../src/lib/dateTime/dayTime.ts";
 export default function LivePlans() {
   const { userId } = useSession();
   const { isEnabled } = useFeatureFlags();
@@ -216,9 +217,9 @@ function Panel({ assisted }: { assisted: boolean }) {
             {c.activity} · {c.place}
           </Text>
           <Text>
-            {c.upcoming && c.startsAt ? `Starts ${new Date(c.startsAt).toLocaleString()}. ` : ""}
+            {c.upcoming && c.startsAt ? `Starts ${dayTime(c.startsAt)}. ` : ""}
             {c.remaining} places available. Meet at {c.meeting} before{" "}
-            {new Date(c.meetUntil).toLocaleString()}.
+            {dayTime(c.meetUntil)}.
           </Text>
           <Button label="View outing details" run={() => router.push(("/roam/outing/" + c.id) as any)} />
           <Button

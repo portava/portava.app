@@ -287,8 +287,8 @@ function PlaceDetail({
           {view.heroMedia[0] ? (
             <View style={styles.heroStripBlock}>
               {view.heroMedia[0].publishedAt && <Text style={styles.coverage}>
-                {view.heroMedia[0].observedAt ? "Observed " + new Date(view.heroMedia[0].observedAt).toLocaleString() : "Observation time unknown"}
-                {" · Published " + new Date(view.heroMedia[0].publishedAt).toLocaleString()}
+                {view.heroMedia[0].observedAt ? "Observed " + dayTime(view.heroMedia[0].observedAt) : "Observation time unknown"}
+                {" · Published " + dayTime(view.heroMedia[0].publishedAt)}
               </Text>}
               <IntelligenceStrip
                 observationClass={view.heroMedia[0].observationClass}
@@ -449,3 +449,4 @@ const tailStyles = StyleSheet.create({
 import { router } from 'expo-router';
 import { typography } from '../../../theme/tokens.ts';
 import { RequestAViewPrompt } from '../components/RequestAViewPrompt.tsx';
+import { dayTime } from '../../../lib/dateTime/dayTime.ts';

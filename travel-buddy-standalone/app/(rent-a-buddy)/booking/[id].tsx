@@ -42,6 +42,7 @@ import { BookingLifecyclePanel } from '../../../src/components/rentabuddy/Bookin
 import { RabGateRefusalState } from '../../../src/components/rentabuddy/RabGateRefusalState';
 import { bookingParty, bookingStatusLabel } from '../../../src/services/rentABuddyLifecycle';
 import { describeGateRefusal, type GateRefusal } from '../../../src/services/rentABuddyGates';
+import { dayTime } from '../../../src/lib/dateTime/dayTime.ts';
 
 type BookingStatus = BuddyBooking['status'];
 
@@ -679,7 +680,7 @@ function BookingForViewer() {
               {booking.settlementTerms.milestones.map(m=><Text key={m.id}>{m.label} · USD {(m.amountMinor/100).toFixed(2)}</Text>)}
             </View>}
             {booking.startsAt && <Text>{new Date(booking.startsAt).toUTCString()}</Text>}
-            {booking.status === 'requested' && booking.quoteExpiresAt && <Text>Offer expires {new Date(booking.quoteExpiresAt).toLocaleString()}</Text>}
+            {booking.status === 'requested' && booking.quoteExpiresAt && <Text>Offer expires {dayTime(booking.quoteExpiresAt)}</Text>}
             {booking.status === 'requested' && booking.viewerIsTraveler && booking.buddyAccepted && !booking.quoteRetired && planManagedBooking!==booking.id && (
               <Pressable accessibilityRole="button" disabled={confirmingOffer} style={styles.actionBtn}
                 onPress={async () => {

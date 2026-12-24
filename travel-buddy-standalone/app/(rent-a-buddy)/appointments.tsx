@@ -19,6 +19,7 @@ import {
 import { isTemporaryFailure } from '../../src/lib/refreshFailure';
 import { noReply, REPEAT_IS_SAFE } from '../../src/services/rentABuddyBookingErrors';
 import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/useInputAccountEpoch';
+import { dayTime } from '../../src/lib/dateTime/dayTime.ts';
 
 const factorLabels = {
   expertise: 'Expertise fit',
@@ -275,7 +276,7 @@ function AppointmentSearch() {
       {!current && watchPage && <View>
         {!watchPage.watches.length && <Text>No active slot alerts.</Text>}
         {watchPage.watches.map(w=><View key={w.id}>
-          <Text>{new Date(w.starts_at).toLocaleString()} · {w.notified_at?'Alert issued':'Watching'}</Text>
+          <Text>{dayTime(w.starts_at)} · {w.notified_at?'Alert issued':'Watching'}</Text>
           <Button label="Check exact slot" onPress={()=>void resolveAlert(w.id)}/>
           <Button label="Cancel alert" onPress={async()=>{
             const seq=++alertSeq.current;

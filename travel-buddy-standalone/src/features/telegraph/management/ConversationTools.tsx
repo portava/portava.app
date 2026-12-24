@@ -11,6 +11,7 @@ import { formConversationGroup, forwardThreadMessage, getMyThreads, getThreadCon
 import { useTelegraphPalette } from '../theme/telegraphTheme.ts';
 
 import { CarryForwardPicker } from './CarryForwardPicker.tsx'; import { errorCopy } from '../../../lib/errorCopy.ts';
+import { dayTime } from '../../../lib/dateTime/dayTime.ts';
 
 export type ConversationToolMode = 'add' | 'forward' | 'manage' | 'permission';
 export interface ConversationToolsProps { threadId: string; messageId?: string; mode: ConversationToolMode }
@@ -154,7 +155,7 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
         {CAPABILITIES.map(([capability, label, detail]) => <View key={capability}><Text style={[s.body, secondary]}>{detail}</Text>{button(label, () => void run((owner) => updateMessageContentCapability(threadId, messageId ?? '', capability, owner), () => setNotice(`${label}: saved.`)), !messageId)}</View>)}
       </>}
       {!loading && mode === 'manage' && controls && <>
-        {controls.mutedUntil && <Text style={[s.body, text]}>You are muted {controls.mutedUntil === 'indefinite' ? 'until a host lifts the mute' : `until ${new Date(controls.mutedUntil).toLocaleString()}`}.</Text>}
+        {controls.mutedUntil && <Text style={[s.body, text]}>You are muted {controls.mutedUntil === 'indefinite' ? 'until a host lifts the mute' : `until ${dayTime(controls.mutedUntil)}`}.</Text>}
         <Text style={[s.body, secondary]}>{controls.isHost ? 'Host controls apply to every sending method.' : 'Only hosts can change these settings.'}</Text>
         {(['postingPolicy', 'mediaPolicy', 'linkPolicy'] as const).map((key, index) => <View key={key} style={s.row}><Text style={[s.body, text]}>{['Only hosts can post', 'Only hosts can send media', 'Only hosts can send links'][index]}</Text><Switch accessibilityLabel={['Only hosts can post', 'Only hosts can send media', 'Only hosts can send links'][index]} disabled={!controls.isHost || busy} value={controls.controls[key] === 'hosts_only'} onValueChange={(value) => setControls({ ...controls, controls: { ...controls.controls, [key]: value ? 'hosts_only' : 'everyone' } })} /></View>)}
         <Text style={[s.body, text]}>Seconds between messages (0–3600)</Text>

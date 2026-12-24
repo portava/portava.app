@@ -9,6 +9,7 @@ import Calendar from "../../../../app/roam/calendar.tsx";
 import LivePlans from "../../../../app/roam/live-plans.tsx";
 import Detail from "../../../../app/roam/outing/[id].tsx";
 import { fetchOwnedApi } from "../../../services/ownedApiRequest.ts";
+import { dayTime } from "../../../lib/dateTime/dayTime.ts";
 
 let mockUser: string | null = "pat";
 let mockFlags: string[] = [];
@@ -54,8 +55,8 @@ const ACT = "/api/roam/outings/lake/actions withdraw";
 const HIDDEN = "/api/roam/my-withdrawals";
 const now = Date.parse("2040-01-02T08:00:00Z");
 const until = "2040-01-02T08:00:30.000Z"; // before the calendar's own refresh after 60 seconds
-const startsAt = "2040-01-02T10:00:00Z", when = new Date(startsAt).toLocaleString();
-const held = `Someone withdrew. Places are held until ${new Date(until).toLocaleString()}. Everyone in the group has to approve again before then, or the places are released.`;
+const startsAt = "2040-01-02T10:00:00Z", when = dayTime(startsAt);
+const held = `Someone withdrew. Places are held until ${dayTime(until)}. Everyone in the group has to approve again before then, or the places are released.`;
 const passed = "Someone withdrew and the time to approve again has passed. Refresh to check these places.";
 const incomplete = "Not confirmed. Your group's approval is not complete or no longer counts. See your trip, or withdraw.";
 const released = "Someone withdrew and these places were released.";

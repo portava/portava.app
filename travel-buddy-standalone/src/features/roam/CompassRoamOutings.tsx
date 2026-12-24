@@ -4,6 +4,7 @@ import { useFocusEffect } from "expo-router";
 import { useSession } from "../../context/SessionContext.tsx";
 import { useFeatureFlags } from "../../context/FeatureFlagsContext.tsx";
 import { compassRoamOutings } from "../../services/roamOutings.ts";
+import { dayTime } from "../../lib/dateTime/dayTime.ts";
 export function CompassRoamOutings() {
   const { userId } = useSession();
   const { isEnabled } = useFeatureFlags();
@@ -42,7 +43,7 @@ function Current() {
     <View>
       {rows.map((r) => (
         <Text key={r.id}>
-          {r.meeting} · {new Date(r.startsAt).toLocaleString()} ·{" "}
+          {r.meeting} · {dayTime(r.startsAt)} ·{" "}
           {r.state === "checked_in" ? "Checked in" : "Approved"} at revision{" "}
           {r.acceptedCheckpoint}. Current meeting revision {r.checkpoint}.
         </Text>

@@ -15,6 +15,7 @@ import {
 } from '../../services/rentABuddy.ts';
 import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { color, radius, space } from '../../theme/tokens.ts';
+import { dayTime } from '../../lib/dateTime/dayTime.ts';
 
 function ReviewReceipt({ receipt, refresh }: { receipt: ServiceReviewReceipt; refresh: () => void }) {
   const [reason, setReason] = useState('');
@@ -209,7 +210,7 @@ function Receipts({ bookingId }: { bookingId: string }) {
             Agreed cash balance · {statement.cashNetMinor} {statement.currency} minor units
           </Text>
           {statement.nextUpdate && (
-            <Text>Next Finance update · {new Date(statement.nextUpdate).toLocaleString()}</Text>
+            <Text>Next Finance update · {dayTime(statement.nextUpdate)}</Text>
           )}
           {!!statement.confirmedCorrectionCount && (
             <Text>Linked payment corrections · {statement.confirmedCorrectionCount}</Text>

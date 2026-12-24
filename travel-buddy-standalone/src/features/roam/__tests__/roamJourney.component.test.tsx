@@ -39,6 +39,7 @@ import {
   reviewTripCoordinator,
   dispatchTripRoam,
 } from "../../../services/roamOutings.ts";
+import { dayTime } from "../../../lib/dateTime/dayTime.ts";
 jest.mock("../InterruptedRoamActions.tsx", () => ({
   ...jest.requireActual("../InterruptedRoamActions.tsx"),
   InterruptedRoamActions: () => null,
@@ -961,7 +962,7 @@ describe("A party after someone withdrew", () => {
   it("shows how long the places are held", async () => {
     await open({});
     expect(screen.getByText(
-      `Someone withdrew. Places are held until ${new Date(until).toLocaleString()}. Everyone in the group has to approve again before then, or the places are released.`,
+      `Someone withdrew. Places are held until ${dayTime(until)}. Everyone in the group has to approve again before then, or the places are released.`,
     )).toBeTruthy();
     expect(screen.getByText(/Current booking: not confirmed\./)).toBeTruthy();
     expect(screen.queryByText(/were released/)).toBeNull();
@@ -994,7 +995,7 @@ describe("A party after someone withdrew", () => {
 });
 
 describe("Withdrawing from an outing that is no longer shown", () => {
-  const startsAt = "2040-06-01T10:00:00Z", when = new Date(startsAt).toLocaleString();
+  const startsAt = "2040-06-01T10:00:00Z", when = dayTime(startsAt);
   const consent: RoamWithdrawal = { kind: "consent", id: "link", outing: "one", checkpoint: 2, startsAt };
   const request: RoamWithdrawal = { kind: "request", id: "party", outing: "two", checkpoint: 3, startsAt };
   const actual = jest.requireActual<typeof import("../../../services/roamOutings.ts")>("../../../services/roamOutings.ts");

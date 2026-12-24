@@ -12,6 +12,7 @@ import { color, radius, space, type as t } from '../../theme/tokens.ts';
 import { listBookingPayments, refundBookingPayment, refundIsAnswered, type AdminBookingPayment } from '../../services/rentABuddyAdmin.ts';
 import { closeOpenRefund, keepOpenRefund, readOpenRefund, type OpenRefund } from '../../services/openRefund.ts';
 import { currencyDigits, formatMinorUnits } from '../../lib/currencyDigits.ts'; import { staffErrorCopy } from '../../lib/errorCopy.ts';
+import { dayTime } from '../../lib/dateTime/dayTime.ts';
 
 const money = (minor: number, currency: string) => formatMinorUnits(minor, currency, 'en');
 
@@ -25,7 +26,7 @@ export function toMinor(text: string, currency: string): number | null {
 
 const words = (code: string) => code.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 const methodOf = (p: AdminBookingPayment) => (!p.method ? 'Payment method not known' : p.method.brand ? `${words(p.method.brand)} ${p.method.kind}` : words(p.method.kind));
-const whenOf = (p: AdminBookingPayment) => (p.paidAt ? `Paid ${new Date(p.paidAt).toLocaleString()}` : `Started ${new Date(p.startedAt).toLocaleString()}, time of payment not known`);
+const whenOf = (p: AdminBookingPayment) => (p.paidAt ? `Paid ${dayTime(p.paidAt)}` : `Started ${dayTime(p.startedAt)}, time of payment not known`);
 const newKey = () => `refund-${globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`}`;
 
 export function BookingRefundPanel({ bookingId }: { bookingId: string }) {

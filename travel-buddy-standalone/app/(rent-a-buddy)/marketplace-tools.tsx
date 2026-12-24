@@ -7,6 +7,7 @@ import { cashRescueAlerts, type CashRescueAlert, rabProduct } from '../../src/se
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
 import { ProductTerms } from '../../src/components/rentabuddy/ProductTerms';
 import { color, space, radius } from '../../src/theme/tokens'; import { errorCopy } from '../../src/lib/errorCopy';
+import { clockTime, dayTime } from '../../src/lib/dateTime/dayTime.ts';
 type Row = Record<string, any>;
 /** A change that got no answer: it may have been made. */
 class Unanswered extends Error {}
@@ -65,7 +66,7 @@ function ScopedRescueAlerts() {
   useEffect(()=>{void read();const timer=setInterval(()=>void read(),30000);return()=>{clearInterval(timer);seq.current++;};},[read]);
   return <View><Action label="Refresh replacement alerts" disabled={busy} onPress={()=>void read()}/>
     {!!error && <Text>{error}</Text>}
-    {rows.map(r=><View key={r.proof}><Text>{r.service} · {r.market} · {r.meeting} · Party of {r.party} · {new Date(r.start).toLocaleString()} – {new Date(r.end).toLocaleTimeString()} · Cash USD {(r.price/100).toFixed(2)} · Respond by {new Date(r.expires).toLocaleTimeString()}</Text>
+    {rows.map(r=><View key={r.proof}><Text>{r.service} · {r.market} · {r.meeting} · Party of {r.party} · {dayTime(r.start)} – {clockTime(r.end)} · Cash USD {(r.price/100).toFixed(2)} · Respond by {clockTime(r.expires)}</Text>
       <Action label={r.responded?'Withdraw availability':'Accept this replacement alert'} disabled={busy} onPress={()=>void read({offer:r.offer,proof:r.proof,accept:!r.responded})}/></View>)}</View>;
 }
 function Field({ label, value, onChange }: { label: string; value: string; onChange: (s: string) => void }) {
@@ -595,7 +596,7 @@ export default function MarketplaceTools() {
           )}
           {windows.map((w) =>
             action(
-              new Date(w.start).toLocaleString() + ' – ' + new Date(w.end).toLocaleString(),
+              dayTime(w.start) + ' – ' + dayTime(w.end),
               async () => {
                 chooseWindow(w);
               },

@@ -9,6 +9,7 @@ import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts'; import { c
 import { useTelegraphPalette } from '../theme/telegraphTheme.ts'; import { showMeetupDayTime } from '../../../lib/meetupTime.ts';
 import { resolveShareProjections, type ShareRef } from '../sharing/shareApi.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 import type { SharedContextItem, TelegraphAction, TelegraphSharedContextProjection } from './types.ts';
+import { dayTime } from '../../../lib/dateTime/dayTime.ts';
 
 interface Revealed<T> { revealed: boolean; value: T | null }
 interface ContextAnswer {
@@ -153,6 +154,6 @@ function GroupContextContent({ threadId }: { threadId: string }) {
 /** A meetup's start is the day and hour its people chose; an event's or a trip's is a real moment. */
 function startLabel(item: SharedContextItem): string {
   const at = item.startsAt ? new Date(item.startsAt) : null;
-  const text = item.objectType === 'MEETUP' ? showMeetupDayTime(item.startsAt) : at && Number.isFinite(at.getTime()) ? at.toLocaleString() : '';
+  const text = item.objectType === 'MEETUP' ? showMeetupDayTime(item.startsAt) : at && Number.isFinite(at.getTime()) ? dayTime(at) : '';
   return text && ` · ${text}`;
 }

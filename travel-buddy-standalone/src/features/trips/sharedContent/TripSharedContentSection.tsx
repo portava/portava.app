@@ -17,6 +17,7 @@ import { color, space, radius, type as t, shadow } from '../../../theme/tokens.t
 import { WhenInput } from '../shared/PlainInputs.tsx';
 import { mayBeStored, writeFailureText, type ApiRead, type ApiWrite } from '../shared/tripApi.ts';
 import * as api from './tripSharedContent.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
+import { dayTime } from '../../../lib/dateTime/dayTime.ts';
 
 type Tab = 'notes' | 'documents' | 'checklists' | 'reminders' | 'activity';
 const TAB_LABEL: Record<Tab, string> = { notes: 'Notes', documents: 'Documents', checklists: 'Checklists', reminders: 'Reminders', activity: 'Activity' };
@@ -304,7 +305,7 @@ function RemindersTab({ tripId, client }: { tripId: string; client: typeof api }
           <View key={r.id} style={[s.item, s.formRow]} testID={`shared-reminder-${r.id}`}>
             <View style={{ flex: 1 }}>
               <Text style={s.title}>{r.title}</Text>
-              <Text style={s.detail}>{new Date(r.remind_at).toLocaleString()} · {here.has(r.id) ? 'rings on this device' : 'set on another device'}</Text>
+              <Text style={s.detail}>{dayTime(r.remind_at)} · {here.has(r.id) ? 'rings on this device' : 'set on another device'}</Text>
             </View>
             <Pressable onPress={() => remove(r)} hitSlop={8} testID={`shared-reminder-delete-${r.id}`} accessibilityRole="button" accessibilityLabel={`Delete reminder ${r.title}`}>
               <Trash2 size={14} color={color.mute} />
@@ -332,7 +333,7 @@ function ActivityTab({ tripId, client }: { tripId: string; client: typeof api })
       {read.data.map((a) => (
         <View key={a.id} style={s.item} testID={`shared-activity-${a.id}`}>
           <Text style={s.body}>{api.activityText(a)}</Text>
-          <Text style={s.detail}>{new Date(a.created_at).toLocaleString()}</Text>
+          <Text style={s.detail}>{dayTime(a.created_at)}</Text>
         </View>
       ))}
     </View>

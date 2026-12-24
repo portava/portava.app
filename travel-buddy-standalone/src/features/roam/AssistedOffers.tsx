@@ -19,6 +19,7 @@ import {
   type AssistanceGrant,
   type RoamOuting,
 } from "../../services/roamOutings.ts";
+import { dayTime } from "../../lib/dateTime/dayTime.ts";
 
 function useAction() {
   const lock = useRef(false),
@@ -163,7 +164,7 @@ function ViewerOffers() {
         <View key={c.token}>
           <Text>
             {c.meeting} · party of {c.party} · revision {c.checkpoint} · expires{" "}
-            {new Date(c.expires).toLocaleString()}
+            {dayTime(c.expires)}
           </Text>
           <DeadlineButton
             label={`Apply for ${c.party} places`}
@@ -308,8 +309,8 @@ export function HostAssistance({ row }: { row: RoamOuting }) {
             <View key={g.id}>
               <Text>
                 {label(g.lane)} · host release{" "}
-                {new Date(g.releaseAt).toLocaleString()} · cutoff{" "}
-                {new Date(g.cutoff).toLocaleString()}
+                {dayTime(g.releaseAt)} · cutoff{" "}
+                {dayTime(g.cutoff)}
               </Text>
               <Button
                 label={`Revoke ${label(g.lane)} window`}

@@ -7,6 +7,7 @@ import { resolveShareProjections } from '../sharing/shareApi.ts'; import { markS
 
 import { router } from 'expo-router'; import { showMeetupDayTime } from '../../../lib/meetupTime.ts';
 import { _resetDiscoveryViewerScopeForTests, invalidateDiscoveryCaches, setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
+import { dayTime } from '../../../lib/dateTime/dayTime.ts';
 let mockRail: any;
 jest.mock('../sharedContext/SharedContextRail.tsx', () => ({
   ...jest.requireActual('../sharedContext/SharedContextRail.tsx'),
@@ -179,7 +180,7 @@ it("shows a meetup's start as the hour its people chose, and an event's as the m
   jest.mocked(fetchOwnedApi).mockResolvedValue({ ok: true, status: 200, json: async () => value });
   await render(<ConversationContext {...props()} />);
   await waitFor(() => expect(screen.getByText(`upcoming · ${showMeetupDayTime('2031-05-10T19:30:00')}`)).toBeTruthy());
-  expect(screen.getByText(`upcoming · ${new Date(Date.UTC(2031, 4, 11, 3)).toLocaleString()}`)).toBeTruthy();
+  expect(screen.getByText(`upcoming · ${dayTime(Date.UTC(2031, 4, 11, 3))}`)).toBeTruthy();
 });
 it("shows a meetup's hour as chosen when this phone's clocks skip it, and Cancelled in place of its band", async () => {
   const value = answer() as any;

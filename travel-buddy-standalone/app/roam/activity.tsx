@@ -5,6 +5,7 @@ import { Stack, router, useFocusEffect } from "expo-router";
 import { useFeatureFlags } from "../../src/context/FeatureFlagsContext";
 import { useSession } from "../../src/context/SessionContext";
 import { fetchOwnedApi } from "../../src/services/ownedApiRequest"; import { errorCopy } from "../../src/lib/errorCopy.ts";
+import { dayTime } from "../../src/lib/dateTime/dayTime.ts";
 
 const labels = {
   meeting_point: "Meeting updated",
@@ -146,7 +147,7 @@ function Inbox() {
         >
           <Text>{labels[item.topic] ?? "Roam activity"}</Text>
           {explanations[item.topic] ? <Text>{explanations[item.topic]}</Text> : null}
-          <Text>{new Date(item.sent).toLocaleString()}</Text>
+          <Text>{dayTime(item.sent)}</Text>
         </Pressable>
       ))}
       {cursor && (

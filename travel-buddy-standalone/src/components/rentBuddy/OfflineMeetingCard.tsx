@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Button, Text, View } from 'react-native';
 import { useSession } from '../../context/SessionContext.tsx';
 import { readMeetingCard, forgetMeetingCard, type MeetingCard } from '../../services/rabMeetingCard.ts';
+import { dayTime } from '../../lib/dateTime/dayTime.ts';
 
 export function OfflineMeetingCard({ bookingId }: { bookingId?: string }) {
   const { userId, accountStatus } = useSession();
@@ -36,7 +37,7 @@ function SavedCard({ user, booking }: { user: string; booking?: string }) {
       <Text>
         {when} ({card.zone})
       </Text>
-      <Text>Last checked {new Date(card.checkedAt).toLocaleString()}. Reconnect to verify changes.</Text>
+      <Text>Last checked {dayTime(card.checkedAt)}. Reconnect to verify changes.</Text>
       <Button
         title="Remove saved card"
         onPress={() => {

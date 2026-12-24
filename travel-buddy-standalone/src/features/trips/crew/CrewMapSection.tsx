@@ -27,6 +27,7 @@ import type { CrewMemberCard as CrewMemberCardType } from './tripCrewLocation.ts
 import { usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey.ts';
 import { crewPresenceBuckets } from './presence.ts';
 import { TripNearbyCard } from './TripNearbyCard.tsx';
+import { clockTime } from '../../../lib/dateTime/dayTime.ts';
 
 interface Props {
   tripId: string;
@@ -175,7 +176,7 @@ function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { sto
   const stopButton = <Pressable accessibilityRole="button" disabled={stopping} style={s.shareBtn} onPress={() => { void sharing.stop(); }}>
     <Text style={s.shareBtnText}>{stopping ? 'Stopping…' : 'Stop sharing'}</Text>
   </Pressable>;
-  const until = notMember?.until && new Date(notMember.until).toLocaleTimeString();
+  const until = notMember?.until && clockTime(notMember.until);
   // Everybody may stop their own share. An older server lets only members do it, and does not say whether it still runs;
   // a removal normally stops it. Nothing about who sees what: somebody removed can be invited again while the share runs.
   const stopControls = notMember ? (<>
@@ -195,7 +196,7 @@ function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { sto
             <Text style={s.controlLabel}>Temporary location sharing</Text>
             {alone ? <Text style={s.controlSub}>Nobody you chose is on this trip any more, so nobody can see you through this share.</Text> : paused ? <Text style={s.controlSub}>{PAUSED} Nobody sees this share now. If you turn sharing on again before it ends, {names?.join(', ') || 'the crew members you chose'} can see it again.</Text>
               : <Text style={s.controlSub}>Audience · {names?.join(', ') || 'Selected crew members'}</Text>}
-            <Text style={s.controlSub}>Ends at {new Date(share.expiresAt).toLocaleTimeString()}</Text>
+            <Text style={s.controlSub}>Ends at {clockTime(share.expiresAt)}</Text>
             {paused === null && <Text style={s.controlSub}>Could not check whether location sharing is paused in Settings.</Text>}
             {sharing.ghostSure && !paused && <Text style={s.controlSub}>Ghost Mode hides this share until you turn it off.</Text>}
           </View>

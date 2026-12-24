@@ -8,6 +8,7 @@ const mockFetch = jest.fn();
 jest.mock('../../../services/apiToken.ts', () => ({ ...jest.requireActual('../../../services/apiToken.ts'), freshToken: async () => 'synthetic-token' }));
 
 import { BookingRefundPanel, toMinor } from '../BookingRefundPanel.tsx';
+import { dayTime } from '../../../lib/dateTime/dayTime.ts';
 
 const payment = (n: number, over: object = {}) => ({
   paymentId: `00000000-0000-4000-8000-00000000000${n}`, state: 'succeeded', paidAt: `2026-08-1${n}T12:00:00.000Z`, startedAt: '2026-08-10T12:00:00.000Z', method: { kind: 'card', brand: 'visa' },
@@ -34,7 +35,7 @@ it('shows date, method, amount and what is left, with nothing chosen', async () 
   const ui = await render(<BookingRefundPanel bookingId="b1" />);
   expect(await ui.findByText('$44.00 · Visa card')).toBeTruthy();
   expect(ui.getByText('$44.00 · Card')).toBeTruthy();
-  expect(ui.getByText(`Paid ${new Date('2026-08-12T12:00:00.000Z').toLocaleString()}`)).toBeTruthy();
+  expect(ui.getByText(`Paid ${dayTime('2026-08-12T12:00:00.000Z')}`)).toBeTruthy();
   expect(ui.getByText('Can still be refunded: $33.00')).toBeTruthy();
   expect(ui.queryByTestId('refund-payment')).toBeNull();
 });
