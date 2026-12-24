@@ -269,7 +269,7 @@ export async function syncCircleChatMembers(
       );
       return null;
     }
-    if (await erasureStarted(sc, circleOwnerId, (ownerProfile as any)?.account_status)) return null; // opening the chat would create the one record that stops a deletion which has already started (erasureHolds.ts, circle_chat)
+    if (await erasureStarted(sc, circleOwnerId, (ownerProfile as any)?.account_status)) { console.warn(`syncCircleChatMembers: no chat for circle ${circleOwnerId}: its owner is being deleted, or that could not be read`); return null; } // opening the chat would create the one record that stops a deletion which has already started (erasureHolds.ts, circle_chat)
     const title = ownerProfile
       ? `${(ownerProfile as any).name ?? (ownerProfile as any).handle ?? 'Circle'}'s Trusted Circle`
       : 'Trusted Circle';

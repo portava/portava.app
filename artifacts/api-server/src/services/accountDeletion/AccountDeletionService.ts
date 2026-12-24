@@ -77,10 +77,11 @@ import { eraseAccountComposerUploads } from './composerUploads.js';
  *     named steps — see ACCOUNT_FILE_COLUMNS in accountFiles.ts
  *
  *   NOT COLLECTED:
- *     events.cover_url, trips.cover_url, circles.cover_image_url — the row stays,
- *     and whether the picture goes is the owner's question. A cover that also has
- *     a media_assets row goes with that row, and cover_url then leads nowhere.
- *     moderation_reports.image_url — evidence for a report that stays.
+ *     events.cover_url, trips.cover_url, circles.cover_image_url, the photos of a
+ *     discovery_places row — the row stays, and whether the picture goes is the
+ *     owner's question. So do the photos that a report needs. Such a file stays
+ *     also if a post or a message of theirs names it (setAsideNeeded). One that has
+ *     a media_assets row goes with that row, and the column then leads nowhere.
  *     Files that no row names (a replaced photo, an upload never attached): the last step before the identity reads the person's folders for them, see ownFolders.ts.
  *
  *     Every other column is either in accountFiles.ts or has its reason in
@@ -889,7 +890,7 @@ async function executeAccountDeletionSteps(
   );
 
   // ── 2. Delete the storage objects ─────────────────────────────────────────
-  if (receipt) await collectUnconfirmedFiles(sc, userId, receipt.p_request, steps, warnings, storageTargets); await finishCollection(sc, userId, steps, warnings, storageTargets); if (storageTargets.length > 0) {
+  if (receipt) await collectUnconfirmedFiles(sc, userId, receipt.p_request, steps, warnings, storageTargets); await finishCollection(sc, userId, steps, warnings, storageTargets); await setAsideNeeded(sc, userId, steps, storageTargets); if (storageTargets.length > 0) {
     const byBucket = new Map<string, string[]>(); const seenTargets = new Set<string>(); // 2026-10-24: one object named twice (a post_media row and a media_urls entry for the same upload, mid-#795) is removed once
     for (const t of storageTargets) {
       if (!byBucket.has(t.bucket)) byBucket.set(t.bucket, []);
@@ -2079,7 +2080,7 @@ async function eraseUnnamedFiles(sc: any, userId: string, receipt: NonNullable<P
   warnings.push(...(ok ? told : ['The folders with the stored files of this person were not cleared to the end — the sign-in identity was kept; retry is safe']));
   return ok;
 }
-import { clearOwnFolders, MEDIA_RECORD_MADE, whatStayed } from './ownFolders.js';
+import { clearOwnFolders, MEDIA_RECORD_MADE, neededFiles, whatStayed } from './ownFolders.js';
 
 /** The removals of LASTING_REMOVALS, each defined once: its step runs it, and so does the second look. */
 const lastingRemovals = (sc: any, userId: string) => ({
@@ -2118,4 +2119,20 @@ async function markUnconfirmedCopy(sc: any, userId: string, receipt: Parameters<
   if (!receipt) return; // removal of the content alone has none
   try { deletedCounts.media_events = (deletedCounts.media_events ?? 0) + await eraseAccountMediaEvents(sc, userId, receipt); }
   catch (error) { warnings.pop(); throw error; }
+}
+
+/** A cover, a photo of a place or the evidence of a report stays, also if a row of the
+ * person names the same file: the host of an event is named beside its cover, and a reported
+ * photo by its message. It is taken off the list here, and the step that reads the folders
+ * counts it for the reply. If nobody can say what is needed, nothing is removed, the rows
+ * keep their names, and the next attempt asks again. */
+async function setAsideNeeded(sc: any, userId: string, steps: DeletionStepResult[], targets: FileTargets): Promise<void> {
+  if (targets.length === 0) return;
+  let staying: FileTargets[number][] = [];
+  const asked = await step(steps, 'set_aside_needed_files', async () => {
+    const needed = await neededFiles(sc, userId); staying = targets.filter(file => needed(file)); return staying.length;
+  });
+  if (!asked) targets.unread.push('who still needs a file');
+  const going = asked ? targets.filter(file => !staying.includes(file)) : [];
+  targets.length = 0; for (const file of going) targets.push(file);
 }

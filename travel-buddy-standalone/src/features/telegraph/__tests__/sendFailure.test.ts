@@ -112,14 +112,21 @@ describe('A. what a failed send may say', () => {
 
   it('A7. a no for good is told in the server\'s own sentence, and never as "Tap to retry"', () => {
     const message = 'This account is being deleted, so nothing new can be saved.';
-    const failure = sendFailureFrom({ ok: false, errorKind: 'forbidden', refused: true, message });
+    const failure = sendFailureFrom({ ok: false, errorKind: 'forbidden', refused: true, reason: 'account_deletion_started', message });
     assert.deepEqual(failure, { kind: 'refused', message });
     assert.equal(failedSendCopy(failure), message);
     assert.equal(ownMessageStatusLabel(ownMessageStatus({ deliveryStatus: 'failed', sendFailure: failure, receiptsState: 'ready' }), { isGroup: false }), `Not sent · ${message.toLowerCase()}`);
     // A sentence of a failure that may pass is not a no, a bare code explains nothing, and a success carries neither.
     assert.equal(sendFailureFrom({ ok: false, errorKind: 'db_error', message: 'Something went wrong.' }), null);
-    assert.equal(sendFailureFrom({ ok: false, errorKind: 'forbidden', refused: true, message: 'forbidden' }), null);
-    assert.equal(sendFailureFrom({ ok: true, refused: true, message }), null);
+    assert.equal(sendFailureFrom({ ok: false, errorKind: 'forbidden', refused: true, reason: 'account_banned', message: 'forbidden' }), null);
+    assert.equal(sendFailureFrom({ ok: true, refused: true, reason: 'account_banned', message }), null);
+  });
+
+  it('A8. nobody learns from a failed message that somebody blocked them', () => {
+    for (const reason of [undefined, 'blocked', 'some_other_reason']) for (const message of ['You cannot message this user', 'Cannot message this user']) {
+      const failure = sendFailureFrom({ ok: false, errorKind: 'forbidden', refused: true, message, ...(reason && { reason }) });
+      assert.deepEqual([failure, failedSendCopy(failure)], [null, 'Tap to retry'], `${reason}`);
+    }
   });
 });
 

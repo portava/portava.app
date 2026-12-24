@@ -126,6 +126,7 @@ function makeClient(opts: {
       if (f[0] === "is" && row[f[1]] !== f[2]) return false;
       if (f[0] === "gt" && !(row[f[1]] > f[2])) return false;
       if (f[0] === "lte" && !(row[f[1]] <= f[2])) return false;
+      if (f[0] === "ilike" && !String(row[f[1]] ?? "").toLowerCase().includes(String(f[2]).replaceAll("%", "").toLowerCase())) return false;
       if (f[0] === "or" && !String(f[1]).split(",").some(part => {
         const [column, operator, value] = part.split(".");
         return operator === "eq" && row[column!] === value;
@@ -157,6 +158,7 @@ function makeClient(opts: {
       lte(c: string, v: any) { q._filters.push(["lte", c, v]); return q; },
       in(c: string, v: any[]) { q._filters.push(["in", c, v]); return q; },
       or(expr: string) { q._filters.push(["or", expr]); return q; },
+      ilike(c: string, v: string) { q._filters.push(["ilike", c, v]); return q; },
       order(_c?: string) { q._ordered = true; return q; },
       limit(n: number) { q._limit = n; return q; },
       range(from: number, to: number) { q._range = [from, to]; return q; },

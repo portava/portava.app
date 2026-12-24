@@ -35,10 +35,11 @@ export const PERSON_FOLDERS: Readonly<Record<string, readonly string[]>> = {
   'post-media': MEDIA_FOLDERS, 'profile-media': MEDIA_FOLDERS, 'generated-media-private': [''],
 };
 
-type Because = 'cover' | 'report';
-type StayingRow = { table: string; column: string; because: Because; read: (sc: any, like: string) => any; order?: string };
+type Because = 'cover' | 'place' | 'report';
+type StayingRow = { table: string; column: string; because: Because; read: (sc: any, like: string, userId: string) => any; order?: string };
 /** Rows that stay without the person and can name a file of theirs, whoever made the row.
- * Whether a cover goes is the owner's question (decision 5). A report needs its evidence:
+ * Whether a cover goes is the owner's question (decision 5), and so are the photos of a
+ * place that somebody sent in for everybody: the place stays. A report needs its evidence:
  * the photo that was sent in, a second one among its words (openReportAddition.ts), and
  * the copy of what was reported, where an album is a text. That copy of a message goes
  * with the report, and the report with whoever made it, so `report_id` is read beside it.
@@ -47,6 +48,7 @@ export const STAYING_ROWS: readonly StayingRow[] = [
   { table: 'events', column: 'cover_url', because: 'cover', read: (sc, like) => sc.from('events').select('cover_url').ilike('cover_url', like) },
   { table: 'trips', column: 'cover_url', because: 'cover', read: (sc, like) => sc.from('trips').select('cover_url').ilike('cover_url', like) },
   { table: 'circles', column: 'cover_image_url', because: 'cover', read: (sc, like) => sc.from('circles').select('cover_image_url').ilike('cover_image_url', like) },
+  { table: 'discovery_places', column: 'photos', because: 'place', read: (sc, _like, userId) => sc.from('discovery_places').select('photos').eq('submitted_by', userId) }, // a list, which `ilike` cannot search
   { table: 'moderation_reports', column: 'image_url', because: 'report', read: (sc, like) => sc.from('moderation_reports').select('image_url').ilike('image_url', like) },
   { table: 'moderation_reports', column: 'details', because: 'report', read: (sc, like) => sc.from('moderation_reports').select('details').ilike('details', like) },
   { table: 'moderation_report_captures', column: 'snapshot', because: 'report', order: 'report_id', read: (sc, like) => sc.from('moderation_report_captures').select('snapshot').ilike('snapshot->>excerpt', like) },
@@ -136,8 +138,17 @@ function uploadOf(file: NamedFile): string {
   return dot < 0 ? name : name.slice(0, dot);
 }
 
-/** A text as it stands and without its escapes, for a name inside another address. */
-const readings = (text: string): string => `${text}\n${text.replace(/(?:%[0-9a-f]{2})+/gi, part => { try { return decodeURIComponent(part); } catch { return part; } })}`.toLowerCase();
+/** A text as it stands and without its escapes, for a name inside another address, and
+ * for an address in an address in an address. */
+function readings(text: string): string {
+  const read = [text];
+  while (read.length < 6) {
+    const last = read.at(-1)!, plain = last.replace(/(?:%[0-9a-f]{2})+/gi, part => { try { return decodeURIComponent(part); } catch { return part; } });
+    if (plain === last) break;
+    read.push(plain);
+  }
+  return read.join('\n').toLowerCase();
+}
 const PLACES = Object.entries(PERSON_FOLDERS).flatMap(([bucket, folders]) => folders.map(folder => `${bucket}/${folder}`));
 /** Whether a text names a file or a copy of it, in an address of whatever kind or in none.
  * It does not if the name goes on, or if the text gives it another bucket or folder. */
@@ -160,11 +171,12 @@ async function everyRow(table: string, ask: () => any, order = 'id'): Promise<an
   throw unread(NEEDS_UNREAD, table, { code: 'more rows than it reads' });
 }
 /** Which files the staying rows need. Each text in them that has the person's id as a
- * folder is searched for the file. */
-async function neededFiles(sc: any, userId: string): Promise<(file: NamedFile) => Because | undefined> {
+ * folder is searched for the file. The deletion asks this before its first removal by name
+ * as well, because a post or a message of theirs can name the same file. */
+export async function neededFiles(sc: any, userId: string): Promise<(file: NamedFile) => Because | undefined> {
   const id = userId.toLowerCase(), texts: Array<[text: string, because: Because]> = [];
   const ownReports = new Set((await everyRow('reports', () => sc.from('reports').select('id').eq('reporter_id', userId))).map(report => report.id));
-  for (const { table, column, because, read, order } of STAYING_ROWS) for (const row of await everyRow(table, () => read(sc, `%${id}%`), order)) {
+  for (const { table, column, because, read, order } of STAYING_ROWS) for (const row of await everyRow(table, () => read(sc, `%${id}%`, userId), order)) {
     if (row.report_id && ownReports.has(row.report_id)) continue;
     for (const text of textsIn(row[column]).map(readings)) if (text.includes(`${id}/`)) texts.push([text, because]);
   }
@@ -194,7 +206,7 @@ async function fatesOf(sc: any, userId: string, files: readonly StoredFile[]): P
 
 /** `left`: what may still be there, by name. `gone`: of the names an earlier attempt kept,
  * those whose file is gone. The numbers count files that stay, by reason. */
-export interface OwnFolders { removed: number; cover: number; report: number; others: number; doubt: number; left: NamedFile[]; gone: NamedFile[] }
+export interface OwnFolders { removed: number; cover: number; place: number; report: number; others: number; doubt: number; left: NamedFile[]; gone: NamedFile[] }
 
 /** Clears every folder of the person, in every bucket. `earlier`: names that an earlier
  * attempt could not confirm gone. Everything is read before anything is removed, because
@@ -202,7 +214,7 @@ export interface OwnFolders { removed: number; cover: number; report: number; ot
  * arrived, or the list can have passed over one. */
 export async function clearOwnFolders(sc: any, userId: string, earlier: readonly NamedFile[] = [], most = MOST_NAMES): Promise<OwnFolders> {
   if (!isUuid(userId)) throw new Error('not the id of an account'); // `stories` would name the folder of everybody
-  const result: OwnFolders = { removed: 0, cover: 0, report: 0, others: 0, doubt: 0, left: [], gone: [] };
+  const result: OwnFolders = { removed: 0, cover: 0, place: 0, report: 0, others: 0, doubt: 0, left: [], gone: [] };
   const buckets = await bucketsShown(sc), settled = new Set<string>(), staying = new Set<string>(), asked: NamedFile[] = [];
   const settle = (file: StoredFile, fate: Exclude<Fate, 'goes'>) => {
     settled.add(`${file.id} ${nameOf(file)}`); staying.add(`${file.bucket}/${file.path}`);
@@ -236,12 +248,14 @@ export async function clearOwnFolders(sc: any, userId: string, earlier: readonly
 }
 
 /** What the reply says about files that stay, without a name. The mark on the receipt means
- * that a file may be left and no row leads to it any more. For a cover or a piece of
- * evidence a row does, and nothing about it is in doubt, so those two get no mark: whoever
- * works through the marks would only find a file that is meant to be there. The words at
+ * that a file may be left and no row leads to it any more. For a cover, a photo of a place
+ * or a piece of evidence a row does on this day, and nothing about it is in doubt, so those
+ * get no mark: whoever works through the marks would only find a file that is meant to be
+ * there. Nothing removes it once that row goes, too (README, Known limits). The words at
  * the end of the other two set the mark (receiptEvidence.ts), and their names are kept. */
-export const whatStayed = ({ cover, report, others, doubt }: OwnFolders): string[] => [
+export const whatStayed = ({ cover, place, report, others, doubt }: OwnFolders): string[] => [
   cover > 0 && `${cover} file(s) in the folders of this person were kept, because an event, a trip or a circle that stays has them as its cover`,
+  place > 0 && `${place} file(s) in the folders of this person were kept, because a place that they sent in for everybody stays and shows them`,
   report > 0 && `${report} file(s) in the folders of this person were kept, because a report that stays has them as evidence`,
   others > 0 && `${others} file(s) in the folders of this person were kept, because a media record or a post of somebody else has them — those objects may remain in storage`,
   doubt > 0 && `${doubt} file(s) in the folders of this person were not confirmed removed — those objects may remain in storage`,

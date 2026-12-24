@@ -41,8 +41,8 @@ function world({ files = [], rows = {}, answer = () => undefined }: { files?: st
   } } };
   return { fixture, client, calls, left: () => [...fixture.objects].sort(), rows: fixture.rows };
 }
-const counts = ({ removed, cover, report, others, doubt }: OwnFolders) => ({ removed, cover, report, others, doubt });
-const only = (values: Partial<ReturnType<typeof counts>>) => ({ removed: 0, cover: 0, report: 0, others: 0, doubt: 0, ...values });
+const counts = ({ removed, cover, place, report, others, doubt }: OwnFolders) => ({ removed, cover, place, report, others, doubt });
+const only = (values: Partial<ReturnType<typeof counts>>) => ({ removed: 0, cover: 0, place: 0, report: 0, others: 0, doubt: 0, ...values });
 
 describe('the folders of a person', () => {
   /** One file in every place the app writes to, by whose id is in the name. */
@@ -109,13 +109,14 @@ describe('files that have to stay', () => {
     ['a signed address', (bucket, path) => `https://project.supabase.co/storage/v1/object/sign/${bucket}/${path}?token=synthetic`],
     ['the address of a resized picture', (bucket, path) => `https://project.supabase.co/storage/v1/render/image/sign/${bucket}/${path}?width=400&token=synthetic`],
     ['the address of the relay', (bucket, path) => `https://app.invalid/api/media/file/${bucket}/${path}?v=2`], ['the short address of the relay', (bucket, path) => `/api/media/file/${bucket}/${path}`],
-    ['escaped inside another address', (bucket, path) => `https://app.invalid/show?file=${encodeURIComponent(`${bucket}/${path}`)}`], ['without its bucket', (_bucket, path) => path],
+    ['escaped inside another address', (bucket, path) => `https://app.invalid/show?file=${encodeURIComponent(`${bucket}/${path}`)}`], ['in an address in an address in an address', (bucket, path) => `https://app.invalid/a?u=${encodeURIComponent(`https://app.invalid/b?u=${encodeURIComponent(`https://app.invalid/c?u=${encodeURIComponent(`${bucket}/${path}`)}`)}`)}`], ['without its bucket', (_bucket, path) => path],
     ['an address nobody here knows', (_bucket, path) => `https://cdn.invalid/stories/${path}`], ['in the middle of a sentence', (bucket, path) => `100% fake, see (${bucket}/${path}), thanks`],
   ];
   const envelope = (url: string) => JSON.stringify({ kind: 'MEDIA_ALBUM', payload: { assets: [{ url: 'post-media/x/1.jpg', mediaType: 'image' }, { url, mediaType: 'image' }] } });
   /** One row of each kind that names the file, the way the app writes it. */
   const ROWS: Readonly<Record<string, (text: string) => Row>> = {
     'events.cover_url': text => ({ id: '1', cover_url: text }), 'trips.cover_url': text => ({ id: '1', cover_url: text }), 'circles.cover_image_url': text => ({ id: '1', cover_image_url: text }),
+    'discovery_places.photos': text => ({ id: '1', submitted_by: person, photos: ['https://elsewhere.invalid/1.jpg', text] }),
     'moderation_reports.image_url': text => ({ id: '1', image_url: text, details: null }), 'moderation_reports.details': text => ({ id: '1', image_url: null, details: `Look at this\n\n[Added 2026-12-01 10:00 UTC]\nPhoto: ${text}` }),
     'moderation_report_captures.snapshot': text => ({ report_id: '1', snapshot: { state: 'ok', excerpt: envelope(text), accountableUserId: person } }),
     'telegraph_report_evidence.media_url_snapshot': text => ({ id: '1', report_id: 'theirs', media_url_snapshot: text }), 'telegraph_report_evidence.body_snapshot': text => ({ id: '1', report_id: 'theirs', body_snapshot: envelope(text) }),
@@ -128,7 +129,7 @@ describe('files that have to stay', () => {
   it('the list is every reviewed column that says so, and the cases below run on each', () => {
     const listed = STAYING_ROWS.map(({ table, column }) => `${table}.${column}`);
     const reviewed = Object.entries(REVIEWED_FILE_COLUMNS).filter(([, reason]) => /\bstays\b|evidence for a report/.test(reason)).map(([key]) => key);
-    assert.deepEqual(reviewed.sort(), ['circles.cover_image_url', 'events.cover_url', 'moderation_reports.image_url', 'telegraph_report_evidence.context', 'telegraph_report_evidence.media_url_snapshot', 'trips.cover_url']);
+    assert.deepEqual(reviewed.sort(), ['circles.cover_image_url', 'discovery_places.photos', 'events.cover_url', 'moderation_reports.image_url', 'telegraph_report_evidence.context', 'telegraph_report_evidence.media_url_snapshot', 'trips.cover_url']);
     assert.deepEqual(reviewed.filter(key => !listed.includes(key)), [], 'a column whose file stays is not searched');
     assert.deepEqual(Object.keys(ROWS).sort(), [...listed].sort());
   });

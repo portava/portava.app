@@ -215,7 +215,7 @@ export async function runDelayedPostPublisher(opts?: { client?: any }): Promise<
       // this runs every tick.
       const authorState = await resolveAccountRestriction(db, post.author_id);
       if (authorState.state === "unavailable" || authorState.restriction.kind !== "none" || await erasureStarted(db, post.author_id, authorState.accountStatus)) { // nor once permanent deletion has started: an attempt that failed leaves the post there
-        const reason = authorState.state === "unavailable" ? "account_state_unavailable" : authorState.restriction.kind !== "none" ? `account_${authorState.restriction.kind}` : ACCOUNT_DELETION_STARTED;
+        const reason = authorState.state === "unavailable" ? "account_state_unavailable" : authorState.restriction.kind !== "none" ? `account_${authorState.restriction.kind}` : `${ACCOUNT_DELETION_STARTED}_or_unreadable`;
         logger.warn({ postId: post.id, reason }, "delayedPostPublisher: holding — author restricted or being deleted, or account state unreadable");
         skipped++;
         continue;

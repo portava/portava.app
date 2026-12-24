@@ -96,10 +96,18 @@ export const ERASURE_OPEN_ROUTES: readonly ErasureOpenRoute[] = Object.freeze(([
   { method: "POST", path: "/api/telegraph/commands", why: "the same call for help, sent as a command, and no other command",
     only: (body) => body?.type === "SET_COORDINATION_STATUS" && body.params?.state === "NEED_HELP" },
   { method: "POST", path: "/api/trips/:tripId/rescue", why: "what to do when one is stranded or in an emergency, and telling the crew. The history of the trip keeps the id, as for everything done there before" },
+  { method: "POST", path: "/api/airport/sessions/:id/checkpoints", why: "being back at the airport in time, and no other report. The timer of a layover ends only with it, and a refusal would raise a false alarm. The report goes with the layover",
+    only: (body) => body?.type === "AIRPORT_REENTRY" },
   { method: "POST", path: "/api/airport/sessions/:id/return-now", why: "going back to the airport in time, and telling the crew" },
   { method: "POST", path: "/api/rent-a-buddy/safety/alert", why: "a call for help to the safety team. If it names a booking, the database keeps both until somebody decides" },
   { method: "POST", path: "/api/rent-a-buddy/bookings/:bookingId/safety/feel-unsafe", why: "the same call for help, from an older app" },
   { method: "POST", path: "/api/rent-a-buddy/bookings/:bookingId/safety/emergency-phrase", why: "the silent call for help on a booking" },
+
+  // Hanging up. The other person would hear it ring on, or keep an open microphone. A call goes with the
+  // account of whoever started it, and the place of the others in it with theirs.
+  { method: "POST", path: "/api/calls/:callId/decline", why: "not taking a call, so that it stops ringing for the other person" },
+  { method: "POST", path: "/api/calls/:callId/end", why: "ending a call, so that nobody is left talking to it" },
+  { method: "POST", path: "/api/calls/:callId/leave", why: "leaving a call that goes on for the others" },
 
   // Signing out. Both only remove what the server keeps about a device.
   { method: "DELETE", path: "/api/me/devices/:id", why: "part of signing out: this phone gets no more notices" },

@@ -89,6 +89,8 @@ function makeClient(opts: {
       lte(c: string, v: any) { q._filters.push(["lte", c, v]); return q; },
       in(c: string, v: any[]) { q._filters.push(["in", c, v]); return q; },
       or(expr: string) { q._filters.push(["or", expr]); return q; },
+      ilike(c: string, v: string) { q._filters.push(["ilike", c, v]); return q; },
+      range(from: number, to: number) { q._range = [from, to]; return q; },
       order() { return q; },
       limit(n: number) { q._limit = n; return q; },
       maybeSingle() { q._single = true; return q._run(); },

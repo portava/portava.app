@@ -98,7 +98,7 @@ const SINGLE: Readonly<Record<string, string>> = {
   'compass_sense_nudges.action_url': 'a link inside the app',
   'discovery_places.header_image_url': 'artwork the app drew (generated-visuals), which belongs to the place',
   'discovery_places.image_url': 'a picture of the place; no request of a person writes it',
-  'discovery_places.photos': 'pictures of the place; no request of a person writes them',
+  'discovery_places.photos': 'the place stays, and whether its photos go is decision 5',
   'events.cover_url': 'the event stays, and whether its cover goes is decision 5',
   'events.price_url': 'a link to another site',
   'events.ticket_url': 'a link to another site',
@@ -124,8 +124,8 @@ const SINGLE: Readonly<Record<string, string>> = {
   'rent_buddy_bookings.rab_market_offer_terms': 'a copy of the offer',
   'roam_group_uploads.path': 'a copy of the storage_path of its asset',
   'roam_outing_media.asset_path': 'a copy of the storage_path of its asset',
-  'telegraph_report_evidence.context': 'evidence for a report that somebody filed; the file goes with the message it was copied from, and one that only this still names stays as long as the report does (ownFolders.ts)',
-  'telegraph_report_evidence.media_url_snapshot': 'evidence for a report that somebody filed; the file goes with the message it was copied from, and one that only this still names stays as long as the report does (ownFolders.ts)',
+  'telegraph_report_evidence.context': 'evidence for a report that somebody filed; the file stays for it, also if its message goes, unless it has a media record (ownFolders.ts)',
+  'telegraph_report_evidence.media_url_snapshot': 'evidence for a report that somebody filed; the file stays for it, also if its message goes, unless it has a media record (ownFolders.ts)',
   'trips.cover_url': 'the trip stays, and whether its cover goes is decision 5',
 };
 export const REVIEWED_FILE_COLUMNS: Readonly<Record<string, string>> = { ...SINGLE,
@@ -134,8 +134,10 @@ export const REVIEWED_FILE_COLUMNS: Readonly<Record<string, string>> = { ...SING
 const DRAWN = 'a picture the app drew of an event, a trip or a place (generated-visuals)', STAMP = 'artwork from the stamp catalogue', ELSEWHERE = 'a link to another site';
 /** The same for rows without any link to an account (D6), as far as the name of a column
  * says that it holds a file or an address: why it keeps no file of somebody who leaves.
- * Their jsonb columns were not all read. The one that does keep files is the copy of a
- * reported post or message, moderation_report_captures.snapshot (ownFolders.ts). */
+ * Their jsonb columns were not all read. The one whose files stay is the copy of a
+ * reported post or message, moderation_report_captures.snapshot (ownFolders.ts). A recap of
+ * somebody else (live_place_recap_snapshots.payload) names pictures as well. Those go: only
+ * its maker can read it, and the relay does not open the pictures of others there. */
 export const UNLINKED_FILE_COLUMNS: Readonly<Record<string, string>> = {
   'account_deletion_files_unconfirmed.path': 'the list of this deletion itself',
   'compass_intent_modes.icon': 'a sign in the app',

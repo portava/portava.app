@@ -21,6 +21,7 @@
  * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
  *   node --import tsx/esm --test src/test/accountErasureGate.test.ts
  */
+import { readFileSync } from "node:fs";
 import { describe, it, before, beforeEach, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { _setTestClient, _clearTestClient, getGatedUser, optionalUser, optionalUserFromToken, requireUser, requireUserFromToken, AccountStatusUnavailableError } from "../lib/http.js";
@@ -221,6 +222,7 @@ describe("what stays open", () => {
     "/api/threads/:threadId/coordination": { open: [{ kind: "COORDINATION", payload: { state: "NEED_HELP" } }], closed: [undefined, {}, { kind: "COORDINATION" }, { kind: "COORDINATION", payload: { state: "ON_MY_WAY" } }, { kind: "LOCATION", payload: { state: "NEED_HELP" } }] },
     "/api/threads/:threadId/typed-messages": { open: [{ kind: "SAFETY" }], closed: [undefined, {}, { kind: "TEXT" }, { kind: "safety" }] },
     "/api/telegraph/commands": { open: [{ type: "SET_COORDINATION_STATUS", params: { state: "NEED_HELP" } }], closed: [undefined, {}, { type: "SET_COORDINATION_STATUS" }, { type: "SET_COORDINATION_STATUS", params: { state: "ARRIVED" } }, { type: "SEND", params: { state: "NEED_HELP" } }] },
+    "/api/airport/sessions/:id/checkpoints": { open: [{ type: "AIRPORT_REENTRY", operationId: "x" }], closed: [undefined, {}, { type: "airport_reentry" }, { type: "SECURITY_CLEARED" }] },
     "/api/reports": { open: [undefined, {}, { context_type: null }], closed: [{ context_type: "thread" }, { context_type: "" }] },
   };
 
@@ -247,6 +249,14 @@ describe("what stays open", () => {
       for (const [verb, url, content] of wrong) { tried += 1; assert.deepEqual((await ask(verb, url, content)).answer, STARTED, `${verb} ${url} ${JSON.stringify(content)}`); }
     }
     assert.ok(tried > 200, String(tried));
+  });
+
+  it("whatever stops or delays a false alarm is open", () => {
+    // The list is kept in sensitiveRouteClassification.test.ts, where a new route waits until somebody decides.
+    const text = readFileSync(new URL("./sensitiveRouteClassification.test.ts", import.meta.url), "utf8"), listed = /\["Stops or delays a Safe Return alarm[^\[]*\[([^\]]*)\]/.exec(text)?.[1]?.match(/"POST [^"]+"/g)?.map((entry) => entry.slice(6, -1)) ?? [];
+    assert.ok(listed.length >= 3, "the list was found");
+    const open = ERASURE_OPEN_ROUTES.map(({ path }) => path);
+    assert.deepEqual(listed.filter((path) => !open.includes(`/api${path}`)), []);
   });
 
   it("the address is the one the route is found by, also when an old one was rewritten", () => {

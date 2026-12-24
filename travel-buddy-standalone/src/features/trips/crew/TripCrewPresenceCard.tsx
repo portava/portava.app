@@ -172,7 +172,7 @@ export function TripCrewPresenceCard({
         // 'refused' and 'unavailable' stay apart: one means the kernel said no,
         // the other that it may never have been asked.
         setWriteNote(r.kind === 'refused'
-          ? `Not recorded: ${r.reason}`
+          ? `Not recorded: ${r.detail ?? r.reason}`
           : `We couldn't tell whether that was recorded (${r.detail}).`);
       } else if (!commandWasApplied(r)) {
         // The STALE_OBSERVATION case. A success that changed nothing.

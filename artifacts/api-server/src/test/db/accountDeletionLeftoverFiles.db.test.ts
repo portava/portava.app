@@ -130,6 +130,7 @@ describe('files of a leaving person that no row names', { skip: PRESSED_SKIP_REA
     'events.cover_url': (f, u) => `INSERT INTO events(title,host_id,cover_url) VALUES('SYNTHETIC','${u}','${f}')`,
     'trips.cover_url': (f, u) => `INSERT INTO trips(title,destination_city,owner_id,cover_url) VALUES('SYNTHETIC','SYNTHETIC','${u}','${f}')`,
     'circles.cover_image_url': (f, u) => `INSERT INTO circles(name,owner_id,cover_image_url) VALUES('SYNTHETIC','${u}','${f}')`,
+    'discovery_places.photos': (f, u) => `INSERT INTO discovery_places(city,name,place_type,status,source,submitted_by,photos) VALUES('SYNTHETIC','SYNTHETIC','for_you','active','traveler','${u}',ARRAY['${f}'])`,
     'moderation_reports.image_url': (f, u) => `INSERT INTO moderation_reports(reporter_id,subject_type,subject_id,category,image_url) VALUES('${u}','place','SYNTHETIC','other','${f}')`,
     'moderation_reports.details': (f, u) => `INSERT INTO moderation_reports(reporter_id,subject_type,subject_id,category,details) VALUES('${u}','place','SYNTHETIC','other',E'SYNTHETIC\\n\\n[Added 2026-12-01 10:00 UTC]\\nPhoto: ${f}')`,
     'moderation_report_captures.snapshot': (f, u) => `WITH r AS (INSERT INTO moderation_reports(reporter_id,subject_type,subject_id,category) VALUES('${u}','post','SYNTHETIC','other') RETURNING id)
@@ -149,9 +150,24 @@ describe('files of a leaving person that no row names', { skip: PRESSED_SKIP_REA
     for (const [key, insert] of Object.entries(ROWS)) { files[key] = upload(s.user); await db.exec(insert(files[key]![0]!, evidence(key) ? other.id : s.user)); }
     const outcome = await attempt(s), stays = Object.values(files).flat();
     assert.equal(outcome.ok, true, wrong(outcome));
-    assert.deepEqual([stepOf(outcome)!.count, outcome.warnings], [s.unnamed.length, ['9 file(s) in the folders of this person were kept, because an event, a trip or a circle that stays has them as its cover', '18 file(s) in the folders of this person were kept, because a report that stays has them as evidence']]);
+    assert.deepEqual([stepOf(outcome)!.count, outcome.warnings], [s.unnamed.length, ['9 file(s) in the folders of this person were kept, because an event, a trip or a circle that stays has them as its cover', '3 file(s) in the folders of this person were kept, because a place that they sent in for everybody stays and shows them', '18 file(s) in the folders of this person were kept, because a report that stays has them as evidence']]);
     await assertFinished(s, { files: stays }); other.untouched();
     for (const [key, [file]] of Object.entries(files)) { const [table, column] = key.split('.'); assert.equal((await db.query<Row>(`SELECT 1 FROM ${table} WHERE ${column}::text LIKE '%${file}%'`)).length, 1, `${key} is still there and still names the file`); }
+  });
+  it('they stay as well when a row of the person names the same file, and what only that row names goes', async () => {
+    const other = await neighbour(), s = await leaver(), [cover, album, reported, sent] = [upload(s.user), upload(s.user), upload(s.user), upload(s.user)], event = randomUUID(), chat = randomUUID();
+    // The host of an event is named beside its cover, and a reported photo by its message.
+    await db.exec(`INSERT INTO events(id,title,host_id,cover_url) VALUES('${event}','SYNTHETIC','${s.user}','${cover[0]}');
+      INSERT INTO event_media(event_id,uploader_id,media_url,caption) VALUES('${event}','${s.user}','${cover[0]}','cover'),('${event}','${s.user}','${album[0]}',NULL);
+      INSERT INTO message_threads(id,thread_type,created_by) VALUES('${chat}','direct','${other.id}');
+      INSERT INTO messages(thread_id,sender_id,body,msg_type,media_type,media_url) VALUES('${chat}','${s.user}','','image','image','${reported[0]}'),('${chat}','${s.user}','','image','image','${sent[0]}')`);
+    await db.exec(ROWS['telegraph_report_evidence.media_url_snapshot']!(reported[0]!, other.id));
+    const outcome = await attempt(s), aside = outcome.steps.find(({ step }) => step === 'set_aside_needed_files');
+    assert.equal(outcome.ok, true, wrong(outcome));
+    assert.deepEqual([aside?.ok, outcome.warnings], [true, ['3 file(s) in the folders of this person were kept, because an event, a trip or a circle that stays has them as its cover', '3 file(s) in the folders of this person were kept, because a report that stays has them as evidence']]);
+    assert.deepEqual(left(s), [...cover, ...reported].sort(), 'the album picture and the other photo are gone');
+    assert.deepEqual(await db.query<Row>(`SELECT (SELECT cover_url FROM events WHERE id='${event}') AS cover, (SELECT count(*)::int FROM event_media WHERE event_id='${event}') AS named, (SELECT count(*)::int FROM messages WHERE thread_id='${chat}' AND media_url IS NOT NULL) AS sent`), [{ cover: cover[0], named: 0, sent: 0 }]);
+    other.untouched();
   });
   it('the evidence of a report by this person goes with the report, and its files go as well', async () => {
     const s = await leaver(), keys = Object.keys(ROWS).filter(evidence), files = keys.map(key => ({ key, file: upload(s.user)[0]! }));
@@ -190,7 +206,7 @@ describe('files of a leaving person that no row names', { skip: PRESSED_SKIP_REA
   });
   for (const [what, stop, error] of [
     ['the first folder', { call: 'storage.list', nth: 1 }, /^own_folders_unread:/], ['a folder inside a folder', { call: 'storage.list', nth: 20 }, /^own_folders_unread:/], ['the second look', { call: 'storage.list', nth: 60 }, /^own_folders_unread:/],
-    ['the copies of reported posts', { call: 'GET moderation_report_captures' }, NEEDS_UNREAD], ['the evidence of reported messages', { call: 'GET telegraph_report_evidence', nth: 3 }, NEEDS_UNREAD],
+    ['the copies of reported posts', { call: 'GET moderation_report_captures', nth: 2 }, NEEDS_UNREAD], ['the evidence of reported messages', { call: 'GET telegraph_report_evidence', nth: 6 }, NEEDS_UNREAD],
   ] as const) for (const at of ['before', 'after'] as const) it(`when ${what} cannot be read the identity is kept (${at === 'before' ? 'refused' : 'reply lost'}), and the next attempt finishes with a clean receipt`, async () => {
     const other = await neighbour(), s = await leaver(), first = await attempt(s, { ...stop, at, then: 'fail' });
     await assertStopped(s, first, error);
@@ -199,6 +215,19 @@ describe('files of a leaving person that no row names', { skip: PRESSED_SKIP_REA
     const second = await attempt(s); assert.deepEqual([second.ok, second.warnings], [true, []], wrong(second));
     await assertFinished(s); other.untouched();
   });
+  // The same question is asked before the first removal by name. There the rows still lead to the files.
+  for (const [what, stop] of [['a cover', { call: 'GET events' }], ['a place', { call: 'GET discovery_places' }], ['a report', { call: 'GET telegraph_report_evidence', nth: 3 }]] as const)
+    for (const at of ['before', 'after'] as const) it(`when nobody can say whether ${what} needs a file, none is removed by its name and the rows stay (${at === 'before' ? 'refused' : 'reply lost'}), and the next attempt finishes with a clean receipt`, async () => {
+      const other = await neighbour(), s = await leaver(), file = upload(s.user), event = randomUUID(), host = (await db.seedUser('leftover-host')).id;
+      await db.exec(`INSERT INTO events(id,title,host_id) VALUES('${event}','SYNTHETIC','${host}'); INSERT INTO event_media(event_id,uploader_id,media_url) VALUES('${event}','${s.user}','${file[0]}')`);
+      const named = async () => (await db.query<Row>(`SELECT 1 FROM event_media WHERE event_id='${event}'`)).length;
+      const first = await attempt(s, { ...stop, at, then: 'fail' }), receipt = await h.receiptOf(s.generation);
+      assert.deepEqual([first.ok, first.steps.filter(({ ok }) => !ok).map(({ step, error }) => [step, error])], [false, [['set_aside_needed_files', NEEDS_UNREAD], ['confirm_file_names', 'file_names_unread:who still needs a file']]]);
+      assert.match(erasureHoldRefusal(first)!, /could be read: who still needs a file\. .*Start another reviewed attempt/);
+      assert.deepEqual([await h.authPresent(s.user), receipt.status, receipt.worker_version, await named(), [...s.unnamed, ...file].filter(name => !left(s).includes(name)), await kept(s)], [true, 'failed', DELETION_WORKER_VERSION, 1, [], []]);
+      const second = await attempt(s); assert.deepEqual([second.ok, second.warnings, await named()], [true, [], 0], wrong(second));
+      await assertFinished(s); other.untouched();
+    });
   it('names that cannot be stored keep the identity, and the next attempt finds the file again', async () => {
     const s = await leaver(), file = s.unnamed.find(name => name.startsWith('generated-media-private/'))!; providers.fail('storage.remove', file, 'keep');
     const first = await attempt(s, { call: 'POST account_deletion_files_unconfirmed', at: 'before', then: 'fail' });
