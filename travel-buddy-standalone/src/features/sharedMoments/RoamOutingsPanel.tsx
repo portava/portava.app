@@ -16,7 +16,7 @@ import {
 } from "react-native";
 import { useSession } from "../../context/SessionContext.tsx"; import { errorCopy } from "../../lib/errorCopy.ts";
 import { uuid } from "expo-modules-core";
-import { MinutesInput, WhenInput } from "./PlainInputs.tsx";
+import { MinutesInput, WhenInput } from "../trips/shared/PlainInputs.tsx";
 import {
   actOnOuting,
   createOuting,

@@ -150,7 +150,7 @@ const CHANGED: readonly Changed[] = [
       'app/memory/edit.tsx', 'app/memory/new.tsx', 'app/trip/edit.tsx', 'app/trip/new.tsx', 'src/components/EventComposerSheet.tsx', 'src/components/HighlightComposer.tsx',
       'src/components/ManualCityPicker.tsx', 'src/components/MeetupCreationSheet.tsx', 'src/components/MemoriesTab.tsx', 'src/components/PostcardComposer.tsx',
       'src/components/PulseCreate.tsx', 'src/components/RouteBuilderSheet.tsx', 'src/components/circle/MeetingPointCard.tsx', 'src/components/discovery/DestinationBar.tsx',
-      'src/components/itinerary/GeofenceSettingsSheet.tsx', 'src/components/itinerary/PlanItemSheet.tsx', 'src/components/media/AddGemForm.tsx', 'src/components/trip/DestinationListEditor.tsx',
+      'src/components/itinerary/GeofenceSettingsSheet.tsx', 'src/components/itinerary/PlanItemSheet.tsx', 'src/components/media/AddGemForm.tsx', 'src/components/trip/DestinationListEditor.tsx', 'src/components/trip/NeighborhoodMatchSheet.tsx',
     ],
   },
   {
@@ -337,7 +337,7 @@ test('the counts: consumers, pairs, improved, unchanged, worse', () => {
   };
   assert.equal(counts.improved + counts.unchanged + counts.worse, counts.pairs);
   // Recorded in census-media §33. A change to any of these is a change to what §33 claims.
-  assert.deepEqual(counts, { changedComponents: 16, consumers: 72, pairs: 311, asserted: 246, improved: 103, unchanged: 208, worse: 0, failingBefore: 89, failingAfter: 0 }); // 2026-12-15: RAB pre-service rescue adds app/(rent-a-buddy)/request-appointment.tsx as a GlobalPlacePicker consumer; the sheet paints its own ground, so pairs do not move. The Passport tab's profile-photo Avatar (app/(tabs)/_layout.tsx) adds one consumer and one unchanged pair (passport.avatar.initialsSelected). 2026-11-05: Wall adds one consumer of ShareSheet's intrinsic ground; pairs stay unchanged. HM-F08 (TM-create): +1 consumer, app/memory/new.tsx opens GlobalPlacePicker; its pairs are the sheet's own, so pairs do not move. §33.13 (was: assert.deepEqual(counts, { changedComponents: 10, consumers: 54, pairs: 205, asserted: 160, improved: 74, unchanged: 131, worse: 0, failingBefore: 65, failingAfter: 0 }), before the nested sheets)
+  assert.deepEqual(counts, { changedComponents: 16, consumers: 73, pairs: 311, asserted: 246, improved: 103, unchanged: 208, worse: 0, failingBefore: 89, failingAfter: 0 }); // 2026-12-15: RAB pre-service rescue adds app/(rent-a-buddy)/request-appointment.tsx as a GlobalPlacePicker consumer; the sheet paints its own ground, so pairs do not move. The Passport tab's profile-photo Avatar (app/(tabs)/_layout.tsx) adds one consumer and one unchanged pair (passport.avatar.initialsSelected). 2026-11-05: Wall adds one consumer of ShareSheet's intrinsic ground; pairs stay unchanged. HM-F08 (TM-create): +1 consumer, app/memory/new.tsx opens GlobalPlacePicker; its pairs are the sheet's own, so pairs do not move. §33.13 (was: assert.deepEqual(counts, { changedComponents: 10, consumers: 54, pairs: 205, asserted: 160, improved: 74, unchanged: 131, worse: 0, failingBefore: 65, failingAfter: 0 }), before the nested sheets)
 });
 
 test('print the before/after table when SHEET_CONTRAST_TABLE=1', () => {
@@ -624,6 +624,10 @@ function tripsCardAdopters(): TokenAdopter[] {
   const zonedInTrail: Needle[] = [[wtr, '<ZonedTimeField label="My earliest start" zone={zone}'],
     [wtr, '  return <View>\n    <Text style={ds.title}>Private planning constraints</Text>'], [wtr, '{!!review.version && <PrivateFacts review={review}'],
     [wtr, '  return <View style={ds.card}>\n    <Text style={ds.heading}>Whole-Trail reviews</Text>'], [dss, /\bcard: \{[^}]*backgroundColor: color\.paperRaised,/]];
+  // The reminder form draws it through WhenInput, which paints nothing itself. The Roam hosts' forms do too, on the page's own paper.
+  const pl = `${T}shared/PlainInputs.tsx`;
+  const zonedInPlain: Needle[] = [[pl, 'return <ZonedTimeField label={label} zone={zone}'], [sc, '<WhenInput label="When" value={when}'], [sc, '<View style={s.form}>'],
+    [sc, /\bform: \{(?:(?!backgroundColor)[^}])*\}/], ...raised(sc, scCard)];
   const inList: Needle[] = [
     [cms, '<CrewMemberCard'], [cms, '<View style={s.listCard}>'], [cms, /\blistCard: \{\s*backgroundColor: color\.paperRaised,/],
     [cmc, /\bcard: \{(?:(?!backgroundColor)[^}])*\}/], // the member row paints nothing
@@ -784,7 +788,7 @@ function tripsCardAdopters(): TokenAdopter[] {
         [rsc, 'buttonMain: { backgroundColor: color.signalStrong, borderColor: color.signalStrong },'],
         [rsc, 'style={[s.button, main && s.buttonMain]}'], [rsc, "buttonMainText: { color: color.onInk, fontWeight: '600' },"], [rsc, '<Text style={[s.buttonText, main && s.buttonMainText]}>{label}</Text>']], { wasOn: 'sheetSignal' }),
     ]),
-    card(ztf, /<ZonedTimeField\b/, [ev, sdf, wtr, stg], [...zoned(stg, zonedInStages), ...zoned(sdf, zonedInFields), ...zoned(ev, zonedInEvent), ...zoned(wtr, zonedInTrail)]),
+    card(ztf, /<ZonedTimeField\b/, [ev, pl, sdf, wtr, stg], [...zoned(stg, zonedInStages), ...zoned(sdf, zonedInFields), ...zoned(ev, zonedInEvent), ...zoned(wtr, zonedInTrail), ...zoned(pl, zonedInPlain)]),
     card(cmc, /<CrewMemberCard\b/, [cms], [
       // A badge's label and its tint are both `status.color`, so a status that moved took its tint with it.
       pair(cmc, 'crewMember.badge.notSharing', color.mute, color.faint, 'tripsBadgeMute11', 'text',

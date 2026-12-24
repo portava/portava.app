@@ -20,8 +20,9 @@ import {
 import { showAlert } from '../../lib/showAlert.ts';
 import { notDone } from '../../lib/notDone.ts';
 import Slider from '@react-native-community/slider';
-import { X, MapPin, Star, AlertTriangle, Check, Map, List, Maximize2 } from 'lucide-react-native';
+import { X, MapPin, Star, AlertTriangle, Check, Map, List, Maximize2, Search } from 'lucide-react-native';
 import { LocationCheckMapPicker } from './LocationCheckMapPicker';
+import { GlobalPlacePicker } from '../selectors/GlobalPlacePicker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, space, radius, type as t, shadow, dot} from '../../theme/tokens.ts';
 import {
@@ -192,6 +193,7 @@ export function LocationCheckSheet({
   const [lng, setLng] = useState('');
   const [selectedPlaceName, setSelectedPlaceName] = useState<string | null>(null);
   const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(null);
+  const [searching, setSearching] = useState(false);
   const [loading, setLoading] = useState(false);
   const [verdict, setVerdict] = useState<LocationVerdict | null>(null);
   // The persisted user preference — loaded from AsyncStorage, updated when the
@@ -241,7 +243,7 @@ export function LocationCheckSheet({
     const latNum = parseFloat(lat);
     const lngNum = parseFloat(lng);
     if (isNaN(latNum) || isNaN(lngNum)) {
-      showAlert('Invalid coordinates', 'Enter valid latitude and longitude numbers.');
+      showAlert('Choose a place first', selectedPlaceName ? 'We do not know where this place is. Choose another one near it.' : 'Pick a saved place, or search for one.');
       return;
     }
     setLoading(true);
@@ -362,7 +364,7 @@ export function LocationCheckSheet({
           {/* Center-of-gravity shares */}
           {verdict.centerOfGravity?.shares && Object.keys(verdict.centerOfGravity.shares).length > 0 && (
             <>
-              <Text style={[styles.verdictLabel, { marginTop: space.xs }]}>Trip gravity breakdown:</Text>
+              <Text style={[styles.verdictLabel, { marginTop: space.xs }]}>What your plans are made of:</Text>
               {Object.entries(verdict.centerOfGravity.shares).map(([k, v]) => (
                 <Text key={k} style={styles.verdictLabel}>
                   {'  '}{k}: <Text style={styles.verdictValue}>{Math.round(Number(v) * 100)}%</Text>
@@ -403,7 +405,7 @@ export function LocationCheckSheet({
               </View>
             )}
             <Text style={styles.mapPickerHint}>
-              Tap a pin, then "Use this location" to pre-fill coordinates.
+              Tap a pin, then "Use this location".
             </Text>
           </View>
 
@@ -441,7 +443,7 @@ export function LocationCheckSheet({
           </Modal>
         </>
       ) : (
-        /* ── List + manual entry view ── */
+        /* ── List + search view ── */
         <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets showsVerticalScrollIndicator={false}>
           {/* ── Saved places picker ── */}
           {placesLoading ? (
@@ -482,17 +484,17 @@ export function LocationCheckSheet({
               })}
               <View style={styles.savedPlacesDivider}>
                 <View style={styles.savedPlacesDividerLine} />
-                <Text style={styles.savedPlacesDividerText}>or enter manually</Text>
+                <Text style={styles.savedPlacesDividerText}>or search</Text>
                 <View style={styles.savedPlacesDividerLine} />
               </View>
             </View>
           ) : null}
 
-          {/* ── Manual coordinate entry ── */}
+          {/* ── Any other place ── */}
           <Text style={styles.locationSheetSub}>
             {geoPlaces.length > 0
-              ? 'Adjust coordinates or type new ones below.'
-              : 'Enter coordinates to check how this spot fits your trip preferences.'}
+              ? 'Any other place can be checked too.'
+              : 'Pick a place, and see how it fits what you want from this trip.'}
           </Text>
           {selectedPlaceName ? (
             <View style={styles.selectedPlacePill}>
@@ -500,33 +502,34 @@ export function LocationCheckSheet({
               <Text style={styles.selectedPlacePillText} numberOfLines={1}>{selectedPlaceName}</Text>
               <Pressable
                 hitSlop={8}
-                onPress={() => { setSelectedPlaceName(null); setSelectedPlaceId(null); }}
+                onPress={() => { setSelectedPlaceName(null); setSelectedPlaceId(null); setLat(''); setLng(''); }}
                 accessibilityLabel="Clear selected place"
               >
                 <X size={13} color={color.mute} />
               </Pressable>
             </View>
           ) : null}
-          <View style={styles.coordRow}>
-            <TextInput
-              style={styles.coordInput}
-              placeholder="Latitude"
-              placeholderTextColor={color.faint}
-              keyboardType="decimal-pad"
-              value={lat}
-              onChangeText={(v) => { setLat(v); setSelectedPlaceName(null); setSelectedPlaceId(null); }}
-              accessibilityLabel="Latitude"
-            />
-            <TextInput
-              style={styles.coordInput}
-              placeholder="Longitude"
-              placeholderTextColor={color.faint}
-              keyboardType="decimal-pad"
-              value={lng}
-              onChangeText={(v) => { setLng(v); setSelectedPlaceName(null); setSelectedPlaceId(null); }}
-              accessibilityLabel="Longitude"
-            />
-          </View>
+          <Pressable
+            style={styles.savedPlaceRow}
+            onPress={() => setSearching(true)}
+            accessibilityRole="button"
+            testID="stay-search-place"
+          >
+            <View style={styles.savedPlaceIconWrap}>
+              <Search size={14} color={color.signal} />
+            </View>
+            <Text style={styles.savedPlaceName}>Search for a hotel, address or area</Text>
+          </Pressable>
+          <GlobalPlacePicker
+            visible={searching}
+            title="Where are you thinking of staying?"
+            usedFor="trip_stay"
+            onSelect={(place) => {
+              handleSelectPlace({ name: place.displayName || place.name, lat: place.lat, lng: place.lng });
+              setSearching(false);
+            }}
+            onClose={() => setSearching(false)}
+          />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Check location"
@@ -1005,22 +1008,6 @@ const styles = StyleSheet.create({
     ...t.small,
     color: color.mute,
     marginBottom: space.lg,
-  },
-  coordRow: {
-    flexDirection: 'row',
-    gap: space.md,
-    marginBottom: space.lg,
-  },
-  coordInput: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.sm,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    ...t.body,
-    color: color.ink,
-    backgroundColor: color.paperRaised,
   },
   locationCheckBtn: {
     backgroundColor: color.signal,

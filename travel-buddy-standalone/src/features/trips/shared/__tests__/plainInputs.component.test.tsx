@@ -3,10 +3,10 @@ import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 
 // NOTE: only whose draft it is; nothing is saved here.
-jest.mock("../../../context/SessionContext.tsx", () => ({ useSession: () => ({ userId: "me" }) }));
+jest.mock("../../../../context/SessionContext.tsx", () => ({ useSession: () => ({ userId: "me" }) }));
 
 import { MinutesInput, WhenInput } from "../PlainInputs.tsx";
-import { Schedule } from "../RoamOutingsPanel.tsx";
+import { Schedule } from "../../../sharedMoments/RoamOutingsPanel.tsx";
 
 const iso = (day: number, hour: number, minute = 0) => new Date(2040, 5, day, hour, minute).toISOString();
 const type = (field: string, day: string, time: string) => Promise.resolve(fireEvent.changeText(screen.getByTestId(`${field}-date`), day))

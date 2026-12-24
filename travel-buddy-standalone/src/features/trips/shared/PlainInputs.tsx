@@ -4,10 +4,10 @@
  */
 import React, { useEffect, useRef, useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
-import { ZonedTimeField } from "../trips/shared/ZonedTimeField.tsx";
-import { readTypedTime, typedTimeOf, type TypedTime } from "../trips/shared/tripLocalTime.ts";
-import { deviceZone } from "../trips/shared/tripWords.ts";
-import { color, radius, space, type as t } from "../../theme/tokens.ts";
+import { ZonedTimeField } from "./ZonedTimeField.tsx";
+import { readTypedTime, typedTimeOf, type TypedTime } from "./tripLocalTime.ts";
+import { deviceZone } from "./tripWords.ts";
+import { color, radius, space, type as t } from "../../../theme/tokens.ts";
 
 /** "" until the day and the time make one instant. */
 export function WhenInput({ label, value, set, testID }: {

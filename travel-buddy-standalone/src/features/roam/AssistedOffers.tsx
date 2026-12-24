@@ -5,7 +5,7 @@ import { VenueChoice } from "./PublicHosting.tsx"; import { errorCopy } from "..
 import React, { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { uuid } from "expo-modules-core";
-import { MinutesInput, WhenInput } from "../sharedMoments/PlainInputs.tsx";
+import { MinutesInput, WhenInput } from "../trips/shared/PlainInputs.tsx";
 import {
   DeadlineButton,
   Button,

@@ -14,6 +14,7 @@ import { View, Text, ActivityIndicator, StyleSheet, Pressable, TextInput, Switch
 import { StickyNote, FileText, ListChecks, Bell, Activity, CloudOff, Plus, Square, SquareCheck, Trash2, Lock } from 'lucide-react-native';
 
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
+import { WhenInput } from '../shared/PlainInputs.tsx';
 import { mayBeStored, writeFailureText, type ApiRead, type ApiWrite } from '../shared/tripApi.ts';
 import * as api from './tripSharedContent.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
@@ -255,14 +256,6 @@ function ChecklistsTab({ tripId, client }: { tripId: string; client: typeof api 
 
 // ── Reminders ───────────────────────────────────────────────────────────────
 
-/** "2026-10-01 09:00" in local time → ISO, or null. */
-export function parseLocalDateTime(v: string): string | null {
-  const m = /^\s*(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})\s*$/.exec(v);
-  if (!m) return null;
-  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]));
-  return Number.isNaN(d.getTime()) ? null : d.toISOString();
-}
-
 function RemindersTab({ tripId, client }: { tripId: string; client: typeof api }) {
   const fn = useCallback(() => client.fetchTripReminders(tripId), [client, tripId]);
   const { read, run } = useRead(fn);
@@ -277,10 +270,9 @@ function RemindersTab({ tripId, client }: { tripId: string; client: typeof api }
 
   async function add() {
     setErr(null); setFormErr(null); setAddUnsure(false);
-    const at = parseLocalDateTime(when);
-    if (!title.trim() || !at) { setFormErr('Give it a title and a time as YYYY-MM-DD HH:MM.'); return; }
-    if (Date.parse(at) <= Date.now()) { setFormErr('Pick a time in the future.'); return; }
-    const w = await client.createTripReminder(tripId, title.trim(), at);
+    if (!title.trim() || !when) { setFormErr('Give it a title, a day and a time.'); return; }
+    if (Date.parse(when) <= Date.now()) { setFormErr('Pick a time in the future.'); return; }
+    const w = await client.createTripReminder(tripId, title.trim(), when);
     if (w.state === 'done') { setTitle(''); setWhen(''); void run(); } else { failed(w); setAddUnsure(mayBeStored(w)); }
   }
   function remove(r: api.TripReminder) {
@@ -294,8 +286,8 @@ function RemindersTab({ tripId, client }: { tripId: string; client: typeof api }
     <View>
       <View style={s.form}>
         <TextInput value={title} onChangeText={setTitle} placeholder="Remind me to… (e.g. Check in online)" placeholderTextColor={color.mute} style={s.input} testID="shared-reminder-title" />
+        <WhenInput label="When" value={when} set={setWhen} testID="shared-reminder-when" />
         <View style={s.formRow}>
-          <TextInput value={when} onChangeText={setWhen} placeholder="YYYY-MM-DD HH:MM" placeholderTextColor={color.mute} style={[s.input, { flex: 1 }]} autoCapitalize="none" testID="shared-reminder-when" />
           <Pressable onPress={() => void add()} style={[s.smallBtn, s.primary]} testID="shared-reminder-add" accessibilityRole="button"><Text style={[s.smallBtnText, { color: '#fff' }]}>Add</Text></Pressable>
         </View>
         {formErr ? <Text style={[s.detail, { color: color.signalStrong }]}>{formErr}</Text> : null}
