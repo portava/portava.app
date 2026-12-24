@@ -13,6 +13,10 @@ import { buildFeed, rankItemsForDiscovery } from "../compass/CompassFeedBuilder.
 import { buildFallbackFeed } from "../compass/CompassFallbackFeedBuilder.js";
 import { executeCompassTool } from "../compass/CompassTools.js";
 import { clearSeen } from "../lib/suggestionSeenCache.js";
+import { buildFrontLoadPayload } from "../compass/CompassFrontLoadEngine.js";
+import { clearL1Cache } from "../compass/CompassCacheEngine.js";
+import { generateSuggestions } from "../lib/inputAssistance/gateway.js";
+import { resolvePolicy } from "../lib/inputAssistance/policyRegistry.js";
 import { rankItems } from "../services/ranking/DiscoveryRankingService.js";
 import { allocateFeedSlots } from "../services/ranking/FeedSlotAllocator.js";
 import { buildBuddyLiveCandidates } from "../services/wall/LiveForYouService.js";
@@ -33,10 +37,15 @@ const buddy = (user_id: string, more: object = {}) => ({ id: `p-${user_id.slice(
   status: "active", admin_status: "active", verified: true, verification_status: "verified", risk_hold: false, available_now: true, average_rating: 4, review_count: 3, completed_count: 3, ...more });
 const world = (more: Record<string, any[]> = {}) => makeWorld({
   user_location_state: [{ user_id: VIEWER, city: "Lisbon", country: "Portugal" }],
-  rent_buddy_profiles: [buddy(HOST), buddy(THIRD)], events: [event("e-host", HOST), event("e-third", THIRD), event("e-own", VIEWER)], ...more,
+  rent_buddy_profiles: [buddy(HOST), buddy(THIRD)], buddy_profiles: [buddy(HOST), buddy(THIRD)], events: [event("e-host", HOST), event("e-third", THIRD), event("e-own", VIEWER)], ...more,
 });
 const poolOf = async (db: any) => { clearCompassProfileCache(); return hydrateCompassItems(db, await getCompassProfile(db, VIEWER)); };
 const inPool = async (db: any, type: string) => (await poolOf(db)).filter((one) => one.type === type).map((one) => one.authorId).sort();
+/** One list out of what the app loads before the screen is opened. */
+const preloaded = async (db: any, type: string) => {
+  clearCompassProfileCache(); clearL1Cache();
+  return (await buildFrontLoadPayload(db, VIEWER, null, await getCompassProfile(db, VIEWER))).tier2.find((one) => one.type === type)?.data;
+};
 afterEach(() => { _clearTestClient(); _clearCompassHomeCache(); _setTestHourUtc(null); });
 
 /** Off for HOST: gone for the viewer, THIRD stays; on again: back; unreadable: nobody. */
@@ -58,6 +67,7 @@ describe("Show my Buddy profile in recommendations", () => {
     list: (await look(db, compassRouter, "/compass/recommendations?surface=buddy")).recommendations,
     pulse: (await look(db, pulseRouter, "/pulse/live?context=currentCity&citySlug=lisbon")).items?.filter((one: any) => one.item_type === "available_buddy"),
     shelves: (await look(db, marketplaceRouter, "/rent-a-buddy/sections?city=Lisbon")).sections,
+    preloaded: await preloaded(db, "top_buddies"),
     typing: await onlySuggestableResults(db, VIEWER, [HOST, THIRD].map((id) => ({ type: "buddies", id }))),
   });
   it("off: Compass suggests this Buddy nowhere", () => followsTheSwitch({ rent_buddy_discoverable: false }, { rent_buddy_discoverable: true }, seen));
@@ -87,12 +97,15 @@ describe("Recommend my events to others", () => {
       feed: (await inPool(db, "event")).filter((id) => id !== VIEWER),
       soon: home.startingSoon, tonight: home.tonightVibe,
       ask: await executeCompassTool(db, VIEWER, await getCompassProfile(db, VIEWER), "search_events", { city: "Lisbon" }),
+      group: await executeCompassTool(db, VIEWER, await getCompassProfile(db, VIEWER), "get_group_recommendation", { kind: "events", city: "Lisbon" }),
+      preloaded: await preloaded(db, "top_events"),
+      assist: await generateSuggestions(db, { context: "global_search", policy: resolvePolicy("global_search")!, text: "party", userId: VIEWER, limit: 20, lat: null, lng: null, city: null }),
       typing: (await look(db, discoverySearchRouter, "/discovery/suggest?q=party")).groups?.filter((g: any) => g.type === "events"),
       trip: (await look(db, eventsRouter, `/events/near-trip/${TRIP}`)).events,
     };
   };
   const TRIP = "00000000-0000-4000-8000-0000000000d1";
-  const make = () => world({ trips: [{ id: TRIP, destination_city: "Lisbon", owner_id: VIEWER }], trip_members: [{ trip_id: TRIP, user_id: VIEWER, role: "owner", status: "accepted" }] });
+  const make = () => world({ trips: [{ id: TRIP, title: "T", destination_city: "Lisbon", owner_id: VIEWER, status: "active", start_date: null, end_date: null }], trip_members: [{ trip_id: TRIP, user_id: VIEWER, role: "owner", status: "accepted" }] });
   const on = (recommend_events: boolean) => ({ visibility_sub_controls: { recommend_events } });
 
   it("off: not suggested anywhere", () => followsTheSwitch(on(false), on(true), seen, make));
