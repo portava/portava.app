@@ -1853,10 +1853,10 @@ function FullScreenMapScreenInner() {
     () => mapObjectsToEntities(temporal.objects) as MapEntity[],
     [temporal.objects],
   );
-  const nowEntities = useMemo(() => [...defaultEntities, ...placeEntities], [defaultEntities, placeEntities]); const allEntities = atTemporalOffset // one list until a pin changes: the effect on `entities` below moves the camera
+  const allEntities = atTemporalOffset
     ? temporalEntities
     : compassOverrideEntities ?? (
-      mode === 'passport' ? passportEntities : nowEntities
+      mode === 'passport' ? passportEntities : [...defaultEntities, ...placeEntities]
     );
 
   // One list drives the markers AND the carousel, so a card can never advertise
