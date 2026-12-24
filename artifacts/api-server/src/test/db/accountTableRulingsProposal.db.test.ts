@@ -533,7 +533,15 @@ describe("PROPOSED: rulings about single tables, installed in a copy", { skip: !
     return id;
   }
 
-  it("a trip that only this person is on goes with everything on it, and one that concerns somebody else stays whole", async () => {
+  /** With the one function of account_table_doors.sql that a whole trip needs where the key from the trip to its history was made
+   * before the one to its reservations. A database that was restored can have that order. */
+  const withHistoryDoor = (run: () => Promise<void>) => async () => {
+    const door = /CREATE OR REPLACE FUNCTION public\.trip_reservation_events_no_direct_delete\(\)[\s\S]*?\$fn\$;\n/.exec(sql("account_table_doors"))![0];
+    const before = (await witness.query("SELECT pg_get_functiondef('public.trip_reservation_events_no_direct_delete()'::regprocedure) AS body")).rows[0].body as string;
+    await owner.query(door); try { await run(); } finally { await owner.query(before); }
+  };
+
+  it("a trip that only this person is on goes with everything on it, and one that concerns somebody else stays whole", withHistoryDoor(async () => {
     const c = await leaving(), ana = await person("ana"), [first, second] = [await fullTrip(c.user), await fullTrip(c.user)];
     const stays: Record<string, string> = { "a member": await fullTrip(c.user), "somebody who left": await fullTrip(c.user), "a note of somebody who is not on it": await fullTrip(c.user), "one that an administrator opened": await fullTrip(c.user), "a story that somebody may see": await fullTrip(c.user) };
     await add("trip_members", { trip_id: stays["a member"], user_id: ana, role: "member" }, "trip_id"); await add("trip_members", { trip_id: stays["somebody who left"], user_id: ana, role: "member", status: "left" }, "trip_id");
@@ -548,7 +556,7 @@ describe("PROPOSED: rulings about single tables, installed in a copy", { skip: !
     assert.deepEqual(await Promise.all(Object.values(stays).map(naming)), was, Object.keys(stays).join(", "));
     assert.deepEqual(changed.filter((table) => !(table in on)), [], "only tables with something on that trip");
     assert.deepEqual(await changing(() => apply(c, "trips")), { answer: { touched: 0, done: true }, changed: [] });
-  });
+  }));
 
   it("looks again once nobody can join: a trip that somebody joins in that moment stays", async () => {
     const c = await leaving(), ana = await person("ana"), id = await trip(c.user), client = await owner.connect();
@@ -561,13 +569,13 @@ describe("PROPOSED: rulings about single tables, installed in a copy", { skip: !
     assert.deepEqual([(await rowsOf("trips", [id])).length, (await rowsOf("trip_members", [id], "trip_id")).map(({ user_id }) => user_id).sort()], [1, [ana, c.user].sort()]);
   });
 
-  it("a trip with its conversation is refused by the rule of that table, until the conversation has gone the same way", async () => {
+  it("a trip with its conversation is refused by the rule of that table, until the conversation has gone the same way", withHistoryDoor(async () => {
     const c = await leaving(), ana = await person("ana"), [lone, shared] = [await fullTrip(c.user), await fullTrip(c.user)]; await add("trip_members", { trip_id: shared, user_id: ana, role: "member" }, "trip_id");
     const threads = [await add("message_threads", { thread_type: "trip", trip_id: lone, created_by: c.user }), await add("message_threads", { thread_type: "trip", trip_id: shared, created_by: c.user })];
     await unchanged(() => refused(() => apply(c, "trips"), /^account_table_ruling_refused: "delete" of trips\.owner_id, code PT409, by (?:public\.)?trips_refuse_delete_with_thread$/));
     assert.deepEqual([await apply(c, "message_threads"), await apply(c, "trips")], [{ touched: 1, done: true }, { touched: 1, done: true }]);
     assert.deepEqual([await naming(lone), await naming(threads[0]!)], [{}, {}]); assert.deepEqual([(await rowsOf("trips", [shared])).length, (await rowsOf("message_threads", threads)).map(({ id }) => id)], [1, [threads[1]]]);
-  });
+  }));
 
   // ── The order that keys ask for ─────────────────────────────────────────────
   interface Key { name: string; holder: string; column: string; held: string; to: string; on: string; late: boolean; nobody: string[] }
