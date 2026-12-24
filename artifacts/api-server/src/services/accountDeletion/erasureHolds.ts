@@ -29,7 +29,7 @@
 import { logger } from '../../lib/logger.js';
 import { MORE_MEDIA_RECORDS, removalAccepts } from './accountMediaDeletion.js'; import { ACCEPTED_STATUSES } from '../../lib/rentBuddyBookingStatus.js';
 import { UNRESOLVED_REPORT_STATUSES } from '../../lib/moderationCounts.js';
-import { goesWithAsset, LASTING_REMOVALS, namesOwnFiles, unwrittenFiles } from './accountFiles.js'; import { otherNamesOf } from '../../lib/media/purgePaths.js';
+import { goesWithAsset, LASTING_REMOVALS, namesOwnFiles, unwrittenFiles } from './accountFiles.js'; import { otherNamesOf } from '../../lib/media/purgePaths.js'; import { ownFoldersRefusal } from './ownFolders.js';
 import { IDENTITY_COPY_UNSETTLED } from './identityRedactionJournal.js';
 import { isServiceReference, LEDGER_READS, OWNED_READS, PRESENCE_READS, readReference, SERVICE_READS, type OwnedTable, type Reference } from './erasureHoldReads.js';
 
@@ -332,7 +332,7 @@ export function erasureHoldRefusal(outcome: Stopped): string | null {
   const early = heldBy(first?.error ?? '');
   const claimed = ['check_erasure_holds', 'read_earlier_attempt'].includes(first?.step ?? '') || first?.error === UNSTARTED_CLAIM_RELEASED;
   const late = last?.step === 'prepare_auth_deletion' ? heldBy(last.error ?? '') : last?.step === 'confirm_identity_provider_erasure' ? vendorHolds(last.error ?? '')
-    : last?.step === 'confirm_lasting_removals' ? lastingRecords(last.error ?? '') : last?.step === 'confirm_file_names' ? unnamedFiles(last.error ?? '') : last?.step === 'record_storage_outcome' && last.error ? NAMES_NOT_KEPT : last?.error === MORE_MEDIA_RECORDS ? `${MORE_MEDIA_RECORDS}.` : null;
+    : last?.step === 'confirm_lasting_removals' ? lastingRecords(last.error ?? '') : last?.step === 'confirm_file_names' ? unnamedFiles(last.error ?? '') : last?.step === 'record_storage_outcome' && last.error ? NAMES_NOT_KEPT : last?.step === 'erase_unnamed_files' && last.error ? ownFoldersRefusal(last.error) : last?.error === MORE_MEDIA_RECORDS ? `${MORE_MEDIA_RECORDS}.` : null;
   const refusal = early ? `${early} ${NOTHING_NOW}${claimed ? ` ${RECOVERY_CLOSED}` : ''}` : late && `${late} ${CONTENT_GONE}`;
   return refusal && steps.length < outcome.steps.length ? `${refusal} ${MAY_BE_CLAIMED}` : refusal;
 }

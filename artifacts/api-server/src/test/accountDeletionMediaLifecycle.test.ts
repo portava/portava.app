@@ -508,7 +508,7 @@ test('a file that a post of theirs names only in a roundabout way is kept when s
   ] as Array<[string, { media_assets?: Row[]; shown?: string }, string]>) {
     const { shown, media_assets = [] } = rows, fixture = accountMediaFixture({ media_assets, post_media: [shownAs(`${upload}.jpg?v=2`), ...(shown ? [shownAs(shown, otherId, receiptId)] : [])] }), outcome = await execute(fixture);
     assert.deepEqual([outcome.ok, outcome.steps.find(step => !step.ok)], [true, { step: 'collect_renamed_paths', ok: false, error: '1 of them belong to a row of somebody else' }], what);
-    assert.deepEqual([gone(fixture), outcome.warnings.filter(text => /may remain in storage/.test(text)).length], [all.filter(path => path !== kept), 1], what);
+    assert.deepEqual([gone(fixture), ...[/under another name/, /^1 file\(s\) in the folders of this person were kept, because a media record or a post of somebody else has them/].map(said => outcome.warnings.filter(text => said.test(text)).length)], [all.filter(path => path !== kept), 1, media_assets.length], what); // the folder is told only where the file is stored
     assert.match(String(fixture.rows.user_deletion_requests![0]!.worker_version), /\+storage-unconfirmed$/); assert.deepEqual(keptNames(fixture), [`post-media/${kept}`], 'an administrator can look for it');
   }
   for (const reply of [{ data: null, error: new Error('synthetic outage') }, { data: null, error: null }]) for (let nth = 1; nth <= 5; nth++) {
@@ -562,7 +562,7 @@ test('a file whose name cannot be kept stops the deletion, and the next attempt 
   }
 });
 test('a removal that never got an answer keeps the name of each file, and without a receipt it stops', async () => {
-  const silent = () => { const fixture = accountMediaFixture({ post_media: [shownAs(`${upload}.jpg`)] }), { from } = fixture.client.storage; fixture.client.storage.from = () => { throw new Error('synthetic outage'); }; return { fixture, mend: () => { fixture.client.storage.from = from; } }; };
+  const outage = () => { throw new Error('synthetic outage'); }, silent = () => { const fixture = accountMediaFixture({ post_media: [shownAs(`${upload}.jpg`)] }), { from } = fixture.client.storage; fixture.client.storage.from = bucket => Object.assign(from(bucket), { remove: outage, info: outage }); return { fixture, mend: () => { fixture.client.storage.from = from; } }; };
   const all = [`post-media/${upload}.feed.jpg`, `post-media/${upload}.jpg`, `post-media/${upload}.thumb.jpg`], { fixture } = silent(); assert.equal((await execute(fixture)).ok, true); assert.deepEqual(keptNames(fixture), all);
   const bare = silent(), only = () => executeAccountDeletion(bare.fixture.client, accountId, { ...PERMANENT_DELETION_TEST_OPTIONS, contentOnly: true }), outcome = await only();
   assert.deepEqual([outcome.ok, outcome.steps.at(-1), bare.fixture.rows.post_media], [false, { step: 'confirm_file_names', ok: false, error: '3 file(s) may be left, and there is no receipt to keep their names' }, [shownAs(`${upload}.jpg`)]]);

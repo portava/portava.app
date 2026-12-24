@@ -148,14 +148,14 @@ describe('interrupted account deletion', { skip: PRESSED_SKIP_REASON }, () => {
     assert.equal((await run(s)).out.ok, true);
     await assertComplete(s);
   });
-  it('a refused removal of post and story bytes still completes, and names the bytes that may remain', async () => {
+  for (const again of [undefined, true] as const) it(`a refused removal of post and story bytes still completes, ${again ? 'and names the bytes that may remain' : 'and the last look at their folder takes them'}`, async () => {
     // Existing recorded behavior (accountDeletionCascade: "does not abort the run
-    // when Storage is unavailable"). This shows its cost: no row names them now.
-    const s = await h.requested(), { out } = await run(s, { mode: 'refused', at: nth('storage.remove', 3) });
-    assert.equal(out.ok, true);
-    assert.deepEqual(out.warnings, ['storage objects in post-media may remain']);
-    assert.equal(out.steps.find(x => x.step === 'delete_storage:post-media')!.ok, false);
-    assert.deepEqual((await h.content(s.user)).bytes, [`post-media/${s.user}/1700000000001.jpg`, `post-media/${s.user}/story.jpg`]);
+    // when Storage is unavailable"). No row names them now, but their folder shows them.
+    let sent = 0; const s = await h.requested(), id = (await h.receiptOf(s.generation)).deletion_request_id, { out } = await run(s, { mode: 'refused', again, at: call => call === 'storage.remove' && ++sent >= 3 });
+    assert.deepEqual([out.ok, out.steps.find(x => x.step === 'delete_storage:post-media')!.ok, sent], [true, false, again ? 4 : 3]);
+    const left = again ? [`post-media/${s.user}/1700000000001.jpg`, `post-media/${s.user}/story.jpg`] : [];
+    assert.deepEqual(out.warnings, ['storage objects in post-media may remain', ...(again ? ['2 file(s) in the folders of this person were not confirmed removed — those objects may remain in storage'] : [])]);
+    assert.deepEqual([(await h.content(s.user)).bytes, (await db.query<Row>(`SELECT bucket||'/'||path AS name FROM account_deletion_files_unconfirmed WHERE deletion_request_id='${id}' ORDER BY 1`)).map(row => row.name)], [left, left]);
   });
 
   for (const mode of ['lost', 'refused'] as Mode[]) it(`${mode} claim reply: nothing is erased and the request can be reviewed again`, async () => {

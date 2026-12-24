@@ -81,7 +81,7 @@ import { eraseAccountComposerUploads } from './composerUploads.js';
  *     and whether the picture goes is the owner's question. A cover that also has
  *     a media_assets row goes with that row, and cover_url then leads nowhere.
  *     moderation_reports.image_url — evidence for a report that stays.
- *     Files that no row names: a replaced photo, an upload never attached.
+ *     Files that no row names (a replaced photo, an upload never attached): the last step before the identity reads the person's folders for them, see ownFolders.ts.
  *
  *     Every other column is either in accountFiles.ts or has its reason in
  *     test/helpers/accountFileColumns.ts. The interruption suite reads the live
@@ -640,7 +640,7 @@ async function executeAccountDeletionSteps(
       // reads that form and the older public URL, and refuses anybody else's
       // file: the column takes what the client sends.
       if (collectOwnedReference(url, userId, storageTargets)) found += 1;
-      // A replaced photo that was not removed at the time is named by nothing.
+      // A replaced photo that was not removed at the time is named by nothing, and only its folder shows it (ownFolders.ts).
     }
     return found;
   });
@@ -1655,7 +1655,7 @@ async function executeAccountDeletionSteps(
   // their own go with the sign-in identity, and so do the records that tie a vendor's
   // copy to the person. A refusal stops here; silence keeps a reference without them.
   if (!await step(steps, "confirm_identity_provider_erasure", () => settleVendorCopies(sc, userId, vendorJournal!))) return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
-
+  if (!await eraseUnnamedFiles(sc, userId, receipt!, steps, warnings, deletedCounts)) return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; // the last one before the fence: what arrived until now is found too
   // Fence the sole Auth dispatch before it can erase the profile FK. A lost
   // acknowledgement leaves this receipt executing; neither a clock nor retry
   // may authorize another Auth write.
@@ -2030,7 +2030,7 @@ async function collectUnconfirmedFiles(sc: any, userId: string, requestId: strin
 
 /** Keeps the name of each file in doubt, and lets go of one that is gone by now. The
  * rows that name them are deleted next. */
-async function keepUnconfirmedFiles(sc: any, requestId: string, { inDoubt, recalled }: FileTargets): Promise<void> {
+async function keepUnconfirmedFiles(sc: any, requestId: string, { inDoubt, recalled }: Pick<FileTargets, 'inDoubt' | 'recalled'>): Promise<void> {
   const same = (a: { bucket: string; path: string }) => (b: { bucket: string; path: string }) => a.bucket === b.bucket && a.path === b.path;
   for (let at = 0; at < inDoubt.length; at += IN_LIST_CHUNK) must(await sc.from('account_deletion_files_unconfirmed')
     .upsert(inDoubt.slice(at, at + IN_LIST_CHUNK).map(({ bucket, path }) => ({ deletion_request_id: requestId, bucket, path })), { onConflict: 'deletion_request_id,bucket,path', ignoreDuplicates: true }), 'keep the names of files in doubt');
@@ -2049,3 +2049,29 @@ function assertFilesNamed({ unread, inDoubt }: FileTargets, canKeep: boolean): v
   if (!canKeep && inDoubt.length > 0) throw new Error(`${inDoubt.length} file(s) may be left, and there is no receipt to keep their names`);
 }
 import { FILE_NAMES_UNREAD } from './erasureHolds.js';
+
+/** The files that only the folders of this person still show (ownFolders.ts). The names of
+ * those that may be left are stored before the identity goes, and only then does the
+ * reply say so, because its words put the mark on the receipt. An attempt that stops here
+ * needs none: the files are still in their folders, and the next one finds them. */
+async function eraseUnnamedFiles(sc: any, userId: string, receipt: NonNullable<Parameters<typeof eraseAccountMediaEvents>[2]>, steps: DeletionStepResult[], warnings: string[], deletedCounts: Record<string, number>): Promise<boolean> {
+  let told: string[] = [];
+  const ok = await step(steps, 'erase_unnamed_files', async () => {
+    const earlier: Array<{ bucket: string; path: string }> = [];
+    await createPagedReader().readAll(() => sc.from('account_deletion_files_unconfirmed').select('bucket, path').eq('deletion_request_id', receipt.p_request).order('bucket', { ascending: true }).order('path', { ascending: true }),
+      rows => { for (const { bucket, path } of rows) earlier.push({ bucket, path }); return rows.length; });
+    const found = await clearOwnFolders(sc, userId, earlier);
+    // The database keeps the identity as long as such a record exists, and the one request
+    // to remove it would be spent. Reading the folders took time, so this is asked again.
+    await assertAccountMediaEmpty(sc, userId).catch(() => { throw new Error(MEDIA_RECORD_MADE); });
+    // Only the attempt that still holds the request may change its list of names. The owner of
+    // the receipt refuses any other: one that woke up later would leave names nobody looks at.
+    if (found.left.length + found.gone.length > 0) deletedCounts.media_events = (deletedCounts.media_events ?? 0) + await eraseAccountMediaEvents(sc, userId, receipt);
+    await keepUnconfirmedFiles(sc, receipt.p_request, { inDoubt: found.left, recalled: found.gone });
+    told = whatStayed(found);
+    return found.removed;
+  });
+  warnings.push(...(ok ? told : ['The folders with the stored files of this person were not cleared to the end — the sign-in identity was kept; retry is safe']));
+  return ok;
+}
+import { clearOwnFolders, MEDIA_RECORD_MADE, whatStayed } from './ownFolders.js';
