@@ -20,20 +20,20 @@ export const TEXT_NAMES = new Set(`accessibilityHint accessibilityLabel accessib
   toast toastMessage tooltip triggerLabel unavailableText unit unitLabel unknownLabel warning warningText why zeroState`.split(/\s+/));
 
 /** Props and fields that never hold a text, whatever it looks like. */
-const NOT_TEXT_NAMES = new Set(`Authorization accessibilityRole animationType apiKey autoCapitalize autoComplete channelId code color contentType
-  dataKey display endpoint event eventName eventType fallback family field flag font fontFamily fontWeight format headers href icon iconName id
-  identifier intent key kind keyboardType language lang locale method mode model name nativeID operation origin originalText pathname pattern
-  pointerEvents provider reasonCode resizeMode returnKeyType role route scope screen selectionColor source style surface tag testID textContentType
+const NOT_TEXT_NAMES = new Set(`Authorization accessibilityRole animationType apiKey autoCapitalize autoComplete channelId city cityName code color contentType
+  country countryName dataKey display endpoint event eventName eventType fallback family field flag font fontFamily fontWeight format headers href icon iconName id
+  identifier intent key kind keyboardType language lang locale method mode model name nativeID nearCity neighborhood operation origin originalText pathname pattern
+  pointerEvents provider reasonCode region resizeMode returnKeyType role route scope screen selectionColor source style surface tag testID textContentType
   timeZone tintColor to type uri url value variant verbatim`.split(/\s+/));
 
 /** Calls whose string arguments people read. Checked by the last name: Alert.alert and showAlert(). */
 const TEXT_CALLS = /^(alert|showAlert|webAlert|confirm|prompt|toast|showToast|notify|flash|announce|announceForAccessibility(WithOptions)?|show|showError|showNotice|showMessage|fail|setError|set\w*(Error|Err|Message|Msg|Notice|Status|StatusText|Hint|Banner|Toast|Warning|Feedback|Note|Info|Problem|Failure)|set(Status|Label|Title|Subtitle|Caption))$/;
 /** Calls whose string arguments nobody reads. */
-const SILENT_CALLS = /^(log|warn|error|info|debug|trace|require|captureException|captureMessage|addBreadcrumb|reportCrash|logServiceError|track\w*|emit\w*|record\w*|from|select|eq|in|or|order|rpc|channel|on|invoke|getItem|setItem|removeItem|startsWith|endsWith|includes|indexOf|split|join|replace|replaceAll|match|test|has|get|set|add|delete|createElement|describe|it|setOptions\w*|navigate|requireNativeModule|querySelector|setAttribute|setProperty|append|postMessage|RegExp)$/;
+const SILENT_CALLS = /^(setRequestHeader|log|warn|error|info|debug|trace|require|captureException|captureMessage|addBreadcrumb|reportCrash|logServiceError|track\w*|emit\w*|record\w*|from|select|eq|in|or|order|rpc|channel|on|invoke|getItem|setItem|removeItem|startsWith|endsWith|includes|indexOf|split|join|replace|replaceAll|match|test|has|get|set|add|delete|createElement|describe|it|setOptions\w*|navigate|requireNativeModule|querySelector|setAttribute|setProperty|append|postMessage|RegExp)$/;
 
 const LETTERS = /\p{L}{2,}/u;
 const IDENTIFIER = /^[\p{Ll}\d]+(?:[-_./:#][\p{L}\d]+)*$|^[a-z]+(?:[A-Z][a-z\d]*)+$|^[A-Z\d]+(?:_[A-Z\d]+)+$/u;
-const MACHINE = /^(https?:|wss?:|mailto:|tel:|data:|file:|geo:|[a-z][\w+.-]*:\/\/|#[\da-fA-F]{3,8}$|&[a-z]+=|rgba?\(|\/|\.\/|@)|^[\w-]+\/[\w.+*-]+$|^(YYYY|yyyy|HH|hh|MM|DD)\b|^[A-Z][a-z]+_\d{3}\w*$/;
+const MACHINE = /^(Bearer |WEBVTT|https?:|wss?:|mailto:|tel:|data:|file:|geo:|[a-z][\w+.-]*:\/\/|#[\da-fA-F]{3,8}$|&[a-z]+=|rgba?\(|\/|\.\/|@)|^[\w-]+\/[\w.+*-]+$|^(YYYY|yyyy|HH|hh|MM|DD)\b|^[A-Z][a-z]+_\d{3}\w*$|\b[A-Z\d]+(_[A-Z\d]+){2,}\b/;
 
 export const hasWords = (text) => LETTERS.test(text);
 /** A word or sentence a person could read, for places that are known to be read. */
