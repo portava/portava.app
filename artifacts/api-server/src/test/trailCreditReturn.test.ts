@@ -361,6 +361,9 @@ describe("an operator takes a credit over, or looks for one", () => {
   it("not in a database that does not know this step yet, and an answer that nobody knows is a failure", async () => {
     database({ trail_fare_operator_take_over: () => without("PGRST202") });
     await assert.rejects(takeOverCredit(ADMIN, PAYMENT, SAID), { status: 503, code: "degraded_unavailable" });
+    // An error of the database is one, also when it has details. It says nothing about another case.
+    database({ trail_fare_operator_take_over: () => ({ data: null, error: { code: "23505", message: "duplicate key value", details: "CASE-9" } }) });
+    await assert.rejects(takeOverCredit(ADMIN, PAYMENT, SAID), /^Error: Trips storage unavailable$/);
     for (const data of [null, {}, { taken: false, sends: 300, since: null }, { taken: true, since: null }, { taken: true, sends: 0, since: null }, { taken: true, sends: 300 }, { error: "sent" }, { error: "other_case" }]) { database({ trail_fare_operator_take_over: () => ok(data) }); await assert.rejects(takeOverCredit(ADMIN, PAYMENT, SAID), JSON.stringify(data)); }
   });
 });

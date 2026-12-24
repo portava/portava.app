@@ -398,6 +398,10 @@ describe("PROPOSED: a credit goes back although its payer never asks for it", { 
     const p = await paid(), x = await seen(p, "c-120-sent"); await later(p, 25); await tick(); assert.deepEqual(await asked(p), [[x, 300]]); await bankSays(p, "under_review", 0);
     for (let day = 0; day < 3; day++) await passes(p, 25); assert.deepEqual(await refunds(p), []);
     await bankSays(p, "won", 1); await passes(p, 2); assert.deepEqual([await refunds(p), await owes(p)], [[[x, 300]], 0]);
+    // The bank asks while the server reads the payment. What it read then goes nowhere, and is no question either.
+    const l = await paid(), v = await seen(l, "c-120-while"); await later(l, 25); const held = w.stall("getPaymentIntent"), look = other.call("credits"); await held.arrived; await bankSays(l, "under_review", 0); held.release();
+    assert.equal((await look).asked, 0); assert.deepEqual([await states(l), await byItself(l), await asked(l)], [[], [[v, 300, "waits", null, null]], []], "the bank asked meanwhile");
+    await bankSays(l, "won", 1); await passes(l, 25); assert.deepEqual([await refunds(l), await owes(l)], [[[v, 300]], 0]);
     // The bank took a part of it, and the carrier credits something after that. Nobody else would ever hear of it, so it is read, and support is asked.
     const asks = async (q: Paid) => [await states(q), await reasons(q), await owes(q), await asked(q), await refunds(q), await offer(q), await byItself(q)], question = (y: string) => [[[y, "held", 300, "back"]], "credit_held", 300, [], [], null, []];
     const q = await paid(); await bankSays(q, "lost", 0, 500); const y = q.credit("c-120-late"); for (let day = 0; day < 3; day++) await passes(q, 25);
@@ -506,13 +510,15 @@ describe("PROPOSED: a credit goes back although its payer never asks for it", { 
     await refuses(p, { error: "own_payment" }, "their own payment", () => takesOver(p, x, "CASE-127", w.id.ben));
     for (const ref of ["", "abc", "-case", "CASE 127", "x".repeat(129)]) await refuses(p, { error: "invalid" }, `the case ${ref.slice(0, 10)}`, () => takesOver(p, x, ref));
     await refuses(p, { error: "conflict" }, "nobody credited that", () => takesOver(p, "c-125", "CASE-127"));
+    assert.deepEqual(await w.one("SELECT public.trail_fare_operator_take_over($1,$2,'c-125','abc')", [w.id.admin, p.id]), { error: "invalid" }, "the database looks at the case first");
     assert.deepEqual(await other.call("takeOver", w.id.admin, randomUUID(), { case: "CASE-127", credit: x }), { error: "not_found" });
     await bankSays(p, "under_review", 0); await refuses(p, { error: "dispute_open" }, "nobody could record it while the bank decides", () => takesOver(p, x, "CASE-127")); await bankSays(p, "won", 1);
     assert.deepEqual(await takesOver(p, x, "CASE-127"), 300); const had = await states(p);
     assert.deepEqual([await takesOver(p, x, "CASE-127"), await states(p), await byItself(p)], [300, had, [[x, 300, "taken", null, "CASE-127"]]], "once more under the same case");
     await refuses(p, { error: "other_case", case: "CASE-127" }, "two cases that both send the money", () => takesOver(p, x, "CASE-128"));
     await refuses(p, { error: "own_payment" }, "still their own payment", () => takesOver(p, x, "CASE-127", w.id.ben));
-    await refuses(p, { error: "own_payment" }, "they do not hear either which case has it", () => other.call("byHand", w.id.ben, p.id, { entry: randomUUID(), case: "CASE-128", amount_minor: 300, credit: x }));
+    await refuses(p, { error: "own_payment" }, "they do not hear which case has it", () => takesOver(p, x, "CASE-128", w.id.ben));
+    await refuses(p, { error: "own_payment" }, "nor when they put something on record", () => other.call("byHand", w.id.ben, p.id, { entry: randomUUID(), case: "CASE-128", amount_minor: 300, credit: x }));
     assert.equal((await byHand(p, 300, "CASE-127", x)).owed, 0); await refuses(p, { error: "conflict" }, "nothing has to go back for it any more", () => takesOver(p, x, "CASE-128"));
     // On its way, first as this one itself, then as another one. Then it went back.
     const q = await paid(), y = await seen(q, "c-124b"); await later(q, 25); await other.call("credits");
@@ -673,15 +679,15 @@ describe("PROPOSED: a credit goes back although its payer never asks for it", { 
     const many = await w.session();
     try {
       await many.query("BEGIN"); const payer = randomUUID();
-      await many.query("CREATE TEMP TABLE seed ON COMMIT DROP AS SELECT n,gen_random_uuid() AS id,gen_random_uuid() AS trip,gen_random_uuid() AS quote FROM generate_series(1,60) n");
+      await many.query("CREATE TEMP TABLE seed ON COMMIT DROP AS SELECT n,gen_random_uuid() AS id,gen_random_uuid() AS trip,gen_random_uuid() AS quote FROM generate_series(0,60) n"); // The newest one was never sent.
       await many.query("INSERT INTO public.trail_fare_bookings(issuer,booking,binding,quote_id,line_index,trip_id,invoice) SELECT 'many',id::text,'[]',quote,0,trip,jsonb_build_object('shares',jsonb_build_object($1::text,1200)) FROM seed", [payer]);
       await many.query(`INSERT INTO public.trail_fare_instructions(id,request_id,trip_id,version_id,quote_id,line_index,payer,issuer,booking,native_receipt,material,valid_until,claimed_at,capture_claimed_at,created_at,held_credits)
-        SELECT id,gen_random_uuid(),trip,gen_random_uuid(),quote,0,$1,'many',id::text,id::text,'{"amount_minor":1200,"currency":"USD"}',0,now(),now(),now()-n*interval '1 hour',CASE WHEN n=60 THEN jsonb_build_object('x',jsonb_build_object('amount_minor',300,'at',now(),'open',true)) ELSE '{}' END FROM seed`, [payer]);
+        SELECT id,gen_random_uuid(),trip,gen_random_uuid(),quote,0,$1,'many',id::text,id::text,'{"amount_minor":1200,"currency":"USD"}',0,CASE WHEN n>0 THEN now() END,CASE WHEN n>0 THEN now() END,now()-n*interval '1 hour',CASE WHEN n=60 THEN jsonb_build_object('x',jsonb_build_object('amount_minor',300,'at',now(),'open',true)) ELSE '{}' END FROM seed`, [payer]);
       await many.query("INSERT INTO public.trail_fare_intent_links(instruction,processor,intent,charge_model) SELECT id,'many',id::text,'platform' FROM seed");
       await many.query("INSERT INTO public.trail_fare_observations(instruction,provider_time,refunded,captured,state_rank,capturable,state) SELECT id,now(),0,1200,1,0,'succeeded' FROM seed");
       const n = new Map((await many.query("SELECT id,n FROM seed")).rows.map((r) => [r.id, r.n])); await many.query("SET LOCAL ROLE service_role");
       const rows = (await many.query("SELECT public.trail_fare_operator_find_payer($1) AS r", [payer])).rows.map((r) => n.get(r.r.instruction));
-      assert.deepEqual(rows, [60, ...Array.from({ length: 49 }, (_, i) => i + 1)], "the oldest one owes money, and then the newest ones");
+      assert.deepEqual(rows, [60, ...Array.from({ length: 49 }, (_, i) => i + 1)], "the oldest one owes money, and then the newest ones that were sent");
     } finally { await many.query("ROLLBACK"); await many.end(); }
   });
 
