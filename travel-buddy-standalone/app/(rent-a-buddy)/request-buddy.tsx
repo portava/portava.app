@@ -10,8 +10,8 @@
  */
 import React, { useState, useCallback } from 'react';
 import {
-  View, Text, TextInput, Pressable, ScrollView, StyleSheet, Alert, Switch,
-} from 'react-native';
+  View, Text, TextInput, Pressable, StyleSheet, Alert, Switch,
+} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
@@ -91,7 +91,7 @@ function OpenRequestForm() {
         </Pressable>
         <Text style={s.title}>Request a Buddy</Text>
       </View>
-      <ScrollView style={s.body} contentContainerStyle={s.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      <FormScrollView style={s.body} contentContainerStyle={s.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         <Text style={s.notice}>{POLICY_TEXT}</Text>
 
         <Text style={s.label}>City *</Text>
@@ -161,7 +161,7 @@ function OpenRequestForm() {
           <Send size={16} color="#fff" />
           <Text style={s.submitBtnLabel}>{loading ? 'Posting…' : 'Post Request'}</Text>
         </Pressable>
-      </ScrollView>
+      </FormScrollView>
     </KeyboardSafeScrollView>
   );
 }

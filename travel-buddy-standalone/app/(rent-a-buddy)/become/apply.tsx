@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, ScrollView, TextInput, Pressable, StyleSheet,
   Alert, Switch, ActivityIndicator,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
@@ -695,7 +695,7 @@ export default function ApplyToBeBuddy() {
         <ProgressBar step={step} />
       </View>
 
-      <ScrollView
+      <FormScrollView
         contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: insets.bottom + 120 }}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
@@ -984,7 +984,7 @@ export default function ApplyToBeBuddy() {
             </TravelCard>
           </View>
         )}
-      </ScrollView>
+      </FormScrollView>
 
       {/* Bottom nav */}
       <View style={[nav.wrap, { paddingBottom: insets.bottom + space.md }]}>

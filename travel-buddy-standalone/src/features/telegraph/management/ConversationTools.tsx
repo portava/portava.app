@@ -1,5 +1,5 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native'; import { FormScrollView } from '../../../components/ui/FormScrollView.tsx';
 import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSession } from '../../../context/SessionContext.tsx';
@@ -123,7 +123,7 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
   }
   return <View style={[s.screen, { backgroundColor: p.surface, paddingTop: insets.top }]}>
     <View style={[s.header, { borderBottomColor: p.hairline }]}><Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={s.back}><Text style={text}>Back</Text></Pressable><Text accessibilityRole="header" style={[s.heading, text]}>{TITLES[mode]}</Text></View>
-    <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={[s.content, { paddingBottom: insets.bottom + 24 }]}>
+    <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={[s.content, { paddingBottom: insets.bottom + 24 }]}>
       {loading ? <ActivityIndicator accessibilityLabel="Loading conversation" color={p.operational} /> : null}
       {error ? <View accessibilityRole="alert"><Text style={[s.body, text]}>{error}</Text>{button('Reload', () => void load())}</View> : null}
       {!loading && someMissing && (mode === 'forward' || (mode !== 'permission' && !currentThread)) ? <View><Text accessibilityRole="alert" style={[s.body, text]}>Some conversations could not be loaded.</Text>{!error && button('Reload', () => void load())}</View> : null}
@@ -165,7 +165,7 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
         {currentThread?.threadType !== 'group' && controls.isHost && <Text style={[s.body, secondary]}>Manage trip or circle membership from its own page.</Text>}
       </>}
       {busy && <ActivityIndicator accessibilityLabel="Saving" color={p.operational} />}
-    </ScrollView>
+    </FormScrollView>
   </View>;
 }
 const s = StyleSheet.create({

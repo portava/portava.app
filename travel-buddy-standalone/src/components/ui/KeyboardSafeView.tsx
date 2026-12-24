@@ -11,26 +11,26 @@
  *     simple forms that don't already have a scroll container.
  *
  *   - `KeyboardSafeScrollView` — bare KeyboardAvoidingView wrapper for
- *     screens/sheets that already render their own ScrollView/FlatList.
+ *     screens/sheets that already render their own list (a form: FormScrollView).
  *
  * Both use `behavior="padding"` on iOS and `"height"` on Android, and accept
  * an `offset` prop (→ keyboardVerticalOffset) for content rendered behind a
- * header or inside a pageSheet modal. A page that is one long list can use the list's
- * `automaticallyAdjustKeyboardInsets` instead: iPhone only, but it needs no offset and scrolls to the field.
+ * header or inside a pageSheet modal. A page that is one long list can use FormScrollView with
+ * `automaticallyAdjustKeyboardInsets` instead: it needs no offset.
  *
  * Tapping outside an input dismisses the keyboard, while a button acts on the
  * first touch: the inner ScrollView uses keyboardShouldPersistTaps="handled".
  */
-import React, { useImperativeHandle, useRef } from 'react';
+import React from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
-  ScrollView,
+  type ScrollView,
   type ScrollViewProps,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import { useFieldInSight } from '../../hooks/useFieldInSight.ts';
+import { FormScrollView } from './FormScrollView.tsx';
 
 const BEHAVIOR = Platform.OS === 'ios' ? 'padding' : 'height';
 
@@ -89,24 +89,21 @@ export function KeyboardSafeView({
   scrollViewProps,
   scrollViewRef,
 }: KeyboardSafeViewProps) {
-  const list = useRef<ScrollView>(null);
-  useImperativeHandle(scrollViewRef, () => list.current!);
-  useFieldInSight(list);
   return (
     <KeyboardAvoidingView
       behavior={BEHAVIOR}
       keyboardVerticalOffset={offset}
       style={[{ flex: 1 }, style]}
     >
-      <ScrollView
-        ref={list}
+      <FormScrollView
+        ref={scrollViewRef}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={contentContainerStyle}
         {...scrollViewProps}
       >
         {children}
-      </ScrollView>
+      </FormScrollView>
     </KeyboardAvoidingView>
   );
 }

@@ -3,7 +3,7 @@ import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { fetchOwnedApi } from '../../src/services/ownedApiRequest.ts';
 import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts'; import { forThisAccount } from '../../src/services/forThisAccount.ts'; import { mayLogOut } from '../../src/features/trips/crew/ownShares.ts';
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, ScrollView, Pressable, Switch, StyleSheet, TextInput, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, Pressable, Switch, StyleSheet, TextInput, Alert, ActivityIndicator } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { router, useFocusEffect } from 'expo-router';
 import { Zap, Brain } from 'lucide-react-native';
 import { ScreenHeader } from '../../src/components/ScreenHeader';
@@ -364,7 +364,7 @@ function ViewerSettings() {
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       <ScreenHeader title="Settings" back />
-      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: space.lg, gap: space.xl, paddingBottom: space.xxxl }}>
+      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: space.lg, gap: space.xl, paddingBottom: space.xxxl }}>
 
         {/* Telegraph suggestions section */}
         <View style={{ gap: space.sm }}>
@@ -727,7 +727,7 @@ function ViewerSettings() {
             </>
           )}
         </View>
-      </ScrollView>
+      </FormScrollView>
     </View>
   );
 }

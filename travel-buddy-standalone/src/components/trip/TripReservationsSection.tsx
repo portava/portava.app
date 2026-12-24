@@ -21,7 +21,7 @@ import {
   Text,
   TextInput,
   View,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../ui/FormScrollView.tsx';
 import { useFocusEffect } from 'expo-router';
 import {
   Plane,
@@ -391,7 +391,7 @@ export function ImportSheet({
               inside this content-sized sheet laid out to 0pt on iOS: "Paste a confirmation" opened as a bare title with
               no text box and no Extract button, and the review step showed no reservations to confirm. */}
           {step === 'paste' ? (
-            <ScrollView style={sh.pasteBody} keyboardShouldPersistTaps="handled">
+            <FormScrollView style={sh.pasteBody} keyboardShouldPersistTaps="handled">
               <Text style={sh.hint}>
                 Paste a confirmation email, booking summary, or text message below. We'll extract the reservation details for you to review.
               </Text>
@@ -437,7 +437,7 @@ export function ImportSheet({
                   <Text style={sh.submitText}>Extract reservations</Text>
                 </Pressable>
               )}
-            </ScrollView>
+            </FormScrollView>
           ) : (
             <ScrollView keyboardShouldPersistTaps="handled" style={sh.reviewList} contentContainerStyle={{ paddingBottom: space.xl }}>
               {ambiguous>0 && <Text style={sh.errorText}>{ambiguous} entries share a booking reference. Check each occurrence before confirming.</Text>}

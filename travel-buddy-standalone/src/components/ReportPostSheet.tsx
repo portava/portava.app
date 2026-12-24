@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import {
   View, Text, Pressable, StyleSheet,
-  Modal, Alert, ActivityIndicator, ScrollView, TextInput,
-} from 'react-native';
+  Modal, Alert, ActivityIndicator, TextInput,
+} from 'react-native'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { X } from 'lucide-react-native';
 import { reportContent, type ReasonCode } from '../services/reports.ts';
 import { color, space, radius, type as t } from '../theme/tokens.ts';
@@ -86,7 +86,7 @@ export function ReportPostSheet({
                 </Pressable>
               </View>
               <Text style={rps.sub}>Why are you reporting this post?</Text>
-              <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+              <FormScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
                 {REPORT_POST_REASONS.map((r) => (
                   <Pressable
                     key={r.code}
@@ -111,7 +111,7 @@ export function ReportPostSheet({
                     maxLength={500}
                   />
                 )}
-              </ScrollView>
+              </FormScrollView>
               <Pressable
                 testID="report-post-submit"
                 style={[rps.submitBtn, !canSubmitReport({ reason, detail, submitting, done }) && rps.submitBtnDisabled]}

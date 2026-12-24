@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react'; import { showAlert } from '../../src/lib/showAlert.ts';
-import { View, Text, TextInput, Pressable, ActivityIndicator, ScrollView, StyleSheet, Switch, Image } from 'react-native';
+import { View, Text, TextInput, Pressable, ActivityIndicator, StyleSheet, Switch, Image } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 import { router } from 'expo-router';
 import { CalendarDays, MapPin, X, Sparkles, ImagePlus } from 'lucide-react-native';
@@ -354,7 +354,7 @@ export default function NewTrip() {
     <KeyboardSafeScrollView style={{ backgroundColor: color.paper }}>
       <AppHeader variant="detail" title="New trip" onBack={router.back} />
 
-      <ScrollView
+      <FormScrollView
         contentContainerStyle={{ padding: space.lg, gap: space.lg }}
         keyboardShouldPersistTaps="handled"
       >
@@ -543,7 +543,7 @@ export default function NewTrip() {
           style={[styles.create, busy && { opacity: 0.7 }]} onPress={create} disabled={busy}>
           {busy ? <ActivityIndicator color={color.onInk} /> : <Text style={styles.createText}>Create trip</Text>}
         </Pressable>
-      </ScrollView>
+      </FormScrollView>
 
       {/* Calendar picker — range mode */}
       <GlobalCalendarPicker

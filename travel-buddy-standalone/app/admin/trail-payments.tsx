@@ -1,6 +1,6 @@
 /** Trail payments that somebody has to settle: asking to cancel one that has no outcome, closing the case of one that was taken, and recording money that was sent back by hand. Any payment can be found by its number or its case. */
 import React, { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, RefreshControl, Text, TextInput, View } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
@@ -151,7 +151,7 @@ function TrailPaymentQueue({ operator }: { operator: MessagingOwnerRequest }) {
   return (
     <View style={[a.screen, { paddingTop: insets.top }]}>
       <AdminHeader title="Trail payments" subtitle="Payments that somebody has to settle" />
-      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={a.body} refreshControl={<RefreshControl refreshing={false} onRefresh={() => { if (!sending.current) void load(); }} />}>
+      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={a.body} refreshControl={<RefreshControl refreshing={false} onRefresh={() => { if (!sending.current) void load(); }} />}>
         <View style={a.card}>
           <Text style={a.meta}>Asking to cancel ends a payment that has no outcome yet. It counts as cancelled only when the card processor confirms it.</Text>
           <Text style={a.meta}>Closing a case moves no money, refunds nobody and allows no new charge. A paid one leaves this list then, unless money still has to go back. It comes back when something else has to be settled.</Text>
@@ -201,7 +201,7 @@ function TrailPaymentQueue({ operator }: { operator: MessagingOwnerRequest }) {
           );
         })}
         {data.state === 'ready' && returns?.next && <AdminButton label="Show more entries" disabled={busy} onPress={() => void showReturns(returns.next)} testID="trail-returns-more" />}
-      </ScrollView>
+      </FormScrollView>
     </View>
   );
 }

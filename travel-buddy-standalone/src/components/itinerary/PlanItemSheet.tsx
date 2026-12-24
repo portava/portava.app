@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
 import {
-  View, Text, Pressable, Modal, ScrollView, TextInput,
+  View, Text, Pressable, Modal, TextInput,
   Alert, StyleSheet,
 } from 'react-native';
 import {
@@ -14,7 +14,7 @@ import { DAY_NEEDED, planDateTimeText, planWhen, planWhenNote, planTimeKey, plan
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { DatePickerField } from '../DateTimePickerField';
 import { GlobalPlacePicker } from '../selectors/GlobalPlacePicker.tsx';
-import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
+import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
 import { LockTypeSelector, LOCK_LABEL, LOCK_STYLE } from './LockTypeSelector.tsx'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 // ── Category / status maps ────────────────────────────────────────────────────
@@ -358,7 +358,7 @@ export function PlanItemSheet({
             )}
           </View>
 
-          <ScrollView
+          <FormScrollView
             contentContainerStyle={sh.body}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
@@ -508,7 +508,7 @@ export function PlanItemSheet({
                 )}
               </>
             )}
-          </ScrollView>
+          </FormScrollView>
         </View>
       </KeyboardSafeScrollView>
     </Modal>

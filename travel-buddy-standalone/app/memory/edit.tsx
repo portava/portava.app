@@ -8,9 +8,9 @@ import { memoryEditPatch } from '../../src/services/memoryEditPatch.ts';
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { z } from 'zod';
 import {
-  View, Text, ScrollView, Pressable, TextInput,
+  View, Text, Pressable, TextInput,
   StyleSheet, ActivityIndicator,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 import { router, useLocalSearchParams, Redirect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -348,7 +348,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
         </Pressable>
       </View>
 
-      <ScrollView
+      <FormScrollView
         style={{ flex: 1 }}
         contentContainerStyle={[s.body, { paddingBottom: insets.bottom + space.xxl }]}
         keyboardShouldPersistTaps="handled"
@@ -458,7 +458,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
 
         {saveError ? <Text style={s.error}>{saveError}</Text> : null}
 
-      </ScrollView>
+      </FormScrollView>
 
       <GlobalPlacePicker
         visible={placePickerOpen}

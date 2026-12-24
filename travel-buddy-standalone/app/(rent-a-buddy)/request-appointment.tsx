@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View, StyleSheet } from 'react-native';
+import { Pressable, Text, TextInput, View, StyleSheet } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/useInputAccountEpoch';
@@ -157,7 +157,7 @@ function AppointmentForm() {
     });
   }
   return (
-    <ScrollView
+    <FormScrollView
       keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
       style={{ backgroundColor: color.paper }}
       contentContainerStyle={{ padding: space.lg, paddingTop: insets.top + space.md, gap: space.sm }}
@@ -285,7 +285,7 @@ function AppointmentForm() {
         onClose={() => setDialog(null)}
         title="Meeting time"
       />
-    </ScrollView>
+    </FormScrollView>
   );
 }
 const s = StyleSheet.create({

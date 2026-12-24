@@ -26,8 +26,8 @@
 import React, { useState, useEffect, useRef } from 'react'; import { showAlert } from '../lib/showAlert.ts'; import { currentAccountKey } from '../services/observedOwnerSnapshot.ts';
 import {
   View, Text, TextInput, Pressable, StyleSheet, ActivityIndicator,
-  ScrollView,
 } from 'react-native';
+import { FormScrollView } from './ui/FormScrollView.tsx';
 import { Avatar } from './ui/Avatar.tsx';
 import {
   X, MapPin, CalendarClock, Users, Check, ChevronDown, ChevronUp,
@@ -423,7 +423,7 @@ export function MeetupCreationSheet({
             <Pressable accessibilityRole="button" accessibilityLabel="Close meetup creator" onPress={onDismiss} hitSlop={8}><X size={20} color={color.ink} /></Pressable>
           </View>
 
-          <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
+          <FormScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
 
             {/* ── Details ── */}
             <Text style={s.label}>Title *</Text>
@@ -802,7 +802,7 @@ export function MeetupCreationSheet({
               </Text>
             </Pressable>
 
-          </ScrollView>
+          </FormScrollView>
         </View>
       </View>
     </KeyboardSafeScrollView>

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { PostSharePreview } from './PostReferenceCard.tsx';
 import { useSession } from '../context/SessionContext.tsx'; import { errorCopy } from '../lib/errorCopy.ts';
 import type { MessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
@@ -68,7 +68,7 @@ export function PostSaveDestinationPanel({ postId, destination, active, showTitl
   }
   if (!active) return null;
   const memory = memories.find(m => m.id === selected);
-  return <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={s.container} testID="post-save-destination-panel">
+  return <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={s.container} testID="post-save-destination-panel">
     {showTitle && <Text style={s.title}>{destination === 'memory' ? 'Save to Memories' : destination === 'profile' ? 'Share to my profile' : 'Share to Highlights'}</Text>}
     <Text style={s.description}>The original author controls who can see this post.</Text>
     {destination === 'profile' && <PostSharePreview target={{ legacyPostId: postId }} />}
@@ -93,7 +93,7 @@ export function PostSaveDestinationPanel({ postId, destination, active, showTitl
       {busy ? <ActivityIndicator color="white" /> : <Text style={s.saveText}>{destination === 'memory' ? 'Save to Memory' : destination === 'profile' ? 'Publish repost' : 'Publish Highlight'}</Text>}
     </Pressable>
     <Pressable accessibilityRole="button" disabled={busy} onPress={onCancel} style={s.option}><Text style={s.label}>Back</Text></Pressable>
-  </ScrollView>;
+  </FormScrollView>;
 }
 const s = StyleSheet.create({ container: { padding: space.lg, gap: space.md }, title: { fontSize: 24, fontWeight: '700', color: color.ink },
   description: { fontSize: 14, lineHeight: 20, color: color.mute }, label: { fontSize: 16, color: color.ink },

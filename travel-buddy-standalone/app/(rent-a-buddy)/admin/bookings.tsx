@@ -8,7 +8,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   View, Text, FlatList, Pressable, Modal, TextInput,
   StyleSheet, ActivityIndicator, RefreshControl, ScrollView,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, DollarSign, AlertTriangle } from 'lucide-react-native';
@@ -220,7 +220,7 @@ export default function AdminBookingsScreen() {
             {selected && (
               <>
                 <Text style={modal.title}>Booking Detail</Text>
-                <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets showsVerticalScrollIndicator={false}>
+                <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets showsVerticalScrollIndicator={false}>
                   <Text style={detail.label}>BOOKING ID</Text>
                   <Text style={detail.value}>{selected.id}</Text>
                   <Text style={detail.label}>STATUS</Text>
@@ -257,7 +257,7 @@ export default function AdminBookingsScreen() {
                       <Text style={detail.threadBtnText}>View Booking Thread →</Text>
                     </Pressable>
                   )}
-                </ScrollView>
+                </FormScrollView>
                 <Pressable style={modal.closeBtn} onPress={() => setSelected(null)}>
                   <Text style={modal.closeBtnText}>Close</Text>
                 </Pressable>

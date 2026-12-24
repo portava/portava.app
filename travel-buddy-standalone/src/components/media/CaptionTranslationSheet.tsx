@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Modal, ScrollView, Text, TextInput, Pressable, StyleSheet } from 'react-native';
+import { Modal, Text, TextInput, Pressable, StyleSheet } from 'react-native'; import { FormScrollView } from '../ui/FormScrollView.tsx';
 import type { CaptionSource } from '../../services/media/captions.ts';
 import { getCaptionTranslationStatus, requestCaptionTranslation, revokeCaptionTranslation, readCaptionTranslationDraft, publishCaptionTranslation, type CaptionTranslationStatus, type CaptionTranslationDraftDto, type CaptionTranslationPublishResponse } from '../../services/media/captionTranslation.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
@@ -80,7 +80,7 @@ export function CaptionTranslationSheet({ source, onClose, onPublished, onRevoke
 
   if (!source.canEdit) return null;
   return <Modal visible animationType="slide" onRequestClose={onClose}>
-    <ScrollView contentContainerStyle={styles.sheet} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+    <FormScrollView contentContainerStyle={styles.sheet} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
       <Text accessibilityRole="header" style={styles.title}>Translate caption drafts</Text>
       <Text style={styles.copy}>Portava's self-hosted worker translates existing captions. No managed provider receives them. Original video and captions stay unchanged until an explicit publish action.</Text>
       <Text style={styles.copy}>Translation needs separate permission. Transcription or dubbing permission does not authorize translation. No draft publishes automatically.</Text>
@@ -100,7 +100,7 @@ export function CaptionTranslationSheet({ source, onClose, onPublished, onRevoke
       </> : null}
       <Pressable accessibilityRole="button" accessibilityLabel={confirmRevoke ? 'Confirm revoke translation and erase drafts' : 'Revoke translation and erase drafts'} disabled={busy} onPress={() => confirmRevoke ? void run('revoke') : setConfirmRevoke(true)} style={styles.button}><Text style={styles.buttonText}>{confirmRevoke ? 'Confirm withdrawal and draft erasure' : 'Withdraw translation permission and erase drafts'}</Text></Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel="Close subtitle translation" onPress={onClose} style={styles.button}><Text style={styles.buttonText}>Close</Text></Pressable>
-    </ScrollView>
+    </FormScrollView>
   </Modal>;
 }
 

@@ -28,7 +28,7 @@ import {
   View, Text, ScrollView, Pressable, ActivityIndicator,
   StyleSheet, Alert, Image, ActionSheetIOS, Platform, Linking,
   Animated, Modal,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { useMenuFocusReturn } from '../../src/hooks/useMenuFocusReturn.ts';
 import { CachedImage } from '../../src/components/CachedImage';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
@@ -831,7 +831,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
           </View>
         </>
       ) : event ? (
-        <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ paddingBottom: barInset }} onScroll={navBarScrollHandler} scrollEventThrottle={16}>
+        <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ paddingBottom: barInset }} onScroll={navBarScrollHandler} scrollEventThrottle={16}>
           {/* Header scrolls with event content */}
           <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
             <Pressable style={styles.headerBtn} onPress={() => returnToPreviousScreen('/(tabs)/events')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
@@ -1343,7 +1343,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
               />
             )}
           </View>
-        </ScrollView>
+        </FormScrollView>
       ) : null}
 
       {/* RSVP / action bar */}

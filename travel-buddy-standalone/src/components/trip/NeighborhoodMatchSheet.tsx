@@ -16,7 +16,7 @@ import {
   ActivityIndicator,
   TextInput,
   Platform,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../ui/FormScrollView.tsx';
 import { showAlert } from '../../lib/showAlert.ts';
 import Slider from '@react-native-community/slider';
 import { X, MapPin, Star, AlertTriangle, Check, Map, List, Maximize2 } from 'lucide-react-native';
@@ -441,7 +441,7 @@ export function LocationCheckSheet({
         </>
       ) : (
         /* ── List + manual entry view ── */
-        <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets showsVerticalScrollIndicator={false}>
+        <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets showsVerticalScrollIndicator={false}>
           {/* ── Saved places picker ── */}
           {placesLoading ? (
             <ActivityIndicator size="small" color={color.signal} style={{ marginBottom: space.md }} />
@@ -538,7 +538,7 @@ export function LocationCheckSheet({
               ? <ActivityIndicator size="small" color={color.onInk} />
               : <Text style={styles.locationCheckBtnText}>Check location</Text>}
           </Pressable>
-        </ScrollView>
+        </FormScrollView>
       )}
     </View>
   );

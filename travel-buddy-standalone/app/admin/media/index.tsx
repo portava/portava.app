@@ -25,7 +25,7 @@ import {
   Text,
   TextInput,
   View,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { CachedImage } from '../../../src/components/CachedImage'; import { ErrorState } from '../../../src/components/ui/ErrorState'; import { ListNotRefreshed } from '../../../src/components/ui/ListNotRefreshed';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -152,7 +152,7 @@ function ModerateSheet({
           </Pressable>
         </View>
 
-        <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={{ flex: 1 }} contentContainerStyle={{ padding: space.md, gap: space.md }}>
+        <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={{ flex: 1 }} contentContainerStyle={{ padding: space.md, gap: space.md }}>
           <Text style={sc.sectionLabel}>Reason (required for reject / flag)</Text>
           <TextInput
             style={sc.input}
@@ -198,7 +198,7 @@ function ModerateSheet({
               }
             </Pressable>
           </View>
-        </ScrollView>
+        </FormScrollView>
       </View>
     </Modal>
   );

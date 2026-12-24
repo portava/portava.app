@@ -2,8 +2,8 @@ import {uuid} from 'expo-modules-core';
 import {ProductTerms} from '../../../src/components/rentabuddy/ProductTerms';
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
-  View, Text, TextInput, Pressable, ScrollView, StyleSheet, Alert,
-} from 'react-native';
+  View, Text, TextInput, Pressable, StyleSheet, Alert,
+} from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
@@ -140,7 +140,7 @@ export default function OfferCreate() {
         <Text style={s.title}>Create Offer</Text>
       </View>
 
-      <ScrollView style={s.body} contentContainerStyle={s.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      <FormScrollView style={s.body} contentContainerStyle={s.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {request ? (
           <View style={s.requestSummary}>
             <Text style={s.requestTitle}>{request.city} · {request.category} · {request.durationMinutes / 60}h</Text>
@@ -254,7 +254,7 @@ export default function OfferCreate() {
           <Send size={16} color="#fff" />
           <Text style={s.submitBtnLabel}>{submitting ? 'Sending…' : 'Send Offer'}</Text>
         </Pressable>
-      </ScrollView>
+      </FormScrollView>
     </KeyboardSafeScrollView>
   );
 }

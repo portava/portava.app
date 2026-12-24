@@ -21,8 +21,8 @@ import { WritingAssistControl } from '../../../src/platform/input-assistance/com
 import { AI_WRITING_FIELD_IDS } from '../../../src/platform/input-assistance/compass/compassFields.ts';
 import {
   View, Text, TextInput, Pressable, StyleSheet,
-  ScrollView, Switch, Alert, ActivityIndicator, Image, Platform,
-} from 'react-native';
+  Switch, Alert, ActivityIndicator, Image, Platform,
+} from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMediaPicker } from '../../../src/hooks/useMediaPicker.ts'; import { useLeaveQuestion } from '../../../src/hooks/useLeaveQuestion.ts';
@@ -780,7 +780,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
           <Text style={styles.stepLabel}>{STEP_LABELS[step]}</Text>
         </View>
 
-        <ScrollView
+        <FormScrollView
           style={{ flex: 1 }}
           contentContainerStyle={styles.body}
           keyboardShouldPersistTaps="handled"
@@ -1652,7 +1652,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
           )}
 
           {step !== 'preview' && error ? <Text style={styles.errorText}>{error}</Text> : null}
-        </ScrollView>
+        </FormScrollView>
 
         {/* Navigation */}
         <View style={[styles.nav, { paddingBottom: insets.bottom + space.sm }]}>

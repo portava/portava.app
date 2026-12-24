@@ -22,7 +22,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   View, Text, StyleSheet, ScrollView, Pressable, ActivityIndicator,
   RefreshControl, AppState,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Bell, BellRing, Navigation, Plane, Power, Send } from 'lucide-react-native'; import { openDirectionsTo } from '../../src/lib/maps'; // census-layover L120 — directions by the OS maps app
@@ -735,7 +735,7 @@ export default function LayoverDashboardScreen() {
       ? describeDeadline(cachedDeadlineAsBundle(cached), cached.hardReturnTime, nowMs)
       : null;
     return (
-      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={styles.failureScroll} contentContainerStyle={styles.failureContent} testID="layover-load-error">
+      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={styles.failureScroll} contentContainerStyle={styles.failureContent} testID="layover-load-error">
         <Stack.Screen options={{ headerShown: false }} />
         <Text style={styles.centerTitle}>
           {gone ? 'This layover is no longer here' : "Couldn't load this layover"}
@@ -772,7 +772,7 @@ export default function LayoverDashboardScreen() {
         <Pressable style={styles.backLink} onPress={() => router.back()}>
           <Text style={styles.backLinkText}>Go back</Text>
         </Pressable>
-      </ScrollView>
+      </FormScrollView>
     );
   }
 

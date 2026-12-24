@@ -95,3 +95,56 @@ test('no list and no sheet of the app leaves its text field under the keyboard',
   const found = fieldsUnderTheKeyboard(appSources());
   assert.deepEqual(found, [], `Add automaticallyAdjustKeyboardInsets to the list, or KeyboardSafeView around the text field:\n${found.join('\n')}`);
 });
+
+/**
+ * Room is not enough. An iPhone does not move a list to a text field for several lines, and
+ * `automaticallyAdjustKeyboardInsets` does nothing on Android. FormScrollView does both, so a plain ScrollView may hold
+ * neither. (A FlatList with such a field would need the same; the two of the admin pages are in OTHER.)
+ */
+const OTHER = /^app\/(admin\/trail-reviews|\(rent-a-buddy\)\/admin\/reviews)\.tsx:/;
+export function plainFormLists(sources: Map<string, string>): string[] {
+  const { load, look, kindOf, drawnByName } = readApp(sources), found: string[] = [], known = new Map<ts.Node, [field: boolean, lines: boolean]>();
+  const isList = (source: Source, n: Tag) => /^(ScrollView|FlatList|SectionList)$/.test(lastName(n)) && look(source, tagName(n), n) === lastName(n);
+  /** Whether a text field, and one for several lines, is drawn in here and not in a list or a window of its own. */
+  function holds(source: Source, node: ts.Node): [boolean, boolean] {
+    let field = false, lines = false;
+    const take = ([f, l]: [boolean, boolean]) => { field ||= f; lines ||= l; };
+    const into = (made: Made) => { if (!known.has(made.node)) { known.set(made.node, [false, false]); known.set(made.node, holds(made.source, made.node)); } take(known.get(made.node)!); };
+    (function visit(n: ts.Node) {
+      if (isTag(n)) {
+        if (n !== node && (WINDOW.test(lastName(n)) || lastName(n) in SETTLED || /ScrollView$|List$/.test(lastName(n)) && !attribute(n, 'horizontal'))) return;
+        const kind = kindOf(source, n), several = !!attribute(n, 'multiline');
+        if (kind.field) take([true, several]);
+        if (kind.made && n !== node) { into(kind.made); if (several) lines = true; }
+      } else { const named = drawnByName(source, n); if (named) into(named); }
+      ts.forEachChild(n, visit);
+    })(node);
+    return [field, lines];
+  }
+  for (const file of sources.keys()) {
+    if (!file.endsWith('.tsx') || file.endsWith('/FormScrollView.tsx')) continue;
+    const source = load(file);
+    (function visit(n: ts.Node) {
+      if (isTag(n) && isList(source, n) && !attribute(n, 'horizontal')) {
+        const [field, lines] = holds(source, n);
+        if (lines || field && attribute(n, 'automaticallyAdjustKeyboardInsets')) found.push(`${place(source, n)} <${tagName(n)}>`);
+      }
+      ts.forEachChild(n, visit);
+    })(source.tree);
+  }
+  return found;
+}
+
+test('a plain list around a field for several lines, or one that only an iPhone makes smaller, is found', () => {
+  const of = (body: string) => plainFormLists(new Map([
+    ['src/Note.tsx', "import { TextInput } from 'react-native';\nexport const Note = () => <TextInput multiline />; export const Name = () => <TextInput />;"],
+    ['src/FormScrollView.tsx', "import { ScrollView } from 'react-native';\nexport function FormScrollView(props) { return <ScrollView {...props} />; }"],
+    ['app/page.tsx', `import { Modal, ScrollView, TextInput, View } from 'react-native'; import { Note, Name } from '../src/Note.tsx'; import { FormScrollView } from '../src/FormScrollView.tsx';\nexport default function Page() { return ${body}; }`],
+  ])).length;
+  for (const body of ['<ScrollView><TextInput multiline /></ScrollView>', '<ScrollView><View><Note /></View></ScrollView>', '<ScrollView automaticallyAdjustKeyboardInsets><Name /></ScrollView>']) assert.equal(of(body), 1, body);
+  for (const body of ['<ScrollView><Name /></ScrollView>', '<FormScrollView automaticallyAdjustKeyboardInsets><Note /></FormScrollView>', '<ScrollView><Modal><Note /></Modal></ScrollView>', '<ScrollView horizontal><Note /></ScrollView>', '<ScrollView automaticallyAdjustKeyboardInsets><View /></ScrollView>']) assert.equal(of(body), 0, body);
+});
+
+test('every form of the app uses FormScrollView or KeyboardSafeView', () => {
+  assert.deepEqual(plainFormLists(appSources()).filter(l => !OTHER.test(l)), [], 'Use FormScrollView in place of ScrollView.');
+});

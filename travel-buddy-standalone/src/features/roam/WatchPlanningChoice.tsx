@@ -1,6 +1,6 @@
 import { watchTrips } from "../../services/roamOutings.ts";
 import React, { useState } from "react";
-import { Button, Modal, ScrollView, Text, TextInput } from "react-native";
+import { Button, Modal, Text, TextInput } from "react-native"; import { FormScrollView } from '../../components/ui/FormScrollView.tsx';
 export function WatchPlanningChoice({
   city,
   select,
@@ -44,7 +44,7 @@ export function WatchPlanningChoice({
         animationType="slide"
         presentationStyle="pageSheet"
       >
-        <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 24, gap: 16 }}>
+        <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 24, gap: 16 }}>
           <Text>Choose the city for your For You feed</Text>
           <Button
             title="Choose one of my trips"
@@ -86,7 +86,7 @@ export function WatchPlanningChoice({
             onPress={() => setOpen(false)}
           />
           {!!error && <Text accessibilityLiveRegion="polite">{error}</Text>}
-        </ScrollView>
+        </FormScrollView>
       </Modal>
     </>
   );

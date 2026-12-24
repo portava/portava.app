@@ -11,13 +11,13 @@ import {
   FlatList,
   Modal,
   Pressable,
-  ScrollView,
   StyleSheet,
   Switch,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { useFocusEffect } from 'expo-router';
 import { Plus, X, ShieldCheck } from 'lucide-react-native';
 import {
@@ -322,7 +322,7 @@ function PassportFormModal({ visible, initial, editingId, onSave, onClose }: Pas
             </Pressable>
           </View>
 
-          <ScrollView contentContainerStyle={fm.body} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+          <FormScrollView contentContainerStyle={fm.body} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
             {/* Privacy note */}
             <View style={fm.privacyNote} testID="privacy-note">
               <ShieldCheck size={16} color={color.success} />
@@ -410,7 +410,7 @@ function PassportFormModal({ visible, initial, editingId, onSave, onClose }: Pas
                 testID="passport-form-save-btn"
               />
             </View>
-          </ScrollView>
+          </FormScrollView>
         </View>
 
         {/* Inside the form, and drawn only while open: iOS shows no sheet beside an open one. */}

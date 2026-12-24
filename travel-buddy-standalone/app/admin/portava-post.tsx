@@ -24,7 +24,7 @@ import {
   Text,
   TextInput,
   View,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { router } from 'expo-router';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
 import { createOfficialPost } from '../../src/services/officialPosts';
@@ -188,7 +188,7 @@ function OfficialPostEditor({ ownerId }: { ownerId: string }) {
         <Text style={s.title}>New @Portava Post</Text>
       </View>
 
-      <ScrollView ref={scrollRef} style={s.scroll} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
+      <FormScrollView ref={scrollRef} style={s.scroll} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
 
         {/* Body */}
         <Text style={s.label}>Post body <Text style={s.required}>*</Text></Text>
@@ -307,7 +307,7 @@ function OfficialPostEditor({ ownerId }: { ownerId: string }) {
             </Text>
           )}
         </Pressable>
-      </ScrollView>
+      </FormScrollView>
     </KeyboardAvoidingView>
   );
 }

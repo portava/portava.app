@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'; import { showAlert } from '../src/lib/showAlert.ts';
-import { View, Text, ScrollView, Image, Pressable, StyleSheet, ActivityIndicator, RefreshControl, TextInput } from 'react-native';
+import { View, Text, Image, Pressable, StyleSheet, ActivityIndicator, RefreshControl, TextInput } from 'react-native'; import { FormScrollView } from '../src/components/ui/FormScrollView.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
 import { MessageCircle, CalendarClock, ChevronDown, ChevronUp, Compass, Shield, UserPlus } from 'lucide-react-native';
 import { localDateKey } from '../src/utils/localDate';
@@ -284,7 +284,7 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
+      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
         contentContainerStyle={{ paddingBottom: bottomInset }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} tintColor={color.signal} />}
         onScroll={navBarScrollHandler}
@@ -543,7 +543,7 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
             )}
           </View>
         )}
-      </ScrollView>
+      </FormScrollView>
 
       {/* Meetup creation — triggered from availability grid "Plan meetup this day" */}
       {meetupDate && userId && (

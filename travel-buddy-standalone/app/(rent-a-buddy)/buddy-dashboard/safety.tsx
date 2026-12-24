@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
   View, Text, ScrollView, StyleSheet, Pressable, Alert, Modal, TextInput, ActivityIndicator, Linking, AppState,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
 import {
@@ -97,7 +97,7 @@ function ReasonSheet({
             <X size={20} color={color.mute} />
           </Pressable>
         </View>
-        <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets showsVerticalScrollIndicator={false}>
+        <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets showsVerticalScrollIndicator={false}>
           <Text style={modal.about}>{about}</Text>
           <Text style={modal.sub}>{sub}</Text>
           {reasons.map((r) => (
@@ -126,7 +126,7 @@ function ReasonSheet({
             onPress={() => reason && onConfirm(reason, detail)}
             full
           />
-        </ScrollView>
+        </FormScrollView>
       </View>
     </Modal>
   );

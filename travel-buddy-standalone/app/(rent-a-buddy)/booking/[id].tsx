@@ -1,9 +1,9 @@
 import {ProductTerms} from '../../../src/components/rentabuddy/ProductTerms'
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  View, Text, ScrollView, Pressable, StyleSheet, Alert, Modal,
+  View, Text, Pressable, StyleSheet, Alert, Modal,
   TextInput,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
   MessageCircle, Clock, MapPin, Shield,
@@ -595,7 +595,7 @@ function BookingForViewer() {
 
       <StaleNote show={stale === 'old'} onRetry={() => void load()} />
 
-      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
+      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
         contentContainerStyle={{ paddingBottom: plainInset }}
         showsVerticalScrollIndicator={false}
         onScrollBeginDrag={() => { if (confirmBannerVisible) setConfirmBannerVisible(false); }}
@@ -879,7 +879,7 @@ function BookingForViewer() {
             </Pressable>
           )}
         </View>
-      </ScrollView>
+      </FormScrollView>
 
       <AddTimeModal
         visible={addTimeVisible}

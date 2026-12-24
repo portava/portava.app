@@ -25,7 +25,7 @@ import {
   Text,
   TextInput,
   View,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
 import { adminPatch } from '../../src/services/adminApi';
@@ -193,7 +193,7 @@ export default function PortavaPostEditScreen() {
         )}
       </View>
 
-      <ScrollView
+      <FormScrollView
         ref={scrollRef}
         style={s.scroll}
         contentContainerStyle={s.scrollContent}
@@ -287,7 +287,7 @@ export default function PortavaPostEditScreen() {
             <Text style={s.saveText}>💾 Save Changes</Text>
           )}
         </Pressable>
-      </ScrollView>
+      </FormScrollView>
     </KeyboardAvoidingView>
   );
 }

@@ -15,7 +15,7 @@
  * invitation" — the one thing they had.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context'; import { ArrowLeft } from 'lucide-react-native'; // on this line so no cited line moves
 import {
@@ -98,7 +98,7 @@ export default function SharedMomentDetailScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={['bottom']}>
       <MomentHeader title={detail.moment.title} />
-      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={styles.content} testID="moment-member-view">
+      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={styles.content} testID="moment-member-view">
         <Text style={styles.heading}>{detail.moment.title}</Text>
         {detail.moment.description ? <Text style={styles.body}>{detail.moment.description}</Text> : null}
         <Text style={styles.member}>{detail.members.length} people joined by choice</Text>
@@ -115,7 +115,7 @@ export default function SharedMomentDetailScreen() {
               : <Pressable onPress={leave} style={styles.secondary} accessibilityRole="button"><Text style={styles.secondaryText}>Leave Moment</Text></Pressable>}
           </View>
         ) : <Text style={styles.member}>Archived</Text>}
-      </ScrollView>
+      </FormScrollView>
     </SafeAreaView>
   );
 }

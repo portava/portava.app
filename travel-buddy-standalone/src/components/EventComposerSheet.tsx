@@ -11,8 +11,8 @@
 import React, { useState } from 'react';
 import {
   View, Text, TextInput, Pressable, StyleSheet,
-  ScrollView, Switch, ActivityIndicator, Image, Alert,
-} from 'react-native';
+  Switch, ActivityIndicator, Image, Alert,
+} from 'react-native'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { X, ChevronRight, ChevronLeft, CalendarClock, MapPin, Settings2, Eye, Clock, Camera, ImageIcon, Video as VideoIcon, RefreshCw } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { MediaSourceSheet } from './ui/MediaSourceSheet.tsx';
@@ -432,7 +432,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
 
           <Text style={s.stepLabel}>{STEP_LABELS[step]}</Text>
 
-          <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
+          <FormScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
 
             {/* ── Step: Basics ── */}
             {step === 'basics' && (
@@ -895,7 +895,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
             )}
 
             {error && !isTicketLinkRefusal(error) ? <Text style={s.errorText}>{error}</Text> : null}
-          </ScrollView>
+          </FormScrollView>
 
           {/* Navigation */}
           <View style={s.nav}>

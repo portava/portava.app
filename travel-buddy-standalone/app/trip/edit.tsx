@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'; import { showAlert } from '../../src/lib/showAlert.ts';
 import {
   View, Text, TextInput, Pressable, ActivityIndicator,
-  ScrollView, StyleSheet, Image, Switch,
-} from 'react-native';
+  StyleSheet, Image, Switch,
+} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 import { useMediaPicker } from '../../src/hooks/useMediaPicker.ts';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
@@ -347,7 +347,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
   return (
     <KeyboardSafeScrollView style={{ backgroundColor: color.paper }}>
       <AppHeader variant="detail" title="Edit trip" onBack={leaveEditor} />
-      <ScrollView
+      <FormScrollView
         contentContainerStyle={{ padding: space.lg, gap: space.lg }}
         keyboardShouldPersistTaps="handled"
       >
@@ -572,7 +572,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
             ? <ActivityIndicator color={color.onInk} />
             : <Text style={styles.saveBtnText}>Save changes</Text>}
         </Pressable>
-      </ScrollView>
+      </FormScrollView>
 
       <GlobalCalendarPicker
         mode="range"

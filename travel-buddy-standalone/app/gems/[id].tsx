@@ -12,7 +12,7 @@ import { RouteBuilderSheet } from '../../src/components/RouteBuilderSheet';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity, Pressable,
   ActivityIndicator, Alert, Modal, TextInput, FlatList,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { CachedImage } from '../../src/components/CachedImage';
 import { resolveHeaderImage } from '../../src/lib/visuals/resolveHeaderImage';
 import { fallbackUriFor } from '../../src/lib/visuals/fallbackAssets';
@@ -193,7 +193,7 @@ function ReportModal({ visible, gemId, onClose }: { visible: boolean; gemId: str
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={styles.root} contentContainerStyle={[styles.modal, { flex: 0 }]}>
+      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={styles.root} contentContainerStyle={[styles.modal, { flex: 0 }]}>
         <View style={styles.modalHeader}>
           <Text style={styles.modalTitle}>Report this Gem</Text>
           <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close report" style={styles.closeBtn} onPress={onClose}>
@@ -235,7 +235,7 @@ function ReportModal({ visible, gemId, onClose }: { visible: boolean; gemId: str
             ? <ActivityIndicator color="#fff" />
             : <Text style={styles.primaryBtnText}>Submit Report</Text>}
         </TouchableOpacity>
-      </ScrollView>
+      </FormScrollView>
     </Modal>
   );
 }

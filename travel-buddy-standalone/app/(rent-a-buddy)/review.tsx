@@ -1,7 +1,7 @@
 import React, { useState, useRef } from 'react';
 import {
-  View, Text, ScrollView, Pressable, StyleSheet, TextInput, Alert,
-} from 'react-native';
+  View, Text, Pressable, StyleSheet, TextInput, Alert,
+} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft, Star, Lock } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow, layout } from '../../src/theme/tokens';
@@ -128,7 +128,7 @@ export default function RentABuddyReview() {
         <Text style={styles.headerTitle}>Leave a Review</Text>
       </View>
 
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      <FormScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {/* Double-blind notice */}
         <View style={styles.blindNotice}>
           <Lock size={14} color={color.deep} />
@@ -213,7 +213,7 @@ export default function RentABuddyReview() {
         </View>
 
         <View style={{ height: 120 + insets.bottom }} />
-      </ScrollView>
+      </FormScrollView>
 
       {/* Submit */}
       <View style={[styles.stickyBottom, { paddingBottom: insets.bottom + space.md }]}>

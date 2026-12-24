@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Text, View, TextInput, Pressable, ScrollView, Switch } from 'react-native';
+import { Text, View, TextInput, Pressable, Switch } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { uuid } from 'expo-modules-core';
@@ -350,7 +350,7 @@ export default function MarketplaceTools() {
     await refresh();
   };
   return (
-    <ScrollView
+    <FormScrollView
       keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
       style={{ backgroundColor: color.paper }}
       contentContainerStyle={{
@@ -826,6 +826,6 @@ export default function MarketplaceTools() {
           })}
         </>
       )}
-    </ScrollView>
+    </FormScrollView>
   );
 }

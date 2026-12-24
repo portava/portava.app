@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  View, Text, ScrollView, StyleSheet, Pressable, Switch, Alert, TextInput,
-} from 'react-native';
+  View, Text, StyleSheet, Pressable, Switch, Alert, TextInput,
+} from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Zap, ZapOff, Save } from 'lucide-react-native';
@@ -106,7 +106,7 @@ export default function AvailabilityCalendar() {
       {loading ? <TravelLoadingState label="Loading availability…" />
         : error ? <View style={{ paddingTop: space.lg }}><TravelErrorState title="Failed to load" sub={error} onRetry={() => { void load(); }} /></View>
         :
-      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={[s.content, { paddingBottom: insets.bottom + space.xxxl }]} showsVerticalScrollIndicator={false}>
+      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={[s.content, { paddingBottom: insets.bottom + space.xxxl }]} showsVerticalScrollIndicator={false}>
         <View style={s.card}>
           <View style={s.availableNowRow}>
             <View style={{ flex: 1 }}>
@@ -220,7 +220,7 @@ export default function AvailabilityCalendar() {
           <Save size={16} color="#fff" />
           <Text style={s.saveBottomBtnLabel}>{saving ? 'Saving…' : 'Save Settings'}</Text>
         </Pressable>
-      </ScrollView>}
+      </FormScrollView>}
     </View>
   );
 }

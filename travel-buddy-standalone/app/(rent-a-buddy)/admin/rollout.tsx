@@ -8,7 +8,7 @@ import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   View, Text, ScrollView, Pressable, StyleSheet,
   Switch, Alert, ActivityIndicator, RefreshControl, TextInput,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { router } from 'expo-router';
 import { ArrowLeft, Shield, Globe, Users, Settings, FileText, ChevronRight, ChevronDown, ChevronUp, CheckCircle, XCircle, AlertCircle, Pause, Play, BarChart3 } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow, dot} from '../../../src/theme/tokens';
@@ -787,7 +787,7 @@ export default function AdminRolloutDashboard() {
       </ScrollView>
 
       {/* Content */}
-      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
+      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
         style={s.content}
         contentContainerStyle={{ padding: space.lg, paddingBottom: 40 + insets.bottom }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); setRefreshing(false); }} />}
@@ -798,7 +798,7 @@ export default function AdminRolloutDashboard() {
         {tab === 'qa'       && <QAPanel />}
         {tab === 'controls' && <GlobalControlsPanel />}
         {tab === 'audit'    && <AuditLogPanel />}
-      </ScrollView>
+      </FormScrollView>
     </View>
   );
 }

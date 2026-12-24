@@ -12,7 +12,7 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 import {
   View, Text, Modal, Pressable, TextInput, ScrollView, StyleSheet,
   ActivityIndicator,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../ui/FormScrollView.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X, MapPin, Star, ChevronDown, ChevronUp } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
@@ -212,7 +212,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
               </Text>
             </View>
           ) : (
-            <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.form} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+            <FormScrollView style={{ flex: 1 }} contentContainerStyle={styles.form} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               {/* Place type */}
               <Text style={styles.label}>Type</Text>
               <View style={styles.typeRow}>
@@ -418,7 +418,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
               </Pressable>
 
               <View style={{ height: space.xxxl }} />
-            </ScrollView>
+            </FormScrollView>
           )}
         </View>
       </KeyboardSafeScrollView>

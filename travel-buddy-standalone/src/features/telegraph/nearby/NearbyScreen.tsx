@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, AppState, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native'; import { FormScrollView } from '../../../components/ui/FormScrollView.tsx';
 import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSession } from '../../../context/SessionContext.tsx';
@@ -172,9 +172,9 @@ export function NearbyScreen() {
     return () => { clearInterval(timer); sub.remove(); retire(); };
   }, [userId]));
   const ctx = useMemo(() => context && context.owner.ownerId === userId && current(context) ? context : null, [context, userId]);
-  return <View style={{ flex: 1, backgroundColor: p.surface, paddingTop: insets.top }}><View style={styles.header}><Button label="Back" onPress={() => router.back()} /><Copy title>Nearby & availability</Copy></View><ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 32, gap: 16 }}>
+  return <View style={{ flex: 1, backgroundColor: p.surface, paddingTop: insets.top }}><View style={styles.header}><Button label="Back" onPress={() => router.back()} /><Copy title>Nearby & availability</Copy></View><FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 32, gap: 16 }}>
     {ctx ? <View key={ctx.revision} style={styles.choices}><Consent ctx={ctx} /><Windows ctx={ctx} now={now} /><EtaPermissions ctx={ctx} now={now} /><Reachable ctx={ctx} now={now} /></View> : <Copy>Sign in to manage Nearby.</Copy>}
-  </ScrollView></View>;
+  </FormScrollView></View>;
 }
 
 const styles = StyleSheet.create({

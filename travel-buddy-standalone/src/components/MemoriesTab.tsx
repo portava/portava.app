@@ -5,7 +5,7 @@ import React, { useState, useCallback } from 'react';
 import {
   View, Text, StyleSheet, Pressable, Image, ScrollView,
   ActivityIndicator, Modal, TextInput, Alert,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { CachedImage } from './CachedImage.tsx';
 import * as ImagePicker from 'expo-image-picker';
 import { KeyboardSafeView } from './ui/KeyboardSafeView.tsx';
@@ -279,7 +279,7 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
             <X size={22} color={color.ink} />
           </Pressable>
         </View>
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={cm.body} keyboardShouldPersistTaps="handled">
+        <FormScrollView style={{ flex: 1 }} contentContainerStyle={cm.body} keyboardShouldPersistTaps="handled">
           <Text style={cm.label}>Title *</Text>
           <TextInput
             style={cm.input}
@@ -395,7 +395,7 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
               ? <ActivityIndicator color="#fff" size="small" />
               : <Text style={cm.saveBtnText}>Save</Text>}
           </Pressable>
-        </ScrollView>
+        </FormScrollView>
       </KeyboardSafeView>
 
       {/* Mounted only while open: the picker reads safe-area insets and starts

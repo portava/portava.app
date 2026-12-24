@@ -13,7 +13,7 @@
  * on failure; the list changes only after the server accepted the change.
  */
 import React, { useCallback, useRef, useState } from 'react';
-import { View, Text, ScrollView, Pressable, TextInput, Alert, StyleSheet } from 'react-native';
+import { View, Text, Pressable, TextInput, Alert, StyleSheet } from 'react-native'; import { FormScrollView } from '../../components/ui/FormScrollView.tsx';
 import { router } from 'expo-router';
 import { MemoryCollection } from '../memories/social/MemoryCollection.tsx';
 import type { MemoryDetailAccess } from '../../services/memoryOwnerRequest.ts';
@@ -185,10 +185,10 @@ function RememberedVisit({ access }: { access: MemoryDetailAccess }) {
   return (
     <View style={[ms.root, { paddingTop: insets.top }]}>
       <MemoryHeader title="Compass remembers" Icon={Brain} />
-      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={[ms.scrollContent, { paddingBottom: insets.bottom + space.xxl }]}>
+      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={[ms.scrollContent, { paddingBottom: insets.bottom + space.xxl }]}>
         <Text style={ms.subtitle}>What Portava remembers about you. Private to you — never on your public Passport.</Text>
         {body}
-      </ScrollView>
+      </FormScrollView>
     </View>
   );
 }

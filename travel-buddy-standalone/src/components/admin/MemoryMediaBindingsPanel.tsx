@@ -1,5 +1,5 @@
 import React, {useCallback,useEffect,useRef,useState} from 'react';
-import {ActivityIndicator,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
+import {ActivityIndicator,Pressable,StyleSheet,Text,TextInput,View} from 'react-native'; import { FormScrollView } from '../ui/FormScrollView.tsx';
 import {useSession} from '../../context/SessionContext.tsx';
 import {getMemoryMediaBindings,reconcileMemoryMediaReference,type MemoryMediaBindingReview} from '../../services/adminMedia.ts';
 import {color,space,radius} from '../../theme/tokens.ts'; import { staffErrorCopy } from '../../lib/errorCopy.ts';
@@ -43,7 +43,7 @@ export function MemoryMediaBindingsPanel() {
   finally{if(run===epoch.current){pending.current=false;setBusy(false);}}
  }
  if(!userId)return null;
- return <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={styles.content}>
+ return <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={styles.content}>
   <Text style={styles.title}>Memory originals</Text>
   <Text>Review older photo links before recovery. Linking an original preserves the Memory’s privacy and does not publish or restore the photo.</Text>
   <Pressable accessibilityRole="button" accessibilityLabel="Refresh Memory references" disabled={busy} onPress={()=>void load()} style={styles.button}><Text>Refresh review</Text></Pressable>
@@ -62,6 +62,6 @@ export function MemoryMediaBindingsPanel() {
   </View>)}
   {next&&<Pressable accessibilityRole="button" disabled={busy||refreshRequired} onPress={()=>void load(next)} style={styles.button}><Text>Next page</Text></Pressable>}
   <Text>Refresh starts a new review of current records. New or changed references may appear on an earlier page.</Text>
- </ScrollView>;
+ </FormScrollView>;
 }
 const styles=StyleSheet.create({content:{padding:space.md,gap:space.md},title:{fontSize:17,fontWeight:'600',color:color.ink},item:{gap:space.sm,paddingVertical:space.md,borderBottomWidth:1,borderBottomColor:color.mute},button:{padding:space.sm,borderWidth:1,borderColor:color.mute,borderRadius:radius.md},input:{padding:space.sm,borderWidth:1,borderColor:color.mute,borderRadius:radius.md,color:color.ink}});

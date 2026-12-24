@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
-  View, Text, ScrollView, Pressable, StyleSheet, TextInput, Alert,
-} from 'react-native';
+  View, Text, Pressable, StyleSheet, TextInput, Alert,
+} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft, Bell, MapPin, CheckCircle, Calendar, Clock } from 'lucide-react-native';
 import { GlobalPlacePicker } from '../../src/components/selectors/GlobalPlacePicker';
@@ -121,7 +121,7 @@ export default function RentABuddyWaitlist() {
         <Text style={styles.headerTitle}>Join Waitlist</Text>
       </View>
 
-      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.intro}>
           <Bell size={24} color={color.signal} />
           <Text style={styles.introTitle}>No Buddies available yet</Text>
@@ -243,7 +243,7 @@ export default function RentABuddyWaitlist() {
         </View>
 
         <View style={{ height: 120 + insets.bottom }} />
-      </ScrollView>
+      </FormScrollView>
 
       {/* Submit */}
       <View style={[styles.stickyBottom, { paddingBottom: insets.bottom + space.md }]}>

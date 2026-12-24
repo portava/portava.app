@@ -11,7 +11,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   View, Text, Pressable, StyleSheet, ScrollView,
   ActivityIndicator, Alert, TextInput,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import { X, Check, X as XIcon, UserX, Crown, Shield, Clock, Sparkles } from 'lucide-react-native';
 import {
@@ -307,7 +307,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
             ))}
           </ScrollView>
 
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.body}>
+          <FormScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.body}>
 
             {/* ── Requests tab ── */}
             {tab === 'requests' && (
@@ -582,7 +582,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                 </Pressable>
               </>
             )}
-          </ScrollView>
+          </FormScrollView>
         </View>
       </View>
       <GenerateHeaderSheet

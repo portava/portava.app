@@ -6,7 +6,7 @@ import {
   CohostInvitations,
 } from "../../src/features/roam/PublicHosting.tsx";
 import React, { useRef, useState } from "react";
-import { ScrollView, Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native"; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { uuid } from "expo-modules-core";
 import { useSession } from "../../src/context/SessionContext";
@@ -170,7 +170,7 @@ function Panel({ assisted }: { assisted: boolean }) {
     });
   }
   return (
-    <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 20, gap: 12 }}>
+    <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 20, gap: 12 }}>
       <Stack.Screen options={{ title: "Live Plans", headerShown: true }} />
       <InterruptedRoamActions />
       <CohostInvitations changed={refresh} revision={inviteRevision} />
@@ -329,6 +329,6 @@ function Panel({ assisted }: { assisted: boolean }) {
         </>
       )}
       {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
-    </ScrollView>
+    </FormScrollView>
   );
 }

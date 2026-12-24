@@ -30,7 +30,7 @@ import {
   ActivityIndicator,
   Switch,
   Alert,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../ui/FormScrollView.tsx';
 import { Video, ResizeMode } from 'expo-av';
 import { X, MapPin, CheckSquare, Square, ChevronDown, Gem, Camera, ImageIcon } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -516,7 +516,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
         onBack={submitting ? undefined : () => setStep('media')}
       />
 
-      <ScrollView
+      <FormScrollView
         style={{ flex: 1 }}
         contentContainerStyle={styles.stepBody}
         keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
@@ -847,7 +847,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
             </View>
           ) : null;
         })()}
-      </ScrollView>
+      </FormScrollView>
 
       <View style={styles.footer}>
         <Pressable

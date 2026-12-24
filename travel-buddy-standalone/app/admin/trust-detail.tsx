@@ -9,7 +9,7 @@ import {
   TextInput,
   TouchableOpacity,
   View,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft } from 'lucide-react-native';
@@ -136,7 +136,7 @@ function RestrictModal({onClose,onApply}:{
           <TouchableOpacity onPress={onClose}><Text style={s.modalClose}>Cancel</Text></TouchableOpacity>
         </View>
 
-        <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 16, gap: 16 }}>
+        <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 16, gap: 16 }}>
           <Text style={s.fieldLabel}>Restriction Type</Text>
           {RESTRICTION_TYPES.map((rt) => (
             <TouchableOpacity
@@ -167,7 +167,7 @@ function RestrictModal({onClose,onApply}:{
           >
             <Text style={s.applyBtnText}>Apply Restriction</Text>
           </TouchableOpacity>
-        </ScrollView>
+        </FormScrollView>
       </View>
     </Modal>
   );

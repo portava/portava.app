@@ -15,7 +15,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, Pressable, Modal, ScrollView, StyleSheet, TextInput,
   Image, ActivityIndicator, Switch, Platform, Alert,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 // (KeyboardSafeScrollView is the bare KAV wrapper — the composer page brings
 // its own single ScrollView so the submit footer can sit below it, inside the
@@ -715,7 +715,7 @@ function PostDraft({
           without a scroll container, which clipped the form.) */}
       <KeyboardSafeScrollView style={uc.body}>
         <View style={uc.bodyInner}>
-          <ScrollView
+          <FormScrollView
             style={uc.bodyScroll}
             contentContainerStyle={uc.scroll}
             keyboardShouldPersistTaps="handled"
@@ -1053,7 +1053,7 @@ function PostDraft({
                 <Text style={uc.discardText}>Discard draft</Text>
               </Pressable>
             ) : null}
-          </ScrollView>
+          </FormScrollView>
 
           {/* sticky submit — hidden for dedicated composers; sibling of the
               ScrollView inside the KAV so it stays above the keyboard */}

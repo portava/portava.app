@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
-  View, Text, TextInput, Pressable, Modal, ScrollView, StyleSheet,
-} from 'react-native';
+  View, Text, TextInput, Pressable, Modal, StyleSheet,
+} from 'react-native'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import { X, ChevronDown } from 'lucide-react-native';
 import type { TripPlanItem, TripPlanCategory, TripPlanLockType } from '../types/models.ts';
@@ -107,7 +107,7 @@ export function AddToPlanSheet({ visible, tripId, onClose, onAdded, prefill }: A
             <Pressable accessibilityRole="button" accessibilityLabel="Close Add to Plan" onPress={handleClose} hitSlop={8}><X size={20} color={color.mute} /></Pressable>
           </View>
 
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={sh.body} keyboardShouldPersistTaps="handled">
+          <FormScrollView showsVerticalScrollIndicator={false} contentContainerStyle={sh.body} keyboardShouldPersistTaps="handled">
             <Text style={sh.label}>Title <Text style={sh.req}>*</Text></Text>
             <TextInput
               style={sh.input}
@@ -191,7 +191,7 @@ export function AddToPlanSheet({ visible, tripId, onClose, onAdded, prefill }: A
             >
               <Text style={sh.submitText}>{submitting ? 'Adding…' : 'Add to Trip Plan'}</Text>
             </Pressable>
-          </ScrollView>
+          </FormScrollView>
         </View>
       </KeyboardSafeScrollView>
     </Modal>

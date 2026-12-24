@@ -1,6 +1,6 @@
 /** Admin recovery and explicit permanent deletion, using the existing request. */
 import React, { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, RefreshControl, Text, TextInput, View } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
@@ -188,7 +188,7 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
   return (
     <View style={[a.screen, { paddingTop: insets.top }]}>
       <AdminHeader title="Account deletions" subtitle="Recover profiles or explicitly permanently delete them" />
-      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={a.body} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { if (!submitting.current) void load(true); }} />}>
+      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={a.body} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { if (!submitting.current) void load(true); }} />}>
         <View style={a.card} testID="deletion-retention-policy">
           <Text style={a.meta}>Users can recover their own profiles for 90 days. Admin recovery remains available until an admin permanently deletes the profile.</Text>
           <Text style={a.meta}>Permanent deletion cannot be undone. Recovery does not lift bans or suspensions.</Text>
@@ -267,7 +267,7 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
         })}
         {/* The first read of the queue makes it 1, so opening the screen asks once. */}
         {finished > 0 && <DeletionReceipts owner={owner} version={finished} />}
-      </ScrollView>
+      </FormScrollView>
     </View>
   );
 }

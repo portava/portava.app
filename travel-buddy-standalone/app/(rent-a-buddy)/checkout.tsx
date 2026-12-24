@@ -4,7 +4,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, ScrollView, Pressable, StyleSheet, TextInput,
   Alert, Modal,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { makeIdempotencyKey } from '../../src/services/intelCapture';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
@@ -426,7 +426,7 @@ export default function RentABuddyCheckout() {
     <KeyboardSafeScrollView style={styles.page}>
       <BuddyPageHeader title="Book a Buddy" />
 
-      <ScrollView contentContainerStyle={{ paddingBottom: barInset }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      <FormScrollView contentContainerStyle={{ paddingBottom: barInset }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {/* Feature-closed banner — persistent, above the form. */}
         {unavailableReason && (
           <View style={styles.unavailableBanner} accessibilityRole="alert" testID="booking-unavailable-banner">
@@ -745,7 +745,7 @@ export default function RentABuddyCheckout() {
             I confirm this booking is for cultural, social, or practical travel support only. This platform does not facilitate dating or adult services.
           </Text>
         </Pressable>
-      </ScrollView>
+      </FormScrollView>
 
       {/* Confirm button */}
       <View style={[styles.stickyBottom, { paddingBottom: insets.bottom + space.md }]} onLayout={onBarLayout}>

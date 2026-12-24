@@ -6,10 +6,10 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, ScrollView, Pressable, ActivityIndicator,
+  View, Text, Pressable, ActivityIndicator,
   StyleSheet, TextInput, Platform,
   AppState, type AppStateStatus, Modal, Linking, Animated, Switch,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { Avatar } from '../../src/components/ui/Avatar';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
@@ -593,7 +593,7 @@ export default function MeetupScreen() {
         ) : null}
       </View>
 
-      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false} onScroll={navBarScrollHandler} scrollEventThrottle={16}>
+      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false} onScroll={navBarScrollHandler} scrollEventThrottle={16}>
 
         {/* Confirmed time banner — visible without scrolling on any phone */}
         <ConfirmedTimeBanner meetup={meetup} />
@@ -1005,7 +1005,7 @@ export default function MeetupScreen() {
         )}
 
         <NavBarFiller />
-      </ScrollView>
+      </FormScrollView>
 
       {/* Success toast */}
       <Animated.View style={[s.toast, { opacity: toastOpacity }]} pointerEvents="none">

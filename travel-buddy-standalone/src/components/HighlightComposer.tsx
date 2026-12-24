@@ -7,9 +7,9 @@
  */
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  View, Text, Pressable, Modal, ScrollView, StyleSheet,
+  View, Text, Pressable, Modal, StyleSheet,
   Image, ActivityIndicator,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { MentionInput, type MentionInputHandle } from './MentionInput.tsx';
 import { MentionSuggestionList } from './MentionSuggestionList.tsx';
 import type { AnyMentionSuggestion } from '../services/tagging.ts';
@@ -271,7 +271,7 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
           {/* Content-sized, shrinking only past the sheet's 90% cap. `flex: 1` (basis 0) inside this content-sized
               sheet laid out to 0pt on iOS: "New Highlight" opened as a title and a disabled Share button with no
               media picker, caption or place — no highlight could be created. */}
-          <ScrollView
+          <FormScrollView
             style={s.form}
             contentContainerStyle={s.scroll}
             keyboardShouldPersistTaps="handled"
@@ -405,7 +405,7 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
                 <Text style={s.errorText}>{error}</Text>
               </View>
             )}
-          </ScrollView>
+          </FormScrollView>
 
           <View style={s.footer}>
             <Pressable

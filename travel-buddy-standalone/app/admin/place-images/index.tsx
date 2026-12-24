@@ -19,7 +19,7 @@ import {
   Text,
   TextInput,
   View,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { CachedImage } from '../../../src/components/CachedImage';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -290,7 +290,7 @@ function PlaceImageReviewSheet({
           </Pressable>
         </View>
 
-        <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={{ flex: 1 }} contentContainerStyle={{ padding: space.md, gap: space.md }}>
+        <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={{ flex: 1 }} contentContainerStyle={{ padding: space.md, gap: space.md }}>
           {loading && <ActivityIndicator color={color.ink} style={{ marginTop: space.lg }} />}
 
           {!loading && visual && (
@@ -497,7 +497,7 @@ function PlaceImageReviewSheet({
               </View>
             </>
           )}
-        </ScrollView>
+        </FormScrollView>
       </View>
     </Modal>
   );
