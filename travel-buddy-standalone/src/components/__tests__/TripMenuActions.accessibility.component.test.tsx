@@ -280,7 +280,7 @@ describe('itinerary ordering without dragging',()=>{
   });
   it('moves an own stop past an event and a booking that have no hour either',async()=>{
     const at=(over:Partial<TripPlanItem>):TripPlanItem=>({...item,timeKind:'written',timeZone:'Asia/Tokyo',effectiveDay:day,...over});
-    const own=at({}), event=at({id:'event',title:'Concert',sourceType:'event',sourceId:'e1',timeKind:'moment'}),
+    const own=at({}), event=at({id:'event',title:'Concert',sourceType:'event' as never,sourceId:'e1',timeKind:'moment'}),
       booking=at({id:'booking',title:'Hotel',sourceId:'b1',startsAt:day+'T00:00:00Z',timeKind:'day',timeZone:null});
     const send=jest.fn(async()=>result(200,{status:'reordered',order:['event','activity','booking'],slots:[0,1,2]}));
     global.fetch=send as unknown as typeof fetch;
