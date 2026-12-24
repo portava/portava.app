@@ -25,7 +25,7 @@ export function lengthWords(minutes: number): string {
   return rest ? `${h} h ${rest} min` : `${h} h`;
 }
 
-const deviceZone = (): string | null => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || null; } catch { return null; } };
+export const deviceZone = (): string | null => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || null; } catch { return null; } };
 
 /** HH:MM on the TRIP's clock. Windows, venue visits and replan slots are instants
  * judged against opening hours where the trip is; a phone still at home must not

@@ -16,6 +16,7 @@ import {
 } from "react-native";
 import { useSession } from "../../context/SessionContext.tsx"; import { errorCopy } from "../../lib/errorCopy.ts";
 import { uuid } from "expo-modules-core";
+import { MinutesInput, WhenInput } from "./PlainInputs.tsx";
 import {
   actOnOuting,
   createOuting,
@@ -262,7 +263,7 @@ export function Schedule({
       Date.parse(times.endsAt) <= Date.now()
     ) {
       setError(
-        "Enter a meeting, positive guest capacity and hold durations, and ordered dates with a time zone.",
+        "Fill in the meeting point, the guest places, both numbers of minutes and every time. The end is the latest of the times, and requests close before the host's decisions do.",
       );
       return;
     }
@@ -291,15 +292,13 @@ export function Schedule({
         set={(capacity) => setForm({ ...form, capacity })}
         number
       />
-      <Input
-        label="Waitlist offer hold (seconds)"
-        number
+      <MinutesInput
+        label="Minutes a freed place is held for the next in line"
         value={form.holdSeconds}
         set={(holdSeconds) => setForm({ ...form, holdSeconds })}
       />
-      <Input
-        label="Changed meeting hold (seconds)"
-        number
+      <MinutesInput
+        label="Minutes guests have to confirm a changed meeting"
         value={form.reconfirmSeconds}
         set={(reconfirmSeconds) => setForm({ ...form, reconfirmSeconds })}
       />
@@ -335,16 +334,13 @@ export function Schedule({
           }
         />
       ))}
-      <Text style={s.body}>
-        Use a date and time with its UTC offset, for example
-        2027-01-20T14:00-05:00.
-      </Text>
       {(Object.keys(dateLabels) as Array<keyof typeof dateLabels>).map((k) => (
-        <Input
+        <WhenInput
           key={k}
           label={dateLabels[k]}
           value={form[k]}
-          set={(v) => setForm({ ...form, [k]: v })}
+          set={(v) => setForm((now) => ({ ...now, [k]: v }))}
+          testID={`outing-${k}`}
         />
       ))}
       {!!error && <Text accessibilityLiveRegion="polite">{error}</Text>}
@@ -410,10 +406,11 @@ function HostMeetingControls({
       {mode === "move" ? (
         <>
           <Input label="New meeting point" value={meeting} set={setMeeting} />
-          <Input
-            label="Meeting deadline with UTC offset"
+          <WhenInput
+            label="Meet by"
             value={until}
             set={setUntil}
+            testID="outing-move-until"
           />
           <Text style={s.body}>
             Approved guests will need to reconfirm. Checked-in guests keep their

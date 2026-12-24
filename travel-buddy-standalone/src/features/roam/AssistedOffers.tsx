@@ -5,6 +5,7 @@ import { VenueChoice } from "./PublicHosting.tsx"; import { errorCopy } from "..
 import React, { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { uuid } from "expo-modules-core";
+import { MinutesInput, WhenInput } from "../sharedMoments/PlainInputs.tsx";
 import {
   DeadlineButton,
   Button,
@@ -209,10 +210,10 @@ const fields = {
   cutoff: "Check-in cutoff",
   publicClose: "Final public request cutoff",
   marginUntil: "Protect the walk-up seat until",
-  pendingSeconds: "Pending application lifetime (seconds)",
-  delaySeconds: "Minimum host delay (seconds)",
-  entrySeconds: "Minimum entry time (seconds)",
-  offerSeconds: "Offer lifetime (seconds)",
+  pendingSeconds: "Minutes an application may wait",
+  delaySeconds: "Minutes to wait before an application can be approved",
+  entrySeconds: "Minutes a guest needs to arrive",
+  offerSeconds: "Minutes an offer stays open",
 };
 export function HostAssistance({ row }: { row: RoamOuting }) {
   const { run, busy, message } = useAction(),
@@ -282,14 +283,18 @@ export function HostAssistance({ row }: { row: RoamOuting }) {
             ))}
           {lane && (
             <>
-              <Text>Enter each date and time with its UTC offset.</Text>
               {(Object.keys(form) as (keyof typeof emptyWindow)[]).map((k) => (
-                <Input
+                k.endsWith("Seconds") ? <MinutesInput
                   key={k}
                   label={fields[k]}
                   value={form[k]}
                   set={(v) => setForm((old) => ({ ...old, [k]: v }))}
-                  number={k.endsWith("Seconds")}
+                /> : <WhenInput
+                  key={k}
+                  label={fields[k]}
+                  value={form[k]}
+                  set={(v) => setForm((old) => ({ ...old, [k]: v }))}
+                  testID={`window-${k}`}
                 />
               ))}
               <Button
