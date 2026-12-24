@@ -4,10 +4,12 @@ import { act, renderHook } from '@testing-library/react-native';
 import { useGeofenceMonitor } from '../useGeofenceMonitor.ts';
 
 const mockPending = jest.fn(), mockExit = jest.fn();
-jest.mock('../../services/posts.ts', () => ({ getPendingPosts: () => mockPending(), exitGeofence: (given: unknown) => mockExit(given) }));
+jest.mock('../../services/posts.ts', () => ({ ...jest.requireActual('../../services/posts.ts'), getPendingPosts: () => mockPending(), exitGeofence: (given: unknown) => mockExit(given) }));
+// NOTE: the real file registers its background task with the phone as soon as it is loaded.
 jest.mock('../../tasks/geofenceExitTask.ts', () => ({ GEOFENCE_EXIT_TASK: 'geofence-exit-task' }));
 // The person allowed the location only while the app is used, and is about a kilometre away from the place by now.
 jest.mock('expo-location', () => ({
+  ...jest.requireActual('expo-location'),
   Accuracy: { Balanced: 3 },
   requestBackgroundPermissionsAsync: async () => ({ status: 'denied' }),
   getForegroundPermissionsAsync: async () => ({ status: 'granted' }),
