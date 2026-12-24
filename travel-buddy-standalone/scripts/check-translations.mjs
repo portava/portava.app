@@ -32,6 +32,8 @@ export const NOT_FOR_TRANSLATION = [
   [/^src\/features\/(wall\/certification|map\/perf)\//, 'test pictures and measurements'],
   [/^src\/lib\/(deploymentConsistency|buildDiagnostics|crashReporter|sentry|jsOnlySentry|serviceErrorLog)\.ts$|^src\/lib\/e2ee\//, 'messages for developers and crash reports'],
 ];
+/** Language files whose texts are found by a value from the server, not by a key in the code. */
+const LOOKED_UP_BY_VALUE = new Set(['codes']);
 const ROOTS = ['app', 'src', 'components'];
 const PLURAL_FORMS = { en: ['one', 'other'], vi: ['other'], ar: ['zero', 'one', 'two', 'few', 'many', 'other'] };
 
@@ -148,7 +150,7 @@ export function check(root) {
     problems.push(...broken, ...compareCatalogs(english, catalog, locale));
   }
   for (const [ns, entries] of Object.entries(english)) for (const key of Object.keys(entries)) {
-    if (!used.has(`${ns}.${key}`)) problems.push(`en ${ns}.${key} is used nowhere: remove it from every language`);
+    if (!LOOKED_UP_BY_VALUE.has(ns) && !used.has(`${ns}.${key}`)) problems.push(`en ${ns}.${key} is used nowhere: remove it from every language`);
   }
   const count = Object.values(texts).reduce((sum, list) => sum + list.length, 0);
   return { problems, count, messages: Object.values(english).reduce((sum, entries) => sum + Object.keys(entries).length, 0), locales };

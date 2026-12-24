@@ -1,3 +1,4 @@
+import { codes } from './codes.ts';
 import { common } from './common.ts';
 
-export const ar = { common };
+export const ar = { codes, common };

@@ -149,6 +149,13 @@ const isJsxParent = (node) => ts.isJsxElement(node) || ts.isJsxFragment(node);
 const insideTypeOrImport = (node) => ts.isLiteralTypeNode(node.parent) || ts.isImportDeclaration(node.parent) || ts.isExportDeclaration(node.parent)
   || ts.isExternalModuleReference(node.parent) || ts.isTemplateLiteralTypeSpan?.(node.parent);
 
+/** `status.replace(/_/g, ' ')`: English by accident, because the code is. */
+function showsCodeAsWords(node) {
+  if (!ts.isCallExpression(node) || !/^replace(All)?$/.test(calleeName(node) ?? '') || node.arguments.length !== 2) return false;
+  const [from, to] = node.arguments;
+  return ts.isStringLiteralLike(to) && to.text === ' ' && (ts.isRegularExpressionLiteral(from) ? /^\/(_\+?|\[[-_\s\\]+\]\+?)\/g?$/.test(from.text) : ts.isStringLiteralLike(from) && from.text === '_');
+}
+
 /** Lines that carry `i18n-ignore: reason`, on the line itself or the line above. */
 export function ignoredLines(sourceText) {
   const lines = new Set();
@@ -174,6 +181,7 @@ export function findAppTexts(sourceFile) {
       }
       return;
     }
+    if (showsCodeAsWords(node)) add(node, node.getText(sourceFile), { certainty: 'shown', why: 'a code shown as words, use codeText()' });
     const pattern = stringPattern(node);
     if (pattern !== null && !insideTypeOrImport(node)) {
       const place = placeOf(node);

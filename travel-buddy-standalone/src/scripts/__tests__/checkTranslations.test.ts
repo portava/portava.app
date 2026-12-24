@@ -96,6 +96,7 @@ describe('what counts as a text in the code', () => {
     assert.deepEqual(found("return { ok: false, message: 'Could not save. ' + hint };"), ['Could not save. {}']);
     assert.deepEqual(found("const tabs = [{ key: 'going', label: 'Going' }];"), ['Going']);
     assert.deepEqual(found("function statusLabel() { return 'Open'; }"), ['Open']);
+    assert.deepEqual(found("<Text>{booking.status.replace(/_/g, ' ')}</Text>"), ["booking.status.replace(/_/g, ' ')"]);
   });
 
   it('is not an identifier, a style, an address or a message for developers', () => {

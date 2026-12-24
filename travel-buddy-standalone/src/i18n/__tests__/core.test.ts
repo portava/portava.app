@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
 import { isRTL, messageTemplate, setActiveLocale, tr, type Catalog, type MessageKey } from '../core.ts';
+import { codeLabel, codeText } from '../codes.ts';
 import { APP_LOCALES, matchLocale } from '../locales.ts';
 import { pluralForm, pluralForms } from '../plural.ts';
 
@@ -50,6 +51,14 @@ describe('tr', () => {
   it('knows which languages run right to left', () => {
     const directions = APP_LOCALES.map((locale) => { setActiveLocale(locale, {}); return [locale, isRTL()]; });
     assert.deepEqual(directions, [['en', false], ['vi', false], ['ar', true]]);
+  });
+});
+
+describe('codes from the server', () => {
+  it('are shown in the language of the app, and as their own words when nobody translated them', () => {
+    assert.deepEqual([codeText('in_review'), codeLabel('in_review'), codeText('brand_new_state')], ['in review', 'In review', 'brand new state']);
+    setActiveLocale('vi', { codes: { in_review: 'đang xem xét' } });
+    assert.deepEqual([codeText('IN_REVIEW'), codeLabel('in-review'), codeLabel('brand_new_state')], ['đang xem xét', 'Đang xem xét', 'Brand new state']);
   });
 });
 
