@@ -45,7 +45,7 @@ import {
 } from "../services/passport/PassportConsumerProjections.js";
 import { allowDiscoveryPersonCard } from "../services/passport/PassportConsumerAccess.js";
 import { readCompassTrailReview } from '../lib/masterRanking/wholeTrail.js';
-import { isCompassEnabled, isEnabled, fetchCompassFlags } from "../compass/flags.js"; import { readBoostPreference, saveBoostPreference } from "../compass/CompassActiveUserRewardEngine.js";
+import { isCompassEnabled, isEnabled, fetchCompassFlags } from "../compass/flags.js"; import { onlySuggestable } from "../lib/chosenVisibility.js"; import { readBoostPreference, saveBoostPreference } from "../compass/CompassActiveUserRewardEngine.js";
 import { isFlagEnabled as isPlatformFlagEnabled } from "../lib/featureFlags.js";
 import { buildCompassHomeProjection } from "./compassHome.js";
 import {
@@ -4032,13 +4032,13 @@ router.get("/compass/recommendations", async (req, res) => {
       const ADULT_CATS = new Set(["escort", "adult", "dating", "romantic", "sexual"]);
 
       // Pre-filter candidates before availability lookup
-      const candidateBuddies = ((buddyRows ?? []) as any[]).filter((b) =>
+      const candidateBuddies = await onlySuggestable(sc, user.id, ((buddyRows ?? []) as any[]).filter((b) =>
         b.verified &&
         !buddyBlockedIds.has(b.user_id) &&
         b.admin_status === "active" &&
         !b.risk_hold &&
         !((b.categories ?? []) as string[]).map((c: string) => c.toLowerCase()).some((c: string) => ADULT_CATS.has(c))
-      );
+      ), (b) => ({ type: "buddy", personId: b.user_id }));
 
       // Fetch availability for ALL candidates BEFORE scoring so it influences rank
       type AvailStatus = "available_today" | "available_this_week" | "not_available";
@@ -4211,7 +4211,7 @@ router.get("/compass/recommendations", async (req, res) => {
         .limit(50);
 
       // Pre-filter blocked users to obtain candidate IDs for batch signal queries
-      const travCandidates = ((travelerRows ?? []) as any[]).filter((p) => !travBlockedIds.has(p.id));
+      const travCandidates = await onlySuggestable(sc, user.id, ((travelerRows ?? []) as any[]).filter((p) => !travBlockedIds.has(p.id)), (p) => ({ type: "traveler", personId: p.id }));
       const travCandidateIds = travCandidates.map((p: any) => p.id as string);
 
       // ── Mutual connections (batch) ──────────────────────────────────────────

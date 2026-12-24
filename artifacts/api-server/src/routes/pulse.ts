@@ -45,7 +45,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { requireUser, sendError } from "../lib/http";
 import { nameVisibilitySet, presentedName } from "../lib/publicIdentity";
-import { getServiceClient } from "../lib/supabase"; import { whoIsSeenThere } from "../lib/circleAccessGuard.js"; import { readBlockDirections } from "../lib/exclusionSet.js"; // census-telegraph T220; on this line so no cited line moves
+import { getServiceClient } from "../lib/supabase"; import { whoIsSeenThere } from "../lib/circleAccessGuard.js"; import { readBlockDirections } from "../lib/exclusionSet.js"; import { onlySuggestable } from "../lib/chosenVisibility.js"; // census-telegraph T220; on this line so no cited line moves
 import { stampOverlayCol } from "../lib/postMediaOverlay";
 import { getDisplayTrustScores } from "../services/trust/TrustScoreService.js";
 import {
@@ -548,7 +548,7 @@ router.get("/pulse", async (req, res) => {
 
       const rawEvents: any[] = [];
       if (evResult.status === "fulfilled") {
-        for (const ev of ((evResult.value as any).data as any[]) ?? []) {
+        for (const ev of await onlySuggestable(sc, user.id, ((evResult.value as any).data as any[]) ?? [], (e) => ({ type: "event", personId: e.host_id }))) {
           if (blockedSet.size > 0 && blockedSet.has(ev.host_id as string)) continue;
           rawEvents.push(ev);
         }
@@ -570,7 +570,7 @@ router.get("/pulse", async (req, res) => {
 
       const rawBuddies: any[] = [];
       if (buddyResult.status === "fulfilled") {
-        for (const b of ((buddyResult.value as any).data as any[]) ?? []) {
+        for (const b of await onlySuggestable(sc, user.id, ((buddyResult.value as any).data as any[]) ?? [], (one) => ({ type: "buddy", personId: one.user_id }))) {
           if (blockedSet.size > 0 && blockedSet.has(b.user_id as string)) continue;
           rawBuddies.push(b);
         }
@@ -1864,7 +1864,7 @@ router.get("/pulse/live", async (req, res) => {
         .neq("user_id", user.id)
         .limit(3);
 
-      for (const bp of (availableBuddies as any[]) ?? []) {
+      for (const bp of await onlySuggestable(sc, user.id, (availableBuddies as any[]) ?? [], (one) => ({ type: "buddy", personId: one.user_id }))) {
         if (blockedSet.has(bp.user_id as string)) continue;
         addItem({
           id:                `available_buddy:${bp.id as string}`,

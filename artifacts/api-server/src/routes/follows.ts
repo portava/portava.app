@@ -6,7 +6,7 @@ import { nameVisibilitySet, nameVisibleFor, readNameVisibilitySet } from "../lib
 import { decideUnfollow, isUuid } from "../lib/followDecisions";
 import { normalizedFriendshipPair } from "../lib/friendDecisions";
 import { resolveInteractionPermissions } from "../services/interactionPermissions";
-import { getSeenIds, markAsSeen, clearSeen, dailySeed, seededShuffle } from "../lib/suggestionSeenCache"; import { readBlockExclusions, readPairDirections } from "../lib/exclusionSet";
+import { getSeenIds, markAsSeen, clearSeen, dailySeed, seededShuffle } from "../lib/suggestionSeenCache"; import { readBlockExclusions, readPairDirections } from "../lib/exclusionSet"; import { onlySuggestable } from "../lib/chosenVisibility";
 import { isKillSwitchEngaged } from "../lib/featureFlags"; import { discoveryRefusal, sendDiscoveryRefusal } from "../lib/discoveryRefusal"; // census-discovery §106 (tm-people): the people search's stop refuses rather than posing as a miss
 import { safeOrIlikeValue } from "../lib/postgrestFilter"; import { ownerAvailabilityWithheld } from "../services/telegraph/availabilityInvisibility"; // lead ruling P-T1a
 
@@ -1147,9 +1147,10 @@ router.get("/users/suggestions", async (req, res) => {
       discoveryOptedOutSet.add((row as any).user_id as string);
     }
   }
-  const visiblePoolProfiles = (poolProfiles ?? []).filter(
+  // "Recommend me for Trip Crew" off: not among the suggested travelers either.
+  const visiblePoolProfiles = await onlySuggestable(sc, user.id, (poolProfiles ?? []).filter(
     (p: any) => !discoveryOptedOutSet.has(p.id as string)
-  );
+  ), (p: any) => ({ type: "traveler", personId: p.id }));
   // Rebuild safeIds to match the filtered pool (preserves original shuffle order).
   const visibleIdSet = new Set(visiblePoolProfiles.map((p: any) => p.id as string));
   const filteredSafeIds = safeIds.filter((id) => visibleIdSet.has(id));

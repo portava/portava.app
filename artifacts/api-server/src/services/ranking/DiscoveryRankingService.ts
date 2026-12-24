@@ -23,7 +23,7 @@ import { checkItemEligibility } from "./EligibilityChecker.js";
 import { getActivityParams, getWeights, getPenalties } from "./rankingConfig.js";
 import { RankingEvent } from "./rankingAnalytics.js";
 import { logger } from "../../lib/logger.js";
-import { loadBoostLiftWithheld } from "./boostLiftWithheld.js";
+import { loadBoostLiftWithheld } from "./boostLiftWithheld.js"; import { withoutLift } from "../../lib/chosenVisibility.js";
 
 // ── Surface names ─────────────────────────────────────────────────────────────
 
@@ -1088,6 +1088,8 @@ export async function rankItems(
       inputs, activityScores, activityUnavailable, underexposureStatusMap, activityParams.maxBoost,
       { newContributorEnabled, returningUserEnabled, underexposureEnabled }, viewer.lastActiveAt, nowMs,
     ));
+  // The same four boosts for somebody who switched the lift of their posts or Buddy profile off.
+  const unlifted: Set<string> = shadowMode || !db ? new Set() : await withoutLift(db, inputs.map((i) => ({ id: i.itemId, type: i.itemType, personId: i.creatorId })));
 
   // ── Step 3: surface weight profile ────────────────────────────────────────
   const profile = SURFACE_WEIGHT_PROFILES[surface] ?? {};
@@ -1173,7 +1175,7 @@ export async function rankItems(
       : false;
 
     const underexposureStatus = underexposureStatusMap.get(input.itemId) ?? null;
-    const liftHeld = input.creatorId != null && liftWithheld.has(input.creatorId); // lead ruling D-24c (Step 2b)
+    const liftHeld = input.creatorId != null && liftWithheld.has(input.creatorId) || unlifted.has(input.itemId); // lead ruling D-24c (Step 2b)
 
     // Component scores (pure functions — no DB I/O)
     const viewerRelevance      = calcViewerRelevance(input.tags, input.languageCode, viewer, wRelevance);

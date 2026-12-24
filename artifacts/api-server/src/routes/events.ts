@@ -213,7 +213,7 @@ import {
 } from "../lib/gateAge.js";
 import { readVerifiedAgeSignal } from "../lib/travelerVerification.js";
 import { tripKernelClient, executeTripCommand, TRIP_VERSION_RESPONSE_HEADER } from "../domain/trips/commands/tripKernel.js";
-import { isExcluded, readBlockExclusions, sendExclusionsUnavailable, readPairExclusion, type ExclusionSet } from "../lib/exclusionSet.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js"; // a person across a block keeps their row in an event list, without handle, name and photo
+import { isExcluded, readBlockExclusions, sendExclusionsUnavailable, readPairExclusion, type ExclusionSet } from "../lib/exclusionSet.js"; import { onlySuggestable } from "../lib/chosenVisibility.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js"; // a person across a block keeps their row in an event list, without handle, name and photo
 import { appStorageUrlInfo } from "../lib/mediaUrl.js"; import { namesAnotherPersonsFile, isOwnStoredRef, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js"; import { COHOST_COVER_ACTION } from "../lib/sharedCover.js"; import { postMediaModerationHold, postMediaHoldRefusal } from "../lib/media/postMediaModerationHold.js"; // census-media MD269 (a), lead ruling D-82
 import { pushOfferWithdrawals } from "../lib/eventOfferWithdrawals.js"; import { sendPushWithRetry } from "../lib/pushWithRetry.js"; import { WAITLIST_OFFER_BODY, offerEventStands } from "../lib/pushRetrySafety.js"; import { pushWaitlistOffer } from "../lib/eventOfferPush.js"; import { readEveryRow } from "../lib/moderationCounts.js"; const ATTENDEE_ID_CHUNK = 100; // getAttendeeRecipients pages every RSVP (wave 5); same line: events.ts is cited by line
 import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js";
@@ -2438,7 +2438,7 @@ router.get("/events/near-trip/:tripId", async (req, res) => {
   if (error) { req.log.error({ err: error }, "near-trip events"); sendError(res, "db_error", error.message); return; }
 
   const filtered: any[] = [];
-  for (const ev of (events as any[]) ?? []) {
+  for (const ev of await onlySuggestable(sc, user.id, (events as any[]) ?? [], (e) => ({ type: "event", personId: e.host_id }))) {
     if (await isBlocked(sc, user.id, (ev as any).host_id)) continue;
     // Enforce friends_only: viewer must be friends with the host
     if ((ev as any).visibility === "friends_only" && (ev as any).host_id !== user.id) {

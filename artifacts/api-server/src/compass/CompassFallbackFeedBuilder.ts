@@ -34,7 +34,7 @@ import { runSafetyFilterBatch }                              from "./CompassSafe
 import { sanitizeItem }                                      from "./CompassPrivacyGuard.js";
 import { getFlags }                                          from "./flags.js";
 import { isPostPublished }                                   from "../lib/postVisibility.js"; import { readBlockDirections, readMuteExclusions } from "../lib/exclusionSet.js"; // census-telegraph T220 (+T220c: mutes); on this line so no cited line moves
-import { withoutBlockedSeats } from "../lib/circleSeat.js"; import { readEveryRow } from "../lib/moderationCounts.js"; import { loadBoostLiftWithheld }                             from "./CompassFeedBuilder.js"; import { acceptedTripRows, acceptedMemberTrips } from "./CompassCurrentTrip.js"; import { buildTripCompassOwnedTripsProjection, type TripCompassTripSummary } from "../domain/trips/projections/TripCompassTripSummaryProjection.js"; import { buildTripCompassMemberTripsProjection } from "../domain/trips/projections/TripCompassMembershipProjection.js"; // CT-02
+import { withoutBlockedSeats } from "../lib/circleSeat.js"; import { readEveryRow } from "../lib/moderationCounts.js"; import { onlySuggestable } from "../lib/chosenVisibility.js"; import { loadBoostLiftWithheld }                             from "./CompassFeedBuilder.js"; import { acceptedTripRows, acceptedMemberTrips } from "./CompassCurrentTrip.js"; import { buildTripCompassOwnedTripsProjection, type TripCompassTripSummary } from "../domain/trips/projections/TripCompassTripSummaryProjection.js"; import { buildTripCompassMemberTripsProjection } from "../domain/trips/projections/TripCompassMembershipProjection.js"; // CT-02
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -469,7 +469,7 @@ async function fetchTelegraphThreads(
 }
 
 async function fetchVerifiedEvents(
-  db:         SupabaseClient,
+  db:         SupabaseClient, viewerId: string,
   city:       string | null,
   blockedIds: Set<string>,
 ): Promise<FallbackItem[]> {
@@ -502,7 +502,7 @@ async function fetchVerifiedEvents(
       .eq("location_city", city)
       .eq("post_status", "published")
       .limit(5);
-    return ((data as any[]) ?? [])
+    return (await onlySuggestable(db, viewerId, (data as any[]) ?? [], (r: any) => ({ type: "event", personId: r.author_id })))
       // In-memory re-check of the same canonical predicate, as every other
       // serving surface does: a row fed past the query filter must still never
       // be served. Unlike fetchPopularPosts these items are typed "event", so
@@ -622,7 +622,7 @@ async function fetchPassportSummary(
 }
 
 async function fetchBasicDiscovery(
-  db:         SupabaseClient,
+  db:         SupabaseClient, viewerId: string,
   city:       string | null,
   blockedIds: Set<string>,
 ): Promise<FallbackItem[]> {
@@ -634,7 +634,7 @@ async function fetchBasicDiscovery(
       .eq("boost_eligible", true)
       .order("active_user_score", { ascending: false })
       .limit(5);
-    const rows = ((data as any[]) ?? []).filter((r: any) => !blockedIds.has(r.user_id as string));
+    const rows = await onlySuggestable(db, viewerId, ((data as any[]) ?? []).filter((r: any) => !blockedIds.has(r.user_id as string)), (r: any) => ({ type: "traveler", personId: r.user_id }));
     // Lead ruling D-24c (2026-10-06): these people are surfaced BECAUSE their
     // boost is on (`boost_eligible` needs the boost preference). Under an active
     // messaging restriction — or when that state cannot be read — that lift is
@@ -710,11 +710,11 @@ export async function buildFallbackFeed(
       fetchSavedTrips(db, userId, blockedIds),
       fetchActiveBookings(db, userId),
       fetchTelegraphThreads(db, userId, blockedIds),
-      fetchVerifiedEvents(db, city, blockedIds),
+      fetchVerifiedEvents(db, userId, city, blockedIds),
       fetchCityGuide(db, city, blockedIds),
       fetchPopularPosts(db, blockedIds),
       fetchPassportSummary(db, userId),
-      fetchBasicDiscovery(db, city, blockedIds),
+      fetchBasicDiscovery(db, userId, city, blockedIds),
     ]);
 
   // Apply safety filter + privacy guard to all dynamic content

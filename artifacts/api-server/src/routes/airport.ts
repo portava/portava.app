@@ -112,7 +112,7 @@ import {
   type CompassCrewMeetGate,
   type CrewMeetFacts,
 } from "../services/layover/LayoverCrewVisibility.js";
-import { readBlockExclusions } from "../lib/exclusionSet.js";
+import { readBlockExclusions } from "../lib/exclusionSet.js"; import { onlySuggestable } from "../lib/chosenVisibility.js";
 import { safetyLabel, isNightBandHour, type TravelTimeSource } from "../services/airport/LayoverSafetyEngine.js";
 // §10 the traveller observation channel (census L82). The DECISION rules live
 // in services/airport/LayoverAirportTruth.ts and are pure; this import is the
@@ -3667,7 +3667,7 @@ router.get("/airport/sessions/:id/buddies", async (req, res) => {
     }
 
     let rows = (buddies ?? []) as any[];
-    rows = rows.filter((b) => b.user_id !== user.id);
+    rows = await onlySuggestable(sc, user.id, rows.filter((b) => b.user_id !== user.id), (b) => ({ type: "buddy", personId: b.user_id }));
 
     // L294/C2, the half §21.6 of docs/architecture/census-layover.md recorded as
     // already closed on this endpoint. Two of this handler's three reads answer

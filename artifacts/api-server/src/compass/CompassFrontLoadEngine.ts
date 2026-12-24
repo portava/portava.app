@@ -39,7 +39,7 @@ const logger = rootLogger.child({ service: "CompassFrontLoadEngine" });
 import { buildFeed } from "./CompassFeedBuilder.js";
 import { buildCompassContext, defaultSignals } from "./CompassContextEngine.js";
 import { hydrateCompassItems, currentCompassSources } from "./CompassItemHydrator.js";
-import { getCachedFeed, setCachedFeed, type CacheBuildContext } from "./CompassCacheEngine.js";
+import { getCachedFeed, setCachedFeed, type CacheBuildContext } from "./CompassCacheEngine.js"; import { onlySuggestable } from "../lib/chosenVisibility.js";
 import { fetchCompassFlags } from "./flags.js";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -476,11 +476,11 @@ async function loadTier2(
         .gt("starts_at", now)
         .order("starts_at", { ascending: true })
         .limit(10);
-      topEvents = ((raw as any[]) ?? [])
+      topEvents = (await onlySuggestable(db, userId, ((raw as any[]) ?? [])
         .filter((e: any) =>
           e.visibility === "public" && !excluded.has(e.host_id) && !hidden.has(e.id) &&
           ["open", "full", "waitlist"].includes(e.state as string),
-        )
+        ), (e: any) => ({ type: "event", personId: e.host_id })))
         .slice(0, 3)
         .map(({ id, title, description, starts_at, city, created_at }) => ({ id, title, description, starts_at, city, created_at }));
     } catch { /* non-fatal */ }
@@ -499,8 +499,8 @@ async function loadTier2(
         .eq("verified", true)
         .order("average_rating", { ascending: false })
         .limit(10);
-      topBuddies = ((raw as any[]) ?? [])
-        .filter((b: any) => !excluded.has(b.user_id) && !hidden.has(b.user_id))
+      topBuddies = (await onlySuggestable(db, userId, ((raw as any[]) ?? [])
+        .filter((b: any) => !excluded.has(b.user_id) && !hidden.has(b.user_id)), (b: any) => ({ type: "buddy", personId: b.user_id })))
         .slice(0, 3).map(topBuddyItem);
     } catch { /* non-fatal */ }
   }

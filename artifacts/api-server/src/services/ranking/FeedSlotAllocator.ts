@@ -236,6 +236,8 @@ export interface SlotAllocatorOptions {
    * bucket (fail closed for reach amplification); authorless items are unaffected.
    */
   liftWithheldAuthorIds?: ReadonlySet<string>;
+  /** Items whose people switched the lift off (lib/chosenVisibility.ts). They compete on relevance alone. */
+  unliftedItemIds?: ReadonlySet<string>;
 }
 
 /**
@@ -278,7 +280,7 @@ export function allocateFeedSlots(
   };
 
   for (const item of items) {
-    const bucket = classifyItem(item, underexposedIds, opts.liftWithheldAuthorIds) ?? "relevance";
+    const bucket = (opts.unliftedItemIds?.has(item.item.id) ? null : classifyItem(item, underexposedIds, opts.liftWithheldAuthorIds)) ?? "relevance";
     buckets[bucket].push(item);
   }
 
