@@ -193,7 +193,7 @@ export function MeetingPointCard({
             {/* Venue search — tapping opens GlobalPlacePicker */}
             <View style={m.field}>
               <Text style={m.fieldLabel}>Venue</Text>
-              <Pressable style={m.searchRow} onPress={() => setPlacePickerOpen(true)}>
+              <Pressable style={m.searchRow} disabled={saving} onPress={() => setPlacePickerOpen(true)}>
                 <Search size={15} color={color.mute} />
                 <Text
                   style={[m.searchText, !editState.venueLabel && m.searchPlaceholder]}
@@ -231,18 +231,20 @@ export function MeetingPointCard({
             </View>
           </View>
         </KeyboardSafeView>
-      </Modal>
 
-      {/* Venue search picker */}
-      <GlobalPlacePicker
-        visible={placePickerOpen}
-        onSelect={handlePlaceSelect}
-        onClose={() => setPlacePickerOpen(false)}
-        title="Search meeting point venue"
-        allowGPS={false}
-        placeholder="Search bar, café, landmark…"
-        usedFor="circle_meeting_point"
-      />
+        {/* Venue search picker. Inside this sheet, and drawn only while open: iOS shows no sheet beside an open one. */}
+        {editOpen && placePickerOpen && (
+          <GlobalPlacePicker
+            visible
+            onSelect={handlePlaceSelect}
+            onClose={() => setPlacePickerOpen(false)}
+            title="Search meeting point venue"
+            allowGPS={false}
+            placeholder="Search bar, café, landmark…"
+            usedFor="circle_meeting_point"
+          />
+        )}
+      </Modal>
     </>
   );
 }

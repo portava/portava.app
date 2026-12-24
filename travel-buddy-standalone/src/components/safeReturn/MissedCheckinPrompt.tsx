@@ -23,7 +23,7 @@ import { ARRIVED, layoverRule, SAFE, useLayoverArrival, withinArrivalLimit, with
 import { readTimerNow, refusalWords } from './timerRefusal.ts';
 import { showAlert } from '../../lib/showAlert.ts';
 import { useOneAtATime } from '../../hooks/useOneAtATime.ts';
-import { EmergencyHelpSheet } from './EmergencyHelpSheet.tsx';
+import { EmergencyHelp } from './EmergencyHelpSheet.tsx';
 
 interface Props {
   visible: boolean;
@@ -49,7 +49,9 @@ export function MissedCheckinPrompt(props: Props) {
  */
 function MissedTimer({ visible, session, onDismiss, onSafe, onExtended, onShareLocation, onAlertContacts }: Props) {
   const [loading, setLoading] = useState<string | null>(null);
+  // Shown in place of the question: iOS shows no second sheet beside an open one.
   const [showEmergency, setShowEmergency] = useState(false);
+  const closeEmergency = () => setShowEmergency(false);
 
   const once = useOneAtATime();
   // The login that is asked. Another one cannot answer for it.
@@ -119,9 +121,8 @@ function MissedTimer({ visible, session, onDismiss, onSafe, onExtended, onShareL
   });
 
   return (
-    <>
-      <Modal visible={visible} transparent animationType="fade" onRequestClose={onDismiss}>
-        <View style={styles.overlay}>
+      <Modal visible={visible} transparent animationType="fade" onRequestClose={showEmergency ? closeEmergency : onDismiss}>
+        {showEmergency ? <EmergencyHelp onClose={closeEmergency} tripId={session.tripId} onShareLocation={onShareLocation} /> : <View style={styles.overlay}>
           <View style={styles.sheet}>
             {/* Icon */}
             <View style={styles.iconWrap}>
@@ -193,11 +194,8 @@ function MissedTimer({ visible, session, onDismiss, onSafe, onExtended, onShareL
               <Text style={styles.dismissText}>Dismiss for now</Text>
             </Pressable>
           </View>
-        </View>
+        </View>}
       </Modal>
-
-      <EmergencyHelpSheet visible={showEmergency} onClose={() => setShowEmergency(false)} tripId={session.tripId} onShareLocation={onShareLocation} />
-    </>
   );
 }
 

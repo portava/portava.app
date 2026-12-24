@@ -319,7 +319,6 @@ export function ReviewsSection({
           subjectType="review"
           subjectId={reportTarget.reviewId}
           subjectUserId={reportTarget.authorId ?? undefined}
-          onReported={() => setReportTarget(null)}
         />
       )}
     </View>

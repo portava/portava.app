@@ -260,20 +260,19 @@ export function ThreadSafetySheet({
             </Pressable>
           )}
         </View>
+        {/* Unified ReportSheet — DM threads: report the other user. Inside, and gone when this sheet
+            closes: iOS shows no sheet beside an open one, and closing this one under it stops all touches. */}
+        {canUseReportSheet && visible && showReport && (
+          <ReportSheet
+            visible
+            onClose={() => { setShowReport(false); onClose(); }}
+            subjectType="user"
+            subjectId={otherUserId!}
+            subjectUserId={otherUserId!}
+            subjectName={otherUserName ?? peerName}
+          />
+        )}
       </Modal>
-
-      {/* Unified ReportSheet — DM threads: report the other user */}
-      {canUseReportSheet && (
-        <ReportSheet
-          visible={showReport}
-          onClose={() => { setShowReport(false); onClose(); }}
-          subjectType="user"
-          subjectId={otherUserId!}
-          subjectUserId={otherUserId!}
-          subjectName={otherUserName ?? peerName}
-          onReported={() => { setShowReport(false); onClose(); }}
-        />
-      )}
     </>
   );
 }

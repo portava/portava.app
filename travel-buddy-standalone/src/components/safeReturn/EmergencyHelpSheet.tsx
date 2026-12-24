@@ -30,8 +30,7 @@ import { X, Phone, MessageCircle, MapPin, Map as MapIcon, Users, Shield } from '
 import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
 import { getCountryEssentials, getTripEssentials, type CountryEssentials } from '../../services/countryEssentials.ts';
 
-interface Props {
-  visible: boolean;
+interface HelpProps {
   onClose: () => void;
   /** The trip whose destination countries supply the emergency numbers. */
   tripId?: string | null;
@@ -90,18 +89,26 @@ interface HandlerOption {
   onPress: (() => void) | undefined;
 }
 
-export function EmergencyHelpSheet({ visible, onClose, tripId, countryCode, onMessageTrustedCircle, onShareLocation, onContactHost, onContactTripCrew }: Props) {
+export function EmergencyHelpSheet({ visible, ...help }: HelpProps & { visible: boolean }) {
+  return (
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={help.onClose}>
+      <EmergencyHelp {...help} />
+    </Modal>
+  );
+}
+
+/** The same without a sheet of its own, for a sheet that is open already: iOS shows no second one beside it. */
+export function EmergencyHelp({ onClose, tripId, countryCode, onMessageTrustedCircle, onShareLocation, onContactHost, onContactTripCrew }: HelpProps) {
   const [numbers, setNumbers] = useState<NumbersState>({ state: 'loading' });
 
   useEffect(() => {
-    if (!visible) return;
     let live = true;
     setNumbers({ state: 'loading' });
     loadNumbers(countryCode, tripId)
       .then((r) => { if (live) setNumbers(r); })
       .catch(() => { if (live) setNumbers({ state: 'unknown' }); });
     return () => { live = false; };
-  }, [visible, countryCode, tripId]);
+  }, [countryCode, tripId]);
 
   const options: HandlerOption[] = [
     { id: 'message_tc', icon: MessageCircle, label: 'Message Trusted Circle', sub: 'Opens your messages.', color: color.deep, bg: '#EAF2F4', onPress: onMessageTrustedCircle },
@@ -114,93 +121,91 @@ export function EmergencyHelpSheet({ visible, onClose, tripId, countryCode, onMe
   const multiCountry = numbers.state === 'known' && numbers.countries.length > 1;
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <View style={styles.overlay}>
-        <View style={styles.sheet}>
-          <View style={styles.header}>
-            <View style={styles.headerLeft}>
-              <Shield size={20} color={color.signal} />
-              <Text style={styles.title}>Emergency Help</Text>
-            </View>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close Emergency Help" onPress={onClose} hitSlop={12}><X size={22} color={color.mute} /></Pressable>
+    <View style={styles.overlay}>
+      <View style={styles.sheet}>
+        <View style={styles.header}>
+          <View style={styles.headerLeft}>
+            <Shield size={20} color={color.signal} />
+            <Text style={styles.title}>Emergency Help</Text>
           </View>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close Emergency Help" onPress={onClose} hitSlop={12}><X size={22} color={color.mute} /></Pressable>
+        </View>
 
-          <Text style={styles.sub}>
-            You're in control. Nothing happens automatically — every action below requires your tap.
-          </Text>
+        <Text style={styles.sub}>
+          You're in control. Nothing happens automatically — every action below requires your tap.
+        </Text>
 
-          <ScrollView showsVerticalScrollIndicator={false}>
-            {numbers.state === 'loading' && (
-              <View style={[styles.option, styles.callBox]} testID="emergency-number-loading">
-                <ActivityIndicator color={color.signal} />
-                <Text style={styles.optionSub}>Looking up the local emergency number…</Text>
+        <ScrollView showsVerticalScrollIndicator={false}>
+          {numbers.state === 'loading' && (
+            <View style={[styles.option, styles.callBox]} testID="emergency-number-loading">
+              <ActivityIndicator color={color.signal} />
+              <Text style={styles.optionSub}>Looking up the local emergency number…</Text>
+            </View>
+          )}
+
+          {numbers.state === 'unknown' && (
+            <View style={[styles.option, styles.callBox]} testID="emergency-number-unknown">
+              <View style={[styles.optionIcon, { backgroundColor: color.signal + '20' }]}>
+                <Phone size={20} color={color.signal} />
               </View>
-            )}
-
-            {numbers.state === 'unknown' && (
-              <View style={[styles.option, styles.callBox]} testID="emergency-number-unknown">
-                <View style={[styles.optionIcon, { backgroundColor: color.signal + '20' }]}>
-                  <Phone size={20} color={color.signal} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.optionLabel, { color: color.signal }]}>We don't have the emergency number for where you are</Text>
-                  <Text style={styles.optionSub}>Ask local staff, or use your phone's Emergency SOS.</Text>
-                </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.optionLabel, { color: color.signal }]}>We don't have the emergency number for where you are</Text>
+                <Text style={styles.optionSub}>Ask local staff, or use your phone's Emergency SOS.</Text>
               </View>
-            )}
+            </View>
+          )}
 
-            {numbers.state === 'known' && numbers.countries.map((c) => (
-              <View key={c.country} testID={`emergency-numbers-${c.country}`}>
-                {multiCountry && <Text style={styles.countryLabel}>{c.country}</Text>}
-                {c.numbers.map((n) => (
-                  <Pressable
-                    key={n.number}
-                    style={[styles.option, styles.callBox]}
-                    onPress={() => { Linking.openURL(`tel:${n.number}`).catch(() => {}); }}
-                    accessibilityRole="button"
-                  >
-                    <View style={[styles.optionIcon, { backgroundColor: color.signal + '20' }]}>
-                      <Phone size={20} color={color.signal} />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.optionLabel, { color: color.signal }]}>{`Call ${n.number} — ${n.reaches.join(', ')}`}</Text>
-                      <Text style={styles.optionSub}>Opens your dialer — you make the call.</Text>
-                    </View>
-                  </Pressable>
-                ))}
-              </View>
-            ))}
-            {numbers.state === 'known' && (
-              <Text style={styles.disclaimer}>{numbers.countries[0]!.disclaimer}</Text>
-            )}
-
-            {usable.map((opt) => {
-              const Icon = opt.icon;
-              return (
+          {numbers.state === 'known' && numbers.countries.map((c) => (
+            <View key={c.country} testID={`emergency-numbers-${c.country}`}>
+              {multiCountry && <Text style={styles.countryLabel}>{c.country}</Text>}
+              {c.numbers.map((n) => (
                 <Pressable
-                  key={opt.id}
-                  style={[styles.option, { backgroundColor: opt.bg, borderColor: opt.color + '40' }]}
-                  onPress={opt.onPress}
+                  key={n.number}
+                  style={[styles.option, styles.callBox]}
+                  onPress={() => { Linking.openURL(`tel:${n.number}`).catch(() => {}); }}
                   accessibilityRole="button"
                 >
-                  <View style={[styles.optionIcon, { backgroundColor: opt.color + '20' }]}>
-                    <Icon size={20} color={opt.color} />
+                  <View style={[styles.optionIcon, { backgroundColor: color.signal + '20' }]}>
+                    <Phone size={20} color={color.signal} />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={[styles.optionLabel, { color: opt.color }]}>{opt.label}</Text>
-                    <Text style={styles.optionSub}>{opt.sub}</Text>
+                    <Text style={[styles.optionLabel, { color: color.signal }]}>{`Call ${n.number} — ${n.reaches.join(', ')}`}</Text>
+                    <Text style={styles.optionSub}>Opens your dialer — you make the call.</Text>
                   </View>
                 </Pressable>
-              );
-            })}
-          </ScrollView>
+              ))}
+            </View>
+          ))}
+          {numbers.state === 'known' && (
+            <Text style={styles.disclaimer}>{numbers.countries[0]!.disclaimer}</Text>
+          )}
 
-          <Pressable style={styles.closeBtn} onPress={onClose}>
-            <Text style={styles.closeBtnText}>I'm okay — close</Text>
-          </Pressable>
-        </View>
+          {usable.map((opt) => {
+            const Icon = opt.icon;
+            return (
+              <Pressable
+                key={opt.id}
+                style={[styles.option, { backgroundColor: opt.bg, borderColor: opt.color + '40' }]}
+                onPress={opt.onPress}
+                accessibilityRole="button"
+              >
+                <View style={[styles.optionIcon, { backgroundColor: opt.color + '20' }]}>
+                  <Icon size={20} color={opt.color} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.optionLabel, { color: opt.color }]}>{opt.label}</Text>
+                  <Text style={styles.optionSub}>{opt.sub}</Text>
+                </View>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+
+        <Pressable style={styles.closeBtn} onPress={onClose}>
+          <Text style={styles.closeBtnText}>I'm okay — close</Text>
+        </Pressable>
       </View>
-    </Modal>
+    </View>
   );
 }
 

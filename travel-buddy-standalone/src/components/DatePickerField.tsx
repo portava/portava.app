@@ -11,6 +11,7 @@ export interface DatePickerFieldProps {
   onChange: (dateStr: string) => void;
   placeholder?: string;
   style?: object;
+  disabled?: boolean;
 }
 
 function toDate(dateStr: string): Date {
@@ -32,7 +33,7 @@ function toYMD(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
-export function DatePickerField({ value, onChange, placeholder = 'Select date', style }: DatePickerFieldProps) {
+export function DatePickerField({ value, onChange, placeholder = 'Select date', style, disabled }: DatePickerFieldProps) {
   const [showPicker, setShowPicker] = useState(false);
   const [tempDate, setTempDate] = useState<Date>(toDate(value));
 
@@ -65,6 +66,7 @@ export function DatePickerField({ value, onChange, placeholder = 'Select date', 
       <View style={[dp.field, style]}>
         <Pressable
           style={dp.inner}
+          disabled={disabled}
           onPress={handleOpen}
           accessibilityRole="button"
           accessibilityLabel={value ? fmtDate(value) : placeholder}
@@ -75,7 +77,7 @@ export function DatePickerField({ value, onChange, placeholder = 'Select date', 
           </Text>
         </Pressable>
         {value ? (
-          <Pressable hitSlop={8} onPress={() => onChange('')} accessibilityLabel="Clear date">
+          <Pressable hitSlop={8} disabled={disabled} onPress={() => onChange('')} accessibilityLabel="Clear date">
             <X size={14} color={color.mute} />
           </Pressable>
         ) : null}

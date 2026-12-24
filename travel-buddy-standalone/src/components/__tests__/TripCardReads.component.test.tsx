@@ -22,7 +22,7 @@ jest.mock('../safeReturn/SafeReturnSetupSheet.tsx', () => ({
 const stopHasClosed = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 350)); });
 
 type PickerProps = { visible: boolean; title: string; onSelect: (place: unknown) => void };
-const mockPicker = jest.fn((_props: PickerProps) => null);
+const mockPicker = jest.fn((props: PickerProps) => (props.visible ? require('react').createElement(require('react-native').Text, null, `Search: ${props.title}`) : null));
 // NOTE: intentional stub — hands back a chosen place; the search has its own tests.
 jest.mock('../selectors/GlobalPlacePicker.tsx', () => ({ GlobalPlacePicker: (props: PickerProps) => mockPicker(props) }));
 
@@ -314,7 +314,9 @@ describe('a plan refresh while editing', () => {
           await fireEvent.press(screen.getByLabelText('Move stop 3, Park, up'));
           await fireEvent.changeText(screen.getByPlaceholderText('e.g. Saturday Night Out'), 'Day out');
           await fireEvent.press(screen.getByLabelText('Scenic'));
+          await fireEvent.press(screen.getByText('Set starting location'));
           await act(async () => { picker('Set start point').onSelect({ name: 'Station', lat: 5, lng: 6 }); });
+          await fireEvent.press(screen.getByText('Add a stop'));
           await act(async () => { picker('Add a stop').onSelect({ id: 'p', name: 'Bakery', lat: 7, lng: 8 }); });
           await view.rerender(section(answer(items)));
           expect(held()).toEqual(['Remove stop 1: Park', 'Remove stop 2: Cafe', 'Remove stop 3: Bakery']);
@@ -329,17 +331,17 @@ describe('a plan refresh while editing', () => {
     it('stays open, with its open place search, when too few stops are left', async () => {
       const view = await openBuilder(stops.slice(0, 2));
       await fireEvent.press(screen.getByText('Add a stop'));
-      expect(picker('Add a stop').visible).toBe(true);
+      expect(screen.queryByText('Search: Add a stop')).not.toBeNull();
       await view.rerender(section(answer([withheld, stops[1]])));
       expect(screen.getByText('Build Route')).toBeTruthy();
       expect(screen.queryByText('Museum')).toBeNull();
       expect(held()).toEqual(['Remove stop 1: Cafe']);
       expect(screen.getByText(/^A stop was removed from this route/)).toBeTruthy();
-      expect(picker('Add a stop').visible).toBe(true);
+      expect(screen.queryByText('Search: Add a stop')).not.toBeNull();
       // Closed from outside, because the plan may not be read any more: the search closes too.
       await view.rerender(section(jest.fn().mockRejectedValue(new TripPlanReadError(403, null))));
       expect(screen.queryByText('Build Route')).toBeNull();
-      expect(picker('Add a stop').visible).toBe(false);
+      expect(screen.queryByText('Search: Add a stop')).toBeNull();
     });
 
     it('is not disturbed when its stops did not change', async () => {

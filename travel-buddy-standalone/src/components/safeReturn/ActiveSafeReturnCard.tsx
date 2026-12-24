@@ -470,9 +470,11 @@ function ActiveCard({ session, compact = false, deadlineLocked = false, onConfir
             onEmergency={() => setShowEmergency(true)}
             onShareLocation={handleShareLocation}
             onMessageCircle={handleMessageCircle}
-          />
+          >
+            {/* Inside, and drawn only while open: iOS shows no sheet beside an open one. */}
+            {showEmergency ? <EmergencyHelpSheet visible onClose={() => setShowEmergency(false)} tripId={session.tripId} onShareLocation={handleShareLocation} onMessageTrustedCircle={handleMessageCircle} /> : null}
+          </SafeReturnModal>
         )}
-        <EmergencyHelpSheet visible={showEmergency} onClose={() => setShowEmergency(false)} tripId={session.tripId} onShareLocation={handleShareLocation} onMessageTrustedCircle={handleMessageCircle} />
       </>
     );
   }
@@ -546,7 +548,7 @@ function ActiveCard({ session, compact = false, deadlineLocked = false, onConfir
 
 // ── Full-screen expand modal ──────────────────────────────────────────────────
 
-function SafeReturnModal({ session, countdown, statusLabel, statusColor, loading, shareLoading, shareControls, onClose, onConfirmSafe, onExtend, onCancel, onEmergency, onShareLocation, onMessageCircle, deadlineLocked, confirmationLabel, layoverNote }: {
+function SafeReturnModal({ session, countdown, statusLabel, statusColor, loading, shareLoading, shareControls, onClose, onConfirmSafe, onExtend, onCancel, onEmergency, onShareLocation, onMessageCircle, deadlineLocked, confirmationLabel, layoverNote, children }: {
   session: SafeReturnSession; layoverNote?: React.ReactNode; deadlineLocked?: boolean; confirmationLabel?: string;
   countdown: string;
   statusLabel: string;
@@ -561,6 +563,7 @@ function SafeReturnModal({ session, countdown, statusLabel, statusColor, loading
   onEmergency: () => void;
   onShareLocation: () => void;
   onMessageCircle: () => void;
+  children?: React.ReactNode;
 }) {
   const audiences = [
     session.trustedCircleEnabled && 'trusted contacts',
@@ -634,6 +637,7 @@ function SafeReturnModal({ session, countdown, statusLabel, statusColor, loading
           </Pressable> : null}
         </ScrollView>
       </View>
+      {children}
     </Modal>
   );
 }

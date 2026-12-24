@@ -979,7 +979,6 @@ function CommentsSectionContent({ postId, onCountChange, onInputFocus }: Section
             subjectType="comment"
             subjectId={reportTarget.subjectId}
             subjectUserId={reportTarget.authorId}
-            onReported={() => setReportTarget(null)}
           />
         )}
         </CommentReportCtx.Provider>
@@ -1072,10 +1071,9 @@ function CommentsSheetContent({ visible, postId, onClose, onCountChange, onComme
     Keyboard.dismiss();
     kbOffset.value = withTiming(0, { duration: 160 });
     backdropAlpha.value = withTiming(0, { duration: 220 });
-    sheetH.value = withTiming(0, { duration: 240 }, () => {
-      runOnJS(setMounted)(false);
-      runOnJS(onClose)();
-    });
+    // One step: a sheet gone while still asked for would come up once more.
+    const gone = () => { setMounted(false); onClose(); };
+    sheetH.value = withTiming(0, { duration: 240 }, () => { runOnJS(gone)(); });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onClose]);
 
@@ -1083,12 +1081,13 @@ function CommentsSheetContent({ visible, postId, onClose, onCountChange, onComme
   const doCloseRef = useRef(doClose);
   useEffect(() => { doCloseRef.current = doClose; }, [doClose]);
 
-  // Sync: if parent sets visible=false externally (e.g. navigating away)
+  // Sync: if parent sets visible=false externally (e.g. navigating away), or a name or link in the
+  // comments opened another page, which would stay hidden behind this sheet
   useEffect(() => {
-    if (!visible && mounted && !isClosingRef.current) {
+    if ((!visible || !screenFocused) && mounted && !isClosingRef.current) {
       doCloseRef.current();
     }
-  }, [visible, mounted]);
+  }, [visible, screenFocused, mounted]);
 
   // ── Keyboard: lift sheet + fill available space while typing ────────────────
   useEffect(() => {
@@ -1487,24 +1486,21 @@ function CommentsSheetContent({ visible, postId, onClose, onCountChange, onComme
             </View>
           )}
         </Animated.View>
+
+        {/* Inside this sheet, and drawn only while open: iOS shows no sheet beside an open one. */}
+        {previewHandle !== null && (
+          <ProfilePreviewCard username={previewHandle} visible onClose={() => setPreviewHandle(null)} />
+        )}
+        {reportTarget && (
+          <ReportSheet
+            visible
+            onClose={() => setReportTarget(null)}
+            subjectType="comment"
+            subjectId={reportTarget.subjectId}
+            subjectUserId={reportTarget.authorId}
+          />
+        )}
       </Modal>
-
-      <ProfilePreviewCard
-        username={previewHandle}
-        visible={previewHandle !== null}
-        onClose={() => setPreviewHandle(null)}
-      />
-
-      {reportTarget && (
-        <ReportSheet
-          visible
-          onClose={() => setReportTarget(null)}
-          subjectType="comment"
-          subjectId={reportTarget.subjectId}
-          subjectUserId={reportTarget.authorId}
-          onReported={() => setReportTarget(null)}
-        />
-      )}
     </AuthorPressCtx.Provider>
     </CommentReportCtx.Provider>
     </CommentMutationCtx.Provider>

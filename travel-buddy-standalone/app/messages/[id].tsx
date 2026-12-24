@@ -207,7 +207,7 @@ function LongPressActionSheet({
           ] as [string, string, React.ComponentType<{ size: number; color: string }>][]).map(([key, label, Icon]) => (
             <Pressable
               key={key} accessibilityRole="button" accessibilityLabel={label}
-              style={las.row}
+              style={las.row} disabled={key === 'report' && busy !== null} // this menu closes with the answer; on iOS a form just coming up under it would leave the app without touches
               onPress={async () => {
                 if (key === 'copy') {
                   onClose();
@@ -314,20 +314,19 @@ function LongPressActionSheet({
             </Pressable>
           )}
         </View>}
+        {/* Unified report sheet for non-mine messages. Inside the menu: iOS shows no sheet beside an open one. */}
+        {message && !mine && showReport && (
+          <MessageReportSheet
+            visible
+            onClose={() => { setShowReport(false); onClose(); }}
+            // §22: the Telegraph route snapshots the message before answering (WP-08 TM-TEL-D4).
+            messageId={message.id}
+            blockLabel={blockLabel}
+            onBlock={onBlockSender}
+            // The report sheet owns its own sent / failed states.
+          />
+        )}
       </Modal>
-
-      {/* Unified report sheet for non-mine messages */}
-      {message && !mine && (
-        <MessageReportSheet
-          visible={showReport}
-          onClose={() => { setShowReport(false); onClose(); }}
-          // §22: the Telegraph route snapshots the message before answering (WP-08 TM-TEL-D4).
-          messageId={message.id}
-          blockLabel={blockLabel}
-          onBlock={onBlockSender}
-          // The report sheet owns its own sent / failed states.
-        />
-      )}
     </>
   );
 }

@@ -201,6 +201,57 @@ export default function AdminApplicationsScreen() {
     ]);
   }
 
+  // Over an open application the form lies inside its sheet: an iPhone does not bring up a second sheet beside an open one.
+  const decisionForm = actionTarget ? (
+    <Modal visible transparent animationType="fade" onRequestClose={() => setActionTarget(null)}>
+      <View style={modal.overlay}>
+        <View style={modal.sheet}>
+          <Text style={modal.title}>
+            {actionTarget?.action === 'approved' ? 'Approve' : actionTarget?.action === 'rejected' ? 'Reject' : 'Mark Under Review'} Application
+          </Text>
+
+          {actionTarget?.action === 'approved' && (selected?.categories?.length ?? 0) > 0 && (
+            <>
+              <Text style={[modal.label, { marginBottom: 4 }]}>Approved categories (tap to toggle):</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: space.sm }}>
+                {selected?.categories.map(cat => {
+                  const on = approvedCategories.includes(cat);
+                  return (
+                    <Pressable key={cat}
+                      style={[modal.catChip, on && modal.catChipOn]}
+                      onPress={() => setApprovedCategories(prev =>
+                        on ? prev.filter(c => c !== cat) : [...prev, cat]
+                      )}>
+                      <Text style={[modal.catChipText, on && modal.catChipTextOn]}>{cat}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </>
+          )}
+
+          <TextInput
+            style={modal.input}
+            placeholder="Review notes (optional)"
+            placeholderTextColor={color.faint}
+            value={notes}
+            onChangeText={setNotes}
+            multiline
+            numberOfLines={3}
+          />
+          <View style={modal.actions}>
+            <Pressable style={[modal.btn, modal.cancel]} onPress={() => setActionTarget(null)}>
+              <Text style={modal.cancelText}>Cancel</Text>
+            </Pressable>
+            <Pressable style={[modal.btn, modal.confirm]} onPress={confirmAction} disabled={saving}>
+              {saving ? <ActivityIndicator color={color.onInk} size="small" /> : <Text style={modal.confirmText}>Confirm</Text>}
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  ) : null;
+
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
       <View style={styles.header}>
@@ -245,54 +296,7 @@ export default function AdminApplicationsScreen() {
         />
       )}
 
-      {/* Action confirmation modal */}
-      <Modal visible={!!actionTarget} transparent animationType="fade" onRequestClose={() => setActionTarget(null)}>
-        <View style={modal.overlay}>
-          <View style={modal.sheet}>
-            <Text style={modal.title}>
-              {actionTarget?.action === 'approved' ? 'Approve' : actionTarget?.action === 'rejected' ? 'Reject' : 'Mark Under Review'} Application
-            </Text>
-
-            {actionTarget?.action === 'approved' && (selected?.categories?.length ?? 0) > 0 && (
-              <>
-                <Text style={[modal.label, { marginBottom: 4 }]}>Approved categories (tap to toggle):</Text>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: space.sm }}>
-                  {selected?.categories.map(cat => {
-                    const on = approvedCategories.includes(cat);
-                    return (
-                      <Pressable key={cat}
-                        style={[modal.catChip, on && modal.catChipOn]}
-                        onPress={() => setApprovedCategories(prev =>
-                          on ? prev.filter(c => c !== cat) : [...prev, cat]
-                        )}>
-                        <Text style={[modal.catChipText, on && modal.catChipTextOn]}>{cat}</Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </>
-            )}
-
-            <TextInput
-              style={modal.input}
-              placeholder="Review notes (optional)"
-              placeholderTextColor={color.faint}
-              value={notes}
-              onChangeText={setNotes}
-              multiline
-              numberOfLines={3}
-            />
-            <View style={modal.actions}>
-              <Pressable style={[modal.btn, modal.cancel]} onPress={() => setActionTarget(null)}>
-                <Text style={modal.cancelText}>Cancel</Text>
-              </Pressable>
-              <Pressable style={[modal.btn, modal.confirm]} onPress={confirmAction} disabled={saving}>
-                {saving ? <ActivityIndicator color={color.onInk} size="small" /> : <Text style={modal.confirmText}>Confirm</Text>}
-              </Pressable>
-            </View>
-          </View>
-        </View>
-      </Modal>
+      {selected ? null : decisionForm}
 
       {/* Detail modal */}
       <Modal visible={!!selected} transparent animationType="slide" onRequestClose={() => setSelected(null)}>
@@ -337,14 +341,17 @@ export default function AdminApplicationsScreen() {
                 </>)}
                 <Text style={detail.label}>SUBMITTED</Text>
                 <Text style={detail.value}>{new Date(selected.createdAt).toLocaleString()}</Text>
+                {/* All of them rest while one is on its way: this sheet closes with the answer, and closing it under a form that is just coming up leaves an iPhone without touches. */}
                 <View style={detail.actions}>
                   <Pressable style={[detail.btn, { backgroundColor: '#F59E0B20' }]}
-                    onPress={() => handleLimit(selected.id)} disabled={limiting}>
+                    onPress={() => handleLimit(selected.id)} disabled={limiting || saving}>
                     <Text style={[detail.btnText, { color: '#F59E0B' }]}>Limit</Text>
                   </Pressable>
                   <Pressable style={[detail.btn, { backgroundColor: '#EF444420' }]}
                     onPress={async () => {
+                      setLimiting(true);
                       const res = await suspendApplication(selected.id);
+                      setLimiting(false);
                       if (!res.ok) Alert.alert(...changeNotice(res, 'Error', 'Failed to update'));
                       if (!res.ok && !noReply(res)) return;
                       setSelected(null);
@@ -354,12 +361,12 @@ export default function AdminApplicationsScreen() {
                     <Text style={[detail.btnText, { color: '#EF4444' }]}>Suspend</Text>
                   </Pressable>
                   <Pressable style={[detail.btn, { backgroundColor: '#10B98120' }]}
-                    onPress={() => initiateAction(selected.id, 'approved')} disabled={saving}>
+                    onPress={() => initiateAction(selected.id, 'approved')} disabled={limiting || saving}>
                     <Check size={14} color='#10B981' />
                     <Text style={[detail.btnText, { color: '#10B981' }]}>Approve</Text>
                   </Pressable>
                   <Pressable style={[detail.btn, { backgroundColor: '#EF444420' }]}
-                    onPress={() => initiateAction(selected.id, 'rejected')} disabled={saving}>
+                    onPress={() => initiateAction(selected.id, 'rejected')} disabled={limiting || saving}>
                     <X size={14} color='#EF4444' />
                     <Text style={[detail.btnText, { color: '#EF4444' }]}>Reject</Text>
                   </Pressable>
@@ -371,6 +378,7 @@ export default function AdminApplicationsScreen() {
             </Pressable>
           </View>
         </View>
+        {selected && decisionForm}
       </Modal>
     </View>
   );

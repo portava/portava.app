@@ -41,7 +41,9 @@ const announced = () => spoken.mock.calls.map(([message]) => message);
 async function arrange() {
   await fireEvent.changeText(screen.getByPlaceholderText('e.g. Saturday Night Out'), 'Day out');
   await fireEvent.press(screen.getByLabelText('Scenic'));
+  await fireEvent.press(screen.getByText('Set starting location'));
   await act(async () => { picker('Set start point').onSelect({ name: 'Station', lat: 5, lng: 6 }); });
+  await fireEvent.press(screen.getByText('Add a stop'));
   await act(async () => { picker('Add a stop').onSelect({ id: 'p', name: 'Bakery', lat: 7, lng: 8 }); });
 }
 function expectArrangementKept() {
@@ -160,6 +162,7 @@ describe('the plan shows a stop again', () => {
   it('keeps the order the person chose meanwhile, and never brings back a stop the person took out', async () => {
     const view = await render(sheet([museum, cafe, park]));
     await fireEvent.press(screen.getByLabelText('Remove stop 3: Park'));
+    await fireEvent.press(screen.getByText('Add a stop'));
     await act(async () => { picker('Add a stop').onSelect({ id: 'p', name: 'Bakery', lat: 7, lng: 8 }); });
     await view.rerender(sheet([museum]));
     await fireEvent.press(screen.getByLabelText('Move stop 2, Bakery, up'));

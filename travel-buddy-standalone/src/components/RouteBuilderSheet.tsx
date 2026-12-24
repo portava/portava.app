@@ -295,7 +295,7 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
 
             {/* Start / End pins */}
             <Text style={styles.sectionLabel}>Start point (optional)</Text>
-            <Pressable style={styles.pinRow} onPress={() => setStartPickerOpen(true)}>
+            <Pressable style={styles.pinRow} disabled={generating} onPress={() => setStartPickerOpen(true)}>
               <MapPin size={15} color={startPin ? color.deep : color.mute} />
               <Text style={[styles.pinLabel, !startPin && styles.pinLabelPlaceholder]} numberOfLines={1}>
                 {startPin ? startPin.label : 'Set starting location'}
@@ -309,7 +309,7 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
             ) : null}
 
             <Text style={styles.sectionLabel}>End point (optional)</Text>
-            <Pressable style={styles.pinRow} onPress={() => setEndPickerOpen(true)}>
+            <Pressable style={styles.pinRow} disabled={generating} onPress={() => setEndPickerOpen(true)}>
               <MapPin size={15} color={endPin ? color.signal : color.mute} />
               <Text style={[styles.pinLabel, !endPin && styles.pinLabelPlaceholder]} numberOfLines={1}>
                 {endPin ? endPin.label : 'Set ending location'}
@@ -386,7 +386,7 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
             ))}
 
             {/* Add a stop from search */}
-            <Pressable style={styles.addStopBtn} onPress={() => setAddStopPickerOpen(true)}>
+            <Pressable style={styles.addStopBtn} disabled={generating} onPress={() => setAddStopPickerOpen(true)}>
               <Plus size={15} color={color.deep} />
               <Text style={styles.addStopBtnText}>Add a stop</Text>
             </Pressable>
@@ -409,37 +409,43 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
             </Pressable>
           </ScrollView>
         </KeyboardSafeScrollView>
+
+        {/* Inside this sheet, and drawn only while open: iOS shows no sheet beside an open one. The fields that
+            open them rest while the route is made, because this sheet closes afterwards. */}
+        {startPickerOpen && (
+          <GlobalPlacePicker
+            visible
+            title="Set start point"
+            onSelect={handleSelectStart}
+            onClose={() => setStartPickerOpen(false)}
+            allowGPS
+            usedFor="route_start"
+            placeholder="Search city or landmark…"
+          />
+        )}
+        {endPickerOpen && (
+          <GlobalPlacePicker
+            visible
+            title="Set end point"
+            onSelect={handleSelectEnd}
+            onClose={() => setEndPickerOpen(false)}
+            allowGPS
+            usedFor="route_end"
+            placeholder="Search city or landmark…"
+          />
+        )}
+        {addStopPickerOpen && (
+          <GlobalPlacePicker
+            visible
+            title="Add a stop"
+            onSelect={handleAddStop}
+            onClose={() => setAddStopPickerOpen(false)}
+            allowGPS={false}
+            usedFor="route_stop"
+            placeholder="Search restaurants, museums, bars…"
+          />
+        )}
       </Modal>
-
-      <GlobalPlacePicker
-        visible={startPickerOpen}
-        title="Set start point"
-        onSelect={handleSelectStart}
-        onClose={() => setStartPickerOpen(false)}
-        allowGPS
-        usedFor="route_start"
-        placeholder="Search city or landmark…"
-      />
-
-      <GlobalPlacePicker
-        visible={endPickerOpen}
-        title="Set end point"
-        onSelect={handleSelectEnd}
-        onClose={() => setEndPickerOpen(false)}
-        allowGPS
-        usedFor="route_end"
-        placeholder="Search city or landmark…"
-      />
-
-      <GlobalPlacePicker
-        visible={addStopPickerOpen}
-        title="Add a stop"
-        onSelect={handleAddStop}
-        onClose={() => setAddStopPickerOpen(false)}
-        allowGPS={false}
-        usedFor="route_stop"
-        placeholder="Search restaurants, museums, bars…"
-      />
     </>
   );
 }

@@ -27,7 +27,7 @@ import {
   TextField,
   type SaveState,
 } from '../../../src/components/settings/SettingsUI.tsx';
-import { DatePickerField } from '../../../src/components/DatePickerField.tsx';
+import { DatePickerField } from '../../../src/components/DatePickerField';
 import { TravelEmptyState, TravelErrorState, TravelLoadingState } from '../../../src/components/primitives.tsx';
 import {
   readMyPassports,
@@ -287,6 +287,8 @@ function PassportFormModal({ visible, initial, editingId, onSave, onClose }: Pas
   }, [visible, initial]);
 
   const isAdd = editingId === null;
+  // The form closes once it is saved. Until then nothing may open above it: on iOS its closing would leave the app without touches.
+  const saving = saveState === 'saving' || saveState === 'saved';
 
   const handleSave = async () => {
     if (!form.country && isAdd) {
@@ -333,6 +335,7 @@ function PassportFormModal({ visible, initial, editingId, onSave, onClose }: Pas
                 <FieldLabel>Issuing Country</FieldLabel>
                 <Pressable
                   style={fm.countryPicker}
+                  disabled={saving}
                   onPress={() => setShowCountrySelector(true)}
                   testID="country-picker-btn"
                   accessibilityRole="button"
@@ -376,6 +379,7 @@ function PassportFormModal({ visible, initial, editingId, onSave, onClose }: Pas
             <View style={fm.field}>
               <FieldLabel>Expiry Date <Text style={fm.optional}>(optional)</Text></FieldLabel>
               <DatePickerField
+                disabled={saving}
                 value={form.expiryDate}
                 onChange={(v) => setForm((s) => ({ ...s, expiryDate: v }))}
                 placeholder="Select expiry date"
@@ -408,13 +412,16 @@ function PassportFormModal({ visible, initial, editingId, onSave, onClose }: Pas
             </View>
           </ScrollView>
         </View>
-      </Modal>
 
-      <CountrySelectorModal
-        visible={showCountrySelector}
-        onSelect={(c) => { setForm((s) => ({ ...s, country: c })); setShowCountrySelector(false); }}
-        onClose={() => setShowCountrySelector(false)}
-      />
+        {/* Inside the form, and drawn only while open: iOS shows no sheet beside an open one. */}
+        {visible && showCountrySelector && (
+          <CountrySelectorModal
+            visible
+            onSelect={(c) => { setForm((s) => ({ ...s, country: c })); setShowCountrySelector(false); }}
+            onClose={() => setShowCountrySelector(false)}
+          />
+        )}
+      </Modal>
     </>
   );
 }

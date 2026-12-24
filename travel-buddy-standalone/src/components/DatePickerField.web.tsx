@@ -16,6 +16,7 @@ export interface DatePickerFieldProps {
   placeholder?: string;
   style?: object;
   mode?: 'date' | 'time';
+  disabled?: boolean;
 }
 
 const inputStyle: React.CSSProperties = {
@@ -30,20 +31,21 @@ const inputStyle: React.CSSProperties = {
   minWidth: 0,
 };
 
-export function DatePickerField({ value, onChange, style, mode = 'date' }: DatePickerFieldProps) {
+export function DatePickerField({ value, onChange, style, mode = 'date', disabled }: DatePickerFieldProps) {
   const Icon = mode === 'time' ? Clock : Calendar;
   return (
     <View style={[dp.field, style]}>
       <Icon size={15} color={value ? color.ink : color.faint} />
       <input
         type={mode}
+        disabled={disabled}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         style={inputStyle}
         aria-label={mode === 'time' ? 'Select time' : 'Select date'}
       />
       {value ? (
-        <Pressable hitSlop={8} onPress={() => onChange('')} accessibilityLabel="Clear">
+        <Pressable hitSlop={8} disabled={disabled} onPress={() => onChange('')} accessibilityLabel="Clear">
           <X size={14} color={color.mute} />
         </Pressable>
       ) : null}
