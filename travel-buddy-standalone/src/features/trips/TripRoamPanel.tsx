@@ -1,3 +1,4 @@
+import { meetingChanged } from "../../lib/meetingChanged.ts";
 import { useMediaSurfaceActivity } from "../../hooks/useMediaSurfaceActivity.ts";
 import { InterruptedRoamActions } from "../roam/InterruptedRoamActions.tsx";
 import { HoldNotice, lapsedHold, partyState } from "../roam/HoldNotice.tsx";
@@ -284,7 +285,7 @@ export function TripRoamPanel({
       {links.map((l) => (
         <View key={l.id}>
           <Text>
-            {l.title} · {l.meeting} · revision {l.checkpoint}. Meet by{" "}
+            {l.title} · {l.meeting}. Meet by{" "}
             {dayTime(l.meetUntil)}.
           </Text>
           <Text>
@@ -348,8 +349,7 @@ export function TripRoamPanel({
             )}
           {l.currentState === "checked_in" && (
             <Text>
-              Checked in at revision {l.memberCheckpoint}. Current meeting
-              revision {l.checkpoint}.
+              Checked in. {meetingChanged(l.checkpoint, l.memberCheckpoint)}
             </Text>
           )}
           {viewer === l.booker &&
@@ -420,8 +420,8 @@ export function TripRoamPanel({
                 <>
                   <Text>
                     {proposal.handle || proposal.principal} can submit for{" "}
-                    {proposal.attendees.length} travelers at {proposal.meeting},
-                    revision {proposal.checkpoint}. Permission expires{" "}
+                    {proposal.attendees.length} {proposal.attendees.length === 1 ? "traveler" : "travelers"} at {proposal.meeting}.
+                    Permission expires{" "}
                     {dayTime(proposal.expiresAt)}.
                   </Text>
                   <DeadlineButton

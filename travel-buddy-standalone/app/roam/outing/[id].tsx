@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useMediaSurfaceActivity } from '../../../src/hooks/useMediaSurfaceActivity.ts';
 import { ScrollView, Text } from 'react-native';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
@@ -7,7 +7,12 @@ import { HoldNotice, lapsedHold, partyState } from '../../../src/features/roam/H
 import { InterruptedRoamActions } from '../../../src/features/roam/InterruptedRoamActions.tsx';
 import { captureMessagingOwnerRequest } from '../../../src/services/messagingOwnerRequest.ts';
 import { fetchOwnedApi } from '../../../src/services/ownedApiRequest.ts';
-import { openOutingDetail, type RoamOuting } from '../../../src/services/roamOutings.ts';
+import { actOnOuting, openOutingDetail, type RoamOuting, type SeatCommand } from '../../../src/services/roamOutings.ts';
+import { GuestSteps } from '../../../src/features/sharedMoments/RoamOutingsPanel.tsx';
+import { receiptMessage } from '../../../src/features/roam/receiptWords.ts';
+import { meetingChanged } from '../../../src/lib/meetingChanged.ts';
+import { errorCopy } from '../../../src/lib/errorCopy.ts';
+import { useFeatureFlags } from '../../../src/context/FeatureFlagsContext';
 import { watchRoamRecovery } from '../../../src/services/roamRecovery.ts';
 import { dayTime } from '../../../src/lib/dateTime/dayTime.ts';
 import { SmallButton } from '../../../src/components/ui/SmallButton.tsx';
@@ -37,9 +42,14 @@ function Detail({ id, viewer }: { id: string; viewer: string }) {
   const [status, setStatus] = useState('Loading outing…');
   const [saved, setSaved] = useState('');
   const [turn, setTurn] = useState(0);
+  const [told, setTold] = useState('');
+  const [busy, setBusy] = useState(false);
+  const acting = useRef(false);
+  const { isEnabled } = useFeatureFlags();
   const reread = useCallback(() => setTurn(n => n + 1), []);
   const { active, isCurrent } = useMediaSurfaceActivity(() => {
     setSaved('');
+    setTold('');
     setRow(null);
     setStatus('Loading outing…');
   });
@@ -77,7 +87,26 @@ function Detail({ id, viewer }: { id: string; viewer: string }) {
       if (isCurrent() && owner.isCurrent()) setSaved('Could not verify the save. Check your calendar.');
     } finally { owner.invalidate(); }
   }
+  // The server decides. This sends one step at a time and then reads the outing again.
+  async function act(outing: RoamOuting, step: SeatCommand) {
+    if (acting.current || !isCurrent()) return;
+    acting.current = true;
+    setBusy(true);
+    setTold('');
+    try {
+      const { outcome } = await actOnOuting(outing, step);
+      if (isCurrent()) setTold(receiptMessage[outcome] ?? 'Your request was answered. The outing below shows where it stands.');
+    } catch (err) {
+      if (isCurrent()) setTold(errorCopy(err, 'We could not confirm this. Refresh the outing before you try again.'));
+    } finally {
+      acting.current = false;
+      if (isCurrent()) { setBusy(false); reread(); }
+    }
+  }
   const mine = row?.mine;
+  const changed = mine && !['expired', 'withdrawn', 'ended', 'closed'].includes(mine.state) ? meetingChanged(row?.checkpoint, mine.checkpoint) : '';
+  // Asking for places belongs to Live Plans. Answering what is already asked for works without them.
+  const joinable = isEnabled('shared_moments_enabled') && isEnabled('roam_public_live_plans_enabled');
   return (
     <ScrollView contentContainerStyle={{ padding: 20, gap: 12 }}>
       <Stack.Screen options={{ title: 'Outing details', headerShown: true }} />
@@ -91,11 +120,15 @@ function Detail({ id, viewer }: { id: string; viewer: string }) {
           <Text>Your party of {mine.party} · {partyState(mine).replaceAll('_', ' ')}</Text>
           {['approved', 'expired'].includes(mine.state)
             && <HoldNotice state={mine.state} heldUntil={mine.heldUntil} onLapse={reread} />}
+          {!!changed && <Text>{changed}</Text>}
         </>}
+        {!row.host && <GuestSteps key={row.checkpoint} row={row} busy={busy} submit={(outing, step) => void act(outing, step)} allowNewRequest={joinable} withdraw={false} />}
+        {row.host && joinable && <SmallButton label="Manage in Live Plans" onPress={() => router.push('/roam/live-plans' as never)} />}
         <SmallButton label="Save to Roam calendar" disabled={saved === 'Saving…'} onPress={() => void save()} />
         {!!saved && <Text>{saved}</Text>}
         <SmallButton label="Open Roam calendar" onPress={() => router.push('/roam/calendar' as never)} />
       </> : <Text>{status}</Text>}
+      {!!told && <Text accessibilityLiveRegion="polite">{told}</Text>}
       <SmallButton label="Refresh outing" onPress={reread} />
       {/* Outside the branch above: people can withdraw when the outing is hidden, blocked or ended. */}
       <InterruptedRoamActions own={ownRequest(row)} />

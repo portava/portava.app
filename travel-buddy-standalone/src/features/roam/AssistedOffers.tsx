@@ -163,7 +163,7 @@ function ViewerOffers() {
       {cards.map((c) => (
         <View key={c.token}>
           <Text>
-            {c.meeting} · party of {c.party} · revision {c.checkpoint} · expires{" "}
+            {c.meeting} · party of {c.party} · offer ends{" "}
             {dayTime(c.expires)}
           </Text>
           <DeadlineButton

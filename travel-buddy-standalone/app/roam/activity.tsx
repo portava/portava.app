@@ -132,10 +132,7 @@ function Inbox() {
       {detail && (
         <View>
           <Text>{detail.meeting}</Text>
-          <Text>
-            Meeting revision {detail.checkpoint}
-            {detail.state ? " · " + detail.state.replaceAll("_", " ") : ""}
-          </Text>
+          {!!detail.state && <Text>Your request: {detail.state.replaceAll("_", " ")}</Text>}
         </View>
       )}
       {items.map((item) => (

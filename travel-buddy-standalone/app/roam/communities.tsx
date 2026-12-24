@@ -1,5 +1,5 @@
 import React, { useCallback, useRef, useState } from "react";
-import { ScrollView, Text, View } from "react-native";
+import { ScrollView, Text, View, Alert } from "react-native";
 import { mediaReturnHeader } from "../../src/components/ui/RouteBackButton.tsx";
 import { Stack, useFocusEffect } from "expo-router";
 import { useSession } from "../../src/context/SessionContext";
@@ -176,7 +176,16 @@ function Directory() {
                 <Button
                   label="Stop publishing and remove subscriptions"
                   disabled={busy}
-                  run={() => void change(group, "disable")}
+                  run={() =>
+                    Alert.alert(
+                      `Stop publishing ${group.name}?`,
+                      "Nobody can see it in the list any more, and everyone who follows it stops following it. You can publish it again, but they have to follow it again themselves.",
+                      [
+                        { text: "Keep it", style: "cancel" },
+                        { text: "Stop publishing", style: "destructive", onPress: () => void change(group, "disable") },
+                      ],
+                    )
+                  }
                 />
               )}
             </View>

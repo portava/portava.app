@@ -123,7 +123,8 @@ describe("Roam calendar", () => {
     expect(screen.getByText("Saved · No booking")).toBeTruthy();
     expect(screen.getByText("checked in")).toBeTruthy();
     expect(screen.getByText("Ended")).toBeTruthy();
-    expect(screen.getByText("Meeting revision 2 · Accepted 1 · Party of 2")).toBeTruthy();
+    expect(screen.getAllByText("The meeting details changed after you agreed.")).toHaveLength(1);
+    expect(screen.getAllByText("Party of 2")).toHaveLength(4);
     expect(screen.queryByText(/withdrew|approve again|someone else|could not be read/)).toBeNull();
   });
   it.each([true, false])("shows held places with the limit, never Confirmed (server says confirmed: %s)", async confirmed => {

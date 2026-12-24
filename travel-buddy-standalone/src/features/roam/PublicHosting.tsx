@@ -146,7 +146,9 @@ export function CohostInvitations({
       {rows.map((r) => (
         <View key={r.id}>
           <Text>
-            {r.meeting} · revision {r.checkpoint} · @{r.handle}
+            {r.mine
+              ? `@${r.handle} asks you to host the outing at ${r.meeting} together. You could then approve guests and change the meeting.`
+              : `You asked @${r.handle} to host the outing at ${r.meeting} with you.`}
           </Text>
           {(r.mine ? (["accept", "close"] as const) : (["close"] as const)).map(
             (action) => (
@@ -154,7 +156,7 @@ export function CohostInvitations({
                 key={action}
                 label={
                   action === "accept"
-                    ? "Accept cohost authority"
+                    ? "Host it together"
                     : r.mine
                       ? "Decline invitation"
                       : "Cancel invitation"

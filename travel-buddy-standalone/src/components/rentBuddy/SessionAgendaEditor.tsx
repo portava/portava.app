@@ -75,7 +75,7 @@ function AgendaForBooking({ id }: { id: string }) {
       {!!notice && <Text accessibilityRole="alert">{notice}</Text>}
       {view && (
         <>
-          <Text>Accepted agenda · revision {view.revision}</Text>
+          <Text>Agreed agenda</Text>
           {!view.stops.length && <Text>No agreed stops yet.</Text>}
           {view.stops.map((s, i) => (
             <Text key={i}>

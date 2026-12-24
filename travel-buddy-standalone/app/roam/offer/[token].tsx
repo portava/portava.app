@@ -86,7 +86,7 @@ function Review({ token }: { token: string }) {
       {card && (
         <>
           <Text>
-            {card.meeting} · revision {card.checkpoint} · expires{" "}
+            {card.meeting} · offer ends{" "}
             {dayTime(card.expires)}
           </Text>
           <DeadlineButton

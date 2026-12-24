@@ -72,7 +72,7 @@ function Recovery({ viewer }: { viewer: string }) {
       }
       const state = current.mine
         ? `Your party of ${current.mine.party} is ${partyState(current.mine)}.`
-        : `Current meeting revision ${current.checkpoint}. ${current.active ? "Outing active." : "Outing ended."}`;
+        : current.active ? "The outing still takes place." : "The outing has ended.";
       if (alive.current) setMessage(`${current.meeting}. ${result} ${state}`);
     } catch {
       if (alive.current)

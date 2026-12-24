@@ -451,6 +451,136 @@ function HostMeetingControls({
   );
 }
 
+/** Until when a party can answer: an offer of places ends early when the outing's own times do. */
+const partyDeadline = ({ mine, ...row }: RoamOuting) =>
+  mine?.state === "held" && mine.checkpoint === row.checkpoint
+    ? Math.min(
+        Date.parse(mine.deadline),
+        Date.parse(row.decisionUntil),
+        Date.parse(row.meetUntil),
+        Date.parse(row.endsAt),
+      )
+    : Date.parse(mine?.deadline ?? "");
+
+/** What a guest can do at an outing: ask for places, answer a changed meeting or an offer, check in, withdraw. */
+export function GuestSteps({
+  row,
+  submit,
+  busy,
+  allowNewRequest = true,
+  withdraw = true,
+}: {
+  row: RoamOuting;
+  submit: (row: RoamOuting, cmd: SeatCommand) => void;
+  busy: boolean;
+  allowNewRequest?: boolean;
+  /** Off where the page shows its own way to withdraw. */
+  withdraw?: boolean;
+}) {
+  "use no memo"; const [size, setSize] = useState("1");
+  const qty = Number(size),
+    valid = Number.isSafeInteger(qty) && qty > 0 && qty <= row.capacity,
+    mine = row.mine;
+  const current =
+    mine && !["expired", "withdrawn", "ended", "closed"].includes(mine.state);
+  const responseDeadline = partyDeadline(row);
+  const apply = (label: string, cmd: SeatCommand, disabled = false) => (
+    <Button
+      label={label}
+      disabled={busy || disabled}
+      run={() => submit(row, cmd)}
+    />
+  );
+  return (
+    <>
+      {current &&
+        mine.state === "approved" &&
+        !mine.heldUntil &&
+        row.started &&
+        Date.now() < Date.parse(row.meetUntil) &&
+        apply("Check in party", {
+          action: "checkin",
+          requestId: mine.requestId,
+        })}
+      {row.active && !row.host && (
+        <>
+          {row.canRequest &&
+            ((allowNewRequest && !current) || mine?.state === "pending") && (
+              <Input label="Party size" number value={size} set={setSize} />
+            )}
+          {row.canRequest &&
+            allowNewRequest &&
+            !current &&
+            apply(
+              qty <= row.remaining
+                ? "Request places"
+                : row.waitlistEnabled
+                  ? "Join waitlist"
+                  : "Full for this party",
+              {
+                action: qty <= row.remaining ? "request" : "waitlist",
+                party: qty,
+              },
+              !valid || (qty > row.remaining && !row.waitlistEnabled),
+            )}
+          {current &&
+            mine.state !== "checked_in" &&
+            mine.checkpoint !== row.checkpoint && (
+              <DeadlineButton
+                label="Accept changed meeting"
+                closedLabel="Meeting confirmation expired"
+                until={responseDeadline}
+                busy={busy}
+                run={() =>
+                  submit(row, {
+                    action: "accept_move",
+                    requestId: mine.requestId,
+                  })
+                }
+              />
+            )}
+          {current &&
+            mine.checkpoint === row.checkpoint &&
+            mine.state === "pending" &&
+            row.canRequest &&
+            apply(
+              "Change pending party size",
+              {
+                action: "resize",
+                party: qty,
+                expectedParty: mine.party,
+                requestId: mine.requestId,
+              },
+              !valid || qty === mine.party,
+            )}
+          {current &&
+            mine.checkpoint === row.checkpoint &&
+            mine.state === "held" && (
+              <DeadlineButton
+                label={`Take offer for ${mine.party}`}
+                closedLabel="Seat hold expired"
+                until={responseDeadline}
+                busy={busy}
+                run={() =>
+                  submit(row, {
+                    action: "take_offer",
+                    party: mine.party,
+                    requestId: mine.requestId,
+                  })
+                }
+              />
+            )}
+          {withdraw && current &&
+            apply("Withdraw party", {
+              action: "withdraw",
+              requestId: mine.requestId,
+            })}
+        </>
+      )}
+    </>
+  );
+}
+
 export function Outing({
   allowNewRequest = true,
   row,
@@ -462,21 +592,8 @@ export function Outing({
   submit: (row: RoamOuting, cmd: SeatCommand) => void;
   busy: boolean;
 }) {
-  "use no memo"; const [size, setSize] = useState("1");
-  const qty = Number(size),
-    valid = Number.isSafeInteger(qty) && qty > 0 && qty <= row.capacity,
-    mine = row.mine;
-  const current =
-    mine && !["expired", "withdrawn", "ended", "closed"].includes(mine.state);
-  const responseDeadline =
-    mine?.state === "held" && mine.checkpoint === row.checkpoint
-      ? Math.min(
-          Date.parse(mine.deadline),
-          Date.parse(row.decisionUntil),
-          Date.parse(row.meetUntil),
-          Date.parse(row.endsAt),
-        )
-      : Date.parse(mine?.deadline ?? "");
+  "use no memo"; const mine = row.mine;
+  const responseDeadline = partyDeadline(row);
   const apply = (label: string, cmd: SeatCommand, disabled = false) => (
     <Button
       label={label}
@@ -497,8 +614,7 @@ export function Outing({
       <Text style={s.body}>
         {row.active
           ? `${row.remaining} of ${row.capacity} guest places available`
-          : "Outing ended"}{" "}
-        · Meeting revision {row.checkpoint}
+          : "Outing ended"}
       </Text>
       {row.active && (
         <Text style={s.body}>
@@ -568,15 +684,6 @@ export function Outing({
           )}
         </View>
       )}
-      {current &&
-        mine.state === "approved" &&
-        !mine.heldUntil &&
-        row.started &&
-        Date.now() < Date.parse(row.meetUntil) &&
-        apply("Check in party", {
-          action: "checkin",
-          requestId: mine.requestId,
-        })}
       {row.active &&
         row.cohosts?.map((id) => (
           <View key={id}>
@@ -600,81 +707,7 @@ export function Outing({
           for {mine.party}
         </Text>
       )}
-      {row.active && !row.host && (
-        <>
-          {row.canRequest &&
-            ((allowNewRequest && !current) || mine?.state === "pending") && (
-              <Input label="Party size" number value={size} set={setSize} />
-            )}
-          {row.canRequest &&
-            allowNewRequest &&
-            !current &&
-            apply(
-              qty <= row.remaining
-                ? "Request places"
-                : row.waitlistEnabled
-                  ? "Join waitlist"
-                  : "Full for this party",
-              {
-                action: qty <= row.remaining ? "request" : "waitlist",
-                party: qty,
-              },
-              !valid || (qty > row.remaining && !row.waitlistEnabled),
-            )}
-          {current &&
-            mine.state !== "checked_in" &&
-            mine.checkpoint !== row.checkpoint && (
-              <DeadlineButton
-                label="Accept changed meeting"
-                closedLabel="Meeting confirmation expired"
-                until={responseDeadline}
-                busy={busy}
-                run={() =>
-                  submit(row, {
-                    action: "accept_move",
-                    requestId: mine.requestId,
-                  })
-                }
-              />
-            )}
-          {current &&
-            mine.checkpoint === row.checkpoint &&
-            mine.state === "pending" &&
-            row.canRequest &&
-            apply(
-              "Change pending party size",
-              {
-                action: "resize",
-                party: qty,
-                expectedParty: mine.party,
-                requestId: mine.requestId,
-              },
-              !valid || qty === mine.party,
-            )}
-          {current &&
-            mine.checkpoint === row.checkpoint &&
-            mine.state === "held" && (
-              <DeadlineButton
-                label={`Take offer for ${mine.party}`}
-                closedLabel="Seat hold expired"
-                until={responseDeadline}
-                busy={busy}
-                run={() =>
-                  submit(row, {
-                    action: "take_offer",
-                    party: mine.party,
-                    requestId: mine.requestId,
-                  })
-                }
-              />
-            )}
-          {current &&
-            apply("Withdraw party", {
-              action: "withdraw",
-              requestId: mine.requestId,
-            })}
-        </>
-      )}
+      <GuestSteps row={row} submit={submit} busy={busy} allowNewRequest={allowNewRequest} />
       {row.queue?.map((q) => (
         <View key={q.requestId}>
           <Text style={s.body}>

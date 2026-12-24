@@ -1,3 +1,4 @@
+import { meetingChanged } from "../../src/lib/meetingChanged";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
@@ -120,8 +121,8 @@ function Saved({ viewer }: { viewer: string }) {
         {ended ? <Text>Ended</Text> : bookingStatus(item, () => void read())}
         {item.guestInParty && !ended && !closed.includes(item.membership ?? "")
           && <Text>Joining with someone else, who made the request. See your trip for the current status.</Text>}
-        <Text>Meeting revision {item.checkpoint ?? "not available"}{item.acceptedCheckpoint != null ? " · Accepted " + item.acceptedCheckpoint : ""}
-          {item.party ? " · Party of " + item.party : ""}</Text>
+        {!!meetingChanged(item.checkpoint, item.acceptedCheckpoint) && <Text>{meetingChanged(item.checkpoint, item.acceptedCheckpoint)}</Text>}
+        {!!item.party && <Text>Party of {item.party}</Text>}
         <SmallButton label="View outing" onPress={() => router.push(("/roam/outing/" + item.id) as never)} />
         <SmallButton label="Remove from calendar" onPress={() => void read(item.id)} />
       </View>;

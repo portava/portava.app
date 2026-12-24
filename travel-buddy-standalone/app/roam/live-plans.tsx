@@ -37,6 +37,7 @@ import {
   HostAssistance,
 } from "../../src/features/roam/AssistedOffers.tsx";
 import { dayTime } from "../../src/lib/dateTime/dayTime.ts";
+import { receiptMessage } from "../../src/features/roam/receiptWords.ts";
 export default function LivePlans() {
   const { userId } = useSession();
   const { isEnabled } = useFeatureFlags();
@@ -133,11 +134,7 @@ function Panel({ assisted }: { assisted: boolean }) {
       setCards(null);
       await refresh();
       if (!isCurrent()) return;
-      setMessage(
-        receipt.party
-          ? `Booking result: ${receipt.outcome} for ${receipt.party}.`
-          : `Outing result: ${receipt.outcome}.`,
-      );
+      setMessage(receiptMessage[receipt.outcome] ?? "Your outings below show where it stands.");
     });
   }
   const invalidSelection = busy || !city.trim() || !Number.isSafeInteger(Number(qty)) || Number(qty) < 1;

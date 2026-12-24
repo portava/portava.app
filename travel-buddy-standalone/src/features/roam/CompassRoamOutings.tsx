@@ -1,3 +1,4 @@
+import { meetingChanged } from "../../lib/meetingChanged.ts";
 import React, { useCallback, useState } from "react";
 import { Text, View } from "react-native";
 import { useFocusEffect } from "expo-router";
@@ -44,8 +45,8 @@ function Current() {
       {rows.map((r) => (
         <Text key={r.id}>
           {r.meeting} · {dayTime(r.startsAt)} ·{" "}
-          {r.state === "checked_in" ? "Checked in" : "Approved"} at revision{" "}
-          {r.acceptedCheckpoint}. Current meeting revision {r.checkpoint}.
+          {r.state === "checked_in" ? "Checked in" : "Approved"}.{" "}
+          {meetingChanged(r.checkpoint, r.acceptedCheckpoint)}
         </Text>
       ))}
     </View>
