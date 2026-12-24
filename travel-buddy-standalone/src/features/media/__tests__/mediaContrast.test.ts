@@ -79,7 +79,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs'; import { plainApostrophes, sourceInEnglish } from '../../../i18n/testing/sourceInEnglish.ts';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -786,7 +786,7 @@ const sourceCache = new Map<string, string>();
 function source(file: string): string {
   let text = sourceCache.get(file);
   if (text === undefined) {
-    text = readFileSync(join(APP_ROOT, file), 'utf8');
+    text = plainApostrophes(sourceInEnglish(readFileSync(join(APP_ROOT, file), 'utf8')));
     sourceCache.set(file, text);
   }
   return text;
@@ -810,7 +810,7 @@ test('every pair is anchored in the source: each needle is found in its file', (
   for (const p of PAIRS) {
     for (const [file, needle] of p.at) {
       const text = source(file);
-      const hit = typeof needle === 'string' ? text.includes(needle) : needle.test(text);
+      const hit = typeof needle === 'string' ? text.includes(plainApostrophes(needle)) : needle.test(text);
       if (!hit) missing.push(`${p.id}: ${file} does not contain ${String(needle)}`);
     }
   }

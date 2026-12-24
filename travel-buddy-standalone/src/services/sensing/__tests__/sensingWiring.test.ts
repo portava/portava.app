@@ -25,7 +25,7 @@
  */
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs'; import { sourceInEnglish } from '../../../i18n/testing/sourceInEnglish.ts';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -123,9 +123,9 @@ describe('S29 — the SEPARATE acoustic permission is declared in app.json', () 
   test('a user can actually grant it — the settings screen owns the switch', () => {
     // A permission nothing can turn on is a permission that gates nothing: the
     // extractor would be permanently dead and S29 would be closed on paper.
-    const screen = readFileSync(join(APP_ROOT, 'app', 'settings', 'intel-prompts.tsx'), 'utf8');
-    const consent = readFileSync(join(APP_ROOT, 'src/components/intel/SensingConsentSection.tsx'), 'utf8');
-    const acoustic = readFileSync(join(APP_ROOT, 'src/components/intel/AcousticSensingSection.tsx'), 'utf8');
+    const screen = sourceInEnglish(readFileSync(join(APP_ROOT, 'app', 'settings', 'intel-prompts.tsx'), 'utf8'));
+    const consent = sourceInEnglish(readFileSync(join(APP_ROOT, 'src/components/intel/SensingConsentSection.tsx'), 'utf8'));
+    const acoustic = sourceInEnglish(readFileSync(join(APP_ROOT, 'src/components/intel/AcousticSensingSection.tsx'), 'utf8'));
     assert.match(screen, /<SensingConsentSection\s*\/>/, 'Settings mounts the consent controls');
     assert.match(consent, /<AcousticSensingSection captureAllowed=\{state\?\.available === true && state\.consents\.capture\.effective\}/,
       'the acoustic controls respect the current capture grant');

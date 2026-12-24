@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs'; import { sourceInEnglish } from '../../../../i18n/testing/sourceInEnglish.ts';
 import { fileURLToPath } from 'node:url'; import { dirname } from 'node:path';
 import ts from 'typescript';
 import React from 'react';
@@ -9,7 +9,7 @@ import * as telemetry from '../mapTelemetry.ts';
 import type { MapTelemetryBatch, FetchTelemetryTransportOptions } from '../mapTelemetry.ts';
 
 const __dir = dirname(fileURLToPath(import.meta.url)); const screenPath = `${__dir}/../../../../../app/map/index.tsx`;
-const screenSource = readFileSync(`${__dir}/../../../../../app/map/index.tsx`, 'utf8');
+const screenSource = sourceInEnglish(readFileSync(`${__dir}/../../../../../app/map/index.tsx`, 'utf8'));
 const screenAst = ts.createSourceFile(screenPath, screenSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const effects: string[] = [];
 function findTelemetryEffect(node: ts.Node): void {

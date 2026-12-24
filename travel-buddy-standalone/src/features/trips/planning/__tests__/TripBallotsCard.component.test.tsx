@@ -2,7 +2,7 @@
  * TRIP-F15: TripBallotsCard — open votes with the server's tally and the
  * viewer's own ballot; a vote is recorded only on the kernel's word.
  */
-import React from 'react';
+import React from 'react'; import { shownText } from '../../../../i18n/testing/shownText.ts';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import { TripBallotsCard } from '../TripBallotsCard.tsx';
 import type { DecisionRead } from '../tripDecisions.ts';
@@ -88,8 +88,8 @@ it('shows the proposal\'s rationale and impact summary — and neither line when
   ]));
   await render(<TripBallotsCard tripId="t1" isOwner={false} load={load} />);
   await waitFor(() => screen.getByText('Dinner at 8pm'));
-  expect(screen.getByTestId('ballot-why-p1').props.children).toEqual(['Why: ', 'The museum runs late']);
-  expect(screen.getByTestId('ballot-impact-p1').props.children).toEqual(['Impact: ', 'Dinner moves an hour; one booking to change']);
+  expect(shownText(screen.getByTestId('ballot-why-p1'))).toBe('Why: The museum runs late');
+  expect(shownText(screen.getByTestId('ballot-impact-p1'))).toBe('Impact: Dinner moves an hour; one booking to change');
   expect(screen.queryByTestId('ballot-why-p2')).toBeNull();
   expect(screen.queryByTestId('ballot-impact-p2')).toBeNull();
 });

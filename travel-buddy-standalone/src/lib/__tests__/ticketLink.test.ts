@@ -12,7 +12,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs'; import { sourceInEnglish } from '../../i18n/testing/sourceInEnglish.ts';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -21,7 +21,7 @@ import {
 
 // From src/lib/__tests__/ back to the repository root.
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
-const read = (rel: string): string => readFileSync(resolve(REPO, rel), 'utf8');
+const read = (rel: string): string => sourceInEnglish(readFileSync(resolve(REPO, rel), 'utf8'));
 
 describe('openableTicketLink — only an https link is ever handed to the OS', () => {
   it('passes an https link through, trimmed and otherwise untouched', () => {

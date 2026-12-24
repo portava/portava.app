@@ -4,7 +4,7 @@
  *
  * RNTL v14: always await render() and fireEvent.
  */
-import React from 'react';
+import React from 'react'; import { shownText } from '../../../../i18n/testing/shownText.ts';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 
 import { TripPlanPrivacyCard } from '../TripPlanPrivacyCard.tsx';
@@ -26,8 +26,8 @@ it('reads the viewer\'s own plans with who can see each; an unread scope is "not
   await render(<TripPlanPrivacyCard tripId="t1" currentUserId="me" load={load} />);
   await waitFor(() => screen.getByTestId('plan-privacy-p1'));
   expect(load).toHaveBeenCalledWith('t1', 'me');
-  expect(screen.getByTestId('plan-privacy-scope-p1').props.children).toEqual(['Seen by: ', 'Trip crew']);
-  expect(screen.getByTestId('plan-privacy-scope-p2').props.children).toEqual(['Seen by: ', 'not known']);
+  expect(shownText(screen.getByTestId('plan-privacy-scope-p1'))).toBe('Seen by: Trip crew');
+  expect(shownText(screen.getByTestId('plan-privacy-scope-p2'))).toBe('Seen by: not known');
   expect(screen.getByTestId('plan-privacy-set-p1-crew').props.accessibilityState).toEqual({ selected: true, disabled: false });
   expect(screen.getByLabelText('Dinner at Ramiro: Only me')).toBeTruthy();
   expect(screen.queryByTestId('plan-privacy-set-p1-selected_participants')).toBeNull();
@@ -40,7 +40,7 @@ it('setting a scope sends it for that plan and draws the scope the SERVER answer
   await fireEvent.press(screen.getByTestId('plan-privacy-set-p1-private'));
   await waitFor(() => screen.getByTestId('plan-privacy-saved-p1'));
   expect(setScope).toHaveBeenCalledWith('t1', 'p1', 'private');
-  expect(screen.getByTestId('plan-privacy-scope-p1').props.children).toEqual(['Seen by: ', 'Only me']);
+  expect(shownText(screen.getByTestId('plan-privacy-scope-p1'))).toBe('Seen by: Only me');
   expect(screen.getByTestId('plan-privacy-set-p1-private').props.accessibilityState).toEqual({ selected: true, disabled: false });
 });
 
@@ -52,7 +52,7 @@ it('a refusal is shown with the server\'s message, and the scope drawn does not 
   await waitFor(() => screen.getByTestId('plan-privacy-refused-p1'));
   expect(screen.getByText(/Not changed — Only the person who added this plan can make it visible to more people\./)).toBeTruthy();
   expect(screen.queryByTestId('plan-privacy-saved-p1')).toBeNull();
-  expect(screen.getByTestId('plan-privacy-scope-p1').props.children).toEqual(['Seen by: ', 'Trip crew']);
+  expect(shownText(screen.getByTestId('plan-privacy-scope-p1'))).toBe('Seen by: Trip crew');
 });
 
 it('reads back a possibly saved scope without retrying the write or showing a stale audience', async () => {
@@ -90,7 +90,7 @@ it('never shows "Saved" beside the audience of a read that left before the save'
   await act(async () => finishRead(scoped('private', 'private')));
   expect(load).toHaveBeenCalledTimes(3);
   expect(screen.getByTestId('plan-privacy-saved-p2')).toBeTruthy();
-  expect(screen.getByTestId('plan-privacy-scope-p2').props.children).toEqual(['Seen by: ', PRIVACY_SCOPE_LABEL.public]);
+  expect(shownText(screen.getByTestId('plan-privacy-scope-p2'))).toBe(`Seen by: ${PRIVACY_SCOPE_LABEL.public}`);
 });
 
 it.each(['public', 'crew'])('does not call an audience current while an unconfirmed change may still arrive (then %s)', async later => {
@@ -104,12 +104,12 @@ it.each(['public', 'crew'])('does not call an audience current while an unconfir
     expect(load).toHaveBeenCalledTimes(2);
     expect(screen.queryByText(/current settings/)).toBeNull();
     expect(screen.getByText(/may still take effect/)).toBeTruthy();
-    expect(screen.getByTestId('plan-privacy-scope-p1').props.children).toEqual(['Seen by: ', 'not known']);
+    expect(shownText(screen.getByTestId('plan-privacy-scope-p1'))).toBe('Seen by: not known');
     expect(screen.getByTestId('plan-privacy-set-p1-crew').props.accessibilityState.selected).toBe(false);
     await act(async () => { await jest.advanceTimersByTimeAsync(5_000); });
     expect(load).toHaveBeenCalledTimes(3);
     expect(screen.getByText(/current settings/)).toBeTruthy();
-    expect(screen.getByTestId('plan-privacy-scope-p1').props.children).toEqual(['Seen by: ', PRIVACY_SCOPE_LABEL[later as 'public' | 'crew']]);
+    expect(shownText(screen.getByTestId('plan-privacy-scope-p1'))).toBe(`Seen by: ${PRIVACY_SCOPE_LABEL[later as 'public' | 'crew']}`);
     await act(async () => { await jest.advanceTimersByTimeAsync(60_000); });
     expect(load).toHaveBeenCalledTimes(3);
     expect(setScope).toHaveBeenCalledTimes(1);
@@ -125,7 +125,7 @@ describe('while a choice whose reply was lost may still take effect', () => {
   });
   const lost = { state: 'unavailable' as const, detail: 'lost response' };
   const reads = (scope: string | null) => ({ state: 'ok' as const, data: [{ id: 'p1', title: 'Dinner', scope }] });
-  const seenBy = () => screen.getByTestId('plan-privacy-scope-p1').props.children[1];
+  const seenBy = () => shownText(screen.getByTestId('plan-privacy-scope-p1')).replace('Seen by: ', '');
   const wait = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
   const press = async (scope: string) => fireEvent.press(await screen.findByTestId(`plan-privacy-set-p1-${scope}`));
   const expectOpen = () => {
@@ -536,7 +536,7 @@ describe('while a choice whose reply was lost may still take effect', () => {
       <TripPlanPrivacyCard tripId="t1" currentUserId="me" load={first} setScope={setScope} />
       <TripPlanPrivacyCard tripId="t1" currentUserId="me" load={second} setScope={setScope} />
     </>);
-    const both = () => screen.getAllByTestId('plan-privacy-scope-p1').map(line => line.props.children[1]);
+    const both = () => screen.getAllByTestId('plan-privacy-scope-p1').map(line => shownText(line).replace('Seen by: ', ''));
     await fireEvent.press(screen.getAllByTestId('plan-privacy-set-p1-public')[0]);
     expect(both()).toEqual(['not known', 'not known']);
     first.mockResolvedValue(reads('public'));

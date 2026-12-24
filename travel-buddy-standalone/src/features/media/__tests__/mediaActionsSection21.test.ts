@@ -13,7 +13,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs'; import { sourceInEnglish } from '../../../i18n/testing/sourceInEnglish.ts';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -57,7 +57,7 @@ function action(id: string, params: Record<string, unknown>, method: 'GET' | 'PO
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = join(HERE, '..', '..', '..');
 const REPO = join(SRC, '..', '..');
-const read = (rel: string) => readFileSync(join(SRC, rel), 'utf8');
+const read = (rel: string) => sourceInEnglish(readFileSync(join(SRC, rel), 'utf8'));
 const readRepo = (rel: string) => readFileSync(join(REPO, rel), 'utf8');
 
 // ── 1. Resolver: every §21 id resolves to a real destination ─────────────────

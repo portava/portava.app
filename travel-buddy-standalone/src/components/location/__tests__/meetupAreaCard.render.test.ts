@@ -19,7 +19,7 @@
  */
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs'; import { sourceInEnglish } from '../../../i18n/testing/sourceInEnglish.ts';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -31,9 +31,9 @@ const screenPath = path.join(appRoot, 'app', '(rent-a-buddy)', 'buddy', '[id].ts
 const nativePreviewPath = path.join(here, '..', 'MeetupAreaPreview.tsx');
 const webPreviewPath = path.join(here, '..', 'MeetupAreaPreview.web.tsx');
 
-const screenSrc = readFileSync(screenPath, 'utf8');
-const nativeSrc = readFileSync(nativePreviewPath, 'utf8');
-const webSrc = readFileSync(webPreviewPath, 'utf8');
+const screenSrc = sourceInEnglish(readFileSync(screenPath, 'utf8'));
+const nativeSrc = sourceInEnglish(readFileSync(nativePreviewPath, 'utf8'));
+const webSrc = sourceInEnglish(readFileSync(webPreviewPath, 'utf8'));
 
 // ── 1. The render predicate ───────────────────────────────────────────────────
 //

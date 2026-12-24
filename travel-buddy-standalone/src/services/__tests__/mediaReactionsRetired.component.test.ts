@@ -21,7 +21,7 @@
  */
 import { readFileSync, readdirSync, statSync } from 'fs';
 import * as path from 'path';
-import { join } from 'path';
+import { join } from 'path'; import { sourceInEnglish } from '../../i18n/testing/sourceInEnglish.ts';
 import * as media from '../mediaInteractions.ts';
 
 const ROOT = join(__dirname, '../../..');
@@ -54,7 +54,7 @@ describe('MD424 — media Like and Stamp It retired; Stamp and Comments wired', 
   });
 
   it('control: the media viewer still offers Stamp (through /stamps) and Comments (through the comment sheet)', () => {
-    const viewer = readFileSync(join(ROOT, 'app/media-viewer/[id].tsx'), 'utf8');
+    const viewer = sourceInEnglish(readFileSync(join(ROOT, 'app/media-viewer/[id].tsx'), 'utf8'));
     expect(viewer).toMatch(/<StampButton[\s\S]*?entityType="media"/);
     expect(viewer).toMatch(/<MediaCommentSheet/);
     expect(viewer).toMatch(/accessibilityLabel="Comment"/);

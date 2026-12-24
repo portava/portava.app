@@ -16,11 +16,11 @@
  * NOTE: named `.component.test.ts` so the jest `test:component` pattern runs it.
  */
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join } from 'node:path'; import { sourceInEnglish } from '../../../i18n/testing/sourceInEnglish.ts';
 
 const root = join(__dirname, '../../../..');
-const dm = readFileSync(join(root, 'app/messages/[id].tsx'), 'utf8');
-const group = readFileSync(join(root, 'src/components/GroupChatScreen.tsx'), 'utf8');
+const dm = sourceInEnglish(readFileSync(join(root, 'app/messages/[id].tsx'), 'utf8'));
+const group = sourceInEnglish(readFileSync(join(root, 'src/components/GroupChatScreen.tsx'), 'utf8'));
 
 describe('read state — both screens use the shared hook, and read nothing themselves', () => {
   it.each([['thread screen', dm], ['trip/circle chat', group]])('%s calls useThreadReadState and draws OwnMessageStatusRow', (_n, src) => {

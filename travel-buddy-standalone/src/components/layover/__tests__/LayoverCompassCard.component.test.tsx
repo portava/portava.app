@@ -23,7 +23,7 @@
  *     An unmapped tool would vanish from the line, making "Checked: …" a
  *     half-truth about what the answer rested on.
  */
-import React from 'react';
+import React from 'react'; import { shownText } from '../../../i18n/testing/shownText.ts';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { LayoverCompassCard } from '../LayoverCompassCard.tsx';
@@ -99,7 +99,7 @@ describe('L102–L113 — the tools the server ran are shown to the traveller', 
     expect(String((spy.mock.calls[0] as unknown[])[0])).toContain('/airport/sessions/sess-1/compass');
 
     const line = screen.getByTestId('compass-tools-consulted');
-    const text = (line.props as { children: unknown[] }).children.flat().join('');
+    const text = shownText(line);
     expect(text).toContain('your return deadline');
     expect(text).toContain('your plan');
   });
@@ -108,7 +108,7 @@ describe('L102–L113 — the tools the server ran are shown to the traveller', 
     stubFetch(answerBody({ toolsConsulted: ['getReturnContract', 'somethingNewer'] }));
     await ask();
     const line = screen.getByTestId('compass-tools-consulted');
-    const text = (line.props as { children: unknown[] }).children.flat().join('');
+    const text = shownText(line);
     expect(text).toContain('somethingNewer');
   });
 

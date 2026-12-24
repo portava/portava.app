@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs'; import { sourceInEnglish } from '../../i18n/testing/sourceInEnglish.ts';
 import { createRequire } from 'node:module';
 import { fileURLToPath, URL } from 'node:url';
 import vm from 'node:vm';
@@ -63,7 +63,7 @@ function fixture(kind: keyof typeof sources, oldNamespaceImport = false) {
   context.__metroAsyncImport = async (name: string) => context.__r.importAll(moduleId(name));
   context.module = { exports: {} };
   context.exports = context.module.exports;
-  let source = readFileSync(sources[kind], 'utf8');
+  let source = sourceInEnglish(readFileSync(sources[kind], 'utf8'));
   if (oldNamespaceImport) {
     const unsafe = source.replace("require('react-native') as typeof import('react-native')", "await import('react-native')");
     assert.notEqual(unsafe, source, 'negative control must restore the old namespace import');

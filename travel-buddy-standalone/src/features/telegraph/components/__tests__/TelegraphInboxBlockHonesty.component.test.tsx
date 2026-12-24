@@ -17,7 +17,7 @@
  * NOTE: named `.component.test.tsx` so the jest `test:component` pattern runs it.
  */
 
-import React from 'react';
+import React from 'react'; import { sourceInEnglish } from '../../../../i18n/testing/sourceInEnglish.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Alert } from 'react-native';
@@ -167,7 +167,7 @@ describe('inbox request card — a failed block is said, and the request stays',
 });
 
 describe('thread screen — every Block path checks the result (source-level: the screen is not mountable here)', () => {
-  const src = readFileSync(join(__dirname, '../../../../../app/messages/[id].tsx'), 'utf8');
+  const src = sourceInEnglish(readFileSync(join(__dirname, '../../../../../app/messages/[id].tsx'), 'utf8'));
 
   it('no call to blockUser is left unchecked', () => {
     const calls = src.match(/blockUser\(otherUserId\)/g) ?? [];

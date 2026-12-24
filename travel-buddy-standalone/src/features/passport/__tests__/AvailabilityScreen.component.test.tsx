@@ -16,7 +16,7 @@
  * NOTE: render()/renderHook() are awaited (RNTL 14 + React 19 + jest-expo) or the
  * tree stays unbound and queries throw "render not called".
  */
-import React from 'react';
+import React from 'react'; import { shownText } from '../../../i18n/testing/shownText.ts';
 import {
   act,
   fireEvent,
@@ -190,13 +190,13 @@ describe('AvailabilityView', () => {
 
   it("lead ruling D-103: a followers window's audience is named to its owner as mutual follows", async () => {
     await render(<AvailabilityView editor={makeEditor()} />);
-    expect(screen.getByTestId('availability-audience').props.children.join('')).toBe('Who sees it: People you follow who follow you back');
+    expect(shownText(screen.getByTestId('availability-audience'))).toBe('Who sees it: People you follow who follow you back');
   });
 
   it("lead ruling L3: a following window's audience is named to its owner as the people they follow", async () => {
     const editor = makeEditor();
     await render(<AvailabilityView editor={{ ...editor, draft: { ...editor.draft, visibility: 'following' } }} />);
-    expect(screen.getByTestId('availability-audience').props.children.join('')).toBe('Who sees it: People you follow');
+    expect(shownText(screen.getByTestId('availability-audience'))).toBe('Who sees it: People you follow');
   });
 
   it('toggles Open to Plans through the editor', async () => {

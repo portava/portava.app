@@ -5,7 +5,7 @@
  *
  * Run with: pnpm test:component
  */
-import React from 'react';
+import React from 'react'; import { shownText } from '../../../../i18n/testing/shownText.ts';
 import { render, fireEvent, waitFor } from '@testing-library/react-native';
 
 import { WallMomentsStrip } from '../WallMomentsStrip.tsx';
@@ -69,7 +69,7 @@ describe('WALL-F13 WallMomentsStrip', () => {
     });
     const { findByTestId, getByTestId } = await render(<WallMomentsStrip liveItems={LIVE} />);
     expect(await findByTestId('wall-moments-refused')).toBeTruthy();
-    expect(getByTestId('wall-moments-none').props.children.join('')).toMatch(/at the 1 live place near you/);
+    expect(shownText(getByTestId('wall-moments-none'))).toMatch(/at the 1 live place near you/);
   });
 
   it('Live intelligence closed: says changes cannot be checked', async () => {

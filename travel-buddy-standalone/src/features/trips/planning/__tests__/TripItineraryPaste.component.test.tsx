@@ -15,7 +15,7 @@
  *
  * RNTL v14: always await render() and fireEvent.
  */
-import React from 'react';
+import React from 'react'; import { shownText } from '../../../../i18n/testing/shownText.ts';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react-native';
 
 import { TripStructureComposer } from '../TripStructureComposer.tsx';
@@ -104,7 +104,7 @@ async function openAndRead(text: string, onAdded = jest.fn()) {
   await waitFor(() => screen.getByTestId('itinerary-unmatched-note'));
   return onAdded;
 }
-const when = (i: number) => screen.getByTestId(`itinerary-stop-when-${i}`).props.children.join('');
+const when = (i: number) => shownText(screen.getByTestId(`itinerary-stop-when-${i}`));
 const confirmLabel = () => screen.getByTestId('itinerary-paste-confirm');
 
 it('C1 the trip screen\'s composer mounts it behind the policy gate: gate off → nothing shown, nothing read', async () => {
@@ -173,7 +173,7 @@ it('C3 confirm issues EXACTLY one ADD_COMMITMENT per ticked stop, through the co
   const keys = issued.map((i) => i.cmd.idempotencyKey);
   for (const k of keys) expect(k).toMatch(/^structure-entry:commitment:/);
   expect(new Set(keys).size).toBe(2);
-  expect(screen.getByTestId('itinerary-outcome').props.children.join('')).toBe('2 of 2 added.');
+  expect(shownText(screen.getByTestId('itinerary-outcome'))).toBe('2 of 2 added.');
   expect(screen.getByTestId('itinerary-stop-added-0')).toBeTruthy();
   expect(screen.getByTestId('itinerary-stop-added-1')).toBeTruthy();
   expect(screen.queryByTestId('itinerary-stop-added-2')).toBeNull();
@@ -193,10 +193,10 @@ it('C4 partial failure is STATED, per stop; a retry re-sends the SAME command fo
   await waitFor(() => screen.getByTestId('itinerary-outcome'));
 
   expect(issued).toHaveLength(3);
-  expect(screen.getByTestId('itinerary-outcome').props.children.join('')).toBe('1 of 3 added. 2 not added — see below.');
+  expect(shownText(screen.getByTestId('itinerary-outcome'))).toBe('1 of 3 added. 2 not added — see below.');
   expect(screen.getByTestId('itinerary-stop-added-0')).toBeTruthy();
   expect(screen.getByTestId('itinerary-stop-unavailable-1')).toBeTruthy();
-  expect(screen.getByTestId('itinerary-stop-refused-2').props.children.join('')).toBe('Not added — only the trip crew can add to this trip');
+  expect(shownText(screen.getByTestId('itinerary-stop-refused-2'))).toBe('Not added — only the trip crew can add to this trip');
   expect(onAdded).toHaveBeenCalledTimes(1);
 
   // only the unreachable one is retried; the type can no longer change under it
@@ -204,7 +204,7 @@ it('C4 partial failure is STATED, per stop; a retry re-sends the SAME command fo
   expect(screen.getByTestId('itinerary-type-meeting').props.accessibilityState.disabled).toBe(true);
   const first = issued[1]!.cmd;
   await fireEvent.press(confirmLabel());
-  await waitFor(() => expect(screen.getByTestId('itinerary-outcome').props.children.join('')).toBe('2 of 3 added. 1 not added — see below.'));
+  await waitFor(() => expect(shownText(screen.getByTestId('itinerary-outcome'))).toBe('2 of 3 added. 1 not added — see below.'));
   expect(issued).toHaveLength(4);
   expect(issued[3]!.cmd).toEqual(first); // same key, same payload — it can never land twice
   expect(screen.getByTestId('itinerary-stop-added-1')).toBeTruthy();
@@ -249,7 +249,7 @@ it('C5 an ambiguous time, an unknown zone and an unpinned day are HELD for the p
   expect(issued.slice(1).map((i) => i.cmd.payload?.starts_at)).toEqual([
     '2026-10-23T19:00:00+07:00', '2026-10-23T21:00:00+02:00', '2026-10-27T23:00:00+07:00',
   ]);
-  expect(screen.getByTestId('itinerary-outcome').props.children.join('')).toBe('4 of 4 added.');
+  expect(shownText(screen.getByTestId('itinerary-outcome'))).toBe('4 of 4 added.');
 });
 
 it('C6 a failed read is an error with retry — never an empty review; a paste that matched nothing says so and adds nothing', async () => {

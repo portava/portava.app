@@ -23,7 +23,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs'; import { sourceInEnglish } from '../../../i18n/testing/sourceInEnglish.ts';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -34,7 +34,7 @@ import {
 
 const here = join(fileURLToPath(import.meta.url), '..');
 const threadScreen = () =>
-  readFileSync(join(here, '../../../../app/messages/[id].tsx'), 'utf8');
+  sourceInEnglish(readFileSync(join(here, '../../../../app/messages/[id].tsx'), 'utf8'));
 
 test('the claim gate is closed', () => {
   // Flipping this to true asserts verified E2EE to users. Read the rationale

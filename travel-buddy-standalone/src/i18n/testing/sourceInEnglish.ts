@@ -1,7 +1,8 @@
 /**
  * For tests that read source code and look for the words it shows. The words moved to the language files, so
  * `>{tr('chat.delete')}<` is given back to the test as `>Delete for everyone<`: the test still pins which text
- * stands in which place, and fails when either changes. Not part of the app: no app file may import it.
+ * stands in which place, and fails when either changes. `&apos;` comes back as a plain apostrophe; compare with
+ * plainApostrophes(needle). Not part of the app: no app file may import it.
  */
 import ts from 'typescript';
 import { en } from '../catalogs/en/index.ts';
@@ -26,7 +27,10 @@ function filled(text: string, params: Map<string, string>, value: (code: string)
 const singleQuoted = (text: string) =>
   text.includes("'") && !text.includes('"') ? JSON.stringify(text) : `'${text.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n')}'`;
 
+export const plainApostrophes = (source: string): string => source.replace(/&apos;/g, "'");
+
 export function sourceInEnglish(source: string): string {
+  if (!/\b(trx?|trText)\(/.test(source)) return source;
   const file = ts.createSourceFile('source.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const render = (node: ts.Node): string => {
     const start = node.getStart(file);
@@ -52,16 +56,18 @@ export function sourceInEnglish(source: string): string {
     if (object && ts.isObjectLiteralExpression(object)) {
       for (const property of object.properties) {
         if (ts.isShorthandPropertyAssignment(property)) params.set(property.name.text, property.name.text);
-        else if (ts.isPropertyAssignment(property)) params.set(property.name.getText(file), render(property.initializer));
+        // `?? ''` was added with tr(): a missing value shows nothing there, as an empty JSX child did.
+        else if (ts.isPropertyAssignment(property)) params.set(property.name.getText(file), render(property.initializer).replace(/ \?\? ''$/, ''));
       }
     }
     const one = (text: string) => {
       if (place === 'child') return filled(text, params, (code) => (code.startsWith('<') ? code : `{${code}}`));
       if (params.size > 0) return `\`${filled(text, params, (code) => `\${${code}}`)}\``;
-      return place === 'attribute' ? JSON.stringify(text) : singleQuoted(text);
+      return place === 'code' ? singleQuoted(text) : text.includes('\n') ? `{${singleQuoted(text)}}` : JSON.stringify(text);
     };
     if (typeof entry === 'string') return place === 'attribute' && params.size > 0 ? `{${one(entry)}}` : one(entry);
-    const choice = `${params.get('count')} === 1 ? ${singleQuoted(entry.one ?? entry.other)} : ${singleQuoted(entry.other)}`;
+    const branch = (text: string) => (/\{\w+\}/.test(text) ? `\`${filled(text, params, (code) => `\${${code}}`)}\`` : singleQuoted(text));
+    const choice = `${params.get('count')} === 1 ? ${branch(entry.one ?? entry.other)} : ${branch(entry.other)}`;
     return place === 'code' ? choice : `{${choice}}`;
   };
   return source.slice(0, file.getStart(file)) + render(file);

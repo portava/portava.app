@@ -9,7 +9,7 @@
  *
  * Run with: pnpm test:component
  */
-import React from 'react';
+import React from 'react'; import { shownText } from '../../../i18n/testing/shownText.ts';
 import { render, fireEvent, waitFor } from '@testing-library/react-native';
 
 import { PlaceLivePanel } from '../PlaceLivePanel.tsx';
@@ -76,7 +76,7 @@ describe('COMP-F15 the decision card', () => {
     expect((await findByTestId('place-decision-word')).props.children).toBe('Go now');
     expect(getByTestId('place-decision-summary').props.children).toBe('Go now. Crowd busy (corroborated by several, fresh).');
     expect(getByText("• Your arrival time isn't known")).toBeTruthy();
-    expect(getByTestId('place-decision-grounding').props.children.join('')).toMatch(/corroborated · fresh · several coverage/);
+    expect(shownText(getByTestId('place-decision-grounding'))).toMatch(/corroborated · fresh · several coverage/);
     const d = calls.find((c) => c.url.pathname === '/api/compass/decision')!;
     expect(d.url.searchParams.get('subjectId')).toBe(PLACE);
     expect(d.url.searchParams.get('currentSubjectId')).toBeNull();

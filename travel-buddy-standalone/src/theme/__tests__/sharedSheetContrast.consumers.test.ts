@@ -25,7 +25,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs'; import { plainApostrophes, sourceInEnglish } from '../../i18n/testing/sourceInEnglish.ts';
 import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -82,7 +82,7 @@ const EPS = 0.005;
 const sourceCache = new Map<string, string>();
 function source(file: string): string {
   let t = sourceCache.get(file);
-  if (t === undefined) { t = readFileSync(join(APP_ROOT, file), 'utf8'); sourceCache.set(file, t); }
+  if (t === undefined) { t = plainApostrophes(sourceInEnglish(readFileSync(join(APP_ROOT, file), 'utf8'))); sourceCache.set(file, t); }
   return t;
 }
 function walk(dir: string, out: string[]): void {
@@ -302,7 +302,7 @@ test('every consumer pair is anchored in the source: each needle is found in its
   const missing: string[] = [];
   for (const p of CONSUMER_PAIRS) for (const [file, needle] of p.at) {
     const text = source(file);
-    if (!(typeof needle === 'string' ? text.includes(needle) : needle.test(text))) missing.push(`${p.id}: ${file} does not contain ${String(needle)}`);
+    if (!(typeof needle === 'string' ? text.includes(plainApostrophes(needle)) : needle.test(text))) missing.push(`${p.id}: ${file} does not contain ${String(needle)}`);
   }
   assert.deepEqual(missing, [], 'a component changed a colour this guard measures — re-measure the pair');
   assert.equal(new Set(CONSUMER_PAIRS.map((p) => p.id)).size, CONSUMER_PAIRS.length, 'pair ids are unique');
@@ -454,12 +454,12 @@ test('every new-token adopter outside §33 is enumerated, anchored, and clears A
     assert.deepEqual(found, [...a.consumers].sort(), `${a.file}: its consumers changed — measure the new one's pairs here`);
     // Every new-token use in the adopter is one of its measured pairs (by the style line each pair anchors).
     const tokenLines = source(a.file).split('\n').filter((l) => /\bcolor\.(signalStrong|muteStrong)\b/.test(l)).map((l) => l.trim());
-    const anchored = new Set(a.pairs.flatMap((p) => p.at.filter(([f, n]) => f === a.file && typeof n === 'string').map(([, n]) => (n as string).trim())));
+    const anchored = new Set(a.pairs.flatMap((p) => p.at.filter(([f, n]) => f === a.file && typeof n === 'string').map(([, n]) => plainApostrophes(n as string).trim())));
     assert.deepEqual(tokenLines.filter((l) => !anchored.has(l)), [], `${a.file}: a new-token use with no measured pair`);
     for (const p of a.pairs) {
       for (const [file, needle] of p.at) {
         const text = source(file);
-        assert.ok(typeof needle === 'string' ? text.includes(needle) : needle.test(text), `${p.id}: ${file} does not contain ${String(needle)}`);
+        assert.ok(typeof needle === 'string' ? text.includes(plainApostrophes(needle)) : needle.test(text), `${p.id}: ${file} does not contain ${String(needle)}`);
       }
       assert.notEqual(p.kind, 'decor', `${p.id}: a new-token pair is asserted, never decor`);
       const ratio = measureRatio(p.fg, adopterGround(p.on)); // a shared ground, or a trips card's own (tripsGrounds(), at the tail); an unknown name throws
@@ -866,7 +866,7 @@ test('wave-5 D: every trips-card pair was below its bar before, clears it now, a
     if (p.companion === undefined && before >= bar) problems.push(`${p.id}: was ${before.toFixed(2)} ≥ ${bar}, so it had no reason to move — or declare it a companion and say why`);
     if (p.companion !== undefined && before < bar) problems.push(`${p.id}: a "companion" that itself failed (${before.toFixed(2)}) — it is a fix`);
     for (const [file, needle] of p.at) {
-      if (!(typeof needle === 'string' ? source(file).includes(needle) : needle.test(source(file)))) problems.push(`${p.id}: ${file} does not contain ${String(needle)}`);
+      if (!(typeof needle === 'string' ? source(file).includes(plainApostrophes(needle)) : needle.test(source(file)))) problems.push(`${p.id}: ${file} does not contain ${String(needle)}`);
     }
   }
   assert.deepEqual(problems, []);
