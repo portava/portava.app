@@ -26,7 +26,20 @@ const CATEGORIES: { key: BuddyCategory; label: string }[] = [
   { key: 'other', label: 'Custom' },
 ];
 
-const BUDGETS = ['Under $20/hr', '$20–$40/hr', '$40–$70/hr', 'Flexible'];
+interface BudgetChoice {
+  label: string;
+  /** What the server gets: the most the person would pay for an hour. Its column holds one number, not a range. */
+  mostUsd: number;
+}
+/** The largest number that column (`rent_buddy_waitlist.budget_usd`, numeric(8,2)) holds: no price is too high. */
+const ANY_PRICE_USD = 999_999.99;
+/** "Flexible" is an answer, so it sends a number too; only nothing chosen sends none. */
+const BUDGETS: BudgetChoice[] = [
+  { label: 'Under $20/hr', mostUsd: 20 },
+  { label: '$20–$40/hr', mostUsd: 40 },
+  { label: '$40–$70/hr', mostUsd: 70 },
+  { label: 'Flexible', mostUsd: ANY_PRICE_USD },
+];
 
 export default function RentABuddyWaitlist() {
   const insets = useSafeAreaInsets();
@@ -40,7 +53,7 @@ export default function RentABuddyWaitlist() {
   const [desiredTime, setDesiredTime] = useState('');
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showTimePicker, setShowTimePicker] = useState(false);
-  const [budget, setBudget] = useState('');
+  const [budget, setBudget] = useState<BudgetChoice | null>(null);
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
@@ -54,7 +67,7 @@ export default function RentABuddyWaitlist() {
     const res = await joinWaitlist(city.trim(), selectedCategory ?? undefined, cityCoords ?? undefined, {
       desiredDate: desiredDate || undefined,
       desiredTime: desiredTime || undefined,
-      budgetUsd: budget ? Number.parseFloat(budget) : undefined,
+      budgetUsd: budget?.mostUsd,
       notes: notes.trim() || undefined,
     });
     setSubmitting(false);
@@ -218,11 +231,11 @@ export default function RentABuddyWaitlist() {
           <View style={styles.budgetRow}>
             {BUDGETS.map(b => (
               <Pressable
-                key={b}
+                key={b.mostUsd}
                 style={[styles.catChip, budget === b && styles.catChipActive]}
-                onPress={() => setBudget(bv => bv === b ? '' : b)}
+                onPress={() => setBudget(bv => bv === b ? null : b)}
               >
-                <Text style={[styles.catChipText, budget === b && styles.catChipTextActive]}>{b}</Text>
+                <Text style={[styles.catChipText, budget === b && styles.catChipTextActive]}>{b.label}</Text>
               </Pressable>
             ))}
           </View>
