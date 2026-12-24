@@ -27,6 +27,7 @@ import { View, Text, Pressable, Modal, ScrollView, ActivityIndicator, Alert, Lin
 import { router } from 'expo-router';
 import { Repeat, ListPlus, Navigation, MapPin, History } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../../theme/tokens.ts';
+import { closeThenRun } from '../../../lib/deferredNavigate.ts';
 import { TripWishlistPicker } from '../../../components/discovery/TripWishlistPicker.tsx'; import { errorCopy } from '../../../lib/errorCopy.ts';
 import {
   getMemoryActions, compileDoAgain, compileAddToTrip, compileTakeMeBack, compileBringForward,
@@ -236,7 +237,7 @@ export function MemoryActionBar({ memoryId, autoAction = null, access, claimActi
                 style={s.chip}
                 testID="do-again-add-to-trip"
                 accessibilityRole="button"
-                onPress={() => { const p = plan.addToTrip; setPlan(null); setPickerPlace(p); }}
+                onPress={() => { const p = plan.addToTrip; closeThenRun(() => setPlan(null), () => setPickerPlace(p)); }}
               >
                 <ListPlus size={15} color={color.deep} /><Text style={s.chipText}>Add to a trip</Text>
               </Pressable>
@@ -271,7 +272,7 @@ export function MemoryActionBar({ memoryId, autoAction = null, access, claimActi
                     testID={`bring-forward-add-${it.addToTrip.id}`}
                     accessibilityRole="button"
                     accessibilityLabel={`Add ${it.addToTrip.name} to a trip`}
-                    onPress={() => { const p = it.addToTrip; setForward(null); setPickerPlace(p); }}
+                    onPress={() => { const p = it.addToTrip; closeThenRun(() => setForward(null), () => setPickerPlace(p)); }}
                   >
                     <ListPlus size={15} color={color.deep} /><Text style={s.chipText}>Add</Text>
                   </Pressable>

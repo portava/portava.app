@@ -32,6 +32,7 @@ import {
 import { useMenuFocusReturn } from '../../src/hooks/useMenuFocusReturn.ts';
 import { CachedImage } from '../../src/components/CachedImage';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
+import { closeThenRun } from '../../src/lib/deferredNavigate';
 import { openMapsNavigation } from '../../src/lib/maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -1521,7 +1522,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
           event={event}
           onDismiss={() => setShowDashboard(false)}
           onRefresh={refreshLoad}
-          onEdit={() => { setShowDashboard(false); setShowEditor(true); }}
+          onEdit={() => closeThenRun(() => setShowDashboard(false), () => setShowEditor(true))} // iOS shows no sheet that comes while another one leaves
         />
       )}
 

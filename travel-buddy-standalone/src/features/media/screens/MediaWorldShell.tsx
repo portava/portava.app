@@ -103,6 +103,11 @@ function MediaWorldShellInner({ cityId, cityName: cityNameProp = null, lat, lng,
       ? cachedAsOfLabel(ageMinutesFrom(world.generatedAt))
       : null;
 
+  const openGem = useCallback((gemId: string) => {
+    emitMediaSignal(mediaSignalRecorder, 'gem_open', { gemId, surface: 'world_gems' });
+    router.push(`/gems/${encodeURIComponent(gemId)}` as never);
+  }, []);
+
   const modes = modesForLens(nav.lens);
   const center = lat != null && lng != null ? { lat, lng } : null;
   const { ids: experienceIds, sources, reload: reloadSources } = useExperienceSources({ deepLinkedIds: linkedExperienceIds, center });
@@ -126,6 +131,7 @@ function MediaWorldShellInner({ cityId, cityName: cityNameProp = null, lat, lng,
           <MediaWorldScreen
             state={worldState}
             mode={nav.mode}
+            onOpenGem={openGem}
             onReload={reload}
             onSelectZone={() => { emitMediaSignal(mediaSignalRecorder, 'visual_opportunity_open', { surface: 'now_zone' }); selectLens('places'); }}
             onOpenChanging={(item) => {
@@ -184,7 +190,7 @@ function MediaWorldShellInner({ cityId, cityName: cityNameProp = null, lat, lng,
             mode={nav.mode}
             city={cityName}
             center={center}
-            onOpenGem={(gemId) => { emitMediaSignal(mediaSignalRecorder, 'gem_open', { gemId, surface: 'world_gems' }); router.push(`/gems/${encodeURIComponent(gemId)}` as never); }}
+            onOpenGem={openGem}
           />
         )}
 

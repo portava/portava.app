@@ -53,6 +53,7 @@ import {
 } from '../../services/mediaInteractions.ts';
 import { muteUser } from '../../services/mutes.ts'; import { forThisAccount } from '../../services/forThisAccount.ts';
 import { unfollowUser } from '../../services/follows.ts';
+import { closeThenRun } from '../../lib/deferredNavigate.ts';
 import { blockUser } from '../../services/blocks.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -240,8 +241,7 @@ export function MediaMoreMenu({
   }, [mediaId, gemId, isGems, onClose]);
 
   const handleWhyThis = useCallback(() => {
-    onClose();
-    onWhyThis?.();
+    closeThenRun(onClose, onWhyThis); // iOS shows no sheet that comes while this one leaves
   }, [onClose, onWhyThis]);
 
   // ── Owner actions ─────────────────────────────────────────────────────────

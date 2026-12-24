@@ -14,6 +14,7 @@ import {
   ActivityIndicator, Alert, Modal, TextInput, FlatList,
 } from 'react-native'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../../src/components/ui/ClockRoom.tsx'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { CachedImage } from '../../src/components/CachedImage';
+import { closeThenRun } from '../../src/lib/deferredNavigate';
 import { resolveHeaderImage } from '../../src/lib/visuals/resolveHeaderImage';
 import { fallbackUriFor } from '../../src/lib/visuals/fallbackAssets';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -684,7 +685,7 @@ function GemDetailForViewer() {
           gemName={gem.name}
           visible={planPickerVisible}
           onClose={() => setPlanPickerVisible(false)}
-          onOpenWishlist={gem.canReact === false ? undefined : () => { setPlanPickerVisible(false); setPickerVisible(true); }} // a trip's saved places are seen by its whole crew
+          onOpenWishlist={gem.canReact === false ? undefined : () => closeThenRun(() => setPlanPickerVisible(false), () => setPickerVisible(true))} // a trip's saved places are seen by its whole crew
         />
       ) : null}
     </DarkPage>

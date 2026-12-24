@@ -66,6 +66,7 @@ import { useAvailabilityStore } from '../../src/context/AvailabilityStore';
 import { usePassportProjection } from '../../src/hooks/usePassportProjection.ts';
 import { openAvailabilityEditor } from '../../src/features/passport/passportNav.ts'; import { mayLogOut } from '../../src/features/trips/crew/ownShares.ts';
 import { usePassportViewedTelemetry } from '../../src/features/passport/usePassportViewedTelemetry.ts';
+import { closeThenRun } from '../../src/lib/deferredNavigate.ts';
 import { useScreenTiming } from '../../src/hooks/useScreenTiming'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 
 export default function PassportScreen() {
@@ -141,8 +142,7 @@ function ViewerPassport() {
 
   const handleAddHighlightFromViewer = useCallback(() => {
     composerFromViewer.current = true;
-    setHighlightViewerOpen(false);
-    setHighlightComposerOpen(true);
+    closeThenRun(() => setHighlightViewerOpen(false), () => setHighlightComposerOpen(true));
   }, []);
 
   const handleChangeAvatarViaCamera = useCallback(async () => {
@@ -178,11 +178,9 @@ function ViewerPassport() {
   const handleHighlightSuccess = useCallback(() => {
     if (ownUserId) invalidateHighlightCache(ownUserId);
     setHighlightRefreshKey((k) => k + 1);
-    setHighlightComposerOpen(false);
-    if (composerFromViewer.current) {
-      composerFromViewer.current = false;
-      setHighlightViewerOpen(true);
-    }
+    // iOS shows no sheet that comes while another one leaves.
+    closeThenRun(() => setHighlightComposerOpen(false), composerFromViewer.current ? () => setHighlightViewerOpen(true) : undefined);
+    composerFromViewer.current = false;
   }, [ownUserId]);
 
   const handleHighlightDeleted = useCallback(() => {

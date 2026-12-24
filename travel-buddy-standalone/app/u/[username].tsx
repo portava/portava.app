@@ -49,6 +49,7 @@ import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
 import { NavBarFiller } from '../../src/hooks/useNavBarCollapse';
 import { useMilestoneCelebration } from '../../src/hooks/useMilestoneCelebration';
 import { TenKStampsBadge } from '../../src/components/TenKStampsBadge';
+import { closeThenRun } from '../../src/lib/deferredNavigate';
 import { errorCopy } from '../../src/lib/errorCopy';
 import { PassportScrollView } from '../../src/components/passport/PassportScrollView.tsx';
 type Tab = 'postcards' | 'activity' | 'stamps' | 'map' | 'about';
@@ -375,8 +376,7 @@ function KebabMenu({
   }
 
   function handleReport() {
-    setOpen(false);
-    setReportSheetVisible(true);
+    closeThenRun(() => setOpen(false), () => setReportSheetVisible(true));
   }
 
   return (

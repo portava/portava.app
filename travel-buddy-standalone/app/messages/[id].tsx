@@ -19,7 +19,7 @@ import {
   Switch,
   TextInput,
 } from 'react-native';
-import { closeThenNavigate } from '../../src/lib/deferredNavigate.ts';
+import { closeThenNavigate, closeThenRun } from '../../src/lib/deferredNavigate.ts';
 import { Avatar } from '../../src/components/ui/Avatar';
 import { localDateKey, localTodayKey } from '../../src/utils/localDate';
 import { useThreadPreferences } from '../../src/features/telegraph/translation/useThreadPreferences.ts';
@@ -1204,8 +1204,8 @@ function ThreadContent({ params, userId, sessionRevision }: {
     if (index < 0 || !listRef.current) return unavailable();
     listRef.current.scrollToIndex({index, animated:true, viewPosition:0.5});
   }
+  /** Once the sheet it was chosen in is away: iOS drops a notice shown while one is closing. */
   function openDrawerMessage(messageId: string) {
-    setShowContentDrawer(false);
     requestedJump.current = {messageId, retried:false};
     jumpToDrawerMessage(messageId);
   }
@@ -2115,12 +2115,13 @@ function ThreadContent({ params, userId, sessionRevision }: {
         }}
       />
 
-      <ThreadActionSheets threadId={id ?? ''} editing={editingMsg} onCloseEdit={() => setEditingMsg(null)} onEdited={() => { void reload(); }} history={historyMsg} onCloseHistory={() => setHistoryMsg(null)} askVisible={showAsk} onCloseAsk={() => setShowAsk(false)} /><ContentDrawerSheet
+      <ThreadActionSheets threadId={id ?? ''} editing={editingMsg} onCloseEdit={() => setEditingMsg(null)} onEdited={() => { void reload(); }} history={historyMsg} onCloseHistory={() => setHistoryMsg(null)} askVisible={showAsk} onCloseAsk={() => setShowAsk(false)}
+        onOpenAskHit={openDrawerMessage} /><ContentDrawerSheet
         key={showContentDrawer ? 'open' : 'closed'}
-        onOpenMessage={openDrawerMessage}
+        onOpenMessage={(messageId) => closeThenRun(() => setShowContentDrawer(false), () => openDrawerMessage(messageId))}
         visible={showContentDrawer}
         threadId={id ?? ''}
-        onClose={() => setShowContentDrawer(false)} onAsk={() => { setShowContentDrawer(false); setShowAsk(true); }}
+        onClose={() => setShowContentDrawer(false)} onAsk={() => closeThenRun(() => setShowContentDrawer(false), () => setShowAsk(true))}
       />
 
       {/* Startup checks availability only. Opening Recap reads its current content. */}
