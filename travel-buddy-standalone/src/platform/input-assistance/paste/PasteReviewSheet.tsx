@@ -82,6 +82,7 @@ export function PasteReviewSheet({
       setApplyFailed(0);
     }
   }, [visible]);
+  useEffect(() => () => abortRef.current?.abort(), []); // also when it is no longer drawn at all
 
   const extract = useCallback(async () => {
     const pasted = text.trim();

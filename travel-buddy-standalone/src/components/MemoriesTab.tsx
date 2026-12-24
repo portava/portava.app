@@ -134,10 +134,13 @@ function usePlacePicker(
   return { placePickerOpen, setPlacePickerOpen, handlePlacePicked };
 }
 
-/** The picker entry point rendered above each city/country pair. */
-function PickPlaceRow({ onPress, testID }: { onPress: () => void; testID: string }) {
+/**
+ * The picker entry point rendered above each city/country pair. It rests while the memory is saved: the form
+ * closes afterwards, and on iOS closing it under an open picker leaves the app without touches.
+ */
+function PickPlaceRow({ onPress, testID, disabled }: { onPress: () => void; testID: string; disabled: boolean }) {
   return (
-    <Pressable testID={testID} style={cm.pickPlaceBtn} onPress={onPress}>
+    <Pressable testID={testID} style={cm.pickPlaceBtn} onPress={onPress} disabled={disabled}>
       <MapPin size={13} color={color.signal} />
       <Text style={cm.pickPlaceText}>Search for a place</Text>
     </Pressable>
@@ -301,7 +304,7 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
             editable={!isBusy}
           />
 
-          <PickPlaceRow testID="memory-edit-pick-place" onPress={() => setPlacePickerOpen(true)} />
+          <PickPlaceRow testID="memory-edit-pick-place" disabled={isBusy} onPress={() => setPlacePickerOpen(true)} />
 
           <View style={cm.row}>
             <View style={{ flex: 1 }}>
@@ -673,7 +676,7 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
           <Text style={cm.label}>Description</Text>
           <TextInput style={[cm.input, cm.multiline]} value={description} onChangeText={setDescription} placeholder="Tell the story…" placeholderTextColor={color.faint} multiline maxLength={1000} textAlignVertical="top" editable={!isBusy} />
 
-          <PickPlaceRow testID="memory-create-pick-place" onPress={() => setPlacePickerOpen(true)} />
+          <PickPlaceRow testID="memory-create-pick-place" disabled={isBusy} onPress={() => setPlacePickerOpen(true)} />
 
           <View style={cm.row}>
             <View style={{ flex: 1 }}>

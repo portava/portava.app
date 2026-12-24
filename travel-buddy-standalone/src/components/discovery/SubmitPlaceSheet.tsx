@@ -367,8 +367,10 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
                   : <ChevronDown size={14} color={color.mute} />}
               </Pressable>
 
+              {/* The map and the photo chooser rest while the place is sent: this sheet closes afterwards, and on
+                  iOS closing it under an open one leaves the app without touches. */}
               {showExactLoc && (
-                <View style={styles.exactLocSection}>
+                <View style={styles.exactLocSection} pointerEvents={submitting ? 'none' : 'auto'}>
                   <GpsLocationCapture
                     onCapture={(result) => {
                       if (result) {
@@ -390,7 +392,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
               )}
               {composer.canAddMore && (
                 <View style={styles.photoPickerBtn}>
-                  <MediaPickerButton composer={composer} label="Add photo" />
+                  <MediaPickerButton composer={composer} label="Add photo" disabled={submitting} />
                 </View>
               )}
 

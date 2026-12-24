@@ -11,7 +11,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
 import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
 import { disposeObservedOwnerSession, seedObservedOwnerSession, observedOwnerAccessToken } from '../../../src/services/__tests__/observedOwnerSessionFixture.ts';
-import { MOVE_MS, phone } from '../../../src/components/__tests__/iphoneSheets.tsx';
+import { MOVE_MS, phone, wait } from '../../../src/components/__tests__/iphoneSheets.tsx';
 
 // NOTE: intentional stub — sheets as an iPhone shows them.
 jest.mock('react-native/Libraries/Modal/Modal', () => ({ __esModule: true, default: require('../../../src/components/__tests__/iphoneSheets.tsx').IphoneModal }));
@@ -192,8 +192,6 @@ const timer = (tripId: string, status = 'active') => ({
 let server: { slow: number; running: ReturnType<typeof timer> | null; suggest: boolean };
 let checks: number, started: Array<Record<string, unknown>>;
 const later = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-/** In small steps: React draws only when an `act` ends, and the phone looks at what is drawn. */
-const wait = async (ms: number) => { for (let left = ms; left > 0; left -= 20) await act(async () => { await jest.advanceTimersByTimeAsync(Math.min(left, 20)); }); };
 const press = (name: string) => act(async () => { fireEvent.press(screen.getByText(name)); });
 const alerts = () => jest.mocked(Alert.alert).mock.calls.map(([title]) => title);
 /** Only what is drawn in a sheet that is really on the screen is found. */

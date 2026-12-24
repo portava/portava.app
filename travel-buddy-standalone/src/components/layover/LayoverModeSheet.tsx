@@ -323,14 +323,14 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
             </View>
           )}
 
-          {/* Times */}
+          {/* Times. They rest while the layover is made: this sheet closes afterwards, and on iOS closing it under an open picker leaves the app without touches. */}
           <Text style={styles.sectionLabel}>You land</Text>
           <View style={styles.row}>
-            <Pressable style={[styles.pickerBtn, { flex: 1.4 }]} onPress={() => setPickerFor('arrDate')}>
+            <Pressable style={[styles.pickerBtn, { flex: 1.4 }]} disabled={loading} onPress={() => setPickerFor('arrDate')}>
               <CalendarDays size={14} color={arrDate ? color.ink : color.faint} />
               <Text style={[styles.pickerText, !arrDate && styles.pickerPlaceholder]}>{fmtDateLabel(arrDate)}</Text>
             </Pressable>
-            <Pressable style={[styles.pickerBtn, { flex: 1 }]} onPress={() => setPickerFor('arrTime')}>
+            <Pressable style={[styles.pickerBtn, { flex: 1 }]} disabled={loading} onPress={() => setPickerFor('arrTime')}>
               <Clock size={14} color={arrTime ? color.ink : color.faint} />
               <Text style={[styles.pickerText, !arrTime && styles.pickerPlaceholder]}>{fmtTimeLabel(arrTime)}</Text>
             </Pressable>
@@ -338,11 +338,11 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
 
           <Text style={styles.sectionLabel}>Your next flight leaves</Text>
           <View style={styles.row}>
-            <Pressable style={[styles.pickerBtn, { flex: 1.4 }]} onPress={() => setPickerFor('depDate')}>
+            <Pressable style={[styles.pickerBtn, { flex: 1.4 }]} disabled={loading} onPress={() => setPickerFor('depDate')}>
               <CalendarDays size={14} color={depDate ? color.ink : color.faint} />
               <Text style={[styles.pickerText, !depDate && styles.pickerPlaceholder]}>{fmtDateLabel(depDate)}</Text>
             </Pressable>
-            <Pressable style={[styles.pickerBtn, { flex: 1 }]} onPress={() => setPickerFor('depTime')}>
+            <Pressable style={[styles.pickerBtn, { flex: 1 }]} disabled={loading} onPress={() => setPickerFor('depTime')}>
               <Clock size={14} color={depTime ? color.ink : color.faint} />
               <Text style={[styles.pickerText, !depTime && styles.pickerPlaceholder]}>{fmtTimeLabel(depTime)}</Text>
             </Pressable>

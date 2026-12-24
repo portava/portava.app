@@ -176,6 +176,8 @@ interface Props {
    *  Omitting it shows just the title without a count. */
   initialTotal?: number;
   onClose: () => void;
+  /** Over another sheet: closes both. A person's page would otherwise open behind that one. */
+  onDismissBeforeNavigate?: () => void;
 }
 
 export function EngagementUserListSheet({
@@ -186,6 +188,7 @@ export function EngagementUserListSheet({
   reactionType,
   initialTotal,
   onClose,
+  onDismissBeforeNavigate,
 }: Props) {
   const insets = useSafeAreaInsets();
   const [users, setUsers] = useState<LikerUser[]>([]);
@@ -288,7 +291,7 @@ export function EngagementUserListSheet({
           <FlatList
             data={users}
             keyExtractor={(item) => item.id}
-            renderItem={({ item }) => <LikerRow user={item} onClose={onClose} />}
+            renderItem={({ item }) => <LikerRow user={item} onClose={onDismissBeforeNavigate ?? onClose} />}
             contentContainerStyle={s.list}
             showsVerticalScrollIndicator={false}
             onEndReached={loadMore}

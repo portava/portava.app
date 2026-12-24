@@ -9,33 +9,47 @@
  *  - Taken away while it comes in, it comes in first and then leaves.
  *  - Taken away while it waits, it comes up all the same: empty, unseen and over everything. No touch gets
  *    through any more, and no other sheet comes up, until the app is started again. That is `phone.frozen`.
+ *  - The same happens when a sheet is closed while another one lies open inside it: iOS closes that one instead,
+ *    also when both are closed in one step. It goes well when the inner one is no longer drawn, or left first.
  *
  * What is drawn in a sheet that is not on the screen is hidden from the queries. To use it:
  *   jest.mock('react-native/Libraries/Modal/Modal', () => ({ __esModule: true, default: require('<this file>').IphoneModal }));
  */
 import React, { createContext, useContext, useLayoutEffect, useReducer, useRef } from 'react';
 import { View, type ModalProps } from 'react-native';
+import { jest } from '@jest/globals';
+import { act } from '@testing-library/react-native';
 
 export const MOVE_MS = 520;
 
+/** Lets time pass on jest's fake clock, in small steps: React draws only when an `act` ends, and the phone looks at what is drawn. */
+export const wait = async (ms: number) => { for (let left = ms; left > 0; left -= 20) await act(async () => { await jest.advanceTimersByTimeAsync(Math.min(left, 20)); }); };
+
 /** Where sheets come up, one at a time: over the page, or over the sheet they lie in. */
-interface Place { up: Sheet | null; next: Sheet | null }
+interface Place { sheet: Sheet | null; up: Sheet | null; next: Sheet | null }
 interface Sheet {
-  state: 'waits' | 'comes' | 'open' | 'leaves' | 'refused' | 'gone';
+  state: 'asked' | 'waits' | 'comes' | 'open' | 'leaves' | 'refused' | 'gone';
   unwanted: boolean;
+  /** It is no longer drawn at all, and not only closed. */
+  removed: boolean;
   over: Place;
+  inside: Place;
+  /** Sheets inside it that were asked for while it was coming in. */
+  early: Sheet[];
+  /** Goes on once it has left. */
+  after: (() => void) | null;
   onShown: () => void;
   onGone: () => void;
   redraw: () => void;
 }
 
-const newPlace = (): Place => ({ up: null, next: null });
+const newPlace = (): Place => ({ sheet: null, up: null, next: null });
 export const phone = {
   page: newPlace(),
   frozen: false,
   /** Another app's sheet, or a system one, is in the way of the next one. */
   refuseNext: false,
-  reset() { phone.page = newPlace(); phone.frozen = false; phone.refuseNext = false; },
+  reset() { phone.page = newPlace(); phone.frozen = false; phone.refuseNext = false; asked = []; ended = []; },
 };
 
 const become = (sheet: Sheet, state: Sheet['state']) => { sheet.state = state; sheet.redraw(); };
@@ -47,6 +61,7 @@ function comeIn(sheet: Sheet) {
     become(sheet, 'open');
     sheet.onShown();
     if (sheet.unwanted) leave(sheet);
+    else sheet.early.splice(0).forEach(ask);
   }, MOVE_MS);
 }
 
@@ -57,6 +72,7 @@ function leave(sheet: Sheet) {
     over.up = over.next = null;
     become(sheet, 'gone');
     sheet.onGone();
+    sheet.after?.();
     if (!next) return;
     if (!next.unwanted) { comeIn(next); return; }
     over.up = next;
@@ -65,9 +81,11 @@ function leave(sheet: Sheet) {
 }
 
 function ask(sheet: Sheet) {
+  if (sheet.unwanted) return;
   const { over } = sheet, refused = phone.frozen || phone.refuseNext;
+  if (over.sheet?.state === 'comes') { over.sheet.early.push(sheet); return; }
   phone.refuseNext = false;
-  if (refused) become(sheet, 'refused');
+  if (refused || (over.sheet && over.sheet.state !== 'open')) become(sheet, 'refused');
   else if (!over.up) comeIn(sheet);
   else if (over.up.state === 'leaves' && !over.next) { over.next = sheet; become(sheet, 'waits'); }
   else become(sheet, 'refused');
@@ -75,8 +93,31 @@ function ask(sheet: Sheet) {
 
 function takeAway(sheet: Sheet) {
   sheet.unwanted = true;
-  if (sheet.state === 'open') leave(sheet);
-  else if (sheet.state === 'waits' || sheet.state === 'refused') sheet.onGone();
+  const inner = sheet.inside.up;
+  if (inner && (inner.state === 'comes' || inner.state === 'open')) phone.frozen = true;
+  else if (sheet.state === 'open' && inner?.state === 'leaves') { become(sheet, 'leaves'); inner.after = () => leave(sheet); }
+  else if (sheet.state === 'open') leave(sheet);
+  else if (sheet.state !== 'comes') sheet.onGone();
+}
+
+// What React changes in one step reaches iOS together: what is no longer drawn (from the inside out), then what is
+// closed (from the outside in), and last what is asked for.
+let asked: Sheet[] = [];
+let ended: Sheet[] = [];
+let planned = false;
+const depth = ({ over }: Sheet): number => (over.sheet ? depth(over.sheet) + 1 : 0);
+function settle() {
+  const going = ended, coming = asked;
+  ended = []; asked = []; planned = false;
+  going.filter(s => s.removed).sort((a, b) => depth(b) - depth(a)).forEach(takeAway);
+  going.filter(s => !s.removed).sort((a, b) => depth(a) - depth(b)).forEach(takeAway);
+  coming.sort((a, b) => depth(a) - depth(b)).forEach(ask);
+}
+function tellPhone(list: Sheet[], sheet: Sheet) {
+  list.push(sheet);
+  if (planned) return;
+  planned = true;
+  void Promise.resolve().then(settle);
 }
 
 const Over = createContext<Place | null>(null);
@@ -93,15 +134,18 @@ export function IphoneModal({ visible = true, children, onShow, onDismiss }: Mod
   useLayoutEffect(() => {
     if (!visible) return;
     const mine: Sheet = {
-      state: 'gone', unwanted: false, over: over ?? phone.page,
+      state: 'asked', unwanted: false, removed: false, over: over ?? phone.page, inside, early: [], after: null,
       onShown: () => { if (mounted.current) tell.current.onShow?.({} as never); },
       onGone: () => { if (mounted.current) tell.current.onDismiss?.(); },
       redraw: () => { if (mounted.current) redraw(); },
     };
-    sheet.current = mine;
-    ask(mine);
-    return () => takeAway(mine);
-  }, [visible, over]);
+    inside.sheet = sheet.current = mine;
+    tellPhone(asked, mine);
+    return () => {
+      mine.removed = !mounted.current;
+      tellPhone(ended, mine);
+    };
+  }, [visible, over, inside]);
   const state = sheet.current?.state ?? 'gone';
   const onScreen = state === 'comes' || state === 'open' || state === 'leaves';
   if (!visible && !onScreen) return null;

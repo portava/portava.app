@@ -205,17 +205,21 @@ export function GeofenceSettingsSheet({
                   </View>
                   <Text style={s.sectionDesc}>These stay server-side only. Guests never see raw GPS coordinates.</Text>
 
-                  <GpsLocationCapture
-                    onCapture={(result) => {
-                      if (result) {
-                        setLat(String(result.lat));
-                        setLng(String(result.lng));
-                      } else {
-                        setLat('');
-                        setLng('');
-                      }
-                    }}
-                  />
+                  {/* The map and the place search below rest while an answer is on its way: this sheet closes with it,
+                      and on iOS closing it under an open one leaves the app without touches. */}
+                  <View pointerEvents={saving || revealing ? 'none' : 'auto'}>
+                    <GpsLocationCapture
+                      onCapture={(result) => {
+                        if (result) {
+                          setLat(String(result.lat));
+                          setLng(String(result.lng));
+                        } else {
+                          setLat('');
+                          setLng('');
+                        }
+                      }}
+                    />
+                  </View>
 
                   <Text style={s.fieldLabel}>Venue / location name <Text style={s.opt}>(shown to accepted members)</Text></Text>
                   <TextInput
@@ -238,6 +242,7 @@ export function GeofenceSettingsSheet({
                     testID="geofence-pick-place"
                     style={s.pickPlaceBtn}
                     onPress={() => setPlacePickerOpen(true)}
+                    disabled={saving || revealing}
                   >
                     <MapPin size={13} color={color.signal} />
                     <Text style={s.pickPlaceText}>Search for a place</Text>

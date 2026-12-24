@@ -134,7 +134,8 @@ export function HighlightViewer({
   const [pinState, setPinState] = useState<Record<string, string | null>>({});
   const [pinBusy, setPinBusy] = useState(false);
   const [archiving, setArchiving] = useState(false);
-  const [replyOpen, setReplyOpen] = useState(false);
+  // The highlight a reply is being written for. The words stay with it and never reach another one.
+  const [replyTo, setReplyTo] = useState<string | null>(null);
   const [replyText, setReplyText] = useState('');
   const [replying, setReplying] = useState(false);
   // Mute state for video highlights. As component state it survives index
@@ -151,12 +152,17 @@ export function HighlightViewer({
   const webVideoRef = useRef<any>(null);
   // goNextRef lets the stable handleVideoStatus callback call the latest goNext
   const goNextRef = useRef<() => void>(() => {});
+  const endedRef = useRef(false);
 
   const current = localHighlights[index];
+  const replyOpen = replyTo !== null && replyTo === current?.id;
   const isOwner = current?.ownerId === currentUserId;
   const currentPinnedAt = current ? pinnedAtOf(current, pinState) : undefined;
   const isVideo = (current?.mediaType ?? '').startsWith('video/');
   const isReference = current?.mediaType === POST_REFERENCE_MEDIA_TYPE;
+  // It waits while a reply is written or a list lies above it. Going on would send the reply to the next highlight,
+  // and after the last one the viewer closes: on iOS, under a list that is just coming up, the app then takes no more touches.
+  const still = paused || replyOpen || viewersOpen || privacyOpen || likerHighlightId !== null;
 
   // Video sources hydrate exactly as SharedVideoPlayer's do (deb8c9a86).
   // post-media is a PRIVATE bucket, so the stored value is a bare
@@ -185,7 +191,7 @@ export function HighlightViewer({
       setIndex(startIndex);
       setProgress(0);
       setPaused(false);
-      setReplyOpen(false);
+      setReplyTo(null);
       setReplyText('');
       const map: Record<string, { liked: boolean; count: number }> = {};
       for (const h of highlights) map[h.id] = { liked: h.likedByMe, count: h.likeCount };
@@ -196,6 +202,14 @@ export function HighlightViewer({
     }
   }, [visible, startIndex, highlights]);
 
+  // Closed from outside, it forgets the list above it, or that would come up again with the next opening.
+  useEffect(() => {
+    if (visible) return;
+    setViewersOpen(false);
+    setPrivacyOpen(false);
+    setLikerHighlightId(null);
+  }, [visible]);
+
   // Mark viewed when item shown — both local ring state and server-side
   useEffect(() => {
     if (!visible || !current) return;
@@ -204,18 +218,25 @@ export function HighlightViewer({
   }, [visible, current?.id]);
 
   // Keep goNextRef current on every render so handleVideoStatus always calls
-  // the latest version without a stale closure.
-  goNextRef.current = goNext;
+  // the latest version without a stale closure. A video whose end arrives just
+  // after something was opened above it goes on once that is closed again.
+  goNextRef.current = still ? () => { endedRef.current = true; } : goNext;
+  useEffect(() => { endedRef.current = false; }, [visible, index]);
+  useEffect(() => {
+    if (still || !endedRef.current) return;
+    endedRef.current = false;
+    goNextRef.current();
+  }, [still]);
 
   // Web: sync pause/resume to the HTML <video> element
   useEffect(() => {
     if (Platform.OS !== 'web' || !webVideoRef.current) return;
-    if (paused) {
+    if (still) {
       webVideoRef.current.pause();
     } else {
       webVideoRef.current.play().catch(() => {});
     }
-  }, [paused]);
+  }, [still]);
 
   // Web: sync muted state to the HTML <video> element
   useEffect(() => {
@@ -225,26 +246,24 @@ export function HighlightViewer({
 
   // Progress timer — images only. Videos drive progress via onPlaybackStatusUpdate.
   useEffect(() => {
-    if (!visible || paused || isVideo || isReference) {
+    if (!visible || still || isVideo || isReference) {
       if (intervalRef.current) clearInterval(intervalRef.current);
       return;
     }
     if (intervalRef.current) clearInterval(intervalRef.current);
     setProgress(0);
     const tickMs = 50;
+    let done = 0;
+    // The going on is asked for here and not inside setProgress: React may run that only while it draws the list just opened.
     intervalRef.current = setInterval(() => {
-      setProgress((p) => {
-        const next = p + tickMs / ITEM_DURATION_MS;
-        if (next >= 1) {
-          clearInterval(intervalRef.current!);
-          goNextRef.current();
-          return 1;
-        }
-        return next;
-      });
+      done = Math.min(1, done + tickMs / ITEM_DURATION_MS);
+      setProgress(done);
+      if (done < 1) return;
+      clearInterval(intervalRef.current!);
+      goNextRef.current();
     }, tickMs);
     return () => { if (intervalRef.current) clearInterval(intervalRef.current); };
-  }, [visible, index, paused, isVideo, isReference]);
+  }, [visible, index, still, isVideo, isReference]);
 
   // Reset video progress when navigating to a new item.
   //
@@ -425,7 +444,7 @@ export function HighlightViewer({
     try {
       const r = await sendHighlightReply(current.id, current.ownerId, replyText.trim());
       if (r.state === 'sent') {
-        setReplyOpen(false);
+        setReplyTo(null);
         setReplyText('');
         // BUG CC/CD fix: defer navigation until after the sheet close animation.
         closeThenNavigate(onClose, `/messages/${r.threadId}`);
@@ -505,7 +524,7 @@ export function HighlightViewer({
             // button turns the sound on (2026-11-04).
             onCanPlay={(e: React.SyntheticEvent<HTMLVideoElement>) => {
               const el = e.currentTarget;
-              if (!el.paused || paused) return;
+              if (!el.paused || still) return;
               el.play().catch((err: { name?: string } | undefined) => {
                 if (err?.name !== 'NotAllowedError') return;
                 el.muted = true;
@@ -524,7 +543,7 @@ export function HighlightViewer({
             source={hydratedMediaSource(playbackUri, sources) ?? undefined}
             style={StyleSheet.absoluteFill}
             resizeMode={ResizeMode.COVER}
-            shouldPlay={!paused}
+            shouldPlay={!still}
             isLooping={false}
             isMuted={isMuted}
             useNativeControls={false}
@@ -705,7 +724,7 @@ export function HighlightViewer({
             )}
 
             {!isOwner && !replyOpen && (
-              <Pressable onPress={() => setReplyOpen(true)} style={s.actionBtn} hitSlop={HIT_SLOP} accessibilityRole="button" accessibilityLabel="Reply to this highlight">
+              <Pressable onPress={() => { setReplyTo(current.id); setReplyText(''); }} style={s.actionBtn} hitSlop={HIT_SLOP} accessibilityRole="button" accessibilityLabel="Reply to this highlight">
                 <MessageCircle size={POST_ACTION_ICON_SIZE} color="#fff" />
               </Pressable>
             )}
@@ -838,6 +857,7 @@ export function HighlightViewer({
           title="Liked by"
           initialTotal={likeMap[likerHighlightId]?.count ?? 0}
           onClose={() => setLikerHighlightId(null)}
+          onDismissBeforeNavigate={() => { setLikerHighlightId(null); onClose(); }}
         />
       )}
     </Modal>

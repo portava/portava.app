@@ -831,9 +831,10 @@ export function GlobalPlacePicker({
           />
         </View>
       </KeyboardSafeScrollView>
-      {pasteContext ? (
+      {/* Drawn only while open, so that it goes in one step with this picker: a sheet closed under an open one leaves an iPhone without touches. */}
+      {pasteContext && visible && pasteOpen ? (
         <PasteReviewSheet
-          visible={pasteOpen}
+          visible
           context={pasteContext}
           fieldId={assistFieldId ?? pasteContext}
           noun="place"
