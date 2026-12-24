@@ -35,7 +35,7 @@ import { ActivityZoneLayer } from '../map/ActivityZone.tsx';
 import { CrowdFlowLayer } from '../map/CrowdFlowLine.tsx';
 import { TravelerFlowLayer } from '../map/TravelerFlowLine.tsx';
 import { UserPositionMarker, hasViewerPosition } from '../map/UserPositionMarker.tsx';
-import type { MapObject } from '../../types/mapObjects.ts';
+import type { MapObject } from '../../types/mapObjects.ts'; import { useOptionalMapStore } from '../../stores/mapStore.tsx';
 import type { MapEntity, ToggleableEntityType } from '../../types/mapTypes.ts';
 import { color, space, radius, type as t, avatar, icon, dot } from '../../theme/tokens.ts';
 import {
@@ -397,7 +397,7 @@ export function DiscoveryMapView({
   const initialView = vp ?? (allowWorldView ? { center: [0, 0] as [number, number], zoom: 1 } : null);
 
   const travelerCount = useMemo(() => mappable.filter((p) => isDbPlace(p.id)).length, [mappable]);
-  const mapFrame = useRef<View>(null);
+  const mapFrame = useRef<View>(null); const mapStore = useOptionalMapStore(); // null wherever this is not the full-screen map
   const internalCameraRef = useRef<CameraRef | null>(null);
   // Prefer the external ref forwarded from the parent screen (e.g. FullScreenMapScreen)
   // so MapTopControls can call easeTo on it. Fall back to the internal ref when
@@ -558,7 +558,7 @@ export function DiscoveryMapView({
     reportLongPress(lat, lng, screenX, screenY);
   };
 
-  const recenterOnMe = () => {
+  const recenterOnMe = () => { mapStore?.dispatchMapEvent({ type: 'RECENTER' }); // §30, as in MapTopControls: the pan is over, the camera is the machine's again
     if (hasUser && cameraRef.current) {
       cameraRef.current.easeTo({
         center: [userLng as number, userLat as number],

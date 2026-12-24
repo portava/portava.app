@@ -12,7 +12,7 @@
  *   - the legend's colour and the marker's colour were two independent
  *     literals that had already drifted apart ('#3B82F6' vs '#2D7FF9'), and
  *   - the SDK's own `UserLocation` puck — which is what gives a real device a
- *     heading cone and an accuracy halo — was never reachable from that call
+ *     course arrow and an accuracy halo — was never reachable from that call
  *     site at all.
  *
  * Giving the dot a module makes all three answerable. `USER_POSITION_COLOR` is
@@ -99,8 +99,8 @@ export interface UserPositionMarkerProps {
   /** The viewer's longitude. */
   lng?: number | null;
   /**
-   * Render the SDK's own user-location puck (live fix, heading cone, accuracy
-   * halo) instead of a static dot at `lat`/`lng`.
+   * Render the SDK's own user-location puck (live fix, accuracy halo, arrow) instead of a static dot at `lat`/`lng`.
+   * The arrow is the GPS course: the way the person MOVES, not a compass. Mounting it starts continuous GPS.
    *
    * OFF by default, and the default is the load-bearing choice: the puck draws
    * wherever the PLATFORM thinks the device is, which is not necessarily the
@@ -148,12 +148,8 @@ export function UserPositionMarker({
   // two people.
   if (followDeviceFix && UserLocation) {
     return (
-      <UserLocation
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        {...({ testID: USER_POSITION_TEST_ID } as any)}
-        visible
-        showsUserHeadingIndicator
-      />
+      // The SDK names its own node (`mlrn-user-location`) and takes no testID.
+      <UserLocation heading accuracy />
     );
   }
 

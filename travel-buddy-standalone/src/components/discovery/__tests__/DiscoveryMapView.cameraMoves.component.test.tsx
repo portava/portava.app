@@ -59,6 +59,7 @@ jest.mock('../TravelerPreviewCard', () => ({ TravelerPreviewCard: () => null }))
 // ── Import under test (after mocks) ──────────────────────────────────────────
 
 import { DiscoveryMapView } from '../DiscoveryMapView';
+import { MapStoreProvider, useMapStore } from '../../../stores/mapStore.tsx';
 import type { MapEntity } from '../../../types/mapTypes.ts';
 import type { MapTraveler } from '../../../services/mapTravelers.ts';
 
@@ -117,6 +118,24 @@ describe('DiscoveryMapView — centre on me', () => {
     expect(externalCameraRef.current).toBe(mockCamera);
     await fireEvent.press(screen.getByTestId('discovery-map-recenter'));
 
+    expect(onlyMove()).toEqual(['easeTo', { center: [ME.userLng, ME.userLat], zoom: 14, duration: 600 }]);
+  });
+
+  it('tells the full-screen map after a pan that the camera is on the person again', async () => {
+    // Only the camera moved before: the map's own state stayed on "the person looks around".
+    let store!: ReturnType<typeof useMapStore>;
+    const Probe = () => { store = useMapStore(); return null; };
+    await render(
+      <MapStoreProvider>
+        <Probe />
+        <DiscoveryMapView places={[]} onSelectPlace={noop} {...OPENS_AT} {...ME} />
+      </MapStoreProvider>,
+    );
+    await act(async () => { store.dispatchMapEvent({ type: 'USER_PANNED' }); });
+    expect(store.machine.camera).toBe('FREE_EXPLORE');
+    await fireEvent.press(screen.getByTestId('discovery-map-recenter'));
+
+    expect(store.machine.camera).toBe('FOLLOW_USER');
     expect(onlyMove()).toEqual(['easeTo', { center: [ME.userLng, ME.userLat], zoom: 14, duration: 600 }]);
   });
 });
