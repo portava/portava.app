@@ -1,6 +1,6 @@
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import {
-  Alert, View, Text, Pressable, ScrollView, ActivityIndicator, StyleSheet, Platform, findNodeHandle, Animated, Modal,
+  Alert, View, Text, Pressable, ScrollView, ActivityIndicator, StyleSheet, Platform, findNodeHandle, Animated,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -17,6 +17,8 @@ import type { PlanEditBuffer, PlanEditDraft } from './planEditBuffer.ts';
 import { PlanItemSheet } from '../../../components/itinerary/PlanItemSheet.tsx';
 import { TripPlanSettingsSheet } from './TripPlanSettingsSheet.tsx';
 import { SafeReturnSetupSheet } from '../../../components/safeReturn/SafeReturnSetupSheet.tsx';
+import { endSafeReturnCheck, useSafeReturnSetup } from '../../../components/safeReturn/useSafeReturnSetup.ts';
+import { closeThenRun } from '../../../lib/deferredNavigate.ts';
 import { ActiveSafeReturnCard } from '../../../components/safeReturn/ActiveSafeReturnCard.tsx';
 import { MissedCheckinPrompt } from '../../../components/safeReturn/MissedCheckinPrompt.tsx';
 import { getSuggestion } from '../../../services/safeReturn.ts';
@@ -265,6 +267,7 @@ export function TripPlanSection({
   tripStartDate,
   tripEndDate,
   pageScrollRef,
+  onSafeReturnSign,
 }: {
   editBuffer?: PlanEditBuffer;
   safeReturn: ReturnType<typeof import('./useTripSafeReturn').useTripSafeReturn>;
@@ -276,6 +279,8 @@ export function TripPlanSection({
   tripStartDate?: string | null;
   tripEndDate?: string | null;
   pageScrollRef?: React.RefObject<ScrollView | null>;
+  /** What the page says while Safe Return is being checked for a stop, or null. Drawn there, it is in view wherever the page is scrolled to. */
+  onSafeReturnSign?: (text: string | null) => void;
 }) {
   const [items, setItems] = useState<TripPlanItem[]>([]);
   const [reading, setReading] = useState<'initial' | 'refresh' | null>(null);
@@ -300,7 +305,6 @@ export function TripPlanSection({
   const [detailItem, setDetailItem] = useState<TripPlanItem | null>(null);
   const [detailStartInEditMode, setDetailStartInEditMode] = useState(false);
   const [safeReturnSetupItem, setSafeReturnSetupItem] = useState<TripPlanItem | null>(null);
-  const [safeReturnSetupOpen, setSafeReturnSetupOpen] = useState(false);
   // The suggestion for the stop pressed last. Kept apart from the setup, which may be open for another stop.
   const suggestion = useRef<{ id: string; suggested: boolean } | null>(null);
   // The stop on screen, for an answer that arrives after another one was opened.
@@ -316,13 +320,33 @@ export function TripPlanSection({
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
-  const [safeReturnChecking, setSafeReturnChecking] = useState(false);
-  const [safeReturnSlowCheck, setSafeReturnSlowCheck] = useState(false);
+  const { open: openSafeReturnSetup, sign: safeReturnSign, sheet: safeReturnSetup } = useSafeReturnSetup(safeReturn.refresh);
+  useEffect(() => {
+    onSafeReturnSign?.(safeReturnSign);
+    return () => onSafeReturnSign?.(null);
+  }, [safeReturnSign, onSafeReturnSign]);
+  // Goes up with every setup asked for, and with every other sheet of the plan that opens.
+  const setupAsked = useRef(0);
+  const setUpSafeReturn = useCallback((item: TripPlanItem) => {
+    const asked = ++setupAsked.current;
+    closeThenRun(() => setDetailItem(null), () => {
+      if (!mounted.current || asked !== setupAsked.current) return;
+      setSafeReturnSetupItem(item);
+      openSafeReturnSetup();
+    });
+  }, [openSafeReturnSetup]);
   // The page already displays a timer for this trip or one without a trip.
   // Keep a different trip's timer reachable here as before, without a second poll.
   const activeSafeReturnSession = safeReturn.session?.tripId && safeReturn.session.tripId !== tripId
     ? safeReturn.session : null;
   const [routeBuilderOpen, setRouteBuilderOpen] = useState(false);
+  // iOS loses the setup form when it comes up while another sheet does, or beside one: opening another one calls the setup off.
+  const sheetOpen = detailItem !== null || addSheetOpen || settingsOpen || routeBuilderOpen;
+  React.useLayoutEffect(() => {
+    if (!sheetOpen) return;
+    setupAsked.current += 1;
+    endSafeReturnCheck();
+  }, [sheetOpen]);
   const router = useRouter();
 
   // Persist view mode per-trip
@@ -548,22 +572,6 @@ export function TripPlanSection({
     reconcileEdit({ items: next, canEdit: true }, false);
     storeItems(next);
   }, [afterWrite, reconcileEdit, storeItems]);
-
-  const handleSafeReturnCheckingChange = useCallback((checking: boolean) => {
-    setSafeReturnChecking(checking);
-    if (!checking) setSafeReturnSlowCheck(false);
-  }, []);
-
-  const handleSafeReturnClose = useCallback(() => {
-    setSafeReturnSetupOpen(false);
-    setSafeReturnSetupItem(null);
-  }, []);
-
-  const handleSafeReturnStarted = useCallback(() => {
-    setSafeReturnSetupOpen(false);
-    setSafeReturnSetupItem(null);
-    void safeReturn.refresh();
-  }, [safeReturn.refresh]);
 
   const handleItemPress = useCallback((item: TripPlanItem) => {
     const asked = { id: item.id, suggested: false };
@@ -840,11 +848,8 @@ export function TripPlanSection({
           suggestion.current = null;
           setDetailItem(null);
           setDetailStartInEditMode(false);
-          // Show Safe Return setup if the API suggested it for this item
-          if (detailItem && asked?.suggested && asked.id === detailItem.id) {
-            setSafeReturnSetupItem(detailItem);
-            setSafeReturnSetupOpen(true);
-          }
+          // Show Safe Return setup if the API suggested it for this item, and no timer is known to run already
+          if (detailItem && asked?.suggested && asked.id === detailItem.id && !safeReturn.session) setUpSafeReturn(detailItem);
         }}
         onUpdated={(updated) => {
           const next = afterWrite((prev) => prev.map((i) => i.id === updated.id ? updated : i));
@@ -860,34 +865,15 @@ export function TripPlanSection({
           setDetailItem((open) => (open?.id === id ? null : open));
           setDetailStartInEditMode(false);
         }}
-        onSetupSafeReturn={(item) => {
-          setSafeReturnSetupItem(item);
-          setSafeReturnSetupOpen(true);
-        }}
+        onSetupSafeReturn={setUpSafeReturn}
       />
-
-      {/* Loading overlay shown while Safe Return pre-check is in flight */}
-      <Modal visible={safeReturnChecking} transparent animationType="fade" statusBarTranslucent>
-        <View style={sr.overlay}>
-          <View style={sr.card}>
-            <ActivityIndicator color={color.deep} />
-            <Text style={sr.label}>
-              {safeReturnSlowCheck ? 'Still checking…' : 'Checking Safe Return…'}
-            </Text>
-          </View>
-        </View>
-      </Modal>
 
       {/* Safe Return setup — shown after plan item sheet closes when suggested */}
       <SafeReturnSetupSheet
-        visible={safeReturnSetupOpen}
+        {...safeReturnSetup}
         planItemId={safeReturnSetupItem?.id}
         tripId={tripId}
         planEndsAt={safeReturnSetupItem?.endsAt ?? null}
-        onClose={handleSafeReturnClose}
-        onStarted={handleSafeReturnStarted}
-        onCheckingChange={handleSafeReturnCheckingChange}
-        onSlowCheck={() => setSafeReturnSlowCheck(true)}
       />
 
       <AddToPlanSheet
@@ -996,27 +982,4 @@ const wf = StyleSheet.create({
   chipActive:   { backgroundColor: '#F59E0B', borderColor: '#D97706' },
   chipText:     { ...t.small, color: '#8B5E00', fontWeight: '600' as const, fontSize: 11 },
   chipTextActive: { color: '#fff' },
-});
-
-const sr = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.35)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  card: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    backgroundColor: color.paper,
-    borderRadius: radius.lg,
-    paddingVertical: space.lg,
-    paddingHorizontal: space.xl,
-    shadowColor: '#000',
-    shadowOpacity: 0.12,
-    shadowRadius: 12,
-    elevation: 8,
-  },
-  label: { ...t.body, color: color.ink, fontSize: 14 },
 });

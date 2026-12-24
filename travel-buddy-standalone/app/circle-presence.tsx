@@ -24,7 +24,8 @@ import { Settings, Radio, Users, Pause, WifiOff, AlertCircle, MapPin } from 'luc
 
 import { AppHeader } from '../src/components/ui/AppHeader';
 import { SafeReturnSetupSheet } from '../src/components/safeReturn/SafeReturnSetupSheet';
-import { SAFE_RETURN_CHECKING, useSafeReturnSetup } from '../src/components/safeReturn/useSafeReturnSetup';
+import { SafeReturnCheckingSign } from '../src/components/safeReturn/SafeReturnCheckingSign';
+import { useSafeReturnSetup } from '../src/components/safeReturn/useSafeReturnSetup';
 import { CircleMemberRow } from '../src/components/circle/CircleMemberRow';
 import { CheckInActions } from '../src/components/circle/CheckInActions';
 import { HostAlertFailure, useHostAlert, type HostAlert } from '../src/components/circle/hostAlert';
@@ -66,7 +67,7 @@ type ScreenState =
  */
 export default function CirclePresenceScreen() {
   const bottomInset = usePlainBottomInset();
-  const { open, checking, isTelling, sheet } = useSafeReturnSetup();
+  const { open, sign, isTelling, sheet } = useSafeReturnSetup();
   const focused = useRef(false);
   useFocusEffect(
     useCallback(() => {
@@ -87,12 +88,7 @@ export default function CirclePresenceScreen() {
     <View style={g.screen}>
       <View style={g.screen}>
         <CirclePresence onNeedHelp={openSafeReturn} hostAlert={hostAlert} />
-        {checking ? (
-          <View style={[g.checking, { bottom: bottomInset }]} pointerEvents="none" accessibilityLiveRegion="polite">
-            <ActivityIndicator size="small" color={color.signal} />
-            <Text style={g.checkingText}>{SAFE_RETURN_CHECKING}</Text>
-          </View>
-        ) : null}
+        <SafeReturnCheckingSign text={sign} bottom={bottomInset} />
       </View>
       <HostAlertFailure hostAlert={hostAlert} onSafeReturn={openSafeReturn} bottomInset={bottomInset} />
       <SafeReturnSetupSheet {...sheet} />
@@ -531,19 +527,6 @@ const g = StyleSheet.create({
     borderRadius: radius.md,
   },
   actionText: { ...t.body, color: '#fff', fontWeight: '600' },
-  checking: {
-    position: 'absolute',
-    alignSelf: 'center',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    backgroundColor: color.haze,
-    borderRadius: radius.md,
-  },
-  checkingText: { ...t.small, color: color.ink, fontWeight: '600' },
-
   headerArea: { gap: 12, paddingTop: 12, paddingBottom: 4 },
 
   pauseBanner: {

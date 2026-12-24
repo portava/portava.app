@@ -1,7 +1,7 @@
 import { EventMenuScrollView } from '../../src/features/eventMenu/EventMenuScrollView.tsx'; import { showAlert } from '../../src/lib/showAlert.ts';
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { ScreenErrorBoundary } from '@/components/ScreenErrorBoundary';
-import { View, Text, ScrollView, Pressable, ActivityIndicator, StyleSheet, Alert, Share, Modal, RefreshControl, type LayoutChangeEvent } from 'react-native';
+import { View, Text, ScrollView, Pressable, ActivityIndicator, StyleSheet, Alert, Share, RefreshControl, type LayoutChangeEvent } from 'react-native';
 import { CachedImage } from '../../src/components/CachedImage';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -21,6 +21,8 @@ import { ActiveSafeReturnCard } from '../../src/components/safeReturn/ActiveSafe
 import { TripHeartbeatCard } from '../../src/components/compass/TripHeartbeatCard';
 import { SafeReturnSetupSheet } from '../../src/components/safeReturn/SafeReturnSetupSheet';
 import { SafeReturnFrame } from '../../src/components/safeReturn/SafeReturnFrame';
+import { SafeReturnCheckingSign } from '../../src/components/safeReturn/SafeReturnCheckingSign';
+import { useSafeReturnSetup } from '../../src/components/safeReturn/useSafeReturnSetup';
 import { useTimerReadOnReturn, useTripSafeReturn } from '../../src/features/trips/planning/useTripSafeReturn';
 import { useTripPlanFocus } from '../../src/features/trips/planning/useTripPlanFocus';
 import {TripContinuity} from '../../src/features/trips/planning/TripContinuity.tsx';
@@ -177,8 +179,8 @@ function TripDetailScreen() {
   useTimerReadOnReturn(safeReturn.refresh);
   const activeSafeReturnSession = safeReturn.session && (safeReturn.session.tripId === id || safeReturn.session.tripId === null)
     ? safeReturn.session : null;
-  const [safeReturnSetupOpen, setSafeReturnSetupOpen] = useState(false);
-  const [safeReturnChecking, setSafeReturnChecking] = useState(false);
+  const safeReturnSetup = useSafeReturnSetup(safeReturn.refresh);
+  const [planSafeReturnSign, setPlanSafeReturnSign] = useState<string | null>(null);
   const [completingTrip, setCompletingTrip] = useState(false);
   const [shareLoading, setShareLoading] = useState(false);
   const [pageRefreshing, setPageRefreshing] = useState(false);
@@ -248,8 +250,6 @@ function TripDetailScreen() {
     const y = ['plan', 'stay', 'transport'].includes(category) ? planY : sectionY.current[category];
     if (y != null) pageScrollRef.current?.scrollTo({ y: Math.max(0, y - 16), animated: true });
   };
-
-  const handleSafeReturnClose = useCallback(() => setSafeReturnSetupOpen(false), []);
 
   const visibleTripId = live && realTrip?.id === id ? id : undefined;
   useEffect(() => {
@@ -770,6 +770,7 @@ function TripDetailScreen() {
             tripStartDate={realTrip?.startDate ?? undefined}
             tripEndDate={realTrip?.endDate ?? undefined}
             pageScrollRef={pageScrollRef}
+            onSafeReturnSign={setPlanSafeReturnSign}
           />
         </View>{live && trip.id && userId ? <TripPlanPrivacyCard tripId={trip.id} currentUserId={userId} loadPlans={cardReads?.plan} /> : null}{/* census-trips TR116: §6.3 scope, read and set */}{live && trip.id && userId ? <TripPlanAttendanceCard tripId={trip.id} currentUserId={userId} loadPlans={cardReads?.plan} /> : null}{/* census-trips TR149: §9.1 attendance */}
         {live && trip.id ? (
@@ -877,15 +878,15 @@ function TripDetailScreen() {
           />
         ) : (
           <Pressable
-            style={[styles.safeSetupBtn, safeReturnChecking && { opacity: 0.7 }]}
-            onPress={() => setSafeReturnSetupOpen(true)}
-            disabled={safeReturnChecking}
+            style={[styles.safeSetupBtn, safeReturnSetup.checking && { opacity: 0.7 }]}
+            onPress={safeReturnSetup.open}
+            disabled={safeReturnSetup.checking}
           >
-            {safeReturnChecking
+            {safeReturnSetup.checking
               ? <ActivityIndicator size="small" color={color.deep} />
               : <ShieldCheck size={16} color={color.deep} />}
             <Text style={styles.safeSetupBtnText}>
-              {safeReturnChecking ? 'Checking…' : 'Set up Safe Return'}
+              {safeReturnSetup.checking ? 'Checking…' : 'Set up Safe Return'}
             </Text>
           </Pressable>
         )}
@@ -918,21 +919,7 @@ function TripDetailScreen() {
               : <Text style={styles.markCompleteBtnText}>Mark trip as complete</Text>}
           </Pressable>
         )}
-        <SafeReturnSetupSheet
-          visible={safeReturnSetupOpen}
-          tripId={live ? trip.id : undefined}
-          onClose={handleSafeReturnClose}
-          onStarted={safeReturn.refresh}
-          onCheckingChange={setSafeReturnChecking}
-        />
-        <Modal visible={safeReturnChecking} transparent animationType="fade" statusBarTranslucent>
-          <View style={srStyles.overlay}>
-            <View style={srStyles.card}>
-              <ActivityIndicator color={color.deep} />
-              <Text style={srStyles.label}>Checking Safe Return…</Text>
-            </View>
-          </View>
-        </Modal>
+        <SafeReturnSetupSheet {...safeReturnSetup.sheet} tripId={live ? trip.id : undefined} />
         {live && trip.id ? <TripPostsSection tripId={trip.id} /> : null}
         {live && trip.id ? (
           <TripMemorySection
@@ -959,6 +946,7 @@ function TripDetailScreen() {
           />
         ) : null}
       </EventMenuScrollView>
+      <SafeReturnCheckingSign text={safeReturnSetup.sign ?? planSafeReturnSign} bottom={bottomInset} />
 
       {/* Layover Mode sheet */}
       <LayoverModeSheet
@@ -1078,29 +1066,6 @@ const styles = StyleSheet.create({
   tripNotesText: { ...t.small, color: color.ink, lineHeight: 20 },
   seeDestinationRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginHorizontal: space.lg, marginTop: space.sm, marginBottom: space.xs, backgroundColor: color.paperRaised, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: space.sm, borderWidth: 1, borderColor: color.haze },
   seeDestinationText: { ...t.small, color: color.signal, fontWeight: '600', flex: 1 },
-});
-
-const srStyles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.35)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  card: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    backgroundColor: color.paper,
-    borderRadius: radius.lg,
-    paddingVertical: space.lg,
-    paddingHorizontal: space.xl,
-    shadowColor: '#000',
-    shadowOpacity: 0.12,
-    shadowRadius: 12,
-    elevation: 8,
-  },
-  label: { ...t.body, color: color.ink, fontSize: 14 },
 });
 
 function formatGapLabel(dateStr: string): string {

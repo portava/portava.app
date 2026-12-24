@@ -18,6 +18,8 @@ const mockSetup = jest.fn((_props: SetupProps) => null);
 jest.mock('../safeReturn/SafeReturnSetupSheet.tsx', () => ({
   SafeReturnSetupSheet: (props: SetupProps) => mockSetup(props),
 }));
+/** The setup is asked for only once the sheet of the stop has closed. */
+const stopHasClosed = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 350)); });
 
 type PickerProps = { visible: boolean; title: string; onSelect: (place: unknown) => void };
 const mockPicker = jest.fn((_props: PickerProps) => null);
@@ -275,6 +277,7 @@ describe('a plan refresh while editing', () => {
       expect(screen.queryByLabelText('Close plan item')).toBeNull();
       await fireEvent.press(await screen.findByText('Cafe'));
       await fireEvent.press(await screen.findByLabelText('Close plan item'));
+      await stopHasClosed();
       expect(mockSetup.mock.calls.some(([props]) => props.visible)).toBe(false);
     } finally { suggest.mockRestore(); }
   });
@@ -382,6 +385,7 @@ describe('a plan refresh while editing', () => {
       await fireEvent.press(await screen.findByText('Cafe'));
       await act(async () => { suggestMuseum({ suggest: true } as never); });
       await fireEvent.press(await screen.findByLabelText('Close plan item'));
+      await stopHasClosed();
       const opened = mockSetup.mock.calls.filter(([props]) => props.visible).map(([props]) => props.planItemId);
       expect([...new Set(opened)]).toEqual(own ? ['other'] : []);
     } finally { suggest.mockRestore(); }
@@ -398,6 +402,7 @@ describe('a plan refresh while editing', () => {
       await fireEvent.press(await screen.findByText('Map'));
       await fireEvent.press(await screen.findByText('Cafe'));
       await fireEvent.press(await screen.findByLabelText('Close plan item'));
+      await stopHasClosed();
       expect(suggest.mock.calls).toEqual([['stop']]);
       expect(mockSetup.mock.calls.some(([props]) => props.visible)).toBe(false);
     } finally { suggest.mockRestore(); onMap.mockRestore(); await AsyncStorage.clear(); }
@@ -421,6 +426,7 @@ describe('a plan refresh while editing', () => {
       await act(async () => { await confirmRemoval(alert); });
       expect(screen.queryByText('Museum')).toBeNull();
       expect(screen.queryByLabelText('Close plan item')).toBeNull();
+      await stopHasClosed();
       expect(setups()).toEqual([]);
     });
 
@@ -452,6 +458,7 @@ describe('a plan refresh while editing', () => {
       await fireEvent.press(screen.getByText('Map'));
       await fireEvent.press(await screen.findByText('Cafe'));
       await fireEvent.press(await screen.findByText('Set up Safe Return for this activity'));
+      await stopHasClosed();
       expect(setups().at(-1)).toMatchObject({ planItemId: 'other' });
       await act(async () => { suggestMuseum({ suggest: true } as never); });
       expect([...new Set(setups().map(props => props.planItemId))]).toEqual(['other']);
@@ -463,6 +470,7 @@ describe('a plan refresh while editing', () => {
       const later = { ...mine, endsAt: '2030-05-01T18:00:00Z', updatedAt: '2030-01-02T00:00:00Z' };
       await view.rerender(plans(later));
       await fireEvent.press(await screen.findByLabelText('Close plan item'));
+      await stopHasClosed();
       expect(setups().at(-1)).toMatchObject({ planItemId: 'stop', planEndsAt: later.endsAt });
     });
   });

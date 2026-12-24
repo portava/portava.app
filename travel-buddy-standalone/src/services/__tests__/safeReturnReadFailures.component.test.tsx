@@ -186,8 +186,7 @@ describe('the trip screens poll through a failed read without clearing the card'
     const plan = readFileSync(join(root, 'src/features/trips/planning/TripPlanSection.tsx'), 'utf8');
     const poll = readFileSync(join(root, 'src/features/trips/planning/useTripSafeReturn.ts'), 'utf8');
     expect(trip).toContain('safeReturn={safeReturn}');
-    expect(trip).toContain('onStarted={safeReturn.refresh}');
-    expect(plan).toContain('void safeReturn.refresh()');
+    for (const page of [trip, plan]) expect(page).toContain('useSafeReturnSetup(safeReturn.refresh)');
     expect(plan).not.toContain('getActiveSession(');
     expect(poll).toContain('try { result = owner && await getActiveSession({ owner }); } catch { result = null; }');
     expect(poll).toContain('if (!result || result.unavailable) {\n      setAnswer(last => last?.scope === scope ? {...last, failed: true} :');

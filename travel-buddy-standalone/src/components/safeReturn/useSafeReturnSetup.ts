@@ -6,6 +6,7 @@ import { currentAccountKey } from '../../services/observedOwnerSnapshot.ts';
 
 /** For the sign shown while `checking`. */
 export const SAFE_RETURN_CHECKING = 'Checking Safe Return…';
+const SAFE_RETURN_STILL_CHECKING = 'Still checking…';
 
 /** iOS can lose an alert that is raised while the setup form is still closing. */
 const AFTER_FORM_MS = 400;
@@ -31,17 +32,23 @@ export function endSafeReturnCheck(): void {
 }
 
 /**
- * Safe Return setup from a screen that does not show the person's timer itself. The sheet stays
- * closed when a timer is already open, and closes when one was started, so without a word the
- * button that opened it looks dead. The word is a dialog, because the screen may be covered by then.
+ * Safe Return setup from a button. The sheet stays closed when a timer is already open, and closes
+ * when one was started, so without a word the button that opened it looks dead. The word is a dialog,
+ * because the screen may be covered by then.
  *
  * Spread `sheet` onto a SafeReturnSetupSheet that stays mounted while it is visible, and show a
- * waiting sign while `checking`. `isTelling` says whether that dialog is open or about to be:
- * a text that must be read now can be missed behind it.
+ * waiting sign while `checking` (`sign` is its text). That sign is never a sheet of its own: iOS loses
+ * a form that is asked for while another sheet is still coming in, and the whole app stands still once a
+ * sheet that waits for another one to leave is taken away before its turn.
+ * `isTelling` says whether that dialog is open or about to be: a text that must be read now can be
+ * missed behind it.
+ *
+ * `onTimer` is for a page that shows the person's timer itself: it is called for every timer that is
+ * found or started, to read it again. Such a page needs no dialog about the one that was just started.
  */
-export function useSafeReturnSetup() {
+export function useSafeReturnSetup(onTimer?: () => void) {
   const [form, setForm] = useState<'closed' | 'anew' | 'open'>('closed');
-  const [checking, setChecking] = useState(false);
+  const [checking, setChecking] = useState<false | 'now' | 'slow'>(false);
   const checkingNow = useRef(false);
   const telling = useRef(false);
   const isTelling = useCallback(() => telling.current, []);
@@ -65,9 +72,12 @@ export function useSafeReturnSetup() {
       } else if (endCheck === onClose) endCheck = null;
       if (value && !checkingNow.current && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(SAFE_RETURN_CHECKING);
       checkingNow.current = value;
-      setChecking(value);
+      setChecking(value && 'now');
     },
+    onSlowCheck: () => setChecking(now => now && 'slow'),
     onStarted: () => {
+      onTimer?.();
+      if (onTimer && !checkingNow.current) return;
       const answered = () => { telling.current = false; };
       telling.current = true;
       if (checkingNow.current) {
@@ -81,6 +91,7 @@ export function useSafeReturnSetup() {
         else answered();
       }, AFTER_FORM_MS);
     },
-  }), [onClose]);
-  return { open, checking, isTelling, sheet: { visible: form === 'open', ...sheet } };
+  }), [onClose, onTimer]);
+  const sign = checking === 'slow' ? SAFE_RETURN_STILL_CHECKING : checking ? SAFE_RETURN_CHECKING : null;
+  return { open, checking: checking !== false, sign, isTelling, sheet: { visible: form === 'open', ...sheet } };
 }
