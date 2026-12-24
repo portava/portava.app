@@ -62,9 +62,10 @@ export function TripHeartbeatCard({ tripId }: { tripId: string }) {
 
   const onCheckNow = useCallback(async () => {
     setChecking(true); setNotDone([]);
-    await runTripAutopilotCheck(tripId);
+    const checked = await runTripAutopilotCheck(tripId);
     await load();
     setChecking(false);
+    if (!checked.ok) sayNotDone('check this trip');
   }, [tripId, load]);
 
   const onToggleSetting = useCallback(

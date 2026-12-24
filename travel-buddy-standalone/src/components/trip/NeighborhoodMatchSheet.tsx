@@ -18,6 +18,7 @@ import {
   Platform,
 } from 'react-native'; import { ClockRoom } from '../ui/ClockRoom.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
 import { showAlert } from '../../lib/showAlert.ts';
+import { notDone } from '../../lib/notDone.ts';
 import Slider from '@react-native-community/slider';
 import { X, MapPin, Star, AlertTriangle, Check, Map, List, Maximize2 } from 'lucide-react-native';
 import { LocationCheckMapPicker } from './LocationCheckMapPicker';
@@ -574,10 +575,12 @@ export function NeighborhoodMatchSheet({ visible, tripId, onClose }: Neighborhoo
     const scaledPriorities = Object.fromEntries(
       Object.entries(prefs.priorities).map(([k, v]) => [k, v / 100]),
     ) as Record<string, number>;
-    await setTripAreaPreferences(tripId, {
+    const saved = await setTripAreaPreferences(tripId, {
       sleepVsPlay: prefs.sleepVsPlay,
       priorities: scaledPriorities,
     });
+    // The areas are ranked with the wishes the server holds: unsaved ones would give the old answer.
+    if (!saved) { setSubmitting(false); notDone('save what matters to you'); return; }
     const match = await fetchNeighborhoodMatch(tripId);
     setSubmitting(false);
     setResult(match);

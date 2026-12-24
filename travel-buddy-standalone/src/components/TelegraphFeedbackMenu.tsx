@@ -12,12 +12,15 @@ import { MoreHorizontal, ThumbsUp, ThumbsDown, X, EyeOff } from 'lucide-react-na
 import { StampIcon } from './stamps/StampIcon.tsx';
 import { color, space, radius, type as t } from '../theme/tokens.ts';
 import { sendFeedback, type FeedbackSignal } from '../services/intelligence.ts';
+import { closeThenRun } from '../lib/deferredNavigate.ts';
+import { notDone } from '../lib/notDone.ts';
 
 interface FeedbackMenuProps {
   recommendationId: string;
   category: string;
   tripId?: string;
   onDismiss?: () => void;
+  /** Keeps the advice where the person finds it again. Without it there is no "Save": the answer alone keeps nothing. */
   onSave?: () => void;
 }
 
@@ -43,15 +46,18 @@ export function TelegraphFeedbackMenu({
   const [sent, setSent] = useState<FeedbackSignal | null>(null);
 
   async function handleSelect(option: FeedbackOption) {
-    setOpen(false);
     setSent(option.signal);
-    await sendFeedback(recommendationId, category, option.signal, tripId);
-    if (option.signal === 'dismiss' || option.signal === 'not_for_me') {
-      onDismiss?.();
-    }
     if (option.signal === 'save') {
-      onSave?.();
+      closeThenRun(() => setOpen(false), onSave); // it opens a sheet of its own
+      void sendFeedback(recommendationId, category, option.signal, tripId);
+      return;
     }
+    setOpen(false);
+    const { ok } = await sendFeedback(recommendationId, category, option.signal, tripId);
+    if (onDismiss && (option.signal === 'dismiss' || option.signal === 'not_for_me')) {
+      setSent(null); // the list takes the advice away; where that fails, the menu is still here
+      onDismiss();
+    } else if (!ok) { setSent(null); notDone('save your answer'); }
   }
 
   if (sent && (sent === 'dismiss' || sent === 'not_for_me')) return null;
@@ -66,7 +72,7 @@ export function TelegraphFeedbackMenu({
         <Pressable accessible={false} style={s.overlay} onPress={() => setOpen(false)}>
           <View style={s.sheet}>
             <Text style={s.sheetTitle}>Feedback</Text>
-            {OPTIONS.map((opt) => {
+            {OPTIONS.filter((opt) => opt.signal !== 'save' || onSave).map((opt) => {
               const Icon = opt.icon;
               return (
                 <Pressable

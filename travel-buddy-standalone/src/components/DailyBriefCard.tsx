@@ -15,7 +15,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { Zap, ChevronDown, ChevronUp, Clock, AlertTriangle, Calendar, Sparkles, RefreshCw, Ticket, Cloud, CloudRain, Sun, MapPin, Globe } from 'lucide-react-native';
 import { color, space, radius, type as t, icon, dot} from '../theme/tokens.ts';
 import { fetchDailyBrief, refreshDailyBrief, dismissBriefRecommendation, executeBriefAction, briefAccessLost, briefAccessUnreadable } from '../services/intelligence.ts';
-import { TelegraphFeedbackMenu } from './TelegraphFeedbackMenu.tsx'; import { currentDiscoveryScope, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts'; import { useSession } from '../context/SessionContext.tsx'; import { meetupWallDate } from '../lib/meetupTime.ts'; import { planTimeKind, planTimeText } from '../lib/planTime.ts';
+import { TelegraphFeedbackMenu } from './TelegraphFeedbackMenu.tsx'; import { TripWishlistPicker, type AddToTripPayload } from './discovery/TripWishlistPicker.tsx'; import { currentDiscoveryScope, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts'; import { useSession } from '../context/SessionContext.tsx'; import { meetupWallDate } from '../lib/meetupTime.ts'; import { planTimeKind, planTimeText } from '../lib/planTime.ts';
 
 interface BriefAction {
   id: string;
@@ -44,6 +44,7 @@ type ReaderProps = DailyBriefCardProps & { expanded: boolean; setExpanded: (next
 function DailyBriefReader({ tripId, date, compact = false, onGapDays, onQuickAction, expanded, setExpanded }: ReaderProps) {
   const reads = useBriefReads(tripId, date, onGapDays);
   const { brief, access, loading, error, refreshing, note, setNote, pending, pendingId, setPendingId } = reads;
+  const [toKeep, setToKeep] = useState<AddToTripPayload | null>(null); // the advice a trip is being chosen for
   const load = () => void reads.read('load');
   const handleRefresh = () => void reads.read('refresh');
 
@@ -245,6 +246,7 @@ function DailyBriefReader({ tripId, date, compact = false, onGapDays, onQuickAct
                     key={sug.id}
                     suggestion={sug}
                     tripId={tripId}
+                    onSave={() => setToKeep(adviceToKeep(sug))}
                     onDismiss={() => {
                       void dismissSuggestion(tripId, sug, reads);
                       /* TM-live COMP-F14: the row goes only once the server has recorded the dismissal */
@@ -265,6 +267,7 @@ function DailyBriefReader({ tripId, date, compact = false, onGapDays, onQuickAct
                     key={sug.id}
                     suggestion={sug}
                     tripId={tripId}
+                    onSave={() => setToKeep(adviceToKeep(sug))}
                     onDismiss={() => {
                       void dismissSuggestion(tripId, sug, reads);
                       /* TM-live COMP-F14: the row goes only once the server has recorded the dismissal */
@@ -292,6 +295,7 @@ function DailyBriefReader({ tripId, date, compact = false, onGapDays, onQuickAct
           </View>
         </>
       )}
+      <TripWishlistPicker place={toKeep} visible={toKeep !== null} onClose={() => setToKeep(null)} />
     </View>
   );
 }
@@ -479,7 +483,12 @@ function PlanRow({ item }: { item: any }) {
   );
 }
 
-function EventSuggestionRow({ suggestion, tripId, onDismiss }: { suggestion: any; tripId: string; onDismiss: () => void }) {
+/** An advice names no exact place, so it is kept without one. */
+function adviceToKeep(advice: any): AddToTripPayload {
+  return { id: String(advice.id ?? advice.title), name: String(advice.title), category: String(advice.category ?? 'place'), type: null, lat: null, lng: null };
+}
+
+function EventSuggestionRow({ suggestion, tripId, onDismiss, onSave }: { suggestion: any; tripId: string; onDismiss: () => void; onSave: () => void }) {
   const categoryLabel = suggestion.category === 'nightlife' ? 'Music' : suggestion.category === 'outdoor' ? 'Sports' : 'Event';
   return (
     <View style={s.eventRow}>
@@ -501,12 +510,13 @@ function EventSuggestionRow({ suggestion, tripId, onDismiss }: { suggestion: any
         category={suggestion.category}
         tripId={tripId}
         onDismiss={onDismiss}
+        onSave={onSave}
       />
     </View>
   );
 }
 
-function SuggestionRow({ suggestion, tripId, onDismiss }: { suggestion: any; tripId: string; onDismiss: () => void }) {
+function SuggestionRow({ suggestion, tripId, onDismiss, onSave }: { suggestion: any; tripId: string; onDismiss: () => void; onSave: () => void }) {
   return (
     <View style={s.sugRow}>
       <View style={{ flex: 1 }}>
@@ -529,6 +539,7 @@ function SuggestionRow({ suggestion, tripId, onDismiss }: { suggestion: any; tri
         category={suggestion.category}
         tripId={tripId}
         onDismiss={onDismiss}
+        onSave={onSave}
       />
     </View>
   );

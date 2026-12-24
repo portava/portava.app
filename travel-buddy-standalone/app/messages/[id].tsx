@@ -354,6 +354,14 @@ const makeSheetStyles = (p: TelegraphPalette) => StyleSheet.create({ // census T
 
 // ── Message bubble ────────────────────────────────────────────────────────────
 
+/** Puts a message into the saved ones and says so, with the way to them. */
+function keepMessage(threadId: string, messageId: string) {
+  void saveMessage(threadId, messageId).then((r) => {
+    if (r.ok) Alert.alert('Saved', 'Message saved to your collection.', [{ text: 'OK' }, { text: 'View saved', onPress: () => router.push('/messages/saved' as never) }]);
+    else Alert.alert('Error', errorCopy(r.message, 'Could not save message.'));
+  });
+}
+
 function MessageBubble({
   item,
   mine,
@@ -587,7 +595,7 @@ function MessageBubble({
                 })}
               onSave={() => {
               sendFeedback(recPayload.id ?? '', recPayload.category ?? '', 'save').catch(() => {});
-              Alert.alert('Saved', `"${recPayload.title}" saved to your ideas.`);
+              if (threadId) keepMessage(threadId, item.id);
             }}
             onShare={() => {
               sendFeedback(recPayload.id ?? '', recPayload.category ?? '', 'share').catch(() => {});
@@ -2302,10 +2310,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
         onReply={(msg) => { setReplyingTo(msg); setActionMsg(null); }}
         onSave={(msg) => {
           if (!id) return;
-          saveMessage(id, msg.id).then((r) => {
-            if (r.ok) Alert.alert('Saved', 'Message saved to your collection.', [{ text: 'OK' }, { text: 'View saved', onPress: () => router.push('/messages/saved' as never) }]);
-            else Alert.alert('Error', errorCopy(r.message, 'Could not save message.'));
-          });
+          keepMessage(id, msg.id);
         }}
         onUnsent={() => { void reload(); }} onEdit={(m) => setEditingMsg(m)} onHistory={(m) => setHistoryMsg(m)} canEdit={canEditMessage(actionMsg, actionMsgMine, treatAsE2eeForEdit(conversationProjection))} blockLabel={isDirect && otherUserId ? 'Block this person' : undefined} onBlockSender={isDirect && otherUserId ? () => { void (async () => { if (!telegraphHeader.isCurrent()) return; setBlockingUser(true); const blocked = await blockUser(otherUserId); if (!activeRoute.current) return; setBlockingUser(false); if (blocked.ok) router.replace('/messages'); else Alert.alert('Could not block', blockFailedCopy(blocked.error)); })(); } : undefined}
         onForward={flagEnabled('telegraph_forwarding_enabled') && actionMsg && !actionMsg.deleted && actionMsg.deliveryStatus !== 'sending' && actionMsg.deliveryStatus !== 'failed' && !isE2ee ? (msg) => closeThenNavigate(() => setActionMsg(null), { pathname: '/messages/conversation-tools', params: { threadId: id, messageId: msg.id, mode: 'forward' } } as never) : undefined}
