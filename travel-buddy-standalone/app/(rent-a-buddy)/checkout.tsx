@@ -516,7 +516,7 @@ export default function RentABuddyCheckout() {
         {/* Category */}
         {!params.layoverSessionId && !selectedPackage && (
           <Section title="Type of experience">
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingVertical: space.xs }}>
+            <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingVertical: space.xs }}>
               {CATEGORIES.map(c => (
                 <Pressable
                   key={c.key}

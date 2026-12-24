@@ -23,7 +23,7 @@ import { Modal, Pressable, Text, TextInput, View, ActivityIndicator, ScrollView 
 // census T123: colours come from the scheme's palette (useMessageActionSheet), not the static tokens.
 import { askConversation, type TelegraphSearchError } from '../services/telegraphSearch.ts'; import { SIGN_IN_UNCHECKED, signInUncheckedCopy } from '../../../services/signInMissing.ts';
 import type { SearchHit } from '../types/index.ts';
-import { useMessageActionSheet } from '../messageActions/sheetStyles.ts';
+import { useMessageActionSheet } from '../messageActions/sheetStyles.ts'; import { KeyboardSafeScrollView } from '../../../components/ui/KeyboardSafeView.tsx';
 
 export interface AskConversationSheetProps {
   visible: boolean;
@@ -86,7 +86,7 @@ export function AskConversationSheet({ visible, threadId, onClose, onOpenMessage
   const empty = answer && answer.structured.length === 0 && answer.prose.length === 0;
 
   return (
-    <Modal visible animationType="slide" transparent onRequestClose={onClose}>
+    <Modal visible animationType="slide" transparent onRequestClose={onClose}><KeyboardSafeScrollView>
       <Pressable style={sheet.overlay} onPress={onClose} />
       <View style={sheet.sheet} testID="telegraph-ask-sheet">
         <View style={sheet.handle} />
@@ -126,7 +126,7 @@ export function AskConversationSheet({ visible, threadId, onClose, onOpenMessage
         ) : null}
 
         {answer ? (
-          <ScrollView style={{ marginTop: 8 }}>
+          <ScrollView keyboardShouldPersistTaps="handled" style={{ marginTop: 8 }}>
             {answer.degraded ? (
               <Text style={sheet.error} testID="telegraph-ask-degraded">
                 We could not search all of this conversation, so this answer may be incomplete.
@@ -158,7 +158,7 @@ export function AskConversationSheet({ visible, threadId, onClose, onOpenMessage
           <Text style={sheet.secondaryLabel}>Close</Text>
         </Pressable>
       </View>
-    </Modal>
+    </KeyboardSafeScrollView></Modal>
   );
 }
 

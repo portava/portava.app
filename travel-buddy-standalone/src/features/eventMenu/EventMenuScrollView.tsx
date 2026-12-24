@@ -46,7 +46,7 @@ export function EventMenuFlatList<Item>(props: FlatListProps<Item>) {
   const list = useRef<FlatList<Item>>(null);
   return (
     <EventViewport viewportRef={list}>
-      <FlatList {...props} ref={list} />
+      <FlatList keyboardShouldPersistTaps="handled" {...props} ref={list} />
     </EventViewport>
   );
 }
@@ -61,7 +61,7 @@ export function EventMenuScrollView({
   const ref = scrollRef ?? local;
   return (
     <EventViewport viewportRef={ref}>
-      <ScrollView {...props} ref={ref} />
+      <ScrollView keyboardShouldPersistTaps="handled" {...props} ref={ref} />
     </EventViewport>
   );
 }

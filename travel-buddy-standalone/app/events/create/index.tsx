@@ -25,7 +25,7 @@ import {
 } from 'react-native';
 import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useMediaPicker } from '../../../src/hooks/useMediaPicker.ts';
+import { useMediaPicker } from '../../../src/hooks/useMediaPicker.ts'; import { useLeaveQuestion } from '../../../src/hooks/useLeaveQuestion.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowLeft, ChevronRight, ChevronLeft,
@@ -138,7 +138,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     ready: !draftIdParam, creationUnconfirmed: false, pending: null as Promise<string | null> | null,
   });
   const currentDraft = useCallback(() => draft.current.active && currentDiscoveryScope().epoch === locationAccountEpoch, [locationAccountEpoch]);
-  const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
+  const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null); const [draftBegun, setDraftBegun] = useState(!!draftIdParam); // a draft was opened, or one may have been created
   const [locationPickerVisible, setLocationPickerVisible] = useState(false);
   const locationLifetime = useRef({ generation: 0, open: false });
   const locationGeneration = locationLifetime.current.generation;
@@ -516,7 +516,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
   // Timer, Next and explicit Save share the first creation receipt. Snapshot the
   // form now, but select POST or PATCH only once the preceding write has settled.
   async function persistDraft() {
-    cancelTimer();
+    cancelTimer(); setDraftBegun(true);
     const state = draft.current;
     const payload = buildPayload();
     const key = JSON.stringify(payload);
@@ -611,7 +611,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
         ? ' The people you picked to invite are not kept with the draft, so pick them again before you publish.'
         : '';
       Alert.alert('Draft saved', `You can resume this draft from My Events in your Passport menu.${inviteNote}`, [
-        { text: 'OK', onPress: () => { if (currentDraft()) router.back(); } },
+        { text: 'OK', onPress: () => { if (currentDraft()) { draft.current.active = !router.canGoBack(); router.back(); } } }, // saved: nothing to ask on the way back
       ]);
     }
   }
@@ -697,7 +697,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     const failedInvites = eventId && invitees.length > 0 ? await sendPendingInvites(eventId) : 0;
     if (!currentDraft()) return;
     setSaving(false);
-    reportServedTask(served, 'event_created', true); router.replace(`/event/${eventId}` as any); // §45 G320: a no-op without outcome-learning consent
+    reportServedTask(served, 'event_created', true); state.active = false; router.replace(`/event/${eventId}` as any); // §45 G320: a no-op without outcome-learning consent
     if (failedInvites > 0) {
       Alert.alert(
         'Some invites were not sent',
@@ -706,7 +706,8 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     }
   }
 
-  function handleDiscard() {
+  /** `go`: the way the person was going, which is back for the arrow. */
+  function handleDiscard(go: () => void = () => router.back()) {
     const state = draft.current;
     if (state.publishing || !currentDraft()) return;
     const scheduled = autosaveTimer.current !== null;
@@ -715,7 +716,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
       if (!currentDraft()) return;
       state.active = false;
       cancelTimer();
-      router.back();
+      go();
     };
     const stay = () => { if (scheduled && currentDraft()) scheduleSave(); };
     if (!state.id && !state.pending && !state.creationUnconfirmed && !title.trim()) { leave(); return; }
@@ -725,11 +726,8 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
         ? 'Your unsaved changes will be lost. The saved draft will remain in your drafts.'
         : 'Your unsaved changes will be lost. No draft will be created.';
 
-    // Alert.alert has no native counterpart on web (react-native's Alert module
-    // is a no-op there), which made this header button appear completely dead
-    // in the web preview — tapping it fired handleDiscard but no dialog ever
-    // rendered and router.back() never ran. Mirror the window.confirm fallback
-    // already used in app/layover/[id].tsx for web.
+    // Alert.alert is a no-op on web, which left this button dead there. Mirror
+    // the window.confirm fallback already used in app/layover/[id].tsx.
     if (Platform.OS === 'web') {
       if (typeof window !== 'undefined' && window.confirm(`Discard changes?\n\n${msg}`)) {
         leave();
@@ -742,13 +740,15 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
       { text: 'Discard', style: 'destructive', onPress: leave },
     ]);
   }
+  // The iPhone's swipe and Android's back button ask the same; not once this screen is done with its draft.
+  useLeaveQuestion(!!title.trim() || draftBegun, go => { if (currentDraft()) handleDiscard(go); else go(); });
 
   return (
     <KeyboardSafeScrollView>
       <View style={[styles.container, { paddingTop: insets.top }]}>
         {/* Header */}
         <View style={styles.header}>
-          <Pressable onPress={handleDiscard} hitSlop={8} style={styles.headerBtn} accessibilityRole="button" accessibilityLabel="Leave event creation">
+          <Pressable onPress={() => handleDiscard()} hitSlop={8} style={styles.headerBtn} accessibilityRole="button" accessibilityLabel="Leave event creation">
             <ArrowLeft size={22} color={color.ink} />
           </Pressable>
           <View style={styles.headerMid}>

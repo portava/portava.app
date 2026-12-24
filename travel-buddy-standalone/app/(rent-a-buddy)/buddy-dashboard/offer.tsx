@@ -154,7 +154,7 @@ export default function BuddyOffer() {
         {/* Category */}
         <FieldLabel label="Category" />
         {errors.category ? <Text style={s.err}>{errors.category}</Text> : null}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: space.lg }}>
+        <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: space.lg }}>
           <View style={{ flexDirection: 'row', gap: space.sm }}>
             {CATEGORIES.map((c) => (
               <TravelChip
@@ -218,7 +218,7 @@ export default function BuddyOffer() {
 
         {/* Included services */}
         <FieldLabel label="What's included" optional />
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: space.sm }}>
+        <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: space.sm }}>
           <View style={{ flexDirection: 'row', gap: space.sm }}>
             {INCLUDED_PRESETS.map((item) => (
               <TravelChip

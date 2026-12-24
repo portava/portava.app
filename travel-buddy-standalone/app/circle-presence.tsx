@@ -490,7 +490,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
 
   return (
     <View style={g.screen}>
-      <FlatList
+      <FlatList keyboardShouldPersistTaps="handled"
         data={otherMembers}
         keyExtractor={(m) => m.userId}
         renderItem={({ item }) => <CircleMemberRow member={item} />}

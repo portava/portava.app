@@ -193,7 +193,7 @@ function ReportModal({ visible, gemId, onClose }: { visible: boolean; gemId: str
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <View style={styles.modal}>
+      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={styles.root} contentContainerStyle={[styles.modal, { flex: 0 }]}>
         <View style={styles.modalHeader}>
           <Text style={styles.modalTitle}>Report this Gem</Text>
           <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close report" style={styles.closeBtn} onPress={onClose}>
@@ -235,7 +235,7 @@ function ReportModal({ visible, gemId, onClose }: { visible: boolean; gemId: str
             ? <ActivityIndicator color="#fff" />
             : <Text style={styles.primaryBtnText}>Submit Report</Text>}
         </TouchableOpacity>
-      </View>
+      </ScrollView>
     </Modal>
   );
 }
@@ -381,7 +381,7 @@ function GemDetailForViewer() {
   const whyNoCheckin = checkinObstacle(gem);
   return (
     <DarkPage style={styles.root} edges={['top']}>
-      <ScrollView onScroll={navBarScrollHandler} scrollEventThrottle={16}>
+      <ScrollView keyboardShouldPersistTaps="handled" onScroll={navBarScrollHandler} scrollEventThrottle={16}>
         {/* Header */}
         <View style={styles.detailHeader}>
           <TouchableOpacity accessibilityRole="button" accessibilityLabel="Go Back" onPress={() => returnToPreviousScreen('/(tabs)/discovery')} style={styles.backBtn}>

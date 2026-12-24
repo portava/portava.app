@@ -176,7 +176,7 @@ export default function StampQueueScreen() {
       {loading ? (
         <View style={styles.center}><ActivityIndicator color={color.ink} /></View>
       ) : (
-        <FlatList
+        <FlatList keyboardShouldPersistTaps="handled"
           testID="catalog-queue-list"
           style={searching && !refreshing ? styles.listDimmed : undefined}
           data={entries}

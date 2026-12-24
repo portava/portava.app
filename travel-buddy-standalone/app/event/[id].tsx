@@ -799,7 +799,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
         </>
       ) : privateEvent ? (
         /* Private / invite-only event — show minimal wall, no address/times/attendees */
-        <ScrollView contentContainerStyle={{ paddingBottom: barInset }} showsVerticalScrollIndicator={false}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: barInset }} showsVerticalScrollIndicator={false}>
           <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
             <Pressable style={styles.headerBtn} onPress={() => returnToPreviousScreen('/(tabs)/events')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
               <ArrowLeft size={22} color={color.ink} />
@@ -831,7 +831,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
           </View>
         </>
       ) : event ? (
-        <ScrollView contentContainerStyle={{ paddingBottom: barInset }} onScroll={navBarScrollHandler} scrollEventThrottle={16}>
+        <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ paddingBottom: barInset }} onScroll={navBarScrollHandler} scrollEventThrottle={16}>
           {/* Header scrolls with event content */}
           <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
             <Pressable style={styles.headerBtn} onPress={() => returnToPreviousScreen('/(tabs)/events')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">

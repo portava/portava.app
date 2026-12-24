@@ -299,7 +299,7 @@ function UserModerationForm({ operator, initialHandoff, invalidHandoff }: { oper
         </Pressable>
       </View>
 
-      <ScrollView contentContainerStyle={s.body}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.body}>
         {reportId ? (
           <View style={s.section}>
             <Text style={s.sectionTitle} testID="moderation-report-link">Report {reportId} is linked to this action.</Text>

@@ -196,7 +196,7 @@ export default function Marketplace() {
         />
 
         {/* Category filter chips */}
-        <ScrollView
+        <ScrollView keyboardShouldPersistTaps="handled"
           horizontal showsHorizontalScrollIndicator={false}
           style={s.chipsScroll} contentContainerStyle={s.chipsContent}
         >
@@ -212,7 +212,7 @@ export default function Marketplace() {
         </ScrollView>
 
         {/* Sort + filter row */}
-        <ScrollView
+        <ScrollView keyboardShouldPersistTaps="handled"
           horizontal showsHorizontalScrollIndicator={false}
           style={s.sortScroll} contentContainerStyle={s.sortContent}
         >
@@ -347,7 +347,7 @@ export default function Marketplace() {
           <Text style={s.emptyText}>No Buddies found. Try a different category or city.</Text>
         </View>
       ) : (
-        <ScrollView
+        <ScrollView keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
           contentContainerStyle={[s.list, { paddingBottom: plainInset }]}

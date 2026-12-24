@@ -136,7 +136,7 @@ function RestrictModal({onClose,onApply}:{
           <TouchableOpacity onPress={onClose}><Text style={s.modalClose}>Cancel</Text></TouchableOpacity>
         </View>
 
-        <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }}>
+        <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 16, gap: 16 }}>
           <Text style={s.fieldLabel}>Restriction Type</Text>
           {RESTRICTION_TYPES.map((rt) => (
             <TouchableOpacity

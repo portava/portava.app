@@ -253,7 +253,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
 
               {/* Category */}
               <Text style={styles.label}>Category</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
+              <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
                 <View style={styles.chipRow}>
                   {CATEGORIES.map((cat) => {
                     const active = category === cat;

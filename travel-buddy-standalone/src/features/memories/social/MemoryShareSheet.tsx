@@ -212,7 +212,7 @@ export function MemoryShareSheet({ memoryId, access, onClose }: {
           ) : phase.threads.length === 0 ? phase.someMissing ? null : (
             <Text style={s.body}>You have no chats yet.</Text>
           ) : (
-            <FlatList
+            <FlatList keyboardShouldPersistTaps="handled"
               data={phase.threads}
               keyExtractor={(th) => th.id}
               style={s.list}

@@ -487,7 +487,7 @@ function PlacePage({ params }: { params: { id: string; placeJson?: string; city?
       <>
         <Stack.Screen options={{ title: canonicalPlace.name }} />
         <SafeAreaView style={ps.safeArea} edges={['bottom']}>
-          <ScrollView style={ps.scroll} contentContainerStyle={ps.scrollContent}>
+          <ScrollView keyboardShouldPersistTaps="handled" style={ps.scroll} contentContainerStyle={ps.scrollContent}>
             <PlaceCard place={canonicalPlace} />
             {/* Supplemental section: full opening hours + provisional disclaimer.
                 PlaceCard already shows phone, website, and address. */}

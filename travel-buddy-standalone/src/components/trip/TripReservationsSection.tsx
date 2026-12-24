@@ -156,7 +156,7 @@ function ReviewRow({
   return (
     <View style={s.reviewRow}>
       {/* Type picker */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: space.sm }}>
+      <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: space.sm }}>
         <View style={{ flexDirection: 'row', gap: space.sm }}>
           {RESERVATION_TYPES.map((tp) => (
             <Pressable
@@ -439,7 +439,7 @@ export function ImportSheet({
               )}
             </ScrollView>
           ) : (
-            <ScrollView style={sh.reviewList} contentContainerStyle={{ paddingBottom: space.xl }}>
+            <ScrollView keyboardShouldPersistTaps="handled" style={sh.reviewList} contentContainerStyle={{ paddingBottom: space.xl }}>
               {ambiguous>0 && <Text style={sh.errorText}>{ambiguous} entries share a booking reference. Check each occurrence before confirming.</Text>}
               {allDone ? (
                 <View style={sh.allDoneBox}>

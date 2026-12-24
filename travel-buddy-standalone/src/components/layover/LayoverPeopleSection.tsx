@@ -168,7 +168,7 @@ export function LayoverPeopleSection({
         <>
           <Text style={styles.buddyHead}>Layover specialists</Text>
           <Text style={styles.buddySub}>Your booking must finish before your certified return deadline. The chosen slot is checked at checkout.</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.buddyRow}>
+          <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.buddyRow}>
             {buddies.buddies.map((b) => (
               <Pressable key={b.id} style={styles.buddyCard} accessibilityRole="button" accessibilityLabel={`Book ${primaryIdentityText(b)} for this layover`} disabled={!sessionId || !buddies.safetyGate?.passed || !buddies.safetyGate?.bookingStartsAt || !buddies.safetyGate?.bookingEndsBy || !buddies.safetyGate?.timezone} onPress={() => { const gate = buddies.safetyGate; if (sessionId && gate?.passed && gate.bookingStartsAt && gate.bookingEndsBy && gate.timezone) onOpenBuddy(b, { layoverSessionId: sessionId, bookingStartsAt: gate.bookingStartsAt, bookingEndsBy: gate.bookingEndsBy, timezone: gate.timezone }); }}>
                 {b.coverPhotoUrl

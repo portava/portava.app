@@ -100,7 +100,7 @@ function EditSheet({
 
           {/* Category */}
           <FieldLabel label="Category" />
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: space.lg }}>
+          <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: space.lg }}>
             <View style={{ flexDirection: 'row', gap: space.sm }}>
               {CATEGORIES.map((c) => (
                 <TravelChip key={c.value} label={c.label} active={form.category === c.value} onPress={() => update({ category: c.value })} />

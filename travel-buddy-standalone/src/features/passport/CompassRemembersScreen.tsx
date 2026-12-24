@@ -185,7 +185,7 @@ function RememberedVisit({ access }: { access: MemoryDetailAccess }) {
   return (
     <View style={[ms.root, { paddingTop: insets.top }]}>
       <MemoryHeader title="Compass remembers" Icon={Brain} />
-      <ScrollView contentContainerStyle={[ms.scrollContent, { paddingBottom: insets.bottom + space.xxl }]}>
+      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={[ms.scrollContent, { paddingBottom: insets.bottom + space.xxl }]}>
         <Text style={ms.subtitle}>What Portava remembers about you. Private to you — never on your public Passport.</Text>
         {body}
       </ScrollView>

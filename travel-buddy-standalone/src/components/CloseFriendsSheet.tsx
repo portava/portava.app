@@ -118,7 +118,7 @@ export function CloseFriendsSheet({ visible, onClose }: Props) {
             <Text style={s.emptySub}>Add people above to share your Close Friends stories with them.</Text>
           </View>
         ) : (
-          <FlatList
+          <FlatList keyboardShouldPersistTaps="handled"
             data={friends}
             keyExtractor={(item) => item.userId}
             style={{ maxHeight: 360 }}

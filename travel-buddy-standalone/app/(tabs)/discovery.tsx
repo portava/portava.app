@@ -960,7 +960,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
 
             <View style={styles.tabDivider} />
 
-            <ScrollView
+            <ScrollView keyboardShouldPersistTaps="handled"
               horizontal
               showsHorizontalScrollIndicator={false}
               style={styles.tabBar}
@@ -1033,7 +1033,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
                   </View>
                 </View>
               )}
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.modeBar} contentContainerStyle={styles.modeBarContent}>
+              <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={styles.modeBar} contentContainerStyle={styles.modeBarContent}>
                 {CONTEXT_MODES.map((m) => {
                   const active = m.key === contextMode;
                   return (
@@ -1051,7 +1051,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
               {/* Sensing §8 intent modes — renders nothing unless the server reports discovery_live_rank_enabled. */}
               <DiscoveryIntentModeSelector selected={intentMode} onChange={setIntentMode} />
 
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.ageFilterBar} contentContainerStyle={styles.ageFilterBarContent}>
+              <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={styles.ageFilterBar} contentContainerStyle={styles.ageFilterBarContent}>
                 {([
                   { key: 'any',        label: 'Any age' },
                   { key: 'open_to_me', label: 'Open to me' },
@@ -1150,7 +1150,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
 
           <DiscoveryExploreLinks city={currentCity} onNavigate={(href) => router.push(href as never)} />{/* Trending hashtags; Trails + Trending entry above (owner decision 2026-10-04) */}
           {trendingHashtags.length > 0 && (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.trendingBar} contentContainerStyle={styles.trendingBarContent} pointerEvents="auto">
+            <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={styles.trendingBar} contentContainerStyle={styles.trendingBarContent} pointerEvents="auto">
               {trendingHashtags.map((ht) => (
                 <Pressable key={ht.id} style={styles.trendingChip} onPress={() => router.push(`/hashtag/${ht.slug}` as any)}>
                   <Hash size={10} color={color.deep} />

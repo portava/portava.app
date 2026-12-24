@@ -149,7 +149,7 @@ export default function CloseFriendsScreen() {
           <Text style={s.emptySub}>Add a traveler by their @username above to build your Trusted Crew.</Text>
         </View>
       ) : (
-        <FlatList
+        <FlatList keyboardShouldPersistTaps="handled"
           data={friends}
           keyExtractor={(item) => item.userId}
           renderItem={({ item }) => (

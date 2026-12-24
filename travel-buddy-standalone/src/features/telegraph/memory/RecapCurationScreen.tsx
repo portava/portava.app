@@ -60,7 +60,7 @@ function OwnedSelection({ threadId, planId, mode }: Props) {
 
   return <View style={[s.page, { backgroundColor: p.surface, paddingTop: insets.top, paddingBottom: insets.bottom }]}>
     <View style={s.header}><Button label="Back" onPress={() => router.back()} /><Text accessibilityRole="header" style={[s.title, { color: p.recvText }]}>{title}</Text></View>
-    {!activity.active ? null : <ScrollView contentContainerStyle={s.content}>
+    {!activity.active ? null : <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>
       <Text style={{ color: p.mute }}>{mode === 'people'
         ? 'These people responded to the plan. Choose a profile to follow someone you met; an RSVP does not confirm attendance.'
         : mode === 'photos' ? 'Choose one photo, video, or album, then choose a conversation. Nothing is shared automatically.'

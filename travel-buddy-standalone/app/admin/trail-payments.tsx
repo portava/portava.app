@@ -151,7 +151,7 @@ function TrailPaymentQueue({ operator }: { operator: MessagingOwnerRequest }) {
   return (
     <View style={[a.screen, { paddingTop: insets.top }]}>
       <AdminHeader title="Trail payments" subtitle="Payments that somebody has to settle" />
-      <ScrollView contentContainerStyle={a.body} refreshControl={<RefreshControl refreshing={false} onRefresh={() => { if (!sending.current) void load(); }} />}>
+      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={a.body} refreshControl={<RefreshControl refreshing={false} onRefresh={() => { if (!sending.current) void load(); }} />}>
         <View style={a.card}>
           <Text style={a.meta}>Asking to cancel ends a payment that has no outcome yet. It counts as cancelled only when the card processor confirms it.</Text>
           <Text style={a.meta}>Closing a case moves no money, refunds nobody and allows no new charge. A paid one leaves this list then, unless money still has to go back. It comes back when something else has to be settled.</Text>

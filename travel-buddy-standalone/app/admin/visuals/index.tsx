@@ -760,7 +760,7 @@ function HistoryTab({ onSelect }: { onSelect: (v: AdminVisual) => void }) {
     <View style={{ flex: 1 }}>
       {/* Filters */}
       <View style={sc.filterBar}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={sc.chipScroll}>
+        <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={sc.chipScroll}>
           {/* Entity type chips */}
           {ENTITY_TYPES.map((type) => (
             <Pressable
@@ -772,7 +772,7 @@ function HistoryTab({ onSelect }: { onSelect: (v: AdminVisual) => void }) {
             </Pressable>
           ))}
         </ScrollView>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={sc.chipScroll}>
+        <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={sc.chipScroll}>
           {/* Status chips */}
           {STATUSES.map((s) => (
             <Pressable
@@ -815,7 +815,7 @@ function HistoryTab({ onSelect }: { onSelect: (v: AdminVisual) => void }) {
           <ActivityIndicator color={color.ink} />
         </View>
       ) : (
-        <FlatList
+        <FlatList keyboardShouldPersistTaps="handled"
           data={visuals}
           keyExtractor={(v) => v.id}
           renderItem={({ item }) => <HistoryRow visual={item} onPress={() => onSelect(item)} />}

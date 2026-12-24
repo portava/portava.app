@@ -39,7 +39,7 @@ export function TrailCreateForm({ initialDestination = null, onCreated, propose 
   };
 
   return (
-    <ScrollView keyboardShouldPersistTaps="handled" testID="trail-create">
+    <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets testID="trail-create">
       <TextInput style={ds.input} value={title} onChangeText={setTitle} placeholder="Trail name, e.g. Kyoto Hidden Temples" maxLength={120} accessibilityLabel="Trail name" testID="trail-create-title" />
       <TextInput style={ds.input} value={destination} onChangeText={setDestination} placeholder="City (optional)" maxLength={120} accessibilityLabel="City" testID="trail-create-destination" />
       <TextInput style={[ds.input, { minHeight: 88, textAlignVertical: 'top' }]} value={description} onChangeText={setDescription} placeholder="What is this Trail about? (optional)" multiline maxLength={2000} accessibilityLabel="Description" testID="trail-create-description" />

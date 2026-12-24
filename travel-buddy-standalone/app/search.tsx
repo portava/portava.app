@@ -638,7 +638,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
 
       {/* Filter tabs */}
       {showTabs && (
-        <ScrollView
+        <ScrollView keyboardShouldPersistTaps="handled"
           horizontal
           showsHorizontalScrollIndicator={false}
           style={styles.tabScrollView}
@@ -974,7 +974,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
               /* Follow-up filter chips — re-query backend when toggled */
               <View style={styles.followUpSection}>
                 <Text style={styles.followUpLabel}>Refine results</Text>
-                <ScrollView
+                <ScrollView keyboardShouldPersistTaps="handled"
                   horizontal
                   showsHorizontalScrollIndicator={false}
                   contentContainerStyle={styles.followUpRow}

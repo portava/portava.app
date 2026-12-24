@@ -152,7 +152,7 @@ function ModerateSheet({
           </Pressable>
         </View>
 
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space.md, gap: space.md }}>
+        <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={{ flex: 1 }} contentContainerStyle={{ padding: space.md, gap: space.md }}>
           <Text style={sc.sectionLabel}>Reason (required for reject / flag)</Text>
           <TextInput
             style={sc.input}
@@ -581,7 +581,7 @@ export default function AdminMediaScreen() {
       </View>
 
       {/* Tab bar */}
-      <ScrollView
+      <ScrollView keyboardShouldPersistTaps="handled"
         horizontal
         showsHorizontalScrollIndicator={false}
         style={sc.tabBar}

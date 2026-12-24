@@ -27,7 +27,7 @@ import {
   MESSAGE_REPORT_REASONS,
   type MessageReportReasonCode,
 } from '../../../services/messaging.ts';
-import { useMessageActionSheet, ON_DANGER } from './sheetStyles.ts';
+import { useMessageActionSheet, ON_DANGER } from './sheetStyles.ts'; import { KeyboardSafeView } from '../../../components/ui/KeyboardSafeView.tsx';
 
 export interface MessageReportSheetProps {
   visible: boolean;
@@ -69,9 +69,9 @@ export function MessageReportSheet({ visible, messageId, onClose, blockLabel, on
   }
 
   return (
-    <Modal visible animationType="slide" transparent onRequestClose={onClose}>
+    <Modal visible animationType="slide" transparent onRequestClose={onClose}><KeyboardSafeView contentContainerStyle={{ flexGrow: 1 }} scrollViewProps={{ bounces: false }}>
       <Pressable style={sheet.overlay} onPress={sending ? undefined : onClose} />
-      <View style={sheet.sheet} testID="telegraph-message-report">
+      <View style={[sheet.sheet, { maxHeight: '100%' }]} testID="telegraph-message-report">
         <View style={sheet.handle} />
         {sent ? (
           <View testID="telegraph-message-report-sent">
@@ -139,7 +139,7 @@ export function MessageReportSheet({ visible, messageId, onClose, blockLabel, on
           </View>
         )}
       </View>
-    </Modal>
+    </KeyboardSafeView></Modal>
   );
 }
 

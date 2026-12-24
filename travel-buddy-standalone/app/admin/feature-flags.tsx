@@ -443,7 +443,7 @@ function FlagList({ initialOwner }: { initialOwner: MessagingOwnerRequest }) {
           </Pressable>
         </View>
       ) : (
-        <FlatList
+        <FlatList keyboardShouldPersistTaps="handled"
           data={filteredFlags}
           keyExtractor={(f) => f.flag}
           contentContainerStyle={{ padding: space.md, paddingBottom: insets.bottom + space.xl }}

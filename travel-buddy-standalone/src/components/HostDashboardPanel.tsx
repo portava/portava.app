@@ -290,7 +290,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
           </View>
 
           {/* Tabs */}
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.tabs} contentContainerStyle={s.tabsContent}>
+          <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={s.tabs} contentContainerStyle={s.tabsContent}>
             {TABS.map((tb) => (
               <Pressable
                 key={tb.key}
@@ -307,7 +307,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
             ))}
           </ScrollView>
 
-          <ScrollView contentContainerStyle={s.body}>
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.body}>
 
             {/* ── Requests tab ── */}
             {tab === 'requests' && (

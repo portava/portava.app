@@ -364,7 +364,7 @@ function ViewerSettings() {
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       <ScreenHeader title="Settings" back />
-      <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.xl, paddingBottom: space.xxxl }}>
+      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: space.lg, gap: space.xl, paddingBottom: space.xxxl }}>
 
         {/* Telegraph suggestions section */}
         <View style={{ gap: space.sm }}>

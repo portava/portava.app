@@ -361,7 +361,7 @@ function PlanCoordination({
   // Also beside a failed read: the last answer still says which statuses fit, and a call for help must not wait for the next one.
   const affordances = data?.coordination.state ? STATE_AFFORDANCES[data.coordination.state] : [];
   const stateChips = affordances.length > 0 ? (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+    <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
       {affordances.map((s) => {
         const busy = s === 'NEED_HELP' ? askingForHelp : stateBusy;
         return (

@@ -397,7 +397,7 @@ function TripDetailScreen() {
             <ChevronLeft size={22} color={color.ink} />
           </Pressable>
         </View>
-        <ScrollView>
+        <ScrollView keyboardShouldPersistTaps="handled">
           <PrivateTripCard trip={privateTrip} />{ownShare}
         </ScrollView>
       </View>
@@ -473,7 +473,7 @@ function TripDetailScreen() {
 
   return withSafeReturn(
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <EventMenuScrollView
+      <EventMenuScrollView automaticallyAdjustKeyboardInsets
         scrollRef={pageScrollRef}
         testID="trip-detail-scroll"
         contentContainerStyle={{ paddingBottom: bottomInset }}
@@ -494,7 +494,7 @@ function TripDetailScreen() {
               Links, Edit Trip, Remind me, and Rent a Buddy when it is on): about
               720pt in one row on a ~390pt phone, so Links and Remind me were off
               the screen. They scroll sideways now, right-aligned when they fit. */}
-          <ScrollView
+          <ScrollView keyboardShouldPersistTaps="handled"
             horizontal
             showsHorizontalScrollIndicator={false}
             style={{ flex: 1 }}
@@ -1019,7 +1019,7 @@ function NeedSomeoneLocalSection({
         <Text style={nl.title}>Need someone local?</Text>
         <Text style={nl.sub}>{city ? `Find a buddy in ${city}` : 'Find a local buddy for your trip'}</Text>
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={nl.chips}>
+      <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={nl.chips}>
         {CATEGORIES.map((c) => (
           <Pressable key={c.key} style={nl.chip} onPress={() => handleCategoryPress(c.key)}>
             <Users size={12} color={color.signal} />
@@ -1089,7 +1089,7 @@ function GapDayNudgeSection({
     <View style={gn.wrap}>
       <Text style={gn.label}>UNPLANNED DAYS</Text>
       <Text style={gn.hint}>Tap a day to ask Telegraph for ideas</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={gn.row}>
+      <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={gn.row}>
         {gapDays.map((d) => {
           const label = formatGapLabel(d);
           return (

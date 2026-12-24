@@ -102,7 +102,7 @@ export function ConversationContext({ threadId, expanded, onExpanded, actions, o
       {live?.degraded && <Text style={text}>Some conversation information could not be updated.</Text>}
       {live && !projection && <Text style={text}>Shared plans are not available right now.</Text>}
       {projection && !items.length && <Text style={text}>{shared?.value?.incomplete ? 'Shared plans could not be fully loaded.' : 'No shared plans to show yet.'}</Text>}
-      {items.length > 0 && <ScrollView style={{ maxHeight: 240 }} nestedScrollEnabled>{items.map(item => <View key={`${item.objectType}:${item.objectId}`}>
+      {items.length > 0 && <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 240 }} nestedScrollEnabled>{items.map(item => <View key={`${item.objectType}:${item.objectId}`}>
         {button(item.title, () => { if (currentRequest.current?.isCurrent()) onOpenObject(item); })}
         <Text style={{ ...text, color: p.mute }}>{isCancelledItem(item) ? 'Cancelled' : item.orderBand.replace(/_/g, ' ').toLowerCase()}{startLabel(item)}</Text>
       </View>)}</ScrollView>}

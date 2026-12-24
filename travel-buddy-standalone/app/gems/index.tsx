@@ -111,7 +111,7 @@ function GemCard({ gem, onPress }: { gem: HiddenGem; onPress: () => void }) {
         </View>
 
         {gem.vibeTags.length > 0 && (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tagScroll}>
+          <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={styles.tagScroll}>
             {gem.vibeTags.slice(0, 5).map((t) => (
               <View key={t} style={styles.tag}>
                 <Text style={styles.tagText}>#{t}</Text>
@@ -196,7 +196,7 @@ function DiscoverTab({ viewMode = 'list' }: { viewMode?: 'list' | 'map' }) {
       </View>
 
       {/* Category chips + Near Me */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
+      <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
         {/* Near Me chip */}
         <TouchableOpacity
           style={[styles.chip, nearMe && styles.chipActive]}

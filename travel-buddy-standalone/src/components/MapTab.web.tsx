@@ -279,7 +279,7 @@ export function MapTab({ postcards: _postcards, currentCity, currentUserId, sent
               <ActivityIndicator size="small" color={color.deep} />
             </View>
           ) : (
-            <ScrollView
+            <ScrollView keyboardShouldPersistTaps="handled"
               horizontal
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={mp.nearbyStrip}

@@ -371,7 +371,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
         title="AI Buddy"
         onBack={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any))}
       />
-      <ScrollView
+      <ScrollView keyboardShouldPersistTaps="handled"
         ref={scroll}
         contentContainerStyle={{ padding: space.lg, gap: space.md }}
         onScroll={onChatScroll}

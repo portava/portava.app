@@ -19,7 +19,7 @@ import {
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft, CheckCircle, XCircle, RefreshCw, TriangleAlert } from 'lucide-react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
 import { color, space, radius, type as t, aspect } from '../../../src/theme/tokens';
 import {
@@ -306,7 +306,7 @@ export default function StampCatalogDetail() {
         transparent
         animationType="fade"
         onRequestClose={() => setRejectVisible(false)}
-      >
+      ><KeyboardSafeScrollView>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard} testID="reject-modal">
             <Text style={styles.modalTitle}>Reject Entry</Text>
@@ -340,7 +340,7 @@ export default function StampCatalogDetail() {
             </View>
           </View>
         </View>
-      </Modal>
+      </KeyboardSafeScrollView></Modal>
     </View>
   );
 }

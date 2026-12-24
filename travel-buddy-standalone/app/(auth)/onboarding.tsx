@@ -235,7 +235,7 @@ function SignedInOnboarding() {
 
       <ScrollView
         contentContainerStyle={{ padding: space.lg, paddingTop: space.xl, gap: space.xl, paddingBottom: plainInset }}
-        keyboardShouldPersistTaps="handled"
+        keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
         showsVerticalScrollIndicator={false}
       >
         {step === 0 && (

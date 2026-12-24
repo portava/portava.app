@@ -41,7 +41,7 @@ export function CaptionAuthoringSheet({ source, initialVtt, initialLanguage = 'u
   }
 
   return <Modal visible animationType="slide" onRequestClose={onClose}>
-    <ScrollView contentContainerStyle={styles.sheet} keyboardShouldPersistTaps="handled">
+    <ScrollView contentContainerStyle={styles.sheet} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
       <Text accessibilityRole="header" style={styles.title}>Timed captions</Text>
       {draftId ? <Text style={styles.copy}>AI transcription — review every cue before publishing. Language and speech accuracy are not guaranteed.</Text> : null}
       <Text style={styles.copy}>Type or paste WebVTT for this video. Captions share the video's audience. No audio is sent to a transcription provider.</Text>

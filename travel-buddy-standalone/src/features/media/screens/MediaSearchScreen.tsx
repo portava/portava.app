@@ -165,7 +165,7 @@ export function MediaSearchScreen({
         ) : null}
       </View>
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+      <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
         {!fixedScope
           ? scopes.map((s) => (
               <Chip
@@ -220,7 +220,7 @@ export function MediaSearchScreen({
           onRetry={reload}
         />
       ) : (
-        <ScrollView contentContainerStyle={styles.results} showsVerticalScrollIndicator={false} testID="media-search-results">
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.results} showsVerticalScrollIndicator={false} testID="media-search-results">
           {mediaId && results.places[0] ? (
             <Text style={styles.answer} testID="media-search-taken-at">
               Taken at {results.places[0].label ?? results.places[0].city ?? 'a place you can see'}

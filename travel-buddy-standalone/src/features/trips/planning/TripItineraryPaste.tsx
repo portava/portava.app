@@ -30,7 +30,7 @@
  */
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { AlertTriangle, CalendarClock, CheckCircle2 } from 'lucide-react-native';
+import { AlertTriangle, CalendarClock, CheckCircle2 } from 'lucide-react-native'; import { KeyboardSafeView } from '../../../components/ui/KeyboardSafeView.tsx';
 
 import { color, radius, space, type as t } from '../../../theme/tokens.ts';
 import { GEO_FIELD_IDS } from '../../../platform/input-assistance/geographic/geoFields.ts';
@@ -228,7 +228,7 @@ export function TripItineraryPaste({
           </View>
 
           {phase === 'compose' || phase === 'error' ? (
-            <View style={{ gap: space.md }}>
+            <KeyboardSafeView contentContainerStyle={{ gap: space.md, paddingBottom: space.lg }}>
               <Text style={s.help}>
                 A plan with times, e.g. “Friday: Sky36 at 9pm”. Each line is matched to a known place; a line that matches none is not shown or kept. Nothing is added until you review it and confirm.
               </Text>
@@ -250,7 +250,7 @@ export function TripItineraryPaste({
               >
                 <Text style={s.primaryText}>{phase === 'error' && error?.retryable ? 'Try again' : 'Read times'}</Text>
               </Pressable>
-            </View>
+            </KeyboardSafeView>
           ) : null}
 
           {phase === 'reading' ? (

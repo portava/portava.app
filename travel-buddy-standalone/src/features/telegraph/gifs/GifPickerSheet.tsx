@@ -4,7 +4,7 @@ import {Image} from 'expo-image';
 import {usePrivateSurfaceKey} from '../../../hooks/usePrivateSurfaceKey.ts';
 import {useMediaSurfaceActivity} from '../../../hooks/useMediaSurfaceActivity.ts';
 import {captureMessagingLogin,captureMessagingOwnerRequest} from '../../../services/messagingOwnerRequest.ts';import {showAlert} from '../../../lib/showAlert.ts';
-import {useTelegraphPalette} from '../theme/telegraphTheme.ts';
+import {useTelegraphPalette} from '../theme/telegraphTheme.ts';import {KeyboardSafeScrollView} from '../../../components/ui/KeyboardSafeView.tsx';
 import {sendTypedMessage} from '../kinds/kindsApi.ts';import {alreadyThere} from '../kinds/otherShares.ts';
 import {keptBack,UNCONFIRMED} from '../sharing/sendSharedCard.ts';
 import {gifProviderKey,searchGifs,type GifPage,type GifItem} from './giphyApi.ts';
@@ -38,7 +38,7 @@ function OwnedPicker({visible,threadId,encrypted,onClose,onSent,onUnconfirmed}:P
   else tell('Not sent',result.message&&!['network','unauthenticated'].includes(result.error)?result.message:'The GIF could not be sent. Try again.');
  }
  const button=(label:string,onPress:()=>void,disabled=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled}} disabled={disabled} onPress={onPress} style={{minHeight:44,justifyContent:'center',padding:10}}><Text style={{color:p.recvText,fontWeight:'600'}}>{label}</Text></Pressable>;
- return <Modal visible={visible&&activity.active&&Boolean(owner?.isCurrent())} transparent animationType="slide" onRequestClose={()=>{if(!sending)onClose();/* like the Close button */}}><View style={{flex:1,justifyContent:'flex-end',backgroundColor:'rgba(0,0,0,.35)'}}><View style={{backgroundColor:p.surface,padding:20,maxHeight:'85%',gap:8,borderTopLeftRadius:24,borderTopRightRadius:24}}>
+ return <Modal visible={visible&&activity.active&&Boolean(owner?.isCurrent())} transparent animationType="slide" onRequestClose={()=>{if(!sending)onClose();/* like the Close button */}}><KeyboardSafeScrollView style={{justifyContent:'flex-end',backgroundColor:'rgba(0,0,0,.35)'}}><View style={{backgroundColor:p.surface,padding:20,maxHeight:'85%',gap:8,borderTopLeftRadius:24,borderTopRightRadius:24}}>
  <Text accessibilityRole="header" style={{color:p.recvText,fontSize:22,fontWeight:'700'}}>Choose a GIF</Text>{button('Close GIF picker',onClose,sending)}
  {!gifProviderKey()?<Text style={{color:p.mute}}>GIF search is not available right now.</Text>:<>
  <Text style={{color:p.mute}}>Searches and image loads connect to GIPHY. Only the GIF you choose is shared with this conversation.</Text>
@@ -51,5 +51,5 @@ function OwnedPicker({visible,threadId,encrypted,onClose,onSent,onUnconfirmed}:P
  </ScrollView>
  {selection&&<Text style={{color:p.recvText}}>Selected: {selection.title}</Text>}{button(sending?'Sending GIF…':'Send selected GIF',()=>void send(),!selection||sending)}<GiphyAttribution/>
  </>}{Boolean(error)&&<View><Text accessibilityLiveRegion="polite" style={{color:p.mute}}>{error}</Text>{!selection&&button('Retry GIF search',()=>void load(searched),sending)}</View>}
- </View></View></Modal>;
+ </View></KeyboardSafeScrollView></Modal>;
 }

@@ -43,7 +43,7 @@ function ReportForm({ displayName, onSubmit, onCancel, loading, failed, title }:
       <Pressable accessible={false} style={styles.backdrop} onPress={onCancel}>
         <Pressable accessible={false} accessibilityViewIsModal onAccessibilityEscape={onCancel} style={styles.sheet} onPress={(e) => e.stopPropagation()}>
           <Text ref={title} accessibilityRole="header" style={styles.title}>Report {displayName}</Text>
-          <ScrollView style={{ maxHeight: 320 }} showsVerticalScrollIndicator={false}>
+          <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 320 }} showsVerticalScrollIndicator={false}>
             {REASONS.map(([value, label]) => (
               <Pressable
                 key={value}

@@ -194,7 +194,7 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
 
         {/* Prompt chips */}
         {!response && !loading && (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chipRow}>
+          <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chipRow}>
             {PROMPT_CHIPS.map((chip) => (
               <Pressable key={chip} style={s.chip} onPress={() => submit(chip)}>
                 <Text style={s.chipText}>{chip}</Text>

@@ -116,7 +116,7 @@ function DayChipBar({
 }) {
   'use no memo'; if (buckets.length <= 1) return null;
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={dc.strip} style={dc.scroll}>
+    <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={dc.strip} style={dc.scroll}>
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ selected: Boolean(activeDay === 'all') }}
@@ -148,7 +148,7 @@ function CategoryChipBar({
   onPick: (key: TripPlanCategory | 'all') => void;
 }) {
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={cc.strip} style={cc.scroll}>
+    <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={cc.strip} style={cc.scroll}>
       {CAT_CHIPS.map((c) => {
         const on = activeCat === c.key;
         return (

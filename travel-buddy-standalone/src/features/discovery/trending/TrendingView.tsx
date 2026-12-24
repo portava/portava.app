@@ -59,7 +59,7 @@ function ViewerTrends({ initialDestination = null, onNavigate, load = fetchTrend
   useEffect(() => { void run(action, shown); return () => { generation.current++; }; }, [run, action, shown]);
 
   return (
-    <ScrollView keyboardShouldPersistTaps="handled" testID="trending-view">
+    <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets testID="trending-view">
       <TextInput
         style={ds.input} value={destination} onChangeText={setDestination} placeholder="City"
         returnKeyType="search" onSubmitEditing={() => setShown(destination.trim())}

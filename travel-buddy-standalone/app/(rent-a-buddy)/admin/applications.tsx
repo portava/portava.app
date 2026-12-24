@@ -11,7 +11,7 @@ import {
   StyleSheet, ActivityIndicator, Alert, RefreshControl, ScrollView,
 } from 'react-native';
 import { router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
 import { ArrowLeft, Check, X, Clock, Eye } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import { useRentABuddyFlag } from '../../../src/hooks/useRentABuddyFlag';
@@ -203,7 +203,7 @@ export default function AdminApplicationsScreen() {
 
   // Over an open application the form lies inside its sheet: an iPhone does not bring up a second sheet beside an open one.
   const decisionForm = actionTarget ? (
-    <Modal visible transparent animationType="fade" onRequestClose={() => setActionTarget(null)}>
+    <Modal visible transparent animationType="fade" onRequestClose={() => setActionTarget(null)}><KeyboardSafeScrollView>
       <View style={modal.overlay}>
         <View style={modal.sheet}>
           <Text style={modal.title}>
@@ -249,7 +249,7 @@ export default function AdminApplicationsScreen() {
           </View>
         </View>
       </View>
-    </Modal>
+    </KeyboardSafeScrollView></Modal>
   ) : null;
 
   return (

@@ -338,7 +338,7 @@ export default function AdminGeocodeCacheScreen() {
           </Pressable>
         </View>
       ) : (
-        <FlatList
+        <FlatList keyboardShouldPersistTaps="handled"
           data={rows}
           keyExtractor={(r) => r.city_key}
           renderItem={renderRow}

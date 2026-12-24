@@ -922,7 +922,7 @@ function DedupGroupCard({ group }: { group: LivingDedupGroup }) {
           : <ChevronDown size={14} color={color.mute} />}
       </Pressable>
       {expanded && (
-        <ScrollView
+        <ScrollView keyboardShouldPersistTaps="handled"
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={pg.dedupStrip}
@@ -1710,7 +1710,7 @@ function LivingDestinationForViewer({ place, living, placeDaysEnabled = false }:
         <Text style={ld.compactTitle} numberOfLines={1}>{place.name}</Text>
       </Animated.View>
 
-      <Animated.ScrollView
+      <Animated.ScrollView keyboardShouldPersistTaps="handled"
         style={ld.scroll}
         scrollEventThrottle={16}
         onScroll={Animated.event(

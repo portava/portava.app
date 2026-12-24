@@ -188,7 +188,7 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
   return (
     <View style={[a.screen, { paddingTop: insets.top }]}>
       <AdminHeader title="Account deletions" subtitle="Recover profiles or explicitly permanently delete them" />
-      <ScrollView contentContainerStyle={a.body} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { if (!submitting.current) void load(true); }} />}>
+      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={a.body} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { if (!submitting.current) void load(true); }} />}>
         <View style={a.card} testID="deletion-retention-policy">
           <Text style={a.meta}>Users can recover their own profiles for 90 days. Admin recovery remains available until an admin permanently deletes the profile.</Text>
           <Text style={a.meta}>Permanent deletion cannot be undone. Recovery does not lift bans or suspensions.</Text>

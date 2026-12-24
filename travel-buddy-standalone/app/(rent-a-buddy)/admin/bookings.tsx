@@ -150,7 +150,7 @@ export default function AdminBookingsScreen() {
         <Text style={styles.count}>{total}</Text>
       </View>
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabs} contentContainerStyle={styles.tabsInner}>
+      <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={styles.tabs} contentContainerStyle={styles.tabsInner}>
         {STATUS_FILTERS.map((f) => (
           <Pressable key={f} style={[styles.tab, statusFilter === f && styles.tabActive]} onPress={() => setStatusFilter(f)}>
             <Text style={[styles.tabText, statusFilter === f && styles.tabTextActive]}>{f.replace('_', ' ')}</Text>
@@ -201,7 +201,7 @@ export default function AdminBookingsScreen() {
       {loading ? (
         <View style={styles.center}><ActivityIndicator color={color.signal} /></View>
       ) : (
-        <FlatList
+        <FlatList keyboardShouldPersistTaps="handled"
           data={items}
           keyExtractor={(i) => i.id}
           renderItem={({ item }) => <BookingRow item={item} onPress={() => setSelected(item)} />}
@@ -220,7 +220,7 @@ export default function AdminBookingsScreen() {
             {selected && (
               <>
                 <Text style={modal.title}>Booking Detail</Text>
-                <ScrollView showsVerticalScrollIndicator={false}>
+                <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets showsVerticalScrollIndicator={false}>
                   <Text style={detail.label}>BOOKING ID</Text>
                   <Text style={detail.value}>{selected.id}</Text>
                   <Text style={detail.label}>STATUS</Text>

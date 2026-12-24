@@ -9,7 +9,7 @@ import {
   View, Text, TextInput, Pressable, FlatList, Modal,
   StyleSheet, ActivityIndicator, Alert,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 import { router } from 'expo-router';
 import { ArrowLeft, Search, ShieldOff, Shield, TrendingDown, TrendingUp, Edit2, GitMerge } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../src/theme/tokens';
@@ -273,7 +273,7 @@ export default function AdminHashtagsScreen() {
           </Pressable>
         </View>
       ) : (
-        <FlatList
+        <FlatList keyboardShouldPersistTaps="handled"
           data={filtered}
           keyExtractor={(h) => h.id}
           renderItem={renderItem}
@@ -288,7 +288,7 @@ export default function AdminHashtagsScreen() {
       )}
 
       {/* ── Rename modal ── */}
-      <Modal visible={!!renameTarget} transparent animationType="fade" onRequestClose={() => setRenameTarget(null)}>
+      <Modal visible={!!renameTarget} transparent animationType="fade" onRequestClose={() => setRenameTarget(null)}><KeyboardSafeScrollView>
         <View style={s.modalOverlay}>
           <View style={s.modalCard}>
             <Text style={s.modalTitle}>Rename #{renameTarget?.slug}</Text>
@@ -317,10 +317,10 @@ export default function AdminHashtagsScreen() {
             </View>
           </View>
         </View>
-      </Modal>
+      </KeyboardSafeScrollView></Modal>
 
       {/* ── Merge modal ── */}
-      <Modal visible={!!mergeSource} transparent animationType="fade" onRequestClose={() => setMergeSource(null)}>
+      <Modal visible={!!mergeSource} transparent animationType="fade" onRequestClose={() => setMergeSource(null)}><KeyboardSafeScrollView>
         <View style={s.modalOverlay}>
           <View style={s.modalCard}>
             <Text style={s.modalTitle}>Merge #{mergeSource?.slug}</Text>
@@ -353,7 +353,7 @@ export default function AdminHashtagsScreen() {
             </View>
           </View>
         </View>
-      </Modal>
+      </KeyboardSafeScrollView></Modal>
     </View>
   );
 }

@@ -97,7 +97,7 @@ function ReasonSheet({
             <X size={20} color={color.mute} />
           </Pressable>
         </View>
-        <ScrollView showsVerticalScrollIndicator={false}>
+        <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets showsVerticalScrollIndicator={false}>
           <Text style={modal.about}>{about}</Text>
           <Text style={modal.sub}>{sub}</Text>
           {reasons.map((r) => (

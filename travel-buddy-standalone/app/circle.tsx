@@ -284,7 +284,7 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <ScrollView
+      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
         contentContainerStyle={{ paddingBottom: bottomInset }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} tintColor={color.signal} />}
         onScroll={navBarScrollHandler}

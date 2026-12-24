@@ -1318,7 +1318,7 @@ export const MapCarousel = forwardRef<MapCarouselRef, MapCarouselProps>(
         return <EmptyCard onFiltersPress={onFiltersPress} />;
       }
       return (
-        <AnimatedFlatList
+        <AnimatedFlatList keyboardShouldPersistTaps="handled"
           ref={flatListRef}
           data={entities}
           keyExtractor={(item) => item.id}

@@ -441,7 +441,7 @@ export function LocationCheckSheet({
         </>
       ) : (
         /* ── List + manual entry view ── */
-        <ScrollView showsVerticalScrollIndicator={false}>
+        <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets showsVerticalScrollIndicator={false}>
           {/* ── Saved places picker ── */}
           {placesLoading ? (
             <ActivityIndicator size="small" color={color.signal} style={{ marginBottom: space.md }} />

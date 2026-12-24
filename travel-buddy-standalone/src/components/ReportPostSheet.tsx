@@ -86,7 +86,7 @@ export function ReportPostSheet({
                 </Pressable>
               </View>
               <Text style={rps.sub}>Why are you reporting this post?</Text>
-              <ScrollView showsVerticalScrollIndicator={false}>
+              <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
                 {REPORT_POST_REASONS.map((r) => (
                   <Pressable
                     key={r.code}

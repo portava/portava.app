@@ -351,7 +351,7 @@ export default function MarketplaceTools() {
   };
   return (
     <ScrollView
-      keyboardShouldPersistTaps="handled"
+      keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
       style={{ backgroundColor: color.paper }}
       contentContainerStyle={{
         padding: space.lg,

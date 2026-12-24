@@ -33,7 +33,7 @@ import { MentionInput, type MentionInputHandle } from './MentionInput.tsx';
 import { MentionSuggestionList } from './MentionSuggestionList.tsx';
 import type { AnyMentionSuggestion } from '../services/tagging.ts';
 import { useThreadPreferences } from '../features/telegraph/translation/useThreadPreferences.ts';
-import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
+import { KeyboardSafeScrollView, KeyboardSafeView } from './ui/KeyboardSafeView.tsx';
 import { router, useFocusEffect } from 'expo-router';
 import {
   ArrowLeft, Send, Users, Globe, Info, VolumeX, Languages, Paperclip,
@@ -163,7 +163,7 @@ function LongPressActionSheet({
   ];
   if (showReport) {
     return (
-      <Modal visible animationType="slide" transparent onRequestClose={onCancel} onDismiss={onDismiss}>
+      <Modal visible animationType="slide" transparent onRequestClose={onCancel} onDismiss={onDismiss}><KeyboardSafeView contentContainerStyle={{ flexGrow: 1 }} scrollViewProps={{ bounces: false }}>
         <Pressable style={las.overlay} accessibilityRole="button" accessibilityLabel="Close message actions" onPress={onCancel} />
         <View style={las.sheet} onAccessibilityEscape={onCancel}>
           <View style={las.handle} />
@@ -205,7 +205,7 @@ function LongPressActionSheet({
             <Text style={las.backLabel}>Back</Text>
           </Pressable>
         </View>
-      </Modal>
+      </KeyboardSafeView></Modal>
     );
   }
   return (
@@ -740,7 +740,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
           failed. */}
       {thread?.id ? <SafetyModeBar threadId={thread.id} refreshKey={messages[messages.length - 1]?.id ?? null} senderLabel={(uid) => senderLabelFor(messages, uid, userId ?? null)} onModeChange={(m) => setSafetyQuiet(m.deprioritizeEntertainment)} onUnconfirmed={() => { void reload(); }} /> : null}{thread?.id ? <GroupSharedContext threadId={thread.id} /> : null}<TelegraphConnectionBanner />{/* §30A.15 */}
 
-      <FlatList
+      <FlatList keyboardShouldPersistTaps="handled"
         viewabilityConfig={CONVERSATION_VIEWABILITY}
         onViewableItemsChanged={viewport.onViewableItemsChanged}
         onScroll={viewport.onScroll}

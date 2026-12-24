@@ -519,7 +519,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={styles.stepBody}
-        keyboardShouldPersistTaps="handled"
+        keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
         showsVerticalScrollIndicator={false}
       >
         {/* ── Required fields ─────────────────────────────────────────── */}

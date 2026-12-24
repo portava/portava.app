@@ -322,7 +322,7 @@ function PassportFormModal({ visible, initial, editingId, onSave, onClose }: Pas
             </Pressable>
           </View>
 
-          <ScrollView contentContainerStyle={fm.body} keyboardShouldPersistTaps="handled">
+          <ScrollView contentContainerStyle={fm.body} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
             {/* Privacy note */}
             <View style={fm.privacyNote} testID="privacy-note">
               <ShieldCheck size={16} color={color.success} />

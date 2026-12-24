@@ -447,7 +447,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
               <Text style={s.emptyLabel}>No existing chats yet.</Text>
             </View>
           ) : (
-            <FlatList
+            <FlatList keyboardShouldPersistTaps="handled"
               data={filteredThreads}
               keyExtractor={(th) => th.id}
               style={s.list}

@@ -128,7 +128,7 @@ function PasswordForm({ state }: { state: ReturnType<typeof recoverySnapshot> })
         styles.root,
         { paddingTop: insets.top + space.xxl, paddingBottom: insets.bottom + space.xl },
       ]}
-      keyboardShouldPersistTaps="handled"
+      keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
     >
       <Text style={styles.title}>Set a new password</Text>
       <Text style={styles.subtitle}>

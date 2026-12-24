@@ -290,7 +290,7 @@ function PlaceImageReviewSheet({
           </Pressable>
         </View>
 
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space.md, gap: space.md }}>
+        <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={{ flex: 1 }} contentContainerStyle={{ padding: space.md, gap: space.md }}>
           {loading && <ActivityIndicator color={color.ink} style={{ marginTop: space.lg }} />}
 
           {!loading && visual && (
@@ -312,7 +312,7 @@ function PlaceImageReviewSheet({
               {Array.isArray(visual.reference_asset_ids) && visual.reference_asset_ids.length > 0 && (
                 <View>
                   <Text style={sc.sectionLabel}>Reference Assets ({visual.reference_asset_ids.length})</Text>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                  <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false}>
                     <View style={sc.refRow}>
                       {(visual.reference_asset_ids as string[]).map((assetId, i) => (
                         <View key={assetId} style={sc.refThumb}>

@@ -72,7 +72,7 @@ function EditSheet({
           {!form.isCustom && (
             <View style={{ marginBottom: space.xl }}>
               <Text style={sh.presetLabel}>Pick a preset</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false}>
                 <View style={{ flexDirection: 'row', gap: space.sm }}>
                   {PRESET_ADDONS.map((p) => (
                     <Pressable

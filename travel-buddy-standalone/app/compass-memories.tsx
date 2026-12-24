@@ -267,7 +267,7 @@ function CompassMemories() {
         <Text style={styles.title}>Compass Remembers</Text>
         <View style={{ width: 48 }} />
       </View>
-      <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md }}>
+      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: space.lg, gap: space.md }}>
         <CompassRemembers
           memories={memories}
           loading={loading}

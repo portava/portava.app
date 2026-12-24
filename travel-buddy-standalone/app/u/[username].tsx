@@ -5,7 +5,7 @@ import {
 } from 'react-native';
 import PassportDocumentScreen from '../passport/[username]';
 import { Redirect, useLocalSearchParams, useFocusEffect, router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView';
 import {
   ArrowLeft, Users, UserCheck, UserPlus, UserMinus, Clock,
   MessageCircle, X, MoreVertical, ShieldAlert,
@@ -234,7 +234,7 @@ function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
         </Pressable>
 
         <Modal visible={showComposer} transparent animationType="slide">
-          <View style={st.modalOverlay}>
+          <KeyboardSafeView style={st.modalOverlay} contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end' }} scrollViewProps={{ bounces: false }}>
             <View style={st.modalCard}>
               <View style={st.modalHeader}>
                 <Text style={st.modalTitle}>Send a message request</Text>
@@ -273,7 +273,7 @@ function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
                 </Text>
               </Pressable>
             </View>
-          </View>
+          </KeyboardSafeView>
         </Modal>
       </>
     );

@@ -98,7 +98,7 @@ export default function SharedMomentDetailScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={['bottom']}>
       <MomentHeader title={detail.moment.title} />
-      <ScrollView contentContainerStyle={styles.content} testID="moment-member-view">
+      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={styles.content} testID="moment-member-view">
         <Text style={styles.heading}>{detail.moment.title}</Text>
         {detail.moment.description ? <Text style={styles.body}>{detail.moment.description}</Text> : null}
         <Text style={styles.member}>{detail.members.length} people joined by choice</Text>

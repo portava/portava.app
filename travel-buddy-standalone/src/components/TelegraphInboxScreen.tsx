@@ -19,7 +19,7 @@ import { useHighlightRingState } from '../hooks/useHighlightRingState.ts';
 import { color, space, radius, type as t, typography, avatar } from '../theme/tokens.ts';
 import { TG_AVATAR } from '../theme/telegraphTokens.ts'; import { useTelegraphTheme, useTelegraphStyles, type TelegraphPalette } from '../features/telegraph/theme/telegraphTheme.ts';
 import { TelegraphAvatar, TelegraphRow } from './telegraph/TelegraphPrimitives.tsx';
-import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
+import { KeyboardSafeScrollView, KeyboardSafeView } from './ui/KeyboardSafeView.tsx';
 import { useBottomInset } from '../hooks/useBottomInset.ts';
 import { useScreenTiming } from '../hooks/useScreenTiming.ts';
 import type { ThreadSummary, MessageRequest } from '../services/messaging.ts'; import { splitArchived } from '../features/telegraph/inbox/archivedThreads.ts'; import { UnarchiveAction } from '../features/telegraph/inbox/UnarchiveAction.tsx'; // owner ruling 2026-10-17 (unarchive) — on this line so no cited line moves
@@ -527,7 +527,7 @@ export function TelegraphInboxScreen({ topInset = 0 }: Props) {
             </View>
           </Modal>
 
-          <ScrollView
+          <ScrollView keyboardShouldPersistTaps="handled"
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={s.chipsRow}
@@ -588,7 +588,7 @@ export function TelegraphInboxScreen({ topInset = 0 }: Props) {
   if (!isAuthed) {
     return (
       <KeyboardSafeScrollView style={{ backgroundColor: palette.surface }}>
-        <FlatList
+        <FlatList keyboardShouldPersistTaps="handled"
           data={[]}
           keyExtractor={() => ''}
           ListHeaderComponent={listHeader}
@@ -626,7 +626,7 @@ export function TelegraphInboxScreen({ topInset = 0 }: Props) {
   // Loading / error / empty / thread list — single FlatList
   return (
     <KeyboardSafeScrollView style={{ backgroundColor: palette.surface }}>
-      <FlatList
+      <FlatList keyboardShouldPersistTaps="handled"
         data={
           error || (loading && !refreshing) || (active.length === 0 && archived.length === 0)
             ? []
@@ -907,7 +907,7 @@ function RequestCard({
 
       {/* Optional note sheet for "Something else" reports */}
       {showReportNote && (
-        <Modal visible animationType="slide" transparent onRequestClose={() => setShowReportNote(false)}>
+        <Modal visible animationType="slide" transparent onRequestClose={() => setShowReportNote(false)}><KeyboardSafeView contentContainerStyle={{ flexGrow: 1 }} scrollViewProps={{ bounces: false }}>
           <Pressable style={rc.reportOverlay} onPress={() => setShowReportNote(false)} />
           <View style={rc.reportSheet}>
             <View style={rc.reportHandle} />
@@ -938,7 +938,7 @@ function RequestCard({
               <Text style={rc.reportBackLabel}>Cancel</Text>
             </Pressable>
           </View>
-        </Modal>
+        </KeyboardSafeView></Modal>
       )}
     </View>
   );
@@ -1089,7 +1089,7 @@ function RequestsPane({
   });
 
   return (
-    <FlatList
+    <FlatList keyboardShouldPersistTaps="handled"
       data={uniqueRequests}
       keyExtractor={(item) => item.requestId}
       contentContainerStyle={{ paddingBottom: bottomInset }}

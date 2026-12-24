@@ -317,7 +317,7 @@ export default function ServiceCases() {
       activeTab={tab}
       onTab={setTab}
     >
-      <ScrollView contentContainerStyle={c.list}>
+      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={c.list}>
         {/* The same words with and without such a case: they must not tell this person that there is one. */}
         {onlyAdmin && (
           <Text>

@@ -386,7 +386,7 @@ export function LocateFriendsPanel({
       )}
 
       {/* Members. */}
-      <ScrollView
+      <ScrollView keyboardShouldPersistTaps="handled"
         style={s.list}
         contentContainerStyle={s.listContent}
         showsVerticalScrollIndicator={false}

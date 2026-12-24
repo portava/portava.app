@@ -172,7 +172,7 @@ export function NearbyScreen() {
     return () => { clearInterval(timer); sub.remove(); retire(); };
   }, [userId]));
   const ctx = useMemo(() => context && context.owner.ownerId === userId && current(context) ? context : null, [context, userId]);
-  return <View style={{ flex: 1, backgroundColor: p.surface, paddingTop: insets.top }}><View style={styles.header}><Button label="Back" onPress={() => router.back()} /><Copy title>Nearby & availability</Copy></View><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 32, gap: 16 }}>
+  return <View style={{ flex: 1, backgroundColor: p.surface, paddingTop: insets.top }}><View style={styles.header}><Button label="Back" onPress={() => router.back()} /><Copy title>Nearby & availability</Copy></View><ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 32, gap: 16 }}>
     {ctx ? <View key={ctx.revision} style={styles.choices}><Consent ctx={ctx} /><Windows ctx={ctx} now={now} /><EtaPermissions ctx={ctx} now={now} /><Reachable ctx={ctx} now={now} /></View> : <Copy>Sign in to manage Nearby.</Copy>}
   </ScrollView></View>;
 }

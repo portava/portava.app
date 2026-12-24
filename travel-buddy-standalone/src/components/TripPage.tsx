@@ -373,7 +373,7 @@ export function TripSavedPlacesSection({ tripId }: { tripId: string }) {
           </Text>
         </View>
       ) : (
-        <ScrollView
+        <ScrollView keyboardShouldPersistTaps="handled"
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={tsp.strip}
@@ -868,7 +868,7 @@ export function CompassTripBrief({ tripId, city, startDate, endDate }: CompassTr
         </Text>
       )}
       {!loading && expanded && items.length > 0 && (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={cb.strip}>
+        <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={cb.strip}>
           {items.map((item) => <BriefItemCard key={item.id} item={item} tripId={tripId} />)}
         </ScrollView>
       )}
@@ -1018,7 +1018,7 @@ export function TripPostsSection({ tripId }: { tripId: string }) {
           onAction={isMember ? addPost : undefined}
         />
       ) : (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={tp.strip}>
+        <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={tp.strip}>
           {posts.map((post) => {
             const still = postTileStill(post);
             return (

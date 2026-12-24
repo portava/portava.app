@@ -169,7 +169,7 @@ function Panel({ assisted }: { assisted: boolean }) {
     });
   }
   return (
-    <ScrollView contentContainerStyle={{ padding: 20, gap: 12 }}>
+    <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 20, gap: 12 }}>
       <Stack.Screen options={{ title: "Live Plans", headerShown: true }} />
       <InterruptedRoamActions />
       <CohostInvitations changed={refresh} revision={inviteRevision} />

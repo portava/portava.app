@@ -121,7 +121,7 @@ export default function RentABuddyWaitlist() {
         <Text style={styles.headerTitle}>Join Waitlist</Text>
       </View>
 
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.intro}>
           <Bell size={24} color={color.signal} />
           <Text style={styles.introTitle}>No Buddies available yet</Text>

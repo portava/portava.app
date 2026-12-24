@@ -140,7 +140,7 @@ export default function EventsScreen() {
       </View>
 
       {/* Date preset chips */}
-      <ScrollView
+      <ScrollView keyboardShouldPersistTaps="handled"
         horizontal
         showsHorizontalScrollIndicator={false}
         style={styles.chips}
@@ -168,7 +168,7 @@ export default function EventsScreen() {
       </ScrollView>
 
       {/* Status pills */}
-      <ScrollView
+      <ScrollView keyboardShouldPersistTaps="handled"
         horizontal
         showsHorizontalScrollIndicator={false}
         style={styles.pills}
@@ -214,7 +214,7 @@ export default function EventsScreen() {
           </Pressable>
         </View>
       ) : (
-        <ScrollView
+        <ScrollView keyboardShouldPersistTaps="handled"
           contentContainerStyle={[styles.list, { paddingBottom: plainInset }]}
           refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={color.signal} />}
         >

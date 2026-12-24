@@ -208,7 +208,7 @@ export default function BuddyProfileScreen() {
 
   return (
     <View style={styles.page}>
-      <PhotoScroll photoHeight={HERO_HEIGHT} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: barInset }}>
+      <PhotoScroll photoHeight={HERO_HEIGHT} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: barInset }}>
         {/* Hero */}
         <View style={styles.heroBox}>
           {buddy.coverPhotoUrl ? (

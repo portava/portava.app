@@ -77,7 +77,7 @@ function ReviewQueue() {
     } finally { if (alive.current) { busy.current = false; setSaving(false); } }
   }
 
-  return <FlatList ref={list} data={rows} keyExtractor={item => item.id} contentContainerStyle={a.body} keyboardShouldPersistTaps="handled"
+  return <FlatList ref={list} data={rows} keyExtractor={item => item.id} contentContainerStyle={a.body} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
     ListHeaderComponent={<>
       <AdminButton label="Refresh queue" disabled={saving || loading} onPress={() => { setSelected(null); setReason(''); void load(); }} />
       {notice ? <Text style={a.notice} accessibilityLiveRegion="polite">{notice}</Text> : null}

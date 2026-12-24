@@ -15,11 +15,11 @@
  *
  * Both use `behavior="padding"` on iOS and `"height"` on Android, and accept
  * an `offset` prop (→ keyboardVerticalOffset) for content rendered behind a
- * header or inside a pageSheet modal.
+ * header or inside a pageSheet modal. A page that is one long list can use the list's
+ * `automaticallyAdjustKeyboardInsets` instead: iPhone only, but it needs no offset and scrolls to the field.
  *
- * Tapping outside an input dismisses the keyboard: the inner ScrollView uses
- * keyboardShouldPersistTaps="handled", which lets non-input taps collapse the
- * keyboard while taps on buttons still register on the first touch.
+ * Tapping outside an input dismisses the keyboard, while a button acts on the
+ * first touch: the inner ScrollView uses keyboardShouldPersistTaps="handled".
  */
 import React from 'react';
 import {

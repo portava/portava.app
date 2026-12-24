@@ -773,7 +773,7 @@ export default function AdminRolloutDashboard() {
       </View>
 
       {/* Tab bar */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.tabBar} contentContainerStyle={s.tabBarContent}>
+      <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={s.tabBar} contentContainerStyle={s.tabBarContent}>
         {TABS.map(tb => {
           const Icon = tb.icon;
           const active = tab === tb.key;
@@ -787,7 +787,7 @@ export default function AdminRolloutDashboard() {
       </ScrollView>
 
       {/* Content */}
-      <ScrollView
+      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
         style={s.content}
         contentContainerStyle={{ padding: space.lg, paddingBottom: 40 + insets.bottom }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); setRefreshing(false); }} />}

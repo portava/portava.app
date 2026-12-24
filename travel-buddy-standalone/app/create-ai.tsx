@@ -98,7 +98,7 @@ function CreationStudio() {
   const canCreate = !busy && consent && availability?.[kind] === true && prompt.trim().length >= 3;
   return <SafeAreaView edges={['bottom']} style={styles.screen}>
     <AppHeader variant="detail" title="AI creation" onBack={() => router.back()} />
-    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
       <Text style={styles.title}>Imagine something new</Text>
       <Text style={styles.copy}>Create an image or a silent 5-second video. Preview it privately, then save it when you’re happy with it.</Text>
       <View style={styles.row}>{(['image', 'video'] as const).map(value => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: kind === value, disabled: locked }} disabled={locked} onPress={() => { setKind(value); setConsent(false); }} style={[styles.choice, kind === value && styles.selected]}><Text style={styles.copy}>{value === 'image' ? 'Image' : 'Video · 5s'}</Text></Pressable>)}</View>

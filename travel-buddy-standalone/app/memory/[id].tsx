@@ -346,7 +346,7 @@ function MemoryDetail({ id, userId, social, requestedAction, claimAction }: {
         )}
       </View>
 
-      <ScrollView
+      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingBottom: insets.bottom + space.xxl }}
         onScroll={navBarScrollHandler}

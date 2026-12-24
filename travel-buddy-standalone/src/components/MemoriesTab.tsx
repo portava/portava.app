@@ -691,7 +691,7 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
           </View>
 
           <Text style={cm.label}>Category</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={cm.chips}>
+          <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={cm.chips}>
             {CATEGORIES.map((c) => (
               <Pressable
                 accessibilityRole="button"

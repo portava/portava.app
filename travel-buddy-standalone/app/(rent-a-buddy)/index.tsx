@@ -306,7 +306,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
   }, [afterBlock, onScreen]);
 
   return (
-    <ScrollView
+    <ScrollView keyboardShouldPersistTaps="handled"
       style={styles.page}
       contentContainerStyle={{ paddingBottom: tabBottomInset ?? (40 + insets.bottom) }}
       showsVerticalScrollIndicator={false}

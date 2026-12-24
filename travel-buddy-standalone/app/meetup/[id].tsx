@@ -593,7 +593,7 @@ export default function MeetupScreen() {
         ) : null}
       </View>
 
-      <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false} onScroll={navBarScrollHandler} scrollEventThrottle={16}>
+      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false} onScroll={navBarScrollHandler} scrollEventThrottle={16}>
 
         {/* Confirmed time banner — visible without scrolling on any phone */}
         <ConfirmedTimeBanner meetup={meetup} />

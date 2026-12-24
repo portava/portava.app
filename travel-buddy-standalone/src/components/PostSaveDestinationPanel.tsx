@@ -68,7 +68,7 @@ export function PostSaveDestinationPanel({ postId, destination, active, showTitl
   }
   if (!active) return null;
   const memory = memories.find(m => m.id === selected);
-  return <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.container} testID="post-save-destination-panel">
+  return <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={s.container} testID="post-save-destination-panel">
     {showTitle && <Text style={s.title}>{destination === 'memory' ? 'Save to Memories' : destination === 'profile' ? 'Share to my profile' : 'Share to Highlights'}</Text>}
     <Text style={s.description}>The original author controls who can see this post.</Text>
     {destination === 'profile' && <PostSharePreview target={{ legacyPostId: postId }} />}
