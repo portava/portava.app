@@ -322,7 +322,7 @@ function TripSection({ plan, onPickTrip }: { plan: DoAgainPlan; onPickTrip: (tri
         f.windows.length > 0 ? (
           f.windows.map((w) => <Text key={w.id} style={s.body} testID="do-again-window">Free {formatWindow(w.beginsAt, w.endsAt)}</Text>)
         ) : <Text style={s.note} testID="do-again-no-window">No free time of an hour or more was found on this trip.</Text>
-      ) : <Text style={s.note} testID="do-again-freedom-not-consulted">Free time was not checked: {f.info}</Text>}
+      ) : <Text style={s.note} testID="do-again-freedom-not-consulted">We could not check your free time on this trip.</Text>}
     </View>
   );
 }
