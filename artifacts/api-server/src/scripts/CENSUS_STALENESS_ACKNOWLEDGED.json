@@ -4865,6 +4865,9 @@
         "artifacts/api-server/src/test/db/paidChangeWorld.ts",
         "artifacts/api-server/src/test/db/paidDayRecovery.db.test.ts",
         "artifacts/api-server/src/test/db/paidDayViews.db.test.ts",
+        "artifacts/api-server/src/test/db/proposals/rab_appointment_overlap.rollback.sql",
+        "artifacts/api-server/src/test/db/proposals/rab_appointment_overlap.sql",
+        "artifacts/api-server/src/test/db/rabAppointmentOverlap.db.test.ts",
         "artifacts/api-server/src/test/db/proposals/rab_lost_dispute_receipt.rollback.sql",
         "artifacts/api-server/src/test/db/proposals/rab_lost_dispute_receipt.sql",
         "artifacts/api-server/src/test/db/proposals/trail_withdrawal_fence.rollback.sql",
@@ -5301,6 +5304,9 @@
         "artifacts/api-server/src/test/db/paidChangeWorld.ts": "8417c831be03fb65b50622c40604c131fe2089ea",
         "artifacts/api-server/src/test/db/paidDayRecovery.db.test.ts": "7693bc1ac9dbd705d3a1f3023163930105e09db6",
         "artifacts/api-server/src/test/db/paidDayViews.db.test.ts": "cd024c7ed84ae836590e7e5187b7193bbf01f2a8",
+        "artifacts/api-server/src/test/db/proposals/rab_appointment_overlap.rollback.sql": "db9daf91b1fd27e580030c912ec9d49abb074199",
+        "artifacts/api-server/src/test/db/proposals/rab_appointment_overlap.sql": "816abf24fd5fb4655355525dbdfbe521023d65ad",
+        "artifacts/api-server/src/test/db/rabAppointmentOverlap.db.test.ts": "ebbabeada86e2a155d8777c8554bccbb2fe39eac",
         "artifacts/api-server/src/test/db/proposals/rab_lost_dispute_receipt.rollback.sql": "9b53065648523837ce0e56759fbb85441432b83c",
         "artifacts/api-server/src/test/db/proposals/rab_lost_dispute_receipt.sql": "b09a57c00e494c3c8494eabf8b6a3e8ccd498c1e",
         "artifacts/api-server/src/test/db/proposals/trail_withdrawal_fence.rollback.sql": "f62d32cc999c471ad6a3311b9075ac585906eee1",
@@ -5686,7 +5692,8 @@
       "review20261224PlanTimes": "New files say what the time of a plan item is (a moment, an hour as written, a date without an hour, or not known), what of a booking leaves the server and for whom, and which plans show another hour once the dates of a stage changed. The check of the stages and the weather signals go by the days and moments that these give. An edit of a plan item that was interrupted remembers what its hour meant, and is not opened again when that has changed; an hour needs a day. The readiness list and the arrival board tell a booking that waits for its owner's confirmation to its owner alone, and give a landing as a moment only where that is known exactly. A Safe Return timer is suggested by the hour on the plan's own clock, and an unread hour is answered with 503; opening one of the page's own sheets calls a waiting check off. The app is told when a decided Autopilot proposal had ended. The two database suites also cover a Trail payment that is sent back once, and a deletion that waits until a credit went back.",
       "review20261224TripDays": "The year at the head of a trip is that of its stored last day, also west of Greenwich. What the page reads, derives and offers is unchanged.",
       "review20261224BuddyPayments": "The unnumbered drafts of Finance and of a further charge for a Buddy booking, their rollbacks and their database tests are in their latest form: bank transfers that Finance confirmed, money that a traveller has twice, and a second payment in place of a first one, run together on disposable databases. What a payment was taken for is looked up without reading the whole payments table, with the same answers. They are in the Trips scope by their folder only. No trip route, plan item or permission changed, nothing of it is installed anywhere, and no rating moves.",
-      "review20261224HiddenPages": "An invitation from the trip page carries its link once: beside the message on an iPhone, inside it on Android. The trip page writes a stored day in words through the shared formatter, which gives the same day in every zone. A test of the plan list covers an old trip in a zone that has moved its clocks since. The cards, commands, roles and requests are unchanged."
+      "review20261224HiddenPages": "An invitation from the trip page carries its link once: beside the message on an iPhone, inside it on Android. The trip page writes a stored day in words through the shared formatter, which gives the same day in every zone. A test of the plan list covers an old trip in a zone that has moved its clocks since. The cards, commands, roles and requests are unchanged.",
+      "review20261224BuddyAppointment": "An unnumbered draft enters a confirmed Buddy appointment in its trip beside a plan that it overlaps, by the override that the kernel already has and records (TR54, TR129), and stops retrying a refusal every sweep. With its rollback and database test it is in the Trips scope by its folder only. The kernel, the timeline and its conflicts are unchanged, nothing of it is installed anywhere, and no rating moves."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
