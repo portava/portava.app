@@ -25,6 +25,7 @@ import { isTemporaryFailure } from '../../../src/lib/refreshFailure';
 import { SentCheckNotice, useSentCheck } from '../../../src/components/rentabuddy/SentCheck';
 import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 import { disputeErrorMessage } from '../../../src/lib/disputeErrorMessage';
+import { openMapsNavigation } from '../../../src/lib/maps';
 import { buddyCancelledPaymentText, buddyPaymentSettled } from '../../../src/lib/buddyCancelledPayment';
 import { GlobalCalendarPicker } from '../../../src/components/selectors/GlobalCalendarPicker';
 import { GlobalTimePicker } from '../../../src/components/selectors/GlobalTimePicker';
@@ -109,17 +110,22 @@ function MeetupBlock({ city, meetingPlace }: { city: string; meetingPlace?: stri
     <View style={{ paddingHorizontal: space.lg, marginTop: space.lg }}>
       <Text style={styles.sectionHeading}>Meetup plan</Text>
 
-      {/* Honest map coming-soon state — MapLibre requires native runtime */}
-      <View style={map.comingSoon}>
+      <Pressable
+        style={map.place}
+        disabled={!meetingPlace}
+        onPress={() => { if (meetingPlace) openMapsNavigation({ name: meetingPlace, city }); }}
+        accessibilityRole={meetingPlace ? 'button' : undefined}
+        accessibilityHint={meetingPlace ? 'Opens it in your maps app' : undefined}
+      >
         <MapPin size={20} color={color.deep} />
         <View style={{ flex: 1 }}>
-          <Text style={map.comingSoonLabel}>{meetingPlace ? 'Agreed public meeting place' : 'Map — coming soon'}</Text>
-          <Text style={map.comingSoonCity}>{meetingPlace ?? city}</Text>
-          <Text style={map.comingSoonHint}>
-            {meetingPlace ? city : 'Your Buddy will confirm the exact public meeting spot after booking.'}
+          <Text style={map.placeLabel}>{meetingPlace ? 'Agreed public meeting place' : 'Meeting place not agreed yet'}</Text>
+          <Text style={map.placeName}>{meetingPlace ?? city}</Text>
+          <Text style={map.placeHint}>
+            {meetingPlace ? `${city} · Tap to open in Maps` : 'Your Buddy will confirm the exact public meeting spot after booking.'}
           </Text>
         </View>
-      </View>
+      </Pressable>
 
       {/* Route plan */}
       <Text style={[styles.sectionHeading, { marginTop: space.lg }]}>Route & plan</Text>
@@ -1014,15 +1020,15 @@ const buddy = StyleSheet.create({
 });
 
 const map = StyleSheet.create({
-  comingSoon: {
+  place: {
     flexDirection: 'row', alignItems: 'flex-start', gap: space.md,
     backgroundColor: color.paperRaised, borderRadius: radius.md,
     borderWidth: 1, borderColor: color.haze,
     padding: space.md,
   },
-  comingSoonLabel: { ...t.bodyStrong, color: color.ink },
-  comingSoonCity: { ...t.small, color: color.deep, marginTop: 2 },
-  comingSoonHint: { ...t.small, color: color.mute, marginTop: 4, lineHeight: 16 },
+  placeLabel: { ...t.bodyStrong, color: color.ink },
+  placeName: { ...t.small, color: color.deep, marginTop: 2 },
+  placeHint: { ...t.small, color: color.mute, marginTop: 4, lineHeight: 16 },
 });
 
 const route = StyleSheet.create({
