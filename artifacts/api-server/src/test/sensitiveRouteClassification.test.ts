@@ -177,7 +177,7 @@ const ORDINARY: ReadonlyArray<readonly [reason: string, routes: readonly string[
     "POST /admin/intel/safety-candidates/scan",
     "POST /admin/intel/safety-review",
     "GET /admin/moderation/reports",
-    "POST /admin/moderation/reports/:id/review",
+    "GET /admin/moderation/reports/:id/photos", "POST /admin/moderation/reports/:id/review",
     "GET /admin/moderation/reports/:reportId/content/:type/:id/removal",
     "POST /admin/rent-a-buddy/services/:serviceId/approve",
     "POST /admin/rent-a-buddy/services/:serviceId/disable",

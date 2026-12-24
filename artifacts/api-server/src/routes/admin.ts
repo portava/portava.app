@@ -2150,7 +2150,7 @@ router.get("/admin/moderation/reports", async (req, res) => {
   let query = sc
     .from("moderation_reports")
     .select(
-      "id, reporter_id, subject_type, subject_id, subject_user_id, category, details, status, created_at, resolved_at",
+      "id, reporter_id, subject_type, subject_id, subject_user_id, category, details, image_url, status, created_at, resolved_at",
       { count: "exact" },
     )
     .order("created_at", { ascending: false }).order("id", { ascending: false })
@@ -2166,7 +2166,7 @@ router.get("/admin/moderation/reports", async (req, res) => {
   const rows: any[] = data ?? []; // with `ownerUnknown` it may be about this administrator: the report is shown, but not who sent it or what they wrote
   const { snapshots, failedTypes } = await loadModerationSubjectSnapshots(sc, rows); const { captures, unavailable: capturesUnavailable } = await loadCapturedReportContent(sc, rows.filter((r) => !r.ownerUnknown).map((r) => String(r.id))); // Q-L23: the content as it was when reported, moderators only
 
-  const enriched = rows.map((r) => {
+  const enriched = rows.map(({ image_url, ...rest }) => { const r: any = { ...rest, photos: photosOfReport({ image_url, details: rest.details }).length }; // how many: GET …/:id/photos below opens them
     const snap = snapshots.get(r.id) ?? { state: "unsupported" as const };
     if (r.subject_type !== "place") return { ...r, subject_snapshot: snap, captured_content: captures.get(String(r.id)) ?? { state: "none" } };
     return {
@@ -3826,3 +3826,26 @@ export default router;
 
 // lib/hotPathCache.ts: every flag write above ends this instance's remembered flag rows (other instances: within 15s). At the foot so no cited line moves.
 import { invalidateFeatureFlagCache } from "../lib/hotPathCache.js";
+
+/**
+ * GET /admin/moderation/reports/:id/photos — the photos of one report, each with an address that lives for a minute
+ * (lib/reportPhotos.ts). Not for a report that concerns this administrator, nor for one nobody can place: the list
+ * hides there who sent it and what they wrote. Every look is noted. At the foot so no cited line moves.
+ */
+router.get("/admin/moderation/reports/:id/photos", async (req, res) => {
+  const admin = await requireAdmin(req, res, { withDisplayName: true });
+  if (!admin) return;
+  const { sc, userId } = admin, id = req.params.id.toLowerCase();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) { sendError(res, "invalid_payload", "Report id must be a UUID"); return; }
+  res.set("Cache-Control", "private, no-store");
+  const own = await keptReports(req, sc, userId, "moderation_reports", (q) => q.eq("id", id), true);
+  if (!own || own.unknown.has(id)) { sendError(res, "degraded_unavailable", "It could not be read whether this report concerns you, so its photos stay closed. Please try again."); return; }
+  if (own.ids.includes(id)) { sendError(res, "not_found", "Report not found"); return; }
+  const { data: report, error } = await sc.from("moderation_reports").select("id, reporter_id, details, image_url").eq("id", id).maybeSingle();
+  if (error) { sendError(res, "degraded_unavailable", "This report could not be read right now. Please try again."); return; }
+  if (!report) { sendError(res, "not_found", "Report not found"); return; }
+  const photos = await openReportPhotos(sc, report);
+  if (photos.length > 0) await logAdminAccess(sc, userId, "profile", report.reporter_id ?? id, "expand", [accessReason(req), `photos of moderation report ${id}`].filter(Boolean).join(" | "));
+  res.json({ photos });
+});
+import { openReportPhotos, photosOfReport } from "../lib/reportPhotos.js";
