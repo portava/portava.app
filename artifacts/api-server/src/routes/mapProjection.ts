@@ -134,7 +134,7 @@ import { readMeetingPoints } from "../lib/mapProducers/meetingPointProducer.js";
 import { readMemoryPins } from "../lib/mapProducers/memoryProducer.js";
 import { readSafetyNotices } from "../lib/mapProducers/safetyNoticeProducer.js";
 import { readSavedPlacePins } from "../lib/mapProducers/savedPlaceProducer.js";
-import { deriveEventCauseHypotheses } from "../lib/mapProducers/eventContextProducer.js";
+import { deriveEventCauseHypotheses, EVENT_CAUSE_ENDED_MINUTES } from "../lib/mapProducers/eventContextProducer.js"; import { eventIsOver } from "../lib/eventListWindow.js";
 import { loadViewportPlaceRows, projectPlace } from "../lib/mapProjectPlace.js";
 import {
   WORLD_INTELLIGENCE_FLAG,
@@ -652,7 +652,7 @@ router.get(
     let eventsOnce: Promise<any[] | null> | null = null;
     const loadEventsOnce = (): Promise<any[] | null> => {
       if (!eventsOnce) {
-        eventsOnce = suggestions().then((only) => loadNearbyEvents(sc, user.id, lat, lng, radiusKm, blockedSet, only.narrows ? { keep: only.events } : {})).catch(() => null);
+        eventsOnce = suggestions().then((only) => loadNearbyEvents(sc, user.id, lat, lng, radiusKm, blockedSet, { notOverAt: nowMs - EVENT_CAUSE_ENDED_MINUTES * 60_000, ...(only.narrows ? { keep: only.events } : {}) })).catch(() => null); // the causes also name what has just ended
       }
       return eventsOnce;
     };
@@ -668,7 +668,7 @@ router.get(
           // viewport is empty.
           const events = await loadEventsOnce();
           if (events === null) return;
-          for (const ev of events) collected.push(projectEvent(ev, nowMs));
+          for (const ev of events) if (!eventIsOver(ev, nowMs)) collected.push(projectEvent(ev, nowMs));
           if (await whole()) sources.push("events");
         })(),
       );

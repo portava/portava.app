@@ -180,7 +180,7 @@ export interface PendingPostRow {
   locationLng?: number | null;
   postStatus: DelayedPostStatus;
   locationPrivacyMode: LocationPrivacyMode;
-  publishEligibleAt?: string | null; /** Its place is watched. False: it waits for a time instead. */ publishAfterExit?: boolean;
+  publishEligibleAt?: string | null; /** Its place is watched. False: it waits for a time instead. */ publishAfterExit?: boolean; /** Nothing will ever publish it: its place cannot be watched, or it has no time to go out. */ decisionNeeded?: 'place' | 'time' | null;
   publishAfterTime?: string | null;
   geofenceRadiusMeters?: number | null;
 }
@@ -196,7 +196,7 @@ function mapPendingPost(r: any): PendingPostRow {
     locationLng: r.location_lng ?? null,
     postStatus: r.post_status,
     locationPrivacyMode: r.location_privacy_mode ?? 'none',
-    publishEligibleAt: r.publish_eligible_at ?? null, publishAfterExit: r.publish_after_exit === true,
+    publishEligibleAt: r.publish_eligible_at ?? null, publishAfterExit: r.publish_after_exit === true, decisionNeeded: r.decision_needed ?? null,
     publishAfterTime: r.publish_after_time ?? null,
     geofenceRadiusMeters: r.geofence_radius_meters ?? null,
   };

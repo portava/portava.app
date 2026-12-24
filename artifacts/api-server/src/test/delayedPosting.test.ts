@@ -279,6 +279,19 @@ describe("a place that nobody can watch", () => {
   });
 });
 
+describe("a post that a moderator holds", () => {
+  it("is not sent out by its author, neither at once nor by a change of its privacy", async () => {
+    await setting(true);
+    for (const held of ["pending_safety_review", "removed"]) {
+      const id = await publish(cafe);
+      row(id).post_status = held;
+      assert.equal((await as("ana", "POST", `/posts/${id}/publish-now-without-location`)).status, 403);
+      assert.equal((await as("ana", "PATCH", `/posts/${id}/location-privacy`, { locationPrivacyMode: "city_only" })).status, 403);
+      assert.deepEqual([row(id).post_status, await benSees(id)], [held, false]);
+    }
+  });
+});
+
 describe("a place that is only mentioned", () => {
   const PLACE = "f1000000-0000-4000-8000-000000000001", OTHER = "f1000000-0000-4000-8000-000000000002";
   const mention = async (positions: ({ lat: number; lng: number } | null)[]) => {
@@ -369,6 +382,35 @@ describe("what others learn from a post that waits", () => {
   it("a post that goes out at once tells at once", async () => {
     await publish({ ...visit, locationPrivacyMode: "city_only" });
     once();
+  });
+});
+
+describe("a post that nothing will ever publish", () => {
+  const listed = async () => Object.fromEntries((await as("ana", "GET", "/posts/pending")).body.posts.map((p: any) => [p.id, p.decision_needed]));
+  const old = async (change: object) => {
+    const id = await publish(cafe);
+    Object.assign(world.tables.posts!.find((p) => p.id === id)!, { post_status: "pending_location_exit", publish_after_exit: true, publish_eligible_at: null }, change);
+    return id;
+  };
+
+  it("is named as such to its author, and is not published behind their back", async () => {
+    await setting(true);
+    const stuck = [await old({ location_lat: null, location_lng: null }), await old({ geofence_radius_meters: 300_000 }), await old({ post_status: "pending_delay" })];
+    assert.deepEqual(await listed(), { [stuck[0]!]: "place", [stuck[1]!]: "place", [stuck[2]!]: "time" });
+    await runDelayedPostPublisher({ client: world });
+    for (const id of stuck) assert.equal(await benSees(id), false);
+    // What the page offers works for them.
+    assert.equal((await as("ana", "POST", `/posts/${stuck[0]}/publish-now-without-location`)).status, 200);
+    assert.equal((await as("ana", "POST", `/posts/${stuck[1]}/cancel-delayed-publish`)).status, 200);
+    assert.deepEqual([await benSees(stuck[0]!), await benSees(stuck[1]!)], [true, false]);
+    assert.deepEqual(await listed(), { [stuck[2]!]: "time" });
+  });
+
+  it("one that goes out by itself is not: a watched place, a time, the day of waiting", async () => {
+    await setting(true);
+    const { locationLat: _a, locationLng: _b, ...nowhere } = cafe;
+    const ids = [await publish(cafe), await publish(nowhere), await old({ post_status: "pending_safety_review" })];
+    assert.deepEqual(await listed(), Object.fromEntries(ids.map((id) => [id, null])));
   });
 });
 

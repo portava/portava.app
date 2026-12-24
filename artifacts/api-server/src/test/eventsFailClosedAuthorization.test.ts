@@ -42,6 +42,7 @@ import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
+import { orPredicate } from "./helpers/postgrestOrFilter.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import eventsRouter, { checkEventEligibility } from "../routes/events.js";
 
@@ -111,8 +112,7 @@ function makeClient(rows: Rows, failTables: ReadonlySet<string>, updates?: Array
       update(patch: any) { updates?.push({ table, patch }); return b; },
       delete() { return b; },
       or(expr: string) {
-        const clauses = splitTop(expr).map(parseClause);
-        filters.push((r) => clauses.some((c) => c(r)));
+        filters.push(orPredicate(expr));
         return b;
       },
       maybeSingle() { return settle(true); },
@@ -131,33 +131,6 @@ function makeClient(rows: Rows, failTables: ReadonlySet<string>, updates?: Array
           : { data: { user: null }, error: { message: "bad token" } },
     },
   };
-}
-
-function splitTop(expr: string): string[] {
-  const out: string[] = [];
-  let depth = 0, cur = "";
-  for (const ch of expr) {
-    if (ch === "(") depth++;
-    if (ch === ")") depth--;
-    if (ch === "," && depth === 0) { out.push(cur); cur = ""; continue; }
-    cur += ch;
-  }
-  if (cur.trim()) out.push(cur);
-  return out.map((s) => s.trim()).filter(Boolean);
-}
-
-function parseClause(c: string): (r: any) => boolean {
-  const and = c.match(/^and\((.*)\)$/s);
-  if (and) {
-    const parts = splitTop(and[1]).map(parseClause);
-    return (r) => parts.every((p) => p(r));
-  }
-  const m = c.match(/^(\w+)\.(\w+)\.(.*)$/s);
-  if (!m) return () => false;
-  const [, col, op, raw] = m;
-  if (op === "eq") return (r) => String(r[col]) === raw;
-  if (op === "is") return (r) => (r[col] ?? null) === (raw === "null" ? null : raw);
-  return () => false;
 }
 
 // ── checkEventEligibility: the two authorization reads ────────────────────────

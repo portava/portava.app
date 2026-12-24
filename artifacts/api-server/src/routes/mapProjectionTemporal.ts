@@ -522,7 +522,7 @@ router.get(
 
     let eventsWhole = true; if (target.mode === "forecast" && wantKind("prediction")) {
       const [events, itineraryStops, planRead] = await Promise.all([
-        mapSuggestionsFor(sc, user.id, req.query).then((only) => { eventsWhole = only.readable; return loadNearbyEvents(sc, user.id, lat, lng, radiusKm, blockedSet, only.narrows ? { keep: only.events } : {}); }).catch(() => [] as any[]),
+        mapSuggestionsFor(sc, user.id, req.query).then((only) => { eventsWhole = only.readable; return loadNearbyEvents(sc, user.id, lat, lng, radiusKm, blockedSet, { notOverAt: target.windowStart, ...(only.narrows ? { keep: only.events } : {}) }); }).catch(() => [] as any[]),
         loadViewerItineraryStops(sc, user.id).catch(() => null),
         readPlanArrivals(sc, target, nowMs, bbox).catch(
           (): PlanArrivalReadResult => ({ arrivals: [], refusal: "read_failed", zones: 0 }),

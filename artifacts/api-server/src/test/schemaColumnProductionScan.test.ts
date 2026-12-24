@@ -418,7 +418,7 @@ describe("the reader's grammar", () => {
     // A name is kept once for each statement, under the first method that uses it. These two are read nowhere else.
     const statements = (name: string) => new Set(scan.refs.filter(r => r.file.endsWith("routes/events.ts") &&
       r.table === "events" && r.method === "or" && r.name === name).map(r => r.line)).size;
-    assert.equal(statements("ends_at"), 4);
+    assert.equal(statements("ends_at"), 10);
     assert.equal(statements("id"), 1);
   });
 

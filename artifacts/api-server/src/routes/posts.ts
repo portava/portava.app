@@ -11,7 +11,7 @@ import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine";
 const postsLogger = rootLogger.child({ route: "posts" });
 import { nameVisibilitySet, sanitizeIdentity, presentedName } from "../lib/publicIdentity";
 import { recordTrustEvent } from "../services/trust/TrustEventService.js";
-import { leftAfterMeters, newPostMode, waitingColumns } from "../lib/delayedPosting.js"; import { afterRelease, awardVerifiedCity, tellMentioned } from "../lib/postReleaseEffects.js"; import { decidePostReadable, isPostPublished, needsTripMembershipCheck, needsFollowerCheck } from "../lib/postVisibility.js"; import { isExcluded, readPairExclusion } from "../lib/exclusionSet.js";
+import { decisionNeeded, leftAfterMeters, newPostMode, waitingColumns } from "../lib/delayedPosting.js"; import { afterRelease, awardVerifiedCity, tellMentioned } from "../lib/postReleaseEffects.js"; import { decidePostReadable, isPostPublished, needsTripMembershipCheck, needsFollowerCheck } from "../lib/postVisibility.js"; import { isExcluded, readPairExclusion } from "../lib/exclusionSet.js";
 import {
   requireUser,
   sendError,
@@ -1757,7 +1757,7 @@ router.get("/posts/pending", async (req, res) => {
     sendError(res, "db_error", error.message);
     return;
   }
-  res.status(200).json({ posts: await withPostMedia(getServiceClient() ?? client, data ?? []) });
+  res.status(200).json({ posts: await withPostMedia(getServiceClient() ?? client, (data ?? []).map((post: any) => ({ ...post, decision_needed: decisionNeeded(post) }))) });
 });
 
 /* ===========================================================================
@@ -2067,7 +2067,7 @@ router.patch("/posts/:postId/location-privacy", async (req, res) => {
   if (currentStatus === "published" || currentStatus === "canceled" || currentStatus === "expired") {
     sendError(res, "invalid_payload", `Cannot change privacy on a ${currentStatus} post`);
     return;
-  }
+  } if (!isWaiting(currentStatus)) { sendError(res, "forbidden", HELD_BY_MODERATION); return; }
 
   const patch: Record<string, unknown> = { location_privacy_mode: newMode };
   if (newMode === "delayed_until_exit") {
@@ -2138,7 +2138,7 @@ router.post("/posts/:postId/publish-now-without-location", async (req, res) => {
   if ((existing as any).author_id !== user.id) {
     sendError(res, "forbidden", "Only the author can publish this post");
     return;
-  }
+  } const heldAs = (existing as any).post_status ?? "published"; if (heldAs !== "published" && !isWaiting(heldAs)) { sendError(res, "forbidden", HELD_BY_MODERATION); return; }
 
   const now = new Date(nowMs).toISOString();
   const { data: updated, error: updateErr } = await client
@@ -3854,3 +3854,7 @@ import { isExactObjectPath } from "../lib/mediaUrl.js";
 
 // Declared below so that no cited line above moves; ESM hoists imports.
 import { choicesForRecommendations, keepRecommendations, liftLanguages, readUntilEnough, recommendedPost, removesNothing } from "../lib/recommendationChoices.js";
+
+/** Only a post that waits for a place or a time goes out by its author's word; under review, removed or canceled, it does not. */
+function isWaiting(status: string): boolean { return status === "pending_location_exit" || status === "pending_delay"; }
+const HELD_BY_MODERATION = "This post is not waiting to go out, so it cannot be published here.";
