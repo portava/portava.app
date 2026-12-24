@@ -16,7 +16,7 @@ import { useContext, useEffect, useRef, useCallback, useState } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 import { useFocusEffect } from 'expo-router'; import { NavigationContext } from '@react-navigation/native';
 import type { Video } from 'expo-av';
-import { mediaEvents } from '../lib/mediaEvents.ts';
+import { mediaEvents } from '../lib/mediaEvents.ts'; import { useOnScreen } from './useIsOnScreen.ts';
 
 type VideoRef = React.RefObject<Video | null>;
 
@@ -34,7 +34,7 @@ export function useWatchPlayback(options: { autoplay?: boolean; cellOwnsPlayback
   const refsMap = useRef<Map<string, VideoRef>>(new Map());
   const activeIdRef = useRef<string | null>(null);
   // Whether the screen is in front. Asked at the start too: a feed that answers late, or starts over, is first drawn on a hidden page, and useFocusEffect says nothing there.
-  const navigation = useContext(NavigationContext); const focusedRef = useRef(navigation?.isFocused() ?? true);
+  const navigation = useContext(NavigationContext); const focusedRef = useRef(navigation?.isFocused() ?? true); const onScreen = useOnScreen();
   const foregroundRef = useRef(AppState.currentState !== 'background' && AppState.currentState !== 'inactive');
   const eligibleRef = useRef(foregroundRef.current && focusedRef.current);
   const [playbackEligible, setPlaybackEligible] = useState(eligibleRef.current);
@@ -81,7 +81,7 @@ export function useWatchPlayback(options: { autoplay?: boolean; cellOwnsPlayback
       };
     }, [pauseAll, resumeActive]),
   );
-
+  useEffect(() => { if (!onScreen && focusedRef.current) { focusedRef.current = false; pauseAll(); } }, [onScreen, pauseAll]); // left while it was drawn for the first time: useFocusEffect listens one draw later and then says nothing
   // ── AppState: pause when app goes to background ────────────────────────────
 
   useEffect(() => {
