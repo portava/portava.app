@@ -8,7 +8,7 @@ import { freshToken as freshApiToken } from './apiToken.ts';
 import { currentDiscoveryScope, invalidateDiscoveryCaches, isCurrentDiscoveryScope, onDiscoveryScopeChange, viewerKeyForToken, type DiscoveryScope } from './discoveryViewerScope.ts';
 import { captureObservedOwnerSnapshot, type MessagingOwnerRequest } from './observedOwnerSnapshot.ts';
 import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
-import { withSensingZone } from './sensing/sensingZoneHint.ts';
+import { withSensingZone } from './sensing/sensingZoneHint.ts'; import type { CardFeedback } from '../types/hideableCard.ts';
 
 type AsyncStorageStub = {
   setItem(k: string, v: string): Promise<void>;
@@ -657,7 +657,7 @@ export interface CompassUiPlace {
    * How the hero image was sourced. Used by the client resolver to set the
    * correct priority and flag AI representations for disclosure.
    */
-  headerImageSource?: 'ai_generated' | 'provider' | 'user_upload' | 'official' | 'portava_media' | null;
+  headerImageSource?: 'ai_generated' | 'provider' | 'user_upload' | 'official' | 'portava_media' | null; /** What its card offers to hide; absent on older servers and on the viewer's own. */ feedback?: CardFeedback;
 }
 
 export interface CompassUiEvent {
@@ -674,7 +674,7 @@ export interface CompassUiEvent {
   lat?:        number | null;
   lng?:        number | null;
   /** Signed recommendation token for outcome attribution; absent on older payloads. */
-  recommendationToken?: string;
+  recommendationToken?: string; /** As with a place. */ feedback?: CardFeedback;
 }
 
 export interface CompassUiPerson {

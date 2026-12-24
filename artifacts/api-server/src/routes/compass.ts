@@ -2230,7 +2230,7 @@ router.post("/compass/ask", async (req, res) => {
       // (hallucinated references). When no blocks were declared, synthesis runs
       // from the tool log and droppedInventedIds stays 0.
       const uiBlockMeta = { droppedInventedIds: 0 };
-      const uiBlocks = await buildUiBlocks(sc, payload, toolLog, uiBlockMeta).catch(() => []);
+      const uiBlocks = await buildUiBlocks(sc, payload, toolLog, uiBlockMeta, user.id).catch(() => []);
       // Attach signed recommendation tokens + pre-register served recommendations
       // so chat-card "viewed" outcomes attribute to this serving.
       const uiBlockRegRows = enrichUiBlocksWithRecommendationTokens(user.id, uiBlocks);
@@ -2307,7 +2307,7 @@ router.post("/compass/ask", async (req, res) => {
     // (hallucinated references). When no blocks were declared, synthesis runs
     // from the tool log and droppedInventedIds stays 0.
     const uiBlockMeta = { droppedInventedIds: 0 };
-    const uiBlocks = await buildUiBlocks(sc, payload, toolLog, uiBlockMeta).catch(() => []);
+    const uiBlocks = await buildUiBlocks(sc, payload, toolLog, uiBlockMeta, user.id).catch(() => []);
     // Attach signed recommendation tokens + pre-register served recommendations
     // so chat-card "viewed" outcomes attribute to this serving.
     const uiBlockRegRows = enrichUiBlocksWithRecommendationTokens(user.id, uiBlocks);

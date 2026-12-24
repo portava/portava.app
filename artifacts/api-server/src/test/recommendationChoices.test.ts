@@ -18,11 +18,13 @@ import { buildFrontLoadPayload } from "../compass/CompassFrontLoadEngine.js";
 import { clearCompassProfileCache, getCompassProfile } from "../compass/CompassProfileService.js";
 import { buildPreferences } from "../compass/PassportRemembersService.js";
 import { executeCompassTool } from "../compass/CompassTools.js";
+import { buildUiBlocks } from "../compass/CompassUiBlocks.js";
 import { applyColdStart } from "../lib/discoveryCandidates/viewerColdStart.js";
 import { filterEligibleMediaCandidates } from "../lib/mediaEligibility.js";
 import { clearL1Cache } from "../compass/CompassCacheEngine.js";
 import { invalidateFlagsCache } from "../compass/flags.js";
 import { _setTestClient } from "../lib/http.js";
+import { _setTestOpenAI } from "../lib/openai.js";
 import { _clearCompassHomeCache } from "../routes/compassHome.js";
 import { keepRecommendations, liftLanguages, type Recommended } from "../lib/recommendationChoices.js";
 import { makeChoicesDb } from "./helpers/choicesDb.js";
@@ -120,14 +122,15 @@ const save = async (body: object) => {
   assert.equal((await saveCompassPreferences(sc, ME, patch)).error, null);
 };
 
-async function served(routers: any[], path: string, status = 200): Promise<any> {
+async function served(routers: any[], path: string, status = 200, body?: object): Promise<any> {
   const app = express();
+  app.use(express.json());
   app.use((req: any, _res, next) => { req.log = { info() {}, warn() {}, error() {}, debug() {} }; next(); });
   app.use(...routers);
   const server = app.listen(0, "127.0.0.1");
   await new Promise((resolve) => server.once("listening", resolve));
   try {
-    const answer = await fetch(`http://127.0.0.1:${(server.address() as any).port}${path}`, { headers: { authorization: "Bearer t" } });
+    const answer = await fetch(`http://127.0.0.1:${(server.address() as any).port}${path}`, { method: body ? "POST" : "GET", headers: { authorization: "Bearer t", "content-type": "application/json" }, body: body && JSON.stringify(body) });
     assert.equal(answer.status, status, path);
     return await answer.json();
   } finally { server.close(); }
@@ -293,6 +296,64 @@ describe("feedback on a card", () => {
     db.beforeUpdate = (table) => { if (once && table === "compass_user_preferences") { once = false; stored().exclude_budget_styles = ["luxury", "budget"]; } };
     await send("no_alcohol");
     assert.deepEqual(stored().exclude_budget_styles, ["luxury", "budget", "alcohol"]);
+  });
+});
+
+describe("the cards of an answer in the Compass chat", () => {
+  const ask = async (name: string, args: object) => [{ name, arguments: args, result: await executeCompassTool(sc, ME, await getCompassProfile(sc, ME), name, args as any) }] as any;
+  const ids = async (name: string, args: object) => ((await ask(name, args))[0].result.candidates as any[]).map((one) => one.id);
+
+  it("each carries what it offers to hide; hiding that takes it out of the next answer", async () => {
+    const log = [...await ask("search_events", {}), ...await ask("search_places", {})];
+    const [table, cards] = await buildUiBlocks(sc, null, log, undefined, ME) as any[];
+    const club = cards.events.find((one: any) => one.id === EVENTS.club), bar = table.rows.find((one: any) => one.id === PLACES.bar).place;
+    assert.deepEqual([club.feedback, bar.feedback], [{ category: "Nightlife", hashtags: ["techno"] }, { category: "bar", hashtags: [] }]);
+    assert.equal(JSON.stringify([table, cards]).includes(VERA), false, "who hosts or added it is not told");
+    await save({ list_changes: { muted_hashtags: { add: club.feedback.hashtags }, hidden_categories: { add: [bar.feedback.category] } } });
+    assert.equal((await ids("search_events", {})).includes(EVENTS.club), false);
+    assert.equal((await ids("search_places", {})).includes(PLACES.bar), false);
+  });
+
+  it("cards and map rows carry it too; one's own offers nothing, because it is never left out", async () => {
+    db.tables.events!.find((row) => row.id === EVENTS.club)!.host_id = ME;
+    db.tables.discovery_places!.find((row) => row.id === PLACES.bar)!.submitted_by = ME;
+    const log = [...await ask("search_events", {}), ...await ask("search_places", {})], placeIds = [PLACES.bar, PLACES.cafe];
+    const [cards, map, events] = await buildUiBlocks(sc, { blocks: [{ type: "place_cards", placeIds }, { type: "map", placeIds }, { type: "event_cards", eventIds: [EVENTS.club, EVENTS.museum] }] }, log, undefined, ME) as any[];
+    for (const block of [cards, map]) assert.deepEqual(block.places.map((one: any) => one.feedback), [undefined, { category: "cafe", hashtags: [] }]);
+    assert.deepEqual(events.events.map((one: any) => one.feedback), [undefined, { category: "Culture", hashtags: [] }]);
+  });
+
+  it("POST /compass/ask sends it, and brings what they hid when the model says that they named it", async () => {
+    db.tables.events!.find((row) => row.id === EVENTS.museum)!.host_id = ME;
+    await save({ list_changes: { hidden_categories: { add: ["nightlife"] } } });
+    const answer = async (args: object) => {
+      let asked = false;
+      _setTestOpenAI({ chat: { completions: { create: async (request: any) => {
+        const searches = Boolean(request.tools) && !asked;
+        asked ||= searches;
+        return { choices: [{ message: searches ? { role: "assistant", content: null, tool_calls: [{ id: "1", type: "function", function: { name: "search_events", arguments: JSON.stringify(args) } }] }
+          : { content: JSON.stringify({ message: "Here you go.", payload: null, quickActions: [] }) } }] };
+      } } } } as any);
+      try { return (await served([(await import("../routes/compass.js")).default], "/compass/ask", 200, { prompt: "What is on in Rome?" })).uiBlocks[0].events as any[]; }
+      finally { _setTestOpenAI(null); }
+    };
+    const plain = await answer({});
+    assert.equal(plain.some((one) => one.id === EVENTS.club), false);
+    assert.equal("feedback" in plain.find((one) => one.id === EVENTS.museum), false, "their own event offers nothing");
+    const named = await answer({ query: "nightlife", askedByName: true });
+    assert.deepEqual(named.find((one) => one.id === EVENTS.club).feedback, { category: "Nightlife", hashtags: ["techno"] });
+  });
+
+  it("what they hid still comes when they name it, and only then; other choices hold", async () => {
+    await save({ list_changes: { hidden_categories: { add: ["nightlife"] }, muted_hashtags: { add: ["techno"] } } });
+    const bars = { category: "bar", askedByName: true };
+    assert.deepEqual(await ids("search_places", bars), [PLACES.bar]);
+    assert.deepEqual(await ids("search_places", { category: "bar" }), []);
+    assert.equal((await ids("search_places", { query: "coffee", askedByName: true })).includes(PLACES.bar), false);
+    assert.equal((await ids("search_events", { query: "techno nightlife", askedByName: true })).includes(EVENTS.club), true);
+    assert.equal((await ids("search_events", { query: "nightlife", askedByName: true })).includes(EVENTS.club), false, "the topic is still muted");
+    await save({ avoid_styles: ["alcohol"] });
+    assert.deepEqual(await ids("search_places", bars), []);
   });
 });
 
