@@ -95,13 +95,19 @@ export default function SharedMomentDetailScreen() {
   const leave = async () => { if (momentId && await leaveSharedMoment(momentId)) exitAfterLeaving(); else Alert.alert('Couldn’t leave Moment'); };
   const archive = async () => { if (momentId && await archiveSharedMoment(momentId)) void load(); else Alert.alert('Couldn’t archive Moment'); };
 
+  // Neither has a way back on this page, so both ask first.
+  const askLeave = () => Alert.alert('Leave this Moment?', 'You will no longer see it. To come back you may need a new invitation.', [
+    { text: 'Stay', style: 'cancel' }, { text: 'Leave', style: 'destructive', onPress: () => void leave() }]);
+  const askArchive = () => Alert.alert('Archive this Moment?', 'Everyone can still look at it. Nobody can add posts, join or plan outings in it any more.', [
+    { text: 'Keep it open', style: 'cancel' }, { text: 'Archive', style: 'destructive', onPress: () => void archive() }]);
+
   return (
     <SafeAreaView style={styles.safe} edges={['bottom']}>
       <MomentHeader title={detail.moment.title} />
       <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={styles.content} testID="moment-member-view">
         <Text style={styles.heading}>{detail.moment.title}</Text>
         {detail.moment.description ? <Text style={styles.body}>{detail.moment.description}</Text> : null}
-        <Text style={styles.member}>{detail.members.length} people joined by choice</Text>
+        <Text style={styles.member}>{detail.members.length} {detail.members.length === 1 ? 'person' : 'people'} joined by choice</Text>
         <View style={styles.chat}><Text style={styles.title}>Moment chat</Text><Text style={styles.body}>{detail.chat.available ? 'Chat is available for this Moment.' : detail.chat.reason}</Text></View>
         {active ? <RoamOutingsPanel key={detail.moment.id} momentId={detail.moment.id} canSchedule={canManage} /> : null}
         {canManage && active ? <JoinRequestsPanel momentId={detail.moment.id} onMembersChanged={load} /> : null}
@@ -111,8 +117,8 @@ export default function SharedMomentDetailScreen() {
         {active ? (
           <View style={styles.actions}>
             {canManage
-              ? <Pressable onPress={archive} style={styles.secondary}><Text style={styles.secondaryText}>Archive Moment</Text></Pressable>
-              : <Pressable onPress={leave} style={styles.secondary} accessibilityRole="button"><Text style={styles.secondaryText}>Leave Moment</Text></Pressable>}
+              ? <Pressable onPress={askArchive} style={styles.secondary} accessibilityRole="button"><Text style={styles.secondaryText}>Archive Moment</Text></Pressable>
+              : <Pressable onPress={askLeave} style={styles.secondary} accessibilityRole="button"><Text style={styles.secondaryText}>Leave Moment</Text></Pressable>}
           </View>
         ) : <Text style={styles.member}>Archived</Text>}
       </FormScrollView>
