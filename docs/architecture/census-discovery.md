@@ -17085,7 +17085,7 @@ and the slot allocator applied every lift to everyone.
   (`artifacts/api-server/src/services/ranking/DiscoveryRankingService.ts:1085#const liftWithheld: Set<string> = shadowMode`),
   and a withheld creator's item gets activity, new-contributor, returning-user and underexposure boosts of 0 with every
   other component unchanged
-  (`artifacts/api-server/src/services/ranking/DiscoveryRankingService.ts:1176#const liftHeld = input.creatorId != null && liftWithheld.has(input.creatorId);`).
+  (`artifacts/api-server/src/services/ranking/DiscoveryRankingService.ts:1176#const liftHeld = input.creatorId != null && liftWithheld.has(input.creatorId) || unlifted.has(input.itemId);`).
 - **The allocator.** A withheld author takes no reserved bucket, and a caller that passes no set has not read the state,
   so no authored item takes one
   (`artifacts/api-server/src/services/ranking/FeedSlotAllocator.ts:178#if (authorId !== null && (liftWithheldAuthorIds === undefined || liftWithheldAuthorIds.has(authorId))) return null;`);

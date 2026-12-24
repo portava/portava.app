@@ -881,8 +881,7 @@ router.get("/rent-a-buddy/sections", async (req, res) => {
   // behind it has never existed.
   //
   // The block filter is applied HERE, to every section's rows, so no section can
-  // be added later that forgets it. These shelves recommend, unlike the search
-  // and the lists: who does not want to be recommended is on none of them.
+  // be added later that forgets it. These shelves recommend, unlike the lists: only who wants to be recommended.
   async function section(filter: (q: any) => any, limit: number): Promise<any[]> {
     const q = svc.from("rent_buddy_profiles").select(BUDDY_PUBLIC_COLUMNS).eq("status", "active").eq("admin_status", "active");
     const rows = (await filter(q).limit(limit)).data ?? [];

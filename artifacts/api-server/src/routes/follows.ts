@@ -1147,10 +1147,9 @@ router.get("/users/suggestions", async (req, res) => {
       discoveryOptedOutSet.add((row as any).user_id as string);
     }
   }
-  // "Recommend me for Trip Crew" off: not among the suggested travelers either.
   const visiblePoolProfiles = await onlySuggestable(sc, user.id, (poolProfiles ?? []).filter(
     (p: any) => !discoveryOptedOutSet.has(p.id as string)
-  ), (p: any) => ({ type: "traveler", personId: p.id }));
+  ), (p: any) => ({ type: "traveler", personId: p.id })); // "Recommend me for Trip Crew" off: not suggested here either
   // Rebuild safeIds to match the filtered pool (preserves original shuffle order).
   const visibleIdSet = new Set(visiblePoolProfiles.map((p: any) => p.id as string));
   const filteredSafeIds = safeIds.filter((id) => visibleIdSet.has(id));

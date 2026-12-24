@@ -462,8 +462,7 @@ export async function loadReachablePeople(
       .filter((r: any) => r.allow_profile_discovery === false)
       .map((r: any) => r.user_id as string),
   );
-  const notNearby = new Set([...((await chosen) ?? [])].filter(([, one]) => !one.visibility.show_in_nearby).map(([id]) => id)); // "Show me in Nearby Travelers" is off: not on this list at all; unread was refused above
-  const stateById = new Map<string, any>(
+  /* "Show me in Nearby Travelers" is off: not on this list at all; unread was refused above */ const notNearby = new Set([...((await chosen) ?? [])].filter(([, one]) => !one.visibility.show_in_nearby).map(([id]) => id)); const stateById = new Map<string, any>(
     (stateQ.data ?? []).map((r: any) => [r.user_id as string, r]),
   );
   const openToMeet = new Set<string>(

@@ -1790,7 +1790,7 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
     mode:         feedType === "for_you" ? "for_you" : "following",
     sessionState: mediaSession,
     flags:        mediaFlags,
-    bucketCounts: bucketCountsMap, boostWithheldAuthors: await withPostLiftSwitchedOff(sc, mediaBoostLiftAuthors(rankCandidates, mediaFlags, undefined, nowMs), loadBoostLiftWithheld), // lead ruling D-24c: a messaging-restricted author (or one whose state cannot be read) gets no boost lift
+    bucketCounts: bucketCountsMap, boostWithheldAuthors: await loadBoostLiftWithheld(sc, mediaBoostLiftAuthors(rankCandidates, mediaFlags, undefined, nowMs)).then((held) => withPostLiftSwitchedOff(sc, held, rankCandidates.map((one) => one.authorId))), // lead ruling D-24c: a messaging-restricted author (or one whose state cannot be read) gets no boost lift
   });
 
   // Map ranked IDs back to candidate rows

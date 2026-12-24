@@ -235,9 +235,7 @@ export interface SlotAllocatorOptions {
    * the restriction state was not read, and then NO authored item takes a reserved
    * bucket (fail closed for reach amplification); authorless items are unaffected.
    */
-  liftWithheldAuthorIds?: ReadonlySet<string>;
-  /** Items whose people switched the lift off (lib/chosenVisibility.ts). They compete on relevance alone. */
-  unliftedItemIds?: ReadonlySet<string>;
+  liftWithheldAuthorIds?: ReadonlySet<string>; /** Items whose people switched the lift off (lib/chosenVisibility.ts). They compete on relevance alone. */ unliftedItemIds?: ReadonlySet<string>;
 }
 
 /**

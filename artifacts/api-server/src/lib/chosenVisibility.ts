@@ -67,10 +67,7 @@ export async function withoutLift(db: SupabaseClient, items: readonly About[]): 
   return new Set([...await switchedOff(db, items, (item) => item, LIFTED)].map((item) => String(item.id)));
 }
 
-/** For a feed of posts alone, by author: the lifts that `withheld` takes away, and those the authors switched off. */
-export async function withPostLiftSwitchedOff(
-  db: SupabaseClient, authorIds: string[], withheld: (db: SupabaseClient, authorIds: string[]) => Promise<Set<string>>,
-): Promise<Set<string>> {
-  const [held, off] = await Promise.all([withheld(db, authorIds), withoutLift(db, authorIds.map((id) => ({ id, type: "post", personId: id })))]);
-  return new Set([...held, ...off]);
+/** For a feed of posts alone, by author: the lifts that are withheld already, and those the authors switched off. */
+export async function withPostLiftSwitchedOff(db: SupabaseClient, held: ReadonlySet<string>, authorIds: readonly (string | null | undefined)[]): Promise<Set<string>> {
+  return new Set([...held, ...await withoutLift(db, authorIds.map((id) => ({ id, type: "post", personId: id })))]);
 }

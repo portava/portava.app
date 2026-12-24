@@ -1212,10 +1212,8 @@ router.get("/buddies", async (req, res) => {
   //   cancel_count      –15/ea (reliability penalty)
   //   no_show_count     –10/ea (severe trust penalty)
   //   favorites         +5 max (weak popularity tiebreak)
-  const unlifted = new Set<string>();
-  const scoreProfile = (p: Record<string, unknown>): number => {
-    const lifted      = !unlifted.has(String(p.id));
-    const featPts     = lifted && (p.featured as boolean) ? 20 : 0;
+  const unlifted = new Set<string>(); const scoreProfile = (p: Record<string, unknown>): number => {
+    const lifted = !unlifted.has(String(p.id)); const featPts     = lifted && (p.featured as boolean) ? 20 : 0;
     const verPts      = (p.verification_status as string) === "verified" ? 20 : 0;
     const catPts      = category && Array.isArray(p.categories) && (p.categories as string[]).includes(category) ? 15 : 0;
     const langPts     = language && Array.isArray(p.languages) && (p.languages as string[]).includes(language) ? 15 : 0;
@@ -1291,10 +1289,7 @@ router.get("/buddies", async (req, res) => {
   );
   if (error) return sendError(res, "db_error", error.message);
 
-  // "Show my Buddy profile more often" off: no lift for being featured or new. Read only for those who would get one.
-  for (const id of await withoutLift(serviceClient, (data ?? []).filter((p: any) => p.featured || Number(p.review_count ?? 0) === 0)
-    .map((p: any) => ({ id: p.id, type: "buddy", personId: p.user_id })))) unlifted.add(id);
-  // Apply weighted scoring across the full fetched pool, THEN paginate.
+  for (const id of await withoutLift(serviceClient, likelyLifted(data ?? []))) unlifted.add(id); // Apply weighted scoring across the full fetched pool, THEN paginate.
   const scored = (data ?? [] as Record<string, unknown>[]).sort(
     (a: Record<string, unknown>, b: Record<string, unknown>) => scoreProfile(b) - scoreProfile(a),
   );
@@ -9924,3 +9919,8 @@ async function wasReadAsOff(serviceClient: any, log: RouteLog): Promise<boolean>
   return !error && !read.data?.enabled;
 }
 import { within } from "../lib/boundedReads.js";
+
+/** "Show my Buddy profile more often" off: no lift in the search for being featured or new. Asked only of those who would get one. */
+function likelyLifted(rows: any[]) {
+  return rows.filter((p) => p.featured || Number(p.review_count ?? 0) === 0).map((p) => ({ id: String(p.id), type: "buddy", personId: p.user_id as string }));
+}

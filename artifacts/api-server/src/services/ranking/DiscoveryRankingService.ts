@@ -1087,9 +1087,7 @@ export async function rankItems(
     : _overrides.liftWithheld ?? await loadBoostLiftWithheld(db, liftCandidates(
       inputs, activityScores, activityUnavailable, underexposureStatusMap, activityParams.maxBoost,
       { newContributorEnabled, returningUserEnabled, underexposureEnabled }, viewer.lastActiveAt, nowMs,
-    ));
-  // The same four boosts for somebody who switched the lift of their posts or Buddy profile off.
-  const unlifted: Set<string> = shadowMode || !db ? new Set() : await withoutLift(db, inputs.map((i) => ({ id: i.itemId, type: i.itemType, personId: i.creatorId })));
+    )); /* and the same four boosts for somebody who switched the lift of their posts or Buddy profile off: */ const unlifted: Set<string> = shadowMode || !db ? new Set() : await withoutLift(db, inputs.map((i) => ({ id: i.itemId, type: i.itemType, personId: i.creatorId })));
 
   // ── Step 3: surface weight profile ────────────────────────────────────────
   const profile = SURFACE_WEIGHT_PROFILES[surface] ?? {};

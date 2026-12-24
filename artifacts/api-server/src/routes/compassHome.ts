@@ -267,19 +267,6 @@ async function fetchUpcomingEvents(
   }
 }
 
-/** Whether everybody a cached payload suggests still wants to be: the Buddy, and the hosts of its events. */
-async function stillSuggestable(sc: any, viewerId: string, home: CompassHomeProjection): Promise<boolean> {
-  const best = home.bestNextMove;
-  const eventIds = new Set([...(home.startingSoon ?? []), ...(home.tonightVibe?.events ?? []), ...(best?.type === "event" ? [best] : [])].map((e) => e.id));
-  const about: About[] = best?.type === "buddy" ? [{ type: "buddy", personId: best.id }] : [];
-  if (eventIds.size > 0) {
-    const { data, error } = await sc.from("events").select("id, host_id").in("id", [...eventIds]);
-    if (error || data?.length !== eventIds.size) return false;
-    for (const e of data) about.push({ type: "event", personId: e.host_id });
-  }
-  return (await onlySuggestable(sc, viewerId, about, (one) => one)).length === about.length;
-}
-
 /* ── Tonight's vibe ──────────────────────────────────────────────────────────
  * Real events happening tonight, summarised by their dominant category.
  * Only assembled during evening/night hours; hides honestly when nothing is on.
@@ -552,3 +539,16 @@ export async function buildCompassHomeProjection(
 }
 
 export default router;
+
+/** Whether everybody a cached payload suggests still wants to be: the Buddy, and the hosts of its events. */
+async function stillSuggestable(sc: any, viewerId: string, home: CompassHomeProjection): Promise<boolean> {
+  const best = home.bestNextMove;
+  const eventIds = new Set([...(home.startingSoon ?? []), ...(home.tonightVibe?.events ?? []), ...(best?.type === "event" ? [best] : [])].map((e) => e.id));
+  const about: About[] = best?.type === "buddy" ? [{ type: "buddy", personId: best.id }] : [];
+  if (eventIds.size > 0) {
+    const { data, error } = await sc.from("events").select("id, host_id").in("id", [...eventIds]);
+    if (error || data?.length !== eventIds.size) return false;
+    for (const e of data) about.push({ type: "event", personId: e.host_id });
+  }
+  return (await onlySuggestable(sc, viewerId, about, (one) => one)).length === about.length;
+}

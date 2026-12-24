@@ -181,8 +181,7 @@ async function applyAuthorBoosts(
   db: SupabaseClient | null | undefined,
   results: PipelineResult[],
   authorScores: Map<string, ActiveUserScoreResult>,
-  overrideWithheld: Set<string> | undefined,
-  unlifted: ReadonlySet<string>,
+  overrideWithheld: Set<string> | undefined, unlifted: ReadonlySet<string>,
 ): Promise<PipelineResult[]> {
   const lift = new Map<string, number>();
   for (const r of results) {
@@ -200,11 +199,6 @@ async function applyAuthorBoosts(
   });
   boosted.sort((a, b) => b.finalScore - a.finalScore);
   return boosted;
-}
-
-/** The posts and Buddy profiles whose people switched the lift off. Without a client nothing is lifted anyway (D-24c). */
-async function loadUnlifted(db: SupabaseClient | null, results: PipelineResult[]): Promise<Set<string>> {
-  return db ? withoutLift(db, results.map((r) => ({ id: r.item.id, type: r.item.type, personId: r.item.authorId }))) : new Set();
 }
 
 // ── Explanation key generation ────────────────────────────────────────────────
@@ -448,8 +442,7 @@ async function runFeedPipeline(
   }
 
   // Apply boosts (minus any lift D-24c withholds) and re-sort
-  const unlifted = await loadUnlifted(db, results);
-  const boosted: PipelineResult[] = await applyAuthorBoosts(db, results, authorScores, _overrides.boostWithheld, unlifted);
+  const unlifted = await loadUnlifted(db, results); const boosted: PipelineResult[] = await applyAuthorBoosts(db, results, authorScores, _overrides.boostWithheld, unlifted);
 
   // ── DiscoveryRankingService additional boost pass ─────────────────────────
   // Applies activity boost, new-contributor boost, underexposure boost, and
@@ -571,8 +564,7 @@ async function runFeedPipeline(
     // The engine returns [fairInsert1?, fairInsert2?] (up to 2 items total).
     // D-24c: fair exposure is a boost too — no lift for a messaging-restricted
     // or unreadable author (read only for the authors it could lift).
-    const liftable = boosted.filter((r) => !unlifted.has(r.item.id));
-    const fairWithheld = await loadFairExposureWithheld(db, liftable, profile, appearanceCounts, cooldownSet, _overrides.boostWithheld);
+    const liftable = boosted.filter((r) => !unlifted.has(r.item.id)); const fairWithheld = await loadFairExposureWithheld(db, liftable, profile, appearanceCounts, cooldownSet, _overrides.boostWithheld);
     const { items: fairInserts } = applyFairExposure(
       [],      // empty → returned array contains ONLY the new inserts
       liftable,
@@ -686,15 +678,13 @@ export async function rankItemsForDiscovery(
       }),
     );
   }
-  const unlifted = await loadUnlifted(db, results);
-  const boosted: PipelineResult[] = await applyAuthorBoosts(db, results, authorScores, _overrides.boostWithheld, unlifted);
+  const unlifted = await loadUnlifted(db, results); const boosted: PipelineResult[] = await applyAuthorBoosts(db, results, authorScores, _overrides.boostWithheld, unlifted);
 
   // Fair exposure
   let finalPool = boosted;
   if (!_overrides.skipFairExposure && boosted.length > 0) {
     const preloaded = await preloadFairExposureData(db, boosted);
-    const liftable = boosted.filter((r) => !unlifted.has(r.item.id));
-    const fairWithheld = await loadFairExposureWithheld(db, liftable, profile, preloaded.counts, preloaded.cooldowns, _overrides.boostWithheld);  // D-24c
+    const liftable = boosted.filter((r) => !unlifted.has(r.item.id)); const fairWithheld = await loadFairExposureWithheld(db, liftable, profile, preloaded.counts, preloaded.cooldowns, _overrides.boostWithheld);  // D-24c
     const { items: fairInserts } = applyFairExposure([], liftable, profile, db, preloaded.counts, preloaded.cooldowns, fairWithheld);
     if (fairInserts.length > 0) {
       const fairIds = new Set(fairInserts.map((r) => r.item.id));
@@ -959,4 +949,9 @@ export async function compassEligibleForDiscovery(
     rejectedCount:     summary.rejectedCount,
     liveExcludedCount: summary.liveExcludedCount,
   };
+}
+
+/** The posts and Buddy profiles whose people switched the lift off. Without a client nothing is lifted anyway (D-24c). */
+async function loadUnlifted(db: SupabaseClient | null, results: PipelineResult[]): Promise<Set<string>> {
+  return db ? withoutLift(db, results.map((r) => ({ id: r.item.id, type: r.item.type, personId: r.item.authorId }))) : new Set();
 }
