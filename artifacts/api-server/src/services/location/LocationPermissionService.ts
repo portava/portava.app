@@ -5,7 +5,7 @@
  * Exposes helper functions consumed by Discovery, Pulse, and Safe Return routes.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { logger as rootLogger } from "../../lib/logger";
+import { logger as rootLogger } from "../../lib/logger"; import { withPrivateCopy } from "../../lib/locationPrivateCopy.js";
 
 const logger = rootLogger.child({ service: "LocationPermissionService" });
 
@@ -114,7 +114,7 @@ export async function loadPreferences(
   db: SupabaseClient,
   userId: string,
 ): Promise<UserLocationPreferences> {
-  const { data, error } = await db
+  const { data, error } = await withPrivateCopy(db, userId, db
     // `location_preferences`, NOT `user_location_preferences`. The two are
     // separate base tables with near-identical columns — one is an un-retired
     // duplicate of the other — and PATCH /api/me/location-preferences upserts
@@ -128,7 +128,7 @@ export async function loadPreferences(
     .from("location_preferences")
     .select("*")
     .eq("user_id", userId)
-    .maybeSingle();
+    .maybeSingle());
 
   // A READ ERROR AND AN ABSENT ROW ARE NOT THE SAME ANSWER, and this is the
   // whole point of the split above. `error` first, so the closed fallback can

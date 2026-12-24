@@ -53,7 +53,7 @@ import { readLiveClaimEnvelopes, type LiveClaimEnvelope } from "../../lib/liveCl
 import { deriveGemProjection } from "../hiddenGems/HiddenGemContributionService.js"; import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js"; // one line: this file is cited by line
 import { isFlagEnabled } from "../../lib/featureFlags.js";
 import { isRentBuddyMasterEnabled } from "./wallRabGate.js";
-import { logger } from "../../lib/logger.js";
+import { logger } from "../../lib/logger.js"; import { onlySuggestable } from "../../lib/chosenVisibility.js";
 
 // ── Policy (spec §9 thresholds) ──────────────────────────────────────────────
 
@@ -702,15 +702,15 @@ async function readBuddyCandidate(
   try {
     const { data, error } = await sc
       .from("rent_buddy_profiles")
-      .select("id, categories")
+      .select("id, user_id, categories")
       .eq("status", "active")
       .eq("admin_status", "active")
       .eq("available_now", true)
       .eq("city", place.city)
       .limit(10);
-    if (error || !Array.isArray(data) || data.length === 0) return null;
+    const buddies = error || !Array.isArray(data) ? [] : await onlySuggestable(sc, "", data as any[], (one) => ({ type: "buddy", personId: one.user_id })); if (buddies.length === 0) return null;
     let nightlife = false;
-    for (const row of data as any[]) {
+    for (const row of buddies) {
       const cats: string[] = Array.isArray(row.categories) ? row.categories : [];
       if (cats.includes("nightlife")) nightlife = true;
     }

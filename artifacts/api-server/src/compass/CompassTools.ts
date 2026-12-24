@@ -127,7 +127,7 @@ import {
   type PassportViewerContext,
 } from "../services/passport/PassportProjectionService.js";
 import { getActiveWindows } from "../services/passport/OpenToPlansService.js";
-import { readGroupBlockExclusions, exclusionsUnavailable, type ExclusionSet, readBlockDirection, readMuteExclusions } from "../lib/exclusionSet.js";
+import { onlySuggestable } from "../lib/chosenVisibility.js"; import { readGroupBlockExclusions, exclusionsUnavailable, type ExclusionSet, readBlockDirection, readMuteExclusions } from "../lib/exclusionSet.js";
 
 import { getTrustProfileResult } from "../services/trust/TrustScoreService.js";
 // Telegraph §18.3 — the eight conversation accessors the Telegraph spec names.
@@ -1102,8 +1102,8 @@ async function toolSearchEvents(
   if (error) return { candidates: [], info: "Event search unavailable right now." };
 
   const hidden = hiddenUserIds(profile);
-  const visible = ((data ?? []) as any[])
-    .filter((e) => !hidden.has(e.host_id as string));
+  const visible = await onlySuggestable(sc, userId, ((data ?? []) as any[])
+    .filter((e) => !hidden.has(e.host_id as string)), (e) => ({ type: "event", personId: e.host_id }));
 
   // Phase 7 — rank through the single candidate-ranking authority
   const rankItems: CompassItem[] = visible.map((e) => ({
@@ -2283,7 +2283,7 @@ async function toolGroupRecommendation(
     if (error) return { candidates: [], info: "Event search unavailable right now." };
 
     const constrained: any[] = [];
-    for (const e of (data ?? []) as any[]) {
+    for (const e of await onlySuggestable(sc, userId, (data ?? []) as any[], (one) => ({ type: "event", personId: one.host_id }))) {
       if (excluded.has(String(e.host_id))) continue; // blocked by anyone in the group
       const fit = eventSatisfiesGroup({ ...e, requires_verification: e.verified_only === true }, agg);
       if (!fit.ok) { if (fit.reason) groupConstraintsApplied.push(fit.reason); continue; }

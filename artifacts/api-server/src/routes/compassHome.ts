@@ -27,7 +27,7 @@ import { getCompassProfile } from "../compass/CompassProfileService.js";
 import { buildCompassContext, defaultSignals } from "../compass/CompassContextEngine.js";
 import { hydrateCompassItems } from "../compass/CompassItemHydrator.js";
 import { buildSection } from "../compass/CompassFeedBuilder.js";
-import { getWhosAround } from "../compass/CompassSocialEngine.js";
+import { getWhosAround } from "../compass/CompassSocialEngine.js"; import { onlySuggestable, type About } from "../lib/chosenVisibility.js";
 import { getWeatherContext } from "../lib/weatherCache.js";
 import type { CompassProfile } from "../compass/types.js";
 import {
@@ -224,7 +224,7 @@ export interface HomeEvent {
 }
 
 async function fetchUpcomingEvents(
-  sc: any,
+  sc: any, viewerId: string,
   profile: CompassProfile | null,
   fromIso: string,
   toIso: string,
@@ -251,8 +251,8 @@ async function fetchUpcomingEvents(
     // events; only one of them is a fact about the world.
     if (error) return unusable([]);
     const hidden = hiddenUserIds(profile);
-    return sourced(((data ?? []) as any[])
-      .filter((e) => !hidden.has(e.host_id as string))
+    return sourced((await onlySuggestable(sc, viewerId, ((data ?? []) as any[])
+      .filter((e) => !hidden.has(e.host_id as string)), (e) => ({ type: "event", personId: e.host_id })))
       .slice(0, limit)
       .map((e) => ({
         id: String(e.id),
@@ -358,7 +358,7 @@ router.get("/compass/home", asyncHandler(async (req, res) => {
 
   const cacheKey = homeCacheKey(user.id, tzOffsetMinutes, localHour);
   const cached = getCachedHome(cacheKey);
-  if (cached !== null) {
+  if (cached !== null && await stillSuggestable(sc, user.id, cached as CompassHomeProjection)) {
     res.json(cached);
     return;
   }
@@ -499,10 +499,10 @@ export async function buildCompassHomeProjection(
           }
         })(),
         // Starting soon — public events in the next 6 hours
-        fetchUpcomingEvents(sc, profile, now.toISOString(), in6h.toISOString(), 5),
+        fetchUpcomingEvents(sc, userId, profile, now.toISOString(), in6h.toISOString(), 5),
         // Tonight — events within 12 hours, only assembled in evening/night hours
         isEveningOrNight
-          ? fetchUpcomingEvents(sc, profile, now.toISOString(), in12h.toISOString(), 8)
+          ? fetchUpcomingEvents(sc, userId, profile, now.toISOString(), in12h.toISOString(), 8)
           : Promise.resolve(sourced([] as HomeEvent[])),
         fetchWeatherWindow(profile),
       ]);
@@ -539,3 +539,16 @@ export async function buildCompassHomeProjection(
 }
 
 export default router;
+
+/** Whether everybody a cached payload suggests still wants to be: the Buddy, and the hosts of its events. */
+async function stillSuggestable(sc: any, viewerId: string, home: CompassHomeProjection): Promise<boolean> {
+  const best = home.bestNextMove;
+  const eventIds = new Set([...(home.startingSoon ?? []), ...(home.tonightVibe?.events ?? []), ...(best?.type === "event" ? [best] : [])].map((e) => e.id));
+  const about: About[] = best?.type === "buddy" ? [{ type: "buddy", personId: best.id }] : [];
+  if (eventIds.size > 0) {
+    const { data, error } = await sc.from("events").select("id, host_id").in("id", [...eventIds]);
+    if (error || data?.length !== eventIds.size) return false;
+    for (const e of data) about.push({ type: "event", personId: e.host_id });
+  }
+  return (await onlySuggestable(sc, viewerId, about, (one) => one)).length === about.length;
+}

@@ -32,7 +32,7 @@ import {
   type LiveClaimEnvelope,
 } from "../../lib/liveClaimRead.js";
 import { deriveGemProjection } from "../hiddenGems/HiddenGemContributionService.js"; import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js"; // one line: this file is cited by line
-import { fetchBlockedSet } from "../../lib/blocks.js";
+import { fetchBlockedSet } from "../../lib/blocks.js"; import { onlySuggestable } from "../../lib/chosenVisibility.js";
 // The ONE privacy-complete events reader (visibility + friendship + eligibility
 // + block set + show_exact_location redaction). routes/mapProjection.ts and
 // routes/mapProjectionTemporal.ts already consume it the same way; the Wall
@@ -531,7 +531,7 @@ export async function buildBuddyLiveCandidates(
   try {
     const { data, error } = await sc
       .from("rent_buddy_profiles")
-      .select("id, city, categories")
+      .select("id, user_id, city, categories")
       .eq("status", "active")
       .eq("admin_status", "active")
       .eq("available_now", true)
@@ -540,7 +540,7 @@ export async function buildBuddyLiveCandidates(
     if (error || !Array.isArray(data)) return []; // D11: ruled — see LIVE_STRIP_EMPTINESS_RULING at the foot of this file
     const nightlifeByCity = new Map<string, boolean>();
     const seenCity = new Set<string>();
-    for (const row of data as any[]) {
+    for (const row of await onlySuggestable(sc, "", data as any[], (one) => ({ type: "buddy", personId: one.user_id }))) {
       const city = row.city ? String(row.city) : "";
       if (!city || !cities.has(city)) continue;
       seenCity.add(city);
@@ -717,7 +717,7 @@ export async function buildEventStateLiveCandidates(
           EVENT_PROBE_RADIUS_KM,
           blockedSet,
           { window, limit: EVENT_PROBE_LIMIT },
-        ).catch(() => null);
+        ).then((found) => found && onlySuggestable(sc, viewerId, found, (e) => ({ type: "event", personId: e.host_id }))).catch(() => null);
       }),
     );
     const out: LiveForYouCandidate[] = [];

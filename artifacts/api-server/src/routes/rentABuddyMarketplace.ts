@@ -129,7 +129,7 @@ import {
 } from "../lib/buddyMapRead.js";
 // The ONE bidirectional, fail-closed block resolver — the same one the map
 // reader and POST /rent-a-buddy/search consume.
-import { fetchBlockedSet } from "../lib/blocks.js";
+import { fetchBlockedSet } from "../lib/blocks.js"; import { onlySuggestable } from "../lib/chosenVisibility.js";
 import { requireAdmin } from "../lib/requireAdmin.js"; import { FLAG_PEOPLE, isOwnCase, ownCasesOr500, refusedOwnAccount, refusedOwnAmong, refusedOwnBuddy } from "../lib/adminOwnCases.js";
 
 import { getDisplayTrustScores, getTrustProfileResult } from "../services/trust/TrustScoreService.js";
@@ -881,11 +881,11 @@ router.get("/rent-a-buddy/sections", async (req, res) => {
   // behind it has never existed.
   //
   // The block filter is applied HERE, to every section's rows, so no section can
-  // be added later that forgets it.
+  // be added later that forgets it. These shelves recommend, unlike the lists: only who wants to be recommended.
   async function section(filter: (q: any) => any, limit: number): Promise<any[]> {
     const q = svc.from("rent_buddy_profiles").select(BUDDY_PUBLIC_COLUMNS).eq("status", "active").eq("admin_status", "active");
     const rows = (await filter(q).limit(limit)).data ?? [];
-    return withoutBlocked(rows as any[], blocked, (r: any) => r.user_id);
+    return onlySuggestable(svc, user.id, withoutBlocked(rows as any[], blocked, (r: any) => r.user_id), (r: any) => ({ type: "buddy", personId: r.user_id }));
   }
 
   const cityFilter = (q: any) => city ? q.eq("city", city) : q;

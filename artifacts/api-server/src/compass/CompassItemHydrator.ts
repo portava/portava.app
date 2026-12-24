@@ -458,18 +458,20 @@ export async function hydrateCompassItems(
 
   // Exclude blocked users
   const blockedSet = new Set([...profile.blockedUserIds, ...profile.blockerUserIds, ...profile.mutedUserIds]);
-  return allItems.filter(
+  return onlySuggestable(db, profile.userId, allItems.filter(
     (item) => !item.authorId || !blockedSet.has(item.authorId),
-  );
+  ), (item) => ({ type: item.type, personId: item.authorId }));
 }
 
 // census-media §43 — appended at the tail so no cited line above moves; ESM hoists imports.
-import { postPlaceMark, postPlaceWithheldFrom } from "../lib/postPlaceDisclosure.js";
+import { postPlaceMark, postPlaceWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { onlySuggestable, withoutLift, type About } from "../lib/chosenVisibility.js";
 
 /**
  * An audience revision cannot tell us that an author just withdrew a post.
  * Recheck only represented sources, once per table, before serving either
  * cache. A mismatch, partial result or unreadable source requires a rebuild.
+ * So does a Buddy, a host or an author who switched the recommendation, or the
+ * lift this page gave them, off since.
  */
 export async function currentCompassSources(
   db: SupabaseClient, viewer: string, page: unknown,
@@ -499,8 +501,11 @@ export async function currentCompassSources(
   const published = (row: Row) => row.visibility === "public" && row.status === "active" && isPostPublished(row);
   const upcoming = (row: Row) => row.visibility === "public" && ["open","full","waitlist"].includes(row.state) &&
     Date.parse(row.starts_at) > Date.now();
+  const suggested: About[] = [], lifted: About[] = [];
   function checkPage(value: Row) {
     for (const section of value.sections) for (const {item} of section.items) {
+      suggested.push({ type: item.type, personId: item.authorId });
+      if (item.activeVisibilityBoost > 0 || item.isFairExposureBoosted) lifted.push({ id: item.id, type: item.type, personId: item.authorId });
       const author = (id: unknown) => (id ?? null) === (item.authorId ?? null);
       const data = item.data;
       switch (item.type) {
@@ -544,14 +549,14 @@ export async function currentCompassSources(
           break;
         case "top_events":
           for (const e of rows) add("events",e.id,r => upcoming(r) && !excluded.has(r.host_id) && r.title === e.title &&
-            r.description === e.description && r.city === e.city && r.starts_at === e.starts_at);
+            r.description === e.description && r.city === e.city && r.starts_at === e.starts_at && !!suggested.push({ type: "event", personId: r.host_id }));
           break;
         case "saved_places":
           for (const p of rows) add("discovery_places",p.id,r => r.submitted_by === viewer &&
             r.name === p.name && r.city === p.city && r.category === p.category);
           break;
         case "top_buddies":
-          for (const b of rows) add("buddy_profiles",b.user_id,r => r.status === "active" && r.verified === true &&
+          for (const b of rows) suggested.push({ type: "buddy", personId: b.user_id }), add("buddy_profiles",b.user_id,r => r.status === "active" && r.verified === true &&
             r.display_name === b.display_name && r.tagline === b.tagline && r.city === b.city && r.average_rating === b.average_rating);
           break;
         case "notification_preview":
@@ -574,6 +579,8 @@ export async function currentCompassSources(
       }
       return true;
     }));
-    return valid.every(Boolean);
+    if (!valid.every(Boolean)) return false;
+    const [kept, unlifted] = await Promise.all([onlySuggestable(db, viewer, suggested, (one) => one), withoutLift(db, lifted)]);
+    return kept.length === suggested.length && unlifted.size === 0;
   } catch { return false; }
 }

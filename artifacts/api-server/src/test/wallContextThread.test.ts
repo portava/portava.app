@@ -596,4 +596,14 @@ describe("buddy context thread — requires BOTH the Wall flag and the RAB maste
     assert.ok(out, "both flags on and an available buddy in the city ⇒ a buddy thread");
     assert.equal(out!.thread.kind, "buddy");
   });
+
+  it("no candidate from a buddy who does not want to be recommended", async () => {
+    const sc = buddyClient({ rent_buddy_enabled: true }, [{ id: "b1", user_id: "u1", categories: [] }]) as any, from = sc.from;
+    let discoverable = false;
+    sc.from = (table: string) => (table === "compass_user_preferences"
+      ? { select: () => ({ in: async () => ({ data: [{ user_id: "u1", rent_buddy_discoverable: discoverable }], error: null }) }) } : from(table));
+    assert.equal(await _internal.readBuddyCandidate(sc, projectionWithPlace(), rabViewer), null);
+    discoverable = true;
+    assert.ok(await _internal.readBuddyCandidate(sc, projectionWithPlace(), rabViewer));
+  });
 });
