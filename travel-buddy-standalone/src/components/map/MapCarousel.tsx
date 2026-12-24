@@ -251,7 +251,7 @@ function discoveryPlaceOf(entity: MapEntity): DiscoveryPlace | null {
  *
  * Three-detent behaviour:
  *   collapsed → ChevronUp → medium
- *   medium    → ChevronUp → full   (strip tap also expands)
+ *   medium    → ChevronUp → full   (strip tap → collapsed)
  *   full      → X         → medium
  *
  * Receives the PanResponder's panHandlers so dragging anywhere on the strip
@@ -279,13 +279,12 @@ function PeekStrip({
       {/* Drag handle bar — visual affordance for the gesture */}
       <View style={cs.handleBar} />
 
-      {/* Label row — tapping when collapsed → medium.
-          Not one element for VoiceOver: the button inside it would be out of reach, and
-          that button does the same. */}
+      {/* Label row — tapping opens the cards and closes them again (below closed cards the Compass bar shows everything).
+          Not one element for VoiceOver: the button inside it would be out of reach. */}
       <Pressable
         accessible={false}
         style={cs.peekRow}
-        onPress={isAtCollapsed ? () => onMoveToDetent('medium') : undefined}
+        onPress={isAtFull ? undefined : () => onMoveToDetent(isAtCollapsed ? 'medium' : 'collapsed')}
       >
         {cfg ? (
           <View style={[cs.peekBadge, { backgroundColor: cfg.color + '22' }]}>

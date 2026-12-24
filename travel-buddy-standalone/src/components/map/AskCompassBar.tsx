@@ -87,6 +87,8 @@ export interface AskCompassBarProps {
   userLng?: number | null;
   /** Bottom inset so the bar clears the safe area. */
   bottomInset?: number; /** Told when its text field comes into use, and when it no longer is. */ onAsking?: (asking: boolean) => void;
+  /** Only the text field, without the suggestions above it. */
+  compact?: boolean;
 }
 
 export function AskCompassBar({
@@ -95,7 +97,7 @@ export function AskCompassBar({
   city,
   userLat,
   userLng,
-  bottomInset = 0, onAsking,
+  bottomInset = 0, onAsking, compact = false,
 }: AskCompassBarProps) {
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(false);
@@ -221,8 +223,8 @@ export function AskCompassBar({
           </View>
         )}
 
-        {/* Prompt chips — only shown when idle (no query typed) */}
-        {!query && !loading && (
+        {/* Prompt chips — only shown when idle (no query typed) and there is room */}
+        {!query && !loading && !compact && (
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}

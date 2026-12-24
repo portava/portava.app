@@ -48,7 +48,7 @@ import {
 import type { MapEntity, ToggleableEntityType, PassportCountryPayload } from '../../src/types/mapTypes.ts';
 import { objectOf, placeCardPayload } from '../../src/types/mapCardPayloads.ts';
 import { MAP_LAYER_CONFIG, TOGGLEABLE_LAYERS, KIND_TO_ENTITY_TYPE, mapObjectsToEntities } from '../../src/types/mapTypes.ts';
-import { MapCarousel } from '../../src/components/map/MapCarousel.tsx';
+import { MapCarousel } from '../../src/components/map/MapCarousel.tsx'; import { mapBottomLayout } from '../../src/components/map/mapBottomLayout.ts';
 import type { MapCarouselRef } from '../../src/components/map/MapCarousel.tsx';
 import { MapStoreProvider, useMapStore, deriveMapCapabilities } from '../../src/stores/mapStore.tsx';
 import {
@@ -903,7 +903,7 @@ function FullScreenMapScreenInner() {
     timeOffset,
     setTimeOffset,
     homeFilter,
-    setHomeFilter,
+    setHomeFilter, previewDetent, setPreviewDetent,
   } = useMapStore();
 
   // Shared camera ref — forwarded into DiscoveryMapView so the Camera element
@@ -1542,7 +1542,7 @@ function FullScreenMapScreenInner() {
   // When a Compass query is active, compassOverrideEntities replaces defaultEntities
   // for both the marker layers and the carousel.  Cleared via the ✕ dismiss button.
   const [compassOverrideEntities, setCompassOverrideEntities] = useState<MapEntity[] | null>(null);
-  const [compassQuery, setCompassQuery] = useState<string | null>(null); const [asking, setAsking] = useState(false);
+  const [compassQuery, setCompassQuery] = useState<string | null>(null); const [asking, setAsking] = useState(false); const [barHeight, setBarHeight] = useState(0); const [shelfHeight, setShelfHeight] = useState(0);
   /**
    * §14: Compass Map Mode "reduces visual noise and highlights approximately
    * three to five best next moves". These are the picks as MapObjects, carrying
@@ -1590,7 +1590,7 @@ function FullScreenMapScreenInner() {
 
   function handleCompassResults(entities: MapEntity[], query: string) {
     setCompassOverrideEntities(entities);
-    setCompassQuery(query);
+    setCompassQuery(query); if (previewDetent === 'collapsed') setPreviewDetent('medium'); // the answer stands on the cards
 
     // §14 — run the results through the Compass map model rather than rendering
     // them raw. It enforces the 3-5 bound, builds the "WHY THIS OPTION" lines,
@@ -2704,6 +2704,13 @@ function FullScreenMapScreenInner() {
   // instead of blocking the map entirely.
   const showCityLocationBanner = permDenied && !hasNoCoords;
 
+  // Below open cards the bar is only its text field: with everything there would be no map left between them and the header.
+  const barCompact = previewDetent !== 'collapsed' && !asking;
+  const bottom = mapBottomLayout({
+    windowHeight, safeBottom: insets.bottom, controlsBottom: mapTopControlsBottom(insets.top), buttonsBottom: mapNoticeTop(insets.top),
+    bar: isFlagEnabled('map_search_enabled') ? barHeight : 0, detent: previewDetent, shelfHeight,
+  });
+
   const MapComponent = DiscoveryMapView!;
 
   return (
@@ -2776,10 +2783,10 @@ function FullScreenMapScreenInner() {
       {/* §3 floating controls: zoom in/out + orientation reset (compass → N), from activeZoom — the camera's REAL zoom — so a
           tap is one level from where the map is. Not while somebody asks Compass: above the keyboard they would lie on
           "Send", and another layer for the bar would move its text field, which closes the keyboard. */}
-      {asking ? null : <MapFloatingControls
+      {asking || bottom.zoom === null ? null : <MapFloatingControls
         cameraRef={cameraRef}
         zoom={activeZoom}
-        bottomInset={insets.bottom + 276} // above the card of nearby places (16 + 252): the lowest button covered the one that opens it
+        bottomInset={bottom.zoom}
       />}
 
       {/* Places loading indicator — small spinner overlay while getDiscoveryPlaces
@@ -2813,7 +2820,7 @@ function FullScreenMapScreenInner() {
         onPlacesRetry={legacyPlacesActive ? handlePlacesRetry : undefined}
         style={[
           s.carousel,
-          { bottom: insets.bottom + 16 },
+          { bottom: bottom.card, maxHeight: bottom.cardMax }, asking && s.away, // where the bar is while the keyboard is open
         ]}
       />
 
@@ -2843,7 +2850,7 @@ function FullScreenMapScreenInner() {
           Only rendered when the map_search_enabled feature flag is on.
           If the flag is off (or unknown / fetch failed), the bar is hidden. */}
       {isFlagEnabled('map_search_enabled') && (
-        <View style={s.bottomOverlay} pointerEvents="box-none">
+        <View style={s.bottomOverlay} pointerEvents="box-none" onLayout={(e) => { if (!asking) setBarHeight(e.nativeEvent.layout.height); }}>
           {/* Active Compass filter label — shown while a query is active */}
           {compassQuery ? (
             <View style={s.filterLabel}>
@@ -2863,7 +2870,7 @@ function FullScreenMapScreenInner() {
           {/* §13 Intent entry — "tell Portava what you want right now".
               Shows the active intent's label so a live TTL is visible rather
               than silently expiring behind a generic button. */}
-          <Pressable
+          {barCompact ? null : <Pressable
             style={s2.intentChip}
             onPress={() => dispatchMapEvent({ type: 'OPEN_OVERLAY', overlay: 'INTENT' })}
             accessibilityRole="button"
@@ -2872,7 +2879,7 @@ function FullScreenMapScreenInner() {
             <Text style={s2.intentChipText} numberOfLines={1}>
               {activeIntent(intent) ? `Intent: ${activeIntent(intent)!.kind}` : 'What do you want right now?'}
             </Text>
-          </Pressable>
+          </Pressable>}
 
           {/* Ask Compass search bar */}
           <AskCompassBar
@@ -2880,63 +2887,178 @@ function FullScreenMapScreenInner() {
             userLat={userLat}
             userLng={userLng}
             bottomInset={insets.bottom}
-            onResults={handleCompassResults} onAsking={setAsking}
+            onResults={handleCompassResults} onAsking={setAsking} compact={barCompact}
             onClear={handleCompassClear}
           />
         </View>
       )}
 
-      {/* ── §3 / §26 Live Pulse card ────────────────────────────────────────
-          Pulse and Map are two presentations of the SAME intelligence (§26), so
-          the tap goes through pulseItemToMapState — the one translation both
-          surfaces use — rather than this screen inventing its own routing.
-          Hidden while a Compass query or a selection already owns the bottom
-          of the screen; §3 says cards must not permanently consume the viewport. */}
-      {pulseItems.length > 0 && !compassQuery && !selectedObject ? (
-        <LivePulseCard
-          items={pulseItems}
-          bottomInset={insets.bottom + 96}
-          onDeepLink={(deepLink, item) => {
-            if (deepLink.mode) dispatchMapEvent({ type: 'ENTER_MODE', mode: deepLink.mode });
-            if (deepLink.selectedObjectId) {
-              // §26 guarantee at the handoff: a card the user just read is about
-              // to become a marker they read. If the two surfaces disagree about
-              // the SAME subject's live state, selecting the marker would show a
-              // second truth — so reconcileOrDrop against the map's own object
-              // and, on divergence, FALL CLOSED: move the camera to the area but
-              // do not open a sheet that contradicts the card (§37: no stale
-              // claim rendered live). Silence on both sides is not a divergence,
-              // so a Pulse item that states no intel axes always selects.
-              const targetObj = objects.find((o) => o.id === deepLink.selectedObjectId) ?? null;
-              const verdict = targetObj
-                ? reconcileOrDrop(item as PulseIntelItem, targetObj)
-                : { ok: true as const };
-              if (verdict.ok) {
-                dispatchMapEvent({
-                  type: 'SELECT_OBJECT',
-                  objectId: deepLink.selectedObjectId,
-                  objectKind: 'place',
-                });
-              } else if (__DEV__) {
-                console.warn(
-                  '[map] §26 Pulse↔Map divergence — deep-link select suppressed',
-                  verdict.divergences,
-                );
-              }
-            }
-            const target = deepLink.cameraTarget;
-            const cam = cameraRef.current;
-            if (target?.center && cam && typeof cam.easeTo === 'function') {
-              cam.easeTo({
-                center: [target.center.lng, target.center.lat],
-                zoom: target.zoom ?? 14,
-                duration: 600,
-              });
-            }
-          }}
-          onDismiss={(item) => dismissPulse(item.id, item)}
-        />
-      ) : null}
+
+      {/* The shelf: what comes and goes above the card of nearby places, one below the other. Not while somebody asks
+          Compass: the keyboard lifts the bar to this place. */}
+      {asking || bottom.shelf === null ? null : (
+        <View style={[s.shelf, { bottom: bottom.shelf }]} pointerEvents="box-none" onLayout={(e) => setShelfHeight(e.nativeEvent.layout.height)}>
+          <View style={s.shelfChips} pointerEvents="box-none">
+            {/* ── §11 Optimize Today ──────────────────────────────────────────────
+                A PROPOSAL, never a rewrite. Acceptance persists through the Trips
+                write path (persistOptimizeAcceptance → owner-only batch reorder), so
+                the accepted order is durable — not a local-only shuffle. §11: "the
+                map should not silently rewrite the canonical Trip." */}
+            {tripId && tripStops.length > 1 ? (
+              <Pressable
+                style={s2.optimizeChip}
+                onPress={() =>
+                  setProposal(
+                    optimizeToday(tripStops, {
+                      now: new Date().toISOString(),
+                      lodging: composedTrip?.source.lodging ?? null,
+                      // §11 saved-ideas factor: an idea barely off the route may be
+                      // proposed as an addition (the sheet shows it; the user accepts).
+                      savedIdeas: composedTrip?.source.savedIdeas,
+                      maxSavedIdeaInsertions: 1,
+                    }),
+                  )
+                }
+                accessibilityRole="button"
+                accessibilityLabel="Optimize today's plan"
+              >
+                <Text style={s2.optimizeChipText}>Optimize today</Text>
+              </Pressable>
+            ) : null}
+
+            {/* ── §31 "N more" ────────────────────────────────────────────────────
+                Objects hidden by collision. Rendered because the alternative is a
+                silent truncation: the user sees a sparse map and has no way to know
+                anything was withheld, which reads as "there is nothing here". */}
+            {hiddenByCollision > 0 ? (
+              <Pressable
+                style={s2.moreChip}
+                onPress={() => {
+                  // easeTo is the v11 replacement for setCamera; guard its existence
+                  // so a future API change fails soft rather than throwing.
+                  //
+                  // Steps up from `activeZoom` — the camera's REAL zoom — not from
+                  // the store's commanded one. This chip's whole promise is "zoom in
+                  // to see them", and off the stale value a user already pinched to
+                  // 16 would be eased to 12.5: a zoom OUT that hides more, not less.
+                  const cam = cameraRef.current;
+                  const lat = liveCamera?.lat ?? cameraCenter?.lat ?? fallbackLat;
+                  const lng = liveCamera?.lng ?? cameraCenter?.lng ?? fallbackLng;
+                  if (cam && typeof cam.easeTo === 'function' && lat != null && lng != null) {
+                    cam.easeTo({
+                      center: [lng, lat],
+                      zoom: Math.min(activeZoom + 1.5, 18),
+                      duration: 400,
+                    });
+                  }
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={`${hiddenByCollision} more nearby — zoom in to see them`}
+              >
+                <Text style={s2.moreChipText}>+{hiddenByCollision} more nearby</Text>
+              </Pressable>
+            ) : null}
+
+            {/* ── §14 "show me something else" ────────────────────────────────────
+                The affordance §35's alternative_requested measures. Re-asks Compass
+                within the SAME decision, incrementing the round, so a user who
+                rejects three suggestions is one decision with three rounds rather
+                than three unrelated asks. */}
+            {compassQuery && compassPickObjects ? (
+              <Pressable
+                style={s2.altChip}
+                onPress={() => {
+                  alternativeRoundRef.current += 1;
+                  emitMapEvent('alternative_requested', {
+                    reason: 'not_interested',
+                    round: alternativeRoundRef.current,
+                  });
+                  void flyToCompassQuery(compassQuery, cameraRef, geocodeAndFly);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Show me something else"
+              >
+                <Text style={s2.altChipText}>Show me something else</Text>
+              </Pressable>
+            ) : null}
+          </View>
+
+          {/* ── §15 Time Machine scrubber ──────────────────────────────────────
+              Rendered only when the surface is actually enabled — canEnterMode fails
+              closed, so an unbuilt surface is unreachable rather than half-present. */}
+          {machine.capabilities.TIME_MACHINE ? (
+            <TimeMachineControl
+              offset={timeOffset}
+              onChange={setTimeOffset}
+              timeline={temporalView.timeline}
+              forecastConfidence={temporalView.forecastConfidence}
+              style={s.shelfCard}
+            />
+          ) : null}
+
+          {/* ── §3 / §26 Live Pulse card ────────────────────────────────────────
+              Pulse and Map are two presentations of the SAME intelligence (§26), so
+              the tap goes through pulseItemToMapState — the one translation both
+              surfaces use — rather than this screen inventing its own routing.
+              Hidden while a Compass query or a selection already owns the bottom
+              of the screen; §3 says cards must not permanently consume the viewport. */}
+          {pulseItems.length > 0 && !compassQuery && !selectedObject ? (
+            <LivePulseCard
+              items={pulseItems}
+              onDeepLink={(deepLink, item) => {
+                if (deepLink.mode) dispatchMapEvent({ type: 'ENTER_MODE', mode: deepLink.mode });
+                if (deepLink.selectedObjectId) {
+                  // §26 guarantee at the handoff: a card the user just read is about
+                  // to become a marker they read. If the two surfaces disagree about
+                  // the SAME subject's live state, selecting the marker would show a
+                  // second truth — so reconcileOrDrop against the map's own object
+                  // and, on divergence, FALL CLOSED: move the camera to the area but
+                  // do not open a sheet that contradicts the card (§37: no stale
+                  // claim rendered live). Silence on both sides is not a divergence,
+                  // so a Pulse item that states no intel axes always selects.
+                  const targetObj = objects.find((o) => o.id === deepLink.selectedObjectId) ?? null;
+                  const verdict = targetObj
+                    ? reconcileOrDrop(item as PulseIntelItem, targetObj)
+                    : { ok: true as const };
+                  if (verdict.ok) {
+                    dispatchMapEvent({
+                      type: 'SELECT_OBJECT',
+                      objectId: deepLink.selectedObjectId,
+                      objectKind: 'place',
+                    });
+                  } else if (__DEV__) {
+                    console.warn(
+                      '[map] §26 Pulse↔Map divergence — deep-link select suppressed',
+                      verdict.divergences,
+                    );
+                  }
+                }
+                const target = deepLink.cameraTarget;
+                const cam = cameraRef.current;
+                if (target?.center && cam && typeof cam.easeTo === 'function') {
+                  cam.easeTo({
+                    center: [target.center.lng, target.center.lat],
+                    zoom: target.zoom ?? 14,
+                    duration: 600,
+                  });
+                }
+              }}
+              onDismiss={(item) => dismissPulse(item.id, item)}
+            />
+          ) : null}
+
+          {/* ── §25 persistent action rail ──────────────────────────────────────
+              Ask Compass · Meet Here · Add to Trip · Navigate. Actions are driven
+              by the selected object's own interaction config; the rail keeps four
+              slots so it never reflows. */}
+          {selectedObject ? (
+            <MapBottomActions
+              selected={selectedObject}
+              onAction={handleMapAction}
+            />
+          ) : null}
+        </View>
+      )}
 
       {/* ── §28 cached-intelligence banner ──────────────────────────────────
           "Clearly label stale cached intelligence with last-updated time."
@@ -2947,65 +3069,6 @@ function FullScreenMapScreenInner() {
           <Text style={s2.cacheBannerText}>{staleness.label} · showing saved data</Text>
         </View>
       ) : null}{atTemporalOffset ? null : <MapUnreadNotice failed={!!entitiesError} layers={unreadLayers} onRetry={refreshEntities} top={mapNoticeTop(insets.top) + MAP_NOTICE_RUNG * (mode === 'passport' || mode === 'circle' ? 3 : Number(showCityLocationBanner) + Number(legacyPlacesActive && placesPartial && places.length > 0))} />}
-
-      {/* ── §31 "N more" ────────────────────────────────────────────────────
-          Objects hidden by collision. Rendered because the alternative is a
-          silent truncation: the user sees a sparse map and has no way to know
-          anything was withheld, which reads as "there is nothing here". */}
-      {hiddenByCollision > 0 ? (
-        <Pressable
-          style={[s2.moreChip, { bottom: insets.bottom + 200 }]}
-          onPress={() => {
-            // easeTo is the v11 replacement for setCamera; guard its existence
-            // so a future API change fails soft rather than throwing.
-            //
-            // Steps up from `activeZoom` — the camera's REAL zoom — not from
-            // the store's commanded one. This chip's whole promise is "zoom in
-            // to see them", and off the stale value a user already pinched to
-            // 16 would be eased to 12.5: a zoom OUT that hides more, not less.
-            const cam = cameraRef.current;
-            const lat = liveCamera?.lat ?? cameraCenter?.lat ?? fallbackLat;
-            const lng = liveCamera?.lng ?? cameraCenter?.lng ?? fallbackLng;
-            if (cam && typeof cam.easeTo === 'function' && lat != null && lng != null) {
-              cam.easeTo({
-                center: [lng, lat],
-                zoom: Math.min(activeZoom + 1.5, 18),
-                duration: 400,
-              });
-            }
-          }}
-          accessibilityRole="button"
-          accessibilityLabel={`${hiddenByCollision} more nearby — zoom in to see them`}
-        >
-          <Text style={s2.moreChipText}>+{hiddenByCollision} more nearby</Text>
-        </Pressable>
-      ) : null}
-
-      {/* ── §15 Time Machine scrubber ──────────────────────────────────────
-          Floating above the carousel. Rendered only when the surface is
-          actually enabled — canEnterMode fails closed, so an unbuilt surface
-          is unreachable rather than half-present. */}
-      {machine.capabilities.TIME_MACHINE ? (
-        <TimeMachineControl
-          offset={timeOffset}
-          onChange={setTimeOffset}
-          timeline={temporalView.timeline}
-          forecastConfidence={temporalView.forecastConfidence}
-          bottomInset={insets.bottom + 140}
-        />
-      ) : null}
-
-      {/* ── §25 persistent action rail ──────────────────────────────────────
-          Ask Compass · Meet Here · Add to Trip · Navigate. Actions are driven
-          by the selected object's own interaction config; the rail keeps four
-          slots so it never reflows. */}
-      {selectedObject ? (
-        <MapBottomActions
-          selected={selectedObject}
-          bottomInset={insets.bottom}
-          onAction={handleMapAction}
-        />
-      ) : null}
 
       {/* ── §8 Live Place sheet ─────────────────────────────────────────────
           Replaces the legacy preview card for objects whose contract says they
@@ -3095,33 +3158,6 @@ function FullScreenMapScreenInner() {
         place={saveTarget}
         onClose={() => setSaveTarget(null)}
       />
-
-      {/* ── §11 Optimize Today ──────────────────────────────────────────────
-          A PROPOSAL, never a rewrite. Acceptance persists through the Trips
-          write path (persistOptimizeAcceptance → owner-only batch reorder), so
-          the accepted order is durable — not a local-only shuffle. §11: "the
-          map should not silently rewrite the canonical Trip." */}
-      {tripId && tripStops.length > 1 ? (
-        <Pressable
-          style={[s2.optimizeChip, { bottom: insets.bottom + 240 }]}
-          onPress={() =>
-            setProposal(
-              optimizeToday(tripStops, {
-                now: new Date().toISOString(),
-                lodging: composedTrip?.source.lodging ?? null,
-                // §11 saved-ideas factor: an idea barely off the route may be
-                // proposed as an addition (the sheet shows it; the user accepts).
-                savedIdeas: composedTrip?.source.savedIdeas,
-                maxSavedIdeaInsertions: 1,
-              }),
-            )
-          }
-          accessibilityRole="button"
-          accessibilityLabel="Optimize today's plan"
-        >
-          <Text style={s2.optimizeChipText}>Optimize today</Text>
-        </Pressable>
-      ) : null}
 
       <OptimizeTodaySheet
         proposal={proposal}
@@ -3373,29 +3409,6 @@ function FullScreenMapScreenInner() {
         }}
       />
 
-      {/* ── §14 "show me something else" ────────────────────────────────────
-          The affordance §35's alternative_requested measures. Re-asks Compass
-          within the SAME decision, incrementing the round, so a user who
-          rejects three suggestions is one decision with three rounds rather
-          than three unrelated asks. */}
-      {compassQuery && compassPickObjects ? (
-        <Pressable
-          style={[s2.altChip, { bottom: insets.bottom + 168 }]}
-          onPress={() => {
-            alternativeRoundRef.current += 1;
-            emitMapEvent('alternative_requested', {
-              reason: 'not_interested',
-              round: alternativeRoundRef.current,
-            });
-            void flyToCompassQuery(compassQuery, cameraRef, geocodeAndFly);
-          }}
-          accessibilityRole="button"
-          accessibilityLabel="Show me something else"
-        >
-          <Text style={s2.altChipText}>Show me something else</Text>
-        </Pressable>
-      ) : null}
-
       {/* ── §27 Search ──────────────────────────────────────────────────────
           "Geographic results should center or frame the relevant map object."
           A result with no geometry yields frame.kind === 'none', and the camera
@@ -3491,8 +3504,6 @@ const s2 = StyleSheet.create({
     fontWeight: '600',
   },
   moreChip: {
-    position: 'absolute',
-    alignSelf: 'center',
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 999,
@@ -3504,8 +3515,6 @@ const s2 = StyleSheet.create({
     fontWeight: '600',
   },
   altChip: {
-    position: 'absolute',
-    alignSelf: 'center',
     paddingHorizontal: 14,
     paddingVertical: 9,
     borderRadius: 999,
@@ -3531,10 +3540,8 @@ const s2 = StyleSheet.create({
     borderColor: '#FAF9F6', backgroundColor: '#0A3D4A',
   },
   protectPanel: { width: '90%', maxWidth: 360 },
-  protectButton: { position: 'relative', minHeight: 44, justifyContent: 'center' },
+  protectButton: { minHeight: 44, justifyContent: 'center' },
   optimizeChip: {
-    position: 'absolute',
-    alignSelf: 'center',
     paddingHorizontal: 14,
     paddingVertical: 9,
     borderRadius: 999,
@@ -3589,8 +3596,6 @@ const s2 = StyleSheet.create({
     color: '#FAF9F6',
   },
   ttlStart: {
-    position: 'relative',
-    bottom: undefined,
     marginTop: 2,
   },
   cacheBannerText: {
@@ -3612,6 +3617,11 @@ const s = StyleSheet.create({
     right: 0,
     zIndex: 10,
   },
+  away: { opacity: 0, pointerEvents: 'none' },
+  // Above the carousel: what comes and goes (mapBottomLayout).
+  shelf: { position: 'absolute', left: 0, right: 0, gap: space.sm },
+  shelfChips: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: space.sm, paddingHorizontal: space.md },
+  shelfCard: { marginHorizontal: space.md },
   // Floating bottom overlay — stacked above the map, transparent background
   // so the map is visible through the gaps between the bar and chips.
   bottomOverlay: {

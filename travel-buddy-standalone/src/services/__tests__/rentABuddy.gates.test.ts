@@ -118,7 +118,7 @@ describe('G5 N-1 (2026-10-06): the identity gate offers no bypass', () => {
 });
 
 describe('G6 plain words first', () => {
-  const source = readFileSync(new URL('../rentABuddyGates.ts', import.meta.url), 'utf8');
+  const source = readFileSync('src/services/rentABuddyGates.ts', 'utf8');
   const codes = [...source.slice(source.indexOf('const BY_CODE')).matchAll(/^ {2}(\w+): \(/gm)].map(m => m[1]!);
   const refusals = [describeGateRefusal('feature_disabled'), describeGateRefusal('feature_disabled', 'disable_rab_bookings'), ...codes.map(code => describeGateRefusal(code))];
 
