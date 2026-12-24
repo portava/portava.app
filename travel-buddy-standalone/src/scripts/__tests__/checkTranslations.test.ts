@@ -91,6 +91,7 @@ describe('what counts as a text in the code', () => {
     assert.deepEqual(found('<Text>\n  Save\n  this place\n</Text>'), ['Save this place']);
     assert.deepEqual(found("<Text>{busy ? 'Saving…' : 'Save'}</Text>"), ['Saving…', 'Save']);
     assert.deepEqual(found('<Text>It&apos;s {day}</Text>'), ["It's "]);
+    assert.deepEqual(found('<Row title="Help &amp; Navigation" />'), ['Help & Navigation']);
     assert.deepEqual(found('<Row accessibilityLabel={`Remove ${name}`} />'), ['Remove {}']);
     assert.deepEqual(found("Alert.alert('Not sent', error ?? 'Try again later.')"), ['Not sent', 'Try again later.']);
     assert.deepEqual(found("return { ok: false, message: 'Could not save. ' + hint };"), ['Could not save. {}']);

@@ -56,9 +56,12 @@ const ENTITIES = { apos: "'", quot: '"', amp: '&', lt: '<', gt: '>', nbsp: '\u00
 const decodeEntities = (text) => text.replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/gi, (whole, dec, hex, name) =>
   dec ? String.fromCodePoint(Number(dec)) : hex ? String.fromCodePoint(parseInt(hex, 16)) : ENTITIES[name] ?? whole);
 
+/** The text of a string literal. In JSX, title="A &amp; B" is written like HTML and shows "A & B". */
+export const literalText = (node) => (ts.isJsxAttribute(node.parent) ? decodeEntities(node.text) : node.text);
+
 /** The words in a string expression: 'a', `a ${x} b`, 'a ' + x. Null when it is not one. Values become `{}`. */
 export function stringPattern(node) {
-  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return literalText(node);
   if (ts.isTemplateExpression(node)) return node.head.text + node.templateSpans.map((span) => `{}${span.literal.text}`).join('');
   if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
     const left = stringPattern(skipWrappers(node.left));
