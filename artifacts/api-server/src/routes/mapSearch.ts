@@ -22,7 +22,7 @@ import { fetchBlockedSet } from "../lib/blocks.js";
 import { listMapTravelers } from "../lib/mapTravelers.js";
 import { findNearbyGems } from "../services/hiddenGems/HiddenGemDiscoveryService.js";
 import { applyGemPrivacyBatch } from "../services/hiddenGems/HiddenGemPrivacyGuard.js"; import { gemViewerFor } from "../services/hiddenGems/gemViewer.js";
-import { checkEventEligibility } from "./events.js";
+import { checkEventEligibility } from "./events.js"; import { mapSuggestionsFor } from "../lib/mapSuggestions.js";
 import {
   normalizeTraveler, normalizeGem, normalizeEvent, visibleGemDistanceKm,
   filterByQuery, rankResults, paginate, type MapSearchResult,
@@ -76,7 +76,7 @@ export interface NearbyEventsWindow {
 /** Exported for testing: coordinate redaction must survive a refactor. */
 export async function loadNearbyEvents(
   sc: any, viewerId: string, lat: number, lng: number, radiusKm: number, blockedSet: Set<string>,
-  opts: { window?: NearbyEventsWindow; limit?: number } = {},
+  opts: { window?: NearbyEventsWindow; limit?: number; /** The viewer's choices, for a list that suggests: asked before the row limit, so that what they hid does not use it up. */ keep?: (rows: any[]) => Promise<any[]> } = {},
 ): Promise<any[] | null> {
   const latDelta = radiusKm / 111;
   const lngDelta = radiusKm / (111 * Math.max(0.2, Math.cos((lat * Math.PI) / 180)));
@@ -97,13 +97,13 @@ export async function loadNearbyEvents(
       .lte("starts_at", w.startsBeforeIso)
       .or(`ends_at.gte.${w.nowIso},starts_at.gte.${w.openEndedStartsAfterIso}`);
   }
-  const { data, error } = await q.limit(Math.max(1, Math.min(opts.limit ?? 60, 60)));
+  const most = Math.max(1, Math.min(opts.limit ?? 60, 60)); const { data, error } = await q.limit(opts.keep ? 300 : most);
   // A read FAILURE is not an empty neighbourhood: return null so a caller that
   // needs the distinction (the §10 inferred-cause path reports eventsReadFailed)
   // can tell them apart. Callers that don't care coalesce null to [].
   if (error || !Array.isArray(data)) return null;
   const out: any[] = [];
-  for (const ev of data as any[]) {
+  for (const ev of opts.keep ? (await opts.keep((data as any[]).filter((row) => !blockedSet.has(row.host_id)))).slice(0, most) : data as any[]) {
     if (blockedSet.has(ev.host_id)) continue;
     if (ev.visibility === "friends_only" && ev.host_id !== viewerId) {
       const { data: friendship } = await sc
@@ -195,7 +195,7 @@ router.get("/map/search", asyncHandler(async (req, res) => {
     return;
   }
 
-  const results: MapSearchResult[] = [];
+  const results: MapSearchResult[] = []; const only = query?.trim() ? null : await mapSuggestionsFor(sc, user.id, req.query); const answered = only && !only.readable ? "choices_unreadable" : null; // without a typed word it is a list of suggestions, and the person's choices hold
   const tasks: Promise<void>[] = [];
 
   // PER-SOURCE REFUSALS, so "empty" and "broken" stay distinguishable.
@@ -233,7 +233,7 @@ router.get("/map/search", asyncHandler(async (req, res) => {
 
   if (want("gem")) tasks.push((async () => {
     // Same gap as travelers: findNearbyGems returns a bare array.
-    const viewer = await gemViewerFor(sc, user.id); if (!viewer) { sources.gem = { refusal: "circles_unreadable", collected: 0 }; return; } const ranked = await findNearbyGems(sc, lat, lng, radiusKm, { limit: 60, viewer, blockedIds: blockedSet }).catch(() => null);
+    const viewer = await gemViewerFor(sc, user.id); if (!viewer) { sources.gem = { refusal: "circles_unreadable", collected: 0 }; return; } const near = await findNearbyGems(sc, lat, lng, radiusKm, { limit: only?.narrows ? 180 : 60, viewer, blockedIds: blockedSet }).catch(() => null); const ranked = near && (only ? await only.gems(near) : near).slice(0, 60);
     if (ranked === null) { sources.gem = { refusal: "gems_threw", collected: 0 }; return; }
     const notBlocked = ranked.filter((r: any) => !r.gem?.submitted_by || !blockedSet.has(r.gem.submitted_by));
     const safe = await applyGemPrivacyBatch(notBlocked.map((r: any) => r.gem), sc, viewer).catch(() => null);
@@ -241,15 +241,15 @@ router.get("/map/search", asyncHandler(async (req, res) => {
     // a privacy-filter outage from reading as a quiet neighbourhood.
     if (safe === null) { sources.gem = { refusal: "gem_privacy_unavailable", collected: 0 }; return; }
     safe.forEach((g: any) => results.push(normalizeGem(g, visibleGemDistanceKm(g, lat, lng))));
-    sources.gem = { refusal: null, collected: safe.length };
+    sources.gem = { refusal: answered, collected: safe.length };
   })());
 
   if (want("event")) tasks.push((async () => {
     // The one source that DOES carry the distinction. null is a read failure.
-    const events = await loadNearbyEvents(sc, user.id, lat, lng, radiusKm, blockedSet).catch(() => null);
+    const events = await loadNearbyEvents(sc, user.id, lat, lng, radiusKm, blockedSet, only?.narrows ? { keep: only.events } : {}).catch(() => null);
     if (events === null) { sources.event = { refusal: "events_unreadable", collected: 0 }; return; }
     for (const ev of events) results.push(normalizeEvent(ev));
-    sources.event = { refusal: null, collected: events.length };
+    sources.event = { refusal: answered, collected: events.length };
   })());
 
   await Promise.all(tasks);

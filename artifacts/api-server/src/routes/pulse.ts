@@ -1054,7 +1054,7 @@ export interface LivePulseItem {
   secondary_action: { label: string; type: string } | null;
   reason_labels: string[];
   expires_at: string | null;
-  is_joinable: boolean;
+  is_joinable: boolean; /** Of what is suggested: the category and topics its card offers to hide. */ feedback?: CardFeedback;
 }
 
 /** Compute the human-readable status label from timing data. */
@@ -1774,7 +1774,7 @@ router.get("/pulse/live", async (req, res) => {
           user_relationship: 'available',
           primary_action:    { label: 'Explore', type: 'navigate_gem' },
           secondary_action:  { label: 'Save', type: 'save_gem' },
-          reason_labels:     distKm !== null ? ['Near You'] : ['Hidden Gem'],
+          reason_labels:     distKm !== null ? ['Near You'] : ['Hidden Gem'], feedback: gemFeedback(gem),
           expires_at:        null,
           is_joinable:       false,
           _urgency:          9,
@@ -1840,7 +1840,7 @@ router.get("/pulse/live", async (req, res) => {
             user_relationship: 'available',
             primary_action:    { label: 'Explore', type: 'navigate_gem' },
             secondary_action:  { label: 'Save', type: 'save_gem' },
-            reason_labels:     ['Compass Pick'],
+            reason_labels:     ['Compass Pick'], feedback: gemFeedback(gem),
             expires_at:        null,
             is_joinable:       false,
             _urgency:          9,
@@ -2132,7 +2132,7 @@ function pulseEngagementOf(byPost: ReadonlyMap<string, PostEngagement>, postId: 
   return { likeCount: eng.likeCount, commentCount: eng.commentCount, likedByMe: eng.likedByMe };
 }
 
-import { choicesForRecommendations, keepRecommendations, liftLanguages, placeSubmitters, readUntilEnough, recommendedGem, recommendedPost, removesNothing } from "../lib/recommendationChoices.js";
+import { choicesForRecommendations, keepRecommendations, liftLanguages, placeSubmitters, readUntilEnough, recommendedGem, recommendedPost, removesNothing, type CardFeedback } from "../lib/recommendationChoices.js"; const gemFeedback = (gem: any): CardFeedback => ({ category: gem.category ?? null, hashtags: gem.vibe_tags ?? [] });
 
 // Events with no end time. Declared at the tail so no cited line moves.
 import { EVENT_CHECKIN_ASSUMED_DURATION_MS } from "./events.js";

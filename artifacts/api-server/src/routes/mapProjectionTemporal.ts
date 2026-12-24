@@ -48,7 +48,7 @@ import { getServiceClient } from "../lib/supabase.js";
 import { isFlagEnabled } from "../lib/featureFlags.js";
 import { checkRateLimit } from "../lib/rateLimit.js";
 import { fetchBlockedSet } from "../lib/blocks.js";
-import { loadNearbyEvents } from "./mapSearch.js";
+import { loadNearbyEvents } from "./mapSearch.js"; import { mapSuggestionsFor } from "../lib/mapSuggestions.js";
 import { applyProtection, type ProtectedZone } from "../lib/protectedLocations.js";
 import { aggregateForViewport, bboxContains, type BBox } from "../lib/mapAggregation.js";
 import { deriveGroupKey, type GroupIdentity } from "../lib/intelGroupKey.js";
@@ -520,9 +520,9 @@ router.get(
       | null = null;
     let historyReport: { available: boolean; covering: number } | null = null;
 
-    if (target.mode === "forecast" && wantKind("prediction")) {
+    let eventsWhole = true; if (target.mode === "forecast" && wantKind("prediction")) {
       const [events, itineraryStops, planRead] = await Promise.all([
-        loadNearbyEvents(sc, user.id, lat, lng, radiusKm, blockedSet).catch(() => [] as any[]),
+        mapSuggestionsFor(sc, user.id, req.query).then((only) => { eventsWhole = only.readable; return loadNearbyEvents(sc, user.id, lat, lng, radiusKm, blockedSet, only.narrows ? { keep: only.events } : {}); }).catch(() => [] as any[]),
         loadViewerItineraryStops(sc, user.id).catch(() => null),
         readPlanArrivals(sc, target, nowMs, bbox).catch(
           (): PlanArrivalReadResult => ({ arrivals: [], refusal: "read_failed", zones: 0 }),
@@ -540,7 +540,7 @@ router.get(
       );
       for (const o of forecast.objects) collected.push(o);
 
-      sources.push("events");
+      if (eventsWhole) sources.push("events"); // their choices could not be read: some may be missing
       if (itineraryStops !== null) sources.push("itinerary");
       // A refusal means we never assembled a cohort, so the layer must not claim
       // an empty answer it did not obtain.

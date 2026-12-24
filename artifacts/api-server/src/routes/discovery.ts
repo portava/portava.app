@@ -2698,7 +2698,7 @@ router.get("/discovery/feed", async (req, res) => {
           }).catch((_err) => {
             req.log.warn({ _err }, "discovery/feed: event-post fetch failed (non-fatal)");
             eventPostsReadStatus.readFailed = true; return [] as DiscoveryEventPost[];  // §94: a thrown fetch is a failed read, not an empty one
-          }).then((posts) => keepRecommendations(getServiceClient(), viewerId, posts, (post) => recommendedPost({ author_id: post.authorId, content: post.content })))
+          }).then((posts) => keepRecommendations(getServiceClient(), viewerId, posts, (post) => recommendedPost({ author_id: post.authorId, content: post.content }))).then((posts) => posts.map((post) => ({ ...post, feedback: feedbackOf(null, post.content) })))
         : Promise.resolve([] as DiscoveryEventPost[]),
     ]);
 
@@ -4058,7 +4058,7 @@ async function dismissGatedPlaces<T extends { id: string }>(
   };
 }
 
-import { governDiscoveryPlaces } from '../lib/discoveryPlaceGovernance.js'; import { keepRecommendations, placeSubmitters, recommendedPost } from '../lib/recommendationChoices.js';
+import { governDiscoveryPlaces } from '../lib/discoveryPlaceGovernance.js'; import { feedbackOf, keepRecommendations, placeSubmitters, recommendedPost } from '../lib/recommendationChoices.js';
 
 /**
  * The `GET /discovery` empty body, for the arm that refuses before any page

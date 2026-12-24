@@ -197,6 +197,12 @@ export function removesNothing(choices: CompassChoices): boolean {
     choices.hiddenCategories.length + choices.mutedTopics.length + choices.excludedBudgets.length + choices.avoid.length === 0;
 }
 
+/** The choices of somebody who has just switched on exactly these categories. Hiding "bar" still holds when they ask for "nightlife". */
+export function withoutHiding(choices: CompassChoices, asked: string[]): CompassChoices {
+  const wanted = new Set(asked.map((one) => singular(choiceSlug(one))));
+  return wanted.size === 0 ? choices : { ...choices, hiddenCategories: choices.hiddenCategories.filter((one) => !wanted.has(singular(one))) };
+}
+
 /** The viewer's choices for a page of recommendations. A failed read gives the closed ones. */
 export async function choicesForRecommendations(db: SupabaseClient | null, viewerId: string | null | undefined): Promise<CompassChoices> {
   if (!db || !viewerId) return DEFAULT_CHOICES;

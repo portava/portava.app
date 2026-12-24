@@ -124,7 +124,7 @@ import { foldDiscoveryCandidates, refusedDiscoveryCandidates, selectDiscoveryCan
 import { findNearbyGems } from "../services/hiddenGems/HiddenGemDiscoveryService.js";
 import { applyGemPrivacyBatch } from "../services/hiddenGems/HiddenGemPrivacyGuard.js"; import { gemViewerFor } from "../services/hiddenGems/gemViewer.js";
 import { readLiveClaims, toLiveClaimEnvelope } from "../lib/liveClaimRead.js";
-import { visibleGemDistanceKm } from "../lib/mapSearch.js"; import { loadNearbyEvents } from "./mapSearch.js";
+import { visibleGemDistanceKm } from "../lib/mapSearch.js"; import { loadNearbyEvents } from "./mapSearch.js"; import { mapSuggestionsFor, type MapSuggestions } from "../lib/mapSuggestions.js";
 import { aggregateForViewport, bboxContains, deriveCrowdFlow, type BBox } from "../lib/mapAggregation.js";
 import { applyProtection, classifyAgainstProtected, type ProtectedZone } from "../lib/protectedLocations.js";
 import { recordProtectionPass } from "../lib/mapProtectionTelemetry.js";
@@ -588,7 +588,7 @@ router.get(
     const collected: (MapObject | null)[] = [];
     const sources: string[] = [];
 
-    const wantKind = (k: MapObjectKind) => !kinds || kinds.includes(k);
+    const wantKind = (k: MapObjectKind) => !kinds || kinds.includes(k); /* The person's hidden categories, muted topics, budget and avoid lists, for the layers that suggest. Read once, and only for those. A layer whose choices could not be read is served by the closed ones and is not claimed in `sources`: the app says that it is incomplete. */ let chosen: Promise<MapSuggestions> | null = null; const suggestions = () => (chosen ??= mapSuggestionsFor(sc, user.id, req.query)); const whole = async () => (await suggestions()).readable;
 
     const tasks: Promise<void>[] = [];
 
@@ -623,7 +623,7 @@ router.get(
           // yield [] and still push "gems", so a viewer whose gem privacy could
           // not be resolved was told, authoritatively, that there are no gems
           // here — and the client then did not fall back.
-          const viewer = await gemViewerFor(sc, user.id); if (!viewer) return; const ranked = await findNearbyGems(sc, lat, lng, radiusKm, { limit: 100, viewer, blockedIds: blockedSet }).catch(() => null); // the viewer's circles, read for this answer: unreadable leaves the layer unclaimed too
+          const viewer = await gemViewerFor(sc, user.id); if (!viewer) return; const only = await suggestions(); const near = await findNearbyGems(sc, lat, lng, radiusKm, { limit: only.narrows ? 300 : 100, viewer, blockedIds: blockedSet }).catch(() => null); const ranked = near && (await only.gems(near)).slice(0, 100); // the viewer's circles, read for this answer: unreadable leaves the layer unclaimed too
           if (ranked === null) return;
           const notBlocked = ranked.filter(
             (r: any) => !r.gem?.submitted_by || !blockedSet.has(r.gem.submitted_by),
@@ -637,7 +637,7 @@ router.get(
           safe.forEach((g: any) =>
             collected.push(projectGem(g, visibleGemDistanceKm(g, lat, lng))),
           );
-          sources.push("gems");
+          if (await whole()) sources.push("gems");
         })(),
       );
     }
@@ -652,7 +652,7 @@ router.get(
     let eventsOnce: Promise<any[] | null> | null = null;
     const loadEventsOnce = (): Promise<any[] | null> => {
       if (!eventsOnce) {
-        eventsOnce = loadNearbyEvents(sc, user.id, lat, lng, radiusKm, blockedSet).catch(() => null);
+        eventsOnce = suggestions().then((only) => loadNearbyEvents(sc, user.id, lat, lng, radiusKm, blockedSet, only.narrows ? { keep: only.events } : {})).catch(() => null);
       }
       return eventsOnce;
     };
@@ -669,7 +669,7 @@ router.get(
           const events = await loadEventsOnce();
           if (events === null) return;
           for (const ev of events) collected.push(projectEvent(ev, nowMs));
-          sources.push("events");
+          if (await whole()) sources.push("events");
         })(),
       );
     }
@@ -784,8 +784,8 @@ router.get(
           // of `sources` is how the client learns the difference between "no
           // buddies here" and "we could not tell".
           if (!read || !read.ok) return;
-          for (const b of read.pins) collected.push(projectBuddy(b));
-          sources.push("buddies");
+          for (const b of await (await suggestions()).buddies(read.pins)) collected.push(projectBuddy(b));
+          if (await whole()) sources.push("buddies");
         })(),
       );
     }
@@ -832,13 +832,13 @@ router.get(
           const read = await loadViewportPlaceRows(sc, bbox).catch(() => null);
           if (read === null) return;
           let projected = 0;
-          for (const row of read.rows) {
+          for (const row of await (await suggestions()).places(read.rows)) {
             const obj = projectPlace(row);
             if (obj) projected += 1;
             collected.push(obj);
           }
           placesReport.report = { rows: read.rows.length, projected, truncated: read.truncated };
-          sources.push("places");
+          if (await whole()) sources.push("places");
         })(),
       );
     }
@@ -1436,7 +1436,7 @@ router.get(
     res.json({
       enabled: true,
       objects: served,
-      placeGovernance: { readable: governance.readable && finalGovernance.readable },
+      placeGovernance: { readable: governance.readable && finalGovernance.readable }, ...(chosen && !(await whole()) ? { suggestionChoices: { readable: false } } : {}),
       viewport: { bbox, zoom, center: { lat, lng }, radiusKm },
       total: servable.length,
       nextCursor,
