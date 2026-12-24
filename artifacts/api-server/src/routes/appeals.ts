@@ -16,7 +16,7 @@ import { asyncHandler } from "../lib/asyncHandler.js";
 import { z } from "zod";
 import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
-import { isUuid } from "../lib/followDecisions.js";
+import { isUuid } from "../lib/followDecisions.js"; import { isStoredMediaRef } from "../lib/storedMediaRef.js"; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";
 import { resolveAppeal, isDeferred } from "../services/appeals/resolveAppeal.js";
 import { listPendingRestorations } from "../services/appeals/pendingRestorations.js";
 
@@ -53,7 +53,7 @@ const CreateAppealSchema = z.object({
   ]),
   targetId:    z.string().uuid(),
   reason:      z.string().min(10).max(3000),
-  evidenceUrl: z.string().url().optional(),
+  evidenceUrl: z.string().refine((v) => isStoredMediaRef(v) || isWebLink(v), "The evidence link must be a full web address, beginning with https.").optional(), // what POST /media/upload answers is a bare post-media/<path>: z.url() refused it, and the whole appeal with it
 });
 
 router.post("/appeals", asyncHandler(async (req, res) => {
@@ -66,7 +66,7 @@ router.post("/appeals", asyncHandler(async (req, res) => {
     return;
   }
 
-  const { targetType, targetId, reason, evidenceUrl } = parsed.data;
+  const { targetType, targetId, reason, evidenceUrl } = parsed.data; if (namesAnotherPersonsFile(evidenceUrl, auth.user.id)) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; }
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; } if (targetType === "trust_restriction" && !await requireOwnActiveRestriction(sc, auth.user.id, targetId, req, res)) return; // foot of file
 
@@ -715,4 +715,9 @@ async function readAppellantProfiles(
   } catch {
     return null;
   }
+}
+
+/** The app has a field where the person gives a link, and http was always taken there. At the foot so no cited line moves. */
+function isWebLink(v: string): boolean {
+  return URL.canParse(v) && /^https?:$/.test(new URL(v).protocol);
 }

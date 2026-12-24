@@ -3,6 +3,7 @@
  *
  * Tests cover:
  * - POST /api/appeals: successful submission, duplicate (23505), validation error
+ * - The evidence of an appeal: what POST /api/media/upload answers, a web link, somebody else's file
  * - GET /api/appeals/me: returns own appeals only, pagination params respected
  * - PATCH /api/appeals/:id: submitted→under_review, invalid state transition,
  *   under_review→approved (notification inserted), under_review→denied (notification
@@ -12,11 +13,14 @@
  * Reference: src/test/collections.test.ts
  */
 import { jsonObject, jsonRows } from "./helpers/jsonResponse.js";
-import { describe, it, afterEach } from "node:test";
+import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
+import sharp from "sharp";
 import app from "../app.js";
 import { _setTestClient } from "../lib/http.js";
+import { buildPersonalDataExport } from "../lib/personalDataExport.js";
+import { activeMediaAccountRead } from "./helpers/mediaAccountReadFixture.js";
 
 type Row = Record<string, any>;
 interface FakeTable {
@@ -174,6 +178,8 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
 
   const client: any = {
     from(table: string) { return chain(table); },
+    rpc: activeMediaAccountRead,
+    storage: { from: () => ({ upload: async (path: string) => ({ data: { path }, error: null }) }) },
     auth: {
       getUser: async (token: string) => {
         if (token === "appellant-token") return { data: { user: { id: APPELLANT_ID } }, error: null };
@@ -306,6 +312,68 @@ describe("POST /api/appeals", () => {
     });
     assert.equal(status, 401);
   });
+});
+
+describe("the evidence of an appeal", () => {
+  let server: { url: string; close: () => Promise<void> };
+  let appeals: FakeTable;
+
+  beforeEach(async () => {
+    appeals = { rows: [] };
+    server = await startServer({ appeals, profiles: { rows: [{ id: ADMIN_ID, role: "admin" }] } });
+  });
+  afterEach(async () => { await server?.close(); });
+
+  const appealWith = (evidenceUrl: string) => post(server.url, "/api/appeals", "appellant-token", {
+    targetType: "account_warning", targetId: TARGET_ID, reason: "I was not online when this happened.", evidenceUrl,
+  });
+  const shownTo = async (path: string, token: string) => jsonRows((await get(server.url, path, token)).body.appeals).map((a) => a.evidenceUrl);
+
+  it("what the upload answers can be sent as it is, and everybody who reads the appeal gets it", async () => {
+    const picture = await sharp({ create: { width: 8, height: 8, channels: 3, background: "#808080" } }).jpeg().toBuffer();
+    const uploaded = await fetch(`${server.url}/api/media/upload`, { method: "POST", headers: { ...auth("appellant-token"), "Content-Type": "image/jpeg" }, body: new Uint8Array(picture) });
+    const answer = jsonObject(await uploaded.json());
+    assert.equal(uploaded.status, 201, JSON.stringify(answer));
+    assert.match(String(answer.url), new RegExp(`^post-media/${APPELLANT_ID}/\\d+\\.jpg$`));
+
+    const { status, body } = await appealWith(String(answer.url));
+    assert.equal(status, 201, JSON.stringify(body));
+    assert.deepEqual(appeals.rows.map((row) => row.evidence_url), [answer.url]);
+    assert.deepEqual(await shownTo("/api/appeals/me", "appellant-token"), [answer.url]);
+    assert.deepEqual(await shownTo("/api/appeals", "admin-token"), [answer.url]);
+    const file = await buildPersonalDataExport(makeFakeClient({ appeals }), APPELLANT_ID);
+    assert.deepEqual(file.data.appeals!.map((row) => row.evidence_url), [answer.url]);
+  });
+
+  // The app has a field for a link, so what a person could give before can still be given. A recording is kept as long as
+  // an appeal names it, and is found by the time in its name: the address is stored exactly as it was sent.
+  for (const [what, evidenceUrl] of [
+    ["a web link", "https://example.com/album?id=1"],
+    ["a web link without encryption", "http://example.com/album"],
+    ["the person's own voice recording", `post-media/${APPELLANT_ID}/voice/1790000000000.m4a`],
+  ] as const) {
+    it(`takes ${what}, and stores it unchanged`, async () => {
+      const { status, body } = await appealWith(evidenceUrl);
+      assert.equal(status, 201, JSON.stringify(body));
+      assert.deepEqual(appeals.rows.map((row) => row.evidence_url), [evidenceUrl]);
+    });
+  }
+
+  for (const [what, evidenceUrl, says] of [
+    ["another person's upload", `post-media/${OTHER_ID}/1790000000000.jpg`, /someone else's upload/],
+    ["another person's upload by its app address", `/api/media/file/post-media/${OTHER_ID}/1790000000000.jpg`, /web address/],
+    ["another person's upload by its full app address", `https://app.example.com/api/media/file/post-media/${OTHER_ID}/1790000000000.jpg`, /someone else's upload/],
+    ["a path that leaves its folder", `post-media/${APPELLANT_ID}/../${OTHER_ID}/1.jpg`, /web address/],
+    ["a bucket that is not ours", "secrets/1.jpg", /web address/],
+    ["a script", "javascript:alert(1)", /web address/],
+    ["words that are no address", "example.com/album", /web address/],
+  ] as const) {
+    it(`refuses ${what}, and files nothing`, async () => {
+      const { status, body } = await appealWith(evidenceUrl);
+      assert.deepEqual([status, body.error, appeals.rows], [400, "invalid_payload", []]);
+      assert.match(String(body.message), says);
+    });
+  }
 });
 
 describe("GET /api/appeals/me", () => {
