@@ -11209,7 +11209,7 @@ is a scratch script, not committed.
    - EngagementUserListSheet opens on tapping a like count
      (`travel-buddy-standalone/src/components/CommentsSheet.tsx:394#<EngagementUserListSheet`).
    - ReportSheet opens on long-pressing a comment and choosing Report
-     (`travel-buddy-standalone/src/components/CommentsSheet.tsx:1499#<ReportSheet`).
+     (`travel-buddy-standalone/src/components/CommentsSheet.tsx:1495#<ReportSheet`).
    - **Why they are in reach.** The ruling names four sheets, but its reason
      is "a surface users encounter in the Media flow", which reaches these.
    - **What their style lines show.** A read of their style lines shows the

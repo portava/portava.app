@@ -6511,13 +6511,13 @@ faked network), not production.
    - An unreadable pre-read refuses `degraded_unavailable` before any write. A deleted Memory does not count.
 2. **The trip screen read every failure as "no Memory"** (Memories from trips, client).
    - A 503 or a dropped connection showed the owner "Create a memory from this trip", and everybody else "No memory for this trip yet".
-   - The section moved verbatim to its own module. The trip screen now mounts it from there (`travel-buddy-standalone/app/trip/[id].tsx:64#TripMemorySection`).
+   - The section moved verbatim to its own module. The trip screen now mounts it from there (`travel-buddy-standalone/app/trip/[id].tsx:66#TripMemorySection`).
    - Only `not_found` now means none (`travel-buddy-standalone/src/features/memories/TripMemorySection.tsx:48#res.kind === 'not_found'`). Anything else is an error with Try again (`travel-buddy-standalone/src/features/memories/TripMemorySection.tsx:87#trip-memory-error`).
    - `getTripMemory` and `createTripMemory` now carry `kind`. The create sends the §19 key, and a blind retry reuses it (`travel-buddy-standalone/src/services/memories.ts:532#CREATE_MEMORY_FROM_TRIP`). These edits are line-neutral, because census-media cites `travel-buddy-standalone/src/services/memories.ts:627#export async function addMemoryItemFromUrl(`.
 3. **A refused report was thanked as sent** (view and react).
    - `reportHighlight` resolves `{ok:false}` and never rejects. The viewer chained `.then(() => 'Reported')`.
-   - It now says so (`travel-buddy-standalone/src/components/HighlightViewer.tsx:450#Could not send report`).
-   - In the same file, a like that landed with an unreadable count (`likeCount: null`, as the server reports it) no longer erases the number (`travel-buddy-standalone/src/components/HighlightViewer.tsx:415#typeof serverCount === 'number'`).
+   - It now says so (`travel-buddy-standalone/src/components/HighlightViewer.tsx:469#Could not send report`).
+   - In the same file, a like that landed with an unreadable count (`likeCount: null`, as the server reports it) no longer erases the number (`travel-buddy-standalone/src/components/HighlightViewer.tsx:434#typeof serverCount === 'number'`).
 4. **"0 viewers / No views yet." from a failed read** (view and react).
    - The owner's viewers sheet now shows an error with Try again (`travel-buddy-standalone/src/components/HighlightViewersSheet.tsx:45#else setFailed(true)`).
    - It also drops a late answer for the previous Highlight (`travel-buddy-standalone/src/components/HighlightViewersSheet.tsx:43#if (stale) return`).
