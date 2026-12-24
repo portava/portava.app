@@ -9,29 +9,32 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { CloudOff, MapPinOff, Plane } from 'lucide-react-native';
 
+import { useOncePerVisit } from '../../../hooks/useOncePerVisit.ts';
 import { avatar, color, space, type as t } from '../../../theme/tokens.ts';
 import type { TripLayoverPoint } from './tripLayoverPoints.ts';
 
 /**
  * The marker. A pin with only a glyph would look like every other pin, so this one says what it is. Whoever places it
- * makes it a button, with the same words for a screen reader.
+ * makes it a button, with the same words for a screen reader. With large text it grows only so far that its end, which
+ * can be the day, still fits: the words beside the map are as large as the phone asks for.
  */
 export function LayoverPill({ title, tint = color.deep, testID }: { title: string; tint?: string; testID?: string }) {
   return (
     <View testID={testID} style={[s.pill, { backgroundColor: tint }]}>
       <Plane size={12} color="#fff" />
-      <Text style={s.pillText} numberOfLines={2}>{title}</Text>
+      <Text style={s.pillText} numberOfLines={2} maxFontSizeMultiplier={1.3}>{title}</Text>
     </View>
   );
 }
 
 /** The same in words, with the same way in. `drawn` is false where there is no map to look at. */
 export function LayoverOnMap({ layover, open, drawn = true }: { layover: TripLayoverPoint; open: (sessionId: string) => void; drawn?: boolean }) {
+  const once = useOncePerVisit();
   const detail = [layover.underWay ? 'Under way now.' : '', drawn ? 'On the map at its airport.' : ''].filter(Boolean).join(' ');
   return (
     <Pressable
-      style={s.row} testID={`trip-map-layover-${layover.sessionId}`} onPress={() => open(layover.sessionId)}
-      accessibilityRole="button" accessibilityLabel={`${layover.title}${drawn ? ', on the map at its airport' : ''}. Open layover`}
+      style={s.row} testID={`trip-map-layover-${layover.sessionId}`} onPress={() => once(() => open(layover.sessionId))}
+      accessibilityRole="button" accessibilityLabel={`${layover.title}${layover.underWay ? ', under way now' : ''}${drawn ? ', on the map at its airport' : ''}. Open layover`}
     >
       <Plane size={14} color={color.deep} />
       <View style={s.words}>

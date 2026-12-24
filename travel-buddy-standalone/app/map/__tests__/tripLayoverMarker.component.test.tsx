@@ -62,7 +62,7 @@ jest.mock('@maplibre/maplibre-react-native', () => {
   return {
     Map: ({ children }: { children?: React.ReactNode }) => <RN.View testID="map">{children}</RN.View>,
     Camera: R.forwardRef((_p: unknown, ref: React.Ref<unknown>) => { R.useImperativeHandle(ref, () => ({ easeTo: mockKnobs.easeTo, setCamera: jest.fn(), fitBounds: mockKnobs.easeTo })); return null; }),
-    Marker: ({ lngLat, children }: { lngLat: [number, number]; children?: React.ReactNode }) => <RN.View testID={`at:${lngLat.join(',')}`}>{children}</RN.View>,
+    Marker: ({ lngLat, offset, children }: { lngLat: [number, number]; offset?: [number, number]; children?: React.ReactNode }) => <RN.View testID={`at:${lngLat.join(',')}${offset ? ` and ${offset[1]} px below` : ''}`}>{children}</RN.View>,
     GeoJSONSource: () => null, Layer: () => null,
   };
 });
@@ -153,6 +153,33 @@ describe('the marker', () => {
     await act(async () => { fireEvent.press(marker); });
     expect(mockKnobs.push.mock.calls).toEqual([[`/layover/${SESSION}`]]);
     expect(activeCard()).toBe(`trip_layover:${SESSION}`);
+  });
+
+  it('a double tap opens it once, and it opens again after coming back', async () => {
+    await open(WITH_LAYOVER);
+    const marker = await screen.findByLabelText(TITLE);
+    await act(async () => { fireEvent.press(marker); fireEvent.press(marker); });
+    expect(mockKnobs.push.mock.calls).toEqual([[`/layover/${SESSION}`]]);
+    await act(async () => { leave(); });
+    await act(async () => { comeBack(); });
+    await act(async () => { fireEvent.press(await screen.findByLabelText(TITLE)); });
+    expect(mockKnobs.push).toHaveBeenCalledTimes(2);
+  });
+
+  it('through one airport there and back: the one under way is at its place and the other under it, each with its day, its card and its page', async () => {
+    const out = point0({ meta: { ...point0().meta, underWay: true, day: '2027-06-02' } });
+    const back = point0({ id: 's-back', meta: { ...point0().meta, sessionId: 's-back', day: '2027-06-20' } });
+    await open(() => answer({ status: 'ok', items: [out, back] }, []));
+    const [first, second] = [await screen.findByLabelText(`${TITLE}, Jun 2`), screen.getByLabelText(`${TITLE}, Jun 20`)];
+    const place = `at:${HEATHROW.join(',')}`;
+    expect(screen.getAllByTestId(new RegExp(`^${place}`)).map((m) => m.props.testID)).toEqual([place, `${place} and 56 px below`]);
+    expect(cards()).toEqual(['trip:t1', `trip_layover:${SESSION}`, 'trip_layover:s-back']);
+    await act(async () => { fireEvent.press(second); });
+    expect(mockKnobs.push.mock.lastCall).toEqual(['/layover/s-back']);
+    await act(async () => { leave(); });
+    await act(async () => { comeBack(); });
+    await act(async () => { fireEvent.press(first); });
+    expect(mockKnobs.push.mock.lastCall).toEqual([`/layover/${SESSION}`]);
   });
 
   it('is there although the trip\'s other sources failed or have not answered, and beside every pin that was there', async () => {

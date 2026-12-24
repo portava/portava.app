@@ -275,7 +275,7 @@ describe("Today and the layovers of a trip", { skip: PRESSED_SKIP_REASON }, () =
       assert.deepEqual((await app.call("GET", `/api/airport/sessions/${middle}/overview`, ana!)).body, { featureEnabled: false }, "what the page would get");
       const [hers, his] = await plansOn("12");
       assert.deepEqual([hers.id, hers.layoverSessionId, his], [(await planRow(middle)).id, null, null]);
-      assert.deepEqual(await plansOn("10"), [null, null], "on an edge day no plan was ever said");
+      assert.deepEqual(await plansOn("10"), [null, null], "on the first day of a trip no plan was ever said");
     } finally { await db.setFlags(FLAGS_ON); }
     for (const [day, session] of [["10", first], ["12", middle]] as const) { clock(day, "03:00"); await isIn(await today(tripId, ana!), session); }
   });

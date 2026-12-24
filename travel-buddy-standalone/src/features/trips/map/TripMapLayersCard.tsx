@@ -33,7 +33,7 @@ import {
   fetchTripMapProjection, allPoints, unreadLayers, isAttributable, LAYER_LABEL,
   stagesNotDrawn, coarseStagePoints,
   type ProjectionRead,
-} from './tripMapProjection.ts'; import { LayoverNotOnMap, LayoverOnMap } from './LayoverOnMap.tsx'; import { layoverRoute, layoversNotDrawn, ownLayovers } from './tripLayoverPoints.ts';
+} from './tripMapProjection.ts'; import { LayoverNotOnMap, LayoverOnMap } from './LayoverOnMap.tsx'; import { layoverRoute, ownLayovers } from './tripLayoverPoints.ts'; import { useTripLayoverPins } from './useTripLayoverPins.ts';
 
 interface Props {
   tripId: string;
@@ -41,7 +41,7 @@ interface Props {
 }
 
 export function TripMapLayersCard({ tripId, load = fetchTripMapProjection, openLayover = (id) => router.push(layoverRoute(id) as any) }: Props) {
-  const [read, setRead] = useState<ProjectionRead | undefined>(undefined);
+  const [read, setRead] = useState<ProjectionRead | undefined>(undefined); const { layovers, notDrawn: layoversAway } = useTripLayoverPins(tripId, load); // TR425: the viewer's own; the server sends nobody else's. Asked for again when the page comes back to the front, for a layover may have been ended or started meanwhile. The first time the two reads are one request (shared/tripPanelRead.ts)
 
   const run = useCallback(async () => {
     setRead(undefined);
@@ -83,12 +83,12 @@ export function TripMapLayersCard({ tripId, load = fetchTripMapProjection, openL
   const p = read.projection;
   // Private anchors are excluded by allPoints, and their COUNT is not shown
   // either — on a two-stop trip, "1 private location" is close to naming it.
-  const shown = allPoints(p).length;
+  const shown = allPoints(p).length - ownLayovers(p).length + layovers.length;
   const missing = unreadLayers(p);
   // census-trips wave-5 follow-up: a stage with no known position is not drawn,
   // and a city-anchored one is drawn at its city's centre. Both are said here.
   const notDrawn = stagesNotDrawn(p) ?? [];
-  const coarse = coarseStagePoints(p).length; const layovers = ownLayovers(p), layoversAway = layoversNotDrawn(p); // TR425: the viewer's own; the server sends nobody else's
+  const coarse = coarseStagePoints(p).length;
 
   // Read, and genuinely nothing to show, and nothing failed, and no stage left
   // off the map. The one honest blank.

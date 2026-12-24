@@ -4,11 +4,11 @@
  * They are read on their own, like the positions of the crew, so that a slow or broken source of the trip does not hold
  * them back. They are read again whenever the map comes back to the front, from another screen or from the phone's
  * background: that is how a layover that was ended meanwhile leaves the map. One that ends while the map is open leaves
- * it at its own time, without a read.
+ * it at its own time, and is asked for once more then: if its flight was delayed, it is still there.
  *
  * A layover is one person's. What was read for one account is never shown to the next one on the same phone.
  */
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey.ts';
 import { useTripWindowClock } from '../../../hooks/useTripWindowClock.ts';
@@ -63,6 +63,7 @@ export function useTripLayoverPins(tripId: string | null, load: typeof fetchTrip
   const now = useTripWindowClock(useMemo(() => read.map((l) => ({ expiresAt: l.endsAt })), [read]));
   const ended = read.filter((l) => over(l, now)).length; // a number, because the time is another one in every render
   const layovers = useMemo(() => (ended === 0 ? read : read.filter((l) => !over(l))), [read, ended]);
+  useEffect(() => { if (ended > 0) void refresh(); }, [ended, refresh]);
   const objects = useMemo(() => (tripId === null ? [] : layovers.map((l) => layoverMapObject(tripId, l))), [tripId, layovers]);
   return { layovers, objects, notDrawn: mine?.notDrawn ?? NONE.notDrawn, unread: mine?.unread ?? false, refresh };
 }

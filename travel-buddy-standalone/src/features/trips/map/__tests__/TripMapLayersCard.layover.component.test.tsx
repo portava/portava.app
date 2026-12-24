@@ -3,11 +3,16 @@
  * into it, and the one the map has to leave out (census-trips TR425).
  */
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
 
+import { comeBack, leave } from '../../layover/__tests__/pageFocus.ts';
 import { TripMapLayersCard } from '../TripMapLayersCard.tsx';
 import { PROJECTION_LAYERS, type Layer, type MapPoint, type TripMapProjection } from '../tripMapProjection.ts';
+
+jest.mock('expo-router', () => ({ ...jest.requireActual('expo-router'), useFocusEffect: (effect: () => void) => jest.requireActual('../../layover/__tests__/pageFocus.ts').useFocusEffect(effect) }));
+beforeEach(() => { comeBack(); });
+afterEach(() => { jest.useRealTimers(); });
 
 const SESSION = '50000000-0000-4000-8000-000000000001';
 const LAYOVER: MapPoint = {
@@ -38,6 +43,38 @@ it('says the layover as its marker does, counts it among the things on the map, 
 it('says when it is under way', async () => {
   await show(projection({ safetyPoints: ok({ ...LAYOVER, meta: { ...LAYOVER.meta, underWay: true } }) }));
   expect(screen.getByText('Under way now. On the map at its airport.')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Your layover in London (LHR), under way now, on the map at its airport. Open layover' })).toBeTruthy();
+});
+
+/** Under way, and it ends so many minutes from now. */
+const running = (minutes: number): MapPoint => ({ ...LAYOVER, meta: { ...LAYOVER.meta, underWay: true, startsAt: new Date(Date.now() - 3_600_000).toISOString(), endsAt: new Date(Date.now() + minutes * 60_000).toISOString() } });
+const STAGE: MapPoint = { id: 's', kind: 'stage', lat: 35.7, lng: 139.8, label: 'city' };
+
+it('one that ends while the page stays open is not said to be under way any more, nor counted', async () => {
+  jest.useFakeTimers();
+  const p = projection({ safetyPoints: ok(running(1)), stage: ok(STAGE) });
+  await render(<TripMapLayersCard tripId="t1" load={async () => ({ state: 'ok', projection: p })} />);
+  await act(async () => { await Promise.resolve(); });
+  expect(screen.getByText('Under way now. On the map at its airport.')).toBeTruthy();
+  expect(screen.getByText(/2 things on this trip's map/)).toBeTruthy();
+  await act(async () => { jest.advanceTimersByTime(61_000); });
+  expect(screen.queryByText(/layover|under way/i)).toBeNull();
+  expect(screen.getByText(/1 thing on this trip's map/)).toBeTruthy();
+});
+
+it('one that was ended on its own page is gone when the viewer comes back, and one that was started is there', async () => {
+  let now = projection({ safetyPoints: ok(running(300)) });
+  await render(<TripMapLayersCard tripId="t1" load={async () => ({ state: 'ok', projection: now })} />);
+  await waitFor(() => expect(screen.getByText('Your layover in London (LHR)')).toBeTruthy());
+  await act(async () => { leave(); });
+  now = projection();
+  await act(async () => { comeBack(); });
+  expect(screen.toJSON()).toBeNull();
+  await act(async () => { leave(); });
+  now = projection({ safetyPoints: ok(running(300)) });
+  await act(async () => { comeBack(); });
+  expect(screen.getByText('Your layover in London (LHR)')).toBeTruthy();
+  expect(screen.getByText(/1 thing on this trip's map/)).toBeTruthy();
 });
 
 it('one that the map leaves out is said, also when there is nothing else to say', async () => {

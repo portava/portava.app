@@ -31,7 +31,7 @@ beforeEach(() => { mockPush.mockClear(); details.mockClear(); });
 
 it('one\'s own layover opens from its row, and its details are still under Options', async () => {
   await render(list(row()));
-  expect(screen.getByText('Layover')).toBeTruthy();
+  expect(screen.getAllByText('Layover')).toHaveLength(1); // what it is, and not where it is from as well
   await fireEvent.press(screen.getByText('Layover in London (LHR)'));
   expect(mockPush.mock.calls).toEqual([['/layover/sess-1']]);
   expect(details).not.toHaveBeenCalled();
@@ -68,7 +68,8 @@ it('the details of one\'s own layover lead into it once the sheet is gone, and t
   const onClose = jest.fn();
   const sheet = (item: unknown) => <PlanItemSheet item={item as any} tripId="trip" currentUserId="me" isOwner onClose={onClose} onUpdated={jest.fn()} onRemoved={jest.fn()} />;
   const view = await render(sheet(row()));
-  expect(screen.getByText('From Layover')).toBeTruthy();
+  expect(screen.getByText('Layover')).toBeTruthy();
+  expect(screen.queryByText(/^From /)).toBeNull();
   expect(screen.queryByText(/Source ID/)).toBeNull();
   const button = screen.getByText('Open this layover');
   await act(async () => { fireEvent.press(button); fireEvent.press(button); }); // two quick taps are one

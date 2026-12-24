@@ -2589,7 +2589,7 @@ function FullScreenMapScreenInner() {
       // Capture camera position so it survives a detail-screen push.
       setCameraCenter({ lat: entity.lat, lng: entity.lng });
       setCameraZoom(zoomForEntity(entity.type));
-      carouselRef.current?.scrollToIndex(index); const layover = layoverMarker(entity); if (layover) { pushedToDetailRef.current = true; router.push(layover.route as never); } // TR425: this marker says which layover it is, so a tap opens it; coming back restores the map as from a card
+      carouselRef.current?.scrollToIndex(index); const layover = layoverMarker(entity); if (layover && !pushedToDetailRef.current) { pushedToDetailRef.current = true; router.push(layover.route as never); } // TR425: this marker says which layover it is, so a tap opens it, and a double tap opens it once; coming back restores the map as from a card
     },
     [shownEntities, setActiveIndex, setSelectedEntityId, setCameraCenter, setCameraZoom],
   );

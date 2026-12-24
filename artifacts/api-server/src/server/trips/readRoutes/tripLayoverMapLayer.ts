@@ -13,6 +13,10 @@
  *   (domain/trips/policies/layoverInPlan.ts). Another member's is not drawn, not
  *   counted and not hinted at: a layover says where somebody is, and when.
  *
+ *   EACH ONE. On the way out and on the way back the airport is often the same
+ *   one. Those are two points at one place, so each says the day on which it
+ *   begins there (`day`), by which a map can tell them apart.
+ *
  *   WHILE IT LASTS. A row can still say `active` after its flight has gone,
  *   because the sweep that closes it runs when a layover list is opened. The
  *   departure decides here, as it does in LayoverJourney.ts.
@@ -26,14 +30,15 @@
  *
  * FAIL-CLOSED, as the rest of the projection. A read that failed makes the whole
  * layer `unread`, by name: without it the layer would look as if the viewer had
- * no layover.
+ * no layover. The switch is such a read: one that cannot be read is not off.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { isOwnLayover, isOwnLayoverUnderWay, LAYOVER_PLAN_SOURCE, type PlanRowForLayover } from "../../../domain/trips/policies/layoverInPlan.js";
 import { coordsOf, ok, unread, type Layer, type MapPoint } from "../../../domain/trips/projections/TripMapProjection.js";
-import { isFlagEnabled } from "../../../lib/featureFlags.js";
+import { readFlagState } from "../../../lib/featureFlags.js";
 import { logger } from "../../../lib/logger.js";
+import { localDayString } from "../../../services/airport/AirportTime.js";
 import { lookupByIata } from "../../../services/airport/AirportProfileService.js";
 import { readLiveSessionsInTrip, type LayoverSession } from "../../../services/airport/LayoverSessionService.js";
 import { resolveStaticByIata } from "../../../services/airport/StaticAirportData.js";
@@ -44,6 +49,8 @@ export interface LayoverAirport {
   iata: string | null;
   city: string | null;
   position: { lat: number; lng: number } | null;
+  /** UTC where nobody entered one, as for the day of a layover in the plan (routes/airport.ts mirrorSessionToTrip). */
+  timezone: string;
 }
 
 /** A layover of the viewer's that is not on the map, and why. Served beside the layer as `layoversNotDrawn`. */
@@ -72,12 +79,13 @@ export function airportPosition(lat: unknown, lng: unknown): { lat: number; lng:
 }
 
 /** An airport as it was read, with the static dataset's position when it has none of its own. */
-function airport(read: { iata: string | null; city: unknown; lat: unknown; lng: unknown }, session: LayoverSession): LayoverAirport {
+function airport(read: { iata: string | null; city: unknown; lat: unknown; lng: unknown; timezone: unknown }, session: LayoverSession): LayoverAirport {
   const listed = read.iata === null ? null : resolveStaticByIata(read.iata);
   return {
     iata: read.iata,
     city: known(read.city) ?? known(session.manualCity),
     position: airportPosition(read.lat, read.lng) ?? (listed ? airportPosition(listed.lat, listed.lng) : null),
+    timezone: known(read.timezone) ?? "UTC",
   };
 }
 
@@ -86,19 +94,19 @@ export async function layoverAirports(sc: SupabaseClient, sessions: readonly Lay
   const profiles = new Map<string, Record<string, unknown>>();
   const ids = [...new Set(sessions.flatMap((s) => (s.airportId ? [s.airportId] : [])))];
   if (ids.length > 0) {
-    const { data, error } = await sc.from("airport_profiles").select("id, iata_code, city, lat, lng").in("id", ids);
+    const { data, error } = await sc.from("airport_profiles").select("id, iata_code, city, lat, lng, timezone").in("id", ids);
     if (error) { log.warn({ err: error.message }, "map projection: the airports of the viewer's layovers unread"); return null; }
     for (const row of (data ?? []) as Array<Record<string, unknown>>) profiles.set(String(row.id), row);
   }
   const out = new Map<string, LayoverAirport>();
   for (const s of sessions) {
     const row = s.airportId ? profiles.get(s.airportId) : undefined;
-    if (row) { out.set(s.id, airport({ iata: code(row.iata_code), city: row.city, lat: row.lat, lng: row.lng }, s)); continue; }
+    if (row) { out.set(s.id, airport({ iata: code(row.iata_code), city: row.city, lat: row.lat, lng: row.lng, timezone: row.timezone }, s)); continue; }
     const typed = code(s.manualIata);
     const looked = typed === null ? null : await lookupByIata(sc, typed);
     if (looked?.kind === "degraded") return null; // lookupByIata has logged why
     const found = looked?.value.airport ?? null;
-    out.set(s.id, airport({ iata: typed, city: found?.city, lat: found?.lat, lng: found?.lng }, s));
+    out.set(s.id, airport({ iata: typed, city: found?.city, lat: found?.lat, lng: found?.lng, timezone: found?.timezone }, s));
   }
   return out;
 }
@@ -108,6 +116,9 @@ const labelOf = (a: LayoverAirport): string | null => (a.city && a.iata ? `${a.c
 
 const instant = (iso: string): string => { const ms = Date.parse(iso); return Number.isFinite(ms) ? new Date(ms).toISOString() : iso; };
 
+/** The day it begins on the clocks of its airport, "2027-06-02". */
+const dayThere = (iso: string, timezone: string): string | null => (Number.isFinite(Date.parse(iso)) ? localDayString(timezone, new Date(iso)) : null);
+
 /** The session as the plan row it stands for, so that whose it is and whether it is under way are asked of the one rule. */
 const asPlanRow = (s: LayoverSession): PlanRowForLayover => ({
   source_type: LAYOVER_PLAN_SOURCE, source_id: s.id, creator_id: s.userId, status: s.status, starts_at: s.arrivalTime, ends_at: s.departureTime,
@@ -115,7 +126,8 @@ const asPlanRow = (s: LayoverSession): PlanRowForLayover => ({
 
 /** The viewer's layovers that are not over, out of the sessions that were read. */
 export function ownLayoversNotOver(sessions: readonly LayoverSession[], who: { tripId: string; viewerId: string }, nowMs: number): LayoverSession[] {
-  return sessions.filter((s) => s.tripId === who.tripId && isOwnLayover(asPlanRow(s), who.viewerId) && Date.parse(s.departureTime) > nowMs);
+  const tripId = who.tripId.toLowerCase(); // an address may hold an id in capitals, a row never does
+  return sessions.filter((s) => s.tripId === tripId && isOwnLayover(asPlanRow(s), who.viewerId) && Date.parse(s.departureTime) > nowMs);
 }
 
 /** One point for every layover whose airport has a position, and the others with the reason they have none. */
@@ -125,13 +137,14 @@ export function layoverPoints(
   const points: MapPoint[] = [];
   const notDrawn: LayoverNotDrawn[] = [];
   for (const s of sessions) {
-    const at = airports.get(s.id) ?? { iata: null, city: known(s.manualCity), position: null };
+    const at = airports.get(s.id) ?? airport({ iata: null, city: null, lat: null, lng: null, timezone: null }, s);
     if (!at.position) { notDrawn.push({ id: s.id, label: labelOf(at), iata: at.iata, reason: "airport_has_no_known_position" }); continue; }
     points.push({
       id: s.id, kind: "layover", lat: at.position.lat, lng: at.position.lng, label: labelOf(at),
       meta: {
         sessionId: s.id, startsAt: instant(s.arrivalTime), endsAt: instant(s.departureTime),
         underWay: isOwnLayoverUnderWay(asPlanRow(s), viewerId, nowMs), iata: at.iata,
+        day: dayThere(s.arrivalTime, at.timezone),
       },
     });
   }
@@ -168,8 +181,10 @@ export interface SafetyLayer {
 export async function withOwnLayovers(
   sc: SupabaseClient, who: { tripId: string; viewerId: string }, base: { layer: Layer<MapPoint>; reading: string }, nowMs: number = Date.now(),
 ): Promise<SafetyLayer> {
-  if (!(await isFlagEnabled(sc, "airport_mode_enabled"))) return base;
+  const switched = await readFlagState(sc, "airport_mode_enabled");
+  if (switched === "off") return base;
   if (base.layer.status !== "ok") return { ...base, notDrawn: [] };
+  if (switched === "unknown") return { layer: unread("whether layovers are switched on could not be read"), reading: "not assembled: whether layovers are switched on could not be read", notDrawn: [] };
   const read = await readLiveSessionsInTrip(sc, who.viewerId, who.tripId);
   if (!read.ok) return { layer: unread("your layovers on this trip could not be read"), reading: "not assembled: the layover half could not be read", notDrawn: [] };
   const mine = ownLayoversNotOver(read.sessions.map(({ session }) => session), who, nowMs);

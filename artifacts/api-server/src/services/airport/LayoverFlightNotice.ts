@@ -187,10 +187,9 @@ async function tell(db: SupabaseClient, flight: FlightSegment, layover: OthersLa
 export async function tellOthersOfChange(db: SupabaseClient, a: { before: FlightSegment; after: FlightSegment; actorUserId: string }): Promise<void> {
   const sides = isOff(a.before) !== isOff(a.after) ? SIDES : SIDES.filter((side) => timeOf(a.before, side) !== timeOf(a.after, side));
   if (sides.length === 0 || !await layoversFollowFlights(db)) return;
-  // The flight as it is by now: it may have been changed again meanwhile, and only how it stands is news.
+  // The flight as it is by now: it may have been changed again meanwhile, and only how it stands is news. (One that was removed has no layovers any more.)
   const read = await readFlightSegmentsByIds(db, [a.after.id]);
-  const flight = read.ok ? read.segments[0] : a.after;
-  if (!flight) return; // removed meanwhile, and told as that
+  const flight = (read.ok ? read.segments[0] : undefined) ?? a.after;
   const others = await othersOnFlight(db, flight.id, a.actorUserId);
   await Promise.all((others ?? []).filter((l) => sides.includes(l.side)).map(async (l) => {
     const news = newsFor(flight, l);

@@ -75,6 +75,8 @@ const TYPED: ReadonlyArray<readonly [airport: string, hours: number]> = [
   ["LHR", 9.75], ["LHR", -12], ["EDI", -0.5], ["EDI", 8],
   // New York to Bangkok by way of London and Dubai, and home by way of Hong Kong
   ["JFK", -8.5], ["DXB", 15], ["DXB", 16], ["DXB", 18.5], ["BKK", 24.5], ["BKK", 196], ["HKG", 199], ["HKG", 205], ["JFK", 221],
+  // and on the way there somebody changes them
+  ["DXB", 15.5], ["DXB", 19], ["DXB", 19.5], ["BKK", 25],
 ];
 
 /** The latest minute up to now from which every one of those times happens once. On a night on which clocks go back that is a few hours ago. */
@@ -1816,6 +1818,108 @@ describe("TR425: a layover nested in one part of a trip", { skip: PRESSED_SKIP_R
       } finally { await db.exec("ALTER TABLE public.layover_sessions_out_of_reach RENAME TO layover_sessions"); }
       assert.equal(await stored(layover), was);
       await handedOver(who, trip, title, layover);
+    });
+  });
+
+  describe("M. somebody else changes, cancels or removes a flight of the layover: its traveller is told, and nobody else hears of it", () => {
+    const title = "Bangkok by way of Dubai";
+    /** Hana, the host, has entered the flights; Ivo is the first with a layover on them, at an airport that is not on Greenwich time; Jo has none. */
+    async function crew(...more: string[]): Promise<{ hana: PressedUser; ivo: PressedUser; jo: PressedUser; others: PressedUser[]; trip: string; inbound: any; onward: any; layover: string }> {
+      const [hana, ivo, jo] = [await db.seedUser("hana"), await db.seedUser("ivo"), await db.seedUser("jo")], others: PressedUser[] = [];
+      for (const name of more) others.push(await db.seedUser(name));
+      const trip = await newTrip(hana, [ivo, jo, ...others], { title, zone: LONDON });
+      const inbound = await fly(hana, trip, ["LHR", 8, "DXB", 15], { bookingRef: `QZ${flightNumber}HANA` });
+      const onward = await fly(hana, trip, ["DXB", 18.5, "BKK", 24.5], { bookingRef: `QZ${flightNumber}HANA` });
+      return { hana, ivo, jo, others, trip, inbound, onward, layover: await start(ivo, trip, inbound, onward) };
+    }
+    const flightPath = (trip: string, flight: any): string => `/trips/${trip}/flight-segments/${flight.id}`;
+    /** What this person finds among their notices, the newest first. */
+    const notices = async (who: PressedUser): Promise<any[]> => okay(await get(who, "/me/notifications?limit=100")).notifications;
+    /** The notices that this change brings: `count` of them, once they have had time to arrive, and not one more. */
+    async function told(who: PressedUser, change: () => Promise<Reply>, count: number, status = 200): Promise<any[]> {
+      const before = new Set((await notices(who)).map((n) => n.id));
+      okay(await change(), status);
+      let fresh: any[] = [];
+      for (let look = 0; look < 20 && fresh.length < count; look++) { fresh = (await notices(who)).filter((n) => !before.has(n.id)); if (fresh.length < count) await new Promise<void>((done) => { setTimeout(done, 100); }); }
+      await new Promise<void>((done) => { setTimeout(done, 200); });
+      fresh = (await notices(who)).filter((n) => !before.has(n.id));
+      assert.equal(fresh.length, count, `${who.handle}: ${JSON.stringify(fresh.map((n) => [n.title, n.body]))}`);
+      return fresh;
+    }
+    /** That time on the clocks of the airport, as a text may write it. */
+    const written = (airport: string, at: number): string[] => {
+      const [hour, minute] = wall(CLOCK[airport]!, at).slice(11).split(":") as [string, string];
+      return [`${hour}:${minute}`, `${Number(hour)}:${minute}`, `${(Number(hour) + 11) % 12 + 1}:${minute}`];
+    };
+    /** It is about this flight, says these times of Dubai, opens the layover, and names nobody. */
+    function about(notice: any, flight: any, layover: string, everybody: PressedUser[], ...times: number[]): void {
+      const text = `${notice.title} ${notice.body}`;
+      assert.ok(text.includes(flight.designator), text);
+      for (const at of times) assert.ok(written("DXB", at).some((t) => text.includes(t)), `${written("DXB", at)[0]} at Dubai is not in: ${text}`);
+      assert.ok(String(notice.actionUrl).includes(layover), `it opens the layover: ${notice.actionUrl}`);
+      for (const who of everybody) assert.ok(![who.id, who.handle].some((name) => JSON.stringify({ ...notice, userId: null }).includes(name)), `${who.handle} is named: ${JSON.stringify(notice)}`);
+    }
+
+    it("M1 a new time on either side of the layover is told once, with the time the layover still counts with; the layover does not move", async () => {
+      const { hana, ivo, jo, trip, inbound, onward, layover } = await crew();
+      const quiet = [(await notices(hana)).length, (await notices(jo)).length];
+      const arrives = (): Promise<Reply> => patch(hana, flightPath(trip, inbound), { arrivalLocal: typed("DXB", 16) });
+      about((await told(ivo, arrives, 1))[0], inbound, layover, [hana, jo], h(16), h(15));
+      // Back to the time that the layover has, and once more to the new one: he knows both. And the same through another door.
+      await told(ivo, () => patch(hana, flightPath(trip, inbound), { arrivalLocal: typed("DXB", 15) }), 0);
+      await told(ivo, arrives, 0);
+      await told(ivo, () => report(hana, trip, inbound, { estimatedArrivalLocal: typed("DXB", 16) }), 0);
+      // The other side of the layover, and then a new time for it.
+      about((await told(ivo, () => report(hana, trip, onward, { estimatedDepartureLocal: typed("DXB", 19) }), 1))[0], onward, layover, [hana, jo], h(19), h(18.5));
+      about((await told(ivo, () => report(hana, trip, onward, { estimatedDepartureLocal: typed("DXB", 19.5) }), 1))[0], onward, layover, [hana, jo], h(19.5), h(18.5));
+      assert.deepEqual(await timesOf(layover), [h(15), h(18.5)], "one person's word does not move another's layover");
+      assert.deepEqual([(await notices(hana)).length, (await notices(jo)).length], quiet, "and nobody else is told, not even that he was");
+    });
+
+    it("M2 what is not on his side of the layover is not told: a gate, or when the next flight lands", async () => {
+      const { hana, ivo, trip, inbound, onward } = await crew();
+      await told(ivo, () => report(hana, trip, inbound, { arrivalGate: "B32" }), 0);
+      await told(ivo, () => patch(hana, flightPath(trip, onward), { arrivalLocal: typed("BKK", 25) }), 0);
+    });
+
+    it("M3 a flight that is cancelled, and one that is taken out of the trip, are told too", async () => {
+      const { hana, ivo, jo, trip, inbound, onward, layover } = await crew();
+      const [cancelled] = await told(ivo, () => report(hana, trip, onward, { status: "cancelled" }), 1);
+      about(cancelled, onward, layover, [hana, jo]);
+      assert.match(`${cancelled.title} ${cancelled.body}`, /cancel/i);
+      const [removed] = await told(ivo, () => remove(hana, flightPath(trip, inbound)), 1);
+      about(removed, inbound, layover, [hana, jo]);
+      assert.match(`${removed.title} ${removed.body}`, /remov|taken out|no longer/i);
+      assert.deepEqual([await timesOf(layover), (await sessionRow(layover)).status], [[h(15), h(18.5)], "active"]);
+    });
+
+    it("M4 through the trip's commands it is the same", async () => {
+      const { hana, ivo, jo, trip, inbound, onward, layover } = await crew();
+      about((await told(ivo, () => command(hana, trip, "UPDATE_TRANSPORT_SEGMENT", { segment_id: inbound.id, patch: { planned_arrival_at: iso(h(15.5)) } }), 1))[0], inbound, layover, [hana, jo], h(15.5), h(15));
+      about((await told(ivo, () => command(hana, trip, "SET_TRANSPORT_STATE", { segment_id: onward.id, state: "cancelled" }), 1))[0], onward, layover, [hana, jo]);
+      about((await told(ivo, () => command(hana, trip, "REMOVE_TRANSPORT_SEGMENT", { segment_id: inbound.id }), 1))[0], inbound, layover, [hana, jo]);
+    });
+
+    it("M5 his own word is not told to him, and the other traveller on the flight hears of it", async () => {
+      const { hana, ivo, trip, inbound, onward, others: [ben] } = await crew("ben");
+      const bens = await start(ben!, trip, inbound, onward);
+      const late = (): Promise<Reply> => report(ivo, trip, onward, { estimatedDepartureLocal: typed("DXB", 19) });
+      const before = (await notices(ivo)).length;
+      about((await told(ben!, late, 1))[0], onward, bens, [hana, ivo], h(19), h(18.5));
+      assert.equal((await notices(ivo)).length, before);
+    });
+
+    it("M6 whoever is off the trip, or has finished the layover or taken it out, is not told", async () => {
+      const { hana, ivo, trip, inbound, onward, layover, others: [ben, max] } = await crew("ben", "max");
+      const [bens, maxs] = [await start(ben!, trip, inbound, onward), await start(max!, trip, inbound, onward)];
+      okay(await remove(hana, `/trips/${trip}/members/${ivo.id}`));
+      okay(await finish(ben!, bens));
+      okay(await takeOut(max!, maxs));
+      const before = [(await notices(ivo)).length, (await notices(ben!)).length];
+      await told(max!, () => report(hana, trip, onward, { estimatedDepartureLocal: typed("DXB", 19) }), 0);
+      await told(max!, () => remove(hana, flightPath(trip, inbound)), 0);
+      assert.deepEqual([(await notices(ivo)).length, (await notices(ben!)).length], before);
+      assert.equal((await sessionRow(layover)).status, "active");
     });
   });
 

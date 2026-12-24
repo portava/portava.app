@@ -18,6 +18,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
 import { executeTripCommand } from "../../domain/trips/commands/tripKernel.js";
+import { invalidateFeatureFlagCache } from "../../lib/hotPathCache.js";
 import { productionBaseFlags, startPressedLayoverApp, type PressedApp } from "./pressedLayoverApp.js";
 import { openPressedLayoverDb, PRESSED_SKIP_REASON, type PressedDb, type PressedUser } from "./pressedLayoverDb.js";
 
@@ -68,7 +69,7 @@ describe("TR425: a layover on the map of its trip", { skip: PRESSED_SKIP_REASON 
   const sessionRow = async (id: string) => (await db.query<any>(`SELECT * FROM public.layover_sessions WHERE id = '${id}'`))[0];
   /** An airport as it is stored. Its position is read as text, so that no client can have rounded or defaulted it. */
   const airportRow = async (iata: string) => (await db.query<{ id: string; city: string; lat: string; lng: string }>(`SELECT id, city, lat::text AS lat, lng::text AS lng FROM public.airport_profiles WHERE iata_code = '${iata}'`))[0];
-  const planRow = async (sessionId: string) => (await db.query<any>(`SELECT * FROM public.trip_plan_items WHERE source_type = 'layover_session' AND source_id = '${sessionId}'`))[0];
+  const planRow = async (sessionId: string) => (await db.query<any>(`SELECT *, day_date::text AS day_date FROM public.trip_plan_items WHERE source_type = 'layover_session' AND source_id = '${sessionId}'`))[0];
 
   async function map(who: PressedUser, tripId = trip, path = "map-projection"): Promise<{ body: any; raw: string; layovers: Point[] }> {
     const r = await app.call("GET", `/api/trips/${tripId}/${path}`, who);
@@ -84,12 +85,12 @@ describe("TR425: a layover on the map of its trip", { skip: PRESSED_SKIP_REASON 
     const his = await layover(bob, { iata: "SIN", arrivalTime: iso(t0 + 2 * H), departureTime: iso(t0 + 9 * H) });
 
     for (const [who, id, iata, label, underWay] of [[ana, mine, "LHR", "London (LHR)", true], [bob, his, "SIN", "Singapore (SIN)", false]] as const) {
-      const [row, airport] = [await sessionRow(id), await airportRow(iata)];
+      const [row, airport, planned] = [await sessionRow(id), await airportRow(iata), await planRow(id)];
       assert.deepEqual([row.user_id, row.trip_id, row.status, row.airport_id], [who.id, trip, "active", airport!.id]);
       const { layovers, body } = await map(who);
       assert.deepEqual(layovers, [{
         id, kind: "layover", lat: Number(airport!.lat), lng: Number(airport!.lng), label,
-        meta: { sessionId: id, startsAt: iso(Date.parse(row.arrival_time)), endsAt: iso(Date.parse(row.departure_time)), underWay, iata },
+        meta: { sessionId: id, startsAt: iso(Date.parse(row.arrival_time)), endsAt: iso(Date.parse(row.departure_time)), underWay, iata, day: planned.day_date },
       }], `${label}: the one layover, at the airport's stored position`);
       assert.notEqual(layovers[0]!.lat, 0);
       assert.match(body.safetyLogisticsReading, /^safety points and the endpoints of 0 transport segment\(s\); 1 layover\(s\) of yours at the airport$/);
@@ -201,6 +202,32 @@ describe("TR425: a layover on the map of its trip", { skip: PRESSED_SKIP_REASON 
     await without("layover_sessions", async () => {
       for (const who of [ana, cy]) assert.deepEqual((await map(who)).body.safetyPoints, { status: "unread", reason: "your layovers on this trip could not be read" }, "nobody is told that they have none");
     });
+    invalidateFeatureFlagCache(); // a switch that was read is remembered for some seconds
+    await without("feature_flags", async () => {
+      const { body } = await map(ana);
+      assert.deepEqual(body.safetyPoints, { status: "unread", reason: "whether layovers are switched on could not be read" }, "a switch that cannot be read is not off");
+      assert.deepEqual(body.layoversNotDrawn, []);
+    });
     assert.equal((await map(ana)).layovers.length, 1);
+  });
+
+  it("M7 through one airport on the way out and on the way back: two points at one place, each with the day that the plan has it on", async () => {
+    // The first lands at 17:30 there, on the same day in UTC. The second lands at 08:30 there, when it is still the day before in UTC.
+    const midnight = Math.floor(t0 / (24 * H)) * 24 * H;
+    const out = await layover(ana, { iata: "NRT", arrivalTime: iso(midnight + 32.5 * H), departureTime: iso(midnight + 38 * H) });
+    const back = await layover(ana, { iata: "NRT", arrivalTime: iso(midnight + 263.5 * H), departureTime: iso(midnight + 270 * H) });
+    const { layovers } = await map(ana);
+    const airport = await airportRow("NRT");
+    assert.deepEqual(layovers.map((p) => [p.id, p.lat, p.lng, p.label]), [out, back].map((id) => [id, Number(airport!.lat), Number(airport!.lng), "Tokyo (NRT)"]));
+    const planned = [(await planRow(out)).day_date, (await planRow(back)).day_date];
+    assert.deepEqual(layovers.map((p) => p.meta["day"]), planned);
+    assert.deepEqual(planned, [iso(midnight + 24 * H).slice(0, 10), iso(midnight + 264 * H).slice(0, 10)], "read on the clocks of the airport");
+  });
+
+  it("M8 an address with the trip's id in capitals leads to the same map", async () => {
+    const id = await layover(ana);
+    const capitals = await map(ana, trip.toUpperCase());
+    assert.deepEqual(capitals.layovers.map((p) => p.id), [id]);
+    assert.deepEqual({ ...said(capitals), tripId: trip }, said(await map(ana)));
   });
 });

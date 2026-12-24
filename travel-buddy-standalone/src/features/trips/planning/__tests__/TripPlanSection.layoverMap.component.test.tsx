@@ -8,6 +8,7 @@ import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import type { TripPlanItem } from '../../../../types/models.ts';
+import { comeBack, leave } from '../../layover/__tests__/pageFocus.ts';
 import type { ProjectionRead } from '../../map/tripMapProjection.ts';
 
 jest.mock('@maplibre/maplibre-react-native', () => {
@@ -17,14 +18,14 @@ jest.mock('@maplibre/maplibre-react-native', () => {
     Map: ({ children }: any) => R.createElement(View, { testID: 'map' }, children),
     // Like the real one it is placed once, when it is mounted. Another `initialViewState` later on moves nothing.
     Camera: ({ initialViewState }: any) => { const [first] = R.useState(initialViewState); return R.createElement(View, { testID: 'camera', accessibilityValue: { text: JSON.stringify(first) } }); },
-    Marker: ({ lngLat, children }: any) => R.createElement(View, { testID: `marker ${lngLat.join(',')}` }, children),
+    Marker: ({ lngLat, offset, children }: any) => R.createElement(View, { testID: `marker ${lngLat.join(',')}${offset ? ` and ${offset[1]} px below` : ''}` }, children),
   };
 });
 const mockPush = jest.fn();
 jest.mock('expo-router', () => {
   const actual = jest.requireActual('expo-router');
   const router = { ...actual.router, push: (...a: unknown[]) => mockPush(...a) };
-  return { ...actual, router, useRouter: () => router };
+  return { ...actual, router, useRouter: () => router, useFocusEffect: (effect: () => void) => jest.requireActual('../../layover/__tests__/pageFocus.ts').useFocusEffect(effect) };
 });
 let mockPlan: TripPlanItem[] = [];
 jest.mock('../tripPlan.ts', () => ({
@@ -61,8 +62,15 @@ const row = (id: string, over: Partial<TripPlanItem>): TripPlanItem => ({
 const SUSHI = row('Sushi', { lat: 35.66, lng: 139.7 });
 const MUSEUM = row('Museum', { category: 'activity', lat: 35.71, lng: 139.77 });
 /** As the plan keeps it: without a place, and in a category and with a source that the app's types do not list. */
-const LAYOVER = row('row-1', { title: 'Layover in London (LHR)', category: 'layover' as never, sourceType: 'layover_session' as never, sourceId: 's1', dayDate: '2031-05-10', locationName: 'Heathrow Airport', locationIsPrivate: true });
-const POINT = { id: 's1', kind: 'layover', lat: 51.47, lng: -0.4543, label: 'London (LHR)', meta: { sessionId: 's1', startsAt: '2031-05-10T11:00:00.000Z', endsAt: '2031-05-10T17:00:00.000Z', underWay: false, iata: 'LHR' } };
+const LAYOVER = row('row-1', {
+  title: 'Layover in London (LHR)', category: 'layover' as never, sourceType: 'layover_session' as never, sourceId: 's1', dayDate: '2031-05-10', locationName: 'Heathrow Airport', locationIsPrivate: true,
+  startsAt: '2031-05-10T11:00:00+00:00', endsAt: '2031-05-10T17:00:00+00:00', timeKind: 'moment', timeZone: 'Asia/Tokyo', effectiveDay: '2031-05-10', endInstant: '2031-05-10T17:00:00.000Z',
+});
+const POINT = { id: 's1', kind: 'layover', lat: 51.47, lng: -0.4543, label: 'London (LHR)', meta: { sessionId: 's1', startsAt: '2031-05-10T11:00:00.000Z', endsAt: '2031-05-10T17:00:00.000Z', underWay: false, iata: 'LHR', day: '2031-05-10' } };
+/** The way back, ten days later: its row and its point. */
+const BACK = { ...LAYOVER, id: 'row-2', sourceId: 's2', dayDate: '2031-05-20', effectiveDay: '2031-05-20', startsAt: '2031-05-20T11:00:00+00:00', endsAt: '2031-05-20T17:00:00+00:00', endInstant: '2031-05-20T17:00:00.000Z' };
+const backAt = (over: Record<string, unknown> = {}) => ({ ...POINT, id: 's2', ...over, meta: { ...POINT.meta, sessionId: 's2', startsAt: '2031-05-20T11:00:00.000Z', endsAt: '2031-05-20T17:00:00.000Z', day: '2031-05-20' } });
+const DOHA = backAt({ lat: 25.27, lng: 51.61, label: 'Doha (DOH)' });
 const knows = (over: Record<string, unknown> = {}): ProjectionRead => ({ state: 'ok', projection: { safetyPoints: { status: 'ok', items: [POINT] }, ...over } as never });
 const OLDER_SERVER = knows({ safetyPoints: { status: 'ok', items: [] } });
 const LONDON = 'marker -0.4543,51.47';
@@ -78,7 +86,7 @@ const markers = () => screen.queryAllByTestId(/^marker /).map((m) => m.props.tes
 const camera = () => JSON.parse(screen.getByTestId('camera').props.accessibilityValue.text) as { center: [number, number]; zoom: number };
 const pick = (chip: string) => act(async () => { fireEvent.press(screen.getAllByText(chip)[0]!); });
 
-beforeEach(() => { mockPush.mockClear(); mockProjection.mockReset().mockResolvedValue(knows()); });
+beforeEach(() => { comeBack(); mockPush.mockClear(); mockProjection.mockReset().mockResolvedValue(knows()); });
 
 it('draws it at its airport, saying what it is, and opens it; the map opens on the trip as if it were not there', async () => {
   await showMap([LAYOVER, SUSHI, MUSEUM]);
@@ -103,19 +111,47 @@ it('says it in words under the map, where the marker is out of sight, and that l
 });
 
 it('follows the days and kinds the viewer picks, and the map comes back to the trip', async () => {
-  const back = { ...POINT, id: 's2', lat: 25.27, lng: 51.61, label: 'Doha (DOH)', meta: { ...POINT.meta, sessionId: 's2', iata: 'DOH' } };
-  mockProjection.mockResolvedValue(knows({ safetyPoints: { status: 'ok', items: [POINT, back] } }));
-  await showMap([LAYOVER, SUSHI, MUSEUM, { ...LAYOVER, id: 'row-2', title: 'Layover in Doha (DOH)', sourceId: 's2', dayDate: '2031-05-20' }]);
+  mockProjection.mockResolvedValue(knows({ safetyPoints: { status: 'ok', items: [POINT, DOHA] } }));
+  await showMap([LAYOVER, SUSHI, MUSEUM, { ...BACK, title: 'Layover in Doha (DOH)' }]);
   await pick('May 10');
   expect(markers()).toEqual([LONDON]);
   expect(screen.queryByText(/Doha/)).toBeNull();
   expect(camera().center).toEqual([-0.4543, 51.47]); // nothing of the trip is on that day: the layover is all there is to see
+  await pick('May 20');
+  expect(markers()).toEqual(['marker 51.61,25.27']);
+  expect(camera().center).toEqual([51.61, 25.27]); // and on this day it is the other one
   await pick('All');
   expect(markers()).toHaveLength(4);
   expect(camera().center[0]).toBeCloseTo(139.735, 3);
   await pick('Dining');
   expect(markers()).toEqual(['marker 139.7,35.66']);
   expect(screen.queryByText(/layover/i)).toBeNull();
+});
+
+it('through one airport there and back: both markers can be seen, say which one they are and open it', async () => {
+  mockProjection.mockResolvedValue(knows({ safetyPoints: { status: 'ok', items: [POINT, backAt()] } }));
+  await showMap([LAYOVER, SUSHI, BACK]);
+  expect(markers()).toEqual(['marker 139.7,35.66', LONDON, `${LONDON} and 56 px below`]);
+  for (const [day, session] of [['May 10', 's1'], ['May 20', 's2']]) {
+    await fireEvent.press(screen.getByRole('button', { name: `Your layover in London (LHR), ${day}` }));
+    expect(mockPush.mock.lastCall).toEqual([`/layover/${session}`]);
+    await act(async () => { leave(); comeBack(); });
+    await fireEvent.press(screen.getByRole('button', { name: `Your layover in London (LHR), ${day}, on the map at its airport. Open layover` }));
+    expect(mockPush.mock.lastCall).toEqual([`/layover/${session}`]);
+    await act(async () => { leave(); comeBack(); });
+  }
+  expect(mockPush).toHaveBeenCalledTimes(4);
+});
+
+it('a double tap opens it once, and it opens again after coming back', async () => {
+  await showMap([LAYOVER, SUSHI]);
+  for (const name of ['Your layover in London (LHR)', 'Your layover in London (LHR), on the map at its airport. Open layover']) {
+    const button = screen.getByRole('button', { name });
+    await act(async () => { fireEvent.press(button); fireEvent.press(button); });
+    expect(mockPush.mock.calls).toEqual([['/layover/s1']]);
+    await act(async () => { leave(); comeBack(); });
+    mockPush.mockClear();
+  }
 });
 
 it.each<[string, ProjectionRead]>([
@@ -145,6 +181,29 @@ it('one that has no place on the map is said to be missing from it, and a failed
   await act(async () => { fireEvent.press(screen.getByRole('button', { name: 'Try to load your layover again' })); });
   expect(markers()).toEqual(['marker 139.7,35.66', LONDON]);
   expect(screen.queryByText('Your layover could not be placed on the map')).toBeNull();
+});
+
+it('one that is over is not missed when a read fails: neither alone in the plan nor beside the next one, which is there', async () => {
+  const FAILED: ProjectionRead = { state: 'unavailable', detail: 'HTTP 503' };
+  const over = { startsAt: '2020-05-10T11:00:00+00:00', endsAt: '2020-05-10T17:00:00+00:00', endInstant: '2020-05-10T17:00:00.000Z' };
+  mockProjection.mockResolvedValue(FAILED);
+  for (const ended of [{ ...LAYOVER, status: 'done' as const }, { ...LAYOVER, status: 'cancelled' as const }, { ...LAYOVER, ...over }]) {
+    await showMap([ended, SUSHI]);
+    expect(screen.queryByText(/layover/i)).toBeNull();
+    await screen.unmount();
+  }
+  mockProjection.mockResolvedValue(knows({ safetyPoints: { status: 'ok', items: [DOHA] } }));
+  await showMap([{ ...LAYOVER, status: 'done' }, SUSHI, BACK]);
+  mockProjection.mockResolvedValue(FAILED);
+  await act(async () => { leave(); comeBack(); });
+  expect(mockProjection.mock.calls.length).toBe(5);
+  expect(screen.getByText('On the map at its airport.')).toBeTruthy();
+  expect(screen.queryByText('Your layover could not be placed on the map')).toBeNull();
+});
+
+it('a private place that its owner gave the row is drawn nowhere, and the layover is at its airport all the same', async () => {
+  await showMap([{ ...LAYOVER, lat: 51.5, lng: -0.1 }, SUSHI]);
+  expect(markers()).toEqual(['marker 139.7,35.66', LONDON]);
 });
 
 it('somebody else\'s layover is none of the viewer\'s, also when its row was shared with them: nothing is asked and nothing is said', async () => {

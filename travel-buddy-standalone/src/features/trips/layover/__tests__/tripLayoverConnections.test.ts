@@ -8,8 +8,8 @@
 import { after, before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  LAYOVER_STATE_WORDS, airportClock, airportWallTime, airportsUnread, bookingWords, candidateLink, changeTripFlightTimes, fetchLayoverConnections,
-  fetchLayoverJourney, flightEntryProblem, flightRemovedWords, flightTimesChange, gapWords, isChosen, layoverTitle, legChoices, legName, legSaveWords,
+  LAYOVER_STATE_WORDS, airportClock, airportClockToday, airportHour, airportWallTime, airportsUnread, bookingWords, candidateLink, changeTripFlightTimes, fetchLayoverConnections,
+  fetchLayoverJourney, flightEntryProblem, flightNews, flightRemovedWords, flightTimesChange, gapWords, isChosen, layoverTitle, legChoices, legName, legSaveWords,
   letGoBy, linkedAgain, oneFlight, otherFlights, placementWords, removeTripFlight, riskWords, saveLeg, stateWords, takeLayoverOutOfTrip, tieLayoverToFlights, timesApart,
   timesSavedWords, unknownWords, type LayoverJourney, type Placement, type TripFlight, type TripLeg,
 } from '../tripLayoverConnections.ts';
@@ -122,6 +122,15 @@ describe('where a layover sits, in words', () => {
     assert.equal(airportWallTime('2027-06-02T16:20:00Z', null), '', 'never typed in for somebody in another zone');
   });
 
+  it('leaves the day out when it is today at that airport, whatever day it is here', () => {
+    const leaves = '2027-06-02T23:30:00Z'; // Thursday 08:30 in Tokyo
+    assert.equal(airportClockToday(leaves, 'Asia/Tokyo', 'Tokyo', Date.parse('2027-06-02T16:00:00Z')), '08:30 (Tokyo time)');
+    assert.equal(airportClockToday(leaves, 'Asia/Tokyo', 'Tokyo', Date.parse('2027-06-02T14:59:00Z')), 'Thu 3 Jun 2027, 08:30 (Tokyo time)');
+    assert.equal(airportClockToday(leaves, null, null, Date.parse('2027-06-02T01:00:00Z')), '23:30 UTC');
+    assert.equal(airportClockToday('not a time', 'Asia/Tokyo', 'Tokyo'), null);
+    assert.deepEqual([airportHour(leaves, 'Asia/Tokyo'), airportHour(leaves, 'Nowhere/AtAll')], ['08:30', '23:30 UTC']);
+  });
+
   it('a change of times sends only what was changed; an empty field stays as it is', () => {
     const was = { departureLocal: '2027-06-01 17:00', arrivalLocal: '2027-06-02 11:05' };
     assert.deepEqual(flightTimesChange({ ...was, arrivalLocal: ' 2027-06-02T11:45 ' }, was), { ok: true, times: { arrivalLocal: '2027-06-02T11:45' } });
@@ -184,6 +193,46 @@ describe('the trip around one layover', () => {
     assert.deepEqual(letGoBy(other, j).map((f) => f.id), ['out']);
     assert.deepEqual(letGoBy(single, j).map((f) => f.id), ['in', 'out']);
     assert.deepEqual(otherFlights(journey({ arrivalFlight: null, departureFlight: null, candidates: [same] })), [same]);
+  });
+});
+
+describe('what a layover must not miss about its flights', () => {
+  const ZONE = 'Europe/London', NOW = Date.parse('2027-06-02T11:00:00Z'); // 12:00 there
+  const COUNTS = { arrivalTime: '2027-06-02T10:05:00Z', departureTime: '2027-06-02T16:20:00Z' };
+  const lands = (at: string | null, over: Partial<TripFlight> = {}): TripFlight => ({ ...flight('in', 'BA286'), bestKnownArrival: { at, basis: 'scheduled' }, ...over });
+  const leaves = (at: string | null, over: Partial<TripFlight> = {}): TripFlight => ({ ...flight('out', 'BA560'), bestKnownDeparture: { at, basis: 'scheduled' }, ...over });
+  const news = (arrival: TripFlight | null, departure: TripFlight | null, zone: string | null = ZONE, counts = COUNTS) => flightNews({ arrival, departure }, counts, zone, NOW);
+  const ON_TIME = lands(COUNTS.arrivalTime);
+
+  it('says nothing when they agree to the minute, or when nobody knows better', () => {
+    assert.equal(news(ON_TIME, leaves('2027-06-02T16:20:20Z')), null);
+    assert.equal(news(lands(null), leaves(null)), null);
+    assert.equal(news(null, null), null);
+    assert.equal(news(ON_TIME, leaves('2027-06-02T14:50:00Z'), ZONE, { arrivalTime: null, departureTime: null }), null);
+    assert.equal(news(lands('2027-06-02T10:45:00Z', { status: 'diverted' }), leaves(COUNTS.departureTime)), null, 'a diverted flight does not land here at all');
+  });
+
+  it('the next flight: earlier is urgent, later is not, and the days are said only when they differ', () => {
+    const said = (at: string, zone: string | null = ZONE) => { const n = news(ON_TIME, leaves(at), zone); return [n?.said, n?.urgent, n?.gone]; };
+    assert.deepEqual(said('2027-06-02T14:50:00Z'), ['BA560 now leaves at 15:50, not at 17:20.', true, false]);
+    assert.deepEqual(said('2027-06-02T17:05:00Z'), ['BA560 now leaves at 18:05, not at 17:20.', false, false]);
+    assert.deepEqual(said('2027-06-03T06:10:00Z'), ['BA560 now leaves on Thu 3 Jun at 07:10, not on Wed 2 Jun at 17:20.', false, false]);
+    assert.deepEqual(said('2027-06-02T10:50:00Z'), ['BA560 was due to leave at 11:50, not at 17:20.', true, true]);
+    assert.deepEqual(said('2027-06-02T14:50:00Z', null), ['BA560 now leaves at 14:50 UTC, not at 16:20 UTC.', true, false], 'never on the phone\'s clock');
+  });
+
+  it('a cancelled next flight is all that counts; the arriving one is said after the next one', () => {
+    const off = news(lands('2027-06-02T10:45:00Z'), leaves('2027-06-02T14:50:00Z', { status: 'cancelled' }));
+    assert.deepEqual([off?.said, off?.urgent, off?.cancelled, off?.leaves], ['BA560 is cancelled in your trip.', true, true, false]);
+    assert.equal(news(lands('2027-06-02T10:45:00Z'), leaves('2027-06-02T14:50:00Z'))?.said, 'BA560 now leaves at 15:50, not at 17:20. BA286 was due to land at 11:45, not at 11:05.');
+    assert.equal(news(lands('2027-06-02T11:30:00Z', { designator: null }), leaves(COUNTS.departureTime))?.said, 'Your arriving flight now lands at 12:30, not at 11:05.');
+    assert.equal(news(null, leaves(null, { status: 'cancelled', designator: null }))?.said, 'Your next flight is cancelled in your trip.');
+  });
+
+  it('the same news has the same key, however its times are written, and other news another', () => {
+    const key = (at: string, counts = COUNTS) => news(ON_TIME, leaves(at), ZONE, counts)?.key;
+    assert.equal(key('2027-06-02T14:50:00Z'), key('2027-06-02T14:50:00.000+00:00', { arrivalTime: null as never, departureTime: '2027-06-02T17:20:00+01:00' }));
+    assert.notEqual(key('2027-06-02T14:50:00Z'), key('2027-06-02T14:55:00Z'));
   });
 });
 

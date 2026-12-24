@@ -158,6 +158,9 @@ it('a confirmed removal is sent once, the flight goes from the list, and both re
   await act(async () => { yes.onPress(); yes.onPress(); });
   expect(remove.mock.calls).toEqual([['t1', 'a', expect.any(String)]]);
   expect(screen.getByText('BA286 was removed. Your layover keeps its times but is no longer tied to the flight.')).toBeTruthy();
+  // Right under the button that opens the list, and not after the last flight.
+  const order = screen.getAllByText(/^(Hide flights|BA286 was removed|BA1442)/).map((x) => [x.props.children].flat().join('').split(/[ ·]/)[0]);
+  expect(order).toEqual(['Hide', 'BA286', 'BA1442']);
   expect(screen.queryByTestId('trip-flight-a')).toBeNull();
   expect(screen.getByTestId('trip-flight-b')).toBeTruthy();
   expect([load.mock.calls.length, onChanged.mock.calls.length]).toEqual([2, 1]);

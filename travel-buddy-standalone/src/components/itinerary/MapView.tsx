@@ -12,7 +12,7 @@ const { Map, Camera, Marker } = _ml as typeof import('@maplibre/maplibre-react-n
 import { MapPin, Navigation } from 'lucide-react-native';
 import type { TripPlanItem, TripPlanCategory } from '../../types/models.ts';
 import { filterByDay } from '../../utils/planUtils.ts';
-import { color, radius, type as t, avatar } from '../../theme/tokens.ts'; import { router } from 'expo-router'; import { LayoverPill } from '../../features/trips/map/LayoverOnMap.tsx'; import { layoverRoute } from '../../features/trips/map/tripLayoverPoints.ts'; import { usePlanMapLayovers } from '../../features/trips/map/usePlanMapLayovers.ts'; import { PlanMapLayoverLines } from './PlanMapLayoverLines.tsx';
+import { color, radius, type as t, avatar } from '../../theme/tokens.ts'; import { router } from 'expo-router'; import { LayoverPill } from '../../features/trips/map/LayoverOnMap.tsx'; import { belowItsPlace, layoverRoute } from '../../features/trips/map/tripLayoverPoints.ts'; import { useOncePerVisit } from '../../hooks/useOncePerVisit.ts'; import { usePlanMapLayovers } from '../../features/trips/map/usePlanMapLayovers.ts'; import { PlanMapLayoverLines } from './PlanMapLayoverLines.tsx';
 
 // ── Map tile style ─────────────────────────────────────────────────────────────
 
@@ -80,7 +80,7 @@ function PinListCard({ item, onPress }: { item: TripPlanItem; onPress: () => voi
 // ── Main component ────────────────────────────────────────────────────────────
 
 export function ItineraryMapView({ items, onItemPress, selectedDay, loading }: MapViewProps) {
-  const [mapStyle, setMapStyle] = useState(MAP_STYLE);
+  const [mapStyle, setMapStyle] = useState(MAP_STYLE); const once = useOncePerVisit();
   const { stops: filtered, ...own } = usePlanMapLayovers(filterByDay(items, selectedDay)); // TR425: the viewer's own layovers, beside the trip's stops
   const coordItems = filtered.filter((i) => i.lat != null && i.lng != null);
   const noCoordItems = filtered.filter((i) => i.lat == null || i.lng == null);
@@ -111,7 +111,7 @@ export function ItineraryMapView({ items, onItemPress, selectedDay, loading }: M
         <View style={mv.mapSection}>
           <Text style={mv.sectionLabel}>On the map</Text>
           <View style={mv.mapSurface}>
-            <Map key={coordItems.length > 0 ? 'stops' : 'layover'} // the camera is placed once, when a map opens: one that opened at the airport must not stay there when the plan's filters bring the stops back
+            <Map key={coordItems.length > 0 ? 'stops' : own.layovers.map((l) => l.sessionId).join()} // the camera is placed once, when a map opens: one that opened at an airport must not stay there when the plan's filters bring the stops back, or a layover somewhere else
               style={StyleSheet.absoluteFill}
               mapStyle={mapStyle}
               logo={false}
@@ -135,7 +135,7 @@ export function ItineraryMapView({ items, onItemPress, selectedDay, loading }: M
                     </View>
                   </Pressable>
                 </Marker>
-              ))}{own.layovers.map((l) => <Marker key={l.sessionId} lngLat={[l.lng, l.lat]}><Pressable accessibilityRole="button" accessibilityLabel={l.title} onPress={() => openLayover(l.sessionId)}><LayoverPill title={l.title} testID="plan-map-layover" /></Pressable></Marker>)}
+              ))}{own.layovers.map((l, i) => <Marker key={l.sessionId} lngLat={[l.lng, l.lat]} offset={belowItsPlace(own.layovers, i)}><Pressable accessibilityRole="button" accessibilityLabel={l.title} onPress={() => once(() => openLayover(l.sessionId))}><LayoverPill title={l.title} testID="plan-map-layover" /></Pressable></Marker>)}
             </Map>
           </View>
         </View>

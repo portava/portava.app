@@ -1,6 +1,6 @@
 /**
- * Trip Detail and the person's own layover: the trip hands over to it at the top of the page, both layover parts of the
- * page live on one read, and coming back from the layover reads it again.
+ * Trip Detail and the person's own layover: the trip hands over to it right under its head, before anything else, every
+ * layover part of the page lives on one read, and coming back from the layover reads it again.
  */
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
@@ -23,10 +23,10 @@ jest.mock('../../../src/features/trips/planning/TripStructureComposer.tsx', () =
 
 const leg = { id: 'l1', legType: 'flight', fromStageId: null, toStageId: null, fromLabel: 'San Francisco', toLabel: 'Rome', startsAt: null, endsAt: null };
 const place = (status: string, on: unknown = null) => ({ status, arrivalLeg: on, departureLeg: on, stageId: null });
-const flight = (id: string, designator: string) => ({ id, designator, createdBy: 'somebody-else', departureAirport: 'SFO', arrivalAirport: 'LHR', scheduledDepartureAt: null, scheduledArrivalAt: null, status: 'unknown' });
+const flight = (id: string, designator: string, over = {}) => ({ id, designator, createdBy: 'somebody-else', departureAirport: 'SFO', arrivalAirport: 'LHR', scheduledDepartureAt: null, scheduledArrivalAt: null, status: 'unknown', bestKnownDeparture: { at: null, basis: 'unknown' }, bestKnownArrival: { at: null, basis: 'unknown' }, ...over });
 const running = { sessionId: 's1', status: 'active', state: 'DETECTED', iata: 'LHR', city: 'London', arrivalTime: '2027-06-02T10:05:00Z', departureTime: '2027-06-02T16:20:00Z', timezone: 'Europe/London', connectionKey: 'in:out', placement: place('within_leg', leg), handedOver: true };
-const ok = (list: unknown[]) => ({ state: 'ok', data: { connections: [{
-  key: 'in:out', status: 'detected', unknowns: [], airport: 'LHR', arrivalSegment: flight('in', 'BA286'), departureSegment: flight('out', 'BA1442'), gapMinutes: 375, connectionType: 'unknown', terminalChange: null,
+const ok = (list: unknown[], next = {}) => ({ state: 'ok', data: { connections: [{
+  key: 'in:out', status: 'detected', unknowns: [], airport: 'LHR', arrivalSegment: flight('in', 'BA286'), departureSegment: flight('out', 'BA1442', next), gapMinutes: 375, connectionType: 'unknown', terminalChange: null,
   missedConnection: { risk: 'on_track', slackMinutes: 100, processMinutes: 165, reasons: [] }, session: list.length ? { sessionId: 's1', status: 'active', state: 'DETECTED' } : null, placement: place('within_leg', leg),
 }], degraded: false, degradedReasons: [], legs: [leg], running: list } });
 
@@ -34,23 +34,48 @@ let TripDetail: React.ComponentType;
 beforeAll(() => {
   TripDetail = loadTripDetail(); // the largest screen of the app
   Object.assign(jest.requireMock('expo-router'), { useFocusEffect: page.useFocusEffect });
+  // The fixture leaves the head of the page out. Here it is the real one, with its four buttons.
+  Object.assign(jest.requireMock('../../../src/components/TripPage'), { TripHero: (jest.requireActual('../../../src/components/TripPage') as any).TripHero });
 }, 120_000);
 beforeEach(() => { mockLayovers.mockReset(); mockFlights.mockReset(); fetchTripReadiness.mockResolvedValue({ state: 'off' }); reloadTrip.mockResolvedValue(undefined); });
 afterEach(cleanup);
 const open = async () => { await render(<TripDetail />); await act(async () => {}); };
 const words = (node: any): string[] => (typeof node === 'string' ? [node] : Array.isArray(node) ? node.flatMap(words) : node ? (node.children ?? []).flatMap(words) : []);
 
-it('the layover the person is in stands right under Today, and the whole page asked once', async () => {
+const TITLE = 'Layover in London (LHR), between BA286 and BA1442';
+const places = (...wanted: string[]) => { const text = words(screen.toJSON()); return wanted.map((w) => text.indexOf(w)); };
+
+it('the layover the person is in stands right under the head of the page, before its buttons, once, and the whole page asked once', async () => {
   mockLayovers.mockResolvedValue(ok([running]));
   await open();
-  const text = words(screen.toJSON());
-  const [today, title, freeTime, card] = ['TODAY', 'Layover in London (LHR), between BA286 and BA1442', 'FREE TIME', 'Layovers on this trip'].map((w) => text.indexOf(w));
-  expect(title).toBe(today + 1);
-  expect(freeTime).toBeGreaterThan(title);
-  expect(card).toBeGreaterThan(freeTime);
+  const [name, visibility, title, addPlan, today, card] = places('Readiness Test Trip', 'Public trip', TITLE, 'Add Plan', 'TODAY', 'Layovers on this trip');
+  expect(name).toBeGreaterThan(0);
+  expect(title).toBe(visibility + 1); // nothing between the head and it
+  expect(addPlan).toBeGreaterThan(title);
+  expect(words(screen.toJSON()).slice(title, addPlan).filter((w) => /Open layover/.test(w))).toHaveLength(1);
+  expect(today).toBeGreaterThan(addPlan);
+  expect(card).toBeGreaterThan(today);
+  expect(words(screen.toJSON()).filter((w) => w === TITLE)).toHaveLength(1);
   expect(mockLayovers.mock.calls).toEqual([['trip-abc']]);
   await fireEvent.press(screen.getByTestId('trip-running-layover-open-s1'));
   expect(jest.requireMock('expo-router').router.push).toHaveBeenCalledWith('/layover/s1');
+});
+
+it('that it is time to go, and that the next flight is cancelled, is said there too', async () => {
+  mockLayovers.mockResolvedValue(ok([{ ...running, state: 'RETURN_NOW' }], { status: 'cancelled' }));
+  await open();
+  const [title, now, cancelled, addPlan] = places(TITLE, 'Head back now', 'BA1442 is cancelled in your trip.', 'Add Plan');
+  expect([now, cancelled]).toEqual([title + 1, title + 2]);
+  expect(addPlan).toBeGreaterThan(cancelled);
+});
+
+it('one that has not begun stays under Today', async () => {
+  mockLayovers.mockResolvedValue(ok([{ ...running, handedOver: false }]));
+  await open();
+  const [addPlan, today, title, freeTime] = places('Add Plan', 'TODAY', TITLE, 'FREE TIME');
+  expect(addPlan).toBeGreaterThan(0);
+  expect(title).toBe(today + 1);
+  expect(freeTime).toBeGreaterThan(title);
 });
 
 it('after coming back from the layover the page reads it again, and one that was ended is gone from both places', async () => {
@@ -61,7 +86,7 @@ it('after coming back from the layover the page reads it again, and one that was
   expect(mockLayovers).toHaveBeenCalledTimes(1);
   await act(async () => { page.comeBack(); });
   expect(mockLayovers).toHaveBeenCalledTimes(2);
-  expect(screen.queryByTestId('trip-running-layover')).toBeNull();
+  expect(screen.queryByTestId(/^trip-running-layover/)).toBeNull();
   expect(screen.queryByText('Layover: Detected')).toBeNull();
   expect(screen.getByText('Start this layover')).toBeTruthy();
 });
@@ -77,11 +102,11 @@ it('a read that failed is said once on the page, and nothing is said when the fe
   mockLayovers.mockResolvedValue({ state: 'unavailable', detail: 'HTTP 503', status: 503 });
   await open();
   expect(words(screen.toJSON()).filter((w) => /layover/i.test(w) && /unavailable|couldn/i.test(w))).toEqual(['Layovers unavailable']);
-  expect(screen.queryByTestId('trip-running-layover')).toBeNull();
+  expect(screen.queryByTestId(/^trip-running-layover/)).toBeNull();
   await cleanup();
   mockLayovers.mockResolvedValue({ state: 'off' });
   await open();
-  expect(screen.queryByTestId('trip-running-layover')).toBeNull();
+  expect(screen.queryByTestId(/^trip-running-layover/)).toBeNull();
   expect(screen.queryByTestId('trip-layovers-card')).toBeNull();
   expect(screen.queryByTestId('trip-layovers-unavailable')).toBeNull();
 });

@@ -191,7 +191,7 @@ describe("Today for the person who is in the layover", () => {
     }
   });
 
-  it("with layovers switched off it is a plan like any other: there is no page to lead into, and an edge day says nothing of it", async () => {
+  it("with layovers switched off it is a plan like any other: there is no page to lead into, and the first and the last day say nothing of it", async () => {
     const off = { feature_flags: [...base().feature_flags!, { flag: "airport_mode_enabled", enabled: false }] };
     isIt(await today(ANA, T("12:00"), [layover()], off), { layoverSessionId: null });
     for (const day of ["11", "12", "15"]) assert.equal((await today(ANA, T("12:00", day), [layover(on(day))], off)).currentPlan, null, day);

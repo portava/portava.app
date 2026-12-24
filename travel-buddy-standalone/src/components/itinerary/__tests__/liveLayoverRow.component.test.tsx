@@ -60,7 +60,7 @@ describe('while the layover is live', () => {
     expect(mockPush.mock.calls).toEqual([['/layover/sess-1']]);
   });
 
-  it('its details offer neither Remove nor another status, and editing asks only for the handling and the notes', async () => {
+  it('its details offer neither Remove nor another status, and editing asks only for the notes', async () => {
     await render(sheet(row(LIVE)));
     for (const gone of ['Remove', 'Status', 'Mark Done', 'Mark Cancelled']) expect(screen.queryByText(gone)).toBeNull();
     expect(screen.getByText(NOTE)).toBeTruthy();
@@ -68,14 +68,14 @@ describe('while the layover is live', () => {
     await fireEvent.press(screen.getByText('Edit'));
     expect(screen.queryByText(/^(Title|Category|Date|Time|Location|Status)\b/)).toBeNull();
     expect(screen.getByText(NOTE)).toBeTruthy();
-    expect(screen.getByText('Autopilot handling')).toBeTruthy();
+    expect(screen.queryByText(/Autopilot/)).toBeNull(); // it never moves a layover
     await fireEvent.changeText(screen.getByLabelText('Notes'), 'Lounge 3');
     await fireEvent.press(screen.getByLabelText('Save changes'));
     expect(sent()).toEqual([['PATCH', '/items/row', { notes: 'Lounge 3' }]]);
   });
 
   it('what an earlier draft says about the rest is not sent with the notes', async () => {
-    const resume = { id: 'row', tripId: 'trip', viewer: 'me', updatedAt: DAY, title: 'My lunch', category: 'dining', dayDate: null, startsAt: null, locationName: 'Soho', status: 'tentative', lockType: 'flexible', notes: 'Lounge 3', time: '' };
+    const resume = { id: 'row', tripId: 'trip', viewer: 'me', updatedAt: DAY, title: 'My lunch', category: 'dining', dayDate: null, startsAt: null, locationName: 'Soho', status: 'tentative', lockType: 'fixed', notes: 'Lounge 3', time: '' };
     await render(sheet(row(LIVE), { resume: resume as any, startInEditMode: true }));
     await fireEvent.press(screen.getByLabelText('Save changes'));
     expect(sent()).toEqual([['PATCH', '/items/row', { notes: 'Lounge 3' }]]);
@@ -115,6 +115,8 @@ it.each([
   expect(screen.queryByText(NOTE)).toBeNull();
   await fireEvent.press(screen.getByText('Edit'));
   expect(screen.getByText('Title')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Category, Layover' })).toBeTruthy();
+  expect(screen.getByText('Autopilot handling')).toBeTruthy();
   expect(screen.queryByText(NOTE)).toBeNull();
 });
 

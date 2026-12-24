@@ -1624,6 +1624,16 @@ describe("a trip and the layovers inside it agree", { skip: PRESSED_SKIP_REASON 
     assert.deepEqual((await said(ana!)).map(([title]) => title), ["SQ638 now leaves at 16:10", "SQ638 was taken out of your trip"]);
   });
 
+  it("T15 a change at the flight's other end says nothing to a layover, also when its traveller had chosen other times than the flight's", async () => {
+    const { who: [host, ana], tripId, f } = await together("host", "ana");
+    const sessionId = await startLayover(ana!, tripId, f);
+    okay(await app.call("PATCH", `/api/airport/sessions/${sessionId}`, ana!, { departureTime: iso(at((await layover(sessionId)).departure_time) - H) }));
+    okay(await edit(host!, tripId, f.onward, { arrivalLocal: `${next}T02:30` }));
+    assert.deepEqual(await said(ana!), [], "when it lands in Tokyo is not her layover's business");
+    okay(await edit(host!, tripId, f.onward, on("17:30")));
+    assert.deepEqual(await said(ana!), [["SQ638 now leaves at 17:30", "Your layover still counts with 16:20. Open it to use the new time.", "normal"]]);
+  });
+
   // ── F: the flags off ───────────────────────────────────────────────────────
 
   it("F1 layover connections off: the flight routes work, no layover row is read or written, and the counts are zero", async () => {

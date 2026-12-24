@@ -9,15 +9,16 @@
  * It is the viewer's own or nothing: the server sends nobody else's. An older server sends none of this, and then there
  * is nothing here to say. A position is never made up.
  *
- * PURE: it imports types and constants only, so that node:test can load it.
+ * PURE: it imports types, constants and one date format, so that node:test can load it.
  */
+import { formatISODay } from '../../../lib/dateTime/formatters.ts';
 import { RENDERING_PRIORITY, point, type MapObject } from '../../../types/mapObjects.ts';
 import type { TripMapPayload } from './tripMapModel.ts';
 import type { MapPoint, ProjectionRead, TripMapProjection } from './tripMapProjection.ts';
 
 export interface TripLayoverPoint {
   sessionId: string;
-  /** "Your layover in London (LHR)" */
+  /** "Your layover in London (LHR)"; with the day where two of them would read the same. */
   title: string;
   lat: number;
   lng: number;
@@ -45,9 +46,31 @@ function toPoint(p: MapPoint): TripLayoverPoint | null {
   return { sessionId, title: layoverTitle(p.label, p.meta?.iata), lat: p.lat, lng: p.lng, endsAt: text(p.meta?.endsAt), underWay: p.meta?.underWay === true };
 }
 
-/** The layovers this projection puts on the map. None for an older server, and none for a layer that was not read (`layoversUnread`). */
+/**
+ * The layovers this projection puts on the map. None for an older server, and none for a layer that was not read
+ * (`layoversUnread`). The airport on the way back is often the one of the way out: then the day, which the server counts
+ * on the clocks of the airport, tells the two apart.
+ */
 export function ownLayovers(p: TripMapProjection): TripLayoverPoint[] {
-  return p.safetyPoints.status === 'ok' ? p.safetyPoints.items.flatMap((item) => toPoint(item) ?? []) : [];
+  const items = p.safetyPoints.status === 'ok' ? p.safetyPoints.items : [];
+  const read = items.flatMap((item) => {
+    const at = toPoint(item);
+    return at ? [{ at, day: text(item.meta?.day) }] : [];
+  });
+  const alike = (title: string) => read.filter((o) => o.at.title === title).length > 1;
+  return read.map(({ at, day }) => (day !== null && alike(at.title) ? { ...at, title: `${at.title}, ${formatISODay(day, undefined, { month: 'short', day: 'numeric' })}` } : at));
+}
+
+/** The height of a marker that says itself in two lines, and a little room (LayoverOnMap.tsx, LayoverPill). */
+const MARKER_ROOM = 56;
+
+/**
+ * How far the marker of `layovers[i]` is drawn below its place, in pixels. Two at one airport would lie on each other, and
+ * only one of them could be seen and opened. The first stays at the place: the server sends them in the order they begin.
+ */
+export function belowItsPlace(layovers: readonly { lat: number; lng: number }[], i: number): [number, number] | undefined {
+  const above = layovers.slice(0, Math.max(i, 0)).filter((o) => o.lat === layovers[i]!.lat && o.lng === layovers[i]!.lng).length;
+  return above === 0 ? undefined : [0, MARKER_ROOM * above];
 }
 
 const listed = (p: TripMapProjection): unknown => (p as { layoversNotDrawn?: unknown }).layoversNotDrawn;

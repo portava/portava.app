@@ -7,21 +7,21 @@
  * trip's map projection (tripLayoverPoints.ts). When that says nothing of it (an older server, or a layover that is
  * over) the map is what it is without one.
  */
-import { isLayoverPlanSource } from '../../../lib/layoverPlanSource.ts';
+import { followsLayover, isLayoverPlanSource } from '../../../lib/layoverPlanSource.ts';
 import type { TripPlanItem } from '../../../types/models.ts';
 import type { TripLayoverNotDrawn, TripLayoverPoint } from './tripLayoverPoints.ts';
 import { useTripLayoverPins } from './useTripLayoverPins.ts';
 
-/** A layover as the plan keeps it. One that somebody gave a public place of their own accord is a stop like any other. */
-export const isUnplacedLayover = (i: Pick<TripPlanItem, 'sourceType' | 'lat' | 'lng'>): boolean =>
-  isLayoverPlanSource(i.sourceType) && i.lat == null && i.lng == null;
+/** A layover as the plan keeps it. One that its traveller gave a public place is a stop like any other. A private place is drawn nowhere, so that one still counts as without. */
+export const isUnplacedLayover = (i: Pick<TripPlanItem, 'sourceType' | 'lat' | 'lng' | 'locationIsPrivate'>): boolean =>
+  isLayoverPlanSource(i.sourceType) && !(i.locationIsPrivate === false && i.lat != null && i.lng != null);
 
 export interface PlanMapLayovers {
   /** The rows without the layovers: what this map has always shown. */
   stops: TripPlanItem[];
   layovers: TripLayoverPoint[];
   notDrawn: TripLayoverNotDrawn[];
-  /** The plan has a layover, and it could not be read where it is. */
+  /** The plan has a layover that is not over, and it could not be read where it is. */
   unread: boolean;
   /** There is something to say of a layover. */
   any: boolean;
@@ -35,7 +35,8 @@ export function usePlanMapLayovers(rows: TripPlanItem[]): PlanMapLayovers {
   const shown = (l: { sessionId: string }) => own.some((r) => r.sourceId === l.sessionId);
   const layovers = pins.layovers.filter(shown);
   const notDrawn = pins.notDrawn.filter(shown);
-  const unread = pins.unread && layovers.length + notDrawn.length < own.length;
+  const missing = own.filter((r) => followsLayover(r, r.creatorId) && ![...layovers, ...notDrawn].some((l) => l.sessionId === r.sourceId));
+  const unread = pins.unread && missing.length > 0;
   return {
     stops: own.length === 0 ? rows : rows.filter((r) => !isUnplacedLayover(r)),
     layovers, notDrawn, unread, any: unread || layovers.length + notDrawn.length > 0, refresh: pins.refresh,

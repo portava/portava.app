@@ -73,7 +73,7 @@ const NOW = '2027-06-02T11:00:00.000Z'; // 12:00 in London
 const LANDS = '2027-06-02T10:05:00.000Z';
 /** What the server certifies for a next flight: at 17:20 the way back starts at 15:35, at 15:50 already at 14:05. */
 const OLD = { ends: '2027-06-02T16:20:00.000Z', endsLocal: '17:20', back: '2027-06-02T14:35:00.000Z', backLocal: '15:35', left: '3h 35m' };
-const NEW = { ends: '2027-06-02T14:50:00.000Z', endsLocal: '15:50', back: '2027-06-02T13:05:00.000Z', backLocal: '14:05', left: '2h 05m' };
+const NEW = { ends: '2027-06-02T14:50:00.000Z', endsLocal: '15:50', back: '2027-06-02T13:05:00.000Z', backLocal: '14:05', left: '2h 5m' };
 
 function overview(times: typeof OLD, { returnFirst = false, status = 'active' } = {}) {
   const certification = { engineVersion: 'v', feasibilityVersion: 'v', inputHash: times.ends, computedAt: NOW, verdict: 'yes', confidence: 'MEDIUM', bufferPercentile: 'p90' };
@@ -237,11 +237,12 @@ it('a page that is left open finds out by itself, within a minute, and says it o
 });
 
 describe('it comes while the page is already being read', () => {
+  /** The first words inside what scrolls: whatever is put above them moves everything. */
+  const first = () => within(screen.getByTestId('layover-page')).getAllByText(/./)[0]!.props.children;
   async function arrive() {
-    const before = words(within(screen.getByTestId('layover-page')).getByText('LHR').parent && screen.getByTestId('layover-page').props.children ? screen.toJSON() : null);
+    expect(first()).toBe('LHR');
     mockJourney.mockResolvedValue(MOVED);
     await later(60_000);
-    return before;
   }
 
   it('at the top of the page it takes its place', async () => {
@@ -256,6 +257,7 @@ describe('it comes while the page is already being read', () => {
     await open();
     await scrollTo(900);
     await arrive();
+    expect(first()).toBe('LHR');
     expect([inPlace(), overThePage()]).toEqual([false, true]);
     expect(underTheBar()[0]).toBe(EARLIER);
     await scrollTo(400);
@@ -266,15 +268,17 @@ describe('it comes while the page is already being read', () => {
   });
 
   it('with a screen reader it moves nothing either, also at the top; when it is there from the start it is simply first', async () => {
-    const on = jest.spyOn(AccessibilityInfo, 'isScreenReaderEnabled').mockResolvedValue(true);
+    const reader = jest.mocked(AccessibilityInfo.isScreenReaderEnabled);
+    reader.mockResolvedValue(true);
     mockJourney.mockResolvedValue(journey());
     const view = await open();
     await arrive();
+    expect(first()).toBe('LHR');
     expect([inPlace(), overThePage()]).toEqual([false, true]);
     await view.unmount();
     await open();
     expect([inPlace(), overThePage()]).toEqual([true, false]);
-    on.mockRestore();
+    reader.mockResolvedValue(false);
   });
 });
 

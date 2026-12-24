@@ -223,7 +223,7 @@ const s = StyleSheet.create({
 /**
  * The layover this person is in (census-trips TR425). The trip hands over to it while it runs, so the card leads into it
  * and offers no directions: those would also tell the crew that this person is on the way. Its flights and its end are in
- * the card right below this one.
+ * its own card on this page (layover/TripRunningLayover.tsx).
  *
  * Whether it still runs is the server's to say. It is asked again when the person comes back to the page, from the layover
  * or from another app, and at the end of the layover while the page is in front. Before the end, what is shown stays until
@@ -236,7 +236,7 @@ function RunningLayover({ plan, again }: { plan: TodayCurrentPlan; again: (quiet
   useEffect(() => {
     ends.current = plan.endsAt ? Date.parse(plan.endsAt) : Infinity;
     const left = ends.current - Date.now();
-    if (!(left > 0 && left < Infinity)) return; // over by the clock of this phone only, or nobody knows when
+    if (!(left > 0 && left < 2e9)) return; // over by the clock of this phone only, or nobody knows when; a timer of more than 24 days would go off at once
     const timer = setTimeout(() => { if (!away.current) again(false); }, left + 5_000); // a little later: over by the server's clock too
     return () => clearTimeout(timer);
   }, [plan.endsAt, again]);

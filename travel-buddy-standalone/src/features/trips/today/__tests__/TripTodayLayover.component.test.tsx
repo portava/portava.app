@@ -212,6 +212,16 @@ describe('while the page stays in front', () => {
     expect(row()).toBeNull();
   });
 
+  it('an end that is weeks away, or that nobody knows, makes it ask no more often', async () => {
+    for (const endsAt of ['2026-10-31T16:00:00.000Z', null]) {
+      const { load, view } = await card(ok({ ...LAYOVER, endsAt }));
+      await pass(HOUR);
+      expect(load).toHaveBeenCalledTimes(1); // a timer of more than 24 days goes off at once
+      expect(row()).toBeTruthy();
+      await view.unmount();
+    }
+  });
+
   it('while the person is on another page nothing is asked at the end, only when they come back', async () => {
     const { load } = await card(ok(LAYOVER), ok(null));
     await act(async () => { leave(); });

@@ -89,19 +89,39 @@ it('the next account on the same phone never sees it, not even until its own ans
   expect(load).toHaveBeenCalledTimes(2);
 });
 
-it('one that ends while the map is open leaves it at that moment, without a read; the list is the same one until then', async () => {
+it('one that ends while the map is open leaves it at that moment, before anything is read; the list is the same one until then', async () => {
   jest.useFakeTimers();
-  const load = jest.fn(async () => answer(pin('ends', 60_000), pin('goes on')));
+  const load = jest.fn(async (): Promise<ProjectionRead> => answer(pin('ends', 60_000), pin('goes on')));
   const { result, rerender } = await start(load);
   await act(async () => { await Promise.resolve(); });
   expect(ids(result)).toEqual(['trip_layover:ends', 'trip_layover:goes on']);
   const list = result.current.objects;
   await rerender({ tripId: 't1' });
   expect(result.current.objects).toBe(list);
+  load.mockImplementation(() => new Promise(() => {}));
   await act(async () => { jest.advanceTimersByTime(60_001); });
   expect(ids(result)).toEqual(['trip_layover:goes on']);
-  expect(load).toHaveBeenCalledTimes(1);
   const later = result.current.objects;
   await rerender({ tripId: 't1' });
   expect(result.current.objects).toBe(later); // the map works out its markers from it again whenever it is another one
+});
+
+it('at its end it is asked for once more: its flight may have been delayed, and then it is still there', async () => {
+  jest.useFakeTimers();
+  const load = jest.fn(async () => answer(pin('s1', 60_000)));
+  const { result } = await start(load);
+  await act(async () => { await Promise.resolve(); });
+  load.mockImplementation(async () => answer(pin('s1', 2 * H)));
+  await act(async () => { jest.advanceTimersByTime(59_000); });
+  expect(load).toHaveBeenCalledTimes(1);
+  await act(async () => { jest.advanceTimersByTime(2_000); });
+  expect(ids(result)).toEqual(['trip_layover:s1']);
+  expect(load).toHaveBeenCalledTimes(2);
+
+  // A phone whose clock is ahead: the server still sends one that is over here. It stays away, and is not asked for without end.
+  load.mockImplementation(async () => answer(pin('s1', -60_000)));
+  await act(async () => { jest.advanceTimersByTime(3 * H); });
+  await act(async () => { jest.advanceTimersByTime(3 * H); });
+  expect(ids(result)).toEqual([]);
+  expect(load).toHaveBeenCalledTimes(3);
 });

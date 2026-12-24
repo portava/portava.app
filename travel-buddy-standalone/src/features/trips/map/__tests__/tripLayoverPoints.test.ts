@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { haversineKm, nextStopOf, optimizeToday, routeLengthKm, tripToMapObjects, type TripMapSource, type TripStop } from '../tripMapModel.ts';
 import { composeTripMap } from '../tripMapSources.ts';
 import type { Layer, MapPoint, ProjectionRead, TripMapProjection } from '../tripMapProjection.ts';
-import { layoverMapObject, layoverMarker, layoverTitle, layoversNotDrawn, layoversUnread, ownLayovers } from '../tripLayoverPoints.ts';
+import { belowItsPlace, layoverMapObject, layoverMarker, layoverTitle, layoversNotDrawn, layoversUnread, ownLayovers } from '../tripLayoverPoints.ts';
 import { mapObjectToEntity } from '../../../../types/mapTypes.ts';
 import { isRenderable } from '../../../../types/mapObjects.ts';
 import type { TripPlanItem } from '../../../../types/models.ts';
@@ -37,6 +37,25 @@ test('it says whose it is and where, with what is known of the airport', () => {
   assert.equal(layoverTitle('LHR', 'LHR'), 'Your layover at LHR');
   assert.equal(layoverTitle('London', null), 'Your layover in London');
   for (const nothing of [null, undefined, '', '  ', 7]) assert.equal(layoverTitle(nothing, 'LHR'), 'Your layover');
+});
+
+const on = (id: string, day: unknown, over: Partial<MapPoint> = {}): MapPoint => ({ ...POINT, id, ...over, meta: { ...POINT.meta, sessionId: id, day } });
+const titles = (...items: MapPoint[]) => ownLayovers(projection(ok(...items))).map((l) => l.title);
+
+test('on the way out and on the way back through one airport: the day tells the two apart, and only then is it said', () => {
+  const doha = { lat: 25.27, lng: 51.61, label: 'Doha (DOH)' };
+  assert.deepEqual(titles(on('out', '2027-06-02'), on('back', '2027-06-20'), on('other', '2027-06-20', doha)),
+    ['Your layover in London (LHR), Jun 2', 'Your layover in London (LHR), Jun 20', 'Your layover in Doha (DOH)']);
+  assert.deepEqual(titles(on('out', '2027-06-02')), ['Your layover in London (LHR)']);
+  // A server that does not say the day yet, or something that is none.
+  for (const day of [undefined, null, '', 20270602]) assert.deepEqual(titles(on('out', day), on('back', day)), ['Your layover in London (LHR)', 'Your layover in London (LHR)']);
+});
+
+test('markers at one place are drawn under each other, the first at the place itself, so that each can be seen and opened', () => {
+  const at = (lat: number, lng: number) => ({ lat, lng });
+  const layovers = [at(51.47, -0.4543), at(25.27, 51.61), at(51.47, -0.4543), at(51.47, -0.4543)];
+  assert.deepEqual(layovers.map((_, i) => belowItsPlace(layovers, i)), [undefined, undefined, [0, 56], [0, 112]]);
+  assert.equal(belowItsPlace(layovers, -1), undefined, 'a marker that is not among them stays where it is');
 });
 
 test('a point that could not be drawn or opened is left out, never placed at 0,0', () => {

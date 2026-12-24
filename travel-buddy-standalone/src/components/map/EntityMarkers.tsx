@@ -37,7 +37,7 @@ import {
 } from '../../types/mapCardPayloads.ts';
 import { avatar, dot, color } from '../../theme/tokens.ts';
 import { mayRenderAsLive, type FreshnessState } from '../../types/mapObjects.ts';
-import { freshnessLabel } from '../../features/map/truth/liveTruth.ts'; import { layoverMarker } from '../../features/trips/map/tripLayoverPoints.ts'; import { LayoverPill } from '../../features/trips/map/LayoverOnMap.tsx';
+import { freshnessLabel } from '../../features/map/truth/liveTruth.ts'; import { belowItsPlace, layoverMarker } from '../../features/trips/map/tripLayoverPoints.ts'; import { LayoverPill } from '../../features/trips/map/LayoverOnMap.tsx';
 
 /**
  * A `places` entity that came THROUGH the projection — its payload is a
@@ -624,12 +624,12 @@ export function EntityMapLayers({
     () => clusterEntities(filtered, Math.round(zoom * 2) / 2),
     [filtered, zoom],
   );
-
+  const layovers = clusters.filter((c) => layoverMarker(c.items[0]));
   return (
     <>
       {clusters.map((c) =>
         c.items.length === 1 ? (
-          <Marker key={`ent-${c.items[0].id}`} lngLat={[c.lng, c.lat]}>
+          <Marker key={`ent-${c.items[0].id}`} lngLat={[c.lng, c.lat]} offset={belowItsPlace(layovers, layovers.indexOf(c))}>
             <VisibleProjectedRecommendation recommendation={c.items[0].recommendation}>
             <SingleMarker
               entity={c.items[0]}

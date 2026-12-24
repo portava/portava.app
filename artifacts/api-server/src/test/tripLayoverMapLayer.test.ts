@@ -34,7 +34,7 @@ const H = 3_600_000;
 const NOW = Date.parse("2027-06-02T12:00:00.000Z");
 const iso = (ms: number) => new Date(ms).toISOString();
 
-const heathrow = (o: Row = {}): Row => ({ id: LHR, iata_code: "LHR", city: "London", lat: 51.47, lng: -0.4543, ...o });
+const heathrow = (o: Row = {}): Row => ({ id: LHR, iata_code: "LHR", city: "London", lat: 51.47, lng: -0.4543, timezone: "Europe/London", ...o });
 const session = (o: Row = {}): Row => ({
   id: "50000000-0000-4000-8000-000000000001", user_id: ANA, trip_id: TRIP, status: "active", airport_id: LHR,
   manual_iata: "LHR", manual_city: "London", arrival_time: iso(NOW - H), departure_time: iso(NOW + 5 * H), ...o,
@@ -94,7 +94,7 @@ describe("TR425: the viewer's own layover is a point at its airport", () => {
     const r = await layerFor(ANA, { layover_sessions: [session()] });
     assert.deepEqual(r.layer, ok([transport, {
       id: session().id, kind: "layover", lat: 51.47, lng: -0.4543, label: "London (LHR)",
-      meta: { sessionId: session().id, startsAt: iso(NOW - H), endsAt: iso(NOW + 5 * H), underWay: true, iata: "LHR" },
+      meta: { sessionId: session().id, startsAt: iso(NOW - H), endsAt: iso(NOW + 5 * H), underWay: true, iata: "LHR", day: "2027-06-02" },
     }]));
     assert.equal(r.reading, "safety points only; 1 layover(s) of yours at the airport");
     assert.ok(!("notDrawn" in r), "nothing is left out, so nothing is said");
@@ -125,6 +125,25 @@ describe("TR425: the viewer's own layover is a point at its airport", () => {
     assert.deepEqual(r.layovers.map((p) => p.id), [session().id], "a query that filtered nothing still draws one");
     const asked = r.reads.find((x) => x.table === "layover_sessions")!;
     assert.ok([`user_id=${ANA}`, `trip_id=${TRIP}`].every((f) => asked.filters.includes(f)), asked.filters.join(" | "));
+  });
+
+  it("two at one airport, on the way out and on the way back, are two points; each says the day it begins on the clocks there", async () => {
+    // 23:30 in London is half past midnight there in summer. In winter it is 23:30.
+    const out = session({ arrival_time: "2027-06-02T23:30:00+00:00", departure_time: "2027-06-03T06:00:00+00:00" });
+    const back = session({ id: "50000000-0000-4000-8000-000000000008", arrival_time: "2027-12-20T23:30:00+00:00", departure_time: "2027-12-21T06:00:00+00:00" });
+    const days = async (tables: Record<string, Row[]>) => (await layerFor(ANA, tables)).layovers.map((p) => [p.id, p.lat, p.lng, p.meta?.["day"]]);
+    assert.deepEqual(await days({ layover_sessions: [out, back] }), [[out.id, 51.47, -0.4543, "2027-06-03"], [back.id, 51.47, -0.4543, "2027-12-20"]]);
+    // Without a profile the dataset knows the clocks as well: Tokyo is nine hours ahead.
+    assert.deepEqual(await days({ layover_sessions: [{ ...back, airport_id: null, manual_iata: "NRT" }], airport_profiles: [] }), [[back.id, 35.772, 140.3929, "2027-12-21"]]);
+    // Clocks that nobody entered are the plan's too: UTC. A zone that does not exist breaks nothing.
+    for (const timezone of ["UTC", null, "Mars/Olympus"]) assert.deepEqual((await days({ layover_sessions: [out], airport_profiles: [heathrow({ timezone })] }))[0]![3], "2027-06-02", String(timezone));
+  });
+
+  it("a trip that is asked for in capitals is the same trip", async () => {
+    // The database compares ids and not their letters. The layer asks the row once more, and it holds small ones.
+    const c = client({ feature_flags: ON, airport_profiles: [heathrow()], layover_sessions: [session()] }, { blind: true });
+    const { layer } = await withOwnLayovers(c as any, { tripId: TRIP.toUpperCase(), viewerId: ANA }, BASE, NOW);
+    assert.deepEqual(layer.status === "ok" && layer.items.map((p) => p.kind), ["transport_endpoint", "layover"]);
   });
 
   it("a layover on another trip of the viewer's is not on this trip's map", async () => {
@@ -237,15 +256,23 @@ describe("TR425: a read that failed is said, and is never an empty layer", () =>
   });
 });
 
-describe("TR425: airport_mode_enabled off, or not readable: nothing is read and nothing changes", () => {
+describe("TR425: airport_mode_enabled off: nothing is read and nothing changes", () => {
   it("gives back the layer and the reading it was given, and names no layover", async () => {
-    for (const [what, flags, errorOn] of [["off", [{ flag: "airport_mode_enabled", enabled: false }], []], ["absent", [], []], ["unreadable", ON, ["feature_flags"]]] as const) {
-      const r = await layerFor(ANA, { feature_flags: [...flags], layover_sessions: [session()] }, { errorOn: [...errorOn] });
+    for (const [what, flags] of [["off", [{ flag: "airport_mode_enabled", enabled: false }]], ["absent", []]] as const) {
+      const r = await layerFor(ANA, { feature_flags: [...flags], layover_sessions: [session()] });
       assert.equal(r.layer, BASE.layer, what);
       assert.equal(r.reading, BASE.reading, what);
       assert.equal(r.notDrawn, undefined, what);
       assert.deepEqual([...new Set(r.reads.map((x) => x.table))], ["feature_flags"], what);
     }
+  });
+
+  it("a switch that cannot be read is not one that is off: whether there is a layover is not known, and that is said", async () => {
+    const r = await layerFor(ANA, { layover_sessions: [session()] }, { errorOn: ["feature_flags"] });
+    assert.deepEqual(r.layer, unread("whether layovers are switched on could not be read"));
+    assert.equal(r.reading, "not assembled: whether layovers are switched on could not be read");
+    assert.deepEqual(r.notDrawn, []);
+    assert.deepEqual([...new Set(r.reads.map((x) => x.table))], ["feature_flags"], "and nothing else is read");
   });
 });
 
