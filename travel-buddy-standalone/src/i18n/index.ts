@@ -1,4 +1,4 @@
-export { tr, isRTL, appLocale, isolate, type MessageKey } from './core.ts';
+export { tr, isRTL, appLocale, isolate, withoutMarks, type MessageKey } from './core.ts';
 export { trx } from './rich.ts';
 export { codeLabel, codeText } from './codes.ts';
 export { countryName, placeWithCountry } from './countries.ts';

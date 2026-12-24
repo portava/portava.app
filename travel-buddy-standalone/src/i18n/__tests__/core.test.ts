@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
-import { isRTL, messageTemplate, setActiveLocale, tr, type Catalog, type MessageKey } from '../core.ts';
+import { isRTL, messageTemplate, setActiveLocale, tr, withoutMarks, type Catalog, type MessageKey } from '../core.ts';
 import { codeLabel, codeText } from '../codes.ts';
 import { countryName, placeWithCountry } from '../countries.ts';
 import { vi } from '../catalogs/vi/index.ts';
@@ -33,6 +33,12 @@ describe('tr', () => {
     assert.equal(say('test.greeting', { name: 'Linh' }), 'مرحبا \u2068Linh\u2069');
     setActiveLocale('vi', { test: { greeting: 'Chào {name}' } });
     assert.equal(say('test.greeting', { name: 'Linh' }), 'Chào Linh');
+  });
+
+  it('leaves a web address without marks, and takes them off a text that is stored or sent', () => {
+    setActiveLocale('ar', arabic);
+    assert.equal(say('test.greeting', { name: 'https://rumazi.com/u/linh' }), 'مرحبا https://rumazi.com/u/linh');
+    assert.equal(withoutMarks(say('test.greeting', { name: 'Linh' })), 'مرحبا Linh');
   });
 
   it('does not read a value as another placeholder or as a replacement pattern', () => {

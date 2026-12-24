@@ -75,7 +75,11 @@ export function messageTemplate(key: string, count: unknown): string {
 // marks keep each value in its own direction (Unicode bidi isolates).
 const ISOLATE = '\u2068';
 const END_ISOLATE = '\u2069';
-export const isolate = (value: string): string => (value && isRTL() ? `${ISOLATE}${value}${END_ISOLATE}` : value);
+// Not around a web address: apps that turn addresses into links may take the mark behind it for a part of it.
+const ADDRESS = /:\/\/|^www\./;
+export const isolate = (value: string): string => (value && isRTL() && !ADDRESS.test(value) ? `${ISOLATE}${value}${END_ISOLATE}` : value);
+/** A text of ours that leaves the screen, because it is sent, stored, copied or used as a name: without those marks. */
+export const withoutMarks = (text: string): string => text.replace(/[\u200e\u200f\u2066-\u2069]/g, '');
 
 export const PLACEHOLDER = /\{(\w+)\}/g;
 
