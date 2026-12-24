@@ -536,6 +536,11 @@ export async function listMyBookings(): Promise<ApiResult<{ bookings: BuddyBooki
   return apiFetch('/api/rent-a-buddy/bookings');
 }
 
+/** The traveller's own requests to Buddies, newest first, whatever became of them. */
+export async function listMySentRequests(): Promise<ApiResult<{ requests: BuddyRequest[] }>> {
+  return apiFetch('/api/rent-a-buddy/me/sent-requests', { cache: 'no-store' });
+}
+
 export async function getBooking(bookingId: string): Promise<ApiResult<{ booking: BuddyBooking | null }>> {
   return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}`);
 }

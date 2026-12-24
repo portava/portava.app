@@ -1,0 +1,67 @@
+/** "My bookings": the traveller finds a booking, and the offers on an open request, again after closing the app. */
+import React from 'react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+
+const mockPush = jest.fn();
+jest.mock('expo-router', () => ({
+  ...jest.requireActual('expo-router'),
+  router: { push: (...a: unknown[]) => mockPush(...a), back: jest.fn(), replace: jest.fn(), canGoBack: () => true },
+  useFocusEffect: (effect: () => void | (() => void)) => require('react').useEffect(effect, [effect]),
+}));
+jest.mock('react-native-safe-area-context', () => ({
+  ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+jest.mock('../../../src/hooks/usePrivateSurfaceKey', () => ({ ...jest.requireActual('../../../src/hooks/usePrivateSurfaceKey'), usePrivateSurfaceKey: () => 'me' }));
+jest.mock('../../../src/services/rentABuddy', () => ({ ...jest.requireActual('../../../src/services/rentABuddy'), listMyBookings: jest.fn(), listMySentRequests: jest.fn() }));
+
+import * as service from '../../../src/services/rentABuddy';
+import MyBookings from '../my-bookings';
+
+const booking = (id: string, over: object = {}) => ({ id, bookingDate: '2099-03-01', startTime: '10:00', durationH: 2, groupSize: 1, city: 'Lisbon', category: 'food', status: 'scheduled', ...over });
+const request = (id: string, over: object = {}) => ({ id, city: 'Porto', category: 'culture', desiredDate: '2099-04-01', desiredTime: null, groupSize: 2, status: 'open', expiresAt: '2099-03-30T00:00:00Z', ...over });
+const answer = (bookings: unknown, requests: unknown) => {
+  jest.mocked(service.listMyBookings).mockResolvedValue((Array.isArray(bookings) ? { ok: true, data: { bookings } } : bookings) as never);
+  jest.mocked(service.listMySentRequests).mockResolvedValue((Array.isArray(requests) ? { ok: true, data: { requests } } : requests) as never);
+};
+const failure = { ok: false, error: 'internal', status: 500 };
+beforeEach(() => { mockPush.mockClear(); });
+
+it('lists what is going on by date, the past latest first, and opens each', async () => {
+  answer([booking('late', { bookingDate: '2099-03-05' }), booking('soon', { status: 'requested' }), booking('old', { status: 'completed', bookingDate: '2020-01-01' }), booking('older', { status: 'declined', bookingDate: '2019-01-01' })], []);
+  await render(<MyBookings />);
+  await screen.findByText('Current');
+  expect(screen.getAllByText(/ · 10:00$/).map((x) => x.props.children)).toEqual(['Sun, Mar 1 · 10:00', 'Thu, Mar 5 · 10:00', 'Wed, Jan 1 · 10:00', 'Tue, Jan 1 · 10:00']);
+  expect(screen.getAllByText('Food · Lisbon · 2h · 1 person')).toHaveLength(4);
+  await fireEvent.press(screen.getByText('Sun, Mar 1 · 10:00'));
+  expect(mockPush).toHaveBeenCalledWith({ pathname: '/(rent-a-buddy)/booking/[id]', params: { id: 'soon' } });
+});
+
+it('leads from an open request to its offers, and leaves out one that ended', async () => {
+  answer([], [request('r1'), request('r2', { status: 'cancelled', city: 'Faro' }), request('r3', { expiresAt: '2020-01-01T00:00:00Z', city: 'Braga' })]);
+  await render(<MyBookings />);
+  await fireEvent.press(await screen.findByText('Culture · Porto · 2 people'));
+  expect(mockPush).toHaveBeenCalledWith({ pathname: '/(rent-a-buddy)/offers', params: { requestId: 'r1' } });
+  expect(screen.queryByText(/Faro|Braga/)).toBeNull();
+});
+
+it('says that there is nothing yet, and shows the way to a Buddy', async () => {
+  answer([], []);
+  await render(<MyBookings />);
+  await screen.findByText('No bookings yet');
+  await fireEvent.press(screen.getByText('Find a Buddy'));
+  expect(mockPush).toHaveBeenCalledWith('/(rent-a-buddy)/search');
+});
+
+it('does not say "nothing yet" when the lists could not be read, and asks again', async () => {
+  answer(failure, []);
+  await render(<MyBookings />);
+  await screen.findByText("Couldn't load your bookings");
+  expect(screen.queryByText('No bookings yet')).toBeNull();
+  answer([booking('one')], failure);
+  await fireEvent.press(screen.getByText(/try again|retry/i));
+  await screen.findByText('Your open requests could not be loaded.');
+  expect(screen.getByText('Sun, Mar 1 · 10:00')).toBeTruthy();
+  answer([booking('one')], [request('r1')]);
+  await fireEvent.press(screen.getByText('Try again'));
+  await waitFor(() => expect(screen.getByText('Open requests')).toBeTruthy());
+});

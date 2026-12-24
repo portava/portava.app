@@ -1500,6 +1500,16 @@ export const PORTAVA_ROUTES: PortavaRouteDefinition[] = [
     featureFlag: 'rent_buddy_enabled',
   },
   {
+    key: 'rab-my-bookings',
+    path: '(rent-a-buddy)/my-bookings',
+    title: 'My bookings',
+    parent: 'rab-home',
+    icon: null,
+    requiresAuth: true,
+    ownerOnly: true,
+    featureFlag: 'rent_buddy_enabled',
+  },
+  {
     key: 'rab-saved',
     path: '(rent-a-buddy)/saved',
     title: 'Saved Buddies',
