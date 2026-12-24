@@ -175,6 +175,15 @@ export async function getHashtag(target: HashtagTarget) {
   return apiGet<HashtagMeta>(hashtagPath(target));
 }
 
+export interface FollowedHashtag { id: string; slug: string; name: string; usageCount: number }
+
+/** The hashtags I follow, the last one followed first. A tag that no longer exists comes without its row and is left out. */
+export async function getFollowedHashtags(): Promise<{ ok: boolean; data?: FollowedHashtag[]; error?: string }> {
+  const res = await apiGet<{ follows: Array<{ hashtag: FollowedHashtag | null }> }>('/api/me/hashtag-follows');
+  if (!res.ok || !Array.isArray(res.data?.follows)) return { ok: false, error: res.error };
+  return { ok: true, data: res.data.follows.flatMap((row) => (row?.hashtag?.slug ? [row.hashtag] : [])) };
+}
+
 export async function followHashtag(target: HashtagTarget) {
   return apiPost<{ ok: boolean; following: boolean }>(
     `${hashtagPath(target)}/follow`,

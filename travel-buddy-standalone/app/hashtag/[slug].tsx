@@ -138,7 +138,7 @@ function EventRow({ item }: { item: FeedEventItem }) {
     ? new Date(item.startAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
     : null;
   return (
-    <View style={fr.row}>
+    <Pressable style={fr.row} accessibilityRole="button" onPress={() => router.push(`/event/${item.id}` as any)}>
       <View style={[fr.typeIcon, { backgroundColor: '#8B5CF6' + '18' }]}>
         <Calendar size={18} color="#8B5CF6" />
       </View>
@@ -150,13 +150,14 @@ function EventRow({ item }: { item: FeedEventItem }) {
           </Text>
         )}
       </View>
-    </View>
+    </Pressable>
   );
 }
 
 function PlaceRow({ item }: { item: FeedPlaceItem }) {
   return (
-    <View style={fr.row}>
+    // The id is Discovery's own, as in a mention of a place: see mentionNavigationRoute.
+    <Pressable style={fr.row} accessibilityRole="button" onPress={() => router.push(`/place/${item.id}?mention=1` as any)}>
       {item.imageUrl ? (
         <CachedImage source={{ uri: item.imageUrl }} style={fr.placeThumb} fallbackLabel="" />
       ) : (
@@ -172,7 +173,7 @@ function PlaceRow({ item }: { item: FeedPlaceItem }) {
           </Text>
         )}
       </View>
-    </View>
+    </Pressable>
   );
 }
 

@@ -508,6 +508,24 @@ function SavedPeopleEntry() {
   );
 }
 
+// Hashtags I follow: followed on their page, listed nowhere else.
+function FollowedHashtagsEntry() {
+  return (
+    <Pressable
+      style={s.newCollectionRow}
+      onPress={() => router.push('/followed-hashtags' as never)}
+      accessibilityRole="button"
+      accessibilityLabel="Hashtags you follow"
+      testID="followed-hashtags-entry"
+    >
+      <Hash size={18} color={color.deep} />
+      <Text style={s.newCollectionText}>Hashtags you follow</Text>
+      <View style={{ flex: 1 }} />
+      <ChevronRight size={16} color={color.mute} />
+    </Pressable>
+  );
+}
+
 // ── Saved posts ───────────────────────────────────────────────────────────────
 // A post bookmark writes post_saves, which no collection lists, so a post the
 // user saved appeared nowhere on this screen. This row opens that list
@@ -649,6 +667,7 @@ function SavedForViewer() {
                 <MapPin size={18} color={color.deep} /><Text style={s.newCollectionText}>Saved places</Text>
               </Pressable>
               <SavedPeopleEntry />
+              <FollowedHashtagsEntry />
               <SavedPostsEntry onPress={() => setSavedPostsOpen(true)} />
               <Pressable style={s.newCollectionRow} accessibilityRole="button" accessibilityLabel="Saved gems" onPress={() => setSavedGemsOpen(true)}><Bookmark size={18} color={color.deep} /><Text style={s.newCollectionText}>Saved gems</Text></Pressable>
               {/* Not the empty state: its starter chips would make duplicates of collections that exist. */}
@@ -667,6 +686,7 @@ function SavedForViewer() {
                 <MapPin size={18} color={color.deep} /><Text style={s.newCollectionText}>Saved places</Text>
               </Pressable>
               <SavedPeopleEntry />
+              <FollowedHashtagsEntry />
               <SavedPostsEntry onPress={() => setSavedPostsOpen(true)} />
               <Pressable style={s.newCollectionRow} accessibilityRole="button" accessibilityLabel="Saved gems" onPress={() => setSavedGemsOpen(true)}><Bookmark size={18} color={color.deep} /><Text style={s.newCollectionText}>Saved gems</Text></Pressable>
               <EmptyState
@@ -702,6 +722,7 @@ function SavedForViewer() {
                 <MapPin size={18} color={color.deep} /><Text style={s.newCollectionText}>Saved places</Text>
               </Pressable>
               <SavedPeopleEntry />
+              <FollowedHashtagsEntry />
                   <SavedPostsEntry onPress={() => setSavedPostsOpen(true)} />
               <Pressable style={s.newCollectionRow} accessibilityRole="button" accessibilityLabel="Saved gems" onPress={() => setSavedGemsOpen(true)}><Bookmark size={18} color={color.deep} /><Text style={s.newCollectionText}>Saved gems</Text></Pressable>
                   <Pressable style={s.newCollectionRow} onPress={() => { setCreateName(''); setCreateOpen(true); }}>
