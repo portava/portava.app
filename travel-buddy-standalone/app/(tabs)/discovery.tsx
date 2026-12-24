@@ -1190,7 +1190,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
 
       {/* Layover Mode floating entry — hidden while the place detail sheet is open */}
       {!detailVisible && (
-        <Pressable testID="discovery-layover-entry" style={[styles.layoverFab, { bottom: bottomInset }]}
+        <Pressable testID="discovery-layover-entry" accessibilityRole="button" style={[styles.layoverFab, { bottom: bottomInset }]}
           onLayout={(event) => setLayoverEntryHeight(event.nativeEvent.layout.height)}
           onPress={() => setLayoverOpen(true)}>
           <Plane size={16} color="#fff" />

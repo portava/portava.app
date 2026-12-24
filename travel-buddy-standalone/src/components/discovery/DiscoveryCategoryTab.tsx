@@ -226,8 +226,10 @@ const fs = StyleSheet.create({
   },
   row2: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: space.lg,
+    columnGap: space.sm,
+    rowGap: space.sm,
   },
   toggleRow: {
     flexDirection: 'row',
@@ -252,6 +254,8 @@ const fs = StyleSheet.create({
     fontSize: 10,
   },
   chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: space.sm + 2,
     paddingVertical: space.xs + 1,
     borderRadius: radius.pill,
@@ -340,7 +344,7 @@ function NoDestinationView({ top, bottom, onPickPlace, userLat, userLng }: NoDes
       <Text style={nd.sub}>Tap the city bar above, or choose a popular one:</Text>
       <View style={nd.chips}>
         {chips.map((place) => (
-          <Pressable key={place.id} style={nd.chip} onPress={() => onPickPlace(place)}>
+          <Pressable key={place.id} accessibilityRole="button" style={nd.chip} onPress={() => onPickPlace(place)}>
             <Text style={nd.chipText}>{place.name}</Text>
           </Pressable>
         ))}
@@ -766,7 +770,7 @@ export function DiscoveryCategoryTab({
               }}
             /></VisibleRecommendation>
           )}
-          contentContainerStyle={listTopInset > 0 ? [styles.list, { paddingTop: listTopInset }] : styles.list}
+          contentContainerStyle={listTopInset > 0 ? [styles.list, { paddingTop: listTopInset + space.sm }] : styles.list}
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl

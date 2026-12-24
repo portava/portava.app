@@ -5,7 +5,7 @@
 import React from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
-import { getCachedDiscoveryPlaces, getDiscoveryPlaces } from '../../../services/discovery';
+import { getCachedDiscoveryPlaces, getDiscoveryPlaces } from '../../../services/discovery.ts';
 import { DiscoveryCategoryTab } from '../DiscoveryCategoryTab.tsx';
 import { PlaceSkeletonList } from '../PlaceSkeleton.tsx';
 

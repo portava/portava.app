@@ -215,7 +215,8 @@ export default function TravelHistoryScreen() {
             {visitedPlaces.length === 0 ? (
               <View style={r.emptyCard}>
                 <Text style={r.emptyText}>{placesUnavailable ? 'Your stamps could not be loaded.' : 'No stamps collected yet.'}</Text>
-                <Text style={r.emptyHint}>{placesUnavailable ? 'Check your connection and open this page again.' : 'Places you stamp will appear here.'}</Text>
+                <Text style={r.emptyHint}>{placesUnavailable ? 'Check your connection.' : 'Places you stamp will appear here.'}</Text>
+                {placesUnavailable ? <TryAgain onPress={again} /> : null}
               </View>
             ) : (
               <View style={r.card}>

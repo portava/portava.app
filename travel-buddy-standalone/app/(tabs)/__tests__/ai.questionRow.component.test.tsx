@@ -25,10 +25,12 @@ jest.mock('../../../src/components/ui/AppHeader', () => ({ AppHeader: () => null
 jest.mock('../../../src/components/layover/LayoverModeSheet', () => ({ LayoverModeSheet: () => null }));
 jest.mock('../../../src/components/compass/CompassHome', () => ({ CompassHome: () => null }));
 jest.mock('../../../src/components/compass/CompassLive', () => ({ CompassLive: () => null }));
+// NOTE: intentional stubs — their real modules ask the server or the phone; the page takes nothing else from them.
 jest.mock('../../../src/components/PlanPickerController', () => ({ usePlanPicker: () => ({ open: jest.fn() }) }));
 jest.mock('../../../src/context/LocationContext', () => ({ useLocationContext: () => ({ resolvedLocation: { place: { city: null } } }) }));
 jest.mock('../../../src/hooks/useAiWritingAssist.ts', () => ({ useAiWritingAssist: () => ({ proposals: [], loading: false }) }));
 jest.mock('../../../src/context/FeatureFlagsContext.tsx', () => ({ useFeatureFlags: () => ({ isEnabled: () => false, loading: false }) }));
+// NOTE: intentional stub, as above.
 jest.mock('../../../src/platform/input-assistance/hooks/useInputAssistance.ts', () => ({ useInputAssistance: () => ({ suggestions: [], loading: false }) }));
 
 import AiChat from '../ai.tsx';

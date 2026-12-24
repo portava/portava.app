@@ -55,6 +55,14 @@ const pages: [string, React.ComponentType, jest.Mock, () => void, RegExp][] = [
     () => (getHashtag as jest.Mock).mockResolvedValue(no), /hashtag could not be loaded/],
 ];
 
+it('Travel History: the stamps alone can be asked for again too', async () => {
+  (listMyTrips as jest.Mock).mockResolvedValue([]); (getMyPassportStamps as jest.Mock).mockReset().mockResolvedValue(no);
+  await render(<SafeAreaProvider initialMetrics={phone}><TravelHistoryScreen /></SafeAreaProvider>);
+  await waitFor(() => expect(screen.getByText(/stamps could not be loaded/)).toBeTruthy());
+  await act(async () => { fireEvent.press(screen.getByText('Try again')); });
+  await waitFor(() => expect(getMyPassportStamps).toHaveBeenCalledTimes(2));
+});
+
 it.each(pages)('%s: the button asks once more', async (_, Page, asked, refuse, said) => {
   asked.mockReset(); refuse();
   await render(<SafeAreaProvider initialMetrics={phone}><Page /></SafeAreaProvider>);

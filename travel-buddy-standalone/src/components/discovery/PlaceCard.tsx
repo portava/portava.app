@@ -31,7 +31,7 @@ function isInternalTag(tag: string): boolean {
   return /^osm[:/]/i.test(tag);
 }
 
-const HEADER_HEIGHT = 140;
+const HEADER_HEIGHT = 140, ACTION_GAP = 6, ACTION_HIT = { top: 8, bottom: 8, left: ACTION_GAP / 2, right: ACTION_GAP / 2 }; // six actions fit an iPhone in one row
 
 interface PlaceCardProps {
   place: DiscoveryPlace;
@@ -299,7 +299,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
         )}
         {/* Rating overlay on image */}
         {place.rating != null && (
-          <View pointerEvents="none" style={styles.ratingOverlay}>
+          <View pointerEvents="none" testID={`place-card-rating-${place.id}`} style={[styles.ratingOverlay, saveId !== null && styles.ratingBesideStamp]}>
             <Text style={styles.ratingOverlayStar}>★</Text>
             <Text style={styles.ratingOverlayValue}>{place.rating.toFixed(1)}</Text>
           </View>
@@ -456,7 +456,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
               ]}
               onPress={alreadyAdded ? undefined : onAddToPlan}
               disabled={alreadyAdded}
-              hitSlop={6}
+              hitSlop={ACTION_HIT}
               accessibilityRole="button"
               // "Added ✓" is the only signal that the press already happened,
               // and the tick is a glyph inside a Text. The state says it too.
@@ -484,7 +484,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
                   sourceId:   place.id,
                   category:   place.category ?? null,
                 })}
-                hitSlop={6}
+                hitSlop={ACTION_HIT}
                 accessibilityRole="button"
                 testID={`place-card-route-${place.id}`}
               >
@@ -497,7 +497,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
               <Pressable
                 style={({ pressed }) => [styles.actionBtn, pressed && { opacity: 0.7 }]}
                 onPress={openDirections}
-                hitSlop={6}
+                hitSlop={ACTION_HIT}
                 accessibilityRole="button"
                 testID={`place-card-directions-${place.id}`}
               >
@@ -506,6 +506,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
               </Pressable>
             )}
 
+            <View style={styles.iconActions}>
             {/*
               A TOGGLE whose only visual state was the glyph's fill colour, and
               which announced as an unnamed button in both states. Role, a label
@@ -516,7 +517,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
               style={({ pressed }) => [styles.saveBtn, saved && styles.saveBtnActive, pressed && { opacity: 0.7 }]}
               onPress={toggleSaved}
               disabled={savePending}
-              hitSlop={6}
+              hitSlop={ACTION_HIT}
               accessibilityRole="button"
               accessibilityLabel={saved ? `Remove ${place.name} from saved` : `Save ${place.name}`}
               accessibilityState={{ selected: saved, busy: savePending }}
@@ -529,7 +530,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
             {saveId !== null && <Pressable
               style={({ pressed }) => [styles.wishlistBtn, pressed && { opacity: 0.7 }]}
               onPress={() => setPickerVisible(true)}
-              hitSlop={6}
+              hitSlop={ACTION_HIT}
               accessibilityRole="button"
               accessibilityLabel={`Add ${place.name} to a trip wishlist`}
               testID={`place-card-wishlist-${place.id}`}
@@ -566,7 +567,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
                     });
                 }}
                 disabled={dismissing}
-                hitSlop={6}
+                hitSlop={ACTION_HIT}
                 accessibilityRole="button"
                 accessibilityLabel={`Not interested in ${place.name}`}
                 // `disabled` already stops the second press and told nobody: the
@@ -577,6 +578,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
                 <ThumbsDown size={14} color={dismissFailed ? color.signal : color.faint} />
               </Pressable>
             ) : null}
+            </View>
           </View>
           {dismissFailed ? (
             /*
@@ -714,6 +716,7 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: radius.pill,
   },
+  ratingBesideStamp: { top: 13, right: 8 + avatar.s30 + space.sm }, // the stamp button lay on it
   ratingOverlayStar: {
     fontSize: 10,
     color: '#F59E0B',
@@ -828,15 +831,18 @@ const styles = StyleSheet.create({
   },
   actionRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: space.md,
+    gap: ACTION_GAP,
     marginTop: space.xs,
   },
+  // Stays together: with little room it goes to a row of its own, where "Not interested" was cut off by the card's edge.
+  iconActions: { flexDirection: 'row', alignItems: 'center', gap: ACTION_GAP, marginLeft: 'auto' },
   actionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: space.sm,
+    paddingHorizontal: ACTION_GAP,
     paddingVertical: 4,
     borderRadius: radius.sm,
     backgroundColor: color.haze,
@@ -850,7 +856,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   saveBtn: {
-    marginLeft: 'auto',
     width: avatar.s28, height: avatar.s28,
     borderRadius: avatar.s28 / 2,
     backgroundColor: color.haze,
