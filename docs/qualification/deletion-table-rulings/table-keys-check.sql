@@ -20,6 +20,7 @@ BEGIN TRANSACTION READ ONLY;
 SET LOCAL search_path=pg_catalog;
 WITH measured(child,columns,parent,rule) AS (VALUES
   ('account_deletion_receipt_checks','closed_by','profiles','n'),
+  ('account_table_ruling_numbers','user_id','profiles','c'),
   ('activity_events','actor_id','profiles','n'),
   ('activity_events','user_id','profiles','c'),
   ('admin_access_log','admin_id','auth.users','c'),

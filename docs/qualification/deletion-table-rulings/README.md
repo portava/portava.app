@@ -2,14 +2,14 @@
 
 24 December 2026. Branch `claude/deletion-table-rulings-20261224`, made from `638d9a8`, with the release branch as of `d674192`. Made-up people and throwaway databases only. No provider was contacted, nothing was deployed, and account deletion stays switched off (`ACCOUNT_DELETION_ENABLED` is not set).
 
-For 312 tables nobody had decided what a deletion does (`UNCLASSIFIED_BACKLOG` and `DENOMINATOR_CORRECTION_BACKLOG` in `src/lib/deletionDispositions.ts`). Now each of them has a proposal with its evidence. **On 24 December 2026 the owner said yes to 14 of the 15 groups.** One of them, `reports`, was corrected that day, so that the photos in the copy of a reported conversation stay as evidence, and the owner said yes to it again. The last one, somebody who was banned and comes back, is still open. Nothing is carried out yet: the steps below have to be done first, and account deletion is switched off. Paths that begin with `src/` are below `artifacts/api-server/`.
+For 312 tables nobody had decided what a deletion does (`UNCLASSIFIED_BACKLOG` and `DENOMINATOR_CORRECTION_BACKLOG` in `src/lib/deletionDispositions.ts`). Now each of them has a proposal with its evidence. **On 24 December 2026 the owner said yes to 14 of the 15 groups.** One of them, `reports`, was corrected that day, so that the photos in the copy of a reported conversation stay as evidence, and the owner said yes to it again. The last one, somebody who was banned and comes back, is still open. Nothing is carried out yet: the database files below are installed nowhere, and account deletion is switched off. Paths that begin with `src/` are below `artifacts/api-server/`.
 
 | File | What it is |
 | --- | --- |
 | [proposals.md](proposals.md) | The groups: what is suggested, why, and whether it is approved. From there one file for each group, with every table |
 | [earlier-decisions.md](earlier-decisions.md) | What the owner and the project had said before, with the place where it is written. The numbers in the reasons (R3, MON-1) stand there |
 | [table-keys-check.sql](table-keys-check.sql) | Read-only. Says whether a real database has the same keys as the one that was measured |
-| [service-lines.patch](service-lines.patch) | The lines that the deletion service still needs, for the time after `claude/rc-erasure-files-and-writes` is joined |
+| [service-lines.patch](service-lines.patch) | The lines that the deletion service needed for this. They are in since the join into the release |
 
 ## Where the proposals come from
 
@@ -34,12 +34,12 @@ The yes is to groups, exactly as they stand in [proposals.md](proposals.md) that
    | `4420_account_table_rulings.sql` | The list of steps, and the function that carries out one table. Written from the proposals by `src/scripts/renderTableRulings.ts --write` | Changes no row |
    | `4421_account_table_doors.sql` | Lets exactly these steps through where a table refuses every change | Changes no row |
 
-3. Put the lines into the deletion service, after `claude/rc-erasure-files-and-writes` is joined and the four files have a number: `git apply -3 docs/qualification/deletion-table-rulings/service-lines.patch`. The patch was made on the join of this branch with `151d244`.
+3. **Done** with the join into the release, after `claude/rc-erasure-files-and-writes` and the four numbers: the lines of [service-lines.patch](service-lines.patch) are in the deletion service. The patch was made on the join of this branch with `151d244`.
    - **In the service:** the question before the claim, the two moments, the records that stop holding a deletion, the words for an administrator, and new version numbers for the rules and the worker. No line that others cite moves.
    - **In the proposals:** "needed first" goes where the other branch has built what was missing.
    - **In the tests:** the older tests of the deletion import `src/test/helpers/withoutRulings.ts`. Their stand-ins for the database know nothing of the approved steps, and some of them expect rows that now go earlier.
    - **The order matters.** With the lines and without the four files no deletion starts. That is on purpose.
-4. Measure again once the four files have a number: `src/test/helpers/tableFatesSnapshot.ts` writes the measured file and `table-keys-check.sql`, because the changes bring new columns and keys. `accountDeletionTableFates.db.test.ts` fails until then.
+4. **Done** on the schema with the four files: `src/test/helpers/tableFatesSnapshot.ts` writes the measured file and `table-keys-check.sql`. Measure again after every migration that brings a table or a key to a person; `accountDeletionTableFates.db.test.ts` fails until then.
 5. Run `table-keys-check.sql` against the target database before the first deletion, and measure again what it calls different.
 
 The deletion then asks the database, before it claims an account, whether it has exactly the approved steps. If not, it does not start.
@@ -63,7 +63,7 @@ Tried on 24 December 2026 in a private copy: both branches joined, `service-line
 
 ## What keeps it from running too early
 
-Today the deletion service does not call any of this. Once `service-lines.patch` is in, it asks before it claims an account whether everything is there: the approved steps in the database, the other changes they need, and nothing under "Needed first" for a table with steps. If one is missing, no deletion starts. In the database the function needs the claimed deletion of that person, its token, and the digest of the steps, and it takes only tables from its own list. Nobody but the server can call it.
+The deletion service asks before it claims an account whether everything is there: the approved steps in the database, the other changes they need, and nothing under "Needed first" for a table with steps. If one is missing, no deletion starts. In the database the function needs the claimed deletion of that person, its token, and the digest of the steps, and it takes only tables from its own list. Nobody but the server can call it.
 
 For a group without a yes nothing happens: the service asks the database nothing about it and names none of its tables (`src/test/approvedRulings.test.ts`).
 
@@ -73,8 +73,8 @@ A yes alone is not enough for these. The reason stands with each table under "Ne
 
 | What | Why |
 | --- | --- |
-| Drafts of pictures that the outside service drew | The row is the only link to the file. `claude/rc-erasure-files-and-writes` removes the file, the copy at the service and the row |
-| Covers of trips, events and circles, photos of places that members added, and the copies of forwarded photos | The steps empty the column or take the row, and then no row names the file any more. `claude/rc-erasure-files-and-writes` clears the folders of the person afterwards and finds it there. Then `service-lines.patch` |
+| Drafts of pictures that the outside service drew | The row is the only link to the file. `claude/rc-erasure-files-and-writes`, now in the release, removes the file, the copy at the service and the row |
+| Covers of trips, events and circles, photos of places that members added, and the copies of forwarded photos | The steps empty the column or take the row, and then no row names the file any more. `claude/rc-erasure-files-and-writes` clears the folders of the person afterwards and finds it there. Both are in the release |
 | Pictures of a Buddy tour | The deletion does not know their storage area |
 | Shared posts and profiles in the chats of others | The old cards hold a copy of the name and the words. The server has to store only the reference |
 | Reports about queues at an airport | They hold a keyed hash that only the server can work out. A job that deletes them after 48 hours is proposed and not approved |

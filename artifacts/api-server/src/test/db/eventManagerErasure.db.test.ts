@@ -16,9 +16,9 @@ const CATALOG = `SELECT jsonb_build_object(
   'function',(SELECT jsonb_build_array(md5(prosrc),prosecdef,proconfig,proacl::text,proowner) FROM pg_proc WHERE oid='public.event_guard_manager_decision()'::regprocedure),
   'triggers',(SELECT jsonb_agg(pg_get_triggerdef(oid)||tgenabled::text ORDER BY tgname) FROM pg_trigger WHERE tgfoid='public.event_guard_manager_decision()'::regprocedure)) v`;
 
-describe("PROPOSED: erasing an event manager keeps the decisions and removes the name", { skip: !HAVE_DB }, () => {
+describe("erasing an event manager keeps the decisions and removes the name", { skip: !HAVE_DB }, () => {
   let w: World;
-  before(async () => { w = await bookingOwnerWorld("event_erasure"); });
+  before(async () => { w = await bookingOwnerWorld("event_erasure"); await w.root.all(UNDO); }); // 4358 alone, as it was before 4418
   after(async () => { await w?.close(); });
 
   const person = async (label: string) => seedUser(label); // in this world's clone

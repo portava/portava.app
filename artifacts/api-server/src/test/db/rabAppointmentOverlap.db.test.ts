@@ -2,8 +2,8 @@
  * A confirmed Buddy appointment in the hours of another confirmed plan of its trip
  * (4416_rab_appointment_overlap.sql, over 4209).
  *
- * As installed, Trips refuses the appointment and it is tried again on every sweep; the first test keeps that on
- * record. With the proposal both plans stand, the event records the override, and the timeline tells the traveler.
+ * With 4209 alone, Trips refuses the appointment and it is tried again on every sweep; the first test keeps that on
+ * record. With 4416 both plans stand, the event records the override, and the timeline tells the traveler.
  * Real SQL in a throwaway copy, the production sweeper and the production timeline route. All people are synthetic.
  */
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
@@ -30,7 +30,7 @@ const DEFINITION = "SELECT pg_get_functiondef(p.oid)||coalesce(p.proacl::text,''
 
 describe("a Buddy appointment beside another confirmed plan", { skip: !HAVE_DB }, () => {
   let w: World, r: BuddyWorld, installed: string;
-  before(async () => { w = await bookingOwnerWorld("overlap"); r = await buddyWorld(w); installed = await w.root.one(DEFINITION); });
+  before(async () => { w = await bookingOwnerWorld("overlap"); r = await buddyWorld(w); await w.script(ROLLBACK); installed = await w.root.one(DEFINITION); }); // 4209 alone, as it was before 4416
   beforeEach(async () => {
     await w.script(PROPOSAL);
     await w.root.all("UPDATE public.rab_trip_projections SET pending=false"); // what an earlier test left behind
@@ -61,7 +61,7 @@ describe("a Buddy appointment beside another confirmed plan", { skip: !HAVE_DB }
   const moved = (a: Appointment, hours: number) => w.script(`UPDATE public.rab_trip_projections SET pending=true,retry_at=now(),generation=generation+1 WHERE request_id='${a.booking}';
     SET session_replication_role=replica; UPDATE public.rent_buddy_bookings SET rab_starts_at=rab_starts_at+interval '${hours} hours' WHERE id='${a.booking}'; SET session_replication_role=origin`);
 
-  it("as installed: nothing is written and it is tried again for ever; the proposal then enters that same appointment", async () => {
+  it("with 4209 alone: nothing is written and it is tried again for ever; 4416 then enters that same appointment", async () => {
     await w.script(ROLLBACK);
     const a = await r.appointment();
     const tour = await plan(a, "Tour", 0, 2);
@@ -110,7 +110,7 @@ describe("a Buddy appointment beside another confirmed plan", { skip: !HAVE_DB }
     const train = await w.root.one<string>("INSERT INTO public.trip_commitments(trip_id,type,starts_at,required_arrival_at) VALUES ($1,'event',$2,$2) RETURNING id", [a.trip, at(a, 3.5)]);
     await w.script(ROLLBACK);
     await moved(a, 3);
-    assert.equal(await a.project(), "retry", "as installed the trip keeps the old hours");
+    assert.equal(await a.project(), "retry", "with 4209 alone the trip keeps the old hours");
     assert.equal((await appointments(a))[0]!.starts_at.toISOString(), at(a, 0));
     await w.script(PROPOSAL);
     await due(a);
