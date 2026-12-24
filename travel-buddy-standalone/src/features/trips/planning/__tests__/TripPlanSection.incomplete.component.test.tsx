@@ -27,6 +27,7 @@ jest.mock('../../../../components/safeReturn/SafeReturnSetupSheet.tsx', () => ({
 jest.mock('../../../../components/RouteBuilderSheet.tsx', () => ({ RouteBuilderSheet: () => null }));
 jest.mock('../../../../components/AddToPlanSheet.tsx', () => ({ AddToPlanSheet: () => null }));
 jest.mock('../../../../components/itinerary/PlanItemSheet.tsx', () => ({ PlanItemSheet: () => null }));
+// NOTE: intentional stub — not under test.
 jest.mock('../TripPlanSettingsSheet.tsx', () => ({ TripPlanSettingsSheet: () => null }));
 
 import { TripPlanSection } from '../TripPlanSection.tsx';

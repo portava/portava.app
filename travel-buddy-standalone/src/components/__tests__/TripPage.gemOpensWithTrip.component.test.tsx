@@ -7,7 +7,7 @@
  * Run with: npx jest src/components/__tests__/TripPage.gemOpensWithTrip.component.test.tsx
  */
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react-native';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 
 const mockPush = jest.fn();
 jest.mock('expo-router', () => ({
@@ -68,7 +68,8 @@ describe('a hidden gem opened inside a trip', () => {
     fireEvent.press(screen.getByText('Open this hidden gem'));
     expect(screen.queryByText(/Source ID/)).toBeNull();
     expect(onClose).toHaveBeenCalledTimes(1);
-    expect(mockPush).toHaveBeenCalledWith('/gems/g-1?tripId=trip-1');
+    expect(mockPush).not.toHaveBeenCalled(); // the page waits until the sheet is gone
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/gems/g-1?tripId=trip-1'));
   });
 
   it('a plan item that is no gem offers none', async () => {

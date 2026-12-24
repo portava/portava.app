@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { router } from 'expo-router';
+import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
 import {
   View, Text, Pressable, Modal, ScrollView, TextInput,
   Alert, StyleSheet,
@@ -476,8 +476,8 @@ export function PlanItemSheet({
                     style={sh.safeReturnBtn}
                     accessibilityRole="button"
                     onPress={() => {
-                      onClose();
-                      router.push(`/gems/${encodeURIComponent(item.sourceId!)}?tripId=${encodeURIComponent(tripId)}` as any);
+                      // The page opens once the sheet is gone: under a sheet that is still closing it takes no touch.
+                      closeThenNavigate(onClose, `/gems/${encodeURIComponent(item.sourceId!)}?tripId=${encodeURIComponent(tripId)}`);
                     }}
                   >
                     <Gem size={14} color={color.deep} />
