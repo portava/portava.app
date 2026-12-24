@@ -22,7 +22,7 @@
  *
  * Dark-mode-first (§4).
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { HideCardMenu } from '../compass/HideCardMenu.tsx'; import { fromMapObject } from '../../services/hiddenChoices.ts'; import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   PanResponder,
@@ -502,7 +502,7 @@ export function LivePlaceSheet({
 
         <Pressable style={s.closeBtn} onPress={handleClose} hitSlop={8} accessibilityLabel="Close">
           <X size={16} color={dark.textMute} />
-        </Pressable>
+        </Pressable><HideCardMenu card={fromMapObject(object)} label={`Hide or mute from ${vm.title}`} style={[s.closeBtn, s.hideBtn]} tint={dark.textMute} />
 
         <ScrollView
           style={s.scroll}
@@ -693,7 +693,7 @@ const s = StyleSheet.create({
   },
   dragRegion: { paddingTop: 8, paddingBottom: 6, alignItems: 'center' },
   handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: dark.hairline },
-  closeBtn: {
+  hideBtn: { right: 50 }, /* beside the close button */ closeBtn: {
     position: 'absolute',
     right: 12,
     top: 10,

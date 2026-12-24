@@ -6,6 +6,8 @@
  * festival, food-event, sports-event, generic-event, …).
  * The card is NEVER a blank grey rectangle.
  */
+import { HideCardMenu } from '../compass/HideCardMenu.tsx';
+import type { HideableCard } from '../../services/hiddenChoices.ts';
 import React, { useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { CalendarClock, MapPin, Users, Bookmark } from 'lucide-react-native';
@@ -36,6 +38,8 @@ export interface EventCardProps {
   onPress: () => void;
   onRsvp?: () => void;
   onToggleSave?: () => void;
+  /** For a suggested event: its ⋯ menu hides the category or mutes a topic. */
+  hideable?: HideableCard;
 }
 
 function formatDate(iso: string | null): string {
@@ -60,7 +64,7 @@ const STATE_COLOR: Record<string, string> = {
 export function EventCard({
   title, startsAt, locationName, city, coverUrl, goingCount, maxAttendees,
   category, state, myRsvp, isSaved, coverDisclaimerRequired, coverDisclaimerText,
-  onPress, onRsvp, onToggleSave,
+  onPress, onRsvp, onToggleSave, hideable,
 }: EventCardProps) {
   const [imgFailed, setImgFailed] = useState(false);
   const stateColor = (state && STATE_COLOR[state]) ?? color.signal;
@@ -147,6 +151,7 @@ export function EventCard({
             </Text>
           </View>
           <View style={{ flex: 1 }} />
+          {hideable ? <HideCardMenu card={hideable} label={`Hide or mute from ${title}`} /> : null}
           {onToggleSave ? (
             <Pressable
               style={({ pressed }) => [styles.saveBtn, pressed && { opacity: 0.6 }]}

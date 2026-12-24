@@ -48,7 +48,7 @@ import {
 import type { MapEntity, ToggleableEntityType, PassportCountryPayload } from '../../src/types/mapTypes.ts';
 import { objectOf, placeCardPayload } from '../../src/types/mapCardPayloads.ts';
 import { MAP_LAYER_CONFIG, TOGGLEABLE_LAYERS, KIND_TO_ENTITY_TYPE, mapObjectsToEntities } from '../../src/types/mapTypes.ts';
-import { MapCarousel } from '../../src/components/map/MapCarousel.tsx';
+import { MapCarousel } from '../../src/components/map/MapCarousel.tsx'; import { fromMapObject, fromPlace, hiddenNow, leaveHidden, NOTHING_HIDDEN, savedChoices, useHiddenChoices, type HiddenSets } from '../../src/services/hiddenChoices.ts';
 import type { MapCarouselRef } from '../../src/components/map/MapCarousel.tsx';
 import { MapStoreProvider, useMapStore, deriveMapCapabilities } from '../../src/stores/mapStore.tsx';
 import {
@@ -1127,7 +1127,7 @@ function FullScreenMapScreenInner() {
    * never rides a default-on load and turning the world view on can never turn
    * it on.
    */
-  const myCitiesWanted = mode !== 'passport' && layerPrefs.my_cities === 'on';
+  const myCitiesWanted = mode !== 'passport' && layerPrefs.my_cities === 'on'; /* Hidden from suggestions, but asked for here: a tab's category, the Gems chip or "View on map" of the gems, a link, a search result. */ const hiddenCards = useHiddenChoices(); const [searchedIds, setSearchedIds] = useState<string[]>([]); const askedIds = focusId ? [focusId, ...searchedIds] : searchedIds; const askedCategories = [...(category === 'for_you' ? [] : [category]), ...(homeFilter === 'gems' || entityTypes === 'gems' ? ['hidden_gem'] : [])];
 
   // passportEntities — React hooks cannot be called conditionally.
   const {
@@ -1167,7 +1167,7 @@ function FullScreenMapScreenInner() {
     // §36 Phase 7. Two options, because the three public aggregates and the
     // viewer's own history answer to two different consent regimes.
     worldIntelligence: worldIntelligenceWanted,
-    myCities: myCitiesWanted,
+    myCities: myCitiesWanted, askedCategories, askedIds,
   });
 
   // ── Places: projected through the gateway, or the legacy Discovery fetch ───
@@ -1195,7 +1195,7 @@ function FullScreenMapScreenInner() {
   // and a destination city name is available (passed as the `title` param from
   // the discovery tab).  Tracks loading / error / empty states so the map can
   // surface meaningful feedback instead of a silent blank pin layer.
-  const [places, setPlaces] = useState<DiscoveryPlace[]>([]);
+  const [places, setPlaces] = useState<DiscoveryPlace[]>([]); const [placesAnswered, setPlacesAnswered] = useState<HiddenSets>(NOTHING_HIDDEN);
   const [placesLoading, setPlacesLoading] = useState(false);
   const [placesError, setPlacesError] = useState<string | null>(null); const [placesPartial, setPlacesPartial] = useState(false); // census-discovery §80 (DV-83): the layer's answer was PARTIAL
   // Increment to re-trigger the places fetch (retry mechanism).
@@ -1221,7 +1221,7 @@ function FullScreenMapScreenInner() {
    * is live, so a list fetched before the gateway's verdict (or on a previous
    * verdict) can never be drawn beside the projected objects.
    */
-  const legacyPlaces = projectedPlacesActive ? EMPTY_PLACES : places;
+  const legacyPlaces = useMemo(() => (projectedPlacesActive ? EMPTY_PLACES : leaveHidden(places, fromPlace, hiddenCards, placesAnswered)), [projectedPlacesActive, places, hiddenCards, placesAnswered]);
 
   // Zero-results state: fetch completed, no error, but the list is empty.
   // placesFetchedRef guards against the initial false-positive before the
@@ -1234,7 +1234,7 @@ function FullScreenMapScreenInner() {
     if (!legacyPlacesActive) return;
 
     let cancelled = false;
-    setPlacesError(null);
+    setPlacesError(null); const known = savedChoices();
     setPlacesLoading(true);
 
     getDiscoveryPlaces(
@@ -1270,7 +1270,7 @@ function FullScreenMapScreenInner() {
         setPlaces([]);
         setPlacesError('Could not read nearby places — this is not a statement about what is here.');
       } else if (res.ok && Array.isArray(res.data?.places)) {
-        setPlaces(res.data.places); setPlacesPartial(res.data.refusal?.coverage === 'partial');
+        setPlaces(res.data.places); setPlacesAnswered(known); setPlacesPartial(res.data.refusal?.coverage === 'partial');
         setPlacesError(null);
       } else {
         setPlaces([]); setPlacesPartial(false);
@@ -1541,14 +1541,14 @@ function FullScreenMapScreenInner() {
   // ── Compass search override ─────────────────────────────────────────────────
   // When a Compass query is active, compassOverrideEntities replaces defaultEntities
   // for both the marker layers and the carousel.  Cleared via the ✕ dismiss button.
-  const [compassOverrideEntities, setCompassOverrideEntities] = useState<MapEntity[] | null>(null);
+  const [compassFound, setCompassOverrideEntities] = useState<MapEntity[] | null>(null); /* A search shows what was hidden before it; what is hidden from one of its cards goes. */ const [hiddenAtSearch, setHiddenAtSearch] = useState<HiddenSets>(NOTHING_HIDDEN); const compassOverrideEntities = useMemo(() => compassFound && leaveHidden(compassFound, (e) => fromMapObject(objectOf(e)), hiddenCards, hiddenAtSearch), [compassFound, hiddenCards, hiddenAtSearch]);
   const [compassQuery, setCompassQuery] = useState<string | null>(null);
   /**
    * §14: Compass Map Mode "reduces visual noise and highlights approximately
    * three to five best next moves". These are the picks as MapObjects, carrying
    * RENDERING_PRIORITY.compass_recommendation and the §6 star treatment.
    */
-  const [compassPickObjects, setCompassPickObjects] = useState<MapObject[] | null>(null);
+  const [compassPicked, setCompassPickObjects] = useState<MapObject[] | null>(null); const compassPickObjects = useMemo(() => (compassPicked && compassFound && compassOverrideEntities && compassFound !== compassOverrideEntities ? compassPicked.filter((o) => compassOverrideEntities.some((e) => rawObjectId(e.id) === rawObjectId(o.id))) : compassPicked), [compassPicked, compassFound, compassOverrideEntities]);
 
   // ── Geocode-and-fly ──────────────────────────────────────────────────────────
   // Converts a free-text query to coordinates via Nominatim (free, no API key)
@@ -1589,7 +1589,7 @@ function FullScreenMapScreenInner() {
   }, []);
 
   function handleCompassResults(entities: MapEntity[], query: string) {
-    setCompassOverrideEntities(entities);
+    setCompassOverrideEntities(entities); setHiddenAtSearch(hiddenNow());
     setCompassQuery(query);
 
     // §14 — run the results through the Compass map model rather than rendering
@@ -2243,7 +2243,7 @@ function FullScreenMapScreenInner() {
     () => objects.find((o) => o.id === machine.selection?.objectId) ?? null,
     [objects, machine.selection?.objectId],
   );
-  const [whyObject, setWhyObject] = useState<MapObject | null>(null);
+  useEffect(() => { if (machine.selection && !selectedObject) dispatchMapEvent({ type: 'CLEAR_SELECTION' }); }, [hiddenCards.category, hiddenCards.topic]); /* the card that was hidden does not open again by itself */ const [whyObject, setWhyObject] = useState<MapObject | null>(null);
   // §25 long-press. A press always has a point under it, so the target is a
   // union: an object when one is under the finger, a bare coordinate otherwise.
   const [longPress, setLongPress] = useState<{
@@ -3409,7 +3409,7 @@ function FullScreenMapScreenInner() {
         city={title}
         onSelect={(result, frame) => {
           dispatchMapEvent({ type: 'CLOSE_OVERLAY', overlay: 'SEARCH' });
-          const cam = cameraRef.current;
+          const cam = cameraRef.current; if (frame.kind !== 'none' && ['place', 'event', 'hidden_gem'].includes(result.type)) setSearchedIds((ids) => [result.id, ...ids.filter((id) => id !== result.id)].slice(0, 5));
           if (frame.kind === 'none') {
             // No geometry: honour the detail route rather than moving the map.
             if (result.detailRoute) router.push(result.detailRoute as never);

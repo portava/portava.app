@@ -436,7 +436,7 @@ function ViewerPreferences() {
           {hiddenCats.length === 0 && mutedHashtags.length === 0 ? (
             <Text style={s.emptyHint}>
               You haven't hidden any categories or muted any topics yet.
-              Many suggestions have a ⋯ menu. Use it to hide their category or mute a topic. A post you open has it too.
+              Most suggestions have a ⋯ menu, also on the map. Use it to hide their category or mute a topic. You still find what you save, plan or search for.
             </Text>
           ) : (
             <>

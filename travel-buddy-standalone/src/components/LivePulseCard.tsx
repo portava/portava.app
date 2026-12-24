@@ -5,7 +5,7 @@
  * reason labels, and up to two action buttons.
  * Dismissible cards show an "×" button.
  */
-import React, { useCallback, useRef, useState } from 'react';
+import { HideCardMenu } from './compass/HideCardMenu.tsx'; import { fromFeedback } from '../services/hiddenChoices.ts'; import React, { useCallback, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -392,7 +392,7 @@ export function LivePulseCard({ item, sessionId, onDismiss, onActionDone }: Live
         </TouchableOpacity>
       )}
 
-      <View pointerEvents="none" style={styles.summary}>
+      <HideCardMenu card={fromFeedback(item.feedback)} label={`Hide or mute from ${item.title}`} style={[styles.dismissBtn, dismissible && onDismiss ? styles.besideDismiss : null]} /><View pointerEvents="none" style={styles.summary}>
         {/* Header row: type label + status badge */}
         <View style={styles.headerRow}>
           <Text style={styles.typeLabel}>{typeLabel.toUpperCase()}</Text>
@@ -475,7 +475,7 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   summary: { gap: space.xs },
-  dismissBtn: {
+  besideDismiss: { right: 32 }, dismissBtn: {
     position: 'absolute',
     top: space.sm,
     right: space.sm,

@@ -33,7 +33,7 @@
  * is kept distinct from its "No recommendations yet". `coverage: "partial"` is
  * NOT routed there: the posts it carries are real and are shown.
  */
-import { VisibleRecommendation } from './VisibleRecommendation.tsx';
+import { HideCardMenu } from '../compass/HideCardMenu.tsx'; import { fromFeedback, isHiddenCard, useHiddenChoices } from '../../services/hiddenChoices.ts'; import { VisibleRecommendation } from './VisibleRecommendation.tsx';
 import { EventMenuScrollView } from '../../features/eventMenu/EventMenuScrollView.tsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, ScrollView, StyleSheet } from 'react-native';
@@ -42,7 +42,7 @@ import { getDiscoveryFeed } from '../../services/discovery.ts'; import { listPar
 import type { DiscoveryEventPost } from '../../types/discovery.ts';
 import { DiscoveryEventPostCard } from './DiscoveryEventPostCard.tsx';
 import { useRankOutcome } from '../../hooks/useRankOutcome.ts';
-import { color, space, type as t } from '../../theme/tokens.ts';
+import { color, radius, space, type as t } from '../../theme/tokens.ts';
 
 interface Props {
   destination: string | null;
@@ -57,7 +57,7 @@ export function DiscoveryEventPostsRail({ destination, lat, lng, radiusKm = 25, 
 }
 
 function EventPage({ destination, lat, lng, radiusKm }: Props) {
-  const [posts, setPosts] = useState<DiscoveryEventPost[]>([]);
+  const [posts, setPosts] = useState<DiscoveryEventPost[]>([]); const hidden = useHiddenChoices();
   const [sessionId, setSessionId] = useState<string | null>(null);
   // True only for `coverage: "nothing"` — the server did not read the feed, so
   // the empty `posts` above is padding, not an answer.
@@ -154,7 +154,7 @@ function EventPage({ destination, lat, lng, radiusKm }: Props) {
     );
   }
 
-  if (posts.length === 0) return null;
+  const shown = posts.filter((post) => !isHiddenCard(hidden, fromFeedback(post.feedback))); if (shown.length === 0) return null;
 
   return (
     <View style={styles.section} testID="discovery-event-posts-rail">
@@ -171,20 +171,20 @@ function EventPage({ destination, lat, lng, radiusKm }: Props) {
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.rail}
       >
-        {posts.map((post) => (
+        {shown.map((post) => (
           <VisibleRecommendation key={post.id} item={post.id} token={post.recommendationId} session={sessionId}>
           <DiscoveryEventPostCard
             post={post}
             onOpen={() => reportTap(post.id)}
-          /></VisibleRecommendation>
+          /><HideCardMenu card={fromFeedback(post.feedback)} label="Mute a topic of this post" style={styles.menu} tint={color.ink} /></VisibleRecommendation>
         ))}
       </EventMenuScrollView>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  section: {
+const styles = StyleSheet.create({ // the menu stands on the picture, beside the card's own button and not inside it
+  menu: { position: 'absolute', top: space.xs, right: space.md + space.xs, padding: space.xs, borderRadius: radius.pill, backgroundColor: color.paper }, section: {
     marginTop: space.xl,
   },
   header: {

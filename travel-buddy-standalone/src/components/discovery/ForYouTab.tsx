@@ -32,7 +32,7 @@ import { HiddenGemsSection, TravelerPicksSection, prefillSavedPlaceIds } from '.
 import type { RouteStopDraft } from '../RouteBuilderSheet.tsx';
 import { useCompassCards, compassCardKey, compassDestinationId, compassPlaceId } from '../../hooks/compass/useCompassCards.ts';
 import { useCompassFeed } from '../../hooks/compass/useCompassFeed.ts'; import { compassMapRoute } from '../../lib/compassDestination.ts'; import { normalizeLegacySourceId } from '../../features/telegraph/sharing/shareApi.ts';
-import { MenuFocusScope } from '../interaction/MenuFocusScope.tsx'; import { CompassFeedbackMenu } from '../compass/CompassFeedbackMenu.tsx'; import { fromCompass, fromPlace, isHiddenCard, useHiddenChoices } from '../../services/hiddenChoices.ts';
+import { MenuFocusScope } from '../interaction/MenuFocusScope.tsx'; import { CompassFeedbackMenu } from '../compass/CompassFeedbackMenu.tsx'; import { fromCompass, fromPlace, isHiddenCard, useHiddenChoices, type HiddenSets, type HideableCard } from '../../services/hiddenChoices.ts';
 import { resolveCompassTitle } from '../../utils/compassFormat.ts';
 import { CompassWhySheet } from '../compass/CompassWhySheet.tsx';
 import { postCompassFrontloadEvent, postCompassContext } from '../../services/compass.ts';
@@ -230,7 +230,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
     }, [destination, compass.refreshIfStale]),
   );
 
-  const community = useCommunityDiscovery(destination ?? null, sortBy, railRefreshKey);
+  const communityRead = useCommunityDiscovery(destination ?? null, sortBy, railRefreshKey); const community = useMemo(() => withoutHidden(communityRead, hidden), [communityRead, hidden]);
 
   // All OSM/Compass items + community places unified for DiscoveryMapView.
   const mapPlaces = useMemo<DiscoveryPlace[]>(() => {
@@ -362,7 +362,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
             setDetail(null);
             onAddToPlan({ id: p.id, name: p.name, category: p.category, address: p.address, recommendationId: p.recommendationId, rankSurface: detailRankSurface });
           }}
-          rankSurface={detailRankSurface} saveId={saveIdOf(current(selected))}
+          rankSurface={detailRankSurface} saveId={saveIdOf(current(selected))} hideable={hideableOf(current(selected), communityRead)}
         />
       </>
     );
@@ -581,7 +581,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
           setDetail(null);
           onAddToPlan({ id: p.id, name: p.name, category: p.category, address: p.address, recommendationId: p.recommendationId, rankSurface: detailRankSurface });
         }}
-        rankSurface={detailRankSurface} saveId={saveIdOf(current(selected))}
+        rankSurface={detailRankSurface} saveId={saveIdOf(current(selected))} hideable={hideableOf(current(selected), communityRead)}
       />
 
       {/* Discovery share sheet */}
@@ -862,4 +862,20 @@ function sharedObject({ id, type }: { id: string; type: string }): Pick<Discover
   const sourceId = compassDestinationId({ id, type });
   const sourceType = SHARED_AS_THEMSELVES.find((kind) => kind === type);
   return sourceType && normalizeLegacySourceId(sourceId) ? { sourceId, sourceType } : null;
+}
+
+type Community = ReturnType<typeof useCommunityDiscovery>;
+
+/** The gems and picks of travellers that were not hidden, in the lists and on the map. */
+function withoutHidden(community: Community, hidden: HiddenSets): Community {
+  const gone = (one: { hideable?: HideableCard }) => isHiddenCard(hidden, one.hideable ?? {});
+  const ids = new Set([...community.gems, ...community.picks].filter(gone).map((one) => `comm/${one.id}`));
+  if (ids.size === 0) return community;
+  return { ...community, gems: community.gems.filter((one) => !gone(one)), picks: community.picks.filter((one) => !gone(one)), places: community.places.filter((one) => !ids.has(one.id)) };
+}
+
+/** What the open sheet offers to hide. A pick of a traveller is drawn as "for you" on the map, so its own row is asked. */
+function hideableOf(card: ForYouItem | null, community: Community): HideableCard | undefined {
+  if (card?.kind !== 'osm') return card ? fromCompass(card.item) : undefined;
+  return [...community.gems, ...community.picks].find((one) => one.id === card.place.id)?.hideable ?? fromPlace(card.place);
 }
