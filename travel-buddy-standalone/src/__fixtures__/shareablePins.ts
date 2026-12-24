@@ -35,8 +35,10 @@ export function kindsOfferingShare(): string[] {
     ...readdirSync(join(lib, 'mapProducers')).map((file) => join(lib, 'mapProducers', file)),
     join(__dirname, '../features/map/projection/clientProjection.ts'),
   ];
-  const kinds = files.flatMap((file) => readFileSync(file, 'utf8').split(/^ +kind: ["']/m).slice(1)
-    .filter((projector) => /["']share["']/.test(projector)).map((projector) => projector.split(/["']/)[0]));
+  const kinds: string[] = [];
+  for (const file of files) for (const projector of readFileSync(file, 'utf8').split(/^ +kind: ["']/m).slice(1)) {
+    if (/["']share["']/.test(projector)) kinds.push(projector.split(/["']/)[0]);
+  }
   return [...new Set(kinds)].sort();
 }
 
