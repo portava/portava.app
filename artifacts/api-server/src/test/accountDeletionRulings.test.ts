@@ -12,7 +12,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { accountPostFixture, accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
+import { accountPostFixture, accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { withFolders } from "./helpers/storageFolders.js";
 import {
   executeAccountDeletion, permanentDeletionEnabled,
   DELETION_POLICY_VERSION,
@@ -101,7 +101,7 @@ function fakeClient(fx: Fixture) {
     async rpc(fn: string, args: any) {
       if (fn === 'erase_account_post') return accountPostFixture(this, rows, args);
       rpcCalls.push({ fn, args }); const receipt = authorize(fn, args); if (receipt) return receipt; return { data: fn === 'erase_media_events_for_actor' ? { deleted: 0, more: false } : null, error: null }; },
-    storage: { from: () => ({ remove: async () => ({ data: null, error: null }) }) },
+    storage: withFolders({ from: () => ({ remove: async () => ({ data: null, error: null }) }) }),
     auth: { admin: { deleteUser: async () => ({ data: null, error: null }) } },
   };
 }

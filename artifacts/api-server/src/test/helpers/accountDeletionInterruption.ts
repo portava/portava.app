@@ -7,14 +7,14 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { _markPostgrestBackedForTest } from '../../lib/supabase.js';
-import type { PressedDb } from '../db/pressedLayoverDb.js'; import { OBJECT_MISSING, storedKey } from './storageAddress.js';
+import type { PressedDb } from '../db/pressedLayoverDb.js'; import { OBJECT_MISSING, storedKey } from './storageAddress.js'; import { withFolders } from './storageFolders.js';
 
 export type Row = Record<string, any>;
 /** stop-before: the process dies before the call. stop-after: it dies once the
  * call has committed. lost: the call committed and its reply became a 503.
- * refused: a 503 and nothing happened. */
+ * refused: a 503 and nothing happened. `again`: each time `at` says so, not only once. */
 export type Mode = 'stop-before' | 'stop-after' | 'lost' | 'refused';
-export type Fault = { mode: Mode; at: (call: string, index: number) => boolean };
+export type Fault = { mode: Mode; at: (call: string, index: number) => boolean; again?: true };
 /** Aim at the nth occurrence (from 1) of a call by name. */
 export function nth(name: string, occurrence = 1): Fault['at'] { let seen = 0; return call => call === name && ++seen === occurrence; }
 
@@ -66,7 +66,7 @@ export function interruptionHarness(db: PressedDb, admin: string) {
       if (dead) throw new Error('The synthetic process has stopped');
       const index = calls.push(call) - 1;
       await pause?.(call, index);
-      if (hit === undefined && fault?.at(call, index)) {
+      if ((hit === undefined || fault?.again) && fault?.at(call, index)) {
         hit = call;
         if (fault.mode === 'stop-before') { dead = true; throw new Error('The synthetic process has stopped'); }
         if (fault.mode === 'refused') return gone();
@@ -85,8 +85,7 @@ export function interruptionHarness(db: PressedDb, admin: string) {
         return through(target.startsWith('rpc/') ? target : `${method} ${target}`, () => transport(input, init), unavailable);
       }) as typeof fetch } });
     _markPostgrestBackedForTest(client);
-    const storage = { getBucket: async (id: string) => ({ data: { id, public: false }, error: null }), from: (bucket: string) => ({
-      list: async () => ({ data: [], error: null }),
+    const storage = withFolders({ from: (bucket: string) => ({
       info: (given: string) => through<any>('storage.info', async () => objects.has(`${bucket}/${storedKey(given)}`)
         ? { data: { id: randomUUID(), version: 'synthetic', bucketId: bucket, name: storedKey(given), size: 100 }, error: null }
         : { data: null, error: OBJECT_MISSING }, () => ({ data: null, error: { status: 503, message: 'Synthetic 503' } })),
@@ -94,7 +93,7 @@ export function interruptionHarness(db: PressedDb, admin: string) {
       remove: (paths: string[]) => through<any>('storage.remove', async () => ({ data: paths.filter(path => {
         removals.push(`${bucket}/${path}`); return objects.delete(`${bucket}/${path}`);
       }).map(name => ({ name })), error: null }), () => ({ data: null, error: { status: 503, message: 'Synthetic 503' } })),
-    }) };
+    }) }, () => objects);
     const auth = { admin: { deleteUser: (id: string) => through<any>('auth.deleteUser', async () => {
       assert.equal(id, user); authDeletes.push(id);
       await db.exec(`DELETE FROM auth.users WHERE id='${id}'`); return { data: {}, error: null };

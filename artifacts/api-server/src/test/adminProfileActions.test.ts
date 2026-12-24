@@ -1,4 +1,4 @@
-import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
+import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { withFolders } from "./helpers/storageFolders.js";
 /**
  * Admin profile action tests — Phase 3 additions
  *
@@ -153,9 +153,9 @@ function makeFakeClient(opts: {
     return b;
   }
 
-  const storage: any = {
+  const storage: any = withFolders({
     from: () => ({ remove: () => Promise.resolve({ error: null }) }),
-  };
+  });
 
   return {
     from: (table: string) => {
