@@ -116,6 +116,6 @@ export function useLayoverJourney(sessionId: string | undefined, options: Option
     ...kept, sending: mine?.sending ?? null, result: mine?.result ?? null,
     attach: (by, link) => send(by, (id) => tie(id, link), 'Saved. This layover now has the flight’s times.', true),
     leave: (by, done) => send(by, takeOut, done), tell, telling, tells,
-    untold: untold?.sessionId === sessionId ? untold.departsAt : null,
+    untold: untold !== null && untold.sessionId === sessionId ? untold.departsAt : null,
   };
 }

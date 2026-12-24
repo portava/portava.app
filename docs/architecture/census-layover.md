@@ -13524,3 +13524,60 @@ No row moves bucket. 296 = 91 C / 191 W / 14 N / 0 X, as §84.
 ActiveLayoverPill now clears the scaled floating tab bar using its shared extra-height metric. The change is display geometry only; it changes no timing inputs, safety budget, leave-airport decision, reservation or provider result. Its remaining Layover requirements therefore retain their previous grades.
 
 No row, total, scope-coverage floor or citation threshold is promoted by this reconciliation. The original head_commit remains the measured baseline. Source citations were relocated using unchanged source identity or exact anchors; changed claims are explicitly qualified where reconciled. The named-file acknowledgement ledger records this bounded review. Read the linked release evidence for current implementation and its remaining boundaries.
+
+## §86 — 2026-12-24 (TR425 of census-trips): the layover and the part of the trip it belongs to. L11, L169, L239, L259 and L267 restated; NO ROW MOVES
+
+*Branch `claude/layover-trip-leg-20261224`. `head_commit` is not re-declared. No migration, no flag change; nothing is applied, flipped or
+deployed by it.*
+
+**Read this first.** L11, L239 and L267 still name a press as what they wait on. That press is done: 3826, 3827 and 3828
+are on production (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:1755#3826_trip_kernel_flight_segments`,
+`artifacts/api-server/src/lib/capability/production-applied-migrations.json:1759#3827_layover_sessions_flight_connection`,
+`artifacts/api-server/src/lib/capability/production-applied-migrations.json:1763#3828_layover_sessions_active_snapshot`),
+and `trip_flight_segments_enabled` and `layover_flight_connections_enabled` are ON there
+(`artifacts/api-server/src/test/db/fixtures/productionFlags20261023.json:387#trip_flight_segments_enabled": true`,
+`artifacts/api-server/src/test/db/fixtures/productionFlags20261023.json:234#layover_flight_connections_enabled": true`; the newest
+capture in the repository, of 2026-11-14, says the same). What each row waits on now is said in 86.3. The full account of
+the change is in census-trips, "Correction (2026-12-24, TR425)".
+
+### 86.1 What Layover gained
+
+- **It knows its place in the trip.** `GET /airport/sessions/:id/journey` answers for the traveller whose layover it is,
+  and for nobody else (404): the trip, the leg or the two legs it lies between, the flight before and after, and whether
+  the layover still counts with those flights' times (`artifacts/api-server/src/routes/layoverJourney.ts:104#router.get("/airport/sessions/:id/journey"`).
+  Proved: `artifacts/api-server/src/test/db/layoverJourney.db.test.ts:152#J1 each placement, from the legs the flights carry`,
+  `artifacts/api-server/src/test/db/layoverJourney.db.test.ts:352#J9 a layover is one person's: a fellow traveller and a stranger are told it does not exist`.
+- **A layover typed by hand can be tied to its flights,** and one whose flight moved can take the new times over. The
+  server reads everything again and refuses another airport, another trip's flight, two flights that do not connect and a
+  cancelled one (`artifacts/api-server/src/services/airport/LayoverJourney.ts:764#export async function attachSessionToFlights(`;
+  `artifacts/api-server/src/test/db/layoverJourney.db.test.ts:324#J8 refused, and nothing is written: another airport`). `detected_source` stays what it was.
+- **Its row in the trip's plan ends with it.** It is one person's row: private, scoped to them, done or cancelled when the
+  layover is, and gone from a trip the layover leaves (`artifacts/api-server/src/test/db/layoverTripSync.db.test.ts:186#M1 the row is one person's, private, confirmed`,
+  `artifacts/api-server/src/test/db/layoverTripSync.db.test.ts:253#M7 a layover that is over is over in the plan`).
+- **A flight that changes moves the right layover.** A change made by a person moves that person's own layover; an approved
+  feed moves every layover on the flight, each as its own traveller's (`artifacts/api-server/src/test/db/layoverTripSync.db.test.ts:509#E1 the flight is rescheduled`,
+  `artifacts/api-server/src/test/db/layoverTripSync.db.test.ts:304#M11 an approved feed that moves every layover on a flight`). A flight that is taken out of
+  the trip leaves the layover running and says so (`artifacts/api-server/src/services/airport/LayoverFlightLinkSync.ts:182#export async function noteFlightRemoved(`).
+
+No safety number is computed on the trip's side: the trip shows where a layover sits and when it ends, never whether there
+is time to leave the airport (L11's second half).
+
+### 86.2 Tests, run on 2026-12-24
+
+The suites and their counts are in census-trips, "Correction (2026-12-24, TR425)". Beside them the layover suites that existed before pass unchanged on the same database: `layoverFlightConnections` 18 / 18, `layoverFlightTerminalContext` 2 / 2, `layoverServiceAuthorization` 1 / 1. Not run: a phone, production, a licensed flight feed.
+
+### 86.3 Rows
+
+| id | was | now | why |
+| --- | --- | --- | --- |
+| L11 | W | W | **Its "C on" is met:** the press and both flags. *"A terminal change is recorded and shown but feeds no engine term yet"* is false since 2026-10-21: the linked flights' terminals enter the session the engine reads (`artifacts/api-server/src/services/airport/LayoverSessionService.ts:1025#export async function attachFlightTerminalContext(`). Trips now also places, re-times and removes a flight, and the person's own layover follows it (`artifacts/api-server/src/server/trips/flightSegmentRoute.ts:318#router.put("/trips/:tripId/flight-segments/:segmentId/leg"`). W: waiting on release (server deploy, next device build) for the new part, then the owner's signed-in check (step 1 of the retest). Automatic updates still need a licensed feed. |
+| L169 | W | W | The detection of §83 is unchanged; it now also says which part of the trip each connection is (`artifacts/api-server/src/routes/layoverConnections.ts:99#const nested = await readTripNesting(`). W: the owner's signed-in check, as §83 says. |
+| L239 | W | W | **"The same press" is met.** The one walk over all six stages stands, and its hand-over to the trip and back is walked now too (`artifacts/api-server/src/test/db/layoverTripJourneyScenarios.db.test.ts:502#A7 finishing it ends the hand-over everywhere and leaves the way back to the trip`). W: the owner's signed-in check (steps 1 to 16 of the retest). |
+| L259 | W | W | **Stated reason corrected; this change does not touch the row.** *"the ROUTE axis is not [built], because a session has no route column"* is false since 2026-10-21: 3895 stores the routes a session's recommendations and stops use, and 3908 fans an event out over them (`artifacts/api-server/src/lib/capability/production-applied-migrations.json:1819#3895_layover_route_subject_index`, `artifacts/api-server/src/lib/capability/production-applied-migrations.json:1843#3908_layover_route_fanout`). W: both are switched off in production (`artifacts/api-server/src/test/db/fixtures/productionFlags20261023.json:251#layover_route_subjects_enabled": false`, `artifacts/api-server/src/test/db/fixtures/productionFlags20261023.json:250#layover_route_fanout_enabled": false`). |
+| L267 | W | W | **"As L11" is met.** The trip detects the connection, shows its status and passes both flights into the session; now it also shows the traveller's running layover at the top and says which leg it belongs to (`travel-buddy-standalone/src/features/trips/layover/TripRunningLayover.tsx:68#export function TripRunningLayover(`). W: waiting on release (server deploy, next device build) for the new part, then the owner's signed-in check (step 1 of the retest). |
+
+L21 stays `C` as §82 left it; nothing it says is changed by this section.
+
+### Headline
+
+No row moves. 296 = 91 C / 191 W / 14 N / 0 X, as §85.
