@@ -1,4 +1,4 @@
-/** The booking page names the agreed meeting place and opens it in Maps. Without one it says so, and promises no map. */
+/** What the booking page says: the agreed meeting place (opened in Maps), the time, whom one meets, and the actions the server allows. */
 import React from 'react';
 import { Linking } from 'react-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
@@ -43,4 +43,38 @@ it('says that no place is agreed, and is no button then', async () => {
   await fireEvent.press(await screen.findByText('Meeting place not agreed yet'));
   expect(opened).not.toHaveBeenCalled();
   expect(screen.queryByText(/coming soon/i)).toBeNull();
+});
+
+it('says on which day and at what time it starts', async () => {
+  await open({});
+  expect(await screen.findByText('Sun, Mar 1')).toBeTruthy();
+  expect(screen.getByText('Starts 10:00')).toBeTruthy();
+});
+
+it('says so when no time was set', async () => {
+  await open({ startTime: null });
+  expect(await screen.findByText('No start time')).toBeTruthy();
+});
+
+it('speaks to the Buddy as the Buddy', async () => {
+  await open({ travelerId: 'somebody', viewerIsTraveler: false, cashBalanceUsd: 60, meetingPlace: 'Museum gate' });
+  expect(await screen.findByText('Your traveller')).toBeTruthy();
+  expect(screen.getByText('Agreed with your traveller')).toBeTruthy();
+  expect(screen.getByText('$60.00 is due in cash to you from your traveller at the end of the meetup.')).toBeTruthy();
+  expect(screen.getByText('Message your traveller')).toBeTruthy();
+  expect(screen.queryAllByText(/your Buddy/i)).toEqual([]);
+});
+
+it.each(['confirmed', 'no_show_pending', 'completed_pending_traveler_confirmation'])('offers the chat while the booking is %s, as the server does', async (status) => {
+  await open({ status });
+  expect(await screen.findByText('Message your Buddy')).toBeTruthy();
+});
+
+it('offers "Book again" to the traveller only: the server refuses it to the Buddy', async () => {
+  await open({ status: 'completed' });
+  expect(await screen.findByText('Book again')).toBeTruthy();
+  await screen.unmount();
+  await open({ status: 'completed', travelerId: 'somebody', viewerIsTraveler: false });
+  expect(await screen.findByText('Stay connected')).toBeTruthy();
+  expect(screen.queryByText('Book again')).toBeNull();
 });
