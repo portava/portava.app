@@ -62,6 +62,8 @@ export function useCompassPreferences(): UseCompassPreferencesResult {
   useEffect(() => { void reload(); }, [reload]);
 
   const refresh = useCallback(async () => {
+    // A save on its way would be read as it was before.
+    await queue.current;
     const at = newest.current;
     const r = owner ? await fetchCompassPreferences(owner) : null;
     // A tap that came meanwhile has its own answer.

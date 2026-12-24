@@ -8,7 +8,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
-  AVOIDABLE, BUDGET_STYLES, WIDER_THAN_CITY, choiceSlug, locationPrivacyInUse, parseCompassChoices, travelStylesInUse,
+  AVOIDABLE, BUDGET_STYLES, WIDER_THAN_CITY, choiceSlug, locationPrivacyInUse, pageStyles, parseCompassChoices, travelStylesInUse,
   type CompassPreferencesPatch, type LocationPrivacyMode,
 } from "../lib/compassChoices.js";
 import { _clearMapTravelersCache } from "../lib/mapTravelers.js";
@@ -78,7 +78,7 @@ export function changeStoredList(
 function merged(column: string, held: unknown, { add = [], remove = [] }: { add?: string[]; remove?: string[] }): string[] {
   const same = column === "hidden_categories" || column === "muted_hashtags" ? choiceSlug : (one: string) => one;
   const gone = new Set([...remove, ...add].map(same));
-  const next = [...list(held).filter((one) => !gone.has(same(one))), ...new Set(add.map(same))];
+  const next = [...(column === "travel_styles" ? pageStyles(list(held)) : list(held)).filter((one) => !gone.has(same(one))), ...new Set(add.map(same))];
   return LONGEST[column] ? next.slice(-LONGEST[column]) : next;
 }
 

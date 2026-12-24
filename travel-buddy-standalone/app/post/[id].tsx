@@ -499,7 +499,7 @@ export function PostDetailContent({ id, onClose, ...playback }: { id: string; on
             onEdit={isOwnPost ? () => router.push(`/post/edit/${post.id}` as any) : undefined}
             onDelete={isOwnPost ? confirmDelete : undefined}
             onImageUnderstanding={isOwnPost && post.media?.length ? () => setImageUnderstandingOpen(true) : undefined}
-            onReport={!isOwnPost ? () => setReportOpen(true) : undefined} hideable={isOwnPost ? undefined : { category: post.category, topics: post.hashtagUsages.map((tag) => tag.slug) }} onHidden={leavePost}
+            onReport={!isOwnPost ? () => setReportOpen(true) : undefined} hideable={isOwnPost ? undefined : { category: post.category, topics: post.hashtagUsages?.map((tag) => tag.slug) }} onHidden={leavePost}
             onWrongPlace={!isOwnPost && !!post.locationName ? () => setWrongPlaceOpen(true) : undefined} onSaveToMemory={canSaveToMemory ? () => setSaveToMemoryOpen(true) : undefined}
           />{canSaveToMemory && userId ? <SaveOwnPostToMemorySheet visible={saveToMemoryOpen} post={post} viewerId={userId} onClose={() => setSaveToMemoryOpen(false)} /> : null}
           {imageUnderstandingOpen && isOwnPost && post.media?.length ? <ImageUnderstandingSheet media={post.media} onClose={() => setImageUnderstandingOpen(false)} /> : null}

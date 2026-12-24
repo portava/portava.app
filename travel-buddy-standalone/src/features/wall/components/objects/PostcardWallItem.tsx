@@ -19,7 +19,7 @@ import {
   runWallAction,
 } from './wallItemShared.tsx';
 import { ContextThreadView } from '../ContextThreadView.tsx';
-import type { PostcardProjection } from '../../types/wallProjection.ts';
+import type { PostcardProjection } from '../../types/wallProjection.ts'; import { HideCardMenu } from '../../../../components/compass/HideCardMenu.tsx'; import { fromFeedback } from '../../../../services/hiddenChoices.ts';
 
 export function PostcardWallItem({ projection }: { projection: PostcardProjection }) {
   const media = projection.media?.[0];
@@ -59,7 +59,7 @@ export function PostcardWallItem({ projection }: { projection: PostcardProjectio
           </Text>
         </View>
       </Pressable>
-      <ContextualActionChips projection={projection} />
+      <ContextualActionChips projection={projection} /><View style={{ alignSelf: 'flex-end' }}><HideCardMenu card={fromFeedback(projection.feedback)} /></View>
       {projection.contextThread ? (
         <ContextThreadView thread={projection.contextThread} projection={projection} />
       ) : null}

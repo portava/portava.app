@@ -22,7 +22,7 @@ import { color, space, radius, type as t, shadow, layout, avatar } from '../../t
 import { TripWishlistPicker } from './TripWishlistPicker.tsx';
 import { DisplayMediaImage, MediaFallback } from '../ui/DisplayMediaImage.tsx';
 import { getPlaceCategoryFallback } from '../../utils/placeCategoryFallback.ts';
-import { DiscoveryCandidateChips } from './DiscoveryCandidateChips.tsx';
+import { DiscoveryCandidateChips } from './DiscoveryCandidateChips.tsx'; import { HideCardMenu } from '../compass/HideCardMenu.tsx'; import type { HideableCard } from '../../services/hiddenChoices.ts';
 
 /** Raw OpenStreetMap node/way/relation IDs (e.g. "osm:node/123") are internal
  * data and must never be shown to users — filter them out of the tags list.
@@ -66,10 +66,10 @@ interface PlaceCardProps {
    * owner of the screen is the only thing that knows which case it is in — the
    * same rule `rankSurface` already follows.
    */
-  onDismissed?: (placeId: string) => void; /** Id to bookmark, when it is not `place.id`. Null: this is no place to bookmark, so there is no such control. */ saveId?: string | null; /** The answer this card came from, and whether its detail sheet is open: see useReadSavedAgain. */ answer?: unknown; sheetOpen?: boolean;
+  onDismissed?: (placeId: string) => void; /** Id to bookmark, when it is not `place.id`. Null: this is no place to bookmark, so there is no such control. */ saveId?: string | null; /** The answer this card came from, and whether its detail sheet is open: see useReadSavedAgain. */ answer?: unknown; sheetOpen?: boolean; /** What can be hidden from here; absent where the card is no suggestion. */ hideable?: HideableCard;
 }
 
-export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDistance = true, rankSurface, onDismissed, saveId = place.id, answer, sheetOpen = false }: PlaceCardProps) {
+export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDistance = true, rankSurface, onDismissed, saveId = place.id, answer, sheetOpen = false, hideable }: PlaceCardProps) {
   const [saved, setSaved]               = useState(false);
   const [pickerVisible, setPickerVisible] = useState(false);
   const [savedCount, setSavedCount]     = useState(0);
@@ -576,7 +576,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
               >
                 <ThumbsDown size={14} color={dismissFailed ? color.signal : color.faint} />
               </Pressable>
-            ) : null}
+            ) : null}{hideable ? <HideCardMenu card={hideable} label={`Hide or mute from ${place.name}`} style={styles.wishlistBtn} tint={color.deep} /> : null}
           </View>
           {dismissFailed ? (
             /*

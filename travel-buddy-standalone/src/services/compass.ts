@@ -96,7 +96,7 @@ export interface CompassFeedItem {
   title?: string;
   score?: number;
   recommendationToken?: string;
-  explanationKey?: string;
+  explanationKey?: string; /** What can be hidden from it; `category` may be only the kind of card. */ feedback?: { category: string | null; hashtags: string[] };
   data?: Record<string, unknown>;
 }
 

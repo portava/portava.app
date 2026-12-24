@@ -98,6 +98,10 @@ const switches = <K extends string>(keys: readonly K[], value: unknown) => {
   return Object.fromEntries(keys.map((key) => [key, held[key] !== false])) as Record<K, boolean>;
 };
 
+/** The welcome card had its own words for the styles of the page. */
+const WELCOME_STYLES = new Map([["groups", ["group"]], ["mixed", ["solo", "group"]]]);
+export const pageStyles = (list: string[]) => unique(list.flatMap((style) => WELCOME_STYLES.get(style) ?? [style]));
+
 /** "strict" is what the welcome card saved before; a value nobody knows is taken as the safest. */
 export function safetyLevel(value: unknown): SafetyLevel {
   if (value === null || value === undefined) return "standard";
@@ -120,7 +124,7 @@ export function parseCompassChoices(row: Record<string, unknown> | null | undefi
     mutedTopics: unique([...slugs(row.muted_hashtags), ...slugs(strings(row.muted_topics).filter((one) => !isQuietHours(one)))]),
     excludedBudgets: among(BUDGET_STYLES, row.exclude_budget_styles),
     avoid: among(AVOIDABLE, row.exclude_budget_styles),
-    travelStyles: unique(strings(row.travel_styles)),
+    travelStyles: pageStyles(strings(row.travel_styles)),
     verifiedUsersOnly: row.min_trust_level !== null && row.min_trust_level !== undefined,
     publicMeetupsOnly: row.public_meetups_only === true,
     delayedPosting: row.delayed_post_default === true,
@@ -195,7 +199,7 @@ export function locationPrivacyInUse(
 
 const slugList = (max: number, count: number) => z.array(z.string().max(max)).max(count)
   .transform((list) => unique(list.map(choiceSlug).filter(Boolean)));
-const styleList = z.array(z.string().trim().min(1).max(60)).max(20).transform(unique);
+const styleList = z.array(z.string().trim().min(1).max(60)).max(20).transform(pageStyles);
 const switchesOf = <K extends string>(keys: readonly K[]) =>
   z.object(Object.fromEntries(keys.map((key) => [key, z.boolean().optional()])) as Record<K, z.ZodOptional<z.ZodBoolean>>).strict();
 /** "any" was a chip on the page. Leaving out "any" budget means nothing, so it is taken and dropped. */

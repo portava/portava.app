@@ -68,6 +68,16 @@ export function dismissHiddenNotice(id: number): void {
 }
 
 export interface HideableCard { category?: string | null; topics?: readonly string[] | null }
+/** `feedback` as the server puts it on a suggested item. */
+export interface CardFeedback { category: string | null; hashtags: string[] }
+export const fromFeedback = (feedback: CardFeedback | null | undefined): HideableCard => ({ category: feedback?.category, topics: feedback?.hashtags });
+/** A Compass pick. A person is no category. */
+export const fromCompass = (item: { type?: string; category?: string | null; feedback?: CardFeedback }): HideableCard =>
+  ['buddy', 'traveler', 'user'].includes(item.type ?? '') ? {} : { category: item.feedback?.category ?? item.category, topics: item.feedback?.hashtags };
+/** Raw map ids among the tags are never shown. */
+export const fromPlace = (place: { category?: string | null; tags?: string[] }): HideableCard =>
+  ({ category: place.category, topics: place.tags?.filter((tag) => !/^osm[:/]/i.test(tag)) });
+
 export const isHiddenCard = (now: Pick<State, 'category' | 'topic'>, card: HideableCard): boolean => {
   const category = hideableCategory(card.category);
   return (category !== null && now.category.has(category)) || (card.topics ?? []).some((topic) => now.topic.has(choiceSlug(topic)));

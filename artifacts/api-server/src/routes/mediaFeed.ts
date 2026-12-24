@@ -1980,7 +1980,7 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
       supabaseUrl,
       apiBaseUrl,
       linkedEntity: linkedEntityMap.get(c.id) ?? null,
-      resolvedLocation: protectedFeedLocation(c, feedGemCtx, user.id),
+      resolvedLocation: protectedFeedLocation(c, feedGemCtx, user.id), ...(feedType === "for_you" && c.author_id !== user.id ? { feedback: feedbackOf(c.category, c.content) } : {}), // Following and one's own are never left out, so nothing is offered there
     });
   });
 
@@ -2847,4 +2847,4 @@ router.delete("/media/:id", asyncHandler(async (req, res) => {
 export default router;
 
 // Declared below so that no cited line above moves; ESM hoists imports.
-import { choicesForRecommendations, keepRecommendations, liftLanguages, recommendedGem } from "../lib/recommendationChoices.js";
+import { choicesForRecommendations, feedbackOf, keepRecommendations, liftLanguages, recommendedGem } from "../lib/recommendationChoices.js";

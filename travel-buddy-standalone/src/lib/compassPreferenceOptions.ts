@@ -20,7 +20,7 @@ export const SAFETY_PREFERENCES = [
 export const LOCATION_MODES = [
   { key: 'full_sharing', label: 'Full sharing', sub: 'People nearby can see your neighborhood. Never your exact spot, unless you share it live yourself.' },
   { key: 'city_only',    label: 'City only',    sub: 'Others see at most your city, unless you share your location live yourself.' },
-  { key: 'private',      label: 'Private',      sub: 'Nobody sees where you are. Sharing is paused, for your trip crew too.' },
+  { key: 'private',      label: 'Private',      sub: 'Pauses sharing on the map and with your trip crew, and hides when you are free. Find Your Circle, Safe Return and places you send yourself keep working.' },
 ];
 
 /** One spelling for categories and topics, as the server keeps them: "#Night Life" and "night_life" are the same. */
@@ -30,8 +30,8 @@ export function choiceSlug(value: unknown): string {
 
 /** Names of a kind of card or of a list. They stand where a category would, but nobody can hide "place". */
 const NOT_A_CATEGORY = new Set([
-  'for_you', 'all', 'other', 'general', 'post', 'place', 'places', 'event', 'question', 'plan', 'itinerary', 'circle_activity', 'compass_suggestion', 'city_note',
-  'safety', 'place_card', 'rent_a_buddy', 'buddy', 'traveler', 'user', 'trip', 'safety_tool', 'active_trip', 'saved_trip', 'booking', 'telegraph',
+  'for_you', 'all', 'other', 'general', 'post', 'posts', 'place', 'places', 'event', 'events', 'question', 'plan', 'plans', 'itinerary', 'circle_activity', 'compass_suggestion', 'city_note',
+  'safety', 'place_card', 'rent_a_buddy', 'buddy', 'buddies', 'traveler', 'travelers', 'user', 'users', 'trip', 'trips', 'safety_tool', 'active_trip', 'saved_trip', 'booking', 'telegraph',
   'verified_event', 'city_guide', 'public_content', 'passport_summary', 'basic_discovery',
 ]);
 

@@ -397,7 +397,7 @@ function ViewerPreferences() {
         {/* ── Language Preferences ── */}
         <Section title="Language Preferences" Icon={Globe}>
           <Text style={s.fieldLabel}>Preferred content languages</Text>
-          <Text style={s.fieldSubLabel}>Compass will surface content in these languages first</Text>
+          <Text style={s.fieldSubLabel}>Shows more in these languages near the top.</Text>
           <ChipSelector
             options={LANGUAGE_OPTIONS}
             selected={preferredLanguages}
@@ -436,7 +436,7 @@ function ViewerPreferences() {
           {hiddenCats.length === 0 && mutedHashtags.length === 0 ? (
             <Text style={s.emptyHint}>
               You haven't hidden any categories or muted any topics yet.
-              Use the ⋯ menu on any card to hide categories or mute topics.
+              Many suggestions have a ⋯ menu. Use it to hide their category or mute a topic. A post you open has it too.
             </Text>
           ) : (
             <>
@@ -486,7 +486,7 @@ function ViewerPreferences() {
 
         {/* ── Notification Preferences ── */}
         <Section title="Notification Preferences" Icon={Bell}>
-          <Text style={s.fieldSubLabel}>Extra notices: at most two a day, and never in your quiet hours. They may not have started for everybody yet.</Text>
+          <Text style={s.fieldSubLabel}>Extra notices: at most two a day, and never in your quiet hours. We are still switching these on, so you may not get any yet.</Text>
           {NOTIFICATION_KEYS.map((n) => (
             <ToggleRow
               key={n.key}

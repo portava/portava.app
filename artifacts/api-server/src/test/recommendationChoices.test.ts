@@ -468,6 +468,30 @@ describe("the lists that are not Compass", () => {
     assert.ok((await ids("following")()).includes(POSTS.party));
   });
 
+  it("a post of For You on the Wall says what can be hidden from it; one's own and the Following list do not", async () => {
+    const { default: wall } = await import("../routes/wall.js");
+    flag("wall_enabled");
+    db.tables.user_follows = [{ follower_id: ME, following_id: VERA }];
+    const said = async (mode: string, id: string) => (await served([wall], `/wall?mode=${mode}`)).items.find((one: any) => one.canonicalObjectId === id)?.feedback;
+    assert.deepEqual(await said("for_you", POSTS.food), { category: "food", hashtags: ["romafood"] });
+    assert.equal(await said("for_you", POSTS.mine), undefined);
+    assert.equal(await said("following", POSTS.food), undefined);
+    // What it says is what works: muted by that word, the post is gone.
+    await save({ list_changes: { muted_hashtags: { add: (await said("for_you", POSTS.food)).hashtags } } });
+    assert.equal((await served([wall], "/wall?mode=for_you")).items.some((one: any) => one.canonicalObjectId === POSTS.food), false);
+  });
+
+  it("a video of the For You feed says it as well, and one of Following does not", async () => {
+    const { default: media } = await import("../routes/mediaFeed.js");
+    for (const name of ["MEDIA_FOR_YOU_ENABLED", "MEDIA_FOLLOWING_ENABLED"]) flag(name);
+    db.tables.user_follows = [{ follower_id: ME, following_id: VERA }];
+    for (const one of db.tables.posts!) { one.has_video = true; one.post_media = [{ id: `m-${one.id}`, post_id: one.id, media_type: "video", processing_status: "ready", moderation_status: "approved", public_url: "https://x.test/v.mp4", sort_order: 0 }]; }
+    const said = async (type: string) => (await served([media], `/media/feed?mode=fullscreen&feedType=${type}`)).items.find((one: any) => one.id === POSTS.food);
+    assert.deepEqual((await said("for_you")).feedback, { category: "food", hashtags: ["romafood"] });
+    const followed = await said("following");
+    assert.ok(followed); assert.equal("feedback" in followed, false);
+  });
+
   it("the crew tab of Pulse is the list of the people one follows, and stays whole", async () => {
     db.tables.user_follows = [{ follower_id: ME, following_id: VERA }];
     await save(NIGHT);
