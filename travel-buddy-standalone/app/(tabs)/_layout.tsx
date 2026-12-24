@@ -20,7 +20,7 @@ import { navBarProgress } from '../../src/hooks/useNavBarCollapse';
 import { CreateHubSheet } from '../../src/components/create/CreateHubSheet';
 import { useLocationContext } from '../../src/context/LocationContext';
 import { getDiscoveryCategoryCountsBatch, getDiscoveryPlaces } from '../../src/services/discovery';
-import { LocationPermissionPrompt } from '../../src/components/LocationPermissionPrompt';
+import { LocationPermissionPrompt } from '../../src/components/LocationPermissionPrompt'; import { ManualCityPicker } from '../../src/components/ManualCityPicker';
 import { floatingTabBarMetrics, FLOATING_TAB_BAR_MAX_FONT_SCALE } from '../../src/components/navigation/floatingTabBarGeometry.ts';
 import { isTabPathActive } from '../../src/navigation/tabPath.ts';
 
@@ -472,7 +472,7 @@ export default function TabLayout() {
           unreadNotifications={unreadNotifications}
           profile={visibleMenuProfile}
         />
-        <LocationPermissionPrompt />
+        <LocationPermissionPrompt />{!isTabPathActive(pathname, ['/', '/discovery']) && <ManualCityPicker />}{/* it offers a city, and only these two pages draw their own choice */}
       </View>
     </GestureDetector>
   );

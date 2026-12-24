@@ -91,6 +91,8 @@ jest.mock('../../src/components/create/CreateHubSheet', () => ({ CreateHubSheet:
 jest.mock('expo-blur', () => ({ BlurView: ({ children }: any) => children ?? null }));
 // NOTE: exhaustive by design — prompt UI unrelated to nav contents.
 jest.mock('../../src/components/LocationPermissionPrompt', () => ({ LocationPermissionPrompt: () => null }));
+// NOTE: exhaustive by design — the real choice draws the whole place picker; here only its presence counts.
+jest.mock('../../src/components/ManualCityPicker', () => ({ ManualCityPicker: () => { const { Text } = require('react-native'); return <Text>city choice</Text>; } }));
 // NOTE: exhaustive by design — TabLayout reads resolvedLocation.place.city only to
 // prefetch Discovery; a real provider would need device geolocation.
 jest.mock('../../src/context/LocationContext', () => ({
@@ -119,6 +121,17 @@ describe('(tabs)/_layout — primary navigation', () => {
     expect(screen.getByTestId('passport-menu-avatar').props.source).toMatchObject({ uri: 'avatars/maya.jpg' });
     await fireEvent.press(screen.getByLabelText('Passport'));
     expect(router.push).toHaveBeenCalledWith('/(tabs)/passport');
+  });
+
+  it('the location question can be answered with a city on every tab: the tab bar brings the choice where the page has none', async () => {
+    const view = await render(<TabLayout />);
+    const choices: Record<string, number> = {};
+    for (const path of ['/', '/discovery', '/media', '/rab', '/passport', '/trips', '/messages']) {
+      mockPathname = path;
+      await view.rerender(<TabLayout />);
+      choices[path] = screen.queryAllByText('city choice').length;
+    }
+    expect(choices).toEqual({ '/': 0, '/discovery': 0, '/media': 1, '/rab': 1, '/passport': 1, '/trips': 1, '/messages': 1 });
   });
 
   it('does not reload the profile on unrelated navigation, but refreshes on Passport entry', async () => {
