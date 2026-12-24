@@ -1,10 +1,10 @@
 import React, { useState, useRef, useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import {
   View, Text, TextInput, Pressable, StyleSheet,
-  ActivityIndicator, ScrollView, RefreshControl,
+  ActivityIndicator, Platform, ScrollView, RefreshControl,
 } from 'react-native';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
-import { useNavBarScrollHandler, NavBarFiller } from '../../src/hooks/useNavBarCollapse';
+import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse'; import { useBottomInset, useKeyboardVisible } from '../../src/hooks/useBottomInset.ts'; import { useIsDesktop } from '../../src/hooks/useBreakpoint.ts';
 import { Sparkles, Send, Plane, MessageCircle, Map, PlusCircle, Wand2 } from 'lucide-react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
@@ -109,6 +109,9 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
   React.useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const scroll = useRef<ScrollView>(null);
   const navScrollHandler = useNavBarScrollHandler();
+  // The row for the question stands above the floating tab bar (the shared room for lists, without their 20 points of air).
+  // With the keyboard open that room must go: an iPhone counts it into the room for the keyboard (`offset`), so nothing jumps.
+  const underBar = useBottomInset() - 20, barRoom = useIsDesktop() ? 0 : underBar, typing = useKeyboardVisible();
 
   // Auto-follow the newest text while a reply streams. Pauses when the user
   // scrolls up mid-stream; resumes once they return near the bottom.
@@ -365,7 +368,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
   }
 
   return (
-    <KeyboardSafeScrollView style={{ backgroundColor: color.paper }}>
+    <KeyboardSafeScrollView style={{ backgroundColor: color.paper }} offset={-barRoom}>
       <AppHeader
         variant="detail"
         title="AI Buddy"
@@ -465,7 +468,6 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
             />
           );
         })}
-        <NavBarFiller />
       </ScrollView>
 
       {/* Phase 7 (§56): compass-prompt assistance above the input bar.
@@ -560,6 +562,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
           <Send size={18} color={color.onInk} />
         </Pressable>
       </View>
+      {Platform.OS === 'ios' || !typing ? <View testID="tab-bar-room" style={{ height: barRoom }} /> : null}
 
       <LayoverModeSheet
         visible={layoverOpen}
