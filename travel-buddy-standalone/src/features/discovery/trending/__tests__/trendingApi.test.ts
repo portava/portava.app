@@ -84,3 +84,10 @@ it('refuses an unrecognized availability reason or a missing trend state',async(
     assert.equal((await api.fetchTrending('places','Lisbon')).state,'unavailable');
   }
 });
+
+it('keeps the category for the menu, and does without it from an older server', async () => {
+  const item = { placeId: 'p1', state: 'trending', reason };
+  respond = () => json({ destination: 'lisbon', items: [{ ...item, feedback: { category: 'cafe', hashtags: ['x', 7] } }, item, { ...item, feedback: 'cafe' }], unavailable: null });
+  const r = await api.fetchTrending('places', 'Lisbon');
+  assert.deepEqual(r.state === 'ok' && r.data.places.map((p) => p.feedback), [{ category: 'cafe', hashtags: ['x'] }, undefined, undefined]);
+});

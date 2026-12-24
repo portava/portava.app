@@ -84,7 +84,7 @@ export function hashtagsIn(text: unknown): string[] {
 /** What can be hidden from a card: its category, and its topics as they are saved. */
 export interface CardFeedback { category: string | null; hashtags: string[] }
 export const feedbackOf = (category: unknown, text: unknown): CardFeedback =>
-  ({ category: typeof category === "string" && category.trim() ? category : null, hashtags: hashtagsIn(text) });
+  ({ category: typeof category === "string" && category.trim() ? category : null, hashtags: hashtagsIn(text) }); /** The same for a row whose topics are tags. */ export const taggedFeedback = (category: unknown, tags: unknown): CardFeedback => ({ ...feedbackOf(category, null), hashtags: Array.isArray(tags) ? [...new Set(tags.filter((tag): tag is string => typeof tag === "string").map(choiceSlug).filter(Boolean))] : [] });
 
 interface Words { slugs: Set<string>; words: Set<string>; categories: Set<string> }
 

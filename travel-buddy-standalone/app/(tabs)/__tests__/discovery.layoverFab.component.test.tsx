@@ -1,7 +1,8 @@
 /**
  * DiscoveryHub — Layover FAB visibility lifecycle
  *
- * Confirms the full show/hide/show cycle for the Layover Mode FAB:
+ * In the list nothing floats: the button lay over the cards. It is a link of the page there.
+ * Confirms the full show/hide/show cycle for the Layover Mode FAB on the map:
  *   1. FAB is visible when no sheet is open.
  *   2. FAB disappears when the place detail sheet opens (detailVisible=true).
  *   3. FAB reappears after the sheet is closed (detailVisible=false).
@@ -10,7 +11,7 @@
  */
 
 import React from 'react';
-import { act, render } from '@testing-library/react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
 import DiscoveryHub from '../discovery.tsx';
 import type { DiscoveryPlace } from '../../../src/services/discovery';
 
@@ -269,9 +270,13 @@ describe('DiscoveryHub — Layover FAB lifecycle', () => {
   it('FAB visible → sheet opens → FAB hidden → sheet closes → FAB visible', async () => {
     const view = await render(<DiscoveryHub />);
     await act(async () => {});
+    expect(view.queryByTestId('discovery-layover-entry')).toBeNull();
+    expect(view.queryByTestId('discovery-link-layover')).not.toBeNull();
+    await fireEvent.press(view.getByText('Map'));
 
     // ── 1. Initial state: no sheet open → FAB must be present ──
-    expect(view.queryByText('Layover Mode')).not.toBeNull();
+    expect(view.queryByTestId('discovery-layover-entry')).not.toBeNull();
+    expect(view.queryByTestId('discovery-link-layover')).toBeNull();
 
     // Sanity: prop-capture hooks must have fired during render.
     expect(typeof capturedOnSelectPlace).toBe('function');
@@ -281,12 +286,12 @@ describe('DiscoveryHub — Layover FAB lifecycle', () => {
     await act(async () => {
       capturedOnSelectPlace!(FAKE_PLACE);
     });
-    expect(view.queryByText('Layover Mode')).toBeNull();
+    expect(view.queryByTestId('discovery-layover-entry')).toBeNull();
 
     // ── 3. Close the place detail sheet → FAB must reappear ──
     await act(async () => {
       capturedOnClose!();
     });
-    expect(view.queryByText('Layover Mode')).not.toBeNull();
+    expect(view.queryByTestId('discovery-layover-entry')).not.toBeNull();
   });
 });

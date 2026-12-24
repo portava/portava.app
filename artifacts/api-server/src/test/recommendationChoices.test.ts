@@ -617,6 +617,8 @@ describe("what is said around the Wall", () => {
     };
     const before = await kinds();
     assert.deepEqual(before, ["buddy", "event_state", "hidden_gem"]);
+    const [gem] = await live.buildGemLiveCandidates(sc, [at] as any, { asked: await asked() });
+    assert.equal(gem!.feedback?.category, "bar", "the card of a gem can hide its category");
     await save({ list_changes: { hidden_categories: { add: ["nightlife"] } } });
     assert.deepEqual(await kinds(), []);
     await save({ list_changes: { hidden_categories: { remove: ["nightlife"] } } });

@@ -14,6 +14,8 @@ import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { Radio, ChevronRight, MapPin } from 'lucide-react-native';
 import { color, space, radius, type as t, icon } from '../../../theme/tokens.ts';
 import { trackLiveOpen, trackLiveShown } from '../services/wallAnalytics.ts';
+import { HideCardMenu } from '../../../components/compass/HideCardMenu.tsx';
+import { fromFeedback } from '../../../services/hiddenChoices.ts';
 import { runWallAction } from './objects/wallItemShared.tsx';
 import type { LiveForYouItem } from '../types/liveForYou.ts';
 import type { WallProjection } from '../types/wallProjection.ts';
@@ -95,10 +97,10 @@ export function LiveForYouStrip({
         accessibilityRole="list"
       >
         {bounded.map((item, idx) => (
+          <View key={item.id} style={s.card}>
           <Pressable
-            key={item.id}
             testID={`wall-live-item-${item.id}`}
-            style={s.card}
+            style={s.cardBody}
             onPress={() => {
               trackLiveOpen(item);
               if (item.action) void runWallAction(item.action, liveActionCarrier(item), actionOptions);
@@ -127,7 +129,7 @@ export function LiveForYouStrip({
               // truth class, so this card's state word is already a
               // non-observation one. This says WHY, in text, above it.
               <Text
-                style={s.cardPromotion}
+                style={[s.cardPromotion, s.besideMenu]}
                 numberOfLines={1}
                 importantForAccessibility="no"
                 testID={`wall-live-promotion-${item.id}`}
@@ -136,7 +138,7 @@ export function LiveForYouStrip({
               </Text>
             ) : null}
             <Text
-              style={s.cardState}
+              style={[s.cardState, s.besideMenu]}
               numberOfLines={1}
               importantForAccessibility="no"
               testID={`wall-live-state-${item.id}`}
@@ -155,6 +157,8 @@ export function LiveForYouStrip({
               </View>
             ) : null}
           </Pressable>
+          <HideCardMenu card={fromFeedback(item.feedback)} label={`Hide or mute from ${item.label}`} style={s.menu} />
+          </View>
         ))}
       </ScrollView>
     </View>
@@ -181,9 +185,10 @@ const s = StyleSheet.create({
     borderRadius: radius.md,
     borderWidth: 1,
     borderColor: color.haze,
-    padding: space.md,
-    gap: space.xs,
   },
+  cardBody: { flexGrow: 1, padding: space.md, gap: space.xs },
+  menu: { position: 'absolute', top: 0, right: 0 },
+  besideMenu: { paddingRight: 28 }, // the menu stands in this corner
   // §36 contrast. `signal` (#FF4D2E) is 3.31:1 on the card's white ground and
   // `signalDim` only 4.26:1 — neither clears WCAG AA (4.5:1) for 11px text, and
   // t.stamp is far below the large-text threshold. This is the ONE word on the

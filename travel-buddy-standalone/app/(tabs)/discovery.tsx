@@ -1148,7 +1148,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
             </View>
           )}
 
-          <DiscoveryExploreLinks city={currentCity} onNavigate={(href) => router.push(href as never)} />{/* Trending hashtags; Trails + Trending entry above (owner decision 2026-10-04) */}
+          <DiscoveryExploreLinks city={currentCity} onNavigate={(href) => router.push(href as never)} onLayover={() => setLayoverOpen(true)} />{/* Trending hashtags; Trails + Trending entry above (owner decision 2026-10-04) */}
           {trendingHashtags.length > 0 && (
             <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={styles.trendingBar} contentContainerStyle={styles.trendingBarContent} pointerEvents="auto">
               {trendingHashtags.map((ht) => (
@@ -1187,8 +1187,8 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
         onSelect={handlePickDestination}
       />
 
-      {/* Layover Mode floating entry — hidden while the place detail sheet is open */}
-      {!detailVisible && (
+      {/* Layover Mode floats on the map only, and not while the place detail sheet is open. In the list it is one of the DiscoveryExploreLinks. */}
+      {viewMode === 'map' && !detailVisible && (
         <Pressable testID="discovery-layover-entry" style={[styles.layoverFab, { bottom: bottomInset }]}
           onLayout={(event) => setLayoverEntryHeight(event.nativeEvent.layout.height)}
           onPress={() => setLayoverOpen(true)}>
@@ -1357,7 +1357,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 3,
     paddingHorizontal: space.sm,
-    paddingVertical: 5,
+    paddingVertical: 5, minHeight: 44,
     borderRadius: radius.pill,
   },
   toggleBtnActive: {
@@ -1442,7 +1442,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
     paddingHorizontal: space.sm,
-    paddingVertical: 4,
+    paddingVertical: 4, minHeight: 44,
     borderRadius: radius.pill,
     borderWidth: 1,
     borderColor: 'transparent',
@@ -1476,7 +1476,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 3,
     paddingHorizontal: space.sm,
-    paddingVertical: 4,
+    paddingVertical: 4, minHeight: 44,
     borderRadius: radius.pill,
     borderWidth: 1,
     borderColor: 'transparent',
@@ -1590,7 +1590,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
     paddingHorizontal: space.sm,
-    paddingVertical: 5,
+    paddingVertical: 5, minHeight: 44,
     borderRadius: radius.pill,
     backgroundColor: color.deep + '12',
     borderWidth: 1,
@@ -1608,7 +1608,7 @@ const styles = StyleSheet.create({
   resetFiltersBtn: {
     alignSelf: 'flex-end',
     paddingHorizontal: space.md,
-    paddingVertical: space.xs,
+    paddingVertical: space.xs, minHeight: 44, justifyContent: 'center',
   },
   resetFiltersText: {
     ...t.small,
@@ -1636,7 +1636,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
     paddingHorizontal: space.sm,
-    paddingVertical: 5,
+    paddingVertical: 5, minHeight: 44,
     borderRadius: radius.pill,
     backgroundColor: color.signal + '14',
     borderWidth: 1,
