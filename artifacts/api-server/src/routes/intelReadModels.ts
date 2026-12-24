@@ -263,8 +263,8 @@ router.get("/v1/experiences/:id/typical-patterns", asyncHandler(async (req, res)
       value: row.value_json,
       confidence,
       band: confidenceBand(confidence),
-      // Above the floor a pattern is a many-contributor aggregate (consensus-
-      // eligible), so a coarse cohort bucket is honest; the exact count stays withheld.
+      // A pattern is a many-contributor aggregate (consensus-eligible), so a coarse
+      // cohort bucket is honest; the exact count stays withheld.
       cohort_bucket: mayCountAsConsensus("historical_pattern")
         ? sourceCountBucket(typeof row.cohort_size === "number" ? row.cohort_size : 0)
         : null,
