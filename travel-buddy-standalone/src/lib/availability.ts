@@ -24,7 +24,7 @@ function weekdayOf(iso: string): Weekday {
 function withinTrip(trip: TripWindow, citySlug: string, iso: string): boolean {
   if (trip.citySlug !== citySlug) return false;
   const d = new Date(iso).getTime();
-  return d >= new Date(trip.startDate).getTime() && d <= new Date(trip.endDate + 'T23:59:59').getTime();
+  return d >= new Date(trip.startDate + 'T00:00:00').getTime() && d <= new Date(trip.endDate + 'T23:59:59').getTime();
 }
 
 /**

@@ -15,6 +15,7 @@ import { listMyTrips, type TripRow } from '../../src/services/trips';
 import { getMyPassportStamps } from '../../src/services/passportStamps';
 import { PP, PP_LABEL } from '../../src/theme/passportTokens';
 import { space, color, avatar } from '../../src/theme/tokens';
+import { formatISODay, toISODate } from '../../src/lib/dateTime/formatters.ts';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -22,32 +23,21 @@ function isPastTrip(trip: TripRow): boolean {
   if (trip.status === 'completed' || trip.status === 'cancelled') return true;
   // Also include trips whose end date has passed
   if (trip.endDate) {
-    return new Date(trip.endDate) < new Date();
+    return trip.endDate.slice(0, 10) < toISODate(new Date()); // on its last day it still goes on
   }
   return false;
 }
 
 function formatDateRange(startDate: string | null, endDate: string | null): string {
   if (!startDate && !endDate) return 'Dates unknown';
-  if (startDate && endDate) {
-    const s = new Date(startDate).getFullYear();
-    const e = new Date(endDate).getFullYear();
-    if (s === e) {
-      return `${fmtDate(startDate)} – ${fmtDate(endDate)}`;
-    }
-    return `${fmtDate(startDate)} – ${fmtDate(endDate)}`;
-  }
+  if (startDate && endDate) return `${fmtDate(startDate)} – ${fmtDate(endDate)}`;
   if (startDate) return fmtDate(startDate);
   if (endDate) return fmtDate(endDate);
   return '';
 }
 
 function fmtDate(iso: string): string {
-  try {
-    return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-  } catch {
-    return iso;
-  }
+  return formatISODay(iso, 'en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 interface VisitedPlace {

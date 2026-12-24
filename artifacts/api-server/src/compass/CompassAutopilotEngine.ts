@@ -47,7 +47,7 @@ export interface PlanItem {
   lockType: LockType;
   dayDate: string | null;
   startsAt: string | null;
-  endsAt: string | null; /** What the two mean; null when nobody can compare them with others. */ time?: ItemTime | null;
+  endsAt: string | null; /** What the two mean; null when nobody can compare them with others. */ time?: ItemTime | null; /** What would tell it could not be read just now. */ timeUnread?: true;
   locationName: string | null;
   lat: number | null;
   lng: number | null;
@@ -151,7 +151,7 @@ export function toPlanItem(r: Record<string, any>): PlanItem {
     lockType: (["fixed", "flexible", "optional"].includes(r.lock_type) ? r.lock_type : "flexible") as LockType,
     dayDate: ((r.plan_time?.day ?? r.day_date) as string | null) ?? null,
     startsAt: (r.starts_at as string | null) ?? null,
-    endsAt: (r.ends_at as string | null) ?? null, ...(r.plan_time ? { time: comparesAsStored(r) ? r.plan_time : null } : {}),
+    endsAt: (r.ends_at as string | null) ?? null, ...(r.plan_time ? { time: comparesAsStored(r) ? r.plan_time : null, ...(r.plan_time.unread && { timeUnread: true as const }) } : {}),
     locationName: (r.location_name as string | null) ?? null,
     lat: typeof r.lat === "number" ? r.lat : null,
     lng: typeof r.lng === "number" ? r.lng : null,
@@ -391,7 +391,7 @@ export async function detectWeatherClashes(
   );
   const issues: TripIssue[] = [];
   for (const it of items) {
-    const day = it.dayDate ?? (it.startsAt ? it.startsAt.slice(0, 10) : null);
+    const day = dayOfItem(it);
     if (!day || !rainyDays.has(day) || !OUTDOOR_CATEGORIES.has(it.category)) continue;
     const f = forecasts.find((x) => x.date === day);
     issues.push({
@@ -687,7 +687,7 @@ export async function runAutopilotCheck(
   if (itemsRead.status === "unread") {
     return { issues: [], proposalsCreated: [], proposalsSkipped: 0, unreadSources: [...unreadSources, "trip_plan_items"] };
   }
-  const items = itemsRead.items;
+  const items = itemsRead.items; nameUnreadTimes(items, unreadSources);
 
   const issues: TripIssue[] = [
     ...detectTimingConflicts(items),
@@ -776,8 +776,8 @@ const APPLYABLE_FIELDS: Record<string, string> = {
  */
 export type ProposalEvidence = "holds" | "expired" | "not_revalidated";
 
-/** The issue types whose evidence has a live source this engine can re-read. */
-const REVALIDATABLE_ISSUE_TYPES = new Set<string>(["timing_conflict", "weather_clash", "social_change"]);
+/** The issues whose evidence has a live source this engine can re-read, by the first word of their key. */
+const REVALIDATABLE_ISSUES = new Map<string, TripIssue["type"]>([["timing", "timing_conflict"], ["weather", "weather_clash"], ["social", "social_change"]]);
 
 /**
  * Recompute the issue a proposal repairs, from the same detectors that raised
@@ -795,45 +795,45 @@ export async function revalidateProposalEvidence(
   proposal: { trip_id: string; issue_type?: string | null; dedupe_key?: string | null },
   items: PlanItem[],
 ): Promise<{ evidence: ProposalEvidence; reason: string | null; unread?: true }> {
-  const type = proposal.issue_type ?? null;
   // `buildRepairProposals` keys a proposal as `fix:<issue key>`; the issue's
-  // own key is what the detectors emit, so the prefix is dropped here.
+  // own key is what the detectors emit, so the prefix is dropped here. The key
+  // says what to look at again, and not the type of the repair: that of a
+  // cancelled meetup is stored as `disruption_recovery`, like a simulated one.
   const raw = proposal.dedupe_key ?? null;
   const key = raw && raw.startsWith("fix:") ? raw.slice(4) : raw;
-  if (!type || !key || !REVALIDATABLE_ISSUE_TYPES.has(type)) {
-    return { evidence: "not_revalidated", reason: type && key ? `${type} has no live source to re-read` : "proposal carries no issue key" };
+  const [issue, id, other] = (key ?? "").split(":"), type = REVALIDATABLE_ISSUES.get(issue!);
+  if (!key || !type) {
+    return { evidence: "not_revalidated", reason: key ? `${proposal.issue_type ?? "it"} has no live source to re-read` : "proposal carries no issue key" };
   }
+  const unread = (what: string, evidence: string) => ({
+    evidence: "not_revalidated" as const, unread: true as const, reason: `${what} could not be read, so ${evidence} could not be re-checked — nothing was changed`,
+  });
+  const item = items.find((i) => i.id === id);
   let present = false;
   if (type === "timing_conflict") {
     present = detectTimingConflicts(items).some((i) => i.dedupeKey === key);
+    // Two hours can only be compared when it is known what both of them mean.
+    const pair = [item, items.find((i) => i.id === other)];
+    if (!present && pair.every((i) => i?.startsAt) && pair.some((i) => i!.timeUnread)) return unread("what tells the hours of these plans", "the clash this proposal repairs");
   } else if (type === "social_change") {
-    const unread: string[] = []; present = (await detectSocialChanges(sc, items, unread)).some((i) => i.dedupeKey === key); if (unread.length > 0) return { evidence: "not_revalidated", reason: "the meetup could not be read, so its cancellation could not be re-checked — nothing was changed", unread: true };
-  } else {
+    // Gone from the plan already, perhaps by an earlier try that did only a part: what is left can still be done.
+    if (!item) return { evidence: "not_revalidated", reason: "the plan of the cancelled meetup is gone already" };
+    const sources: string[] = [];
+    present = (await detectSocialChanges(sc, items, sources)).some((i) => i.dedupeKey === key);
+    if (sources.length > 0) return unread("the meetup", "its cancellation");
+  } else if (item && OUTDOOR_CATEGORIES.has(item.category) && (dayOfItem(item) === other || item.timeUnread)) {
+    // Only for a plan that still stands on that day: without it no forecast is needed, and none may ever come.
+    if (dayOfItem(item) !== other) return unread("what tells the day of this plan", "the weather clash this proposal repairs");
     // CT-02: Trips' typed trip projection, as at the other two trip reads here;
-    // unavailable or refused is `tripErr`, the "could not be read" branch below.
+    // unavailable or refused is `tripErr`. A trip that does not exist is `trip: null`: no
+    // destination, no forecast, so the clash cannot hold — as before. A source that could
+    // not be read is said to be that and never that the clash "no longer holds": the reason
+    // reaches a screen, and a false one teaches the user the wrong thing about their trip.
     const { trip, tripErr } = await readAutopilotTrip(sc, proposal.trip_id);
-    // A trip that does not exist is `trip: null`: no destination, no forecast,
-    // so the clash cannot hold — as before.
-    // The OUTCOME was already fail-closed and stays so — nothing is applied on
-    // evidence that could not be re-read. What was wrong was the SENTENCE: an
-    // unbound error made this indistinguishable from a forecast that had
-    // cleared, and the user was told the clash "no longer holds at confirm
-    // time" when the trip row had not been read at all. The reason reaches a
-    // screen; a refusal that gives a false reason teaches the user the wrong
-    // thing about their trip.
-    if (tripErr) {
-      return {
-        evidence: "not_revalidated", unread: true,
-        reason: "the trip could not be read, so the weather clash this proposal repairs could not be re-checked — nothing was changed",
-      };
-    }
-    const weather = await detectWeatherClashes(
-      items,
-      trip?.destinationCity ?? null,
-      trip?.startDate ?? null,
-      trip?.endDate ?? null,
-    );
-    present = weather.issues.some((i) => i.dedupeKey === key); if (trip?.destinationCity && weather.forecasts.length === 0) return { evidence: "not_revalidated", reason: "the forecast could not be read, so the weather clash this proposal repairs could not be re-checked — nothing was changed", unread: true };
+    if (tripErr) return unread("the trip", "the weather clash this proposal repairs");
+    const weather = await detectWeatherClashes(items, trip?.destinationCity ?? null, trip?.startDate ?? null, trip?.endDate ?? null);
+    present = weather.issues.some((i) => i.dedupeKey === key);
+    if (trip?.destinationCity && weather.forecasts.length === 0) return unread("the forecast", "the weather clash this proposal repairs");
   }
   return present
     ? { evidence: "holds", reason: null }
@@ -1019,7 +1019,7 @@ export async function computeHeartbeat(
       unreadSources: [...unreadSources, "trip_plan_items"],
     };
   }
-  const items = itemsRead.items;
+  const items = itemsRead.items; nameUnreadTimes(items, unreadSources);
 
   const issues: TripIssue[] = [
     ...detectTimingConflicts(items),
@@ -1110,3 +1110,11 @@ async function readAutopilotTrip(
 
 /** The two items on one scale (PlanItemTime.ts), or null: then nothing is said of the minutes between them. */
 const spansOf = (a: PlanItem, b: PlanItem) => comparable({ starts_at: a.startsAt, ends_at: a.endsAt, plan_time: a.time ?? undefined }, { starts_at: b.startsAt, ends_at: b.endsAt, plan_time: b.time ?? undefined });
+
+/** The day it stands on, or that of its hour as it is stored. */
+const dayOfItem = (item: PlanItem): string | null => item.dayDate ?? item.startsAt?.slice(0, 10) ?? null;
+
+/** Without this a plan whose hours cannot be compared just now would count as one without a clash. */
+function nameUnreadTimes(items: PlanItem[], unreadSources: string[]): void {
+  if (items.some((i) => i.startsAt && i.timeUnread)) unreadSources.push("trip_plan_item_times");
+}

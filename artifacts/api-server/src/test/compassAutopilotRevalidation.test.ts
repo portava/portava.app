@@ -32,7 +32,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { applyProposal } from "../compass/CompassAutopilotEngine.js";
+import { applyProposal, computeHeartbeat, runAutopilotCheck } from "../compass/CompassAutopilotEngine.js";
 import { makeClient } from "./highlightRouteHarness.js";
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -146,3 +146,137 @@ describe("CCL-13 — the issue a proposal repairs is recomputed at confirm", () 
  *   M3 presence never recomputed (always true) ..... 1 red
  *   M4 the `fix:` prefix not stripped .............. 3 red (incl. the route suite's confirm)
  */
+
+const clientOver = (store: Record<string, any[]>, unreadable: string[] = []) =>
+  withKernel(makeClient(store, { errors: Object.fromEntries(unreadable.map((table) => [table, { message: `${table} unreadable` }])) }));
+const planOf = (sc: any) => sc._store.trip_plan_items.map((i: any) => [i.title, i.status, i.starts_at.slice(11, 16)]);
+/** What the check itself stored, read back as the confirm route reads it. */
+const stored = (sc: any) => ({ id: P, trip_id: TRIP, user_id: USER, ...sc._store.trip_autopilot_proposals[0] });
+
+describe("a clash between two plans while nothing tells what their hours mean", () => {
+  /** Dinner, typed as 19:00 to 21:00 in Bangkok, and a show at an exact moment, 20:30 there. */
+  const evening = () => ({
+    ...state([{ ...item(A, "Dinner", "2026-10-01T19:00:00.000Z", "2026-10-01T21:00:00.000Z"), category: "dining" },
+      { ...item(B, "Show", "2026-10-01T13:30:00.000Z", "2026-10-01T15:00:00.000Z"), source_type: "opportunity" }]),
+    trips: [{ id: TRIP, destination_city: null, start_date: "2026-10-01", end_date: "2026-10-03", timezone: "Asia/Bangkok" }], trip_autopilot_proposals: [] as any[],
+  });
+  const suggestion = async () => { const sc = clientOver(evening()); await runAutopilotCheck(sc as any, TRIP, USER); return stored(sc); };
+
+  it("is found, suggested and repaired while everything can be read", async () => {
+    const sc = clientOver(evening()), proposal = await suggestion();
+    assert.deepEqual([proposal.issue_type, proposal.dedupe_key], ["timing_conflict", `fix:timing:${A}:${B}`]);
+    const beat = await computeHeartbeat(sc as any, TRIP, USER, { nowMs: Date.parse("2026-09-30T00:00:00Z") });
+    assert.deepEqual([beat.status, beat.issues.length, beat.unreadSources], ["at_risk", 1, []]);
+    const r = await applyProposal(sc as any, proposal);
+    assert.deepEqual([r.applied, r.evidence, r.unread], [1, "holds", undefined], JSON.stringify(r));
+  });
+
+  for (const table of ["trip_stages", "trips", "trip_proposals"]) {
+    it(`${table} cannot be read: the suggestion stays open, and the check and the heartbeat say that they could not look`, async () => {
+      const proposal = await suggestion(), sc = clientOver(evening(), [table]), before = planOf(sc);
+      const r = await applyProposal(sc as any, proposal);
+      assert.deepEqual([r.applied, r.evidence, r.unread, r.blocked], [0, "not_revalidated", true, ["what tells the hours of these plans could not be read, so the clash this proposal repairs could not be re-checked — nothing was changed"]]);
+      assert.deepEqual(planOf(sc), before);
+      const beat = await computeHeartbeat(sc as any, TRIP, USER, { nowMs: Date.parse("2026-09-30T00:00:00Z") });
+      const check = await runAutopilotCheck(sc as any, TRIP, USER);
+      for (const { issues, unreadSources } of [beat, check]) assert.deepEqual([issues.length, unreadSources.includes("trip_plan_item_times")], [0, true]);
+      assert.equal(beat.status, "unknown");
+    });
+  }
+
+  it("two typed hours overlap by their digits, whatever clock they are on", async () => {
+    const store = evening(); Object.assign(store.trip_plan_items[1], { source_type: "manual", starts_at: "2026-10-01T20:30:00.000Z", ends_at: "2026-10-01T22:00:00.000Z" });
+    const sc = clientOver(store, ["trip_stages"]), beat = await computeHeartbeat(sc as any, TRIP, USER);
+    assert.deepEqual([beat.status, beat.issues.length], ["at_risk", 1]);
+    assert.equal((await applyProposal(sc as any, await suggestion())).evidence, "holds");
+  });
+
+  it("is over when one of the two is gone or has no hour any more, whatever else cannot be read", async () => {
+    const proposal = await suggestion();
+    for (const change of [(plan: any[]) => { plan.pop(); }, (plan: any[]) => { Object.assign(plan[0], { starts_at: null, ends_at: null }); }]) {
+      const store = evening(); change(store.trip_plan_items);
+      const r = await applyProposal(clientOver(store, ["trip_stages"]) as any, proposal);
+      assert.deepEqual([r.applied, r.evidence, r.unread], [0, "expired", undefined], JSON.stringify(r));
+    }
+  });
+
+  it("a plan without an hour leaves nothing open", async () => {
+    const store = evening(); for (const plan of store.trip_plan_items) Object.assign(plan, { starts_at: null, ends_at: null });
+    const beat = await computeHeartbeat(clientOver(store, ["trip_stages"]) as any, TRIP, USER);
+    assert.deepEqual([beat.status, beat.unreadSources], ["healthy", []]);
+  });
+});
+
+describe("the suggestion that the check makes for a cancelled meetup", () => {
+  const M = "dddddddd-0000-4000-8000-00000000000d";
+  const store = (meetup = "cancelled") => ({
+    ...state([{ ...item(A, "Hike", "2026-10-01T10:00:00.000Z", "2026-10-01T11:00:00.000Z"), source_type: "meetup", source_id: M }, item(B, "Lunch", "2026-10-01T13:00:00.000Z", "2026-10-01T14:00:00.000Z")]),
+    meetups: [{ id: M, status: meetup }], trip_autopilot_proposals: [] as any[],
+  });
+  const suggestion = async () => { const sc = clientOver(store()); await runAutopilotCheck(sc as any, TRIP, USER); return stored(sc); };
+  const UNTOUCHED = [["Hike", "planned", "10:00"], ["Lunch", "planned", "13:00"]];
+
+  it("cancels its plan and moves the next one up while the meetup is still cancelled", async () => {
+    const proposal = await suggestion(), sc = clientOver(store());
+    assert.deepEqual([proposal.issue_type, proposal.dedupe_key], ["disruption_recovery", `fix:social:${A}:cancelled`]);
+    const r = await applyProposal(sc as any, proposal);
+    assert.deepEqual([r.applied, r.evidence, r.blocked], [2, "holds", []]);
+    assert.deepEqual(planOf(sc), [["Hike", "cancelled", "10:00"], ["Lunch", "planned", "11:00"]]);
+  });
+
+  it("is over when the meetup is on again: its plan stays", async () => {
+    const sc = clientOver(store("active")), r = await applyProposal(sc as any, await suggestion());
+    assert.deepEqual([r.applied, r.evidence, r.unread], [0, "expired", undefined], JSON.stringify(r));
+    assert.deepEqual(planOf(sc), UNTOUCHED);
+  });
+
+  it("stays open while the meetup cannot be read", async () => {
+    const sc = clientOver(store(), ["meetups"]), r = await applyProposal(sc as any, await suggestion());
+    assert.deepEqual([r.applied, r.unread], [0, true], JSON.stringify(r));
+    assert.deepEqual(planOf(sc), UNTOUCHED);
+  });
+
+  it("was carried out in part: the next try does the rest, also while the meetup cannot be read", async () => {
+    for (const unreadable of [[], ["meetups"]]) {
+      const half = store(); half.trip_plan_items[0]!.status = "cancelled";
+      const sc = clientOver(half, unreadable), r = await applyProposal(sc as any, await suggestion());
+      assert.deepEqual([r.applied, r.evidence, r.unread, r.blocked], [1, "not_revalidated", undefined, []], JSON.stringify(r));
+      assert.deepEqual(planOf(sc), [["Hike", "cancelled", "10:00"], ["Lunch", "planned", "11:00"]]);
+    }
+  });
+});
+
+describe("a suggestion for rain while no forecast is to be had", () => {
+  const BOOKING = "eeeeeeee-0000-4000-8000-00000000000e";
+  const trip = { id: TRIP, destination_city: "Lisbon", start_date: "2026-10-01", end_date: "2026-10-03", timezone: "Europe/Lisbon" };
+  const confirm = async (over: Record<string, unknown> | null, unreadable: string[] = [], bookings: any[] = []) => {
+    const realFetch = globalThis.fetch; globalThis.fetch = (async () => new Response("{}", { status: 404 })) as typeof fetch;
+    try {
+      const plan = over ? [{ ...item(B, "Picnic", "2026-10-01T10:30:00.000Z", "2026-10-01T11:30:00.000Z"), ...over }] : [];
+      const r = await applyProposal(clientOver({ ...state(plan), trips: [trip], trip_reservations: bookings }, unreadable) as any, {
+        id: P, trip_id: TRIP, user_id: USER, issue_type: "weather_clash", dedupe_key: `fix:weather:${B}:2026-10-01`, changes: [{ itemId: B, title: "Picnic", lockType: "flexible", before: { status: "planned" }, after: { status: "tentative" } }],
+      });
+      assert.equal(r.applied, 0);
+      return [r.evidence, r.unread ?? false, r.blocked[0]!.split(" could not be read")[0]];
+    } finally { globalThis.fetch = realFetch; }
+  };
+
+  it("stays open for a plan that still stands on that day", async () => {
+    assert.deepEqual(await confirm({}), ["not_revalidated", true, "the forecast"]);
+    assert.deepEqual(await confirm({ day_date: null }), ["not_revalidated", true, "the forecast"], "the day of its hour");
+  });
+
+  it("is over for a plan that is gone, on another day, or no longer outdoors: no forecast is needed for that", async () => {
+    for (const plan of [null, { day_date: "2026-10-02", starts_at: "2026-10-02T10:30:00.000Z", ends_at: null }, { day_date: "2026-10-02", starts_at: null, ends_at: null }, { category: "dining" }]) {
+      assert.deepEqual((await confirm(plan)).slice(0, 2), ["expired", false], JSON.stringify(plan));
+    }
+    assert.deepEqual((await confirm(null, ["trips"])).slice(0, 2), ["expired", false], "nor is the trip");
+  });
+
+  it("stays open while the booking cannot be read that tells the day of its plan", async () => {
+    const plan = { source_id: BOOKING, day_date: "2026-09-30", starts_at: "2026-10-01T10:30:00.000Z", ends_at: null };
+    const booking = { id: BOOKING, trip_id: TRIP, type: "activity", created_from: "paste", starts_at: plan.starts_at, ends_at: null, extraction: { startsAt: "2026-10-01T10:30", type: "activity" } };
+    assert.deepEqual(await confirm(plan, [], [booking]), ["not_revalidated", true, "the forecast"], "its text names 1 October");
+    assert.deepEqual(await confirm(plan, ["trip_reservations"], [booking]), ["not_revalidated", true, "what tells the day of this plan"]);
+  });
+});

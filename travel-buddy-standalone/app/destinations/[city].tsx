@@ -24,7 +24,7 @@ import {
 } from '../../src/utils/destinationGrouping.ts';
 import { StampBadge } from '../../src/components/PassportStamps.tsx';
 import { ErrorState } from '../../src/components/ui/ErrorState.tsx';
-import { color, space, radius, type as t, dot} from '../../src/theme/tokens.ts';
+import { color, space, radius, type as t, dot} from '../../src/theme/tokens.ts'; import { formatISODay } from '../../src/lib/dateTime/formatters.ts';
 
 // ── Section wrapper ───────────────────────────────────────────────────────────
 
@@ -103,7 +103,7 @@ function TripRow({ trip }: { trip: import('../../src/services/trips.ts').TripRow
         <Text style={s.tripTitle} numberOfLines={1}>{trip.title}</Text>
         <Text style={s.tripMeta}>
           {[trip.startDate
-            ? new Date(trip.startDate).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
+            ? formatISODay(trip.startDate, 'en-US', { month: 'short', year: 'numeric' })
             : null,
             trip.status,
           ].filter(Boolean).join(' · ')}

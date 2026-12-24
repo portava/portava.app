@@ -246,7 +246,7 @@ function whatWasNotDone(action: 'confirm' | 'decline', result: Awaited<ReturnTyp
     return ['This could not be finished right now. Please try again in a moment.'];
   }
   if (action === 'decline') return [];
-  if (result.expired) return ['This is no longer needed, so nothing was changed.'];
+  if (result.expired) return ['This is no longer needed.'];
   return (result.blocked ?? []).map((line) => line.replace(/\bTRIP_[A-Z_]+/, 'this could not be changed'));
 }
 

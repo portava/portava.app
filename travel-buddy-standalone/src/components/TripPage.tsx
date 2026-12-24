@@ -46,7 +46,7 @@ export function TripHero({ trip, timezone, shownStatus }: { trip: TripDetail; ti
   'use no memo'; const [addPlanOpen, setAddPlanOpen] = useState(false);
   const hasDates = !!(trip.startDate && trip.endDate);
   const dates = hasDates
-    ? `${fmt(trip.startDate)} – ${fmt(trip.endDate)}, ${new Date(trip.endDate).getFullYear()}`
+    ? `${fmt(trip.startDate)} – ${fmt(trip.endDate)}, ${trip.endDate.slice(0, 4)}`
     : null;
   // Derive from end date rather than trusting the stored status column, which
   // is only recomputed on writes and can go stale once a trip's dates pass.

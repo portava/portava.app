@@ -445,6 +445,38 @@ describe("CT-01 — a confirm the kernel could not carry out is not recorded as 
     assert.deepEqual(sc._store.trip_plan_items!.map((i) => [i.title, i.status, i.starts_at]), [["Gallery", "planned", "2026-10-01T13:00:00.000Z"], ["Boat", "cancelled", "2026-10-01T10:00:00.000Z"]]);
   });
 
+  /** Lunch overlaps the gallery, which the suggestion moves to 13:00. */
+  function seedClash(): Row {
+    seed(true); const LUNCH = "aaaaaaaa-0000-4000-8000-00000000000c";
+    sc._store.trip_plan_items!.push(planItem({ id: LUNCH, title: "Lunch", starts_at: "2026-10-01T09:30:00.000Z", ends_at: "2026-10-01T10:30:00.000Z" }));
+    for (const plan of sc._store.trip_plan_items!) plan.location_is_private = false; // the hours of a withheld plan are never compared
+    return Object.assign(sc._store.trip_autopilot_proposals![0]!, { issue_type: "timing_conflict", dedupe_key: `fix:timing:${LUNCH}:${ITEM}` });
+  }
+
+  it("a clash that cannot be looked at just now → 503 and PENDING, and the same confirm later moves the item", async () => {
+    for (const source of ["trip_stages", "trip_proposals"]) {
+      const row = seedClash(); theItem(sc).source_type = "opportunity"; // an exact moment beside a typed hour
+      sc._store.trips![0]!.timezone = "UTC"; sc._broken.add(source);
+      const r = await confirm();
+      assert.deepEqual([r.status, r.json.status, r.json.applied, row.status, commands(sc).length], [503, "pending", 0, "pending", 0], `${source}: ${JSON.stringify(r.json)}`);
+      sc._broken.clear();
+      const again = await confirm();
+      assert.deepEqual([again.status, again.json.status, again.json.applied, theItem(sc).starts_at], [200, "confirmed", 1, "2026-10-01T13:00:00.000Z"], source);
+    }
+  });
+
+  it("the kernel moved the item and its answer was lost: the next confirm finds no clash, and nobody says that nothing was changed", async () => {
+    const row = seedClash(), answer = sc.rpc;
+    sc.rpc = async (name, args) => { await answer(name, args); return { data: null, error: { message: "the connection was lost" } }; };
+    const lost = await confirm();
+    assert.deepEqual([lost.status, lost.json.status, row.status, theItem(sc).starts_at], [503, "pending", "pending", "2026-10-01T13:00:00.000Z"]);
+
+    sc.rpc = answer; const sent = commands(sc).length;
+    const next = await confirm();
+    assert.deepEqual([next.status, next.json.status, next.json.applied, row.status, commands(sc).length], [200, "expired", 0, "expired", sent]);
+    assert.doesNotMatch(JSON.stringify(next.json), /nothing was changed/);
+  });
+
   it("a refusal that no later try changes still resolves the proposal", async () => {
     seed(true); theItem(sc).lock_type = "fixed";
     const r = await confirm();

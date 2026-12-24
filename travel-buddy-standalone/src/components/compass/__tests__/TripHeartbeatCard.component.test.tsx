@@ -100,7 +100,7 @@ describe('TripHeartbeatCard', () => {
     const answers: [Record<string, unknown>, string[]][] = [
       [{ ok: true, applied: 0, blocked: ['Dinner: item is Fixed — never auto-moved'] }, ['Dinner: item is Fixed — never auto-moved']],
       [{ ok: true, applied: 1, blocked: ['Dinner: TRIP_AUTH_NOT_CREW', 'Museum: item no longer exists'] }, ['Dinner: this could not be changed', 'Museum: item no longer exists']],
-      [{ ok: true, applied: 0, blocked: ['evidence no longer holds: the timing conflict'], expired: true }, ['This is no longer needed, so nothing was changed.']],
+      [{ ok: true, applied: 0, blocked: ['evidence no longer holds: the timing conflict'], expired: true }, ['This is no longer needed.']],
       [{ ok: false, error: 'http_503' }, [TRY_AGAIN]],
       [{ ok: false, error: 'network_error' }, [TRY_AGAIN]],
       [{ ok: false, error: 'http_403' }, ['You cannot change this plan at the moment.']],

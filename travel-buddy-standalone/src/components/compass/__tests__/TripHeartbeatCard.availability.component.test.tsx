@@ -264,7 +264,7 @@ describe('TripHeartbeat availability through the real client and mounted card', 
     confirmed = { status: 200, body: { status: 'expired', applied: 0, blocked: ['evidence no longer holds: the timing conflict'] } };
     await waitFor(() => expect(screen.getByTestId('autopilot-confirm-proposal-1').props.accessibilityState?.disabled).not.toBe(true));
     await fireEvent.press(screen.getByTestId('autopilot-confirm-proposal-1'));
-    await waitFor(() => expect(screen.getByText('This is no longer needed, so nothing was changed.')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('This is no longer needed.')).toBeTruthy());
     expect(screen.queryByText('Move dinner later.')).toBeNull();
     expect(screen.queryByText(/evidence|right now/)).toBeNull();
   });

@@ -85,7 +85,7 @@ export default function WhoCanSeeMeScreen() {
 
       const now = new Date();
       const tripContexts = trips
-        .filter((trip) => !trip.endDate || new Date(trip.endDate + 'T23:59:59Z') >= now)
+        .filter((trip) => !trip.endDate || new Date(trip.endDate + 'T23:59:59') >= now)
         .map((trip) => ({
           contextType: 'trip' as const,
           contextId: trip.id,

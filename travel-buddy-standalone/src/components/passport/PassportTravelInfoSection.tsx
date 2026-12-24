@@ -22,6 +22,7 @@ import { fetchTripEntryRequirements } from '../../services/entryRequirements.ts'
 import { getTripEssentials, type TripEssentialsItem, type CountryEssentials } from '../../services/countryEssentials.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { PP, PP_LABEL } from '../../theme/passportTokens.ts';
+import { fromISODate } from '../../lib/dateTime/formatters.ts';
 
 // ── Inline StatusChip logic (mirrors TripEntrySection) ─────────────────────────
 
@@ -84,7 +85,7 @@ interface TripInfo {
 function isUpcomingOrActive(trip: TripRow): boolean {
   if (!['planning', 'active'].includes(trip.status)) return false;
   if (!trip.startDate) return true; // undated planning trip — include
-  const start = new Date(trip.startDate);
+  const start = fromISODate(trip.startDate.slice(0, 10)) ?? new Date(trip.startDate);
   const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000); // yesterday
   return start >= cutoff;
 }
