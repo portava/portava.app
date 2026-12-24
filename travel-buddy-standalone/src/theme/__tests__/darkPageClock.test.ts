@@ -10,7 +10,15 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const root = join(import.meta.dirname, '..', '..', '..');
-const DARK = String.raw`(?:color\.(?:ink|deep)\b|'#0A1628'|'rgba\(0,0,0,)`;
+
+/** Whether black signs cannot be read on this colour of a style (WCAG: less than 4.5 to 1). */
+function isDark(value: string): boolean {
+  if (/^(?:color\.(?:ink|deep)$|'rgba\(0,0,0,)/.test(value)) return true;
+  const hex = /^'#([0-9A-Fa-f]{6})'$/.exec(value)?.[1];
+  if (!hex) return false;
+  const [r, g, b] = [0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return (0.2126 * r! + 0.7152 * g! + 0.0722 * b! + 0.05) / 0.05 < 4.5;
+}
 
 /** Whether one of these dark parts, which begin under the clock, lies inside a part that scrolls. */
 function scrollsAway(source: string, tops: string[]): boolean {
@@ -20,7 +28,7 @@ function scrollsAway(source: string, tops: string[]): boolean {
 
 /** The dark parts at the top of a page: one that begins under the clock, or the ground of the whole page. */
 function darkTops(source: string): string[] {
-  const styles = [...source.matchAll(new RegExp(String.raw`^ *(\w+): *\{([^{}]*backgroundColor: *${DARK}[^{}]*)\}`, 'gm'))];
+  const styles = [...source.matchAll(/^ *(\w+): *\{([^{}]*backgroundColor: *('[^'\n]*'|[\w.]+)[^{}]*)\}/gm)].filter((style) => isDark(style[3]!));
   return styles.filter(([, name, rules]) => new RegExp(String.raw`<\w+ style=\{\[?\w+\.${name}\b[^\n>]*paddingTop: insets\.top`).test(source)
     || (/flex: *1\b/.test(rules!) && new RegExp(String.raw`return \(\n *<(?:SafeAreaView|View|DarkPage) style=\{\[?\w+\.${name}\b`).test(source))).map(([, name]) => name!);
 }

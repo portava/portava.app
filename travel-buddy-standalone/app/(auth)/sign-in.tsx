@@ -56,7 +56,7 @@ import { isSupabaseConfigured } from '../../src/lib/supabase';
 import { getAuthProviderAvailability, type AuthProviderAvailability } from '../../src/services/authProviders';
 import { visibleSignInProviders } from '../../src/lib/signInProviders';
 import { buildCanSignInWithApple, testBuildBrowserSignInClosedLine, testBuildDiagnosticsLine } from '../../src/lib/buildCapabilities';
-import { PortavaLogoMark, PortavaWordmark } from '../../src/components/brand/PortavaLogo';
+import { PortavaLogoMark, PortavaWordmark } from '../../src/components/brand/PortavaLogo'; import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx';
 import { beginSignInRoute, routeSignedInViewer } from '../../src/lib/postAuthRedirect.ts';
 import {
   LOGIN_BACKGROUNDS,
@@ -488,7 +488,7 @@ export default function SignIn() {
 
   return (
     <View style={s.root}>
-
+      <FrontStatusBar style="light" />
       {/* ── Background image layer ── */}
       <Animated.Image
         source={LOGIN_BACKGROUNDS[bgState.current]}
