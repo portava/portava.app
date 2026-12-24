@@ -195,6 +195,18 @@ it('a removed flight does not come back when the list cannot be read again, and 
   expect(screen.getByTestId('trip-flights-stale')).toBeTruthy();
 });
 
+it('a flight that somebody else removed first goes from the list, and that is said', async () => {
+  const load = jest.fn().mockResolvedValueOnce(ok(flight('a', 'BA286'), flight('b', 'BA1442'))).mockResolvedValue(ok(flight('b', 'BA1442')));
+  const remove = jest.fn().mockResolvedValue({ state: 'refused', status: 404, reason: 'not_found', detail: 'No such flight on this trip' }), onChanged = jest.fn();
+  await opened({ load, remove, onChanged });
+  await waitFor(() => screen.getByTestId('trip-flight-a'));
+  await fireEvent.press(screen.getByTestId('trip-flight-remove-a'));
+  await act(async () => { button('Remove flight').onPress(); });
+  expect(screen.getByText(/No such flight on this trip/)).toBeTruthy();
+  expect(screen.queryByTestId('trip-flight-a')).toBeNull();
+  expect([load.mock.calls.length, onChanged.mock.calls.length]).toEqual([2, 1]);
+});
+
 it('a removal without an answer is not claimed, and trying it again is the same request', async () => {
   const remove = jest.fn().mockResolvedValue({ state: 'unavailable', detail: 'offline' });
   await opened({ load: jest.fn().mockResolvedValue(ok(flight('a', 'BA286'))), remove });

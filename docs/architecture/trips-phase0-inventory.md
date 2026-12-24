@@ -259,7 +259,7 @@ below, reviewed as such, one at a time.
 | `src/services/appeals/resolveAppeal.ts` | `trips` | update |
 | `src/services/hiddenGems/HiddenGemService.ts` | `trip_plan_items` | insert |
 
-### Routes under /trips — 180 (79 reads; writes: 11 kernel, 38 direct, 22 both, 30 neither)
+### Routes under /trips — 180 (79 reads; writes: 12 kernel, 38 direct, 22 both, 29 neither)
 
 | method | path | file | writes through |
 | --- | --- | --- | --- |
@@ -413,7 +413,7 @@ below, reviewed as such, one at a time.
 | POST | `/trips/:tripId/reservations` | `src/routes/tripReservations.ts` | direct |
 | DELETE | `/trips/:tripId/reservations/:id` | `src/routes/tripReservations.ts` | direct |
 | PATCH | `/trips/:tripId/reservations/:id` | `src/routes/tripReservations.ts` | direct |
-| POST | `/trips/:tripId/reservations/:id/compensation` | `src/routes/tripReservations.ts` | none |
+| POST | `/trips/:tripId/reservations/:id/compensation` | `src/routes/tripReservations.ts` | kernel |
 | POST | `/trips/:tripId/reservations/:id/confirm` | `src/routes/tripReservations.ts` | both |
 | POST | `/trips/:tripId/reservations/:id/dismiss` | `src/routes/tripReservations.ts` | direct |
 | GET | `/trips/:tripId/reservations/:id/history` | `src/routes/tripReservations.ts` | read |

@@ -912,7 +912,7 @@ export default function LayoverDashboardScreen() {
           session={session}
           canEdit={!!canEdit}
           onChanged={() => load(true)}
-          onError={showToast} tellTrip={(departureTime) => journey.tell(departureTime, { iata: airport.iataCode, zone: airport.timezone })}
+          onError={showToast} tellTrip={journey.tells ? (departureTime) => journey.tell(departureTime, { iata: airport.iataCode, zone: airport.timezone }) : undefined}
         /><LayoverDisruptionCard sessionId={session.id} canReport={session.status === 'active' || session.status === 'returning'} timezone={airport.timezone} departureLocal={localTimes?.departureDay && localTimes?.departureLocal ? `${localTimes.departureDay} ${localTimes.departureLocal}` : null} onReported={() => load(true)} serverDisruption={overview.disruption} />{/* census-layover L148/L149/L231 — §15.2: the traveller reports a delay or cancellation; the card shows the server's state and recompute, and the screen re-reads */}
         <AirportEssentialsCard countryCode={airport.countryCode} countryName={airport.country !== 'Unknown' ? airport.country : undefined} />
 

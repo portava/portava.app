@@ -35,6 +35,10 @@ export interface LayoverJourneyState extends Omit<KeptRead<LayoverJourney>, 'tak
   tell: (departsAt: string, at: { iata: string | null; zone: string | null }) => Promise<string | null>;
   /** That is on its way, or has arrived and was not read back yet: what `read` has as the next flight's time is outdated. */
   telling: boolean;
+  /** There is a flight in the trip that `tell` reaches. */
+  tells: boolean;
+  /** The departure that the trip could not be told, or did not confirm. */
+  untold: string | null;
 }
 
 interface Options {
@@ -87,16 +91,19 @@ export function useLayoverJourney(sessionId: string | undefined, options: Option
 
   // `read`: what was known when the trip had the time. The next answer has it too.
   const [told, setTold] = useState<{ sessionId: string; read: ApiRead<LayoverJourney> | undefined | 'sending' } | null>(null);
+  const [untold, setUntold] = useState<{ sessionId: string; departsAt: string } | null>(null);
   const newest = useRef(kept.read);
   useEffect(() => { newest.current = kept.read; }, [kept.read]);
+  const j = kept.read?.state === 'ok' ? kept.read.data : null, flight = j?.departureFlight;
+  // Who changes the time of a flight that is cancelled speaks of another one.
+  const tells = !!j?.trip && !!flight && flight.status !== 'cancelled';
   async function tell(departsAt: string, at: { iata: string | null; zone: string | null }): Promise<string | null> {
-    const j = kept.read?.state === 'ok' ? kept.read.data : null, flight = j?.departureFlight;
-    // Who changes the time of a flight that is cancelled speaks of another one.
-    if (sessionId === undefined || !j?.trip || !flight || flight.status === 'cancelled') return null;
+    if (sessionId === undefined || !tells || !j?.trip || !flight) return null;
     setTold({ sessionId, read: 'sending' });
     const w = await report(j.trip.id, flight.id, departsAt, flight.departureAirport === at.iata ? at.zone : null)
       .catch((): ApiWrite<never> => ({ state: 'unavailable', detail: 'unexpected error' }));
     setTold(w.state === 'done' ? { sessionId, read: newest.current } : null);
+    setUntold(w.state === 'done' ? null : { sessionId, departsAt });
     void refresh();
     return departureReportWords(flight.designator, w);
   }
@@ -108,6 +115,7 @@ export function useLayoverJourney(sessionId: string | undefined, options: Option
   return {
     ...kept, sending: mine?.sending ?? null, result: mine?.result ?? null,
     attach: (by, link) => send(by, (id) => tie(id, link), 'Saved. This layover now has the flight’s times.', true),
-    leave: (by, done) => send(by, takeOut, done), tell, telling,
+    leave: (by, done) => send(by, takeOut, done), tell, telling, tells,
+    untold: untold?.sessionId === sessionId ? untold.departsAt : null,
   };
 }

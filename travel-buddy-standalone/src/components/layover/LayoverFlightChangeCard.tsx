@@ -147,7 +147,7 @@ export function LayoverFlightChangeCard({ session, canEdit, onChanged, onError, 
         <Text style={styles.title}>Flight time changed?</Text>
       </View>
       <Text style={styles.sub}>
-        Tell us and we'll recompute your window, your deadline and your plan.
+        Tell us and we'll recompute your window, your deadline and your plan.{tellTrip ? ' Your trip gets the new time too.' : ''}
       </Text>
 
       <View style={styles.row}>

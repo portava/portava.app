@@ -59,7 +59,7 @@ export function useFlightWarning({ journey, overview, failure, kept, nowMs, say 
   const running = counts?.departureTime ? Date.parse(counts.departureTime) > nowMs : false;
   const theirs = failure?.reason !== 'gone' && !failure?.accessDenied && (status === undefined || status === 'active' || status === 'returning');
   // While the person's own word about the next flight is on its way to the trip, what the trip still says is no news.
-  const news = j && counts && running && theirs ? flightNews({ arrival: j.arrivalFlight, departure: journey.telling ? null : j.departureFlight }, counts, zone, nowMs) : null;
+  const news = j && counts && running && theirs ? flightNews({ arrival: j.arrivalFlight, departure: journey.telling ? null : j.departureFlight }, counts, zone, nowMs, journey.untold) : null;
   // The server takes a flight's time over for an active layover, and not from a flight that has left.
   const link = j && news && !news.cancelled && !news.gone && !news.missed && status !== 'returning' ? linkedAgain(j) : null;
   const mine = result?.by === NEW_TIME ? result : null;

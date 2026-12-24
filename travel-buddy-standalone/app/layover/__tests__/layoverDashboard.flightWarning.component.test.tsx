@@ -218,7 +218,7 @@ describe('"Flight time changed?" is an answer about the flight', () => {
   const replan = { ran: false, reason: 'window_unchanged', detail: '' };
   const said = 'That would leave your times exactly as they are.'; // the card's answer to the change of the layover
   /** Afterwards the layover and, when it was told, the trip have the new time. */
-  const stored = (inTrip: string) => { reads.mockImplementation(async () => overview(SOONER)); mockJourney.mockResolvedValue(journey({ leaves: inTrip, ends: SOONER.ends })); };
+  const stored = (inTrip: string, now = SOONER) => { reads.mockImplementation(async () => overview(now)); mockJourney.mockResolvedValue(journey({ leaves: inTrip, ends: now.ends })); };
   const none = (id: string) => screen.queryByTestId(id) === null;
   beforeEach(() => { mockJourney.mockResolvedValue(journey()); jest.mocked(updateLayoverSession).mockImplementation(async () => { stored(OLD.ends); return { session: {}, replan } as any; }); });
 
@@ -258,6 +258,28 @@ describe('"Flight time changed?" is an answer about the flight', () => {
     await fireEvent.press(screen.getByText('+15m'));
     await quiet();
     expect(screen.queryByTestId('flight-change-trip')).toBeNull();
+  });
+
+  it('a later time that the trip could not be told is not contradicted either: what the trip has is said to be the trip\'s', async () => {
+    const LATER = { ends: '2027-06-02T16:50:00.000Z', endsLocal: '17:50', back: '2027-06-02T15:05:00.000Z', backLocal: '16:05', left: '4h 5m' };
+    jest.mocked(updateLayoverSession).mockImplementation(async () => { stored(OLD.ends, LATER); return { session: {}, replan } as any; });
+    mockSend.mockResolvedValue({ state: 'unavailable', detail: 'HTTP 503', status: 503 });
+    await open();
+    await fireEvent.press(screen.getByText('+30m'));
+    await quiet(); await quiet();
+    expect(underTheBar().slice(0, 3)).toEqual(['In your trip BA560 leaves at 17:20. This layover counts with 17:50.', 'Use 17:20', 'LHR']);
+    expect(screen.getByTestId('layover-flight-warning-urgent')).toBeTruthy(); // it is the earlier of the two all the same
+  });
+
+  it('says beforehand that the trip gets the new time too, where there is a flight to tell', async () => {
+    const promise = /Your trip gets the new time too\./;
+    await open();
+    expect(screen.getByText(promise)).toBeTruthy();
+    await screen.unmount();
+    mockJourney.mockResolvedValue(journey({ status: 'cancelled' }));
+    await open();
+    expect(screen.getByText(/recompute your window/)).toBeTruthy();
+    expect(screen.queryByText(promise)).toBeNull();
   });
 
   it('a layover that was not changed says nothing to the trip', async () => {

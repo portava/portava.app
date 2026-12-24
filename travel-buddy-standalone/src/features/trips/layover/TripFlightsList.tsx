@@ -119,7 +119,7 @@ export function TripFlightsList({
     const w = await change(tripId, f.id, next.times, e.key);
     settled(f, w.state === 'done' ? timesSavedWords(w.data) : writeFailureText(w));
     if (mayHaveMovedMine(w)) void renewReturnAlerts(ownLayovers, getLayoverOverview).then((all) => setOldAlerts(!all));
-    if (w.state === 'refused') return;
+    if (w.state === 'refused' && w.status !== 404) return; // a flight that somebody else removed goes from the list
     if (w.state === 'done') setEditing(null);
     void run();
     onChanged?.();
@@ -133,7 +133,7 @@ export function TripFlightsList({
     const w = await remove(tripId, f.id, removal.current.key);
     settled(f, w.state === 'done' ? flightRemovedWords(nameOf(f), w.data) : writeFailureText(w), w.state === 'done');
     if (w.state !== 'unavailable') removal.current = null;
-    if (w.state === 'refused') return;
+    if (w.state === 'refused' && w.status !== 404) return; // a flight that somebody else removed goes from the list
     if (w.state === 'done') setRead((last) => (last?.state === 'ok' ? { state: 'ok', data: { segments: last.data.segments.filter((x) => x.id !== f.id) } } : last));
     void run();
     onChanged?.();

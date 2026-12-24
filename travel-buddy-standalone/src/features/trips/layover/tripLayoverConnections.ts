@@ -604,7 +604,7 @@ export interface FlightNews {
   leaves: boolean;
   /**
    * In the trip that is a later one than counted with. The earlier time is the safe one, and can be the person's own word:
-   * so the later one is only stated, never called new.
+   * so the later one is only stated, never called new. The same for any time of a trip that the person's own word did not reach.
    */
   later: boolean;
   /** It is about the time the arriving flight lands. */
@@ -633,6 +633,8 @@ const bare = (at: string): string => at.replace(/^(at|on) /, '');
 export function flightNews(
   flights: { arrival: TripFlight | null; departure: TripFlight | null }, counts: { arrivalTime: string | null; departureTime: string | null },
   zone: string | null, now: number = Date.now(),
+  /** The departure that the person told this layover and that did not reach the trip: then the trip has nothing newer. */
+  untold: string | null = null,
 ): FlightNews | null {
   const { arrival, departure } = flights;
   const known = (time: string | null | undefined) => (time && Number.isFinite(Date.parse(time)) ? time : null);
@@ -654,7 +656,8 @@ export function flightNews(
     const [l, d] = [`${first} ${verb('land', landing!, lands !== null)} ${at[0]}`, `${next} ${verb('leave', leaving!, lands === null)} ${at[1]}`];
     return `${lands ? `${l}, ${together ? 'as' : 'after'} ${d}` : `${d}, ${together ? 'as' : 'before'} ${l}`}. This connection is missed.`;
   };
-  const inTrip = later ? saidTogether(leaves!, counts.departureTime!, zone) : null;
+  const own = !missed && leaves !== null && untold !== null && sameMinute(untold, counts.departureTime!);
+  const inTrip = later || own ? saidTogether(leaves!, counts.departureTime!, zone) : null;
   const said = (cancelled ? [`${next} is cancelled in your trip.`] : missed ? [missedWords()] : [
     inTrip ? `In your trip ${next} leaves ${inTrip[0]}. This layover counts with ${bare(inTrip[1])}.` : leaves ? moved(next, 'leave', leaves, counts.departureTime!) : null,
     lands ? moved(first, 'land', lands, counts.arrivalTime!) : null,
@@ -662,7 +665,7 @@ export function flightNews(
   const about = (flight: TripFlight | null, to: string | null, from: string | null) => (to ? [flight?.id, Date.parse(to), Date.parse(from ?? '')] : null);
   return said.length === 0 ? null : {
     key: JSON.stringify([cancelled ? departure.id : null, about(departure, leaves, counts.departureTime), about(arrival, lands, counts.arrivalTime)]),
-    urgent: cancelled || missed || (leaves !== null && !later), leaves: leaves !== null, later, lands: lands !== null, missed, cancelled,
+    urgent: cancelled || missed || (leaves !== null && !later), leaves: leaves !== null, later: later || own, lands: lands !== null, missed, cancelled,
     gone: leaves !== null && Date.parse(leaves) <= now, said: said.join(' '),
     use: !inTrip ? 'Use the new time' : lands ? 'Use the trip’s times' : `Use ${bare(inTrip[0])}`,
   };
