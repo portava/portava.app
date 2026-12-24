@@ -53,7 +53,7 @@ import { sourceCountBucket } from "../lib/liveClaimRead.js";
 import { truthOfEnvelope, truthOfEnvelopes } from "../lib/liveEnvelopeTruth.js";
 import { computeNeighborhoodPulse, type PulseSnapshotInput } from "../lib/intelPulse.js";
 import { shouldPrompt, PROMPT_THROTTLE_WINDOW_MS, type RecentObservation } from "../lib/intelThrottle.js";
-import { logger } from "../lib/logger.js";
+import { logger } from "../lib/logger.js"; import { readOwnContributorIdentities } from "../lib/intelConsent.js";
 
 const router = Router();
 
@@ -396,11 +396,16 @@ router.get("/v1/intel/prompt-eligibility", asyncHandler(async (req, res) => {
   if(!canonicalSubjectId)return;
 
   // This actor's recent observations for this subject — the "recent prompt" signal.
+  // They are stored under a contributor id that changes every week (migration
+  // 3002), never under the account. Not knowing the ids is not "no report": it is
+  // refused like the failed read below, or the throttle would fail open.
+  const identities = await readOwnContributorIdentities(sc, auth.user.id);
+  if (!identities.ok) { logger.warn({ reason: identities.reason }, "prompt-eligibility: contributor ids unreadable"); return sendError(res, "db_error", "observation read failed"); }
   const { data: obsData, error: obsErr } = await sc
     .from("intel_observations")
     .select("subject_id, observed_at")
     .eq("subject_id", canonicalSubjectId)
-    .eq("actor_id", auth.user.id)
+    .in("actor_id", identities.identities)
     .gte("observed_at", windowIso);
   if (obsErr) { logger.warn({ err: obsErr }, "prompt-eligibility: observation read failed"); return sendError(res, "db_error", "observation read failed"); }
   const recentObservations: RecentObservation[] = ((obsData as any[]) ?? []).map((r) => ({
