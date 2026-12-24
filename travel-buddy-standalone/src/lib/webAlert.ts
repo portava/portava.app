@@ -5,7 +5,7 @@
  *
  * `installWebAlert` is called once, by app/_layout.tsx. From then on Alert.alert
  * puts the question into this queue and components/WebAlertHost.tsx, mounted at the
- * root, draws it. On a phone nothing is replaced.
+ * root, draws it. On a phone this replaces nothing; for Android see androidAlert.ts.
  */
 import { Alert, Platform, type AlertButton, type AlertOptions } from 'react-native';
 import { ANONYMOUS_VIEWER, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts';

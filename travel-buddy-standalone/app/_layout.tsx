@@ -350,7 +350,7 @@ function RootLayoutApp() { // the app; RootLayout (at the foot) renders it only 
                       <Stack
                         screenOptions={{
                           headerShown: false,
-                          freezeOnBlur: Platform.OS !== 'web',
+                          freezeOnBlur: false, // on a phone either: see hiddenPages.test.ts, frozen pages made the whole app hang
                           contentStyle: { backgroundColor: color.paper },
                           animation: 'slide_from_right',
                         }}
@@ -485,3 +485,6 @@ function RecoveryNavigation({ request }: { request: number }) {
 import { installWebAlert } from '../src/lib/webAlert';
 import { WebAlertHost } from '../src/components/WebAlertHost';
 installWebAlert();
+// Android's own dialog shows only three buttons of a question (src/lib/androidAlert.ts). Elsewhere this does nothing.
+import { installAndroidAlert } from '../src/lib/androidAlert';
+installAndroidAlert();

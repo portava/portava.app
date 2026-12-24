@@ -10,7 +10,7 @@ import { fetchTripPlan, fetchTripPlanMap, type TripPlanResult } from './tripPlan
 import { useTripPlanMap, visibleMapStops } from './useTripPlanMap.ts';
 import { usePlanSync } from '../../../hooks/usePlanSync.ts';
 import { planDay, planEndInstant, planTimeKey } from '../../../lib/planTime.ts';
-import { localDateKey } from '../../../utils/localDate.ts';
+import { localDateKey } from '../../../utils/localDate.ts'; import { formatISODay } from '../../../lib/dateTime/formatters.ts';
 import { color, space, radius, type as t, avatar, dot } from '../../../theme/tokens.ts';
 import { AddToPlanSheet } from '../../../components/AddToPlanSheet.tsx';
 import { TimelineView, type DayBucket } from '../../../components/itinerary/TimelineView.tsx';
@@ -57,7 +57,7 @@ function dayChipLabel(key: string, tripStartDate: string | null | undefined): st
       if (dayNum >= 1) return `Day ${dayNum}`;
     }
   }
-  return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  return formatISODay(key, undefined, { month: 'short', day: 'numeric' });
 }
 
 function buildBuckets(

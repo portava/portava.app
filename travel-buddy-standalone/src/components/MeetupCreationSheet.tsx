@@ -43,7 +43,7 @@ import {
 import {
   getMyFriends, getTripInvitableUsers, getCircleInvitableUsers, type FriendUser,
 } from '../services/friends.ts';
-import { notInvitedNotice } from '../lib/meetupInvites.ts';
+import { notInvitedNotice } from '../lib/meetupInvites.ts'; import { showClock } from '../lib/meetupTime.ts'; import { toHHmm } from '../lib/dateTime/formatters.ts';
 import { color, space, radius, type as t, icon } from '../theme/tokens.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -56,7 +56,7 @@ const BLOCKS: { key: TimeBlock; label: string }[] = [
 ];
 
 interface TimeSlot { date: Date | null; block: TimeBlock | null; proposedTime: Date | null; }
-const slotText = ({ date, block, proposedTime }: TimeSlot) => [date?.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }), proposedTime ? proposedTime.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : BLOCKS.find((b) => b.key === block)?.label].filter(Boolean).join(', ');
+const slotText = ({ date, block, proposedTime }: TimeSlot) => [date?.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }), proposedTime ? showClock(toHHmm(proposedTime), 'numeric') : BLOCKS.find((b) => b.key === block)?.label].filter(Boolean).join(', ');
 
 interface Props {
   tripId?: string;

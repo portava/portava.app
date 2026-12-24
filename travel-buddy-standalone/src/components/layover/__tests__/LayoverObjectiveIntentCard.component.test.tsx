@@ -1,7 +1,7 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { LayoverObjectiveIntentCard } from '../LayoverObjectiveIntentCard.tsx';
-import { budgetAmount, emptyObjectiveIntent } from '../../../services/layoverObjectiveIntent.ts';
+import { budgetAmount, displayBudget, emptyObjectiveIntent } from '../../../services/layoverObjectiveIntent.ts';
 // NOTE: intentionally exhaustive — apiToken imports native SecureStore through Supabase.
 // The real intent transport runs; requireActual would initialize unavailable native modules.
 jest.mock('../../../services/apiToken.ts', () => ({ freshToken: jest.fn(async () => 'owner-token') }));
@@ -53,4 +53,9 @@ it('budget conversion respects currency minor units and rejects unsupported prec
   expect(budgetAmount('SGD', '12.34')).toEqual({ currency: 'SGD', amountMinor: 1234 });
   expect(budgetAmount('JPY', '1200')).toEqual({ currency: 'JPY', amountMinor: 1200 });
   expect(budgetAmount('JPY', '12.34')).toBeNull(); expect(budgetAmount('USD', '1e6')).toBeNull();
+});
+it('a budget is typed and shown with the server\'s decimals, whatever the device\'s Intl says of them (an iPhone 2 for IDR, Node 0)', () => {
+  expect(budgetAmount('IDR', '150000')).toEqual({ currency: 'IDR', amountMinor: 15000000 });
+  expect(budgetAmount('IDR', '150000.50')).toEqual({ currency: 'IDR', amountMinor: 15000050 });
+  expect(displayBudget({ currency: 'IDR', amountMinor: 15000000 })).toBe('150000.00');
 });

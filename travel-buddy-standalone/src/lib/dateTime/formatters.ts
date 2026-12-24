@@ -5,7 +5,7 @@
 
 /** Format a Date for human display: "Jun 22, 2026" */
 export function formatDisplayDate(d: Date): string {
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  return dayInWords(d, 'en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 /** Format a Date range for display: "Jun 22–26, 2026" or "Jun 22 – Jul 4, 2026" */
@@ -13,12 +13,12 @@ export function formatDisplayDateRange(start: Date, end: Date): string {
   const sameYear = start.getFullYear() === end.getFullYear();
   const sameMonth = sameYear && start.getMonth() === end.getMonth();
   if (sameMonth) {
-    const month = start.toLocaleDateString('en-US', { month: 'short' });
+    const month = dayInWords(start, 'en-US', { month: 'short' });
     return `${month} ${start.getDate()}–${end.getDate()}, ${start.getFullYear()}`;
   }
   if (sameYear) {
-    const s = start.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-    const e = end.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    const s = dayInWords(start, 'en-US', { month: 'short', day: 'numeric' });
+    const e = dayInWords(end, 'en-US', { month: 'short', day: 'numeric' });
     return `${s} – ${e}, ${start.getFullYear()}`;
   }
   return `${formatDisplayDate(start)} – ${formatDisplayDate(end)}`;
@@ -125,5 +125,14 @@ export function formatRelativeTime(iso: string): string {
 
 /** A stored day ("2027-06-01") in words, the same one in every zone. `new Date(day)` is midnight in UTC, which west of it is the day before. */
 export function formatISODay(day: string, locale: string | undefined, options: Intl.DateTimeFormatOptions): string {
-  return fromISODate(day.slice(0, 10))?.toLocaleDateString(locale, options) ?? day;
+  const local = fromISODate(day.slice(0, 10)); return local ? dayInWords(local, locale, options) : day;
+}
+
+/**
+ * The day of a local Date in words. It goes to the formatter as a day in UTC: the phone's engine turns local time into
+ * a moment with the zone as it is today, its formatter reads the moment with the zone as it was then, and where the
+ * clocks were moved in between, local midnight can still be the day before.
+ */
+function dayInWords(d: Date, locale: string | undefined, options: Intl.DateTimeFormatOptions): string {
+  return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())).toLocaleDateString(locale, { ...options, timeZone: 'UTC' });
 }

@@ -496,7 +496,8 @@ describe('Trip Detail — WP-10 surfaces', () => {
     await act(async () => {});
     // A web link (universal link, or a page with an Open in Portava button), not travelbuddy://.
     const { canonicalUrl } = require('../../../src/constants/canonicalUrl');
-    expect(shareSpy).toHaveBeenCalledWith(expect.objectContaining({ url: canonicalUrl('/invite/tok123') }));
+    // Once: an iPhone sends the link beside the message.
+    expect(shareSpy).toHaveBeenCalledWith(expect.objectContaining({ url: canonicalUrl('/invite/tok123'), message: expect.not.stringContaining('/invite/') }));
     expect(canonicalUrl('/invite/tok123')).toMatch(/^https:\/\/[^/]+\/invite\/tok123$/);
     shareSpy.mockRestore();
   });

@@ -39,8 +39,8 @@ interface Props {
 }
 
 export function MissedCheckinPrompt(props: Props) {
-  // On iOS it is asked on its own page, and once more when the person is back there. A page further down is not
-  // redrawn: its question would lie above the whole app with buttons that do nothing. Elsewhere it comes up over any page.
+  // On iOS it is asked on its own page, and once more when the person is back there: the question of a page further
+  // down would lie above the whole app, above the sheets of the page in front too. Elsewhere it comes up over any page.
   const onScreen = useOnScreen();
   return props.visible && (onScreen || Platform.OS !== 'ios') ? <MissedTimer key={props.session.id} {...props} /> : null;
 }

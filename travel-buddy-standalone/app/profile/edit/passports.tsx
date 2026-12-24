@@ -27,7 +27,7 @@ import {
   TextField,
   type SaveState,
 } from '../../../src/components/settings/SettingsUI.tsx';
-import { DatePickerField } from '../../../src/components/DatePickerField';
+import { DatePickerField } from '../../../src/components/DatePickerField'; import { formatISODay } from '../../../src/lib/dateTime/formatters.ts';
 import { TravelEmptyState, TravelErrorState, TravelLoadingState } from '../../../src/components/primitives.tsx';
 import {
   readMyPassports,
@@ -141,7 +141,7 @@ function resolveCountryName(issuingCountry: string): { name: string; flag: strin
 function fmtExpiry(iso: string | null | undefined): string {
   if (!iso) return '';
   try {
-    return new Date(iso + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+    return formatISODay(iso, 'en-US', { month: 'short', year: 'numeric' });
   } catch {
     return iso;
   }

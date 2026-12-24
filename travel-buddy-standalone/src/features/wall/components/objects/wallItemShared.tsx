@@ -15,7 +15,7 @@ import { FullscreenPhoto } from '../../../../components/ui/FullscreenPhoto.tsx';
  */
 
 import React from 'react';
-import { View, Text, Pressable, StyleSheet, useWindowDimensions, Share, Alert } from 'react-native';
+import { View, Text, Pressable, StyleSheet, useWindowDimensions, Alert } from 'react-native';
 import { CachedImage } from '../../../../components/CachedImage.tsx'; import { avatarImageUri } from '../../../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
 import { router } from 'expo-router';
 import {
@@ -727,20 +727,4 @@ export function wallShareUrl(projection: WallProjection): string | null {
   if (projection.objectType === 'shared_moment') return entityUrl('sharedMoment', projection.canonicalObjectId);
   if (POST_SAVEABLE_TYPES.has(projection.objectType)) return entityUrl('post', projection.canonicalObjectId);
   return null;
-}
-
-/** Opens the OS share sheet with the object's link; says so when it cannot. */
-async function shareWallObject(projection: WallProjection): Promise<void> {
-  const url = wallShareUrl(projection);
-  if (!url) {
-    Alert.alert('Can’t share this', 'This item has no link to share.');
-    return;
-  }
-  const text = projection.text?.trim() ?? '';
-  const preview = text ? `${text.length > 120 ? `${text.slice(0, 120)}…` : text}\n\n` : '';
-  try {
-    await Share.share({ message: `${preview}${url}`, url });
-  } catch {
-    Alert.alert('Couldn’t share', 'Sharing isn’t available right now. Please try again.');
-  }
 }

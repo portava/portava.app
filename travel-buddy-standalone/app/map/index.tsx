@@ -189,7 +189,7 @@ import { toTemporalObjects, offsetsEqual } from '../../src/features/map/time/tim
 import { buildTemporalView } from '../../src/features/map/time/temporalView.ts';
 import { useTemporalEntities } from '../../src/hooks/useTemporalEntities.ts';
 import type { DiscoveryMapViewProps } from '../../src/components/discovery/DiscoveryMapView.tsx';
-import { useFeatureFlags } from '../../src/context/FeatureFlagsContext.tsx';
+import { useFeatureFlags } from '../../src/context/FeatureFlagsContext.tsx'; import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx';
 
 // ── Lazy-load native map component only on native ─────────────────────────────
 // This avoids importing MapLibre on web where it would crash.
@@ -2707,7 +2707,7 @@ function FullScreenMapScreenInner() {
   const MapComponent = DiscoveryMapView!;
 
   return (
-    <View style={s.root}>
+    <View style={s.root}><FrontStatusBar style="light" />
       {/* Full-screen map — externalCameraRef wires MapTopControls' recenter
           button to the Camera element rendered inside DiscoveryMapView.
           Entity layers (Buddies, Events, Gems, Trips, Friends) are injected

@@ -32,7 +32,7 @@ import { addEventToTrip, getEvent } from '../../src/services/events';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
 import { classifyInviteAcceptError } from '../../src/lib/inviteCardGoneHandler';
 import { formatTripDateRange } from '../../src/lib/tripDateFormat';
-import { useScreenTiming } from '../../src/hooks/useScreenTiming';
+import { useScreenTiming } from '../../src/hooks/useScreenTiming'; import { useIsOnScreen } from '../../src/hooks/useIsOnScreen.ts';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { _clearSnapshot } from '../../src/hooks/snapshotCacheUtils';
 import { CachedImage } from '../../src/components/CachedImage';
@@ -77,7 +77,7 @@ function InviteCard({ invite, onDone, isCurrent }: { invite: TripInvite; onDone:
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
-  const current = () => mounted.current && isCurrent();
+  const current = () => mounted.current && isCurrent(); const isOnScreen = useIsOnScreen();
   const [busy, setBusy] = React.useState<'accept' | 'decline' | null>(null);
   const [tripGone, setTripGone] = React.useState(false);
   const [inviteCoverErr, setInviteCoverErr] = React.useState(false);
@@ -96,7 +96,7 @@ function InviteCard({ invite, onDone, isCurrent }: { invite: TripInvite; onDone:
         await acceptTripInvite(invite.tripId, invite.invitationRevision, current);
         if (!current()) return;
         onDone();
-        router.push(`/trip/${invite.tripId}` as any);
+        if (isOnScreen()) router.push(`/trip/${invite.tripId}` as any); // the answer can come when the person is on another tab
       } else {
         await declineTripInvite(invite.tripId, invite.invitationRevision, current);
         if (!current()) return;
@@ -110,7 +110,7 @@ function InviteCard({ invite, onDone, isCurrent }: { invite: TripInvite; onDone:
         setBusy(null);
       } else {
         const msg = (e as { message?: string } | null)?.message;
-        showAlert('Error', msg ?? 'Something went wrong. Please try again.');
+        showAlert(action === 'accept' ? 'Invitation not accepted' : 'Invitation not declined', msg ?? 'Something went wrong. Please try again.'); // it can come up over another page
         setBusy(null);
       }
     }

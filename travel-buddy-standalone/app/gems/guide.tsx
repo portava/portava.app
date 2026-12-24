@@ -12,7 +12,7 @@ import {
   View, Text, StyleSheet,
   TouchableOpacity, ActivityIndicator, RefreshControl,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { DarkPage } from '../../src/components/ui/DarkPage.tsx';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { avatar } from '../../src/theme/tokens';
@@ -92,17 +92,17 @@ function GuideForViewer({ userId }: { userId: string }) {
 
   if (loading) {
     return (
-      <SafeAreaView style={styles.root} edges={['top']}>
+      <DarkPage style={styles.root} edges={['top']}>
         <View style={styles.center}>
           <ActivityIndicator size="large" color="#4C8BF5" />
         </View>
-      </SafeAreaView>
+      </DarkPage>
     );
   }
 
   if (error || !guide) {
     return (
-      <SafeAreaView style={styles.root} edges={['top']}>
+      <DarkPage style={styles.root} edges={['top']}>
         <View style={styles.center}>
           <Ionicons name="alert-circle-outline" size={48} color="#FF6B6B" />
           <Text style={styles.errorText}>{error ?? 'Guide not found'}</Text>
@@ -115,7 +115,7 @@ function GuideForViewer({ userId }: { userId: string }) {
             <Text style={styles.backBtnText}>Go Back</Text>
           </TouchableOpacity>
         </View>
-      </SafeAreaView>
+      </DarkPage>
     );
   }
 
@@ -128,7 +128,7 @@ function GuideForViewer({ userId }: { userId: string }) {
   const votesValue = typeof guide.helpfulVotes === 'number' ? guide.helpfulVotes : '—';
 
   return (
-    <SafeAreaView style={styles.root} edges={['top']}>
+    <DarkPage style={styles.root} edges={['top']}>
       <EventMenuScrollView
         contentContainerStyle={styles.scroll}
         refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { void load(); void refreshGems(); }} />}
@@ -191,7 +191,7 @@ function GuideForViewer({ userId }: { userId: string }) {
         )}
         <NavBarFiller />
       </EventMenuScrollView>
-    </SafeAreaView>
+    </DarkPage>
   );
 }
 

@@ -13,7 +13,7 @@ import { planChangeWords } from '../../features/trips/planning/planChangeError.t
 import { closeThenRun } from '../../lib/deferredNavigate.ts';
 import { LOCK_LABEL, LOCK_STYLE } from './LockTypeSelector.tsx';
 import { color, space, radius, type as t, dot } from '../../theme/tokens.ts';
-import { planDay, planTimeText, samePlanSlot } from '../../lib/planTime.ts'; import { isGemPlanSource } from '../../lib/gemPlanSource.ts'; import { followsLayover, isLayoverPlanSource, ownLayoverOf } from '../../lib/layoverPlanSource.ts';
+import { planDay, planTimeText, samePlanSlot } from '../../lib/planTime.ts'; import { isGemPlanSource } from '../../lib/gemPlanSource.ts'; import { followsLayover, isLayoverPlanSource, ownLayoverOf } from '../../lib/layoverPlanSource.ts'; import { formatISODay } from '../../lib/dateTime/formatters.ts';
 
 // ── Category / status maps ─────────────────────────────────────────────────────
 
@@ -50,10 +50,10 @@ export function dayLabel(key: string, tripStartDate: string | null | undefined):
     const start = new Date(tripStartDate + 'T00:00:00');
     if (!isNaN(start.getTime())) {
       const dayNum = Math.round((ms - start.getTime()) / 86_400_000) + 1;
-      if (dayNum >= 1) return `Day ${dayNum} — ${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}`;
+      if (dayNum >= 1) return `Day ${dayNum} — ${formatISODay(key, undefined, { month: 'short', day: 'numeric' })}`;
     }
   }
-  return d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+  return formatISODay(key, undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
 // ── Day bucket type ───────────────────────────────────────────────────────────

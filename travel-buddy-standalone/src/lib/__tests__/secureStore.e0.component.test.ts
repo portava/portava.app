@@ -13,34 +13,19 @@
  * in NEITHER runner while being reported complete in
  * docs/security/e2ee-completion-report.md.
  *
- * It also imported `_reset` from a mock at `__mocks__/expo-secure-store.ts`
- * that does not exist anywhere in the repo, so it could not have passed even if
- * a runner had picked it up.
- *
- * Two changes fixed that: the `.component.test.` rename, and the self-contained
- * mock below replacing the phantom `__mocks__` file. The assertions are the
- * original ones, plus a real isNative() check (see its describe block).
+ * It runs on the shared stand-in, __mocks__/expo-secure-store.ts, because that
+ * one refuses the names a phone refuses. A stand-in of its own that takes every
+ * name would let this file pass for names under which a phone keeps nothing.
  */
 
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { Platform } from 'react-native';
+import * as SecureStore from 'expo-secure-store';
+import { cryptoStorageKey } from '../e2ee/nativeSessionStore.ts';
 
-// NOTE: exhaustive by design. expo-secure-store is a native module with no JS
-// implementation to requireActual — there is nothing real to spread. This
-// factory is the complete surface secureStore.ts touches. It replaces the
-// `__mocks__/expo-secure-store.ts` file that docs claimed existed but never did.
-jest.mock('expo-secure-store', () => ({
-  WHEN_UNLOCKED_THIS_DEVICE_ONLY: 'whenUnlockedThisDeviceOnly',
-  getItemAsync: async (key: string) => mockKeychain.get(key) ?? null,
-  setItemAsync: async (key: string, value: string) => {
-    mockKeychain.set(key, value);
-  },
-  deleteItemAsync: async (key: string) => {
-    mockKeychain.delete(key);
-  },
-}));
-
-/** In-memory stand-in for the iOS Keychain / Android Keystore. */
-const mockKeychain = new Map<string, string>();
+jest.mock('expo-secure-store');
+const { _reset: resetSecureStore } = SecureStore as unknown as { _reset(): void };
 
 import {
   getSecure,
@@ -59,7 +44,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
-  mockKeychain.clear();
+  resetSecureStore();
 });
 
 describe('SecureStore wrapper', () => {
@@ -85,10 +70,10 @@ describe('SecureStore wrapper', () => {
   });
 
   it('stores values independently under different keys', async () => {
-    await setSecure(SECURE_KEYS.LOCAL_DB_KEY, 'db-key-value');
-    await setSecure(SECURE_KEYS.IDENTITY_PRIVATE_KEY, 'identity-key-value');
-    expect(await getSecure(SECURE_KEYS.LOCAL_DB_KEY)).toBe('db-key-value');
-    expect(await getSecure(SECURE_KEYS.IDENTITY_PRIVATE_KEY)).toBe('identity-key-value');
+    await setSecure(SECURE_KEYS.E0_MIGRATION_DONE, 'true');
+    await setSecure(SECURE_KEYS.SENSING_DEVICE_SECRET, 'secret-value');
+    expect(await getSecure(SECURE_KEYS.E0_MIGRATION_DONE)).toBe('true');
+    expect(await getSecure(SECURE_KEYS.SENSING_DEVICE_SECRET)).toBe('secret-value');
   });
 
   it('actually reaches the keychain — the mock is wired, not silently bypassed', async () => {
@@ -96,8 +81,42 @@ describe('SecureStore wrapper', () => {
     // that quietly no-ops (which is exactly what it does when isNative() is
     // false), and the suite would prove nothing. That failure mode is why this
     // file was worth repairing rather than deleting.
-    await setSecure(SECURE_KEYS.LOCAL_DB_KEY, 'written-through');
-    expect(mockKeychain.get(SECURE_KEYS.LOCAL_DB_KEY)).toBe('written-through');
+    await setSecure('test_key', 'written-through');
+    expect(await SecureStore.getItemAsync('test_key')).toBe('written-through');
+  });
+
+  it('passes on the refusal of a name with ":", for reading, writing and deleting', async () => {
+    await expect(getSecure('portava:name')).rejects.toThrow('Invalid key provided to SecureStore.');
+    await expect(setSecure('portava:name', 'x')).rejects.toThrow('Invalid key provided to SecureStore.');
+    await expect(deleteSecure('portava:name')).rejects.toThrow('Invalid key provided to SecureStore.');
+  });
+});
+
+describe('SECURE_KEYS on a phone', () => {
+  type Constant = keyof typeof SECURE_KEYS;
+  const shipped = ['src', 'app'].map((folder) => join(__dirname, '../../..', folder))
+    .flatMap((folder) => readdirSync(folder, { recursive: true, encoding: 'utf8' }).map((file) => join(folder, file)))
+    .filter((file) => /\.tsx?$/.test(file) && !/__tests__|__mocks__|\.test\./.test(file));
+  // Every constant that some screen or service hands to the store as it stands. (it.each fails if this finds none.)
+  const asTheyStand = new Set(shipped.flatMap((file) => [...readFileSync(file, 'utf8').matchAll(/\b(?:get|set|delete)Secure\(\s*SECURE_KEYS\.(\w+)/g)].map((m) => m[1] as Constant)));
+
+  it.each([...asTheyStand])('%s, handed to the store as it stands, is a name the store accepts', async (constant) => {
+    await setSecure(SECURE_KEYS[constant], 'kept');
+    expect(await getSecure(SECURE_KEYS[constant])).toBe('kept');
+  });
+
+  // People's message keys are on their phones under exactly these names. Whoever changes a constant or cryptoStorageKey()
+  // so that another name comes out takes those keys away, and with them the messages they open.
+  it.each<[Constant, string]>([
+    ['IDENTITY_PRIVATE_KEY', 'portava_identity_private_key'], ['IDENTITY_PUBLIC_KEY', 'portava_identity_public_key'],
+    ['DEVICE_ED25519_PRIVATE_KEY', 'portava_device_ed25519_private_key'], ['DEVICE_ED25519_PUBLIC_KEY', 'portava_device_ed25519_public_key'],
+    ['DEVICE_X25519_PRIVATE_KEY', 'portava_device_x25519_private_key'], ['DEVICE_X25519_PUBLIC_KEY', 'portava_device_x25519_public_key'],
+    ['REGISTERED_DEVICE_ID', 'portava_registered_device_id'], ['MLS_PENDING_KEY_PACKAGE', 'portava_mls_group_pending_keypackage'],
+  ])('%s keeps its place in the name of a message key', async (constant, part) => {
+    const name = cryptoStorageKey({ ownerId: 'user-1', sessionId: 's', isCurrent: () => true, invalidate: () => {} }, SECURE_KEYS[constant]);
+    expect(name).toBe(`telegraph.crypto.v2.user-1.${part}`);
+    await setSecure(name, 'kept');
+    expect(await getSecure(name)).toBe('kept');
   });
 });
 
