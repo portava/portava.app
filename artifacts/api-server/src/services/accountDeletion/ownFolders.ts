@@ -183,17 +183,27 @@ export async function neededFiles(sc: any, userId: string): Promise<(file: Named
   return file => texts.find(([text]) => isNamedIn(text, file))?.[1];
 }
 
-/** The columns in which a media record or a post names a file, and those that say whose it is. */
-const NAMING_COLUMNS: ReadonlyArray<readonly [table: string, whose: readonly string[], columns: readonly string[]]> = [
-  ['media_assets', ['owner_user_id', 'uploader_user_id'], ['storage_path', 'thumbnail_path', 'public_url', 'thumbnail_url']], ['post_media', ['user_id'], ['storage_path', 'thumbnail_storage_path', 'feed_storage_path', 'public_url', 'thumbnail_url', 'feed_url']],
+/** The columns in which a media record or a post names a file. `whose`: those that say whose
+ * row it is. Each name is written out, because a test compares them with the database. */
+const NAMING_ROWS: ReadonlyArray<{ table: string; whose: readonly string[]; column: string; read: (sc: any, like: string) => any }> = [
+  { table: 'media_assets', whose: ['owner_user_id', 'uploader_user_id'], column: 'storage_path', read: (sc, like) => sc.from('media_assets').select('owner_user_id, uploader_user_id, storage_bucket, storage_path').ilike('storage_path', like) },
+  { table: 'media_assets', whose: ['owner_user_id', 'uploader_user_id'], column: 'thumbnail_path', read: (sc, like) => sc.from('media_assets').select('owner_user_id, uploader_user_id, storage_bucket, thumbnail_path').ilike('thumbnail_path', like) },
+  { table: 'media_assets', whose: ['owner_user_id', 'uploader_user_id'], column: 'public_url', read: (sc, like) => sc.from('media_assets').select('owner_user_id, uploader_user_id, storage_bucket, public_url').ilike('public_url', like) },
+  { table: 'media_assets', whose: ['owner_user_id', 'uploader_user_id'], column: 'thumbnail_url', read: (sc, like) => sc.from('media_assets').select('owner_user_id, uploader_user_id, storage_bucket, thumbnail_url').ilike('thumbnail_url', like) },
+  { table: 'post_media', whose: ['user_id'], column: 'storage_path', read: (sc, like) => sc.from('post_media').select('user_id, storage_bucket, storage_path').ilike('storage_path', like) },
+  { table: 'post_media', whose: ['user_id'], column: 'thumbnail_storage_path', read: (sc, like) => sc.from('post_media').select('user_id, storage_bucket, thumbnail_storage_path').ilike('thumbnail_storage_path', like) },
+  { table: 'post_media', whose: ['user_id'], column: 'feed_storage_path', read: (sc, like) => sc.from('post_media').select('user_id, storage_bucket, feed_storage_path').ilike('feed_storage_path', like) },
+  { table: 'post_media', whose: ['user_id'], column: 'public_url', read: (sc, like) => sc.from('post_media').select('user_id, storage_bucket, public_url').ilike('public_url', like) },
+  { table: 'post_media', whose: ['user_id'], column: 'thumbnail_url', read: (sc, like) => sc.from('post_media').select('user_id, storage_bucket, thumbnail_url').ilike('thumbnail_url', like) },
+  { table: 'post_media', whose: ['user_id'], column: 'feed_url', read: (sc, like) => sc.from('post_media').select('user_id, storage_bucket, feed_url').ilike('feed_url', like) },
 ];
 /** Which files the rows of somebody else name, however they spell it: an old post can have
  * the name with a query or as an address. The rows of the person are gone by now, so what
  * still has their id in a name are a few rows. */
 async function namedByOthers(sc: any, userId: string): Promise<(file: NamedFile) => boolean> {
   const id = userId.toLowerCase(), texts: string[] = [];
-  for (const [table, whose, columns] of NAMING_COLUMNS) for (const column of columns)
-    for (const row of await everyRow(table, () => sc.from(table).select(`${whose.join(', ')}, storage_bucket, ${column}`).ilike(column, `%${id}%`))) {
+  for (const { table, whose, column, read } of NAMING_ROWS)
+    for (const row of await everyRow(table, () => read(sc, `%${id}%`))) {
       if (whose.some(of => String(row[of] ?? '').toLowerCase() === id)) continue;
       const name = String(row[column] ?? '');
       texts.push(readings(column.endsWith('_url') ? name : `${row.storage_bucket}/${name.replace(/^\/+/, '')}`)); // a path has its bucket beside it, and an address has it inside

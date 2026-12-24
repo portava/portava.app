@@ -823,7 +823,13 @@ What is new in the cases:
 | Tests of the app's admin screens and of the request they use | 601 pass |
 | The new rules broken on purpose, in 25 ways, after the last repairs | Each is noticed. Eight were not at first, and got a test |
 
-After the suites on the database only comments, texts and the list of hooks were changed. UNITLINE
+After the first six of the suites on the database only comments, texts, the list of hooks and how one read is written were changed. `accountDeletionLeftoverFiles`, the one that covers that read, ran again after it.
+
+All 2,413 registered unit files ran once, with Node 22, although the repository asks for 24: 50,675 tests, 50,625 pass, 27 fail and 23 are cancelled.
+
+- 11 of the failures were in this work: a test whose message named a setting that a guard looks for, and a read whose names a scan could not see. Both are corrected, and their files pass.
+- Files of the app cannot be loaded with Node 22 in six of the unit files (13 failures), and `nodeRuntimePin` says that the version is wrong.
+- `schedulerRestartDuringPass` fails on the release candidate too, `rentABuddyAdminResolveDisputeFavorTraveler` fails there now and then, and `tripLeave.route` has the same 23 cancelled tests there.
 
 No real provider, shared database, device or deployment was used. The AI provider's replies follow its published pages. Nobody has asked it for a deletion yet, so do that once with a synthetic draft before deletion is turned on.
 
