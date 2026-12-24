@@ -15,12 +15,12 @@ import {
   StyleSheet,
   Animated,
   Platform,
-  ScrollView,
   Alert,
   Dimensions,
 } from 'react-native';
-import { useAuthAnnouncement } from '../../src/hooks/useAuthAnnouncement.ts'; import { useFormInSight } from '../../src/hooks/useFormInSight.ts';
-import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
+import { useAuthAnnouncement } from '../../src/hooks/useAuthAnnouncement.ts';
+import { useFormInSight } from '../../src/hooks/useFormInSight.ts';
+import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, {
   Path,
@@ -515,16 +515,16 @@ export default function SignIn() {
       />
 
       {/* ── Scrollable foreground content ── */}
-      <KeyboardSafeScrollView style={{ flex: 1 }}>
-        <ScrollView ref={inSight.list} onLayout={inSight.show}
+      <KeyboardSafeView
+          scrollViewRef={inSight.list}
           contentContainerStyle={[
             s.scroll,
             { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 },
           ]}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-          bounces={false}
-        >
+          scrollViewProps={{
+            onLayout: inSight.show,
+            bounces: false,
+          }}>
 
           {/* 1 ── Logo block ────────────────────────────────────────── */}
           <View style={s.logoBlock}>
@@ -870,8 +870,7 @@ export default function SignIn() {
             By continuing you agree to travel kindly and respect fellow travelers.
           </Text>
 
-        </ScrollView>
-      </KeyboardSafeScrollView>
+      </KeyboardSafeView>
     </View>
   );
 }

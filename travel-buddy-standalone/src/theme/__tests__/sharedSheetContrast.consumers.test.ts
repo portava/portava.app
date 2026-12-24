@@ -176,7 +176,7 @@ const CHANGED: readonly Changed[] = [
   {
     file: SF.dateField, draws: /<(DatePickerField|TimePickerField)\b/, consumers: [
       'app/(rent-a-buddy)/buddy-dashboard/offer.tsx', 'app/(rent-a-buddy)/buddy-dashboard/requests.tsx', 'app/meetup/[id].tsx', 'app/reminders/[id].tsx', 'app/reminders/new.tsx',
-      'src/components/AddToPlanSheet.tsx', 'src/components/MeetupCreationSheet.tsx', 'src/components/PlanPickerController.tsx', 'src/components/itinerary/PlanItemSheet.tsx',
+      'src/components/AddToPlanSheet.tsx', 'src/components/MeetupCreationSheet.tsx', 'src/components/PlanPickerController.tsx', 'src/components/PulseCreate.tsx', 'src/components/itinerary/PlanItemSheet.tsx',
     ],
   },
   { file: SF.lockType, draws: /<LockTypeSelector\b/, consumers: ['src/components/AddToPlanSheet.tsx', 'src/components/PlanPickerController.tsx', 'src/components/itinerary/PlanItemSheet.tsx'] },
