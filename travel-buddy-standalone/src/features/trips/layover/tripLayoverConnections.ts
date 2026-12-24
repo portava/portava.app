@@ -632,7 +632,7 @@ const bare = (at: string): string => at.replace(/^(at|on) /, '');
 /** What its flights say that `counts`, the times a screen counts with, do not. Null when they agree, or nobody knows better. */
 export function flightNews(
   flights: { arrival: TripFlight | null; departure: TripFlight | null }, counts: { arrivalTime: string | null; departureTime: string | null },
-  zone: string | null, now: number = Date.now(),
+  zone: string | null, now: number,
   /** The departure that the person told this layover and that did not reach the trip: then the trip has nothing newer. */
   untold: string | null = null,
 ): FlightNews | null {

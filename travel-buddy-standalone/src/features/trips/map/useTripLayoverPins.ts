@@ -39,7 +39,7 @@ const over = (l: TripLayoverPoint, now?: number) => tripWindowEnded({ expiresAt:
 
 /** Without a trip nothing is asked. */
 export function useTripLayoverPins(tripId: string | null, load: typeof fetchTripMapProjection = fetchTripMapProjection): TripLayoverPins {
-  const viewer = usePrivateSurfaceKey();
+  'use no memo'; const viewer = usePrivateSurfaceKey();
   const scope = JSON.stringify([viewer, tripId]);
   const [answer, setAnswer] = useState<Answer | null>(null);
 

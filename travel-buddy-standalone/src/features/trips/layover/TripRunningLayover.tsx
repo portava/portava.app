@@ -50,7 +50,7 @@ function flightsOf(r: RunningLayover, c: LayoverConnection | undefined): Flights
 
 /** What to act on, the most pressing first. `leaves`: nothing the trip knows contradicts the time the layover has for the next flight. */
 function pressing(r: RunningLayover, { arrival, departure }: Flights, c: LayoverConnection | undefined): { urgent: boolean; said: string[]; leaves: boolean } {
-  const news = flightNews({ arrival, departure }, r, r.timezone);
+  const news = flightNews({ arrival, departure }, r, r.timezone, Date.now());
   const risk = c?.missedConnection.risk, reasons: string[] = c?.missedConnection.reasons ?? [];
   // What is wrong with a flight is said once, with its name when that is known.
   const cancelled = news?.cancelled === true, never = arrival?.status === 'cancelled' || arrival?.status === 'diverted';
@@ -66,7 +66,7 @@ function pressing(r: RunningLayover, { arrival, departure }: Flights, c: Layover
 }
 
 export function TripRunningLayover({ layovers, part, open = openLayover }: Props) {
-  const once = useOncePerVisit();
+  'use no memo'; const once = useOncePerVisit();
   const { read } = layovers;
   if (read?.state !== 'ok') return null;
   const { connections, running = [] } = read.data;

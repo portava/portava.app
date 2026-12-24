@@ -5587,7 +5587,7 @@
         "travel-buddy-standalone/src/components/layover/LayoverJourneyCard.tsx": "3ec4dd14bf9c8e3c6be231e62a228485cd9fa898",
         "travel-buddy-standalone/src/features/trips/layover/TripFlightsList.tsx": "96050309fa32b8de4051c47ca2ff5de1a86ec4ad",
         "travel-buddy-standalone/src/features/trips/layover/TripLayoverLegControl.tsx": "e5e8d67003cdd420610000877acc6b71c30b57cf",
-        "travel-buddy-standalone/src/features/trips/layover/TripRunningLayover.tsx": "0d0c5a72f4e9d7baf311fbbd3941bc9f059fadf8",
+        "travel-buddy-standalone/src/features/trips/layover/TripRunningLayover.tsx": "6a06a8e9fa0cd483f75d996b3a606b1ef5bf3932",
         "travel-buddy-standalone/src/features/trips/layover/__tests__/TripFlightsList.component.test.tsx": "84c472cd70e5bd66c600be8e53fe269ab4cb7525",
         "travel-buddy-standalone/src/features/trips/layover/__tests__/TripLayoverLegControl.component.test.tsx": "7eb388dc5d59cbf724e93f5e241727bca2217b04",
         "travel-buddy-standalone/src/features/trips/layover/__tests__/TripRunningLayover.component.test.tsx": "79e45b6e3479b5fc8fce15be670ab4f5192240a4",
@@ -5603,8 +5603,8 @@
         "travel-buddy-standalone/src/features/trips/map/__tests__/tripLayoverReads.component.test.ts": "22b3c1722e13b1007611204a783d3fc33c499fa8",
         "travel-buddy-standalone/src/features/trips/map/__tests__/useTripLayoverPins.component.test.tsx": "5de22116c3b74da0410e3f7768a846614e471aee",
         "travel-buddy-standalone/src/features/trips/map/tripLayoverPoints.ts": "1e37f9441085c70553198f53ef1a12ad03f99aae",
-        "travel-buddy-standalone/src/features/trips/map/usePlanMapLayovers.ts": "a4d2c971a05dfb38ca45124e9198dea1291c1008",
-        "travel-buddy-standalone/src/features/trips/map/useTripLayoverPins.ts": "be9b738d6fc7bd23a4a14afba5970bba49116ecd",
+        "travel-buddy-standalone/src/features/trips/map/usePlanMapLayovers.ts": "d5416c2ab38dbbbb90f65831f5fcea7bea433cca",
+        "travel-buddy-standalone/src/features/trips/map/useTripLayoverPins.ts": "31632e8f334c05e9dce4b817408f234f22a5c574",
         "travel-buddy-standalone/src/features/trips/planning/__tests__/TripPlanSection.layoverMap.component.test.tsx": "8a25bf58040521cf266f15dcc3231b50301f37b9",
         "travel-buddy-standalone/src/features/trips/planning/planChangeError.ts": "0f1df39f6dded7307d3f1b99e84501fd33bf02f1",
         "travel-buddy-standalone/src/features/trips/shared/useKeptRead.ts": "06c90632d738bd7dad8b089a6491ff87988b5cb7",
@@ -8236,7 +8236,7 @@
         "travel-buddy-standalone/src/components/layover/LayoverFlightWarning.tsx": "de8a457c36a5688c187dfd5470f2ab04bdee494c",
         "travel-buddy-standalone/src/components/layover/LayoverJourneyCard.tsx": "3ec4dd14bf9c8e3c6be231e62a228485cd9fa898",
         "travel-buddy-standalone/src/components/layover/__tests__/LayoverJourneyCard.component.test.tsx": "151fd271885d0fa954e3979a8b0c6bda8bb24cfc",
-        "travel-buddy-standalone/src/features/trips/layover/TripRunningLayover.tsx": "0d0c5a72f4e9d7baf311fbbd3941bc9f059fadf8"
+        "travel-buddy-standalone/src/features/trips/layover/TripRunningLayover.tsx": "6a06a8e9fa0cd483f75d996b3a606b1ef5bf3932"
       },
       "review20261217Notifications": "The notification route still records per-device iOS capabilities at registration. Removal now checks the caller, token and registration time. Legacy cleanup, paging and receipt retries do not change airport warning timing or priority.",
       "review20261217InboxPaging": "Inbox continuation only changes the user notification list. The device capability registration and the airport warning clock, priority and escalation rules are unchanged.",

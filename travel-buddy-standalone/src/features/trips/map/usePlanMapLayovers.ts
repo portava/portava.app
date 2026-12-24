@@ -30,7 +30,7 @@ export interface PlanMapLayovers {
 
 /** `rows` are what the plan's map is given (useTripPlanMap.ts): shared stops, and the viewer's own layovers. Without one of these nothing is asked. */
 export function usePlanMapLayovers(rows: TripPlanItem[]): PlanMapLayovers {
-  const own = rows.filter(isUnplacedLayover);
+  'use no memo'; const own = rows.filter(isUnplacedLayover);
   const pins = useTripLayoverPins(own[0]?.tripId ?? null);
   const shown = (l: { sessionId: string }) => own.some((r) => r.sourceId === l.sessionId);
   const layovers = pins.layovers.filter(shown);

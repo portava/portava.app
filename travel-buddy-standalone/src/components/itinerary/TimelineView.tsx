@@ -115,7 +115,7 @@ function PlanItemCard({
   onPress, onOpenLayover, onEditPress, onRemove, onMarkDone, onMarkTentative, onEdited, onMoveToUnscheduled,
   dragHandlers, isDragging, onEarlier, onLater,
 }: PlanItemCardProps) {
-  const [menuOpen, setMenuOpen] = useState(false);
+  'use no memo'; const [menuOpen, setMenuOpen] = useState(false);
   const cat = CAT_STYLE[item.category] ?? CAT_STYLE.other;
   const statusStyle = STATUS_STYLE[item.status] ?? STATUS_STYLE.tentative;
   const canAct = canEdit && (isOwner || item.creatorId === currentUserId);
