@@ -2,6 +2,7 @@
  * A layover in a trip's plan leads into the layover, for the person whose it is and for nobody else.
  */
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { TimelineView } from '../TimelineView.tsx';
 import { PlanItemSheet } from '../PlanItemSheet.tsx';
@@ -72,6 +73,7 @@ it('the details of one\'s own layover lead into it once the sheet is gone, and t
   expect(screen.queryByText(/^From /)).toBeNull();
   expect(screen.queryByText(/Source ID/)).toBeNull();
   const button = screen.getByText('Open this layover');
+  expect(StyleSheet.flatten(screen.getByRole('button', { name: 'Open this layover' }).props.style).minHeight).toBeGreaterThanOrEqual(44);
   await act(async () => { fireEvent.press(button); fireEvent.press(button); }); // two quick taps are one
   expect(onClose).toHaveBeenCalledTimes(1);
   expect(mockPush).not.toHaveBeenCalled();

@@ -22,10 +22,12 @@ import { color, radius, space, type as t } from '../../../theme/tokens.ts';
 import { useLatestRead } from '../shared/latestRead.ts';
 import { intentKey, keepsLast, writeFailureText, type ApiRead } from '../shared/tripApi.ts';
 import {
-  airportClock, airportWallTime, airportZone, changeTripFlightTimes, fetchTripFlights, flightRemovedWords, flightTimesChange, oneFlight, removeTripFlight,
+  airportClock, airportWallTime, airportZone, changeTripFlightTimes, fetchTripFlights, flightRemovedWords, flightTimesChange, oneFlight, mayHaveMovedMine, removeTripFlight,
   timesSavedWords, type FlightTimes, type LayoverConnection, type TripFlight, type TripLeg,
 } from './tripLayoverConnections.ts';
 import { TripLayoverLegControl } from './TripLayoverLegControl.tsx';
+import { renewReturnAlerts } from '../../../components/layover/layoverReturnAlerts.ts';
+import { getLayoverOverview } from '../../../services/layover.ts';
 
 interface Props {
   tripId: string;
@@ -35,6 +37,8 @@ interface Props {
   /** The trip's legs and connections, as the page has read them. */
   legs?: TripLeg[] | null;
   connections?: LayoverConnection[];
+  /** The person's own layovers on this trip. */
+  ownLayovers?: string[];
   /** Changes when a flight was added on the card, so that an open list has it. */
   refreshKey?: number;
   /** A flight was, or may have been, changed or removed: read the connections again. */
@@ -55,7 +59,7 @@ const nameOf = (f: TripFlight): string => f.designator ?? 'This flight';
 const routeOf = (f: TripFlight): string => `${f.departureAirport ?? '?'} → ${f.arrivalAirport ?? '?'}`;
 
 export function TripFlightsList({
-  tripId, currentUserId = null, isHost = false, legs, connections = [], refreshKey = 0, onChanged,
+  tripId, currentUserId = null, isHost = false, legs, connections = [], ownLayovers = [], refreshKey = 0, onChanged,
   load = fetchTripFlights, change = changeTripFlightTimes, remove = removeTripFlight, zoneOf = airportZone,
 }: Props) {
   const [open, setOpen] = useState(false);
@@ -66,7 +70,10 @@ export function TripFlightsList({
   const [editing, setEditing] = useState<Editing | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [writing, setWriting] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ id: string | null; text: string } | null>(null);
+  /** What became of a change, said at its flight. Without an id, or once that flight is not in the list, it stands above it. */
+  const [notice, setNotice] = useState<{ id: string | null; name: string; text: string } | null>(null);
+  /** The phone may still hold "Head back" alerts for the old times. */
+  const [oldAlerts, setOldAlerts] = useState(false);
   // Set at once, so that the second of two quick taps finds it. `asking`: the question before a removal is on screen.
   const busy = useRef(false);
   const asking = useRef(false);
@@ -90,7 +97,7 @@ export function TripFlightsList({
   }, [tripId, load, zoneOf, begin]);
   useEffect(() => { if (open) void run(); }, [open, run, refreshKey]);
 
-  const settled = (id: string | null, text: string) => { busy.current = false; setWriting(null); setNotice({ id, text }); };
+  const settled = (f: TripFlight, text: string, gone = false) => { busy.current = false; setWriting(null); setNotice({ id: gone ? null : f.id, name: nameOf(f), text }); };
 
   const plannedAt = (f: TripFlight): FlightTimes => ({
     departureLocal: airportWallTime(f.scheduledDepartureAt, zones[f.departureAirport ?? '']),
@@ -104,13 +111,14 @@ export function TripFlightsList({
 
   async function saveTimes(f: TripFlight, e: Editing) {
     if (busy.current) return;
-    const was = plannedAt(f), next = flightTimesChange({ ...was, ...e.typed }, was);
+    const was = plannedAt(f), next = flightTimesChange({ ...was, ...e.typed }, was, { ...f, departureZone: zones[f.departureAirport ?? ''], arrivalZone: zones[f.arrivalAirport ?? ''] });
     setProblem(next.ok ? null : next.problem);
     if (!next.ok) return;
     busy.current = true;
     setWriting(f.id); setNotice(null);
     const w = await change(tripId, f.id, next.times, e.key);
-    settled(f.id, w.state === 'done' ? timesSavedWords(w.data) : writeFailureText(w));
+    settled(f, w.state === 'done' ? timesSavedWords(w.data) : writeFailureText(w));
+    if (mayHaveMovedMine(w)) void renewReturnAlerts(ownLayovers, getLayoverOverview).then((all) => setOldAlerts(!all));
     if (w.state === 'refused') return;
     if (w.state === 'done') setEditing(null);
     void run();
@@ -123,7 +131,7 @@ export function TripFlightsList({
     if (removal.current?.id !== f.id) removal.current = { id: f.id, key: intentKey('trip-flight-remove') };
     setWriting(f.id); setNotice(null); setEditing(null);
     const w = await remove(tripId, f.id, removal.current.key);
-    settled(w.state === 'done' ? null : f.id, w.state === 'done' ? flightRemovedWords(nameOf(f), w.data) : writeFailureText(w));
+    settled(f, w.state === 'done' ? flightRemovedWords(nameOf(f), w.data) : writeFailureText(w), w.state === 'done');
     if (w.state !== 'unavailable') removal.current = null;
     if (w.state === 'refused') return;
     if (w.state === 'done') setRead((last) => (last?.state === 'ok' ? { state: 'ok', data: { segments: last.data.segments.filter((x) => x.id !== f.id) } } : last));
@@ -213,12 +221,15 @@ export function TripFlightsList({
     );
   };
 
+  const listed = read?.state === 'ok' && read.data.segments.some((f) => f.id === notice?.id);
+  const above = notice === null || listed ? null : notice.id === null ? notice.text : `${notice.name}: ${notice.text}`;
   return (
     <View style={s.wrap}>
       <Pressable onPress={() => setOpen((v) => !v)} style={s.button} testID="trip-flights-toggle" accessibilityRole="button" accessibilityState={{ expanded: open }}>
         <Text style={s.buttonText}>{open ? 'Hide flights' : 'Flights on this trip'}</Text>
       </Pressable>
-      {open && notice?.id === null ? <Text style={s.problem} accessibilityRole="alert" testID="trip-flights-notice">{notice.text}</Text> : null}
+      {open && above ? <Text style={s.problem} accessibilityRole="alert" testID="trip-flights-notice">{above}</Text> : null}
+      {open && oldAlerts ? <Text style={s.problem} accessibilityRole="alert" testID="trip-flights-old-alerts">Open your layover once, so that your return alerts get the new time.</Text> : null}
       {!open ? null : read === undefined ? (
         <ActivityIndicator size="small" color={color.signal} style={s.waiting} testID="trip-flights-loading" accessibilityLabel="Reading this trip's flights" />
       ) : read.state === 'off' ? (

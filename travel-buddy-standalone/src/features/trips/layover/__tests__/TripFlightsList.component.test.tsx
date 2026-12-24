@@ -100,6 +100,24 @@ it('a form that was opened before the airports\' zones were known fills in its t
   expect(screen.getByTestId('trip-flight-a-arrivalLocal').props.value).toBe('2027-06-02 12:00');
 });
 
+it('a time that its airport does not have, or has twice, is said and not sent', async () => {
+  const change = jest.fn().mockResolvedValue(done());
+  await opened({ load: jest.fn().mockResolvedValue(ok(flight('a', 'BA286'))), change });
+  await waitFor(() => screen.getByTestId('trip-flight-planned-a'));
+  await fireEvent.press(screen.getByTestId('trip-flight-edit-a'));
+  const save = async (end: string, typed: string) => {
+    await fireEvent.changeText(screen.getByTestId(`trip-flight-a-${end}`), typed);
+    await fireEvent.press(screen.getByTestId('trip-flight-times-save-a'));
+    return screen.queryByTestId('trip-flight-times-problem-a')?.props.children;
+  };
+  expect(await save('departureLocal', '2027-11-07 01:30')).toMatch(/^2027-11-07 01:30 comes twice at SFO/);
+  expect(await save('departureLocal', '2027-06-31 17:00')).toBe('2027-06-31 is not a real date. Check the day and the month.');
+  expect(await save('departureLocal', '2027-03-14 02:30')).toMatch(/^2027-03-14 02:30 does not exist at SFO/);
+  expect(change).not.toHaveBeenCalled();
+  expect(await save('departureLocal', '2027-03-28 01:30')).toBeUndefined(); // that hour is missing in London, and not here
+  expect(change.mock.calls[0][2]).toEqual({ departureLocal: '2027-03-28T01:30' });
+});
+
 it('two quick taps on Save send one change; the same change tried again is the same request, another one is not', async () => {
   let answer!: (v: unknown) => void;
   const change = jest.fn().mockReturnValueOnce(new Promise((r) => { answer = r; })).mockResolvedValue({ state: 'unavailable', detail: 'offline' });
@@ -188,6 +206,17 @@ it('a removal without an answer is not claimed, and trying it again is the same 
     expect(screen.getByTestId('trip-flight-a')).toBeTruthy();
   }
   expect(remove.mock.calls[1][2]).toBe(remove.mock.calls[0][2]);
+});
+
+it('when the answer to a removal is lost and the flight is gone all the same, that is said above the list, by name', async () => {
+  const load = jest.fn().mockResolvedValueOnce(ok(flight('a', 'BA286'), flight('b', 'BA1442'))).mockResolvedValue(ok(flight('b', 'BA1442')));
+  await opened({ load, remove: jest.fn().mockResolvedValue({ state: 'unavailable', detail: 'offline' }) });
+  await waitFor(() => screen.getByTestId('trip-flight-a'));
+  await fireEvent.press(screen.getByTestId('trip-flight-remove-a'));
+  await act(async () => { button('Remove flight').onPress(); });
+  expect(screen.queryByTestId('trip-flight-a')).toBeNull();
+  const order = screen.getAllByText(/^(Hide flights|BA286|BA1442)/).map((x) => [x.props.children].flat().join(''));
+  expect(order).toEqual(['Hide flights', 'BA286: We could not confirm this change. Check it before you try again. (offline)', 'BA1442 · SFO → LHR']);
 });
 
 it('no flights, not available and not readable are three different things', async () => {

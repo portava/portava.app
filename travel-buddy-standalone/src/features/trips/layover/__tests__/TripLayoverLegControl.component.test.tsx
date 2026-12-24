@@ -117,13 +117,36 @@ it('two quick taps are one choice', async () => {
   expect(sent()).toEqual([['PUT', 'in/leg', { legId: 'l1' }], ['PUT', 'out/leg', { legId: 'l1' }]]);
 });
 
-it('says which flight was saved when only one was, reads again, and a second try sends the same request', async () => {
-  const load = jest.fn().mockResolvedValueOnce(body(place('no_leg'), LEGS)).mockResolvedValue(body(place('one_leg', home), LEGS));
+it('after a lost answer for the second flight the same leg is sent again, also when it looks as if both were in it', async () => {
+  // Both were in the first leg, and are to go into the second. Then the page cannot be read again.
+  const load = jest.fn().mockResolvedValueOnce(body(place('within_leg', home, home), LEGS)).mockResolvedValue({ state: 'unavailable', detail: 'offline' });
+  await openChoices(load);
+  mockSend.mockResolvedValueOnce(done).mockResolvedValueOnce({ state: 'unavailable', detail: 'offline' });
+  await fireEvent.press(screen.getByRole('radio', { name: 'London → Rome' }));
+  await screen.findByText(/^Only BA286 was saved\./);
+  await fireEvent.press(screen.getByRole('radio', { name: 'San Francisco → London' })); // back to where the page still shows it
+  await screen.findByText('Saved for both flights.');
+  expect(sent().slice(2)).toEqual([['PUT', 'in/leg', { legId: 'l1' }], ['PUT', 'out/leg', { legId: 'l1' }]]);
+});
+
+it('and when the page was read again and shows it as chosen, it is still sent, as a new request', async () => {
+  const load = jest.fn().mockResolvedValueOnce(body(place('no_leg'), LEGS)).mockResolvedValue(body(place('within_leg', on, on), LEGS));
+  await openChoices(load);
+  mockSend.mockResolvedValueOnce(done).mockResolvedValueOnce({ state: 'unavailable', detail: 'offline' });
+  await fireEvent.press(screen.getByRole('radio', { name: 'London → Rome' }));
+  await screen.findByText('Part of this leg: London → Rome.');
+  await fireEvent.press(screen.getByRole('radio', { name: 'London → Rome' }));
+  await screen.findByText('Saved for both flights.');
+  const [in1, out1, in2, out2] = keys();
+  expect([in2 === in1, out2 === out1]).toEqual([false, false]); // the old key could be answered with what it did then
+});
+
+it('says which flight was saved when only one was, and while the page cannot be read again a second try is the same request', async () => {
+  const load = jest.fn().mockResolvedValueOnce(body(place('no_leg'), LEGS)).mockResolvedValue({ state: 'unavailable', detail: 'offline' });
   await openChoices(load);
   mockSend.mockResolvedValueOnce(done).mockResolvedValueOnce({ state: 'unavailable', detail: 'offline' });
   await fireEvent.press(screen.getByRole('radio', { name: 'San Francisco → London' }));
   await waitFor(() => screen.getByText('Only BA286 was saved. We could not confirm BA1442. Choose the leg again to save both.'));
-  await waitFor(() => screen.getByText('Only the arriving flight is in a leg: San Francisco → London.'));
   await fireEvent.press(screen.getByRole('radio', { name: 'San Francisco → London' }));
   await waitFor(() => screen.getByText('Saved for both flights.'));
   const [in1, out1, in2, out2] = keys();

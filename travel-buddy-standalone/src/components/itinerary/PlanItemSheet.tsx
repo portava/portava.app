@@ -465,7 +465,7 @@ export function PlanItemSheet({
                 {follows && <Text style={sh.follows}>This follows your layover. Change it there.</Text>}
                 {layover && (
                   <Pressable
-                    style={sh.safeReturnBtn}
+                    style={[sh.safeReturnBtn, { minHeight: 44 }]}
                     accessibilityRole="button"
                     onPress={() => once(() => closeThenNavigate(close, `/layover/${encodeURIComponent(layover)}`))}
                   >

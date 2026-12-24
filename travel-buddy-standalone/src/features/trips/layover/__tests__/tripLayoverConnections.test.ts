@@ -43,6 +43,20 @@ describe('the Trips layover card words', () => {
     assert.match(String(flightEntryProblem({ ...ok, arrivalAirport: 'SFO' })), /different airport/);
     assert.match(String(flightEntryProblem({ ...ok, departureLocal: '5pm' })), /local time/);
   });
+  it('a typed time that is no time, or not one single time, at its airport is said and not sent', () => {
+    const entry = { flight: 'BA286', departureAirport: 'lhr', arrivalAirport: 'JFK', departureLocal: '2027-06-01 17:00', arrivalLocal: '2027-06-01 20:05' };
+    const zones = { departureZone: 'Europe/London', arrivalZone: 'America/New_York' };
+    const said = (over: Partial<typeof entry>, z: Parameters<typeof flightEntryProblem>[1] = zones) => flightEntryProblem({ ...entry, ...over }, z);
+    assert.equal(said({}), null);
+    assert.equal(said({ departureLocal: '2027-06-31 17:00' }), '2027-06-31 is not a real date. Check the day and the month.');
+    assert.equal(said({ arrivalLocal: '2027-06-01T24:30' }), '24:30 is not a time. Enter hours and minutes, for example 19:00.');
+    assert.equal(said({ departureLocal: '2027-03-28 01:30' }), '2027-03-28 01:30 does not exist at LHR, because the clocks go forward then. Enter another time.');
+    assert.equal(said({ departureLocal: '2027-10-31 01:30' }), '2027-10-31 01:30 comes twice at LHR, because the clocks go back then. We cannot tell which one you mean. Enter a time outside that hour.');
+    assert.equal(said({ arrivalLocal: '2027-10-31 01:30' }), null, 'in New York that hour comes once that day');
+    // Without the zone the server decides, but a date that is none is none anywhere.
+    assert.equal(said({ departureLocal: '2027-10-31 01:30' }, {}), null);
+    assert.match(String(said({ departureLocal: '2027-02-30 01:30' }, {})), /not a real date/);
+  });
 });
 
 // ── the layover as part of the trip ──────────────────────────────────────────
@@ -139,6 +153,16 @@ describe('where a layover sits, in words', () => {
     assert.match((flightTimesChange({ ...was, departureLocal: '6pm' }, was) as { problem: string }).problem, /YYYY-MM-DD HH:MM/);
   });
 
+  it('a changed time is read on the clocks of its own airport; one that was not touched is not looked at', () => {
+    const was = { departureLocal: '2027-10-31 01:30', arrivalLocal: '2027-10-31 11:05' };
+    const at = { departureAirport: 'LHR', arrivalAirport: 'JFK', departureZone: 'Europe/London', arrivalZone: 'America/New_York' };
+    assert.deepEqual(flightTimesChange({ ...was, arrivalLocal: '2027-10-31 01:30' }, was, at), { ok: true, times: { arrivalLocal: '2027-10-31T01:30' } });
+    const problem = (typed: Partial<typeof was>) => (flightTimesChange({ ...was, ...typed }, was, at) as { problem?: string }).problem;
+    assert.match(String(problem({ departureLocal: '2027-10-31 01:45' })), /^2027-10-31 01:45 comes twice at LHR/);
+    assert.match(String(problem({ arrivalLocal: '2027-03-14 02:30' })), /^2027-03-14 02:30 does not exist at JFK/);
+    assert.match(String(problem({ arrivalLocal: '2027-06-31 02:30' })), /^2027-06-31 is not a real date/);
+  });
+
   it('speaks of the person\'s own layover only, and what could not be checked is not said as "none"', () => {
     assert.equal(timesSavedWords({ layovers: { updated: 0, notUpdated: 0 } }), 'Times saved.');
     assert.equal(timesSavedWords({ layovers: { updated: 1, notUpdated: 0 } }), 'Times saved. Your layover now has the new times.');
@@ -183,6 +207,9 @@ describe('the trip around one layover', () => {
     const missing = journey({ agreement: { inSync: false, arrival: { flight: null, layover: '2027-06-02T10:05:00Z' }, departure: null } });
     assert.equal(timesApart(missing).arrival?.flight, null);
     assert.equal(linkedAgain(missing), null, 'a flight without a time has none to give');
+    const ends = { flight: '2027-06-02T16:20:00Z', layover: '2027-06-02T16:20:00Z' }, landing = (flight: string) => journey({ agreement: { inSync: false, arrival: { flight, layover: '2027-06-02T10:05:00Z' }, departure: ends } });
+    assert.notEqual(linkedAgain(landing('2027-06-02T16:19:00Z')), null);
+    for (const late of ['2027-06-02T16:20:00Z', '2027-06-02T20:40:00Z']) assert.equal(linkedAgain(landing(late)), null, 'no layover is left between them');
   });
 
   it('an offer names exactly its own flights, says which one it lets go, and is never the pair it has', () => {
@@ -193,6 +220,12 @@ describe('the trip around one layover', () => {
     assert.deepEqual(letGoBy(other, j).map((f) => f.id), ['out']);
     assert.deepEqual(letGoBy(single, j).map((f) => f.id), ['in', 'out']);
     assert.deepEqual(otherFlights(journey({ arrivalFlight: null, departureFlight: null, candidates: [same] })), [same]);
+  });
+
+  it('what only drops a flight it has already is no offer', () => {
+    const only = { tripId: 't1', tripTitle: 'Rome', arrivalSegment: ba286, departureSegment: null }, last = { ...only, arrivalSegment: null, departureSegment: ba1442 };
+    assert.deepEqual(otherFlights(journey({ candidates: [only, last] })), []);
+    assert.deepEqual(otherFlights(journey({ departureFlight: null, candidates: [only, last] })), [last], 'the next flight is new to it');
   });
 });
 
@@ -216,10 +249,34 @@ describe('what a layover must not miss about its flights', () => {
   it('the next flight: earlier is urgent, later is not, and the days are said only when they differ', () => {
     const said = (at: string, zone: string | null = ZONE) => { const n = news(ON_TIME, leaves(at), zone); return [n?.said, n?.urgent, n?.gone]; };
     assert.deepEqual(said('2027-06-02T14:50:00Z'), ['BA560 now leaves at 15:50, not at 17:20.', true, false]);
-    assert.deepEqual(said('2027-06-02T17:05:00Z'), ['BA560 now leaves at 18:05, not at 17:20.', false, false]);
-    assert.deepEqual(said('2027-06-03T06:10:00Z'), ['BA560 now leaves on Thu 3 Jun at 07:10, not on Wed 2 Jun at 17:20.', false, false]);
+    // A later time is only what the trip says. It is never called the new one.
+    assert.deepEqual(said('2027-06-02T17:05:00Z'), ['In your trip BA560 leaves at 18:05. This layover counts with 17:20.', false, false]);
+    assert.deepEqual(said('2027-06-03T06:10:00Z'), ['In your trip BA560 leaves on Thu 3 Jun at 07:10. This layover counts with Wed 2 Jun at 17:20.', false, false]);
     assert.deepEqual(said('2027-06-02T10:50:00Z'), ['BA560 was due to leave at 11:50, not at 17:20.', true, true]);
     assert.deepEqual(said('2027-06-02T14:50:00Z', null), ['BA560 now leaves at 14:50 UTC, not at 16:20 UTC.', true, false], 'never on the phone\'s clock');
+  });
+
+  it('what the button says: the time itself when the trip has a later one, and "new" only for what is', () => {
+    const use = (landing: string, leaving: string, zone: string | null = ZONE) => { const n = news(lands(landing), leaves(leaving), zone); return [n?.use, n?.later]; };
+    const onTime = COUNTS.arrivalTime!, asCounted = COUNTS.departureTime!;
+    assert.deepEqual(use(onTime, '2027-06-02T17:05:00Z'), ['Use 18:05', true]);
+    assert.deepEqual(use(onTime, '2027-06-03T06:10:00Z'), ['Use Thu 3 Jun at 07:10', true]);
+    assert.deepEqual(use(onTime, '2027-06-02T17:05:00Z', null), ['Use 17:05 UTC', true]);
+    assert.deepEqual(use('2027-06-02T11:30:00Z', '2027-06-02T17:05:00Z'), ['Use the trip’s times', true]);
+    assert.deepEqual(use(onTime, '2027-06-02T14:50:00Z'), ['Use the new time', false]);
+    assert.deepEqual(use('2027-06-02T11:30:00Z', asCounted), ['Use the new time', false]);
+  });
+
+  it('a first flight that lands when the next one has left: the connection is missed, whichever of the two moved', () => {
+    const said = (arrival: TripFlight | null, departure: TripFlight | null, counts = COUNTS, now = NOW) => { const n = flightNews({ arrival, departure }, counts, ZONE, now); return [n?.said, n?.missed, n?.urgent]; };
+    assert.deepEqual(said(lands('2027-06-02T20:40:00Z'), leaves('2027-06-02T20:13:00Z'), { arrivalTime: COUNTS.arrivalTime, departureTime: '2027-06-02T20:13:00Z' }),
+      ['BA286 now lands at 21:40, after BA560 leaves at 21:13. This connection is missed.', true, true]);
+    assert.deepEqual(said(lands(COUNTS.departureTime), leaves(COUNTS.departureTime)), ['BA286 now lands at 17:20, as BA560 leaves at 17:20. This connection is missed.', true, true]);
+    const early = Date.parse('2027-06-02T08:00:00Z');
+    assert.deepEqual(said(ON_TIME, leaves('2027-06-02T09:50:00Z'), COUNTS, early), ['BA560 now leaves at 10:50, before BA286 lands at 11:05. This connection is missed.', true, true]);
+    assert.deepEqual(said(null, leaves('2027-06-02T09:50:00Z'), COUNTS, early), ['BA560 now leaves at 10:50, before your arriving flight lands at 11:05. This connection is missed.', true, true]);
+    assert.deepEqual(said(lands('2027-06-03T06:10:00Z'), null), ['BA286 now lands on Thu 3 Jun at 07:10, after your next flight leaves on Wed 2 Jun at 17:20. This connection is missed.', true, true]);
+    assert.deepEqual(said(lands('2027-06-02T16:19:00Z'), leaves(COUNTS.departureTime)), ['BA286 now lands at 17:19, not at 11:05.', false, false]);
   });
 
   it('a cancelled next flight is all that counts; the arriving one is said after the next one', () => {
@@ -267,7 +324,10 @@ describe('on the wire', () => {
     respond = () => json({
       connections: [{ ...wire, placement: { status: 'within_leg', arrivalLeg: leg('l1', 'Oslo', 'Rome'), departureLeg: { id: 7 }, stageId: null } }, { ...wire, key: 'b', placement: { status: 'a word from later' } }],
       legs: [leg('l1', 'Oslo', 'Rome'), null, { legType: 'flight' }], degraded: false, degradedReasons: [],
-      running: [{ sessionId: 's1', status: 'active', iata: 'LHR', city: 'London', arrivalTime: 'a', departureTime: 'd', timezone: null, connectionKey: 'in:out', handedOver: true }, { status: 'active' }, 'x'],
+      running: [
+        { sessionId: 's1', status: 'active', iata: 'LHR', city: 'London', arrivalTime: 'a', departureTime: 'd', timezone: null, connectionKey: 'in:out', handedOver: true }, { status: 'active' }, 'x',
+        { sessionId: 's2', arrivalFlight: null, departureFlight: { id: 'out', designator: 'BA1442', bestKnownDeparture: { at: 'x', basis: 'estimated' } } },
+      ],
     });
     const r = await fetchLayoverConnections('t1');
     assert.ok(r.state === 'ok');
@@ -275,7 +335,10 @@ describe('on the wire', () => {
     assert.equal(r.data.connections[0]!.placement?.departureLeg, null);
     assert.equal(r.data.connections[1]!.placement?.status, 'unknown');
     assert.deepEqual(r.data.legs?.map((l) => l.id), ['l1']);
-    assert.deepEqual(r.data.running?.map((x) => [x.sessionId, x.handedOver, x.placement.status]), [['s1', true, 'unknown']]);
+    assert.deepEqual(r.data.running?.map((x) => [x.sessionId, x.handedOver, x.placement.status]), [['s1', true, 'unknown'], ['s2', false, 'unknown']]);
+    const [older, newer] = r.data.running!;
+    assert.deepEqual([older!.arrivalFlight, older!.departureFlight], [undefined, undefined], 'an older server does not say, which is not "no flight"');
+    assert.deepEqual([newer!.arrivalFlight, newer!.departureFlight?.designator, newer!.departureFlight?.bestKnownDeparture.at], [null, 'BA1442', 'x']);
   });
 
   it('legs that could not be read are not a trip without legs, and not an airport that could not be read', async () => {

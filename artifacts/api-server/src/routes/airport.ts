@@ -340,7 +340,7 @@ export async function mirrorSessionToTrip(
       );
       return;
     }
-    if (planStatusTransitionRefused((existing as any)?.status, "confirmed")) return; // the traveller finished this item in the plan themselves: §3.3 draws no arrow back, on either path
+    if (planStatusTransitionRefused((existing as any)?.status, "confirmed")) return; const asItWas = existing ? {} : await asItWasInThisTrip(sc, session, userId); if (!asItWas) return; // the traveller finished this item in the plan themselves: §3.3 draws no arrow back, on either path
     // Trip Kernel path (§4.1 UPDATE_PLAN when the mirror row exists, ADD_PLAN
     // when it does not; capability crew — isAcceptedTripMember above). No
     // request envelope here (this is a side effect of a session write), so the
@@ -375,7 +375,7 @@ export async function mirrorSessionToTrip(
               source_type: "layover_session", source_id: session.id,
               day_date: record.day_date, starts_at: record.starts_at, ends_at: record.ends_at,
               location_name: record.location_name,
-              location_is_private: true,
+              location_is_private: true, ...asItWas,
             },
       });
       if (!r.ok) logger.warn({ reason: r.reason, sessionId: session.id, tripId: session.tripId }, "layover trip mirror refused by the trip kernel");
@@ -387,7 +387,7 @@ export async function mirrorSessionToTrip(
       await writeMirrorRow(sc, (existing as any).id, record, { sessionId: session.id, tripId: session.tripId });
     } else {
       // trip-kernel:legacy-path — flag-off twin of ADD_PLAN above, stating the same location_is_private (the table's own default).
-      const { error } = await sc.from("trip_plan_items").insert({ ...record, location_is_private: true }); if (error) logger.warn({ err: error, sessionId: session.id, tripId: session.tripId }, "layover trip mirror: the timeline row was not added");
+      const { error } = await sc.from("trip_plan_items").insert({ ...record, location_is_private: true, ...asItWas }); if (error) logger.warn({ err: error, sessionId: session.id, tripId: session.tripId }, "layover trip mirror: the timeline row was not added");
     }
   } catch (err) {
     // L294/C2: best-effort is not silent. The trip timeline mirror failing is
@@ -6107,3 +6107,37 @@ export async function remirrorSyncedSessions(sc: any, outcome: { sessions: Reado
     await mirrorSessionToTrip(sc, sc, session, resolved.airport.iataCode === "UNK" ? null : resolved.airport, session.userId);
   }
 }
+
+/**
+ * What the traveller had made of the row when it was last in this trip: who may see it, its notes, its lock and its place in
+ * the order. A row that is added again is a new one, and without these the trip would be shown what had been kept from it.
+ * The people chosen for a "selected people" plan are not among them. The database drops that choice with the row and lets it
+ * never live again (3727), so the plan is its traveller's alone until they choose anew.
+ *
+ * When that cannot be read the row is its traveller's alone too. {}: it never was in this trip. Null: it is not to be added.
+ * On the way back to the airport the layover can no longer be taken out of the trip, so a row that was taken out of the plan
+ * stays out (server/trips/layoverPlanRow.ts), and one that may have been is not added.
+ */
+async function asItWasInThisTrip(sc: any, session: LayoverSession, userId: string): Promise<Record<string, unknown> | null> {
+  const returning = session.status === "returning";
+  const { data: last, error } = await sc
+    .from("trip_plan_items")
+    .select("privacy_scope, notes, lock_type, sort_order")
+    .eq("trip_id", session.tripId)
+    .eq("source_type", "layover_session")
+    .eq("source_id", session.id)
+    .eq("creator_id", userId)
+    .not("removed_at", "is", null)
+    .order("removed_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) {
+    logger.warn({ err: error, sessionId: session.id, tripId: session.tripId, returning }, "layover trip mirror: how the row was in this trip before could not be read — it is added for its traveller alone, or not at all on the way back");
+    return returning ? null : { privacy_scope: "private", visibility: visibilityForPrivacyScope("private") };
+  }
+  if (!last) return {};
+  if (returning) return null;
+  const scope = isTripPlanPrivacyScope(last.privacy_scope) ? last.privacy_scope : "private";
+  return { privacy_scope: scope, visibility: visibilityForPrivacyScope(scope), notes: last.notes, lock_type: last.lock_type, sort_order: last.sort_order };
+}
+import { isTripPlanPrivacyScope, visibilityForPrivacyScope } from "../domain/trips/policies/tripPlanPrivacy.js";

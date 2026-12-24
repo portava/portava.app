@@ -141,6 +141,47 @@ it('Add a flight: a bad entry is caught before sending; a good one is sent once 
 const shared = (read: unknown, stale = false) => ({ read: read as any, stale, refresh: jest.fn(async () => {}), retry: jest.fn(async () => {}) });
 const newer = (connections: unknown[], over: Record<string, unknown> = {}) => { const o = ok(connections); return { ...o, data: { ...o.data, legs: [], running: [], ...over } }; };
 
+it('a flight is typed on the clocks of its own airports: a day or an hour that is not there, or there twice, is said and not sent', async () => {
+  const addFlight = jest.fn().mockResolvedValue({ state: 'done', status: 201, data: {} });
+  const zoneOf = jest.fn(async (iata: string) => { if (iata === 'JFK') return 'America/New_York'; if (iata === 'LHR') return 'Europe/London'; throw new Error('offline'); });
+  await render(<TripLayoverConnectionsCard tripId="t1" load={jest.fn().mockResolvedValue(ok([]))} addFlight={addFlight} zoneOf={zoneOf} />);
+  await fireEvent.press(await screen.findByTestId('trip-flight-add'));
+  const type = async (entry: Record<string, string>) => {
+    for (const [k, v] of Object.entries(entry)) await fireEvent.changeText(screen.getByTestId(`trip-flight-${k}`), v);
+    await fireEvent.press(screen.getByTestId('trip-flight-save'));
+    return screen.queryByTestId('trip-flight-problem')?.props.children;
+  };
+  const good = { flight: 'BA117', departureAirport: 'lhr', arrivalAirport: 'JFK', departureLocal: '2027-06-01 08:25', arrivalLocal: '2027-06-01 11:20' };
+  expect(await type({ ...good, departureLocal: '2027-10-31 01:30' })).toMatch(/^2027-10-31 01:30 comes twice at LHR/);
+  expect(await type({ ...good, departureLocal: '2027-06-31 08:25' })).toBe('2027-06-31 is not a real date. Check the day and the month.');
+  expect(await type({ ...good, arrivalLocal: '2027-03-14 02:30' })).toMatch(/^2027-03-14 02:30 does not exist at JFK/);
+  expect(addFlight).not.toHaveBeenCalled();
+  // An airport nobody can look up now is for the server to judge.
+  expect(await type({ ...good, departureAirport: 'XXX', departureLocal: '2027-10-31 01:30', arrivalLocal: '2027-10-31 05:30' })).toBeUndefined();
+  expect(addFlight).toHaveBeenCalledTimes(1);
+});
+
+it('two quick taps on "Add flight" send it once, also while its airports are looked up', async () => {
+  let known!: (z: string) => void;
+  const zone = new Promise<string>((r) => { known = r; });
+  const addFlight = jest.fn().mockResolvedValue({ state: 'done', status: 201, data: {} });
+  await render(<TripLayoverConnectionsCard tripId="t1" load={jest.fn().mockResolvedValue(ok([]))} addFlight={addFlight} zoneOf={() => zone} />);
+  await fireEvent.press(await screen.findByTestId('trip-flight-add'));
+  for (const [k, v] of Object.entries({ flight: 'BA117', departureAirport: 'LHR', arrivalAirport: 'JFK', departureLocal: '2027-06-01 08:25', arrivalLocal: '2027-06-01 11:20' })) await fireEvent.changeText(screen.getByTestId(`trip-flight-${k}`), v);
+  const save = screen.getByTestId('trip-flight-save');
+  await act(async () => { save.props.onClick(); save.props.onClick(); });
+  expect(addFlight).not.toHaveBeenCalled();
+  await act(async () => { known('Europe/London'); });
+  expect(addFlight).toHaveBeenCalledTimes(1);
+});
+
+it('a layover cannot be started for a next flight that is cancelled', async () => {
+  const load = jest.fn().mockResolvedValue(ok([connection({ departureSegment: flight('out', 'BA1442', { status: 'cancelled' }), missedConnection: { risk: 'missed', slackMinutes: null, processMinutes: null, reasons: ['onward_cancelled'] } })]));
+  await render(<TripLayoverConnectionsCard tripId="t1" load={load} />);
+  await screen.findByText('Your onward flight is cancelled');
+  expect(screen.queryByText('Start this layover')).toBeNull();
+});
+
 it('with the page\'s read it asks nothing itself, and asks the page to read again after a start', async () => {
   const load = jest.fn(), layovers = shared(ok([connection()]));
   const start = jest.fn().mockResolvedValue({ state: 'done', status: 201, data: { session: { id: 's1' }, existed: false } });

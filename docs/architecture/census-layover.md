@@ -9111,7 +9111,7 @@ Three rows move up.
 The verifier accepted the wave with required fixes. Each fix below is on the wave-2 branch, after the merge of `main` `3f5ca6a60` (#637). Every new case was mutation-proved: the fix was reverted, the case went red, and the fix was restored.
 
 - **F1: an ended layover re-armed its return alerts.** The verifier confirmed it with a jest probe. The overview serves the bundle's deadline for any owned session. Opening a completed layover from history scheduled "Head back to TPE now" for a flight that had gone. Now:
-  - the dashboard cancels and clears the alerts for any status outside the server's live set (`travel-buddy-standalone/app/layover/[id].tsx:524#if (!RETURN_ALERT_LIVE_STATUSES.has(String(overview.session.status))) {`, `travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:302#export const RETURN_ALERT_LIVE_STATUSES`);
+  - the dashboard cancels and clears the alerts for any status outside the server's live set (`travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:441#if (!RETURN_ALERT_LIVE_STATUSES.has(String(overview.session.status))) {`, `travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:302#export const RETURN_ALERT_LIVE_STATUSES`);
   - three dashboard cases cover completed, cancelled and expired (`travel-buddy-standalone/app/layover/__tests__/layoverDashboard.returnAlerts.component.test.tsx:268#an ENDED layover`);
   - minor 10 is closed too: alerts the device cannot record are undone, so a later mount cannot stack a second pair.
 - **F2: L3 and L101 were graded C on a vocabulary.** Five of the verifier's eight paraphrases walked past the five-topic list on a YES session. Two examples: "ample margin to venture beyond the terminal" and "the cathedral is a short cab away".
@@ -9937,7 +9937,7 @@ Headline unchanged: **C=78 W=159 N=59 X=0** over 296.
   - the threshold is the policy's `materialDriftMinutes`, compared the way `reminderDisposition` compares it (whole minutes, material at or above it);
   - `ALERT_MATERIAL_DRIFT_MIN` is now a fallback, used only when the server sends no policy;
   - a stored alert whose loudness differs from what the ladder now says is replaced at any drift. That includes every alert stored before this change, which is replaced once.
-- **The dashboard** passes the overview's policy to `planReturnAlerts` (`travel-buddy-standalone/app/layover/[id].tsx:535#policy: overview.returnAlertPolicy ?? null`).
+- **The dashboard** passes the overview's policy to `planReturnAlerts` (`travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:451#policy: overview.returnAlertPolicy ?? null`).
 
 Why a threshold and not a per-device verdict: the lead's 2026-10-06 delivery ruling keeps the schedule on the phone ("Nothing goes server-side"). The server never learns which deadline a device scheduled against, so it cannot rule on that device's alert. It publishes its rule's one parameter instead, and the client applies the comparison the server applies.
 

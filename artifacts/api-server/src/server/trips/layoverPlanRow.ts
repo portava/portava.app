@@ -6,16 +6,22 @@
  * the layover until then, and a row that was taken out would come back. So the doors that change a row of the plan ask
  * here first, and send its traveller to the layover, where the two change together. The mirror passes through none of them.
  *
- * WHEN THE ROW FOLLOWS: exactly while the mirror would write it. Layovers are switched on; this one is live, has not left
- * yet and is part of this trip; and its traveller is still on the trip. In every other case the row is like any other. So
- * is what a finished row says, for §3.3 draws no arrow back and the mirror leaves it; but taken out, it would come back.
+ * WHEN THE ROW FOLLOWS: while the mirror would write it, and the layover has a page and a way out of the trip. Layovers and
+ * their connections are switched on; this one is live, has not left yet and is part of this trip; and its traveller is still
+ * on the trip. In every other case the row is like any other. So is what a finished row says, for §3.3 draws no arrow back
+ * and the mirror leaves it; but taken out, it would come back.
+ *
+ * ON THE WAY BACK to the airport (`returning`) the layover itself can no longer be changed, and not be taken out of the trip
+ * either. So its traveller may take the row out of the plan here, and the mirror does not bring it back then.
  *
  * WHAT IS THE LAYOVER'S: the fields that the mirror writes (TEXTS, TIMES), and that the row is there. Notes, who may see
  * it, its order and its lock are the traveller's.
  *
- * WHAT OTHERS ARE TOLD: to them the row is a "Private plan". They hear that it is not theirs to change, in words that fit
- * any plan and without this rule's reason, which names the layover. A field that they are not shown counts as changed
- * whatever they send, so that a guess is never confirmed.
+ * WHAT OTHERS ARE TOLD: to them the row is a "Private plan". What is refused of every private plan is refused of this one by
+ * the same rule, before the layover is asked for: the same status, code and words. For the rest they hear that it is not
+ * theirs to change, in words that fit any plan and without this rule's reason, which names the layover. A field that they
+ * are not shown counts as changed whatever they send, so that a guess is never confirmed. That the traveller is on the way
+ * back is not theirs to learn: it changes nothing in what they hear.
  *
  * WHAT CANNOT BE READ is refused as unavailable: nobody knows then whether the row follows.
  */
@@ -46,6 +52,7 @@ export interface LayoverRefusal {
 
 const FOLLOWS = { status: 409, error: "conflict", reason: "TRIP_PLAN_FOLLOWS_LAYOVER" } as const;
 const CHANGE_IT_THERE: LayoverRefusal = { ...FOLLOWS, message: "This follows your layover. Open the layover to change it." };
+const NOT_ON_THE_WAY_BACK: LayoverRefusal = { ...FOLLOWS, message: "This follows your layover and cannot be changed while you are on your way back to the airport. You can still take it out of the plan." };
 const TAKE_IT_OUT_THERE: LayoverRefusal = { ...FOLLOWS, message: "This follows your layover. To take it out of this trip, open the layover." };
 const NOT_THEIRS: LayoverRefusal = { status: 403, error: "forbidden", reason: "TRIP_AUTH_NOT_CREATOR", message: "Only the person who added this plan can change it." };
 const NO_SUCH_CATEGORY: LayoverRefusal = { status: 400, error: "invalid_payload", reason: "TRIP_COMMAND_MALFORMED", message: "This category cannot be chosen." };
@@ -63,25 +70,33 @@ async function storedRow(sc: SupabaseClient, tripId: string, itemId: string): Pr
   return data as Row | null;
 }
 
-/** Whose layover this row follows, in what it says or, `takingOut`, in being there. Null: nobody's. Throws when that cannot be read. */
-async function followedTraveller(sc: SupabaseClient, tripId: string, row: Row | null, takingOut = false): Promise<string | null> {
+interface Followed { traveller: string; returning: boolean }
+
+/** The layover that this row follows, in what it says or, `takingOut`, in being there. Null: none. Throws when that cannot be read. */
+async function followedLayover(sc: SupabaseClient, tripId: string, row: Row | null, takingOut = false): Promise<Followed | null> {
   if (!row || !isLayoverRow(row) || (!takingOut && planStatusTransitionRefused(row.status as string | null, "confirmed"))) return null;
-  const switched = await readFlagState(sc, "airport_mode_enabled");
-  if (switched === "unknown") throw new Error("airport_mode_enabled could not be read");
-  if (switched === "off") return null;
+  const switches = await Promise.all([readFlagState(sc, "airport_mode_enabled"), readFlagState(sc, "layover_flight_connections_enabled")]);
+  if (switches.includes("off")) return null;
+  if (switches.includes("unknown")) throw new Error("whether layovers and their connections are switched on could not be read");
   const { data: layover, error } = await sc.from("layover_sessions").select("user_id, trip_id, status, departure_time").eq("id", String(row.source_id)).maybeSingle();
   if (error) throw error;
   if (!layover || layover.trip_id !== tripId || !(LAYOVER_LIVE_SESSION_STATUSES as readonly string[]).includes(layover.status)) return null;
   const leaves = storedMs(layover.departure_time);
   if (leaves === null) throw new Error("the departure of the layover could not be read");
-  return leaves > Date.now() && (await isAcceptedTripMember(sc, tripId, layover.user_id)) ? layover.user_id : null;
+  if (leaves <= Date.now() || !(await isAcceptedTripMember(sc, tripId, layover.user_id))) return null;
+  return { traveller: layover.user_id, returning: layover.status === "returning" };
 }
+
+/** What its traveller hears about a change of what the row says. */
+const changeRefusedOf = ({ returning }: Followed): LayoverRefusal => (returning ? NOT_ON_THE_WAY_BACK : CHANGE_IT_THERE);
 
 /** Null: the layover has no say in it. `takingOut`: the row is to leave the plan, not to change in it. */
 async function refusalFor(sc: SupabaseClient, { tripId, itemId, userId }: Asked, takingOut: boolean): Promise<LayoverRefusal | null> {
-  const traveller = await followedTraveller(sc, tripId, await storedRow(sc, tripId, itemId), takingOut);
-  if (traveller === null) return null;
-  return traveller !== userId ? NOT_THEIRS : takingOut ? TAKE_IT_OUT_THERE : CHANGE_IT_THERE;
+  const followed = await followedLayover(sc, tripId, await storedRow(sc, tripId, itemId), takingOut);
+  if (followed === null) return null;
+  if (followed.traveller !== userId) return NOT_THEIRS;
+  if (!takingOut) return changeRefusedOf(followed);
+  return followed.returning ? null : TAKE_IT_OUT_THERE;
 }
 
 /** The plan's own doors answer with a code and a sentence. Only the traveller is given the reason too. */
@@ -120,7 +135,7 @@ function sameValue(column: string, sent: unknown, held: unknown): boolean {
  * An edit, judged before it is written. A form sends back every field that it showed, so a field of the layover's with the
  * value that the row has is no change. It leaves the edit all the same: to the kernel a day or an hour in it is a move, and
  * the plan would no longer be confirmed. `time` is what the sent day and hours would store (planTimesForChange), and
- * `refusedAnyway` that another rule keeps this person from the edit: about this row its words would promise too much.
+ * `refusedAnyway` that another rule keeps this person from the edit: it answers once this one has not.
  *
  * Null when the edit was refused, and answered. `row`: the item as stored, when it follows a layover.
  */
@@ -128,22 +143,23 @@ export async function leaveOutLayoverFields(
   res: Response, sc: SupabaseClient, asked: Asked,
   { patch, dbPatch, time, refusedAnyway }: { patch: Row; dbPatch: Row; time: PlanTimeWrite; refusedAnyway: boolean },
 ): Promise<{ row: Row | null } | null> {
-  if (!refusedAnyway && ![...TEXTS, ...TIMES].some(([column]) => column in dbPatch)) return { row: null };
+  const asLayover = dbPatch.category === LAYOVER_CATEGORY;
+  if (!asLayover && (refusedAnyway || ![...TEXTS, ...TIMES].some(([column]) => column in dbPatch))) return { row: null };
   const refuse = (refusal: LayoverRefusal): null => { answer(res, refusal); return null; };
   try {
     const row = await storedRow(sc, asked.tripId, asked.itemId);
-    const traveller = await followedTraveller(sc, asked.tripId, row);
-    const mine = traveller === asked.userId;
-    if (!row || traveller === null) {
-      // Only a layover has this category, so a form can send it back and nobody can choose it.
-      const sentBack = row?.category === LAYOVER_CATEGORY && row.creator_id === asked.userId;
-      return dbPatch.category === LAYOVER_CATEGORY && !sentBack ? refuse(NO_SUCH_CATEGORY) : { row: null };
-    }
+    const own = row?.creator_id === asked.userId;
+    // Only a layover has this category, so its traveller's form can send it back and nobody can choose it.
+    if (asLayover && !(own && row?.category === LAYOVER_CATEGORY)) return refuse(NO_SUCH_CATEGORY);
+    if (refusedAnyway || (!own && !time.ok)) return { row: null }; // refused of any plan, so not by asking for the layover
+    const followed = await followedLayover(sc, asked.tripId, row);
+    if (!row || followed === null) return { row: null };
+    const mine = followed.traveller === asked.userId;
     const slot = planScopeAdmitsCrew(row); // else others are shown nothing of it, not even that it is there
     const kept = (column: string, sent: unknown): boolean => (mine || (slot && SHOWN_IN_SLOT.has(column))) && sameValue(column, sent, row[column]);
     const changed = TEXTS.some(([column]) => column in dbPatch && !kept(column, dbPatch[column]))
       || (time.ok ? TIMES.some(([column, name]) => name in time.patch && !kept(column, time.patch[name])) : time.code === "invalid_payload");
-    if (changed || refusedAnyway) return refuse(mine ? CHANGE_IT_THERE : NOT_THEIRS);
+    if (changed) return refuse(mine ? changeRefusedOf(followed) : NOT_THEIRS);
     for (const [column, name] of TEXTS) { delete dbPatch[column]; delete patch[name]; }
     if (time.ok) for (const [, name] of TIMES) delete time.patch[name];
     return { row };

@@ -15,7 +15,7 @@
  * three states apart (shared/tripApi.ts): a refusal is named, an unreachable
  * server is "unavailable", a gate that is off is "off" and draws nothing.
  */
-import { readTripJson, sendTripWrite, writeFailureText, type ApiRead, type ApiWrite } from '../shared/tripApi.ts'; import { dateWords, instantInZone, usableZone } from '../shared/tripLocalTime.ts';
+import { mayBeStored, readTripJson, sendTripWrite, writeFailureText, type ApiRead, type ApiWrite } from '../shared/tripApi.ts'; import { dateWords, instantInZone, readTypedTime, usableZone } from '../shared/tripLocalTime.ts';
 
 export type TimeBasis = 'estimated' | 'scheduled' | 'unknown';
 export interface KnownTime { at: string | null; basis: TimeBasis }
@@ -93,13 +93,13 @@ const WALL_RE = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}$/;
 const IATA_RE = /^[A-Za-z]{3}$/;
 const FLIGHT_RE = /^\s*(?:[A-Za-z]{3}|[A-Za-z][A-Za-z0-9]|[0-9][A-Za-z])[\s-]?\d{1,4}\s*$/;
 
-/** What is wrong with an entry before it is sent, in words; null when it can be sent. Times stay the traveller's. */
-export function flightEntryProblem(e: FlightEntry): string | null {
+/** What is wrong with an entry before it is sent, in words; null when it can be sent. Times stay the traveller's, read on the clocks of `zones` where those are known. */
+export function flightEntryProblem(e: FlightEntry, zones: Pick<FlightClocks, 'departureZone' | 'arrivalZone'> = {}): string | null {
   if (!FLIGHT_RE.test(e.flight)) return 'Enter the flight as airline code and number, e.g. BA286.';
   if (!IATA_RE.test(e.departureAirport.trim()) || !IATA_RE.test(e.arrivalAirport.trim())) return 'Enter both airports as 3-letter codes, e.g. LHR.';
   if (e.departureAirport.trim().toUpperCase() === e.arrivalAirport.trim().toUpperCase()) return 'A flight lands at a different airport from the one it leaves.';
   if (!WALL_RE.test(e.departureLocal.trim()) || !WALL_RE.test(e.arrivalLocal.trim())) return 'Enter both times as YYYY-MM-DD HH:MM, each in its own airport’s local time.';
-  return null;
+  return typedFlightTimeProblem(e.departureLocal, zones.departureZone, e.departureAirport) ?? typedFlightTimeProblem(e.arrivalLocal, zones.arrivalZone, e.arrivalAirport);
 }
 
 /** Add one flight. `idempotencyKey` is minted once per tap and reused on a retry (shared/tripApi.ts intentKey). */
@@ -234,6 +234,9 @@ export interface RunningLayover {
   placement: Placement;
   /** The person has landed and the next flight has not left. */
   handedOver: boolean;
+  /** The flights it is tied to, as they are now. Null: none, or it is gone. Absent: an older server, which does not say. */
+  arrivalFlight?: TripFlight | null;
+  departureFlight?: TripFlight | null;
 }
 
 /** One end of the layover: what the flight says and what the layover counts with. `flight` is null when nobody knows the flight's time. */
@@ -282,6 +285,7 @@ function runningOf(v: unknown): RunningLayover | null {
     sessionId, status: str(r.status) ?? 'active', state: str(r.state), iata: str(r.iata), city: str(r.city),
     arrivalTime: str(r.arrivalTime), departureTime: str(r.departureTime), timezone: str(r.timezone),
     connectionKey: str(r.connectionKey), placement: placementOf(r.placement) ?? NOT_KNOWN, handedOver: r.handedOver === true,
+    arrivalFlight: r.arrivalFlight === undefined ? undefined : flightOf(r.arrivalFlight), departureFlight: r.departureFlight === undefined ? undefined : flightOf(r.departureFlight),
   } : null;
 }
 
@@ -351,9 +355,9 @@ export function placementWords(p: Placement): string {
 }
 
 /** "Layover in London (LHR), between BA286 and BA1442", with only what is known. */
-export function layoverTitle(at: { city: string | null; iata: string | null }, c?: Pick<LayoverConnection, 'arrivalSegment' | 'departureSegment'> | null): string {
+export function layoverTitle(at: { city: string | null; iata: string | null }, c?: Pick<JourneyCandidate, 'arrivalSegment' | 'departureSegment'> | null): string {
   const where = at.city ? `Layover in ${at.city}${at.iata ? ` (${at.iata})` : ''}` : at.iata ? `Layover at ${at.iata}` : 'Your layover';
-  const from = c?.arrivalSegment.designator, to = c?.departureSegment.designator;
+  const from = c?.arrivalSegment?.designator, to = c?.departureSegment?.designator;
   return from && to ? `${where}, between ${from} and ${to}` : from ? `${where}, after ${from}` : to ? `${where}, before ${to}` : where;
 }
 
@@ -462,14 +466,32 @@ export function legSaveWords(save: LegSave, of: Pick<LegHolder, 'arrivalSegment'
 /** "YYYY-MM-DD HH:MM" at each airport. */
 export interface FlightTimes { departureLocal: string; arrivalLocal: string }
 
+/** Whose clocks a flight's two times are typed on. A zone that is not known leaves the judgement to the server. */
+export interface FlightClocks { departureAirport?: string | null; arrivalAirport?: string | null; departureZone?: string | null; arrivalZone?: string | null }
+
+const plain = (typed: string): string => typed.trim().replace('T', ' ');
+
+/** What is wrong with a time that is written as it should be: no such day or hour, or one that the clocks of the airport skip or show twice. Sent all the same, it would be stored as another time. */
+function typedFlightTimeProblem(typed: string, zone: string | null | undefined, airport: string | null | undefined): string | null {
+  const [date = '', time = ''] = plain(typed).split(' '), there = airport?.trim() ? `at ${airport.trim().toUpperCase()}` : 'there';
+  switch (readTypedTime({ date, time, pick: null }, zone).kind) {
+    case 'bad_date': return `${date} is not a real date. Check the day and the month.`;
+    case 'bad_time': return `${time} is not a time. Enter hours and minutes, for example 19:00.`;
+    case 'skipped': return `${date} ${time} does not exist ${there}, because the clocks go forward then. Enter another time.`;
+    case 'twice': return `${date} ${time} comes twice ${there}, because the clocks go back then. We cannot tell which one you mean. Enter a time outside that hour.`;
+    default: return null;
+  }
+}
+
 /** What a change of times sends: only what is no longer as it was. A time left empty stays as it is. */
-export function flightTimesChange(typed: FlightTimes, was: FlightTimes): { ok: true; times: Partial<FlightTimes> } | { ok: false; problem: string } {
-  const plain = (v: string) => v.trim().replace('T', ' ');
+export function flightTimesChange(typed: FlightTimes, was: FlightTimes, at: FlightClocks = {}): { ok: true; times: Partial<FlightTimes> } | { ok: false; problem: string } {
   const times: Partial<FlightTimes> = {};
   for (const end of ['departureLocal', 'arrivalLocal'] as const) {
     const now = plain(typed[end]);
     if (!now || now === plain(was[end])) continue;
     if (!WALL_RE.test(now)) return { ok: false, problem: 'Enter a time as YYYY-MM-DD HH:MM, in that airport’s own local time.' };
+    const problem = end === 'departureLocal' ? typedFlightTimeProblem(now, at.departureZone, at.departureAirport) : typedFlightTimeProblem(now, at.arrivalZone, at.arrivalAirport);
+    if (problem) return { ok: false, problem };
     times[end] = now.replace(' ', 'T');
   }
   return Object.keys(times).length > 0 ? { ok: true, times } : { ok: false, problem: 'Nothing is changed yet.' };
@@ -503,6 +525,11 @@ function followedWords(moved: number, kept: number): string {
   // Why it kept them is not in the answer. No time left between the flights is the usual reason, not the only one.
   return moved === 0 && kept === 1 ? 'Your layover kept its old times. The new ones may leave no time between the flights. Open your layover to check.'
     : `${moved === 0 ? 'Your layovers on this flight kept their old times.' : 'Not all your layovers on this flight have the new times.'} The new ones may leave no time between the flights. Open your layovers to check.`;
+}
+
+/** Whether a change of times moved a layover of the person, or nobody can say. Then what their phone keeps for it is old. */
+export function mayHaveMovedMine(w: ApiWrite<TimesChanged>): boolean {
+  return w.state === 'done' ? count(w.data?.layovers?.updated) > 0 || layoversUnread(w.data?.degradedReasons) : mayBeStored(w);
 }
 
 export function timesSavedWords(changed: TimesChanged | null | undefined): string {
@@ -571,23 +598,36 @@ export function isOff(f: TripFlight | null): f is TripFlight {
 export interface FlightNews {
   /** The same for the same news: which flights, and the times it is about. */
   key: string;
-  /** The next flight leaves earlier than counted with, or not at all: the old time is too late. */
+  /** The next flight leaves earlier than counted with, or not at all, or before the first one lands: the old time is too late. */
   urgent: boolean;
   /** It is about the next flight's time. */
   leaves: boolean;
+  /**
+   * In the trip that is a later one than counted with. The earlier time is the safe one, and can be the person's own word:
+   * so the later one is only stated, never called new.
+   */
+  later: boolean;
+  /** It is about the time the arriving flight lands. */
+  lands: boolean;
+  /** The arriving flight lands when the next one has left. Nothing is left between them that could be counted with. */
+  missed: boolean;
   cancelled: boolean;
   /** By its new time the next flight has left. */
   gone: boolean;
   said: string;
+  /** What a button says that takes the flights' times over. */
+  use: string;
 }
 
-/** "BA560 now leaves at 15:50, not at 17:20." On the airport's clocks, and with the days only when they are not the same. */
-function movedWords(name: string, verb: 'leave' | 'land', to: string, from: string, zone: string | null, now: number): string | null {
-  const known = usableZone(zone), a = instantInZone(to, known ?? 'UTC'), b = instantInZone(from, known ?? 'UTC');
+/** Two times as they are said together, "at 15:50" and "at 17:20": on the airport's clocks, and with the days only when they are not the same. */
+function saidTogether(one: string, other: string, zone: string | null): [string, string] | null {
+  const known = usableZone(zone), a = instantInZone(one, known ?? 'UTC'), b = instantInZone(other, known ?? 'UTC');
   if (!a || !b) return null;
   const at = (x: { date: string; time: string }) => `${a.date === b.date ? '' : `on ${dateWords(x.date).replace(/ \d{4}$/, '')} `}at ${x.time}${known ? '' : ' UTC'}`;
-  return `${name} ${Date.parse(to) > now ? `now ${verb}s` : `was due to ${verb}`} ${at(a)}, not ${at(b)}.`;
+  return [at(a), at(b)];
 }
+/** "18:05" out of "at 18:05". */
+const bare = (at: string): string => at.replace(/^(at|on) /, '');
 
 /** What its flights say that `counts`, the times a screen counts with, do not. Null when they agree, or nobody knows better. */
 export function flightNews(
@@ -595,20 +635,36 @@ export function flightNews(
   zone: string | null, now: number = Date.now(),
 ): FlightNews | null {
   const { arrival, departure } = flights;
-  const other = (time: string | null | undefined, counted: string | null) => (time && counted && Number.isFinite(Date.parse(time)) && !sameMinute(time, counted) ? time : null);
-  const cancelled = departure?.status === 'cancelled';
+  const known = (time: string | null | undefined) => (time && Number.isFinite(Date.parse(time)) ? time : null);
+  const other = (time: string | null | undefined, counted: string | null) => (known(time) && counted && !sameMinute(time!, counted) ? time! : null);
+  const cancelled = departure?.status === 'cancelled', comes = !cancelled && arrival?.status !== 'cancelled' && arrival?.status !== 'diverted';
   const leaves = departure && !cancelled ? other(departure.bestKnownDeparture.at, counts.departureTime) : null;
-  const lands = arrival && !cancelled && arrival.status !== 'cancelled' && arrival.status !== 'diverted' ? other(arrival.bestKnownArrival.at, counts.arrivalTime) : null;
-  const said = [
-    cancelled ? `${departure.designator ?? 'Your next flight'} is cancelled in your trip.` : null,
-    departure && leaves ? movedWords(departure.designator ?? 'Your next flight', 'leave', leaves, counts.departureTime!, zone, now) : null,
-    arrival && lands ? movedWords(arrival.designator ?? 'Your arriving flight', 'land', lands, counts.arrivalTime!, zone, now) : null,
-  ].filter((x): x is string => x !== null);
+  const lands = arrival && comes ? other(arrival.bestKnownArrival.at, counts.arrivalTime) : null;
+  // A flight nobody named, or without a time: then it is the time that is counted with.
+  const landing = comes ? known(arrival?.bestKnownArrival.at) ?? known(counts.arrivalTime) : null, leaving = known(departure?.bestKnownDeparture.at) ?? known(counts.departureTime);
+  const missed = (leaves !== null || lands !== null) && landing !== null && leaving !== null && Date.parse(landing) >= Date.parse(leaving);
+  const later = !missed && leaves !== null && Date.parse(leaves) > Date.parse(counts.departureTime!);
+
+  const first = arrival?.designator ?? 'your arriving flight', next = departure?.designator ?? 'your next flight';
+  const verb = (what: 'leave' | 'land', time: string, moved: boolean) => (Date.parse(time) > now ? `${moved ? 'now ' : ''}${what}s` : `was due to ${what}`);
+  const moved = (name: string, what: 'leave' | 'land', to: string, from: string) => { const at = saidTogether(to, from, zone); return at && `${name} ${verb(what, to, true)} ${at[0]}, not ${at[1]}.`; };
+  const missedWords = () => {
+    const at = saidTogether(landing!, leaving!, zone), together = Date.parse(landing!) === Date.parse(leaving!);
+    if (!at) return null;
+    const [l, d] = [`${first} ${verb('land', landing!, lands !== null)} ${at[0]}`, `${next} ${verb('leave', leaving!, lands === null)} ${at[1]}`];
+    return `${lands ? `${l}, ${together ? 'as' : 'after'} ${d}` : `${d}, ${together ? 'as' : 'before'} ${l}`}. This connection is missed.`;
+  };
+  const inTrip = later ? saidTogether(leaves!, counts.departureTime!, zone) : null;
+  const said = (cancelled ? [`${next} is cancelled in your trip.`] : missed ? [missedWords()] : [
+    inTrip ? `In your trip ${next} leaves ${inTrip[0]}. This layover counts with ${bare(inTrip[1])}.` : leaves ? moved(next, 'leave', leaves, counts.departureTime!) : null,
+    lands ? moved(first, 'land', lands, counts.arrivalTime!) : null,
+  ]).filter((x): x is string => x !== null).map((x) => x[0]!.toUpperCase() + x.slice(1));
   const about = (flight: TripFlight | null, to: string | null, from: string | null) => (to ? [flight?.id, Date.parse(to), Date.parse(from ?? '')] : null);
   return said.length === 0 ? null : {
     key: JSON.stringify([cancelled ? departure.id : null, about(departure, leaves, counts.departureTime), about(arrival, lands, counts.arrivalTime)]),
-    urgent: cancelled || (leaves !== null && Date.parse(leaves) < Date.parse(counts.departureTime!)),
-    leaves: leaves !== null, cancelled, gone: leaves !== null && Date.parse(leaves) <= now, said: said.join(' '),
+    urgent: cancelled || missed || (leaves !== null && !later), leaves: leaves !== null, later, lands: lands !== null, missed, cancelled,
+    gone: leaves !== null && Date.parse(leaves) <= now, said: said.join(' '),
+    use: !inTrip ? 'Use the new time' : lands ? 'Use the trip’s times' : `Use ${bare(inTrip[0])}`,
   };
 }
 
@@ -622,13 +678,15 @@ const linkTo = (tripId: string, arrival: TripFlight | null, departure: TripFligh
 export function linkedAgain(j: LayoverJourney): FlightLink | null {
   const { arrival, departure } = timesApart(j);
   if (!j.trip || (!arrival && !departure) || arrival?.flight === null || departure?.flight === null || isOff(j.arrivalFlight) || isOff(j.departureFlight)) return null;
+  const lands = j.agreement.arrival?.flight, leaves = j.agreement.departure?.flight;
+  if (lands && leaves && Date.parse(lands) >= Date.parse(leaves)) return null; // no layover is left between them
   return linkTo(j.trip.id, j.arrivalFlight, j.departureFlight);
 }
 
-/** What else the layover could be tied to. The flights it has already are not an offer. */
+/** What else the layover could be tied to. The flights it has already are not an offer, and neither is one of them without the other. */
 export function otherFlights(j: LayoverJourney): JourneyCandidate[] {
-  const id = (f: TripFlight | null) => f?.id ?? null;
-  return j.candidates.filter((c) => id(c.arrivalSegment) !== id(j.arrivalFlight) || id(c.departureSegment) !== id(j.departureFlight));
+  const has = (f: TripFlight | null) => f === null || f.id === j.arrivalFlight?.id || f.id === j.departureFlight?.id;
+  return j.candidates.filter((c) => !has(c.arrivalSegment) || !has(c.departureSegment));
 }
 
 /** The server ties the layover to exactly the flights named. A flight it has now and that is not among them is let go. */
@@ -650,3 +708,30 @@ export const tieLayoverToFlights = (sessionId: string, link: FlightLink): Promis
 
 /** Take the layover out of its trip. It keeps its times, and the answer says what it can be tied to again. */
 export const takeLayoverOutOfTrip = (sessionId: string): Promise<ApiWrite<LayoverJourney>> => changeJourney(sessionId, 'DELETE');
+
+// ── The traveller says when the next flight leaves ───────────────────────────
+
+/** How long the answer is waited for. After that nobody knows whether the trip has the time. */
+const REPORT_WAIT_MS = 20_000;
+
+/**
+ * Tell the trip when one of its flights leaves now. The door is the one for a gate: what a traveller sees at the airport,
+ * recorded as theirs. It takes a time on the clocks of the airport the flight leaves from. A time that those clocks show
+ * twice, or that cannot be told in them, is not sent: it could be stored as another one.
+ */
+export async function reportFlightDeparture(tripId: string, segmentId: string, departsAt: string, zone: string | null): Promise<ApiWrite<{ outcome: unknown }>> {
+  const local = airportWallTime(departsAt, zone), [date = '', time = ''] = local.split(' ');
+  if (readTypedTime({ date, time, pick: null }, zone).kind !== 'ok') return { state: 'unavailable', detail: 'no single local time', sent: false };
+  const wait = new AbortController(), timer = setTimeout(() => wait.abort(), REPORT_WAIT_MS);
+  try {
+    return await sendTripWrite<{ outcome: unknown }>('POST', `${segmentPath(tripId, segmentId)}/status`, { estimatedDepartureLocal: local.replace(' ', 'T') }, { signal: wait.signal });
+  } finally { clearTimeout(timer); }
+}
+
+/** What is said when the layover has the new time, and the trip has not or may have not. Null: both have it. */
+export function departureReportWords(name: string | null, w: ApiWrite<unknown>): string | null {
+  const flight = name ?? 'your next flight';
+  return w.state === 'done' ? null
+    : mayBeStored(w) ? `This layover has the new time. We could not confirm it for your trip, where ${flight} may still have the old one.`
+    : `This layover has the new time. In your trip ${flight} still has the old one.`;
+}

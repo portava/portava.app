@@ -11,7 +11,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { color, radius, space, type as t } from '../../../theme/tokens.ts';
 import { intentKey, mayBeStored } from '../shared/tripApi.ts';
 import {
-  isChosen, legChoices, legSaveWords, placementWords, saveLeg, type LegChoice, type LegHolder, type LegSave, type Placement, type TripLeg,
+  isChosen, legChoices, legSaveWords, placementWords, saveLeg, type LegChoice, type LegHolder, type LegSave, type Placement, type TripFlight, type TripLeg,
 } from './tripLayoverConnections.ts';
 
 interface Props {
@@ -31,27 +31,29 @@ export function TripLayoverLegControl({ tripId, of, legs, onSaved, save = saveLe
   const [result, setResult] = useState<LegSave | null>(null);
   // Set at once, so that the second of two quick taps finds it.
   const busy = useRef(false);
-  // The same leg chosen again after a failure is the same request, with the same key.
-  const attempt = useRef<{ leg: string; key: string } | null>(null);
+  // A choice of which it is not certain that both flights have it. Chosen again it is the same request, with the same key, as
+  // long as the page has read nothing newer (`seen`). After that it is a new one: to the old key the server would only
+  // repeat what it did then, whatever became of the leg since.
+  const attempt = useRef<{ leg: string; key: string; seen: TripFlight } | null>(null);
   const { key, placement } = of;
   if (!placement) return null;
 
   async function choose(choice: LegChoice, now: Placement) {
     if (busy.current) return;
-    if (isChosen(choice, now)) { setOpen(false); return; }
+    // Until the last choice is settled, what the page shows as chosen can be from before it.
+    if (attempt.current === null && isChosen(choice, now)) { setOpen(false); return; }
     busy.current = true;
-    if (attempt.current?.leg !== choice.key) attempt.current = { leg: choice.key, key: intentKey('trip-layover-leg') };
+    if (attempt.current?.leg !== choice.key || attempt.current.seen !== of.arrivalSegment) attempt.current = { leg: choice.key, key: intentKey('trip-layover-leg'), seen: of.arrivalSegment };
     setSending(choice.key);
     setResult(null);
     const saved = await save(tripId, of, choice, attempt.current.key);
     busy.current = false;
     setSending(null);
     setResult(saved);
-    if (saved.state === 'saved') {
-      attempt.current = null;
-      setOpen(false);
-    }
-    if (saved.state !== 'failed' || mayBeStored(saved.failed)) onSaved?.();
+    if (saved.state === 'saved') setOpen(false);
+    const unchanged = saved.state === 'failed' && !mayBeStored(saved.failed);
+    if (saved.state === 'saved' || unchanged) attempt.current = null;
+    if (!unchanged) onSaved?.();
   }
 
   // With no legs to choose from the card says once how to add one, so "not part of a leg" would only repeat it.

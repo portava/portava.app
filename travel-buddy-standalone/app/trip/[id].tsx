@@ -836,7 +836,7 @@ function TripDetailScreen() {
           </Pressable>
         )}
 
-        {/* Layover Mode entry — shown between the circle banners and CompassTripBrief */}{live && trip.id ? <TripLayoverConnectionsCard tripId={trip.id} layovers={layovers} currentUserId={userId} isHost={realTrip.ownerId === userId || memberRole === 'co_host'} /> : null}
+        {/* Layover Mode entry — shown between the circle banners and CompassTripBrief */}{live && trip.id ? <TripLayoverConnectionsCard tripId={trip.id} layovers={layovers} currentUserId={userId} isHost={realTrip.ownerId === userId || (roleRead?.role === 'co_host' && roleRead.tripId === id && roleRead.viewer === userId) /* not memberRole: see canLeave below */} /> : null}
         <Pressable style={styles.layoverBanner} onPress={() => setLayoverOpen(true)}>
           <View style={styles.layoverBannerIcon}>
             <Plane size={18} color="#1565C0" />

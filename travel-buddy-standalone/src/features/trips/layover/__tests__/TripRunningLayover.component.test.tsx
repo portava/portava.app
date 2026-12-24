@@ -2,6 +2,7 @@
  * The person's own layovers on the trip page: which one, where in the journey, what to act on first, and the way in.
  */
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { TripRunningLayover } from '../TripRunningLayover.tsx';
 import type { TripLayovers } from '../useTripLayovers.ts';
@@ -75,7 +76,7 @@ it('names the leg, or the two legs it lies between, and nothing when it has none
   expect(screen.getByText('Part of this leg: San Francisco → London.')).toBeTruthy();
   await view.rerender(both(ok([running({ placement: { status: 'between_legs', arrivalLeg: a, departureLeg: b, stageId: 'x' } })])));
   expect(screen.getByText('Between two legs: San Francisco → London and London → Rome.')).toBeTruthy();
-  for (const status of ['no_leg', 'unknown', 'not_linked', 'flight_removed']) {
+  for (const status of ['no_leg', 'unknown', 'not_linked']) {
     await view.rerender(both(ok([running({ placement: { ...none, status } })])));
     expect(screen.queryByTestId('trip-running-layover-leg-s1')).toBeNull();
   }
@@ -104,7 +105,7 @@ describe('what to act on comes right after the name', () => {
 
   it('a flight that has another time than the layover counts with replaces the old time', async () => {
     expect(await said({}, connection({ leaves: '2027-06-02T14:50:00Z' }))).toEqual(['BA560 now leaves at 15:50, not at 17:20.']);
-    expect(await said({}, connection({ leaves: '2027-06-02T17:05:00Z' }))).toEqual(['BA560 now leaves at 18:05, not at 17:20.']);
+    expect(await said({}, connection({ leaves: '2027-06-02T17:05:00Z' }))).toEqual(['In your trip BA560 leaves at 18:05. This layover counts with 17:20.']);
   });
 
   it('a connection that is tight or missed, with its number', async () => {
@@ -119,6 +120,47 @@ describe('what to act on comes right after the name', () => {
 
   it('nothing for a layover that goes well, or whose connection cannot be judged', async () => {
     for (const state of ['DETECTED', 'LANDSIDE_AVAILABLE', 'EXECUTING', null]) expect(await said({ state }, connection({ risk: 'unknown' }))).toEqual([NEXT]);
+  });
+});
+
+describe('the flights it is tied to come with it, also when there is only one', () => {
+  const first = (lands = LANDS, status = 'unknown') => ({ ...connection().arrivalSegment, status, bestKnownArrival: at(lands) });
+  const next = (leaves = LEAVES, status = 'unknown') => ({ ...connection().departureSegment, status, bestKnownDeparture: at(leaves) });
+  /** Everything on the card but its button. Nothing in the trip's connections is about this layover. */
+  const card = async (over: Record<string, unknown>, state = ok([running({ connectionKey: null, ...over })])) => { const v = await render(both(state)); const all = shown().slice(0, -1); await v.unmount(); return all; };
+
+  it('only the next one: named, and what happened to it is said, in place of the time it no longer leaves at', async () => {
+    const only = { arrivalFlight: null };
+    expect(await card({ ...only, departureFlight: next() })).toEqual(['Layover in London (LHR), before BA560', 'Next flight leaves 17:20 (London time)']);
+    expect(await card({ ...only, departureFlight: next('2027-06-02T14:50:00Z') })).toEqual(['Layover in London (LHR), before BA560', 'BA560 now leaves at 15:50, not at 17:20.']);
+    expect(await card({ ...only, departureFlight: next(LEAVES, 'cancelled') })).toEqual(['Layover in London (LHR), before BA560', 'BA560 is cancelled in your trip.']);
+  });
+
+  it('only the arriving one: its new time, that it is cancelled, and that it lands too late', async () => {
+    const only = { departureFlight: null }, NEXT = 'Next flight leaves 17:20 (London time)', title = 'Layover in London (LHR), after BA286';
+    expect(await card({ ...only, arrivalFlight: first('2027-06-02T11:45:00Z') })).toEqual([title, 'BA286 now lands at 12:45, not at 11:05.', NEXT]);
+    expect(await card({ ...only, arrivalFlight: first(LANDS, 'cancelled') })).toEqual([title, 'BA286 is cancelled in your trip.', NEXT]);
+    expect(await card({ ...only, arrivalFlight: first(LANDS, 'diverted') })).toEqual([title, 'BA286 was diverted.', NEXT]);
+    expect(await card({ ...only, arrivalFlight: first('2027-06-02T16:47:00Z') })).toEqual([title, 'BA286 now lands at 17:47, after your next flight leaves at 17:20. This connection is missed.']);
+  });
+
+  it('a flight that was removed from the trip is said, and the layover keeps its time', async () => {
+    const gone = { placement: { ...none, status: 'flight_removed' } };
+    expect(await card({ ...gone, arrivalFlight: null, departureFlight: next() })).toEqual(['Layover in London (LHR), before BA560', 'A flight of this layover was removed from the trip.', 'Next flight leaves 17:20 (London time)']);
+    expect(await card(gone)).toEqual(['Layover in London (LHR)', 'A flight of this layover was removed from the trip.', 'Next flight leaves 17:20 (London time)']);
+  });
+
+  it('the first one lands when the next one has left: missed, said once, in red', async () => {
+    const state = ok([running({ arrivalFlight: first('2027-06-02T16:47:00Z'), departureFlight: next() })], connection({ risk: 'missed', reasons: ['inbound_lands_after_onward_cutoff'] }));
+    expect(await card({}, state)).toEqual(['Layover in London (LHR), between BA286 and BA560', 'BA286 now lands at 17:47, after BA560 leaves at 17:20. This connection is missed.']);
+    await render(both(state));
+    expect(StyleSheet.flatten(screen.getByTestId('trip-running-layover-now').props.style).borderWidth).toBe(2);
+  });
+
+  it('they count before what the trip\'s connection says, which an older server sends alone', async () => {
+    const old = connection({ leaves: '2027-06-02T14:50:00Z' });
+    expect(await card({}, ok([running({ arrivalFlight: first(), departureFlight: next() })], old))).toEqual(['Layover in London (LHR), between BA286 and BA560', 'Next flight leaves 17:20 (London time)']);
+    expect(await card({}, ok([running()], old))).toEqual(['Layover in London (LHR), between BA286 and BA560', 'BA560 now leaves at 15:50, not at 17:20.']);
   });
 });
 

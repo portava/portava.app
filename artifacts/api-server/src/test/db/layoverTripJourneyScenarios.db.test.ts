@@ -354,12 +354,12 @@ function changesOf(who: PressedUser, trip: string, row: any): { say: Array<[stri
   };
 }
 /** The traveller is told where to change it. Nothing changes here. (The door of the commands is shut altogether while the trip kernel is off.) */
-async function followsTheLayover(who: PressedUser, trip: string, layover: string, commands = true): Promise<void> {
+async function followsTheLayover(who: PressedUser, trip: string, layover: string, { commands = true, goingBack = false } = {}): Promise<void> {
   const row = await rowOf(layover, trip), was = await stored(layover);
   const { say, away } = changesOf(who, trip, row);
   for (const [ways, message] of [
-    [say.filter(([what]) => commands || !what.endsWith("_PLAN")), "This follows your layover. Open the layover to change it."],
-    [away, "This follows your layover. To take it out of this trip, open the layover."],
+    [say.filter(([what]) => commands || !what.endsWith("_PLAN")), goingBack ? "This follows your layover and cannot be changed while you are on your way back to the airport. You can still take it out of the plan." : "This follows your layover. Open the layover to change it."],
+    [goingBack ? [] : away, "This follows your layover. To take it out of this trip, open the layover."],
   ] as const) {
     for (const [what, change] of ways) {
       const r = await change();
@@ -1013,7 +1013,7 @@ describe("TR425: a layover nested in one part of a trip", { skip: PRESSED_SKIP_R
     it("E10 whoever touches the slot of somebody else's layover can change nothing about it, and learns nothing by it", async () => {
       // Ada is the trip's host and may otherwise change every plan in it; Cleo may change her own.
       for (const [who, layover, words] of [
-        [ada, bens, /^Only the person who added this plan can change it\.$/], [cleo, bens, /./], [cleo, adas, /./],
+        [ada, bens, /^Only the person who added this (private )?plan can /], [cleo, bens, /./], [cleo, adas, /./],
       ] as const) {
         const { say, away } = changesOf(who, trip, await rowOf(layover, trip)), was = await stored(layover);
         for (const [what, change] of [...say, ...away]) {
@@ -1554,7 +1554,7 @@ describe("TR425: a layover nested in one part of a trip", { skip: PRESSED_SKIP_R
         okay(await report(who, trip, inbound, { estimatedArrivalLocal: typed("LHR", -0.5) }));
         assert.deepEqual([await timesOf(layover), await timesOf(theirs)], [[h(-0.5), h(8)], [h(-1), h(8)]]);
         assert.equal((await handedOver(who, trip, "Without the kernel", layover)).id, row.id);
-        await followsTheLayover(who, trip, layover, false);
+        await followsTheLayover(who, trip, layover, { commands: false });
         okay(await finish(who, layover));
         await handedBack(who, trip, layover);
         await handedOver(beside, trip, "Without the kernel", theirs);
@@ -1764,8 +1764,14 @@ describe("TR425: a layover nested in one part of a trip", { skip: PRESSED_SKIP_R
       await followsTheLayover(who, trip, layover);
       await handedOver(who, trip, title, layover);
       okay(await post(who, `/airport/sessions/${layover}/return-now`, {}));
-      await followsTheLayover(who, trip, layover);
+      await followsTheLayover(who, trip, layover, { goingBack: true });
       await handedOver(who, trip, title, layover);
+      // On the way back the layover can no longer be taken out of the trip, so its row can.
+      const row = await rowOf(layover, trip);
+      const [, takeAway] = changesOf(who, trip, row).away[1]!;
+      assert.equal((await takeAway()).status, 204);
+      assert.ok((await planRow(row.id)).removed_at !== null);
+      assert.equal((await sessionRow(layover)).status, "returning", "and the layover goes on");
     });
 
     it("L2 what the layover does not say is the traveller's to change, and stays when the layover moves", async () => {

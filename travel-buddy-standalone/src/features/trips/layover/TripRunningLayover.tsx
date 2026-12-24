@@ -4,8 +4,8 @@
  * page, because the trip has handed over to it. Those that have not begun (`ahead`) stand under the Today card.
  *
  * What the person has to act on comes first: that it is time to head back, a flight that has another time than the
- * layover counts with, the next one cancelled, a connection that is tight or missed. All of it comes in the answer of the
- * page's one read.
+ * layover counts with, that is cancelled or was removed, a connection that is tight or missed. All of it comes in the
+ * answer of the page's one read.
  *
  * It draws only what the server listed as this person's live layovers. No layover, the feature off, an older server or a
  * read that failed: nothing here. The connections card further down is the one that says a read failed. That somebody is
@@ -41,18 +41,28 @@ function inOrder(running: RunningLayover[]): RunningLayover[] {
 /** The states a person has to know of before anything else. True: there is no time to lose. */
 const PRESSING = new Map([['RETURN_NOW', true], ['BOARDING', true], ['CANCELLED', true], ['RETURN_SOON', false], ['RETURNING', false], ['DISRUPTED', false]]);
 
-/** What to act on, the most pressing first. `leaves`: the time the layover counts with is still the next flight's. */
-function pressing(r: RunningLayover, c: LayoverConnection | undefined): { urgent: boolean; said: string[]; leaves: boolean } {
-  const news = c ? flightNews({ arrival: c.arrivalSegment, departure: c.departureSegment }, r, r.timezone) : null;
-  const risk = c?.missedConnection.risk;
-  // That the next flight is cancelled is said once, with its name when that is known.
-  const cancelled = news?.cancelled === true;
+type Flights = Parameters<typeof flightNews>[0];
+/** The flights it is tied to, one or both. An older server names them only through the trip's connection. */
+function flightsOf(r: RunningLayover, c: LayoverConnection | undefined): Flights {
+  if (r.arrivalFlight === undefined && r.departureFlight === undefined) return { arrival: c?.arrivalSegment ?? null, departure: c?.departureSegment ?? null };
+  return { arrival: r.arrivalFlight ?? null, departure: r.departureFlight ?? null };
+}
+
+/** What to act on, the most pressing first. `leaves`: nothing the trip knows contradicts the time the layover has for the next flight. */
+function pressing(r: RunningLayover, { arrival, departure }: Flights, c: LayoverConnection | undefined): { urgent: boolean; said: string[]; leaves: boolean } {
+  const news = flightNews({ arrival, departure }, r, r.timezone);
+  const risk = c?.missedConnection.risk, reasons: string[] = c?.missedConnection.reasons ?? [];
+  // What is wrong with a flight is said once, with its name when that is known.
+  const cancelled = news?.cancelled === true, never = arrival?.status === 'cancelled' || arrival?.status === 'diverted';
+  const named = cancelled || news?.missed === true || (never && reasons.includes('inbound_cancelled'));
   const said = [
     r.state && PRESSING.has(r.state) && !(cancelled && r.state === 'CANCELLED') ? stateWords(r.state) : null,
     news?.said,
-    c && (risk === 'missed' || risk === 'at_risk') && !cancelled ? riskWords(c.missedConnection) : null,
+    never && !cancelled ? `${arrival.designator ?? 'Your arriving flight'} ${arrival.status === 'cancelled' ? 'is cancelled in your trip.' : 'was diverted.'}` : null,
+    c && (risk === 'missed' || risk === 'at_risk') && !named ? riskWords(c.missedConnection) : null,
+    r.placement.status === 'flight_removed' ? placementWords(r.placement) : null,
   ].filter((x): x is string => !!x);
-  return { said, urgent: PRESSING.get(r.state ?? '') === true || news?.urgent === true || risk === 'missed', leaves: !cancelled && !news?.leaves && r.state !== 'CANCELLED' };
+  return { said, urgent: PRESSING.get(r.state ?? '') === true || news?.urgent === true || risk === 'missed', leaves: !cancelled && !news?.leaves && !news?.missed && r.state !== 'CANCELLED' };
 }
 
 export function TripRunningLayover({ layovers, part, open = openLayover }: Props) {
@@ -62,13 +72,15 @@ export function TripRunningLayover({ layovers, part, open = openLayover }: Props
   const { connections, running = [] } = read.data;
   const shown = inOrder(running.filter((r) => r.handedOver === (part === 'now')));
   if (shown.length === 0) return null;
-  const urgent = shown.some((r) => pressing(r, connections.find((c) => c.key === r.connectionKey)).urgent);
+  const rows = shown.map((r) => {
+    const connection = connections.find((c) => c.key === r.connectionKey), flights = flightsOf(r, connection);
+    return { r, title: layoverTitle(r, { arrivalSegment: flights.arrival, departureSegment: flights.departure }), first: pressing(r, flights, connection) };
+  });
+  const urgent = rows.some((row) => row.first.urgent);
 
   return (
     <View style={[s.wrap, part === 'ahead' && s.apart, urgent && s.urgent]} testID={`trip-running-layover-${part}`}>
-      {shown.map((r, i) => {
-        const connection = connections.find((c) => c.key === r.connectionKey);
-        const title = layoverTitle(r, connection), first = pressing(r, connection);
+      {rows.map(({ r, title, first }, i) => {
         const place = r.city ?? r.iata;
         const placed = r.placement.status === 'within_leg' || r.placement.status === 'between_legs';
         const starts = r.handedOver ? null : airportClockToday(r.arrivalTime, r.timezone, place);

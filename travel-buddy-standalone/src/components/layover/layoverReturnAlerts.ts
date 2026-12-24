@@ -48,7 +48,7 @@
  *     end of the layover — can cancel what an earlier mount scheduled;
  *   - a schedule the device refused is `unavailable`, never "on".
  */
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from '@react-native-async-storage/async-storage'; import type { LayoverOverview, LayoverOverviewRead } from '../../services/layover.ts';
 import {
   cancelScheduledNotification,
   getPermissionsAsync,
@@ -425,4 +425,43 @@ export function describeReturnAlerts(status: ReturnAlertStatus | null, fmt: (iso
     case 'nothing_to_schedule':
       return null;
   }
+}
+
+// ── By what the alerts are set ───────────────────────────────────────────────
+
+/**
+ * What this phone should hold for a layover, by the server's overview of it: the one rule, for the layover's own page and
+ * for whoever changes the layover from somewhere else. Null: it is over, and its alerts are cancelled. Undefined: the
+ * overview has no return time, so nothing was decided and nothing was touched. It never asks for permission.
+ */
+export async function setReturnAlertsBy(
+  sessionId: string, overview: Pick<LayoverOverview, 'session' | 'airport' | 'offlineBundle' | 'localTimes' | 'returnAlertPolicy'>, deps: ReturnAlertDeps = defaultReturnAlertDeps,
+): Promise<ReturnAlertStatus | null | undefined> {
+  // An ended layover has no deadline to warn about, though its overview still serves the old bundle.
+  if (!RETURN_ALERT_LIVE_STATUSES.has(String(overview.session.status))) {
+    await cancelReturnAlerts(sessionId, deps);
+    return null;
+  }
+  const hardReturnTime = overview.offlineBundle?.returnDeadline?.hardReturnTime ?? null;
+  if (!hardReturnTime) return undefined;
+  return syncReturnAlerts(planReturnAlerts({
+    sessionId, hardReturnTime,
+    hardReturnLocal: overview.localTimes?.hardReturnLocal ?? null,
+    airportCode: overview.airport.iataCode ?? null,
+    nowMs: Date.now(), policy: overview.returnAlertPolicy ?? null,
+  }), deps);
+}
+
+/**
+ * These layovers may have other times than when their page was last open. Where this phone holds alerts for one, they are
+ * set again by what `read`, the overview's own read, says of it now. False: that could not be done for one of them, and it may still hold the old ones.
+ */
+export async function renewReturnAlerts(sessionIds: readonly string[], read: (sessionId: string) => Promise<LayoverOverviewRead>, deps: ReturnAlertDeps = defaultReturnAlertDeps): Promise<boolean> {
+  let all = true;
+  for (const id of new Set(sessionIds)) {
+    if (!await readStored(deps, id)) continue;
+    const status = await read(id).then((r) => (r.ok ? setReturnAlertsBy(id, r.overview, deps) : undefined)).catch(() => undefined);
+    if (status === undefined || status?.state === 'unavailable') all = false;
+  }
+  return all;
 }

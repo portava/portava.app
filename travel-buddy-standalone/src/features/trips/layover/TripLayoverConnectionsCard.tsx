@@ -25,7 +25,7 @@ import { router } from 'expo-router'; import { useOncePerVisit } from '../../../
 import { color, radius, shadow, space, type as t } from '../../../theme/tokens.ts';
 import { intentKey, writeFailureText, type ApiWrite } from '../shared/tripApi.ts';
 import {
-  addTripFlight, airportsUnread, bookingWords, fetchLayoverConnections, flightEntryProblem, gapWords, recordTripFlightGate, riskWords,
+  addTripFlight, airportZone, airportsUnread, bookingWords, fetchLayoverConnections, flightEntryProblem, gapWords, recordTripFlightGate, riskWords,
   startLayoverFromConnection, stateWords, unknownWords, type FlightEntry, type LayoverConnection,
 } from './tripLayoverConnections.ts';
 import { TripFlightGateControl } from './TripFlightGateControl.tsx';
@@ -45,12 +45,12 @@ interface Props {
   start?: typeof startLayoverFromConnection;
   addFlight?: typeof addTripFlight;
   open?: (sessionId: string) => void;
-  recordGate?: typeof recordTripFlightGate;
+  recordGate?: typeof recordTripFlightGate; zoneOf?: typeof airportZone;
 }
 
 const EMPTY_ENTRY: FlightEntry = { flight: '', departureAirport: '', arrivalAirport: '', departureLocal: '', arrivalLocal: '' };
 
-export function TripLayoverConnectionsCard({ tripId, layovers, currentUserId = null, isHost = false, load = fetchLayoverConnections, start = startLayoverFromConnection, addFlight = addTripFlight, open, recordGate = recordTripFlightGate }: Props) {
+export function TripLayoverConnectionsCard({ tripId, layovers, currentUserId = null, isHost = false, load = fetchLayoverConnections, start = startLayoverFromConnection, addFlight = addTripFlight, open, recordGate = recordTripFlightGate, zoneOf = airportZone }: Props) {
   const own = useTripLayovers(layovers ? undefined : tripId, 0, load), { read, stale, refresh, retry } = layovers ?? own;
   const [starting, setStarting] = useState<string | null>(null);
   const [startResult, setStartResult] = useState<Record<string, ApiWrite<unknown>>>({});
@@ -59,7 +59,7 @@ export function TripLayoverConnectionsCard({ tripId, layovers, currentUserId = n
   const [entryProblem, setEntryProblem] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [addResult, setAddResult] = useState<ApiWrite<unknown> | null>(null);
-  const addKey = useRef<string | null>(null);
+  const addKey = useRef<string | null>(null), addBusy = useRef(false); // set at once, so that the second of two quick taps finds it
   const [added, setAdded] = useState(0); // an open list of flights reads again
 
   const once = useOncePerVisit(), openSession = (id: string) => once(() => (open ? open(id) : router.push(`/layover/${id}` as any)));
@@ -77,14 +77,14 @@ export function TripLayoverConnectionsCard({ tripId, layovers, currentUserId = n
   }
 
   async function onAdd() {
-    const problem = flightEntryProblem(entry);
-    setEntryProblem(problem);
-    if (problem) return;
-    if (!addKey.current) addKey.current = intentKey('trip-flight');
-    setAdding(true);
-    setAddResult(null);
-    const w = await addFlight(tripId, entry, addKey.current);
-    setAdding(false);
+    if (addBusy.current) return;
+    addBusy.current = true; setAdding(true); setAddResult(null);
+    const key = addKey.current ?? intentKey('trip-flight'); addKey.current = key; // before anything is waited for: what is typed meanwhile is another flight
+    // The times are read on the clocks of their own airports. One that cannot be looked up now is left to the server.
+    const zones = flightEntryProblem(entry) ? [] : await Promise.all([entry.departureAirport, entry.arrivalAirport].map((a) => zoneOf(a.trim().toUpperCase()).catch(() => null)));
+    const problem = flightEntryProblem(entry, { departureZone: zones[0], arrivalZone: zones[1] });
+    const w = problem ? null : await addFlight(tripId, entry, key);
+    addBusy.current = false; setAdding(false); setEntryProblem(problem); if (!w) return;
     setAddResult(w);
     if (w.state === 'done') {
       addKey.current = null; // the next flight is a new intent
@@ -164,7 +164,7 @@ export function TripLayoverConnectionsCard({ tripId, layovers, currentUserId = n
                       <Text style={s.buttonText}>Open</Text>
                     </Pressable>
                   </View>
-                ) : c.status === 'detected' ? (
+                ) : c.status === 'detected' && c.departureSegment.status !== 'cancelled' ? (
                   <Pressable
                     accessibilityLabel="Start this layover"
                     accessibilityState={{ busy: Boolean(starting === c.key) }}
@@ -179,7 +179,7 @@ export function TripLayoverConnectionsCard({ tripId, layovers, currentUserId = n
           })}
           {legs?.length === 0 && connections.length > 0 ? <Text style={s.detail} testID="trip-layovers-no-legs">This trip has no legs yet. You can add one further up, under “Add a stage, leg, commitment or goal”.</Text> : null}
           {legs === null ? <Text style={s.detail} testID="trip-layovers-legs-unread">We couldn&apos;t read this trip&apos;s legs just now.</Text> : null}
-          {legs !== undefined ? <TripFlightsList key={tripId} tripId={tripId} currentUserId={currentUserId} isHost={isHost} legs={legs} connections={connections} refreshKey={added} onChanged={() => void refresh()} /> : null}
+          {legs !== undefined ? <TripFlightsList key={tripId} tripId={tripId} currentUserId={currentUserId} isHost={isHost} legs={legs} connections={connections} ownLayovers={[...(read.data.running ?? []), ...connections.flatMap((c) => c.session ?? [])].map((l) => l.sessionId)} refreshKey={added} onChanged={() => void refresh()} /> : null}
           {entryOpen ? (
             <View style={s.entry} testID="trip-flight-entry">
               {field('flight', 'Flight', 'BA286')}

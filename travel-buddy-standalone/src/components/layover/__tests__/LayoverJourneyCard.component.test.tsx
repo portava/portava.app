@@ -30,8 +30,8 @@ const done = (over?: Record<string, unknown>) => ({ state: 'done', status: 200, 
 
 type Props = Omit<React.ComponentProps<typeof LayoverJourneyCard>, 'journey'> & Omit<Parameters<typeof useLayoverJourney>[1], 'live'> & { sessionId: string };
 /** The card on a page that holds the read, as the dashboard does. */
-function Page({ sessionId, refreshKey, onChanged, load, tie, takeOut, ...props }: Props) {
-  const journey = useLayoverJourney(sessionId, { live: false, refreshKey, onChanged, load, tie, takeOut });
+function Page({ sessionId, refreshKey, onChanged, onUnsure, load, tie, takeOut, ...props }: Props) {
+  const journey = useLayoverJourney(sessionId, { live: false, refreshKey, onChanged, onUnsure, load, tie, takeOut });
   return <LayoverJourneyCard journey={journey} {...props} />;
 }
 const card = (over: Partial<Props>) => <Page sessionId="s1" status="active" tripId="t1" timezone="Europe/London" place="London" {...over} />;
@@ -113,6 +113,28 @@ it('nothing fits yet: says how to get there', async () => {
   await show({ load: reads(ok({ ...UNLINKED })) });
   expect(screen.getByText('Add your flights to the trip, and you can attach them here.')).toBeTruthy();
   expect(screen.getByText('Back to trip')).toBeTruthy();
+});
+
+it('after the next flight is cancelled the first one alone is no offer: it says to add the new flight', async () => {
+  const cancelled = { departureFlight: { ...ba1442, status: 'cancelled' }, candidates: [{ tripId: 't1', tripTitle: null, arrivalSegment: ba286, departureSegment: null }] };
+  await show({ load: reads(ok(cancelled)) });
+  expect(screen.queryByText('Attach')).toBeNull();
+  expect(screen.getByText('Add your flights to the trip, and you can attach them here.')).toBeTruthy();
+});
+
+it('"Saved" goes when the times differ again, and does not come back with them', async () => {
+  const differs = ok({ agreement: { ...synced, inSync: false, departure: { flight: '2027-06-02T15:50:00Z', layover: LEAVES } } }), load = reads(differs);
+  const saved = 'Saved. This layover now has the flight’s times.';
+  const view = await show({ load, tie: jest.fn().mockResolvedValue(done()) as any });
+  await fireEvent.press(screen.getByText('Use the flight’s times'));
+  await waitFor(() => screen.getByText(saved));
+  await view.rerender(card({ load, refreshKey: 1 }));
+  await waitFor(() => screen.getByText('BA1442 leaves Wed 2 Jun 2027, 16:50 (London time)'));
+  expect(screen.queryByText(saved)).toBeNull();
+  load.mockResolvedValue(ok());
+  await view.rerender(card({ load, refreshKey: 2 }));
+  await waitFor(() => expect(screen.queryByTestId('layover-journey-times')).toBeNull());
+  expect(screen.queryByText(saved)).toBeNull();
 });
 
 it('a flight that was removed, and one that is cancelled, are said', async () => {
@@ -209,17 +231,18 @@ describe('"Take it out of this trip"', () => {
   });
 
   it.each([
-    ['a refusal is said in the server\'s words, and the layover stays where it is', { state: 'refused', status: 409, reason: 'session_not_active', detail: 'This layover is over.' }, /^This layover is over\.$/, 0],
-    ['without an answer nothing is claimed, and the dashboard reads what is stored', { state: 'unavailable', detail: 'offline' }, /We could not confirm this change/, 1],
-  ])('%s', async (_, result, text, changes) => {
-    const onChanged = jest.fn(), load = reads(ok());
-    await show({ load, takeOut: jest.fn().mockResolvedValue(result) as any, onChanged });
+    ['a refusal is said in the server\'s words, and the layover stays where it is', { state: 'refused', status: 403, reason: 'forbidden', detail: 'That is not possible.' }, /^That is not possible\.$/, [0, 0]],
+    ['when it is refused because the layover is over, the dashboard reads it again', { state: 'refused', status: 409, reason: 'session_not_active', detail: 'This layover is over.' }, /^This layover is over\.$/, [1, 0]],
+    ['without an answer nothing is claimed, and the dashboard looks quietly at what is stored', { state: 'unavailable', detail: 'offline' }, /We could not confirm this change/, [0, 1]],
+  ])('%s', async (_, result, text, calls) => {
+    const onChanged = jest.fn(), onUnsure = jest.fn(), load = reads(ok());
+    await show({ load, takeOut: jest.fn().mockResolvedValue(result) as any, onChanged, onUnsure });
     await leave();
     await answer('Take it out');
     expect(screen.getByText(text)).toBeTruthy();
     expect(screen.getByText('Part of your trip: Rome in June')).toBeTruthy();
     expect(load).toHaveBeenCalledTimes(2);
-    expect(onChanged).toHaveBeenCalledTimes(changes);
+    expect([onChanged, onUnsure].map((f) => f.mock.calls.length)).toEqual(calls);
   });
 });
 
@@ -269,12 +292,12 @@ it('while the warning stands at the top of the page it does not offer the flight
   expect(screen.queryByText('Use the flight’s times')).toBeNull();
 });
 
-it('without an answer it does not claim success, and the dashboard reads what is stored', async () => {
-  const onChanged = jest.fn();
-  await show({ load: reads(ok({ ...UNLINKED, candidates: [{ tripId: 't1', tripTitle: null, arrivalSegment: ba286, departureSegment: ba1442 }] })), onChanged, tie: jest.fn().mockResolvedValue({ state: 'unavailable', detail: 'offline' }) as any });
+it('without an answer it does not claim success, and the dashboard looks quietly at what is stored', async () => {
+  const onChanged = jest.fn(), onUnsure = jest.fn();
+  await show({ load: reads(ok({ ...UNLINKED, candidates: [{ tripId: 't1', tripTitle: null, arrivalSegment: ba286, departureSegment: ba1442 }] })), onChanged, onUnsure, tie: jest.fn().mockResolvedValue({ state: 'unavailable', detail: 'offline' }) as any });
   await fireEvent.press(screen.getByText('Attach'));
   await waitFor(() => screen.getByText(/We could not confirm this change/));
-  expect(onChanged).toHaveBeenCalledTimes(1);
+  expect([onChanged, onUnsure].map((f) => f.mock.calls.length)).toEqual([0, 1]);
 });
 
 it.each([

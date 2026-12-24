@@ -30,10 +30,11 @@ function announce(text: string): void {
 }
 
 /** What the old time still stands for on the page below. */
-function belowWords(news: FlightNews, counts: { departureTime: string | null }, zone: string | null, countdown: boolean, kept: boolean): string {
+function belowWords(news: FlightNews, counts: { departureTime: string | null }, zone: string | null, countdown: boolean, kept: boolean): string | null {
+  if (news.later && !news.lands) return null; // it says both times itself, and neither is the old one
   if (kept) return 'The return time below is still from before that.';
-  if (news.cancelled) return `${countdown ? 'The countdown below still runs' : 'This page still counts'} to ${airportHour(counts.departureTime, zone)}.`;
-  return `${countdown && news.leaves ? 'The countdown below' : 'This page'} still uses the old time.`;
+  if (news.cancelled || news.missed) return `${countdown ? 'The countdown below still runs' : 'This page still counts'} to ${airportHour(counts.departureTime, zone)}.`;
+  return `${countdown && news.leaves && !news.later ? 'The countdown below' : 'This page'} still uses the old time.`;
 }
 
 interface Page {
@@ -57,9 +58,10 @@ export function useFlightWarning({ journey, overview, failure, kept, nowMs, say 
     : overview ? { arrivalTime: overview.session.arrivalTime, departureTime: overview.session.departureTime } : null;
   const running = counts?.departureTime ? Date.parse(counts.departureTime) > nowMs : false;
   const theirs = failure?.reason !== 'gone' && !failure?.accessDenied && (status === undefined || status === 'active' || status === 'returning');
-  const news = j && counts && running && theirs ? flightNews({ arrival: j.arrivalFlight, departure: j.departureFlight }, counts, zone, nowMs) : null;
+  // While the person's own word about the next flight is on its way to the trip, what the trip still says is no news.
+  const news = j && counts && running && theirs ? flightNews({ arrival: j.arrivalFlight, departure: journey.telling ? null : j.departureFlight }, counts, zone, nowMs) : null;
   // The server takes a flight's time over for an active layover, and not from a flight that has left.
-  const link = j && news && !news.cancelled && !news.gone && status !== 'returning' ? linkedAgain(j) : null;
+  const link = j && news && !news.cancelled && !news.gone && !news.missed && status !== 'returning' ? linkedAgain(j) : null;
   const mine = result?.by === NEW_TIME ? result : null;
   const saved = mine?.saved === true && link === null;
 
@@ -152,7 +154,7 @@ function LayoverFlightWarning({ news, below, alert, link, sending, saved, proble
           accessibilityRole="button" accessibilityState={{ disabled: sending !== null, busy: sending === NEW_TIME }} testID="layover-flight-warning-use"
           style={[styles.btn, news.urgent ? styles.btnUrgent : styles.btnCalm]} disabled={sending !== null} onPress={() => onUse(link)}
         >
-          {sending === NEW_TIME ? <ActivityIndicator size="small" color={news.urgent ? color.ink : color.onInk} /> : <Text style={news.urgent ? styles.btnUrgentText : styles.btnCalmText}>Use the new time</Text>}
+          {sending === NEW_TIME ? <ActivityIndicator size="small" color={news.urgent ? color.ink : color.onInk} /> : <Text style={news.urgent ? styles.btnUrgentText : styles.btnCalmText}>{news.use}</Text>}
         </Pressable>
       ) : saved ? (
         <View style={styles.row} testID="layover-flight-warning-saved">

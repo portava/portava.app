@@ -64,7 +64,7 @@ interface Props {
   canEdit: boolean;
   /** Called after a successful PATCH so the dashboard re-certifies everything. */
   onChanged: () => void;
-  onError: (message: string) => void;
+  onError: (message: string) => void; /** Tells the trip that its next flight leaves then too. Answers with what to say when the trip may still have the old time, or null. */ tellTrip?: (departureTime: string) => Promise<string | null>;
 }
 
 function shiftIso(iso: string | null, minutes: number): string | null {
@@ -109,9 +109,9 @@ export function replanLines(replan: Extract<ReplanOutcome, { ran: true }>): stri
   return lines;
 }
 
-export function LayoverFlightChangeCard({ session, canEdit, onChanged, onError }: Props) {
+export function LayoverFlightChangeCard({ session, canEdit, onChanged, onError, tellTrip }: Props) {
   const [busy, setBusy] = useState<number | null>(null);
-  const [replan, setReplan] = useState<ReplanOutcome | null>(null);
+  const [replan, setReplan] = useState<ReplanOutcome | null>(null); const [inTrip, setInTrip] = useState<string | null>(null);
 
   const apply = useCallback(async (minutes: number) => {
     if (busy !== null) return;
@@ -125,13 +125,13 @@ export function LayoverFlightChangeCard({ session, canEdit, onChanged, onError }
         ...(boardingTime ? { boardingTime } : {}),
       });
       setReplan(res.replan);
-      onChanged();
+      onChanged(); if (tellTrip) setInTrip(await tellTrip(departureTime)); // the layover first: it holds whatever becomes of the trip
     } catch {
       onError('That change could not be saved. Please try again.');
     } finally {
       setBusy(null);
     }
-  }, [busy, onError, onChanged, session.boardingTime, session.departureTime, session.id]);
+  }, [busy, onError, onChanged, tellTrip, session.boardingTime, session.departureTime, session.id]);
 
   const lines = useMemo(
     () => (replan && replan.ran ? replanLines(replan) : []),
@@ -166,7 +166,7 @@ export function LayoverFlightChangeCard({ session, canEdit, onChanged, onError }
           </Pressable>
         ))}
       </View>
-
+      {inTrip ? <Text style={styles.line} accessibilityRole="alert" testID="flight-change-trip">{inTrip}</Text> : null}
       {replan && !replan.ran ? (
         <Text style={styles.refusal} testID="replan-refusal">
           {REFUSAL_TEXT[replan.reason] ?? replan.detail}

@@ -93,7 +93,8 @@ export function LayoverJourneyCard({ journey, status, tripId, timezone, place, w
   const { arrivalFlight: from, departureFlight: to } = j;
   // "Not yet" is for a layover that can still get there.
   const placed = live || !['no_leg', 'not_linked', 'unknown'].includes(j.placement.status);
-  const apart = timesApart(j), again = canTie && !warned ? linkedAgain(j) : null;
+  // The person has just said when the next flight leaves, and the trip is being told: its old time is no difference.
+  const differ = timesApart(j), apart = journey.telling ? { ...differ, departure: null } : differ, again = canTie && !warned && !journey.telling ? linkedAgain(j) : null;
   const clock = (iso: string | null) => airportClock(iso, timezone, place) ?? 'at a time we cannot read';
   const button = (key: string, label: string, a11y: string, link: FlightLink) => (
     <Pressable

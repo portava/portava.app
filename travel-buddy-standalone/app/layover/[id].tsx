@@ -65,7 +65,7 @@ import { LayoverEndSheet } from '../../src/components/layover/LayoverEndSheet'; 
 import { useSafeReturnAbort } from '../../src/components/layover/useSafeReturnAbort';
 import { LayoverCompassCard } from '../../src/components/layover/LayoverCompassCard';
 import { LayoverFlightChangeCard } from '../../src/components/layover/LayoverFlightChangeCard';
-import { fmtClock } from '../../src/components/layover/layoverFormat'; import { RETURN_ALERT_LIVE_STATUSES, cancelReturnAlerts, describeReturnAlerts, planReturnAlerts, syncReturnAlerts, type ReturnAlertStatus } from '../../src/components/layover/layoverReturnAlerts'; // census L41/L18/L99/L272 — the lead's 2026-10-06 delivery ruling (on this line so no line below moves)
+import { fmtClock } from '../../src/components/layover/layoverFormat'; import { cancelReturnAlerts, describeReturnAlerts, setReturnAlertsBy, type ReturnAlertStatus } from '../../src/components/layover/layoverReturnAlerts'; // census L41/L18/L99/L272 — the lead's 2026-10-06 delivery ruling (on this line so no line below moves)
 import {
   cacheCertifiedDeadline,
   cachedDeadlineAsBundle,
@@ -322,7 +322,7 @@ export default function LayoverDashboardScreen() {
    * the belt to that braces: a future read added to this `Promise.all` cannot
    * silently reintroduce the hang.
    */
-  const load = useCallback(async (isRefresh = false, reloadCards = true) => {
+  const load = useCallback(async (isRefresh = false, reloadCards = true, quietly = false) => { // `quietly`: what the page shows stays when it cannot be read again
     if (!id || account.current !== layoverAccountRevision()) return;
     const version = ++generation.current;
     loadingBatch.current = true;
@@ -334,7 +334,7 @@ export default function LayoverDashboardScreen() {
       setCachedPlan(plan);
     };
     if (!isRefresh) setLoading(true);
-    setLoadFailure(null);
+    if (!quietly) setLoadFailure(null);
     try {
       const overviewRead = getLayoverOverview(id);
       const extras = Promise.all([
@@ -348,7 +348,7 @@ export default function LayoverDashboardScreen() {
         if (ovRead.reason === 'gone' || ovRead.accessDenied) {
           withdraw(ovRead);
           return;
-        }
+        } if (quietly) return;
         // The server's own sentence and its own retryability. This screen does
         // not decide whether a layover is gone or a read failed — it forwards
         // the answer, which is the whole of L156's client half.
@@ -362,7 +362,7 @@ export default function LayoverDashboardScreen() {
       }
       // The time to return and a withdrawal never wait for optional cards.
       const answer = ovRead.overview;
-      setOverview(answer);
+      setOverview(answer); setLoadFailure(null);
       setLoading(false);
       setRefreshing(false);
       loadingBatch.current = false;
@@ -383,7 +383,7 @@ export default function LayoverDashboardScreen() {
       setRecs(recRes.ok ? recRes.recommendations : []); lastMap.current = map; setRoutedMap(map);
       setRecsError(recRes.ok ? null : recRes.message); setRecsLandside(recRes.ok ? recRes.landsideSuppression : null);
     } catch {
-      if (!current(version)) return;
+      if (!current(version) || quietly) return;
       setRecsLoading(false);
       setRecs([]); lastMap.current = null; setRoutedMap(null);
       setRecsError(UNREACHABLE_COPY);
@@ -411,7 +411,7 @@ export default function LayoverDashboardScreen() {
   const reloadAfterAbort = useCallback(() => { void load(true); }, [load]); const refreshRoutedMap = useCallback(() => { setNowMs(Date.now()); return load(true, false); }, [load]); useRoutedMapRefresh(id, routedMap, comparableOverviewSnapshotId(overview), refreshRoutedMap, nowMs);
   const returnAbort = useSafeReturnAbort(id, reloadAfterAbort);
 
-  const canEdit = overview?.session.status === 'active'; const journey = useLayoverJourney(id, { live: canEdit || sessionStatus === 'returning', refreshKey: Math.max(1, dataEpoch), onChanged: reloadAfterAbort }), warning = useFlightWarning({ journey, overview, failure: loadFailure, kept: { returnTime: cachedDeadline !== null, plan: cachedPlan }, nowMs, say: showToast }); // the trip around this layover: one read for the warning at the top and the card further down (the page's own first load, epoch 1, is no reason to ask again)
+  const canEdit = overview?.session.status === 'active'; const journey = useLayoverJourney(id, { live: canEdit || sessionStatus === 'returning', refreshKey: Math.max(1, dataEpoch), onChanged: reloadAfterAbort, onUnsure: () => { void load(true, false, true); } }), warning = useFlightWarning({ journey, overview, failure: loadFailure, kept: { returnTime: cachedDeadline !== null, plan: cachedPlan }, nowMs, say: showToast }); // the trip around this layover: one read for the warning at the top and the card further down (the page's own first load, epoch 1, is no reason to ask again)
 
   /**
    * §24 L265 / §11.1 L99 — is the reminder this screen claims is set still
@@ -513,30 +513,30 @@ export default function LayoverDashboardScreen() {
    * the certified deadline moves materially, never behind a permission the
    * traveller has not given. `syncReturnAlerts` never asks; the "Turn on"
    * control below routes through the same rationale sheet as "Remind me".
+   *
+   * The rule itself is `setReturnAlertsBy` (layoverReturnAlerts.ts). A flight
+   * that is changed on the trip page moves this layover too, while this page
+   * is not open; `renewReturnAlerts` there sets the alerts by the same rule.
+   * Both read the overview as the server answered it. Neither works out a time
+   * of its own, so the phone and the return card name the same hour, whichever
+   * of the two pages set the alert.
+   *
+   * An ENDED layover has no deadline to warn about (verifier F1, wave 2): the
+   * overview still serves the old bundle for a completed, cancelled or expired
+   * session, and opening it from history must not re-arm "Head back now" for
+   * a flight that has gone. Only the server's live states keep alerts.
+   *
+   * Without a certified return time nothing is decided: what the phone holds,
+   * and what this page says about it, stay as they are. The server's ladder
+   * sets each alert's loudness, and its threshold gates rescheduling (wave W).
    */
-  const certifiedDeadline = overview?.offlineBundle?.returnDeadline?.hardReturnTime ?? null;
   const syncAlerts = useCallback(async (): Promise<ReturnAlertStatus | null> => {
     if (!id || !overview) return null;
-    // An ENDED layover has no deadline to warn about (verifier F1, wave 2): the
-    // overview still serves the old bundle for a completed, cancelled or expired
-    // session, and opening it from history must not re-arm "Head back now" for
-    // a flight that has gone. Only the server's live states keep alerts.
-    if (!RETURN_ALERT_LIVE_STATUSES.has(String(overview.session.status))) {
-      await cancelReturnAlerts(id);
-      setReturnAlerts(null);
-      return null;
-    }
-    if (!certifiedDeadline) return null;
-    const status = await syncReturnAlerts(planReturnAlerts({
-      sessionId: id,
-      hardReturnTime: certifiedDeadline,
-      hardReturnLocal: overview.localTimes?.hardReturnLocal ?? null,
-      airportCode: overview.airport.iataCode ?? null,
-      nowMs: Date.now(), policy: overview.returnAlertPolicy ?? null, // wave W (census L18/L41/L99): the server's ladder sets each alert's loudness and its threshold gates rescheduling
-    }));
+    const status = await setReturnAlertsBy(id, overview);
+    if (status === undefined) return null;
     setReturnAlerts(status);
     return status;
-  }, [id, overview, certifiedDeadline]);
+  }, [id, overview]);
   useEffect(() => { void syncAlerts(); }, [syncAlerts]);
 
   const scheduleReminder = useCallback(async () => {
@@ -912,7 +912,7 @@ export default function LayoverDashboardScreen() {
           session={session}
           canEdit={!!canEdit}
           onChanged={() => load(true)}
-          onError={showToast}
+          onError={showToast} tellTrip={(departureTime) => journey.tell(departureTime, { iata: airport.iataCode, zone: airport.timezone })}
         /><LayoverDisruptionCard sessionId={session.id} canReport={session.status === 'active' || session.status === 'returning'} timezone={airport.timezone} departureLocal={localTimes?.departureDay && localTimes?.departureLocal ? `${localTimes.departureDay} ${localTimes.departureLocal}` : null} onReported={() => load(true)} serverDisruption={overview.disruption} />{/* census-layover L148/L149/L231 — §15.2: the traveller reports a delay or cancellation; the card shows the server's state and recompute, and the screen re-reads */}
         <AirportEssentialsCard countryCode={airport.countryCode} countryName={airport.country !== 'Unknown' ? airport.country : undefined} />
 
