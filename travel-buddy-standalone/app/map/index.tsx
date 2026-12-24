@@ -1542,7 +1542,7 @@ function FullScreenMapScreenInner() {
   // When a Compass query is active, compassOverrideEntities replaces defaultEntities
   // for both the marker layers and the carousel.  Cleared via the ✕ dismiss button.
   const [compassOverrideEntities, setCompassOverrideEntities] = useState<MapEntity[] | null>(null);
-  const [compassQuery, setCompassQuery] = useState<string | null>(null);
+  const [compassQuery, setCompassQuery] = useState<string | null>(null); const [asking, setAsking] = useState(false);
   /**
    * §14: Compass Map Mode "reduces visual noise and highlights approximately
    * three to five best next moves". These are the picks as MapObjects, carrying
@@ -2843,7 +2843,7 @@ function FullScreenMapScreenInner() {
           Only rendered when the map_search_enabled feature flag is on.
           If the flag is off (or unknown / fetch failed), the bar is hidden. */}
       {isFlagEnabled('map_search_enabled') && (
-        <View style={s.bottomOverlay} pointerEvents="box-none">
+        <View style={[s.bottomOverlay, asking && s.asking]} pointerEvents="box-none">
           {/* Active Compass filter label — shown while a query is active */}
           {compassQuery ? (
             <View style={s.filterLabel}>
@@ -2880,7 +2880,7 @@ function FullScreenMapScreenInner() {
             userLat={userLat}
             userLng={userLng}
             bottomInset={insets.bottom}
-            onResults={handleCompassResults}
+            onResults={handleCompassResults} onAsking={setAsking}
             onClear={handleCompassClear}
           />
         </View>
@@ -3621,7 +3621,7 @@ const s = StyleSheet.create({
     right: 0,
     gap: space.xs,
     paddingBottom: space.sm,
-  },
+  }, asking: { zIndex: 21 }, // above the keyboard the bar comes up to the zoom buttons (20), and "Send" must not lie under them
   // City-location banner — shown when location denied but city coords available
   cityBanner: {
     position: 'absolute',

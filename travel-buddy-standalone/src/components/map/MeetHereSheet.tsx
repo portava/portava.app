@@ -22,7 +22,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, Pressable, TextInput, ActivityIndicator, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { MapPin, Users, X as XIcon } from 'lucide-react-native';
+import { MapPin, Users, X as XIcon } from 'lucide-react-native'; import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
 import { mapChrome } from '../../theme/mapChrome.ts';
 import { space, radius, type as t } from '../../theme/tokens.ts';
 import { closeThenRun } from '../../lib/deferredNavigate.ts';
@@ -290,8 +290,8 @@ export function MeetHereSheet({
     } : undefined);
   };
 
-  return (
-    <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, space.md) }]}>
+  return ( // The page draws this below the map, so it hangs at the bottom.
+    <KeyboardSafeScrollView hangsAtBottom><View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, space.md) }]}>
       <View style={styles.header}>
         <View style={styles.headerText}>
           <Text style={styles.title}>Meet here</Text>
@@ -358,7 +358,7 @@ export function MeetHereSheet({
           <Text style={styles.primaryText}>Create meeting point</Text>
         )}
       </Pressable>
-    </View>
+    </View></KeyboardSafeScrollView>
   );
 }
 

@@ -86,7 +86,7 @@ export interface AskCompassBarProps {
   /** User's current longitude — used for result coordinate fallback. */
   userLng?: number | null;
   /** Bottom inset so the bar clears the safe area. */
-  bottomInset?: number;
+  bottomInset?: number; /** Told when its text field comes into use, and when it no longer is. */ onAsking?: (asking: boolean) => void;
 }
 
 export function AskCompassBar({
@@ -95,7 +95,7 @@ export function AskCompassBar({
   city,
   userLat,
   userLng,
-  bottomInset = 0,
+  bottomInset = 0, onAsking,
 }: AskCompassBarProps) {
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(false);
@@ -256,7 +256,7 @@ export function AskCompassBar({
             onChangeText={setQuery}
             placeholder="Ask Compass…"
             placeholderTextColor="rgba(255,255,255,0.5)"
-            onSubmitEditing={() => submit(query)}
+            onSubmitEditing={() => submit(query)} onFocus={() => onAsking?.(true)} onBlur={() => onAsking?.(false)}
             returnKeyType="search"
             maxLength={500}
             multiline={false}

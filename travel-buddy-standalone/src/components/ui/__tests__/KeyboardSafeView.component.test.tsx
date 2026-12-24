@@ -108,13 +108,22 @@ describe('the place of the wrapper on the screen', () => {
 
   it('lifts a bar that hangs at the bottom by what the keyboard covers, on both phones', async () => {
     expect(await room(688, 60, 118, 546, 0, true)).toBe(320); // the overlay around it leaves 8 below
-    jest.isolateModules(() => {
-      jest.requireActual<typeof import('react-native')>('react-native').Platform.OS = 'android'; // a copy of its own
-      const { KeyboardSafeScrollView: Android } = jest.requireActual<typeof import('../KeyboardSafeView.tsx')>('../KeyboardSafeView.tsx');
-      const bar = Android({ children: null, hangsAtBottom: true, style: { bottom: 0 } }).props;
+    jest.isolateModules(() => { // Android, with a copy of its own of everything
+      jest.requireActual<typeof import('react-native')>('react-native').Platform.OS = 'android';
+      const { createElement } = jest.requireActual<typeof import('react')>('react');
+      const renderer = jest.requireActual<typeof import('react-test-renderer')>('react-test-renderer');
+      const own = jest.requireActual<typeof import('../KeyboardSafeView.tsx')>('../KeyboardSafeView.tsx');
+      const room = (props: object) => {
+        let tree!: ReturnType<typeof renderer.create>;
+        renderer.act(() => { tree = renderer.create(createElement(own.KeyboardSafeScrollView, { children: null, ...props })); });
+        const drawn = tree.root.findByType(own.KeyboardRoom).props;
+        renderer.act(() => { tree.unmount(); });
+        return drawn;
+      };
+      const bar = room({ hangsAtBottom: true, style: { bottom: 0 } });
       expect(bar).toMatchObject({ behavior: 'padding', style: { bottom: 0 }, pointerEvents: 'box-none' });
       expect(StyleSheet.flatten(bar.style)).not.toHaveProperty('flex');
-      expect(Android({ children: null }).props.behavior).toBe('height');
+      expect(room({}).behavior).toBe('height');
     });
   });
 

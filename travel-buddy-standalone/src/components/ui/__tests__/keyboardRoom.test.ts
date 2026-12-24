@@ -4,7 +4,7 @@
  * field above the keyboard), or KeyboardSafeView / KeyboardSafeScrollView around it.
  *
  * Only a phone has a keyboard, so this reads the sources: every list of a page, and every sheet.
- * Not looked at: a text field of a page outside any list, such as the search field at its top.
+ * A text field of a page outside any list, such as the search field at its top, has nothing that makes room: those are named one by one.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -30,9 +30,11 @@ function makesRoom(n: Tag, kind: Kind): boolean {
 /** What still needs room, seen from outside: text fields, and lists with the text field they hold. */
 interface Open { fields: Set<string>; lists: Map<string, string> }
 
-export function fieldsUnderTheKeyboard(sources: Map<string, string>): string[] {
+export const fieldsUnderTheKeyboard = (sources: Map<string, string>) => fieldsWithoutRoom(sources).covered;
+/** `alone`: the text fields of a page that stand in no list, no window and no wrapper. */
+export function fieldsWithoutRoom(sources: Map<string, string>): { covered: string[]; alone: string[] } {
   const { exported, kindOf, draws, drawnByName } = readApp(sources);
-  const found = new Set<string>(), known = new Map<ts.Node, Open>();
+  const found = new Set<string>(), alone = new Set<string>(), known = new Map<ts.Node, Open>();
   const take = (into: Open, from: Open) => { for (const f of from.fields) into.fields.add(f); for (const [l, f] of from.lists) into.lists.set(l, f); };
   const report = ({ lists }: Open) => { for (const [list, field] of lists) found.add(`${list} around the text field at ${field}`); };
 
@@ -70,9 +72,11 @@ export function fieldsUnderTheKeyboard(sources: Map<string, string>): string[] {
 
   for (const file of sources.keys()) {
     const page = /^app\/.*\.tsx$/.test(file) && !file.endsWith('_layout.tsx') && exported(file, 'default');
-    if (page && typeof page !== 'string') report(openInside(page, []));
+    if (!page || typeof page === 'string') continue;
+    const open = openInside(page, []); report(open);
+    for (const field of open.fields) alone.add(field);
   }
-  return [...found].sort();
+  return { covered: [...found].sort(), alone: [...alone].sort() };
 }
 
 test('a text field without room for the keyboard is found, in a list and in a sheet', () => {
@@ -95,6 +99,26 @@ test('a text field without room for the keyboard is found, in a list and in a sh
 test('no list and no sheet of the app leaves its text field under the keyboard', () => {
   const found = fieldsUnderTheKeyboard(appSources());
   assert.deepEqual(found, [], `Add automaticallyAdjustKeyboardInsets to the list, or KeyboardSafeView around the text field:\n${found.join('\n')}`);
+});
+
+/** Text fields that stand in no list, no window and no wrapper, by file. Each stands in the upper part of its page, above an open keyboard;
+ * the one of the layover card is never opened where that card stands outside the list. */
+const IN_THE_UPPER_PART: Record<string, number> = {
+  'app/(rent-a-buddy)/admin/bookings.tsx': 3, 'app/(rent-a-buddy)/admin/buddies.tsx': 2, 'app/(rent-a-buddy)/marketplace.tsx': 1,
+  'app/(tabs)/discovery.tsx': 2, 'app/(tabs)/events.tsx': 1, 'app/close-friends.tsx': 1, 'app/events/list.tsx': 1, 'app/gems/index.tsx': 1,
+  'app/admin/feature-flags.tsx': 1, 'app/admin/geocode-cache.tsx': 3, 'app/admin/hashtags.tsx': 1, 'app/admin/stamps/queue.tsx': 1,
+  'app/admin/user-moderation.tsx': 1, 'app/admin/visuals/index.tsx': 1,
+  'src/components/layover/LayoverCrewLocationCard.tsx': 1, 'src/components/map/MapSearchSheet.tsx': 1,
+  'src/features/media/screens/MediaSearchScreen.tsx': 2, 'src/features/memories/MemorySearchScreen.tsx': 1,
+  'src/features/passport/CompassRemembersScreen.tsx': 1, 'src/platform/input-assistance/components/SmartInput.tsx': 1,
+};
+test('a text field that nothing makes room for stands in the upper part of its page', () => {
+  const { alone } = fieldsWithoutRoom(new Map([['src/Low.tsx', "import { TextInput } from 'react-native';\nexport const Low = () => <TextInput />; export const Lifted = () => <KeyboardSafeScrollView hangsAtBottom><TextInput /></KeyboardSafeScrollView>;"],
+    ['app/map.tsx', "import { ScrollView, TextInput, View } from 'react-native'; import { Low, Lifted } from '../src/Low.tsx';\nexport default function Page() { return <View><Map /><Low /><Lifted /><ScrollView><TextInput /></ScrollView></View>; }"]]));
+  assert.deepEqual(alone, ['src/Low.tsx:2']);
+  const now: Record<string, number> = {};
+  for (const field of fieldsWithoutRoom(appSources()).alone) { const file = field.replace(/:\d+$/, ''); now[file] = (now[file] ?? 0) + 1; }
+  assert.deepEqual(now, IN_THE_UPPER_PART, 'A new one: look at it with an open keyboard. At the bottom of its page it needs KeyboardSafeScrollView with hangsAtBottom.');
 });
 
 /**
