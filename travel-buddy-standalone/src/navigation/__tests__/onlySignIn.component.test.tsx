@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as React from 'react';
-import { Alert, Text } from 'react-native';
+import { Alert, Platform, Text } from 'react-native';
 import { act, render, screen } from '@testing-library/react-native';
 import {
   createNavigationContainerRef, createNavigatorFactory, NavigationContainer, StackActions, StackRouter, useNavigation, useNavigationBuilder,
@@ -10,6 +10,7 @@ import {
 import { EndedLogin } from '../EndedLogin.tsx';
 import { onlySignIn } from '../onlySignIn.ts';
 import { useLeaveQuestion } from '../../hooks/useLeaveQuestion.ts';
+import { onceNoPickerIsOpen, phonePicker } from '../../lib/media/phonePicker.ts';
 
 let mockAuthed = true;
 const mockListeners = new Set<() => void>();
@@ -37,7 +38,7 @@ const Whole = stack(), Outer = stack(), Inner = stack();
 const page = (name: string) => () => <Text>{name}</Text>;
 function Tabs() {
   const navigation = useNavigation(), { isAuthed } = useSession();
-  React.useEffect(() => { if (!isAuthed) void Promise.resolve().then(() => navigation.dispatch(onlySignIn as never)); }, [isAuthed, navigation]); // as app/(tabs)/_layout.tsx does
+  React.useEffect(() => (isAuthed ? undefined : onceNoPickerIsOpen(() => navigation.dispatch(onlySignIn as never))), [isAuthed, navigation]); // as app/(tabs)/_layout.tsx does
   return <Text>tabs</Text>;
 }
 function Edits() {
@@ -141,4 +142,50 @@ it.each(['(tabs)', 'settings'])('a sign-in page that is in front already stays a
 
 it('the root layout has that step beside its pages', () => {
   expect(readFileSync(join(__dirname, '../../../app/_layout.tsx'), 'utf8')).toMatch(/<\/Stack>\s*<RecoveryNavigation [^>]*\/><EndedLogin \/>/);
+});
+
+describe('with the camera or the photo library open', () => {
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(() => { jest.useRealTimers(); });
+  const wait = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+  /** Opens the library; the answer closes it, and an iPhone then needs a moment to put it away. */
+  const library = () => { let close!: () => void; const answer = phonePicker(new Promise<void>((done) => { close = done; })); return async () => { close(); await act(async () => { await answer; }); }; };
+
+  it.each(['(tabs)', 'settings'])('the pages stay until it is gone (above %s)', async (first) => {
+    const { go, signedIn } = await app(first);
+    await go(StackActions.push('create'));
+    const pages = names(), close = library();
+    await signedIn(false); await wait(60_000);
+    expect(names()).toEqual(pages);
+    await close(); await wait(500);
+    expect(names()).toEqual(pages);
+    await wait(300);
+    expect(names()).toEqual(['sign-in']);
+  });
+
+  it('also when the login ends in the moment after the pick', async () => {
+    const { signedIn } = await app(), close = library();
+    await close(); await wait(100);
+    await signedIn(false);
+    expect(names()).toEqual(['tabs']);
+    await wait(700);
+    expect(names()).toEqual(['sign-in']);
+  });
+
+  it('nothing happens to somebody who is signed in again by then, and a failed picker holds nobody up', async () => {
+    const { signedIn } = await app(), close = library();
+    await signedIn(false); await signedIn(true); await close(); await wait(1000);
+    expect(names()).toEqual(['tabs']);
+    await expect(phonePicker(Promise.reject(new Error('no camera')))).rejects.toThrow('no camera');
+    await wait(1000); await signedIn(false);
+    expect(names()).toEqual(['sign-in']);
+  });
+
+  it('Android opens it as an app of its own, so nobody waits there', async () => {
+    const platform = jest.replaceProperty(Platform, 'OS', 'android');
+    const { signedIn } = await app(), close = library();
+    await signedIn(false);
+    expect(names()).toEqual(['sign-in']);
+    platform.restore(); await close(); await wait(1000);
+  });
 });

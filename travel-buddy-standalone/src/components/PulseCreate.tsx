@@ -25,7 +25,7 @@ import { MentionInput, type MentionInputHandle } from './MentionInput.tsx';
 import { MentionSuggestionList } from './MentionSuggestionList.tsx';
 import type { AnyMentionSuggestion, TagSpan } from '../services/tagging.ts';
 import { router } from 'expo-router';
-import * as ImagePicker from 'expo-image-picker';
+import * as ImagePicker from 'expo-image-picker'; import { phonePicker } from '../lib/media/phonePicker.ts';
 import {
   X, Check, PenLine, HelpCircle, Gem, Camera, Mail, UtensilsCrossed,
   MapPin, SlidersHorizontal, Video as VideoIcon, ImageIcon,
@@ -376,11 +376,11 @@ function PostDraft({
         const capture = await beginCaptureSession();
         if (!mounted) { capture?.owner.invalidate(); return; }
         cameraOpenedRef.current = true; // not before: a draft that starts again until here, such as when the login is read late, still opens it
-        const result = await ImagePicker.launchCameraAsync({ exif: true,
+        const result = await phonePicker(ImagePicker.launchCameraAsync({ exif: true,
           mediaTypes: ['images', 'videos'],
           quality: CAPTURE_QUALITY,
           videoMaxDuration: 60,
-        });
+        }));
         if (!mounted || result.canceled || !result.assets?.[0]) { capture?.owner.invalidate(); return; }
         const asset = await normalizeForUpload(result.assets[0]); // HEIC → JPEG, oversize photos fitted, the camera's .mov labelled QuickTime
         bindCameraRecording(capture, result.assets[0], asset);

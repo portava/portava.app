@@ -30,7 +30,7 @@ import {
   Alert, Modal, View, Text, Pressable, StyleSheet,
   ActivityIndicator, Linking, Platform,
 } from 'react-native';
-import * as ImagePicker from 'expo-image-picker';
+import * as ImagePicker from 'expo-image-picker'; import { phonePicker } from '../../lib/media/phonePicker.ts';
 import { Camera, ImageIcon, X } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
 import { VideoStoryTrimSheet } from './VideoStoryTrimSheet.tsx';
@@ -146,13 +146,13 @@ export function MediaSourceSheet({
         ? ['images', 'videos']
         : ['images'];
       const session = recordingStamp && allowsVideo ? await beginCaptureSession() : null;
-      const result = await ImagePicker.launchCameraAsync({ exif: true,
+      const result = await phonePicker(ImagePicker.launchCameraAsync({ exif: true,
         mediaTypes,
         quality: CAPTURE_QUALITY,
         videoMaxDuration: allowsVideo ? videoMaxDuration : undefined,
         allowsEditing: effectiveAllowsEditing,
         aspect: effectiveAllowsEditing ? aspect : undefined,
-      });
+      }));
       const picked = result.canceled || !result.assets?.[0] ? null : await normalizeForUpload(result.assets[0]); setBusy(null); // re-encoded (HEIC → JPEG, oversize → fitted) while the sheet still shows busy
       bindCameraRecording(session, result.assets?.[0] ?? null, picked);
       if (!picked) return;
@@ -197,13 +197,13 @@ export function MediaSourceSheet({
       const mediaTypes: ImagePicker.MediaType[] = allowsVideo
         ? ['images', 'videos']
         : ['images'];
-      const result = await ImagePicker.launchImageLibraryAsync({ ...COMPATIBLE_LIBRARY_OPTIONS, // JPEG not HEIC, H.264 MP4 not HEVC, aspect ratio kept
+      const result = await phonePicker(ImagePicker.launchImageLibraryAsync({ ...COMPATIBLE_LIBRARY_OPTIONS, // JPEG not HEIC, H.264 MP4 not HEVC, aspect ratio kept
         mediaTypes,
         allowsEditing: effectiveAllowsEditing,
         aspect: effectiveAllowsEditing ? aspect : undefined,
         quality: CAPTURE_QUALITY,
         videoMaxDuration: allowsVideo ? videoMaxDuration : undefined,
-      });
+      }));
       const picked = result.canceled || !result.assets?.[0] ? null : await normalizeForUpload(result.assets[0]); setBusy(null); // re-encoded (HEIC → JPEG, oversize → fitted) while the sheet still shows busy
       if (!picked) return;
       deliverAsset(picked);

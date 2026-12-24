@@ -9,8 +9,8 @@
 import React, { useState, useCallback, useEffect } from 'react';
 import {
   View, Text, Pressable, ScrollView, StyleSheet, Switch,
-  ActivityIndicator, Alert } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context'; // React Native's own keeps clear of the clock on an iPhone only
+  ActivityIndicator, Alert,
+} from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -323,7 +323,7 @@ function ViewerPreferences() {
   // first tap on a chip replaced the stored list with that one entry.
   if (loading || !prefs) {
     return (
-      <SafeAreaView style={[s.root, { paddingTop: insets.top }]}>
+      <View style={[s.root, { paddingTop: insets.top }]}>
         <View style={s.header}>
           <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8}>
             <ArrowLeft size={22} color={color.ink} />
@@ -334,7 +334,7 @@ function ViewerPreferences() {
           {loading ? <ActivityIndicator size="large" color={color.signal} />
             : <ErrorState message="Your Compass preferences could not be loaded. Nothing you saved was changed." onRetry={reload} />}
         </View>
-      </SafeAreaView>
+      </View>
     );
   }
 

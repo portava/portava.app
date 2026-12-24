@@ -22,7 +22,7 @@ import { useLocationContext } from '../../src/context/LocationContext';
 import { getDiscoveryCategoryCountsBatch, getDiscoveryPlaces } from '../../src/services/discovery';
 import { LocationPermissionPrompt } from '../../src/components/LocationPermissionPrompt'; import { ManualCityPicker } from '../../src/components/ManualCityPicker';
 import { floatingTabBarMetrics, FLOATING_TAB_BAR_MAX_FONT_SCALE } from '../../src/components/navigation/floatingTabBarGeometry.ts';
-import { isTabPathActive } from '../../src/navigation/tabPath.ts'; import { onlySignIn } from '../../src/navigation/onlySignIn.ts';
+import { isTabPathActive } from '../../src/navigation/tabPath.ts'; import { onlySignIn } from '../../src/navigation/onlySignIn.ts'; import { onceNoPickerIsOpen } from '../../src/lib/media/phonePicker.ts';
 
 const NAV_ITEMS = [
   { href: '/(tabs)/', label: 'Pulse', icon: Activity, match: ['/(tabs)/', '/(tabs)/trips', '/(tabs)/events'] },
@@ -359,7 +359,7 @@ export default function TabLayout() {
 
   const navigation = useNavigation(); useEffect(() => {
     if (configured && !loading && !isAuthed) {
-      void Promise.resolve().then(() => navigation.dispatch(onlySignIn)); // these tabs go too. Not at once: a page with unsaved edits first has to take its question back
+      return onceNoPickerIsOpen(() => navigation.dispatch(onlySignIn)); // these tabs go too
     }
   }, [configured, loading, isAuthed, navigation]);
 

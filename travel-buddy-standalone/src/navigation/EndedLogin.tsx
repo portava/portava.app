@@ -3,6 +3,7 @@ import { useNavigationContainerRef } from 'expo-router';
 import type { NavigationState } from '@react-navigation/native';
 import { useSession } from '../context/SessionContext.tsx';
 import { onlySignIn } from './onlySignIn.ts';
+import { onceNoPickerIsOpen } from '../lib/media/phonePicker.ts';
 
 /**
  * Beside the root stack: leads to the sign-in page when a login ends in an app that a link had opened. There are no
@@ -15,8 +16,8 @@ export function EndedLogin() {
   useEffect(() => {
     if (isAuthed) wasIn.current = true;
     if (isAuthed || loading || !configured || !wasIn.current) return;
-    wasIn.current = false;
-    void Promise.resolve().then(() => { // not at once: a page with unsaved edits first has to take its question back
+    return onceNoPickerIsOpen(() => {
+      wasIn.current = false;
       const pages = container.getRootState()?.routes[0]?.state as NavigationState | undefined;
       if (pages?.key && (pages.routes.length > 1 || pages.routes[0]!.name !== '(auth)')) container.dispatch({ ...onlySignIn(pages), target: pages.key });
     });

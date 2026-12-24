@@ -20,7 +20,7 @@
  * Returned `uploadResult` is set after a successful upload; reset on clear.
  */
 import { useState, useRef, useCallback, useMemo, useEffect } from 'react';
-import * as ImagePicker from 'expo-image-picker';
+import * as ImagePicker from 'expo-image-picker'; import { phonePicker } from '../lib/media/phonePicker.ts';
 import { Platform, Alert, Linking } from 'react-native';
 import { uploadMediaResumable } from '../services/media.ts';
 import { uploadIdFor, abandonMessageMediaUpload } from '../services/media/messageMediaResumable.ts';
@@ -173,11 +173,11 @@ export function useMessageMediaPicker(): UseMessageMediaPickerReturn {
       return;
     }
     setState('picking');
-    const result = await ImagePicker.launchImageLibraryAsync({ ...COMPATIBLE_LIBRARY_OPTIONS, // JPEG not HEIC, H.264 MP4 not HEVC, aspect ratio kept
+    const result = await phonePicker(ImagePicker.launchImageLibraryAsync({ ...COMPATIBLE_LIBRARY_OPTIONS, // JPEG not HEIC, H.264 MP4 not HEVC, aspect ratio kept
       mediaTypes: ['images'],
       allowsEditing: false,
       quality: CAPTURE_QUALITY,
-    });
+    }));
     setState((s) => (s === 'picking' ? 'idle' : s));
     if (!result.canceled && result.assets[0]) {
       mediaComposer.onPickResult(await normalizeForUpload(result.assets[0])); // uploadable before validation (lib/media/normalizeUpload)
@@ -198,11 +198,11 @@ export function useMessageMediaPicker(): UseMessageMediaPickerReturn {
       return;
     }
     setState('picking');
-    const result = await ImagePicker.launchCameraAsync({ exif: true,
+    const result = await phonePicker(ImagePicker.launchCameraAsync({ exif: true,
       mediaTypes: ['images'],
       allowsEditing: false,
       quality: CAPTURE_QUALITY,
-    });
+    }));
     setState((s) => (s === 'picking' ? 'idle' : s));
     if (!result.canceled && result.assets[0]) {
       mediaComposer.onPickResult(await normalizeForUpload(result.assets[0])); // uploadable before validation (lib/media/normalizeUpload)
@@ -223,7 +223,7 @@ export function useMessageMediaPicker(): UseMessageMediaPickerReturn {
       return;
     }
     setState('picking');
-    const result = await ImagePicker.launchImageLibraryAsync({ ...COMPATIBLE_LIBRARY_OPTIONS, // JPEG not HEIC, H.264 MP4 not HEVC, aspect ratio kept
+    const result = await phonePicker(ImagePicker.launchImageLibraryAsync({ ...COMPATIBLE_LIBRARY_OPTIONS, // JPEG not HEIC, H.264 MP4 not HEVC, aspect ratio kept
       mediaTypes: ['videos'],
       allowsEditing: false,
       // Deliberately NOT CAPTURE_QUALITY: for video, expo-image-picker's
@@ -232,7 +232,7 @@ export function useMessageMediaPicker(): UseMessageMediaPickerReturn {
       // video. Keep at 1 to avoid compounding quality loss on top of capture.
       quality: 1,
       videoMaxDuration: 60,
-    });
+    }));
     setState((s) => (s === 'picking' ? 'idle' : s));
     if (!result.canceled && result.assets[0]) {
       mediaComposer.onPickResult(await normalizeForUpload(result.assets[0])); // uploadable before validation (lib/media/normalizeUpload)
