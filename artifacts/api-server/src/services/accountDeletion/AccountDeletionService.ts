@@ -588,7 +588,7 @@ async function executeAccountDeletionSteps(
 
   const draftUploadsOk = await step(steps, 'erase_account_composer_uploads', () => eraseAccountComposerUploads(sc, userId));
   if (!draftUploadsOk) { warnings.push('Draft upload cleanup unconfirmed — the account deletion is unfinished; retry is safe'); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
-  if (!await step(steps, 'erase_generated_media', () => eraseGeneratedMedia(sc, userId, text => warnings.push(text)))) { warnings.push(`AI drafts of this person, pictures or videos, are left — the account deletion is unfinished; retry is safe. ${steps.at(-1)!.error}`); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
+  if (!await step(steps, 'erase_generated_media', () => eraseGeneratedMedia(sc, userId, bounded => markUnconfirmedCopy(bounded, userId, receipt, warnings, deletedCounts)))) { warnings.push(`AI drafts of this person, pictures or videos, are left — the account deletion is unfinished; retry is safe. ${steps.at(-1)!.error}`); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
   // ── 1. Collect storage paths BEFORE the rows that hold them are deleted ────
   const storageTargets = fileTargets();
 
@@ -1664,7 +1664,7 @@ async function executeAccountDeletionSteps(
   // may authorize another Auth write.
   const prepared = await step(steps, "prepare_auth_deletion", async () => {
     await refuseHeldAccount(sc, userId);
-    await eraseLateRecords(sc, userId); await assertAccountMediaEmpty(sc, userId); // both once more: what runs between the look above and this takes time, and the database refuses to remove the identity while a media record is there
+    await eraseLateRecords(sc, userId); await assertAccountMediaEmpty(sc, userId); await assertNoGeneratedMedia(sc, userId); // all once more: what runs between the look above and this takes time. The database refuses to remove the identity while a media record is there, and a generated draft would stay for good
     const result = must(heldOrReply(await sc.rpc('prepare_account_auth_deletion', {
       p_actor: opts.actorId, p_request: deletionRequestId, p_token: executionToken,
       p_generation: opts.generation, p_deleted: remainingDeletionCounts(deletedCounts), p_tombstoned: remainingDeletionCounts(tombstonedCounts),
@@ -1829,7 +1829,7 @@ import { invalidateUserAuthCache } from "../../lib/hotPathCache.js";
 
 // ── Claims and receipts left by an attempt that never reported (2026-12-18) ──
 // Appended at the foot so no cited line moves.
-import { caveatWarnings, earlierCounts, inheritedCaveats, readReceiptStamp, receiptStamp, type ReceiptCaveat } from './receiptEvidence.js';
+import { caveatWarnings, earlierCounts, GENERATED_COPY_LEFT, inheritedCaveats, readReceiptStamp, receiptStamp, type ReceiptCaveat } from './receiptEvidence.js';
 import { identityRedactionJournal, type IdentityRedactionJournal } from './identityRedactionJournal.js';
 import { accountErasureHold, CLAIM_UNCONFIRMED, EARLIER_EVIDENCE_UNREADABLE, ERASURE_HELD, ERASURE_HOLD_UNREADABLE, isAbsentTable, LASTING_RECORDS, ownedIds, PERMANENT_DELETION_PAUSED, RULES_UNAVAILABLE, UNSTARTED_CLAIM_RELEASED } from './erasureHolds.js';
 import { mustKeepReferences, settleVendorCopies, unresolvedReferences } from '../identityVerification/providerErasure.js';
@@ -2108,3 +2108,14 @@ async function releaseDefaultCollection(sc: any, userId: string): Promise<void> 
   must(await sc.from("collections").update({ is_default: false }).eq("owner_id", userId).eq("is_default", true), "release default collection");
 }
 import { askedJustNow, closeAccount } from './accountClosing.js';
+
+/** The row of a draft goes, and the AI provider never confirmed that its copy is gone. The
+ * mark is on the receipt before that. The stamp is made of the warning, so the warning goes
+ * again if nothing was stored: the row stays then, and the next attempt asks once more. */
+async function markUnconfirmedCopy(sc: any, userId: string, receipt: Parameters<typeof eraseAccountMediaEvents>[2], warnings: string[], deletedCounts: Record<string, number>): Promise<void> {
+  if (warnings.includes(GENERATED_COPY_LEFT)) return;
+  warnings.push(GENERATED_COPY_LEFT);
+  if (!receipt) return; // removal of the content alone has none
+  try { deletedCounts.media_events = (deletedCounts.media_events ?? 0) + await eraseAccountMediaEvents(sc, userId, receipt); }
+  catch (error) { warnings.pop(); throw error; }
+}

@@ -13,23 +13,28 @@ import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { createServer, type AddressInfo, type Socket } from 'node:net';
 import { PGlite } from '@electric-sql/pglite';
+import { Redis } from 'ioredis';
 import { logger } from '../lib/logger.js';
 import { GENERATION_BUCKET, GenerationError, HiggsfieldProvider, models } from '../lib/media/generation/higgsfield.js';
 import { processGenerationJob } from '../lib/media/generation/service.js';
-import { deliver, generationWorkerReport, startHiggsfieldGenerationWorker } from '../lib/media/generation/worker.js';
+import { deliver, DELIVERY_TRIES, generationWorkerReport, pauseAfterTry, startHiggsfieldGenerationWorker } from '../lib/media/generation/worker.js';
 import { _setTestServiceClient } from '../lib/supabase.js';
 import { generationWebhookHandler } from '../routes/mediaGenerationWebhook.js';
 import { executeAccountDeletion } from '../services/accountDeletion/AccountDeletionService.js';
+import { GENERATED_DRAFT_MADE } from '../services/accountDeletion/erasureHolds.js';
 import { assertNoGeneratedMedia, eraseGeneratedMedia, PROVIDER_KEEPS_MS } from '../services/accountDeletion/generatedMedia.js';
+import { GENERATED_COPY_LEFT } from '../services/accountDeletion/receiptEvidence.js';
 import type { PressedDb } from './db/pressedLayoverDb.js';
 import { lit, makeBridge, type BridgeEngine, type BridgeFault } from './db/postgrestSqlBridge.js';
 import { interruptionHarness, nth, type Fault, type Row } from './helpers/accountDeletionInterruption.js';
+import { awaitLoggerTransportReady } from './helpers/loggerTransportReady.js';
 import { enableSyntheticDeletion } from './helpers/permanentDeletionRollout.js';
 import { OBJECT_MISSING } from './helpers/storageAddress.js';
 
 const ENV = { HIGGSFIELD_CREDENTIALS: 'test-id:test-secret', HIGGSFIELD_OUTPUT_HOSTS: 'media.example.com', HIGGSFIELD_DATA_POLICY_REVIEWED: 'true',
   HIGGSFIELD_WEBHOOK_BASE_URL: 'https://app.example.com', HIGGSFIELD_WEBHOOK_SECRET: `whsec_${Buffer.alloc(32, 7).toString('base64')}`, REDIS_URL: 'redis://127.0.0.1:6379' };
-const WISH = 'SYNTHETIC a wish in their own words', CLAIM = 'rpc/media_generation_claim', ROWS = 'media_generation_jobs', MINUTE = 60_000;
+const WISH = 'SYNTHETIC a wish in their own words', CLAIM = 'rpc/media_generation_claim', ROWS = 'media_generation_jobs', MINUTE = 60_000, HOUR = 60 * MINUTE;
+const MIGRATION = readFileSync(new URL('../migrations/4025_higgsfield_generation_jobs.sql', import.meta.url), 'utf8');
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
@@ -55,19 +60,22 @@ describe('pictures and videos an AI provider made, when their owner is deleted',
       CREATE SCHEMA storage; CREATE TABLE storage.buckets(id text PRIMARY KEY,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
       CREATE TABLE public.profiles(id uuid PRIMARY KEY,account_status text); CREATE TABLE public.user_account_states(user_id uuid CONSTRAINT user_account_states_user_id_fkey REFERENCES public.profiles(id),state text,expires_at timestamptz);
       GRANT SELECT ON public.feature_flags,public.profiles,public.user_account_states TO service_role; GRANT USAGE ON SCHEMA realtime TO service_role;`);
-    await db.exec(readFileSync(new URL('../migrations/4025_higgsfield_generation_jobs.sql', import.meta.url), 'utf8'));
+    await db.exec(MIGRATION); await awaitLoggerTransportReady(); // some cases stop the clock
     mock.method(logger, 'warn', (...line: unknown[]) => { logged.push(JSON.stringify(line)); });
   });
   after(async () => { mock.restoreAll(); await db.close(); });
 
-  /** The provider: the copies it has, what it was asked, and what it says instead of the
-   * usual answer the next time it is asked for a copy. */
-  const copies = new Set<string>(), asked: string[] = [], says = new Map<string, Array<() => Response>>();
+  /** The provider: the requests it knows, the copies it has, what it was asked, and what it
+   * says instead of the usual answer the next time it is asked for a copy. It says "deleted"
+   * again for one that was deleted before. */
+  const known = new Set<string>(), copies = new Set<string>(), asked: string[] = [], says = new Map<string, Array<() => Response>>();
   const network = (async (url: string, init: RequestInit) => {
     const [, id] = /^https:\/\/api\.higgsfield\.ai\/requests\/([0-9a-f-]{36})$/.exec(url) ?? [];
     asked.push(`${init.method} ${id ?? 'something else'}`);
     const instead = says.get(id!)?.shift();
-    return instead ? instead() : init.method === 'DELETE' && copies.delete(id!) ? json({ request_id: id }) : json({ detail: 'Not found' }, 404);
+    if (instead) return instead();
+    if (init.method !== 'DELETE' || !known.has(id!)) return json({ detail: 'Not found' }, 404);
+    copies.delete(id!); return json({ request_id: id, status: 'deleted' });
   }) as unknown as typeof fetch;
   const provider = new HiggsfieldProvider(ENV, network);
   const asks = (request: string) => asked.filter(line => line.includes(request)).length;
@@ -79,7 +87,7 @@ describe('pictures and videos an AI provider made, when their owner is deleted',
     const id = randomUUID(), request = randomUUID(), path = `${owner}/${id}/output.${values.kind === 'video' ? 'mp4' : 'webp'}`, file = `${GENERATION_BUCKET}/${path}`;
     const row: Row = { id, owner_user_id: owner, client_request_id: randomUUID(), request_hash: 'a'.repeat(64), kind: 'image', model: 'synthetic', provider_input: { prompt: WISH }, consent_version: 'v1', estimated_cost_usd: 0.01, state: 'ready',
       ...(stored && { storage_path: path }), ...(copied && { submission_started_at: ago(MINUTE), provider_receipt: receipt(request) }), ...values };
-    if (stored) h.objects.add(file); if (copied) copies.add(request);
+    if (stored) h.objects.add(file); if (copied) { copies.add(request); known.add(request); }
     await db.query(`INSERT INTO media_generation_jobs(${Object.keys(row)}) VALUES(${Object.keys(row).map((_, at) => `$${at + 1}`)})`, Object.values(row).map(value => value && typeof value === 'object' ? JSON.stringify(value) : value));
     for (const secret of [owner, id, request]) secrets.add(secret);
     return { id, request, path, file };
@@ -92,14 +100,16 @@ describe('pictures and videos an AI provider made, when their owner is deleted',
   /** What is left of a person: rows, files, and copies that the provider still has. */
   const left = async (owner: string, ...drafts: Draft[]) => [(await rows(owner)).length, [...h.objects].filter(file => file.includes(owner)).length, drafts.filter(({ request }) => copies.has(request)).length];
 
-  interface Attempt { went: number | null; told: string[]; why: string | null; calls: string[] }
+  /** `marked`: how often it asked for the mark on the receipt. */
+  interface Attempt { went: number | null; marked: number; why: string | null; calls: string[] }
   const down = { data: null, error: { status: 503, message: 'unavailable' } };
   /** One attempt. `pause` runs before a call to the database or to Storage, `fault` changes
-   * one of them, and `unread` is the list or the question (from 1) that gets a 500. From the
-   * call for which `dies` says yes, nothing this process tries reaches anybody. Whatever the
-   * attempt says or logs is searched for everything private. */
-  async function attempt(owner: string, { fault, pause, storage, by = provider, unread, dies }: { fault?: Fault; pause?: Parameters<typeof h.worker>[2]; storage?: any; by?: Pick<HiggsfieldProvider, 'remove'>; unread?: number; dies?: (call: string, index: number) => boolean } = {}): Promise<Attempt> {
-    const worker = h.worker(owner, fault, pause), told: string[] = [], calls: string[] = []; let dead = false; logged.length = 0;
+   * one of them, and `unread` is the list or the question (from 1) that gets a 500. With
+   * `unmarked` the receipt cannot be written. From the call for which `dies` says yes, nothing
+   * this process tries reaches anybody. Whatever the attempt says or logs is searched for
+   * everything private. */
+  async function attempt(owner: string, { fault, pause, storage, by = provider, unread, unmarked, dies }: { fault?: Fault; pause?: Parameters<typeof h.worker>[2]; storage?: any; by?: Pick<HiggsfieldProvider, 'remove'>; unread?: number; unmarked?: boolean; dies?: (call: string, index: number) => boolean } = {}): Promise<Attempt> {
+    const worker = h.worker(owner, fault, pause), calls: string[] = []; let dead = false, marked = 0; logged.length = 0;
     const reaches = (call: string) => { dead ||= dies?.(call, calls.length) ?? false; if (!dead) calls.push(call); return !dead; };
     const gate: BridgeFault = ({ method, target }) => { const call = target.startsWith('rpc/') ? target : `${method} ${target}`;
       return reaches(call) && !(call === `GET ${ROWS}` && calls.filter(made => made === call).length === unread) ? null : { status: 500, body: { code: 'XX000', message: 'Synthetic 500' } }; };
@@ -108,13 +118,14 @@ describe('pictures and videos an AI provider made, when their owner is deleted',
     const client = new Proxy(worker.client, { get: (target, key) => key === 'storage' ? gated : Reflect.get(target, key) });
     bridge.faults.push(gate);
     try {
-      const [went, why] = await eraseGeneratedMedia(client, owner, text => told.push(text), { remove: async (receipt: any) => { if (!reaches('provider')) throw new GenerationError('provider_transport_failed', true); return by.remove(receipt); } } as HiggsfieldProvider)
+      const mark = async () => { if (!reaches('mark') || unmarked) throw new Error('Media event erasure unconfirmed'); marked++; };
+      const [went, why] = await eraseGeneratedMedia(client, owner, mark, { remove: async (receipt: any) => { if (!reaches('provider')) throw new GenerationError('provider_transport_failed', true); return by.remove(receipt); } } as HiggsfieldProvider)
         .then(count => [count, null] as const, error => [null, String(error.message)] as const);
-      for (const text of [...told, why ?? '', ...logged]) for (const secret of secrets) assert.equal(text.includes(secret), false, 'neither a warning nor a log line says which draft it was');
-      return { went, told, why, calls };
+      for (const text of [why ?? '', ...logged]) for (const secret of secrets) assert.equal(text.includes(secret), false, 'neither the reason nor a log line says which draft it was');
+      return { went, marked, why, calls };
     } finally { bridge.faults.splice(bridge.faults.indexOf(gate), 1); }
   }
-  const done = (went: number): Omit<Attempt, 'calls'> => ({ went, told: [], why: null });
+  const done = (went: number): Omit<Attempt, 'calls'> => ({ went, marked: 0, why: null });
   const outcome = ({ calls: _, ...rest }: Attempt) => rest;
 
   it('every draft goes, whatever its state, with its file and the copy at the provider, and nobody else loses anything', async () => {
@@ -159,7 +170,7 @@ describe('pictures and videos an AI provider made, when their owner is deleted',
     assert.deepEqual(outcome(await attempt(me, { pause: async call => { if (call === CLAIM) await db.exec(`DELETE FROM media_generation_jobs WHERE id='${row!.id}'`); } })), done(0));
     const again = await draft(me, { stored: true }); await set(again, `lease_until=now()+interval '30 seconds'`);
     // The claim answers with nothing, and the question whether the row is still there gets no answer.
-    assert.match((await attempt(me, { unread: 2 })).why!, /could not be read to the end/); assert.deepEqual(await left(me), [1, 2, 0]);
+    assert.match((await attempt(me, { unread: 2 })).why!, /could not be read/); assert.deepEqual(await left(me), [1, 2, 0]);
   });
   it('a draft that cannot go yet is given back at once, unless the attempt was cut off', async () => {
     const me = randomUUID(), mine = await draft(me, { copied: true }), lease = async () => { const [row] = await rows(me); return [row!.lease_until, row!.lease_token]; };
@@ -172,6 +183,21 @@ describe('pictures and videos an AI provider made, when their owner is deleted',
     assert.equal((await lease())[1], me); await leasesEnd(me);
     await attempt(me, { dies: call => call === `PATCH ${ROWS}` }); assert.ok((await lease()).every(Boolean));
   });
+  it('a draft that could not be taken does not keep the others', async () => {
+    const me = randomUUID(), mine = [await draft(me, { stored: true }), await draft(me, { stored: true }), await draft(me, { stored: true })];
+    const { why, went } = await attempt(me, { fault: { mode: 'refused', at: nth(CLAIM, 2) } });
+    assert.deepEqual([went, why, await left(me, ...mine)], [null, 'A draft, or the list of them, could not be read. Start the next attempt, which goes on.', [1, 1, 0]]);
+    assert.deepEqual([outcome(await attempt(me)), await left(me)], [done(1), [0, 0, 0]]);
+  });
+  // The generation worker serves nobody while it waits for a draft, so none is held for long.
+  for (const [call, name, why] of [[CLAIM, 'is asked for a draft', /could not be read/], [`DELETE ${ROWS}`, 'is told to delete the row', /could not be read/], [`PATCH ${ROWS}`, 'gets a draft back', /still making one of these drafts/]] as const) it(`a database that never answers when it ${name} is waited for five seconds`, async () => {
+    const me = randomUUID(), mine = await draft(me, { copied: true }); if (call.startsWith('PATCH')) says.set(mine.request, [() => json({}, 409)]);
+    let hangs!: () => void, ended: Attempt | undefined; const reached = new Promise<void>(go => { hangs = go; });
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try { void attempt(me, { pause: async made => { if (made === call) { hangs(); await new Promise(() => {}); } } }).then(got => { ended = got; }); await reached; mock.timers.tick(5000); }
+    finally { mock.timers.reset(); }
+    await until('the attempt has ended', () => ended !== undefined); assert.match(ended!.why!, why); assert.equal((await rows(me)).length, 1);
+  });
   it('a row that somebody else took over is not deleted under their hands', async () => {
     const me = randomUUID(), mine = await draft(me, { stored: true, copied: true });
     const { why } = await attempt(me, { pause: async call => { if (call === `DELETE ${ROWS}`) await set(mine, `lease_token=gen_random_uuid()`); } });
@@ -180,77 +206,81 @@ describe('pictures and videos an AI provider made, when their owner is deleted',
   });
 
   // ── The provider ──────────────────────────────────────────────────────────
-  for (const [name, answer, why] of [
-    ['is still making the picture', () => json({ detail: 'running' }, 409), /still making one of these drafts, and deletes nothing before it is done/],
-    ['refuses the key', () => json({ detail: 'test-secret' }, 401), /did not confirm that it deleted its copy/], ['has a limit', () => json({}, 429), /did not confirm/], ['fails', () => json({}, 500), /did not confirm/],
-    ['cannot be reached', () => { throw new TypeError('fetch failed'); }, /did not answer when it was asked/],
-  ] as const) it(`a provider that ${name} keeps the row that names its copy, and the next attempt asks again`, async () => {
-    const me = randomUUID(), mine = await draft(me, { stored: true, copied: true }); await draft(me, { stored: true });
-    says.set(mine.request, [answer]);
-    const first = await attempt(me);
-    assert.equal(first.went, null); assert.match(first.why!, why); assert.deepEqual(first.told, []);
-    assert.deepEqual([await left(me, mine), (await rows(me)).map(({ id, provider_receipt }) => [id, provider_receipt.requestId])], [[1, 0, 1], [[mine.id, mine.request]]], 'its file is gone, and so is the other draft');
-    assert.deepEqual([outcome(await attempt(me)), await left(me, mine), asks(mine.request)], [done(1), [0, 0, 0], 2]);
+  /** The time after which a draft goes without a yes, as the administrator reads it. */
+  const goesOn = (sent: number) => ` After ${new Date(sent + PROVIDER_KEEPS_MS).toUTCString()} an attempt goes on even if the AI provider has confirmed nothing: every request told it to delete what it made by itself, three hours after it was finished.`;
+  const timeout = { remove: async () => { throw new GenerationError('provider_timeout', true); } }, notSetUp = (gap: keyof typeof ENV) => new HiggsfieldProvider({ ...ENV, [gap]: undefined }, network);
+  const KEY = 'The AI provider refused the key of this server (HIGGSFIELD_CREDENTIALS) when it was asked to delete its copy of a draft. Whoever runs the server has to put it right, and then the next attempt asks again.';
+  const NO_YES = 'The AI provider did not confirm that it deleted its copy of a draft. Start the next attempt later, which asks again.', SILENCE = 'The AI provider did not answer when it was asked to delete its copy of a draft. Start the next attempt later, which asks again.';
+  const NOT_SET_UP = 'The AI provider is not set up on this server, so nobody could ask it to delete its copy of a draft. Whoever runs the server has to set it up, and then the next attempt asks.';
+  /** Every way to get no yes. `asks`: whether the provider is reached. `marks`: whether the
+   * receipt says so once the draft goes. */
+  for (const [name, { answer, by, values, asks: reached = 1, marks = 1 }, why] of [
+    ['lost its answer to the request', { values: { provider_receipt: null }, asks: 0 }, 'The answer to a request for a draft was lost, so nothing here names the copy that the AI provider may have.'],
+    ['left a receipt that names nothing', { values: { provider_receipt: { requestId: 'x', statusUrl: 'https://evil.example/' } }, asks: 0 }, 'What was stored of the answer to a request for a draft cannot be used, so nothing here names the copy that the AI provider has.'],
+    ['cannot be reached', { answer: () => { throw new TypeError('fetch failed'); } }, SILENCE], ['answers too late', { by: timeout, asks: 0 }, SILENCE],
+    ['refuses the key', { answer: () => json({ detail: 'test-secret' }, 401) }, KEY], ['forbids it', { answer: () => json({}, 403) }, KEY],
+    ['has a limit', { answer: () => json({}, 429) }, NO_YES], ['fails', { answer: () => json({}, 500) }, NO_YES], ['answers without a body', { answer: () => new Response(null, { status: 204 }) }, NO_YES],
+    ['answers with a page', { answer: () => new Response('<html>', { headers: { 'content-type': 'text/html' } }) }, NO_YES], ['does not say that it deleted', { answer: () => json({ status: 'queued' }) }, NO_YES],
+    ['has no key here', { by: notSetUp('HIGGSFIELD_CREDENTIALS'), asks: 0 }, NOT_SET_UP], ['has no queue here', { by: notSetUp('REDIS_URL'), asks: 0 }, NOT_SET_UP],
+    ['does not know the request', { answer: () => json({ detail: 'Not found' }, 404), marks: 0 }, 'The AI provider does not know the request for a draft, or it belongs to another account there. If this server had another key when the draft was made, only that one can ask for it.'],
+  ] as Array<[string, { answer?: () => Response; by?: Pick<HiggsfieldProvider, 'remove'>; values?: Row; asks?: number; marks?: number }, string]>) it(`a provider that ${name} keeps the draft for a day, and then it goes${marks ? ' and the receipt gets a mark' : ''}`, async () => {
+    const me = randomUUID(), sent = Date.now() - PROVIDER_KEEPS_MS + 2 * MINUTE, mine = await draft(me, { stored: true, copied: true, submission_started_at: new Date(sent).toISOString(), ...values }); await draft(me, { stored: true });
+    if (answer) says.set(mine.request, [answer, answer]);
+    assert.deepEqual(outcome(await attempt(me, { by })), { went: null, marked: 0, why: why + goesOn(sent) });
+    assert.deepEqual([(await rows(me)).map(({ id, lease_until }) => [id, lease_until]), await left(me, mine), asks(mine.request)], [[[mine.id, null]], [1, 0, 1], reached], 'its file is gone, and so is the other draft');
+    await set(mine, `submission_started_at=submission_started_at-interval '2 minutes'`);
+    const last = await attempt(me, { by });
+    assert.deepEqual([outcome(last), await left(me), asks(mine.request)], [{ went: 1, marked: marks, why: null }, [0, 0, 0], reached * 2], 'it was asked once more before the draft went');
+    if (marks) assert.deepEqual(last.calls.slice(-4), ['mark', `DELETE ${ROWS}`, `GET ${ROWS}`, `GET ${ROWS}`], 'the mark comes first, and then the row goes');
   });
-  it('a provider that is not set up is not asked, and the row stays until it is', async () => {
-    const me = randomUUID(), mine = await draft(me, { stored: true, copied: true });
-    for (const gap of ['HIGGSFIELD_CREDENTIALS', 'REDIS_URL'] as const) {
-      const { why } = await attempt(me, { by: new HiggsfieldProvider({ ...ENV, [gap]: undefined }, network) });
-      assert.match(why!, /not set up on this server/); assert.deepEqual([await left(me, mine), asks(mine.request)], [[1, 0, 1], 0]);
+  it('a provider that says yes the second time leaves no mark, however old the draft is', async () => {
+    for (const sent of [ago(MINUTE), ago(PROVIDER_KEEPS_MS + HOUR)]) {
+      const me = randomUUID(), mine = await draft(me, { stored: true, copied: true, submission_started_at: sent }); says.set(mine.request, [() => json({}, 409)]);
+      const first = await attempt(me); assert.deepEqual([first.went, first.marked, first.why], [null, 0, 'The AI provider is still making one of these drafts, and deletes nothing before it is done. Start the next attempt later.'], 'as long as it makes the picture it has nothing to delete, also after a day');
+      assert.deepEqual([outcome(await attempt(me)), await left(me, mine), asks(mine.request)], [done(1), [0, 0, 0], 2]);
     }
-    assert.deepEqual([outcome(await attempt(me)), await left(me, mine)], [done(1), [0, 0, 0]]);
   });
-  it('a copy that the provider no longer has counts as deleted', async () => {
+  it('a copy that was deleted before gets the same yes', async () => {
     const me = randomUUID(), mine = await draft(me, { stored: true, copied: true }); copies.delete(mine.request);
     assert.deepEqual([outcome(await attempt(me)), await left(me), asks(mine.request)], [done(1), [0, 0, 0], 1]);
   });
-  it('a yes without a readable body is asked about once more, and a second one is no yes', async () => {
-    const me = randomUUID(), empty = () => new Response(null, { status: 204 }), page = () => new Response('<html>', { headers: { 'content-type': 'text/html' } });
-    for (const unclear of [empty, page]) {
-      const mine = await draft(me, { copied: true }); says.set(mine.request, [() => { copies.delete(mine.request); return unclear(); }]);
-      assert.deepEqual([outcome(await attempt(me)), asks(mine.request)], [done(1), 2]);
-    }
-    const mine = await draft(me, { copied: true }); says.set(mine.request, [page, page]);
-    assert.match((await attempt(me)).why!, /did not confirm/); assert.deepEqual([await left(me, mine), asks(mine.request)], [[1, 0, 1], 2]);
+  it('a silent provider is asked once for the drafts that stay in any case, and once for each that goes', async () => {
+    const me = randomUUID(), old = { stored: true, copied: true, submission_started_at: ago(PROVIDER_KEEPS_MS) }, recent = await Promise.all(Array.from({ length: 3 }, () => draft(me, { stored: true, copied: true }))), due = [await draft(me, old), await draft(me, old)]; const questions: string[] = [];
+    const { went, marked, why } = await attempt(me, { by: { remove: async ({ requestId }) => { questions.push(requestId); throw new GenerationError('provider_timeout', true); } } });
+    assert.deepEqual([went, marked, why!.startsWith(`${SILENCE} After `)], [null, 2, true], 'one reason is given once');
+    assert.deepEqual([questions.filter(id => recent.some(({ request }) => request === id)).length, due.filter(({ request }) => questions.includes(request)).length, questions.length], [1, 2, 3]);
+    assert.deepEqual([(await rows(me)).map(({ id }) => id), await left(me, ...recent)], [recent.map(({ id }) => id).sort(), [3, 0, 3]], 'and every file went');
+    assert.deepEqual([outcome(await attempt(me)), await left(me, ...recent)], [done(3), [0, 0, 0]]);
   });
-  it('a provider that gives no answer is asked once in an attempt, and the files of the other drafts go all the same', async () => {
-    for (const answer of ['provider_timeout', 'provider_transport_failed']) {
-      const me = randomUUID(), mine = await Promise.all(Array.from({ length: 4 }, () => draft(me, { stored: true, copied: true }))); let times = 0;
-      const { why } = await attempt(me, { by: { remove: async () => { times++; throw new GenerationError(answer, true); } } });
-      assert.equal(why, 'The AI provider did not answer when it was asked to delete its copy of a draft. Start the next attempt later, which asks again.', 'one reason is given once');
-      assert.deepEqual([times, await left(me, ...mine)], [1, [4, 0, 4]]);
-      assert.deepEqual([outcome(await attempt(me)), await left(me, ...mine)], [done(4), [0, 0, 0]]);
-    }
-  });
-  it('a receipt that names nothing is asked nowhere', async () => {
-    const me = randomUUID(), mine = await draft(me, { provider_receipt: { requestId: 'x', statusUrl: 'https://evil.example/' } }), before = asked.length;
-    assert.match((await attempt(me)).why!, /did not confirm/); assert.deepEqual([asked.length, await left(me, mine)], [before, [1, 0, 0]]);
+  it('a draft stays until its mark is on the receipt', async () => {
+    const me = randomUUID(); await draft(me, { state: 'failed', submission_started_at: ago(PROVIDER_KEEPS_MS) }); await draft(me, { state: 'queued' });
+    const { why } = await attempt(me, { unmarked: true });
+    assert.match(why!, /could not be written on the receipt\. The record of the draft was kept\. Start the next attempt/); assert.deepEqual(await left(me), [1, 0, 0]);
+    assert.deepEqual(outcome(await attempt(me)), { went: 1, marked: 1, why: null });
   });
 
   // ── A request whose answer was lost ───────────────────────────────────────
-  it('a request whose answer was lost is waited for, and never sent again', async () => {
+  it('a request whose answer was lost is never sent again, and the time it waits for does not move', async () => {
     const me = randomUUID(), sent = Date.now() - PROVIDER_KEEPS_MS + 2 * MINUTE, before = asked.length;
     // The worker says "cleaned" of a draft it gave up, although nobody asked the provider.
     const mine = [await draft(me, { state: 'running', submission_started_at: new Date(sent).toISOString() }), await draft(me, { state: 'failed', provider_cleaned: true, submission_started_at: new Date(sent - MINUTE).toISOString() })];
     const first = await attempt(me);
-    assert.match(first.why!, /answer to a request for a draft was lost, so nothing here names the copy/); assert.deepEqual([first.went, first.told, await left(me)], [null, [], [2, 0, 0]]);
-    assert.ok(first.why!.endsWith(`Start the next attempt after ${new Date(sent + PROVIDER_KEEPS_MS).toUTCString()}.`), 'it names the later one of the two');
-    assert.equal((await attempt(me)).why, first.why, 'an attempt does not move the time');
+    assert.ok(first.why!.endsWith(goesOn(sent)), 'it names the later one of the two'); assert.deepEqual([first.went, first.marked, await left(me)], [null, 0, [2, 0, 0]]);
+    assert.equal((await attempt(me)).why, first.why);
     for (const one of mine) await set(one, `submission_started_at=submission_started_at-interval '3 minutes'`);
-    const last = await attempt(me);
-    assert.deepEqual([last.went, last.why, last.told.length, await left(me)], [2, null, 1, [0, 0, 0]]); assert.match(last.told[0]!, /could not be asked to delete its copy of 2 draft\(s\).*that time is over$/);
+    assert.deepEqual([outcome(await attempt(me)), await left(me)], [{ went: 2, marked: 2, why: null }, [0, 0, 0]]);
     assert.equal(asked.length, before, 'nothing was sent to the provider at any time');
   });
-  it('what nobody could ask about is told even if the attempt stops over something else', async () => {
-    const me = randomUUID(), mine = await draft(me, { copied: true }); await draft(me, { state: 'failed', submission_started_at: ago(PROVIDER_KEEPS_MS) });
-    says.set(mine.request, [() => json({}, 503)]);
-    const { told, why } = await attempt(me);
-    assert.equal(told.length, 1); assert.match(why!, /did not confirm/); assert.deepEqual(await left(me, mine), [1, 0, 1]);
+  it('a request that never reached the provider leaves nothing to wait for', async () => {
+    const me = randomUUID(); await db.exec(`INSERT INTO feature_flags VALUES('higgsfield_generation_enabled',true) ON CONFLICT(flag) DO UPDATE SET enabled=true; INSERT INTO profiles VALUES('${me}','active')`);
+    const refused = await draft(me, { state: 'queued', model: models.image.id }), [job] = (await db.query<any>(`SELECT * FROM media_generation_claim('${refused.id}')`)).rows;
+    await processGenerationJob(bridge.client, job, ENV, new HiggsfieldProvider(ENV, (async () => json({ detail: 'no credits' }, 402)) as unknown as typeof fetch));
+    assert.deepEqual((await rows(me)).map(row => [row.state, row.failure_code]), [['failed', 'provider_http_402']]); assert.deepEqual(outcome(await attempt(me)), done(1));
   });
   it('the wait is longer than what every request tells the provider', async () => {
     let told = 0; const request = randomUUID();
     await new HiggsfieldProvider(ENV, (async (_: string, init: RequestInit) => { told = Number((init.headers as Record<string, string>)['Hf-Expires-After']); return json({ request_id: request, status_url: receipt(request).statusUrl }); }) as unknown as typeof fetch).submit(randomUUID(), 'image', {});
-    assert.ok(told > 0 && told * 1000 + 30 * MINUTE <= PROVIDER_KEEPS_MS, `${told} seconds and a margin`);
+    assert.equal(told, 3 * 60 * 60, 'the reasons speak of three hours'); assert.ok(told * 1000 < PROVIDER_KEEPS_MS / 2, 'and it has to wait for its turn and be made before they begin');
   });
   it('the worker writes down when it sent a request last, not when it sent the first one', async () => {
     const me = randomUUID(), mine = await draft(me, { state: 'running', model: models.image.id, submission_started_at: ago(PROVIDER_KEEPS_MS) });
@@ -314,7 +344,7 @@ describe('pictures and videos an AI provider made, when their owner is deleted',
     finally { await db.exec('ALTER TABLE elsewhere RENAME TO media_generation_jobs'); }
     assert.deepEqual(await left(me), [1, 1, 0]);
     const { why, calls } = await attempt(me, { unread: 1 });
-    assert.match(why!, /could not be read to the end/); assert.deepEqual([calls, await left(me)], [[`GET ${ROWS}`], [1, 1, 0]]);
+    assert.match(why!, /could not be read/); assert.deepEqual([calls, await left(me)], [[`GET ${ROWS}`], [1, 1, 0]]);
     await assert.rejects(eraseGeneratedMedia({ from: () => { const q: any = { select: () => q, eq: () => q, order: () => q, limit: async () => ({ data: null, error: null }) }; return q; } } as any, me, assert.fail, provider), /could not be read/, 'an answer with neither rows nor an error');
     assert.match(logged.at(-1)!, /"code":"no rows"/, 'the log says why');
     assert.equal(h.objects.has(mine.file), true);
@@ -329,7 +359,18 @@ describe('pictures and videos an AI provider made, when their owner is deleted',
     // The smallest id there is, so the list that goes on after the last one cannot meet it.
     const first = await attempt(me, { pause: async call => { if (call === `DELETE ${ROWS}`) { added ??= draft(me, { state: 'queued' }); await set(await added, `id='00000000-0000-4000-8000-${me.slice(-12)}'`); } } });
     assert.match(first.why!, /added in the meantime/); assert.deepEqual(await left(me), [1, 0, 0]);
-    await assert.rejects(assertNoGeneratedMedia(bridge.client, me)); assert.deepEqual(outcome(await attempt(me)), done(1)); await assertNoGeneratedMedia(bridge.client, me);
+    await assert.rejects(assertNoGeneratedMedia(bridge.client, me), { message: GENERATED_DRAFT_MADE }); assert.deepEqual(outcome(await attempt(me)), done(1)); await assertNoGeneratedMedia(bridge.client, me);
+    bridge.faults.push(({ target }) => target === ROWS ? { status: 500, body: { code: 'XX000', message: `Synthetic 500 ${me}` } } : null);
+    try { await assert.rejects(assertNoGeneratedMedia(bridge.client, me), { message: GENERATED_DRAFT_MADE }, 'whoever cannot look has not seen that there is none'); } finally { bridge.faults.pop(); }
+  });
+  it('no draft is started after forty-five seconds, but one is in every attempt, and the next one goes on', async () => {
+    const me = randomUUID(), mine = await Promise.all(Array.from({ length: 5 }, () => draft(me, { stored: true, copied: true }))); let clock = 0; const time = mock.method(performance, 'now', () => clock);
+    const takes = (seconds: number) => ({ by: { remove: async (receipt: any) => { clock += seconds * 1000; await provider.remove(receipt); } } }), MORE = 'There are more drafts than one attempt takes, which is no fault. Continue: start the next attempt, which goes on with the rest.';
+    try {
+      assert.deepEqual([outcome(await attempt(me, takes(20))), await left(me, ...mine)], [{ went: null, marked: 0, why: MORE }, [2, 2, 2]], 'they were started after 0, 20 and 40 seconds');
+      assert.deepEqual([outcome(await attempt(me, takes(50))), await left(me, ...mine)], [{ went: null, marked: 0, why: MORE }, [1, 1, 1]]);
+      assert.deepEqual([outcome(await attempt(me, takes(50))), await left(me, ...mine)], [done(1), [0, 0, 0]]);
+    } finally { time.mock.restore(); }
   });
   it('more drafts than one page holds all go, also past one that stays', async () => {
     const me = randomUUID(), other = randomUUID(); await draft(other, { stored: true });
@@ -346,16 +387,16 @@ describe('pictures and videos an AI provider made, when their owner is deleted',
     assert.deepEqual([await left(me, ...mine), mine.map(({ request }) => asks(request))], [[0, 0, 0], mine.map(() => 1)]);
   });
   it('an attempt that dies at any call leaves nothing without the row that names it, and the next one finishes', async () => {
-    const plan = async (me: string) => [await draft(me, { stored: true, copied: true }), await draft(me, { state: 'queued' }), await draft(me, { state: 'deleted', provider_cleaned: true })];
-    const whole = randomUUID(); await plan(whole); const { calls } = await attempt(whole); assert.equal(calls.length, 13);
+    const plan = async (me: string) => [await draft(me, { stored: true, copied: true }), await draft(me, { state: 'queued' }), await draft(me, { state: 'deleted', provider_cleaned: true }), await draft(me, { state: 'failed', submission_started_at: ago(PROVIDER_KEEPS_MS) })];
+    const whole = randomUUID(); await plan(whole); const { calls } = await attempt(whole); assert.equal(calls.length, 17);
     for (const [index, call] of calls.entries()) {
       const me = randomUUID(), mine = await plan(me), where = `dies before ${call} (${index})`; h.objects.add(mine[2]!.file);
-      assert.equal((await attempt(me, { dies: (_, at) => at === index })).went, null, where);
-      const kept = await rows(me);
+      const cut = await attempt(me, { dies: (_, at) => at === index }); assert.equal(cut.went, null, where);
+      const kept = await rows(me), unconfirmed = kept.some(row => row.id === mine[3]!.id);
       for (const { id, file, request } of mine) if (h.objects.has(file) || copies.has(request)) assert.ok(kept.some(row => row.id === id), `${where}: something is left that no row names`);
+      if (!unconfirmed) assert.equal(cut.marked, 1, `${where}: it went without a mark`);
       await leasesEnd(me);
-      const { went, told, why } = await attempt(me);
-      assert.deepEqual([went, told, why, await left(me, ...mine)], [kept.length, [], null, [0, 0, 0]], where);
+      assert.deepEqual([outcome(await attempt(me)), await left(me, ...mine)], [{ went: kept.length, marked: unconfirmed ? 1 : 0, why: null }, [0, 0, 0]], where);
     }
   });
 
@@ -374,7 +415,7 @@ describe('pictures and videos an AI provider made, when their owner is deleted',
     await leasesEnd(me); await draft(me, { state: 'failed', submission_started_at: ago(PROVIDER_KEEPS_MS) });
     const passed = await executeAccountDeletion(service(me), me, { actorId: null, contentOnly: true }), at = passed.steps.findIndex(({ step }) => step === 'erase_generated_media');
     assert.deepEqual([passed.steps[at], passed.steps.length > at + 10, await left(me)], [{ step: 'erase_generated_media', ok: true, count: 2 }, true, [0, 0, 0]], 'removal of content alone takes them as well');
-    assert.ok(passed.warnings.some(text => /could not be asked to delete its copy/.test(text)));
+    assert.deepEqual(passed.warnings.filter(text => /AI/.test(text)), [GENERATED_COPY_LEFT], 'without a receipt the reply is what says it');
   });
 
   // ── What still names a draft after it went: the queue, a timer, a callback ─
@@ -426,30 +467,63 @@ describe('pictures and videos an AI provider made, when their owner is deleted',
     });
     server.listen(0, '127.0.0.1'); await once(server, 'listening');
     const close = async () => { for (const socket of sockets) socket.destroy(); server.close(); await once(server, 'close'); };
-    return { url: `redis://127.0.0.1:${(server.address() as AddressInfo).port}`, add, acknowledged, waiting, close };
+    return { url: `redis://127.0.0.1:${(server.address() as AddressInfo).port}`, add, added: () => last, acknowledged, waiting, close };
   }
   const until = async (what: string, yes: () => boolean) => { for (let tries = 0; !yes(); tries++) { assert.ok(tries < 400, what); await new Promise(go => setTimeout(go, 10)); } };
-  it('an event for a draft that went does not hold up the drafts of anybody else, and a callback for it changes nothing', async () => {
-    const [me, other] = [randomUUID(), randomUUID()], queue = await redis(), kept = Object.keys(ENV).map(name => [name, process.env[name]] as const), complaints = mock.method(console, 'error', () => {});
+  /** The consumer of the queue is started by `run`, and has ended when this returns. */
+  async function consuming(run: (queue: Awaited<ReturnType<typeof redis>>) => Promise<void>) {
+    const queue = await redis(), kept = Object.keys(ENV).map(name => [name, process.env[name]] as const), complaints = mock.method(console, 'error', () => {}), requests = mock.method(globalThis, 'fetch', network);
+    // The one that puts events into the queue is never closed by the product.
+    const clients = new Set<Redis>(), connect = Redis.prototype.connect, connects = mock.method(Redis.prototype, 'connect', function (this: Redis) { clients.add(this); return connect.call(this); });
     await db.exec('DELETE FROM media_generation_jobs'); Object.assign(process.env, ENV, { REDIS_URL: queue.url }); _setTestServiceClient(bridge.client);
-    try {
-      const mine = await draft(me, { copied: true }), theirs = await draft(other, { provider_cleaned: true }), busy = await draft(other, { provider_cleaned: true });
-      queue.add(mine.id); queue.add(theirs.id); assert.deepEqual(outcome(await attempt(me)), done(1));
-      startHiggsfieldGenerationWorker(); await until('both events are done', () => queue.acknowledged.length === 2);
-      const { status, consecutiveFailures } = generationWorkerReport(); assert.deepEqual([status, consecutiveFailures], ['healthy', 0]);
-      const touched = async () => (await rows(other)).filter(row => row.updated_at > row.created_at).map(({ id }) => id); assert.deepEqual(await touched(), [theirs.id], 'the other person was served');
-
-      // One that somebody holds is tried again until it is free, as before.
-      await set(busy, `lease_until=now()+interval '30 seconds'`); queue.add(busy.id); await until('it failed once', () => generationWorkerReport().consecutiveFailures === 1);
-      assert.equal(queue.acknowledged.length, 2); await leasesEnd(other); await until('it is done as well', () => queue.acknowledged.length === 3); assert.equal((await touched()).length, 2);
-
-      const body = Buffer.from(JSON.stringify({ request_id: mine.request, status: 'completed', payload: { images: [{ url: 'https://media.example.com/a.webp' }] } })), time = String(Math.floor(Date.now() / 1000)), before = await rows(other), replies: number[] = [];
-      const headers = { 'webhook-id': 'msg_1', 'webhook-timestamp': time, 'webhook-signature': `v1,${createHmac('sha256', Buffer.alloc(32, 7)).update(`msg_1.${time}.`).update(body).digest('base64')}` };
-      await generationWebhookHandler({ params: { id: mine.id }, body, headers } as any, { sendStatus: (code: number) => { replies.push(code); } } as any);
-      assert.deepEqual([replies, await rows(me), await rows(other), queue.waiting], [[503], [], before, []], 'nothing is stored and nothing is queued');
-    } finally {
-      await queue.close(); await until('the consumer has ended', () => /stopped/.test(generationWorkerReport().detail)); complaints.mock.restore(); _setTestServiceClient(null);
+    try { await run(queue); }
+    finally {
+      for (const client of clients) client.disconnect();
+      await queue.close(); await until('the consumer has ended', () => /stopped/.test(generationWorkerReport().detail)); for (const stand of [complaints, requests, connects]) stand.mock.restore(); _setTestServiceClient(null);
       for (const [name, value] of kept) { if (value === undefined) Reflect.deleteProperty(process.env, name); else process.env[name] = value; }
     }
-  });
+  }
+  it('an event for a draft that went does not hold up the drafts of anybody else, and a callback for it changes nothing', () => consuming(async queue => {
+    const [me, other] = [randomUUID(), randomUUID()], mine = await draft(me, { copied: true }), theirs = await draft(other, { provider_cleaned: true }), busy = await draft(other, { provider_cleaned: true });
+    queue.add(mine.id); queue.add(theirs.id); assert.deepEqual(outcome(await attempt(me)), done(1));
+    startHiggsfieldGenerationWorker(); await until('both events are done', () => queue.acknowledged.length === 2);
+    const { status, consecutiveFailures } = generationWorkerReport(); assert.deepEqual([status, consecutiveFailures], ['healthy', 0]);
+    const touched = async () => (await rows(other)).filter(row => row.updated_at > row.created_at).map(({ id }) => id); assert.deepEqual(await touched(), [theirs.id], 'the other person was served');
+
+    // One that somebody holds is tried again until it is free, as before.
+    await set(busy, `lease_until=now()+interval '30 seconds'`); queue.add(busy.id); await until('it failed once', () => generationWorkerReport().consecutiveFailures === 1);
+    assert.equal(queue.acknowledged.length, 2); await leasesEnd(other); await until('it is done as well', () => queue.acknowledged.length === 3); assert.equal((await touched()).length, 2);
+
+    const body = Buffer.from(JSON.stringify({ request_id: mine.request, status: 'completed', payload: { images: [{ url: 'https://media.example.com/a.webp' }] } })), time = String(Math.floor(Date.now() / 1000)), before = await rows(other), replies: number[] = [];
+    const headers = { 'webhook-id': 'msg_1', 'webhook-timestamp': time, 'webhook-signature': `v1,${createHmac('sha256', Buffer.alloc(32, 7)).update(`msg_1.${time}.`).update(body).digest('base64')}` };
+    await generationWebhookHandler({ params: { id: mine.id }, body, headers } as any, { sendStatus: (code: number) => { replies.push(code); } } as any);
+    assert.deepEqual([replies, await rows(me), await rows(other), queue.waiting], [[503], [], before, []], 'nothing is stored and nothing is queued');
+  }));
+  /** Every wait of this process goes through `changed`, which says how long it really takes. */
+  const waiting = (changed: (ms: number) => number | (() => Promise<number>)) => { const real = globalThis.setTimeout;
+    return mock.method(globalThis, 'setTimeout', ((go: () => void, ms: number, ...rest: unknown[]) => { const instead = changed(ms); return typeof instead === 'number' ? real(go, instead, ...rest) : real(() => { void instead().then(() => go()); }, 0); }) as typeof setTimeout); };
+  it('a delivery is tried for longer than a lease lasts, so a worker that died with a draft does not stop the next one', () => consuming(async queue => {
+    const lease = Number(/lease_until=now\(\)\+interval '(\d+) seconds'/.exec(MIGRATION)![1]) * 1000, pauses = new Set(Array.from({ length: DELIVERY_TRIES }, (_, tries) => pauseAfterTry(tries)));
+    const owner = randomUUID(), held = await draft(owner, { provider_cleaned: true }), [taken] = (await db.query<any>(`SELECT * FROM media_generation_claim('${held.id}')`)).rows; let clock = 0; assert.ok(taken.lease_token);
+    // Only the pauses between two tries are cut short. The lease ends when their sum says so.
+    const time = waiting(ms => pauses.has(ms) ? async () => { if ((clock += ms) > lease) await leasesEnd(owner); return 0; } : ms);
+    try { queue.add(held.id); startHiggsfieldGenerationWorker(); await until('it is served, or the consumer has stopped', () => queue.acknowledged.length === 1 || /stopped/.test(generationWorkerReport().detail)); } finally { time.mock.restore(); }
+    assert.deepEqual([queue.acknowledged.length, generationWorkerReport().status], [1, 'healthy'], `after ${clock / 1000} seconds of a lease of ${lease / 1000}`);
+  }));
+  it('an overdue draft is not sent again, and whatever cannot go yet is tried again after an hour and not at once', () => consuming(async queue => {
+    const me = randomUUID(), week = { created_at: ago(8 * 24 * HOUR), submission_started_at: ago(8 * 24 * HOUR), model: models.image.id }, waits: number[] = [], before = asked.length;
+    await db.exec(`INSERT INTO feature_flags VALUES('higgsfield_generation_enabled',true) ON CONFLICT(flag) DO UPDATE SET enabled=true; INSERT INTO profiles VALUES('${me}','active')`);
+    const making = await draft(me, { ...week, state: 'running', copied: true }); says.set(making.request, Array.from({ length: 1000 }, () => () => json({}, 409)));
+    const later = [await draft(me, { state: 'ready', provider_cleaned: true }), await draft(me, { state: 'ready', provider_cleaned: true, created_at: ago(-60 * 24 * HOUR) })];
+    for (const values of [{ state: 'failed', provider_cleaned: true }, { state: 'failed', provider_cleaned: true, submission_started_at: null }, { state: 'running' }, { state: 'queued', submission_started_at: null }, { state: 'ready', delete_requested: true, provider_receipt: receipt(randomUUID()) }, { state: 'failed', copied: true }]) await draft(me, { ...week, ...values });
+    const time = waiting(ms => { if (ms > MINUTE) waits.push(ms); return ms; });
+    try {
+      startHiggsfieldGenerationWorker(); let events = -1, quiet = 0;
+      for (let looks = 0; looks < 40 && quiet < 3; looks++) { quiet = queue.added() === events && queue.acknowledged.length === events ? quiet + 1 : 0; events = queue.added(); await new Promise(go => setTimeout(go, 100)); }
+      assert.equal(quiet, 3, `${events} events, and they do not end`);
+    } finally { time.mock.restore(); }
+    assert.deepEqual(asked.slice(before).filter(line => !line.startsWith('DELETE')), [], 'nothing was sent');
+    assert.deepEqual((await rows(me)).filter(({ state }) => state !== 'deleted').map(({ id }) => id), [making.id, ...later.map(({ id }) => id)].sort(), 'the others went, and this one is still being made');
+    assert.ok(waits.includes(HOUR) && waits.every(ms => ms >= HOUR && ms < 2 ** 31), 'a longer wait than that would be over at once');
+  }));
 });

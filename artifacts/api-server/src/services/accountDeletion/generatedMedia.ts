@@ -3,73 +3,89 @@
  * The owner is no foreign key there, so nothing cascades: a row that is left stays for
  * good, with the person's id and the words of the request. The row is also all that names
  * the file here and the copy at the provider. So it goes last, once both are settled.
- * Whatever is not confirmed keeps its row, and the next attempt goes on with it.
+ * Whatever is not settled keeps its row, and the next attempt goes on with it.
+ *
+ * A provider that never confirms does not hold the deletion for good. Every request told it
+ * to delete by itself. Once that time is over a draft goes without a yes, and the receipt
+ * says so.
  *
  * Each draft is taken away from the generation worker with the worker's own lease, and
  * given back if it cannot go yet. Nothing that leaves this file says which draft it was. */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { logger } from '../../lib/logger.js';
-import { GENERATION_BUCKET, GenerationError, HiggsfieldProvider } from '../../lib/media/generation/higgsfield.js';
+import { GENERATION_BUCKET, GenerationError, HiggsfieldProvider, type ProviderReceipt } from '../../lib/media/generation/higgsfield.js';
 import { generationJobGone, leaseGenerationJob } from '../../lib/media/generation/lease.js';
 import type { GenerationJob } from '../../lib/media/generation/service.js';
 import { removeObjects } from '../../lib/media/objectRemoval.js';
 import { withMediaCleanup } from '../media/MediaCleanupTransport.js';
 import { whoseFile } from './accountFiles.js';
-import { isAbsentTable } from './erasureHolds.js';
+import { GENERATED_DRAFT_MADE, isAbsentTable } from './erasureHolds.js';
 
 const PAGE = 200;
-/** Every request tells the provider to delete what it made after three hours
- * (Hf-Expires-After). Whether that counts from the request or from the finished picture is
- * not known here. The fourth hour is for that, and for clocks that differ. */
-export const PROVIDER_KEEPS_MS = 4 * 60 * 60 * 1000;
+/** Every request tells the provider to delete what it made three hours after it was finished
+ * (Hf-Expires-After). How long a request may wait for its turn there is published nowhere.
+ * A day is meant to cover the waiting, the making and those three hours. */
+export const PROVIDER_KEEPS_MS = 24 * 60 * 60 * 1000;
+/** After this no other draft is started: one request of an administrator lasts only so long. */
+const STARTS_FOR_MS = 45_000;
 
-type Stop = 'leased' | 'running' | 'not_set_up' | 'silent' | 'refused' | 'strange_file' | 'file' | 'row' | 'added' | 'unread';
-/** For the administrator who started the attempt. */
-const WHY: Readonly<Record<Stop, string>> = {
+/** Why something is left, for the administrator who started the attempt. */
+const WHY = {
   leased: 'The server is working on one of these drafts, or an attempt that was cut off still holds it. Start the next attempt in a few minutes.',
   running: 'The AI provider is still making one of these drafts, and deletes nothing before it is done. Start the next attempt later.',
-  not_set_up: 'The AI provider is not set up on this server, so nobody could ask it to delete its copy of a draft. Whoever runs the server has to set it up before the next attempt.',
+  lost: 'The answer to a request for a draft was lost, so nothing here names the copy that the AI provider may have.',
+  unusable: 'What was stored of the answer to a request for a draft cannot be used, so nothing here names the copy that the AI provider has.',
+  not_set_up: 'The AI provider is not set up on this server, so nobody could ask it to delete its copy of a draft. Whoever runs the server has to set it up, and then the next attempt asks.',
+  key: 'The AI provider refused the key of this server (HIGGSFIELD_CREDENTIALS) when it was asked to delete its copy of a draft. Whoever runs the server has to put it right, and then the next attempt asks again.',
+  unknown: 'The AI provider does not know the request for a draft, or it belongs to another account there. If this server had another key when the draft was made, only that one can ask for it.',
   silent: 'The AI provider did not answer when it was asked to delete its copy of a draft. Start the next attempt later, which asks again.',
-  refused: 'The AI provider did not confirm that it deleted its copy of a draft. The next attempt asks again. If it stops here again, somebody has to find out from the provider why.',
+  refused: 'The AI provider did not confirm that it deleted its copy of a draft. Start the next attempt later, which asks again.',
+  unmarked: 'The AI provider never confirmed that it deleted its copy of a draft, and that could not be written on the receipt. The record of the draft was kept. Start the next attempt, which tries again.',
   strange_file: 'The record of a draft names a file that is not where drafts are stored, so that file was left. Somebody with database access has to correct the record first.',
   file: 'Storage did not confirm that the file of a draft is gone. Start the next attempt, which tries again.',
   row: 'The record of a draft was not confirmed removed. Start the next attempt, which tries again.',
+  more: 'There are more drafts than one attempt takes, which is no fault. Continue: start the next attempt, which goes on with the rest.',
   added: 'A draft was added in the meantime. Start the next attempt, which takes it as well.',
-  unread: 'The list of drafts could not be read to the end. Start the next attempt, which goes on.',
-};
-const answerLost = (until: number) => `The answer to a request for a draft was lost, so nothing here names the copy that the AI provider may have. The provider was told to delete everything after three hours. Start the next attempt after ${new Date(until).toUTCString()}.`;
-const notAsked = (drafts: number) => `The AI provider could not be asked to delete its copy of ${drafts} draft(s), because the answer that names it was lost. It was told to delete everything after three hours, and that time is over`;
+  unread: 'A draft, or the list of them, could not be read. Start the next attempt, which goes on.',
+} as const;
+type Stop = keyof typeof WHY;
+const goesOnAfter = (until: number) => `After ${new Date(until).toUTCString()} an attempt goes on even if the AI provider has confirmed nothing: every request told it to delete what it made by itself, three hours after it was finished.`;
 
-/** What became of one draft. `unasked` is gone as well, but nobody could ask the provider.
- * A number is the time after which the provider has nothing any more. */
-type Outcome = 'erased' | 'unasked' | 'gone' | Stop | number;
-const settled = (outcome: Outcome): outcome is 'erased' | 'unasked' => outcome === 'erased' || outcome === 'unasked';
+/** A draft that is left. After `until` this reason does not keep it any longer. */
+interface Left { stop: Stop; until?: number }
+/** `unconfirmed` is gone as well, but the provider never said that its copy is. */
+type Outcome = 'erased' | 'unconfirmed' | 'gone' | Left;
+/** Called before a draft goes whose copy nobody confirmed deleted. If it throws, the draft stays. */
+type MarkUnconfirmed = (sc: SupabaseClient) => Promise<void>;
+/** `silent`: the provider has left a question of this attempt without an answer. */
+interface Attempt { userId: string; mark: MarkUnconfirmed; provider: HiggsfieldProvider; silent: boolean }
+
 /** Only the code is logged. The text of an error can hold an id. */
-const unread = (error: any): Stop => { logger.warn({ code: error?.code ?? error?.name }, 'account deletion: generated drafts could not be read'); return 'unread'; };
+const note = (error: any, what: string) => logger.warn({ code: error?.code ?? error?.name }, `account deletion: ${what}`);
+const unread = (error: unknown): Stop => { note(error, 'generated drafts could not be read'); return 'unread'; };
 
-/** Returns how many went, and calls `warn` for those nobody could ask the provider about.
- * Throws the reasons why something is left, in words for the administrator. Every draft is
- * tried, so one that cannot go does not keep the others. */
-export async function eraseGeneratedMedia(client: SupabaseClient, userId: string, warn: (text: string) => void, provider = new HiggsfieldProvider()): Promise<number> {
-  const outcomes: Outcome[] = [], times = (what: Outcome) => outcomes.filter(outcome => outcome === what).length;
-  const open = () => outcomes.filter(outcome => outcome !== 'gone' && !settled(outcome));
+/** Returns how many went. Throws the reasons why something is left, in words for the
+ * administrator. Every draft is tried, so one that cannot go does not keep the others. */
+export async function eraseGeneratedMedia(client: SupabaseClient, userId: string, mark: MarkUnconfirmed, provider = new HiggsfieldProvider()): Promise<number> {
+  const left: Left[] = [], began = performance.now(); let tried = 0, went = 0;
   try {
-    for (let ids = await draftsOf(client, userId); ids.length > 0; ids = await draftsOf(client, userId, ids.at(-1))) {
-      // A provider that does not answer would let every other draft wait as well.
-      for (const id of ids) outcomes.push(await eraseDraft(client, userId, id, outcomes.includes('silent') ? null : provider));
+    for await (const id of everyDraft(client, userId)) {
+      if (tried++ > 0 && performance.now() - began > STARTS_FOR_MS) { left.push({ stop: 'more' }); break; }
+      const outcome = await eraseDraft(client, id, { userId, mark, provider, silent: left.some(({ stop }) => stop === 'silent') });
+      if (typeof outcome === 'object') left.push(outcome); else if (outcome !== 'gone') went++;
     }
-    if (outcomes.length > 0 && open().length === 0 && (await draftsOf(client, userId)).length > 0) outcomes.push('added');
-  } catch (error) { outcomes.push(unread(error)); }
-  if (times('unasked') > 0) warn(notAsked(times('unasked')));
-  const waits = open().filter(outcome => typeof outcome === 'number'), stops = new Set(open().filter(outcome => typeof outcome === 'string'));
-  if (waits.length + stops.size > 0) throw new Error([...[...stops].map(stop => WHY[stop as Stop]), ...(waits.length > 0 ? [answerLost(Math.max(...waits))] : [])].join(' '));
-  return times('erased') + times('unasked');
+    if (tried > 0 && left.length === 0 && (await draftsOf(client, userId)).length > 0) left.push({ stop: 'added' });
+  } catch (error) { left.push({ stop: unread(error) }); }
+  if (left.length === 0) return went;
+  const until = Math.max(...left.map(draft => draft.until ?? 0));
+  throw new Error([...new Set(left.map(({ stop }) => WHY[stop])), ...(until > 0 ? [goesOnAfter(until)] : [])].join(' '));
 }
 
 /** Asked again just before the identity goes. A request that was under way may have added a
  * draft since, and no cascade would take it. */
 export async function assertNoGeneratedMedia(client: SupabaseClient, userId: string): Promise<void> {
-  if ((await draftsOf(client, userId)).length > 0) throw new Error('Generated media remains');
+  const none = await draftsOf(client, userId).then(ids => ids.length === 0, error => { unread(error); return false; });
+  if (!none) throw new Error(GENERATED_DRAFT_MADE);
 }
 
 async function draftsOf(sc: any, userId: string, after?: string): Promise<string[]> {
@@ -79,37 +95,40 @@ async function draftsOf(sc: any, userId: string, after?: string): Promise<string
   if (error || !Array.isArray(data)) throw Object.assign(new Error('Generated media could not be read'), { code: error?.code ?? 'no rows' });
   return data.map(({ id }) => id);
 }
+async function* everyDraft(sc: any, userId: string): AsyncGenerator<string> {
+  for (let ids = await draftsOf(sc, userId); ids.length > 0; ids = await draftsOf(sc, userId, ids.at(-1))) yield* ids;
+}
 
-/** The generation worker tries a draft that somebody holds for a minute and a half, and
- * then stops for everybody. So none is held for long here: withMediaCleanup ends a call to
- * the database or to Storage after five seconds and the whole after a minute, and a draft
- * that stays is given back at once. */
-async function eraseDraft(client: SupabaseClient, userId: string, id: string, provider: HiggsfieldProvider | null): Promise<Outcome> {
-  const draft = await withMediaCleanup(client, sc => leaseGenerationJob(sc, id));
-  if (typeof draft === 'string') return draft;
-  const outcome = await withMediaCleanup(client, sc => clearDraft(sc, userId, draft, provider)).catch(unread);
-  if (!settled(outcome)) await withMediaCleanup(client, sc => giveBack(sc, draft)).catch(() => {});
+/** The generation worker waits for a draft that somebody holds, and serves nobody else in
+ * the meantime. So none is held for long here: withMediaCleanup ends a call to the database
+ * or to Storage after five seconds and the whole after a minute, and a draft that stays is
+ * given back at once. If that fails, the lease ends by itself after two minutes. */
+async function eraseDraft(client: SupabaseClient, id: string, attempt: Attempt): Promise<Outcome> {
+  const draft = await withMediaCleanup(client, sc => leaseGenerationJob(sc, id)).catch(unread);
+  if (typeof draft === 'string') return draft === 'gone' ? draft : { stop: draft };
+  const outcome = await withMediaCleanup(client, sc => clearDraft(sc, draft, attempt)).catch((error): Left => ({ stop: unread(error) }));
+  if (typeof outcome === 'object') await withMediaCleanup(client, sc => giveBack(sc, draft)).catch(error => note(error, 'a generated draft was not given back'));
   return outcome;
 }
-
-/** If this fails, the lease ends by itself after two minutes. */
 async function giveBack(sc: any, { id, lease_token }: GenerationJob): Promise<void> {
   const { error } = await sc.from('media_generation_jobs').update({ lease_until: null, lease_token: null }).eq('id', id).eq('lease_token', lease_token);
-  if (error) logger.warn({ code: error.code }, 'account deletion: a generated draft was not given back');
+  if (error) throw error;
 }
 
-async function clearDraft(sc: any, userId: string, draft: GenerationJob, provider: HiggsfieldProvider | null): Promise<Outcome> {
+async function clearDraft(sc: any, draft: GenerationJob, attempt: Attempt): Promise<Outcome> {
   // The worker writes to no other place. A draft the person deleted has lost its path, and
   // the file may still be there: the worker takes every 200 of Storage for a removal.
   const places = ['webp', 'mp4'].map(ending => `${draft.owner_user_id}/${draft.id}/output.${ending}`), file = draft.storage_path ?? places[draft.kind === 'video' ? 1 : 0]!;
-  if (!places.includes(file) || whoseFile(file, userId) !== 'theirs') return 'strange_file';
+  if (!places.includes(file) || whoseFile(file, attempt.userId) !== 'theirs') return { stop: 'strange_file' };
   const { inDoubt } = await removeObjects(sc, GENERATION_BUCKET, [file]);
-  if (inDoubt.length > 0 && !await bucketMissing(sc).catch(() => false)) return 'file';
-  const copy = await settleProviderCopy(draft, provider);
-  if (!settled(copy)) return copy;
-  const { data, error } = await sc.from('media_generation_jobs').delete().eq('id', draft.id).eq('owner_user_id', userId).eq('lease_token', draft.lease_token).select('id');
+  if (inDoubt.length > 0 && !await bucketMissing(sc).catch(() => false)) return { stop: 'file' };
+  const copy = await settleProviderCopy(draft, attempt);
+  if (typeof copy === 'object') return copy;
+  // First the mark and then the row, so a process that dies in between leaves the mark.
+  if (copy === 'unconfirmed') try { await attempt.mark(sc); } catch (error) { note(error, 'the receipt was not marked for a generated draft'); return { stop: 'unmarked' }; }
+  const { data, error } = await sc.from('media_generation_jobs').delete().eq('id', draft.id).eq('owner_user_id', attempt.userId).eq('lease_token', draft.lease_token).select('id');
   // Without a clear answer the table decides.
-  return !error && data?.length === 1 || await generationJobGone(sc, draft.id) ? copy : 'row';
+  return !error && data?.length === 1 || await generationJobGone(sc, draft.id) ? copy : { stop: 'row' };
 }
 
 /** A database without the bucket has no file in it. Whoever may not see a bucket is told
@@ -121,27 +140,31 @@ async function bucketMissing(sc: any): Promise<boolean> {
   return data?.id === 'post-media';
 }
 
-/** The provider's copy, asked for by the receipt of the request. Without a receipt the
- * request may have arrived and its answer been lost. Sending it again would tell the
- * reference, and would also make the picture again, so this waits until the provider has
- * deleted it by itself. `provider_cleaned` says nothing there: the worker sets it for a
- * draft it gives up, too. */
-async function settleProviderCopy({ provider_receipt: receipt, provider_cleaned, submission_started_at }: GenerationJob, provider: HiggsfieldProvider | null): Promise<Outcome> {
-  if (!receipt) {
-    if (!submission_started_at) return 'erased';
-    const until = Date.parse(submission_started_at) + PROVIDER_KEEPS_MS;
-    return Date.now() >= until ? 'unasked' : until;
-  }
-  if (provider_cleaned) return 'erased';
-  if (!provider) return 'silent';
-  try {
-    // A yes can come without a readable body. Asked again, the provider answers 404 for
-    // what is gone, which `remove` takes for a yes.
-    await provider.remove(receipt).catch(error => ['provider_empty_response', 'provider_invalid_json'].includes(error?.code) ? provider.remove(receipt) : Promise.reject(error));
-    return 'erased';
-  } catch (error) {
+/** The provider's copy. It is asked for with the receipt of the request, and there is none if
+ * the answer to it was lost. Sending the request again would tell, but it would also send
+ * the words of somebody who is leaving once more. `provider_cleaned` says nothing there: the
+ * worker sets it for a draft it gives up, too.
+ *
+ * Without a yes the draft stays until the provider has deleted by itself, and then goes with
+ * a mark. A request that the provider does not know needs none: it has no copy to doubt. */
+async function settleProviderCopy({ provider_receipt: receipt, provider_cleaned, submission_started_at, created_at }: GenerationJob, { provider, silent }: Attempt): Promise<Outcome> {
+  if (receipt ? provider_cleaned : !submission_started_at) return 'erased';
+  const until = Date.parse(submission_started_at ?? created_at) + PROVIDER_KEEPS_MS, early = Date.now() < until;
+  // One that stays in any case does not wait for a provider that has just been silent.
+  const stop = !receipt ? 'lost' : early && silent ? 'silent' : await askToDelete(provider, receipt);
+  if (!stop) return 'erased';
+  if (stop === 'running') return { stop };
+  return early ? { stop, until } : stop === 'unknown' ? 'erased' : 'unconfirmed';
+}
+/** What keeps a draft, by the provider's answer. Any other answer is a refusal. */
+const STOPS: Readonly<Record<string, Stop>> = { provider_http_409: 'running', provider_http_404: 'unknown', provider_http_401: 'key', provider_http_403: 'key', provider_not_configured: 'not_set_up',
+  provider_invalid_receipt: 'unusable', provider_timeout: 'silent', provider_transport_failed: 'silent' };
+/** Null is a yes. */
+async function askToDelete(provider: HiggsfieldProvider, receipt: ProviderReceipt): Promise<Stop | null> {
+  try { await provider.remove(receipt); return null; }
+  catch (error) {
     const answer = error instanceof GenerationError ? error.code : 'unknown';
-    logger.warn({ answer }, 'account deletion: the provider did not delete its copy of a generated draft');
-    return answer === 'provider_http_409' ? 'running' : answer === 'provider_not_configured' ? 'not_set_up' : ['provider_timeout', 'provider_transport_failed'].includes(answer) ? 'silent' : 'refused';
+    logger.warn({ answer }, 'account deletion: the provider did not confirm that it deleted its copy of a generated draft');
+    return STOPS[answer] ?? 'refused';
   }
 }

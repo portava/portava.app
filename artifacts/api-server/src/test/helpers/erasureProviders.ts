@@ -27,11 +27,11 @@ export interface ProviderFault { kind: Effect; target: string; mode: 'lost' | 'r
 
 export async function openErasureProviders(file: string, deleteIdentity: (id: string) => Promise<boolean>) {
   const entries: ProviderEntry[] = existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)) : [];
-  const objects = new Set<string>(), pictures = new Set<string>(), ids = new Map<string, string>(), missing = new Set<string>(); let puts = 0;
+  const objects = new Set<string>(), pictures = new Set<string>(), made = new Set<string>(), ids = new Map<string, string>(), missing = new Set<string>(); let puts = 0;
   const apply = ({ kind, target, applied }: ProviderEntry) => {
     if (kind === 'storage.put') { objects.add(target); ids.set(target, objectId(`${target} ${++puts}`)); } // an upload is a new object, also under an old name
     if (kind === 'storage.remove' && applied) objects.delete(target);
-    if (kind === 'generation.put') pictures.add(target);
+    if (kind === 'generation.put') { pictures.add(target); made.add(target); }
     if (kind === 'generation.remove' && applied) pictures.delete(target);
   };
   entries.forEach(apply);
@@ -89,7 +89,7 @@ export async function openErasureProviders(file: string, deleteIdentity: (id: st
     const redaction = /^\/vendor\/v1\/identity\/verification_sessions\/([^/]+)\/redact$/.exec(path);
     if (method === 'POST' && redaction) return effect('vendor.redact', [redaction[1]!], worker, () => true, () => ({ status: 200, body: { id: redaction[1], redaction: { status: 'redacted' } } }));
     const picture = /^\/generation\/requests\/([^/]+)$/.exec(path);
-    if (method === 'DELETE' && picture) return effect('generation.remove', [picture[1]!], worker, target => pictures.has(target), applied => (applied.length > 0 ? { status: 200, body: { request_id: picture[1] } } : { status: 404, body: { detail: 'Not found' } }));
+    if (method === 'DELETE' && picture) return effect('generation.remove', [picture[1]!], worker, target => pictures.has(target), () => (made.has(picture[1]!) ? { status: 200, body: { request_id: picture[1], status: 'deleted' } } : { status: 404, body: { detail: 'Not found' } })); // it says so again for one that was deleted before
     return { status: 501, body: { message: `The synthetic provider does not model ${method} ${path}` } };
   }
 

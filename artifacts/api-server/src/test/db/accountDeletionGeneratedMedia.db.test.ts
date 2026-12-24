@@ -6,8 +6,8 @@
  * answer (erasureProviders.ts). So what counts is what they say and what the tables hold,
  * not the receipt. The rules for one draft are in accountDeletionGeneratedMedia.test.ts.
  *
- * `release` stands in for a decision the owner has not made, and `leasesEnd` for two
- * minutes. Both are SQL in a disposable database, and nothing in the product does them. */
+ * `release` stands in for a decision the owner has not made, and `leasesEnd` and `later`
+ * for the time that passes. They are SQL in a disposable database, and nothing in the product does them. */
 import { after, before, describe, it as test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -17,6 +17,9 @@ import { join } from 'node:path';
 import pg from 'pg';
 import { DELETION_WORKER_VERSION, type DeletionOutcome } from '../../services/accountDeletion/AccountDeletionService.js';
 import type { DeletionReconciliationResult } from '../../services/accountDeletion/DeletionReconciliation.js';
+import { erasureHoldRefusal } from '../../services/accountDeletion/erasureHolds.js';
+import { openReceipts } from '../../services/accountDeletion/openReceipts.js';
+import { GENERATED_COPY_LEFT } from '../../services/accountDeletion/receiptEvidence.js';
 import { interruptionHarness, type Row } from '../helpers/accountDeletionInterruption.js';
 import { openErasureProviders, type ErasureProviders, type ProviderFault } from '../helpers/erasureProviders.js';
 import type { Stop } from '../helpers/erasureWorker.js';
@@ -26,7 +29,8 @@ import { openPressedLayoverDb, PRESSED_SKIP_REASON } from './pressedLayoverDb.js
 
 /** A stopped case fails by name instead of holding the whole job. */
 const it = (name: string, run: () => Promise<void>) => test(name, { timeout: 120_000 }, run);
-const BUCKET = 'generated-media-private', WISH = 'SYNTHETIC wish of', STEP = 'erase_generated_media', CLAIM = 'rpc/media_generation_claim';
+const BUCKET = 'generated-media-private', WISH = 'SYNTHETIC wish of', STEP = 'erase_generated_media', CLAIM = 'rpc/media_generation_claim', ROW = 'DELETE media_generation_jobs', RECEIPT = 'rpc/erase_media_events_for_actor';
+const MARKED = `${DELETION_WORKER_VERSION}+generated-copy-unconfirmed`, HOUR = 60 * 60 * 1000;
 const SETTINGS = { HIGGSFIELD_CREDENTIALS: 'test-id:synthetic', HIGGSFIELD_OUTPUT_HOSTS: 'media.example.com', HIGGSFIELD_DATA_POLICY_REVIEWED: 'true',
   HIGGSFIELD_WEBHOOK_BASE_URL: 'https://app.example.com', HIGGSFIELD_WEBHOOK_SECRET: `whsec_${Buffer.alloc(32).toString('base64')}`, REDIS_URL: 'redis://127.0.0.1:9' };
 
@@ -105,23 +109,29 @@ describe('generated pictures and videos in an account deletion', { skip: PRESSED
   /** Rows, files, and copies at the provider. */
   const left = async (s: Pick<Subject, 'user' | 'drafts'>) => [(await rows(s.user)).length, providers.objectsUnder(s.user).filter(file => file.startsWith(BUCKET)).length, s.drafts.filter(({ request }) => providers.hasPicture(request)).length];
   const asked = (draft: Draft) => providers.requests('generation.remove', draft.request);
+  /** A request that may have arrived `hours` ago, and nobody knows. It is worked on last. */
+  const unanswered = (s: Subject, hours: number) => draft(s.user, 5, { state: 'running', submission_started_at: new Date(Date.now() - hours * HOUR) });
+  const later = (s: Subject, time: string) => sql.query(`UPDATE media_generation_jobs SET submission_started_at=submission_started_at-$2::interval WHERE owner_user_id=$1`, [s.user, time]);
+  const stamp = async (s: Subject) => (await h.receiptOf(s.generation)).worker_version;
+  const report = async (s: Subject) => { const worker = await take(), found = await worker.run<DeletionReconciliationResult>('report', [s.request, s.generation]).result; give(worker); assert.ok(found?.kind === 'ok'); return found.report; };
 
   /** The rule every case ends on. */
-  async function assertGone(s: Subject) {
+  async function assertGone(s: Subject, stamped = DELETION_WORKER_VERSION) {
     const receipt = await h.receiptOf(s.generation);
-    assert.deepEqual([receipt.status, receipt.user_id, receipt.worker_version], ['completed', null, DELETION_WORKER_VERSION]);
+    assert.deepEqual([receipt.status, receipt.user_id, receipt.worker_version], ['completed', null, stamped]);
     assert.deepEqual([await left(s), providers.objectsUnder(s.user), await h.authPresent(s.user)], [[0, 0, 0], [], false]);
     for (const draft of [s.picture, s.running]) assert.equal(asked(draft).filter(({ applied }) => applied).length, 1, 'the provider deleted each copy, once');
     assert.deepEqual([await rows(neighbour), providers.objectsUnder(neighbour), providers.hasPicture(theirs.request), asked(theirs)], [untouched, [theirs.file], true, []], 'nobody else lost anything');
   }
-  /** It stopped at the drafts. What comes after them is as it was, and another attempt may start. */
-  async function assertStopped(s: Subject, outcome: DeletionOutcome, why: RegExp) {
+  /** It stopped at the drafts and the administrator reads why. What comes after them is as it
+   * was, and another attempt may start. */
+  async function assertStopped(s: Subject, outcome: DeletionOutcome, why: RegExp, stamped = DELETION_WORKER_VERSION) {
     assert.deepEqual([outcome.ok, outcome.steps.at(-1)!.step, outcome.steps.at(-1)!.ok], [false, STEP, false]);
     assert.ok(outcome.warnings.some(text => /^AI drafts of this person, pictures or videos, are left — the account deletion is unfinished; retry is safe/.test(text) && why.test(text)), outcome.warnings.join('\n'));
+    const told = erasureHoldRefusal(outcome)!; assert.match(told, why); assert.match(told, /This attempt already erased content, so the account can no longer be recovered/);
     const receipt = await h.receiptOf(s.generation), { posts, stories, auth } = await h.content(s.user);
-    assert.deepEqual([receipt.status, receipt.worker_version, posts, stories, auth], ['failed', DELETION_WORKER_VERSION, 2, 1, 1], 'nothing after it has gone, and nothing is marked');
-    const worker = await take(), found = await worker.run<DeletionReconciliationResult>('report', [s.request, s.generation]).result; give(worker);
-    assert.ok(found?.kind === 'ok'); assert.deepEqual([found.report.phase, found.report.nextAction], ['failed', 'review_and_execute']);
+    assert.deepEqual([receipt.status, receipt.worker_version, posts, stories, auth], ['failed', stamped, 2, 1, 1], 'nothing after it has gone');
+    const { phase, nextAction } = await report(s); assert.deepEqual([phase, nextAction], ['failed', 'review_and_execute']);
   }
 
   it('takes every draft with its file and the copy at the provider, and the words of the request are nowhere any more', async () => {
@@ -149,10 +159,10 @@ describe('generated pictures and videos in an account deletion', { skip: PRESSED
     { name: 'after its file was removed', stop: remove('after'), then: [5, 2, 2], held: true },
     { name: 'before the provider is asked', stop: { call: 'generation.remove', at: 'before' }, then: [5, 2, 2], held: true },
     { name: 'after the provider deleted its copy', stop: { call: 'generation.remove', at: 'after' }, then: [5, 2, 1], held: true },
-    { name: 'before its row is deleted', stop: { call: 'DELETE media_generation_jobs', at: 'before' }, then: [5, 2, 1], held: true },
-    { name: 'after its row was deleted', stop: { call: 'DELETE media_generation_jobs', at: 'after' }, then: [4, 2, 1], held: false },
+    { name: 'before its row is deleted', stop: { call: ROW, at: 'before' }, then: [5, 2, 1], held: true },
+    { name: 'after its row was deleted', stop: { call: ROW, at: 'after' }, then: [4, 2, 1], held: false },
     { name: 'after the file that no row names was removed', stop: remove('after', 6), then: [2, 0, 0], held: true },
-    { name: 'after the last row was deleted', stop: { call: 'DELETE media_generation_jobs', nth: 5, at: 'after' }, then: [0, 0, 0], held: false },
+    { name: 'after the last row was deleted', stop: { call: ROW, nth: 5, at: 'after' }, then: [0, 0, 0], held: false },
   ];
   for (const { name, stop, then, held } of points) it(`dies ${name}: nothing is left without its row, and one of two replays finishes`, async () => {
     const s = await subject(), worker = await take();
@@ -175,6 +185,7 @@ describe('generated pictures and videos in an account deletion', { skip: PRESSED
   // ── The provider ──────────────────────────────────────────────────────────
   for (const [mode, name, why] of [
     ['running', 'is still making the picture', /still making one of these drafts/], ['refuse', 'is unavailable', /did not confirm that it deleted its copy of a draft/], ['reject', 'has a limit', /did not confirm/], ['lost', 'does what it is asked and the answer is lost', /did not answer/],
+    ['deny', 'does not know the request', /does not know the request for a draft, or it belongs to another account/], ['vague', 'does what it is asked and does not say so', /did not confirm/],
   ] as Array<[ProviderFault['mode'], string, RegExp]>) it(`a provider that ${name} stops the deletion there, and the next attempt asks again and finishes`, async () => {
     const s = await subject(); providers.fail('generation.remove', s.picture.request, mode);
     const first = await alone(s);
@@ -189,12 +200,39 @@ describe('generated pictures and videos in an account deletion', { skip: PRESSED
     await worker.run('settings', [SETTINGS]).result; give(worker);
     assert.equal(ok(await replay(s)), 1); await assertGone(s);
   });
-  it('a request whose answer was lost is waited for and never sent again, and the deletion says what it could not ask', async () => {
-    const s = await subject(), unanswered = await draft(s.user, 5, { state: 'running', submission_started_at: new Date(Date.now() - 60 * 60 * 1000) }), never: Stop = { call: 'generation.other', at: 'before', then: 'die' };
-    const first = await alone(s, never); await assertStopped(s, first, /for a draft was lost.*Start the next attempt after .* GMT\.$/); assert.deepEqual((await rows(s.user)).map(row => row.id), [unanswered.id]);
-    await sql.query(`UPDATE media_generation_jobs SET submission_started_at=submission_started_at-interval '3 hours' WHERE id=$1`, [unanswered.id]);
-    const last = await alone(s, never); assert.deepEqual([last.ok, last.warnings.length, last.steps.find(({ step }) => step === STEP)!.count], [true, 1, 1]); assert.match(last.warnings[0]!, /could not be asked to delete its copy of 1 draft/);
-    await assertGone(s); assert.equal(asked(unanswered).length, 0);
+  it('a request whose answer was lost is waited for a whole day and never sent again, and then the receipt says what nobody could ask', async () => {
+    const s = await subject(), lost = await unanswered(s, 1), never: Stop = { call: 'generation.other', at: 'before', then: 'die' }, why = /for a draft was lost.* After .* GMT an attempt goes on even if the AI provider has confirmed nothing/;
+    await assertStopped(s, await alone(s, never), why); assert.deepEqual((await rows(s.user)).map(row => row.id), [lost.id]);
+    await later(s, '22 hours 55 minutes'); await assertStopped(s, await alone(s, never), why);
+    await later(s, '5 minutes');
+    const last = await alone(s, never); assert.deepEqual([last.ok, last.warnings, last.steps.find(({ step }) => step === STEP)!.count], [true, [GENERATED_COPY_LEFT], 1]);
+    await assertGone(s, MARKED); assert.equal(asked(lost).length, 0);
+    const { nextAction, reasons, decisionNeeded } = await report(s); assert.deepEqual([nextAction, reasons], ['check_and_close', ['generated-copy-unconfirmed']]); assert.match(decisionNeeded!, /only the provider can tell/);
+    const open = (await openReceipts(db.client, 199))!.receipts.find(({ id }) => id === s.request); assert.deepEqual([open?.marks, open?.fileCount], [['generated-copy-unconfirmed'], 0], 'an administrator is led to it');
+  });
+
+  // ── The mark is on the receipt before the row goes ─────────────────────────
+  // The receipt is written once at the start of an attempt, and the second time for the mark.
+  for (const [name, stop, marked] of [
+    ['before the mark is stored', { call: RECEIPT, nth: 2, at: 'before' }, false], ['after the mark was stored', { call: RECEIPT, nth: 2, at: 'after' }, true], ['after the mark, before the row is deleted', { call: ROW, nth: 6, at: 'before' }, true],
+  ] as Array<[string, Omit<Stop, 'then'>, boolean]>) it(`dies ${name}: the row is there, and the receipt ends with the mark`, async () => {
+    const s = await subject(), lost = await unanswered(s, 24), worker = await take();
+    assert.equal(await execute(worker, s, { ...stop, then: 'die' }).result, null);
+    assert.deepEqual([(await rows(s.user)).map(row => row.id), await stamp(s)], [[lost.id], marked ? MARKED : DELETION_WORKER_VERSION]);
+    await release(s); await leasesEnd(s);
+    assert.equal(ok(await replay(s)), 1); await assertGone(s, MARKED);
+  });
+  for (const [name, at] of [['that cannot be stored', 'before'], ['whose answer is lost', 'after']] as const) it(`a mark ${name} keeps the row and stops the deletion, and the next attempt finishes`, async () => {
+    const s = await subject(), lost = await unanswered(s, 24);
+    const first = await alone(s, { call: RECEIPT, nth: 2, at, then: 'fail' });
+    await assertStopped(s, first, /could not be written on the receipt\. The record of the draft was kept/); assert.deepEqual([(await rows(s.user)).map(row => row.id), first.warnings.includes(GENERATED_COPY_LEFT)], [[lost.id], false]);
+    assert.equal(ok(await replay(s)), 1); await assertGone(s, MARKED);
+  });
+  it('a draft that went with a mark leaves it to every later attempt', async () => {
+    const s = await subject(); await unanswered(s, 24); providers.fail('generation.remove', s.picture.request, 'running');
+    const first = await alone(s); await assertStopped(s, first, /still making one of these drafts/, MARKED); assert.deepEqual([(await rows(s.user)).map(row => row.id), first.warnings.includes(GENERATED_COPY_LEFT)], [[s.picture.id], true]);
+    assert.ok((await report(s)).reasons.includes('generated-copy-unconfirmed'));
+    const last = await alone(s); assert.deepEqual([last.ok, last.warnings.length], [true, 1]); assert.match(last.warnings[0]!, /^An earlier attempt removed the record of an AI draft/); await assertGone(s, MARKED);
   });
 
   // ── Beside the generation worker ──────────────────────────────────────────
@@ -211,7 +249,14 @@ describe('generated pictures and videos in an account deletion', { skip: PRESSED
     await run.paused; assert.deepEqual(await left(s), [0, 0, 0]); await draft(s.user, 0, { state: 'queued' }); run.resume();
     const outcome = (await run.result)!; give(worker);
     assert.deepEqual([outcome.ok, outcome.steps.at(-1)!.step, await h.authPresent(s.user), providers.requests('auth.delete', s.user).length], [false, 'confirm_account_media_before_auth', true, 0]);
-    assert.equal(ok(await replay(s)), 1); await assertGone(s);
+    assert.match(erasureHoldRefusal(outcome)!, /was made while this attempt ran.*takes it as well/); assert.equal(ok(await replay(s)), 1); await assertGone(s);
+  });
+  it('and so does one that arrives after the last look, while the folders are read', async () => {
+    const s = await subject(), worker = await take(), run = execute(worker, s, { call: 'storage.list', at: 'before', then: 'pause' });
+    await run.paused; await draft(s.user, 0, { state: 'queued' }); run.resume();
+    const outcome = (await run.result)!; give(worker);
+    assert.deepEqual([outcome.ok, outcome.steps.at(-1)!.step, (await h.receiptOf(s.generation)).status, await h.authPresent(s.user), providers.requests('auth.delete', s.user).length], [false, 'prepare_auth_deletion', 'failed', true, 0], 'the one request to remove the identity was not spent');
+    assert.match(erasureHoldRefusal(outcome)!, /was made while this attempt ran.*takes it as well/); assert.equal(ok(await replay(s)), 1); await assertGone(s);
   });
   it('removal of the content alone takes the drafts, and leaves the account', async () => {
     const user = (await db.seedUser('erasure-content')).id, drafts = await everyKind(user), worker = await take();

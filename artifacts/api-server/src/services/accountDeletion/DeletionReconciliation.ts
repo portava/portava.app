@@ -62,7 +62,7 @@ const DECISIONS = { off: 'Permanent deletion is switched off on this server, so 
   finishedCopy: 'The identity provider never confirmed that it erased its copy. Its reference is kept without the person, for whoever asks the provider.',
   finishedCopyLost: 'The identity provider never confirmed that it erased its copy, and the version that ran did not keep the reference.',
   finishedUnrecorded: 'An earlier attempt may have asked the identity provider to erase its copy and kept no record of it. Only the provider can tell.',
-  finishedCounts: 'An earlier attempt removed things without counting them, so the totals are too low. There is nothing to look for.',
+  finishedCounts: 'An earlier attempt removed things without counting them, so the totals are too low. There is nothing to look for.', finishedDraftCopy: 'The AI provider never confirmed that it deleted its copy of a draft of theirs, a picture or a video. It was told with the request to delete by itself three hours after the draft was finished. Nothing here leads to that copy any more, so only the provider can tell.',
   close: 'Close the receipt with a reason once somebody has looked. The mark stays on it.',
   unrecorded: 'This deletion finished on a worker that kept no record of refused object removals or unanswered identity provider requests. Nobody can tell from here whether a copy remains. The owner has to decide whether such receipts are checked or accepted as they are.',
   legacy: 'This receipt predates the confirmed result, and nothing stored proves the identity deletion finished. The owner has to decide whether such receipts are closed by hand after checking the identity provider.',
@@ -133,7 +133,7 @@ async function attemptStart(sc: any, row: Receipt): Promise<string | null> {
 const receiptClosed = (sc: any, requestId: string) => exists(sc.from('account_deletion_receipt_checks').select('deletion_request_id').eq('deletion_request_id', requestId).limit(1));
 const openQuestions = ({ caveats, keepsReferences }: ReceiptStamp): string[] => caveats.map(caveat => ({
   'storage-unconfirmed': DECISIONS.finishedFiles, 'identity-copy-unconfirmed': keepsReferences ? DECISIONS.finishedCopy : DECISIONS.finishedCopyLost,
-  'identity-requests-unrecorded': DECISIONS.finishedUnrecorded, 'earlier-counts-unknown': DECISIONS.finishedCounts })[caveat]);
+  'identity-requests-unrecorded': DECISIONS.finishedUnrecorded, 'earlier-counts-unknown': DECISIONS.finishedCounts, 'generated-copy-unconfirmed': DECISIONS.finishedDraftCopy })[caveat]);
 
 /** Where each copy stands that the provider refused, and when that ends. */
 function refusedSoFar(states: readonly RedactionState[]): string {
