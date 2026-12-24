@@ -13,7 +13,7 @@
  * a lib importing a route file is the wrong direction.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isAcceptedMembership } from "../../lib/http.js";
+import { isCurrentCrew } from "../../lib/tripRetainedRecordGuard.js";
 import { readBlockExclusions } from "../../lib/exclusionSet.js";
 import { canViewHighlight, type HighlightRecord } from "../../lib/highlightPermissions.js";
 import { filterProjectable, readProjectionInputs } from "./highlightPublicProjection.js";
@@ -61,10 +61,10 @@ type SharesTripResult =
 
 /**
  * Which of `ownerIds` are accepted crew of a trip that `viewerId` is ALSO
- * accepted crew of, by requireTripMember's rule applied to BOTH people.
- * Four reads, each `.error`-checked: the viewer's membership rows and owned
- * trips (to derive the viewer's accepted trips, owner fallback included), then
- * the owners' rows and ownerships on exactly those trips.
+ * accepted crew of, by requireTripMember's rule applied to BOTH people. A seat
+ * that was only restored as a record, after the trip had ended, does not count
+ * on either side. Four reads, each `.error`-checked: the viewer's rows and owned
+ * trips, then the owners' rows and ownerships on exactly those trips.
  */
 export async function sharesAcceptedTrip(
   sc: SupabaseClient,
@@ -76,7 +76,7 @@ export async function sharesAcceptedTrip(
   if (others.length === 0) return { ok: true, shared };
 
   const [viewerRows, viewerOwned] = await Promise.all([
-    sc.from("trip_members").select("trip_id, role, status").eq("user_id", viewerId),
+    sc.from("trip_members").select("trip_id, role, status, permissions").eq("user_id", viewerId),
     sc.from("trips").select("id").eq("owner_id", viewerId),
   ]);
   if (viewerRows.error) return { ok: false, error: viewerRows.error };
@@ -89,7 +89,7 @@ export async function sharesAcceptedTrip(
   const viewerTrips = new Set<string>();
   for (const r of (viewerRows.data ?? []) as any[]) {
     viewerRowTrips.add(r.trip_id as string);
-    if (isAcceptedMembership(r)) viewerTrips.add(r.trip_id as string);
+    if (isCurrentCrew(r)) viewerTrips.add(r.trip_id as string);
   }
   for (const t of (viewerOwned.data ?? []) as any[]) {
     if (!viewerRowTrips.has(t.id as string)) viewerTrips.add(t.id as string);
@@ -98,7 +98,7 @@ export async function sharesAcceptedTrip(
   const tripIds = [...viewerTrips];
 
   const [ownerRows, ownerOwned] = await Promise.all([
-    sc.from("trip_members").select("trip_id, user_id, role, status").in("trip_id", tripIds).in("user_id", others),
+    sc.from("trip_members").select("trip_id, user_id, role, status, permissions").in("trip_id", tripIds).in("user_id", others),
     sc.from("trips").select("id, owner_id").in("id", tripIds).in("owner_id", others),
   ]);
   if (ownerRows.error) return { ok: false, error: ownerRows.error };
@@ -107,7 +107,7 @@ export async function sharesAcceptedTrip(
   const ownerRowKeys = new Set<string>();
   for (const r of (ownerRows.data ?? []) as any[]) {
     ownerRowKeys.add(`${r.trip_id}:${r.user_id}`);
-    if (isAcceptedMembership(r)) shared.add(r.user_id as string);
+    if (isCurrentCrew(r)) shared.add(r.user_id as string);
   }
   for (const t of (ownerOwned.data ?? []) as any[]) {
     if (!ownerRowKeys.has(`${t.id}:${t.owner_id}`)) shared.add(t.owner_id as string);

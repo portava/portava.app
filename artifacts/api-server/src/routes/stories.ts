@@ -16,7 +16,7 @@
 import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { z } from "zod";
-import { requireUser, sendError, isAcceptedMembership as isAcceptedMembershipRow } from "../lib/http.js"; import { dispatchMemoryCommand } from "../services/memory/MemoryDomainService.js"; import { readMemoryCommandEnvelope, sendMemoryCommandRejection } from "../lib/memoryCommandBus.js"; // census H155/H156: save-to-highlight crosses the §17 boundary (one line, so no cited line moves)
+import { requireUser, sendError } from "../lib/http.js"; import { isCurrentCrew } from "../lib/tripRetainedRecordGuard.js"; import { dispatchMemoryCommand } from "../services/memory/MemoryDomainService.js"; import { readMemoryCommandEnvelope, sendMemoryCommandRejection } from "../lib/memoryCommandBus.js"; // census H155/H156: save-to-highlight crosses the §17 boundary (one line, so no cited line moves)
 import { getServiceClient } from "../lib/supabase.js";
 import { nameVisibilitySet } from "../lib/publicIdentity.js";
 import { isFlagEnabled } from "../lib/featureFlags.js";
@@ -71,7 +71,7 @@ async function storiesEnabled(sc: any): Promise<boolean> {
  * This is the same defect migration 2530 repaired in the RLS policy behind
  * highlights (highlights_select_active), and the same one routes/highlights.ts
  * fixed app-side in sharesAcceptedTrip. Stories carried it untouched. The rule
- * uses the same membership predicate as the Trips owner in lib/http.ts.
+ * uses the same rule as the Trips owner in lib/http.ts for a live audience.
  *
  * FAIL CLOSED. supabase-js RESOLVES on a database error, so an unchecked
  * `.data` reads as an empty result. Every read below checks `.error` and
@@ -94,7 +94,7 @@ async function acceptedCrewOfTrip(sc: any, tripId: string): Promise<CrewRead> {
 /** The trips `userId` is accepted crew of, owner fallback included. */
 async function acceptedTripsOfUser(sc: any, userId: string): Promise<CrewRead> {
   const [rows, owned] = await Promise.all([
-    sc.from("trip_members").select("trip_id, role, status").eq("user_id", userId),
+    sc.from("trip_members").select("trip_id, role, status, permissions").eq("user_id", userId),
     sc.from("trips").select("id").eq("owner_id", userId),
   ]);
   if (rows.error) return { ok: false, error: rows.error };
@@ -103,7 +103,7 @@ async function acceptedTripsOfUser(sc: any, userId: string): Promise<CrewRead> {
   const ids = new Set<string>();
   for (const r of (rows.data ?? []) as any[]) {
     rowTrips.add(r.trip_id as string);
-    if (isAcceptedMembershipRow(r)) ids.add(r.trip_id as string);
+    if (isCurrentCrew(r)) ids.add(r.trip_id as string);
   }
   for (const t of (owned.data ?? []) as any[]) {
     if (!rowTrips.has(t.id as string)) ids.add(t.id as string);
@@ -1134,7 +1134,7 @@ async function acceptedCrews(sc: any, tripIds: string[]): Promise<
   for (let i = 0; i < tripIds.length; i += 32) {
     const ids = tripIds.slice(i, i + 32);
     const [members, trips] = await Promise.all([
-      sc.from("trip_members").select("trip_id, user_id, role, status", { count: "exact" }).in("trip_id", ids),
+      sc.from("trip_members").select("trip_id, user_id, role, status, permissions", { count: "exact" }).in("trip_id", ids),
       sc.from("trips").select("id, owner_id", { count: "exact" }).in("id", ids),
     ]);
     for (const result of [members, trips]) {
@@ -1150,7 +1150,7 @@ async function acceptedCrews(sc: any, tripIds: string[]): Promise<
     }
     for (const row of members.data) {
       if (row.user_id === owners.get(row.trip_id)) owners.delete(row.trip_id);
-      if (isAcceptedMembershipRow(row)) byTrip.get(row.trip_id)?.add(row.user_id);
+      if (isCurrentCrew(row)) byTrip.get(row.trip_id)?.add(row.user_id);
     }
     for (const [id, owner] of owners) byTrip.get(id)!.add(owner);
   }

@@ -155,7 +155,10 @@ export function ownedFilesWorld(): OwnedFilesWorld {
       if (order) out = [...out].sort((a, b) => asText(a[order[0]!]).localeCompare(asText(b[order[0]!])) * (order.includes("desc") ? -1 : 1));
       const offset = Number(url.searchParams.get("offset") ?? 0);
       const limit = url.searchParams.get("limit");
-      return answer(out.slice(offset, limit === null ? undefined : offset + Number(limit)), 200);
+      const asked = url.searchParams.get("select") ?? "*";
+      const page = out.slice(offset, limit === null ? undefined : offset + Number(limit));
+      // A plain list of columns is answered with those columns only, so a query that forgets one does not get it here either.
+      return answer(/^\w+(,\w+)*$/.test(asked) ? page.map((r) => Object.fromEntries(asked.split(",").map((c) => [c, r[c]]))) : page, 200);
     }
     world.beforeWrite(table);
     const back = prefer.includes("return=representation");

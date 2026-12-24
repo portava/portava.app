@@ -1,7 +1,7 @@
 import { Router } from "express";
 import type { Response } from "express";
 import { auditServedResurfacing } from "../services/highlights/resurfacingSuppressionAudit.js";
-import { requireUser, sendError, resolveAccountRestriction, isAcceptedMembership } from "../lib/http";
+import { requireUser, sendError, resolveAccountRestriction } from "../lib/http"; import { isCurrentCrew } from "../lib/tripRetainedRecordGuard.js";
 import { getServiceClient } from "../lib/supabase"; import { isExcluded, readBlockExclusions, readPairExclusion, readBlockDirections } from "../lib/exclusionSet.js";
 import { invalidate as invalidateCompassCache } from "../compass/CompassCacheEngine.js";
 import {
@@ -403,7 +403,7 @@ async function acceptedMemberIdsOfTrip(
   tripId: string,
 ): Promise<{ ok: true; ids: Set<string> } | { ok: false; error: unknown }> {
   const [rows, trip] = await Promise.all([
-    sc.from("trip_members").select("user_id, role, status").eq("trip_id", tripId),
+    sc.from("trip_members").select("user_id, role, status, permissions").eq("trip_id", tripId),
     sc.from("trips").select("owner_id").eq("id", tripId).maybeSingle(),
   ]);
   if (rows.error) return { ok: false, error: rows.error };
@@ -412,7 +412,7 @@ async function acceptedMemberIdsOfTrip(
   const rowUsers = new Set<string>();
   for (const r of (rows.data ?? []) as any[]) {
     rowUsers.add(r.user_id as string);
-    if (isAcceptedMembership(r)) ids.add(r.user_id as string);
+    if (isCurrentCrew(r)) ids.add(r.user_id as string);
   }
   const ownerId = (trip.data as any)?.owner_id as string | null | undefined;
   if (ownerId && !rowUsers.has(ownerId)) ids.add(ownerId);

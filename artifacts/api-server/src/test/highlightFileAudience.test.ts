@@ -39,6 +39,7 @@ const PEOPLE = {
   crew: person(3), //     on a trip with the owner
   invited: person(4), //  asked to join that trip, no answer yet
   left: person(5), //     was on that trip
+  record: person(9), //   on that trip only as a record: restored after the trip had ended
   follower: person(6), // follows the owner, nothing more
   blocked: person(7), //  in the circle and on the trip, and blocked by the owner
   blocker: person(8), //  in the circle and on the trip, and has blocked the owner
@@ -88,11 +89,11 @@ beforeEach(() => {
   }));
   w.tables.user_follows = ALL.filter((who) => who !== "owner").map((who) => ({ follower_id: PEOPLE[who], following_id: PEOPLE.owner }));
   w.tables.circle_memberships = (["circle", "blocked", "blocker"] as const).map((who) => ({ user_id: PEOPLE.owner, other_id: PEOPLE[who] }));
-  const seat = (who: Person, status: string, role = "member") => ({ trip_id: TRIP, user_id: PEOPLE[who], role, status });
+  const seat = (who: Person, status: string, role = "member", permissions: Row = {}) => ({ trip_id: TRIP, user_id: PEOPLE[who], role, status, permissions });
   w.tables.trips = [{ id: TRIP, owner_id: PEOPLE.owner }];
   w.tables.trip_members = [
     seat("owner", "accepted", "owner"), seat("crew", "accepted"), seat("blocked", "accepted"), seat("blocker", "accepted"),
-    seat("invited", "invited"), seat("left", "left"),
+    seat("invited", "invited"), seat("left", "left"), seat("record", "accepted", "member", { access: "retained_record_only" }),
   ];
   w.tables.blocks = [
     { id: "1", blocker_id: PEOPLE.owner, blocked_id: PEOPLE.blocked },
@@ -421,8 +422,12 @@ describe("how long the address of the file may be kept", () => {
  * moderation; the still picture of a video; the time an address may be kept. Each
  * of the 56 went red for at least one of them.
  *
- * Three breaks stay green, because a second check stands behind the first: the
- * archive and the deletion of a highlight (the query and the rule both ask), and a
- * rejected copy (asked before the owner's own access and again in branch 3a).
- * With both checks gone the tests are red.
+ * Four breaks stay green, because a second check stands behind the first: the
+ * archive and the deletion of a highlight (the query and the rule both ask), a
+ * rejected copy (asked before the owner's own access and again in branch 3a), and
+ * blocks (asked for the file and again for the highlight). With both checks gone
+ * the tests are red.
+ *
+ * The person whose place on the trip is only a restored record was added after
+ * that. Seven cases are red on the code that counted such a place.
  */
