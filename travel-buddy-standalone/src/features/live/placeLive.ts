@@ -74,12 +74,12 @@ export const DECISION_WORDS: Record<string, string> = {
 
 /** The server's reason codes (lib/compassDecision DecisionReason), in words. Unknown codes are shown as-is. */
 export const DECISION_REASON_WORDS: Record<string, string> = {
-  safety_outranks_opportunity: 'A safety reading outranks any opportunity here',
+  safety_outranks_opportunity: 'Safety comes first here',
   already_here: "You're already here",
-  live_intelligence_unavailable: "Live intelligence couldn't be read, so Compass can't judge right now",
-  no_live_evidence: 'No current live evidence for this place',
-  evidence_not_observational: "What's available isn't an observation",
-  building_not_yet_live: "It's building, but not yet live",
+  live_intelligence_unavailable: "Live reports couldn't be read, so Compass can't judge right now",
+  no_live_evidence: 'Nobody has reported what it is like here now',
+  evidence_not_observational: 'This is an estimate, nobody has reported it',
+  building_not_yet_live: 'It seems to be getting busier, but few people have reported it',
   walk_in_refused: 'Walk-ins are being refused',
   queue_exceeds_tolerance: 'The queue is longer than you said you would wait',
   intent_conflict: "It doesn't match what you're in the mood for",
@@ -88,14 +88,14 @@ export const DECISION_REASON_WORDS: Record<string, string> = {
   left_earlier_now_favourable: 'You left earlier and it now looks better',
   switching_cost_not_exceeded: "Where you are isn't clearly worse",
   better_by_more_than_switching_cost: 'Clearly better than where you are',
-  current_value_unknown: "Nothing says where you are is worse",
+  current_value_unknown: 'Nothing says that where you are is worse',
   live_reachable_compatible: 'Live, reachable and a fit',
 };
 
 /** The line shown when the decision could not look at live intelligence — never a bare WAIT. */
 export function decisionCaveat(d: CompassDecisionView): string | null {
   if (!d.liveIntelligenceReadable || d.reasons.includes('live_intelligence_unavailable')) {
-    return "Compass couldn't read live intelligence for this place, so it says Wait rather than guess. This isn't a reading of the place.";
+    return "Compass couldn't read the live reports for this place, so it says Wait rather than guess. It says nothing about the place itself.";
   }
   return null;
 }

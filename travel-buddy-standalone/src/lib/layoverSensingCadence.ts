@@ -180,24 +180,24 @@ function lowPower(p: LiveSensingInput['power']): boolean {
 
 export function layoverLiveSensing(input: LiveSensingInput): LiveSensingDecision {
   const off = (reason: string): LiveSensingDecision => ({ mode: 'off', intervalMs: null, accuracy: null, continuous: false, reason });
-  if (!input.enabled) return off('live return assistance is off — nothing is sensed');
-  if (input.permission !== 'granted') return off('location permission is not granted — nothing is asked from here');
-  if (input.sessionStatus !== 'active' && input.sessionStatus !== 'returning') return off('the layover is not live');
-  if (!input.appActive) return off('the app is in the background — foreground only');
+  if (!input.enabled) return off('it is turned off');
+  if (input.permission !== 'granted') return off('this app may not use your location');
+  if (input.sessionStatus !== 'active' && input.sessionStatus !== 'returning') return off('your layover is not running');
+  if (!input.appActive) return off('it works only while the app is open');
   const saving = lowPower(input.power);
   const at = (mode: LiveSensingMode, band: { intervalMs: number; accuracy: LiveSensingAccuracy }, reason: string): LiveSensingDecision => ({
     mode,
     intervalMs: Math.max(LAYOVER_MIN_SAMPLE_MS, saving ? band.intervalMs * 2 : band.intervalMs),
     accuracy: saving ? (band.accuracy === 'high' ? 'balanced' : 'low') : band.accuracy,
     continuous: false,
-    reason: saving ? `${reason}; low power — less often, less precise` : reason,
+    reason: saving ? `${reason}; to save battery, less often and less exactly` : reason,
   });
   if (input.sessionStatus === 'returning' || input.returnState === 'RETURN_NOW' || input.returnState === 'CONNECTION_AT_RISK') {
-    return at('navigation', LAYOVER_SENSING_BANDS.navigation, 'heading back — navigation-appropriate updates');
+    return at('navigation', LAYOVER_SENSING_BANDS.navigation, 'you are heading back');
   }
-  if (input.returnState === 'RETURN_SOON') return at('moderate', LAYOVER_SENSING_BANDS.moderate, 'near the decision boundary');
-  if (input.stationary === true) return at('low', LAYOVER_SENSING_BANDS.lowStationary, 'well before the deadline and not moving');
-  return at('low', LAYOVER_SENSING_BANDS.low, 'well before the deadline');
+  if (input.returnState === 'RETURN_SOON') return at('moderate', LAYOVER_SENSING_BANDS.moderate, 'it is nearly time to head back');
+  if (input.stationary === true) return at('low', LAYOVER_SENSING_BANDS.lowStationary, 'you have plenty of time and are not moving');
+  return at('low', LAYOVER_SENSING_BANDS.low, 'you have plenty of time');
 }
 
 /** Great-circle metres between two fixes. Local only: a fix never leaves the phone. */

@@ -86,7 +86,7 @@ describe('COMP-F15 the decision card', () => {
     serve({ decision: { status: 200, body: { ...(DEFAULTS.decision as Ans).body as object, decision: 'WAIT', reasons: ['live_intelligence_unavailable'], summary: 'Wait. No current crowd reading (no current evidence).', liveIntelligenceReadable: false } } });
     const { findByTestId } = await render(<PlaceLivePanel placeId={PLACE} />);
     expect((await findByTestId('place-decision-word')).props.children).toBe('Wait');
-    expect((await findByTestId('place-decision-caveat')).props.children).toMatch(/couldn't read live intelligence/);
+    expect((await findByTestId('place-decision-caveat')).props.children).toMatch(/couldn't read the live reports/);
   });
 
   it('a failed decision read is a failure with Try again', async () => {
