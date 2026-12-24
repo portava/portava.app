@@ -23,6 +23,7 @@ import type { CameraRef } from '@maplibre/maplibre-react-native';
 import {
   View, Text, Pressable, StyleSheet, Platform, ActivityIndicator, AppState, BackHandler,
   useWindowDimensions, Share, Alert, Linking,
+  type LayoutChangeEvent,
 } from 'react-native';
 import { useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { router } from 'expo-router'; import { RouteBackButton } from '../../src/components/ui/RouteBackButton.tsx';
@@ -48,7 +49,7 @@ import {
 import type { MapEntity, ToggleableEntityType, PassportCountryPayload } from '../../src/types/mapTypes.ts';
 import { objectOf, placeCardPayload } from '../../src/types/mapCardPayloads.ts';
 import { MAP_LAYER_CONFIG, TOGGLEABLE_LAYERS, KIND_TO_ENTITY_TYPE, mapObjectsToEntities } from '../../src/types/mapTypes.ts';
-import { MapCarousel } from '../../src/components/map/MapCarousel.tsx'; import { MAP_STATUS_ROOM, mapBottomLayout } from '../../src/components/map/mapBottomLayout.ts';
+import { MapCarousel } from '../../src/components/map/MapCarousel.tsx'; import { LIVE_PULSE_HEIGHT, MAP_STATUS_ROOM, mapBottomLayout, shelfParts, TIME_MACHINE_HEIGHT } from '../../src/components/map/mapBottomLayout.ts';
 import type { MapCarouselRef } from '../../src/components/map/MapCarousel.tsx';
 import { MapStoreProvider, useMapStore, deriveMapCapabilities } from '../../src/stores/mapStore.tsx';
 import {
@@ -1542,7 +1543,7 @@ function FullScreenMapScreenInner() {
   // When a Compass query is active, compassOverrideEntities replaces defaultEntities
   // for both the marker layers and the carousel.  Cleared via the ✕ dismiss button.
   const [compassOverrideEntities, setCompassOverrideEntities] = useState<MapEntity[] | null>(null);
-  const [compassQuery, setCompassQuery] = useState<string | null>(null); const [asking, setAsking] = useState(false); const [barHeight, setBarHeight] = useState(0); const [shelfHeight, setShelfHeight] = useState(0);
+  const [compassQuery, setCompassQuery] = useState<string | null>(null); const [asking, setAsking] = useState(false); const [barHeight, setBarHeight] = useState(0); const [shelfHeight, setShelfHeight] = useState(0); const [shelfSizes, setShelfSizes] = useState({ chips: 0, timeMachine: TIME_MACHINE_HEIGHT, livePulse: LIVE_PULSE_HEIGHT });
   /**
    * §14: Compass Map Mode "reduces visual noise and highlights approximately
    * three to five best next moves". These are the picks as MapObjects, carrying
@@ -2710,6 +2711,14 @@ function FullScreenMapScreenInner() {
     windowHeight, safeBottom: insets.bottom, controlsBottom: mapTopControlsBottom(insets.top), buttonsBottom: mapNoticeTop(insets.top),
     bar: isFlagEnabled('map_search_enabled') ? barHeight : 0, detent: previewDetent, shelfHeight,
   });
+  const onShelf = shelfParts({
+    room: bottom.shelfRoom, chips: shelfSizes.chips, timeMachine: machine.capabilities.TIME_MACHINE ? shelfSizes.timeMachine : null,
+    livePulse: pulseItems.length > 0 && !compassQuery && !selectedObject ? shelfSizes.livePulse : null,
+  });
+  const measured = (part: keyof typeof shelfSizes) => (e: LayoutChangeEvent) => {
+    const height = Math.round(e.nativeEvent.layout.height);
+    setShelfSizes((sizes) => (sizes[part] === height ? sizes : { ...sizes, [part]: height }));
+  };
 
   const MapComponent = DiscoveryMapView!;
 
@@ -2898,7 +2907,7 @@ function FullScreenMapScreenInner() {
           Compass: the keyboard lifts the bar to this place. */}
       {asking || bottom.shelf === null ? null : (
         <View style={[s.shelf, { bottom: bottom.shelf }]} pointerEvents="box-none" onLayout={(e) => setShelfHeight(e.nativeEvent.layout.height)}>
-          <View style={s.shelfChips} pointerEvents="box-none">
+          <View style={s.shelfChips} pointerEvents="box-none" onLayout={measured('chips')}>
             {/* ── §11 Optimize Today ──────────────────────────────────────────────
                 A PROPOSAL, never a rewrite. Acceptance persists through the Trips
                 write path (persistOptimizeAcceptance → owner-only batch reorder), so
@@ -2983,17 +2992,18 @@ function FullScreenMapScreenInner() {
             ) : null}
           </View>
 
+          {/* The two cards below stand only where there is room for them: shelfParts. */}
           {/* ── §15 Time Machine scrubber ──────────────────────────────────────
               Rendered only when the surface is actually enabled — canEnterMode fails
               closed, so an unbuilt surface is unreachable rather than half-present. */}
-          {machine.capabilities.TIME_MACHINE ? (
-            <TimeMachineControl
+          {onShelf.timeMachine ? (
+            <View onLayout={measured('timeMachine')} pointerEvents="box-none"><TimeMachineControl
               offset={timeOffset}
               onChange={setTimeOffset}
               timeline={temporalView.timeline}
               forecastConfidence={temporalView.forecastConfidence}
               style={s.shelfCard}
-            />
+            /></View>
           ) : null}
 
           {/* ── §3 / §26 Live Pulse card ────────────────────────────────────────
@@ -3002,8 +3012,8 @@ function FullScreenMapScreenInner() {
               surfaces use — rather than this screen inventing its own routing.
               Hidden while a Compass query or a selection already owns the bottom
               of the screen; §3 says cards must not permanently consume the viewport. */}
-          {pulseItems.length > 0 && !compassQuery && !selectedObject ? (
-            <LivePulseCard
+          {onShelf.livePulse ? (
+            <View onLayout={measured('livePulse')} pointerEvents="box-none"><LivePulseCard
               items={pulseItems}
               onDeepLink={(deepLink, item) => {
                 if (deepLink.mode) dispatchMapEvent({ type: 'ENTER_MODE', mode: deepLink.mode });
@@ -3044,7 +3054,7 @@ function FullScreenMapScreenInner() {
                 }
               }}
               onDismiss={(item) => dismissPulse(item.id, item)}
-            />
+            /></View>
           ) : null}
 
           {/* ── §25 persistent action rail ──────────────────────────────────────

@@ -182,6 +182,7 @@ hook in `src/lib/telegraphBroadcast.ts`.
 - `src/services/notifications/NotificationService.ts`
 - `src/services/notifications/NotificationTemplateService.ts`
 - `src/services/notifications/RealtimeActivityService.ts`
+- `src/services/notifications/buddyNotices.ts`
 - `src/services/notifications/buddySafetyAlertNotifier.ts`
 - `src/services/notifications/causalEvents.ts`
 - `src/services/notifications/essentialAttemptBudget.ts`

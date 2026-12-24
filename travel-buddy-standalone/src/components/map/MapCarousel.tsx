@@ -22,7 +22,7 @@ import React, {
   useRef,
 } from 'react';
 import {
-  Alert, FlatList,
+  Alert, FlatList, ScrollView,
   PanResponder,
   View,
   Text,
@@ -1378,11 +1378,11 @@ export const MapCarousel = forwardRef<MapCarouselRef, MapCarouselProps>(
         </EventViewport>
         {/* Full-detent extended detail — only rendered in the full state */}
         {previewDetent === 'full' && peekEntity ? (
-          <EntityFullDetail
+          <ScrollView key={peekEntity.id} style={cs.fullDetailScroll} testID="carousel-full-detail" keyboardShouldPersistTaps="handled"><EntityFullDetail
             entity={peekEntity}
             onBeforeNavigate={onBeforeNavigate}
             isRecommendation={compassResults}
-          />
+          /></ScrollView>
         ) : null}
       </Animated.View>
     );
@@ -1669,6 +1669,7 @@ const cs = StyleSheet.create({
   },
 
   // ── Full-detent extended detail section ──────────────────────────────────────
+  fullDetailScroll: { flexShrink: 1 },
   fullDetail: {
     paddingHorizontal: space.md,
     paddingTop: space.sm,

@@ -1,7 +1,7 @@
 /** Every part at the bottom of the full map has its own place, on every phone and in every state of the card. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cardHeight, MAP_STATUS_ROOM, mapBottomLayout, ZOOM_BUTTONS_HEIGHT } from '../mapBottomLayout.ts';
+import { cardHeight, LIVE_PULSE_HEIGHT, MAP_STATUS_ROOM, mapBottomLayout, shelfParts, TIME_MACHINE_HEIGHT, ZOOM_BUTTONS_HEIGHT } from '../mapBottomLayout.ts';
 
 // The height of the window, the safe area below, the end of the controls at the top and of the lowest button at the right.
 const PHONES = {
@@ -35,4 +35,32 @@ test('the zoom buttons are there when the map opens, with the bar and without it
     for (const bar of [0, 96]) assert.notEqual(mapBottomLayout({ ...PHONES[phone], bar, detent: 'medium', shelfHeight: 0 }).zoom, null, `${phone}, ${bar}`);
   }
   assert.notEqual(mapBottomLayout({ ...PHONES['iPhone SE'], bar: 96, detent: 'collapsed', shelfHeight: 0 }).zoom, null);
+});
+
+// The first heights and slightly taller ones, without buttons, with one row and with two.
+for (const [phone, screen] of Object.entries(PHONES)) {
+  for (const detent of ['collapsed', 'medium'] as const) {
+    for (const [timeMachine, livePulse] of [[TIME_MACHINE_HEIGHT, LIVE_PULSE_HEIGHT], [160, 136]] as const) {
+      for (const chips of [0, 36, 80]) {
+        test(`${phone}, card ${detent}, cards ${timeMachine} and ${livePulse}, buttons ${chips}: the shelf ends below the controls`, () => {
+          const at = mapBottomLayout({ ...screen, bar: 96, detent, shelfHeight: 0 });
+          const shown = shelfParts({ room: at.shelfRoom, chips, timeMachine, livePulse });
+          const height = chips + (shown.timeMachine ? 8 + timeMachine : 0) + (shown.livePulse ? 8 + livePulse : 0);
+          if (shown.timeMachine || shown.livePulse) assert.ok(screen.windowHeight - at.shelf! - height >= screen.controlsBottom, `${height} on ${at.shelfRoom}`);
+          assert.ok(!shown.timeMachine || shown.livePulse, 'the Time Machine goes first');
+          // What is shown does not change the room, so the second answer is the first one.
+          const again = mapBottomLayout({ ...screen, bar: 96, detent, shelfHeight: height });
+          assert.deepEqual(shelfParts({ room: again.shelfRoom, chips, timeMachine, livePulse }), shown);
+        });
+      }
+    }
+  }
+}
+
+test('a card that has nothing to show takes no room, and a tall phone shows both', () => {
+  assert.deepEqual(shelfParts({ room: 160, chips: 0, timeMachine: 149, livePulse: null }), { timeMachine: true, livePulse: false });
+  assert.deepEqual(shelfParts({ room: 160, chips: 0, timeMachine: 149, livePulse: 128 }), { timeMachine: false, livePulse: true });
+  assert.deepEqual(shelfParts({ room: 100, chips: 36, timeMachine: 149, livePulse: 128 }), { timeMachine: false, livePulse: false });
+  const at = mapBottomLayout({ ...PHONES['iPhone 17 Pro Max'], bar: 96, detent: 'collapsed', shelfHeight: 0 });
+  assert.deepEqual(shelfParts({ room: at.shelfRoom, chips: 36, timeMachine: 149, livePulse: 128 }), { timeMachine: true, livePulse: true });
 });

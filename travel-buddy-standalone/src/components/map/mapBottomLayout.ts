@@ -30,6 +30,8 @@ export interface MapBottom {
   cardMax: number;
   /** Where the shelf begins; null while the card is pulled all the way up and takes its place. */
   shelf: number | null;
+  /** How tall the shelf may become before it goes under the controls at the top. */
+  shelfRoom: number;
   /** Where the zoom buttons begin; null where they would lie on the controls at the top. Two fingers zoom as well. */
   zoom: number | null;
 }
@@ -48,8 +50,30 @@ export function mapBottomLayout({ windowHeight, safeBottom, controlsBottom, butt
 }): MapBottom {
   const card = Math.max(safeBottom + 2 * GAP, MAP_STATUS_ROOM, bar > 0 ? bar + GAP : 0);
   const cardMax = Math.max(CARD_STRIP_HEIGHT, windowHeight - controlsBottom - GAP - card);
-  if (detent === 'full') return { card, cardMax, shelf: null, zoom: null };
+  if (detent === 'full') return { card, cardMax, shelf: null, shelfRoom: 0, zoom: null };
   const shelf = card + Math.min(cardHeight(detent, windowHeight), cardMax) + GAP;
   const zoom = shelfHeight > 0 ? shelf + shelfHeight + GAP : shelf;
-  return { card, cardMax, shelf, zoom: windowHeight - zoom - ZOOM_BUTTONS_HEIGHT >= buttonsBottom ? zoom : null };
+  return { card, cardMax, shelf, shelfRoom: Math.max(0, windowHeight - controlsBottom - GAP - shelf), zoom: windowHeight - zoom - ZOOM_BUTTONS_HEIGHT >= buttonsBottom ? zoom : null };
+}
+
+/** Heights of the Time Machine and of a Live Pulse card before they were measured for the first time. */
+export const TIME_MACHINE_HEIGHT = 149;
+export const LIVE_PULSE_HEIGHT = 128;
+
+/**
+ * Which parts of the shelf are shown. The buttons always stay; without room for all, the Time Machine goes first and then
+ * the Live Pulse card. A part keeps its last measured height while it is not shown, so that the same room gives the same
+ * answer every time and nothing flickers.
+ */
+export function shelfParts({ room, chips, timeMachine, livePulse }: {
+  room: number;
+  /** The height of the row of buttons; 0 when it is empty. */
+  chips: number;
+  /** The heights of the two cards; null for a card that has nothing to show. */
+  timeMachine: number | null;
+  livePulse: number | null;
+}): { timeMachine: boolean; livePulse: boolean } {
+  const pulse = livePulse === null ? 0 : GAP + livePulse, machine = timeMachine === null ? 0 : GAP + timeMachine;
+  if (chips + machine + pulse <= room) return { timeMachine: timeMachine !== null, livePulse: livePulse !== null };
+  return { timeMachine: false, livePulse: livePulse !== null && chips + pulse <= room };
 }

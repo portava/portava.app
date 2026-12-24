@@ -624,7 +624,7 @@ router.post("/trips/:tripId/rescue", asyncHandler(async (req, res) => {
   // SWALLOWED READ, RULED HARMLESS — with the reasoning, because "harmless" is
   // a claim and the next reader must be able to check it rather than trust it.
   // `destination_country` reaches `planRescue` and is read in exactly two
-  // places (TripRescue.ts:109 and :127), and BOTH are guarded by a different
+  // places (TripRescue.ts:117 and :135), and BOTH are guarded by a different
   // field: `ctx.homeCountry ? ... : ...` and `ctx.emergencyNumber ? ... : ...`.
   // This call site passes `homeCountry: null` and `emergencyNumber: null`
   // literally, on every request, so both guards take their false branch and the

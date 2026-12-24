@@ -283,14 +283,6 @@ function NotificationSettings({ settings }: { settings: ReturnType<typeof useNot
         <SettingsDivider />
         <ToggleRow
           disabled={saving}
-          title="Email notifications"
-          subtitle="Receive alerts via email"
-          value={prefs.emailEnabled}
-          onValueChange={(v) => handleGlobalToggle('emailEnabled', v)}
-        />
-        <SettingsDivider />
-        <ToggleRow
-          disabled={saving}
           title="In-app notifications"
           subtitle="Show in the Activity Center"
           value={prefs.inAppEnabled}
@@ -369,17 +361,9 @@ function NotificationSettings({ settings }: { settings: ReturnType<typeof useNot
         <ToggleRow
           disabled={saving}
           title="Message previews"
-          subtitle="Show sender name and preview text in push"
+          subtitle="Alerts say who wrote to you. What they wrote is never shown."
           value={prefs.messagePreviews}
           onValueChange={(v) => handleGlobalToggle('messagePreviews', v)}
-        />
-        <SettingsDivider />
-        <ToggleRow
-          disabled={saving}
-          title="Location-sensitive previews"
-          subtitle="Include location context in notifications"
-          value={prefs.locationPreviews}
-          onValueChange={(v) => handleGlobalToggle('locationPreviews', v)}
         />
       </SettingsSection>
 
