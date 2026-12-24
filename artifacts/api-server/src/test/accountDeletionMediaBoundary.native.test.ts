@@ -153,6 +153,10 @@ describe('Account Media deletion native source barrier', { skip: !binary && 'POR
     assert.ok(versionSql); sql(versionSql[0]);
     for (const name of ['3980_media_derivative_jobs.sql', '3983_media_caption_manifest.sql', '3986_media_synthetic_dubbing.sql',
       '3987_media_caption_translation.sql', '3995_media_caption_translation_retained_outputs.sql']) sql(readFileSync(new URL(`../migrations/${name}`, import.meta.url), 'utf8'));
+    // Only the table of the AI drafts: the rest of 4025 needs the realtime and storage schemas.
+    const drafts = readFileSync(new URL('../migrations/4025_higgsfield_generation_jobs.sql', import.meta.url), 'utf8');
+    const draftTable = drafts.match(/CREATE TABLE IF NOT EXISTS public\.media_generation_jobs \([\s\S]*?ON public\.media_generation_jobs TO service_role;/);
+    assert.ok(draftTable); sql(draftTable[0]);
     sql(`INSERT INTO public.feature_flags VALUES('media_captions_enabled',true,'synthetic fixture'); UPDATE public.feature_flags SET enabled=true;
       INSERT INTO public.media_caption_translation_config VALUES(true,true,'fixture-model','fixture-config','[{"source":"es","target":"en"}]',now());`);
   });
