@@ -577,12 +577,12 @@ export async function cancelDelayedPublish(postId: string): Promise<PostResult<P
   }
 }
 
-/** Change the location privacy mode on a pending post. */
-export async function changeLocationPrivacy(
-  postId: string,
-  mode: LocationPrivacyMode,
-  publishAfterTime?: string | null,
-): Promise<PostResult<PostRow>> {
+/**
+ * "Make private" on a waiting post: it is saved on its author's profile and shown to nobody else.
+ * Who may see it and its release are one write on the server. The request names the intent, so that
+ * a server that does not know it refuses it, and the post keeps waiting.
+ */
+export async function makePostPrivate(postId: string): Promise<PostResult<PostRow>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
   const token = await freshToken();
   if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
@@ -591,7 +591,7 @@ export async function changeLocationPrivacy(
     const res = await fetch(`${apiBase()}/api/posts/${postId}/location-privacy`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ locationPrivacyMode: mode, publishAfterTime: publishAfterTime ?? null }),
+      body: JSON.stringify({ makePrivate: true }),
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));

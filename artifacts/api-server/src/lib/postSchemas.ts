@@ -315,11 +315,11 @@ export const updatePostSchema = z
   });
 export type UpdatePostInput = z.infer<typeof updatePostSchema>;
 
-/** Location-privacy change payload. */
-export const locationPrivacyPatchSchema = z.object({
+/** Location-privacy change payload. `{ makePrivate: true }` is "Make private" said outright: mode `hidden`, the only word older apps have for it. A server that does not know it refuses the request, and the post keeps waiting. */
+export const locationPrivacyPatchSchema = z.preprocess((body) => ((body as { makePrivate?: unknown } | null | undefined)?.makePrivate === true ? { locationPrivacyMode: "hidden" } : body), z.object({
   locationPrivacyMode: locationPrivacyMode,
   publishAfterTime: z.string().datetime().nullish(),
-});
+}));
 export type LocationPrivacyPatch = z.infer<typeof locationPrivacyPatchSchema>;
 
 /** Query params for the global or following feed. */

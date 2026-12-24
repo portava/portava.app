@@ -6,7 +6,7 @@
  *
  * For each post the user can:
  *   • Release now — strips the geotag and publishes immediately
- *   • Make private — cancels + sets visibility=private
+ *   • Make private — saves it on the profile, visible to the author only
  *   • Cancel — cancels the delayed publish, leaving the post as a draft
  *
  * Geofence exit detection is handled by the background task registered in
@@ -32,7 +32,7 @@ import {
   getPendingPosts,
   publishWithoutLocation,
   cancelDelayedPublish,
-  changeLocationPrivacy,
+  makePostPrivate,
   type PendingPostRow,
 } from '../src/services/posts';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
@@ -147,11 +147,20 @@ export default function PendingPostsScreen() {
           text: 'Make private',
           style: 'default',
           onPress: async () => {
-            const result = await changeLocationPrivacy(post.id, 'hidden');
+            const result = await makePostPrivate(post.id);
             if (result.ok) {
               setPosts((prev) => prev.filter((p) => p.id !== post.id));
+              return;
+            }
+            // Somebody who wanted it private must know where it stands: read what is still waiting, and say that.
+            const now = await getPendingPosts();
+            if (now.ok && now.data) setPosts(now.data);
+            if (!now.ok || !now.data) {
+              Alert.alert('Not confirmed', 'We could not check whether this post is private now. Open this page again when you are online.');
+            } else if (now.data.some((p) => p.id === post.id)) {
+              Alert.alert('Not made private', 'This post could not be made private. It has not been published: it is still waiting here.');
             } else {
-              Alert.alert('Error', result.message ?? 'Could not update post');
+              Alert.alert('No longer waiting', 'This post is not waiting any more and may already be published. Look for it on your profile.');
             }
           },
         },

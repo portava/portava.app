@@ -2150,8 +2150,8 @@ router.get("/posts/:postId", async (req, res) => {
 /* ===========================================================================
  * PATCH /posts/:postId/location-privacy  — change privacy mode
  * ===========================================================================
- * Author-only. Validates ownership, changes mode, recomputes post_status and
- * publish_eligible_at, logs a privacy_changed event.
+ * Author-only. Validates ownership, changes mode, recomputes post_status and publish_eligible_at, logs a privacy_changed event.
+ * Mode `hidden` is the app's "Make private" for a waiting post: the post is saved for its author alone, not published to its old audience.
  */
 router.patch("/posts/:postId/location-privacy", async (req, res) => {
   const auth = await requireUser(req, res);
@@ -2202,7 +2202,7 @@ router.patch("/posts/:postId/location-privacy", async (req, res) => {
     patch.published_at = new Date(nowMs).toISOString();
     patch.publish_eligible_at = null;
   }
-
+  if (newMode === "hidden") { patch.visibility = "private"; const copy = await client.from("passport_postcards").update({ visibility: "private" }).eq("post_id", postId).eq("user_id", user.id); if (copy.error) { sendError(res, "db_error", copy.error.message); return; } } // audience and release are ONE write below; the passport's copy, which has an audience of its own, goes first, so that a failure leaves the post waiting and nothing shown
   const { data: updated, error: updateErr } = await client
     .from("posts")
     .update(patch)
