@@ -48,7 +48,7 @@ import {
 import type { MapEntity, ToggleableEntityType, PassportCountryPayload } from '../../src/types/mapTypes.ts';
 import { objectOf, placeCardPayload } from '../../src/types/mapCardPayloads.ts';
 import { MAP_LAYER_CONFIG, TOGGLEABLE_LAYERS, KIND_TO_ENTITY_TYPE, mapObjectsToEntities } from '../../src/types/mapTypes.ts';
-import { MapCarousel } from '../../src/components/map/MapCarousel.tsx'; import { mapBottomLayout } from '../../src/components/map/mapBottomLayout.ts';
+import { MapCarousel } from '../../src/components/map/MapCarousel.tsx'; import { MAP_STATUS_ROOM, mapBottomLayout } from '../../src/components/map/mapBottomLayout.ts';
 import type { MapCarouselRef } from '../../src/components/map/MapCarousel.tsx';
 import { MapStoreProvider, useMapStore, deriveMapCapabilities } from '../../src/stores/mapStore.tsx';
 import {
@@ -2704,8 +2704,8 @@ function FullScreenMapScreenInner() {
   // instead of blocking the map entirely.
   const showCityLocationBanner = permDenied && !hasNoCoords;
 
-  // Below open cards the bar is only its text field: with everything there would be no map left between them and the header.
-  const barCompact = previewDetent !== 'collapsed' && !asking;
+  // Below open cards, and on a small phone, the bar is only its text field: with everything there would be no map left between them and the header.
+  const barCompact = (previewDetent !== 'collapsed' || windowHeight < 700) && !asking;
   const bottom = mapBottomLayout({
     windowHeight, safeBottom: insets.bottom, controlsBottom: mapTopControlsBottom(insets.top), buttonsBottom: mapNoticeTop(insets.top),
     bar: isFlagEnabled('map_search_enabled') ? barHeight : 0, detent: previewDetent, shelfHeight,
@@ -2850,7 +2850,7 @@ function FullScreenMapScreenInner() {
           Only rendered when the map_search_enabled feature flag is on.
           If the flag is off (or unknown / fetch failed), the bar is hidden. */}
       {isFlagEnabled('map_search_enabled') && (
-        <View style={s.bottomOverlay} pointerEvents="box-none" onLayout={(e) => { if (!asking) setBarHeight(e.nativeEvent.layout.height); }}>
+        <View style={[s.bottomOverlay, { paddingBottom: Math.max(space.sm, MAP_STATUS_ROOM - Math.max(insets.bottom, space.md)) }]} pointerEvents="box-none" onLayout={(e) => { if (!asking) setBarHeight(e.nativeEvent.layout.height); }}>
           {/* Active Compass filter label — shown while a query is active */}
           {compassQuery ? (
             <View style={s.filterLabel}>
@@ -3630,7 +3630,6 @@ const s = StyleSheet.create({
     left: 0,
     right: 0,
     gap: space.xs,
-    paddingBottom: space.sm,
   },
   // City-location banner — shown when location denied but city coords available
   cityBanner: {

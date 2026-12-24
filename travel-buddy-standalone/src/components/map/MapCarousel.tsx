@@ -1371,7 +1371,7 @@ export const MapCarousel = forwardRef<MapCarouselRef, MapCarouselProps>(
         />
         {/* Card carousel — clipped to zero when collapsed via overflow:hidden */}
         <EventViewport viewportRef={flatListRef} active={previewDetent !== 'collapsed'}>
-          {renderCardArea()}
+          <View style={cs.cards}>{renderCardArea()}</View>
         </EventViewport>
         {/* Full-detent extended detail — only rendered in the full state */}
         {previewDetent === 'full' && peekEntity ? (
@@ -1389,6 +1389,8 @@ export const MapCarousel = forwardRef<MapCarouselRef, MapCarouselProps>(
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const cs = StyleSheet.create({
+  // As tall as it is, also below closed cards: squeezed, what is in it came up behind the strip.
+  cards: { height: CARD_AREA_HEIGHT, flexShrink: 0 },
   container: {
     // Positioned by parent (absolute, bottom + safeArea).
     // overflow:'hidden' is required so the card area is clipped to zero height

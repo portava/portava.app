@@ -10,6 +10,8 @@ import type { PreviewDetent } from '../../stores/mapStore.tsx';
 
 /** The room between two parts. */
 const GAP = 8;
+/** At the very bottom the map says how many places it shows (DiscoveryMapView's status row: 26 high, 20 above the edge). */
+export const MAP_STATUS_ROOM = 48;
 /** The card's strip, and the cards below it (MapCarousel's PEEK_HEIGHT and CARD_AREA_HEIGHT). */
 export const CARD_STRIP_HEIGHT = 52;
 export const CARD_CARDS_HEIGHT = 200;
@@ -44,7 +46,7 @@ export function mapBottomLayout({ windowHeight, safeBottom, controlsBottom, butt
   /** The measured height of the shelf; 0 while nothing stands on it. */
   shelfHeight: number;
 }): MapBottom {
-  const card = Math.max(safeBottom + 2 * GAP, bar > 0 ? bar + GAP : 0);
+  const card = Math.max(safeBottom + 2 * GAP, MAP_STATUS_ROOM, bar > 0 ? bar + GAP : 0);
   const cardMax = Math.max(CARD_STRIP_HEIGHT, windowHeight - controlsBottom - GAP - card);
   if (detent === 'full') return { card, cardMax, shelf: null, zoom: null };
   const shelf = card + Math.min(cardHeight(detent, windowHeight), cardMax) + GAP;

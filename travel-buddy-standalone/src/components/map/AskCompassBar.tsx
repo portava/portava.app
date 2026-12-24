@@ -287,7 +287,7 @@ export function AskCompassBar({
 
 // Portava navy/teal brand palette:  deep = '#0A3D4A'  (teal-ink)
 const BRAND_BG  = '#0A3D4A';   // deep navy
-const CHIP_BG   = 'rgba(255,255,255,0.13)';
+const CHIP_BG   = 'rgba(10,61,74,0.92)'; // the names on the map must not show through
 const CHIP_BORDER = 'rgba(255,255,255,0.22)';
 
 const s = StyleSheet.create({

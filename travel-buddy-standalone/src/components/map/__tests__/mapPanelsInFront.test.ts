@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { appSources, attribute, functionAround, isTag, lastName, place, readApp, upwards, type Source, type Tag } from '../../ui/__tests__/appTree.ts';
 import { sheetsOf, styleOf } from '../../ui/__tests__/appStyles.ts';
-import { CARD_CARDS_HEIGHT, CARD_STRIP_HEIGHT, ZOOM_BUTTONS_HEIGHT } from '../mapBottomLayout.ts';
+import { CARD_CARDS_HEIGHT, CARD_STRIP_HEIGHT, MAP_STATUS_ROOM, ZOOM_BUTTONS_HEIGHT } from '../mapBottomLayout.ts';
 
 const PAGE = 'app/map/index.tsx';
 const { load, kindOf } = readApp(appSources());
@@ -96,4 +96,14 @@ test('while somebody asks Compass the zoom buttons are gone, and the bar keeps i
   assert.match(attribute(tag('MapCarousel'), 'style')!.getText(), /asking && s\.away/);
   const around = upwards(tag('AskCompassBar')).filter(isTag).filter(n => /\basking\b/.test(attribute(n, 'style')?.getText() ?? ''));
   assert.deepEqual(around.map(n => place(page, n)), []);
+});
+
+test('the bar leaves room for the line that says how many places the map shows', () => {
+  const page = load(PAGE);
+  const bar = upwards(tagsOf(page, page.tree).find(n => lastName(n) === 'AskCompassBar')!).find((n): n is Tag => isTag(n) && /\bs\.bottomOverlay\b/.test(attribute(n, 'style')?.getText() ?? ''))!;
+  assert.match(attribute(bar, 'style')!.getText(), /paddingBottom: Math\.max\(space\.sm, MAP_STATUS_ROOM - Math\.max\(insets\.bottom, space\.md\)\)/);
+  const map = load('src/components/discovery/DiscoveryMapView.tsx');
+  const line = tagsOf(map, map.tree).find(n => attribute(n, 'testID')?.getText() === 'testID="discovery-map-status"')!;
+  assert.match(attribute(line, 'style')!.getText(), /bottom: bottomInset \+ 20/);
+  assert.equal(MAP_STATUS_ROOM >= 20 + 26, true);
 });
