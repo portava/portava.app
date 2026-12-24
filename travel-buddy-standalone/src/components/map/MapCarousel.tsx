@@ -305,6 +305,9 @@ function PeekStrip({
           style={cs.peekActionBtn}
           accessibilityRole="button"
           accessibilityLabel={isAtFull ? 'Collapse card' : 'Expand card'}
+          // A finger closes the cards with a tap on the strip, which VoiceOver does not see.
+          accessibilityActions={detent === 'medium' ? [{ name: 'close', label: 'Close cards' }] : undefined}
+          onAccessibilityAction={() => onMoveToDetent('collapsed')}
           testID="peek-detent-btn"
         >
           {isAtFull

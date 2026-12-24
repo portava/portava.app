@@ -180,3 +180,10 @@ it('an answer opens the cards it stands on', async () => {
   await waitFor(() => expect(screen.getByText(/Showing:/)).toBeTruthy());
   expect(screen.queryByText('What do you want right now?')).toBeNull(); // open
 });
+
+it('VoiceOver can close the cards too', async () => {
+  await open();
+  await fireEvent(screen.getByTestId('peek-detent-btn'), 'accessibilityAction', { nativeEvent: { actionName: 'close' } });
+  expect(screen.getByText('What do you want right now?')).toBeTruthy();
+  expect(screen.getByTestId('peek-detent-btn').props.accessibilityActions).toBeUndefined();
+});
