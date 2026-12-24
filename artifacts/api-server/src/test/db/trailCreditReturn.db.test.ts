@@ -93,9 +93,9 @@ const passes = async (p: Paid, hours: number) => { await later(p, hours); await 
 
 /** What becomes of its credits, whether support is asked, and what went back. */
 const waits = async (p: Paid) => [(await byItself(p)).map((c: unknown[]) => c[2]), await reasons(p), await refunds(p)];
-/** The day of a credit passes, and then a week without an hour, and nothing changes. Two hours after that the week is over, and it is tried once more. An hour later it is a question. */
+/** The day of a credit passes, with a look on the way that begins nothing, and then a week without an hour, and nothing changes. Two hours after that the week is over, and it is tried once more. An hour later it is a question. */
 const aWeek = async (p: Paid, why: string, had: unknown[] = [["waits"], null, []]) => {
-  await passes(p, 25); for (const hours of [24, 24, 24, 24, 24, 24, 23, 2]) { await passes(p, hours); assert.deepEqual(await waits(p), had, `${why}: ${hours === 2 ? "it is tried once more" : "the week is not over"}`); }
+  await passes(p, 2); await passes(p, 23); for (const hours of [24, 24, 24, 24, 24, 24, 23, 2]) { await passes(p, hours); assert.deepEqual(await waits(p), had, `${why}: ${hours === 2 ? "it is tried once more" : "the week is not over"}`); }
   await passes(p, 1);
 };
 
@@ -263,17 +263,21 @@ describe("PROPOSED: a credit goes back although its payer never asks for it", { 
       assert.deepEqual([said, await read(n)], [{ looked: 2, asked: 0 }, [0, 1, 1]], "it does not wait for that one");
     } finally { await has.query("ROLLBACK"); await has.end(); }
     assert.deepEqual([await other.call("credits"), await read(n)], [{ looked: 1, asked: 0 }, [1, 1, 1]], "and it has its turn afterwards");
-    // One that was never sent takes nobody's place, also when it would be the first.
+    // One that was never sent takes nobody's place, also when it would be the first. And the server reads only those of which it could send something back: the second one, and not one that is
+    // another processor's, that was charged in another way, or of which everything went back.
     const own = await w.session();
     try {
       await own.query("BEGIN"); await own.query("UPDATE public.trail_fare_instructions SET credit_look_at='infinity'");
       await own.query("CREATE TEMP TABLE seed ON COMMIT DROP AS SELECT n,('00000000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid AS id,gen_random_uuid() AS trip,gen_random_uuid() AS quote,gen_random_uuid() AS payer FROM generate_series(1,103) n");
       await own.query("INSERT INTO public.trail_fare_bookings(issuer,booking,binding,quote_id,line_index,trip_id,invoice) SELECT 'own',id::text,'[]',quote,0,trip,jsonb_build_object('shares',jsonb_build_object(payer::text,1200)) FROM seed");
       await own.query(`INSERT INTO public.trail_fare_instructions(id,request_id,trip_id,version_id,quote_id,line_index,payer,issuer,booking,native_receipt,material,valid_until,claimed_at)
-        SELECT id,gen_random_uuid(),trip,gen_random_uuid(),quote,0,payer,'own',id::text,id::text,'{"amount_minor":1200,"currency":"USD"}',0,CASE WHEN n>1 THEN now() END FROM seed`);
+        SELECT id,gen_random_uuid(),trip,gen_random_uuid(),quote,0,payer,'own',id::text,id::text,jsonb_build_object('amount_minor',1200,'currency','USD','settlement',jsonb_build_object('processor',CASE n WHEN 3 THEN 'another' ELSE 'fake' END,'chargeModel',CASE n WHEN 4 THEN 'another' ELSE 'platform' END)),0,CASE WHEN n>1 THEN now() END FROM seed`);
+      await own.query("INSERT INTO public.trail_fare_intent_links(instruction,processor,intent,charge_model) SELECT id,'own',id::text,'platform' FROM seed WHERE n BETWEEN 2 AND 5");
+      await own.query("INSERT INTO public.trail_fare_observations(instruction,provider_time,refunded,captured,state_rank,capturable,state) SELECT id,now(),CASE n WHEN 5 THEN 1200 ELSE 0 END,1200,1,0,'succeeded' FROM seed WHERE n BETWEEN 2 AND 5");
+      const reads = async (most: number) => (await own.query("SELECT s.n FROM public.trail_fare_due_looks($1) d JOIN seed s ON s.id=(d->>'instruction')::uuid ORDER BY s.n", [most])).rows.map((r) => r.n);
       const looked = async () => (await own.query("SELECT s.n FROM seed s JOIN public.trail_fare_instructions i USING (id) WHERE i.credit_look_at>now() ORDER BY s.n")).rows.map((r) => r.n);
-      await own.query("SELECT public.trail_fare_due_looks(1)"); assert.deepEqual(await looked(), [2], "the first one that was sent");
-      await own.query("SELECT public.trail_fare_due_looks(1000)"); assert.deepEqual(await looked(), Array.from({ length: 101 }, (_, i) => i + 2), "never more than 100 at once");
+      assert.deepEqual([await reads(1), await looked()], [[2], [2]], "the first one that was sent");
+      assert.deepEqual([await reads(1000), await looked()], [[], Array.from({ length: 101 }, (_, i) => i + 2)], "never more than 100 at once, and none of these is read");
     } finally { await own.query("ROLLBACK"); await own.end(); }
     // The processor does not answer about one of them.
     for (const p of three) p.credit(`c-115-${p.id.slice(0, 4)}`), await later(p, 25);
