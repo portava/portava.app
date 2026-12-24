@@ -658,7 +658,10 @@ describe("S bookings in the states that the routes really leave them in", () => 
   type Step = [who: string, path: string, body?: object] | ((b: Row) => void | Promise<unknown>);
   const START: Step = [BUDDY, "start"], DISPUTE: Step = [TRAVELER, "dispute", { reason: "other" }];
   /** The session was yesterday: the routes write the time of the press, so it is moved back by hand. */
-  const YESTERDAY: Step = (b) => { b.booking_date = iso(Date.now() - 26 * HOUR).slice(0, 10); b.started_at = iso(Date.now() - 26 * HOUR); };
+  const YESTERDAY: Step = (b) => {
+    const { bookingDate, startTime } = booking(BOOKING, "", -26 * HOUR);
+    Object.assign(b, { booking_date: bookingDate, start_time: startTime, started_at: iso(Date.now() - 26 * HOUR) });
+  };
   /** Nobody answered the report of a no-show within its two hours. */
   const SWEEP: Step = async (b) => { b.no_show_grace_expires_at = iso(Date.now() - MIN); await (await import("../lib/rentBuddyRequestSweeper.js")).runBuddyRequestSweep(client); };
   const resolve = (favorTraveler: boolean): Step => [ADMIN, "resolve-dispute", { favorTraveler, resolution: "decided", resolutionNote: "decided" }];
