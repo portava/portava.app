@@ -44,6 +44,8 @@ export const ERASURE_HOLD_FORBIDDEN = 'erasure_hold_not_permitted';
 export const LASTING_RECORDS = 'lasting_records_remain';
 /** Not a hold: a file may be left that nobody could name once the rows are gone. */
 export const FILE_NAMES_UNREAD = 'file_names_unread';
+/** Not holds: the person asked less than a minute ago, and the account could not be closed. */
+export const ASKED_JUST_NOW = 'asked_just_now', ACCOUNT_NOT_CLOSED = 'account_not_closed';
 /** Not a hold either: the claim was made, its reply was lost, and it was given back. */
 export const UNSTARTED_CLAIM_RELEASED = 'Deletion authorization reply was lost before any removal; the request is ready for another reviewed attempt';
 /** Not a hold either: the database lacks what this worker needs, or did not say. */
@@ -284,6 +286,8 @@ const REFUSALS: Record<string, string> = {
   [ERASURE_HOLD_UNREADABLE]: 'Records that could block this deletion could not be read.',
   [EARLIER_EVIDENCE_UNREADABLE]: 'What an earlier attempt could not confirm could not be read.',
   [ERASURE_HOLD_FORBIDDEN]: "This service is not allowed to read one of the record types that can block a deletion. Trying again will not help: it needs a read grant, or the owner's decision.",
+  [ASKED_JUST_NOW]: 'This person asked for the deletion less than a minute ago. Until a minute has passed, one of our servers may still save what they write. The account can still be recovered. Try again in a minute.',
+  [ACCOUNT_NOT_CLOSED]: 'The account could not be closed to new posts and messages. Start another reviewed attempt, which tries again.',
   [UNSTARTED_CLAIM_RELEASED]: 'The reply that authorizes this attempt was lost. The request is ready for another reviewed attempt.',
   [CLAIM_UNCONFIRMED]: 'The reply that authorizes this attempt was lost. The request may be held, and if it is, the account can no longer be recovered. Read the reconciliation report before another attempt.',
 };
@@ -329,10 +333,10 @@ interface Stopped { ok: boolean; steps: ReadonlyArray<{ step?: string; error?: s
 export function erasureHoldRefusal(outcome: Stopped): string | null {
   if (outcome.ok) return null;
   const steps = outcome.steps.filter(({ step }) => step !== 'finalize_execution_claim'), first = steps[0], last = steps.at(-1);
-  const early = heldBy(first?.error ?? '');
+  const early = heldBy(first?.error ?? '') ?? (last?.step === 'close_account' ? heldBy(last.error ?? '') : null); // the account is closed before the first removal
   const claimed = ['check_erasure_holds', 'read_earlier_attempt'].includes(first?.step ?? '') || first?.error === UNSTARTED_CLAIM_RELEASED;
-  const late = last?.step === 'prepare_auth_deletion' ? heldBy(last.error ?? '') : last?.step === 'confirm_identity_provider_erasure' ? vendorHolds(last.error ?? '')
-    : last?.step === 'confirm_lasting_removals' ? lastingRecords(last.error ?? '') : last?.step === 'confirm_file_names' ? unnamedFiles(last.error ?? '') : last?.step === 'record_storage_outcome' && last.error ? NAMES_NOT_KEPT : last?.step === 'erase_unnamed_files' && last.error ? ownFoldersRefusal(last.error) : last?.error === MORE_MEDIA_RECORDS ? `${MORE_MEDIA_RECORDS}.` : null;
+  const late = last?.step === 'prepare_auth_deletion' ? heldBy(last.error ?? '') ?? lastingRecords(last.error ?? '') : last?.step === 'confirm_identity_provider_erasure' ? vendorHolds(last.error ?? '')
+    : last?.step === 'confirm_lasting_removals' || last?.step === 'erase_late_records' ? lastingRecords(last.error ?? '') : last?.step === 'confirm_file_names' ? unnamedFiles(last.error ?? '') : last?.step === 'record_storage_outcome' && last.error ? NAMES_NOT_KEPT : last?.step === 'erase_unnamed_files' && last.error ? ownFoldersRefusal(last.error) : last?.error === MORE_MEDIA_RECORDS ? `${MORE_MEDIA_RECORDS}.` : null;
   const refusal = early ? `${early} ${NOTHING_NOW}${claimed ? ` ${RECOVERY_CLOSED}` : ''}` : late && `${late} ${CONTENT_GONE}`;
   return refusal && steps.length < outcome.steps.length ? `${refusal} ${MAY_BE_CLAIMED}` : refusal;
 }

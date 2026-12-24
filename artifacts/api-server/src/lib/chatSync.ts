@@ -22,7 +22,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 // Telegraph §13.2 `member.joined` — census T185 measured both sync paths as
 // silent to open clients.
-import { publishToThread } from './telegraphEvents.js';
+import { publishToThread } from './telegraphEvents.js'; import { erasureStarted } from './accountErasureGate.js';
 
 export async function syncTripChatMembers(
   tripId: string,
@@ -258,7 +258,7 @@ export async function syncCircleChatMembers(
     // leave the class open by exactly the shape it was closed for.
     const { data: ownerProfile, error: ownerProfileErr } = await sc
       .from('profiles')
-      .select('name, handle')
+      .select('name, handle, account_status')
       .eq('id', circleOwnerId)
       .maybeSingle();
 
@@ -269,7 +269,7 @@ export async function syncCircleChatMembers(
       );
       return null;
     }
-
+    if (await erasureStarted(sc, circleOwnerId, (ownerProfile as any)?.account_status)) return null; // opening the chat would create the one record that stops a deletion which has already started (erasureHolds.ts, circle_chat)
     const title = ownerProfile
       ? `${(ownerProfile as any).name ?? (ownerProfile as any).handle ?? 'Circle'}'s Trusted Circle`
       : 'Trusted Circle';

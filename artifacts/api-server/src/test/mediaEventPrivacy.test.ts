@@ -38,7 +38,7 @@ test('account deletion stops before destroying canonical creator links when eras
  assert.equal(failedErasure,true);
  assert.deepEqual(tables,['user_deletion_requests']);
  assert.equal(result.ok,false);
- assert.deepEqual(result.steps.map(s=>[s.step,s.ok]),[['check_erasure_holds',true],['erase_account_media_events',false]]);
+ assert.deepEqual(result.steps.map(s=>[s.step,s.ok]),[['check_erasure_holds',true],['close_account',true],['erase_account_media_events',false]]);
 });
 test('retention distinguishes disabled policy, complete cleanup, failure and bounded backlog',async()=>{
  const client=(data:any)=>({rpc:async()=>({data,error:null})});

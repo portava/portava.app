@@ -44,6 +44,8 @@ export function interruptionHarness(db: PressedDb, admin: string) {
     const { user, thread } = await account();
     const { data, error } = await db.client.rpc('request_recoverable_account_deletion', { p_user: user });
     assert.equal(data?.ok, true, JSON.stringify(error ?? data));
+    // They asked an hour ago: a deletion does not start in the first minute (accountClosing.ts).
+    await db.exec(`UPDATE user_deletion_requests SET requested_at=requested_at-interval '1 hour' WHERE user_id='${user}'`);
     const generation = String(data.generation);
     return { user, thread, generation, opts: { actorId: admin, generation, reason: 'Synthetic interrupted deletion' } };
   }

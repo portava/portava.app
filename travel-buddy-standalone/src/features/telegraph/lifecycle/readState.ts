@@ -189,16 +189,16 @@ export function applyReadToReceipts(
  * applies at every send door, it is a refusal a real person can meet, and the
  * row under their message has to tell them what happened and when to come back.
  *
- * Only `rate_limited` is modelled. Every other failure keeps the words it had:
- * this module does not claim to know why a send failed unless the server said.
+ * The other reason is a no for good, as for an account that is being deleted: another
+ * try changes nothing, so the row shows the server's own sentence. Every other failure
+ * keeps the words it had. Nothing here claims to know a reason the server did not say.
  */
 
 /** Why the server did not accept one of the caller's own messages, when it said. */
-export interface SendFailure {
-  kind: 'rate_limited';
+export type SendFailure =
   /** Seconds the server asked for (`Retry-After`), or null when it gave none. */
-  retryAfterSeconds: number | null;
-}
+  | { kind: 'rate_limited'; retryAfterSeconds: number | null }
+  | { kind: 'refused'; message: string }; // the server's own sentence
 
 /**
  * `Retry-After` as whole seconds, or null when the server sent none or sent
@@ -215,8 +215,8 @@ export function parseRetryAfterSeconds(raw: string | null | undefined): number |
 }
 
 /** The failure a send result carries, or null when it carries no stated reason. */
-export function sendFailureFrom(res: { ok: boolean; errorKind?: string; retryAfterSeconds?: number | null }): SendFailure | null {
-  if (res.ok || res.errorKind !== 'rate_limited') return null;
+export function sendFailureFrom(res: { ok: boolean; errorKind?: string; retryAfterSeconds?: number | null; refused?: true; message?: string }): SendFailure | null {
+  if (!res.ok && res.refused && res.message && /\S\s+\S/.test(res.message)) return { kind: 'refused', message: res.message }; /* one word is a code and explains nothing */ if (res.ok || res.errorKind !== 'rate_limited') return null;
   const s = res.retryAfterSeconds;
   return { kind: 'rate_limited', retryAfterSeconds: typeof s === 'number' && Number.isFinite(s) && s > 0 ? s : null };
 }
@@ -229,6 +229,7 @@ export function sendFailureFrom(res: { ok: boolean; errorKind?: string; retryAft
  * precise figure that then turns out a few seconds wrong is a small lie.
  */
 export function failedSendCopy(failure: SendFailure | null | undefined): string {
+  if (failure?.kind === 'refused') return failure.message;
   if (!failure || failure.kind !== 'rate_limited') return 'Tap to retry';
   const s = failure.retryAfterSeconds;
   if (s === null) return 'Sending too fast · try again in a moment';

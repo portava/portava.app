@@ -51,7 +51,7 @@ export function removeClaimedAssetFixture(from: (table: string) => any, values: 
 
 export function accountMediaFixture(initial: Record<string, Row[]> = {}) {
   const rows: Record<string, Row[]> = {
-    profiles: [{ id: accountId, account_status: 'active' }], user_deletion_requests: [{ user_id: accountId, status: 'pending' }],
+    profiles: [{ id: accountId, account_status: 'deactivated' /* asking for the deletion has closed the account, 4040 */ }], user_deletion_requests: [{ user_id: accountId, status: 'pending' }],
     media_assets: [], media_caption_translation_artifacts: [], media_dubbing_artifacts: [],
     feature_flags: ['media_derivative_jobs_enabled', 'media_caption_translation_enabled', 'media_dubbing_enabled'].map(flag => ({ flag, enabled: false })),
     ...structuredClone(initial),
