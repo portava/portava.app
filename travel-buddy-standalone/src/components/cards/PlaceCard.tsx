@@ -54,7 +54,7 @@ export function PlaceCard({
       style={({ pressed }) => [styles.card, pressed && { opacity: layout.pressedOpacity }]}
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${name}, ${category}${subtitle ? `, ${subtitle}` : ''}`}
+      accessibilityLabel={`${name}, ${category}${subtitle ? `, ${subtitle}` : ''}`} accessibilityActions={primaryAction && [{ name: 'button', label: primaryAction.label }]} onAccessibilityAction={() => primaryAction?.onPress()}
     >
       {/* Cover image — always shown; falls through to bundled fallback asset */}
       {resolvedImageUrl && !imgFailed ? (

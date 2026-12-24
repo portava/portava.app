@@ -41,7 +41,7 @@ function FlagRow({
   const count = item.metadata?.count;
 
   return (
-    <Pressable style={styles.row} onPress={onView} android_ripple={{ color: '#E5E7EB' }}>
+    <Pressable accessible={false} style={styles.row} onPress={onView} android_ripple={{ color: '#E5E7EB' }}>
       <View style={styles.rowTop}>
         <Text style={styles.patternLabel}>{label}</Text>
         {typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 && (

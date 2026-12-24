@@ -632,7 +632,7 @@ function MemberAvatar({ u, currentUserId }: { u: User; currentUserId?: string | 
 
   return (
     <>
-      <Pressable style={cr.avatarWrap} onPress={() => router.push(`/profile/${u.handle}`)}>
+      <Pressable accessible={false} style={cr.avatarWrap} onPress={() => router.push(`/profile/${u.handle}`)}>
         <HighlightRing size={48} hasActive allViewed={ringState.allViewed} onPress={() => setViewerOpen(true)}>
           {img}
         </HighlightRing>

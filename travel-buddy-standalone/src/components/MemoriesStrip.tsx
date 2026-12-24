@@ -53,7 +53,7 @@ export function MemoriesStrip({ limit = 8 }: MemoriesStripProps) {
         contentContainerStyle={styles.list}
       >
         {memories.map((m) => (
-          <Pressable
+          <Pressable accessible={false} // else VoiceOver takes the card as one element and never reaches the place inside
             key={m.id}
             style={styles.card}
             onPress={() => router.push(`/memory/${m.id}` as any)}

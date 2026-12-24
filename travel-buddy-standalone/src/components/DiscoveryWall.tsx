@@ -207,7 +207,7 @@ export function CompassPickBlock({ pick, side }: { pick: DiscoveryItem; side: Di
   const planPicker = usePlanPicker();
   return (
     <View style={cp.wrap}>
-      <Pressable style={cp.hero} onPress={() => router.push('/(tabs)/ai')}>
+      <Pressable accessible={false} style={cp.hero} onPress={() => router.push('/(tabs)/ai')}>
         <View style={cp.heroMedia}>
           <View style={cp.labelDark}><Text style={cp.labelDarkText}>COMPASS PICK</Text></View>
         </View>
@@ -270,7 +270,7 @@ export function CategoryChips({ active, onPick, categories }: { active: string; 
 /* ── Featured experience card (horizontal) ── */
 export function FeaturedCard({ item, onAdd }: { item: DiscoveryItem; onAdd?: () => void }) {
   return (
-    <Pressable style={fc.card} onPress={() => router.push('/(tabs)/ai')}>
+    <Pressable accessible={false} style={fc.card} onPress={() => router.push('/(tabs)/ai')}>
       <View style={fc.media}>
         <View style={fc.sparkle}><Sparkles size={14} color={color.onInk} /></View>
       </View>

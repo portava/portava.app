@@ -214,12 +214,12 @@ export default function AdminGeocodeCacheScreen() {
     <View style={[s.root, { paddingTop: insets.top }]}>
       {/* Country correction overlay */}
       {correcting !== null && (
-        <Pressable
+        <Pressable accessible={false}
           style={[StyleSheet.absoluteFill, s.modalOverlay]}
           onPress={() => setCorrecting(null)}
           testID="correct-modal"
         >
-          <Pressable style={s.modalCard} onPress={() => {/* prevent overlay dismiss */}}>
+          <Pressable accessible={false} style={s.modalCard} onPress={() => {/* prevent overlay dismiss */}}>
             <Text style={s.modalTitle}>
               Correct "{correcting.cityKey}"
             </Text>

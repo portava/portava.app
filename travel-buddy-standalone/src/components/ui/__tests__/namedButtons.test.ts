@@ -109,3 +109,42 @@ for (const [what, body] of Object.entries(NAMED)) test(`accepts ${what}`, () => 
 test('every button of the app has a name', () => {
   assert.deepEqual(namelessButtons(appSources()), [], 'Give it an accessibilityLabel, in the words used elsewhere: "Back", "Close", "Clear", "More options".');
 });
+
+/**
+ * A pressable is one single element for VoiceOver, and what lies inside it is out of reach. So one that holds another
+ * either says `accessible={false}` (a sheet, or a card whose texts lead to the same place) or offers the inner button as
+ * an action of its own.
+ */
+export function buttonsOutOfReach(sources: Map<string, string>): string[] {
+  const app = readApp(sources), found: string[] = [];
+  for (const file of sources.keys()) {
+    if (!file.endsWith('.tsx')) continue;
+    const source = app.load(file);
+    (function visit(n: ts.Node, around: Tag | null) {
+      if (isTag(n)) {
+        const own = PRESSED.test(lastName(n)) || !!attribute(n, 'onPress') || /^(TextInput|Switch)$/.test(lastName(n));
+        if (around && own) found.push(`${place(source, around)} holds <${tagName(n)}>`);
+        if (/^(Modal|FullWindowOverlay)$/.test(lastName(n))) around = null;
+        else if (PRESSED.test(lastName(n))) around = /^false\b/.test(text(attribute(n, 'accessible')) ?? '') || attribute(n, 'accessibilityActions') ? null : n;
+      }
+      ts.forEachChild(n, child => visit(child, around));
+    })(source.tree, null);
+  }
+  return [...new Set(found)];
+}
+
+test('a button inside another one is found, unless the outer one lets it be reached', () => {
+  const of = (outer: string, inner = '<Pressable onPress={stop}><Text>Stop</Text></Pressable>') => buttonsOutOfReach(new Map([['app/page.tsx', `export default () => <Pressable ${outer}><View>${inner}</View></Pressable>;`]])).length;
+  assert.deepEqual([of('onPress={go}'), of('onPress={go}', '<TextInput />'), of('onPress={go}', '<HighlightRing onPress={see} />')], [1, 1, 1]);
+  assert.deepEqual([of('accessible={false} onPress={go}'), of("accessibilityActions={[{ name: 'stop', label: 'Stop' }]} onPress={go}"), of('onPress={go}', '<Text>Go</Text>'), of('onPress={go}', '<Modal><Pressable onPress={stop} /></Modal>')], [0, 0, 0, 0]);
+});
+
+/** Right as it is: the reason. */
+const IN_REACH: Record<string, string> = {
+  'app/messages/[id].tsx holds <CircleStatusCardMessage>': 'the same press handed on, only to know that there is one: the card has no button of its own',
+  'app/messages/[id].tsx holds <Pressable>': 'the lock of the header, drawn only once encryption may be claimed (E2EE_CLAIM_UI_ENABLED)',
+};
+test('no button of the app is out of reach for VoiceOver', () => {
+  const found = buttonsOutOfReach(appSources()).map(l => l.replace(/:\d+/, ''));
+  assert.deepEqual([...new Set(found)].sort(), Object.keys(IN_REACH).sort());
+});
