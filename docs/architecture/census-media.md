@@ -4239,9 +4239,9 @@ There are two routes, one per upload transport:
   `assetRecorded: false` and never claimed.
 
 Authorization is by derivation rather than by row:
-`artifacts/api-server/src/lib/mediaAccess.ts:399#return decide(sc, viewerId, bucket, posterOf)`
+`artifacts/api-server/src/lib/mediaAccess.ts:396#return decide(sc, viewerId, bucket, posterOf)`
 decides a poster exactly as the video it was cut from, and
-`artifacts/api-server/src/lib/mediaAccess.ts:1014#return mediaAccessDeadline(sc, viewerId, bucket, posterOf)`
+`artifacts/api-server/src/lib/mediaAccess.ts:977#return mediaAccessDeadline(sc, viewerId, bucket, posterOf)`
 gives it the video's story deadline, so a signed poster URL cannot outlive the
 story. `artifacts/api-server/src/lib/mediaPosterPath.ts:41#export function derivedPosterBase`
 refuses anything whose base is not a video. It also refuses anything under
@@ -4812,16 +4812,16 @@ shell, which is seeded off.
 - In 0 rows is the recorded variant anything other than a derived name of its own `storage_path`. The rule below therefore accepts every variant production holds.
 
 **The fix, which is lane D's poster rule (§37) generalised: a variant IS its original.**
-- **Where the variant is resolved.** `artifacts/api-server/src/lib/mediaAccess.ts:560#const pmRows = ((pms as any[]) ?? []); if (pmRows.length === 0) { const original = await originalOfRecordedVariant(` runs only when no row claims the path as an original. It is the same line as before, so no cited line above it moved.
+- **Where the variant is resolved.** `artifacts/api-server/src/lib/mediaAccess.ts:562#const pmRows = ((pms as any[]) ?? []); if (pmRows.length === 0) { const original = await originalOfRecordedVariant(` runs only when no row claims the path as an original. It is the same line as before, so no cited line above it moved.
 - **The recursion.** If the path is a recorded variant, the gate decides the ORIGINAL. Its moderation, its post's rules, its own attachment override and its trip context all apply, and nothing wider can.
-- **The original comes from a row, and a row is believed only when the variant is a server-derived NAME of it.** That is `<original>.feed.jpg` / `.thumb.jpg` (postcards) or `<stem>.feed.jpg` / `.thumb.jpg` (general posts): `artifacts/api-server/src/lib/mediaAccess.ts:1098#export function isDerivedVariantOf(`.
+- **The original comes from a row, and a row is believed only when the variant is a server-derived NAME of it.** That is `<original>.feed.jpg` / `.thumb.jpg` (postcards) or `<stem>.feed.jpg` / `.thumb.jpg` (general posts): `artifacts/api-server/src/lib/mediaAccess.ts:1062#export function isDerivedVariantOf(`.
   - A row that names someone else's object as its "variant" is ignored.
   - This matters because a row's variant URL is data a post carries. Without the name test, any user could lend a victim's object their own post's audience.
-- **Fail-closed cases** (`artifacts/api-server/src/lib/mediaAccess.ts:1113#async function originalOfRecordedVariant(`), each of which denies:
-  - a lookup error, as 3a already denies on its own read error: `artifacts/api-server/src/lib/mediaAccess.ts:1133#if (error) return "deny";`;
+- **Fail-closed cases** (`artifacts/api-server/src/lib/mediaAccess.ts:1077#async function originalOfRecordedVariant(`), each of which denies:
+  - a lookup error, as 3a already denies on its own read error: `artifacts/api-server/src/lib/mediaAccess.ts:1097#if (error) return "deny";`;
   - a full page of rows naming the variant, where a conflicting row could lie past the cap;
-  - two different originals, where picking one would decide by read order: `artifacts/api-server/src/lib/mediaAccess.ts:1142#if (originals.size > 1) return "deny";`.
-- **Client-writable prefixes.** Nothing under `memories/` or `stories/` is ever a variant, because the server derives none there: `artifacts/api-server/src/lib/mediaAccess.ts:1119#if (VARIANT_CLIENT_WRITABLE_PREFIXES.some((prefix) => path.startsWith(prefix))) return null;`.
+  - two different originals, where picking one would decide by read order: `artifacts/api-server/src/lib/mediaAccess.ts:1106#if (originals.size > 1) return "deny";`.
+- **Client-writable prefixes.** Nothing under `memories/` or `stories/` is ever a variant, because the server derives none there: `artifacts/api-server/src/lib/mediaAccess.ts:1083#if (VARIANT_CLIENT_WRITABLE_PREFIXES.some((prefix) => path.startsWith(prefix))) return null;`.
 - **How the lookups are built.** Each is its own `.eq` / `.in`, never a string-built `.or()`, because the caller chooses `path`.
 - **What does not change.** A path that is not a recorded variant falls through exactly as before, including message thumbnails, which 3c decides. The added cost is four indexed-or-empty reads on a miss, and only for paths ending `.feed.jpg` / `.thumb.jpg`.
 
@@ -5526,9 +5526,9 @@ Lane D changed what `uploadMedia` stores as a message video's thumbnail. It is
 now the poster the server writes at the video's derived path. The upload route
 returns the video as its relay path (`artifacts/api-server/src/routes/posts.ts:297#const mediaRelayUrl =`),
 and the poster route returns `post-media/<video>.poster.jpg`. The byte gate decides
-a poster as its video (`artifacts/api-server/src/lib/mediaAccess.ts:399#{ const posterOf = derivedPosterBase(path); if (posterOf !== null) return decide(sc, viewerId, bucket, posterOf); }`),
+a poster as its video (`artifacts/api-server/src/lib/mediaAccess.ts:396#{ const posterOf = derivedPosterBase(path); if (posterOf !== null) return decide(sc, viewerId, bucket, posterOf); }`),
 and a video carried by a message is decided in branch 3c
-(`artifacts/api-server/src/lib/mediaAccess.ts:694#.or(`). `mediaAccess.ts` was
+(`artifacts/api-server/src/lib/mediaAccess.ts:691#.or(`). `mediaAccess.ts` was
 not edited.
 
 The tests are appended to an existing registered file,
@@ -8366,10 +8366,10 @@ because a memory, a gem or a postcard links it.
    (`artifacts/api-server/src/services/intel/PresenceVerifier.ts:428#if ((asset as any).owner_user_id !== req.actorId) return refuse("not_owner");`).
 5. **The byte gate** (`lib/mediaAccess`, `decide`). The original no-processing-status assertion is historical: it now also reads `post_media.processing_status`.
    It reads the canonical asset row for owner attribution and current moderation/deletion gates
-   (`artifacts/api-server/src/lib/mediaAccess.ts:443#.select("id, owner_user_id, moderation_status, deleted_at")`).
+   (`artifacts/api-server/src/lib/mediaAccess.ts:440#.select("id, owner_user_id, moderation_status, deleted_at")`).
    No branch names a memory, a gem or a postcard, and an object nothing
    publishes is denied
-   (`artifacts/api-server/src/lib/mediaAccess.ts:975#4. Nothing references it`).
+   (`artifacts/api-server/src/lib/mediaAccess.ts:938#4. Nothing references it`).
 
 Four more readers touch these rows without looking at `processing_status`, so
 the sweep cannot change them: the Wall's `experienceAt` loader (`captured_at`
@@ -18248,7 +18248,7 @@ cases were green on main).
 - **A pending postcard slot holds the raw bytes until `/complete`.** This is the signed-URL transport by design. If
   `/complete` refuses the content, the raw object stays until the pending-upload sweep. Only its owner can be signed
   for it: a row that is not `ready` is never served to anyone else
-  (`artifacts/api-server/src/lib/mediaAccess.ts:564#if (pmRows.length >= POST_MEDIA_ATTACHMENT_CAP) return false;`).
+  (`artifacts/api-server/src/lib/mediaAccess.ts:566#if (pmRows.length >= POST_MEDIA_ATTACHMENT_CAP) return false;`).
   This is the owner's own photograph, held for the owner. It is not a disclosure.
 - **HEIC is refused, not stripped.** This libvips has no HEVC decoder, and both transports fail closed
   (`artifacts/api-server/src/routes/posts.ts:191#FAIL-CLOSED FOR EVERY IMAGE, HEIC INCLUDED.`). No HEIC fixture could be built here, so the claim is the refusal, not a strip.
