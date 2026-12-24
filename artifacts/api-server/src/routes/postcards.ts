@@ -1995,7 +1995,7 @@ async function replyForPostcardOperation(
   // Compare the insert values, including the server's choice of layover city.
   const fields = ['content', 'location_name', 'location_city', 'location_country', 'location_lat',
     'location_lng', 'location_place_id', 'add_to_passport'];
-  const columns = 'id,status,deleted_at,trip_id,visibility,postcard_draft_state,postcard_requested_visibility,postcard_publish_on_complete,' + fields.join(',');
+  const columns = 'id,status,deleted_at,trip_id,visibility,postcard_draft_state,postcard_requested_visibility,postcard_publish_on_complete,publish_after_exit,' + fields.join(',');
   const lookup = (select: string) => db.from('posts').select(select as never)
     .eq('author_id', author).eq('postcard_draft_operation_id' as never, input.operationId!).maybeSingle();
   let result = await lookup(columns + ',canonical_location_id');
@@ -2022,7 +2022,7 @@ async function replyForPostcardOperation(
     (!legacy && (row.canonical_location_id ?? null) !== (input.canonicalLocationId?.toLowerCase() ?? null))
   );
   if (differentDraft || (state !== 'draft' && state !== 'published') || typeof row.id !== 'string' || !isValidUuid(row.id) ||
-      (row.trip_id ?? null) !== (input.tripId?.toLowerCase() ?? null) || audience !== input.visibility ||
+      (row.trip_id ?? null) !== (input.tripId?.toLowerCase() ?? null) || (audience !== input.visibility && !(row.publish_after_exit === true && audience === 'private')) || // private: on its way to waiting, routes/postcardDrafts
       row.postcard_publish_on_complete !== !input.deferPublication) {
     res.status(409).json({ error: 'draft_conflict', message: 'This upload belongs to a different postcard request.' });
     return true;
