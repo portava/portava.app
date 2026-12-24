@@ -154,8 +154,8 @@ describe('the second look', () => {
     assert.deepEqual(Object.keys(CALL).sort(), Object.keys(LASTING_REMOVALS).sort());
     for (const [name, call] of Object.entries(CALL)) {
       const sent = fixture.operations.map((operation, index) => ({ ...operation, index })).filter(({ table, action, filters }) => `${action} ${table}` === call && !filters.some(([, column]) => call === 'delete notifications' && column === 'user_id'));
-      assert.deepEqual(sent.map(({ index }) => index > marked), [false, true], `${name}: once as its step, and once more`);
-      assert.deepEqual([sent[1]!.filters, sent[1]!.values], [sent[0]!.filters, sent[0]!.values], name);
+      assert.deepEqual(sent.map(({ index }) => index > marked), [false, true, true], `${name}: once as its step, and twice more`);
+      for (const again of sent.slice(1)) assert.deepEqual([again.filters, again.values], [sent[0]!.filters, sent[0]!.values], name);
     }
   });
 
@@ -190,7 +190,26 @@ describe('the second look', () => {
     const after = fixture.state.after; let released = 0;
     fixture.state.after = (operation, reply) => { if (operation.table === 'collections' && operation.action === 'update' && ++released === 1) fixture.rows.collections![0]!.is_default = true; return after(operation, reply); };
     assert.equal((await execute(fixture)).ok, true);
-    assert.deepEqual([fixture.rows.collections!.map(({ id, is_default }) => [id, is_default]), released, deletes()], [[['late', false], ['others', true]], 2, 2]);
+    assert.deepEqual([fixture.rows.collections!.map(({ id, is_default }) => [id, is_default]), released, deletes()], [[['late', false], ['others', true]], 3, 3]);
+  });
+
+  // Whatever runs between that look and the dispatch takes time, and a request can finish in it.
+  it('looks once more right before the dispatch, and nothing that failed there is passed over', async () => {
+    const theirs = Object.values(LATE).flatMap(late => (late ? [late] : [])), after = 'lasting_records_remain:delete_messages';
+    /** Something is saved right after the second look, which ends with the default collection. */
+    const late = () => {
+      const fixture = accountMediaFixture(); let looks = 0; const reply = fixture.state.after;
+      fixture.state.after = (operation, given) => { if (operation.table === 'collections' && operation.action === 'update' && ++looks === 2) for (const { table, row } of theirs) (fixture.rows[table] ??= []).push({ ...row }); return reply(operation, given); };
+      return fixture;
+    };
+    const fixture = late(); assert.equal((await execute(fixture)).ok, true);
+    assert.deepEqual(theirs.map(({ table }) => fixture.rows[table]!.length), theirs.map(() => 0));
+
+    const stuck = late(), before = stuck.state.before; stuck.state.before = operation => (operation.table === 'messages' && operation.action === 'delete' && stuck.rows.messages?.length ? OUTAGE : before(operation));
+    const outcome = await execute(stuck);
+    assert.deepEqual([outcome.steps.at(-1), stuck.state.authDeleted, stuck.rows.user_deletion_requests![0]!.status], [{ step: 'prepare_auth_deletion', ok: false, error: after }, [], 'failed'], 'the one dispatch is not used up');
+    assert.match(erasureHoldRefusal(outcome)!, /would outlast the account: messages\. Start another reviewed attempt.*already erased content/);
+    stuck.state.before = before; assert.equal((await execute(stuck)).ok, true); assert.deepEqual(stuck.rows.messages, []);
   });
 
   it('a photo that arrives after its check stops the deletion before the dispatch, and the next attempt takes it', async () => {

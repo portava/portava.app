@@ -1664,7 +1664,7 @@ async function executeAccountDeletionSteps(
   // may authorize another Auth write.
   const prepared = await step(steps, "prepare_auth_deletion", async () => {
     await refuseHeldAccount(sc, userId);
-    await assertAccountMediaEmpty(sc, userId); // an upload may have ended since; the database would refuse to remove the identity
+    await eraseLateRecords(sc, userId); await assertAccountMediaEmpty(sc, userId); // both once more: what runs between the look above and this takes time, and the database refuses to remove the identity while a media record is there
     const result = must(heldOrReply(await sc.rpc('prepare_account_auth_deletion', {
       p_actor: opts.actorId, p_request: deletionRequestId, p_token: executionToken,
       p_generation: opts.generation, p_deleted: remainingDeletionCounts(deletedCounts), p_tombstoned: remainingDeletionCounts(tombstonedCounts),
@@ -2063,7 +2063,8 @@ const lastingRemovals = (sc: any, userId: string) => ({
   erase_intel_contributions: () => sc.rpc("erase_intel_for_actor", { p_actor_id: userId }),
 });
 
-/** The second look, just before the identity goes. It tries every one of them before it says which are left.
+/** The second look, just before the identity goes, and once more right before the dispatch. It tries every one
+ * of them before it says which are left.
  * The last two are repeated for another reason: with such a row the database refuses to remove the identity,
  * and by then the one dispatch is recorded and is never sent again. */
 async function eraseLateRecords(sc: any, userId: string): Promise<void> {

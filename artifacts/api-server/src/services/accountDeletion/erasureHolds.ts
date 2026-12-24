@@ -335,7 +335,7 @@ export function erasureHoldRefusal(outcome: Stopped): string | null {
   const steps = outcome.steps.filter(({ step }) => step !== 'finalize_execution_claim'), first = steps[0], last = steps.at(-1);
   const early = heldBy(first?.error ?? '') ?? (last?.step === 'close_account' ? heldBy(last.error ?? '') : null); // the account is closed before the first removal
   const claimed = ['check_erasure_holds', 'read_earlier_attempt'].includes(first?.step ?? '') || first?.error === UNSTARTED_CLAIM_RELEASED;
-  const late = last?.step === 'prepare_auth_deletion' ? heldBy(last.error ?? '') : last?.step === 'confirm_identity_provider_erasure' ? vendorHolds(last.error ?? '')
+  const late = last?.step === 'prepare_auth_deletion' ? heldBy(last.error ?? '') ?? lastingRecords(last.error ?? '') : last?.step === 'confirm_identity_provider_erasure' ? vendorHolds(last.error ?? '')
     : last?.step === 'confirm_lasting_removals' || last?.step === 'erase_late_records' ? lastingRecords(last.error ?? '') : last?.step === 'confirm_file_names' ? unnamedFiles(last.error ?? '') : last?.step === 'record_storage_outcome' && last.error ? NAMES_NOT_KEPT : last?.error === MORE_MEDIA_RECORDS ? `${MORE_MEDIA_RECORDS}.` : null;
   const refusal = early ? `${early} ${NOTHING_NOW}${claimed ? ` ${RECOVERY_CLOSED}` : ''}` : late && `${late} ${CONTENT_GONE}`;
   return refusal && steps.length < outcome.steps.length ? `${refusal} ${MAY_BE_CLAIMED}` : refusal;

@@ -659,7 +659,7 @@ describe("executeAccountDeletion — merged legacy cascade steps", () => {
 
     // Notifications: received AND acting, plus push-device rows + history.
     const notifOps = c._ops.filter((o: Op) => o.table === "notifications" && o.op === "delete");
-    assert.equal(notifOps.length, 3, "notifications deleted by user_id and actor_id, and by actor_id once more at the end");
+    assert.equal(notifOps.length, 4, "notifications deleted by user_id and actor_id, and by actor_id twice more at the end");
     assert.ok(notifOps.some((o: Op) => o.filters.some((f: any[]) => f[1] === "user_id" && f[2] === USER_ID)));
     assert.ok(notifOps.some((o: Op) => o.filters.some((f: any[]) => f[1] === "actor_id" && f[2] === USER_ID)));
     assert.deepEqual(opFor(c, "notification_devices", "delete")!.filters, [["eq", "user_id", USER_ID]]);
