@@ -49,7 +49,7 @@ import {
 import type { MapEntity, ToggleableEntityType, PassportCountryPayload } from '../../src/types/mapTypes.ts';
 import { objectOf, placeCardPayload } from '../../src/types/mapCardPayloads.ts';
 import { MAP_LAYER_CONFIG, TOGGLEABLE_LAYERS, KIND_TO_ENTITY_TYPE, mapObjectsToEntities } from '../../src/types/mapTypes.ts';
-import { MapCarousel } from '../../src/components/map/MapCarousel.tsx'; import { LIVE_PULSE_HEIGHT, MAP_STATUS_ROOM, mapBottomLayout, shelfParts, TIME_MACHINE_HEIGHT } from '../../src/components/map/mapBottomLayout.ts'; import { fromMapObject, fromPlace, hiddenNow, leaveHidden, NOTHING_HIDDEN, savedChoices, useHiddenChoices, type HiddenSets } from '../../src/services/hiddenChoices.ts';
+import { MapCarousel } from '../../src/components/map/MapCarousel.tsx'; import { LIVE_PULSE_HEIGHT, PIN_ACTIONS_HEIGHT, MAP_STATUS_ROOM, mapBottomLayout, shelfParts, TIME_MACHINE_HEIGHT } from '../../src/components/map/mapBottomLayout.ts'; import { fromMapObject, fromPlace, hiddenNow, leaveHidden, NOTHING_HIDDEN, savedChoices, useHiddenChoices, type HiddenSets } from '../../src/services/hiddenChoices.ts';
 import type { MapCarouselRef } from '../../src/components/map/MapCarousel.tsx';
 import { MapStoreProvider, useMapStore, deriveMapCapabilities } from '../../src/stores/mapStore.tsx';
 import {
@@ -1543,7 +1543,7 @@ function FullScreenMapScreenInner() {
   // When a Compass query is active, compassOverrideEntities replaces defaultEntities
   // for both the marker layers and the carousel.  Cleared via the ✕ dismiss button.
   const [compassFound, setCompassOverrideEntities] = useState<MapEntity[] | null>(null); /* A search shows what was hidden before it; what is hidden from one of its cards goes. */ const [hiddenAtSearch, setHiddenAtSearch] = useState<HiddenSets>(NOTHING_HIDDEN); const compassOverrideEntities = useMemo(() => compassFound && leaveHidden(compassFound, (e) => fromMapObject(objectOf(e)), hiddenCards, hiddenAtSearch), [compassFound, hiddenCards, hiddenAtSearch]);
-  const [compassQuery, setCompassQuery] = useState<string | null>(null); const [asking, setAsking] = useState(false); const [barHeight, setBarHeight] = useState(0); const [shelfHeight, setShelfHeight] = useState(0); const [shelfSizes, setShelfSizes] = useState({ chips: 0, timeMachine: TIME_MACHINE_HEIGHT, livePulse: LIVE_PULSE_HEIGHT });
+  const [compassQuery, setCompassQuery] = useState<string | null>(null); const [asking, setAsking] = useState(false); const [barHeight, setBarHeight] = useState(0); const [shelfHeight, setShelfHeight] = useState(0); const [shelfSizes, setShelfSizes] = useState({ chips: 0, timeMachine: TIME_MACHINE_HEIGHT, livePulse: LIVE_PULSE_HEIGHT, pinActions: PIN_ACTIONS_HEIGHT });
   /**
    * §14: Compass Map Mode "reduces visual noise and highlights approximately
    * three to five best next moves". These are the picks as MapObjects, carrying
@@ -2717,7 +2717,7 @@ function FullScreenMapScreenInner() {
     bar: isFlagEnabled('map_search_enabled') ? barHeight : 0, detent: previewDetent, shelfHeight,
   });
   const onShelf = shelfParts({
-    room: bottom.shelfRoom, chips: shelfSizes.chips, timeMachine: machine.capabilities.TIME_MACHINE ? shelfSizes.timeMachine : null,
+    room: bottom.shelfRoom, chips: shelfSizes.chips, pinActions: selectedObject ? shelfSizes.pinActions : null, timeMachine: machine.capabilities.TIME_MACHINE ? shelfSizes.timeMachine : null,
     livePulse: pulseItems.length > 0 && !compassQuery && !selectedObject ? shelfSizes.livePulse : null,
   });
   const measured = (part: keyof typeof shelfSizes) => (e: LayoutChangeEvent) => {
@@ -3073,10 +3073,10 @@ function FullScreenMapScreenInner() {
               by the selected object's own interaction config; the rail keeps four
               slots so it never reflows. */}
           {selectedObject ? (
-            <MapBottomActions
+            <View onLayout={measured('pinActions')} pointerEvents="box-none"><MapBottomActions
               selected={selectedObject}
               onAction={handleMapAction}
-            />
+            /></View>
           ) : null}
         </View>
       )}

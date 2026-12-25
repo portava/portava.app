@@ -37,21 +37,24 @@ test('the zoom buttons are there when the map opens, with the bar and without it
   assert.notEqual(mapBottomLayout({ ...PHONES['iPhone SE'], bar: 96, detent: 'collapsed', shelfHeight: 0 }).zoom, null);
 });
 
-// The first heights and slightly taller ones, without buttons, with one row and with two.
+// The first heights and slightly taller ones, without buttons, with one row and with two, with a line below the controls and without.
 for (const [phone, screen] of Object.entries(PHONES)) {
   for (const detent of ['collapsed', 'medium'] as const) {
     for (const [timeMachine, livePulse] of [[TIME_MACHINE_HEIGHT, LIVE_PULSE_HEIGHT], [160, 136]] as const) {
       for (const chips of [0, 36, 80]) {
-        test(`${phone}, card ${detent}, cards ${timeMachine} and ${livePulse}, buttons ${chips}: the shelf ends below the controls, above the open card also below the lines there`, () => {
-          const at = mapBottomLayout({ ...screen, bar: 96, detent, shelfHeight: 0 });
-          const shown = shelfParts({ room: at.shelfRoom, chips, timeMachine, livePulse });
-          const height = chips + (shown.timeMachine ? 8 + timeMachine : 0) + (shown.livePulse ? 8 + livePulse : 0);
-          if (shown.timeMachine || shown.livePulse) assert.ok(screen.windowHeight - at.shelf! - height >= (detent === 'collapsed' ? screen.controlsBottom : screen.noticesBottom), `${height} on ${at.shelfRoom}`);
-          assert.ok(!shown.timeMachine || shown.livePulse, 'the Time Machine goes first');
-          // What is shown does not change the room, so the second answer is the first one.
-          const again = mapBottomLayout({ ...screen, bar: 96, detent, shelfHeight: height });
-          assert.deepEqual(shelfParts({ room: again.shelfRoom, chips, timeMachine, livePulse }), shown);
-        });
+        for (const noticesBottom of [screen.buttonsBottom, screen.noticesBottom]) {
+          test(`${phone}, card ${detent}, cards ${timeMachine} and ${livePulse}, buttons ${chips}, lines to ${noticesBottom}: the shelf crosses nothing`, () => {
+            const at = mapBottomLayout({ ...screen, noticesBottom, bar: 96, detent, shelfHeight: 0 });
+            const shown = shelfParts({ room: at.shelfRoom, chips, timeMachine, livePulse });
+            const height = chips + (shown.timeMachine ? 8 + timeMachine : 0) + (shown.livePulse ? 8 + livePulse : 0);
+            const ends = detent === 'medium' || noticesBottom > screen.buttonsBottom ? noticesBottom : screen.controlsBottom;
+            if (shown.timeMachine || shown.livePulse) assert.ok(screen.windowHeight - at.shelf! - height >= ends, `${height} on ${at.shelfRoom}`);
+            assert.ok(!shown.timeMachine || shown.livePulse, 'the Time Machine goes first');
+            // What is shown does not change the room, so the second answer is the first one.
+            const again = mapBottomLayout({ ...screen, noticesBottom, bar: 96, detent, shelfHeight: height });
+            assert.deepEqual(shelfParts({ room: again.shelfRoom, chips, timeMachine, livePulse }), shown);
+          });
+        }
       }
     }
   }
@@ -61,6 +64,9 @@ test('a card that has nothing to show takes no room, and a tall phone shows both
   assert.deepEqual(shelfParts({ room: 160, chips: 0, timeMachine: 149, livePulse: null }), { timeMachine: true, livePulse: false });
   assert.deepEqual(shelfParts({ room: 160, chips: 0, timeMachine: 149, livePulse: 128 }), { timeMachine: false, livePulse: true });
   assert.deepEqual(shelfParts({ room: 100, chips: 36, timeMachine: 149, livePulse: 128 }), { timeMachine: false, livePulse: false });
-  const at = mapBottomLayout({ ...PHONES['iPhone 17 Pro Max'], bar: 96, detent: 'collapsed', shelfHeight: 0 });
+  // The row for a chosen pin takes its room as well.
+  assert.deepEqual(shelfParts({ room: 200, chips: 0, pinActions: 64, timeMachine: 149, livePulse: null }), { timeMachine: false, livePulse: false });
+  assert.deepEqual(shelfParts({ room: 229, chips: 0, pinActions: 64, timeMachine: 149, livePulse: null }), { timeMachine: true, livePulse: false });
+  const at = mapBottomLayout({ ...PHONES['iPhone 17 Pro Max'], noticesBottom: 335, bar: 96, detent: 'collapsed', shelfHeight: 0 });
   assert.deepEqual(shelfParts({ room: at.shelfRoom, chips: 36, timeMachine: 149, livePulse: 128 }), { timeMachine: true, livePulse: true });
 });

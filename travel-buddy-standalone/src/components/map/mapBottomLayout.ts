@@ -30,8 +30,8 @@ export interface MapBottom {
   cardMax: number;
   /** Where the shelf begins; null while the card is pulled all the way up and takes its place. */
   shelf: number | null;
-  /** How tall the shelf may become before it goes under the controls at the top. Above the open card it also ends below the
-   *  buttons at the right and the lines there; one tap folds the card, and there is room for everything again. */
+  /** How tall the shelf may become before it goes under the controls at the top. It never crosses the lines below them,
+   *  and above the open card it also leaves the buttons at the right alone: one tap folds the card and makes room. */
   shelfRoom: number;
   /** Where the zoom buttons begin; null where they would lie on the controls at the top. Two fingers zoom as well. */
   zoom: number | null;
@@ -55,11 +55,13 @@ export function mapBottomLayout({ windowHeight, safeBottom, controlsBottom, butt
   const cardMax = Math.max(CARD_STRIP_HEIGHT, windowHeight - controlsBottom - GAP - card);
   if (detent === 'full') return { card, cardMax, shelf: null, shelfRoom: 0, zoom: null };
   const shelf = card + Math.min(cardHeight(detent, windowHeight), cardMax) + GAP;
+  const top = detent === 'collapsed' && noticesBottom === buttonsBottom ? controlsBottom : noticesBottom;
   const zoom = shelfHeight > 0 ? shelf + shelfHeight + GAP : shelf;
-  return { card, cardMax, shelf, shelfRoom: Math.max(0, windowHeight - (detent === 'collapsed' ? controlsBottom : noticesBottom) - GAP - shelf), zoom: windowHeight - zoom - ZOOM_BUTTONS_HEIGHT >= buttonsBottom ? zoom : null };
+  return { card, cardMax, shelf, shelfRoom: Math.max(0, windowHeight - top - GAP - shelf), zoom: windowHeight - zoom - ZOOM_BUTTONS_HEIGHT >= buttonsBottom ? zoom : null };
 }
 
-/** Heights of the Time Machine and of a Live Pulse card before they were measured for the first time. */
+/** Heights of the Time Machine, of a Live Pulse card and of the row for a chosen pin before they were measured for the first time. */
+export const PIN_ACTIONS_HEIGHT = 64;
 export const TIME_MACHINE_HEIGHT = 149;
 export const LIVE_PULSE_HEIGHT = 128;
 
@@ -68,15 +70,18 @@ export const LIVE_PULSE_HEIGHT = 128;
  * the Live Pulse card. A part keeps its last measured height while it is not shown, so that the same room gives the same
  * answer every time and nothing flickers.
  */
-export function shelfParts({ room, chips, timeMachine, livePulse }: {
+export function shelfParts({ room, chips, pinActions = null, timeMachine, livePulse }: {
   room: number;
   /** The height of the row of buttons; 0 when it is empty. */
   chips: number;
+  /** The height of the row for a chosen pin; null without one. */
+  pinActions?: number | null;
   /** The heights of the two cards; null for a card that has nothing to show. */
   timeMachine: number | null;
   livePulse: number | null;
 }): { timeMachine: boolean; livePulse: boolean } {
   const pulse = livePulse === null ? 0 : GAP + livePulse, machine = timeMachine === null ? 0 : GAP + timeMachine;
-  if (chips + machine + pulse <= room) return { timeMachine: timeMachine !== null, livePulse: livePulse !== null };
-  return { timeMachine: false, livePulse: livePulse !== null && chips + pulse <= room };
+  const buttons = chips + (pinActions === null ? 0 : GAP + pinActions);
+  if (buttons + machine + pulse <= room) return { timeMachine: timeMachine !== null, livePulse: livePulse !== null };
+  return { timeMachine: false, livePulse: livePulse !== null && buttons + pulse <= room };
 }
