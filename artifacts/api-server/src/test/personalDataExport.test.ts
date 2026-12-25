@@ -128,7 +128,7 @@ function seed(): Record<string, Row[]> {
       { id: "ci2", collection_id: "c-b", entity_type: "post", entity_id: "p1" },
     ],
     reports: [
-      { id: "r1", reporter_id: ALICE, target_type: "post", target_id: "p9", reason_code: "spam", status: "resolved", moderation_notes: "staff only", reviewed_by: "staff-1", severity: "low", notes: "internal" },
+      { id: "r1", reporter_id: ALICE, target_type: "post", target_id: "p9", reason_code: "spam", status: "resolved", moderation_notes: "staff only", reviewed_by: "staff-1", severity: "low", notes: "what Alice added" },
     ],
     appeals: [{ id: "a1", appellant_id: ALICE, reason: "mistake", state: "open", moderator_id: "staff-2", resolution_note: null }],
     passport_postcards: [{ id: "pc1", user_id: ALICE, stamp_revoked_by: "staff-3", caption: "hello" }],
@@ -143,11 +143,13 @@ let port: number;
 before(async () => {
   const { default: exportRouter } = await import("../routes/personalDataExport.js");
   const { default: moderationRouter } = await import("../routes/moderation.js");
+  const { default: reviewsRouter } = await import("../routes/reviews.js");
   app = express();
   app.use(express.json());
   app.use((req, _res, next) => { (req as any).log = { info() {}, error() {}, warn() {}, debug() {} }; next(); });
   app.use("/api", exportRouter);
   app.use("/api", moderationRouter);
+  app.use("/api", reviewsRouter);
   server = createServer(app);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   port = (server.address() as any).port;
@@ -237,8 +239,8 @@ describe("GET /api/me/export", () => {
     assert.equal(f.data.profile[0].expo_push_token, undefined);
     assert.equal(f.data.profile[0].safety_flags_count, undefined);
     assert.equal(f.data.profile[0].bio, "hi", "the rest of the profile is there");
-    assert.deepEqual(Object.keys(f.data.reportsFiled[0]).sort(), ["created_at", "id", "reason_code", "status", "target_id", "target_type"].filter((k) => k in seed().reports[0]).sort());
-    for (const k of ["moderation_notes", "reviewed_by", "severity", "notes"]) assert.equal(f.data.reportsFiled[0][k], undefined, k);
+    assert.deepEqual(Object.keys(f.data.reportsFiled[0]).sort(), ["created_at", "id", "notes", "reason_code", "status", "target_id", "target_type"].filter((k) => k in seed().reports[0]).sort());
+    for (const k of ["moderation_notes", "reviewed_by", "severity"]) assert.equal(f.data.reportsFiled[0][k], undefined, k);
     assert.equal(f.data.appeals[0].moderator_id, undefined);
     assert.equal(f.data.appeals[0].reason, "mistake");
     assert.equal(f.data.postcards[0].stamp_revoked_by, undefined);
@@ -413,6 +415,26 @@ describe("X11 — a safety report is in the export of the person who filed it", 
     assert.equal(JSON.stringify(bob).includes("hostel"), false);
   });
 
+  it("a review report has the note its author added, and not the moderator's", async () => {
+    const REVIEW = "f0f0f0f0-ffff-4fff-8fff-0000000f0f0f";
+    const store = seed();
+    store.reports = [];
+    store.reviews = [{ id: REVIEW, reviewer_id: BOB, state: "published" }];
+    _setTestClient(makeWritableClient(store), true as any);
+    const r = await fetch(`http://127.0.0.1:${port}/api/reviews/${REVIEW}/report`, {
+      method: "POST",
+      headers: { Authorization: "Bearer alice-token", "Content-Type": "application/json" },
+      body: JSON.stringify({ reason: "harassment", notes: "He wrote this after I blocked him" }),
+    });
+    assert.equal(r.status, 201, await r.text());
+    Object.assign(store.reports[0], { moderation_notes: "staff wrote this" });
+    const f = (await get()).body;
+    assert.equal(f.data.reportsFiled.length, 1);
+    assert.equal(f.data.reportsFiled[0].target_id, REVIEW);
+    assert.equal(f.data.reportsFiled[0].notes, "He wrote this after I blocked him");
+    assert.equal(JSON.stringify(f).includes("staff wrote this"), false);
+  });
+
   it("a photo held as a storage name is given as it is stored", async () => {
     const store = seed();
     const ref = `post-media/${ALICE}/1766500000000.jpg`;
@@ -467,7 +489,7 @@ describe("X12 — no report a person filed is missing without a word", () => {
   /** Columns the export leaves out of each table of reports. Everything else in the table must be in the file. */
   const WITHHELD: Readonly<Record<string, readonly string[]>> = {
     moderation_reports: ["reporter_id", "subject_user_id", "resolver_id", "resolver_note"],
-    reports: ["reporter_id", "severity", "moderation_notes", "reviewed_by", "reviewed_at", "notes"],
+    reports: ["reporter_id", "severity", "moderation_notes", "reviewed_by", "reviewed_at"],
     event_reports: ["reporter_id"],
     hidden_gem_reports: ["reporter_id"],
     highlight_reports: ["reporter_id"],
