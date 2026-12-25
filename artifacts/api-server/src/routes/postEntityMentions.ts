@@ -32,7 +32,7 @@ async function currentNames(sc: SupabaseClient, req: Request, viewer: string, re
       .in('state', BROWSE_STATES).in('id', batch).limit(batch.length);
     if (error || !Array.isArray(data)) throw new Error('Events read unavailable');
     if (!data.length) return;
-    const blocks = await readBlockExclusions(sc, viewer, { among: data.map(e => e.host_id) });
+    const blocks = await readBlockExclusions(sc, viewer, { among: data.map(e => e.host_id).filter(Boolean) }); // one event without a host, and the read was refused for all of them
     const rows = await visibleMentionEvents(req, sc, { id: viewer }, data, blocks);
     for (const e of rows) names.set('event:' + e.id, e.title);
   }

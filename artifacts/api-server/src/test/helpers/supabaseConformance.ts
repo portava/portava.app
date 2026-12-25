@@ -56,7 +56,7 @@ import { makeEnumAwareClient } from "./enumAwareSupabase.js";
 import { makeTelemetryDb } from "./fakeDiscoveryTelemetryDb.js";
 import { makeFakeTrailsDb } from "./fakeTrailsDb.js";
 import { makeRulesDb } from "./fakeTrailRulesDb.js";
-import { makeFakeCandidateDb } from "./fakeCandidateDb.js"; import { makeFeedDb } from "./fakeFeedDb.js";
+import { makeFakeCandidateDb } from "./fakeCandidateDb.js"; import { makeFeedDb } from "./fakeFeedDb.js"; import { makeChoicesDb } from "./choicesDb.js"; import { makeNoticesDb } from "./noticesDb.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -619,6 +619,38 @@ export function feedSubject(): Subject {
   };
 }
 
+/** The two in-memory databases of the Compass preferences. A failing read is a table in `unreadable`. */
+const CHOICES_GAPS: Record<string, Gap> = {
+  "error/unknown-column-42703": { mode: "divergent", why: "there is no schema, so an unknown column reads rows" },
+  "failure/read-error-resolves": { mode: "divergent", why: "an unreadable table answers an error without a code" },
+  "failure/read-error-under-maybeSingle": { mode: "divergent", why: "an unreadable table answers an error without a code" },
+  "failure/write-error-resolves": { mode: "divergent", why: "writes do not fail; only reads can be made to" },
+  "insert/unique-violation-23505": { mode: "divergent", why: "an insert checks no unique key; first saves that meet go through upsert, which does" },
+  "rls/denied-read-yields-zero-rows": { mode: "divergent", why: "no service-vs-user distinction; there is one seed and no policies" },
+  "rls/denied-write-yields-42501": { mode: "divergent", why: "no service-vs-user distinction; there is one seed and no policies" },
+  "rpc/success": { mode: "divergent", why: "no such function is modelled" },
+  "rpc/error-resolves": { mode: "divergent", why: "no such function is modelled" },
+};
+const CHOICES_ONLY: Record<string, Gap> = {
+  "rpc/unknown-function": { mode: "divergent", why: "there is no rpc on this double at all" },
+  "select/count-exact": { mode: "divergent", why: "a count is not modelled; no path of the choices asks for one" },
+};
+
+function choicesSubject(name: string, make: (tables: Record<string, Row[]>) => any, more: Record<string, Gap> = {}): Subject {
+  return {
+    name,
+    sourceFile: join(HERE, `${name}.ts`),
+    gaps: { ...CHOICES_GAPS, ...more },
+    build(w) {
+      const world = forFake(w);
+      const sizes = seedSizes(world.tables);
+      const db = make(world.tables);
+      for (const table of Object.keys(world.failReads ?? {})) db.unreadable.add(table);
+      return { client: db, writes: (t) => (db.tables[t]?.length ?? 0) - (sizes[t] ?? 0) };
+    },
+  };
+}
+
 export function allFakeSubjects(): Subject[] {
   return [
     layoverSubject(),
@@ -632,6 +664,8 @@ export function allFakeSubjects(): Subject[] {
     trailRulesSubject(),
     candidateSubject(),
     feedSubject(),
+    choicesSubject("choicesDb", makeChoicesDb, CHOICES_ONLY),
+    choicesSubject("noticesDb", makeNoticesDb),
   ];
 }
 

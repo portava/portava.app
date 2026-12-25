@@ -11,7 +11,13 @@ import { getServiceClient } from "../lib/supabase";
 import { LOCATION_MODE_DESCRIPTIONS } from "../services/location/LocationPermissionService";
 import { asyncHandler } from "../lib/asyncHandler";
 import { invalidateCompassHomeCache } from "./compassHome";
-import { _clearMapTravelersCache } from "../lib/mapTravelers.js"; import { ownSharesInView } from "../domain/trips/services/TripCrewSharesAgain.js"; import { presenceFusion } from "../presence/fusion/store.js";
+import { _clearMapTravelersCache } from "../lib/mapTravelers.js"; import { ownSharesInView } from "../domain/trips/services/TripCrewSharesAgain.js"; import { presenceFusion } from "../presence/fusion/store.js"; import { withPrivateCopy } from "../lib/locationPrivateCopy.js";
+
+/** "Private" that was saved on the Compass page wins over what is stored here, until the person switches sharing on again here. */
+async function forgetPrivateCopy(db: NonNullable<ReturnType<typeof getServiceClient>>, userId: string, log: { warn: (o: object, m: string) => void }) {
+  const { error } = await db.from("compass_user_preferences").update({ location_privacy_mode: "city_only" }).eq("user_id", userId).eq("location_privacy_mode", "private");
+  if (error) log.warn({ err: error }, "location-preferences: the private copy of the Compass page stays, so location stays hidden");
+}
 
 const router = Router();
 
@@ -38,18 +44,20 @@ router.get("/me/location-preferences", asyncHandler(async (req, res) => {
   const db = getServiceClient();
   if (!db) { sendError(res, "server_not_configured"); return; }
 
-  const { data, error } = await db
+  const read = Promise.resolve(db
     .from("location_preferences")
     .select("*")
     .eq("user_id", user.id)
-    .maybeSingle();
-
+    .maybeSingle());
+  const [{ data: stored, error }, counted] = await Promise.all([read, withPrivateCopy(db, user.id, read)]);
   if (error) {
     req.log.error({ err: error }, "location-preferences: read failed");
     sendError(res, "db_error", error.message);
     return;
   }
-  const own = req.query.crewShares === "1" ? { crewSharesInView: await ownSharesInView(db, user.id) } : {}; // the app asks before "Log out"
+  // Only the person sees this. Without the copy of the Compass page they still reach the switch that pauses.
+  const data = counted.error ? stored : counted.data;
+  const own = { ...(counted.error ? { compassCopyUnknown: true } : {}), ...(req.query.crewShares === "1" ? { crewSharesInView: await ownSharesInView(db, user.id) } : {}) }; // the app asks before "Log out"
   if (!data) {
     // Return defaults — no row yet
     res.status(200).json({
@@ -118,7 +126,7 @@ router.patch("/me/location-preferences", asyncHandler(async (req, res) => {
     return;
   }
 
-  invalidateCompassHomeCache(user.id);
+  invalidateCompassHomeCache(user.id); if (d.sharingPaused === false) await forgetPrivateCopy(db, user.id, req.log);
   // Drop the shared discovery-map candidate cache so an opt-out (e.g. reducing
   // discovery visibility or trusted-circle sharing) takes effect immediately,
   // instead of leaving the user visible on the map for up to the 20s cache TTL.

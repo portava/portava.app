@@ -67,6 +67,7 @@ function req(
 // ── Fake state ────────────────────────────────────────────────────────────────
 
 interface State {
+  compassChoices?: any[];
   featureFlags:  Record<string, { flag: string; enabled: boolean }>;
   profiles:      Record<string, any>;
   buddyProfiles: Record<string, any>;
@@ -156,6 +157,7 @@ function makeClient(userId: string) {
       lte(col: string, val: any)      { return this; },
       contains(col: string, val: any) { return this; },
       is(col: string, val: any)       { this._filters.push(["is", col, val]); return this; },
+      in(col: string, vals: any[])    { this._filters.push(["in", col, vals]); return this; },
       or()                            { return this; },
       limit(n: number)                { this._limit = n; return this; },
       range()                         { return this; },
@@ -247,6 +249,7 @@ function makeClient(userId: string) {
           return { data: state.betaAccess, count: 0, error: null };
         }
 
+        if (t === "compass_user_preferences") return { data: state.compassChoices ?? [], error: null };
         return { data: [], count: 0, error: null };
       },
     };
@@ -438,6 +441,16 @@ describe("available-now endpoint city filter parity", () => {
       count,
       `available-now list length (${listR.body.buddies.length}) must equal launch-status availableNowCount (${count})`,
     );
+  });
+
+  it("a buddy who does not want to be recommended is in neither the list nor the count", async () => {
+    const userId = Object.values(state.buddyProfiles)[0].user_id;
+    assert.ok(userId);
+    const both = async () => [(await req("GET", "/api/rent-buddy/launch-status?city=Cebu")).body.availableNowCount, (await req("GET", "/api/rent-a-buddy/available-now?city=Cebu")).body.buddies.length];
+    state.compassChoices = [{ user_id: userId, rent_buddy_discoverable: false }];
+    assert.deepEqual(await both(), [0, 0]);
+    state.compassChoices = [{ user_id: userId, rent_buddy_discoverable: true }];
+    assert.deepEqual(await both(), [1, 1]);
   });
 
   it("returns empty list for a different city — agrees with launch-status count 0", async () => {

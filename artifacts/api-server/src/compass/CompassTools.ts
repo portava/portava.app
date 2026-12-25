@@ -127,7 +127,7 @@ import {
   type PassportViewerContext,
 } from "../services/passport/PassportProjectionService.js";
 import { getActiveWindows } from "../services/passport/OpenToPlansService.js";
-import { readGroupBlockExclusions, exclusionsUnavailable, type ExclusionSet, readBlockDirection, readMuteExclusions } from "../lib/exclusionSet.js";
+import { onlySuggestable } from "../lib/chosenVisibility.js"; import { readGroupBlockExclusions, exclusionsUnavailable, type ExclusionSet, readBlockDirection, readMuteExclusions } from "../lib/exclusionSet.js";
 
 import { getTrustProfileResult } from "../services/trust/TrustScoreService.js";
 // Telegraph §18.3 — the eight conversation accessors the Telegraph spec names.
@@ -831,7 +831,7 @@ async function toolGetUserProfile(sc: SupabaseClient, userId: string): Promise<u
     .eq("id", userId)
     .maybeSingle();
   if (error || !data) return { profile: null, info: "Profile not available." };
-  return { profile: data };
+  return { profile: { ...data, travel_styles: travelStylesInUse((data as any).travel_styles, await choicesForRecommendations(sc, userId)) } };
 }
 
 /**
@@ -1003,7 +1003,7 @@ async function toolSearchPlaces(
   const poolLimit = Math.min(50, Math.max(20, limit * 5));
   const { data, error } = await q.order("rating", { ascending: false, nullsFirst: false }).order("id", { ascending: true }).limit(poolLimit);
   if (error) return { candidates: [], info: "Place search unavailable right now." };
-  const rows = (data ?? []) as any[];
+  const rows = await keepRecommendations(sc, userId, (data ?? []) as any[], placeAsChosen, { authorsOf: (some) => placeSubmitters(sc, some) });
 
   // Phase 7 — rank through the single candidate-ranking authority
   const rankItems: CompassItem[] = rows.map((p) => ({
@@ -1059,7 +1059,7 @@ async function toolSearchPlaces(
   const withheldTotal = held.withheld + safeHeld.withheld;
   const withheldDetail = safeHeld.withheld > 0 ? safeHeld.detail : held.detail;
   // The live listings take the same two attention passes, on their own category.
-  const liveKept = applySafetyAttention(applyAttentionSuppression(live.listings, attention, (l) => [l.category]).kept, safety, (l) => [l.category]).kept;
+  const liveKept = await keepRecommendations(sc, userId, applySafetyAttention(applyAttentionSuppression(live.listings, attention, (l) => [l.category]).kept, safety, (l) => [l.category]).kept, (l) => ({ kind: "place", labels: [l.category], title: (l as { name?: unknown }).name }));
   const liveWire = live.status.reason === "flag_off" ? {} : { liveSearch: live.status, ...(liveKept.length > 0 ? { liveListings: liveKept } : {}) };
   return safeHeld.kept.length > 0 || liveKept.length > 0
     ? { candidates: safeHeld.kept.slice(0, limit), ranked: ranking !== null, attention: wire, safetyAttention: safetyWire, ...liveWire }
@@ -1076,8 +1076,8 @@ async function toolSearchEvents(
   const cutoff = new Date(Date.now() - 2 * 3600_000).toISOString();
   let q: any = sc
     .from("events")
-    .select("id, title, description, city, country, starts_at, category, host_id, state, visibility, price_type")
-    .eq("visibility", "public")
+    .select("id, title, description, city, country, starts_at, category, host_id, state, visibility, price_type, tags")
+    .eq("visibility", "public").not("host_id", "is", null) // without a host an event is offered to nobody new
     // `event_state` is an ENUM: draft | open | full | waitlist | started |
     // completed | cancelled | archived. `deleted` and `banned` are NOT labels,
     // and Postgres rejects an unknown enum literal outright (22P02) rather than
@@ -1102,8 +1102,8 @@ async function toolSearchEvents(
   if (error) return { candidates: [], info: "Event search unavailable right now." };
 
   const hidden = hiddenUserIds(profile);
-  const visible = ((data ?? []) as any[])
-    .filter((e) => !hidden.has(e.host_id as string));
+  const visible = await onlySuggestable(sc, userId, (await keepRecommendations(sc, userId, (data ?? []) as any[], recommendedEvent))
+    .filter((e) => !hidden.has(e.host_id as string)), (e) => ({ type: "event", personId: e.host_id }));
 
   // Phase 7 — rank through the single candidate-ranking authority
   const rankItems: CompassItem[] = visible.map((e) => ({
@@ -1146,7 +1146,7 @@ async function toolSearchEvents(
   // quota; never labelled live (no Portava identity to confirm); the same two
   // attention passes on their category.
   const live = await liveEvents(sc, userId, { city: typeof args["city"] === "string" ? (args["city"] as string) : null, limit });
-  const liveKept = applySafetyAttention(applyAttentionSuppression(live.listings, attention, (l) => [l.category]).kept, safety, (l) => [l.category]).kept;
+  const liveKept = await keepRecommendations(sc, userId, applySafetyAttention(applyAttentionSuppression(live.listings, attention, (l) => [l.category]).kept, safety, (l) => [l.category]).kept, (l) => ({ kind: "event", labels: [l.category], title: (l as { name?: unknown }).name }));
   const liveWire = live.status.reason === "flag_off" ? {} : { liveSearch: live.status, ...(liveKept.length > 0 ? { liveListings: liveKept } : {}) };
   return safeHeld.kept.length > 0 || liveKept.length > 0
     ? { candidates: safeHeld.kept.slice(0, limit), ranked: ranking !== null, attention: wire, safetyAttention: safetyWire, ...liveWire }
@@ -1871,7 +1871,7 @@ async function toolMeetupOpportunities(
   profile: CompassProfile | null,
   userId: string,
 ): Promise<unknown> {
-  const { opportunities, contextsChecked, withheldForPrivacy, unreadSources } =
+  if (await onlyPublicMeetups(sc, userId)) return { opportunities: [], withheldForPrivacy: 0, info: "The user chose to be offered public meetups only, so no meetup with a single person is proposed. They can change this in Compass preferences." }; const { opportunities, contextsChecked, withheldForPrivacy, unreadSources } =
     await getMeetupOpportunities(sc, userId, hiddenUserIds(profile));
   // Same CT-02 distinction as toolWhosAround: an unreadable context is not an
   // absent one, and "no meetups" over an unread roster is a wrong answer
@@ -2025,7 +2025,7 @@ async function toolTravelCompatibility(
     .maybeSingle();
   if (!me) return { compatibility: null, info: "The user's own profile is not available." };
 
-  const a = memberFieldsFromRow(me);   // no age on this path — compatibility is not an age gate
+  const a = memberFieldsFromRow({ ...me, travel_styles: travelStylesInUse((me as any).travel_styles, await choicesForRecommendations(sc, userId)) });   // no age on this path — compatibility is not an age gate
   const b = memberFieldsFromRow(target);
   const result = computeTravelCompatibility(
     { interests: a.interests, travelStyles: a.travelStyles, budgetStyle: a.budgetStyle, travelPace: a.travelPace, languages: Array.isArray((me as any).spoken_languages) ? (me as any).spoken_languages.map(String) : [] },
@@ -2266,8 +2266,8 @@ async function toolGroupRecommendation(
     const cutoff = new Date(Date.now() - 2 * 3600_000).toISOString();
     let q: any = sc
       .from("events")
-      .select("id, title, description, city, country, starts_at, category, host_id, state, visibility, price_type, max_attendees, going_count, age_min, verified_only")
-      .eq("visibility", "public")
+      .select("id, title, description, city, country, starts_at, category, host_id, state, visibility, price_type, max_attendees, going_count, age_min, verified_only, tags")
+      .eq("visibility", "public").not("host_id", "is", null) // without a host an event is offered to nobody new
       // Same dead-literal repair as toolSearchEvents above: `deleted` / `banned`
       // are not `event_state` labels, so this read failed 22P02 and the group
       // recommendation lane could never return an event.
@@ -2283,7 +2283,7 @@ async function toolGroupRecommendation(
     if (error) return { candidates: [], info: "Event search unavailable right now." };
 
     const constrained: any[] = [];
-    for (const e of (data ?? []) as any[]) {
+    for (const e of await onlySuggestable(sc, userId, await keepRecommendations(sc, userId, (data ?? []) as any[], recommendedEvent), (one) => ({ type: "event", personId: one.host_id }))) {
       if (excluded.has(String(e.host_id))) continue; // blocked by anyone in the group
       const fit = eventSatisfiesGroup({ ...e, requires_verification: e.verified_only === true }, agg);
       if (!fit.ok) { if (fit.reason) groupConstraintsApplied.push(fit.reason); continue; }
@@ -2321,7 +2321,7 @@ async function toolGroupRecommendation(
     if (city) q = q.ilike("city", sqlPattern(city));
     const { data, error } = await q.limit(limit);
     if (error) return { candidates: [], info: "Place search unavailable right now." };
-    const rows = (data ?? []) as any[];
+    const rows = await keepRecommendations(sc, userId, (data ?? []) as any[], placeAsChosen, { authorsOf: (some) => placeSubmitters(sc, some) });
     const rankItems: CompassItem[] = rows.map((p) => ({
       id:           String(p.id),
       type:         "suggestion",
@@ -2563,3 +2563,15 @@ function namesSafeReturn(fields: unknown): boolean {
   return /safe[\s_-]*return/i.test(JSON.stringify(fields));
 }
 const SAFE_RETURN_IN_PROPOSAL_INFO = "Nothing was proposed. The whole crew reads a proposal, so it must not mention Safe Return, whoever it is about. Propose it again without that; the user can tell the crew themselves if they want to.";
+
+// Declared below so that no cited line above moves; ESM hoists imports.
+import { travelStylesInUse } from "../lib/compassChoices.js";
+import { choicesForRecommendations, keepRecommendations, placeSubmitters, recommendedEvent, type Recommended } from "../lib/recommendationChoices.js";
+function placeAsChosen(p: any): Recommended {
+  return { kind: "place", labels: [p.category, p.primary_category], title: p.name };
+}
+
+async function onlyPublicMeetups(sc: SupabaseClient, userId: string): Promise<boolean> {
+  const choices = await choicesForRecommendations(sc, userId);
+  return choices.publicMeetupsOnly || choices.safety === "very_safe";
+}

@@ -337,6 +337,15 @@
     },
     {
       "file": "src/routes/airport.ts",
+      "line": 327,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trip_plan_items",
+      "name": "status"
+    },
+    {
+      "file": "src/routes/airport.ts",
       "line": 1311,
       "via": null,
       "kind": "table",
@@ -1506,6 +1515,78 @@
       "name": "airport_profiles"
     },
     {
+      "file": "src/routes/airport.ts",
+      "line": 6043,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "trip_plan_items",
+      "name": "trip_plan_items"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6043,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trip_plan_items",
+      "name": "id"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6043,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trip_plan_items",
+      "name": "status"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6123,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "trip_plan_items",
+      "name": "trip_plan_items"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6123,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trip_plan_items",
+      "name": "privacy_scope"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6123,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trip_plan_items",
+      "name": "notes"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6123,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trip_plan_items",
+      "name": "lock_type"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6123,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trip_plan_items",
+      "name": "sort_order"
+    },
+    {
       "file": "src/routes/airportCuration.ts",
       "line": 62,
       "via": null,
@@ -2055,6 +2136,24 @@
       "name": "id"
     },
     {
+      "file": "src/services/airport/LayoverConnectionDetection.ts",
+      "line": 399,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "trips",
+      "name": "trips"
+    },
+    {
+      "file": "src/services/airport/LayoverConnectionDetection.ts",
+      "line": 399,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trips",
+      "name": "status"
+    },
+    {
       "file": "src/services/airport/LayoverExperienceGeometry.ts",
       "line": 39,
       "via": null,
@@ -2433,6 +2532,114 @@
       "name": "iata_code"
     },
     {
+      "file": "src/services/airport/LayoverFlightLinkSync.ts",
+      "line": 64,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "layover_sessions",
+      "name": "layover_sessions"
+    },
+    {
+      "file": "src/services/airport/LayoverFlightNotice.ts",
+      "line": 69,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "layover_sessions",
+      "name": "layover_sessions"
+    },
+    {
+      "file": "src/services/airport/LayoverFlightNotice.ts",
+      "line": 69,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_sessions",
+      "name": "id"
+    },
+    {
+      "file": "src/services/airport/LayoverFlightNotice.ts",
+      "line": 69,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_sessions",
+      "name": "user_id"
+    },
+    {
+      "file": "src/services/airport/LayoverFlightNotice.ts",
+      "line": 69,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_sessions",
+      "name": "status"
+    },
+    {
+      "file": "src/services/airport/LayoverFlightNotice.ts",
+      "line": 69,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_sessions",
+      "name": "arrival_time"
+    },
+    {
+      "file": "src/services/airport/LayoverFlightNotice.ts",
+      "line": 69,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_sessions",
+      "name": "departure_time"
+    },
+    {
+      "file": "src/services/airport/LayoverFlightNotice.ts",
+      "line": 164,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "notifications",
+      "name": "notifications"
+    },
+    {
+      "file": "src/services/airport/LayoverFlightNotice.ts",
+      "line": 164,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "notifications",
+      "name": "source_id"
+    },
+    {
+      "file": "src/services/airport/LayoverFlightNotice.ts",
+      "line": 164,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "notifications",
+      "name": "created_at"
+    },
+    {
+      "file": "src/services/airport/LayoverFlightNotice.ts",
+      "line": 179,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "trip_transport_segments",
+      "name": "trip_transport_segments"
+    },
+    {
+      "file": "src/services/airport/LayoverFlightNotice.ts",
+      "line": 179,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trip_transport_segments",
+      "name": "updated_at"
+    },
+    {
       "file": "src/services/airport/LayoverFlightStatus.ts",
       "line": 410,
       "via": null,
@@ -2467,6 +2674,456 @@
       "method": "select",
       "table": "layover_sessions",
       "name": "departure_segment_id"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 107,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "canonical_locations",
+      "name": "canonical_locations"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 107,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "canonical_locations",
+      "name": "id"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 107,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "canonical_locations",
+      "name": "kind"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 107,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "canonical_locations",
+      "name": "name"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 107,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "canonical_locations",
+      "name": "city"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 116,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "places",
+      "name": "places"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 116,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "places",
+      "name": "id"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 116,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "places",
+      "name": "city"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 128,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "trip_legs",
+      "name": "trip_legs"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 128,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trip_legs",
+      "name": "id"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 128,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trip_legs",
+      "name": "trip_id"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 128,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trip_legs",
+      "name": "from_stage_id"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 128,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trip_legs",
+      "name": "to_stage_id"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 128,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trip_legs",
+      "name": "leg_type"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 128,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trip_legs",
+      "name": "starts_at"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 128,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trip_legs",
+      "name": "ends_at"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 139,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "trip_stages",
+      "name": "trip_stages"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 139,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trip_stages",
+      "name": "id"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 139,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trip_stages",
+      "name": "stage_type"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 139,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trip_stages",
+      "name": "city_id"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 139,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trip_stages",
+      "name": "place_id"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 399,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "layover_events",
+      "name": "layover_events"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 399,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_events",
+      "name": "metadata"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 429,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "trips",
+      "name": "trips"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 429,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trips",
+      "name": "id"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 429,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trips",
+      "name": "title"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 429,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trips",
+      "name": "status"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 443,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "trip_members",
+      "name": "trip_members"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 443,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trip_members",
+      "name": "trip_id"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 443,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trip_members",
+      "name": "role"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 443,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trip_members",
+      "name": "status"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 443,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trip_members",
+      "name": "permissions"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 450,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "trips",
+      "name": "trips"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 450,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trips",
+      "name": "id"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 499,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "trip_transport_segments",
+      "name": "trip_transport_segments"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 499,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trip_transport_segments",
+      "name": "trip_id"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 499,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trip_transport_segments",
+      "name": "planned_departure_at"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 499,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trip_transport_segments",
+      "name": "planned_arrival_at"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 499,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trip_transport_segments",
+      "name": "estimated_departure_at"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 499,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trip_transport_segments",
+      "name": "estimated_arrival_at"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 503,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "trip_transport_segments",
+      "name": "trip_transport_segments"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 503,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trip_transport_segments",
+      "name": "trip_id"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 503,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trip_transport_segments",
+      "name": "planned_departure_at"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 503,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trip_transport_segments",
+      "name": "planned_arrival_at"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 503,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trip_transport_segments",
+      "name": "estimated_departure_at"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 503,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trip_transport_segments",
+      "name": "estimated_arrival_at"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 513,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "trips",
+      "name": "trips"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 513,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trips",
+      "name": "id"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 513,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trips",
+      "name": "title"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 513,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "trips",
+      "name": "status"
     },
     {
       "file": "src/services/airport/LayoverMetricsReport.ts",
@@ -3487,7 +4144,7 @@
     },
     {
       "file": "src/services/airport/LayoverSessionService.ts",
-      "line": 406,
+      "line": 407,
       "via": null,
       "kind": "table",
       "method": "from",
@@ -3817,6 +4474,69 @@
       "method": "from",
       "table": "layover_sessions",
       "name": "layover_sessions"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1076,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "layover_sessions",
+      "name": "layover_sessions"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1092,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "layover_sessions",
+      "name": "layover_sessions"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1142,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "layover_sessions",
+      "name": "layover_sessions"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1197,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "layover_sessions",
+      "name": "layover_sessions"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1197,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_sessions",
+      "name": "id"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1224,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "layover_sessions",
+      "name": "layover_sessions"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1224,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_sessions",
+      "name": "trip_id"
     },
     {
       "file": "src/services/airport/LayoverSnapshot.ts",
@@ -11074,132 +11794,6 @@
     },
     {
       "file": "src/routes/airport.ts",
-      "line": 387,
-      "via": null,
-      "kind": "table",
-      "method": "eq",
-      "table": "trip_plan_items",
-      "name": "trip_plan_items"
-    },
-    {
-      "file": "src/routes/airport.ts",
-      "line": 387,
-      "via": null,
-      "kind": "filter",
-      "method": "eq",
-      "table": "trip_plan_items",
-      "name": "id"
-    },
-    {
-      "file": "src/routes/airport.ts",
-      "line": 387,
-      "via": null,
-      "kind": "write",
-      "method": "update",
-      "table": "trip_plan_items",
-      "name": "trip_id"
-    },
-    {
-      "file": "src/routes/airport.ts",
-      "line": 387,
-      "via": null,
-      "kind": "write",
-      "method": "update",
-      "table": "trip_plan_items",
-      "name": "creator_id"
-    },
-    {
-      "file": "src/routes/airport.ts",
-      "line": 387,
-      "via": null,
-      "kind": "write",
-      "method": "update",
-      "table": "trip_plan_items",
-      "name": "title"
-    },
-    {
-      "file": "src/routes/airport.ts",
-      "line": 387,
-      "via": null,
-      "kind": "write",
-      "method": "update",
-      "table": "trip_plan_items",
-      "name": "category"
-    },
-    {
-      "file": "src/routes/airport.ts",
-      "line": 387,
-      "via": null,
-      "kind": "write",
-      "method": "update",
-      "table": "trip_plan_items",
-      "name": "status"
-    },
-    {
-      "file": "src/routes/airport.ts",
-      "line": 387,
-      "via": null,
-      "kind": "write",
-      "method": "update",
-      "table": "trip_plan_items",
-      "name": "source_type"
-    },
-    {
-      "file": "src/routes/airport.ts",
-      "line": 387,
-      "via": null,
-      "kind": "write",
-      "method": "update",
-      "table": "trip_plan_items",
-      "name": "source_id"
-    },
-    {
-      "file": "src/routes/airport.ts",
-      "line": 387,
-      "via": null,
-      "kind": "write",
-      "method": "update",
-      "table": "trip_plan_items",
-      "name": "day_date"
-    },
-    {
-      "file": "src/routes/airport.ts",
-      "line": 387,
-      "via": null,
-      "kind": "write",
-      "method": "update",
-      "table": "trip_plan_items",
-      "name": "starts_at"
-    },
-    {
-      "file": "src/routes/airport.ts",
-      "line": 387,
-      "via": null,
-      "kind": "write",
-      "method": "update",
-      "table": "trip_plan_items",
-      "name": "ends_at"
-    },
-    {
-      "file": "src/routes/airport.ts",
-      "line": 387,
-      "via": null,
-      "kind": "write",
-      "method": "update",
-      "table": "trip_plan_items",
-      "name": "location_name"
-    },
-    {
-      "file": "src/routes/airport.ts",
-      "line": 387,
-      "via": null,
-      "kind": "write",
-      "method": "update",
-      "table": "trip_plan_items",
-      "name": "updated_at"
-    },
-    {
-      "file": "src/routes/airport.ts",
       "line": 390,
       "via": null,
       "kind": "table",
@@ -11314,6 +11908,69 @@
       "method": "insert",
       "table": "trip_plan_items",
       "name": "updated_at"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 390,
+      "via": null,
+      "kind": "write",
+      "method": "insert",
+      "table": "trip_plan_items",
+      "name": "plan_scope"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 390,
+      "via": null,
+      "kind": "write",
+      "method": "insert",
+      "table": "trip_plan_items",
+      "name": "location_is_private"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 390,
+      "via": null,
+      "kind": "write",
+      "method": "insert",
+      "table": "trip_plan_items",
+      "name": "privacy_scope"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 390,
+      "via": null,
+      "kind": "write",
+      "method": "insert",
+      "table": "trip_plan_items",
+      "name": "visibility"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 390,
+      "via": null,
+      "kind": "write",
+      "method": "insert",
+      "table": "trip_plan_items",
+      "name": "notes"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 390,
+      "via": null,
+      "kind": "write",
+      "method": "insert",
+      "table": "trip_plan_items",
+      "name": "lock_type"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 390,
+      "via": null,
+      "kind": "write",
+      "method": "insert",
+      "table": "trip_plan_items",
+      "name": "sort_order"
     },
     {
       "file": "src/routes/airport.ts",
@@ -12324,6 +12981,267 @@
       "name": "status"
     },
     {
+      "file": "src/routes/airport.ts",
+      "line": 6043,
+      "via": null,
+      "kind": "filter",
+      "method": "is",
+      "table": "trip_plan_items",
+      "name": "removed_at"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6043,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "trip_plan_items",
+      "name": "source_id"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6043,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "trip_plan_items",
+      "name": "source_type"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6043,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "trip_plan_items",
+      "name": "trip_id"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6083,
+      "via": null,
+      "kind": "table",
+      "method": "eq",
+      "table": "trip_plan_items",
+      "name": "trip_plan_items"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6083,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "trip_plan_items",
+      "name": "id"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6083,
+      "via": "writeMirrorRow() called at src/routes/airport.ts:387",
+      "kind": "table",
+      "method": "update",
+      "table": "trip_plan_items",
+      "name": "trip_plan_items"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6083,
+      "via": "writeMirrorRow() called at src/routes/airport.ts:387",
+      "kind": "write",
+      "method": "update",
+      "table": "trip_plan_items",
+      "name": "trip_id"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6083,
+      "via": "writeMirrorRow() called at src/routes/airport.ts:387",
+      "kind": "write",
+      "method": "update",
+      "table": "trip_plan_items",
+      "name": "creator_id"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6083,
+      "via": "writeMirrorRow() called at src/routes/airport.ts:387",
+      "kind": "write",
+      "method": "update",
+      "table": "trip_plan_items",
+      "name": "title"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6083,
+      "via": "writeMirrorRow() called at src/routes/airport.ts:387",
+      "kind": "write",
+      "method": "update",
+      "table": "trip_plan_items",
+      "name": "category"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6083,
+      "via": "writeMirrorRow() called at src/routes/airport.ts:387",
+      "kind": "write",
+      "method": "update",
+      "table": "trip_plan_items",
+      "name": "status"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6083,
+      "via": "writeMirrorRow() called at src/routes/airport.ts:387",
+      "kind": "write",
+      "method": "update",
+      "table": "trip_plan_items",
+      "name": "source_type"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6083,
+      "via": "writeMirrorRow() called at src/routes/airport.ts:387",
+      "kind": "write",
+      "method": "update",
+      "table": "trip_plan_items",
+      "name": "source_id"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6083,
+      "via": "writeMirrorRow() called at src/routes/airport.ts:387",
+      "kind": "write",
+      "method": "update",
+      "table": "trip_plan_items",
+      "name": "day_date"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6083,
+      "via": "writeMirrorRow() called at src/routes/airport.ts:387",
+      "kind": "write",
+      "method": "update",
+      "table": "trip_plan_items",
+      "name": "starts_at"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6083,
+      "via": "writeMirrorRow() called at src/routes/airport.ts:387",
+      "kind": "write",
+      "method": "update",
+      "table": "trip_plan_items",
+      "name": "ends_at"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6083,
+      "via": "writeMirrorRow() called at src/routes/airport.ts:387",
+      "kind": "write",
+      "method": "update",
+      "table": "trip_plan_items",
+      "name": "location_name"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6083,
+      "via": "writeMirrorRow() called at src/routes/airport.ts:387",
+      "kind": "write",
+      "method": "update",
+      "table": "trip_plan_items",
+      "name": "updated_at"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6083,
+      "via": "writeMirrorRow() called at src/routes/airport.ts:387",
+      "kind": "write",
+      "method": "update",
+      "table": "trip_plan_items",
+      "name": "plan_scope"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6083,
+      "via": "writeMirrorRow() called at src/routes/airport.ts:6074",
+      "kind": "table",
+      "method": "update",
+      "table": "trip_plan_items",
+      "name": "trip_plan_items"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6083,
+      "via": "writeMirrorRow() called at src/routes/airport.ts:6074",
+      "kind": "write",
+      "method": "update",
+      "table": "trip_plan_items",
+      "name": "removed_at"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6083,
+      "via": "writeMirrorRow() called at src/routes/airport.ts:6074",
+      "kind": "write",
+      "method": "update",
+      "table": "trip_plan_items",
+      "name": "status"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6083,
+      "via": "writeMirrorRow() called at src/routes/airport.ts:6074",
+      "kind": "write",
+      "method": "update",
+      "table": "trip_plan_items",
+      "name": "updated_at"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6123,
+      "via": null,
+      "kind": "filter",
+      "method": "order",
+      "table": "trip_plan_items",
+      "name": "removed_at"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6123,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "trip_plan_items",
+      "name": "creator_id"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6123,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "trip_plan_items",
+      "name": "source_id"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6123,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "trip_plan_items",
+      "name": "source_type"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6123,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "trip_plan_items",
+      "name": "trip_id"
+    },
+    {
       "file": "src/routes/airportCuration.ts",
       "line": 62,
       "via": null,
@@ -12999,6 +13917,15 @@
       "name": "completed_at"
     },
     {
+      "file": "src/services/airport/LayoverConnectionDetection.ts",
+      "line": 399,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "trips",
+      "name": "id"
+    },
+    {
       "file": "src/services/airport/LayoverExperienceGeometry.ts",
       "line": 39,
       "via": null,
@@ -13242,6 +14169,123 @@
       "name": "id"
     },
     {
+      "file": "src/services/airport/LayoverFlightLinkSync.ts",
+      "line": 64,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "layover_sessions",
+      "name": "user_id"
+    },
+    {
+      "file": "src/services/airport/LayoverFlightLinkSync.ts",
+      "line": 64,
+      "via": null,
+      "kind": "filter",
+      "method": "in",
+      "table": "layover_sessions",
+      "name": "status"
+    },
+    {
+      "file": "src/services/airport/LayoverFlightLinkSync.ts",
+      "line": 64,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "layover_sessions",
+      "name": "arrival_segment_id"
+    },
+    {
+      "file": "src/services/airport/LayoverFlightLinkSync.ts",
+      "line": 64,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "layover_sessions",
+      "name": "departure_segment_id"
+    },
+    {
+      "file": "src/services/airport/LayoverFlightNotice.ts",
+      "line": 69,
+      "via": null,
+      "kind": "filter",
+      "method": "neq",
+      "table": "layover_sessions",
+      "name": "user_id"
+    },
+    {
+      "file": "src/services/airport/LayoverFlightNotice.ts",
+      "line": 69,
+      "via": null,
+      "kind": "filter",
+      "method": "in",
+      "table": "layover_sessions",
+      "name": "status"
+    },
+    {
+      "file": "src/services/airport/LayoverFlightNotice.ts",
+      "line": 69,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "layover_sessions",
+      "name": "arrival_segment_id"
+    },
+    {
+      "file": "src/services/airport/LayoverFlightNotice.ts",
+      "line": 69,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "layover_sessions",
+      "name": "departure_segment_id"
+    },
+    {
+      "file": "src/services/airport/LayoverFlightNotice.ts",
+      "line": 164,
+      "via": null,
+      "kind": "filter",
+      "method": "order",
+      "table": "notifications",
+      "name": "created_at"
+    },
+    {
+      "file": "src/services/airport/LayoverFlightNotice.ts",
+      "line": 164,
+      "via": null,
+      "kind": "filter",
+      "method": "like",
+      "table": "notifications",
+      "name": "source_id"
+    },
+    {
+      "file": "src/services/airport/LayoverFlightNotice.ts",
+      "line": 164,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "notifications",
+      "name": "source_type"
+    },
+    {
+      "file": "src/services/airport/LayoverFlightNotice.ts",
+      "line": 164,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "notifications",
+      "name": "user_id"
+    },
+    {
+      "file": "src/services/airport/LayoverFlightNotice.ts",
+      "line": 179,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "trip_transport_segments",
+      "name": "id"
+    },
+    {
       "file": "src/services/airport/LayoverFlightStatus.ts",
       "line": 410,
       "via": null,
@@ -13276,6 +14320,186 @@
       "method": "not",
       "table": "layover_sessions",
       "name": "departure_segment_id"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 107,
+      "via": null,
+      "kind": "filter",
+      "method": "in",
+      "table": "canonical_locations",
+      "name": "id"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 116,
+      "via": null,
+      "kind": "filter",
+      "method": "in",
+      "table": "places",
+      "name": "id"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 128,
+      "via": null,
+      "kind": "filter",
+      "method": "order",
+      "table": "trip_legs",
+      "name": "starts_at"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 128,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "trip_legs",
+      "name": "trip_id"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 139,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "trip_stages",
+      "name": "trip_id"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 399,
+      "via": null,
+      "kind": "filter",
+      "method": "order",
+      "table": "layover_events",
+      "name": "created_at"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 399,
+      "via": null,
+      "kind": "filter",
+      "method": "or",
+      "table": "layover_events",
+      "name": "metadata"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 399,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "layover_events",
+      "name": "session_id"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 429,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "trips",
+      "name": "id"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 443,
+      "via": null,
+      "kind": "filter",
+      "method": "order",
+      "table": "trip_members",
+      "name": "created_at"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 443,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "trip_members",
+      "name": "user_id"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 450,
+      "via": null,
+      "kind": "filter",
+      "method": "order",
+      "table": "trips",
+      "name": "created_at"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 450,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "trips",
+      "name": "owner_id"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 499,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "trip_transport_segments",
+      "name": "arrival_airport_iata"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 499,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "trip_transport_segments",
+      "name": "mode"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 499,
+      "via": null,
+      "kind": "filter",
+      "method": "in",
+      "table": "trip_transport_segments",
+      "name": "trip_id"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 503,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "trip_transport_segments",
+      "name": "departure_airport_iata"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 503,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "trip_transport_segments",
+      "name": "mode"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 503,
+      "via": null,
+      "kind": "filter",
+      "method": "in",
+      "table": "trip_transport_segments",
+      "name": "trip_id"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 513,
+      "via": null,
+      "kind": "filter",
+      "method": "in",
+      "table": "trips",
+      "name": "id"
     },
     {
       "file": "src/services/airport/LayoverMetricsReport.ts",
@@ -15160,7 +16384,7 @@
     },
     {
       "file": "src/services/airport/LayoverSessionService.ts",
-      "line": 406,
+      "line": 407,
       "via": null,
       "kind": "filter",
       "method": "order",
@@ -15169,7 +16393,7 @@
     },
     {
       "file": "src/services/airport/LayoverSessionService.ts",
-      "line": 406,
+      "line": 407,
       "via": null,
       "kind": "filter",
       "method": "in",
@@ -15178,7 +16402,7 @@
     },
     {
       "file": "src/services/airport/LayoverSessionService.ts",
-      "line": 406,
+      "line": 407,
       "via": null,
       "kind": "filter",
       "method": "eq",
@@ -15652,6 +16876,258 @@
       "method": "update",
       "table": "layover_sessions",
       "name": "updated_at"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1076,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "layover_sessions",
+      "name": "user_id"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1076,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "layover_sessions",
+      "name": "id"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1092,
+      "via": null,
+      "kind": "filter",
+      "method": "order",
+      "table": "layover_sessions",
+      "name": "arrival_time"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1092,
+      "via": null,
+      "kind": "filter",
+      "method": "in",
+      "table": "layover_sessions",
+      "name": "status"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1092,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "layover_sessions",
+      "name": "trip_id"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1092,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "layover_sessions",
+      "name": "user_id"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1142,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "layover_sessions",
+      "name": "status"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1142,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "layover_sessions",
+      "name": "user_id"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1142,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "layover_sessions",
+      "name": "id"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1142,
+      "via": null,
+      "kind": "write",
+      "method": "update",
+      "table": "layover_sessions",
+      "name": "trip_id"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1142,
+      "via": null,
+      "kind": "write",
+      "method": "update",
+      "table": "layover_sessions",
+      "name": "arrival_segment_id"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1142,
+      "via": null,
+      "kind": "write",
+      "method": "update",
+      "table": "layover_sessions",
+      "name": "departure_segment_id"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1142,
+      "via": null,
+      "kind": "write",
+      "method": "update",
+      "table": "layover_sessions",
+      "name": "connection_type"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1142,
+      "via": null,
+      "kind": "write",
+      "method": "update",
+      "table": "layover_sessions",
+      "name": "arrival_time"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1142,
+      "via": null,
+      "kind": "write",
+      "method": "update",
+      "table": "layover_sessions",
+      "name": "departure_time"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1142,
+      "via": null,
+      "kind": "write",
+      "method": "update",
+      "table": "layover_sessions",
+      "name": "boarding_time"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1142,
+      "via": null,
+      "kind": "write",
+      "method": "update",
+      "table": "layover_sessions",
+      "name": "state"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1142,
+      "via": null,
+      "kind": "write",
+      "method": "update",
+      "table": "layover_sessions",
+      "name": "updated_at"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1197,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "layover_sessions",
+      "name": "status"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1197,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "layover_sessions",
+      "name": "user_id"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1197,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "layover_sessions",
+      "name": "id"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1197,
+      "via": null,
+      "kind": "write",
+      "method": "update",
+      "table": "layover_sessions",
+      "name": "trip_id"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1197,
+      "via": null,
+      "kind": "write",
+      "method": "update",
+      "table": "layover_sessions",
+      "name": "arrival_segment_id"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1197,
+      "via": null,
+      "kind": "write",
+      "method": "update",
+      "table": "layover_sessions",
+      "name": "departure_segment_id"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1197,
+      "via": null,
+      "kind": "write",
+      "method": "update",
+      "table": "layover_sessions",
+      "name": "connection_type"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1197,
+      "via": null,
+      "kind": "write",
+      "method": "update",
+      "table": "layover_sessions",
+      "name": "updated_at"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1224,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "layover_sessions",
+      "name": "user_id"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1224,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "layover_sessions",
+      "name": "id"
     },
     {
       "file": "src/services/airport/LayoverSnapshot.ts",
@@ -20053,7 +21529,7 @@
       "via": null,
       "table": "trip_plan_items",
       "variants": [
-        "id"
+        "id, status"
       ]
     },
     {
@@ -20264,6 +21740,24 @@
       ]
     },
     {
+      "file": "src/routes/airport.ts",
+      "line": 6043,
+      "via": null,
+      "table": "trip_plan_items",
+      "variants": [
+        "id, status"
+      ]
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6123,
+      "via": null,
+      "table": "trip_plan_items",
+      "variants": [
+        "privacy_scope, notes, lock_type, sort_order"
+      ]
+    },
+    {
       "file": "src/routes/airportCuration.ts",
       "line": 62,
       "via": null,
@@ -20435,6 +21929,15 @@
       ]
     },
     {
+      "file": "src/services/airport/LayoverConnectionDetection.ts",
+      "line": 399,
+      "via": null,
+      "table": "trips",
+      "variants": [
+        "status"
+      ]
+    },
+    {
       "file": "src/services/airport/LayoverExperienceGeometry.ts",
       "line": 39,
       "via": null,
@@ -20543,6 +22046,42 @@
       ]
     },
     {
+      "file": "src/services/airport/LayoverFlightLinkSync.ts",
+      "line": 64,
+      "via": null,
+      "table": "layover_sessions",
+      "variants": [
+        "*"
+      ]
+    },
+    {
+      "file": "src/services/airport/LayoverFlightNotice.ts",
+      "line": 69,
+      "via": null,
+      "table": "layover_sessions",
+      "variants": [
+        "id, user_id, status, arrival_time, departure_time"
+      ]
+    },
+    {
+      "file": "src/services/airport/LayoverFlightNotice.ts",
+      "line": 164,
+      "via": null,
+      "table": "notifications",
+      "variants": [
+        "source_id, created_at"
+      ]
+    },
+    {
+      "file": "src/services/airport/LayoverFlightNotice.ts",
+      "line": 179,
+      "via": null,
+      "table": "trip_transport_segments",
+      "variants": [
+        "updated_at"
+      ]
+    },
+    {
       "file": "src/services/airport/LayoverFlightStatus.ts",
       "line": 410,
       "via": null,
@@ -20567,6 +22106,105 @@
       "table": "layover_sessions",
       "variants": [
         "departure_segment_id"
+      ]
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 107,
+      "via": null,
+      "table": "canonical_locations",
+      "variants": [
+        "id, kind, name, city"
+      ]
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 116,
+      "via": null,
+      "table": "places",
+      "variants": [
+        "id, city"
+      ]
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 128,
+      "via": null,
+      "table": "trip_legs",
+      "variants": [
+        "id, trip_id, from_stage_id, to_stage_id, leg_type, starts_at, ends_at"
+      ]
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 139,
+      "via": null,
+      "table": "trip_stages",
+      "variants": [
+        "id, stage_type, city_id, place_id"
+      ]
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 399,
+      "via": null,
+      "table": "layover_events",
+      "variants": [
+        "metadata"
+      ]
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 429,
+      "via": null,
+      "table": "trips",
+      "variants": [
+        "id, title, status"
+      ]
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 443,
+      "via": null,
+      "table": "trip_members",
+      "variants": [
+        "trip_id, role, status, permissions"
+      ]
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 450,
+      "via": null,
+      "table": "trips",
+      "variants": [
+        "id"
+      ]
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 499,
+      "via": null,
+      "table": "trip_transport_segments",
+      "variants": [
+        "trip_id, planned_departure_at, planned_arrival_at, estimated_departure_at, estimated_arrival_at"
+      ]
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 503,
+      "via": null,
+      "table": "trip_transport_segments",
+      "variants": [
+        "trip_id, planned_departure_at, planned_arrival_at, estimated_departure_at, estimated_arrival_at"
+      ]
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 513,
+      "via": null,
+      "table": "trips",
+      "variants": [
+        "id, title, status"
       ]
     },
     {
@@ -20922,7 +22560,7 @@
     },
     {
       "file": "src/services/airport/LayoverSessionService.ts",
-      "line": 406,
+      "line": 407,
       "via": null,
       "table": "layover_sessions",
       "variants": [
@@ -21044,6 +22682,51 @@
       "table": "layover_sessions",
       "variants": [
         "*"
+      ]
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1076,
+      "via": null,
+      "table": "layover_sessions",
+      "variants": [
+        "*"
+      ]
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1092,
+      "via": null,
+      "table": "layover_sessions",
+      "variants": [
+        "*"
+      ]
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1142,
+      "via": null,
+      "table": "layover_sessions",
+      "variants": [
+        "*"
+      ]
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1197,
+      "via": null,
+      "table": "layover_sessions",
+      "variants": [
+        "id"
+      ]
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1224,
+      "via": null,
+      "table": "layover_sessions",
+      "variants": [
+        "trip_id"
       ]
     },
     {
@@ -21986,6 +23669,22 @@
       "op": "eq"
     },
     {
+      "file": "src/routes/airport.ts",
+      "line": 6043,
+      "table": "trip_plan_items",
+      "column": "source_type",
+      "literal": "layover_session",
+      "op": "eq"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 6123,
+      "table": "trip_plan_items",
+      "column": "source_type",
+      "literal": "layover_session",
+      "op": "eq"
+    },
+    {
       "file": "src/services/airport/LayoverBuddyBooking.ts",
       "line": 83,
       "table": "rent_buddy_bookings",
@@ -22098,6 +23797,22 @@
       "op": "eq"
     },
     {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 499,
+      "table": "trip_transport_segments",
+      "column": "mode",
+      "literal": "flight",
+      "op": "eq"
+    },
+    {
+      "file": "src/services/airport/LayoverJourney.ts",
+      "line": 503,
+      "table": "trip_transport_segments",
+      "column": "mode",
+      "literal": "flight",
+      "op": "eq"
+    },
+    {
       "file": "src/services/airport/LayoverMetricsReport.ts",
       "line": 50,
       "table": "layover_events",
@@ -22196,6 +23911,22 @@
     {
       "file": "src/services/airport/LayoverSessionService.ts",
       "line": 967,
+      "table": "layover_sessions",
+      "column": "status",
+      "literal": "active",
+      "op": "eq"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1142,
+      "table": "layover_sessions",
+      "column": "status",
+      "literal": "active",
+      "op": "eq"
+    },
+    {
+      "file": "src/services/airport/LayoverSessionService.ts",
+      "line": 1197,
       "table": "layover_sessions",
       "column": "status",
       "literal": "active",
@@ -23463,7 +25194,7 @@
     },
     {
       "file": "src/routes/layoverConnections.ts",
-      "line": 74,
+      "line": 83,
       "method": "GET",
       "path": "/trips/:tripId/layover-connections",
       "authorization": [
@@ -23473,7 +25204,7 @@
     },
     {
       "file": "src/routes/layoverConnections.ts",
-      "line": 108,
+      "line": 128,
       "method": "POST",
       "path": "/trips/:tripId/layover-connections",
       "authorization": [
@@ -23483,7 +25214,7 @@
     },
     {
       "file": "src/routes/layoverConnections.ts",
-      "line": 149,
+      "line": 172,
       "method": "POST",
       "path": "/trips/:tripId/flight-segments/:segmentId/status",
       "authorization": [
@@ -23632,6 +25363,36 @@
       "line": 29,
       "method": "POST",
       "path": "/airport/sessions/:id/experiences/compile",
+      "authorization": [
+        "requireUser"
+      ],
+      "audit": "3890 atomic protected-table trigger; verified request actor from global HTTP middleware, explicit system identity for the credentialed event producer"
+    },
+    {
+      "file": "src/routes/layoverJourney.ts",
+      "line": 104,
+      "method": "GET",
+      "path": "/airport/sessions/:id/journey",
+      "authorization": [
+        "requireUser"
+      ],
+      "audit": "3890 atomic protected-table trigger; verified request actor from global HTTP middleware, explicit system identity for the credentialed event producer"
+    },
+    {
+      "file": "src/routes/layoverJourney.ts",
+      "line": 129,
+      "method": "POST",
+      "path": "/airport/sessions/:id/journey",
+      "authorization": [
+        "requireUser"
+      ],
+      "audit": "3890 atomic protected-table trigger; verified request actor from global HTTP middleware, explicit system identity for the credentialed event producer"
+    },
+    {
+      "file": "src/routes/layoverJourney.ts",
+      "line": 178,
+      "method": "DELETE",
+      "path": "/airport/sessions/:id/journey",
       "authorization": [
         "requireUser"
       ],

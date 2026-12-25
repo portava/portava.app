@@ -20,7 +20,7 @@ describe("TripCompassDayCountProjection bounded private count contract", () => {
     assert.equal(requests[0]!.url.searchParams.get("select"), "version");
     assert.equal(requests[0]!.url.searchParams.get("id"), `eq.${TRIP}`);
     const countRead = requests.find(({ url }) => isDayCountRead(url))!;
-    assert.equal(countRead.url.searchParams.get("select"), "id,trip_id,day_date,status,removed_at,creator_id,location_is_private,privacy_scope");
+    assert.equal(countRead.url.searchParams.get("select"), "id,trip_id,day_date,status,removed_at,source_type,creator_id,location_is_private,privacy_scope");
     assert.equal(countRead.url.searchParams.get("trip_id"), `eq.${TRIP}`);
     assert.equal(countRead.url.searchParams.has("order"), false);
     assert.ok(requests.every((request) => request.method === "GET"));

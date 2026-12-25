@@ -1224,7 +1224,7 @@ export const MapCarousel = forwardRef<MapCarouselRef, MapCarouselProps>(
 
     useImperativeHandle(ref, () => ({
       scrollToIndex: (index: number, animated = true) => {
-        flatListRef.current?.scrollToIndex({ index, animated, viewPosition: 0.5 });
+        if (index < entities.length) flatListRef.current?.scrollToIndex({ index, animated, viewPosition: 0.5 }); // a list throws at an index past its end, and a layover that ended while its page was open takes the last card along
       },
     }));
 

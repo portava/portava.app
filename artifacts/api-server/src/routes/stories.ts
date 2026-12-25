@@ -20,7 +20,7 @@ import { requireUser, sendError, isAcceptedMembership as isAcceptedMembershipRow
 import { getServiceClient } from "../lib/supabase.js";
 import { nameVisibilitySet } from "../lib/publicIdentity.js";
 import { isFlagEnabled } from "../lib/featureFlags.js";
-import { appStorageUrlInfo } from "../lib/mediaUrl.js";
+import { appStorageUrlInfo } from "../lib/mediaUrl.js"; import { withoutPlaceWhileThere } from "../lib/delayedPosting.js";
 import { ownerFromPath } from "../lib/mediaAccess.js"; import { answerPublication, cancelStoryPublication, pickColumns } from "../services/stories/storyPublication.js";
 import { excludesStoryViewer, resolveHighlightVisibilityForStory, PROMOTABLE_STORY_VISIBILITIES } from "../lib/storyHighlightVisibility.js";
 import { isBlockedBetween } from "../lib/blockGuard.js";
@@ -277,7 +277,7 @@ const createStorySchema = z.object({
   closeFriendsOnly: z.boolean().optional().default(false),
   tripId:         z.string().uuid().nullable().optional(),
   eventId:        z.string().uuid().nullable().optional(),
-  placeId:        z.string().max(200).nullable().optional(),
+  placeId:        z.string().max(200).nullable().optional(), showPlaceNow: z.boolean().optional(), // lib/delayedPosting
   hideViewerList: z.boolean().optional().default(false), operationId: z.string().uuid().optional(), // one share across retries; app versions before 4410 send none
 });
 
@@ -296,7 +296,7 @@ router.post("/stories", asyncHandler(async (req, res) => {
     sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid payload");
     return;
   }
-  const d = parsed.data;
+  const d = await withoutPlaceWhileThere(sc, user.id, parsed.data);
 
   /**
    * mediaUrl must be OUR storage, and must be an object THIS user uploaded.

@@ -15,11 +15,11 @@
  * names each unanswered reference, so that step fails and is stamped again. */
 import type { DeletionStepResult } from './AccountDeletionService.js';
 
-export const RECEIPT_CAVEATS = ['earlier-counts-unknown', 'identity-copy-unconfirmed', 'identity-requests-unrecorded', 'storage-unconfirmed'] as const;
+export const RECEIPT_CAVEATS = ['earlier-counts-unknown', 'generated-copy-unconfirmed', 'identity-copy-unconfirmed', 'identity-requests-unrecorded', 'storage-unconfirmed'] as const;
 export type ReceiptCaveat = typeof RECEIPT_CAVEATS[number];
 
 const CAVEAT_WARNINGS: Record<ReceiptCaveat, string> = {
-  'earlier-counts-unknown': 'Removals made by an earlier attempt are unknown; the receipt totals cover recorded attempts only',
+  'earlier-counts-unknown': 'Removals made by an earlier attempt are unknown; the receipt totals cover recorded attempts only', 'generated-copy-unconfirmed': 'An earlier attempt removed the record of an AI draft, and the AI provider had never confirmed that it deleted its copy',
   'identity-copy-unconfirmed': 'An earlier attempt could not confirm that the identity provider removed its copy',
   'identity-requests-unrecorded': 'An earlier attempt may have asked the identity provider to remove its copy and kept no record of it',
   'storage-unconfirmed': 'An earlier attempt could not confirm that every stored object was removed, and no row names them any more',
@@ -98,7 +98,12 @@ export function receiptStamp(version: string, inherited: readonly ReceiptCaveat[
   const caveats = new Set<ReceiptCaveat>(inherited), failed = outcome.steps.filter(({ ok }) => !ok).map(({ step }) => step);
   const stillNamed = failed.includes('record_storage_outcome') || failed.includes('confirm_file_names');
   if (!stillNamed && (failed.some(step => STORAGE_STEP.test(step)) || outcome.warnings.some(text => STORAGE_WARNING.test(text)))) caveats.add('storage-unconfirmed');
-  if (failed.includes('request_provider_verification_deletion')) caveats.add('identity-copy-unconfirmed');
+  if (failed.includes('request_provider_verification_deletion')) caveats.add('identity-copy-unconfirmed'); if (outcome.warnings.includes(GENERATED_COPY_LEFT)) caveats.add('generated-copy-unconfirmed');
   const ordered = RECEIPT_CAVEATS.filter(name => caveats.has(name));
   return ordered.length > 0 ? `${version}+${ordered.join('.')}` : version;
 }
+
+/** What an attempt warns of when the row of a draft goes and the AI provider never confirmed
+ * that its copy is gone (generatedMedia.ts). These words set the mark. A stamp without it is
+ * no gap: no worker from before the mark removed a draft. */
+export const GENERATED_COPY_LEFT = 'The AI provider did not confirm that it deleted its copy of an AI draft of this person, and the record that led to it goes. It was told with the request to delete by itself three hours after the draft was finished, and a day has passed since then';

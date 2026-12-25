@@ -175,12 +175,12 @@ export function SettingsDivider() {
 }
 
 export function SettingsRow({
-  icon, title, subtitle, onPress, right, chevron = true, danger, disabled, testID,
+  icon, title, subtitle, wholeSubtitle, onPress, right, chevron = true, danger, disabled, testID,
   accessibilityRole: arole, accessibilityState: astate, accessibilityLabel: alabel,
 }: {
   icon?: React.ReactNode;
   title: string;
-  subtitle?: string;
+  subtitle?: string; /** Never cut: for a row that has no page of its own to say the rest. */ wholeSubtitle?: boolean;
   onPress?: () => void;
   /** Right-side control (e.g. Switch, value text). Replaces the chevron. */
   right?: React.ReactNode;
@@ -197,7 +197,7 @@ export function SettingsRow({
       {icon ? <View style={[st.rowIcon, danger && st.rowIconDanger]}>{icon}</View> : null}
       <View style={{ flex: 1 }}>
         <Text style={[st.rowTitle, danger && st.rowTitleDanger]} numberOfLines={1}>{title}</Text>
-        {subtitle ? <Text style={st.rowSubtitle} numberOfLines={2}>{subtitle}</Text> : null}
+        {subtitle ? <Text style={st.rowSubtitle} numberOfLines={wholeSubtitle ? undefined : 2}>{subtitle}</Text> : null}
       </View>
       {right !== undefined
         ? right
@@ -234,7 +234,7 @@ export function ToggleRow({
   return (
     <SettingsRow
       title={title}
-      subtitle={subtitle}
+      subtitle={subtitle} wholeSubtitle
       right={
         <Switch
           accessibilityState={{ checked: value, disabled: disabled }}

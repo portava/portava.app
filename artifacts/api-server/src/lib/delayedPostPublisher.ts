@@ -17,8 +17,8 @@
 
 import { getServiceClient, isServiceClientReady } from "./supabase.js";
 import { logger as rootLogger } from "./logger.js";
-import { sendPushWithRetry } from "./pushWithRetry.js";
-import { ensurePlaceDay, isEligiblePlaceDayPost } from "./places/placeDays.js"; import { resolveAccountRestriction } from "./accountStateGate.js"; // same line: cited by line
+import { sendPushWithRetry } from "./pushWithRetry.js"; import { afterRelease } from "./postReleaseEffects.js";
+import { ensurePlaceDay, isEligiblePlaceDayPost } from "./places/placeDays.js"; import { resolveAccountRestriction } from "./accountStateGate.js"; import { ACCOUNT_DELETION_STARTED, erasureStarted } from "./accountErasureGate.js"; // same line: cited by line
 
 const logger = rootLogger.child({ job: "DelayedPostPublisher" });
 
@@ -106,12 +106,11 @@ async function publishPost(db: any, post: any): Promise<boolean> {
     patch.public_lng = post.original_lng;
   }
 
-  const { error } = await db
-    .from("posts")
-    .update(patch)
-    .eq("id", post.id);
+  const { data: out, error } = await db
+    .from("posts").update(patch).eq("id", post.id)
+    .eq("post_status", post.post_status).select("id"); // cancelled or released meanwhile: not ours
 
-  if (error) {
+  if (error || !out?.length) {
     logger.warn({ err: error, postId: post.id }, "delayedPostPublisher: failed to publish post");
     return false;
   }
@@ -136,7 +135,7 @@ async function publishPost(db: any, post: any): Promise<boolean> {
   if (post.canonical_place_id && isEligiblePlaceDayPost({ ...post, ...patch })) {
     await ensurePlaceDay(db, post.canonical_place_id, new Date(post.created_at ?? now));
   }
-  return true;
+  await afterRelease(db, post.id, logger); return true;
 }
 
 /**
@@ -214,9 +213,9 @@ export async function runDelayedPostPublisher(opts?: { client?: any }): Promise<
       // Logged, not written as an event row: a ban can last indefinitely and
       // this runs every tick.
       const authorState = await resolveAccountRestriction(db, post.author_id);
-      if (authorState.state === "unavailable" || authorState.restriction.kind !== "none") {
-        const reason = authorState.state === "unavailable" ? "account_state_unavailable" : `account_${authorState.restriction.kind}`;
-        logger.warn({ postId: post.id, reason }, "delayedPostPublisher: holding — author restricted, or account state unreadable");
+      if (authorState.state === "unavailable" || authorState.restriction.kind !== "none" || await erasureStarted(db, post.author_id, authorState.accountStatus)) { // nor once permanent deletion has started: an attempt that failed leaves the post there
+        const reason = authorState.state === "unavailable" ? "account_state_unavailable" : authorState.restriction.kind !== "none" ? `account_${authorState.restriction.kind}` : `${ACCOUNT_DELETION_STARTED}_or_unreadable`;
+        logger.warn({ postId: post.id, reason }, "delayedPostPublisher: holding — author restricted or being deleted, or account state unreadable");
         skipped++;
         continue;
       }

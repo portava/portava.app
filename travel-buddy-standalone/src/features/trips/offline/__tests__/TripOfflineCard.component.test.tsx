@@ -56,6 +56,25 @@ describe('TripOfflineCard', () => {
     await view.findByText(/Completion saved on this device/);
     expect(enqueue).toHaveBeenCalledWith(TRIP_ID,{type:'COMPLETE_ACTIVITY',expectedTripVersion:7,payload:{item_id:'p1',patch:{status:'done'}}});
   });
+  const plans=(...over:Array<{id:string;mayChange?:boolean}>)=>({contents:{...signed().bundle.contents,plans:over.map(o=>({...signed().bundle.contents.plans[0]!,title:o.id,...o}))}});
+  it('offers no completion of a plan that is not this person\'s to change; the others as before',async()=>{
+    const view=await render(<TripOfflineCard tripId={TRIP_ID} now={()=>NOW} {...seams({stored:stored(plans({id:'theirs',mayChange:false},{id:'left',mayChange:true},{id:'open'}))})}/>);
+    await view.findByTestId('trip-offline-card');
+    expect(view.getAllByText(/^Queue completion for/).map(x=>[x.props.children].flat().join(''))).toEqual(['Queue completion for left','Queue completion for open']);
+  });
+  it('does not offer to queue a saved completion again once the plan is not this person\'s to change; it can be discarded',async()=>{
+    const conflict={...entry('a','COMPLETE_ACTIVITY','conflict','version changed'),conflictVersion:8};
+    conflict.op.payload={item_id:'p1',patch:{status:'done'}};
+    const join={...entry('b','JOIN_PLAN','conflict','version changed'),conflictVersion:8};
+    join.op.payload={plan_id:'p1'};
+    const props={...seams({stored:stored(),queue:[conflict,join]}),fetchBundle:jest.fn(async()=>({state:'ok' as const,signed:signed({sourceTripVersion:8,...plans({id:'p1',mayChange:false})})}))};
+    const view=await render(<TripOfflineCard tripId={TRIP_ID} now={()=>NOW} {...props}/>);
+    fireEvent.press(await view.findByTestId('trip-offline-refresh'));
+    await view.findByTestId('trip-offline-retry-b'); // joining somebody's plan does not change it
+    expect(view.queryByTestId('trip-offline-retry-a')).toBeNull();
+    expect(view.getByText('This activity is no longer available for the saved change.')).toBeTruthy();
+    expect(view.getByTestId('trip-offline-discard-a')).toBeTruthy();
+  });
   it('requires a fresh read to retry a conflict after restart but permits local discard',async()=>{
     const conflict={...entry('a','COMPLETE_ACTIVITY','conflict','version changed'),conflictVersion:8};
     conflict.op.payload={item_id:'p1',patch:{status:'done'}};

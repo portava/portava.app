@@ -61,7 +61,7 @@ import { readCrewPresenceLayer } from "../../../domain/trips/projections/TripMap
 import { liveEnvelope, type TripProjectionEnvelope } from "../../../domain/trips/contracts/TripProjectionEnvelope.js";
 import { buildTripOpportunityProjection } from "../../../domain/trips/projections/TripOpportunityProjection.js"; import { readCrewPlaces } from "../../../services/hiddenGems/gemPlanItems.js";
 import { describeOperationalGate, tripOperationalProjectionsGate } from "../../../domain/trips/policies/tripOperationalProjections.js"; import { visiblePrivateAnchorLayer, withheldPlanItemStopIds, planItemAccessFor } from "../privateAnchorShares.js";
-import { gemItemClosedTo, planScopeAdmitsViewer } from "../../../domain/trips/policies/privateAnchorAccess.js"; import { cityCentres, stageLayerPoints, stageReading, type StageNotDrawn } from "./tripStageMapLayer.js"; import { mayCopyGem } from "../../../services/hiddenGems/gemPlanItems.js";
+import { gemItemClosedTo, planScopeAdmitsViewer } from "../../../domain/trips/policies/privateAnchorAccess.js"; import { cityCentres, stageLayerPoints, stageReading, type StageNotDrawn } from "./tripStageMapLayer.js"; import { withOwnLayovers } from "./tripLayoverMapLayer.js"; import { mayCopyGem } from "../../../services/hiddenGems/gemPlanItems.js";
 
 const router = Router();
 const log = logger.child({ mod: "tripMapProjection" });
@@ -393,7 +393,7 @@ export async function serveMapProjection(req: Request<{ tripId: string }>, res: 
       return [{ id: e.id, kind: "opportunity", lat: c.lat, lng: c.lng, label: e.name, meta: { primitive: e.primitive, arriveAt: e.arriveAt, leaveBy: e.leaveBy, stayMinutes: e.stayMinutes, score: e.score, windowId: e.windowId } }];
     }));
   }
-  // §14.1 safety / logistics points — §17.4 Safe Return and §7.4 transport.
+  // §14.1 safety / logistics points — §17.4 Safe Return, §7.4 transport and (TR425) the viewer's own layover.
   // The viewer's own pending/active Safe Return sessions, and a crew member's
   // only when they opted to notify the crew, placed at the plan each is
   // attached to (a private anchor's plan yields no point — §14.4); and 2782's
@@ -465,7 +465,7 @@ export async function serveMapProjection(req: Request<{ tripId: string }>, res: 
       }
     }
   }
-
+  const withLayovers = await withOwnLayovers(sc, { tripId, viewerId: user.id }, { layer: safetyPoints, reading: safetyLogisticsReading }); safetyPoints = withLayovers.layer; safetyLogisticsReading = withLayovers.reading; // TR425: the viewer's own live layovers, each at its airport; airport_mode_enabled off = as it was
   const projection: TripMapProjection & TripProjectionEnvelope = {
     ...liveEnvelope(sourceTripVersion),
     tripId,
@@ -508,7 +508,7 @@ export async function serveMapProjection(req: Request<{ tripId: string }>, res: 
     /** §14.1 stage (census-trips wave-5 follow-up): every stage that is NOT on the map, with its reason, so a legend can
      *  say so rather than let an absent pin read as an absent stage. Empty when the layer is unread (it says so itself). */
     stagesNotDrawn,
-    stageReading: stagePoints.status === "ok" ? stageReading(stagePoints.items, stagesNotDrawn) : "not assembled: the stage layer is unread",
+    stageReading: stagePoints.status === "ok" ? stageReading(stagePoints.items, stagesNotDrawn) : "not assembled: the stage layer is unread", ...(withLayovers.notDrawn ? { layoversNotDrawn: withLayovers.notDrawn } : {}), // TR425: the viewer's own layovers at an airport without a known position
   });
 }
 

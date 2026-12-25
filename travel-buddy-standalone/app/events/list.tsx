@@ -6,6 +6,7 @@
  * Distinct from the tab discovery screen (/(tabs)/events) which shows
  * horizontal sections, date presets, and category rows.
  */
+import { fromEvent, isHiddenCard, useHiddenChoices } from '../../src/services/hiddenChoices';
 import React, { useCallback, useRef, useState } from 'react';
 import {
   View, Text, ScrollView, Pressable, ActivityIndicator,
@@ -54,13 +55,15 @@ const STATES: { key: EventState | 'all'; label: string }[] = [
 export default function EventsScreen() {
   const plainInset = usePlainBottomInset();
   const insets = useSafeAreaInsets();
-  const { isAuthed, configured } = useSession();
+  const { isAuthed, configured, userId } = useSession();
   const params = useLocalSearchParams<{ datePreset?: string; city?: string }>();
 
   const initialDatePreset = (params.datePreset as DatePreset | undefined) ?? 'all';
   const initialCity = params.city ?? '';
 
-  const [events, setEvents] = useState<EventListItem[]>([]);
+  const [found, setEvents] = useState<EventListItem[]>([]);
+  const hidden = useHiddenChoices();
+  const events = found.filter((ev) => !!ev.myRsvp || ev.hostId === userId || !isHiddenCard(hidden, fromEvent(ev)));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [stateFilter, setStateFilter] = useState<EventState | 'all'>('open');

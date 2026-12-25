@@ -107,8 +107,8 @@ export interface TripDiscoveryProjection {
 
   // ── identity ──
   tripId: string;
-  /** Needed by the consumer for ITS OWN rules (block list, age restriction, owner status) — never displayed. */
-  ownerId: string;
+  /** Needed by the consumer for ITS OWN rules (block list, age restriction, owner status) — never displayed. Null when the owner deleted the account (2139). */
+  ownerId: string; // or null, as the row can be read
 
   // ── the visibility rule, decided here ──
   /**
@@ -167,7 +167,7 @@ export function projectTripForDiscovery(row: Record<string, any>, generatedAt: s
     sourceTripVersion: Number.isFinite(version) && version >= 0 ? version : 0,
     freshness: "live",
     tripId: tier.id,
-    ownerId: String(row.owner_id),
+    ownerId: row.owner_id ?? null, // String() made the word "null" of a missing owner, and the database refuses it as an id
     discoverable: isTripDiscoverable(row, new Date(generatedAt)),
     title: tier.title,
     destinationCity: tier.destinationCity,

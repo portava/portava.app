@@ -30,7 +30,7 @@ import {
 import { isMissingColumnError } from "../lib/capability/schemaCapability.js";
 import { isIanaTimeZoneName } from "../domain/trips/services/tripStageAnchors.js";
 import { sendTripRefusal } from "../domain/trips/contracts/tripReasonCodes.js";
-import { toCamel, readPlanItemsInOrder } from "./plan.js"; import { planTimesById, planTimesForChange, planTimesForCreate, readTripZones, withPlanTime, withPlanTimes } from "../server/trips/planItemTimes.js"; import { comparable, comparesAsStored } from "../domain/trips/services/PlanItemTime.js"; import { possibleDays } from "../lib/dailyBriefEngine.js"; import { withholdDecidedPlanItems, unreadPlanSources, redactWithheldPlanItem, planScopeAdmitsCrew } from "../domain/trips/policies/privateAnchorAccess.js"; import { asGemPlanItem, closedGemPlanItems, mayCopyGem, sentCopyId } from "../services/hiddenGems/gemPlanItems.js"; import { planItemAccessFor, readAcceptedTripMembers, privateItemEditRefusal, clearAnchorGrantsForItem, clearAnchorGrantsForMember, findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; import { PLAN_ITEM_AUDIENCE_MAX, selectedScopeGate, writeCreatedAudience, decidePlanPatchScope, finishAudienceWrite, audienceOnlyPatch, planPatchAnswer, leaveOutWithheldValues, GEMS_OF_PLAN_UNREAD } from "../server/trips/planItemAudience.js"; import { readTripVersion } from "../domain/trips/contracts/TripProjectionEnvelope.js"; import { refuseTripActionIfRestricted, readTripAcceptanceHost } from "../lib/tripTrustGate.js"; import { tripRetainedRecordWriteGuard } from "../lib/tripRetainedRecordGuard.js";
+import { toCamel, readPlanItemsInOrder } from "./plan.js"; import { planTimesById, planTimesForChange, planTimesForCreate, readTripZones, withPlanTime, withPlanTimes } from "../server/trips/planItemTimes.js"; import { comparable, comparesAsStored } from "../domain/trips/services/PlanItemTime.js"; import { layoversAmong, overlapCounts } from "../domain/trips/policies/layoverInPlan.js"; import { leaveOutLayoverFields, refuseTakingOutLayoverRow } from "../server/trips/layoverPlanRow.js"; import { possibleDays } from "../lib/dailyBriefEngine.js"; import { withholdDecidedPlanItems, unreadPlanSources, redactWithheldPlanItem, planScopeAdmitsCrew } from "../domain/trips/policies/privateAnchorAccess.js"; import { asGemPlanItem, closedGemPlanItems, mayCopyGem, sentCopyId } from "../services/hiddenGems/gemPlanItems.js"; import { planItemAccessFor, readAcceptedTripMembers, privateItemEditRefusal, refusePrivateItemChange, columnsAskedBy, mayChangeOthersPlans, clearAnchorGrantsForItem, clearAnchorGrantsForMember, findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; import { PLAN_ITEM_AUDIENCE_MAX, selectedScopeGate, writeCreatedAudience, decidePlanPatchScope, finishAudienceWrite, audienceOnlyPatch, planPatchAnswer, leaveOutWithheldValues, GEMS_OF_PLAN_UNREAD } from "../server/trips/planItemAudience.js"; import { readTripVersion } from "../domain/trips/contracts/TripProjectionEnvelope.js"; import { refuseTripActionIfRestricted, readTripAcceptanceHost } from "../lib/tripTrustGate.js"; import { tripRetainedRecordWriteGuard } from "../lib/tripRetainedRecordGuard.js";
 import { logTripActivity, findTripActivityByKey } from "../domain/trips/events/tripActivityLog.js";
 import { syncTripChatMembers } from "../lib/chatSync.js";
 import { refuseIfTrustRestricted } from "../lib/discoveryTrustGate.js";
@@ -133,7 +133,7 @@ async function callInternalStampAward(
 export async function awardTripCompletionStamps(
   sc: SupabaseClient,
   tripId: string,
-  ownerId: string,
+  ownerId: string | null, // null: the organizer deleted the account. The others still earn theirs
   trip: Record<string, any>,
   log?: StampLogger,
 ): Promise<boolean> {
@@ -164,7 +164,7 @@ export async function awardTripCompletionStamps(
   }
 
   const memberIds: string[] = membersData.map((m: any) => m.user_id as string);
-  if (!memberIds.includes(ownerId)) memberIds.push(ownerId);
+  if (ownerId && !memberIds.includes(ownerId)) memberIds.push(ownerId);
   const memberCount = memberIds.length;
 
   const city: string | undefined    = trip["destination_city"]    ?? undefined;
@@ -203,10 +203,10 @@ export async function awardTripCompletionStamps(
   }
 
   // ── Owner-only stamps ──────────────────────────────────────────────────────
-  if (memberCount === 1) awards.push({ userId: ownerId, slug: "solo_traveler" });
-  if (memberCount >= 3)  awards.push({ userId: ownerId, slug: "group_tripper" });
+  if (ownerId && memberCount === 1) awards.push({ userId: ownerId, slug: "solo_traveler" });
+  if (ownerId && memberCount >= 3)  awards.push({ userId: ownerId, slug: "group_tripper" });
   // good_host: owner hosted a trip that completed with at least one other participant
-  if (memberCount >= 2)  awards.push({ userId: ownerId, slug: "good_host" });
+  if (ownerId && memberCount >= 2)  awards.push({ userId: ownerId, slug: "good_host" });
 
   // Milestone stamps — count owner's completed trips (patch has already
   // committed). A FAILED COUNT IS NOT ZERO: `count ?? 0` silently withheld
@@ -217,7 +217,7 @@ export async function awardTripCompletionStamps(
   // H4: a milestone counts only completed trips the owner has occurrence
   // evidence for (services/passport/tripCompletionPresence.ts). The calendar
   // completes a plan nobody took; five of those are not five trips.
-  const { count: completedCount, error: countErr } =
+  const { count: completedCount, error: countErr } = !ownerId ? { count: 0, error: null } :
     await countEvidencedCompletedTrips(sc, ownerId);
 
   if (countErr || completedCount == null) {
@@ -226,7 +226,7 @@ export async function awardTripCompletionStamps(
       "awardTripCompletionStamps: completed-trip count unavailable — milestone stamps skipped. " +
       "A count read as 0 would withhold a milestone that was earned.",
     );
-  } else {
+  } else if (ownerId) {
     const n = completedCount;
     if (n >= 5)  awards.push({ userId: ownerId, slug: "road_warrior" });
     if (n >= 10) awards.push({ userId: ownerId, slug: "frequent_flyer" });
@@ -1612,7 +1612,7 @@ const CreatePlanItemSchema = z.object({
 
 const UpdatePlanItemSchema = z.object({
   title:             z.string().min(1).max(200).optional(),
-  category:          z.enum(CATEGORIES).optional(),
+  category:          z.enum([...CATEGORIES, "layover"]).optional(), // "layover" only as its traveller's form sends it back (leaveOutLayoverFields)
   status:            z.enum(STATUSES).optional(),
   dayDate:           z.string().nullable().optional(),
   startsAt:          z.string().nullable().optional(),
@@ -1650,7 +1650,7 @@ export function computeWarnings(
   items: any[],
   tripStartDate: string | null | undefined,
   tripEndDate: string | null | undefined,
-  cancelledMeetupIds: Set<string> = new Set(),
+  cancelledMeetupIds: Set<string> = new Set(), layovers: ReadonlyMap<string, boolean> = new Map(), // of layoversAmong, asked of the rows as stored
 ): Map<string, string[]> {
   const warnMap = new Map<string, string[]>();
   for (const item of items) warnMap.set(item.id, []);
@@ -1674,7 +1674,7 @@ export function computeWarnings(
       byDay.get(day)!.push(item);
     }
   }
-  for (const dayItems of byDay.values()) {
+  for (const dayItems of [...byDay.values(), ...layoversPastMidnight([...byDay.values()], layovers)]) {
     for (let i = 0; i < dayItems.length; i++) {
       for (let j = i + 1; j < dayItems.length; j++) {
         const a = dayItems[i], b = dayItems[j];
@@ -1683,7 +1683,7 @@ export function computeWarnings(
         // Default 1-hour duration when ends_at is absent, or only a date
         const aEnd = spans[0].end ?? aStart + 3_600_000;
         const bEnd = spans[1].end ?? bStart + 3_600_000;
-        if (aStart < bEnd && bStart < aEnd) {
+        if (aStart < bEnd && bStart < aEnd && overlapCounts(layovers, { id: a.id, ...spans[0] }, { id: b.id, ...spans[1] })) {
           if (!warnMap.get(a.id)!.includes("time_overlap")) warnMap.get(a.id)!.push("time_overlap");
           if (!warnMap.get(b.id)!.includes("time_overlap")) warnMap.get(b.id)!.push("time_overlap");
         }
@@ -1807,10 +1807,10 @@ router.get("/trips/:tripId/plan", async (req, res) => {
     }
   }
 
-  const warnMap = computeWarnings(rows, tripStartDate, tripEndDate, cancelledMeetupIds);
+  const warnMap = computeWarnings(rows, tripStartDate, tripEndDate, cancelledMeetupIds, layoversAmong((data as any[]) ?? [], user.id)); const may = await mayChangeOthersPlans(getServiceClient() ?? client, tripId, user.id, (data as any[]) ?? []); // beside somebody else's private plan alone
 
   res.json({
-    items: rows.map((row) => toCamel(row, { warnings: warnMap.get(row.id) ?? [] })),
+    items: rows.map((row) => ({ ...toCamel(row, { warnings: warnMap.get(row.id) ?? [] }), ...may(row.id) })),
     canEdit, ...(unreadPlanSources(access, (data as any[]) ?? []).length ? { incomplete: true } : {}), /* as in planPatchAnswer */ ...(canEdit ? { tripZones: await readTripZones(getServiceClient() ?? client, tripId) } : {}), // by which the edit form says in which zone a new hour is read; null: could not be read
   });
 });
@@ -2008,7 +2008,7 @@ router.patch("/trips/:tripId/plan/items/:itemId", async (req, res) => {
   if (!permitted) { sendError(res, "forbidden", "You do not have permission to edit plan items on this trip"); return; } if (await refuseTripActionIfRestricted(res, getServiceClient() ?? client, tripId, user.id, "change_shared_plan")) return; // census-trips §84 / TRV2-08 (lane C reading)
 
   const auth = await canEditPlanItem(client, tripId, itemId, user.id);
-  if (!auth.permitted) { sendError(res, auth.code, auth.message); return; } const scopeDecision = await decidePlanPatchScope(audienceSc, { tripId, itemId, actorId: user.id, creatorId: auth.creatorId, privacyScope: patch.privacyScope, selectedMemberIds: patch.selectedMemberIds }, () => readAcceptedTripMembers(audienceSc, tripId)); if (!scopeDecision.ok) { res.status(scopeDecision.status).json(scopeDecision.body); return; } const audienceToWrite = scopeDecision.memberIds; // §96 (OD-1012-PRIV-5): the organizer narrows, never widens, never names people
+  if (!auth.permitted && auth.code !== "forbidden") { sendError(res, auth.code, auth.message); return; } if (await refusePrivateItemChange(res, audienceSc, { tripId, itemId, userId: user.id }, columnsAskedBy(patch))) return; if (!auth.permitted) { sendError(res, auth.code, auth.message); return; } const scopeDecision = await decidePlanPatchScope(audienceSc, { tripId, itemId, actorId: user.id, creatorId: auth.creatorId, privacyScope: patch.privacyScope, selectedMemberIds: patch.selectedMemberIds }, () => readAcceptedTripMembers(audienceSc, tripId)); if (!scopeDecision.ok) { res.status(scopeDecision.status).json(scopeDecision.body); return; } const audienceToWrite = scopeDecision.memberIds; // §96 (OD-1012-PRIV-5): the organizer narrows, never widens, never names people
   // Two requests can arrive in the other order than they were made. The one that names the state it was made on
   // is refused once that state is gone; `expectedUpdatedAtChecked` tells the caller that this was looked at.
   const seenAt = patch.expectedUpdatedAt;
@@ -2043,10 +2043,10 @@ router.patch("/trips/:tripId/plan/items/:itemId", async (req, res) => {
   }
 
   const kept = await leaveOutWithheldValues(audienceSc, itemId, user.id, patch, dbPatch, () => planItemAccessFor(audienceSc, tripId, user.id)); if (!kept.ok) { sendError(res, "degraded_unavailable", GEMS_OF_PLAN_UNREAD); return; } // an app that saves every field sends back the slot it was shown
-  // census-trips §81: on another member's private item, the fields that locate or name it are its creator's alone,
-  // and whatever this caller may change, the answer they get back is the withheld slot.
-  if (Object.keys(dbPatch).length === 1 && audienceToWrite) { const only = await audienceOnlyPatch(audienceSc, itemId, user.id, audienceToWrite); if (!only.ok) { res.status(only.status).json(only.body); return; } const own = await planPatchAnswer(audienceSc, await withPlanTime(audienceSc, tripId, only.row), { isAuthor: true, itemId, tripId, withheld: false, audienceWritten: audienceToWrite, loadAccess: () => planItemAccessFor(audienceSc, tripId, user.id) }); res.json({ ...(own.kind === "row" ? toCamel(own.row) : own.body), selectedMemberIds: audienceToWrite }); return; } const privateEdit = await privateItemEditRefusal(getServiceClient() ?? client, tripId, itemId, user.id, Object.keys(dbPatch).filter((k) => k !== "privacy_scope" && k !== "visibility")); // §96: a people-only PATCH writes no plan column; the scope keys were decided by decidePlanPatchScope
-  if (privateEdit.refusal) { sendError(res, privateEdit.refusal.code, privateEdit.refusal.message); return; } const time = await planTimesForChange(client, audienceSc, tripId, itemId, patch); if (!time.ok) { sendError(res, time.code, privateEdit.withheld && time.code === "invalid_payload" ? "This time cannot be saved for this plan." : time.message); return; } delete patch.dayDate; delete patch.startsAt; delete patch.endsAt; delete patch.readIn; delete dbPatch.day_date; delete dbPatch.starts_at; delete dbPatch.ends_at; Object.assign(patch, time.patch); if (patch.dayDate !== undefined) dbPatch.day_date = patch.dayDate; if (patch.startsAt !== undefined) dbPatch.starts_at = patch.startsAt; if (patch.endsAt !== undefined) dbPatch.ends_at = patch.endsAt; /* the time keys that are written, encoded for the kind the row will have; after the refusal above, since an answer about the time tells of the item's source */ const answer = async (row: any) => { const a = await planPatchAnswer(audienceSc, await withPlanTime(audienceSc, tripId, row), { isAuthor: scopeDecision.isAuthor, itemId, tripId, withheld: privateEdit.withheld, audienceWritten: audienceToWrite, loadAccess: () => planItemAccessFor(audienceSc, tripId, user.id) }); return a.kind === "body" ? a.body : { ...toCamel(a.row), ...a.extra }; }; /* §96: decided on the row AFTER the write, for this caller */ if (kept.row && Object.keys(dbPatch).length === 1) { res.json(await answer(kept.row)); return; } if (patch.locationIsPrivate === false) { const scGrants = getServiceClient(); if (!scGrants || !(await clearAnchorGrantsForItem(scGrants, itemId))) { sendError(res, "degraded_unavailable", "We could not stop sharing this private place right now, so it was not made public. Please try again shortly."); return; } } // §81.3: grants go BEFORE the item goes public — a grant left behind would revive if it went private again
+  // Somebody else's private plan was refused above, all but its order, and all but finishing one whose creator has left the trip.
+  // What locates or names that one stays its creator's (census-trips §81), and the answer the caller gets back is the withheld slot.
+  if (Object.keys(dbPatch).length === 1 && audienceToWrite) { const only = await audienceOnlyPatch(audienceSc, itemId, user.id, audienceToWrite); if (!only.ok) { res.status(only.status).json(only.body); return; } const own = await planPatchAnswer(audienceSc, await withPlanTime(audienceSc, tripId, only.row), { isAuthor: true, itemId, tripId, withheld: false, audienceWritten: audienceToWrite, loadAccess: () => planItemAccessFor(audienceSc, tripId, user.id) }); res.json({ ...(own.kind === "row" ? toCamel(own.row) : own.body), selectedMemberIds: audienceToWrite }); return; } const privateEdit = await privateItemEditRefusal(audienceSc, tripId, itemId, user.id, Object.keys(dbPatch)); if (privateEdit.refusal) { sendError(res, privateEdit.refusal.code, privateEdit.refusal.message); return; } // §96: a people-only PATCH writes no plan column; the scope keys were decided by decidePlanPatchScope
+  const time = await planTimesForChange(client, audienceSc, tripId, itemId, patch); const layover = await leaveOutLayoverFields(res, audienceSc, { tripId, itemId, userId: user.id }, { patch, dbPatch, time }); if (!layover) return; if (!time.ok) { sendError(res, time.code, privateEdit.withheld && time.code === "invalid_payload" ? "This time cannot be saved for this plan." : time.message); return; } delete patch.dayDate; delete patch.startsAt; delete patch.endsAt; delete patch.readIn; delete dbPatch.day_date; delete dbPatch.starts_at; delete dbPatch.ends_at; Object.assign(patch, time.patch); if (patch.dayDate !== undefined) dbPatch.day_date = patch.dayDate; if (patch.startsAt !== undefined) dbPatch.starts_at = patch.startsAt; if (patch.endsAt !== undefined) dbPatch.ends_at = patch.endsAt; /* the time keys that are written, encoded for the kind the row will have; after the refusal above, since an answer about the time tells of the item's source */ const answer = async (row: any) => { const a = await planPatchAnswer(audienceSc, await withPlanTime(audienceSc, tripId, row), { isAuthor: scopeDecision.isAuthor, itemId, tripId, withheld: privateEdit.withheld, audienceWritten: audienceToWrite, loadAccess: () => planItemAccessFor(audienceSc, tripId, user.id) }); return a.kind === "body" ? a.body : { ...toCamel(a.row), ...a.extra, ...(await mayChangeOthersPlans(audienceSc, tripId, user.id, [row]))(row.id) }; }; /* §96: decided on the row AFTER the write, for this caller */ const unchanged = kept.row ?? (audienceToWrite ? null : layover.row); if (unchanged && Object.keys(dbPatch).length === 1) { res.json(await answer(unchanged)); return; } if (patch.locationIsPrivate === false) { const scGrants = getServiceClient(); if (!scGrants || !(await clearAnchorGrantsForItem(scGrants, itemId))) { sendError(res, "degraded_unavailable", "We could not stop sharing this private place right now, so it was not made public. Please try again shortly."); return; } } // §81.3: grants go BEFORE the item goes public — a grant left behind would revive if it went private again
 
   // Trip Kernel path (§3.3: a status change is a command, not a column write).
   // The command type is derived from the patch; the kernel refuses a transition
@@ -2164,7 +2164,7 @@ router.patch("/trips/:tripId/plan/items/:itemId/remove", async (req, res) => {
   if (!permitted) { sendError(res, "forbidden", "You do not have permission to edit plan items on this trip"); return; } if (await refuseTripActionIfRestricted(res, getServiceClient() ?? client, tripId, user.id, "change_shared_plan")) return; // census-trips §84 / TRV2-08 (lane C reading)
 
   const auth = await canEditPlanItem(client, tripId, itemId, user.id);
-  if (!auth.permitted) { sendError(res, auth.code, auth.message); return; }
+  if (!auth.permitted && auth.code !== "forbidden") { sendError(res, auth.code, auth.message); return; } if (await refusePrivateItemChange(res, getServiceClient() ?? client, { tripId, itemId, userId: user.id }, ["removed_at"])) return; if (!auth.permitted) { sendError(res, auth.code, auth.message); return; } if (await refuseTakingOutLayoverRow(res, getServiceClient() ?? client, { tripId, itemId, userId: user.id })) return;
 
   // Trip Kernel path (REMOVE_PLAN): same soft-delete, as a command.
   const kernel = await tripKernel();
@@ -2215,7 +2215,7 @@ router.delete("/trips/:tripId/plan/items/:itemId", async (req, res) => {
   if (!permitted) { sendError(res, "forbidden", "You do not have permission to edit plan items on this trip"); return; } if (await refuseTripActionIfRestricted(res, getServiceClient() ?? client, tripId, user.id, "change_shared_plan")) return; // census-trips §84 / TRV2-08 (lane C reading)
 
   const auth = await canEditPlanItem(client, tripId, itemId, user.id);
-  if (!auth.permitted) { sendError(res, auth.code, auth.message); return; }
+  if (!auth.permitted && auth.code !== "forbidden") { sendError(res, auth.code, auth.message); return; } if (await refusePrivateItemChange(res, getServiceClient() ?? client, { tripId, itemId, userId: user.id }, ["removed_at"])) return; if (!auth.permitted) { sendError(res, auth.code, auth.message); return; } if (await refuseTakingOutLayoverRow(res, getServiceClient() ?? client, { tripId, itemId, userId: user.id })) return;
 
   // Trip Kernel path (REMOVE_PLAN): the REST spelling of the same command.
   const kernel = await tripKernel();
@@ -2727,4 +2727,10 @@ async function writeTimeline(client: SupabaseClient, tripId: string,
     applied.push(row);
   }
   return "ok";
+}
+
+/** A layover can last past midnight: each of the reader's own, beside every item of another day. */
+function layoversPastMidnight(days: any[][], layovers: ReadonlyMap<string, boolean>): any[][] {
+  return days.flatMap((items) => items.filter((item) => layovers.get(item.id) === true)
+    .flatMap((layover) => days.filter((other) => other !== items).flat().map((item) => [layover, item])));
 }

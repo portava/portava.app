@@ -424,7 +424,7 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
           handoffVerified: b["rab_handoff_started_at"] != null,
           status: String(b["status"]),
           paymentStatus: String(b["payment_status"]),
-          travelerId: String(b["traveler_id"]),
+          travelerId: str(b["traveler_id"]),
           buddyProfileId: String(b["buddy_id"]),
           buddyUserId: str((bp as Record<string, unknown> | null)?.["user_id"]),
           serviceCountry: typeof b["country_code"] === "string" && /^[A-Z]{2}$/.test(b["country_code"] as string) ? (b["country_code"] as string) : null,

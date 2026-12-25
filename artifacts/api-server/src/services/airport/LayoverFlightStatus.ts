@@ -45,7 +45,7 @@
  *      risk judged (LayoverConnectionDetection.assessMissedConnection), its §5
  *      state advanced on the graph (DEPARTURE_CANCELLED, MATERIAL_DISRUPTION,
  *      BOARDING_STARTED, DEPARTURE_CONFIRMED — LayoverLifecycle decides), and a
- *      terminal change at the connection reported.
+ *      terminal change at the connection reported. 6. `afterSync`: the caller's trip-timeline mirror follows. 7. After a traveller's report, once it is answered: the others on the flight are told (LayoverFlightNotice).
  * Terminal observations are projected from the owned linked flights into the
  * canonical inputs. A terminal-only change re-certifies applicable sourced
  * timing; an unknown or mismatched terminal closes scoped timing evidence.
@@ -79,7 +79,7 @@ import {
   advanceSessionLifecycle, readActiveSessionRowsByFlightSubjects, readSessionConnection, readSessionsByIds,
   syncConnectionSessionTimes, normalizeFlightTerminalId, type LayoverSession, type StateWrite,
 } from "./LayoverSessionService.js";
-import { consumerLayoverRecord } from "./LayoverSnapshot.js";
+import { consumerLayoverRecord } from "./LayoverSnapshot.js"; import { afterTheAnswer, tellOthersOfChange } from "./LayoverFlightNotice.js";
 
 const logger = rootLogger.child({ service: "LayoverFlightStatus" });
 
@@ -221,7 +221,7 @@ export interface ApplyOptions {
    */
   recalculate?: boolean;
   /** Cap on sessions per segment (the port's own default bound). */
-  sessionLimit?: number;
+  sessionLimit?: number; /** Called once per flight when a session's times moved. A service may not import a route, so whoever owns the trip-timeline mirror passes it in (routes/airport.ts remirrorSyncedSessions). A failure here is logged and changes nothing that was written. */ afterSync?: (outcome: SegmentOutcome) => Promise<void>; /** What moved the flight, as the layover's own history names it: an observation of it (default), or an edit of its booked times. */ cause?: "flightStatus" | "flightEdit";
 }
 
 async function resolveSegments(db: SupabaseClient, u: FlightStatusUpdate): Promise<{ ok: true; segments: FlightSegment[] } | { ok: false; message: string }> {
@@ -270,34 +270,34 @@ async function applyToSegment(db: SupabaseClient, u: FlightStatusUpdate, before:
   const after = rowToFlightSegment((kernel.result ?? {}) as Record<string, unknown>);
   const changes = flightChanges(before, after);
   const outcome: SegmentOutcome = { ...base, recorded: true, duplicate: kernel.duplicate, changes };
-  if (kernel.duplicate) return outcome; // already applied, and recalculated, the first time
+  if (kernel.duplicate) return outcome; /* already applied, and recalculated, the first time */ const tellOthers = (): void => { if (u.source === "traveller") afterTheAnswer(before.id, () => tellOthersOfChange(db, { before, after, actorUserId: u.actorUserId! })); };
 
   // The sessions this observation may move: the flight's linked ACTIVE sessions (§24's
   // flight axis) — for a traveller's report, only their own.
   const linked = await readActiveSessionRowsByFlightSubjects(db, [before.id], opts.sessionLimit ?? 200);
-  if (!linked.ok) { outcome.refusal = "sessions_unreadable"; return outcome; }
+  if (!linked.ok) { outcome.refusal = "sessions_unreadable"; tellOthers(); return outcome; }
   const rows = linked.rows.filter((r) => u.source === "feed" || String(r.user_id) === u.actorUserId);
-
-  if (opts.recalculate !== false && rows.length > 0) {
-    const subjects: EventSubjectRef[] = u.source === "feed"
-      ? [{ kind: "flight", ref: before.id }]
-      : rows.map((r) => ({ kind: "session" as const, ref: String(r.id) }));
-    for (const e of eventsForChanges(after, changes)) {
+  try { return await recalculateLinkedSessions(db, outcome, { rows, before, after, changes, source: u.source, feedId: u.feedId, observedAt }, opts); } finally { tellOthers(); }
+}
+/** Steps 3 to 6 for `rows`, once the Trips write has committed. Exported for LayoverFlightLinkSync: an edited flight moves the layovers linked to it by these rules, not by a second set. */
+export async function recalculateLinkedSessions(db: SupabaseClient, outcome: SegmentOutcome, f: FlightMove, opts: ApplyOptions): Promise<SegmentOutcome> {
+  if (opts.recalculate !== false) {
+    for (const e of f.rows.length > 0 ? eventsForChanges(f.after, f.changes) : []) {
+      const subjects: EventSubjectRef[] = eventSubjects(e.eventType, f);
+      if (subjects.length === 0) continue;
       const n = normalizeEvent({
         eventId: randomUUID(), eventType: e.eventType,
-        occurredAt: new Date(Math.min(Date.parse(observedAt), opts.nowMs)).toISOString(),
-        source: u.source === "feed" ? `flight-status-feed:${u.feedId ?? "feed"}` : "traveller",
-        sourceEventId: `${before.id}:${observedAt}:${e.eventType}`,
-        subjectRefs: subjects, payload: e.payload,
-        confidence: u.source === "feed" ? "HIGH" : "MEDIUM",
+        occurredAt: new Date(Math.min(Date.parse(f.observedAt), opts.nowMs)).toISOString(),
+        source: f.source === "feed" ? `flight-status-feed:${f.feedId ?? "feed"}` : "traveller",
+        sourceEventId: `${f.before.id}:${f.observedAt}:${e.eventType}`,
+        subjectRefs: subjects, payload: e.payload, confidence: f.source === "feed" ? "HIGH" : "MEDIUM",
       }, { receivedAtMs: opts.nowMs });
       if (!n.ok) { outcome.replan.push({ eventType: e.eventType, report: { ok: false, reason: `${n.reason}: ${n.detail}` } }); continue; }
       outcome.replan.push({ eventType: e.eventType, report: await replanExternalEvent(db, n.event, { nowMs: opts.nowMs, sessionLimit: opts.sessionLimit }) });
     }
   }
-
-  for (const r of rows) outcome.sessions.push(await recalcSession(db, r, before, after, changes, opts, u.source));
-  return outcome;
+  for (const r of f.rows) outcome.sessions.push(await recalcSession(db, r, f.before, f.after, f.changes, opts, f.source));
+  await runAfterSync(outcome, opts); return outcome;
 }
 
 function windowOf(record: ReturnType<typeof certifySessionFeasibility>) {
@@ -349,7 +349,7 @@ async function recalcSession(
       else if (dep - arr > 48 * 3_600_000) out.syncRefusal = "window_exceeds_48h";
       else {
         if (boarding !== null && (boarding > dep || boarding <= arr)) patch.boardingTime = null; // the cutoff falls back to the departure: earlier, never later
-        const w = await syncConnectionSessionTimes(db, sessionId, patch, { flightStatus: { source, segmentId: before.id, role, ...patch } });
+        const w = await syncConnectionSessionTimes(db, sessionId, patch, { [opts.cause ?? "flightStatus"]: { source, segmentId: before.id, role, ...patch } });
         if (!w.ok) out.syncRefusal = "write_failed";
         else if (!w.session) out.syncRefusal = "session_not_active";
         else { out.synced = true; session = { ...w.session, constraints: session.constraints }; }
@@ -661,7 +661,7 @@ export interface FeedRefreshReport {
  * a schedule then (named in the handback). With no feed bound it asks nothing
  * and reports the refusal.
  */
-export async function refreshFlightStatusFromFeed(db: SupabaseClient, feed: FlightStatusFeed, opts: { nowMs: number; limit?: number }): Promise<FeedRefreshReport> {
+export async function refreshFlightStatusFromFeed(db: SupabaseClient, feed: FlightStatusFeed, opts: { nowMs: number; limit?: number; afterSync?: ApplyOptions["afterSync"] }): Promise<FeedRefreshReport> {
   const report: FeedRefreshReport = { ok: true, feed: feed.id, live: feed.live, queried: 0, applied: 0, refusals: [] };
   if (!await isFlagEnabled(db, "layover_flight_connections_enabled")) return { ...report, ok: false, refusals: [{ segmentId: "", reason: "feature_disabled" }] };
   if (!feed.live) return { ...report, ok: false, refusals: [{ segmentId: "", reason: "PROVIDER_UNBOUND" }] };
@@ -688,9 +688,48 @@ export async function refreshFlightStatusFromFeed(db: SupabaseClient, feed: Flig
     report.queried += 1;
     const answerOrRefusal = await feed.status({ carrierCode: s.carrierCode, flightNumber: s.flightNumber, date: localDayString(tz, new Date(s.scheduledDepartureAt)) });
     if (!answerOrRefusal.ok) { report.refusals.push({ segmentId: s.id, reason: answerOrRefusal.reason }); continue; }
-    const applied = await applyFlightStatusUpdate(db, updateFromFeed(feed.id, answerOrRefusal.value), { nowMs: opts.nowMs });
+    const applied = await applyFlightStatusUpdate(db, updateFromFeed(feed.id, answerOrRefusal.value), { nowMs: opts.nowMs, afterSync: opts.afterSync });
     if (!applied.ok) report.refusals.push({ segmentId: s.id, reason: applied.reason });
     else report.applied += applied.segments.filter((x) => x.recorded && !x.duplicate).length;
   }
   return report;
+}
+
+// ── one changed flight, and the sessions it may move ─────────────────────────
+// Appended at the tail; recalculateLinkedSessions (above) reads these.
+
+/** A flight before and after one change, and the ACTIVE sessions of `source`'s reach that are linked to it. */
+export interface FlightMove {
+  rows: ReadonlyArray<Record<string, any>>;
+  before: FlightSegment;
+  after: FlightSegment;
+  changes: FlightChanges;
+  source: FlightUpdateSource;
+  feedId?: string;
+  observedAt: string;
+}
+
+/**
+ * Whom a §11 event is about. A feed names the FLIGHT, and the pipeline tests which side of the
+ * connection it is on (flightSubjectMatches). A traveller's word reaches their own sessions only, so
+ * those are named one by one, and a session subject carries no side: the test is made here. Without
+ * it "my inbound leaves an hour late" was replanned as "my layover ends when my inbound leaves".
+ */
+function eventSubjects(eventType: LayoverEventType, f: FlightMove): EventSubjectRef[] {
+  if (f.source === "feed") return [{ kind: "flight", ref: f.before.id }];
+  const concerned = f.rows.filter((r) =>
+    eventType === "flight.arrival_delayed" ? r.arrival_segment_id === f.before.id
+    : eventType === "flight.cancelled" ? true
+    : r.departure_segment_id === f.before.id);
+  return concerned.map((r) => ({ kind: "session" as const, ref: String(r.id) }));
+}
+
+/** Step 6. The sessions' times are committed: whatever the caller does with them cannot fail the update, and cannot fail unseen. */
+async function runAfterSync(outcome: SegmentOutcome, opts: ApplyOptions): Promise<void> {
+  if (!opts.afterSync || !outcome.sessions.some((s) => s.synced)) return;
+  try {
+    await opts.afterSync(outcome);
+  } catch (err) {
+    logger.warn({ err, segmentId: outcome.segmentId, sessions: outcome.sessions.filter((s) => s.synced).map((s) => s.sessionId) }, "a layover followed its flight, but what follows the layover threw");
+  }
 }

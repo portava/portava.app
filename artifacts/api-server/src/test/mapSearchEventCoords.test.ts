@@ -9,6 +9,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { eventWindow } from "../lib/eventListWindow.js";
 import { loadNearbyEvents } from "../routes/mapSearch.js";
 import {
   eventPhaseAt,
@@ -80,11 +81,11 @@ describe("loadNearbyEvents — show_exact_location redaction", () => {
 describe("loadNearbyEvents — optional candidate window (Wall spec TABLE 4)", () => {
   const emptyLog = (): QueryLog => ({ lte: [], or: [], limit: [] });
 
-  it("omitting the window leaves the query exactly as it was: no time filter, 60 rows", async () => {
-    const log = emptyLog();
-    const out = await loadNearbyEvents(fakeSc(log) as any, VIEWER, 10.31, 123.91, 25, new Set());
+  it("without the window the neighbourhood is what is not over, by the rule of every event list, 60 rows", async () => {
+    const log = emptyLog(), then = Date.parse("2026-09-01T12:00:00.000Z");
+    const out = await loadNearbyEvents(fakeSc(log) as any, VIEWER, 10.31, 123.91, 25, new Set(), { notOverAt: then });
     assert.equal(out?.length, 3);
-    assert.deepEqual(log.or, [], "no OR predicate is added for a caller that wants the neighbourhood");
+    assert.deepEqual(log.or, [eventWindow(false, false, then)]);
     assert.deepEqual(log.limit, [60]);
     // Only the two bounding-box lte filters.
     assert.deepEqual(log.lte.map(([c]) => c), ["location_lat", "location_lng"]);
@@ -293,10 +294,11 @@ describe("loadNearbyEvents window — a SUPERSET of eventPhaseAt, never narrower
     assert.equal(kept.size, 5, "exactly the five temporally-adjacent rows survive");
   });
 
-  it("without a window nothing is time-filtered (the Map gateway's read is unchanged)", async () => {
-    const out = await loadNearbyEvents(
-      filteringSc(TIMING_ROWS) as any, VIEWER, 10.31, 123.91, 25, new Set(),
-    );
-    assert.equal(out?.length, TIMING_ROWS.length);
+  it("without a window everything that is not over is served, also what is far ahead; an earlier moment brings back what ended since", async () => {
+    const ids = async (notOverAt: number) => (await loadNearbyEvents(
+      filteringSc(TIMING_ROWS) as any, VIEWER, 10.31, 123.91, 25, new Set(), { notOverAt },
+    ))!.map((e) => e.id);
+    assert.deepEqual(await ids(NOW_MS), ["ongoing-plain", "ongoing-open-ended", "upcoming", "far-future"]);
+    assert.ok((await ids(NOW_MS - 600 * 60_000)).includes("long-ended"));
   });
 });
