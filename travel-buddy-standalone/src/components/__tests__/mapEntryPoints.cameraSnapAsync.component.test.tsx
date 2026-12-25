@@ -16,12 +16,12 @@ jest.mock('@react-navigation/native', () => ({ ...jest.requireActual('@react-nav
  * ## Original split rationale (shared with the other camera-snap files)
  *
  * These camera-snap scenarios each need LIVE effect-driven behaviour: the
- * useEffect([entities]) must fire and call cameraRef.current.setCamera(...), and
+ * useEffect([entities]) must fire and call cameraRef.current.easeTo(...), and
  * the DiscoveryMapView prop-capture mock must be invoked on a freshly-mounted
  * instance.  Per this repo's empirically-established renderer limits (RENDERER
  * RULES 3–5), only the first ~2 mounts in a single jest file flush effects and
  * capture props reliably; later mounts render but see a stale/empty tree, so
- * setCamera is never called and capturedProps stays null.
+ * easeTo is never called and capturedProps stays null.
  *
  * The navigation file already consumes the render budget with 30+ mounts, so
  * these effect-dependent tests were moved here to run against a FRESH renderer
@@ -300,11 +300,11 @@ beforeEach(() => {
 //   - useMapEntities returns [] on the first render call (loading state).
 //   - A rerender() is issued to simulate the async data arriving; the mock now
 //     returns the entity.
-//   - The useEffect([entities]) fires again; setCamera must be called with the
+//   - The useEffect([entities]) fires again; easeTo must be called with the
 //     entity's coordinates.
 
 describe('FullScreenMapScreen — camera snap fires on async entity arrival', () => {
-  it('calls setCamera with entity coords when entities arrive in a second render cycle', async () => {
+  it('calls easeTo with entity coords when entities arrive in a second render cycle', async () => {
     const { useMapEntities } = require('../../hooks/useMapEntities.ts');
     const { DiscoveryMapView } = require('../../components/discovery/DiscoveryMapView');
 
@@ -370,7 +370,7 @@ describe('FullScreenMapScreen — camera snap fires on async entity arrival', ()
     expect(snapCall).toBeDefined();
   });
 
-  it('does not call setCamera on the first render when entities is still empty', async () => {
+  it('does not call easeTo on the first render when entities is still empty', async () => {
     const { useMapEntities } = require('../../hooks/useMapEntities.ts');
     const { DiscoveryMapView } = require('../../components/discovery/DiscoveryMapView');
 

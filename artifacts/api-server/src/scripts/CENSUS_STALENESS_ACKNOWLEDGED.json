@@ -6169,6 +6169,7 @@
         "travel-buddy-standalone/src/components/map/__tests__/EntityMarkers.layover.component.test.tsx",
         "travel-buddy-standalone/src/components/map/__tests__/MapCarousel.shorterList.component.test.tsx",
         "travel-buddy-standalone/src/components/map/MapTopControls.tsx",
+        "travel-buddy-standalone/src/components/map/__tests__/MapTopControls.recenter.component.test.tsx",
         "travel-buddy-standalone/src/components/map/__tests__/liveMapPosition.component.test.tsx",
         "travel-buddy-standalone/src/features/map/live/mapLivePosition.ts",
         "travel-buddy-standalone/src/features/map/live/useMapLiveSource.ts",
@@ -6227,7 +6228,7 @@
         "artifacts/api-server/src/domain/trips/services/tripCrewLocation.ts": "d2834703d1a012f2988cd069c47135381633ace1",
         "travel-buddy-standalone/src/features/trips/map/tripMapSources.ts": "6f417df362e41db25e48c2ce42ec841a5cf975ff",
         "travel-buddy-standalone/src/components/map/MapFilterSheet.tsx": "aaf13fd6bc7231144323c05a9ae3f78560faf519",
-        "travel-buddy-standalone/src/components/map/MapCarousel.tsx": "54db9782ccab0110480e311e9f7438325e21edfb",
+        "travel-buddy-standalone/src/components/map/MapCarousel.tsx": "6ac43cf6a3c7eb4be3e43de5edd46c0f9156b093",
         "travel-buddy-standalone/src/components/map/__tests__/MapCardProjectedPayload.component.test.tsx": "3672da9070b54e587565618ccdab0cd71f3df5ec",
         "travel-buddy-standalone/src/features/map/search/searchAdapter.ts": "9e7800bb9b56d5a14586aa2b0fd32ac70b2918a0",
         "travel-buddy-standalone/src/components/map/LivePulseCard.tsx": "30ef0306cf15b7c083c21160b31f4b0eb49b051e",
@@ -6263,7 +6264,8 @@
         "travel-buddy-standalone/src/components/discovery/DiscoveryMapView.tsx": "8a2adfc82ecc61951a5e8adedacad8082935c37b",
         "travel-buddy-standalone/src/components/map/UserPositionMarker.tsx": "f96c155befadfdf449374c2a418aec63a21d269b",
         "travel-buddy-standalone/src/components/map/__tests__/UserPositionMarker.component.test.tsx": "2052f0efa3707d214726c7750266195e490adc2c",
-        "travel-buddy-standalone/src/components/map/MapTopControls.tsx": "fc025710cb02b92134488e9b1d5a5def795558a2",
+        "travel-buddy-standalone/src/components/map/MapTopControls.tsx": "c876dc7efc09cb2f4a920bc7f4f055335cb3d234",
+        "travel-buddy-standalone/src/components/map/__tests__/MapTopControls.recenter.component.test.tsx": "fb3ec97539a9760949bf923396c12db6fb0fb875",
         "travel-buddy-standalone/src/components/map/__tests__/liveMapPosition.component.test.tsx": "9a3f68ad58e95b0e17765058e52d3ba0fc33e44e",
         "travel-buddy-standalone/src/features/map/live/mapLivePosition.ts": "c5634a7f09fa76fad55f2b80c7a37809d8b6e4ff",
         "travel-buddy-standalone/src/features/map/live/useMapLiveSource.ts": "7e89533553599b4d7cbc50d75602b43283d457a7",
@@ -6311,7 +6313,8 @@
       "review20261224MapLiveGps": "While the full-screen map is in front it uses live GPS, for people who already allow a precise position; it asks nothing, and the positions stay in memory on the phone. The blue dot goes with the person, an arrow shows the way they move, and after the button that centres on them the map keeps to them until a hand or the screen moves it. The dot still needs a position from the screen. No verdict moves: M43 stays built, and no other row speaks of this. The screen goes to the nearest pin by itself once for each pin, and no longer once a hand, a link or a button has put the map somewhere, until the pins come from another source such as a search; a tap, a swipe and a link go to their pin as before.",
       "review20261224JoinedMapButtons": "Reviewed changes of several branches now stand in app/map/index.tsx and DiscoveryMapView.tsx: hidden suggestions, layover pins, sharing and the panels on one side, the camera's method and the live position on the other. They touch different lines, and going to the nearest pin still waits for the list that all of them build. No grade moves.",
       "review20261224SmallCorrections": "Hiding a kind of place from a card of a search made a new list of results, and the full-screen map took it for a new search: it jumped to the nearest result after a drag and ended following the person. It now goes by the search itself. Two cases in the camera test fail without this. What is shown and what is hidden did not change, and no grade moves.",
-      "review20261224PressedButtons": "Repairs from pressing every button of a built app, 2026-12-24, read file by file against this census. Cards say each thing once, use words for stored codes and the event's own hours; the closed card and the bar at the bottom cover nothing. No layer, privacy projection, telemetry event or gate changed. New: MapCredit.tsx names OpenStreetMap on the map, mapBottomLayout.ts stacks what stands at the bottom so that nothing covers the bar; both with tests. The map opens with nothing chosen, its strip of cards stays on the card a person or a link chose, and the Time Machine crosses no notice line and offers the way back to now."
+      "review20261224PressedButtons": "Repairs from pressing every button of a built app, 2026-12-24, read file by file against this census. Cards say each thing once, use words for stored codes and the event's own hours; the closed card and the bar at the bottom cover nothing. No layer, privacy projection, telemetry event or gate changed. New: MapCredit.tsx names OpenStreetMap on the map, mapBottomLayout.ts stacks what stands at the bottom so that nothing covers the bar; both with tests. The map opens with nothing chosen, its strip of cards stays on the card a person or a link chose, and the Time Machine crosses no notice line and offers the way back to now.",
+      "review20261225MapCameraType": "The camera handle of the top controls has the type of the installed map SDK now, no longer any type at all, and the test of its recenter button takes the same type. The comment at the head of the card strip names the camera method that is called. What the button and the cards do is unchanged. No grade moves."
     },
     {
       "census": "census-input-intelligence.md",

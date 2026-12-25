@@ -10,20 +10,20 @@ jest.mock('@react-navigation/native', () => ({ ...jest.requireActual('@react-nav
  * Both guard scenarios need render() FOLLOWED BY rerender() with the rerender's
  * effect committing.  Per RENDERER RULES 3–5, only the earliest mount sequence
  * in a jest file flushes effects reliably, so the POSITIVE proximity-snap test
- * (which asserts setCamera WAS called after the refresh) is deliberately ordered
+ * (which asserts easeTo WAS called after the refresh) is deliberately ordered
  * FIRST — it must run against the fresh render budget.  The negative guard test
- * (asserts setCamera was NOT called with the focus coords) runs second; its
+ * (asserts easeTo was NOT called with the focus coords) runs second; its
  * "undefined" assertion holds even if the later rerender does not commit.
  *
  * ## Original split rationale (shared with the other camera-snap files)
  *
  * These camera-snap scenarios each need LIVE effect-driven behaviour: the
- * useEffect([entities]) must fire and call cameraRef.current.setCamera(...), and
+ * useEffect([entities]) must fire and call cameraRef.current.easeTo(...), and
  * the DiscoveryMapView prop-capture mock must be invoked on a freshly-mounted
  * instance.  Per this repo's empirically-established renderer limits (RENDERER
  * RULES 3–5), only the first ~2 mounts in a single jest file flush effects and
  * capture props reliably; later mounts render but see a stale/empty tree, so
- * setCamera is never called and capturedProps stays null.
+ * easeTo is never called and capturedProps stays null.
  *
  * The navigation file already consumes the render budget with 30+ mounts, so
  * these effect-dependent tests were moved here to run against a FRESH renderer
@@ -296,7 +296,7 @@ beforeEach(() => {
 // focusAppliedRef is set to true on the first successful focusId snap.  If the
 // entity list is later replaced (e.g. a Compass query returns, then is cleared,
 // restoring the default entity list) the useEffect([entities]) fires again.  The
-// guard must block the focusId path the second time, so setCamera is NOT called
+// guard must block the focusId path the second time, so easeTo is NOT called
 // again with the focus-entity coords.
 //
 // Approach:
@@ -308,7 +308,7 @@ beforeEach(() => {
 //      linked entity is in the list, the screen stays on it: a link chose it, so the
 //      nearer one does not take its place. Once it is gone, proximity selection fires
 //      and picks the nearby entity.
-//   5. Assert no setCamera call targets the focus-entity coordinates after the
+//   5. Assert no easeTo call targets the focus-entity coordinates after the
 //      refresh — the guard held.
 //
 // The second entity (nearbyEntity) is deliberately located near the mocked user
@@ -317,10 +317,10 @@ beforeEach(() => {
 // what prevented the re-snap.
 
 describe('FullScreenMapScreen — focusAppliedRef guard prevents re-snap on entities refresh', () => {
-  it('calls setCamera with the nearby-entity coords once the linked one is gone — confirming the effect ran, not focusId', async () => {
+  it('calls easeTo with the nearby-entity coords once the linked one is gone — confirming the effect ran, not focusId', async () => {
     // Companion assertion: the effect DID run after the refresh (proximity path
     // executed) and chose the nearer entity — ruling out a scenario where the guard
-    // fired but setCamera simply wasn't called at all, which would make the first
+    // fired but easeTo simply wasn't called at all, which would make the first
     // test trivially pass without actually exercising the guard.
     const { useMapEntities } = require('../../hooks/useMapEntities.ts');
     const { DiscoveryMapView } = require('../../components/discovery/DiscoveryMapView');
@@ -412,7 +412,7 @@ describe('FullScreenMapScreen — focusAppliedRef guard prevents re-snap on enti
 
     expect(proximitySnapCall).toBeDefined();
   });
-  it('does NOT call setCamera with the focus-entity coords when entities are refreshed after the initial snap', async () => {
+  it('does NOT call easeTo with the focus-entity coords when entities are refreshed after the initial snap', async () => {
     const { useMapEntities } = require('../../hooks/useMapEntities.ts');
     const { DiscoveryMapView } = require('../../components/discovery/DiscoveryMapView');
 
