@@ -10269,3 +10269,21 @@ The existing canonical kernel discarded `source_mode` when an owner kept an epis
 Explicit older owner-confirmed candidate links with the wrong default are corrected through that same command writer. Unrelated user-created Memories and imported histories retain their origin. Retried interrupted confirmations can also reconcile their proven origin without duplicating the Memory. No alternative database, Memory table or persistent writer was introduced.
 
 Local verification passed nine PostgreSQL cases on the designated reusable fixture and 341 episode/deletion/select-list regressions. Removing candidate-origin persistence makes the resulting-state assertion fail. Runtime types pass; test-type diagnostics remain 860 across 113 files. The fixture is restored after positive and negative runs. Migration 4036 has not been applied to a hosted target, and installed/deployed confirmation remains unverified. H39 remains W in this historical census; no total or denominator changes.
+
+### December 25 a Highlight follows the account of its owner — no verdict moves
+
+Only the page of a Highlight asked for the account of its owner. While the owner was banned, suspended, deactivated or waiting for deletion, the profile list, `/highlights/active`, the following feed, the preview in a collection, the card in a chat, the likers and every action behind `resolveViewAccess` went on as before. All of them now ask one reader (`artifacts/api-server/src/lib/highlightOwnerAccounts.ts:66#export async function refusedHighlightOwners(`), which applies the rule of `resolveAccountRestriction` over the same select, with one read for all owners of a page (one per 150 on a longer one).
+
+- The single verdict and the batched one ask it after the audience and before §10/§11 (`artifacts/api-server/src/routes/highlights.ts:683#const closed = owners.get(ownerId);`, `artifacts/api-server/src/routes/highlights.ts:791#refusedHighlightOwners(sc, viewerId, ownerIds, log, "decideHighlightViewAccessMany"),`). The order matters: the share card asks a `withheld` answer again for itself, so `withheld` must never stand for a closed account.
+- The three lists ask it before the page is cut (`artifacts/api-server/src/routes/highlights.ts:1282#), req.log, "GET /users/:userId/highlights");`, `artifacts/api-server/src/routes/highlights.ts:1511#), req.log, "GET /highlights/active");`, `artifacts/api-server/src/routes/highlights.ts:3094#), req.log, "GET /highlights/following-feed");`), so a withheld Highlight does not take the place of another.
+- An account that cannot be read closes the Highlights it decides and no others, and is logged. The page answers 503 and the card `unknown`; the lists serve the rest.
+- The answer is the state of now and is stored nowhere, so a Highlight is back by itself when the restriction ends. The owner keeps their own, on its page too, which used to refuse the owner of a deactivated account.
+- The card names no closed account: the reason is `not_found` (`artifacts/api-server/src/services/telegraph/shareables.ts:822#access.reason === "missing" || access.reason === "owner_inactive" ? "not_found"`).
+
+Highlights do not take the private-profile rule that posts have. H84 stays W on owner decision D6: this withholds the Highlights of an account that waits for deletion, and erases nothing.
+
+Found, not changed here: the count of new Highlights in the inbox badge (`artifacts/api-server/src/routes/messaging.ts:1461#// 3. Count active highlights from circle members`) still counts those of a restricted owner, and archived ones.
+
+Evidence: 15 tests over the real routes and a real client (`artifacts/api-server/src/test/highlightOwnerAccount.test.ts:201#describe("the highlight of a restricted owner"`) for each of the four states, for their end, for a suspension that had already ended, for the reads of a page and for an account that cannot be read; 14 fail on the code before. The batched verdict is held to the single one, row by row, beside every other refusal (`artifacts/api-server/src/test/collectionsPreviewPrivacy.test.ts:744#describe("the batched Highlight verdict is the single verdict, whatever the account of the owner"`). Twenty-five mutants, twenty-five killed.
+
+- NOT-GRADED: artifacts/api-server/src/test/highlightOwnerAccount.test.ts — the evidence of this section; no row here rests on it alone

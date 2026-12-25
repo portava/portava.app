@@ -233,9 +233,9 @@ other open.
 ### `routes/highlights.ts` — gates hold
 
 Every engagement and mutation route funnels through `resolveViewAccess`, which is
-fail-closed at four distinct reads (the highlight row, the two block directions,
-circle membership, trip membership) and answers `db_error` rather than
-`not_found` when it cannot decide. Owner-only actions (`delete`, `pin`, `archive`,
+fail-closed at five distinct reads (the highlight row, the two block directions,
+circle membership, trip membership, since 2026-12-25 the owner's account) and answers `db_error` rather
+than `not_found` when it cannot read the row itself. Owner-only actions (`delete`, `pin`, `archive`,
 `viewers`, `projection-policy`) are scoped `.eq("owner_id", user.id)` or check
 `owner_id !== user.id` explicitly.
 
@@ -260,7 +260,7 @@ body. `discoverySearch.ts` has no write routes.
 | `isBlockedBetween` (`lib/blockGuard.ts`) | **closed** — returns `true` on error, `.limit(1)` so a mutual block cannot raise | file's own header; used by the voice write guard |
 | `isKillSwitchEngaged` (`lib/featureFlags.ts`) | **closed** — `true` on error and on throw | read directly |
 | `guardTelegraphThreadWrite` membership/roster/e2ee reads | **closed** — each errors to `degraded_unavailable` | read directly; pinned by `telegraphVoice.test.ts` |
-| `resolveViewAccess` (highlights) | **closed** at all four reads | read directly |
+| `resolveViewAccess` (highlights) | **closed** at all five reads | read directly; the owner's account pinned by `highlightOwnerAccount.test.ts` |
 | `getSession` / `endSessionWrite` (layover) | **closed** — refuses rather than answering `not_found` | pinned by `layoverUnreadableReads.test.ts` |
 | `requireAdmin` role read | **closed**, and says it is not a role denial | `lib/requireAdmin.ts` |
 
