@@ -361,6 +361,7 @@ function makeWritableClient(store: Record<string, Row[]>) {
       upsert: (row: Row) => { insert = row; return chain; },
       update: (p: Row) => { patch = p; return chain; },
       eq: (c: string, v: unknown) => { read.eq(c, v); where.push((r) => r[c] === v); return chain; },
+      neq: (c: string, v: unknown) => { where.push((r) => r[c] !== v); return chain; },
       is: (c: string, v: null) => { where.push((r) => (r[c] ?? null) === v); return chain; },
       in: (c: string, vs: unknown[]) => { read.in(c, vs); where.push((r) => vs.includes(r[c])); return chain; },
       order: (c: string, o?: { ascending?: boolean }) => { read.order(c); orders.push([c, o?.ascending !== false]); return chain; },
@@ -513,35 +514,57 @@ describe("X11 — a safety report is in the export of the person who filed it", 
     assert.equal(JSON.stringify(bob.data).includes("let me leave"), false);
   });
 
-  it("no-shows and disputes on a Rent-a-Buddy booking are there, and no other safety record is", async () => {
+  it("no-shows, safety check-ins, safety alerts and disputes on a Rent-a-Buddy booking are there, for the one who made them alone", async () => {
     const store = buddyWorld();
     const status = (to: string) => Object.assign(store.rent_buddy_bookings[0], { status: to });
     _setTestClient(makeWritableClient(store), true as any);
     status("confirmed");
     await press("alice-token", `/rent-a-buddy/bookings/${BOOKING}/no-show`, { note: "I waited for an hour" }); // the app's button
     status("confirmed");
-    await press("alice-token", `/rent-a-buddy/bookings/${BOOKING}/safety/checkin`, { checkinType: "no_show", response: "Still nobody here" });
     await press("alice-token", `/rent-a-buddy/bookings/${BOOKING}/report-no-show`, { notes: "He did not come" });
     status("in_progress");
+    await press("alice-token", `/rent-a-buddy/bookings/${BOOKING}/safety/checkin`, { checkinType: "uncomfortable", response: "I want to leave" }); // makes an alert as well
+    await press("alice-token", `/rent-a-buddy/bookings/${BOOKING}/safety/feel-unsafe`, { details: "He is blocking the door" });
     await press("alice-token", `/rent-a-buddy/bookings/${BOOKING}/dispute`, { reason: "harassment" });
     status("in_progress");
     await press("bob-token", `/rent-a-buddy/bookings/${BOOKING}/dispute`, { reason: "policy_violation" });
-    // What a person said while they felt unsafe stands in the same two tables. It is not a no-show, and the file says that it is not in it.
-    store.rent_buddy_safety_checkins.push({ id: "k1", user_id: ALICE, booking_id: BOOKING, checkin_type: "uncomfortable", response: "I want to leave", created_at: "2026-12-01T00:00:00Z" });
-    for (const event_type of ["feel_unsafe", "end_early"]) store.rent_buddy_safety_events.push({ id: event_type, actor_user_id: ALICE, booking_id: BOOKING, event_type, metadata: { details: "I want to leave" }, created_at: "2026-12-01T00:00:00Z" });
     for (const r of store.rent_buddy_safety_events) r.admin_notes = "staff wrote this";
 
     const f = (await get()).body;
-    assert.deepEqual(f.data.noShowsReported.map((r: Row) => [r.booking_id, r.checkin_type, r.response]).sort(), [[BOOKING, "could_not_find", "I waited for an hour"], [BOOKING, "no_show", "Still nobody here"]]);
-    assert.deepEqual(f.data.noShowAlertsFiled.map((r: Row) => [r.booking_id, r.event_status, (r.metadata as Row).notes]), [[BOOKING, "open", "He did not come"]]);
+    assert.deepEqual(f.data.buddySafetyCheckins.map((r: Row) => [r.booking_id, r.checkin_type, r.response]).sort(), [[BOOKING, "could_not_find", "I waited for an hour"], [BOOKING, "uncomfortable", "I want to leave"]]);
+    const said = (r: Row) => { const m = r.metadata as Row; return m.notes ?? m.response ?? m.details; };
+    assert.deepEqual(f.data.buddySafetyAlerts.map((r: Row) => [r.booking_id, r.event_type, r.event_status, said(r)]).sort(), [
+      [BOOKING, "comfort_check_distress", "open", "I want to leave"],
+      [BOOKING, "feel_unsafe", "open", "He is blocking the door"],
+      [BOOKING, "no_show", "open", "He did not come"],
+    ]);
     assert.deepEqual(f.data.disputesRaised.map((r: Row) => [r.booking_id, r.reason, r.status]), [[BOOKING, "harassment", "open"]]);
-    for (const withheld of ["I want to leave", "feel_unsafe", "end_early", "uncomfortable", "staff wrote this", "policy_violation"]) assert.equal(JSON.stringify(f.data).includes(withheld), false, withheld);
-    assert.ok(f.notIncluded.some((n: string) => /safety alerts/.test(n) && /disputes that the other person/.test(n)), "and the file says so");
+    for (const withheld of ["staff wrote this", "policy_violation"]) assert.equal(JSON.stringify(f.data).includes(withheld), false, withheld);
+    assert.ok(f.notIncluded.some((n: string) => /Safe Return/.test(n) && /disputes that the other person/.test(n)), "and the file says what is not in it");
 
+    // The one it is about reads nothing of it, though the alerts name him.
+    assert.ok(store.rent_buddy_safety_events.some((r) => r.target_user_id === BOB), "an alert names Bob");
     const bob = (await get("bob-token")).body;
-    assert.deepEqual([bob.data.noShowsReported, bob.data.noShowAlertsFiled], [[], []]);
+    assert.deepEqual([bob.data.buddySafetyCheckins, bob.data.buddySafetyAlerts], [[], []]);
     assert.deepEqual(bob.data.disputesRaised.map((r: Row) => r.reason), ["policy_violation"]);
-    for (const hers of ["waited for an hour", "Still nobody here", "did not come", "harassment"]) assert.equal(JSON.stringify(bob.data).includes(hers), false, hers);
+    for (const hers of ["waited for an hour", "want to leave", "blocking the door", "did not come", "harassment"]) assert.equal(JSON.stringify(bob.data).includes(hers), false, hers);
+  });
+
+  it("nobody learns from their export that others complained about the same Buddy", async () => {
+    // Written by the server in the name of the last person to complain (routes/rentABuddy.ts, support/report).
+    const notice = { id: "n1", booking_id: BOOKING, actor_user_id: ALICE, event_type: "venue_scam_complaint", event_status: "open", metadata: { buddyId: BOBS_LISTING, reportCount: 3 }, created_at: "2026-12-01T00:00:00Z" };
+    const at = () => new Date("2026-12-25T12:00:00Z");
+    const without = await buildPersonalDataExport(makeClient({ ...buddyWorld(), rent_buddy_safety_events: [] }), ALICE, at);
+    const withIt = await buildPersonalDataExport(makeClient({ ...buddyWorld(), rent_buddy_safety_events: [notice] }), ALICE, at);
+    assert.deepEqual(withIt, without);
+  });
+
+  it("every type of safety alert is given, except the one that the app keeps from everybody on a booking", () => {
+    const types = readFileSync(BASELINE_PATH, "utf8").match(/CREATE TYPE public\.rent_buddy_safety_event_type AS ENUM \(([\s\S]*?)\);/)![1].match(/[a-z_]+/g)!;
+    const kept = readFileSync(join(migrationsDir, "../routes/rentABuddySpec.ts"), "utf8").match(/^const ADMIN_ONLY_SAFETY_EVENT = "([a-z_]+)";$/m)![1];
+    assert.ok(types.length > 10 && types.includes(kept), `${kept} is one of ${types}`);
+    assert.deepEqual([...EXPORT_SECTIONS.find((s) => s.key === "buddySafetyAlerts")!.only!.values].sort(), types.filter((t) => t !== kept).sort());
+    for (const m of readdirSync(migrationsDir).filter((f) => f.endsWith(".sql"))) assert.doesNotMatch(readFileSync(join(migrationsDir, m), "utf8"), /ALTER TYPE (?:public\.)?rent_buddy_safety_event_type ADD VALUE/i, `${m} adds a type: decide whether its person may read it`);
   });
 
   it("the cash amounts a person reported are there, every version, and not the other person's", async () => {
@@ -633,7 +656,7 @@ describe("X12 — no report a person filed is missing without a word", () => {
     trail_reports: ["reported_by", "resolution"],
     rent_buddy_disputes: ["raised_by"],
     rent_buddy_safety_checkins: ["user_id"],
-    rent_buddy_safety_events: ["actor_user_id", "target_user_id", "event_type", "admin_notes"],
+    rent_buddy_safety_events: ["actor_user_id", "target_user_id", "admin_notes"],
     rab_cash_reports: ["actor"],
   };
   /** These hold reports beside other things, or name the reporter with a general word, so the scan below cannot find them. */
@@ -692,7 +715,7 @@ describe("X12 — no report a person filed is missing without a word", () => {
 });
 
 describe("X13 — a table that production does not have yet does not cost a person their export", () => {
-  const production = JSON.parse(readFileSync(PRODUCTION_SNAPSHOT_URL, "utf8")).tables as Record<string, string[]>;
+  const { tables: production, enums } = JSON.parse(readFileSync(PRODUCTION_SNAPSHOT_URL, "utf8")) as { tables: Record<string, string[]>; enums: string[] };
   const awaited = EXPORT_SECTIONS.filter((s) => s.awaitsMigration);
 
   it("production has every table and column the export names, except in a section marked as awaiting its migration", () => {
@@ -701,6 +724,23 @@ describe("X13 — a table that production does not have yet does not cost a pers
       if (s.awaitsMigration) { assert.equal(MIGRATED[s.table], s.awaitsMigration, `${s.key} names the migration that creates its table`); continue; }
       assert.ok(production[s.table], `production has no ${s.table}: the whole export would fail there. Mark ${s.key} with awaitsMigration.`);
       for (const c of [...s.owners, ...s.orderBy, ...(s.columns ?? []), ...(s.only ? [s.only.column] : [])]) assert.ok(production[s.table].includes(c), `production has no ${s.table}.${c}`);
+    }
+  });
+
+  it("production knows every value that a section asks for: an unknown one would fail the read, and so the export", () => {
+    // The snapshot lists enums by name. Their values are the baseline's, which is production's own structure.
+    const baseline = readFileSync(BASELINE_PATH, "utf8");
+    const asked = EXPORT_SECTIONS.filter((s) => s.only);
+    assert.ok(asked.length > 0, "there is a section to check");
+    for (const s of asked) {
+      const table = baseline.match(new RegExp(`^CREATE TABLE public\\.${s.table} \\(([\\s\\S]*?)^\\);`, "m"))![1];
+      const type = table.match(new RegExp(`^\\s+${s.only!.column} public\\.([a-z_]+)`, "m"))![1];
+      const values = baseline.match(new RegExp(`CREATE TYPE public\\.${type} AS ENUM \\(([\\s\\S]*?)\\);`))![1].match(/[a-z_]+/g)!;
+      assert.ok(enums.includes(type), `production has ${type}`);
+      for (const v of s.only!.values) assert.ok(values.includes(v), `${type} has no '${v}'`);
+      for (const f of readdirSync(migrationsDir).filter((n) => n.endsWith(".sql"))) {
+        assert.doesNotMatch(readFileSync(join(migrationsDir, f), "utf8").replace(/--.*$/gm, ""), new RegExp(`(?:ALTER TYPE\\s+(?:public\\.)?${type}\\s+RENAME|DROP TYPE(?: IF EXISTS)?\\s+(?:public\\.)?${type}\\b)`, "i"), `${f} renames or drops ${type} or a value of it`);
+      }
     }
   });
 
