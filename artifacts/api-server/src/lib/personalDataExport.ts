@@ -106,7 +106,21 @@ const SECTIONS: ExportSection[] = [
   { key: "coordinationFeedback", label: "Your private coordination feedback", table: "telegraph_outcome_feedback", owners: ["user_id"], orderBy: ["plan_id"], columns: ["plan_id", "response", "created_at", "updated_at", "expires_at"] },
 
   // ── Safety ──────────────────────────────────────────────────────────────
-  { key: "reportsFiled", label: "Reports you filed", table: "reports", owners: ["reporter_id"], orderBy: ["id"], columns: ["id", "target_type", "target_id", "reason_code", "reason_detail", "context_type", "context_id", "status", "created_at", "updated_at"], omitWhy: "the moderator's notes and triage severity are left out, and " + STAFF },
+  // Every table that names a reporter is here or named in NOT_INCLUDED (test X12). Each lists its
+  // columns: what the person sent, and its status. An id the server worked out (who wrote the reported
+  // post, which place a post had) is not something the person sent, so it is left out and nobody reported
+  // is resolved into `people`.
+  { key: "safetyReportsFiled", label: "Reports you filed with the report form, about a person, post, comment, message, event, review, Buddy listing, photo, video or place", table: "moderation_reports", owners: ["reporter_id"], orderBy: ["id"], columns: ["id", "subject_type", "subject_id", "category", "details", "image_url", "thread_id", "status", "created_at", "resolved_at"], omitWhy: "whose account the reported content belongs to and what the moderator wrote are left out, and " + STAFF },
+  { key: "reportsFiled", label: "Reports you filed elsewhere in the app, such as from a chat, a profile menu or a review", table: "reports", owners: ["reporter_id"], orderBy: ["id"], columns: ["id", "target_type", "target_id", "reason_code", "reason_detail", "notes", "context_type", "context_id", "status", "created_at", "updated_at"], omitWhy: "the moderator's notes and triage severity are left out, and " + STAFF },
+  { key: "eventReportsFiled", label: "Reports you filed about an event, or about someone at it", table: "event_reports", owners: ["reporter_id"], orderBy: ["id"], columns: ["id", "event_id", "report_type", "target_user_id", "reason", "notes", "status", "created_at"] },
+  { key: "hiddenGemReportsFiled", label: "Reports you filed about a hidden gem", table: "hidden_gem_reports", owners: ["reporter_id"], orderBy: ["id"], columns: ["id", "gem_id", "reason", "notes", "status", "created_at"] },
+  { key: "highlightReportsFiled", label: "Reports you filed about a highlight", table: "highlight_reports", owners: ["reporter_id"], orderBy: ["id"], columns: ["id", "highlight_id", "reason", "created_at"] },
+  { key: "hashtagReportsFiled", label: "Reports you filed about a hashtag", table: "hashtag_reports", owners: ["reporter_id"], orderBy: ["id"], columns: ["id", "hashtag_id", "reason", "created_at"] },
+  { key: "communityPlaceReportsFiled", label: "Reports you filed about a place added by the community", table: "discovery_place_reports", owners: ["reporter_id"], orderBy: ["id"], columns: ["id", "place_id", "reason", "notes", "created_at"] },
+  { key: "placePhotoReportsFiled", label: "Reports you filed that a photo does not show its place", table: "place_image_reports", owners: ["reported_by"], orderBy: ["id"], columns: ["id", "place_id", "image_url", "report_reason", "status", "created_at"], omitWhy: "how the report changed the photo's score is left out, and " + STAFF },
+  { key: "wrongPlaceReportsFiled", label: "Reports you filed that a post shows the wrong place", table: "place_mismatch_reports", owners: ["reporter_id"], orderBy: ["id"], columns: ["id", "post_id", "reason", "status", "created_at"], omitWhy: "which place the post had and what was decided about it are left out, and " + STAFF },
+  { key: "messageReportsFiled", label: "Older reports you filed about a message", table: "message_reports", owners: ["reporter_id"], orderBy: ["id"], columns: ["id", "message_id", "reason", "created_at"] },
+  { key: "conversationReportsFiled", label: "Older reports you filed about a conversation", table: "thread_reports", owners: ["reporter_id"], orderBy: ["id"], columns: ["id", "thread_id", "reason", "created_at"] },
   { key: "appeals", label: "Your appeals", table: "appeals", owners: ["appellant_id"], orderBy: ["id"], columns: ["id", "target_type", "target_id", "reason", "evidence_url", "state", "resolution_note", "created_at", "updated_at"], omitWhy: STAFF },
 ];
 
@@ -115,9 +129,9 @@ export const EXPORT_SECTIONS: readonly ExportSection[] = Object.freeze(SECTIONS.
 /** Said in the file, so nobody takes the file for more than it is. */
 export const NOT_INCLUDED: readonly string[] = Object.freeze([
   "Messages. Your conversations are not in this file yet, and neither are the chats of your Rent-a-Buddy bookings; ask for them through the privacy contact in the privacy policy.",
-  "Photo and video files. Posts, stories, highlights and postcards list their media by link; the files themselves are not inside this download.",
+  "Photo and video files. Posts, stories, highlights and postcards list their media by link; the files themselves are not inside this download. A photo you sent with a report is listed the same way, by its web address or its storage name: the first in the report's `image_url`, later ones on lines of its `details` that begin with \"Photo: \".",
   "What Compass has learned about you. Download that from Compass memory in the app; it is a separate export.",
-  "Location history, safety check-ins, Rent-a-Buddy bookings and payments, Trail requests, offers and fares, Roam plans and applications, trip invites, your notifications, and any other record not listed in `sections`. Ask for them through the privacy contact in the privacy policy.",
+  "Location history, safety check-ins, Rent-a-Buddy bookings and payments, reports you filed about a Rent-a-Buddy booking or introduction or about a Trail, Trail requests, offers and fares, Roam plans and applications, trip invites, your notifications, and any other record not listed in `sections`. Ask for them through the privacy contact in the privacy policy.",
   "Technical receipts that stop a story from being shared twice. They hold an upload's name, a fingerprint of the request and the story's id, and are deleted with your account.",
   "Other people's data, staff notes, and who on the Portava team handled a report or appeal.",
 ]);

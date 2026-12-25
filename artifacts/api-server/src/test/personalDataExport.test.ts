@@ -18,12 +18,19 @@
  *   X8  rate limited per person;
  *   X9  every table and column the registry names is in the production
  *       baseline, and no migration drops or renames one;
- *   X10 a restricted account may still download (OD-TRUST-5).
+ *   X10 a restricted account may still download (OD-TRUST-5);
+ *   X11 a report filed through POST /api/moderation/report is in the export of
+ *       the person who filed it, with their words and photos, and in nobody
+ *       else's; what staff wrote and whom it was attributed to are not;
+ *   X12 every table that names a reporter is exported or named in
+ *       NOT_INCLUDED, and every column of an exported one is either given to
+ *       the person or withheld here by name.
  *
  * Run: node --import tsx/esm --test src/test/personalDataExport.test.ts
  */
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -40,6 +47,12 @@ import {
 const ALICE = "a1a1a1a1-aaaa-aaaa-aaaa-00000000a11c";
 const BOB = "b0b0b0b0-bbbb-bbbb-bbbb-00000000b0b0";
 const CAROL = "c0c0c0c0-cccc-cccc-cccc-0000000ca401";
+
+/** The columns of every table in the production baseline. */
+const tables = new Map<string, Set<string>>();
+for (const m of readFileSync(BASELINE_PATH, "utf8").matchAll(/^CREATE TABLE public\.([A-Za-z0-9_]+) \(([\s\S]*?)^\);/gm)) {
+  tables.set(m[1], new Set([...m[2].matchAll(/^\s+([a-z_][a-z0-9_]*)\s+/gm)].map((c) => c[1])));
+}
 
 type Row = Record<string, unknown>;
 type Read = { table: string; select: string; eq: Array<[string, unknown]>; in: Array<[string, unknown[]]> };
@@ -115,7 +128,7 @@ function seed(): Record<string, Row[]> {
       { id: "ci2", collection_id: "c-b", entity_type: "post", entity_id: "p1" },
     ],
     reports: [
-      { id: "r1", reporter_id: ALICE, target_type: "post", target_id: "p9", reason_code: "spam", status: "resolved", moderation_notes: "staff only", reviewed_by: "staff-1", severity: "low", notes: "internal" },
+      { id: "r1", reporter_id: ALICE, target_type: "post", target_id: "p9", reason_code: "spam", status: "resolved", moderation_notes: "staff only", reviewed_by: "staff-1", severity: "low", notes: "what Alice added" },
     ],
     appeals: [{ id: "a1", appellant_id: ALICE, reason: "mistake", state: "open", moderator_id: "staff-2", resolution_note: null }],
     passport_postcards: [{ id: "pc1", user_id: ALICE, stamp_revoked_by: "staff-3", caption: "hello" }],
@@ -129,9 +142,14 @@ let port: number;
 
 before(async () => {
   const { default: exportRouter } = await import("../routes/personalDataExport.js");
+  const { default: moderationRouter } = await import("../routes/moderation.js");
+  const { default: reviewsRouter } = await import("../routes/reviews.js");
   app = express();
+  app.use(express.json());
   app.use((req, _res, next) => { (req as any).log = { info() {}, error() {}, warn() {}, debug() {} }; next(); });
   app.use("/api", exportRouter);
+  app.use("/api", moderationRouter);
+  app.use("/api", reviewsRouter);
   server = createServer(app);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   port = (server.address() as any).port;
@@ -221,8 +239,8 @@ describe("GET /api/me/export", () => {
     assert.equal(f.data.profile[0].expo_push_token, undefined);
     assert.equal(f.data.profile[0].safety_flags_count, undefined);
     assert.equal(f.data.profile[0].bio, "hi", "the rest of the profile is there");
-    assert.deepEqual(Object.keys(f.data.reportsFiled[0]).sort(), ["created_at", "id", "reason_code", "status", "target_id", "target_type"].filter((k) => k in seed().reports[0]).sort());
-    for (const k of ["moderation_notes", "reviewed_by", "severity", "notes"]) assert.equal(f.data.reportsFiled[0][k], undefined, k);
+    assert.deepEqual(Object.keys(f.data.reportsFiled[0]).sort(), ["created_at", "id", "notes", "reason_code", "status", "target_id", "target_type"].filter((k) => k in seed().reports[0]).sort());
+    for (const k of ["moderation_notes", "reviewed_by", "severity"]) assert.equal(f.data.reportsFiled[0][k], undefined, k);
     assert.equal(f.data.appeals[0].moderator_id, undefined);
     assert.equal(f.data.appeals[0].reason, "mistake");
     assert.equal(f.data.postcards[0].stamp_revoked_by, undefined);
@@ -270,13 +288,165 @@ describe("GET /api/me/export", () => {
   });
 });
 
+/**
+ * The database for a test that writes: rows are stored with every column their
+ * table has, so what the export leaves out was really there to be taken.
+ * Reads that are not writes go to makeClient, the same fake as above.
+ */
+function makeWritableClient(store: Record<string, Row[]>) {
+  const client = makeClient(store);
+  const readFrom = client.from;
+  client.from = (table: string) => {
+    let insert: Row | null = null;
+    let patch: Row | null = null;
+    let one = false;
+    let limit = Infinity;
+    const where: Array<(r: Row) => boolean> = [];
+    const orders: Array<[string, boolean]> = [];
+    const read = readFrom(table);
+    const run = () => {
+      const rows = (store[table] ??= []);
+      if (insert) {
+        const blank = Object.fromEntries([...(tables.get(table) ?? [])].map((c) => [c, null]));
+        const row = { ...blank, id: randomUUID(), created_at: new Date().toISOString(), ...insert };
+        rows.push(row);
+        return { data: one ? row : [row], error: null };
+      }
+      let hit = rows.filter((r) => where.every((w) => w(r)));
+      if (patch) { for (const r of hit) Object.assign(r, patch); return { data: hit, error: null }; }
+      for (const [c, ascending] of [...orders].reverse()) {
+        hit = [...hit].sort((a, b) => (ascending ? 1 : -1) * String(a[c]).localeCompare(String(b[c])));
+      }
+      hit = hit.slice(0, limit);
+      return { data: one ? hit[0] ?? null : hit, error: null };
+    };
+    // The export's own reads page with .range(): those run on makeClient, which records them.
+    let paged = false;
+    const chain: any = {
+      select: (cols: string) => { read.select(cols); return chain; },
+      insert: (row: Row) => { insert = row; return chain; },
+      update: (p: Row) => { patch = p; return chain; },
+      eq: (c: string, v: unknown) => { read.eq(c, v); where.push((r) => r[c] === v); return chain; },
+      is: (c: string, v: null) => { where.push((r) => (r[c] ?? null) === v); return chain; },
+      in: (c: string, vs: unknown[]) => { read.in(c, vs); where.push((r) => vs.includes(r[c])); return chain; },
+      order: (c: string, o?: { ascending?: boolean }) => { read.order(c); orders.push([c, o?.ascending !== false]); return chain; },
+      limit: (n: number) => { limit = n; return chain; },
+      range: (a: number, b: number) => { paged = true; read.range(a, b); return chain; },
+      single: async () => { one = true; return run(); },
+      maybeSingle: async () => {
+        if (table === "profiles") return read.maybeSingle(); // requireUser's account-state gate
+        one = true;
+        return run();
+      },
+      then: (ok: (v: unknown) => unknown, bad?: (e: unknown) => unknown) =>
+        (paged ? read : Promise.resolve(run())).then(ok, bad),
+    };
+    return chain;
+  };
+  return client;
+}
+
+describe("X11 — a safety report is in the export of the person who filed it", () => {
+  const PHOTO = "https://media.example.test/evidence-1.jpg";
+  const LATER_PHOTO = "https://media.example.test/evidence-2.jpg";
+  const CAROLS_POST = "d0d0d0d0-dddd-4ddd-8ddd-0000000d0d0d";
+  const PLACE = "e0e0e0e0-eeee-4eee-8eee-0000000e0e0e";
+
+  async function file(token: string, body: Row): Promise<string> {
+    const r = await fetch(`http://127.0.0.1:${port}/api/moderation/report`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const answer: any = await r.json();
+    assert.ok(r.status === 201 || r.status === 200, `the report was not filed: ${r.status} ${JSON.stringify(answer)}`);
+    return answer.reportId;
+  }
+
+  /** Alice reports Bob twice, a post of Carol's and a place; Bob reports Carol; staff picks Alice's first one up. */
+  async function filed() {
+    const store = seed();
+    store.posts.push({ id: CAROLS_POST, author_id: CAROL, content: "the reported post" });
+    _setTestClient(makeWritableClient(store), true as any);
+    const aboutBob = await file("alice-token", { subjectType: "user", subjectId: BOB, category: "safety_concern", details: "He followed me to my hostel", imageUrl: PHOTO });
+    assert.equal(await file("alice-token", { subjectType: "user", subjectId: BOB, category: "safety_concern", details: "He is outside again", imageUrl: LATER_PHOTO }), aboutBob, "the second one joins the open report");
+    const aboutPost = await file("alice-token", { subjectType: "post", subjectId: CAROLS_POST, category: "harassment", details: "This post is about me" });
+    const aboutPlace = await file("alice-token", { subjectType: "place", subjectId: PLACE, category: "closed" });
+    const bobs = await file("bob-token", { subjectType: "user", subjectId: CAROL, category: "spam", details: "what Bob wrote" });
+    Object.assign(store.moderation_reports.find((r) => r.id === aboutBob)!, { status: "reviewing", resolver_id: "staff-4", resolver_note: "staff wrote this" });
+    return { store, aboutBob, aboutPost, aboutPlace, bobs };
+  }
+
+  it("the person finds every report they filed, with their words, their photos and its status", async () => {
+    const { store, aboutBob, aboutPost, aboutPlace } = await filed();
+    const f = (await get()).body;
+    const reports = new Map<string, Row>((f.data.safetyReportsFiled ?? []).map((r: Row) => [r.id as string, r]));
+    assert.deepEqual([...reports.keys()].sort(), [aboutBob, aboutPost, aboutPlace].sort());
+
+    const r = reports.get(aboutBob)!;
+    assert.equal(r.subject_type, "user");
+    assert.equal(r.subject_id, BOB);
+    assert.equal(r.category, "safety_concern");
+    assert.equal(r.status, "reviewing");
+    assert.equal(r.image_url, PHOTO);
+    assert.match(String(r.details), /^He followed me to my hostel$/m);
+    assert.match(String(r.details), /^He is outside again$/m);
+    assert.ok(String(r.details).split("\n").includes(`Photo: ${LATER_PHOTO}`), String(r.details));
+    assert.equal(r.created_at, store.moderation_reports.find((x) => x.id === aboutBob)!.created_at);
+
+    assert.equal(reports.get(aboutPost)!.details, "This post is about me");
+    assert.equal(reports.get(aboutPlace)!.category, "closed");
+    const section = f.sections.find((s: { key: string }) => s.key === "safetyReportsFiled");
+    assert.equal(section.rows, 3);
+    assert.ok(section.omitted, "the file says what it left out");
+  });
+
+  it("nobody else's report is in it, nor what staff wrote, nor whom a report was attributed to", async () => {
+    const { store, aboutPost, bobs } = await filed();
+    assert.equal(store.moderation_reports.find((r) => r.id === aboutPost)!.subject_user_id, CAROL, "the route did attribute the post to Carol");
+    const alices = (await get()).body.data.safetyReportsFiled;
+    assert.equal(alices.length, 3);
+    for (const withheld of [bobs, "what Bob wrote", "staff-4", "staff wrote this", CAROL]) {
+      assert.equal(JSON.stringify(alices).includes(withheld), false, withheld);
+    }
+    // Bob is told of his own report, and not that Alice reported him.
+    const bob = (await get("bob-token")).body;
+    assert.deepEqual(bob.data.safetyReportsFiled.map((r: Row) => r.id), [bobs]);
+    assert.equal(JSON.stringify(bob).includes("hostel"), false);
+  });
+
+  it("a review report has the note its author added, and not the moderator's", async () => {
+    const REVIEW = "f0f0f0f0-ffff-4fff-8fff-0000000f0f0f";
+    const store = seed();
+    store.reports = [];
+    store.reviews = [{ id: REVIEW, reviewer_id: BOB, state: "published" }];
+    _setTestClient(makeWritableClient(store), true as any);
+    const r = await fetch(`http://127.0.0.1:${port}/api/reviews/${REVIEW}/report`, {
+      method: "POST",
+      headers: { Authorization: "Bearer alice-token", "Content-Type": "application/json" },
+      body: JSON.stringify({ reason: "harassment", notes: "He wrote this after I blocked him" }),
+    });
+    assert.equal(r.status, 201, await r.text());
+    Object.assign(store.reports[0], { moderation_notes: "staff wrote this" });
+    const f = (await get()).body;
+    assert.equal(f.data.reportsFiled.length, 1);
+    assert.equal(f.data.reportsFiled[0].target_id, REVIEW);
+    assert.equal(f.data.reportsFiled[0].notes, "He wrote this after I blocked him");
+    assert.equal(JSON.stringify(f).includes("staff wrote this"), false);
+  });
+
+  it("a photo held as a storage name is given as it is stored", async () => {
+    const store = seed();
+    const ref = `post-media/${ALICE}/1766500000000.jpg`;
+    store.moderation_reports = [{ id: "m1", reporter_id: ALICE, subject_type: "user", subject_id: BOB, category: "safety_concern", status: "open", image_url: ref }];
+    const f = await buildPersonalDataExport(makeClient(store), ALICE);
+    assert.equal(f.data.safetyReportsFiled?.[0]?.image_url, ref);
+    assert.ok(f.notIncluded.some((n) => /photo you sent with a report/i.test(n) && n.includes("Photo: ")), "the file says where a report's photos are listed");
+  });
+});
+
 describe("X9 — the registry names only baseline or explicitly migrated tables", () => {
   const here = dirname(fileURLToPath(import.meta.url));
-  const baseline = readFileSync(BASELINE_PATH, "utf8");
-  const tables = new Map<string, Set<string>>();
-  for (const m of baseline.matchAll(/^CREATE TABLE public\.([A-Za-z0-9_]+) \(([\s\S]*?)^\);/gm)) {
-    tables.set(m[1], new Set([...m[2].matchAll(/^\s+([a-z_][a-z0-9_]*)\s+/gm)].map((c) => c[1])));
-  }
   const feedbackMigration=readFileSync(join(here,"../migrations/4017_telegraph_outcome_feedback.sql"),"utf8");
   const feedbackDefinition=feedbackMigration.match(/CREATE TABLE IF NOT EXISTS public\.telegraph_outcome_feedback\(([\s\S]*?)\n\);/);
   assert.ok(feedbackDefinition,'owned migration4017 defines the optional feedback table');
@@ -312,6 +482,79 @@ describe("X9 — the registry names only baseline or explicitly migrated tables"
 
   it("section keys are unique", () => {
     assert.equal(new Set(EXPORT_SECTIONS.map((s) => s.key)).size, EXPORT_SECTIONS.length);
+  });
+});
+
+describe("X12 — no report a person filed is missing without a word", () => {
+  /** Columns the export leaves out of each table of reports. Everything else in the table must be in the file. */
+  const WITHHELD: Readonly<Record<string, readonly string[]>> = {
+    moderation_reports: ["reporter_id", "subject_user_id", "resolver_id", "resolver_note"],
+    reports: ["reporter_id", "severity", "moderation_notes", "reviewed_by", "reviewed_at"],
+    event_reports: ["reporter_id"],
+    hidden_gem_reports: ["reporter_id"],
+    highlight_reports: ["reporter_id"],
+    hashtag_reports: ["reporter_id"],
+    discovery_place_reports: ["reporter_id"],
+    place_image_reports: ["reported_by", "confidence_adjustment", "reviewed_by", "reviewed_at"],
+    place_mismatch_reports: ["reporter_id", "reported_place_id", "resolved_by", "resolved_action", "resolved_at"],
+    message_reports: ["reporter_id"],
+    thread_reports: ["reporter_id"],
+  };
+  /** Tables that name a reporter and are not in the file: said in NOT_INCLUDED (`said`), or not a report a person filed (`why`). */
+  const NOT_EXPORTED: Readonly<Record<string, { said: RegExp } | { why: string }>> = {
+    rent_buddy_support_reports: { said: /reports you filed about a Rent-a-Buddy booking/ }, // also holds requests Portava opened in the traveller's name
+    trail_reports: { said: /reports you filed about [^.,]*about a Trail/ },
+    rent_buddy_policy_flags: { why: "raised by the text scan, not by the person" },
+    rab_intro_contact_reports: { said: /reports you filed about a Rent-a-Buddy booking or introduction/ }, // "unwanted contact"
+    reviews: { why: "someone else's review; the report itself is in `reports`" },
+  };
+  const REPORTER = /^(?:reporter|reported_by|reporter_id|reporter_user_id)$/;
+
+  /** Every table that names a reporter: the baseline's, and those a later migration creates. */
+  function reporterTables(): string[] {
+    const found = new Set<string>();
+    for (const [table, cols] of tables) if ([...cols].some((c) => REPORTER.test(c))) found.add(table);
+    const dir = join(dirname(fileURLToPath(import.meta.url)), "../migrations");
+    for (const f of readdirSync(dir).filter((n) => n.endsWith(".sql"))) {
+      for (const m of readFileSync(join(dir, f), "utf8").matchAll(/^\s*CREATE TABLE(?: IF NOT EXISTS)?\s+(?:public\.)?([a-z0-9_]+)\s*\(([\s\S]*?)^\s*\);/gim)) {
+        if (/(?:^|,)\s*(?:reporter|reported_by|reporter_id|reporter_user_id)\s+uuid/im.test(m[2])) found.add(m[1]);
+      }
+    }
+    return [...found].sort();
+  }
+
+  it("every table that names a reporter is exported, or the file says it is not", () => {
+    const exported = new Set(EXPORT_SECTIONS.map((s) => s.table));
+    const found = reporterTables();
+    assert.ok(found.includes("moderation_reports") && found.includes("trail_reports"), `the scan reads the baseline and the migrations: ${found}`);
+    assert.deepEqual(found, [...Object.keys(WITHHELD), ...Object.keys(NOT_EXPORTED)].sort());
+    for (const table of Object.keys(WITHHELD)) assert.ok(exported.has(table), `${table} is not exported`);
+    for (const [table, x] of Object.entries(NOT_EXPORTED)) {
+      assert.equal(exported.has(table), false, `${table} is exported; list what it withholds`);
+      if ("said" in x) assert.ok(NOT_INCLUDED.some((n) => x.said.test(n)), `NOT_INCLUDED does not name ${table}`);
+    }
+  });
+
+  for (const [table, withheld] of Object.entries(WITHHELD)) {
+    it(`${table}: the person's own row, every column of it but the withheld ones`, async () => {
+      const cols = [...tables.get(table)!];
+      const section = EXPORT_SECTIONS.find((s) => s.table === table)!;
+      const row = (owner: string, id: string) => ({ ...Object.fromEntries(cols.map((c) => [c, `${id}:${c}`])), id, [section.owners[0]]: owner });
+      const store = { ...seed(), [table]: [row(ALICE, "hers"), row(BOB, "his")] };
+      const f = await buildPersonalDataExport(makeClient(store), ALICE);
+      const expected = Object.fromEntries(cols.filter((c) => !withheld.includes(c)).map((c) => [c, c === "id" ? "hers" : `hers:${c}`]));
+      assert.deepEqual(f.data[section.key], [expected]);
+      for (const c of withheld) assert.ok(cols.includes(c), `${table}.${c} does not exist`);
+    });
+  }
+
+  it("a safety report gives only columns migration 3700 lets its reporter read", () => {
+    const sql = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../migrations/3700_moderation_reports_resolver_columns_withheld.sql"), "utf8");
+    const grant = sql.match(/GRANT SELECT \(([^)]*)\) ON TABLE public\.moderation_reports TO anon, authenticated;/);
+    assert.ok(grant, "3700 grants the reporter's columns by name");
+    const readable = grant[1].split(",").map((c) => c.trim());
+    assert.equal(readable.length, 12);
+    for (const c of EXPORT_SECTIONS.find((s) => s.table === "moderation_reports")!.columns!) assert.ok(readable.includes(c), c);
   });
 });
 
