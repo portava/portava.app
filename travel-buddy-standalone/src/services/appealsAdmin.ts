@@ -1,10 +1,13 @@
-/** The appeals, for administrators: GET /api/appeals and GET /api/appeals/:id/evidence (routes/appeals.ts on the server). */
+/** The appeals, for administrators: the queue, the evidence, the decisions and what they still owe (routes/appeals.ts on the server). */
 import { z } from 'zod';
 import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
-import { openedPhoto, type ReportPhoto } from './reportsAdmin.ts';
+import { ModerationReviewError, openedPhoto, type ReportPhoto } from './reportsAdmin.ts';
 
 export const APPEAL_STATES = ['submitted', 'under_review', 'approved', 'denied'] as const;
-export type AppealFilter = (typeof APPEAL_STATES)[number] | 'all';
+export type AppealState = (typeof APPEAL_STATES)[number];
+/** `restoration_owed`: approved, and the server lists that what was taken away is still missing. */
+export type AppealFilter = AppealState | 'restoration_owed' | 'all';
+export type AppealDecision = Exclude<AppealState, 'submitted'>;
 
 /** lib/appealEvidence.ts on the server. One that is not understood is never opened, and does not take the queue away. */
 const evidence = z.discriminatedUnion('kind', [
@@ -19,13 +22,30 @@ const queued = z.object({
   evidence, resolutionNote: z.string().nullable(), createdAt: z.string(),
 }).transform(({ state, ...appeal }) => ({ ...appeal, status: state }));
 const queuePage = z.object({ page: z.number().int().positive(), total: z.number().int().nonnegative(), appeals: z.array(queued) });
-export type QueuedAppeal = z.infer<typeof queued>;
 
-/** In the shape of the other administrator queues (screens/admin/reportQueue.tsx): `reports` are the appeals. */
-export async function fetchAppealQueue(
-  { page, limit, status }: { page: number; limit: number; status: AppealFilter }, context: OwnedApiContext = {},
-): Promise<{ reports: QueuedAppeal[]; total: number }> {
-  const params = new URLSearchParams({ page: String(page), limit: String(limit), ...(status === 'all' ? {} : { state: status }) });
+/**
+ * What came of an appeal, beside its state. "Approved" alone does not say that anything was given back, so every way it
+ * can differ has its own name here. `told`: whether the notice to the person was stored; absent when none was due.
+ * `reason` is the server's own text, for the staff.
+ */
+export type AppealOutcome =
+  | { is: 'denied'; told: boolean }
+  /** The reversal ran. `action` names what it did, which can also be nothing. */
+  | { is: 'done'; action: string; told?: boolean }
+  /** `listed`: read from the list of owed restorations, not the answer to a decision. */
+  | { is: 'owed'; crewFull: boolean; retry: boolean; reason: string; told?: boolean; listed?: true }
+  /** Approved, and the list of owed restorations could not be read. */
+  | { is: 'unread' }
+  /** Refused: the reversal failed, so the appeal was not approved. */
+  | { is: 'not_reversed'; reason: string }
+  /** Refused: another attempt at an owed restoration failed. It is still owed. */
+  | { is: 'not_restored'; reason: string }
+  /** Refused: it is about the administrator. */
+  | { is: 'own'; reason: string };
+export type QueuedAppeal = z.infer<typeof queued> & { outcome?: AppealOutcome };
+
+async function fetchPage(page: number, limit: number, state: AppealState | 'all', context: OwnedApiContext): Promise<{ reports: QueuedAppeal[]; total: number }> {
+  const params = new URLSearchParams({ page: String(page), limit: String(limit), ...(state === 'all' ? {} : { state }) });
   const response = await fetchOwnedApi(`/api/appeals?${params}`, context);
   if (!response.ok) throw new Error('The appeals could not be loaded. Check your access and try again.');
   const read = queuePage.safeParse(await response.json().catch(() => null));
@@ -35,9 +55,104 @@ export async function fetchAppealQueue(
   return { reports: read.data.appeals, total: read.data.total };
 }
 
+const OWED_PAGE = 200, APPROVED_PAGE = 100; // the most that each list gives at once
+const owedPage = z.object({
+  page: z.number(), limit: z.literal(OWED_PAGE), scanned: z.number().int().nonnegative(),
+  pending: z.array(z.object({ appealId: z.string().min(1), reason: z.string(), retry: z.object({}).nullable() })),
+});
+/** The appeals the server can list as owing a restoration (services/appeals/pendingRestorations.ts): these two kinds only. */
+const LISTED_AS_OWED = ['trip_membership', 'event_membership'];
+
+/** Every restoration that an approved appeal still owes. It throws when any part of the list cannot be read. */
+async function fetchOwed(context: OwnedApiContext): Promise<Map<string, AppealOutcome>> {
+  const owed = new Map<string, AppealOutcome>();
+  for (let page = 1; ; page += 1) {
+    const response = await fetchOwnedApi(`/api/appeals/restorations/pending?page=${page}&limit=${OWED_PAGE}`, context);
+    if (!response.ok) throw new Error('The owed restorations could not be loaded. Check your access and try again.');
+    const read = owedPage.safeParse(await response.json().catch(() => null));
+    if (!read.success || read.data.page !== page) throw new Error('The list of owed restorations was incomplete. Try again.');
+    for (const { appealId, reason, retry } of read.data.pending) owed.set(appealId, { is: 'owed', crewFull: false, retry: retry !== null, reason, listed: true });
+    if (read.data.scanned < OWED_PAGE) return owed;
+  }
+}
+
+/** The owed ones as rows of the queue. The list of what is owed does not say who appealed and why, so they are looked up among the approved. */
+async function fetchOwing(context: OwnedApiContext): Promise<{ reports: QueuedAppeal[]; total: number }> {
+  const owed = await fetchOwed(context), reports: QueuedAppeal[] = [];
+  for (let page = 1; reports.length < owed.size; page += 1) {
+    const approved = await fetchPage(page, APPROVED_PAGE, 'approved', context);
+    for (const appeal of approved.reports) if (owed.has(appeal.id)) reports.push({ ...appeal, outcome: owed.get(appeal.id) });
+    if (reports.length < owed.size && page * APPROVED_PAGE >= approved.total) throw new Error('The queue changed while loading. Try again.');
+  }
+  return { reports, total: reports.length };
+}
+
+/** In the shape of the other administrator queues (screens/admin/reportQueue.tsx): `reports` are the appeals. */
+export async function fetchAppealQueue(
+  { page, limit, status }: { page: number; limit: number; status: AppealFilter }, context: OwnedApiContext = {},
+): Promise<{ reports: QueuedAppeal[]; total: number }> {
+  if (status === 'restoration_owed') return fetchOwing(context);
+  const { reports, total } = await fetchPage(page, limit, status, context);
+  const canOwe = (appeal: QueuedAppeal) => appeal.status === 'approved' && LISTED_AS_OWED.includes(appeal.targetType);
+  if (!reports.some(canOwe)) return { reports, total };
+  // The queue is still worth showing without this list, but not as if nothing were owed.
+  const owed = await fetchOwed(context).catch(() => null);
+  return { total, reports: reports.map((appeal) => (canOwe(appeal) ? { ...appeal, outcome: owed ? owed.get(appeal.id) : { is: 'unread' } } : appeal)) };
+}
+
 /** The photo of one appeal. Its address lives for a minute, and every call is noted. */
 export async function fetchAppealPhotos(id: string, context: OwnedApiContext = {}): Promise<ReportPhoto[]> {
   const response = await fetchOwnedApi(`/api/appeals/${encodeURIComponent(id)}/evidence`, context);
   if (!response.ok) throw new Error('Unable to load the photo of this appeal.');
   return [z.object({ photo: openedPhoto }).parse(await response.json()).photo];
+}
+
+/** The most the server takes as a note (UpdateAppealSchema). */
+export const APPEAL_NOTE_MAX = 2000;
+
+/** What a decision leaves of the row (`decide` in screens/admin/reportQueue.tsx). */
+export interface AppealReceipt { report: { status: AppealState }; audit: null; row: { outcome?: AppealOutcome; resolutionNote?: string | null } }
+const receipt = (status: AppealState, row: AppealReceipt['row']): AppealReceipt => ({ report: { status }, audit: null, row });
+
+const refusal = z.object({ error: z.string(), message: z.string() });
+/** A refusal in which the server says that nothing was decided. After any other the appeal may stand elsewhere, so it throws. */
+async function refused(response: Awaited<ReturnType<typeof fetchOwnedApi>>, failed: 'not_reversed' | 'not_restored'): Promise<AppealOutcome> {
+  const said = refusal.safeParse(await response.json().catch(() => null)).data;
+  if (response.status === 422 && said?.error === 'reversal_failed') return { is: failed, reason: said.message };
+  if (response.status === 403 && (said?.error === 'own_booking' || said?.error === 'own_buddy_profile')) return { is: 'own', reason: said.message };
+  if (response.status === 409) throw new ModerationReviewError('This appeal has moved on since you loaded it, so nothing was done. Load the appeals again.', 409);
+  throw new Error('The decision could not be confirmed.');
+}
+
+const stillOwed = { restorationRequired: z.string().optional(), restorationPending: z.object({ code: z.string() }).optional().catch(undefined) };
+const owes = (answer: { restorationRequired?: string; restorationPending?: { code: string } }, told?: boolean): AppealOutcome => {
+  const crewFull = answer.restorationPending?.code === 'crew_full';
+  return { is: 'owed', crewFull, retry: crewFull, reason: answer.restorationRequired ?? '', told };
+};
+
+/** PATCH /api/appeals/:id. The note goes to the person who appealed. */
+export async function decideAppeal(appeal: QueuedAppeal, state: AppealDecision, note: string, context: OwnedApiContext = {}): Promise<AppealReceipt> {
+  const response = await fetchOwnedApi(`/api/appeals/${encodeURIComponent(appeal.id)}`, {
+    ...context, method: 'PATCH', body: note.trim() ? { state, resolutionNote: note.trim() } : { state },
+  });
+  if (!response.ok) return receipt(appeal.status, { outcome: await refused(response, 'not_reversed') });
+  const stored = z.object({ id: z.literal(appeal.id), state: z.literal(state), resolutionNote: z.string().nullable() });
+  const body = await response.json(), { resolutionNote } = stored.parse(body);
+  if (state === 'under_review') return receipt(state, { resolutionNote, outcome: undefined });
+  const { notified: told } = z.object({ notified: z.boolean() }).parse(body);
+  if (state === 'denied') return receipt(state, { resolutionNote, outcome: { is: 'denied', told } });
+  const approved = z.object({ restored: z.boolean(), reversalAction: z.string(), ...stillOwed }).parse(body);
+  return receipt(state, { resolutionNote, outcome: approved.restored ? { is: 'done', action: approved.reversalAction, told } : owes(approved, told) });
+}
+
+/** POST /api/appeals/:id/restoration/retry: another attempt at what an approved appeal still owes. It decides nothing. */
+export async function retryRestoration(appeal: QueuedAppeal, context: OwnedApiContext = {}): Promise<AppealReceipt> {
+  const response = await fetchOwnedApi(`/api/appeals/${encodeURIComponent(appeal.id)}/restoration/retry`, { ...context, method: 'POST' });
+  if (!response.ok) return receipt(appeal.status, { outcome: await refused(response, 'not_restored') });
+  const answer = z.object({
+    id: z.literal(appeal.id), state: z.literal('approved'), restored: z.boolean(), reversalAction: z.string(), notified: z.boolean().optional(), ...stillOwed,
+  }).parse(await response.json());
+  // `restored: false` without a reason is no debt: nothing had to be done, because the person was never gone.
+  const nothingToDo = answer.reversalAction === 'trip_membership_already_present';
+  return receipt('approved', { outcome: answer.restored || nothingToDo ? { is: 'done', action: answer.reversalAction, told: answer.notified } : owes(answer) });
 }

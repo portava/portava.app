@@ -1,12 +1,15 @@
 /**
- * The appeals page of the administrators: every appeal with what was given as evidence, in both forms.
+ * The appeals page of the administrators: every appeal with what was given as evidence, in both forms, and the answer to it.
  *
  * The page, the queue and the services are real. The network and the login are not. A web link is a page that the
  * person chose, so nothing may load it, and only a press opens it, in the browser.
+ *
+ * The decisions answer in the shapes of routes/appeals.ts. What is checked is what the administrator then reads, and
+ * what the page still offers: an approval that gave nothing back, or that nobody was told of, must not look finished.
  */
 import React from 'react';
-import { Linking } from 'react-native';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
+import { Alert, Linking } from 'react-native';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react-native';
 
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -44,6 +47,9 @@ const appeal = (over: object = {}) => ({
 type Reply = { status: number; body: unknown };
 let calls: string[] = [];
 let queue: (address: URL) => Reply, evidence: () => Reply | Promise<Reply>;
+type Write = [method: string, address: string, body: unknown];
+let writes: Write[] = [];
+let decide: (write: Write) => Reply | Promise<Reply>, owed: (address: URL) => Reply;
 const originalFetch = globalThis.fetch, base = process.env.EXPO_PUBLIC_API_BASE_URL;
 const page = (appeals: object[], total = appeals.length): Reply => ({ status: 200, body: { appeals, total, page: 1, limit: 30 } });
 
@@ -53,19 +59,27 @@ beforeEach(() => {
   process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
   setDiscoveryViewerFromSession('admin-one');
   seedObservedOwnerSession('admin-one', 'initial');
-  evidence = () => { throw new Error('nobody asked for it'); };
-  globalThis.fetch = jest.fn(async (url: string) => {
-    calls.push(String(url));
-    const { status, body } = await (String(url).endsWith('/evidence') ? evidence() : queue(new URL(String(url))));
+  evidence = decide = owed = () => { throw new Error('nobody asked for it'); };
+  writes = [];
+  globalThis.fetch = jest.fn(async (url: string, { method = 'GET', body: sent }: RequestInit = {}) => {
+    const address = new URL(String(url));
+    const answer = () => {
+      if (method !== 'GET') { writes.push([method, String(url), sent === undefined ? undefined : JSON.parse(String(sent))]); return decide(writes.at(-1)!); }
+      calls.push(String(url));
+      return address.pathname.endsWith('/evidence') ? evidence() : address.pathname.endsWith('/restorations/pending') ? owed(address) : queue(address);
+    };
+    const { status, body } = await answer();
     return { ok: status < 300, status, json: async () => body };
   }) as unknown as typeof fetch;
   jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+  jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 });
 afterEach(async () => {
   await cleanup();
   disposeObservedOwnerSession();
   setDiscoveryViewerFromSession(null);
   jest.mocked(Linking.openURL).mockRestore();
+  jest.mocked(Alert.alert).mockRestore();
   globalThis.fetch = originalFetch;
   if (base === undefined) delete process.env.EXPO_PUBLIC_API_BASE_URL; else process.env.EXPO_PUBLIC_API_BASE_URL = base;
 });
@@ -168,4 +182,226 @@ it('nobody but an administrator sees or loads it', async () => {
   queue = () => page([appeal()]);
   await render(<AdminAppealsScreen />);
   expect([calls, screen.queryAllByText('Appeals').length]).toEqual([[], 0]);
+});
+
+// ── The answer to an appeal ──
+
+const HERE = `https://api.test/api/appeals/${A1}`, A2 = '22222222-2222-4222-8222-222222222222';
+const DECISIONS = ['Take under review', 'Approve', 'Deny', 'Try the restoration again'];
+const offered = () => DECISIONS.filter((name) => screen.queryByRole('button', { name }) !== null);
+/** The state on the row, as the administrator reads it. */
+const stateOf = (id = A1) => String(within(screen.getByTestId(`appeal-${id}`)).getByText(/ · .* · /).props.children.join('')).split(' · ').at(-1);
+/** Whether each is on the page. An element itself is no value to compare: printing one ends the test run. */
+const there = (...ids: string[]) => ids.map((id) => screen.queryByTestId(id) !== null);
+const outcome = (id = A1) => screen.queryByTestId(`appeal-outcome-${id}`);
+const reads = (id = A1) => (outcome(id) ? within(outcome(id)!).getAllByText(/./).map((line) => [line.props.children].flat().join('')) : []);
+const stored = (state: string, over: object = {}): Reply => ({ status: 200, body: { id: A1, state, resolutionNote: null, updatedAt: '2026-12-25T10:00:00Z', ...over } });
+const approved = (over: object = {}) => stored('approved', { notified: true, reversalAction: 'post_restored', restored: true, ...over });
+const refusal = (status: number, error: string, message = 'No.'): Reply => ({ status, body: { error, message } });
+const deferred = (reversalAction: string, restorationRequired: string, more: object = {}) =>
+  approved({ reversalAction, restored: false, restorationRequired, restorationQueue: '/api/appeals/restorations/pending', ...more });
+const RETRY = { method: 'POST', path: `/api/appeals/${A1}/restoration/retry` };
+const crewFull = (more: object = {}) => deferred('restore_pending_crew_full', "The trip's crew is full (trips.max_members).",
+  { restorationPending: { code: 'crew_full', retryable: true, message: 'x', appellantMessage: 'y', retry: RETRY }, ...more });
+const inPrompt = (button: 'confirm' | 'cancel') => act(async () => { fireEvent.press(screen.getByTestId(`reason-${button}-btn`)); });
+async function answer(name: 'Approve' | 'Deny', note?: string) {
+  await press('button', name);
+  if (note !== undefined) await act(async () => { fireEvent.changeText(screen.getByTestId('reason-input'), note); });
+  expect(within(screen.getByTestId('reason-confirm-btn')).getByText(`${name} the appeal`)).toBeTruthy();
+  await inPrompt('confirm');
+}
+/** An appeal that is under review, answered. */
+async function answered(reply: Reply, over: object = {}, name: 'Approve' | 'Deny' = 'Approve') {
+  decide = () => reply;
+  await show({ state: 'under_review', targetType: 'post', ...over });
+  await answer(name);
+}
+const TOLD = 'The person was told.', NOT_TOLD = /^The person was not told/;
+
+describe('a decision', () => {
+  it('begins with a review, and only an appeal under review can be approved or denied', async () => {
+    decide = () => stored('under_review');
+    await show({});
+    expect(offered()).toEqual(['Take under review']);
+    await press('button', 'Take under review');
+    expect(writes).toEqual([['PATCH', HERE, { state: 'under_review' }]]);
+    expect([stateOf(), offered(), reads()]).toEqual(['Under review', ['Approve', 'Deny'], []]);
+  });
+
+  it('is asked for once more, beside a field that says who receives the note', async () => {
+    decide = () => approved({ resolutionNote: 'You were right.' });
+    await show({ state: 'under_review', targetType: 'post' });
+    await press('button', 'Approve');
+    expect(within(screen.getByTestId('reason-modal')).getByText(/It is sent to the person who appealed/)).toBeTruthy();
+    const field = screen.getByPlaceholderText('Note to the person who appealed');
+    expect([field.props.maxLength, writes]).toEqual([2000, []]);
+    await inPrompt('cancel');
+    expect([there('reason-modal'), writes, stateOf()]).toEqual([[false], [], 'Under review']);
+    await answer('Approve', ' You were right. ');
+    expect(writes).toEqual([['PATCH', HERE, { state: 'approved', resolutionNote: 'You were right.' }]]);
+    expect([stateOf(), offered(), reads()]).toEqual(['Approved', [], ['Approved. The post is back.', TOLD]]);
+    expect(screen.getByText('Moderator note: You were right.')).toBeTruthy();
+  });
+
+  it('can be a denial, without a note', async () => {
+    await answered(stored('denied', { notified: true }), {}, 'Deny');
+    expect(writes).toEqual([['PATCH', HERE, { state: 'denied' }]]);
+    expect([stateOf(), offered(), reads()]).toEqual(['Denied', [], ['Denied. The decision stays as it was.', TOLD]]);
+  });
+
+  it('changes nothing on the page before the server has confirmed it', async () => {
+    let confirm!: (reply: Reply) => void;
+    decide = () => new Promise<Reply>((resolve) => { confirm = resolve; });
+    await show({ state: 'under_review', targetType: 'post' });
+    await answer('Approve');
+    expect([stateOf(), offered(), reads(), there(`appeal-busy-${A1}`)]).toEqual(['Under review', [], [], [true]]);
+    await act(async () => { confirm(approved()); });
+    expect([stateOf(), there(`appeal-busy-${A1}`), writes.length]).toEqual(['Approved', [false], 1]);
+  });
+
+  it('that somebody else took first is not made, and the administrator reads why', async () => {
+    await answered(refusal(409, 'invalid_state_transition', "Cannot transition from 'denied' to 'approved'. This appeal is in a terminal state"));
+    expect(jest.mocked(Alert.alert).mock.calls).toEqual([['Decision declined', expect.stringMatching(/has moved on since you loaded it, so nothing was done/)]]);
+    expect([stateOf(), reads()]).toEqual(['Under review', []]);
+  });
+
+  it.each([
+    ['the server fails', refusal(500, 'db_error')],
+    ['the administrator is none any more', refusal(403, 'forbidden')],
+    ['the answer is about another appeal', stored('approved', { id: A2, notified: true, reversalAction: 'post_restored', restored: true })],
+    ['the appeal still stands where it was', approved({ state: 'under_review' })],
+    ['the answer does not say whether the person was told', approved({ notified: undefined })],
+    ['the answer does not say whether anything was restored', approved({ restored: undefined })],
+  ])('is not called made when %s', async (_what, reply) => {
+    await answered(reply);
+    expect(screen.getByText(/^Unable to verify this decision/)).toBeTruthy();
+    expect([there(`appeal-${A1}`), screen.queryAllByText(/^Approved\./).length]).toEqual([[false], 0]);
+  });
+});
+
+it('a reversal that failed leaves the appeal under review, and says so', async () => {
+  const why = 'The moderated action could not be reversed (post restore matched no row). The appeal remains under review.';
+  await answered(refusal(422, 'reversal_failed', why));
+  expect([stateOf(), offered()]).toEqual(['Under review', ['Approve', 'Deny']]);
+  expect(reads()).toEqual([expect.stringMatching(/^Not approved: the decision could not be undone\. The appeal is still under review, and the person was not told/), `The server says: ${why}`]);
+  expect(outcome()!.props.accessibilityRole).toBe('alert');
+});
+
+it.each([
+  ['own_booking', 'This is about a booking of your own. Another administrator has to decide it. Nothing was changed.'],
+  ['own_buddy_profile', 'This is about your own Buddy profile or account. Another administrator has to decide it. Nothing was changed.'],
+])('an administrator reads that an appeal is their own (%s), and is offered no decision about it', async (code, words) => {
+  await answered(refusal(403, code, words));
+  expect([stateOf(), offered(), reads()]).toEqual(['Under review', [], [words]]);
+});
+
+it.each([['Approve', approved({ notified: false }), 'Approved'], ['Deny', stored('denied', { notified: false }), 'Denied']] as const)(
+  '%s: a person who was not told is not said to have been told', async (name, reply, state) => {
+    await answered(reply, {}, name);
+    expect([stateOf(), reads()]).toEqual([state, [expect.any(String), expect.stringMatching(NOT_TOLD)]]);
+  });
+
+describe('an approval that restored nothing', () => {
+  it('because the trip is full says so, and can be tried again until it is done', async () => {
+    await answered(crewFull(), { targetType: 'trip_membership' });
+    const OWED = 'Approved, but the place on the trip has not been restored.', FULL = expect.stringMatching(/^The trip is full, and nobody is removed/);
+    expect([stateOf(), offered(), reads()]).toEqual(['Approved', ['Try the restoration again'], [OWED, FULL, TOLD]]);
+    writes = [];
+    decide = () => { const { body } = crewFull({ notified: undefined }); return { status: 200, body }; };
+    await press('button', 'Try the restoration again');
+    expect([writes, offered(), reads()]).toEqual([[['POST', `${HERE}/restoration/retry`, undefined]], ['Try the restoration again'], [OWED, FULL]]);
+    decide = () => refusal(422, 'reversal_failed', 'The restoration was not performed (the flag is off).');
+    await press('button', 'Try the restoration again');
+    expect([offered(), reads()]).toEqual([['Try the restoration again'],
+      ['The new attempt failed: the place on the trip has still not been restored.', 'The server says: The restoration was not performed (the flag is off).']]);
+    decide = () => approved({ reversalAction: 'trip_membership_restored' });
+    await press('button', 'Try the restoration again');
+    expect([stateOf(), offered(), reads()]).toEqual(['Approved', [], ['Approved. The person is back on the trip.', TOLD]]);
+  });
+
+  it.each([
+    ['trip_membership', 'the place on the trip'], ['event_membership', 'the place at the event'], ['event', 'the event'],
+  ])('and that nobody can try again here (%s) is left to a person', async (targetType, place) => {
+    await answered(deferred('restore_requires_policy', 'Nothing restorable is recorded.', { notified: false }), { targetType });
+    expect([stateOf(), offered(), reads()]).toEqual(['Approved', [], [`Approved, but ${place} has not been restored.`,
+      'This page cannot restore it. Somebody has to see to it.', expect.stringMatching(NOT_TOLD), 'The server says: Nothing restorable is recorded.']]);
+  });
+
+  // The server answers `restored: true` to each of these.
+  it.each([
+    ['account_warning', 'account_warning_acknowledged', 'Approved. The warning itself was not taken back. That has to be done by hand.'],
+    ['trip_membership', 'trip_membership_already_present', 'Approved. The person is on the trip, so there was nothing to restore.'],
+    ['event', 'event_visibility_restored_state_kept', 'Approved. The event is visible again. Its status was not changed.'],
+    ['post', 'something_new', 'Approved. What this restored is not known here. Check it before you call it done.'],
+  ])('or not everything (%s, %s) does not say that it is back', async (targetType, reversalAction, words) => {
+    await answered(approved({ reversalAction }), { targetType });
+    expect(reads()).toEqual([words, TOLD]);
+  });
+});
+
+describe('what earlier approvals still owe', () => {
+  const waiting = (appealId: string, over: object = {}) => ({ appealId, targetType: 'trip_membership', reason: 'trip_members row absent', retry: RETRY, ...over });
+  const list = (pending: object[], { scanned = pending.length, page: at = 1 } = {}): Reply => ({ status: 200, body: { pending, page: at, limit: 200, scanned } });
+  const place = (over: object = {}) => appeal({ state: 'approved', targetType: 'trip_membership', ...over });
+  async function open(filter: string) {
+    await render(<AdminAppealsScreen />);
+    await press('button', filter);
+  }
+
+  it('stands on the approved ones, and a restoration that is not owed is not mentioned', async () => {
+    queue = () => page([place(), place({ id: A2 })]);
+    owed = () => list([waiting(A1)], { scanned: 2 });
+    await open('Approved');
+    expect([reads(), reads(A2), offered(), outcome()!.props.accessibilityRole]).toEqual([
+      ['Approved, but the place on the trip has not been restored.', 'You can try the restoration again.', 'The server says: trip_members row absent'], [], ['Try the restoration again'], undefined]);
+    decide = () => ({ status: 200, body: { id: A1, state: 'approved', restored: false, reversalAction: 'trip_membership_already_present' } });
+    await press('button', 'Try the restoration again');
+    expect([reads(), offered()]).toEqual([['Approved. The person is on the trip, so there was nothing to restore.'], []]);
+  });
+
+  it.each([['is refused', refusal(500, 'db_error')], ['is not understood', { status: 200, body: { pending: [] } }]])(
+    'is unknown, and not nothing, when the list %s', async (_what, reply) => {
+      queue = () => page([place()]);
+      owed = () => reply;
+      await open('Approved');
+      expect(reads()).toEqual([expect.stringMatching(/^Whether the place on the trip has been restored could not be read\. It may still be owed\./)]);
+      await press('button', 'Restoration owed');
+      expect(there('appeals-error', 'appeals-empty')).toEqual([true, false]);
+    });
+
+  it.each([['account_warning', /^The warning itself was not taken back/], ['event', /^This page cannot see whether the event was restored/]])(
+    'is said of a kind that the list does not hold (%s)', async (targetType, words) => {
+      queue = () => page([place({ targetType })]);
+      await open('Approved');
+      expect(reads()).toEqual([expect.stringMatching(words)]);
+    });
+
+  it('has a view of its own with everything that is owed, however far back', async () => {
+    const id = (n: number) => `33333333-3333-4333-8333-${String(n).padStart(12, '0')}`;
+    const all = Array.from({ length: 130 }, (_, n) => place({ id: id(n), targetType: n === 129 ? 'event_membership' : 'trip_membership' }));
+    queue = (address) => {
+      const at = Number(address.searchParams.get('page')), size = Number(address.searchParams.get('limit'));
+      return address.searchParams.get('state') === 'approved' ? { status: 200, body: { appeals: all.slice((at - 1) * size, at * size), total: all.length, page: at, limit: size } } : page([]);
+    };
+    owed = (address) => (address.searchParams.get('page') === '1' ? list([waiting(id(3))], { scanned: 200 }) : list([waiting(id(129), { retry: null })], { scanned: 7, page: 2 }));
+    await open('Restoration owed');
+    expect(screen.getByText('2 appeals')).toBeTruthy();
+    expect([reads(id(3))[0], reads(id(129)).slice(0, 2)]).toEqual(['Approved, but the place on the trip has not been restored.',
+      ['Approved, but the place at the event has not been restored.', 'This page cannot restore it. Somebody has to see to it.']]);
+    expect(screen.getAllByRole('button', { name: 'Try the restoration again' })).toHaveLength(1);
+  });
+
+  it('is an error, and not a shorter list, when an owed one is not found', async () => {
+    queue = (address) => page(address.searchParams.get('state') === 'approved' ? [place()] : []);
+    owed = () => list([waiting(A1), waiting(A2)]);
+    await open('Restoration owed');
+    expect(there('appeals-error', `appeal-${A1}`)).toEqual([true, false]);
+  });
+
+  it('says when nothing is owed, and of what', async () => {
+    queue = () => page([]);
+    owed = () => list([]);
+    await open('Restoration owed');
+    expect([screen.queryByText('No place on a trip or at an event is owed.') !== null, screen.queryByText(/Other kinds are not listed here/) !== null]).toEqual([true, true]);
+  });
 });

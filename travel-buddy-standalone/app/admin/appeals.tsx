@@ -1,18 +1,38 @@
 /**
- * Admin — Appeals: what people say against a decision, and the evidence they gave.
+ * Admin — Appeals: what people say against a decision, the evidence they gave, and the answer to them.
  *
- * It reads the queue and opens evidence. An appeal is decided with PATCH /api/appeals/:id, which has no screen.
+ *   - An appeal is taken under review and then approved or denied. The row changes only to what the server confirmed.
+ *   - An approval is not a restoration. What the server could not give back is said on the row and stays under
+ *     "Restoration owed", with another attempt where the server has one.
+ *   - The note goes to the person who appealed. The page says so beside the field.
  */
 import React from 'react';
-import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ReportQueueGate, useReportQueue, type ReportQueueProps } from '../../src/screens/admin/reportQueue.tsx';
-import { AdminEmpty, AdminError, AdminHeader, AdminLoading, adminStyles as a } from '../../src/components/admin/AdminConsoleParts';
+import { AdminButton, AdminEmpty, AdminError, AdminHeader, AdminLoading, adminStyles as a } from '../../src/components/admin/AdminConsoleParts';
 import { AppealEvidence } from '../../src/components/admin/AppealEvidence';
-import { APPEAL_STATES, fetchAppealQueue, type AppealFilter, type QueuedAppeal } from '../../src/services/appealsAdmin';
+import { AppealOutcomeNote } from '../../src/components/admin/AppealOutcomeNote';
+import { ReasonPromptModal } from '../../src/components/ReasonPromptModal';
+import {
+  APPEAL_NOTE_MAX, APPEAL_STATES, decideAppeal, fetchAppealQueue, retryRestoration, type AppealDecision, type AppealFilter, type QueuedAppeal,
+} from '../../src/services/appealsAdmin';
 import { color, radius, space, type as t } from '../../src/theme/tokens';
 
-const FILTERS: readonly AppealFilter[] = [...APPEAL_STATES, 'all'];
+const FILTERS: readonly AppealFilter[] = [...APPEAL_STATES, 'restoration_owed', 'all'];
+/** The state machine of PATCH /api/appeals/:id. An approved or denied appeal moves nowhere. */
+const NEXT: Readonly<Record<QueuedAppeal['status'], readonly AppealDecision[]>> = {
+  submitted: ['under_review'], under_review: ['approved', 'denied'], approved: [], denied: [],
+};
+const LABEL: Readonly<Record<AppealDecision, string>> = { under_review: 'Take under review', approved: 'Approve', denied: 'Deny' };
+const EFFECT = { approved: 'Approving undoes the decision, where the app can do that.', denied: 'The decision stays as it was.' } as const;
+const NOTE_IS_SENT = 'A note is optional. It is sent to the person who appealed, word for word.';
+const OWED = 'Approved appeals whose place on a trip or at an event has not been restored. Other kinds are not listed here.';
+const emptyWords = (filter: AppealFilter) => (filter === 'all' ? 'No appeals.' : filter === 'restoration_owed' ? 'No place on a trip or at an event is owed.'
+  : `No appeals are ${inWords(filter).toLowerCase()}.`);
+/** An administrator who is a person of the case decides nothing about it. */
+const nextOf = ({ status, outcome }: QueuedAppeal) => (outcome?.is === 'own' ? [] : NEXT[status]);
+const canRetry = ({ outcome }: QueuedAppeal) => outcome?.is === 'not_restored' || (outcome?.is === 'owed' && outcome.retry);
 const inWords = (code: string) => { const words = code.replace(/_/g, ' '); return words.charAt(0).toUpperCase() + words.slice(1); };
 const who = ({ appellant: { displayName, handle } }: QueuedAppeal) => [displayName, handle && `@${handle}`].filter(Boolean).join(' · ') || 'Account without a profile';
 
@@ -22,8 +42,12 @@ export default function AdminAppealsScreen() {
 
 function AppealQueue({ operator }: ReportQueueProps) {
   const insets = useSafeAreaInsets();
-  const { reports: appeals, total, loading, refreshing, error, statusFilter, setStatusFilter, load, onRefresh, onLoadMore } =
-    useReportQueue<QueuedAppeal, AppealFilter, never>(operator, fetchAppealQueue, 'submitted');
+  const { reports: appeals, total, loading, refreshing, error, statusFilter, setStatusFilter, load, onRefresh, onLoadMore, actioningId, prompt, ask, cancelPrompt, decide } =
+    useReportQueue<QueuedAppeal, AppealFilter, 'approved' | 'denied'>(operator, fetchAppealQueue, 'submitted');
+  const press = (appeal: QueuedAppeal, decision: AppealDecision) => {
+    if (decision === 'under_review') void decide(appeal, (context) => decideAppeal(appeal, decision, '', context));
+    else ask(appeal, decision);
+  };
 
   return (
     <View style={[a.screen, { paddingTop: insets.top }]}>
@@ -36,6 +60,7 @@ function AppealQueue({ operator }: ReportQueueProps) {
           </Pressable>
         ))}
       </View>
+      {statusFilter === 'restoration_owed' ? <Text style={[a.meta, s.about]}>{OWED}</Text> : null}
       {loading && !refreshing ? <AdminLoading testID="appeals-loading" />
         : error ? <View style={a.body}><AdminError message={error} onRetry={() => { void load(); }} testID="appeals-error" /></View>
         : (
@@ -46,7 +71,7 @@ function AppealQueue({ operator }: ReportQueueProps) {
             onEndReached={onLoadMore}
             onEndReachedThreshold={0.3}
             contentContainerStyle={a.body}
-            ListEmptyComponent={<AdminEmpty message={statusFilter === 'all' ? 'No appeals.' : `No appeals are ${inWords(statusFilter).toLowerCase()}.`} testID="appeals-empty" />}
+            ListEmptyComponent={<AdminEmpty message={emptyWords(statusFilter)} testID="appeals-empty" />}
             renderItem={({ item: appeal }) => (
               <View style={a.card} testID={`appeal-${appeal.id}`}>
                 <Text style={a.cardTitle}>{inWords(appeal.targetType)}</Text>
@@ -55,10 +80,27 @@ function AppealQueue({ operator }: ReportQueueProps) {
                 {appeal.resolutionNote ? <Text style={a.meta}>Moderator note: {appeal.resolutionNote}</Text> : null}
                 <Text style={a.label}>Evidence</Text>
                 <AppealEvidence appeal={appeal} />
+                <AppealOutcomeNote appeal={appeal} />
+                {actioningId === appeal.id ? <ActivityIndicator style={s.busy} accessibilityLabel="Waiting for the server" testID={`appeal-busy-${appeal.id}`} /> : (
+                  <View style={a.row}>
+                    {nextOf(appeal).map((decision) => (
+                      <AdminButton key={decision} label={LABEL[decision]} tone={decision === 'denied' ? 'danger' : 'primary'} disabled={actioningId !== null}
+                        onPress={() => press(appeal, decision)} testID={`appeal-${decision}-${appeal.id}`} />
+                    ))}
+                    {canRetry(appeal) ? <AdminButton label="Try the restoration again" disabled={actioningId !== null} testID={`appeal-retry-${appeal.id}`}
+                      onPress={() => { void decide(appeal, (context) => retryRestoration(appeal, context)); }} /> : null}
+                  </View>
+                )}
               </View>
             )}
           />
         )}
+      {prompt ? (
+        <ReasonPromptModal visible title={`${LABEL[prompt.decision]} this appeal`} message={`${EFFECT[prompt.decision]} ${NOTE_IS_SENT}`}
+          placeholder="Note to the person who appealed" confirmLabel={`${LABEL[prompt.decision]} the appeal`} requireValue={false} maxLength={APPEAL_NOTE_MAX}
+          destructive={prompt.decision === 'denied'} onCancel={cancelPrompt}
+          onSubmit={(note) => { void decide(prompt.report, (context) => decideAppeal(prompt.report, prompt.decision, note, context), prompt); }} />
+      ) : null}
     </View>
   );
 }
@@ -70,4 +112,6 @@ const s = StyleSheet.create({
   chipText: { ...t.small, color: color.ink },
   chipTextOn: { color: color.onInk, fontWeight: '700' },
   reason: { ...t.body, color: color.ink },
+  about: { paddingHorizontal: space.lg, paddingBottom: space.md },
+  busy: { alignSelf: 'flex-start', marginTop: space.sm },
 });

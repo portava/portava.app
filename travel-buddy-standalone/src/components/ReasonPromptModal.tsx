@@ -16,7 +16,7 @@ export function ReasonPromptModal({
   placeholder = 'Reason',
   confirmLabel = 'Confirm',
   requireValue = true,
-  destructive = false,
+  destructive = false, maxLength,
   onCancel,
   onSubmit,
 }: {
@@ -27,7 +27,7 @@ export function ReasonPromptModal({
   confirmLabel?: string;
   /** When true (default) the confirm button is disabled until text is entered. */
   requireValue?: boolean;
-  destructive?: boolean;
+  destructive?: boolean; /** What the server takes at most. A longer text would be refused after the prompt has closed, and lost. */ maxLength?: number;
   onCancel: () => void;
   onSubmit: (value: string) => void;
 }) {
@@ -59,7 +59,7 @@ export function ReasonPromptModal({
             onChangeText={setValue}
             placeholder={placeholder}
             placeholderTextColor="#9CA3AF"
-            multiline
+            multiline maxLength={maxLength}
             autoFocus
             testID="reason-input"
           />
