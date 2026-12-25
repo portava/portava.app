@@ -192,6 +192,15 @@ describe('PROPOSED: a banned person signs up again', { skip: !HAVE_DB }, () => {
     assert.equal((await sweep()).checked, 0, 'anybody can type an address'); await owner.query('UPDATE auth.users SET email_confirmed_at=now() WHERE id=$1', [id]);
     await status(id, 'pending_deletion'); assert.equal((await sweep()).checked, 0); await status(id, 'active'); await sweep(); assert.equal((await matchOf(id))!.state, 'started');
   });
+  it('looks at nobody before every ban has its sign, however many there are', async () => {
+    const mark = randomBytes(4).toString('hex'), last = `many.${mark}.1100@example.invalid`;
+    await owner.query(`INSERT INTO auth.users(id,email,email_confirmed_at,created_at) SELECT gen_random_uuid(),'many.${mark}.'||n||'@example.invalid',now()-interval '3 days',now()-interval '3 days' FROM generate_series(1,1100) n`);
+    await owner.query(`INSERT INTO public.profiles(id,handle,name) SELECT id,'m_'||left(id::text,13),'Synthetic' FROM auth.users WHERE email LIKE 'many.${mark}.%' ON CONFLICT(id) DO NOTHING`);
+    await owner.query(`INSERT INTO public.user_account_states(user_id,state,created_at) SELECT id,'banned',now()-interval '1 day'+split_part(split_part(email,'@',1),'.',3)::int*interval '1 second' FROM auth.users WHERE email LIKE 'many.${mark}.%'`);
+    const id = await signUp({ email: last.replace('@', '+back@') }), first = await sweep(); assert.deepEqual([first.signed, first.checked], [1000, 0]);
+    const second = await sweep(); assert.equal(second.signed, 100); assert.equal((await matchOf(id))?.state, 'open', 'it was a ban without an offence');
+    await owner.query(`DELETE FROM public.ban_return_signs WHERE user_id IN (SELECT id FROM auth.users WHERE email LIKE 'many.${mark}.%')`); await owner.query(`DELETE FROM auth.users WHERE email LIKE 'many.${mark}.%'`);
+  });
   it('is only for an account that was made after the ban', async () => {
     const phone = number(), before = await signUp({ at: new Date(Date.now() - 90_000_000) }); const old = await banned('scam', { phone }); await sweep(); await gone(old);
     await confirmPhone(before, phone); const { checked } = await sweep(); assert.equal(checked, 1, 'a number that is confirmed later is looked at'); assert.equal(await matchOf(before), undefined);

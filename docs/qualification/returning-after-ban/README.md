@@ -67,10 +67,10 @@ To stop it, turn the switch off. Holds, limits and scores that were made stay, a
 | The offence of a ban | `artifacts/api-server/src/lib/banOffence.ts` |
 | Routes of the team | `artifacts/api-server/src/routes/returningAccounts.ts` |
 | Screens | `travel-buddy-standalone/app/admin/returning-accounts.tsx`, and the ban in `user-moderation.tsx` |
-| Tests | `src/test/db/returningAfterBan.db.test.ts` (31, on a real database), `src/test/returningAccounts.test.ts`, `app/admin/__tests__/ReturningAccounts.component.test.tsx` |
+| Tests | `src/test/db/returningAfterBan.db.test.ts` (32, on a real database), `src/test/returningAccounts.test.ts`, `app/admin/__tests__/ReturningAccounts.component.test.tsx` |
 
 One thing changes although the switch is off: an objection that is upheld now also lifts the limit that came with that trust event, and the score is worked out again. Before, the limit stayed.
 
 ## When it gets a number
 
-`with-a-number.patch` beside this file moves the proposal to `4422_returning_after_ban.sql` and makes every entry that the checks ask for then: what a deletion does with the three tables, the switch in the beta policy, the known gaps of production, and the counts. Apply it with `git apply docs/qualification/returning-after-ban/with-a-number.patch`. If the number is taken, replace `4422` in the patch first. Tried in a copy: the static checks pass that need no live database, and the 31 database tests pass with the change installed and without it.
+`with-a-number.patch` beside this file moves the proposal to `4422_returning_after_ban.sql` and makes every entry that the checks ask for then: what a deletion does with the three tables, the switch in the beta policy, the known gaps of production, and the counts. Apply it with `git apply docs/qualification/returning-after-ban/with-a-number.patch`. If the number is taken, replace `4422` in the patch first. Tried in a copy: the static checks pass that need no live database, and the 32 database tests pass with the change installed and without it.

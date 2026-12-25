@@ -172,15 +172,17 @@ export async function sweepReturningAccounts(sc: any, { now = new Date(), key = 
   if (!key) return { ...result, why: 'no_key' };
   result.ran = true;
   result.forgotten = must<number>(await sc.rpc('ban_return_forget'), 'what may not be kept');
-  for (let page = 0; page < MOST_PAGES; page++) {
+  let signedAll = false;
+  for (let page = 0; page < MOST_PAGES && !signedAll; page++) {
     const bans = must<any[]>(await sc.rpc('ban_return_bans_to_sign', { p_limit: AT_ONCE }), 'new bans');
     const signs = bans.flatMap(ban => Object.entries(codesOf(key, ban)).map(([kind, value]) => ({ user_id: ban.user_id, kind, code: value, offence: isBanOffence(ban.offence) ? ban.offence : 'other', banned_at: ban.banned_at })));
     if (signs.length > 0) must(await sc.from('ban_return_signs').upsert(signs, { onConflict: 'user_id,kind' }), 'signs');
     result.signed += signs.length;
     // An address that is none gets no sign, and would be asked for again and again.
-    if (bans.length < AT_ONCE || signs.length === 0) break;
+    signedAll = bans.length < AT_ONCE || signs.length === 0;
   }
-  for (let page = 0; page < MOST_PAGES; page++) {
+  // An account is looked at once. So it waits until every ban has its sign: when this is switched on, there can be many.
+  for (let page = 0; page < MOST_PAGES && signedAll; page++) {
     const accounts = must<any[]>(await sc.rpc('ban_return_accounts_to_check', { p_limit: AT_ONCE }), 'new accounts');
     if (accounts.length === 0) break;
     const codes = new Map(accounts.map(account => [account.user_id as string, codesOf(key, account)])), asked = [...new Set([...codes.values()].flatMap(each => Object.values(each)))];

@@ -86,7 +86,7 @@ index a7e03fadc..7bb98fc8f 100644
    discovery_admin_replay_receipts: { classification: "unapplied", note: "4053 stores keyed Trail moderation replay evidence. The restricted moderation writer requires a matching audit operation." },
    discovery_daily_trend_counts: { classification: "unapplied", note: "4048 restricts 30-day, thresholded daily aggregates to the service. The optional refresh scheduler only runs with its beta flag." },
 diff --git a/artifacts/api-server/src/test/db/returningAfterBan.db.test.ts b/artifacts/api-server/src/test/db/returningAfterBan.db.test.ts
-index 46ad4e341..f2b2b0da6 100644
+index 92b18747a..08ba6017c 100644
 --- a/artifacts/api-server/src/test/db/returningAfterBan.db.test.ts
 +++ b/artifacts/api-server/src/test/db/returningAfterBan.db.test.ts
 @@ -1,4 +1,4 @@
