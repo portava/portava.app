@@ -65,6 +65,7 @@ import {
 } from 'lucide-react-native';
 import { StampIcon } from '../stamps/StampIcon.tsx';
 import { color, space, radius, type as t, shadow, avatar, dot} from '../../theme/tokens.ts';
+import { eventDay } from '../../lib/eventDateTime.ts';
 import { useMapStore } from '../../stores/mapStore.tsx';
 import type { PreviewDetent } from '../../stores/mapStore.tsx';
 import { MapEntityActionRow } from './MapEntityActionRow.tsx';
@@ -383,11 +384,7 @@ function EventCardBody({ obj }: { obj: MapObject }) {
   const minutesLeft =
     isLive && Number.isFinite(endsAtMs) ? Math.round((endsAtMs - now) / 60000) : null;
 
-  const dateLabel = p?.startsAt
-    ? new Date(p.startsAt).toLocaleDateString(undefined, {
-        weekday: 'short', month: 'short', day: 'numeric',
-      })
-    : null;
+  const dateLabel = eventDay(p?.startsAt, p?.timezone) || null;
 
   return (
     <>

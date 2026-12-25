@@ -36,6 +36,7 @@ import {
   Stamp,
 } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow, avatar, icon } from '../../theme/tokens.ts';
+import { eventWhen } from '../../lib/eventDateTime.ts';
 import { MAP_LAYER_CONFIG } from '../../types/mapTypes.ts';
 import { AvatarImage, DisplayMediaImage } from '../ui/DisplayMediaImage.tsx';
 import type { MapEntity, MapEntityType, PassportCountryPayload } from '../../types/mapTypes.ts';
@@ -219,9 +220,7 @@ function EventCard({
 }: { entity: MapEntity; obj: MapObject; onClose: () => void }) {
   const cfg = MAP_LAYER_CONFIG.events;
   const p = eventCardPayload(obj);
-  const dateLabel = p?.startsAt
-    ? new Date(p.startsAt).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-    : null;
+  const dateLabel = p?.startsAt ? eventWhen(p.startsAt, p.timezone) : null;
   const detailRoute = obj.interaction?.detailRoute ?? entity.detailRoute;
   return (
     <>

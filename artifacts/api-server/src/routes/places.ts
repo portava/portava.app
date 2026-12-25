@@ -25,6 +25,7 @@ import { normalizeLocationName } from "../lib/canonicalLocations";
 import { logger as rootLogger } from "../lib/logger";
 import { classifyApiKey, apiKeyFailureReason, apiKeyFailureMessage } from "../lib/apiKeyState";
 import { newApiErrorReason } from "../lib/googlePlacesReason";
+import { timezoneForCoords } from "../lib/inputAssistance/geoResolver";
 import {
   normalisePlaceKey,
   readStoredPlacePhoto,
@@ -247,7 +248,7 @@ function normalizeNominatim(raw: any) {
     district,
     lat: raw.lat != null ? parseFloat(raw.lat as string) : null,
     lng: raw.lon != null ? parseFloat(raw.lon as string) : null,
-    timezone: null,
+    timezone: timezoneForCoords(parseFloat(raw.lat as string), parseFloat(raw.lon as string)),
     source: "nominatim" as const,
     // The local-script name, kept rather than discarded: a surface can render
     // "Bangkok (กรุงเทพมหานคร)", and a user who recognises only the local form
@@ -691,6 +692,7 @@ router.get("/places/google-details", async (req, res) => {
       details: {
         lat: loc.latitude,
         lng: loc.longitude,
+        timezone: timezoneForCoords(loc.latitude, loc.longitude),
         formattedAddress: String(body.formattedAddress ?? ""),
       },
     });
@@ -1432,7 +1434,7 @@ router.get("/places/reverse", async (req, res) => {
       district: result.district ?? null,
       lat,
       lng,
-      timezone: null,
+      timezone: timezoneForCoords(lat, lng),
       source: "nominatim" as const,
     };
     res.json({ place });

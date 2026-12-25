@@ -73,6 +73,8 @@ export interface EventSummary {
   locationLng: number | null;
   startsAt: string | null;
   endsAt: string | null;
+  /** The zone of the event's place. Missing from an older server, null when the place has no coordinates. */
+  timezone?: string | null;
   coverUrl: string | null;
   coverMediaType: 'image' | 'video' | null;
   /** Who last set the cover image — used by the priority guard to prevent AI images from overwriting user uploads. */
@@ -916,6 +918,7 @@ export interface EventInvite {
     id: string;
     title: string;
     startsAt?: string;
+    timezone?: string | null;
     locationName?: string;
     city?: string;
   };

@@ -26,6 +26,7 @@ import { listGems, type HiddenGem } from '../../src/services/hiddenGems';
 import { listEvents, type EventListItem } from '../../src/services/events';
 import { getPulseData, type PulsePost } from '../../src/services/pulse';
 import { color, space, radius, type as t, aspect, avatar } from '../../src/theme/tokens';
+import { eventDay } from '../../src/lib/eventDateTime';
 import { usePlainBottomInset } from '../../src/hooks/useBottomInset';
 import { CityConfidenceBadge } from '../../src/components/compass/CityConfidenceBadge';
 import { TripFsqPlacesSection } from '../../src/components/trip/TripFsqPlacesSection';
@@ -34,12 +35,6 @@ import { parseDestinationParams, type DestinationTarget } from '../../src/compon
 
 type SectionState<T> = { status: 'loading' | 'ready' | 'error'; items: T[] };
 
-function fmtEventDate(iso: string | null): string {
-  if (!iso) return '';
-  try {
-    return new Date(iso).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-  } catch { return ''; }
-}
 
 export default function Destination() {
   const scope = usePrivateSurfaceKey();
@@ -235,7 +230,7 @@ function DestinationForViewer({ target }: { target: DestinationTarget }) {
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={s.eventTitle} numberOfLines={1}>{ev.title}</Text>
                   <Text style={s.eventMeta} numberOfLines={1}>
-                    {[fmtEventDate(ev.startsAt), ev.locationName].filter(Boolean).join(' · ')}
+                    {[eventDay(ev.startsAt, ev.timezone), ev.locationName].filter(Boolean).join(' · ')}
                   </Text>
                 </View>
               </Pressable>

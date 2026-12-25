@@ -356,7 +356,7 @@ export function GlobalPlacePicker({
         const details = await fetchGooglePlaceDetails(rawId);
         if (!isCurrentSelection(intent)) return;
         if (details) {
-          enriched = { ...place, lat: details.lat, lng: details.lng, formattedAddress: details.formattedAddress };
+          enriched = { ...place, lat: details.lat, lng: details.lng, timezone: details.timezone ?? place.timezone, formattedAddress: details.formattedAddress };
         }
       }
       const resolved = await resolveCanonicalPlace(enriched);

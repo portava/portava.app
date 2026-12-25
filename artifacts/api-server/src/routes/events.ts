@@ -204,6 +204,7 @@ import {
   type EventState,
 } from "../lib/eventLifecycle.js";
 import { affectedRows } from "../lib/affectedRows.js";
+import { timezoneForCoords } from "../lib/inputAssistance/geoResolver.js";
 import {
   resolveGateAge,
   gateAgeFrom,
@@ -4458,6 +4459,8 @@ function formatEvent(ev: any, viewerId: string, opts?: { goingRsvp?: boolean; ho
     locationLng:         showCoords ? (ev.location_lng ?? null) : null,
     startsAt:            ev.starts_at ?? null,
     endsAt:              ev.ends_at ?? null,
+    // An event happens on the clock of its place. Only the zone: it tells no more than the city does, also where the point itself is withheld.
+    timezone:            timezoneForCoords(ev.location_lat, ev.location_lng),
     coverUrl:            ev.cover_url ?? null,
     coverMediaType:      ev.cover_media_type ?? null,
     coverSource:         ev.cover_source ?? null,

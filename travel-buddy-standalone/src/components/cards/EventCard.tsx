@@ -17,11 +17,14 @@ import { useHydratedMedia } from '../../services/mediaUrl.ts';
 import { usePlaceImage } from '../../hooks/usePlaceImage.ts';
 import { ImageSourceBadge } from '../visuals/ImageSourceBadge.tsx';
 import { color, space, radius, shadow, typography, layout } from '../../theme/tokens.ts';
+import { eventWhen } from '../../lib/eventDateTime.ts';
 
 export interface EventCardProps {
   id: string;
   title: string;
   startsAt: string | null;
+  /** The zone of the event's place. */
+  timezone?: string | null;
   locationName?: string | null;
   city?: string | null;
   coverUrl?: string | null;
@@ -42,16 +45,6 @@ export interface EventCardProps {
   hideable?: HideableCard;
 }
 
-function formatDate(iso: string | null): string {
-  if (!iso) return 'Date TBD';
-  const d = new Date(iso);
-  return (
-    d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) +
-    ' · ' +
-    d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-  );
-}
-
 const STATE_COLOR: Record<string, string> = {
   open:      '#16A34A',
   full:      '#D97706',
@@ -62,7 +55,7 @@ const STATE_COLOR: Record<string, string> = {
 };
 
 export function EventCard({
-  title, startsAt, locationName, city, coverUrl, goingCount, maxAttendees,
+  title, startsAt, timezone, locationName, city, coverUrl, goingCount, maxAttendees,
   category, state, myRsvp, isSaved, coverDisclaimerRequired, coverDisclaimerText,
   onPress, onRsvp, onToggleSave, hideable,
 }: EventCardProps) {
@@ -133,7 +126,7 @@ export function EventCard({
 
           <View style={styles.metaRow}>
             <CalendarClock size={11} color={color.mute} />
-            <Text style={styles.meta} numberOfLines={1}>{formatDate(startsAt)}</Text>
+            <Text style={styles.meta} numberOfLines={1}>{eventWhen(startsAt, timezone)}</Text>
           </View>
 
           {location ? (

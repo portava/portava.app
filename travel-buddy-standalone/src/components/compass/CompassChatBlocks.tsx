@@ -479,7 +479,7 @@ function EventBlockCard({ event }: { event: CompassUiEvent }) {
             <ConfidencePill confidence={event.confidence} testID={`compass-confidence-${event.id}`} />
             <View style={s.inlineMeta}>
               <CalendarClock size={10} color={color.mute} />
-              <Text style={s.metaText}>{formatCompassEventChip(event.startsAt)}</Text>
+              <Text style={s.metaText}>{formatCompassEventChip(event.startsAt, null, event.timezone)}</Text>
             </View>
             {event.city ? (
               <View style={s.inlineMeta}>

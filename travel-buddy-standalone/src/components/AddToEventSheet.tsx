@@ -21,6 +21,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X, Calendar, Plus, MapPin, Check } from 'lucide-react-native';
 import { closeThenNavigate } from '../lib/deferredNavigate.ts';
 import { color, space, radius, type as t, shadow, layout, avatar } from '../theme/tokens.ts';
+import { eventDay } from '../lib/eventDateTime.ts';
 import { listMyEvents, type EventListItem } from '../services/events.ts';
 import { freshToken as freshApiToken } from '../services/apiToken.ts';
 import { isSupabaseConfigured } from '../lib/supabase.ts'; import { errorCopy } from '../lib/errorCopy.ts'; import { TryAgain } from './ui/TryAgain.tsx';
@@ -248,9 +249,7 @@ export function AddToEventSheet({ visible, place, onClose }: AddToEventSheetProp
                       <Text style={s.eventTitle} numberOfLines={1}>{event.title}</Text>
                       {event.startsAt ? (
                         <Text style={s.eventMeta} numberOfLines={1}>
-                          {new Date(event.startsAt).toLocaleDateString(undefined, {
-                            month: 'short', day: 'numeric', year: 'numeric',
-                          })}
+                          {eventDay(event.startsAt, event.timezone, { month: 'short', day: 'numeric', year: 'numeric' })}
                           {event.city ? ` · ${event.city}` : ''}
                         </Text>
                       ) : event.city ? (

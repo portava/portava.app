@@ -50,6 +50,7 @@ import {
   type EventDetail, type EventRsvpStatus, type EventReminder,
 } from '../../src/services/events';
 import { dropEventAlert, eventAlertHere, keepEventAlert } from '../../src/lib/eventReminderAlerts.ts';
+import { eventWhen } from '../../src/lib/eventDateTime.ts';
 import { checkCityAvailable, getTopInCity, type BuddyProfile } from '../../src/services/rentABuddy';
 import { BuddyCard, BuddyCardSkeleton } from '../../src/components/BuddyCard'; import { MenuFocusList, MenuFocusHost } from '../../src/components/interaction/MenuFocusScope';
 import { useRentABuddyFlag } from '../../src/hooks/useRentABuddyFlag';
@@ -127,14 +128,6 @@ const REPORT_REASONS = [
   'Hateful or discriminatory',
   'Other',
 ];
-
-function relDateTime(iso: string | null | undefined): string {
-  if (!iso) return 'Date TBD';
-  const d = new Date(iso);
-  return d.toLocaleDateString(undefined, {
-    weekday: 'short', month: 'short', day: 'numeric',
-  }) + ' · ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-}
 
 /** Open the event location in the platform's native maps app (web falls back to Google Maps web URL). */
 function openMap(locationName: string | null, lat: number | null, lng: number | null, city: string | null) {
@@ -965,12 +958,12 @@ function EventDetail({ params }: { params: EventDetailParams }) {
             {/* Dates */}
             <View style={styles.metaRow}>
               <CalendarClock size={14} color={color.mute} />
-              <Text style={styles.meta}>{relDateTime(event.startsAt)}</Text>
+              <Text style={styles.meta}>{eventWhen(event.startsAt, event.timezone)}</Text>
             </View>
             {event.endsAt && (
               <View style={styles.metaRow}>
                 <Clock size={14} color={color.mute} />
-                <Text style={styles.meta}>Ends {relDateTime(event.endsAt)}</Text>
+                <Text style={styles.meta}>Ends {eventWhen(event.endsAt, event.timezone, false)}</Text>
               </View>
             )}
 

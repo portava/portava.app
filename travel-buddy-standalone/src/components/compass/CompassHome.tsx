@@ -24,6 +24,7 @@ import {
 } from 'lucide-react-native';
 import { router } from 'expo-router';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { eventClock } from '../../lib/eventDateTime.ts';
 import {
   fetchCompassHome,
   type CompassHomeResponse,
@@ -61,13 +62,6 @@ function timeGreeting(timeOfDay?: string): string {
   }
 }
 
-function eventTimeLabel(iso: string | null): string | null {
-  if (!iso) return null;
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return null;
-  return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-}
-
 // ── Section shells ────────────────────────────────────────────────────────────
 
 function SectionTitle({ icon, label }: { icon: React.ReactNode; label: string }) {
@@ -80,7 +74,7 @@ function SectionTitle({ icon, label }: { icon: React.ReactNode; label: string })
 }
 
 function EventRow({ ev }: { ev: CompassHomeEvent }) {
-  const time = eventTimeLabel(ev.startsAt);
+  const time = eventClock(ev.startsAt, ev.timezone);
   return (
     <View style={s.withMenu}>
     <Pressable

@@ -70,6 +70,7 @@ import { PrivateTripCard, type PrivateTripPreview } from '../../src/components/p
 import { getCanonicalPlace } from '../../src/services/places';
 import type { CanonicalPlace } from '../../src/types/canonicalPlace';
 import { color, space, radius, type as t, avatar, dot } from '../../src/theme/tokens';
+import { eventWhen } from '../../src/lib/eventDateTime.ts';
 import { useStampToast } from '../../src/components/stamps/StampEarnedToast';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
 import { usePlainBottomInset } from '../../src/hooks/useBottomInset';
@@ -1143,12 +1144,6 @@ const gn = StyleSheet.create({
 
 // ── EventsNearTripSection ─────────────────────────────────────────────────────
 
-function formatEventDate(iso: string): string {
-  const d = new Date(iso);
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
-    + ' · ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-}
-
 function EventCoverImage({ uri, style, emptyStyle }: { uri: string; style: any; emptyStyle: any }) {
   const [failed, setFailed] = useState(false);
   if (failed) {
@@ -1216,7 +1211,7 @@ function TripEventCard({e,tripId}:{e:EventSummary;tripId:string}) {
             <View style={ev.cardBody}>
               <Text style={ev.cardTitle} numberOfLines={2}>{e.title}</Text>
               {e.startsAt ? (
-                <Text style={ev.cardMeta}>{formatEventDate(e.startsAt)}</Text>
+                <Text style={ev.cardMeta}>{eventWhen(e.startsAt, e.timezone)}</Text>
               ) : null}
               {e.locationName ? (
                 <View style={ev.cardLocRow}>

@@ -13,7 +13,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   composeLocalDate, composeIso, splitIso, defaultEndFor, validateEventTimes,
-  todayRange, tomorrowRange, upcomingRange,
+  todayRange, tomorrowRange, upcomingRange, eventClock, eventDay, eventWhen,
 } from '../eventDateTime.ts';
 
 describe('composeLocalDate / composeIso', () => {
@@ -46,6 +46,46 @@ describe('composeLocalDate / composeIso', () => {
     const parts = splitIso(iso);
     assert.equal(parts.dateStr, '2026-07-28');
     assert.equal(parts.timeStr, '19:30');
+  });
+});
+
+describe("an event happens on the clock of its place", () => {
+  const TOKYO = 'Asia/Tokyo';
+  const own = process.env.TZ;
+  const onPhones = (check: () => void) => {
+    for (const phone of ['America/New_York', TOKYO, 'UTC', 'Asia/Kolkata']) { process.env.TZ = phone; new Date().getTimezoneOffset(); check(); }
+    if (own === undefined) delete process.env.TZ; else process.env.TZ = own;
+    new Date().getTimezoneOffset();
+  };
+
+  it('a typed hour is stored as that hour there, whatever clock the phone has', () => onPhones(() => {
+    assert.equal(composeIso('2031-05-10', '19:00', TOKYO), '2031-05-10T10:00:00.000Z');
+    assert.deepEqual(splitIso('2031-05-10T10:00:00.000Z', TOKYO), { dateStr: '2031-05-10', timeStr: '19:00' });
+    assert.deepEqual(defaultEndFor('2031-05-10', '23:00', TOKYO), { dateStr: '2031-05-11', timeStr: '01:00' });
+  }));
+
+  it('without a place the phone\'s clock stands in, and a broken zone is none', () => onPhones(() => {
+    for (const zone of [null, undefined, '', 'Mars/Base']) {
+      assert.equal(composeIso('2031-05-10', '19:00', zone), new Date(2031, 4, 10, 19, 0).toISOString());
+      assert.deepEqual(splitIso(new Date(2031, 4, 10, 19, 0).toISOString(), zone), { dateStr: '2031-05-10', timeStr: '19:00' });
+    }
+  }));
+
+  it('an end is compared with the start on the same clock, also in the night the clocks change', () => {
+    // Paris, 26 Oct 2031: 02:30 comes twice.
+    assert.equal(validateEventTimes({ dateStr: '2031-10-26', timeStr: '01:30' }, { dateStr: '2031-10-26', timeStr: '02:30' }, 'Europe/Paris'), null);
+    assert.equal(validateEventTimes({ dateStr: '2031-10-26', timeStr: '02:30' }, { dateStr: '2031-10-26', timeStr: '02:30' }, 'Europe/Paris')!.field, 'end');
+  });
+
+  it('is shown there, with the clock named only on a phone that shows another hour', () => {
+    onPhones(() => {
+      const there = process.env.TZ === TOKYO;
+      assert.match(eventWhen('2031-05-10T16:30:00Z', TOKYO), there ? /^Sun, May 11 · 1:30.AM$/ : /^Sun, May 11 · 1:30.AM \(Tokyo time\)$/);
+      assert.match(eventWhen('2031-05-10T16:30:00Z', TOKYO, false), /^Sun, May 11 · 1:30.AM$/);
+      assert.equal(eventDay('2031-05-10T16:30:00Z', TOKYO, { month: 'short', day: 'numeric', year: 'numeric' }), 'May 11, 2031');
+    });
+    assert.equal(eventWhen(null, TOKYO), 'Date TBD');
+    assert.equal(eventClock('nonsense', TOKYO), '');
   });
 });
 

@@ -19,6 +19,7 @@ import {
 } from 'lucide-react-native';
 import { Avatar } from './ui.tsx';
 import { color, space, radius, type as t, shadow } from '../theme/tokens.ts';
+import { eventWhen } from '../lib/eventDateTime.ts';
 import { ImageSourceBadge } from './visuals/ImageSourceBadge.tsx';
 import { usePlaceImage } from '../hooks/usePlaceImage.ts';
 import type { EventListItem, EventRsvpStatus } from '../services/events.ts';
@@ -83,14 +84,6 @@ const RSVP_LABELS: Record<EventRsvpStatus, string> = {
   interested:'Interested 👀',
   cant_go:   "Can't go ❌",
 };
-
-function formatDate(iso: string | null): string {
-  if (!iso) return 'Date TBD';
-  const d = new Date(iso);
-  return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
-    + ' · '
-    + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-}
 
 export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSaved, onToggleSave }: Props) {
   'use no memo'; const displayState = effectiveEventState(event.state, event.startsAt, event.endsAt);
@@ -221,7 +214,7 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
         {/* Row 3: date */}
         <View style={styles.metaRow}>
           <CalendarClock size={11} color={color.mute} />
-          <Text style={styles.meta} numberOfLines={1}>{formatDate(event.startsAt)}</Text>
+          <Text style={styles.meta} numberOfLines={1}>{eventWhen(event.startsAt, event.timezone)}</Text>
         </View>
 
         {/* Row 4: location — plain text, not a separate tap target. The

@@ -6,6 +6,7 @@
  * defensive: they accept null/undefined values and fall back to empty strings
  * or generic labels only when no real data is present.
  */
+import { eventClock, eventDay } from '../lib/eventDateTime.ts';
 
 /**
  * Minimal shape shared by every Compass payload the UI handles.
@@ -153,11 +154,11 @@ export function resolveCompassImageUrl(item: CompassItemLike): string | null {
 }
 
 /** Format the event date + status for a single-line chip label. */
-export function formatCompassEventChip(startsAt?: string | null, endsAt?: string | null): string {
+export function formatCompassEventChip(startsAt?: string | null, endsAt?: string | null, zone?: string | null): string {
   const start = parseIso(startsAt);
   if (!start) return 'Date TBD';
   const status = formatCompassEventStatus(startsAt, endsAt);
-  const datePart = start.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  const timePart = start.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  const datePart = eventDay(startsAt, zone, { month: 'short', day: 'numeric' });
+  const timePart = eventClock(startsAt, zone);
   return status && status !== 'Upcoming' ? `${status} · ${datePart} · ${timePart}` : `${datePart} · ${timePart}`;
 }

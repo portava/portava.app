@@ -551,6 +551,7 @@ function EventsTabScreen() {
                 id={item.id}
                 title={item.title}
                 startsAt={item.startsAt}
+                timezone={item.timezone}
                 locationName={item.locationName}
                 city={item.city}
                 coverUrl={item.coverUrl}
