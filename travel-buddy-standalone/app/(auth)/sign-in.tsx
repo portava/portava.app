@@ -656,7 +656,7 @@ export default function SignIn() {
                 <TextInput
                   style={s.input}
                   placeholder="Your name"
-                  placeholderTextColor="rgba(255,255,255,0.30)"
+                  placeholderTextColor="rgba(255,255,255,0.65)"
                   value={name}
                   onChangeText={v => { setName(v); handleInputActivity(); }}
                   onFocus={handleInputActivity}
@@ -672,7 +672,7 @@ export default function SignIn() {
               <TextInput ref={emailField}
                 style={s.input}
                 placeholder={isForgot ? 'Your email address' : 'Email or username'}
-                placeholderTextColor="rgba(255,255,255,0.30)"
+                placeholderTextColor="rgba(255,255,255,0.65)"
                 value={email}
                 onChangeText={v => { setEmail(v); handleInputActivity(); }}
                 onFocus={handleInputActivity}
@@ -690,7 +690,7 @@ export default function SignIn() {
                 <TextInput ref={passwordField}
                   style={s.input}
                   placeholder="Password"
-                  placeholderTextColor="rgba(255,255,255,0.30)"
+                  placeholderTextColor="rgba(255,255,255,0.65)"
                   value={password}
                   onChangeText={v => { setPassword(v); handleInputActivity(); }}
                   onFocus={handleInputActivity}
@@ -945,7 +945,7 @@ const s = StyleSheet.create({
   },
   welcomeSub: {
     fontSize: 14,
-    color: 'rgba(255,255,255,0.60)',
+    color: 'rgba(255,255,255,0.85)',
     textAlign: 'center',
     lineHeight: 20,
   },
@@ -1005,7 +1005,7 @@ const s = StyleSheet.create({
   orText: {
     fontSize: 12,
     fontWeight: '600',
-    color: 'rgba(255,255,255,0.40)',
+    color: 'rgba(255,255,255,0.70)',
     letterSpacing: 1,
   },
 
@@ -1055,7 +1055,7 @@ const s = StyleSheet.create({
   },
   rememberText: {
     fontSize: 13,
-    color: 'rgba(255,255,255,0.55)',
+    color: 'rgba(255,255,255,0.75)',
   },
   forgotLink: {
     fontSize: 13,
@@ -1079,7 +1079,7 @@ const s = StyleSheet.create({
   },
   forgotHint: {
     fontSize: 13,
-    color: 'rgba(255,255,255,0.50)',
+    color: 'rgba(255,255,255,0.75)',
     lineHeight: 19,
   },
 
@@ -1136,12 +1136,12 @@ const s = StyleSheet.create({
   },
   privacyText: {
     fontSize: 12,
-    color: 'rgba(255,255,255,0.35)',
+    color: 'rgba(255,255,255,0.65)',
   },
   // Test-build diagnostics line (never rendered in store builds)
   diagnosticsText: {
     fontSize: 11,
-    color: 'rgba(255,255,255,0.35)',
+    color: 'rgba(255,255,255,0.65)',
     textAlign: 'center',
     marginTop: 6,
   },
@@ -1173,7 +1173,7 @@ const s = StyleSheet.create({
   },
   passportSub: {
     fontSize: 12,
-    color: 'rgba(255,255,255,0.45)',
+    color: 'rgba(255,255,255,0.75)',
   },
 
   // ── Feature icons
@@ -1196,7 +1196,7 @@ const s = StyleSheet.create({
   },
   featureSub: {
     fontSize: 9,
-    color: 'rgba(255,255,255,0.40)',
+    color: 'rgba(255,255,255,0.75)',
     textAlign: 'center',
   },
 
@@ -1216,7 +1216,7 @@ const s = StyleSheet.create({
   // ── Legal
   legal: {
     fontSize: 11,
-    color: 'rgba(255,255,255,0.28)',
+    color: 'rgba(255,255,255,0.75)',
     textAlign: 'center',
     paddingHorizontal: 12,
     marginTop: 4,
