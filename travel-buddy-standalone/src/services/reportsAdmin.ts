@@ -322,11 +322,12 @@ export async function removeReportedReview(request: ReportedReviewRequest, inten
 }
 
 /** lib/reportPhotos.ts on the server. `not_opened`: not a file that the reporter uploaded. */
-const reportPhotos = z.object({ photos: z.array(z.discriminatedUnion('state', [
+export const openedPhoto = z.discriminatedUnion('state', [
   z.object({ state: z.literal('ok'), url: z.string().regex(/^https:\/\//i) }),
   z.object({ state: z.enum(['gone', 'unavailable', 'not_opened']) }),
-])) });
-export type ReportPhoto = z.infer<typeof reportPhotos>['photos'][number];
+]);
+const reportPhotos = z.object({ photos: z.array(openedPhoto) });
+export type ReportPhoto = z.infer<typeof openedPhoto>;
 
 /** GET /api/admin/moderation/reports/:id/photos — each address lives for a minute, and every call is noted. */
 export async function fetchReportPhotos(id: string, context: OwnedApiContext = {}): Promise<ReportPhoto[]> {

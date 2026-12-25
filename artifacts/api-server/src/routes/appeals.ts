@@ -3,7 +3,7 @@
  *
  * POST   /api/appeals              — user submits an appeal
  * GET    /api/appeals/me           — user's own appeal history (paginated)
- * GET    /api/appeals              — admin: full queue with state filter
+ * GET    /api/appeals              — admin: full queue with state filter; GET /api/appeals/:id/evidence opens a photo (foot of file)
  * PATCH  /api/appeals/:id          — admin: update state (approved/denied) + resolution_note
  *
  * On PATCH approved: calls resolveAppeal() to run the reversal action and sends
@@ -16,7 +16,7 @@ import { asyncHandler } from "../lib/asyncHandler.js";
 import { z } from "zod";
 import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
-import { isUuid } from "../lib/followDecisions.js"; import { isStoredMediaRef } from "../lib/storedMediaRef.js"; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";
+import { isUuid } from "../lib/followDecisions.js"; import { isStoredMediaRef } from "../lib/storedMediaRef.js"; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js"; import { evidenceOf, isWebLink, openAppealPhoto } from "../lib/appealEvidence.js"; import { accessReason, logAdminAccess } from "../lib/adminAudit.js";
 import { resolveAppeal, isDeferred } from "../services/appeals/resolveAppeal.js";
 import { listPendingRestorations } from "../services/appeals/pendingRestorations.js";
 
@@ -202,8 +202,8 @@ router.get("/appeals", asyncHandler(async (req, res) => {
 
   let q = sc
     .from("appeals")
-    .select("id, appellant_id, target_type, target_id, reason, evidence_url, state, moderator_id, resolution_note, created_at, updated_at") // census-trust wave 5: no `profiles!appellant_id(...)` embed — appeals.appellant_id keys auth.users, not profiles (PGRST200); see readAppellantProfiles
-    .order("created_at", { ascending: true });
+    .select("id, appellant_id, target_type, target_id, reason, evidence_url, state, moderator_id, resolution_note, created_at, updated_at", { count: "exact" }) // census-trust wave 5: no `profiles!appellant_id(...)` embed — appeals.appellant_id keys auth.users, not profiles (PGRST200); see readAppellantProfiles
+    .order("created_at", { ascending: true }).order("id", { ascending: true });
 
   if (stateFilter && VALID_STATES.includes(stateFilter)) {
     q = q.eq("state", stateFilter);
@@ -211,7 +211,7 @@ router.get("/appeals", asyncHandler(async (req, res) => {
 
   q = q.range(offset, offset + limit - 1);
 
-  const { data, error } = await q;
+  const { data, error, count } = await q;
   if (error) { req.log.error({ err: error }, "admin get appeals"); sendError(res, "db_error", error.message); return; }
   const appellants = await readAppellantProfiles(sc, (data as any[]) ?? []); if (!appellants) { req.log.error("admin get appeals: appellant profiles unreadable"); sendError(res, "db_error", "Appellant profiles could not be read"); return; } // census-trust wave 5: step two, one batched profiles read
   res.json({
@@ -226,14 +226,14 @@ router.get("/appeals", asyncHandler(async (req, res) => {
       targetType:     a.target_type,
       targetId:       a.target_id,
       reason:         a.reason,
-      evidenceUrl:    a.evidence_url ?? null,
+      evidence:       evidenceOf(a.evidence_url), // a link, or that there is a photo: the photo itself is asked for by itself
       state:          a.state,
       moderatorId:    a.moderator_id ?? null,
       resolutionNote: a.resolution_note ?? null,
       createdAt:      a.created_at,
       updatedAt:      a.updated_at,
     })),
-    page,
+    page, total: count ?? null,
     limit,
   });
 }));
@@ -270,7 +270,7 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
     .maybeSingle();
 
   if (fetchErr || !appeal) { sendError(res, "not_found", "Appeal not found"); return; }
-  if ((appeal as any).target_type === "review" && await refusedOwnGeneralReview(req, res, sc, adminId, (appeal as any).target_id)) return; if ((appeal as any).target_type === "trust_restriction" && await refusedOwnHostingRestriction(req, res, sc, adminId, (appeal as any).target_id)) return;
+  if (await refusedOwnAppeal(req, res, sc, adminId, appeal)) return;
 
   const current = (appeal as any).state as string;
 
@@ -717,7 +717,28 @@ async function readAppellantProfiles(
   }
 }
 
-/** The app has a field where the person gives a link, and http was always taken there. At the foot so no cited line moves. */
-function isWebLink(v: string): boolean {
-  return URL.canParse(v) && /^https?:$/.test(new URL(v).protocol);
+/** An administrator does not decide an appeal about a booking or a restriction of their own, and does not open its evidence. True after it answered. */
+async function refusedOwnAppeal(req: any, res: any, sc: any, adminId: string, appeal: any): Promise<boolean> {
+  if (appeal.target_type === "review") return refusedOwnGeneralReview(req, res, sc, adminId, appeal.target_id);
+  return appeal.target_type === "trust_restriction" && refusedOwnHostingRestriction(req, res, sc, adminId, appeal.target_id);
 }
+
+/**
+ * GET /api/appeals/:id/evidence — admin-only: the photo that came with one appeal, with an address that lives for a
+ * minute (lib/appealEvidence.ts). Every look is noted. A web link needs no door: the queue names it.
+ */
+router.get("/appeals/:id/evidence", asyncHandler(async (req, res) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  const { userId: adminId, sc } = admin, { id } = req.params;
+  if (!isUuid(id)) { sendError(res, "invalid_payload", "Invalid appeal id"); return; }
+  res.set("Cache-Control", "private, no-store");
+  const { data: appeal, error } = await sc.from("appeals").select("id, appellant_id, target_type, target_id, evidence_url").eq("id", id).maybeSingle();
+  if (error) { req.log.error({ err: error }, "admin get appeal evidence"); sendError(res, "degraded_unavailable", "This appeal could not be read right now. Please try again."); return; }
+  if (!appeal) { sendError(res, "not_found", "Appeal not found"); return; }
+  if (await refusedOwnAppeal(req, res, sc, adminId, appeal)) return;
+  const photo = await openAppealPhoto(sc, appeal);
+  if (!photo) { sendError(res, "not_found", "This appeal has no photo"); return; }
+  await logAdminAccess(sc, adminId, "profile", appeal.appellant_id, "expand", [accessReason(req), `photo of appeal ${appeal.id}`].filter(Boolean).join(" | "));
+  res.json({ photo });
+}));
