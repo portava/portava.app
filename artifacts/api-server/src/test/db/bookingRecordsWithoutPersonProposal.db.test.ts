@@ -270,6 +270,20 @@ describe('PROPOSED: booking records without the person who left', { skip: HAVE_D
     await bookingsAre(h, { traveller: true, buddy: true }, 'declined'); await same(h.records, recordsWithout({ traveller: true, buddy: true }), 'for the books');
   });
 
+  it('a suggested meeting place stays with the booking, without the name and the reason of whoever suggested it', async () => {
+    await installed();
+    const p = await pair(), booking = await p.booking(LEGACY), { traveller, buddy } = p, given = { booking_id: booking.id, change_field: 'meeting_place', current_value: {}, status: 'approved' };
+    const byBuddy = await make('buddy_booking_change_requests', { ...given, requested_by: buddy, responded_by: traveller, proposed_value: { meeting_place: 'The fountain' }, reason: `Reason of ${buddy}`, response_note: `Answer of ${traveller}` });
+    const byTraveller = await make('buddy_booking_change_requests', { ...given, requested_by: traveller, responded_by: buddy, proposed_value: { meeting_place: 'The old bridge' }, reason: `Reason of ${traveller}`, response_note: `Answer of ${buddy}` });
+    const asked = { requested_by: null, reason: null }, answered = { responded_by: null, response_note: null };
+    assert.equal(await leave(traveller), null);
+    assert.deepEqual(await rowOf('buddy_booking_change_requests', byBuddy.id), { ...byBuddy, ...answered }); assert.deepEqual(await rowOf('buddy_booking_change_requests', byTraveller.id), { ...byTraveller, ...asked });
+    assert.equal(await leave(buddy), null);
+    for (const row of [byBuddy, byTraveller]) assert.deepEqual(await rowOf('buddy_booking_change_requests', row.id), { ...row, ...asked, ...answered });
+    const now = (await rowOf('rent_buddy_bookings', booking.id))!; assert.deepEqual([now.traveler_id, now.city, now.category], [null, 'Paris', 'city'], 'the city is still known');
+    assert.deepEqual([await named(traveller), await named(buddy)], [[], []]);
+  });
+
   it('a page that nobody booked goes with everything on it', async () => {
     await installed();
     const p = await pair(); await make('rab_radar_preferences', { buddy_id: p.page.id }); await make('rab_provider_evidence', { buddy_id: p.page.id }); await make('rab_experience_editions', { buddy_id: p.page.id, package_id: p.tour.id, state: 'published' });

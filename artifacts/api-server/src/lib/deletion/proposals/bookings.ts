@@ -13,10 +13,11 @@ export const bookings: GroupProposals = { group: {
       { act: 'clear', column: 'responded_by', empty: ['response_note'] },
     ],
     holds: 'Requests to change the date, time, length, price or meeting place of a booking, with notes.',
-    why: 'What was asked and agreed stays for the other person. Your name and what you wrote go.',
+    why: 'What was asked and agreed stays for the other person. Your name and your reasons go. A meeting place that you suggested stays without your name: it then belongs to the booking, and we may learn from it which places suit.',
     evidence: "measured: both names are emptied by the database, the reason and the answer stay. Written at src/routes/rentABuddy.ts:9112 and src/migrations/4372_rab_answer_write_deadline.sql:156, answered at src/routes/rentABuddy.ts:9221. The old and the new value are a date, a time, hours, a package or a price. The new value can also be a meeting place that one person suggests to the other (src/lib/rentBuddyPlaceSuggestion.ts); the place of now is not copied into the row. For the other fields the server stores the new value as the app sends it and checks only a date (src/routes/rentABuddy.ts:9069 and 9118). The row goes today with the traveller's booking. See MON-10. With booking_records_without_person.sql the booking stays without its traveller, so this row stays with it.",
     others: 'The other person of the booking. Today the Buddy loses these requests when the traveller leaves.',
-    doubt: 'A suggested meeting place is somebody\'s own words, and these steps leave it, whoever of the two leaves. This kind of suggestion was added after the yes of 24 December 2026, and the owner was not asked about it. With the traveller the meeting place of the booking itself goes (rent_buddy_bookings). The history of the booking holds the same suggestion and loses it only when the person who made it leaves (buddy_booking_events).',
+    lawyer: 'Whether a suggested meeting place may be kept to learn from after the account is gone, and for how long. It stands without a name, beside the city and the date of the booking.',
+    doubt: 'The owner decided on 25 December 2026 that a suggested meeting place stays when either of the two leaves, as something to learn from, and belongs to the booking instead of the person. These steps do that already, so none of them changed. Nothing reads the places for that yet. They are typed words, so one could name somebody. The meeting place on the booking itself goes with the traveller (rent_buddy_bookings), and the copy in the history goes with the person who made the suggestion (buddy_booking_events).',
   },
   {
     table: 'buddy_booking_events', fate: 'unname',
