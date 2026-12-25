@@ -109,7 +109,7 @@ export async function deliverPrivateMedia(
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   try {
     touch();
-    if (!await untilAborted((options.authorize ?? authorizeMediaAccess)(sc, viewerId, bucket, path), controller.signal)) { sendError(res, "forbidden", "Not authorized for this media"); return; }
+    if (!await untilAborted(options.authorize ? options.authorize(sc, viewerId, bucket, path) : authorizeMediaAccess(sc, viewerId, bucket, path), controller.signal)) { sendError(res, "forbidden", "Not authorized for this media"); return; }
     if (options.onAuthorized && !await untilAborted(options.onAuthorized(), controller.signal)) return;
     if (controller.signal.aborted || req.aborted || res.destroyed) return;
     const key = process.env.SUPABASE_SERVICE_ROLE_KEY;

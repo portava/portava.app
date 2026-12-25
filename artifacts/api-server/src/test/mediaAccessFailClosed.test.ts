@@ -570,6 +570,15 @@ const SIGNING_SITES: ReadonlySet<string> = new Set([
   "lib/media/vendors/imageUnderstandingPixels.ts",
   "lib/media/visualIndex/canonicalImageAcquisition.ts",
   "lib/media/generation/service.ts",
+  // The photos of a report, for moderators; the address IS put in the response.
+  // GET /admin/moderation/reports/:id/photos asks requireAdmin first, then that
+  // the report does not concern that administrator (unknown is refused too). It
+  // signs for 60s only what the reporter uploaded, by the owner in the path, and
+  // writes down every look. When the reporter's account is gone, only the
+  // reference in the report's own column is signed. adminModerationReportReview
+  // .test.ts asks for a stranger's file, an outside address and a barred
+  // administrator.
+  "lib/reportPhotos.ts",
 ]);
 
 describe("no un-guarded signing site has appeared", () => {
@@ -620,6 +629,22 @@ describe("no un-guarded signing site has appeared", () => {
     assert.equal((route.match(/authorizeMediaAccess\(sc/g) ?? []).length, 1, "batch resolution retains its own authorization");
     assert.ok(delivery.indexOf("authorizeMediaAccess(sc") < delivery.indexOf("(options.fetch ?? fetch)"));
     assert.ok(delivery.indexOf("authorizeMediaAccess(sc") > 0);
+  });
+
+  // lib/reportPhotos.ts signs for whoever calls it, and deliverPrivateMedia streams after whichever question its caller
+  // names. So who calls them is part of what authorizes a file.
+  it("what signs or streams on another question than authorizeMediaAccess is called only from where that question is asked", () => {
+    const read = (file: string) => fs.readFileSync(path.join(SRC, file), "utf8");
+    const using = (word: RegExp, except: string) => walk(SRC).map((file) => path.relative(SRC, file).split(path.sep).join("/")).filter((file) => file !== except && word.test(read(file))).sort();
+    assert.deepEqual(using(/\bopenReportPhotos\(/, "lib/reportPhotos.ts"), ["lib/appealEvidence.ts", "routes/admin.ts"]);
+    assert.deepEqual(using(/\bopenAppealPhoto\(/, "lib/appealEvidence.ts"), ["routes/appeals.ts"]);
+    const appeals = read("routes/appeals.ts"), door = appeals.slice(appeals.indexOf('router.get("/appeals/:id/evidence"'));
+    const order = ["await requireAdmin(req, res)", "await refusedOwnAppeal(", "await openAppealPhoto(", "await logAdminAccess("].map((step) => door.indexOf(step));
+    assert.ok(order.every((at, i) => at > (order[i - 1] ?? 0)), `asked in this order: ${order}`);
+
+    assert.deepEqual(using(/\bdeliverPrivateMedia\(/, "lib/media/privateMediaDelivery.ts"), ["routes/mediaFile.ts"]);
+    assert.deepEqual(read("routes/mediaFile.ts").match(/\bauthorize:.*?\}/g), ["authorize: authorizeReviewPhoto }"]);
+    assert.match(read("routes/mediaFile.ts"), /\(ofReview \? \{ authorize: authorizeReviewPhoto \} : \{\}\)/);
   });
 });
 

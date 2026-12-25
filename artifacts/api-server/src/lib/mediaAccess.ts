@@ -311,7 +311,7 @@ async function decide(
   sc: SupabaseClient,
   viewerId: string,
   bucket: string,
-  path: string, shownInReview = false,
+  path: string, shownInReview: boolean = false,
 ): Promise<boolean> {
   if (retainedObjectPath(path)) return false;
   // ── profile-media: avatars and cover photos ────────────────────────────────

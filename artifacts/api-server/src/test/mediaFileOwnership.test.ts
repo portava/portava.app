@@ -1253,9 +1253,9 @@ describe("reading: the photos of a review", () => {
   }
 
   it("an anonymous review has them too, and nothing in the list or the address tells who wrote it", async () => {
-    for (const about of [{}, { entity_type: "place", entity_id: PLACE }]) {
+    for (const [list, about] of [["trip", {}], ["place", { entity_type: "place", entity_id: PLACE }]] as const) {
       review({ visibility: "anonymous", ...about });
-      const { body } = await call("GET", LISTS[about.entity_type ?? "trip"], undefined, "viewer");
+      const { body } = await call("GET", LISTS[list], undefined, "viewer");
       assert.deepEqual([body.reviews[0].anonymous, body.reviews[0].photos], [true, [at(0), at(1)]]);
       assert.ok(!JSON.stringify(body).includes(OTHER), JSON.stringify(body));
       assert.equal(await load(at(0)), 200);
