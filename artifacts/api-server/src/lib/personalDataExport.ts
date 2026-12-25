@@ -16,7 +16,9 @@
  *   * ALL OR NOTHING. supabase-js resolves `{ data, error }`, it does not throw,
  *     so every read's `error` is checked and any failure fails the whole export.
  *     A file that silently lacks the posts table is worse than no file: the
- *     person would believe it complete.
+ *     person would believe it complete. One case is not a failure: a section
+ *     marked `awaitsMigration` whose table this database does not have yet. The
+ *     app cannot write to it either, and the section says that it was not read.
  *   * NOTHING THAT IS NOT THEIRS TO TAKE. Staff identities and staff notes are
  *     left out (reports and appeals list their columns explicitly; other
  *     sections `omit` the staff column), and so is the device push token, which
@@ -25,11 +27,13 @@
  *     a section that hit the row cap is marked `truncated`, which makes
  *     `complete` false.
  *
- * Tables are from the 2026-08-19 baseline or the explicitly checked migration4017;
- * src/test/personalDataExport.test.ts checks each table, owner, order and named
- * column against it, and that no later migration drops or renames one.
+ * Tables are from the 2026-08-19 baseline or a later migration that the test
+ * names; src/test/personalDataExport.test.ts checks each table, owner, order and
+ * named column against it, that no later migration drops or renames one, and
+ * that production has them all (or the section is marked `awaitsMigration`).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isAbsentTableError } from "./absentTableError.js";
 
 export interface ExportSection {
   /** Key in the export's `data` object. */
@@ -50,6 +54,8 @@ export interface ExportSection {
   readonly omitWhy?: string;
   /** Columns holding other people's ids, resolved to a handle in the export's `people`. */
   readonly people?: readonly string[];
+  /** The migration that creates the table, while production does not have it. Without the mark one absent table fails every person's export. */
+  readonly awaitsMigration?: string;
 }
 
 const STAFF = "who on the Portava team reviewed or changed it is not your data to take";
@@ -106,7 +112,7 @@ const SECTIONS: ExportSection[] = [
   { key: "coordinationFeedback", label: "Your private coordination feedback", table: "telegraph_outcome_feedback", owners: ["user_id"], orderBy: ["plan_id"], columns: ["plan_id", "response", "created_at", "updated_at", "expires_at"] },
 
   // ── Safety ──────────────────────────────────────────────────────────────
-  // Every table that names a reporter is here or named in NOT_INCLUDED (test X12). Each lists its
+  // Every table that holds a report a person filed is here (test X12). Each lists its
   // columns: what the person sent, and its status. An id the server worked out (who wrote the reported
   // post, which place a post had) is not something the person sent, so it is left out and nobody reported
   // is resolved into `people`.
@@ -121,6 +127,12 @@ const SECTIONS: ExportSection[] = [
   { key: "wrongPlaceReportsFiled", label: "Reports you filed that a post shows the wrong place", table: "place_mismatch_reports", owners: ["reporter_id"], orderBy: ["id"], columns: ["id", "post_id", "reason", "status", "created_at"], omitWhy: "which place the post had and what was decided about it are left out, and " + STAFF },
   { key: "messageReportsFiled", label: "Older reports you filed about a message", table: "message_reports", owners: ["reporter_id"], orderBy: ["id"], columns: ["id", "message_id", "reason", "created_at"] },
   { key: "conversationReportsFiled", label: "Older reports you filed about a conversation", table: "thread_reports", owners: ["reporter_id"], orderBy: ["id"], columns: ["id", "thread_id", "reason", "created_at"] },
+  // Confidential: only the one who filed it reads it here, and never support's own notes. Portava also opens
+  // a refund request in the traveller's name (services/payments/bookingPayments/refundRequests.ts).
+  // Oldest first, not by the random id: test/db/rentBuddySafetyExitParity.db.test.ts compares this file.
+  { key: "buddyBookingReportsFiled", label: "Reports and refund requests you filed about a Rent-a-Buddy booking; one that begins with \"Added by Portava\" was opened for you when a booking was cancelled", table: "rent_buddy_support_reports", owners: ["reporter_id"], orderBy: ["created_at", "id"], columns: ["id", "booking_id", "category", "details", "status", "created_at", "resolved_at"], omitWhy: "what support wrote about it is left out, and " + STAFF },
+  { key: "introductionReportsFiled", label: "Reports of unwanted contact you filed after a Rent-a-Buddy introduction", table: "rab_intro_contact_reports", owners: ["reporter"], orderBy: ["intro"], columns: ["intro", "recorded_at"], awaitsMigration: "4229_rab_pilot_outcomes.sql" },
+  { key: "trailReportsFiled", label: "Reports you filed about a Trail", table: "trail_reports", owners: ["reported_by"], orderBy: ["id"], columns: ["id", "trail_id", "content_trail_id", "reason", "created_at"], omitWhy: "what was decided about the Trail is left out; the app does not tell that to anyone who reports one" },
   { key: "appeals", label: "Your appeals", table: "appeals", owners: ["appellant_id"], orderBy: ["id"], columns: ["id", "target_type", "target_id", "reason", "evidence_url", "state", "resolution_note", "created_at", "updated_at"], omitWhy: STAFF },
 ];
 
@@ -131,7 +143,7 @@ export const NOT_INCLUDED: readonly string[] = Object.freeze([
   "Messages. Your conversations are not in this file yet, and neither are the chats of your Rent-a-Buddy bookings; ask for them through the privacy contact in the privacy policy.",
   "Photo and video files. Posts, stories, highlights and postcards list their media by link; the files themselves are not inside this download. A photo you sent with a report is listed the same way, by its web address or its storage name: the first in the report's `image_url`, later ones on lines of its `details` that begin with \"Photo: \".",
   "What Compass has learned about you. Download that from Compass memory in the app; it is a separate export.",
-  "Location history, safety check-ins, Rent-a-Buddy bookings and payments, reports you filed about a Rent-a-Buddy booking or introduction or about a Trail, Trail requests, offers and fares, Roam plans and applications, trip invites, your notifications, and any other record not listed in `sections`. Ask for them through the privacy contact in the privacy policy.",
+  "Location history, safety check-ins, Rent-a-Buddy bookings and payments, with the no-shows, disputes and cash amounts reported on them, Trail requests, offers and fares, Roam plans and applications, trip invites, your notifications, and any other record not listed in `sections`. Ask for them through the privacy contact in the privacy policy.",
   "Technical receipts that stop a story from being shared twice. They hold an upload's name, a fingerprint of the request and the story's id, and are deleted with your account.",
   "Other people's data, staff notes, and who on the Portava team handled a report or appeal.",
 ]);
@@ -169,6 +181,17 @@ export class ExportReadError extends Error {
   }
 }
 
+/** Said in the summary of a section whose table is not there yet. */
+const NOT_READ = "this part of the app was not ready when this file was made, so nothing was read from it";
+
+/**
+ * Is the table not there yet? Asked only of a section marked `awaitsMigration`. SCHEMA_MISSING is the service
+ * client's own answer for a migration this database has not had (capability/v2SchemaCapability.ts).
+ * SCHEMA_UNKNOWN, and every other error, is a read that failed.
+ */
+const isNotThereYet = (error: unknown) =>
+  isAbsentTableError(error) || (error as { code?: unknown } | null)?.code === "SCHEMA_MISSING";
+
 /**
  * Every page of one filtered read. `filter` adds the person-scoping clause
  * (`.eq(owner, id)` or `.in(column, parentIds)`); nothing is read without one.
@@ -177,13 +200,14 @@ async function readAll(
   sc: SupabaseClient,
   s: ExportSection,
   filter: (q: any) => any,
-): Promise<{ rows: Row[]; truncated: boolean }> {
+): Promise<{ rows: Row[]; truncated: boolean; notRead?: boolean }> {
   const select = s.columns ? s.columns.join(", ") : "*";
   const rows: Row[] = [];
   for (let from = 0; from < MAX_ROWS_PER_SECTION; from += PAGE_SIZE) {
     let q = filter(sc.from(s.table).select(select));
     for (const c of s.orderBy) q = q.order(c, { ascending: true });
     const { data, error } = await q.range(from, from + PAGE_SIZE - 1);
+    if (error && s.awaitsMigration && isNotThereYet(error)) return { rows: [], truncated: false, notRead: true };
     if (error) throw new ExportReadError(s.key, error);
     const page = (data ?? []) as Row[];
     rows.push(...page);
@@ -206,7 +230,7 @@ async function readSection(
   s: ExportSection,
   userId: string,
   done: Map<string, Row[]>,
-): Promise<{ rows: Row[]; truncated: boolean }> {
+): Promise<{ rows: Row[]; truncated: boolean; notRead?: boolean }> {
   if (s.via) {
     const parentIds = (done.get(s.via.section) ?? []).map((r) => r.id).filter((v): v is string => typeof v === "string");
     const rows: Row[] = [];
@@ -224,6 +248,7 @@ async function readSection(
   let truncated = false;
   for (const owner of s.owners) {
     const r = await readAll(sc, s, (q) => q.eq(owner, userId));
+    if (r.notRead) return r;
     truncated ||= r.truncated;
     for (const row of r.rows) {
       // A row can name the person in two owner columns only in a malformed
@@ -261,6 +286,7 @@ export async function buildPersonalDataExport(
 ): Promise<PersonalDataExport> {
   const done = new Map<string, Row[]>();
   const truncatedKeys = new Set<string>();
+  const notReadKeys = new Set<string>();
 
   // Parents first (a `via` section needs its parent's ids), a few at a time.
   const direct = EXPORT_SECTIONS.filter((s) => !s.via);
@@ -271,6 +297,7 @@ export async function buildPersonalDataExport(
         const r = await readSection(sc, s, userId, done);
         done.set(s.key, r.rows);
         if (r.truncated) truncatedKeys.add(s.key);
+        if (r.notRead) notReadKeys.add(s.key);
       }));
     }
   }
@@ -290,9 +317,10 @@ export async function buildPersonalDataExport(
   const sections: SectionSummary[] = [];
   for (const s of EXPORT_SECTIONS) {
     data[s.key] = strip(done.get(s.key) ?? [], s.omit);
+    const omitted = notReadKeys.has(s.key) ? NOT_READ : s.omitWhy;
     sections.push({
       key: s.key, label: s.label, rows: data[s.key].length, truncated: truncatedKeys.has(s.key),
-      ...(s.omitWhy ? { omitted: s.omitWhy } : {}),
+      ...(omitted ? { omitted } : {}),
     });
   }
 
