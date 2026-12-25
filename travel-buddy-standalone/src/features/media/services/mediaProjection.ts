@@ -970,6 +970,7 @@ function mapTimelineItem(raw: unknown, bandKind: TimeBandKind): TimelineBandItem
     label: asString(raw.label),
     claimType: asString(raw.claimType),
     value: raw.value ?? null,
+    notLive: bandKind === 'now' && (raw.notLive === 'emerging' || raw.notLive === 'disputed') ? raw.notLive : null,
     confidence,
     confidenceBand: timeConfidenceBand(raw.confidenceBand),
     live,

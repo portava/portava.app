@@ -272,6 +272,19 @@ test('nowStateLabel is live only for a genuinely-live Now band', () => {
   assert.equal(nowStateLabel(t2.bands.now), 'No current read');
 });
 
+test('a weak or disputed claim is said, but never as live', () => {
+  const said = (notLive: string) => {
+    const p = fullPayload();
+    Object.assign(p.bands.now, { live: false });
+    Object.assign(p.bands.now.items[0], { live: false, notLive, claimType: 'crowd.level', value: { level: 'busy' } });
+    const now = mapTimeline(p).bands.now;
+    assert.equal(nowIsLive(now), false);
+    return nowStateLabel(now);
+  };
+  assert.equal(said('disputed'), 'Crowd: Busy · Reports differ');
+  assert.equal(said('emerging'), 'Crowd: Busy · Emerging');
+});
+
 test('a claim is said in words, never by its code', () => {
   const item = (raw: object) => {
     const p = fullPayload();

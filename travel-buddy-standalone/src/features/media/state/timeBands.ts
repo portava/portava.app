@@ -22,6 +22,7 @@ import type {
   TimelineBandItem,
 } from '../types/mediaTimeline.ts';
 import { claimTypeLabel, formatClaimValue } from '../../../lib/intel/display.ts';
+import { CONFLICT_LABEL } from '../../../lib/intel/conflict.ts';
 import { OBSERVATION_COLOR, isForecastClass } from './stateColors.ts';
 
 /**
@@ -96,7 +97,10 @@ export function itemWords(item: TimelineBandItem | undefined): string | null {
 
 export function nowStateLabel(now: TimelineBand): string {
   const live = now.live && now.items.some((it) => it.live);
-  if (!live) return 'No current read';
+  if (!live) {
+    const weak = now.items.find((it) => it.notLive && itemWords(it) !== null);
+    return weak ? `${itemWords(weak)} · ${weak.notLive === 'disputed' ? CONFLICT_LABEL : 'Emerging'}` : 'No current read';
+  }
   return itemWords(now.items.find((it) => it.live && itemWords(it) !== null)) ?? 'Live now';
 }
 

@@ -84,6 +84,8 @@ export interface TimeBandItem {
    * Earlier / Typical / Likely-Next item — the truth boundary.
    */
   live: boolean;
+  /** Set for a current claim that is not live: weak, or its reports contradict each other (§10). */
+  notLive?: "emerging" | "disputed";
 }
 
 /** One of the four §17 bands. */
@@ -286,9 +288,9 @@ export function toNowItem(env: LiveClaimEnvelope): TimeBandItem {
     media: null,
     confidence: env.confidence,
     confidenceBand: env.band,
-    // Gated: the live-claim read has already dropped every non-observation class,
-    // so this is honestly live. The never-live invariant re-checks it anyway.
-    live: true,
+    // The read's own verdict: a weak or a disputed claim is current, but not live.
+    live: env.state === "live",
+    ...(env.state === "live" ? {} : { notLive: env.conflictState === "material" ? "disputed" as const : "emerging" as const }),
   };
 }
 
@@ -477,7 +479,7 @@ export function assembleTimeBands(input: AssembleTimeBandsInput): {
       label: "Now",
       renderClass: "observed",
       // Live ONLY when the gated read served a claim. No claim ⇒ no now label.
-      live: input.now.available && nowItems.length > 0,
+      live: nowItems.some((item) => item.live),
       forecast: false,
       count: nowItems.length,
       items: nowItems,

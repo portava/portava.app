@@ -94,7 +94,7 @@ function NowRow({ now, stale }: { now: TimelineBand; stale: boolean }) {
       {live ? (
         <FreshnessBadge freshness="live" label={nowStateLabel(now)} />
       ) : (
-        <Text style={styles.neutral}>No current read</Text>
+        <Text style={styles.neutral}>{stale ? 'No current read' : nowStateLabel(now)}</Text>
       )}
     </View>
   );
