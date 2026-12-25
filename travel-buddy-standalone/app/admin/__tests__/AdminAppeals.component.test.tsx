@@ -327,15 +327,17 @@ describe('an approval that restored nothing', () => {
       'This page cannot restore it. Somebody has to see to it.', expect.stringMatching(NOT_TOLD), 'The server says: Nothing restorable is recorded.']]);
   });
 
-  // The server answers `restored: true` to each of these.
+  // `restored: false` without what is required: nothing was taken back, and nothing is owed.
   it.each([
-    ['account_warning', 'account_warning_acknowledged', 'Approved. The warning itself was not taken back. That has to be done by hand.'],
-    ['trip_membership', 'trip_membership_already_present', 'Approved. The person is on the trip, so there was nothing to restore.'],
-    ['event', 'event_visibility_restored_state_kept', 'Approved. The event is visible again. Its status was not changed.'],
-    ['post', 'something_new', 'Approved. What this restored is not known here. Check it before you call it done.'],
-  ])('or not everything (%s, %s) does not say that it is back', async (targetType, reversalAction, words) => {
-    await answered(approved({ reversalAction }), { targetType });
-    expect(reads()).toEqual([words, TOLD]);
+    ['account_warning', 'account_warning_acknowledged', false, 'Approved. The warning itself was not taken back. That has to be done by hand.'],
+    ['trip_membership', 'trip_membership_already_present', false, 'Approved. The person is on the trip, so there was nothing to restore.'],
+    ['event', 'decision_not_in_force', false, 'Approved. The decision is not in force, so nothing more had to be undone.'],
+    ['event', 'event_visibility_restored_state_kept', true, 'Approved. The event is visible again. Its status was not changed.'],
+    ['post', 'something_new', true, 'Approved. What this restored is not known here. Check it before you call it done.'],
+    ['post', 'something_new', false, 'Approved. What this restored is not known here. Check it before you call it done.'],
+  ])('or not everything (%s, %s, restored: %s) says so, and does not call it owed', async (targetType, reversalAction, restored, words) => {
+    await answered(approved({ reversalAction, restored }), { targetType });
+    expect([reads(), offered()]).toEqual([[words, TOLD], []]);
   });
 });
 
@@ -359,22 +361,37 @@ describe('what earlier approvals still owe', () => {
     expect([reads(), offered()]).toEqual([['Approved. The person is on the trip, so there was nothing to restore.'], []]);
   });
 
-  it.each([['is refused', refusal(500, 'db_error')], ['is not understood', { status: 200, body: { pending: [] } }]])(
-    'is unknown, and not nothing, when the list %s', async (_what, reply) => {
-      queue = () => page([place()]);
+  it('can be an event, which is found again after a reload and leaves the row once it is not listed', async () => {
+    queue = () => page([place({ targetType: 'event' }), place({ id: A2, targetType: 'event' })]);
+    owed = () => list([waiting(A1, { targetType: 'event', reason: 'no restore of this event is recorded', retry: null })], { scanned: 2 });
+    await open('Approved');
+    expect([reads(), reads(A2), offered()]).toEqual([['Approved, but the event has not been restored.', 'This page cannot restore it. Somebody has to see to it.',
+      'The server says: no restore of this event is recorded'], [], []]);
+    await press('button', 'Restoration owed');
+    expect([there(`appeal-${A1}`, `appeal-${A2}`), reads()[0]]).toEqual([[true, false], 'Approved, but the event has not been restored.']);
+    owed = () => list([], { scanned: 2 });
+    await press('button', 'Approved');
+    expect([there(`appeal-${A1}`), reads()]).toEqual([[true], []]);
+  });
+
+  it.each([
+    ['is refused', 'trip_membership', 'place on the trip', refusal(500, 'db_error')], ['is not understood', 'trip_membership', 'place on the trip', { status: 200, body: { pending: [] } }],
+    ['is refused', 'event', 'event', refusal(500, 'db_error')],
+  ])(
+    'is unknown, and not nothing, when the list %s (%s)', async (_what, targetType, what, reply) => {
+      queue = () => page([place({ targetType })]);
       owed = () => reply;
       await open('Approved');
-      expect(reads()).toEqual([expect.stringMatching(/^Whether the place on the trip has been restored could not be read\. It may still be owed\./)]);
+      expect(reads()).toEqual([expect.stringMatching(new RegExp(`^Whether the ${what} has been restored could not be read\\. It may still be owed\\.`))]);
       await press('button', 'Restoration owed');
       expect(there('appeals-error', 'appeals-empty')).toEqual([true, false]);
     });
 
-  it.each([['account_warning', /^The warning itself was not taken back/], ['event', /^This page cannot see whether the event was restored/]])(
-    'is said of a kind that the list does not hold (%s)', async (targetType, words) => {
-      queue = () => page([place({ targetType })]);
-      await open('Approved');
-      expect(reads()).toEqual([expect.stringMatching(words)]);
-    });
+  it('is said of a warning, which the list does not hold', async () => {
+    queue = () => page([place({ targetType: 'account_warning' })]);
+    await open('Approved');
+    expect(reads()).toEqual(['The warning itself was not taken back. That has to be done by hand.']);
+  });
 
   it('has a view of its own with everything that is owed, however far back', async () => {
     const id = (n: number) => `33333333-3333-4333-8333-${String(n).padStart(12, '0')}`;
@@ -402,6 +419,6 @@ describe('what earlier approvals still owe', () => {
     queue = () => page([]);
     owed = () => list([]);
     await open('Restoration owed');
-    expect([screen.queryByText('No place on a trip or at an event is owed.') !== null, screen.queryByText(/Other kinds are not listed here/) !== null]).toEqual([true, true]);
+    expect([screen.queryByText('No event, place on a trip or place at an event is owed.') !== null, screen.queryByText(/Other kinds are not listed here/) !== null]).toEqual([true, true]);
   });
 });

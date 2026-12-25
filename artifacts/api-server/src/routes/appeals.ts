@@ -17,7 +17,7 @@ import { z } from "zod";
 import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { isUuid } from "../lib/followDecisions.js"; import { isStoredMediaRef } from "../lib/storedMediaRef.js"; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js"; import { evidenceOf, isWebLink, openAppealPhoto } from "../lib/appealEvidence.js"; import { accessReason, logAdminAccess } from "../lib/adminAudit.js";
-import { resolveAppeal, isDeferred } from "../services/appeals/resolveAppeal.js";
+import { resolveAppeal, isDeferred, NOTHING_TAKEN_BACK } from "../services/appeals/resolveAppeal.js";
 import { listPendingRestorations } from "../services/appeals/pendingRestorations.js";
 
 import { requireAdmin } from "../lib/requireAdmin.js"; import { refusedOwnGeneralReview, refusedOwnHostingRestriction } from "../lib/adminOwnCases.js";
@@ -265,7 +265,7 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
   // Fetch current appeal
   const { data: appeal, error: fetchErr } = await sc
     .from("appeals")
-    .select("id, appellant_id, target_type, target_id, state, resolution_note")
+    .select("id, appellant_id, target_type, target_id, state, resolution_note, created_at")
     .eq("id", id)
     .maybeSingle();
 
@@ -307,7 +307,7 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
       appellant_id:    (appeal as any).appellant_id,
       target_type:     (appeal as any).target_type,
       target_id:       (appeal as any).target_id,
-      resolution_note: resolutionNote ?? null, moderator_id: adminId,
+      resolution_note: resolutionNote ?? null, moderator_id: adminId, created_at: (appeal as any).created_at,
     });
 
     req.log.info({ appealId: id, reversal }, "appeal reversal");
@@ -384,7 +384,7 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
   // not enter it. The only thing that changes is that a failure to notify is now
   // observed, logged at ERROR, and reported to the moderator in `notified`, so
   // "the appellant was told" stops being an assumption.
-  let notified: boolean | undefined = undefined;
+  let notified: boolean | undefined = undefined; const nothingTakenBack = reversal?.ok ? NOTHING_TAKEN_BACK[reversal.action] : undefined; const restored = !restorationDeferred && nothingTakenBack === undefined; // an upheld appeal is not a reversal: some approvals take nothing back, and neither the person nor the administrator is told that they did
 
   if (state === "approved") {
     // Notify appellant
@@ -401,7 +401,7 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
       // removal had not actually been undone.
       body:              restorationDeferred
         ? `Your appeal was approved.${resolutionNote ? ` ${resolutionNote}` : ""} ${pendingOf(reversal)?.appellantMessage ?? (reversal as { appellantMessage?: string }).appellantMessage ?? RESTORATION_PENDING_SENTENCE}`
-        : (resolutionNote
+        : nothingTakenBack ? `Your appeal was approved.${resolutionNote ? ` ${resolutionNote}` : ""} ${nothingTakenBack}` : (resolutionNote
             ? `Your appeal was approved. ${resolutionNote}${reversal!.action === "event_visibility_restored_state_kept" ? " Your event is visible again. Its status was not changed." : ""}`
             : (reversal!.action === "event_visibility_restored_state_kept" ? "Your appeal was approved and your event is visible again. Its status was not changed." : "Your appeal was approved and the action has been reversed.")), // a KEPT state (wave 5): the hide was reversed, the event's own state stands, so it is not "the action has been reversed"
       action_url:        "/appeals",
@@ -412,7 +412,7 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
         reversalAction: reversal!.action, ...((reversal as any).stateKept ? { stateKept: (reversal as any).stateKept } : {}),
         // Explicit, so an audit reader never has to infer restoration from the
         // appeal reaching 'approved'.
-        restored:       !restorationDeferred,
+        restored,
         ...(restorationDeferred ? { restorationPending: (reversal as any).reason, restorationPendingCode: pendingOf(reversal)?.code ?? null } : {}),
       },
     });
@@ -423,7 +423,7 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
         "appeal APPROVED but the appellant was NOT notified — " +
           (restorationDeferred
             ? "they have not been told the restoration is still outstanding"
-            : "they have not been told the action was reversed"),
+            : "they have not been told what came of it"),
       );
     }
   }
@@ -465,8 +465,8 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
       ? {
           reversalAction: reversal.action,
           // The admin who approved must see, in the response to their own
-          // request, that the restoration is still owed.
-          restored:       !restorationDeferred,
+          // request, that the restoration is still owed. `restored: false` without restorationRequired owes nothing (reversalAction says why).
+          restored,
           ...(restorationDeferred
             ? {
                 restorationRequired: (reversal as any).reason,

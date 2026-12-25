@@ -15,10 +15,10 @@ export interface Appeal {
   appellant_id: string;
   target_type: string;
   target_id: string;
-  resolution_note: string | null; /** The approving moderator: recorded as the actor of a lift (trust_restrictions.lifted_by). */ moderator_id?: string | null;
+  resolution_note: string | null; /** The approving moderator: recorded as the actor of a lift (trust_restrictions.lifted_by). */ moderator_id?: string | null; /** When the appeal was made: a restore recorded since then answers an event appeal (classifyEventRestoration). */ created_at?: string | null;
 }
 
-/** The reversal ran and did what `action` says it did. */
+/** The reversal ran and did what `action` says it did, which can be nothing (NOTHING_TAKEN_BACK, foot). */
 export interface ReversalApplied {
   ok: true;
   action: string;
@@ -105,8 +105,8 @@ export const RESTORE_SEMANTICS_DECISION = "APPEAL_RESTORE_SEMANTICS";
 
 /**
  * The target types whose moderated action is a DELETE rather than a flag, so
- * no UPDATE can ever reverse one. These are the only appeals that can end
- * `approved` with the restoration still owed.
+ * no UPDATE can ever reverse one. With a moderated `event` they are the only appeals that
+ * can end `approved` with the restoration still owed (RESTORATION_OWED_TARGET_TYPES, foot).
  */
 export const MEMBERSHIP_RESTORE_TARGET_TYPES = ["trip_membership", "event_membership"] as const;
 export type MembershipRestoreTargetType = (typeof MEMBERSHIP_RESTORE_TARGET_TYPES)[number];
@@ -209,7 +209,7 @@ function deferRestoration(appeal: Appeal, reason: string): ReversalDeferred {
   };
 }
 
-export async function resolveAppeal(
+async function reverseDecision( // resolveAppeal, at the foot, says when there was nothing to reverse
   sc: any,
   appeal: Appeal,
 ): Promise<ReversalResult> {
@@ -429,7 +429,7 @@ export async function resolveAppeal(
       // "event_restored" for an event the appellant does not host.
       if (r.outcome === "not_found") return matchedNothing(appeal, "event restore");
       // No recorded moderation to reverse (the host cancelled it, or nothing moderated it), or a hide that never recorded the visibility it found (never guessed, never widened): a person must look.
-      if (r.outcome === "refused") return deferRestoration(appeal, r.message);
+      if (r.outcome === "refused") { const since = await restoredSinceTheAppeal(sc, appeal); if (since) return since; return deferRestoration(appeal, r.message); }
       return r.stateKept ? { ok: true, action: "event_visibility_restored_state_kept", stateKept: r.stateKept } : { ok: true, action: "event_restored" }; // a KEPT state is not a full restore: the hide was reversed, the event's state was not (lib/eventModerationClaim.ts, foot; wave 5)
     }
 
@@ -473,7 +473,7 @@ export async function resolveAppeal(
         //     straight out of them, which is a state the kernel refuses to
         //     produce and no other code path can produce either.
         if (!r.ok) return { ok: false, action: "noop", reason: `trip restore refused: ${r.reason}` };
-        return { ok: true, action: "trip_restored" };
+        return { ok: true, action: "trip_restored", ...(r.duplicate ? { replayed: true as const } : {}) }; // the receipt of this appeal's own restore: it did take the decision back
       }
       // trip-kernel:legacy-path — the flag-off twin of UPDATE_TRIP above.
       const { data, error } = await sc
@@ -702,3 +702,87 @@ function placeEnded(status: string | null | undefined): RestorationOwed {
     appellantMessage: "Your place on this trip has ended since, and an appeal cannot bring it back. The organizer can invite you again.",
   };
 }
+
+// ── What an approval may say (foot: every cited line above keeps its number) ─
+
+/**
+ * An approval that took nothing back, by `action`, and what the person is told of it. Of every other result that is `ok`
+ * and not deferred, `restored: true` is true. The wording is for the person who appealed.
+ */
+export const NOTHING_TAKEN_BACK: Readonly<Partial<Record<string, string>>> = {
+  account_warning_acknowledged: "The approval does not remove the warning by itself: a moderator has to do that by hand.",
+  trip_membership_already_present: "You are on the trip, so there was nothing to restore.",
+  decision_not_in_force: "The decision is not in force, so nothing more had to be undone.", // true as well when an earlier attempt of this approval undid it
+};
+const NOT_IN_FORCE: ReversalApplied = { ok: true, action: "decision_not_in_force" };
+
+/** The decisions that are taken back by an UPDATE. It matches a row that was never taken away as well, so the row is read first. */
+const IN_FORCE: Readonly<Partial<Record<string, { read: (sc: any, id: string, person: string) => any; when: (row: any) => boolean }>>> = {
+  post:              { read: (sc, id, person) => sc.from("posts").select("deleted_at").eq("id", id).eq("author_id", person), when: (r) => r.deleted_at != null },
+  highlight:         { read: (sc, id, person) => sc.from("highlights").select("deleted_at").eq("id", id).eq("owner_id", person), when: (r) => r.deleted_at != null },
+  memory:            { read: (sc, id, person) => sc.from("memories").select("state").eq("id", id).eq("owner_id", person), when: (r) => r.state !== "published" },
+  review:            { read: (sc, id, person) => sc.from("reviews").select("state").eq("id", id).eq("reviewer_id", person), when: (r) => r.state !== "published" },
+  trust_score_event: { read: (sc, id, person) => sc.from("trust_events").select("status").eq("id", id).eq("user_id", person), when: (r) => r.status !== "dismissed" },
+  no_show:           { read: (sc, id, person) => sc.from("event_attendee_states").select("no_show_at").eq("event_id", id).eq("user_id", person), when: (r) => r.no_show_at != null },
+  trip:              { read: (sc, id, person) => sc.from("trips").select("status").eq("id", id).eq("owner_id", person), when: (r) => r.status !== "planning" },
+};
+
+/**
+ * Take back the decision that an approved appeal contests. What is written is what reverseDecision writes. A decision
+ * that was not in force is not said to have been taken back; one that cannot be read holds the appeal, nothing written.
+ */
+export async function resolveAppeal(sc: any, appeal: Appeal): Promise<ReversalResult> {
+  const decision = IN_FORCE[appeal.target_type];
+  if (!decision) return reverseDecision(sc, appeal);
+  const { data, error } = await decision.read(sc, appeal.target_id, appeal.appellant_id).maybeSingle();
+  if (error) return { ok: false, action: "noop", reason: `whether the decision is in force could not be read: ${error.message}` };
+  const inForce = data == null || decision.when(data); // no row: the reversal refuses it
+  const result = await reverseDecision(sc, appeal);
+  return inForce || !result.ok || (result as ReversalApplied).replayed ? result : NOT_IN_FORCE;
+}
+
+// ── event: owed until a restore is recorded ──────────────────────────────────
+
+/** Every kind of appeal that can end `approved` with the restoration still owed: each deferRestoration above is of one of these. */
+export const RESTORATION_OWED_TARGET_TYPES = [...MEMBERSHIP_RESTORE_TARGET_TYPES, "event"] as const;
+
+/**
+ * Is the restoration of a moderated event still owed? Every restore of an event, by a moderator or by an approved appeal,
+ * leaves an `admin_restore` row in event_activity_log, and one that cannot leave it is undone (lib/eventModerationClaim.ts).
+ * So it is owed until a restore is recorded since the appeal was made. The event's own state cannot say it: a cancellation
+ * by its host looks like a moderator's, and a decision made after the approval is not what this appeal was about. An
+ * approval from before those records is owed too, because nothing shows that it restored anything.
+ */
+export function classifyEventRestoration(
+  event: { state?: unknown; visibility?: unknown } | null | undefined, restoredAt: string | undefined, appealedAt: string | null | undefined,
+): RestorationClassification {
+  if (Date.parse(restoredAt ?? "") > Date.parse(appealedAt ?? "")) return { owed: false };
+  return {
+    owed: true, requiredCommand: null, blockedOn: null,
+    reason: event == null ? "the event no longer exists, and its history went with it: nothing shows that it was restored"
+      : `no restore of this event is recorded since the appeal was made. Its state is '${String(event.state)}' and its visibility '${String(event.visibility)}' now`,
+  };
+}
+
+/** When each of these events was last restored, from its event_activity_log rows. An event without one is not in the answer. */
+export async function readLastEventRestores(sc: any, eventIds: string[]): Promise<{ ok: true; at: Map<string, string> } | { ok: false; reason: string }> {
+  const rows = await readEveryRow((from, to, count) => sc
+    .from("event_activity_log")
+    .select("id, event_id, created_at", { count })
+    .in("event_id", eventIds)
+    .eq("action", "admin_restore")
+    .order("created_at", { ascending: true })
+    .order("id", { ascending: true })
+    .range(from, to));
+  if (rows.error || !rows.data) return { ok: false, reason: `event_activity_log read failed: ${rows.error?.message ?? "no rows answered"}` };
+  return { ok: true, at: new Map(rows.data.map((r): [string, string] => [String(r.event_id), String(r.created_at)])) }; // oldest first: the last one stays
+}
+
+/** An event that this approval found nothing to reverse on, because a moderator restored it after the appeal was made. Null: it is owed. */
+async function restoredSinceTheAppeal(sc: any, appeal: Appeal): Promise<ReversalApplied | ReversalNoop | null> {
+  const restores = await readLastEventRestores(sc, [appeal.target_id]);
+  if (!restores.ok) return { ok: false, action: "noop", reason: restores.reason };
+  return classifyEventRestoration(null, restores.at.get(appeal.target_id), appeal.created_at).owed ? null : NOT_IN_FORCE;
+}
+
+import { readEveryRow } from "../../lib/moderationCounts.js";

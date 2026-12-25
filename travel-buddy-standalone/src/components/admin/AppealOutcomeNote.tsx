@@ -26,6 +26,7 @@ const WHAT_WAS_DONE: Readonly<Record<string, string>> = {
   no_show_cleared: 'The no-show was taken back.',
   trust_restriction_lifted: 'The restriction was lifted.',
   account_warning_acknowledged: WARNING_STAYS,
+  decision_not_in_force: 'The decision is not in force, so nothing more had to be undone.',
 };
 const PLACE: Readonly<Record<string, string>> = { trip_membership: 'the place on the trip', event_membership: 'the place at the event', event: 'the event' };
 
@@ -53,10 +54,8 @@ function said({ status, targetType, outcome }: Pick<QueuedAppeal, 'status' | 'ta
     case 'own': return { open: true, lines: [outcome.reason] };
   }
   if (status !== 'approved') return null;
-  // Read from the queue, which says of an approval neither what it did nor what it owes.
-  if (targetType === 'account_warning') return { open: true, lines: [WARNING_STAYS] };
-  if (targetType === 'event') return { open: true, lines: ['This page cannot see whether the event was restored. Open the event to check.'] };
-  return null;
+  // Read from the queue, and nothing is listed as owed. No approval takes a warning back.
+  return targetType === 'account_warning' ? { open: true, lines: [WARNING_STAYS] } : null;
 }
 
 export function AppealOutcomeNote({ appeal }: { appeal: Pick<QueuedAppeal, 'id' | 'status' | 'targetType' | 'outcome'> }) {

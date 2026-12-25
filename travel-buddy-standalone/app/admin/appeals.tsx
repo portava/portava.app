@@ -27,8 +27,8 @@ const NEXT: Readonly<Record<QueuedAppeal['status'], readonly AppealDecision[]>> 
 const LABEL: Readonly<Record<AppealDecision, string>> = { under_review: 'Take under review', approved: 'Approve', denied: 'Deny' };
 const EFFECT = { approved: 'Approving undoes the decision, where the app can do that.', denied: 'The decision stays as it was.' } as const;
 const NOTE_IS_SENT = 'A note is optional. It is sent to the person who appealed, word for word.';
-const OWED = 'Approved appeals whose place on a trip or at an event has not been restored. Other kinds are not listed here.';
-const emptyWords = (filter: AppealFilter) => (filter === 'all' ? 'No appeals.' : filter === 'restoration_owed' ? 'No place on a trip or at an event is owed.'
+const OWED = 'Approved appeals about an event, a place on a trip or a place at an event that has not been restored. Other kinds are not listed here.';
+const emptyWords = (filter: AppealFilter) => (filter === 'all' ? 'No appeals.' : filter === 'restoration_owed' ? 'No event, place on a trip or place at an event is owed.'
   : `No appeals are ${inWords(filter).toLowerCase()}.`);
 /** An administrator who is a person of the case decides nothing about it. */
 const nextOf = ({ status, outcome }: QueuedAppeal) => (outcome?.is === 'own' ? [] : NEXT[status]);

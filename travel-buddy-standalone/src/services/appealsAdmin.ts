@@ -30,7 +30,7 @@ const queuePage = z.object({ page: z.number().int().positive(), total: z.number(
  */
 export type AppealOutcome =
   | { is: 'denied'; told: boolean }
-  /** The reversal ran. `action` names what it did, which can also be nothing. */
+  /** Nothing is owed. `action` names what the approval did, which can also be nothing. */
   | { is: 'done'; action: string; told?: boolean }
   /** `listed`: read from the list of owed restorations, not the answer to a decision. */
   | { is: 'owed'; crewFull: boolean; retry: boolean; reason: string; told?: boolean; listed?: true }
@@ -60,8 +60,8 @@ const owedPage = z.object({
   page: z.number(), limit: z.literal(OWED_PAGE), scanned: z.number().int().nonnegative(),
   pending: z.array(z.object({ appealId: z.string().min(1), reason: z.string(), retry: z.object({}).nullable() })),
 });
-/** The appeals the server can list as owing a restoration (services/appeals/pendingRestorations.ts): these two kinds only. */
-const LISTED_AS_OWED = ['trip_membership', 'event_membership'];
+/** The appeals the server can list as owing a restoration (services/appeals/pendingRestorations.ts): these kinds only. */
+const LISTED_AS_OWED = ['trip_membership', 'event_membership', 'event'];
 
 /** Every restoration that an approved appeal still owes. It throws when any part of the list cannot be read. */
 async function fetchOwed(context: OwnedApiContext): Promise<Map<string, AppealOutcome>> {
@@ -124,11 +124,15 @@ async function refused(response: Awaited<ReturnType<typeof fetchOwnedApi>>, fail
   throw new Error('The decision could not be confirmed.');
 }
 
-const stillOwed = { restorationRequired: z.string().optional(), restorationPending: z.object({ code: z.string() }).optional().catch(undefined) };
-const owes = (answer: { restorationRequired?: string; restorationPending?: { code: string } }, told?: boolean): AppealOutcome => {
-  const crewFull = answer.restorationPending?.code === 'crew_full';
-  return { is: 'owed', crewFull, retry: crewFull, reason: answer.restorationRequired ?? '', told };
-};
+const reversal = z.object({
+  restored: z.boolean(), reversalAction: z.string(), restorationRequired: z.string().optional(), restorationPending: z.object({ code: z.string() }).optional().catch(undefined),
+});
+/** What the approval, or another attempt, came to. `restored: false` is a debt only when the server says what is required. */
+function cameOf({ restored, reversalAction: action, restorationRequired: reason, restorationPending }: z.infer<typeof reversal>, told?: boolean): AppealOutcome {
+  if (restored || reason === undefined) return { is: 'done', action, told };
+  const crewFull = restorationPending?.code === 'crew_full';
+  return { is: 'owed', crewFull, retry: crewFull, reason, told };
+}
 
 /** PATCH /api/appeals/:id. The note goes to the person who appealed. */
 export async function decideAppeal(appeal: QueuedAppeal, state: AppealDecision, note: string, context: OwnedApiContext = {}): Promise<AppealReceipt> {
@@ -141,18 +145,13 @@ export async function decideAppeal(appeal: QueuedAppeal, state: AppealDecision, 
   if (state === 'under_review') return receipt(state, { resolutionNote, outcome: undefined });
   const { notified: told } = z.object({ notified: z.boolean() }).parse(body);
   if (state === 'denied') return receipt(state, { resolutionNote, outcome: { is: 'denied', told } });
-  const approved = z.object({ restored: z.boolean(), reversalAction: z.string(), ...stillOwed }).parse(body);
-  return receipt(state, { resolutionNote, outcome: approved.restored ? { is: 'done', action: approved.reversalAction, told } : owes(approved, told) });
+  return receipt(state, { resolutionNote, outcome: cameOf(reversal.parse(body), told) });
 }
 
 /** POST /api/appeals/:id/restoration/retry: another attempt at what an approved appeal still owes. It decides nothing. */
 export async function retryRestoration(appeal: QueuedAppeal, context: OwnedApiContext = {}): Promise<AppealReceipt> {
   const response = await fetchOwnedApi(`/api/appeals/${encodeURIComponent(appeal.id)}/restoration/retry`, { ...context, method: 'POST' });
   if (!response.ok) return receipt(appeal.status, { outcome: await refused(response, 'not_restored') });
-  const answer = z.object({
-    id: z.literal(appeal.id), state: z.literal('approved'), restored: z.boolean(), reversalAction: z.string(), notified: z.boolean().optional(), ...stillOwed,
-  }).parse(await response.json());
-  // `restored: false` without a reason is no debt: nothing had to be done, because the person was never gone.
-  const nothingToDo = answer.reversalAction === 'trip_membership_already_present';
-  return receipt('approved', { outcome: answer.restored || nothingToDo ? { is: 'done', action: answer.reversalAction, told: answer.notified } : owes(answer) });
+  const answer = reversal.extend({ id: z.literal(appeal.id), state: z.literal('approved'), notified: z.boolean().optional() }).parse(await response.json());
+  return receipt('approved', { outcome: cameOf(answer, answer.notified) });
 }
