@@ -1030,6 +1030,18 @@ export function provenance(): Provenance {
   if (!adminLevelDdl.tables.has("hidden_gem_admin_levels")) throw new Error("Missing administrator level declaration");
   note(out.tables, "hidden_gem_admin_levels", adminLevels);
   for (const c of adminLevelDdl.columns.get("hidden_gem_admin_levels") ?? []) note(out.columns, `hidden_gem_admin_levels.${c}`, adminLevels);
+  // And for banned people who sign up again (services/moderation/returningAccounts.ts), switched off as long as this waits.
+  const returning = "src/test/db/proposals/returning_after_ban.sql";
+  const returningDdl = declarationsIn(fs.readFileSync(path.join(API_ROOT, returning), "utf8"));
+  for (const table of ["ban_return_signs", "ban_return_matches", "ban_return_checks"]) {
+    if (!returningDdl.tables.has(table)) throw new Error("Missing declaration for returning accounts: " + table);
+    note(out.tables, table, returning);
+    for (const c of returningDdl.columns.get(table) ?? []) note(out.columns, `${table}.${c}`, returning);
+  }
+  for (const fn of ["ban_return_bans_to_sign", "ban_return_accounts_to_check", "ban_return_forget"]) {
+    if (!returningDdl.functions.has(fn)) throw new Error("Missing declaration for returning accounts: " + fn);
+    note(out.functions, fn, returning);
+  }
   provCache = out;
   return out;
 }
