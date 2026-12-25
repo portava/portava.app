@@ -1312,7 +1312,7 @@ export const MapCarousel = forwardRef<MapCarouselRef, MapCarouselProps>(
           horizontal
           showsHorizontalScrollIndicator={false}
           snapToInterval={SNAP_INTERVAL}
-          snapToAlignment="center"
+          snapToAlignment="start" // the padding centres the card already; "center" let a swiped card rest off the middle by that padding
           decelerationRate="fast"
           contentContainerStyle={{
             paddingHorizontal: CARD_OFFSET - CARD_MARGIN,

@@ -303,9 +303,11 @@ beforeEach(() => {
 //   1. Render with focusId + a single focus entity → initial snap fires.
 //   2. Use mockReturnValue (not Once) so the rerender picks up the new entity list.
 //   3. Rerender with a refreshed entity list that includes a nearby entity (close to
-//      the mocked user GPS) AND the original focus entity.
-//   4. The effect runs again: focusAppliedRef blocks the focusId branch → proximity
-//      selection fires instead and picks the nearby entity.
+//      the mocked user GPS), with and without the original focus entity.
+//   4. The effect runs again and focusAppliedRef blocks the focusId branch. While the
+//      linked entity is in the list, the screen stays on it: a link chose it, so the
+//      nearer one does not take its place. Once it is gone, proximity selection fires
+//      and picks the nearby entity.
 //   5. Assert no setCamera call targets the focus-entity coordinates after the
 //      refresh — the guard held.
 //
@@ -315,7 +317,7 @@ beforeEach(() => {
 // what prevented the re-snap.
 
 describe('FullScreenMapScreen — focusAppliedRef guard prevents re-snap on entities refresh', () => {
-  it('calls setCamera with the nearby-entity coords on refresh — confirming proximity selection ran, not focusId', async () => {
+  it('calls setCamera with the nearby-entity coords once the linked one is gone — confirming the effect ran, not focusId', async () => {
     // Companion assertion: the effect DID run after the refresh (proximity path
     // executed) and chose the nearer entity — ruling out a scenario where the guard
     // fired but setCamera simply wasn't called at all, which would make the first
@@ -384,9 +386,9 @@ describe('FullScreenMapScreen — focusAppliedRef guard prevents re-snap on enti
 
     mockEaseTo.mockClear();
 
-    // Refresh: both entities, user near Paris → proximity picks nearbyEntity.
+    // Refresh: the linked entity is gone, user near Paris → proximity picks nearbyEntity.
     (useMapEntities as jest.Mock).mockReturnValue({
-      entities: [nearbyEntity, focusEntity],
+      entities: [nearbyEntity],
       objects: [],
       liveEnrichment: null,
       loading: false,
@@ -508,9 +510,11 @@ describe('FullScreenMapScreen — focusAppliedRef guard prevents re-snap on enti
       await rerender(<FullScreenMapScreen />);
     });
 
+    // The link chose focusEntity and it is still in the list: the map stays there,
+    // and nearbyEntity (closer to user GPS) does not take its place.
+    expect(mockEaseTo).not.toHaveBeenCalled();
     // easeTo must NOT have been called with focusEntity's coords — the guard
-    // (focusAppliedRef.current === true) blocked the focusId branch.  Proximity
-    // selection fires instead and chooses nearbyEntity (closer to user GPS).
+    // (focusAppliedRef.current === true) blocked the focusId branch.
     const reSnapToFocusEntity = mockEaseTo.mock.calls.find(
       ([arg]: [any]) =>
         Array.isArray(arg?.center) &&

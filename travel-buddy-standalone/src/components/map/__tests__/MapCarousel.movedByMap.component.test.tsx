@@ -34,7 +34,7 @@ it('goes to the snap point of the card, whatever the list knows of its own width
   await s.mapMovesTo(2);
   expect(went.mock.calls.map(([to]) => to)).toEqual([{ index: 2, animated: true }]);
   expect((went.mock.contexts[0] as FlatList).props.getItemLayout!(cards, 2)).toMatchObject({ offset: 2 * CARD });
-  expect(s.list.props.snapToInterval).toBe(CARD);
+  expect(s.list.props).toMatchObject({ snapToInterval: CARD, snapToAlignment: 'start' }); // where a swipe rests as well
   went.mockRestore();
 });
 

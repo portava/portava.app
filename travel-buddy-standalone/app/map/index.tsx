@@ -1877,6 +1877,9 @@ function FullScreenMapScreenInner() {
   // focusId snap) must not run again when the screen re-focuses after a detail
   // push/pop. useFocusEffect handles restoration; this guards the entities effect.
   const hasInitializedRef = useRef(false);
+  // The card a swipe, a tap or a link chose. It outlives its sheet: closing that ends the selection, not the choice, and
+  // the strip stays on this card while the same pins come again. A new search or another mode starts afresh.
+  const chosenCard = useRef<string | null>(null), chosenAmong = useRef<unknown>(null);
   // Set to true immediately before a detail-screen push (via onBeforeNavigate).
   // Lets useFocusEffect distinguish a back-nav re-focus (restore) from a
   // tab-switch re-focus (clear stale selection + re-run proximity).
@@ -1893,6 +1896,8 @@ function FullScreenMapScreenInner() {
   // entity is still in the list, use its index instead of re-computing proximity
   // so the map doesn't flash a reset state.
   useEffect(() => {
+    const source = compassFound ?? mode ?? null;
+    if (source !== chosenAmong.current) { chosenAmong.current = source; chosenCard.current = null; }
     if (entities.length === 0) {
       // Only reset index to 0 on the very first mount, not on every entities
       // update — avoids clobbering the restored index on a re-fetch.
@@ -1912,6 +1917,7 @@ function FullScreenMapScreenInner() {
       );
       if (focusIndex >= 0) {
         focusAppliedRef.current = true;
+        chosenCard.current = entities[focusIndex].id;
         setActiveIndex(focusIndex);
         carouselRef.current?.scrollToIndex(focusIndex);
         const entity = entities[focusIndex];
@@ -1944,10 +1950,12 @@ function FullScreenMapScreenInner() {
     // doesn't jump to a proximity-sorted position after the entity list re-fetches.
     // selectedEntityId is intentionally excluded from deps (we only want this
     // effect to fire when entities changes, not on every selection change).
-    if (selectedEntityId) {
-      const restoredIndex = shownEntities.findIndex((e) => e.id === selectedEntityId);
+    const stayOn = selectedEntityId ?? chosenCard.current;
+    if (stayOn) {
+      const restoredIndex = shownEntities.findIndex((e) => e.id === stayOn);
       if (restoredIndex >= 0) {
         setActiveIndex(restoredIndex);
+        if (restoredIndex !== activeIndex) carouselRef.current?.scrollToIndex(restoredIndex, false); // the same card at another place in the list
         // Camera position is already stored from before the push (Phase 1) —
         // no easeTo needed here.
         return;
@@ -1996,6 +2004,7 @@ function FullScreenMapScreenInner() {
       // fires only on real user-driven index changes: handleMomentumScrollEnd
       // guards on clamped !== activeIndex, and the tab-switch and restoration
       // paths call setActiveIndex directly rather than going through here.
+      chosenCard.current = entity.id;
       setSelectedEntityId(entity.id);
       const zoom = zoomForEntity(entity.type);
       // Capture camera position in the store so it can be restored on back.
@@ -2586,6 +2595,7 @@ function FullScreenMapScreenInner() {
       const index = shownEntities.findIndex((e) => e.id === entity.id);
       if (index < 0) return;
       setActiveIndex(index);
+      chosenCard.current = entity.id;
       setSelectedEntityId(entity.id);
       // Capture camera position so it survives a detail-screen push.
       setCameraCenter({ lat: entity.lat, lng: entity.lng });
@@ -2664,6 +2674,7 @@ function FullScreenMapScreenInner() {
         // Tab-switch: clear any stale selectedEntityId and Compass search state
         // so the map doesn't open with a ghost highlight or stale search results,
         // then snap the carousel to the proximity-nearest entity.
+        chosenCard.current = null;
         _fe_setSelectedEntityId.current(null);
         _fe_setCompassOverrideEntities.current(null);
         _fe_setCompassQuery.current(null);
