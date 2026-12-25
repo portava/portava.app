@@ -437,7 +437,7 @@ it('sounds what is urgent and what somebody writes who asks for help, once, also
   expect(alertNow.mock.calls).toEqual([[{ title: 'Private sos', body: 'Invite', data: { actionUrl: '/feed' } }]]);
   expect(phoneAlertBehavior({ notificationId: 'sos' }).shouldPlaySound).toBe(false);
   await act(async () => { s.event('notification.created', { ...row('plea'), eventType: 'telegraph.message', cause: 'SAFETY' }); });
-  expect(alertNow.mock.calls[1]).toEqual([{ title: 'New message', data: { soundOnly: true } }]);
+  expect(alertNow.mock.calls[1]).toEqual([{ data: { soundOnly: true } }]);
   await act(async () => { s.event('notification.created', { ...row('plain'), eventType: 'telegraph.message', cause: 'MESSAGE' }); });
   expect(screen.getByText('Private plain')).toBeTruthy();
   phoneAlertBehavior({ notificationId: 'pushed' }); // the push was quicker and has rung

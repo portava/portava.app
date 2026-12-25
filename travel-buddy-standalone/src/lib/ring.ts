@@ -14,6 +14,9 @@ const RINGS_EVERY_MS = 3_000;
 /** A call does not wait longer than this for the person's quiet hours. */
 const SETTINGS_WITHIN_MS = 1_500;
 
+/** The sound alone, at once. An iPhone reads the text of an alert first, for up to three seconds, and the sound waits. */
+const JUST_SOUND = { data: { [SOUND_ONLY]: true } };
+
 /** Away from the app the phone itself shows a push and sounds it. An alert of the app would come on top of it. */
 const inFront = () => AppState.currentState !== 'background';
 
@@ -22,7 +25,7 @@ export function soundNotice(notice: { title: string; body: string; priority?: st
   if (!mustBeHeard(notice) || !inFront()) return;
   void alertNow(notice.priority === 'urgent'
     ? { title: notice.title, body: notice.body, data: notice.actionUrl ? { actionUrl: notice.actionUrl } : {} }
-    : { title: 'New message', data: { [SOUND_ONLY]: true } },
+    : JUST_SOUND,
   ).then((posted) => { if (!posted) Vibration.vibrate(); });
 }
 
@@ -41,7 +44,7 @@ export function startRinging(): () => void {
   const ring = () => {
     if (!inFront()) return;
     Vibration.vibrate();
-    void alertNow({ title: 'Incoming call', data: { [SOUND_ONLY]: true } });
+    void alertNow(JUST_SOUND);
   };
   void inQuietHours().then((quiet) => {
     if (over || quiet) return;

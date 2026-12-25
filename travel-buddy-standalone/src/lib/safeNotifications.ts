@@ -172,7 +172,7 @@ export async function clearShownAlertsOf(userId: string): Promise<void> {
 type AlertContent = { title: string; body?: string; data?: Record<string, unknown> };
 
 /** An alert of this phone asks for a sound and says whose it is. An iPhone shows an alert that names no sound in silence. */
-const heard = (content: AlertContent, owner: string | undefined) => ({
+const heard = (content: Partial<AlertContent>, owner: string | undefined) => ({
   sound: true, ...content, ...(owner ? { data: { ...content.data, [ALERT_ACCOUNT]: owner } } : {}),
 });
 
@@ -180,7 +180,7 @@ const heard = (content: AlertContent, owner: string | undefined) => ({
  * Shows an alert on this phone at once. False: the phone allows the app none, or there is no native half (web).
  * It never asks for the permission: what must be heard now is no moment for a question.
  */
-export async function alertNow(content: AlertContent): Promise<boolean> {
+export async function alertNow(content: Partial<AlertContent>): Promise<boolean> {
   const owner = captureLocalAccount()?.ownerId;
   const mod = getModule();
   if (!mod) return false;

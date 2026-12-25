@@ -42,10 +42,10 @@ beforeEach(() => {
 afterEach(() => { jest.useRealTimers(); if (before) Object.defineProperty(AppState, 'currentState', before); });
 
 describe('a call', () => {
-  it('rings at once and every three seconds, only as a sound, and is still when it is over', async () => {
+  it('rings at once and every three seconds, only as a sound, and is still when it is over', async () => { // a text would hold up the tone on an iPhone
     const stop = startRinging();
     await pass(0);
-    expect(posted()).toEqual([{ content: { title: 'Incoming call', sound: true, data: { soundOnly: true } }, trigger: null }]);
+    expect(posted()).toEqual([{ content: { sound: true, data: { soundOnly: true } }, trigger: null }]);
     await pass(6_000);
     expect(heard()).toEqual([[true, false], [true, false], [true, false]]);
     expect(vibrate).toHaveBeenCalledTimes(3);
@@ -125,10 +125,10 @@ describe('a notice', () => {
     expect(vibrate).not.toHaveBeenCalled(); // the phone's own alert does that
   });
 
-  it('from somebody who asks for help sounds, and the alert does not say who writes', async () => {
+  it('from somebody who asks for help sounds, without a text: the app shows it', async () => {
     soundNotice(plea);
     await pass(0);
-    expect(posted()).toEqual([{ content: { title: 'New message', sound: true, data: { soundOnly: true } }, trigger: null }]);
+    expect(posted()).toEqual([{ content: { sound: true, data: { soundOnly: true } }, trigger: null }]);
     expect(heard()).toEqual([[true, false]]);
   });
 
