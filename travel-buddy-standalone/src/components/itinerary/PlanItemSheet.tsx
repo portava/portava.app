@@ -16,7 +16,7 @@ import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { DatePickerField } from '../DateTimePickerField';
 import { GlobalPlacePicker } from '../selectors/GlobalPlacePicker.tsx';
 import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
-import { LockTypeSelector, LOCK_LABEL, LOCK_STYLE } from './LockTypeSelector.tsx'; import { errorCopy } from '../../lib/errorCopy.ts';
+import { LockTypeSelector, LOCK_LABEL, LOCK_STYLE, STATUS_LABEL } from './LockTypeSelector.tsx'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 // ── Category / status maps ────────────────────────────────────────────────────
 
@@ -38,13 +38,6 @@ const CAT_COLOR: Record<TripPlanCategory, { bg: string; fg: string }> = {
   free_time:     { bg: '#F5F0E8', fg: '#8B6914' },
   meeting_point: { bg: '#FFF0D0', fg: '#B07000' },
   other:         { bg: color.haze, fg: color.mute },
-};
-
-const STATUS_LABEL: Record<TripPlanItemStatus, string> = {
-  confirmed: 'Confirmed',
-  tentative: 'Tentative',
-  done:      'Done',
-  cancelled: 'Cancelled',
 };
 
 const STATUS_COLOR: Record<TripPlanItemStatus, { bg: string; fg: string }> = {

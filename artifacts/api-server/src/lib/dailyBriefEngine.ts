@@ -336,45 +336,17 @@ function computeOpenWindows(items: PlanRow[], date: string): BriefOpenWindow[] {
     return windows;
   }
 
-  const dayStart = Date.parse(`${date}T09:00:00Z`);
-  const firstStart = timed[0].start;
-  if (firstStart - dayStart >= 90 * 60 * 1000) {
-    windows.push({
-      label: "Free before first activity",
-      startTime: "09:00",
-      endTime: digits(firstStart).slice(11, 16),
-    });
-  }
-
-  for (let i = 0; i < timed.length - 1; i++) {
-    const current = timed[i];
-    const next = timed[i + 1];
-    const currentEnd = current.end !== null
-      ? current.end
-      : current.start + 60 * 60 * 1000;
-    const nextStart = next.start;
-    const gap = nextStart - currentEnd;
-    if (gap >= 90 * 60 * 1000) {
-      windows.push({
-        label: "Free window",
-        startTime: digits(currentEnd).slice(11, 16),
-        endTime: digits(nextStart).slice(11, 16),
-      });
-    }
-  }
-
-  const lastItem = timed[timed.length - 1];
-  const lastEnd = lastItem.end !== null
-    ? lastItem.end
-    : lastItem.start + 60 * 60 * 1000;
+  // A walk through the day from 09:00 to 22:00. `free` is the first moment nothing runs any more: a long plan goes on
+  // behind a short one inside it, and a plan before nine does not open the day at five.
+  const WORTH_NAMING = 90 * 60 * 1000;
   const dayEnd = Date.parse(`${date}T22:00:00Z`);
-  if (dayEnd - lastEnd >= 90 * 60 * 1000) {
-    windows.push({
-      label: "Free evening",
-      startTime: digits(lastEnd).slice(11, 16),
-      endTime: "22:00",
-    });
-  }
+  let free = Date.parse(`${date}T09:00:00Z`);
+  const window = (label: string, end: number) => windows.push({ label, startTime: digits(free).slice(11, 16), endTime: digits(end).slice(11, 16) });
+  timed.forEach((plan, i) => {
+    if (plan.start - free >= WORTH_NAMING) window(i === 0 ? "Free before first activity" : "Free window", plan.start);
+    free = Math.max(free, plan.end ?? plan.start + 60 * 60 * 1000);
+  });
+  if (dayEnd - free >= WORTH_NAMING) window(free >= Date.parse(`${date}T17:00:00Z`) ? "Free evening" : "Free after your last plan", dayEnd);
 
   return windows;
 }

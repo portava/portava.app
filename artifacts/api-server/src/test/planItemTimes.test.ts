@@ -1873,6 +1873,14 @@ describe("the plan of the daily brief", () => {
     assert.deepEqual(engine(rows).openWindows.map((w) => [w.startTime, w.endTime]), [["20:00", "22:00"]]);
   });
 
+  it("claims no free time while a longer plan still runs, and calls no early hour an evening", async () => {
+    const at = (from: string, to: string) => ({ day_date: "2031-05-10", starts_at: `2031-05-10T${from}:00+00:00`, ends_at: `2031-05-10T${to}:00+00:00` });
+    const free = async (...plans: Array<[string, string]>) => engine(await withPlanTimes(client(), TRIP, plans.map(([from, to], i) => item(15 + i, at(from, to))))).openWindows.map((w) => [w.label, w.startTime, w.endTime]);
+    assert.deepEqual(await free(["10:00", "18:00"], ["11:00", "12:00"]), [["Free evening", "18:00", "22:00"]], "the tour goes on behind lunch");
+    assert.deepEqual(await free(["03:00", "05:00"]), [["Free after your last plan", "09:00", "22:00"]]);
+    assert.deepEqual(await free(["03:00", "05:00"], ["12:00", "13:00"]), [["Free window", "09:00", "12:00"], ["Free after your last plan", "13:00", "22:00"]]);
+  });
+
   it("claims no free time beside an end that is an instant in an unknown zone", async () => {
     db.trips[0].timezone = null;
     const tour = { starts_at: "2031-05-10T10:00:00+00:00", ends_at: "2031-05-10T11:00:00+00:00" };

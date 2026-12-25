@@ -7,7 +7,7 @@ import {
 } from 'lucide-react-native';
 import type { TripPlanItem, TripPlanCategory, TripPlanItemStatus } from '../../types/models.ts';
 import { removePlanItem, updatePlanItem, reorderTimelineStops } from '../../features/trips/planning/tripPlan.ts';
-import { LOCK_LABEL, LOCK_STYLE } from './LockTypeSelector.tsx';
+import { LOCK_LABEL, LOCK_STYLE, STATUS_LABEL } from './LockTypeSelector.tsx';
 import { color, space, radius, type as t, dot } from '../../theme/tokens.ts';
 import { planDay, planTimeText, samePlanSlot } from '../../lib/planTime.ts'; import { isGemPlanSource } from '../../lib/gemPlanSource.ts'; import { formatISODay } from '../../lib/dateTime/formatters.ts';
 
@@ -148,7 +148,7 @@ function PlanItemCard({
             )}
             <View style={{ flex: 1 }} />
             <View style={[ic.statusBadge, { backgroundColor: statusStyle.bg }]}>
-              <Text style={[ic.statusText, { color: statusStyle.fg }]}>{item.status}</Text>
+              <Text style={[ic.statusText, { color: statusStyle.fg }]}>{STATUS_LABEL[item.status] ?? item.status}</Text>
             </View>
             {canAct && <View style={{width:20}} />}
           </View>

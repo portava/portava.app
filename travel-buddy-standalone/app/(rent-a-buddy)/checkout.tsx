@@ -245,7 +245,7 @@ export default function RentABuddyCheckout() {
       const offered = CATEGORIES.filter(c => res.data.buddy?.categories?.includes(c.key)); // the page starts on 'city'
       if (offered.length > 0) setCategory(chosen => chosen !== 'city' || offered.some(c => c.key === 'city') ? chosen : offered[0].key);
     }
-  }, [buddyId, params.packageId, params.replacesId, params.expectedQuote, params.expectedGeneration]);
+  }, [buddyId, params.packageId, params.replacesId, params.expectedQuote, params.expectedGeneration, params.exactService, params.layoverSessionId]);
 
   useEffect(() => { load(); }, [load]);
 
