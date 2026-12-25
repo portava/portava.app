@@ -13,7 +13,8 @@
  *   POST /api/rent-a-buddy/waitlist/v2   (rentABuddyMarketplace router)
  *
  * One suite here is not about coordinates: what rent_buddy_waitlist holds after
- * a v1 join, on the baseline's own table in PostgreSQL (PGlite).
+ * a join through v1 or through POST /api/rent-buddy/waitlist (rentABuddyRollout
+ * router), on the baseline's own table in PostgreSQL (PGlite).
  *
  * Run: node --import tsx/esm --test src/test/rentABuddyHalfPairCoords.test.ts
  */
@@ -27,6 +28,7 @@ import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import rentABuddyRouter from "../routes/rentABuddy.js";
 import rentABuddyMarketplaceRouter from "../routes/rentABuddyMarketplace.js";
+import rentABuddyRolloutRouter from "../routes/rentABuddyRollout.js";
 import { makeBridge, type Bridge, type BridgeEngine } from "./db/postgrestSqlBridge.js";
 
 // ── Test server ───────────────────────────────────────────────────────────────
@@ -142,6 +144,7 @@ before(async () => {
   app.use(express.json());
   app.use("/api", rentABuddyRouter);
   app.use("/api", rentABuddyMarketplaceRouter);
+  app.use("/api", rentABuddyRolloutRouter);
 
   _setTestClient(makeAuthClient(USER_ID) as any, true);
   _setTestServiceClient(makeServiceClient() as any);
@@ -501,14 +504,16 @@ describe("POST /api/rent-a-buddy/waitlist — v1 returns 201 on success", () => 
   });
 });
 
-// ── Suite: POST /api/rent-a-buddy/waitlist (v1) — what the table holds after ─
+// ── Suite: the waitlist joins — what the table holds after ───────────────────
 //
 // The routes, supabase-js and PostgreSQL are real; PostgREST is
 // postgrestSqlBridge. The table is the baseline's own definition with its two
 // keys, without the foreign key to profiles. Only rent_buddy_waitlist is read
 // from the database: flags, controls and rollout come from the client above.
 
-describe("POST /api/rent-a-buddy/waitlist — what the table holds after a v1 join", () => {
+describe("Rent a Buddy waitlist — what the table holds after a join", () => {
+  const V1 = "/api/rent-a-buddy/waitlist";
+  const ROLLOUT = "/api/rent-buddy/waitlist";
   const JOINER = "5b0c8f0e-3f51-4c57-9a55-0d7a3f1c2e01";
   const CITY = "Bangkok";
   let db: PGlite;
@@ -517,7 +522,7 @@ describe("POST /api/rent-a-buddy/waitlist — what the table holds after a v1 jo
   const waitlistRows = async (): Promise<any[]> =>
     (await db.query("SELECT *, desired_date::text AS day FROM public.rent_buddy_waitlist")).rows;
   const listed = async (): Promise<any[]> => {
-    const res = await req("GET", "/api/rent-a-buddy/waitlist");
+    const res = await req("GET", V1);
     assert.equal(res.status, 200, JSON.stringify(res.body));
     return res.body.waitlist;
   };
@@ -562,7 +567,7 @@ describe("POST /api/rent-a-buddy/waitlist — what the table holds after a v1 jo
   });
 
   it("stores the entry that it answers 201 for, and lists it", async () => {
-    const res = await req("POST", "/api/rent-a-buddy/waitlist", {
+    const res = await req("POST", V1, {
       city: CITY, category: "city", desiredDate: "2027-02-03", budgetUsd: 999999.99,
     });
     assert.equal(res.status, 201, JSON.stringify(res.body));
@@ -575,44 +580,48 @@ describe("POST /api/rent-a-buddy/waitlist — what the table holds after a v1 jo
     assert.deepEqual((await listed()).map((w) => w.id), [rows[0].id]);
   });
 
-  for (const [what, field, sqlstate] of [
-    ["a budget above numeric(8,2)", { budgetUsd: 1_000_000 }, /:: 22003 /],
-    ["a desired date that is not a date", { desiredDate: "next Friday" }, /:: 22007 /],
+  for (const [route, what, field, sqlstate] of [
+    [V1, "a budget above numeric(8,2)", { budgetUsd: 1_000_000 }, /:: 22003 /],
+    [V1, "a desired date that is not a date", { desiredDate: "next Friday" }, /:: 22007 /],
+    [ROLLOUT, "a text with a NUL character", { category: "city\u0000" }, /:: 22P05 /],
   ] as const) {
-    it(`does not say "joined" when the database refuses ${what}`, async () => {
-      const res = await req("POST", "/api/rent-a-buddy/waitlist", { city: CITY, ...field });
+    it(`POST ${route} does not say "joined" when the database refuses ${what}`, async () => {
+      const res = await req("POST", route, { city: CITY, ...field });
       assert.equal(bridge.failed.length, 1, "the database was expected to refuse this entry, once");
       assert.match(bridge.failed[0]!, sqlstate);
       assert.deepEqual(await waitlistRows(), []);
       assert.equal(res.status, 500, `nothing was stored, answered ${res.status}: ${JSON.stringify(res.body)}`);
       assert.equal(res.body.error, "db_error");
       assert.equal(res.body.ok, undefined);
+      assert.equal(res.body.inWaitlist, undefined);
     });
   }
 
-  it("puts a person who cancelled the entry back on the list", async () => {
-    assert.equal((await req("POST", "/api/rent-a-buddy/waitlist", { city: CITY, notes: "first" })).status, 201);
-    const [first] = await listed();
-    assert.equal((await req("DELETE", `/api/rent-a-buddy/waitlist/${first.id}`)).status, 200);
-    assert.deepEqual((await waitlistRows()).map((r) => r.status), ["cancelled"], "the cancel by id is a soft cancel");
-    assert.deepEqual(await listed(), []);
+  for (const route of [V1, ROLLOUT]) {
+    it(`POST ${route} puts a person who cancelled the entry back on the list`, async () => {
+      assert.equal((await req("POST", route, { city: CITY, category: "city" })).status, 201);
+      const [first] = await listed();
+      assert.equal((await req("DELETE", `${V1}/${first.id}`)).status, 200);
+      assert.deepEqual((await waitlistRows()).map((r) => r.status), ["cancelled"], "the cancel by id is a soft cancel");
+      assert.deepEqual(await listed(), []);
 
-    assert.equal((await req("POST", "/api/rent-a-buddy/waitlist", { city: CITY, notes: "second" })).status, 201);
-    assert.deepEqual((await waitlistRows()).map((r) => [r.id, r.status, r.notes]), [[first.id, "active", "second"]]);
-    assert.deepEqual((await listed()).map((w) => w.city), [CITY]);
-  });
-
-  for (const status of ["matched", "expired"]) {
-    it(`starts anew an entry that was ${status}: active, not yet notified, no old end date`, async () => {
-      await db.query(
-        `INSERT INTO public.rent_buddy_waitlist (user_id, city, status, notified_at, expires_at)
-         VALUES ($1, $2, $3, '2026-01-02T00:00:00Z', '2026-01-08T00:00:00Z')`, [JOINER, CITY, status]);
-      assert.equal((await req("POST", "/api/rent-a-buddy/waitlist", { city: CITY })).status, 201);
-      assert.deepEqual(
-        (await waitlistRows()).map((r) => [r.status, r.notified_at, r.expires_at]),
-        [["active", null, null]],
-      );
+      assert.equal((await req("POST", route, { city: CITY, category: "language" })).status, 201);
+      assert.deepEqual((await waitlistRows()).map((r) => [r.id, r.status, r.category]), [[first.id, "active", "language"]]);
+      assert.deepEqual((await listed()).map((w) => w.city), [CITY]);
     });
+
+    for (const status of ["matched", "expired"]) {
+      it(`POST ${route} starts anew an entry that was ${status}: active, not yet notified, no old end date`, async () => {
+        await db.query(
+          `INSERT INTO public.rent_buddy_waitlist (user_id, city, status, notified_at, expires_at)
+           VALUES ($1, $2, $3, '2026-01-02T00:00:00Z', '2026-01-08T00:00:00Z')`, [JOINER, CITY, status]);
+        assert.equal((await req("POST", route, { city: CITY })).status, 201);
+        assert.deepEqual(
+          (await waitlistRows()).map((r) => [r.status, r.notified_at, r.expires_at]),
+          [["active", null, null]],
+        );
+      });
+    }
   }
 });
 

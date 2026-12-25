@@ -1446,10 +1446,10 @@ router.post("/rent-buddy/waitlist", asyncHandler(async (req, res) => {
     return res.status(access.httpStatus).json({ error: access.code, message: access.message });
   }
 
-  await sc
-    .from("rent_buddy_waitlist")
-    .upsert({ user_id: auth.user.id, city, category: category ?? null }, { onConflict: "user_id,city" });
-
+  const { error } = await sc.from("rent_buddy_waitlist").upsert({ // joining again starts an old row for this city anew, as in POST /rent-a-buddy/waitlist
+    user_id: auth.user.id, city, category: category ?? null, status: "active", notified_at: null, expires_at: null,
+  }, { onConflict: "user_id,city" });
+  if (error) return sendError(res, "db_error", error.message); // never inWaitlist when nothing was stored
   return res.status(201).json({ ok: true, city, inWaitlist: true });
 }));
 
