@@ -152,7 +152,7 @@ describe("repair 5: a push outside the router asks the person's own switch and q
   const db = (prefs: Array<Record<string, unknown>>, failOn?: unknown) => makeFailClosedClient({
     rows: { feature_flags: [FLAG_ON], notification_preferences: prefs, notification_category_preferences: [] }, ...(failOn ? { failOn: failOn as never } : {}),
   });
-  const allDay = { quiet_hours_enabled: true, quiet_start: "00:00", quiet_end: "23:59" };
+  const allDay = { quiet_hours_enabled: true, quiet_start: "12:00", quiet_end: "12:00" }; // the end is not in it: until 23:59 leaves out the last minute of the day
 
   it("push off, or quiet hours now: nothing is sent to that person (it used to be delivered)", async () => {
     for (const prefs of [{ user_id: USER, push_enabled: false }, { user_id: USER, push_enabled: true, ...allDay }]) {

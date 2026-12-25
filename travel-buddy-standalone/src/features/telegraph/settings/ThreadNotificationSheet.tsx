@@ -23,6 +23,7 @@ import {
   type ThreadNotificationLevel,
   type ThreadNotificationPolicy,
 } from './threadNotificationApi.ts';
+import { dayTime } from '../../../lib/dateTime/dayTime.ts';
 
 export interface ThreadNotificationSheetProps {
   visible: boolean;
@@ -117,7 +118,7 @@ export function ThreadNotificationSheet({ visible, threadId, onClose, onChanged 
             ) : null}
             {load.policy.temporaryMuteActive && load.policy.mutedUntil ? (
               <Text style={styles.rowSub} testID="thread-notification-temp-active">
-                Muted until {new Date(load.policy.mutedUntil).toLocaleString()}
+                Muted until {dayTime(load.policy.mutedUntil)}
               </Text>
             ) : null}
           </View>

@@ -11,7 +11,7 @@ import { _setTestServiceClient } from '../lib/supabase.js';
 import router from '../routes/adminDeletionReconciliation.js';
 import { caveatWarnings, earlierCounts, GENERATED_COPY_LEFT, inheritedCaveats, outcomesNotRecorded, readReceiptStamp, receiptStamp, RECEIPT_CAVEATS } from '../services/accountDeletion/receiptEvidence.js';
 import { canBeCorrected, identityRedactionJournal, provesNotPerformed, redactionStates, refusalReason, refusalsEnded } from '../services/accountDeletion/identityRedactionJournal.js';
-import { accountErasureHold, erasureHoldRefusal, GENERATED_DRAFT_MADE, REFUSING_REFERENCES, UNCHECKED_RECORDS, UNSTARTED_CLAIM_RELEASED } from '../services/accountDeletion/erasureHolds.js';
+import { accountErasureHold, erasureHoldRefusal, GENERATED_DRAFT_MADE, OPERATOR_HOLDS, REFUSING_REFERENCES, UNCHECKED_RECORDS, UNSTARTED_CLAIM_RELEASED } from '../services/accountDeletion/erasureHolds.js';
 import { LEDGER_READS, OWNED_READS, PRESENCE_READS, REFERENCE_READS, SERVICE_READS } from '../services/accountDeletion/erasureHoldReads.js';
 import { readDeletionReconciliation, type DeletionReconciliation } from '../services/accountDeletion/DeletionReconciliation.js';
 import { mustKeepReferences, requestProviderDeletionForUser, settleVendorCopies, unresolvedReferences } from '../services/identityVerification/providerErasure.js';
@@ -437,9 +437,20 @@ describe('schema holds', () => {
     assert.match(words('trail_payment_operator'), taken); assert.doesNotMatch(words('trail_payment_operator'), open); assert.doesNotMatch(words('trail_payment'), taken); assert.match(words('trail_payment'), open);
     // What ends it, and what closing a case does not end.
     assert.match(words('trail_payment_operator'), /asked to withdraw and that is paused.*went back twice.*ends once an operator closes the case.*For money that did not arrive, closing the case is not enough\. That ends once the payment provider reports it as returned, or an operator records that they sent it back by hand\./);
-    // A credit that nobody asked for is not on the operators' list, so the words must not end there.
-    assert.match(words('trail_payment_operator'), /If the payment is not on that list, the carrier credited money that this person has not asked for yet\. Closing a case does not help then, and no operator can settle it: only this person can take the credit/);
+    // A credit that nobody asked for is not on the operators' list, so the words must not end there: what becomes of it, where it is found, and what an operator can do.
+    assert.match(words('trail_payment_operator'), /If the payment is not on that list, the carrier credited money that this person never asked for\. Usually nobody has to do anything then: it goes back by itself about a day after it was first on record.*Only one credit of a payment goes back like that\. A later one, and one that could not go back for a week, comes onto the list by itself about a week after that day, unless a dispute is open\. Until then a search for this person's id finds it on that screen\./);
+    assert.match(words('trail_payment_operator'), /settled by hand before that, an operator takes it over there first, then sends the money, then records it\. Do not refund it at the payment provider: that does not end this/);
+    assert.doesNotMatch(words('trail_payment_operator'), /no operator can|only this person can/);
     assert.doesNotMatch(words('trail_payment,trail_payment_operator'), /owner decides/); assert.match(words('trail_payment_operator,ledger_records'), /owner decides what happens to them: ledger records\./);
+  });
+  // The person cannot get into the app any more, so these words are all that anybody has. The credit goes back in each of these states.
+  it('says of a credit that nobody asked for that it goes back by itself, before the claim, after it and once the content is gone, and each time what became of the account', () => {
+    const error = 'erasure_held:trail_payment_operator', said = (...steps: Array<{ step: string; error?: string }>) => erasureHoldRefusal({ ok: false, steps })!;
+    const before = said({ step: 'authorize_permanent_deletion', error }), claimed = said({ step: 'check_erasure_holds', error }), late = said({ step: 'anonymise_profile' }, { step: 'prepare_auth_deletion', error });
+    for (const words of [before, claimed, late]) { assert.ok(words.startsWith(`${OPERATOR_HOLDS} `), words); assert.match(words, /goes back by itself .*, also while this deletion waits and when the content is already gone\./); }
+    const closed = /can no longer be recovered/, nothing = / This attempt erased nothing\. /, content = / This attempt already erased content, .* The sign-in identity is still there/;
+    assert.match(before, nothing); assert.doesNotMatch(before, closed); assert.match(claimed, nothing); assert.match(claimed, closed);
+    assert.match(late, content); assert.match(late, closed); assert.doesNotMatch(late, nothing);
   });
   it('says why it stopped before the rows that name the files, and that another attempt reads them again', () => {
     const words = (...steps: Array<{ step: string; error?: string }>) => erasureHoldRefusal({ ok: false, steps })!;

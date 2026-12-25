@@ -99,6 +99,7 @@ describe('TrailDetailView', () => {
     follow: jest.fn().mockResolvedValue({ state: 'done', status: 200, data: { following: true } }),
     report: jest.fn().mockResolvedValue({ state: 'done', status: 202, data: { reported: true } }),
     loadPlaceName: placeName,
+    loadItemTitle: jest.fn(async (kind: string) => (kind === 'post' ? 'Noodles at midnight' : null)),
     ...over,
   });
 
@@ -111,6 +112,18 @@ describe('TrailDetailView', () => {
     await fireEvent.press(screen.getByTestId('trail-item-c1'));
     expect(onNavigate).toHaveBeenCalledWith('/place/p1');
     expect(screen.getByText('Not viewable in the app')).toBeTruthy();
+  });
+
+  it('names a post by its first line, and says "Post" only when it cannot be read', async () => {
+    const items = [{ id: 'x1', sourceType: 'post', sourceId: 'a' }, { id: 'x2', sourceType: 'event', sourceId: 'b' }];
+    const onNavigate = jest.fn();
+    await render(<TrailDetailView trailId="t1" onNavigate={onNavigate} {...deps({
+      loadModules: jest.fn().mockResolvedValue(ok([{ key: 'just_arrived', objective: 'recency', horizonMs: null, items, moreFromThisPlace: {}, explorationSlots: [] }])),
+    })} />);
+    await waitFor(() => screen.getByText('Noodles at midnight'));
+    expect(screen.getByText('Event')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('trail-item-x1'));
+    expect(onNavigate).toHaveBeenCalledWith('/post/a');
   });
 
   it('Follow shows the server\'s state, flips only on its answer, and an unreadable state is said — never "Follow"', async () => {

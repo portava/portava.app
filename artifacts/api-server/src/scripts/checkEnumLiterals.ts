@@ -188,15 +188,6 @@ export const KNOWN_DEAD_WRITE_LITERALS: Record<string, { count: number; note: st
       "closest real label but means something different to the review queue, so " +
       "this is a decision, not a rename.",
   },
-  "src/routes/passport.ts:passport_postcards.status:removed_from_passport": {
-    count: 1,
-    note:
-      "'Remove postcard from passport' always 500s. The column is the post_status " +
-      "enum (active | deleted | hidden | reported). The intent — removed from the " +
-      "passport surface but not deleted — has no label; 'hidden' is the nearest and " +
-      "may be right, but it is a product call about whether the postcard is gone or " +
-      "merely unlisted.",
-  },
   // STRUCK OFF (2026-12-23): `src/routes/mediaFeed.ts:hidden_gems.status:deleted`.
   // "Remove gem" always answered db_error, because hidden_gem_status is active |
   // hidden | merged | pending. It is not given another label: "hidden" is what
@@ -212,21 +203,6 @@ export const KNOWN_DEAD_WRITE_LITERALS: Record<string, { count: number; note: st
       "event_membership branch returns { ok: false, action: 'noop' } every time, so " +
       "an upheld appeal silently does nothing. This one looks like a plain rename, " +
       "but it changes user-visible outcomes and belongs with the others.",
-  },
-  "src/routes/tripCrewLocation.ts:trip_crew_location_events.event_type:ghost_mode_on": {
-    count: 1,
-    note:
-      "Ghost-mode audit events are never recorded. The CHECK admits ghost_on, and " +
-      "NOTHING writes it — TripCrewLiveShareService.logEvent only emits " +
-      "live_share_started/stopped/expired and access_revoked. The insert failure is " +
-      "logged at warn and dropped, so the privacy-relevant audit trail for entering " +
-      "ghost mode is empty in every environment.",
-  },
-  "src/routes/tripCrewLocation.ts:trip_crew_location_events.event_type:ghost_mode_off": {
-    count: 1,
-    note:
-      "The exit half of the ghost-mode audit trail, same cause as ghost_mode_on. " +
-      "The admitted label is ghost_off.",
   },
   "src/routes/circle.ts:circle_audit_events.event_type:sharing_paused": {
     count: 1,
@@ -245,15 +221,6 @@ export const KNOWN_DEAD_WRITE_LITERALS: Record<string, { count: number; note: st
       "admitted label distinguishes 'paused because the session ended' from a " +
       "manual pause, so collapsing both onto presence_paused loses a distinction " +
       "the code is deliberately drawing. Needs a label or a decision to drop it.",
-  },
-  "src/services/hiddenGems/HiddenGemModerationService.ts:hidden_gem_reports.status:upheld": {
-    count: 1,
-    note:
-      "An UPHELD gem report is never closed and stays 'pending' forever. The CHECK " +
-      "is dismissed | pending | resolved, so only the ternary's 'upheld' VALUE " +
-      "branch is dead — the 'dismissed' branch works, and the 'upheld' on the left " +
-      "of the === is a comparison operand, not a write. The intended label is " +
-      "almost certainly 'resolved'.",
   },
 };
 

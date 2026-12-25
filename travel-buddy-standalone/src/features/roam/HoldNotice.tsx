@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { AppState, Text, type StyleProp, type TextStyle } from "react-native";
+import { dayTime } from "../../lib/dateTime/dayTime.ts";
 
 type Held = { state?: string | null; heldUntil?: string | null };
 
@@ -60,7 +61,7 @@ export function HoldNotice({
         : !Number.isFinite(until)
           ? "Someone withdrew. These places may be on hold. Refresh to check."
           : until > Math.max(now, Date.now())
-            ? `Someone withdrew. Places are held until ${new Date(until).toLocaleString()}. Everyone in the group has to approve again before then, or the places are released.`
+            ? `Someone withdrew. Places are held until ${dayTime(until)}. Everyone in the group has to approve again before then, or the places are released.`
             : "Someone withdrew and the time to approve again has passed. Refresh to check these places."}
     </Text>
   );

@@ -50,21 +50,21 @@ describe('TripCountryEssentialsSection', () => {
   });
 
   it('renders nothing when all items have null essentials (no coverage)', async () => {
-    mockGet.mockResolvedValue([{ country: 'Antarctica', essentials: null }]);
+    mockGet.mockResolvedValue([{ country: 'AQ', essentials: null }]);
     await render(<TripCountryEssentialsSection tripId={TRIP_ID} />);
     await waitFor(() => expect(mockGet).toHaveBeenCalled());
     expect(screen.toJSON()).toBeNull();
   });
 
   it('renders a card for a covered country', async () => {
-    mockGet.mockResolvedValue([{ country: 'Philippines', essentials: ESSENTIALS_PH }]);
+    mockGet.mockResolvedValue([{ country: 'PH', essentials: ESSENTIALS_PH }]);
     await render(<TripCountryEssentialsSection tripId={TRIP_ID} />);
     await waitFor(() => expect(screen.getByText('Philippines')).toBeTruthy());
     expect(screen.getByText('Good to know')).toBeTruthy();
   });
 
   it('always renders disclaimer alongside emergency numbers', async () => {
-    mockGet.mockResolvedValue([{ country: 'Philippines', essentials: ESSENTIALS_PH }]);
+    mockGet.mockResolvedValue([{ country: 'PH', essentials: ESSENTIALS_PH }]);
     await render(<TripCountryEssentialsSection tripId={TRIP_ID} />);
     await waitFor(() =>
       expect(screen.getByText(ESSENTIALS_PH.disclaimer)).toBeTruthy()
@@ -72,7 +72,7 @@ describe('TripCountryEssentialsSection', () => {
   });
 
   it('renders plug type hint', async () => {
-    mockGet.mockResolvedValue([{ country: 'Philippines', essentials: ESSENTIALS_PH }]);
+    mockGet.mockResolvedValue([{ country: 'PH', essentials: ESSENTIALS_PH }]);
     await render(<TripCountryEssentialsSection tripId={TRIP_ID} />);
     await waitFor(() =>
       expect(screen.getByText(/Type A, B, C/)).toBeTruthy()
@@ -81,8 +81,8 @@ describe('TripCountryEssentialsSection', () => {
 
   it('skips uncovered countries but shows covered ones', async () => {
     mockGet.mockResolvedValue([
-      { country: 'Antarctica', essentials: null },
-      { country: 'Philippines', essentials: ESSENTIALS_PH },
+      { country: 'AQ', essentials: null },
+      { country: 'PH', essentials: ESSENTIALS_PH },
     ]);
     await render(<TripCountryEssentialsSection tripId={TRIP_ID} />);
     await waitFor(() => expect(screen.getByText('Philippines')).toBeTruthy());
@@ -90,7 +90,7 @@ describe('TripCountryEssentialsSection', () => {
   });
 
   it('renders drive side', async () => {
-    mockGet.mockResolvedValue([{ country: 'Philippines', essentials: ESSENTIALS_PH }]);
+    mockGet.mockResolvedValue([{ country: 'PH', essentials: ESSENTIALS_PH }]);
     await render(<TripCountryEssentialsSection tripId={TRIP_ID} />);
     await waitFor(() =>
       expect(screen.getByText('Drives on the right')).toBeTruthy()

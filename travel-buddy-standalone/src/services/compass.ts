@@ -666,6 +666,8 @@ export interface CompassUiEvent {
   city:        string | null;
   country:     string | null;
   startsAt:    string | null;
+  /** The zone of the event's place. Missing from an older server. */
+  timezone?:   string | null;
   category:    string | null;
   description: string | null;
   /** Phase 8 — data confidence label; absent on older server payloads. */
@@ -1925,6 +1927,8 @@ export interface CompassHomeEvent {
   city:     string | null;
   country:  string | null;
   startsAt: string | null;
+  /** The zone of the event's place. Missing from an older server. */
+  timezone?: string | null;
   category: string | null;
 }
 

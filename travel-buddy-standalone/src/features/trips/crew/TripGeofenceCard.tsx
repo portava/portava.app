@@ -88,7 +88,9 @@ export function TripGeofenceCard({ tripId, isOwner, isMember, load = readGeofenc
         <View style={{ flex: 1 }}>
           <Text style={s.title}>Meetup check-in</Text>
           <Text style={s.detail}>
-            {geofence
+            {geofence?.placeMissing
+              ? 'The meeting place was lost. Choose it again so the crew can check in.'
+              : geofence
               ? `${geofence.locationLabel ?? geofence.venueName ?? geofence.neighborhood ?? geofence.city ?? 'Meetup point set'}${geofence.hostEnabled ? '' : ' · check-in is paused'}`
               : 'No check-in point yet. Set one so the crew can check in when they arrive.'}
           </Text>

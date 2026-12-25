@@ -11,10 +11,10 @@ import { ArrowLeft, AlertTriangle } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar, icon } from '../../theme/tokens.ts';
 import type { MemorySurfaceError } from '../../services/compassMemorySurfaces.ts';
 
-export function MemoryHeader({ title, Icon }: { title: string; Icon: React.ComponentType<{ size?: number; color?: string }> }) {
+export function MemoryHeader({ title, Icon, onBack = () => router.back() }: { title: string; Icon: React.ComponentType<{ size?: number; color?: string }>; onBack?: () => void }) {
   return (
     <View style={ms.header}>
-      <Pressable style={ms.backBtn} onPress={() => router.back()} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
+      <Pressable style={ms.backBtn} onPress={onBack} hitSlop={8} accessibilityRole="button" accessibilityLabel="Go back">
         <ArrowLeft size={icon.s20} color={color.ink} />
       </Pressable>
       <View style={ms.titleRow}>

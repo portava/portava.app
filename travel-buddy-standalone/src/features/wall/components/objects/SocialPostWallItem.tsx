@@ -7,7 +7,7 @@
  */
 
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { color, space, radius, type as t, shadow } from '../../../../theme/tokens.ts';
 import {
   ActorByline,
@@ -15,6 +15,7 @@ import {
   PlaceLine,
   SocialActionRow,
   WallImage,
+  WallPostText,
 } from './wallItemShared.tsx';
 import { PostSharePreview, postShareTarget } from '../../../../components/PostReferenceCard.tsx';
 import { ContextThreadView } from '../ContextThreadView.tsx';
@@ -31,9 +32,7 @@ export function SocialPostWallItem({ projection }: { projection: SocialPostProje
         experienceAt={projection.experienceAt}
       />
       {projection.text && !share?.legacyPostId ? (
-        <Text style={s.text} numberOfLines={6}>
-          {projection.text}
-        </Text>
+        <WallPostText projection={projection} lines={6} style={s.text} />
       ) : null}
       {share && <PostSharePreview target={share} />}
       {media ? (

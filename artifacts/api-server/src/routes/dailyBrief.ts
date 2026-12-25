@@ -34,7 +34,7 @@ const briefLogger = rootLogger.child({ route: "dailyBrief" });
 import { requireUser, sendError, isAcceptedTripMember, TripAccessUnavailableError } from "../lib/http.js"; import { openMeetups, readMeetupTripPeople } from "../lib/meetupTripAccess.js"; import { coalescingClient } from "../services/telegraph/coalescedReads.js";
 import { resolveContext } from "../lib/privacyResolver.js";
 import {
-  buildDailyBrief, possibleDays,
+  buildDailyBrief, possibleDays, unplannedDaysAhead,
   type RawRecommendation,
   type UpcomingMeetup24h,
   type BriefType,
@@ -692,25 +692,6 @@ export async function fetchBriefData(client: any, tripId: string, viewerId?: str
 
 /* ── Gap-day computation ─────────────────────────────────────────────────── */
 
-function computeTripGapDays(
-  tripStartDate: string | null,
-  tripEndDate: string | null,
-  daysWithItems: Set<string>,
-  today: string,
-): string[] {
-  if (!tripStartDate || !tripEndDate) return [];
-  const start  = new Date(tripStartDate + "T00:00:00Z");
-  const end    = new Date(tripEndDate   + "T00:00:00Z");
-  const gaps: string[] = [];
-  const cursor = new Date(start);
-  while (cursor <= end && gaps.length < 5) {
-    const isoDate = cursor.toISOString().slice(0, 10);
-    if (isoDate !== today && !daysWithItems.has(isoDate)) gaps.push(isoDate);
-    cursor.setUTCDate(cursor.getUTCDate() + 1);
-  }
-  return gaps;
-}
-
 /* ── Build brief context ─────────────────────────────────────────────────── */
 
 interface BriefContext {
@@ -790,7 +771,7 @@ async function buildBriefContext(
   for (const item of planItems) {
     for (const day of possibleDays(item)) daysWithItems.add(day);
   }
-  const gapDays = computeTripGapDays(activeTrip.startDate, activeTrip.endDate, daysWithItems, date);
+  const gapDays = unplannedDaysAhead(daysWithItems, activeTrip.startDate, activeTrip.endDate, date);
   const recommendations = generateTripContextRecommendations(
     preferenceProfile, destination, gapDays, weatherContext, localContext, eventsContext,
   );

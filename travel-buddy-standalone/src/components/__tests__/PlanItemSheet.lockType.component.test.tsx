@@ -7,6 +7,7 @@
  * presses total, assertions on mock args, no trailing unmount.
  */
 import React from 'react';
+import { Alert } from 'react-native';
 import { render, fireEvent, waitFor } from '@testing-library/react-native';
 import { PlanItemSheet } from '../itinerary/PlanItemSheet.tsx';
 import { updatePlanItem } from '../../features/trips/planning/tripPlan.ts';
@@ -111,4 +112,18 @@ it('saves the selected lock type via updatePlanItem', async () => {
   expect(patch.lockType).toBe('fixed');
   await waitFor(() => expect(onUpdated).toHaveBeenCalled());
   expect(onUpdated.mock.calls[0][0].lockType).toBe('fixed');
+});
+
+it('a status that could not be changed is said, and nothing is reported as changed', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  (updatePlanItem as jest.Mock).mockRejectedValueOnce(new Error('Network request failed'));
+  const onUpdated = jest.fn();
+  const view = await render(<PlanItemSheet item={baseItem()} tripId="trip-1" currentUserId="user-1" isOwner canEdit onClose={() => {}} onUpdated={onUpdated} onRemoved={() => {}} />);
+  await fireEvent.press(view.getByText('Mark Done'));
+  await waitFor(() => expect(alert.mock.calls.map((call) => call[0])).toEqual(['Could not mark this as done']));
+  expect(onUpdated).not.toHaveBeenCalled();
+  await fireEvent.press(view.getByText('Mark Done'));
+  await waitFor(() => expect(onUpdated).toHaveBeenCalledTimes(1));
+  expect(alert).toHaveBeenCalledTimes(1);
+  alert.mockRestore();
 });

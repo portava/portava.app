@@ -1,3 +1,4 @@
+import { dayTime } from '../../lib/dateTime/dayTime.ts';
 /**
  * Event reminders are read off the server's rows as they are.
  *
@@ -52,7 +53,7 @@ describe('event reminders — the server row becomes a reminder with a real time
     const r = await svc.getEventReminders('e1');
     const reminder = r.data!.reminders[0]!;
     expect(reminder).toEqual({ id: 'r1', eventId: 'e1', userId: 'u1', remindAt: ROW.remind_at, note: null, sent: false, createdAt: ROW.created_at });
-    expect(new Date(reminder.remindAt).toLocaleString()).not.toBe('Invalid Date');
+    expect(dayTime(reminder.remindAt)).not.toBe('Invalid Date');
   });
 
   it('POST: the reminder just set carries remindAt', async () => {

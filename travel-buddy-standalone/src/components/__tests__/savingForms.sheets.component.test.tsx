@@ -112,7 +112,8 @@ describe.each([200, 1500])('the answer arrives %i ms after another sheet was ask
 
   it.each(['Pick on map', 'Search for a place'])('the check-in area of a trip is saved: %s', async opener => {
     await show((open, close) => (open ? <GeofenceSettingsSheet tripId="trip" isOwner featureEnabled existing={area} onClose={close} onSaved={() => {}} /> : null));
-    await pressText('Save Geofence Settings');
+    if (opener === 'Pick on map') await pressText('Change'); // of the stored place
+    await pressText('Save');
     await pressText(opener);
     await answered({ ok: true });
     expect(closed).toHaveBeenCalledTimes(1);

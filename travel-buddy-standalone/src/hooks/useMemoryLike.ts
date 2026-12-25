@@ -14,6 +14,7 @@
  */
 import type { MemoryDetailAccess } from '../services/memoryOwnerRequest.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { notDone } from '../lib/notDone.ts';
 import { likeMemory, unlikeMemory } from '../services/memories.ts';
 import type { UseStampReturn } from './useStamp.ts';
 
@@ -43,6 +44,7 @@ export function useMemoryLike(memoryId: string, initialCount: number, initialLik
       if (!res.ok) {
         setIsStamped(wasLiked);
         setCount(prevCount);
+        notDone(wasLiked ? 'remove your stamp' : 'stamp this');
         return { isStamped: wasLiked, count: prevCount };
       }
       const serverCount = typeof res.likeCount === 'number' ? res.likeCount : optimisticCount;
@@ -51,6 +53,7 @@ export function useMemoryLike(memoryId: string, initialCount: number, initialLik
     } catch {
       setIsStamped(wasLiked);
       setCount(prevCount);
+      if (!access || access.isCurrent()) notDone(wasLiked ? 'remove your stamp' : 'stamp this');
       return { isStamped: wasLiked, count: prevCount };
     } finally {
       pending.current = false;

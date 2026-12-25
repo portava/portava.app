@@ -34,8 +34,8 @@ export function LensStateView({ status, title, message, onRetry }: LensStateView
   const body =
     message ??
     (isError
-      ? 'We could not reach the intelligence network. Your other lenses still work.'
-      : 'As people contribute perspectives, this lens will fill in. Check back shortly.');
+      ? 'We could not load this right now. Please try again.'
+      : 'This fills up as people share what they see. Check back soon.');
 
   return (
     <View style={styles.center}>

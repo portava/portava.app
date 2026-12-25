@@ -23,7 +23,7 @@ import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { failureLine } from './liveApi.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   fetchCompassDecision, fetchLiveState, fetchTypicalPatterns, fetchNeighborhoodPulse, fetchPlaceOpportunity,
-  fetchOpenSession, startSessionFromOpportunity, closeSession, decisionCaveat, typicalLines, scalarOf,
+  fetchOpenSession, startSessionFromOpportunity, closeSession, decisionCaveat, typicalLines, claimLine, truthWords,
   DECISION_WORDS, DECISION_REASON_WORDS, OPPORTUNITY_WORDS, OPPORTUNITY_REFUSAL_WORDS, SESSION_OUTCOMES, SESSION_REFUSAL_WORDS,
   type Read, type CompassDecisionView, type LiveStateView, type TypicalPattern, type PulseView, type OpportunityAnswer, type SessionView,
 } from './placeLive.ts';
@@ -122,11 +122,7 @@ export function PlaceLivePanel({ placeId, neighborhood, pos }: Props) {
                 {decisionCaveat(decision.value) ? <Text style={s.error} testID="place-decision-caveat">{decisionCaveat(decision.value)}</Text> : null}
                 <Text style={s.sub} testID="place-decision-summary">{decision.value.summary}</Text>
                 {decision.value.reasons.filter((r) => DECISION_REASON_WORDS[r]).map((r) => <Text key={r} style={s.meta}>• {DECISION_REASON_WORDS[r]}</Text>)}
-                {decision.value.grounding ? (
-                  <Text style={s.meta} testID="place-decision-grounding">
-                    Based on: {decision.value.grounding.truthClass} · {decision.value.grounding.freshness} · {decision.value.grounding.coverage} coverage
-                  </Text>
-                ) : null}
+                {truthWords(decision.value.grounding) ? <Text style={s.meta} testID="place-decision-grounding">{`Based on: ${truthWords(decision.value.grounding)}`}</Text> : null}
                 {decision.value.confirmation?.required ? <Text style={s.meta}>Switching leaves where you are now — only you can decide that.</Text> : null}
                 <Pressable onPress={() => void loadDecision()} testID="place-decision-again"><Text style={s.action}>Ask again</Text></Pressable>
               </>
@@ -151,7 +147,7 @@ export function PlaceLivePanel({ placeId, neighborhood, pos }: Props) {
                 {live.value.state === 'unknown' && !live.value.liveReadFailed ? <Text style={s.sub}>No current reports here — that isn't the same as quiet.</Text> : null}
                 {live.value.claims.map((c, i) => (
                   <Text key={`${c.claimType}-${i}`} style={s.sub}>
-                    {c.claimType.replace(/\./g, ' ')}: {scalarOf(c.value) ?? '—'}{c.truth ? ` (${c.truth.truthClass}, ${c.truth.freshness})` : ''}
+                    {claimLine(c.claimType, c.value)}{truthWords(c.truth) ? ` (${truthWords(c.truth)})` : ''}
                   </Text>
                 ))}
                 {live.value.validUntil ? <Text style={s.meta}>Good until {hhmm(live.value.validUntil)}</Text> : null}

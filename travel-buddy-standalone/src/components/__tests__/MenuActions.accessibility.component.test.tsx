@@ -1,6 +1,6 @@
 import React from 'react';
-import { AccessibilityInfo } from 'react-native';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
+import { AccessibilityInfo, Alert } from 'react-native';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { LocationPermissionPrompt } from '../LocationPermissionPrompt.tsx';
 import { ProfilePreviewCard } from '../ProfilePreviewCard.tsx';
 import { TelegraphFeedbackMenu } from '../TelegraphFeedbackMenu.tsx';
@@ -119,7 +119,25 @@ test('Telegraph cancellation sends no signal and each choice is reachable separa
   await fireEvent.press(action('Feedback options'));
   await fireEvent.press(action('Save'));
   expect(sendFeedback).toHaveBeenCalledWith('r1','places','save',undefined);
-  expect(save).toHaveBeenCalledTimes(1);
+  await waitFor(()=>expect(save).toHaveBeenCalledTimes(1)); // its own sheet opens once this one is gone
+});
+
+test('an advice that nobody keeps offers no Save, and an answer the server did not take can be given again',async()=>{
+  const dismiss=jest.fn(),alert=jest.spyOn(Alert,'alert').mockImplementation(()=>{});
+  jest.mocked(sendFeedback).mockResolvedValueOnce({ok:false}).mockResolvedValueOnce({ok:false});
+  await render(<TelegraphFeedbackMenu recommendationId="r1" category="places" onDismiss={dismiss} />);
+  await fireEvent.press(screen.getByLabelText('Feedback options'));
+  await screen.findByText('Not for me');
+  expect(screen.queryByText('Save')).toBeNull();
+  await fireEvent.press(action('Less like this'));
+  await waitFor(()=>expect(alert).toHaveBeenCalledWith('Could not save your answer',expect.any(String)));
+  expect(dismiss).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByLabelText('Feedback options'));
+  await fireEvent.press(action('Not for me'));
+  await waitFor(()=>expect(dismiss).toHaveBeenCalledTimes(1)); // the list says itself what became of it
+  expect(alert).toHaveBeenCalledTimes(1);
+  expect(screen.getByLabelText('Feedback options')).toBeTruthy();
+  alert.mockRestore();
 });
 
 /** The iOS dismissal report of the open menu; read it before the menu closes. */

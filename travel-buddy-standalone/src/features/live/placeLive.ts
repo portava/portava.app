@@ -21,6 +21,7 @@
  * current reading", which is still not "quiet". An opportunity refused
  * `live_intelligence_unavailable` is "can't check", not "nothing here".
  */
+import { claimTypeLabel, formatClaimValue } from '../../lib/intel/display.ts';
 import { liveRequest, type LiveCall } from './liveApi.ts';
 
 type Failure = Exclude<LiveCall<unknown>, { kind: 'ok' }>;
@@ -74,12 +75,12 @@ export const DECISION_WORDS: Record<string, string> = {
 
 /** The server's reason codes (lib/compassDecision DecisionReason), in words. Unknown codes are shown as-is. */
 export const DECISION_REASON_WORDS: Record<string, string> = {
-  safety_outranks_opportunity: 'A safety reading outranks any opportunity here',
+  safety_outranks_opportunity: 'Safety comes first here',
   already_here: "You're already here",
-  live_intelligence_unavailable: "Live intelligence couldn't be read, so Compass can't judge right now",
-  no_live_evidence: 'No current live evidence for this place',
-  evidence_not_observational: "What's available isn't an observation",
-  building_not_yet_live: "It's building, but not yet live",
+  live_intelligence_unavailable: "Live reports couldn't be read, so Compass can't judge right now",
+  no_live_evidence: 'Nobody has reported what it is like here now',
+  evidence_not_observational: 'This is an estimate, nobody has reported it',
+  building_not_yet_live: 'It seems to be getting busier, but few people have reported it',
   walk_in_refused: 'Walk-ins are being refused',
   queue_exceeds_tolerance: 'The queue is longer than you said you would wait',
   intent_conflict: "It doesn't match what you're in the mood for",
@@ -88,14 +89,25 @@ export const DECISION_REASON_WORDS: Record<string, string> = {
   left_earlier_now_favourable: 'You left earlier and it now looks better',
   switching_cost_not_exceeded: "Where you are isn't clearly worse",
   better_by_more_than_switching_cost: 'Clearly better than where you are',
-  current_value_unknown: "Nothing says where you are is worse",
+  current_value_unknown: 'Nothing says that where you are is worse',
   live_reachable_compatible: 'Live, reachable and a fit',
 };
+
+const CLASS_WORDS: Record<string, string> = {
+  observed: 'somebody there', corroborated: 'reports that agree', inferred: 'an estimate', predicted: 'a forecast', conflicting: 'reports that differ', stale: 'old reports',
+};
+const FRESH_WORDS: Record<string, string> = { live: 'just now', recent: 'recent', aging: 'a while ago', stale: 'out of date', historical: 'from the past' };
+const COVERAGE_WORDS: Record<string, string> = { few: 'few people', several: 'several people', many: 'many people' };
+/** What a reading rests on, in words; null when nothing is known about it. */
+export function truthWords(truth: Pick<Truth, 'truthClass' | 'freshness'> & { coverage?: string } | null | undefined): string | null {
+  if (!truth) return null;
+  return [CLASS_WORDS[truth.truthClass], FRESH_WORDS[truth.freshness], COVERAGE_WORDS[truth.coverage ?? '']].filter(Boolean).join(' · ') || null;
+}
 
 /** The line shown when the decision could not look at live intelligence — never a bare WAIT. */
 export function decisionCaveat(d: CompassDecisionView): string | null {
   if (!d.liveIntelligenceReadable || d.reasons.includes('live_intelligence_unavailable')) {
-    return "Compass couldn't read live intelligence for this place, so it says Wait rather than guess. This isn't a reading of the place.";
+    return "Compass couldn't read the live reports for this place, so it says Wait rather than guess. It says nothing about the place itself.";
   }
   return null;
 }
@@ -144,16 +156,22 @@ export function scalarOf(value: unknown): string | null {
   }
   return null;
 }
+/** "Crowd: Busy": the names and words the place card uses, and otherwise the value itself. */
+export function claimLine(claimType: string, value: unknown): string { return `${claimTypeLabel(claimType)}: ${claimValue(claimType, value)}`; }
+function claimValue(claimType: string, value: unknown): string {
+  const said = formatClaimValue(claimType, value);
+  return said !== '—' ? said : (scalarOf(value) ?? '—').replace(/_/g, ' ');
+}
 /** "Tue 18:00 — usually busy" lines, nearest to now first, at most `max`. */
 export function typicalLines(patterns: TypicalPattern[], now: Date = new Date(), max = 4): string[] {
   const nowKey = now.getUTCDay() * 24 + now.getUTCHours();
   const hourOf = (band: string) => { const m = /(\d{1,2})/.exec(band); return m ? Number(m[1]) : 0; };
   return patterns
-    .map((p) => ({ p, key: p.dow * 24 + hourOf(p.time_band), v: scalarOf(p.value) }))
+    .map((p) => ({ p, key: p.dow * 24 + hourOf(p.time_band), v: scalarOf(p.value) === null ? null : claimValue(p.claim_family, p.value).toLowerCase() }))
     .filter((x) => x.v !== null)
     .sort((a, b) => ((a.key - nowKey + 168) % 168) - ((b.key - nowKey + 168) % 168))
     .slice(0, max)
-    .map(({ p, v }) => `${DOW[p.dow] ?? '?'} ${String(hourOf(p.time_band)).padStart(2, '0')}:00 — ${p.claim_family.replace(/\./g, ' ')} usually ${v}${p.band ? ` (${p.band} confidence)` : ''}`);
+    .map(({ p, v }) => `${DOW[p.dow] ?? '?'} ${String(hourOf(p.time_band)).padStart(2, '0')}:00 — ${claimTypeLabel(p.claim_family)} usually ${v}${p.band ? ` (${p.band} confidence)` : ''}`);
 }
 
 // ── SEN-F07 ──────────────────────────────────────────────────────────────────

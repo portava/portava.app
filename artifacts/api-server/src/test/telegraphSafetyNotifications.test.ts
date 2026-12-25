@@ -524,7 +524,7 @@ describe("the doors produce it", () => {
     return rows(c, eventType);
   }
   function noLeak(c: FakeClient) {
-    const all = JSON.stringify(c._store.notifications ?? []);
+    const all = JSON.stringify(c._store.notifications ?? []).replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, "an id"); // a random id can hold "4417" by chance
     for (const word of ["pier", "4417", "phone", "2209", "Pier 2", "Meet at the"]) assert.ok(!all.includes(word), `typed words reached a notification (${word})`);
   }
   const forMessage = (c: FakeClient, id: string) => (c._store.notifications ?? []).filter((n: Row) => n.metadata?.causal_event_id === `MESSAGE:${id}`);

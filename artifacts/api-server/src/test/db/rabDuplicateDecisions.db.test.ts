@@ -2093,7 +2093,7 @@ for (const all of [false, true]) describe(`Finance decides about a booking that 
     assert.deepEqual([(await f.transfer(other, 1100)).httpStatus, await debt(b, other, second)], [200, [-900, 900, [[EXCEEDS, 900]]]]);
   });
 
-  for (const [hand, open, owes] of [[1100, 0, 1600], [600, 500, 1690]] as const) it(`${hand / 100}.00 had been refunded by hand before the 11.00 that fail after the waiver: ${open ? "only the 5.00 that a transfer can still pay are awaited" : "that money stands for them, so no transfer is awaited"}, and Finance can take back the rest at once`, async () => {
+  for (const [hand, open, owes] of [[1100, 0, 1600], [600, 500, 1690]] as const) it(`${hand / 100}.00 had been refunded by hand before the 11.00 that fail after the waiver: ${open ? "only the 5.00 that a transfer can still pay are awaited" : "that money stands for them, so no transfer is awaited"}, and Finance can take back the rest once it has closed the refund`, async () => {
     const b = await earned(`by_hand_before_${hand}`);
     await earlier(b, 4);
     sim.control.refundByHand(await ref(b.payment), hand);
@@ -2107,18 +2107,244 @@ for (const all of [false, true]) describe(`Finance decides about a booking that 
     await loses(b, 2200);
     assert.deepEqual([await balance(b), await writtenOff(b, owes, b.payment, owes)], [-owes, [200, undefined]], f.trouble());
     const refund = await bounced(b.payment), rest = 1100 - open, spare = [EXCEEDS, rest];
-    assert.deepEqual([await debt(b, refund), await position(b, b.payment)], [[0 - open, rest, [spare]], { owed: open, unclear: hand }]);
+    // Nobody has decided about it, so it can still be made, and then all of it is needed.
+    assert.deepEqual([await debt(b, refund), await takenBack(b, 0), await position(b, b.payment)], [[0 - open, 0, []], 0, { owed: open, unclear: hand }]);
     await givenUp(refund, open, open);
     assert.deepEqual(await debt(b, refund), [0, rest, open ? [[WAITS, open], spare] : [spare]]);
     if (open) assert.equal((await f.transfer(refund, open)).httpStatus, 200);
     assert.deepEqual([await debt(b, refund), await takenBack(b, rest), await debt(b, refund)], [[0, rest, [spare]], rest, [0, 0, []]]);
   });
 
-  it("the refund that failed is made by hand in Stripe instead: then the write-off is taken back and written anew, as before (4393)", async () => {
-    const { b } = await waived("made_by_hand", 1100, [3300]), refund = await bounced(b.payment);
+  // Owner, 2026-12-24, asked whether a waived debt also stays waived when Stripe completes the failed refund on a second try: yes.
+  // After a lost dispute this server never sends a refund again. Stripe can make it after all, or somebody makes it there by hand.
+  /** The refund that failed is made by hand in Stripe, and Finance closes ours: nothing is owed for it any more. */
+  const madeByHand = async (b: Earned, refund: string, minor: number, close = true) => { const id = sim.control.refundByHand(await ref(b.payment), minor); await deliver(); if (close) await givenUp(refund, 0, 0); return id; };
+
+  for (const [minor, lost, held] of [[1100, 3300, 1100], [2200, 2200, 1800]] as const) for (const how of ["Stripe makes it after all", "it is made by hand in Stripe"] as const) it(`${minor / 100}.00 were refunded, ${lost / 100}.00 lost, and the debt was waived. The refund fails, another booking is paid out, and then ${how}: it stays waived, and the Buddy gets the ${held / 100}.00 that this payout kept back`, async () => {
+    const { b, owes } = await waived(`second_try_${minor}_${how.length}`, minor, [lost]), refund = await bounced(b.payment), at = () => debt(b, refund);
+    const other = await f.completed(await f.another(b));
+    assert.deepEqual([await at(), await paidNow(b, other.payment), await takenBack(b, 0)], [[-held, 0, []], ["requested", NET - held, 0, 2], 0], f.trouble());
+    await arrives((await payoutOf(other.payment))!);
+    if (how === "Stripe makes it after all") await madeAfterAll(refund); else await madeByHand(b, refund, minor);
+    assert.deepEqual([await at(), await takenBack(b, 0), await waits(b)], [[held, 0, []], 0, false], f.trouble());
+    await planning(4); // a month without a booking of this Buddy
+    const [credit, ...more] = await w.all<Json>("SELECT id, amount_minor::int AS amount FROM public.rent_buddy_monthly_payouts WHERE recipient_party_id=$1 AND booking_payment_ids='{}'", [await party(b)]);
+    assert.deepEqual([credit?.["amount"], more, await send(credit!["id"]), await at()], [held, [], "requested", [0, 0, []]], f.trouble());
+    await arrives(credit!["id"]);
+    assert.deepEqual([await at(), await f.payable(b), (await offs(b)).map((d) => [d["kind"], d["minor"]])], [[0, 0, []], 0, [["debt_written_off", owes]]], "one record, as it was written, and nothing is left to pay or to ask back");
+  });
+
+  it("without a payout in between nothing has to be taken back or written anew, however often the refund fails and is made again, by Stripe or by hand", async () => {
+    const { b } = await waived("again_and_again", 1100, [3300]), refund = await bounced(b.payment), at = () => debt(b, refund);
+    for (let i = 0; i < 2; i++) {
+      await madeAfterAll(refund);
+      assert.deepEqual([await at(), await takenBack(b, 0)], [[0, 0, []], 0]);
+      assert.equal(await bounced(b.payment), refund);
+      assert.deepEqual([await at(), await takenBack(b, 0)], [[-1100, 0, []], 0]);
+    }
+    const hand = await madeByHand(b, refund, 1100, false);
+    assert.deepEqual([(await at())[1], await takenBack(b, 0)], [0, 0], "Finance has not closed ours yet");
+    await givenUp(refund, 0, 0);
+    assert.deepEqual([await at(), await takenBack(b, 0)], [[0, 0, []], 0]);
+    // The money given by hand comes back as well: Ana is owed it again, and what was waived is waived.
+    sim.control.settleRefund(hand, "failed");
+    await deliver();
+    assert.deepEqual([(await at()).slice(0, 2), await takenBack(b, 0)], [[-1100, 0], 0]);
+    await givenUp(refund, 1100, 1100, await w.one<string>("SELECT not_repeated_by FROM public.rent_buddy_payment_refunds WHERE id=$1", [refund]));
+    assert.deepEqual([(await f.transfer(refund, 1100)).httpStatus, await at(), await takenBack(b, 0), (await offs(b)).length], [200, [0, 0, []], 0, 1]);
+  });
+
+  it("only a part of the debt had been waived: no more than that stays waived", async () => {
+    const { b } = await waived("second_try_partly", 2200, [2200], 1000), refund = await bounced(b.payment);
+    await madeAfterAll(refund);
+    assert.deepEqual([await debt(b, refund), await takenBack(b, 0)], [[-800, 0, []], 0]);
+  });
+
+  /** Two refunds of 11.00 stood when Finance waived the 18.00 that the Buddy owed for the other 22.00. */
+  async function twoKnown(name: string): Promise<{ b: Earned; one: string; two: string }> {
+    const b = await earned(name);
+    await earlier(b, 4);
+    for (const key of ["the-first", "the-second"]) { assert.equal((await supports(b, b.payment, 1100, key)).httpStatus, 202); await deliver(); }
+    assert.equal((await paidNow(b, b.payment, 6))[1], 1800);
+    await arrives((await payoutOf(b.payment))!);
+    await loses(b, 2200);
+    assert.deepEqual([await balance(b), await writtenOff(b, 1800, b.payment, 1800), await debt(b)], [-1800, [200, undefined], [0, 0, []]]);
+    const [one, two] = (await w.all<Json>("SELECT id FROM public.rent_buddy_payment_refunds WHERE booking_payment_id=$1 ORDER BY created_at", [b.payment])).map((x) => String(x["id"])) as [string, string];
+    return { b, one, two };
+  }
+
+  for (const order of ["one after the other", "at the same time"] as const) it(`both refunds that stood fail, ${order}. One is made after all, and nobody pays Ana for the other: only the part of the first one stays waived`, async () => {
+    const { b, one, two } = await twoKnown(`two_known_${order.slice(0, 3)}`), at = () => debt(b, one, two);
+    await settleRef(one, "failed");
+    if (order === "at the same time") await settleRef(two, "failed");
+    await madeAfterAll(one);
+    if (order === "one after the other") { assert.deepEqual([await at(), await takenBack(b, 0)], [[0, 0, []], 0]); await settleRef(two, "failed"); }
+    assert.deepEqual([(await at()).slice(1), await takenBack(b, 0)], [[0, []], 0], "the other one can still be made");
+    await givenUp(two, 0, 1100);
+    // 9.00 of it were the Buddy's, and the 2.00 of Portava's fee that came back with it stay with them (4393).
+    assert.deepEqual([await at(), await takenBack(b, 1100), await at()], [[0, 1100, [[EXCEEDS, 1100]]], 1100, [0, 0, []]]);
+    // And the one that was made fails once more, and is made once more. What stands of the write-off was said anew in between.
+    await settleRef(one, "failed");
+    const before = await at();
+    await madeAfterAll(one);
+    assert.deepEqual([before, await at(), await takenBack(b, 0)], [[-700, 0, []], [0, 0, []], 0]);
+    // 11.00 more by hand is another refund, and nothing of it is waived: all that Finance took back stays taken back.
     sim.control.refundByHand(await ref(b.payment), 1100);
     await deliver();
-    assert.deepEqual([await debt(b, refund), await takenBack(b, 900), await debt(b, refund), await writtenOff(b, 900, b.payment, 900), await debt(b, refund)], [[-900, 900, [[EXCEEDS, 900]]], 900, [-900, 0, []], [200, undefined], [0, 0, []]]);
+    assert.deepEqual(await at(), [-1100, 0, []], f.trouble());
+  });
+
+  it("one refund is made after all, and for the other one a transfer is confirmed: all of it stays waived", async () => {
+    const { b, one, two } = await twoKnown("two_known_mixed"), at = () => debt(b, one, two);
+    for (const x of [one, two]) await settleRef(x, "failed");
+    await givenUp(two, 1100, 1100);
+    assert.deepEqual([(await at()).slice(1), await takenBack(b, 0)], [[0, [[WAITS, 1100]]], 0]);
+    assert.equal((await f.transfer(two, 1100)).httpStatus, 200);
+    await madeAfterAll(one);
+    assert.deepEqual([await at(), await takenBack(b, 0)], [[0, 0, []], 0]);
+  });
+
+  it("6.00 had been refunded by hand before the 11.00 that fail and are made after all: all of it stays waived. When the 6.00 come back as well, that part can be taken back, and stays taken back", async () => {
+    const b = await earned("second_try_by_hand_before"), at = () => debt(b);
+    await earlier(b, 4);
+    const byHand = async () => { const id = sim.control.refundByHand(await ref(b.payment), 600); await new Promise((done) => setTimeout(done, 1100)); await deliver(); return id; }, hand = await byHand();
+    assert.equal((await supports(b, b.payment, 1100, "ours")).httpStatus, 202);
+    await deliver();
+    await paidNow(b, b.payment, 6);
+    await arrives((await payoutOf(b.payment))!);
+    await loses(b, 2200);
+    const owes = -(await balance(b));
+    assert.deepEqual([await writtenOff(b, owes, b.payment, owes), await at()], [[200, undefined], [0, 0, []]], f.trouble());
+    const refund = await bounced(b.payment);
+    assert.deepEqual([(await at()).slice(1), await takenBack(b, 0)], [[0, []], 0], "nobody has decided about it, so it can still be made");
+    await madeAfterAll(refund);
+    assert.deepEqual([await at(), await takenBack(b, 0)], [[0, 0, []], 0]);
+    sim.control.settleRefund(hand, "failed");
+    await deliver();
+    assert.deepEqual([await at(), await takenBack(b, 600), await at()], [[0, 600, [[EXCEEDS, 600]]], 600, [0, 0, []]]);
+    await byHand();
+    assert.deepEqual([await at(), await writtenOff(b, 600, b.payment, 600), await at()], [[-600, 0, []], [200, undefined], [0, 0, []]], f.trouble());
+  });
+
+  for (const closed of [false, true]) it(`Stripe reports that the refund was made after all${closed ? ", after Finance had closed it with a transfer" : ""}: it stays waived, also when Finance has settled that`, async () => {
+    const { b } = await waived(`made_after_all_${closed}`, 2200, [2200]), refund = await bounced(b.payment), at = () => debt(b, refund);
+    if (closed) { await givenUp(refund, 2200, 2200); assert.equal((await f.transfer(refund, 2200)).httpStatus, 200); }
+    await madeAfterAll(refund);
+    assert.deepEqual([await at(), await takenBack(b, 0)], [[0, 0, closed ? [["closed_refund_made", 2200]] : []], 0]);
+    if (closed) assert.deepEqual([(await f.settledMade(refund, 2200)).httpStatus, await at(), await takenBack(b, 0)], [200, [0, 0, []], 0]);
+  });
+
+  it("one of the two lost disputes is won while the refund has failed: that part is taken back, and the part of the refund stays waived when it is made after all", async () => {
+    const { b, disputes } = await waived("won_meanwhile", 1100, [1100, 1100]), refund = await bounced(b.payment), at = () => debt(b, refund);
+    await wins(b, b.payment, disputes[1]!, 200);
+    assert.deepEqual([(await at()).slice(1), await takenBack(b, 0)], [[0, []], 0], "that decision has taken back its part");
+    for (let i = 0; i < 2; i++) {
+      if (i) await bounced(b.payment);
+      await madeAfterAll(refund);
+      assert.deepEqual([await at(), await takenBack(b, 0)], [[0, 0, []], 0]);
+    }
+  });
+
+  it("the refund fails and is made by hand, and after that one of the two lost disputes is won: that decision takes back its own part only. When the money given by hand comes back, what was waived for the refund is still waived", async () => {
+    const { b, disputes } = await waived("won_after_by_hand", 1100, [1100, 1100]), refund = await bounced(b.payment), at = () => debt(b, refund);
+    const hand = await madeByHand(b, refund, 1100);
+    await wins(b, b.payment, disputes[1]!, 200);
+    assert.deepEqual([await at(), await takenBack(b, 0)], [[0, 0, []], 0]);
+    sim.control.settleRefund(hand, "failed");
+    await deliver();
+    assert.deepEqual([(await at())[1], await takenBack(b, 0)], [0, 0], "Ana is owed it again");
+    await givenUp(refund, 1100, 1100, await w.one<string>("SELECT not_repeated_by FROM public.rent_buddy_payment_refunds WHERE id=$1", [refund]));
+    assert.deepEqual([(await f.transfer(refund, 1100)).httpStatus, await at(), await takenBack(b, 0)], [200, [0, 0, []], 0]);
+  });
+
+  it("the refund fails and is made by hand, and one of the two lost disputes is won before Finance has closed the refund: what stays waived is no more than before, so 11.00 more by hand are not waived", async () => {
+    const { b, disputes } = await waived("won_before_closed", 1100, [1100, 1100]), refund = await bounced(b.payment), at = () => debt(b, refund);
+    await madeByHand(b, refund, 1100, false);
+    await wins(b, b.payment, disputes[1]!, 200);
+    assert.deepEqual([(await at()).slice(0, 2), await takenBack(b, 0)], [[0, 0], 0], f.trouble());
+    sim.control.refundByHand(await ref(b.payment), 1100);
+    await deliver();
+    // As much as without a write-off: after the settlement of the won dispute all 11.00 are the Buddy's part. Closing the refund changes nothing.
+    assert.deepEqual([(await at()).slice(0, 2), await takenBack(b, 0)], [[-1100, 0], 0]);
+    await givenUp(refund, 0, 0);
+    assert.deepEqual([(await at()).slice(0, 2), await takenBack(b, 0)], [[-1100, 0], 0]);
+  });
+
+  for (const lost of [true, false]) it(`a debt was waived, ${lost ? "of a refund and a lost dispute" : "of a refund by hand after the payout"}: this server sends no refund for that payment any more, so a later one can only be made by hand`, async () => {
+    const b = lost ? (await waived("no_later_refund", 1100, [1100])).b : await earned("no_later_refund_by_hand");
+    if (!lost) {
+      await earlier(b, 4);
+      await paidNow(b, b.payment, 6);
+      await arrives((await payoutOf(b.payment))!);
+      sim.control.refundByHand(await ref(b.payment), 1100);
+      await deliver();
+      assert.deepEqual([await writtenOff(b, 900, b.payment, 900), await debt(b)], [[200, undefined], [0, 0, []]], f.trouble());
+    }
+    const before_ = sim.requests.length, r = await supports(b, b.payment, 1100, "later");
+    assert.deepEqual([r.httpStatus, r.body["error"], sim.requests.slice(before_).filter((x) => x.method === "POST").length, await debt(b)], [409, lost ? "payment_not_refundable" : "prior_payout_review", 0, [0, 0, []]]);
+  });
+
+  for (const stands of [true, false]) it(`11.00 are given back by hand later ${stands ? "beside the refund that stood" : "when the refund that stood has failed and Finance has closed it for nothing"}: that is another refund, and it is not waived`, async () => {
+    const { b } = await waived(`later_by_hand_${stands}`, 1100, [1100]), at = () => debt(b);
+    if (!stands) await givenUp(await bounced(b.payment), 0, 1100);
+    // Closed for nothing, the Buddy keeps the 2.00 of Portava's fee that came back with it (4393).
+    assert.deepEqual((await at()).slice(0, 2), stands ? [0, 0] : [200, 900]);
+    sim.control.refundByHand(await ref(b.payment), 1100);
+    await deliver();
+    assert.deepEqual((await at()).slice(0, 2), [-900, stands ? 0 : 900], f.trouble());
+    if (stands) return void assert.deepEqual([await writtenOff(b, 900, b.payment, 900), await at()], [[200, undefined], [0, 0, []]]);
+    assert.deepEqual([await takenBack(b, 900), await writtenOff(b, 900, b.payment, 900), await at()], [900, [200, undefined], [0, 0, []]]);
+  });
+
+  it("Finance waived two losses, one after the other. The refund that both knew fails, 4.00 of it are given back by hand and 7.00 by transfer: all of it stays waived. Of the 4.00 that come back, and that nobody pays, nothing is waived any more", async () => {
+    const { b } = await waived("two_waivers", 1100, [1100]), at = () => debt(b);
+    await loses(b, 1100);
+    assert.deepEqual([await writtenOff(b, 900, b.payment, 900), await at()], [[200, undefined], [0, 0, []]]);
+    const refund = await bounced(b.payment), closedBy = () => w.one<string>("SELECT not_repeated_by FROM public.rent_buddy_payment_refunds WHERE id=$1", [refund]);
+    const hand = await madeByHand(b, refund, 400, false);
+    assert.deepEqual([(await at())[1], await takenBack(b, 0)], [0, 0]);
+    await givenUp(refund, 700, 700);
+    assert.equal((await f.transfer(refund, 700)).httpStatus, 200);
+    assert.deepEqual([await at(), await takenBack(b, 0)], [[0, 0, []], 0]);
+    sim.control.settleRefund(hand, "failed");
+    await deliver();
+    assert.deepEqual([(await at())[1], await takenBack(b, 0)], [0, 0], "Ana is owed the 4.00 again");
+    await givenUp(refund, 0, 400, await closedBy());
+    assert.deepEqual([await at(), await takenBack(b, 400), await at(), (await offs(b)).map((d) => d["minor"])], [[0, 400, [[EXCEEDS, 400]]], 400, [0, 0, []], [900, 900, -400]]);
+  });
+
+  it("what stands of the refunds that a write-off knew: all that the charge has given back now, also by a second request of this server, but not a refund that it did not know, and nothing for one that was closed for nothing", async () => {
+    const b = await earned("known_again");
+    await earlier(b, 4);
+    await refunded(b, b.payment, 1100);
+    const request = await w.one<string>("SELECT idempotency_key FROM public.rent_buddy_payment_refunds WHERE booking_payment_id=$1", [b.payment]);
+    /** Now, after a moment with nothing or only this much refunded, for a write-off that knew this much and these refunds: what stands, and what can still come. */
+    const now = async (total: number, refunds: Json, charge: Json = {}, low = 0) => (await w.all<Json>(`SELECT k.refunded_minor::int AS stands, public.rab_refunds_replaced(q,x.knew,k.refunded_minor,true)::int AS open FROM public.rent_buddy_booking_payments p CROSS JOIN LATERAL jsonb_populate_record(p,$3) q
+      CROSS JOIN LATERAL (SELECT $2::jsonb AS knew) x CROSS JOIN LATERAL public.rab_refunded_known(q,clock_timestamp(),$4,x.knew) k WHERE p.id=$1`, [b.payment, JSON.stringify({ refundedMinor: total, refunds }), JSON.stringify(charge), low])).map((x) => [x["stands"], x["open"]])[0];
+    const known = { [request]: 1100 };
+    assert.deepEqual([await now(1100, known), await now(700, known), await now(2200, known), await now(1100, { another: 1100 })], [[1100, 0], [700, 0], [1100, 0], [0, 0]]);
+    assert.deepEqual([await now(2200, { another: 2200 }, {}, 400), await now(2200, known, {}, 1100)], [[400, 0], [1100, 0]], "at least what has been refunded all the time since (4393)");
+    assert.deepEqual(await now(1100, known, { amount_refunded_minor: 0 }), [0, 1100], "made, and the charge's own total does not show it yet");
+    const first = await bounced(b.payment);
+    assert.deepEqual([await now(1100, known), await now(1100, known, { amount_captured_minor: 700 })], [[0, 1100], [0, 700]], "no more than the charge can still give back");
+    sim.control.nextRefundIs("pending");
+    assert.equal((await askAgain(b, b.payment, first)).httpStatus, 202);
+    await deliver();
+    assert.deepEqual([await now(1100, known), await now(1100, { another: 1100 }), await now(1100, known, { amount_refunded_minor: 0 })], [[1100, 0], [0, 0], [0, 1100]], "on its way once more: Stripe's total counts it already, or not yet");
+    const second = await w.one<string>("SELECT id FROM public.rent_buddy_payment_refunds WHERE booking_payment_id=$1 AND state='pending'", [b.payment]);
+    await settleRef(second, "succeeded");
+    assert.deepEqual([second === first, await now(1100, known), await now(1100, { another: 1100 })], [false, [1100, 0], [0, 0]]);
+    // Another refund of 4.00 is on its way, and the total has it already, or not yet: then nothing of the first one can be taken back either.
+    sim.control.nextRefundIs("pending");
+    assert.equal((await supports(b, b.payment, 400, "one-more")).httpStatus, 202);
+    await deliver();
+    assert.deepEqual([await now(1100, known), await now(1100, known, { amount_refunded_minor: 1100 })], [[1100, 0], [700, 400]]);
+    await settleRef(await w.one<string>("SELECT id FROM public.rent_buddy_payment_refunds WHERE booking_payment_id=$1 AND state='pending'", [b.payment]), "succeeded");
+    await settleRef(second, "failed");
+    await givenUp(second, 0, 1100);
+    sim.control.refundByHand(await ref(b.payment), 1100);
+    await deliver();
+    assert.deepEqual([await now(1100, known), await now(1700, known)], [[0, 0], [600, 0]], "what was given by hand later is not that refund");
   });
 
   for (const when of ["entered", "confirmed"] as const) it(`one of the two lost disputes is won after the transfer was ${when}: that part is taken back, and the part of the refund stays waived`, async () => {

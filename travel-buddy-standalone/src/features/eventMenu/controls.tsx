@@ -18,7 +18,7 @@ export const ui = StyleSheet.create({
   link: { ...t.bodyStrong, color: color.deep },
   selected: { backgroundColor: color.haze, borderRadius: radius.sm },
   input: {
-    ...t.body,
+    ...t.body, lineHeight: undefined,
     color: color.ink,
     borderColor: color.haze,
     borderWidth: 1,

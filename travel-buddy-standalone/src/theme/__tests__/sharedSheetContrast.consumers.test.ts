@@ -142,7 +142,7 @@ interface Changed {
 }
 const CHANGED: readonly Changed[] = [
   { file: SF.comments, draws: /<(CommentsSheet|CommentsSection)\b/, consumers: ['app/post/[id].tsx', 'src/components/PostEngagementBar.tsx', 'src/components/media/MediaCommentSheet.tsx'] },
-  { file: SF.share, draws: /<ShareSheet\b/, consumers: ['app/post/[id].tsx', 'src/components/PostEngagementBar.tsx', 'src/components/media/WatchItemOverlay.tsx', 'src/features/media/components/MediaActionPanels.tsx', 'src/features/wall/components/objects/wallItemShared.tsx'] },
+  { file: SF.share, draws: /<ShareSheet\b/, consumers: ['app/media-viewer/[id].tsx', 'app/post/[id].tsx', 'src/components/PostEngagementBar.tsx', 'src/components/media/WatchFeedList.tsx', 'src/components/media/WatchItemOverlay.tsx', 'src/features/media/components/MediaActionPanels.tsx', 'src/features/wall/components/objects/wallItemShared.tsx'] },
   {
     file: SF.placePicker, draws: /<GlobalPlacePicker\b/, consumers: [
       'app/(rent-a-buddy)/become/apply.tsx', 'app/(rent-a-buddy)/buddy-dashboard/requests.tsx', 'app/(rent-a-buddy)/index.tsx', 'app/(rent-a-buddy)/marketplace.tsx',
@@ -150,7 +150,7 @@ const CHANGED: readonly Changed[] = [
       'app/memory/edit.tsx', 'app/memory/new.tsx', 'app/trip/edit.tsx', 'app/trip/new.tsx', 'src/components/EventComposerSheet.tsx', 'src/components/HighlightComposer.tsx',
       'src/components/ManualCityPicker.tsx', 'src/components/MeetupCreationSheet.tsx', 'src/components/MemoriesTab.tsx', 'src/components/PostcardComposer.tsx',
       'src/components/PulseCreate.tsx', 'src/components/RouteBuilderSheet.tsx', 'src/components/circle/MeetingPointCard.tsx', 'src/components/discovery/DestinationBar.tsx',
-      'src/components/itinerary/GeofenceSettingsSheet.tsx', 'src/components/itinerary/PlanItemSheet.tsx', 'src/components/media/AddGemForm.tsx', 'src/components/trip/DestinationListEditor.tsx',
+      'src/components/itinerary/GeofenceSettingsSheet.tsx', 'src/components/itinerary/PlanItemSheet.tsx', 'src/components/media/AddGemForm.tsx', 'src/components/trip/DestinationListEditor.tsx', 'src/components/trip/NeighborhoodMatchSheet.tsx',
     ],
   },
   {
@@ -337,7 +337,7 @@ test('the counts: consumers, pairs, improved, unchanged, worse', () => {
   };
   assert.equal(counts.improved + counts.unchanged + counts.worse, counts.pairs);
   // Recorded in census-media §33. A change to any of these is a change to what §33 claims.
-  assert.deepEqual(counts, { changedComponents: 16, consumers: 72, pairs: 311, asserted: 246, improved: 103, unchanged: 208, worse: 0, failingBefore: 89, failingAfter: 0 }); // 2026-12-15: RAB pre-service rescue adds app/(rent-a-buddy)/request-appointment.tsx as a GlobalPlacePicker consumer; the sheet paints its own ground, so pairs do not move. The Passport tab's profile-photo Avatar (app/(tabs)/_layout.tsx) adds one consumer and one unchanged pair (passport.avatar.initialsSelected). 2026-11-05: Wall adds one consumer of ShareSheet's intrinsic ground; pairs stay unchanged. HM-F08 (TM-create): +1 consumer, app/memory/new.tsx opens GlobalPlacePicker; its pairs are the sheet's own, so pairs do not move. §33.13 (was: assert.deepEqual(counts, { changedComponents: 10, consumers: 54, pairs: 205, asserted: 160, improved: 74, unchanged: 131, worse: 0, failingBefore: 65, failingAfter: 0 }), before the nested sheets)
+  assert.deepEqual(counts, { changedComponents: 16, consumers: 74, pairs: 311, asserted: 246, improved: 103, unchanged: 208, worse: 0, failingBefore: 89, failingAfter: 0 }); // 2026-12-24: the media viewer and the Watch feed open the ShareSheet, which paints its own ground; pairs do not move. 2026-12-15: RAB pre-service rescue adds app/(rent-a-buddy)/request-appointment.tsx as a GlobalPlacePicker consumer; the sheet paints its own ground, so pairs do not move. The Passport tab's profile-photo Avatar (app/(tabs)/_layout.tsx) adds one consumer and one unchanged pair (passport.avatar.initialsSelected). 2026-11-05: Wall adds one consumer of ShareSheet's intrinsic ground; pairs stay unchanged. HM-F08 (TM-create): +1 consumer, app/memory/new.tsx opens GlobalPlacePicker; its pairs are the sheet's own, so pairs do not move. §33.13 (was: assert.deepEqual(counts, { changedComponents: 10, consumers: 54, pairs: 205, asserted: 160, improved: 74, unchanged: 131, worse: 0, failingBefore: 65, failingAfter: 0 }), before the nested sheets)
 });
 
 test('print the before/after table when SHEET_CONTRAST_TABLE=1', () => {
@@ -624,6 +624,10 @@ function tripsCardAdopters(): TokenAdopter[] {
   const zonedInTrail: Needle[] = [[wtr, '<ZonedTimeField label="My earliest start" zone={zone}'],
     [wtr, '  return <View>\n    <Text style={ds.title}>Private planning constraints</Text>'], [wtr, '{!!review.version && <PrivateFacts review={review}'],
     [wtr, '  return <View style={ds.card}>\n    <Text style={ds.heading}>Whole-Trail reviews</Text>'], [dss, /\bcard: \{[^}]*backgroundColor: color\.paperRaised,/]];
+  // The reminder form draws it through WhenInput, which paints nothing itself. The Roam hosts' forms do too, on the page's own paper.
+  const pl = `${T}shared/PlainInputs.tsx`;
+  const zonedInPlain: Needle[] = [[pl, 'return <ZonedTimeField label={label} zone={zone}'], [sc, '<WhenInput label="When" value={when}'], [sc, '<View style={s.form}>'],
+    [sc, /\bform: \{(?:(?!backgroundColor)[^}])*\}/], ...raised(sc, scCard)];
   const inList: Needle[] = [
     [cms, '<CrewMemberCard'], [cms, '<View style={s.listCard}>'], [cms, /\blistCard: \{\s*backgroundColor: color\.paperRaised,/],
     [cmc, /\bcard: \{(?:(?!backgroundColor)[^}])*\}/], // the member row paints nothing
@@ -649,16 +653,13 @@ function tripsCardAdopters(): TokenAdopter[] {
     card(today, /<TripTodayCard\b/, [TRIP], [
       err(today, 'today.attention.title', todayCard, '<Text style={[s.title, { color: color.signalStrong }]}>{banner.title}</Text>',
         [[today, '<View style={[s.row, s.banner]} testID="trip-today-attention">'], [today, 'banner: { borderBottomWidth: 1, borderBottomColor: color.haze },']]),
-      err(today, 'today.action.critical', todayCard, "<Text key={`${u.kind}-${i}`} style={[s.detail, u.severity === 'critical' && { color: color.signalStrong }]}>",
+      err(today, 'today.action.critical', todayCard, "<Text key={u.text} style={[s.detail, u.urgent && { color: color.signalStrong }]}>",
         [[today, '<View style={s.actions} testID="trip-today-actions">'], [today, 'actions: { paddingHorizontal: space.lg, paddingBottom: space.sm },']]),
-      err(today, 'today.phase.name', todayCard, "phaseTitle: { ...t.stamp, color: color.signalStrong, fontWeight: '700', letterSpacing: 0.5 },",
-        [[today, '<View style={s.phase} testID="trip-today-phase">'], [today, 'phase: { marginTop: space.sm, paddingTop: space.sm, paddingHorizontal: space.lg, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.haze },'],
-          [today, '<Text style={s.phaseTitle} testID="trip-today-phase-name">']]),
       err(today, 'today.navigate.label', todayCard, "navText: { ...t.stamp, color: color.signalStrong, fontWeight: '600' },",
-        [[today, "navButton: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.sm },"], [today, '<Text style={s.navText}>Navigate to {today.currentPlan.locationName}</Text>']]),
+        [[today, "navButton: { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingHorizontal: space.lg, paddingBottom: space.md },"], [today, '<Text style={s.navText}>Navigate to {today.currentPlan.locationName}</Text>']]),
       faint(today, 'today.answer.question', todayCard, 'question: { ...t.stamp, color: color.mute },', [[today, '<Text style={s.question}>{a.question}</Text>']]),
-      faint(today, 'today.sensing', todayCard, 'sensing: { ...t.stamp, color: color.mute, paddingHorizontal: space.lg, paddingBottom: space.md },',
-        [[today, '<Text style={s.sensing} testID="trip-today-sensing">{sensingLine(today)}</Text>']]),
+      faint(today, 'today.zone', todayCard, 'zone: { ...t.stamp, color: color.mute, paddingHorizontal: space.lg, paddingBottom: space.md },',
+        [[today, '<Text style={s.zone} testID="trip-today-zone">{tripZoneNote(today.timezone)}</Text>']]),
     ]),
     card(att, /<TripPlanAttendanceCard\b/, [TRIP], [
       err(att, 'attendance.readFailed', '<View style={s.wrap} testID="plan-attendance-read-failed">',
@@ -777,14 +778,17 @@ function tripsCardAdopters(): TokenAdopter[] {
     card(tc, /<TripTimelineConflictsCard\b/, [TRIP], [
       err(tc, 'conflicts.headline', tcCard, '<Text style={[s.title, { color: color.signalStrong }]}>',
         [[tc, "<Text style={[s.title, { color: color.signalStrong }]}>\n            {days.length === 1 ? '1 day has a conflict' : `${days.length} days have conflicts`}"]]),
-      faint(tc, 'conflicts.reading', tcCard, 'reading: { ...t.stamp, color: color.mute, marginTop: space.sm },', [[tc, '<Text style={s.reading}>{read.timeline.atRiskReading}</Text>']]),
+      faint(tc, 'conflicts.reading', tcCard, 'reading: { ...t.stamp, color: color.mute, marginTop: space.sm },', [[tc, '<Text style={s.reading}>Open one of them in the plan below to change its time.</Text>']]),
     ]),
     card(rsc, /<TripRescueEntry\b/, [TRIP], [
       err(rsc, 'rescue.headline', rscCard, '<Text style={[s.title, { color: color.signalStrong }]}>Need help right now?</Text>'),
-      faint(rsc, 'rescue.step.who', rscCard, 'who: { ...t.stamp, color: color.mute },',
-        [[rsc, '<View style={s.plan} testID="trip-rescue-plan">'], [rsc, '<Text style={s.who}>({st.who})</Text>']]),
+      faint(rsc, 'rescue.step.who', rscCard, 'who: { ...t.stamp, color: color.mute, marginLeft: space.lg },',
+        [[rsc, '<View style={s.plan} testID="trip-rescue-plan">'], [rsc, '<Text style={s.who}>{st.detail}</Text>']]),
+      pair(rsc, 'rescue.numbers.label', color.onInk, color.onInk, 'sheetSignalStrong', 'text', [...raised(rsc, rscCard),
+        [rsc, 'buttonMain: { backgroundColor: color.signalStrong, borderColor: color.signalStrong },'],
+        [rsc, 'style={[s.button, main && s.buttonMain]}'], [rsc, "buttonMainText: { color: color.onInk, fontWeight: '600' },"], [rsc, '<Text style={[s.buttonText, main && s.buttonMainText]}>{label}</Text>']], { wasOn: 'sheetSignal' }),
     ]),
-    card(ztf, /<ZonedTimeField\b/, [ev, sdf, wtr, stg], [...zoned(stg, zonedInStages), ...zoned(sdf, zonedInFields), ...zoned(ev, zonedInEvent), ...zoned(wtr, zonedInTrail)]),
+    card(ztf, /<ZonedTimeField\b/, [ev, pl, sdf, wtr, stg], [...zoned(stg, zonedInStages), ...zoned(sdf, zonedInFields), ...zoned(ev, zonedInEvent), ...zoned(wtr, zonedInTrail), ...zoned(pl, zonedInPlain)]),
     card(cmc, /<CrewMemberCard\b/, [cms], [
       // A badge's label and its tint are both `status.color`, so a status that moved took its tint with it.
       pair(cmc, 'crewMember.badge.notSharing', color.mute, color.faint, 'tripsBadgeMute11', 'text',

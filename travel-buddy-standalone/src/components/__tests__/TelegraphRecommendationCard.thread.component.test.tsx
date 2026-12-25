@@ -10,6 +10,7 @@ import { Alert, Share } from 'react-native';
 import { expectSeparateAction } from '../../__fixtures__/accessibilityGroup.ts';
 import TelegraphThread from '../../../app/messages/[id].tsx';
 import { sendFeedback } from '../../services/intelligence.ts';
+import { saveMessage } from '../../services/messaging.ts';
 import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
 import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../services/__tests__/observedOwnerSessionFixture.ts';
 
@@ -52,6 +53,10 @@ jest.mock('../../context/BlockedIdsContext', () => ({
 jest.mock('../../services/intelligence.ts', () => ({
   ...jest.requireActual('../../services/intelligence.ts'),
   sendFeedback: jest.fn(async () => ({ ok: true })),
+}));
+jest.mock('../../services/messaging.ts', () => ({
+  ...jest.requireActual('../../services/messaging.ts'),
+  saveMessage: jest.fn(async () => ({ ok: true, data: { ok: true, savedAt: '2026-01-05T15:00:00Z' } })),
 }));
 // The picker's own loading and saving are tested elsewhere; here, which place it is opened with.
 jest.mock('../../components/discovery/TripWishlistPicker', () => ({
@@ -106,14 +111,26 @@ async function thread() {
   return view;
 }
 
-it('W1 Save records and confirms the pressed recommendation, once for a double tap', async () => {
+it('W1 Save keeps the pressed recommendation among the saved messages, once for a double tap', async () => {
   const view = await thread();
   const save = view.getByRole('button', { name: 'Save My Khe beach' });
   expectSeparateAction(save);
   await fireEvent.press(save);
   await fireEvent.press(save);
   expect(jest.mocked(sendFeedback).mock.calls).toEqual([['rec-beach', 'beach', 'save']]);
-  expect(alertSpy.mock.calls).toEqual([['Saved', '"My Khe beach" saved to your ideas.']]);
+  expect(jest.mocked(saveMessage).mock.calls).toEqual([['thread', 'msg-2']]);
+  await act(async () => {});
+  expect(alertSpy.mock.calls.map((call) => call.slice(0, 2))).toEqual([['Saved', 'Message saved to your collection.']]);
+  alertSpy.mock.calls[0][2][1].onPress();
+  expect(jest.requireMock('expo-router').router.push).toHaveBeenCalledWith('/messages/saved');
+});
+
+it('W1 a recommendation that could not be kept is not called saved', async () => {
+  jest.mocked(saveMessage).mockResolvedValueOnce({ ok: false, message: 'Network request failed' } as never);
+  const view = await thread();
+  await fireEvent.press(view.getByRole('button', { name: 'Save My Khe beach' }));
+  await act(async () => {});
+  expect(alertSpy.mock.calls.map((call) => call[0])).toEqual(['Error']);
 });
 
 it('W2 Not interested records and removes only the pressed recommendation', async () => {

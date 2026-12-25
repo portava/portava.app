@@ -123,7 +123,7 @@ describe('Memory owner editor — explicit time correction through real transpor
     expect(screen.getByTestId('memory-start-date').props.value).toBe('2026-03-02');
     expect(screen.getByTestId('memory-start-time').props.value).toBe('19:00:12.123456');
     expect(screen.getByTestId('memory-start-offset').props.value).toBe('+00:00');
-    expect(screen.getByText(/An offset is not a place or time zone/)).toBeTruthy();
+    expect(screen.getByText(/We do not guess that clock/)).toBeTruthy();
     expect(patches()).toHaveLength(0);
   });
 
@@ -163,13 +163,32 @@ describe('Memory owner editor — explicit time correction through real transpor
 
   it.each([
     ['date', '2026-02-30'], ['date', '2026-13-01'], ['date', '2026-3-2'],
-    ['time', '25:00:00'], ['time', '19:60:00'], ['time', '19:00:60'], ['time', '19:00'],
+    ['time', '25:00:00'], ['time', '19:60:00'], ['time', '19:00:60'], ['time', '1900'], ['time', '9:00'],
     ['offset', ''], ['offset', '99:00'], ['offset', '+24:00'], ['offset', 'America/New_York'], ['offset', ' Z '],
   ] as const)('refuses malformed %s=%s without transport or loss of user text', async (part, value) => {
     await openEditor(); await change('start', part, value); await save();
     expect(patches()).toHaveLength(0); expect(mockBack).not.toHaveBeenCalled();
     expect(screen.getByText(/Enter a complete start date/)).toBeTruthy();
     expect(screen.getByTestId(`memory-start-${part}`).props.value).toBe(value);
+  });
+
+  it('takes a time without seconds, and this phone\'s clock only when it is asked for', async () => {
+    saved.startsAt = null; saved.endsAt = null;
+    await openEditor(); await change('start', 'date', '2026-07-16');
+    expect(screen.queryByTestId('memory-start-phone-clock')).toBeNull();
+    await change('start', 'time', '10:15');
+    expect(screen.getByTestId('memory-start-offset').props.value).toBe('');
+    const minutes = -new Date(2026, 6, 16, 10, 15).getTimezoneOffset(), size = Math.abs(minutes);
+    const here = `${minutes < 0 ? '-' : '+'}${String(Math.floor(size / 60)).padStart(2, '0')}:${String(size % 60).padStart(2, '0')}`;
+    await fireEvent.press(screen.getByText(`Use this phone's clock (UTC${here})`));
+    expect(screen.queryByTestId('memory-start-phone-clock')).toBeNull();
+    await save(); await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
+    expect(patches()[0].body).toMatchObject({ startsAt: `2026-07-16T10:15:00${here}` });
+  });
+
+  it('shows the saved time in words', async () => {
+    await openEditor();
+    expect(screen.getByText('Saved start: Mon, Mar 2, 2026 at 19:00 (UTC+00:00)')).toBeTruthy();
   });
 
   it('does not interpret emptied inputs as an explicit clear', async () => {

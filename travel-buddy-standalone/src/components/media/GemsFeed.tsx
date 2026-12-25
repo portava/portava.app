@@ -36,12 +36,28 @@ import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { SaveToCollectionSheet } from '../SaveToCollectionSheet.tsx';
 import { useMediaSave } from '../../hooks/useMediaSave.ts';
 import { useSession } from '../../context/SessionContext.tsx';
+import { router } from 'expo-router';
+import { useGemsArea } from '../../hooks/useGemsArea.ts';
+import { useOneAtATime } from '../../hooks/useOneAtATime.ts';
+import { bumpSocialVersion } from '../../hooks/useSocialVersion.ts';
+import { notDone } from '../../lib/notDone.ts';
+import { showAlert } from '../../lib/showAlert.ts';
+import { CONNECTED_INSTEAD, followUser, unfollowUser } from '../../services/follows.ts';
+import { shareGemToTelegraph } from '../../services/hiddenGems.ts';
+import { ThreadPickerSheet } from '../ThreadPickerSheet.tsx';
 import { GemsFilterBar } from './GemsFilterBar.tsx';
 import { GemsItemOverlay } from './GemsItemOverlay.tsx';
 import { MediaCommentSheet } from './MediaCommentSheet.tsx';
 import { MediaMoreMenu } from './MediaMoreMenu.tsx'; import { isHiddenCard, useHiddenChoices, type HideableCard } from '../../services/hiddenChoices.ts';
 import { WhyThisSheet } from './WhyThisSheet.tsx';
 import { recordMediaShare, mediaSignalRecorder } from '../../services/mediaInteractions.ts'; import { emitMediaSignal } from '../../features/media/telemetry/mediaTelemetry.ts';
+
+/** What stands in place of the gems while the chosen area has no place to look in. */
+const MISSING = {
+  city: { title: 'Your city is not known yet', body: 'Allow location, or choose a city on the Pulse page. Then the gems of that city show here.' },
+  trip: { title: 'No trip planned', body: 'Plan a trip, and the gems of its city show here.' },
+  trips_unread: { title: "Couldn't load your trips", body: 'Your trips say which city to show gems for.' },
+} as const;
 
 // ── Props ─────────────────────────────────────────────────────────────────────
 
@@ -51,16 +67,8 @@ export interface GemsFeedProps {
    * When false the Near Me chip is hidden.
    */
   nearMeEnabled?: boolean;
-  /** Active trip ID for My Trip mode (from the user's trip store). */
-  activeTripId?: string | null;
-  /** Active city for This City mode (from resolved location). */
-  activeCity?: string | null;
   /** Callbacks for item actions */
   onViewPlace?: (item: GemsFeedItem) => void;
-  onAddToTrip?: (item: GemsFeedItem) => void;
-  onDirections?: (item: GemsFeedItem) => void;
-  onViewCreator?: (creatorId: string) => void;
-  onWrongPlace?: (item: GemsFeedItem) => void;
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -72,13 +80,7 @@ export function GemsFeed(props: GemsFeedProps) {
 
 function GemsFeedForViewer({
   nearMeEnabled = true,
-  activeTripId,
-  activeCity,
   onViewPlace,
-  onAddToTrip,
-  onDirections,
-  onViewCreator,
-  onWrongPlace,
 }: GemsFeedProps) {
   const { height: screenHeight, width: screenWidth } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -91,6 +93,10 @@ function GemsFeedForViewer({
 
   // ── Sheet state ──────────────────────────────────────────────────────────
   const [saveItem, setSaveItem] = useState<GemsFeedItem | null>(null);
+  const [shareItem, setShareItem] = useState<GemsFeedItem | null>(null);
+  /** What a follow from here made of it, by creator. */
+  const [followed, setFollowed] = useState<Record<string, 'Following' | 'Requested' | 'Friends' | undefined>>({});
+  const followOnce = useOneAtATime(), shareOnce = useOneAtATime();
   const [commentItemId, setCommentItemId] = useState<string | null>(null);
   const [moreMenuItemId, setMoreMenuItemId] = useState<string | null>(null);
   const [whyThisItemId, setWhyThisItemId] = useState<string | null>(null);
@@ -125,6 +131,7 @@ function GemsFeedForViewer({
         // Permission denied or GPS failed — revert to "All"
         setAreaMode('all');
         setGemsModeState({ areaMode: 'all' });
+        showAlert('Your location is not known', gps.granted ? 'Try "Near Me" again in a moment.' : 'Allow location for Portava in the settings of your phone to see gems near you.');
         return;
       }
       setUserLat(gps.lat);
@@ -139,8 +146,7 @@ function GemsFeedForViewer({
   }, [owner, setGemsModeState]);
 
   // ── Resolve area-specific params ──────────────────────────────────────────
-  const resolvedCity = areaMode === 'this_city' ? (activeCity ?? undefined) : undefined;
-  const resolvedTripId = areaMode === 'my_trip' ? (activeTripId ?? undefined) : undefined;
+  const area = useGemsArea(areaMode);
   const resolvedLat = areaMode === 'near_me' ? userLat : null;
   const resolvedLng = areaMode === 'near_me' ? userLng : null;
 
@@ -148,8 +154,8 @@ function GemsFeedForViewer({
   const { items: served, loading, loadingMore, error, errorKind, hasMore, manual, refresh, loadMore } = useGemsFeed({
     areaMode,
     category,
-    tripId: resolvedTripId,
-    city: resolvedCity,
+    tripId: area.tripId,
+    city: area.city,
     userLat: resolvedLat,
     userLng: resolvedLng,
   }); const hidden = useHiddenChoices(); const items = useMemo(() => served.filter((item) => item.creator?.id === currentUserId || !isHiddenCard(hidden, hideableGem(item))), [served, hidden, currentUserId]);
@@ -172,9 +178,35 @@ function GemsFeedForViewer({
     setCommentItemId(item.id);
   }, []);
 
-  const handleShare = useCallback((item: GemsFeedItem) => {
-    // Fire share record in background; native share sheet is client-only
-    recordMediaShare(item.id, 'native');
+  // A gem goes into one of the person's chats, as from its own page. It counts as shared once it has been.
+  const handleShare = useCallback((item: GemsFeedItem) => setShareItem(item), []);
+  const submitShare = (threadId: string) => void shareOnce(async () => {
+    const gem = shareItem;
+    setShareItem(null);
+    if (!gem) return;
+    try {
+      await shareGemToTelegraph(gem.gemId ?? gem.id, threadId);
+      if (!owner?.isCurrent()) return;
+      void recordMediaShare(gem.id, 'telegraph');
+      showAlert('Shared', `${gem.location?.name ?? 'The gem'} was shared to the chat.`);
+    } catch (e) {
+      if (owner?.isCurrent()) notDone('share this gem', e);
+    }
+  });
+
+  const handleFollow = useCallback((creatorId: string) => void followOnce(async () => {
+    const leaving = followed[creatorId] === 'Following';
+    const res = leaving ? await unfollowUser(creatorId) : await followUser(creatorId);
+    if (!owner?.isCurrent()) return;
+    if (!res.ok) { notDone(leaving ? 'unfollow this traveler' : 'follow this traveler', res.message); return; }
+    // Following a private account sends a friend request: that is not "Following".
+    const instead = !leaving && res.data?.friendRequest ? res.data.status ?? 'outgoing_pending' : null;
+    setFollowed((all) => ({ ...all, [creatorId]: leaving ? undefined : instead === 'friends' ? 'Friends' : instead ? 'Requested' : 'Following' }));
+    bumpSocialVersion();
+    if (instead) showAlert(...CONNECTED_INSTEAD[instead]);
+  }), [followOnce, followed, owner]);
+  const openCreator = useCallback((item: GemsFeedItem) => {
+    if (item.creator.username) router.push(`/u/${encodeURIComponent(item.creator.username)}`);
   }, []);
 
   const handleMore = useCallback((item: GemsFeedItem) => {
@@ -214,9 +246,9 @@ function GemsFeedForViewer({
         <GemsItemOverlay
           item={item}
           onViewPlace={onViewPlace ? (it: GemsFeedItem) => { if (it.gemId && it.location?.canonicalPlaceId) emitMediaSignal(mediaSignalRecorder, 'gem_open', { mediaId: it.id, gemId: it.gemId, placeId: it.location.canonicalPlaceId, surface: 'gems_feed' }); onViewPlace(it); } : undefined}
-          onAddToTrip={onAddToTrip}
-          onDirections={onDirections}
-          onFollowCreator={onViewCreator}
+          onFollowCreator={handleFollow}
+          followedAs={followed[item.creator.id]}
+          onViewCreator={openCreator}
           onSave={handleSave}
           isSaved={saveHook.isSaved(item.id)}
           onShare={handleShare}
@@ -224,7 +256,7 @@ function GemsFeedForViewer({
         />
       </View>
     );
-  }, [screenWidth, screenHeight, onViewPlace, onAddToTrip, onDirections, onViewCreator, handleSave, handleShare, handleMore, saveHook.isSaved]);
+  }, [screenWidth, screenHeight, onViewPlace, handleFollow, followed, openCreator, handleSave, handleShare, handleMore, saveHook.isSaved]);
 
   const keyExtractor = useCallback((item: GemsFeedItem) => item.id, []);
 
@@ -252,7 +284,17 @@ function GemsFeedForViewer({
     if (loading) return null;
     return (
       <View style={[styles.emptyState, { width: screenWidth, height: screenHeight }]}>
-        {loadingMore ? <ActivityIndicator size="large" color={color.onInk} /> : error ? (
+        {loadingMore || area.missing === 'loading' ? <ActivityIndicator size="large" color={color.onInk} /> : area.missing ? (
+          <>
+            <Text style={styles.emptyTitle}>{MISSING[area.missing].title}</Text>
+            <Text style={styles.emptyBody}>{MISSING[area.missing].body}</Text>
+            {area.missing === 'city' ? null : (
+              <Pressable accessibilityRole="button" style={styles.next} onPress={area.missing === 'trip' ? () => router.push('/trip/new') : area.retry}>
+                <Text style={styles.emptyTitle}>{area.missing === 'trip' ? 'Plan a trip' : 'Try again'}</Text>
+              </Pressable>
+            )}
+          </>
+        ) : error ? (
           <>
             {/* Never render the server's own message. It is diagnostic text —
                 the gems tab used to explain itself to users with "Missing or
@@ -278,7 +320,7 @@ function GemsFeedForViewer({
         {renderAction()}
       </View>
     );
-  }, [loading, loadingMore, hasMore, error, errorKind, renderAction, screenWidth, screenHeight]);
+  }, [loading, loadingMore, hasMore, error, errorKind, renderAction, screenWidth, screenHeight, area.missing, area.retry]);
 
   // ── Layout ────────────────────────────────────────────────────────────────
   return (
@@ -339,6 +381,8 @@ function GemsFeedForViewer({
         onStatusRead={(saved) => saveHook.setSaved(saveItem.id, saved)}
         onSaved={() => saveHook.setSaved(saveItem.id, true)}
         onUnsaved={() => { saveHook.setSaved(saveItem.id, false); setSaveItem(null); }} /> : null}
+
+      {shareItem ? <ThreadPickerSheet visible title="Share to a chat" onCancel={() => setShareItem(null)} onPick={submitShare} /> : null}
 
       {/* ── Comment sheet ────────────────────────────────────────────────── */}
       <MediaCommentSheet

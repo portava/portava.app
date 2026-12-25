@@ -17,7 +17,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CompassItem } from "./types.js";
 import type { CompassProfile } from "./types.js";
-import { logger } from "../lib/logger.js";
+import { logger } from "../lib/logger.js"; import { timezoneForCoords } from "../lib/inputAssistance/geoResolver.js";
 import { isPostPublished } from "../lib/postVisibility.js";
 import { gemVisibleFilter, mayDiscloseGemIdentity } from "../services/hiddenGems/HiddenGemPrivacyGuard.js";
 
@@ -268,7 +268,7 @@ async function fetchEvents(
         id:         event.id,
         title:      event.title,
         category:   event.category,
-        startsAt:   event.starts_at,
+        startsAt:   event.starts_at, timezone: timezoneForCoords(event.location_lat, event.location_lng), // its hour is said on the clock of its place
         endsAt:     event.ends_at,
         city:       event.city,
         visibility: event.visibility,

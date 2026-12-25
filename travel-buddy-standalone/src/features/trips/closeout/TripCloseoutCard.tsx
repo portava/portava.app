@@ -77,8 +77,8 @@ export function TripCloseoutCard({ tripId, load = fetchTripCloseout, record = an
       <View style={s.row}>
         <HelpCircle size={16} color={color.deep} />
         <View style={{ flex: 1 }}>
-          <Text style={s.title}>{c.questions.length === 0 ? 'Nothing left to reconcile' : c.questions.length === 1 ? 'One thing to confirm' : `${c.questions.length} things to confirm`}</Text>
-          <Text style={s.detail}>{closeoutSummary(c)}</Text>
+          <Text style={s.title}>{c.questions.length === 0 ? 'Nothing left to confirm' : c.questions.length === 1 ? 'One thing to confirm' : `${c.questions.length} things to confirm`}</Text>
+          {closeoutSummary(c) ? <Text style={s.detail}>{closeoutSummary(c)}</Text> : null}
         </View>
       </View>
       {c.questions.map((q) => {

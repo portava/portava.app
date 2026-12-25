@@ -386,7 +386,7 @@ const styles = StyleSheet.create({ front: { zIndex: 40 }, // like the other shee
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: mapChrome.hairline,
     color: mapChrome.textOnDark,
-    ...t.body,
+    ...t.body, lineHeight: undefined,
   },
   sectionLabel: {
     ...t.small,

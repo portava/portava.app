@@ -551,6 +551,7 @@ function EventsTabScreen() {
                 id={item.id}
                 title={item.title}
                 startsAt={item.startsAt}
+                timezone={item.timezone}
                 locationName={item.locationName}
                 city={item.city}
                 coverUrl={item.coverUrl}
@@ -559,7 +560,7 @@ function EventsTabScreen() {
                 category={item.category} hideable={suggested ? fromEvent(item) : undefined}
                 state={item.state}
                 myRsvp={item.myRsvp ?? undefined}
-                isSaved={savedIds.has(item.id)}
+                isSaved={savedIds.has(item.id)} hosting={item.isHost}
                 coverDisclaimerRequired={item.coverDisclaimerRequired}
                 coverDisclaimerText={item.coverDisclaimerText}
                 onPress={() => router.push(`/event/${item.id}` as any)}
@@ -1087,7 +1088,7 @@ const styles = StyleSheet.create({
   chipTextActive:     { color: color.onInk },
 
   cityRow:            { flexDirection: 'row', alignItems: 'center', marginHorizontal: space.lg, marginVertical: 4, paddingHorizontal: space.md, paddingVertical: 8, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paper, gap: 8 },
-  cityInput:          { flex: 1, ...t.small, color: color.ink, padding: 0 },
+  cityInput:          { flex: 1, ...t.small, lineHeight: undefined, minHeight: 18, color: color.ink, padding: 0 },
   citySearchBtn:      { paddingHorizontal: 10, paddingVertical: 4, backgroundColor: color.signal, borderRadius: radius.pill },
   citySearchBtnText:  { ...t.stamp, color: color.onInk, fontWeight: '700' },
 

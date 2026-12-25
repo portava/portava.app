@@ -6,6 +6,7 @@ import {Button, ui} from '../../eventMenu/controls.tsx';
 import {captureMessagingOwnerRequest} from '../../../services/messagingOwnerRequest.ts';
 import {fetchOwnedApi} from '../../../services/ownedApiRequest.ts';
 import {trailPaymentNotice, type TrailPaymentNotice} from '../shared/trailPaymentNotice.ts';
+import { dayTime } from '../../../lib/dateTime/dayTime.ts';
 
 const id = z.string().uuid();
 const member = z.object({id, name:z.string().nullable()});
@@ -94,7 +95,7 @@ export function TrailPartyProposal({base,done}:{base:string;done:(previousPaymen
     {data && !data.choices.length && <Text style={ui.note}>This trip needs a current planning session and a matching ordered Trail route with a return leg.</Text>}
     {data?.truncated && <Text style={ui.note}>Showing the first 20 matching routes.</Text>}
     {data && !selected && data.choices.map((c,i)=><Button key={c.context+c.layout+c.plan} label={(c.title ?? 'Trail')+' · '+(c.surface==='pulse'?'Pulse':'Trips')+
-      ' · '+c.stops.map(s=>s.name).join(' → ')+' · '+new Date(c.starts_s*1000).toLocaleString()+' · route '+(i+1)}
+      ' · '+c.stops.map(s=>s.name).join(' → ')+' · '+dayTime(c.starts_s*1000)+' · route '+(i+1)}
       onPress={()=>setIndex(i)}/>)}
     {selected && owner.current && <Parties option={selected} self={owner.current.ownerId} send={body=>void submit(body)}/>}
     <Button label="Back to current reviews" onPress={()=>done()}/>

@@ -30,6 +30,8 @@ import { formatEventLocation } from '../lib/location/formatEventLocation.ts';
 import { resolvePickedPlace } from '../lib/location/applyPickedPlace.ts';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import { isTicketLinkRefusal, ticketLinkForSave } from '../lib/ticketLink.ts';
+import { composeIso, eventWhen, splitIso } from '../lib/eventDateTime.ts';
+import { zoneWords } from '../lib/meetupTime.ts';
 import { changedFields } from '../lib/eventEditDiff.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
 interface Props {
   onDismiss: () => void;
@@ -58,10 +60,9 @@ const VISIBILITIES: { key: EventVisibility; label: string; desc: string }[] = [
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function buildISODateTime(dateISO: string | null, timeHHmm: string | null): string | undefined {
-  if (!dateISO) return undefined;
-  const timePart = timeHHmm ? `${timeHHmm}:00` : '00:00:00';
-  return `${dateISO}T${timePart}`;
+/** The instant of the chosen day and hour on the clock of the event's place (lib/eventDateTime.ts). */
+function buildISODateTime(dateISO: string | null, timeHHmm: string | null, zone: string | null): string | undefined {
+  return dateISO ? composeIso(dateISO, timeHHmm ?? '00:00', zone) : undefined;
 }
 
 function formatDateDisplay(dateISO: string): string {
@@ -77,11 +78,9 @@ function formatTimeDisplay(hhMm: string): string {
   return d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 }
 
-function formatDateTimeReview(dateISO: string | null, timeHHmm: string | null): string {
+function formatDateTimeReview(dateISO: string | null, timeHHmm: string | null, zone: string | null): string {
   if (!dateISO) return 'Date TBD';
-  const datePart = formatDateDisplay(dateISO);
-  if (!timeHHmm) return datePart;
-  return `${datePart} · ${formatTimeDisplay(timeHHmm)}`;
+  return timeHHmm ? eventWhen(buildISODateTime(dateISO, timeHHmm, zone), zone) : formatDateDisplay(dateISO);
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -98,18 +97,14 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
   // Basics — dates use ISO strings; times use HH:mm
   const [title, setTitle]           = useState(initialEvent?.title ?? '');
   const [description, setDescription] = useState(initialEvent?.description ?? '');
-  const [startDateStr, setStartDateStr] = useState<string | null>(
-    initialEvent?.startsAt ? initialEvent.startsAt.slice(0, 10) : null,
-  );
-  const [startTime, setStartTime] = useState<string | null>(
-    initialEvent?.startsAt ? initialEvent.startsAt.slice(11, 16) : null,
-  );
-  const [endDateStr, setEndDateStr] = useState<string | null>(
-    initialEvent?.endsAt ? initialEvent.endsAt.slice(0, 10) : null,
-  );
-  const [endTime, setEndTime] = useState<string | null>(
-    initialEvent?.endsAt ? initialEvent.endsAt.slice(11, 16) : null,
-  );
+  // The chosen hours are those of the event's place. When another place is picked they stay as typed.
+  const [zone, setZone] = useState<string | null>(initialEvent?.timezone ?? null);
+  const initialStart = splitIso(initialEvent?.startsAt ?? '', initialEvent?.timezone);
+  const initialEnd   = splitIso(initialEvent?.endsAt ?? '', initialEvent?.timezone);
+  const [startDateStr, setStartDateStr] = useState<string | null>(initialStart.dateStr || null);
+  const [startTime, setStartTime] = useState<string | null>(initialStart.timeStr || null);
+  const [endDateStr, setEndDateStr] = useState<string | null>(initialEnd.dateStr || null);
+  const [endTime, setEndTime] = useState<string | null>(initialEnd.timeStr || null);
   const [category, setCategory] = useState(initialEvent?.category ?? '');
 
   // Cover media
@@ -131,6 +126,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
 
   // Location
   const [locationName, setLocationName] = useState(initialEvent?.locationName ?? '');
+  const [point, setPoint] = useState({ lat: initialEvent?.locationLat ?? undefined, lng: initialEvent?.locationLng ?? undefined });
   const [city, setCity] = useState(initialEvent?.city ?? '');
   const [country, setCountry] = useState(initialEvent?.country ?? '');
 
@@ -282,7 +278,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
     title       !== (initialEvent?.title ?? '')           ||
     description !== (initialEvent?.description ?? '')     ||
     locationName!== (initialEvent?.locationName ?? '')    ||
-    startDateStr!== (initialEvent?.startsAt?.slice(0, 10) ?? null)
+    startDateStr!== (initialStart.dateStr || null)
   );
   const showHeaderUpdateBanner =
     isEditMode && hasChangedMajorFields && !headerUpdateDismissed;
@@ -292,10 +288,10 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
       if (!title.trim()) { setError('Title is required'); return; }
       if (uploadingCover) { setError('Please wait for the cover upload to finish'); return; }
       if (startDateStr && endDateStr) {
-        const startISO = buildISODateTime(startDateStr, startTime);
-        const endISO   = buildISODateTime(endDateStr,   endTime);
+        const startISO = buildISODateTime(startDateStr, startTime, zone);
+        const endISO   = buildISODateTime(endDateStr,   endTime, zone);
         if (startISO && endISO && endISO <= startISO) {
-          setError('End date must be after start date');
+          setError(endTime ? 'End date must be after start date' : 'Pick an end time too, or a later end date.');
           return;
         }
       }
@@ -318,8 +314,10 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
       locationName: locationName.trim() || undefined,
       city:         city.trim() || undefined,
       country:      country.trim() || undefined,
-      startsAt:     buildISODateTime(startDateStr, startTime),
-      endsAt:       buildISODateTime(endDateStr,   endTime),
+      locationLat:  point.lat,
+      locationLng:  point.lng,
+      startsAt:     buildISODateTime(startDateStr, startTime, zone),
+      endsAt:       buildISODateTime(endDateStr,   endTime, zone),
       coverUrl:     coverUrl ?? undefined,
       coverMediaType: coverMediaType ?? undefined,
       coverImageWidth:  coverImageWidth ?? undefined,
@@ -410,7 +408,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
   }
 
   // ── Picker: today's ISO date as the minimum ────────────────────────────────
-  const todayISO = new Date().toISOString().slice(0, 10);
+  const todayISO = splitIso(new Date().toISOString(), zone).dateStr;
 
   // Resolved local URI for preview (before upload completes, use local; after, use remote)
   const previewUri = pendingCover?.uri ?? coverUrl;
@@ -588,6 +586,10 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                   <ChevronRight size={14} color={color.mute} />
                 </Pressable>
 
+                <Text style={s.toggleSub} testID="event-sheet-clock">
+                  {zone ? `Times are ${zoneWords(zone)}.` : "Times are on the clock of the event's place."}
+                </Text>
+
                 {/* End date (optional) */}
                 <Text style={s.label}>End date (optional)</Text>
                 <Pressable style={[s.input, s.pickerTrigger]} onPress={() => setCalPickerFor('end')}>
@@ -629,6 +631,9 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                   usedFor="event_location"
                   onSelect={(place) => {
                     setLocationName(place.displayName);
+                    // The point belongs to the place: an unknown one is no reason to keep the pin of the last.
+                    setPoint({ lat: place.lat ?? undefined, lng: place.lng ?? undefined });
+                    if (place.timezone) setZone(place.timezone);
                     // QA round 2, bug 6 — routed through the shared resolvePickedPlace
                     // rule (the same one gems/submit uses). Blank fields fill silently;
                     // a divergent typed spelling is reported as a CONFLICT the user is
@@ -837,7 +842,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                   <View style={s.reviewRow}>
                     <CalendarClock size={14} color={color.mute} />
                     <Text style={s.reviewMeta}>
-                      {formatDateTimeReview(startDateStr, startTime)}
+                      {formatDateTimeReview(startDateStr, startTime, zone)}
                     </Text>
                   </View>
 
@@ -845,7 +850,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                     <View style={s.reviewRow}>
                       <CalendarClock size={14} color={color.mute} />
                       <Text style={s.reviewMeta}>
-                        {'Ends: ' + formatDateTimeReview(endDateStr, endTime)}
+                        {'Ends: ' + formatDateTimeReview(endDateStr, endTime, zone)}
                       </Text>
                     </View>
                   ) : null}
@@ -980,7 +985,7 @@ const s = StyleSheet.create({
   stepLabel:  { ...t.small, color: color.mute, fontWeight: '700', paddingHorizontal: space.lg, paddingTop: space.sm, textTransform: 'uppercase', letterSpacing: 0.5 },
   body:       { padding: space.lg, gap: space.sm, paddingBottom: space.xl },
   label:      { ...t.small, color: color.mute, fontWeight: '700', marginTop: space.sm },
-  input:      { backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, paddingVertical: 10, ...t.body, color: color.ink },
+  input:      { backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, paddingVertical: 10, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink },
   textarea:   { height: 90 },
   pickerTrigger:     { flexDirection: 'row', alignItems: 'center', gap: 8 },
   pickerTriggerText: { flex: 1, ...t.body, color: color.ink },

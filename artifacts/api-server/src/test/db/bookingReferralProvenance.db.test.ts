@@ -61,8 +61,8 @@ it("only a qualifying independent listing tap becomes one verified referral afte
       PERFORM public.record_booking_referral_tap(traveler,winning_link,profile,NULL,gen_random_uuid()::text);
       PERFORM public.record_booking_referral_tap(traveler,first_link,profile,NULL,click::text);
       ASSERT (SELECT count(*) FROM public.discovery_booking_referral_taps WHERE traveler_id=traveler)=2;
-      INSERT INTO public.rent_buddy_bookings(id,buddy_id,traveler_id,booking_date,duration_h,city,category,created_at)
-        VALUES (booking,profile,traveler,current_date,1,'Synthetic','city_tour',created);
+      INSERT INTO public.rent_buddy_bookings(id,buddy_id,traveler_id,booking_date,duration_h,city,category,total_usd,created_at)
+        VALUES (booking,profile,traveler,current_date,1,'Synthetic','city_tour',10,created);
       ASSERT EXISTS(SELECT FROM public.discovery_booking_referral_attributions a WHERE a.booking_id=booking AND a.recipient_id=winner
         AND a.trail_id=trail AND a.recommendation_id=winning_code AND a.verified_at IS NULL);
       UPDATE public.rent_buddy_bookings SET status='completed' WHERE id=booking;
@@ -136,8 +136,8 @@ it("only a qualifying independent listing tap becomes one verified referral afte
         VALUES (boundary,profile,traveler,current_date,1,'Synthetic','city_tour',created);
       ASSERT NOT EXISTS(SELECT FROM public.discovery_booking_referral_attributions WHERE booking_id=boundary);
       UPDATE public.discovery_booking_referral_taps SET tapped_at=tapped_at+interval '1 microsecond' WHERE link_id=winning_link;
-      INSERT INTO public.rent_buddy_bookings(id,buddy_id,traveler_id,booking_date,duration_h,city,category,created_at)
-        VALUES (within_window,profile,traveler,current_date,1,'Synthetic','city_tour',created);
+      INSERT INTO public.rent_buddy_bookings(id,buddy_id,traveler_id,booking_date,duration_h,city,category,total_usd,created_at)
+        VALUES (within_window,profile,traveler,current_date,1,'Synthetic','city_tour',10,created);
       ASSERT EXISTS(SELECT FROM public.discovery_booking_referral_attributions WHERE booking_id=within_window AND recipient_id=winner);
       INSERT INTO public.buddy_booking_events(booking_id,actor_user_id,event,from_status,to_status)
         VALUES (within_window,traveler,'completed','in_progress','completed');

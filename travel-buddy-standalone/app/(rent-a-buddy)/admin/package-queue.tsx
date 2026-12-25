@@ -11,6 +11,7 @@ import { supabase } from '../../../src/lib/supabase';
 import { adminPost } from '../../../src/services/adminApi';
 import { answerWithin, READ_ANSWER_MS } from '../../../src/lib/answerWithin';
 import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
+import { dollarsText } from '../../../src/lib/currencyDigits.ts';
 
 interface PendingPackage {
   id: string;
@@ -67,7 +68,7 @@ function PackageItem({ pkg, onApprove, onDisable, actioning }: {
 
       <View style={item.meta}>
         <Text style={item.metaText}>{pkg.category} · {pkg.city}</Text>
-        <Text style={item.metaText}>${pkg.priceUsd} · {pkg.durationH}h · Group {pkg.maxGroup}</Text>
+        <Text style={item.metaText}>{dollarsText(pkg.priceUsd)} · {pkg.durationH}h · Group {pkg.maxGroup}</Text>
       </View>
 
       {(needsNightlife || isGroup) && (

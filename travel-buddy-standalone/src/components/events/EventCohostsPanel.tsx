@@ -96,7 +96,7 @@ export function EventCohostsPanel({ event, onChanged }: Props) {
         <Text style={s.emptyText}>No co-hosts yet</Text>
       ) : cohosts.map((c) => (
         <View key={c.user_id} style={s.row}>
-          <Avatar uri={c.avatarUrl ?? ''} size={36} />
+          <Avatar uri={c.avatarUrl ?? ''} user={c} size={36} />
           <Crown size={14} color="#D97706" />
           <Text style={s.name} numberOfLines={1}>{label(c)}</Text>
           {isHost && (busyId === c.user_id ? <ActivityIndicator size="small" color={color.signal} /> : (
@@ -120,7 +120,7 @@ export function EventCohostsPanel({ event, onChanged }: Props) {
             <Text style={s.note}>Everyone going is already a co-host, or nobody else is going yet.</Text>
           ) : candidates.map((a) => (
             <View key={a.id} style={s.row}>
-              <Avatar uri={a.avatarUrl ?? ''} size={36} />
+              <Avatar uri={a.avatarUrl ?? ''} user={a} size={36} />
               <Text style={s.name} numberOfLines={1}>{label(a)}</Text>
               {busyId === a.id ? <ActivityIndicator size="small" color={color.signal} /> : (
                 <Pressable

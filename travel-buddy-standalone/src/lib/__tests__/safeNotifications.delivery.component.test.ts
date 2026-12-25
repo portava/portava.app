@@ -5,7 +5,8 @@
  * `scheduleLocalNotificationAt` used to send `{ content, trigger: {type, date} }`
  * and nothing else, so no caller could name a channel or a priority. These
  * cases assert the exact request that reaches the native module, and that a
- * caller who passes no delivery still sends the request it always sent.
+ * caller who passes no delivery adds nothing but the sound: an iPhone shows an
+ * alert that names no sound in silence.
  */
 
 type Mod = {
@@ -32,11 +33,12 @@ function load(os: 'ios' | 'android', opts: { entitlements?: Record<string, unkno
   jest.resetModules();
   {
     // NOTE: intentional stub — the real react-native module needs a native
-    // runtime; the wrapper reads only Platform.OS and NativeModules.
+    // runtime; the wrapper reads only Platform.OS.
     jest.doMock('react-native', () => ({
       Platform: { OS: os },
-      NativeModules: opts.noModule ? {} : { ExpoNotifications: {} },
     }));
+    // NOTE: intentional stub — Expo's own registry of native modules, which needs a native runtime.
+    jest.doMock('expo-modules-core', () => ({ requireOptionalNativeModule: (name: string) => (!opts.noModule && name === 'ExpoNotificationPermissionsModule' ? {} : null) }));
     // NOTE: intentional stub — the native module itself, recorded.
     jest.doMock('expo-notifications', () => mod);
     // NOTE: intentional stub — the build's app config, as expo-constants exposes it.
@@ -50,19 +52,42 @@ const AT = new Date(Date.now() + 60 * 60_000);
 const CONTENT = { title: 'Head back to TPE now', body: 'Go', data: { rung: 'RETURN_NOW' } };
 
 describe('scheduleLocalNotificationAt — delivery reaches the native request', () => {
-  it('with no delivery, the request is exactly the one it always was', async () => {
+  it('with no delivery, the request is what the caller gave, and it can be heard', async () => {
     const { lib, mod } = load('android');
     expect(await lib.scheduleLocalNotificationAt(AT, CONTENT)).toBe('id-1');
-    expect(mod.scheduleNotificationAsync).toHaveBeenCalledWith({ content: CONTENT, trigger: { type: 'date', date: AT } });
+    expect(mod.scheduleNotificationAsync).toHaveBeenCalledWith({ content: { ...CONTENT, sound: true }, trigger: { type: 'date', date: AT } });
   });
 
   it('the channel goes on the TRIGGER, priority and interruption level on the CONTENT', async () => {
     const { lib, mod } = load('android');
     await lib.scheduleLocalNotificationAt(AT, CONTENT, { channelId: 'layover_return', priority: 'max', interruptionLevel: 'timeSensitive' });
     expect(mod.scheduleNotificationAsync).toHaveBeenCalledWith({
-      content: { ...CONTENT, priority: 'max', interruptionLevel: 'timeSensitive' },
+      content: { ...CONTENT, sound: true, priority: 'max', interruptionLevel: 'timeSensitive' },
       trigger: { type: 'date', date: AT, channelId: 'layover_return' },
     });
+  });
+});
+
+describe('alertNow — an alert at once', () => {
+  it('goes out without a date, with a sound, and says whose it is', async () => {
+    const { lib, mod } = load('ios');
+    const { _setTestAccountId } = require('../../services/accountId.ts') as typeof import('../../services/accountId.ts');
+    _setTestAccountId('me');
+    expect(await lib.alertNow(CONTENT)).toBe(true);
+    expect(mod.scheduleNotificationAsync.mock.calls).toEqual([[{ content: { ...CONTENT, sound: true, data: { rung: 'RETURN_NOW', forAccount: 'me' } }, trigger: null }]]);
+    _setTestAccountId(undefined);
+  });
+
+  it('says so when the phone allows none, has no native half or fails, and never asks for the permission', async () => {
+    const refused = load('ios');
+    refused.mod.getPermissionsAsync.mockResolvedValue({ granted: false, canAskAgain: true });
+    expect(await refused.lib.alertNow(CONTENT)).toBe(false);
+    expect(refused.mod.requestPermissionsAsync).not.toHaveBeenCalled();
+    expect(refused.mod.scheduleNotificationAsync).not.toHaveBeenCalled();
+    expect(await load('android', { noModule: true }).lib.alertNow(CONTENT)).toBe(false);
+    const failing = load('android');
+    failing.mod.scheduleNotificationAsync.mockRejectedValue(new Error('native'));
+    expect(await failing.lib.alertNow(CONTENT)).toBe(false);
   });
 });
 
@@ -112,6 +137,65 @@ describe('getScheduledNotificationIds — what the OS still holds, or "cannot sa
   });
 });
 
+describe('notificationPromptWouldAppear', () => {
+  it('only where the phone would really ask: not once it was allowed, not after a final no, not without the native half', async () => {
+    const { lib, mod } = load('ios');
+    const asks = async (perms: unknown) => { mod.getPermissionsAsync.mockResolvedValue(perms); return lib.notificationPromptWouldAppear(); };
+    expect(await asks({ granted: false, status: 'undetermined', canAskAgain: true })).toBe(true);
+    expect(await asks({ granted: false, status: 'denied', canAskAgain: true })).toBe(true); // Android asks a second time
+    expect(await asks({ granted: false, status: 'denied', canAskAgain: false })).toBe(false);
+    expect(await asks({ granted: true, status: 'granted' })).toBe(false);
+    expect(await load('ios', { noModule: true }).lib.notificationPromptWouldAppear()).toBe(false);
+  });
+});
+
+describe('whose alert it is', () => {
+  it('an alert carries the account that set it, beside its own data; one is taken back, those of others stay', async () => {
+    const { lib, mod } = load('ios');
+    const { _setTestAccountId } = require('../../services/accountId.ts') as typeof import('../../services/accountId.ts');
+    _setTestAccountId('me');
+    await lib.scheduleLocalNotificationAt(AT, CONTENT);
+    expect(mod.scheduleNotificationAsync.mock.calls[0][0].content).toEqual({ ...CONTENT, sound: true, data: { rung: 'RETURN_NOW', forAccount: 'me' } });
+    const cancel = jest.fn(async () => undefined);
+    Object.assign(mod, { cancelScheduledNotificationAsync: cancel, getAllScheduledNotificationsAsync: async () => [
+      { identifier: 'mine', content: { data: { forAccount: 'me' } } }, { identifier: 'theirs', content: { data: { forAccount: 'you' } } }, { identifier: 'nobody', content: { data: {} } },
+    ] });
+    expect(await lib.cancelAlertsOf('me')).toEqual(new Set(['mine']));
+    expect(cancel.mock.calls).toEqual([['mine']]);
+    _setTestAccountId(undefined);
+  });
+
+  it('names the account also while a token refresh has failed: that login goes on', async () => {
+    const { lib, mod } = load('ios');
+    const observed = require('../../services/observedOwnerSnapshot.ts') as typeof import('../../services/observedOwnerSnapshot.ts');
+    const spy = jest.spyOn(observed, 'captureObservedOwnerSnapshot').mockImplementation((options) => (options?.loginOnly ? { ownerId: 'me' } as never : null));
+    await lib.scheduleLocalNotificationAt(AT, CONTENT);
+    expect(mod.scheduleNotificationAsync.mock.calls[0][0].content.data).toEqual({ rung: 'RETURN_NOW', forAccount: 'me' });
+    spy.mockRestore();
+  });
+
+  it('what is already on the lock screen goes with its account, also a notice that names none', async () => {
+    const { lib, mod } = load('ios');
+    const dismiss = jest.fn(async () => undefined);
+    const shown = (identifier: string, data: unknown) => ({ request: { identifier, content: { data } } });
+    Object.assign(mod, { dismissNotificationAsync: dismiss, getPresentedNotificationsAsync: async () => [
+      shown('mine', { forAccount: 'me' }), shown('theirs', { forAccount: 'you' }), shown('message', { eventType: 'direct_message' }), shown('bare', null),
+    ] });
+    await lib.clearShownAlertsOf('me');
+    expect(dismiss.mock.calls).toEqual([['mine'], ['message'], ['bare']]);
+  });
+
+  it('a phone that cannot tell what it holds takes nothing back and does not fail', async () => {
+    const { lib, mod } = load('ios');
+    await expect(lib.clearShownAlertsOf('me')).resolves.toBeUndefined();
+    Object.assign(mod, { getPresentedNotificationsAsync: async () => { throw new Error('native'); } });
+    await expect(lib.clearShownAlertsOf('me')).resolves.toBeUndefined();
+    expect(await lib.cancelAlertsOf('me')).toEqual(new Set());
+    Object.assign(mod, { getAllScheduledNotificationsAsync: async () => { throw new Error('native'); } });
+    expect(await lib.cancelAlertsOf('me')).toEqual(new Set());
+  });
+});
+
 describe('personal reminder recovery', () => {
   it('separates old and current reminder payloads from unrelated device alerts', async () => {
     const { lib, mod } = load('ios');
@@ -119,11 +203,12 @@ describe('personal reminder recovery', () => {
     Object.assign(mod, { getAllScheduledNotificationsAsync: async () => [
       { identifier: 'old', content: { data: { reminderId } } },
       { identifier: 'new', content: { data: { reminderId, actionUrl: '/reminders/' + reminderId } } },
+      { identifier: 'owned', content: { data: { reminderId, actionUrl: '/reminders/' + reminderId, forAccount: 'me' } } },
       { identifier: 'trip', content: { data: { reminderId, tripId: 'trip-a' } } },
       { identifier: 'layover', content: { data: { reminderId, actionUrl: '/layover/one' } } },
       { identifier: 'event', content: { data: { reminderId: 'event-reminder' } } },
     ] });
-    expect(await lib.pendingPersonalReminders()).toEqual(new Map([['old', reminderId], ['new', reminderId]]));
+    expect(await lib.pendingPersonalReminders()).toEqual(new Map([['old', reminderId], ['new', reminderId], ['owned', reminderId]]));
     Object.assign(mod, { getAllScheduledNotificationsAsync: async () => { throw Error('unavailable'); } });
     expect(await lib.pendingPersonalReminders()).toBeNull();
   });

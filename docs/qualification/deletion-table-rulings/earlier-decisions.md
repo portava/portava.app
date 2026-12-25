@@ -610,6 +610,14 @@ Note. Open: that question. The reference to the provider is kept without the per
 
 Tables: `reports`, `moderation_reports`, `message_reports`, `thread_reports`
 
+**MOD-21 · owner · 2026-12-25.** Points to: *something new*. Somebody who was banned and signs up again begins with a trust score below the middle, depending on what the ban was for. For banned people only, the app may keep a keyed code of the email address and the confirmed phone number, and the kind of offence, for two years after the account is gone. This is an exception to the rule that nothing kept after a deletion can be matched to a person.
+
+> “if a banned person signs up again, based on their offence their signup profile should begin with a lower than average trust score”
+
+Note. Built and switched off until a lawyer has agreed: `docs/qualification/returning-after-ban/README.md`. It says nothing about `rent_buddy_user_limits`: whether a limit in Rent a Buddy goes with the account is still open. No table of the 312 changes.
+
+⚠ Contradiction: `MIG/2140_deletion_receipt.sql:29-35` says that the owner ruled out a keyed hash of a person. That stays true for the receipt of a deletion, and for everybody who was not banned.
+
 ## Staff and admin logs
 
 **ADM-1 · engineer, applying the owner's rulings · 2026-08-23.** Points to: *without the person*. What an administrator did stays. The administrator's name goes when that administrator deletes their own account.

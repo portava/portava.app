@@ -135,7 +135,7 @@ export default function IntelPromptsSettingsScreen() {
           <SettingsRow title="Retry withdrawal" disabled={consentWriting} onPress={() => { if (!consentWriting) void toggleConsent(false); }} chevron={false} testID="intel-withdrawal-retry" />
         ) : null}
         {consentWriteFailed && !withdrawalPending ? (
-          <FieldHint tone="error">Couldn&apos;t save that change. Please try again.</FieldHint>
+          <FieldHint inRow tone="error">Couldn&apos;t save that change. Please try again.</FieldHint>
         ) : null}
       </SettingsSection>
 

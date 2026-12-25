@@ -39,7 +39,7 @@ function deferred<Value>() {
 }
 const element = (target = memoryId) => <MemoryResurfacingControl ownerId={ownerId} memoryId={target} />;
 const writes = () => fetchMock.mock.calls.filter(entry => entry[1].method !== 'GET');
-async function ready() { await screen.findByRole('switch', { name: 'Do not resurface' }); }
+async function ready() { await screen.findByRole('switch', { name: 'Do not bring this up again' }); }
 async function emit(event: string) {
   await act(() => { for (const callback of mockListeners) callback(event, mockUserId ? { user: { id: mockUserId }, access_token: mockToken() } : null); });
 }
@@ -75,7 +75,7 @@ test('explicit set and clear each wait for 204 and confirmed readback', async ()
   await fireEvent.press(screen.getByRole('switch')); await screen.findByText('Last checked: Off.');
   expect(writes().map(entry => entry[1].method)).toEqual(['PUT', 'DELETE']);
   expect(fetchMock.mock.calls.map(entry => entry[1].method)).toEqual(['GET', 'PUT', 'GET', 'DELETE', 'GET']);
-  expect(screen.getByText('Keep this Memory in your library; stop proactive resurfacing. Sharing and recap settings are unchanged.')).toBeTruthy();
+  expect(screen.getByText('It stays in your library, but Portava no longer shows it to you by itself. Sharing and recaps stay as they are.')).toBeTruthy();
 });
 
 test.each([
@@ -136,7 +136,7 @@ test('acknowledged but unread state offers readback, not another write', async (
 test.each(['anonymous', 'other'])('%s never reads or writes owner controls', async actor => {
   mockUserId = actor === 'anonymous' ? null : '33333333-3333-4333-8333-333333333333';
   await render(element());
-  expect(screen.queryByText('Do not resurface')).toBeNull();
+  expect(screen.queryByText('Do not bring this up again')).toBeNull();
   expect(fetchMock).not.toHaveBeenCalled();
 });
 

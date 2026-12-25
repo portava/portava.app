@@ -9,6 +9,8 @@ import { invalidateDiscoveryCaches, setDiscoveryViewerFromSession } from '../../
 import { disposeObservedOwnerSession, emitObservedAuthEvent, observedOwnerSession, observedOwnerAccessToken, seedObservedOwnerSession } from '../../services/__tests__/observedOwnerSessionFixture.ts';
 import { emitNotificationEvent, subscribeNotificationEvents } from '../../services/notificationEvents.ts';
 import { bumpSocialVersion } from '../useSocialVersion.ts';
+import { forgetShownAlerts, phoneAlertBehavior } from '../../lib/foregroundAlerts.ts';
+import * as safeNotifications from '../../lib/safeNotifications.ts';
 
 // NOTE: intentionally exhaustive — control the observed SDK only.
 jest.mock('../../lib/supabase.ts', () => require('../../services/__tests__/observedAuthStub.ts'));
@@ -70,6 +72,7 @@ class Stream {
 }
 beforeEach(() => {
   jest.clearAllMocks();
+  forgetShownAlerts(); // the tests reuse their ids
   Object.defineProperty(AppState, 'currentState', { value: 'active', configurable: true });
   mockToken = async () => observedOwnerAccessToken(first, 'one');
   process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
@@ -417,6 +420,29 @@ it('accepts the server projection without userId, normalizes local paths and rej
   await act(async () => { s.event('notification.created', {id, category, priority, eventType, title, body, actionUrl, createdAt}); });
   await act(async () => { pressHandler('Private valid')(); });
   expect(push).toHaveBeenCalledWith('/(tabs)');
+});
+it('a notice the phone has already shown by push does not come a second time from the stream', async () => {
+  await render(<Live />);
+  phoneAlertBehavior({ notificationId: 'pushed' });
+  await act(async () => { streams[0]!.event('notification.created', row('pushed')); streams[0]!.event('notification.created', row('fresh')); });
+  expect(screen.queryByText('Private pushed')).toBeNull();
+  expect(screen.getByText('Private fresh')).toBeTruthy();
+});
+it('sounds what is urgent and what somebody writes who asks for help, once, also when the push comes too', async () => {
+  const alertNow = jest.spyOn(safeNotifications, 'alertNow').mockResolvedValue(true);
+  await render(<Live />);
+  const s = streams[0]!;
+  await act(async () => { s.event('notification.created', { ...row('sos'), category: 'safe_return', priority: 'urgent' }); });
+  expect(screen.getByText('Private sos')).toBeTruthy();
+  expect(alertNow.mock.calls).toEqual([[{ title: 'Private sos', body: 'Invite', data: { actionUrl: '/feed' } }]]);
+  expect(phoneAlertBehavior({ notificationId: 'sos' }).shouldPlaySound).toBe(false);
+  await act(async () => { s.event('notification.created', { ...row('plea'), eventType: 'telegraph.message', cause: 'SAFETY' }); });
+  expect(alertNow.mock.calls[1]).toEqual([{ data: { soundOnly: true } }]);
+  await act(async () => { s.event('notification.created', { ...row('plain'), eventType: 'telegraph.message', cause: 'MESSAGE' }); });
+  expect(screen.getByText('Private plain')).toBeTruthy();
+  phoneAlertBehavior({ notificationId: 'pushed' }); // the push was quicker and has rung
+  await act(async () => { s.event('notification.created', { ...row('pushed'), priority: 'urgent' }); });
+  expect(alertNow).toHaveBeenCalledTimes(2);
 });
 it('does not connect after token resolution in the background', async () => {
   const delayed = deferred<string>();

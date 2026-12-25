@@ -6,6 +6,7 @@
  * set start/end points with GlobalPlacePicker, pick a route style,
  * and tap "Generate route".
  */
+import { codeWords } from '../lib/codeWords.ts';
 import React, { useState, useCallback } from 'react';
 import {
   View, Text, Modal, ScrollView, Pressable, TextInput,
@@ -213,10 +214,10 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
     const validStops = stops.filter((s) => s.lat != null && s.lng != null);
     const skipped    = stops.length - validStops.length;
     if (skipped > 0) {
-      showAlert('Missing locations', `${skipped} stop(s) are missing coordinates and will be skipped.`);
+      showAlert('Missing locations', `${skipped === 1 ? 'One stop has' : `${skipped} stops have`} no place on the map and will be left out.`);
     }
     if (validStops.length < 2) {
-      showAlert('Not enough stops', 'At least 2 stops must have coordinates to create a route.');
+      showAlert('Not enough stops', 'At least 2 stops need a place on the map to create a route.');
       return;
     }
 
@@ -359,7 +360,7 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
                 </View>
                 <View style={styles.stopInfo}>
                   <Text style={styles.stopTitle} numberOfLines={1}>{stop.title}</Text>
-                  {stop.category ? <Text style={styles.stopCategory}>{stop.category}</Text> : null}
+                  {stop.category ? <Text style={styles.stopCategory}>{codeWords(stop.category)}</Text> : null}
                 </View>
                 <View style={styles.stopActions}>
                   <Pressable
@@ -468,7 +469,7 @@ const styles = StyleSheet.create({
   nameInput: {
     backgroundColor: color.paperRaised, borderRadius: radius.md,
     borderWidth: 1, borderColor: color.haze, padding: space.md,
-    ...t.body, color: color.ink, fontSize: 14,
+    ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, fontSize: 14,
   },
   pinRow: {
     flexDirection: 'row', alignItems: 'center', gap: space.sm,

@@ -8,7 +8,8 @@
  *       (which gate, what unblocks it), and does not navigate;
  *   E3  the emergency phrase opens its private prompt, and "I am okay"
  *       records a check_ok check-in;
- *   E4  "I've arrived" posts an arrival check-in.
+ *   E4  "I've arrived" posts an arrival check-in;
+ *   E6  the clock, the cash and the words on the page are the server's, not the page's own.
  *
  * Run: pnpm --dir travel-buddy-standalone test:component
  */
@@ -16,10 +17,11 @@ import React from 'react';
 import { Alert } from 'react-native';
 import { render, fireEvent, waitFor } from '@testing-library/react-native';
 
+let mockParams: { bookingId?: string } = { bookingId: 'bk-1' };
 // NOTE: intentional stub — only replace/push/back and the booking id param are read.
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true },
-  useLocalSearchParams: () => ({ bookingId: 'bk-1' }),
+  useLocalSearchParams: () => mockParams,
 }));
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -75,7 +77,7 @@ beforeEach(() => {
   (router.replace as jest.Mock).mockClear();
   mockGet.mockResolvedValue({ ok: true, data: { booking: BOOKING } });
 });
-afterEach(() => { jest.restoreAllMocks(); });
+afterEach(() => { jest.restoreAllMocks(); mockParams = { bookingId: 'bk-1' }; });
 
 describe('active session', () => {
   it('E1 End session completes the booking, then opens the review', async () => {
@@ -94,6 +96,7 @@ describe('active session', () => {
     const { findAllByText, getAllByText, findByTestId } = await render(<RentABuddyActive />);
     await findAllByText('End session', {}, { timeout: 5000 });
     await pressEnd(getAllByText);
+    await fireEvent.press(await findByTestId('active-gate-details', {}, { timeout: 5000 }));
     expect((await findByTestId('active-gate-gate', {}, { timeout: 5000 })).props.children).toBe('rent_buddy_enabled');
     expect(router.replace).not.toHaveBeenCalled();
   });
@@ -136,5 +139,89 @@ describe('active session', () => {
     await fireEvent.press(getByText('Try again'));
     await waitFor(() => expect(queryByTestId('stale-note')).toBeNull());
     expect(getByText('Add time')).toBeEnabled();
+  });
+});
+
+describe('E6 what the page says about the session', () => {
+  const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();
+  const open = async (over: object) => {
+    mockGet.mockResolvedValue({ ok: true, data: { booking: { ...BOOKING, ...over } } });
+    const view = await render(<RentABuddyActive />);
+    await view.findByText('TIME ELAPSED', {}, { timeout: 5000 });
+    return view;
+  };
+
+  it('the clock runs from the start the server recorded, also when the page is opened later', async () => {
+    const { getByText } = await open({ startedAt: ago(3725) });
+    getByText('LIVE SESSION');
+    getByText(/^01:02:0\d$/);
+    getByText(/^57:5\d$/); // of the two hours booked
+  });
+
+  it('before the start no clock runs, and nothing says that it is live', async () => {
+    const { getByText, queryByText } = await open({ status: 'confirmed', startedAt: null });
+    getByText('NOT STARTED');
+    getByText('--:--');
+    getByText('The time runs from the start of the session');
+    expect(queryByText('LIVE SESSION')).toBeNull();
+    expect(queryByText('Remaining')).toBeNull();
+  });
+
+  it('after the end the clock stands at the length of the session', async () => {
+    const noEnd = await open({ status: 'disputed', startedAt: ago(9000), completedAt: null });
+    expect(noEnd.getByText('The session is no longer running. Its end is not recorded.')).toBeTruthy();
+    expect(noEnd.queryByText('The start time could not be read')).toBeNull();
+    await noEnd.unmount();
+    const { getByText, queryByText } = await open({ status: 'completed', startedAt: ago(9000), completedAt: ago(5400) });
+    getByText('SESSION OVER');
+    getByText('01:00:00');
+    expect(queryByText('Remaining')).toBeNull();
+  });
+
+  it('names the cash the server says is due, and none that is not', async () => {
+    const due = await open({ startedAt: ago(60), cashBalanceUsd: 12.5 });
+    due.getByText('Cash balance: $12.50');
+    await due.unmount();
+    for (const over of [{ cashBalanceUsd: 0 }, {}, { cashBalanceUsd: 12.5, cashBalanceConfirmedByBuddy: true }, { cashBalanceUsd: 12.5, settlementHold: true }]) {
+      const view = await open({ startedAt: ago(60), ...over });
+      expect(view.queryByText(/Cash balance/)).toBeNull();
+      await view.unmount();
+    }
+  });
+
+  it('does not call a Buddy verified: the booking does not say it', async () => {
+    const { queryByText } = await open({ startedAt: ago(60) });
+    expect(queryByText('Verified')).toBeNull();
+  });
+
+  it('speaks to a Buddy as the Buddy, and sends them to the booking after the end', async () => {
+    const view = await open({ startedAt: ago(60), cashBalanceUsd: 12.5, viewerIsTraveler: false });
+    view.getByText('Your traveller');
+    view.getByText('Your traveller pays you in cash at the end of the session. Never ask for it upfront.');
+    expect(view.queryByText('Your Buddy')).toBeNull();
+    expect(view.queryByTestId('active-emergency-phrase')).toBeNull(); // the server takes it from the traveller alone
+    mockComplete.mockResolvedValue({ ok: true, data: { ok: true } });
+    await pressEnd(view.getAllByText as never);
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith({ pathname: '/(rent-a-buddy)/booking/[id]', params: { id: 'bk-1' } }));
+  });
+
+  it('offers no more time for a reviewed offer, and neither time nor an end once the session is over', async () => {
+    const agreed = await open({ startedAt: ago(60), quoteVersion: 1 });
+    agreed.getByText('End session');
+    expect(agreed.queryByText('Add time')).toBeNull();
+    await agreed.unmount();
+    const over = await open({ status: 'completed', startedAt: ago(9000), completedAt: ago(5400) });
+    expect(over.queryByText('Add time')).toBeNull();
+    expect(over.queryByText('End session')).toBeNull();
+    over.getByText('I feel unsafe');
+  });
+
+  it('without a booking it shows no session, and help stays there', async () => {
+    mockParams = {};
+    const { getByText, getAllByText, queryByText } = await render(<RentABuddyActive />);
+    getByText('No session is open');
+    expect(queryByText('TIME ELAPSED')).toBeNull();
+    expect(getAllByText(/unsafe|emergency/i).length).toBeGreaterThan(0);
+    expect(mockGet).not.toHaveBeenCalled();
   });
 });

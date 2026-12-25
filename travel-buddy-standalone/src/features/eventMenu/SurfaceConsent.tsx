@@ -7,6 +7,7 @@ import {
 } from '../../services/messagingOwnerRequest.ts';
 import { readConsent, saveConsent, type Consent, type Surface } from './api.ts';
 import { Button, ui } from './controls.tsx';
+import { dayTime } from '../../lib/dateTime/dayTime.ts';
 
 type ConsentControls = { historyEnabled: boolean; disabled: boolean; runDecision: RunCompassDecision };
 
@@ -109,7 +110,7 @@ function ConsentRow({
           <Text style={ui.note}>{data.disclosure.text}</Text>
           <Text accessibilityLiveRegion="polite" style={ui.label}>
             {active
-              ? 'Allowed until ' + new Date(data.grant!.until_s * 1000).toLocaleString()
+              ? 'Allowed until ' + dayTime(data.grant!.until_s * 1000)
               : 'History sharing is off'}
           </Text>
           {active ? (
