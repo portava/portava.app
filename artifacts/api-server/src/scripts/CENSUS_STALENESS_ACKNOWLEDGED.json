@@ -3584,10 +3584,10 @@
         "travel-buddy-standalone/src/features/media/components/LensStateView.tsx": "61636d96fd90479c4a75a371855e3fd09fd1f74f",
         "travel-buddy-standalone/src/features/media/components/MediaTimeRail.tsx": "25f24b0baea3f9e162887a440464cba3915b168b",
         "travel-buddy-standalone/src/features/media/types/mediaTimeline.ts": "f0adad2acc22dc8daab426c8f88c4b72e10ffa98",
-        "artifacts/api-server/src/lib/mediaAccess.ts": "2de9c4a301768bd838e92710a33b15149c953b1f",
+        "artifacts/api-server/src/lib/mediaAccess.ts": "2ff55b12f916a7951fd3a6db3f892afe4a11d8bd",
         "artifacts/api-server/src/routes/highlights.ts": "823f245b6bf0e0954b52ec18354e936e8b5852a4",
         "artifacts/api-server/src/test/helpers/ownedFilesWorld.ts": "e45999f8eaac2b61ad98de5dc8fff23cc84d69e2",
-        "artifacts/api-server/src/test/highlightFileAudience.test.ts": "3132d3707c2484ca05b9d4da79d4aa4018abd7e2"
+        "artifacts/api-server/src/test/highlightFileAudience.test.ts": "4d27700e255f391b3809555eee731e27b4d2d91b"
       },
       "review20261217Destination": "Find here opens Search with the existing place name or city. No change to media eligibility, viewers, playback or posting. The mounted action covers a place, blank name and missing place.",
       "review20261113Activation": {
@@ -3757,7 +3757,8 @@
       "review20261224HideOnMap": "The app offers to hide a category or mute a topic on more cards and on the map, and its buttons fit small phones; what is read, sent and shown otherwise is unchanged. No grade moves.",
       "review20261224AccountDeletion": "Taking an AI draft for work has moved from the generation worker into a file of its own, because the deletion of an account takes drafts the same way. A draft that is only to be removed is not sent to the provider again, the provider's copy counts as deleted only when the provider says so, and a delivery is tried for longer than a lease lasts. Uploads, processing, the feed and the viewer are unchanged. The other counted files are tests of the deletion and the publisher of delayed posts, which holds a post of somebody whose deletion has started.",
       "review20261224PressedButtons": "Repairs from pressing every button of a built app, 2026-12-24, read file by file against this census. A changing-now card and a cluster open the place's own page when it has no shared media; Follow, Share, This City and My Trip of the gems feed do what they say; a refused change says so; failed reads offer another try. No visibility, consent or upload rule changed. The time rail (MediaTimeRail.tsx, mediaTimeline.ts) names spans in words, LensStateView.tsx offers another try; three tests hold them and the gems feed. A weak or disputed current claim is no longer named live on the rail; the band and its evidence are as the server sends them.",
-      "review20261225HighlightFileAudience": "The file of a highlight now follows the decision of the highlight's own page: audience, blocks, expiry, archive, the owner's choice to keep it private and the owner's account. Before, the file check had its own rule, public and unexpired, so people who had a highlight for nearby travelers, a circle or a trip in their list were refused its picture. A highlight that does not open the file no longer hides another use of the same file. The advised lifetime of an address follows the longest-lived highlight of a saved story, and an archived one no longer counts. Ownership of the file, moderation, blocks and every other branch are unchanged, and no cited line moved. No row changes."
+      "review20261225HighlightFileAudience": "The file of a highlight now follows the decision of the highlight's own page: audience, blocks, expiry, archive, the owner's choice to keep it private and the owner's account. Before, the file check had its own rule, public and unexpired, so people who had a highlight for nearby travelers, a circle or a trip in their list were refused its picture. A highlight that does not open the file no longer hides another use of the same file. The advised lifetime of an address follows the longest-lived highlight of a saved story, and an archived one no longer counts. Ownership of the file, moderation, blocks and every other branch are unchanged, and no cited line moved. No row changes.",
+      "review20261225StorySavedAsHighlight": "A story that does not show its file no longer closes the file of the highlight it was saved as: the owner decided on 2026-12-25 that the highlight stays, with its photo, when the story is deleted. Who sees a story is unchanged, a story alone opens nothing it did not open before, a story a moderator removed still closes the file, and no cited line moved. No row changes."
     },
     {
       "census": "census-sensing.md",
@@ -7847,10 +7848,10 @@
         "artifacts/api-server/src/server/trips/projectionWorkers/tripReminderScheduler.ts": "8979b0f6a05bc383ce46594cc62554117a73f196",
         "travel-buddy-standalone/src/features/highlights/HighlightPrivacySheet.tsx": "1b3a87710e55fc2e444a2706d6f0e10b68e116f9",
         "travel-buddy-standalone/src/features/passport/MyWorldScreen.tsx": "e129ff3a87398b85c89c66044a4830f298418fa7",
-        "artifacts/api-server/src/lib/mediaAccess.ts": "2de9c4a301768bd838e92710a33b15149c953b1f",
+        "artifacts/api-server/src/lib/mediaAccess.ts": "2ff55b12f916a7951fd3a6db3f892afe4a11d8bd",
         "artifacts/api-server/src/routes/highlights.ts": "823f245b6bf0e0954b52ec18354e936e8b5852a4",
         "artifacts/api-server/src/test/helpers/ownedFilesWorld.ts": "e45999f8eaac2b61ad98de5dc8fff23cc84d69e2",
-        "artifacts/api-server/src/test/highlightFileAudience.test.ts": "3132d3707c2484ca05b9d4da79d4aa4018abd7e2"
+        "artifacts/api-server/src/test/highlightFileAudience.test.ts": "4d27700e255f391b3809555eee731e27b4d2d91b"
       },
       "review20261217StartReceipt": "Only the reviewed timer start changed. Safe Return stamp and memory behavior are unchanged.",
       "review20261113Activation": {
@@ -7937,7 +7938,8 @@
       "review20261224CompassChoices": "routes/compass.ts reads and saves the Compass preferences through one store, puts the choices into the cache key and leaves out refused candidates before ranking; what the routes return is otherwise unchanged apart from an added `feedback` field. No grade moves.",
       "review20261224JoinedTableRulings": "tripReminderScheduler.ts reminds nobody in place of an organizer who deleted the account; everybody else is reminded as before. No grade moves.",
       "review20261224PressedButtons": "Repairs from pressing every button of a built app, 2026-12-24, read file by file against this census. The meeting point of a trip is left alone when the host changes something else, and the host is told when it has to be chosen again. No memory, highlight or retention rule changed. MyWorldScreen.tsx changed in words and states only.",
-      "review20261225HighlightFileAudience": "The page of a highlight and its file share one decision, decideHighlightOpens: the record's gate and then the owner's account, which the page asked in the route before. What the page and the gate allow is unchanged. H91 loses one of its two stated gaps, the media bytes, and stays where it is on the other; the closing section of the census says so and names two faults that are not repaired. No verdict and no total changes."
+      "review20261225HighlightFileAudience": "The page of a highlight and its file share one decision, decideHighlightOpens: the record's gate and then the owner's account, which the page asked in the route before. What the page and the gate allow is unchanged. H91 loses one of its two stated gaps, the media bytes, and stays where it is on the other; the closing section of the census says so and names two faults that are not repaired. No verdict and no total changes.",
+      "review20261225StorySavedAsHighlight": "A story that does not show its file no longer closes the file of the highlight it was saved as: the owner decided on 2026-12-25 that the highlight stays, with its photo, when the story is deleted. Who sees a story is unchanged, a story alone opens nothing it did not open before, a story a moderator removed still closes the file, and no cited line moved. The closing section of the census says so. No verdict and no total changes."
     },
     {
       "review20261222CrewAndEvent": "D42-7 updates the existing crew location card and component test. Expiry and refresh now remove unavailable positions from both card and map. Late responses cannot restore them after unmount. No grant, precision or retention policy changed. A remote stop still requires a fresh read.",
