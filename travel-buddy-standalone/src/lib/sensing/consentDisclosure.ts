@@ -111,3 +111,11 @@ export function needsReconsent(state: RecordedConsentView | null | undefined): b
   const current = state.currentDisclosureVersion;
   return typeof current === 'string' && current.length > 0 && current !== state.consentVersion;
 }
+
+/*
+ * ── THE NAME IN THE WORDS ────────────────────────────────────────────────────
+ * On 25 December 2026 the owner renamed the app: Portava became Rumazi. That one
+ * word changed in the v1 text and nothing else, so v1 stays v1: a record of v1
+ * names these words with either of the two names of the same app. The test pins
+ * both wordings, and any other change still needs a new version.
+ */
