@@ -134,14 +134,14 @@ place, `artifacts/api-server/src/lib/rentBuddyFeeSchedule.ts:292#export async fu
 which returns a three-state result (`resolved` / `no_such_level` / `read_failed`) and has **no
 numeric fallback arm at all** — precisely because, as that module's header puts it, the deleted
 literals "were not defaults, they were guesses wearing a default's clothes". The earnings summary
-now consumes it at `artifacts/api-server/src/routes/rentABuddy.ts:8821#const feeSchedule = await resolveFeeSchedule(serviceClient, (bp as any).buddy_level);`
-and reads the rate at `artifacts/api-server/src/routes/rentABuddy.ts:8838#const rule = feeSchedule.rule;`,
+now consumes it at `artifacts/api-server/src/routes/rentABuddy.ts:8822#const feeSchedule = await resolveFeeSchedule(serviceClient, (bp as any).buddy_level);`
+and reads the rate at `artifacts/api-server/src/routes/rentABuddy.ts:8839#const rule = feeSchedule.rule;`,
 REFUSING (`conflict` on a level with no fee row, `db_error` on an unreadable table) rather than
 quoting a number nobody configured. A ratchet names all three dead literals so they cannot come
 back: `artifacts/api-server/src/test/rentBuddyFeeSchedule.test.ts:312`.
 
 The citations this section carried had also drifted onto unrelated code and are removed rather
-than moved: `routes/rentABuddy.ts:7457#const isNightlife` is the `isNightlife` line of the traveller-eligibility
+than moved: `routes/rentABuddy.ts:7458#const isNightlife` is the `isNightlife` line of the traveller-eligibility
 endpoint, line 6251 is blank, and line 6290 is elsewhere in that same endpoint — none of them ever
 held a fee literal. **What this correction does NOT do:** it does not re-score §2's other
 findings, and it does not touch `12_Claude_Code_Implementation.md`'s M1 severity or its M1/M10
@@ -154,7 +154,7 @@ populate only `traveler_service_fee_pct` (`0048_rent_buddy_marketplace.sql:418`,
 `0134:1208`), leaving `traveler_service_fee_usd` at its column default of `0`
 (`0048:402`). **No code anywhere reads `traveler_service_fee_pct`** — the only non-type,
 non-test references are the admin write (`routes/rentABuddyMarketplace.ts:2631`) and the admin
-screen (`travel-buddy-standalone/app/(rent-a-buddy)/admin/fee-rules.tsx:120`).
+screen (`travel-buddy-standalone/app/(rent-a-buddy)/admin/fee-rules.tsx:124`).
 
 So `traveler_service_fee_amount` is 0 on every ledger row unless an admin has hand-set the USD
 column. **Revenue line 2 does not exist today**, and the 5 % in the seed is a number nothing can
@@ -312,7 +312,7 @@ There is no subscription in this codebase. Specifically, and verified by search 
 - no billing or IAP integration — no Stripe Billing, RevenueCat, StoreKit or Play Billing;
 - no paywall component, checkout-for-a-plan flow, or "upgrade" surface. The only `checkout` route
   in the app is the Rent-a-Buddy booking form
-  (`travel-buddy-standalone/src/components/BuddyCard.tsx:83`);
+  (`travel-buddy-standalone/src/components/BuddyCard.tsx:84`);
 - every `subscription` hit in the tree is a realtime channel subscription.
 
 ### 4.2 The naming trap: "premium" in this repo means rendering, not paying
@@ -338,7 +338,7 @@ pays.** It is earned standing, not purchased access. A future consumer subscript
 axis, not an extension of this one — and it must not be allowed to collapse into it, because a
 buddy who could *buy* `elite` would be buying a 12 % take rate and a search-ranking position at
 the same time (`GET /api/buddies` sorts `featured DESC, average_rating DESC, review_count DESC`,
-per `docs/rent-buddy-product.md`; `featured` is admin-only — `routes/rentABuddy.ts:6549`).
+per `docs/rent-buddy-product.md`; `featured` is admin-only — `routes/rentABuddy.ts:6550`).
 
 ### 4.4 If a tier is ever built, this is how the entitlement check must work
 

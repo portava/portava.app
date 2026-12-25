@@ -665,7 +665,7 @@ Rows marked **[463]** change verdict under PR #463 — see §5.
 
 | id | Requirement | V | Evidence / divergence |
 | --- | --- | --- | --- |
-| L150 | **Return deadline** — persist the latest certified value + snapshot timestamp | W | Half-built, and the built half is real: the reminder instant is persisted server-side (`0127:84`; writer `LayoverSessionService.ts:350-366`) and the client schedules an OS-level local notification that fires without the app (`app/layover/[id].tsx:179-185`, `lib/safeNotifications.ts:119-140`). But nothing is cached for *display* — there is no `AsyncStorage` write anywhere in `services/layover.ts`, `context/LayoverSessionContext.tsx` or `app/layover/[id].tsx` — and there is no snapshot timestamp to persist. |
+| L150 | **Return deadline** — persist the latest certified value + snapshot timestamp | W | Half-built, and the built half is real: the reminder instant is persisted server-side (`0127:84`; writer `LayoverSessionService.ts:350-366`) and the client schedules an OS-level local notification that fires without the app (`app/layover/[id].tsx:179-185`, `lib/safeNotifications.ts:120-141`). But nothing is cached for *display* — there is no `AsyncStorage` write anywhere in `services/layover.ts`, `context/LayoverSessionContext.tsx` or `app/layover/[id].tsx` — and there is no snapshot timestamp to persist. |
 | L151 | **Map** — cache airport + selected route/area | N | No tile or geometry cache. |
 | L152 | **Route** — cache outbound/return instructions and the airport address | N | No route exists to cache. |
 | L153 | **Flight/gate** — cache last confirmed values with a stale indicator | N | No flight or gate data. |
@@ -690,7 +690,7 @@ Rows marked **[463]** change verdict under PR #463 — see §5.
 | id | Requirement | V | Evidence / divergence |
 | --- | --- | --- | --- |
 | L164 | **Location** — request when enabling live return assistance / map context, not solely because Layover exists | N ∅ | Layover requests no location permission anywhere; `components/discovery/DiscoveryMapView.tsx` (mounted by `LayoverMapCard`) has no `expo-location` reference. The prohibition holds by absence. The nearest real artifact is the purpose registry, which classifies `layover_plan_stops` and `airport_profiles` as venue reference data rather than personal location (`lib/locationPurposes.ts:315-321`) under the standing `checkLocationPurposes` guard — but that governs storage, not prompting. |
-| L165 | **Notifications** — explain that they are needed to warn when the safe return window changes | W | The request is correctly *contextual*: `scheduleLocalNotificationAt` only prompts inside the "Remind me" tap (`lib/safeNotifications.ts:126-130`, reached from `app/layover/[id].tsx:176-185`). No explanation precedes the OS prompt — there is no rationale sheet or copy anywhere in the layover flow. |
+| L165 | **Notifications** — explain that they are needed to warn when the safe return window changes | W | The request is correctly *contextual*: `scheduleLocalNotificationAt` only prompts inside the "Remind me" tap (`lib/safeNotifications.ts:127-131`, reached from `app/layover/[id].tsx:176-185`). No explanation precedes the OS prompt — there is no rationale sheet or copy anywhere in the layover flow. |
 | L166 | **Precise crew sharing** — separate explicit control, off by default | N | No precise sharing exists to control. The city-level `share_city_status` toggle is a separate control and is off by default (`0127:82`; UI `LayoverPeopleSection.tsx`), but it governs a different, coarser thing. |
 | L167 | **Calendar/flight import** — only if used for detection; **manual session creation must remain possible** | C | Manual creation is the only creation path and is fully built: `POST /api/airport/sessions` (`routes/airport.ts:319-491`) with an airport picker, wall-time entry and validation, driven by `components/layover/LayoverModeSheet.tsx`. There is no calendar or flight import anywhere, so the conditional half cannot be violated. |
 | L168 | **Photos/contacts** — not required for core safety operation | N ∅ | No layover path touches photo or contact permissions. Unguarded absence. |
@@ -2636,7 +2636,7 @@ said WHY, and the OS dialog cannot — the sentence it shows is the app's name a
 the word "notifications". A rationale sheet now precedes it
 (`travel-buddy-standalone/app/layover/[id].tsx:581#notificationPromptWouldAppear`),
 and only when a dialog would actually appear
-(`travel-buddy-standalone/src/lib/safeNotifications.ts:97#export async function notificationPromptWouldAppear`).
+(`travel-buddy-standalone/src/lib/safeNotifications.ts:98#export async function notificationPromptWouldAppear`).
 That probe fails towards NO sheet: an unreadable permission state is treated as
 "no prompt", because an explanation on every tap is how people learn to dismiss
 the one that matters. "Not now" dismisses the explanation and asks the OS for
@@ -8464,7 +8464,7 @@ was written to any hosted database. Paths are repository-relative, as in §41.
    So an outage, the gate's refusal and a switched-off marketplace all rendered as no section at all.
    `travel-buddy-standalone/src/services/layover.ts:1527#export async function getLayoverBuddies(` now
    resolves the whole answer, and
-   `travel-buddy-standalone/src/components/layover/LayoverPeopleSection.tsx:242#function BuddiesNotice(`
+   `travel-buddy-standalone/src/components/layover/LayoverPeopleSection.tsx:243#function BuddiesNotice(`
    says which case it is. `availableDuringLayover: null` reads as "not checked", not as false.
 3. **Starting a layover hid the server's sentence** (L294). Every refusal, including "already departed",
    read "Please try again". A failed airport search read "no airport matches", and a slow answer to "TP"
@@ -8820,7 +8820,7 @@ through `artifacts/api-server/src/routes/airport.ts:4835#router.put("/airport/se
 counts, per intent, only the ids `cityPresence` already cleared (same city, opted in, not blocked either way,
 sharing not paused) and only while each window is open — never an id, a name or a window on the wire. The
 client control renders only when the overview's `share.intentsEnabled` says the surface exists
-(`travel-buddy-standalone/src/components/layover/LayoverPeopleSection.tsx:166#intentsEnabled && shareEnabled && sessionId`).
+(`travel-buddy-standalone/src/components/layover/LayoverPeopleSection.tsx:167#intentsEnabled && shareEnabled && sessionId`).
 Tests: `artifacts/api-server/src/test/layoverPresenceIntents.test.ts` (31 cases, 23/23 mutants killed — eleven
 survived earlier drafts and were pinned, among them each GET read failing alone and the viewer's own record) and
 two jest suites (12 + 3 dashboard pass-through cases).
@@ -9529,7 +9529,7 @@ The headline stays §55.13's: **C=88 W=145 N=63 X=0** over 296.
 - any of the viewer's rosters for the city non-empty (crew card, trip crew, buddy roster): withheld whole (`roster_visible`);
 - otherwise the hourly snapshot of the viewer-invariant `cityIntentPopulation`, with k = 5 applied before it is stored (`presenceCountSnapshot` at `2c32a1f55`; one snapshot for both kinds since D-PRESENCE-K-5, `artifacts/api-server/src/services/layover/LayoverPresenceStore.ts:456#export async function cityPopulationSnapshot(`, §55.16); fewer than 5, zero included, is `below_k`;
 - an unreadable roster, population or snapshot is no number (`unreadable`, `degraded`).
-`disclosePresence` re-applies k on the aggregate rung. `cityPresence` now feeds only the L2 roster, and an inventory case pins that it is called once, under `ladderEnabled ? null :` (`artifacts/api-server/src/test/layoverPresenceIntents.test.ts:722#D-PRESENCE-K-4 — every presence COUNT door obeys K-3`). The client shows the L2 roster without a number and says why an aggregate count is withheld; a withheld count never reads as "you're the first" (`travel-buddy-standalone/src/components/layover/LayoverPeopleSection.tsx:92#const rosterShown`, `travel-buddy-standalone/src/components/layover/__tests__/LayoverPeopleSection.presenceLadder.component.test.tsx:140#5. L2 with the count withheld`).
+`disclosePresence` re-applies k on the aggregate rung. `cityPresence` now feeds only the L2 roster, and an inventory case pins that it is called once, under `ladderEnabled ? null :` (`artifacts/api-server/src/test/layoverPresenceIntents.test.ts:722#D-PRESENCE-K-4 — every presence COUNT door obeys K-3`). The client shows the L2 roster without a number and says why an aggregate count is withheld; a withheld count never reads as "you're the first" (`travel-buddy-standalone/src/components/layover/LayoverPeopleSection.tsx:93#const rosterShown`, `travel-buddy-standalone/src/components/layover/__tests__/LayoverPeopleSection.presenceLadder.component.test.tsx:140#5. L2 with the count withheld`).
 
 **F1: the cap never clears a live snapshot.** At the cap, entries from an earlier hour are evicted; if that frees nothing, a NEW key is refused (`snapshot_capacity`, 503) without computing (`artifacts/api-server/src/services/layover/LayoverPresenceStore.ts:391#function roomFor(`). A flood of free-text cities can only darken new cities for the rest of the hour, never refresh an existing one (`artifacts/api-server/src/test/layoverPresenceIntents.test.ts:945#V-R5 F1 — the snapshot cap never clears a live snapshot`).
 
@@ -9930,7 +9930,7 @@ Headline unchanged: **C=78 W=159 N=59 X=0** over 296.
 - **What an urgent alert asks for** (`travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:152#export function alertDelivery(`):
   - the `layover_return` Android channel at expo's `AndroidImportance.HIGH`, with the default sound: the channel has NO `sound` key, because expo reads a boolean `sound` as null and null makes a channel SILENT (verification V-LAL, R1) (`travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:134#export const LAYOVER_RETURN_CHANNEL = {`), created before the first alert that names it (`travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:351#if (plan.alerts.some((a) => a.loudness !== 'default') && deps.ensureUrgentChannel) {` (since §66, before the first alert of either actionable loudness));
   - max priority, for Android 7 and below;
-  - iOS `timeSensitive`, but only when the build carries the entitlement (`travel-buddy-standalone/src/lib/safeNotifications.ts:284#export function iosTimeSensitiveAvailable(): boolean {`). Today it does not, so nothing asks for it.
+  - iOS `timeSensitive`, but only when the build carries the entitlement (`travel-buddy-standalone/src/lib/safeNotifications.ts:309#export function iosTimeSensitiveAvailable(): boolean {`). Today it does not, so nothing asks for it.
   - A default alert asks for the default sound and nothing else (corrected 2026-12-24, §87: it asked for nothing, and iOS shows an alert without a sound silently). A channel the OS refuses is not named, and the alert still goes out at max priority.
   - Do Not Disturb is not bypassed, and lock-screen visibility is left to the system. Both are the traveller's settings.
 - **Rescheduling on the server's threshold** (`travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:341#driftMin < plan.materialDriftMin && sameRungs && sameLoudness`):
@@ -9947,7 +9947,7 @@ Tests:
 - `travel-buddy-standalone/src/components/layover/__tests__/layoverReturnAlerts.loudness.component.test.ts:211#a server threshold of 10: a 7-minute move is NOT material`;
 - `travel-buddy-standalone/src/components/layover/__tests__/layoverReturnAlerts.loudness.component.test.ts:229#a server threshold of 2: a 3-minute move IS material`;
 - `travel-buddy-standalone/src/components/layover/__tests__/layoverReturnAlerts.loudness.component.test.ts:268#alerts stored before alerts carried a loudness are replaced once`;
-- `travel-buddy-standalone/src/lib/__tests__/safeNotifications.delivery.component.test.ts:60#the channel goes on the TRIGGER, priority and interruption level on the CONTENT`;
+- `travel-buddy-standalone/src/lib/__tests__/safeNotifications.delivery.component.test.ts:61#the channel goes on the TRIGGER, priority and interruption level on the CONTENT`;
 - `travel-buddy-standalone/app/layover/__tests__/layoverDashboard.returnAlerts.component.test.tsx:331#the published ladder: "head back now" goes on the layover_return channel at max priority`;
 - `artifacts/api-server/src/services/airport/__tests__/layoverReturnEscalation.test.ts:228#returnAlertPolicy carries the ladder's RETURN_SOON and RETURN_NOW rungs`.
 
@@ -10069,7 +10069,7 @@ No migration and no flag. The buddy route stays behind `rent_buddy_enabled` (FAL
 
 §19.4 held the arm back for one reason: `sessionRow` staged sessions from `Date.now()`, so a clock-dependent arm would flake. The fixture now takes a pinned clock (`artifacts/api-server/src/test/helpers/fakeLayoverDb.ts:263#export function sessionRow(over: Row = {}, opts: { nowMs?: number } = {}): Row {`), and the two buddies route suites pin `Date` with node:test's mock timers. The 126 suites that use the double, the engine or the gate pass (2,594 tests); the one suite whose control was a midnight window (`blockGateFailClosedRoutes.test.ts`) was moved to a daytime window, with the reason written beside it.
 
-The arm is a function of the certified record alone (`artifacts/api-server/src/services/airport/LayoverBuddyGate.ts:233#export function isNightLayoverRecord(`): the landside window the record certifies, `[max(inputs.nowMs, earliestOutTime), hardReturnTime)`, read in the airport's timezone against the engine's own night band, which is now named once (`artifacts/api-server/src/services/airport/LayoverSafetyEngine.ts:1570#export function isNightBandHour(`) and read by the engine's buffer, the Safe Return suggestion at session create, and this gate. When it fires, the trust requirement applies exactly as the tight arm's does (`artifacts/api-server/src/services/airport/LayoverBuddyGate.ts:177#const night = isNightLayoverRecord(record);`). `reasons` names every arm, tight first, and `reason` keeps its old meaning. An unusable zone or an unreadable instant counts as night. The client caption names the arm that fired (`travel-buddy-standalone/src/components/layover/LayoverPeopleSection.tsx:282#export function verifiedOnlyCaption(`).
+The arm is a function of the certified record alone (`artifacts/api-server/src/services/airport/LayoverBuddyGate.ts:233#export function isNightLayoverRecord(`): the landside window the record certifies, `[max(inputs.nowMs, earliestOutTime), hardReturnTime)`, read in the airport's timezone against the engine's own night band, which is now named once (`artifacts/api-server/src/services/airport/LayoverSafetyEngine.ts:1570#export function isNightBandHour(`) and read by the engine's buffer, the Safe Return suggestion at session create, and this gate. When it fires, the trust requirement applies exactly as the tight arm's does (`artifacts/api-server/src/services/airport/LayoverBuddyGate.ts:177#const night = isNightLayoverRecord(record);`). `reasons` names every arm, tight first, and `reason` keeps its old meaning. An unusable zone or an unreadable instant counts as night. The client caption names the arm that fired (`travel-buddy-standalone/src/components/layover/LayoverPeopleSection.tsx:283#export function verifiedOnlyCaption(`).
 
 Tests cover both sides of each edge: 22:00 and 06:00 local, half-open (`artifacts/api-server/src/services/airport/__tests__/layoverBuddySafetyGate.test.ts:282#the 22:00 edge`). The same instants are day in Taipei and night in New York (`artifacts/api-server/src/services/airport/__tests__/layoverBuddySafetyGate.test.ts:293#the SAME instants are day at one airport and night at another`). The suite also covers a +05:30 zone, a DST fall-back, fail-closed inputs, the route at 23:00 local (`artifacts/api-server/src/services/airport/__tests__/layoverBuddySafetyGate.test.ts:324#a night layover requires a verified`), tight and night combined (`artifacts/api-server/src/services/airport/__tests__/layoverBuddySafetyGate.test.ts:358#tight AND night`), and a night already behind the traveller. Red on main: the suite does not load (no night export), and no request applied a requirement at 23:00. Mutants: 11 on the arm, all killed (arm off; each edge flipped; end made inclusive; zone ignored; invalid zone and NaN opened; long-span shortcut opened; reason order swapped; requirement keyed to tight only; window start taken from landing instead of now).
 
@@ -10143,7 +10143,7 @@ LAY-4a (owner, 2026-10-12, on this PR; verbatim): *"Yes, approve PUSH_IOS_TIME_S
 - **Must ATTEMPT delivery, never "delivered".** A push handed to Expo is logged `sent` (or `pending` for a retry), never `delivered`, and the suites pin it. Nothing reads a push outcome as receipt. The notification row (the in-app Activity Center) exists before any push and whatever the push does. The phone's local alerts are scheduled independently and are not cancelled by a push.
 - **Phone: a kept schedule must still be held by the OS.**
   - The keep branch now also requires `stillHeldByOs` (`travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:341#&& await stillHeldByOs(deps, stored)`, `travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:404#async function stillHeldByOs(`).
-  - The device reads the OS's pending list (`travel-buddy-standalone/src/lib/safeNotifications.ts:315#export async function getScheduledNotificationIds(`).
+  - The device reads the OS's pending list (`travel-buddy-standalone/src/lib/safeNotifications.ts:340#export async function getScheduledNotificationIds(`).
   - A missing id, or a device that cannot say, means the alerts are scheduled again at unchanged times. Scheduling cancels first, so this never doubles an alert.
 - **Phone: actionable alerts are prioritized.** RETURN_SOON (`important`) is `actionable`: the `layover_return` channel at high priority (`travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:106#export function alertLoudness(`, `travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:159#priority: loudness === 'urgent' ? 'max' : 'high',`). RETURN_NOW stays `urgent`, at max priority.
   - Both are time-sensitive only when the build has the entitlement. This is the existing gate, and it is false today.
@@ -13597,11 +13597,11 @@ The dashboard's "Reminder set" could stand above a phone that would not ring.
 
 ### 87.2 What holds now
 
-- The check asks Expo's own registry (`travel-buddy-standalone/src/lib/safeNotifications.ts:39#requireOptionalNativeModule(NOTIFICATIONS_NATIVE_MODULE)`), and a test holds the
+- The check asks Expo's own registry (`travel-buddy-standalone/src/lib/safeNotifications.ts:40#requireOptionalNativeModule(NOTIFICATIONS_NATIVE_MODULE)`), and a test holds the
   name to the installed package.
-- An alert asks for the default sound (`travel-buddy-standalone/src/lib/safeNotifications.ts:199#sound: true,`); without it iOS showed RETURN_SOON and RETURN_NOW silently.
+- An alert asks for the default sound (`travel-buddy-standalone/src/lib/safeNotifications.ts:180#sound: true,`); without it iOS showed RETURN_SOON and RETURN_NOW silently.
 - The layover page says when the phone will not warn, and offers the phone's Settings where permission was refused.
-- Alerts end with the login that set them (`travel-buddy-standalone/src/lib/safeNotifications.ts:147#export async function cancelAlertsOf(`).
+- Alerts end with the login that set them (`travel-buddy-standalone/src/lib/safeNotifications.ts:148#export async function cancelAlertsOf(`).
 - The header no longer invites anybody out above an answer that keeps them in
   (`travel-buddy-standalone/src/components/layover/layoverVerdictFacts.ts:100#export function describeTier(`), and Buddies and crews give the closed landside gate as the reason, not the hours.
 

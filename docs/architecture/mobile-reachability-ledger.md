@@ -231,14 +231,14 @@ uses the existing platform store. Server expiry and revocation still apply.
 `POST /api/map/compass-command` (`mapSearch.ts:230`) genuinely have no client caller.
 
 **`/api/map/search` was NOT wired, on purpose.** `MapSearchSheet` is not unmounted - it is
-mounted at `app/map/index.tsx:3363` - and it already searches, via `searchUnified()`
+mounted at `app/map/index.tsx:3385` - and it already searches, via `searchUnified()`
 (`src/services/discovery.ts:793`) against `GET /api/discovery/search`
 (`discovery.ts:825`). Re-pointing it would be a regression on two counts:
 
 1. The sheet's own spec (`MapSearchSheet.tsx:3-6`) lists nine searchable types.
-   `/api/map/search` normalises three - traveler, gem, event (`mapSearch.ts:172-189`).
+   `/api/map/search` normalises three - traveler, gem, event (`mapSearch.ts:174-191`).
 2. It is gated on the `map_search_enabled` flag and returns `{enabled: false, results: []}`
-   when off (`mapSearch.ts:143`). Wiring it would mean flipping a feature flag.
+   when off (`mapSearch.ts:145`). Wiring it would mean flipping a feature flag.
 
 The honest classification is BACKEND WITH NO MOBILE CONSUMER: a newer, narrower search
 backend that the client has not migrated to, not a gap to close by swapping the call.
@@ -427,13 +427,13 @@ Full per-route detail, including the resolved chain for each wired route, is in
 | PUT | `/api/postcards/:id/event-link` | `artifacts/api-server/src/routes/postcards.ts:1225` |
 | POST | `/api/postcards/sweep-orphans` | `artifacts/api-server/src/routes/postcards.ts:1337` |
 | POST | `/api/posts/:postId/location-event` | `artifacts/api-server/src/routes/posts.ts:2084` |
-| POST | `/api/rent-a-buddy/bookings/:bookingId/change-request` | `artifacts/api-server/src/routes/rentABuddy.ts:7418` |
+| POST | `/api/rent-a-buddy/bookings/:bookingId/change-request` | `artifacts/api-server/src/routes/rentABuddy.ts:7419` |
 | POST | `/api/rent-a-buddy/bookings/:bookingId/pay-deposit` | `artifacts/api-server/src/routes/rentABuddy.ts:2174` |
 | POST | `/api/rent-a-buddy/bookings/:bookingId/pay-full` | `artifacts/api-server/src/routes/rentABuddy.ts:2184` |
 | GET | `/api/rent-a-buddy/bookings/:bookingId/refund-eligibility` | `artifacts/api-server/src/routes/rentABuddy.ts:3816` |
 | POST | `/api/rent-a-buddy/bookings/:bookingId/report-no-show` | `artifacts/api-server/src/routes/rentABuddySpec.ts:803` |
 | POST | `/api/rent-a-buddy/bookings/:bookingId/reschedule` | `artifacts/api-server/src/routes/rentABuddy.ts:3675` |
-| POST | `/api/rent-a-buddy/bookings/:bookingId/respond-change-request` | `artifacts/api-server/src/routes/rentABuddy.ts:7538` |
+| POST | `/api/rent-a-buddy/bookings/:bookingId/respond-change-request` | `artifacts/api-server/src/routes/rentABuddy.ts:7539` |
 | POST | `/api/rent-a-buddy/bookings/:bookingId/route-change/:changeId/approve` | `artifacts/api-server/src/routes/rentABuddy.ts:3330` |
 | POST | `/api/rent-a-buddy/bookings/:bookingId/route-change/:changeId/decline` | `artifacts/api-server/src/routes/rentABuddy.ts:3378` |
 | GET | `/api/rent-a-buddy/bookings/:bookingId/safety-checkins` | `artifacts/api-server/src/routes/rentABuddySpec.ts:729` |
@@ -623,14 +623,14 @@ Full per-route detail, including the resolved chain for each wired route, is in
 | GET | `/api/admin/venues/reported` | `artifacts/api-server/src/routes/admin.ts:438` |
 | PATCH | `/api/admin/visuals/feature-flags/:flag` | `artifacts/api-server/src/routes/adminVisuals.ts:525` |
 | POST | `/api/internal/activity-events` | `artifacts/api-server/src/routes/notifications.ts:459` |
-| POST | `/api/internal/buddy-requests/expire` | `artifacts/api-server/src/routes/rentABuddy.ts:7263` |
+| POST | `/api/internal/buddy-requests/expire` | `artifacts/api-server/src/routes/rentABuddy.ts:7264` |
 | POST | `/api/internal/deletion-requests/execute-due` | `artifacts/api-server/src/routes/profile.ts:1627` |
 | POST | `/api/internal/notifications` | `artifacts/api-server/src/routes/notifications.ts:386` |
 | POST | `/api/internal/notifications/digest` | `artifacts/api-server/src/routes/notifications.ts:440` |
 | POST | `/api/internal/notifications/expire` | `artifacts/api-server/src/routes/notifications.ts:496` |
 | POST | `/api/internal/notifications/send` | `artifacts/api-server/src/routes/notifications.ts:410` |
 | POST | `/api/rent-a-buddy/admin/bookings/:bookingId/resolve-dispute` | `artifacts/api-server/src/routes/rentABuddySpec.ts:1804` |
-| GET | `/api/rent-a-buddy/admin/bookings/:bookingId/sensitive` | `artifacts/api-server/src/routes/rentABuddy.ts:6848` |
+| GET | `/api/rent-a-buddy/admin/bookings/:bookingId/sensitive` | `artifacts/api-server/src/routes/rentABuddy.ts:6849` |
 | GET | `/api/rent-a-buddy/admin/buddies/pending` | `artifacts/api-server/src/routes/rentABuddySpec.ts:992` |
 | GET | `/api/rent-a-buddy/admin/buddy-reports` | `artifacts/api-server/src/routes/rentABuddySpec.ts:2166` |
 | GET, POST | `/api/rent-a-buddy/admin/category-status` | `artifacts/api-server/src/routes/rentABuddySpec.ts:1743` |
@@ -648,7 +648,7 @@ Full per-route detail, including the resolved chain for each wired route, is in
 | GET | `/api/rent-a-buddy/admin/reviews` | `artifacts/api-server/src/routes/rentABuddy.ts:5365` |
 | POST | `/api/rent-a-buddy/admin/reviews/:reviewId/approve` | `artifacts/api-server/src/routes/rentABuddy.ts:5247` |
 | POST | `/api/rent-a-buddy/admin/reviews/:reviewId/reject` | `artifacts/api-server/src/routes/rentABuddy.ts:5307` |
-| POST | `/api/rent-a-buddy/admin/run-risk-scan` | `artifacts/api-server/src/routes/rentABuddy.ts:6629` |
+| POST | `/api/rent-a-buddy/admin/run-risk-scan` | `artifacts/api-server/src/routes/rentABuddy.ts:6630` |
 | GET | `/api/rent-a-buddy/admin/safety/events` | `artifacts/api-server/src/routes/rentABuddy.ts:5669` |
 | POST | `/api/rent-a-buddy/admin/users/:userId/force-full-in-app` | `artifacts/api-server/src/routes/rentABuddyMarketplace.ts:2675` |
 | POST | `/api/rent-a-buddy/admin/users/:userId/force-public-meetup` | `artifacts/api-server/src/routes/rentABuddyMarketplace.ts:2653` |

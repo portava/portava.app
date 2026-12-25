@@ -9382,7 +9382,7 @@ added here writes a table directly.
   registry draws
   (`travel-buddy-standalone/src/features/trips/lifecycle/tripLifecycle.ts:26#export function lifecycleActions`).
   Each action is confirmed, then sent with a key that a retry reuses.
-- **TRIP-F24 shared contents.** `travel-buddy-standalone/src/features/trips/sharedContent/TripSharedContentSection.tsx:345#export function TripSharedContentSection`
+- **TRIP-F24 shared contents.** `travel-buddy-standalone/src/features/trips/sharedContent/TripSharedContentSection.tsx:347#export function TripSharedContentSection`
   has five tabs — notes, documents, checklists, trip reminders, and the activity
   feed for hosts. Each tab draws loading, a failed read with retry, and a true
   empty state. A trip reminder is kept on the account, and its alert is
