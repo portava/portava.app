@@ -163,7 +163,7 @@ describe('a change the server refuses, as from a screen that is out of date, is 
     refuse(409, CHANGE);
     await render(sheet(row()));
     await fireEvent.press(screen.getByText('Mark Done'));
-    await waitFor(() => expect(told.mock.calls).toEqual([['Error', CHANGE]]));
+    await waitFor(() => expect(told.mock.calls).toEqual([['Could not mark this as done', CHANGE]]));
     await fireEvent.press(screen.getByText('Edit'));
     await fireEvent.changeText(screen.getByLabelText('Title'), 'Lunch in Soho');
     await fireEvent.press(screen.getByLabelText('Save changes'));

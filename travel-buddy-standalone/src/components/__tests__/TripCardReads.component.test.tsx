@@ -614,7 +614,7 @@ describe('a plan refresh while editing', () => {
       await startPoll();
       await fireEvent.press(await screen.findByLabelText('Options for Museum'));
       await fireEvent.press(await screen.findByText(action));
-      const shown = () => (action === 'Mark as done' ? screen.queryByText('done') : screen.queryAllByText('Unscheduled')[0]);
+      const shown = () => (action === 'Mark as done' ? screen.queryByText('Done') : screen.queryAllByText('Unscheduled')[0]);
       expect(shown()).toBeTruthy();
       await finishPoll(0, day);
       expect(shown()).toBeTruthy();
@@ -639,7 +639,7 @@ describe('a plan refresh while editing', () => {
       }
       const shown = () => ({
         titles: screen.queryAllByText(/^(Museum|Cafe)$/).map(node => node.props.children),
-        tentative: screen.queryAllByText('tentative').length,
+        tentative: screen.queryAllByText('Tentative').length,
       });
       const expected = {
         titles: action === 'Remove from plan' ? ['Cafe'] : action === 'Move later' ? ['Cafe', 'Museum'] : ['Museum', 'Cafe'],

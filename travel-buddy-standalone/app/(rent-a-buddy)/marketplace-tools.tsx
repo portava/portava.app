@@ -628,7 +628,7 @@ function Tools() {
             <Text>
               {windows.length
                 ? trip.title + ' · free time before your next plan'
-                : 'This trip has no free time that a Buddy can fill.'}
+                : trip.title + ' has no free time that a Buddy can fill.'}
             </Text>
           )}
           {windows.map((w) =>
