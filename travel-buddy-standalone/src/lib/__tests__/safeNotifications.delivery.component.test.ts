@@ -5,7 +5,8 @@
  * `scheduleLocalNotificationAt` used to send `{ content, trigger: {type, date} }`
  * and nothing else, so no caller could name a channel or a priority. These
  * cases assert the exact request that reaches the native module, and that a
- * caller who passes no delivery still sends the request it always sent.
+ * caller who passes no delivery adds nothing but the sound: an iPhone shows an
+ * alert that names no sound in silence.
  */
 
 type Mod = {
@@ -51,7 +52,7 @@ const AT = new Date(Date.now() + 60 * 60_000);
 const CONTENT = { title: 'Head back to TPE now', body: 'Go', data: { rung: 'RETURN_NOW' } };
 
 describe('scheduleLocalNotificationAt — delivery reaches the native request', () => {
-  it('with no delivery, the request asks for the usual sound and nothing else', async () => {
+  it('with no delivery, the request is what the caller gave, and it can be heard', async () => {
     const { lib, mod } = load('android');
     expect(await lib.scheduleLocalNotificationAt(AT, CONTENT)).toBe('id-1');
     expect(mod.scheduleNotificationAsync).toHaveBeenCalledWith({ content: { ...CONTENT, sound: true }, trigger: { type: 'date', date: AT } });
@@ -64,6 +65,29 @@ describe('scheduleLocalNotificationAt — delivery reaches the native request', 
       content: { ...CONTENT, sound: true, priority: 'max', interruptionLevel: 'timeSensitive' },
       trigger: { type: 'date', date: AT, channelId: 'layover_return' },
     });
+  });
+});
+
+describe('alertNow — an alert at once', () => {
+  it('goes out without a date, with a sound, and says whose it is', async () => {
+    const { lib, mod } = load('ios');
+    const { _setTestAccountId } = require('../../services/accountId.ts') as typeof import('../../services/accountId.ts');
+    _setTestAccountId('me');
+    expect(await lib.alertNow(CONTENT)).toBe(true);
+    expect(mod.scheduleNotificationAsync.mock.calls).toEqual([[{ content: { ...CONTENT, sound: true, data: { rung: 'RETURN_NOW', forAccount: 'me' } }, trigger: null }]]);
+    _setTestAccountId(undefined);
+  });
+
+  it('says so when the phone allows none, has no native half or fails, and never asks for the permission', async () => {
+    const refused = load('ios');
+    refused.mod.getPermissionsAsync.mockResolvedValue({ granted: false, canAskAgain: true });
+    expect(await refused.lib.alertNow(CONTENT)).toBe(false);
+    expect(refused.mod.requestPermissionsAsync).not.toHaveBeenCalled();
+    expect(refused.mod.scheduleNotificationAsync).not.toHaveBeenCalled();
+    expect(await load('android', { noModule: true }).lib.alertNow(CONTENT)).toBe(false);
+    const failing = load('android');
+    failing.mod.scheduleNotificationAsync.mockRejectedValue(new Error('native'));
+    expect(await failing.lib.alertNow(CONTENT)).toBe(false);
   });
 });
 

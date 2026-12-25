@@ -169,6 +169,30 @@ export async function clearShownAlertsOf(userId: string): Promise<void> {
   } catch { /* the phone keeps showing them */ }
 }
 
+type AlertContent = { title: string; body?: string; data?: Record<string, unknown> };
+
+/** An alert of this phone asks for a sound and says whose it is. An iPhone shows an alert that names no sound in silence. */
+const heard = (content: AlertContent, owner: string | undefined) => ({
+  sound: true, ...content, ...(owner ? { data: { ...content.data, [ALERT_ACCOUNT]: owner } } : {}),
+});
+
+/**
+ * Shows an alert on this phone at once. False: the phone allows the app none, or there is no native half (web).
+ * It never asks for the permission: what must be heard now is no moment for a question.
+ */
+export async function alertNow(content: AlertContent): Promise<boolean> {
+  const owner = captureLocalAccount()?.ownerId;
+  const mod = getModule();
+  if (!mod) return false;
+  try {
+    if (!(await mod.getPermissionsAsync())?.granted) return false;
+    await mod.scheduleNotificationAsync({ content: heard(content, owner), trigger: null });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Schedule a local notification at a specific Date.
  * Returns the notification identifier, or null when notifications are
@@ -176,7 +200,7 @@ export async function clearShownAlertsOf(userId: string): Promise<void> {
  */
 export async function scheduleLocalNotificationAt(
   date: Date,
-  content: { title: string; body?: string; data?: Record<string, unknown> },
+  content: AlertContent,
   delivery: LocalNotificationDelivery = {},
   allowPrompt = true,
 ): Promise<string | null> {
@@ -191,14 +215,11 @@ export async function scheduleLocalNotificationAt(
       if (!req?.granted) return null;
     }
     if (date.getTime() <= Date.now()) return null;
-    // Beside the sound and whose it is, only what the caller asked for is added
-    // (else default channel, default priority). Without `sound` an iPhone shows
-    // the alert in silence, also "time to head back"; Android asks the channel.
+    // Beyond the sound and the account, only what the caller asked for is added:
+    // without `delivery` it is the default channel and the default priority.
     return await mod.scheduleNotificationAsync({
       content: {
-        sound: true,
-        ...content,
-        ...(owner ? { data: { ...content.data, [ALERT_ACCOUNT]: owner } } : {}),
+        ...heard(content, owner),
         ...(delivery.priority ? { priority: delivery.priority } : {}),
         ...(delivery.interruptionLevel ? { interruptionLevel: delivery.interruptionLevel } : {}),
       },

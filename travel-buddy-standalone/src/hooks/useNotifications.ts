@@ -25,6 +25,7 @@ import { captureMessagingOwnerRequest, messagingOwnerToken } from '../services/m
 import { ownedApiEndpoint } from '../services/ownedApiRequest.ts';
 import { showNotificationToast } from '../components/NotificationToast.tsx';
 import { mayShowInApp } from '../lib/foregroundAlerts.ts';
+import { soundNotice } from '../lib/ring.ts';
 import { _connectOnce, STREAM_RECONNECT_BASE_MS, nextStreamReconnectDelay, grownReconnectDelay } from './notificationStreamUtils.ts';
 import { denyNotifications, emitNotificationEvent, subscribeNotificationEvents, notifyInboxChange, subscribeNotificationChanges } from '../services/notificationEvents.ts';
 
@@ -235,12 +236,12 @@ export function useRecentNotifications() {
   return { notifications: useVisibleRows(notifications), loading, reload };
 }
 
-/** The server routes frames by recipient and omits userId and private metadata from the payload. */
-function createdNotification(data: Partial<AppNotification>, userId: string): AppNotification | null {
+/** The server routes frames by recipient and omits userId and private metadata from the payload. It names one cause: somebody asks for help. */
+function createdNotification(data: Partial<AppNotification> & { cause?: unknown }, userId: string): AppNotification | null {
   if (!data || (data.userId != null && data.userId !== userId) || typeof data.category !== 'string'
       || typeof data.eventType !== 'string' || typeof data.createdAt !== 'string'
       || (data.actionUrl != null && typeof data.actionUrl !== 'string')) return null;
-  const item = { ...data, userId, readAt: null, metadata: {} } as AppNotification;
+  const item = { ...data, userId, readAt: null, metadata: data.cause === 'SAFETY' ? { cause: 'SAFETY' } : {} } as AppNotification;
   return visibleNotification(item, userId) ? item : null;
 }
 
@@ -311,7 +312,7 @@ export function useNotificationStream() {
               const item = createdNotification(data, owner.ownerId);
               if (!item || seen.has(item.id)) continue;
               remember(item.id);
-              if (mayShowInApp(item)) showNotificationToast(item);
+              if (mayShowInApp(item)) { showNotificationToast(item); soundNotice(item); }
               emitNotificationEvent(item);
             } else if (name === 'unread_count.updated' || name === 'inbox.invalidated') {
               notifyInboxChange({kind: 'refresh'});

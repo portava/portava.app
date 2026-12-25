@@ -86,6 +86,8 @@ export class RealtimeActivityService {
         actionUrl: notification.actionUrl,
         createdAt: notification.createdAt,
         expiresAt: notification.expiresAt,
+        // The one cause an open app has to know: a message of somebody who asked for help is heard. The push says it too.
+        ...(notification.metadata?.cause === 'SAFETY' ? { cause: 'SAFETY' } : {}),
       },
     });
   }
