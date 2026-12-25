@@ -23,6 +23,8 @@
  * The server stays the authority: every control still posts to a route that
  * re-checks party and status. Kept import-free so it runs under node:test.
  */
+import { formatISODay } from '../lib/dateTime/formatters.ts';
+import { showClock } from '../lib/meetupTime.ts';
 
 export type BookingParty = 'traveler' | 'buddy';
 
@@ -117,24 +119,23 @@ export interface ChangeRequestLike {
   proposedValue: Record<string, unknown>;
 }
 
-const FIELD_LABEL: Record<string, { label: string; key: string; suffix?: string }> = {
-  date: { label: 'Date', key: 'date' },
-  start_time: { label: 'Start time', key: 'start_time' },
-  duration_h: { label: 'Duration', key: 'duration_h', suffix: 'h' },
-  service: { label: 'Service', key: 'service_id' },
-  price_usd: { label: 'Price', key: 'price_usd' },
+const FIELD_LABEL: Record<string, { label: string; key: string; words: (value: string) => string }> = {
+  date: { label: 'Date', key: 'date', words: (v) => formatISODay(v, 'en-US', { weekday: 'short', month: 'short', day: 'numeric' }) },
+  start_time: { label: 'Start time', key: 'start_time', words: (v) => showClock(v, 'numeric') },
+  duration_h: { label: 'Duration', key: 'duration_h', words: (v) => `${v}h` },
+  price_usd: { label: 'Price', key: 'price_usd', words: (v) => `$${v}` },
 };
 
-function fmt(v: unknown, suffix?: string): string {
-  if (v === undefined || v === null || v === '') return '(not set)';
-  return `${String(v)}${suffix ?? ''}`;
-}
-
-/** "Start time: 10:00 → 14:00" — a suggestion in plain words. */
+/** "Start time: 10:00 AM → 2:00 PM" — a suggestion in plain words. */
 export function describeChangeRequest(cr: ChangeRequestLike): string {
+  if (cr.changeField === 'service') return 'Service: another package'; // the server names it by its id only
   const f = FIELD_LABEL[cr.changeField];
   if (!f) {
     return `${bookingStatusLabel(cr.changeField)}: ${JSON.stringify(cr.currentValue ?? {})} → ${JSON.stringify(cr.proposedValue ?? {})}`;
   }
-  return `${f.label}: ${fmt(cr.currentValue?.[f.key], f.suffix)} → ${fmt(cr.proposedValue?.[f.key], f.suffix)}`;
+  const [from, to] = [cr.currentValue, cr.proposedValue].map((side) => {
+    const v = side?.[f.key];
+    return v === undefined || v === null || v === '' ? '(not set)' : f.words(String(v));
+  });
+  return `${f.label}: ${from} → ${to}`;
 }

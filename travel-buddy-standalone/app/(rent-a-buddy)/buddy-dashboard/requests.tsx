@@ -22,6 +22,7 @@ import { buddyServiceName } from '../../../src/lib/buddyServices.ts';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyBooking } from '../../../src/services/rentABuddy';
 import { bookingErrorCopy, changeNotice, findLate, noReply } from '../../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../../src/lib/refreshFailure'; import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
+import { showClock } from '../../../src/lib/meetupTime.ts';
 
 const DECLINE_REASONS = [
   'Unavailable on this date',
@@ -508,7 +509,7 @@ export default function BuddyRequests() {
     const found = await findLate(async () => { const res = await rentABuddy.getBookingChangeRequests(id); return res.ok ? rentABuddy.sentSuggestion(res, last.payload, last.at) : undefined; }, last.gaveUpAt);
     setLooking((ids) => ids.filter((one) => one !== id));
     const keep = () => { unsure.current.delete(id); unsent.current.set(id, last.payload); };
-    const which = `the request for ${requestDay(booking)}${booking.startTime ? ` at ${booking.startTime.slice(0, 5)}` : ''}`;
+    const which = `the request for ${requestDay(booking)}${booking.startTime ? ` at ${showClock(booking.startTime, 'numeric')}` : ''}`;
     const later = `Send or close this form first, then press “Suggest changes” on ${which}. If you close the form, what you typed in it is lost.`, kept = `That suggestion is kept. ${later}`;
     const reopen = () => { keep(); if (formOpen.current) Alert.alert('Another form is open', kept); else setSuggestBooking(booking); };
     if (found === undefined) { Alert.alert('No reply yet', 'Your suggestion may or may not have been sent, and that could not be checked. Try again to check it.'); return; }

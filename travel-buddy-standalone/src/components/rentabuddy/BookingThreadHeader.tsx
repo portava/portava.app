@@ -12,6 +12,7 @@ import { color, space, radius, type as t, dot} from '../../theme/tokens.ts';
 import { getBooking, type BuddyBooking } from '../../services/rentABuddy.ts';
 import { isTemporaryFailure } from '../../lib/refreshFailure.ts';
 import { formatISODay } from '../../lib/dateTime/formatters.ts';
+import { showClock } from '../../lib/meetupTime.ts';
 
 // Ordered lifecycle stages used by the status progress bar
 const STAGES: Array<{ key: string; label: string }> = [
@@ -109,7 +110,7 @@ export function RentABuddyThreadHeader({ bookingId, autoTranslate = true, onTran
             <Clock size={11} color={color.mute} />
             <Text style={styles.metaText}>
               {formatISODay(booking.bookingDate, undefined, { weekday: 'short', month: 'short', day: 'numeric' })}
-              {booking.startTime ? ` · ${booking.startTime.slice(0, 5)}` : ''}
+              {booking.startTime ? ` · ${showClock(booking.startTime, 'numeric')}` : ''}
             </Text>
           </View>
         )}

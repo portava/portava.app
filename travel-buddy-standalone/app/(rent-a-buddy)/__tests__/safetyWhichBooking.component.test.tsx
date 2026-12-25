@@ -76,7 +76,7 @@ describe('Emergency', () => {
   it.each([
     ['running', () => [later(), today(), over(), running()], /names your session with Ana on .*, which is running now\./],
     ['over', () => [later(), today(), over()], /names your session with Ana on .*, which ended at .*\./],
-    ['today', () => [later(), today()], /names your booking with Cleo on .* at 12:20, which nobody has started yet\./],
+    ['today', () => [later(), today()], /names your booking with Cleo on .* at 12:20.PM, which nobody has started yet\./],
   ])('names the meeting of now among several bookings (%s)', async (id, list, said) => {
     await open(list());
     await press(); await choose('Notify safety team');
@@ -140,7 +140,7 @@ describe('Emergency', () => {
     await open([today(), over()]);
     await press(); await choose('Notify safety team');
     expect(named()).toEqual(['over']);
-    expect(last()[1]).toMatch(/We are not sure that this is the right one\. It may also be about your booking with Cleo on .* at 12:20, which nobody has started yet\. We cannot/);
+    expect(last()[1]).toMatch(/We are not sure that this is the right one\. It may also be about your booking with Cleo on .* at 12:20.PM, which nobody has started yet\. We cannot/);
     await choose('It is about another one');
     await fireEvent.press(screen.getByText(/^Your booking with Cleo/));
     await act(async () => { fireEvent.press(screen.getByText('Send it')); await jest.advanceTimersByTimeAsync(0); });
@@ -219,7 +219,7 @@ describe('Emergency', () => {
     await act(async () => { yes(reply(200, stored())); await jest.advanceTimersByTimeAsync(0); });
     expect(last()[2]!.map((b) => b.text)).toEqual(['OK', 'It is about another one', 'Call emergency services']);
     await choose('It is about another one');
-    expect(last().slice(0, 2)).toEqual(['Which booking is it about?', expect.stringMatching(/another one that names your booking with Cleo on .* at 12:20/)]);
+    expect(last().slice(0, 2)).toEqual(['Which booking is it about?', expect.stringMatching(/another one that names your booking with Cleo on .* at 12:20.PM/)]);
     await choose('Send it');
     expect(named()).toEqual(['over', 'today']);
     expect(bodies[1]!.guessed).toBe(false);
@@ -233,7 +233,7 @@ describe('Emergency', () => {
     await open([booking('missed', 'disputed', -2.2 * HOUR, 'Ana'), booking('soon', 'scheduled', 100 * MIN, 'Cleo')]);
     await press(); await choose('Notify safety team');
     expect(named()).toEqual(['missed']);
-    expect(last()[1]).toMatch(/It names your booking with Ana on .* at 09:48, for which a dispute is open\. We are not sure .* It may also be about your booking with Cleo/);
+    expect(last()[1]).toMatch(/It names your booking with Ana on .* at 9:48.AM, for which a dispute is open\. We are not sure .* It may also be about your booking with Cleo/);
     // Such a booking cannot be cancelled any more, so nobody is sent to its page for that.
     await fireEvent.press(screen.getByLabelText('End booking early'));
     await fireEvent.press(screen.getAllByText('I feel unsafe').at(-1)!);

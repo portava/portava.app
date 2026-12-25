@@ -21,25 +21,26 @@ import { isTemporaryFailure } from '../../src/lib/refreshFailure';
 import { bookingErrorCopy, getMyWaitlist, leaveWaitlist, listMyBookings, listMySentRequests, type BuddyBooking, type BuddyRequest } from '../../src/services/rentABuddy';
 import { describeGateRefusal, type GateRefusal } from '../../src/services/rentABuddyGates';
 import { bookingStatusLabel } from '../../src/services/rentABuddyLifecycle';
+import { showClock } from '../../src/lib/meetupTime.ts';
+import { buddyServiceName } from '../../src/lib/buddyServices.ts';
 
 const OVER = ['completed', 'declined', 'expired', 'cancelled', 'cancelled_by_traveler', 'cancelled_by_buddy'];
 type Row = { id: string; title: string; about: string; status: string; open?: () => void; leave?: () => void };
 type Wait = { id: string; city: string; category: string | null };
 
 const day = (date: string | null) => date ? formatISODay(date, 'en-US', { weekday: 'short', month: 'short', day: 'numeric' }) : 'Any day';
-const words = (value: string) => { const text = value.replace(/_/g, ' '); return text.charAt(0).toUpperCase() + text.slice(1); };
 const people = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`;
-const when = (date: string | null, time: string | null) => `${day(date)}${time ? ` · ${time.slice(0, 5)}` : ''}`;
+const when = (date: string | null, time: string | null) => `${day(date)}${time ? ` · ${showClock(time, 'numeric')}` : ''}`;
 const order = (b: BuddyBooking) => `${b.bookingDate} ${b.startTime ?? ''}`;
 
 const bookingRow = (b: BuddyBooking): Row => ({
   id: b.id, title: when(b.bookingDate, b.startTime), status: bookingStatusLabel(b.status),
-  about: `${words(b.category)} · ${b.city} · ${b.durationH}h · ${people(b.groupSize)}`,
+  about: `${buddyServiceName(b.category)} · ${b.city} · ${b.durationH}h · ${people(b.groupSize)}`,
   open: () => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: b.id } }),
 });
 const requestRow = (r: BuddyRequest): Row => ({
   id: r.id, title: when(r.desiredDate, r.desiredTime), status: 'See offers',
-  about: `${words(r.category)} · ${r.city} · ${people(r.groupSize)}`,
+  about: `${buddyServiceName(r.category)} · ${r.city} · ${people(r.groupSize)}`,
   open: () => router.push({ pathname: '/(rent-a-buddy)/offers' as any, params: { requestId: r.id } }),
 });
 
@@ -100,7 +101,7 @@ function MyBookings() {
     const going = bookings.filter((b) => !OVER.includes(b.status)).sort((a, b) => order(a).localeCompare(order(b)));
     const sections = [
       { title: 'Open requests', data: requests.map(requestRow) }, { title: 'Current', data: going.map(bookingRow) },
-      { title: 'Waitlists', data: waits.map((w): Row => ({ id: w.id, title: w.city, about: w.category ? words(w.category) : 'Any kind of Buddy', status: 'We tell you when a Buddy is there', leave: () => void leave(w) })) },
+      { title: 'Waitlists', data: waits.map((w): Row => ({ id: w.id, title: w.city, about: w.category ? buddyServiceName(w.category) : 'Any kind of Buddy', status: 'We tell you when a Buddy is there', leave: () => void leave(w) })) },
       { title: 'Past', data: past.map(bookingRow) },
     ].filter((part) => part.data.length > 0);
     body = (

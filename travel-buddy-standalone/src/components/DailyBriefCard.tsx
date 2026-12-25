@@ -14,8 +14,7 @@ import {
 import { router, useFocusEffect } from 'expo-router';
 import { Zap, ChevronDown, ChevronUp, Clock, AlertTriangle, Calendar, Sparkles, RefreshCw, Ticket, Cloud, CloudRain, Sun, MapPin, Globe } from 'lucide-react-native';
 import { color, space, radius, type as t, icon, dot} from '../theme/tokens.ts';
-import { fromHHmm } from '../lib/dateTime/formatters.ts';
-import { clockTime } from '../lib/dateTime/dayTime.ts';
+import { showClock } from '../lib/meetupTime.ts';
 import { fetchDailyBrief, refreshDailyBrief, dismissBriefRecommendation, executeBriefAction, briefAccessLost, briefAccessUnreadable } from '../services/intelligence.ts';
 import { TelegraphFeedbackMenu } from './TelegraphFeedbackMenu.tsx'; import { TripWishlistPicker, type AddToTripPayload } from './discovery/TripWishlistPicker.tsx'; import { currentDiscoveryScope, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts'; import { useSession } from '../context/SessionContext.tsx'; import { meetupWallDate } from '../lib/meetupTime.ts'; import { planTimeKind, planTimeText } from '../lib/planTime.ts';
 
@@ -205,7 +204,7 @@ function DailyBriefReader({ tripId, date, compact = false, onGapDays, onQuickAct
                 {brief.openWindows.map((w: any, i: number) => (
                   <View key={i} style={s.chip}>
                     <Clock size={10} color={color.deep} />
-                    <Text style={s.chipText}>{w.label} · {clockWords(w.startTime)} – {clockWords(w.endTime)}</Text>
+                    <Text style={s.chipText}>{w.label} · {showClock(w.startTime, 'numeric')} – {showClock(w.endTime, 'numeric')}</Text>
                   </View>
                 ))}
               </ScrollView>
@@ -639,9 +638,6 @@ function formatShortDate(iso: string): string {
 function formatTime(item: any): string | null {
   return planTimeText(item, 'numeric');
 }
-
-/** "18:00" the way this phone writes a time. */
-function clockWords(hhmm: string): string { const at = fromHHmm(hhmm); return at ? clockTime(at) : hhmm; }
 
 function friendlyWarning(w: string): string {
   const map: Record<string, string> = {

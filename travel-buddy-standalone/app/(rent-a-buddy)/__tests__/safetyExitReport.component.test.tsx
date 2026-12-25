@@ -439,7 +439,7 @@ describe('the alert of the traveller, whatever the screen shows', () => {
     const other = (id: string, person: string) => ({ ...NAMES, bookingId: id, person, kind: 'near', status: 'scheduled', startTime: '13:00:00' });
     await start(async () => reply(500, {}), () => reply(200, { ok: true, about: posts.length === 1 ? { ...NAMES, certain: false, others: [other('bk-2', 'Eve'), other('bk-3', 'Flo')] } : { ...other('bk-3', 'Flo'), certain: true, others: [] } }));
     await press();
-    expect(alerts().at(-1)![1]).toMatch(/It names your session with Bo on .*, which is running now\. We are not sure that this is the right one\. It may also be about your booking with Eve .*; or your booking with Flo .* at 13:00, which nobody has started yet\. We cannot/);
+    expect(alerts().at(-1)![1]).toMatch(/It names your session with Bo on .*, which is running now\. We are not sure that this is the right one\. It may also be about your booking with Eve .*; or your booking with Flo .* at 1:00.PM, which nobody has started yet\. We cannot/);
     for (const [text, asked] of [['It is about another one', /names your booking with Eve/], ['Another one', /names your booking with Flo/]] as const) {
       await act(async () => { alerts().at(-1)![2].find((b) => b.text === text)!.onPress!(); });
       expect(alerts().at(-1)![1]).toMatch(asked);

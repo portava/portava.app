@@ -16,6 +16,7 @@ import { noReply } from '../../services/rentABuddyBookingErrors.ts';
 import { color, space, type as typography } from '../../theme/tokens.ts';
 import { buddyServiceName } from '../../lib/buddyServices.ts';
 import { formatISODay } from '../../lib/dateTime/formatters.ts';
+import { showClock } from '../../lib/meetupTime.ts';
 
 const money = (minor: number) => 'USD ' + (minor / 100).toFixed(2);
 const dateTime = (value: string, zone?: string) =>
@@ -376,7 +377,7 @@ export function ServicePlanPanel({
           {choices.map((b) => (
             <Action
               key={b.id}
-              label={`${picked.includes(b.id) ? 'Selected' : 'Select'} · ${formatISODay(b.bookingDate, 'en-US', { weekday: 'short', month: 'short', day: 'numeric' })} ${b.startTime ?? ''} · ${buddyServiceName(b.category)} · ${money(b.totalMinor ?? Math.round(b.totalUsd * 100))}`}
+              label={`${picked.includes(b.id) ? 'Selected' : 'Select'} · ${formatISODay(b.bookingDate, 'en-US', { weekday: 'short', month: 'short', day: 'numeric' })} ${b.startTime ? showClock(b.startTime, 'numeric') : ''} · ${buddyServiceName(b.category)} · ${money(b.totalMinor ?? Math.round(b.totalUsd * 100))}`}
               onPress={() =>
                 setPicked((ids) =>
                   ids.includes(b.id)

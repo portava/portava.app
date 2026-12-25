@@ -45,6 +45,7 @@ import { bookingParty, bookingStatusLabel } from '../../../src/services/rentABud
 import { describeGateRefusal, type GateRefusal } from '../../../src/services/rentABuddyGates';
 import { dayTime } from '../../../src/lib/dateTime/dayTime.ts';
 import { SmallButton } from '../../../src/components/ui/SmallButton.tsx';
+import { showClock } from '../../../src/lib/meetupTime.ts';
 
 type BookingStatus = BuddyBooking['status'];
 
@@ -649,7 +650,7 @@ function BookingForViewer() {
             <Calendar size={16} color={color.deep} />
             <Text style={styles.infoCellLabel}>Date</Text>
             <Text style={styles.infoCellVal}>{formatISODay(booking.bookingDate, 'en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</Text>
-            <Text style={styles.infoCellSub}>{booking.startTime ? `Starts ${booking.startTime.slice(0, 5)}` : 'No start time'}</Text>
+            <Text style={styles.infoCellSub}>{booking.startTime ? `Starts ${showClock(booking.startTime, 'numeric')}` : 'No start time'}</Text>
           </View>
           <View style={styles.infoCellDivider} />
           <View style={styles.infoCell}>
@@ -676,7 +677,7 @@ function BookingForViewer() {
         {booking.quoteVersion ? (
           <View style={{ paddingHorizontal: space.lg }}>
             {booking.status === 'requested' && <Text>{booking.quoteRetired ? 'Offer changed. Review a fresh offer to continue.' : booking.buddyAccepted ? 'Buddy accepted this offer' : 'Waiting for Buddy acceptance'}</Text>}
-            <Text>{formatISODay(booking.bookingDate, 'en-US', { weekday: 'short', month: 'short', day: 'numeric' })} · {booking.startTime?.slice(0, 5)} {booking.timeZone} · {booking.groupSize} {booking.groupSize === 1 ? 'traveler' : 'travelers'} · USD {booking.totalUsd.toFixed(2)}</Text>
+            <Text>{formatISODay(booking.bookingDate, 'en-US', { weekday: 'short', month: 'short', day: 'numeric' })} · {booking.startTime ? showClock(booking.startTime, 'numeric') : ''} {booking.timeZone} · {booking.groupSize} {booking.groupSize === 1 ? 'traveler' : 'travelers'} · USD {booking.totalUsd.toFixed(2)}</Text>
             {booking.settlementTerms && <View>
               <Text>Tip for the Buddy on this booking · USD {(booking.settlementTerms.tipMinor/100).toFixed(2)}</Text>
               {booking.settlementTerms.milestones.map(m=><Text key={m.id}>{m.label} · USD {(m.amountMinor/100).toFixed(2)}</Text>)}

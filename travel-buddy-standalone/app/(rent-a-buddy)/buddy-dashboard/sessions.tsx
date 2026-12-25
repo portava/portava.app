@@ -34,6 +34,7 @@ import { changeNotice, noReply } from '../../../src/services/rentABuddyBookingEr
 import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 import { describeGateRefusal, type GateRefusal } from '../../../src/services/rentABuddyGates';
 import { RabGateRefusalState } from '../../../src/components/rentabuddy/RabGateRefusalState';
+import { showClock } from '../../../src/lib/meetupTime.ts';
 
 export default function BuddySessions() {
   const insets = useSafeAreaInsets();
@@ -156,7 +157,7 @@ export default function BuddySessions() {
                 onPress={() => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: item.id } })}
               >
                 <View style={{ flex: 1 }}>
-                  <Text style={s.date}>{formatISODay(item.bookingDate, 'en-US', { weekday: 'short', month: 'short', day: 'numeric' })}{item.startTime ? ` · ${item.startTime.slice(0, 5)}` : ''}</Text>
+                  <Text style={s.date}>{formatISODay(item.bookingDate, 'en-US', { weekday: 'short', month: 'short', day: 'numeric' })}{item.startTime ? ` · ${showClock(item.startTime, 'numeric')}` : ''}</Text>
                   <Text style={s.meta}>{buddyServiceName(item.category)} · {item.city} · {item.durationH}h · {countOf(item.groupSize, 'person', 'people')}</Text>
                 </View>
                 <Text style={s.status}>{bookingStatusLabel(item.status)}</Text>

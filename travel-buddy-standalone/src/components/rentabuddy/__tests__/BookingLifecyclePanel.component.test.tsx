@@ -148,7 +148,7 @@ describe('BookingLifecyclePanel', () => {
     });
     mockRespond.mockResolvedValue({ ok: true, data: { ok: true, decision: 'accept', changeRequestId: 'cr-1' } });
     const { findByText, getByTestId } = await render(<BookingLifecyclePanel booking={booking('requested')} party="traveler" onChanged={jest.fn()} />);
-    expect(await findByText('Start time: 10:00 → 14:00')).toBeTruthy();
+    expect(await findByText(/^Start time: 10:00.AM → 2:00.PM$/)).toBeTruthy();
     await fireEvent.press(getByTestId('change-accept-cr-1'));
     await waitFor(() => expect(mockRespond).toHaveBeenCalledWith('bk-1', 'cr-1', 'accept'));
   });

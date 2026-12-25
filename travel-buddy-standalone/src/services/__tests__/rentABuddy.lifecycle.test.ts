@@ -20,6 +20,7 @@
  *
  * Run: pnpm --dir travel-buddy-standalone test
  */
+import { showClock } from '../../lib/meetupTime.ts';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -119,13 +120,13 @@ describe('describeChangeRequest', () => {
   it('a time change reads as from → to', () => {
     assert.equal(
       describeChangeRequest({ changeField: 'start_time', currentValue: { start_time: '10:00' }, proposedValue: { start_time: '14:00' } }),
-      'Start time: 10:00 → 14:00',
+      `Start time: ${showClock('10:00', 'numeric')} → ${showClock('14:00', 'numeric')}`,
     );
   });
   it('a date change reads as from → to', () => {
     assert.equal(
       describeChangeRequest({ changeField: 'date', currentValue: { date: '2026-10-10' }, proposedValue: { date: '2026-10-11' } }),
-      'Date: 2026-10-10 → 2026-10-11',
+      'Date: Sat, Oct 10 → Sun, Oct 11',
     );
   });
   it('a duration change reads in hours', () => {
@@ -137,7 +138,7 @@ describe('describeChangeRequest', () => {
   it('a missing current value says so instead of printing undefined', () => {
     assert.equal(
       describeChangeRequest({ changeField: 'date', currentValue: {}, proposedValue: { date: '2026-10-11' } }),
-      'Date: (not set) → 2026-10-11',
+      'Date: (not set) → Sun, Oct 11',
     );
   });
 });

@@ -17,6 +17,7 @@ jest.mock('../../../src/services/rentABuddy', () => ({ ...jest.requireActual('..
 
 import * as service from '../../../src/services/rentABuddy';
 import MyBookings from '../my-bookings';
+import { showClock } from '../../../src/lib/meetupTime.ts';
 
 const booking = (id: string, over: object = {}) => ({ id, bookingDate: '2099-03-01', startTime: '10:00', durationH: 2, groupSize: 1, city: 'Lisbon', category: 'food', status: 'scheduled', ...over });
 const request = (id: string, over: object = {}) => ({ id, city: 'Porto', category: 'culture', desiredDate: '2099-04-01', desiredTime: null, groupSize: 2, status: 'open', expiresAt: '2099-03-30T00:00:00Z', ...over });
@@ -32,9 +33,9 @@ it('lists what is going on by date, the past latest first, and opens each', asyn
   answer([booking('late', { bookingDate: '2099-03-05' }), booking('soon', { status: 'requested' }), booking('old', { status: 'completed', bookingDate: '2020-01-01' }), booking('older', { status: 'declined', bookingDate: '2019-01-01' })], []);
   await render(<MyBookings />);
   await screen.findByText('Current');
-  expect(screen.getAllByText(/ · 10:00$/).map((x) => x.props.children)).toEqual(['Sun, Mar 1 · 10:00', 'Thu, Mar 5 · 10:00', 'Wed, Jan 1 · 10:00', 'Tue, Jan 1 · 10:00']);
+  expect(screen.getAllByText(/ · 10:00.AM$/).map((x) => x.props.children)).toEqual([`Sun, Mar 1 · ${showClock('10:00', 'numeric')}`, `Thu, Mar 5 · ${showClock('10:00', 'numeric')}`, `Wed, Jan 1 · ${showClock('10:00', 'numeric')}`, `Tue, Jan 1 · ${showClock('10:00', 'numeric')}`]);
   expect(screen.getAllByText('Food · Lisbon · 2h · 1 person')).toHaveLength(4);
-  await fireEvent.press(screen.getByText('Sun, Mar 1 · 10:00'));
+  await fireEvent.press(screen.getByText(`Sun, Mar 1 · ${showClock('10:00', 'numeric')}`));
   expect(mockPush).toHaveBeenCalledWith({ pathname: '/(rent-a-buddy)/booking/[id]', params: { id: 'soon' } });
 });
 
@@ -62,7 +63,7 @@ it('does not say "nothing yet" when the lists could not be read, and asks again'
   answer([booking('one')], failure);
   await fireEvent.press(screen.getByText(/try again|retry/i));
   await screen.findByText('Your open requests could not be loaded.');
-  expect(screen.getByText('Sun, Mar 1 · 10:00')).toBeTruthy();
+  expect(screen.getByText(`Sun, Mar 1 · ${showClock('10:00', 'numeric')}`)).toBeTruthy();
   answer([booking('one')], [request('r1')]);
   await fireEvent.press(screen.getByText('Try again'));
   await waitFor(() => expect(screen.getByText('Open requests')).toBeTruthy());
@@ -74,7 +75,7 @@ it('shows the waitlists, and lets a person leave one', async () => {
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   await render(<MyBookings />);
   await screen.findByText('Waitlists');
-  expect([screen.getByText('Nightlife'), screen.getByText('Any kind of Buddy')]).toHaveLength(2);
+  expect([screen.getByText('Nightlife Guide'), screen.getByText('Any kind of Buddy')]).toHaveLength(2);
   jest.mocked(service.leaveWaitlist).mockResolvedValueOnce(failure as never);
   await fireEvent.press(screen.getByLabelText('Leave the waitlist for Lisbon'));
   await waitFor(() => expect(alert).toHaveBeenCalledTimes(1));

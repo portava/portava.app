@@ -48,7 +48,7 @@ it('says that no place is agreed, and is no button then', async () => {
 it('says on which day and at what time it starts', async () => {
   await open({});
   expect(await screen.findByText('Sun, Mar 1')).toBeTruthy();
-  expect(screen.getByText('Starts 10:00')).toBeTruthy();
+  expect(screen.getByText(/^Starts 10:00.AM$/)).toBeTruthy();
 });
 
 it('says so when no time was set', async () => {
