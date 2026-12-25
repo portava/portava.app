@@ -20,13 +20,14 @@ const JUST_SOUND = { data: { [SOUND_ONLY]: true } };
 /** Away from the app the phone itself shows a push and sounds it. An alert of the app would come on top of it. */
 const inFront = () => AppState.currentState !== 'background';
 
-/** Sounds a notice that the app shows. Something urgent also gets the phone's banner: that one stands above an open sheet. */
+/** The phone's banner stays visible above a sheet, including for help sent as an ordinary chat message. */
 export function soundNotice(notice: { title: string; body: string; priority?: string; actionUrl?: string | null; metadata?: Record<string, unknown> }): void {
   if (!mustBeHeard(notice) || !inFront()) return;
-  void alertNow(notice.priority === 'urgent'
-    ? { title: notice.title, body: notice.body, data: notice.actionUrl ? { actionUrl: notice.actionUrl } : {} }
-    : JUST_SOUND,
-  ).then((posted) => { if (!posted) Vibration.vibrate(); });
+  void alertNow({
+    title: notice.title,
+    body: notice.body,
+    data: notice.actionUrl ? { actionUrl: notice.actionUrl } : {},
+  }).then((posted) => { if (!posted) Vibration.vibrate(); });
 }
 
 /** Quiet hours promise "no notifications". Settings that cannot be read in time are no reason to miss a call. */
