@@ -5348,10 +5348,10 @@
         "artifacts/api-server/src/test/db/financeProposalWorld.ts": "9461c8835b2d3e05e82da1854afc7d3aa2c73b56",
         "artifacts/api-server/src/test/db/fixtures/rabChangeFinanceProposal.sql": "340ce4339806ff16fd67078b5e49c7e2dc7580e6",
         "artifacts/api-server/src/test/db/fixtures/rabChangeFinanceRollbackProposal.sql": "b65d9f7e53e44dca69bd8e651039cefdb963ed61",
-        "artifacts/api-server/src/test/db/fixtures/rabDuplicateDecisionsProposal.sql": "0f3305b1d0e7994ccfcdc4ff6d6fbf30710e8350",
-        "artifacts/api-server/src/test/db/fixtures/rabDuplicateDecisionsRollbackProposal.sql": "ee6c9a0dc178c941f70f9e76907d2f383afdb088",
+        "artifacts/api-server/src/test/db/fixtures/rabDuplicateDecisionsProposal.sql": "0268f2a5b0de26acb06314aed39ae3da57c37f4c",
+        "artifacts/api-server/src/test/db/fixtures/rabDuplicateDecisionsRollbackProposal.sql": "17af5fcff6ac9d93eeea867309894311a03b410a",
         "artifacts/api-server/src/test/db/rabChangeFinance.db.test.ts": "7c1b34d8545c1d4cabbf768431ccf3a727c95691",
-        "artifacts/api-server/src/test/db/rabDuplicateDecisions.db.test.ts": "4ba05d749cf79d9baa83ee1a92a64e3d9753f377",
+        "artifacts/api-server/src/test/db/rabDuplicateDecisions.db.test.ts": "5fc207cfb23c9c7426b10382ad0a0baaea494961",
         "artifacts/api-server/src/test/db/rabFinanceRollbackProposals.db.test.ts": "d33019d01e5499495233db82cf18c9cad41b4051",
         "artifacts/api-server/src/test/db/bookingSupplementaryCapture.db.test.ts": "d6c811dc7dd413c00e1d2e0bf80b1c1a684c1c37",
         "artifacts/api-server/src/test/db/bookingCoordinatorCycle.db.test.ts": "88fd8d8633ab2f5fde06361925ebd3ec1ff6400a",
@@ -5883,7 +5883,8 @@
       "review20261224DeletionLateLook": "Three database suites of the account deletion gained cases: a person whose deletion has started can still leave a shared map, switch location sharing off and block somebody; what a call for help or a rescue writes into the trip's history after the approved steps ran is cleared in the last look; a film that the provider still makes after a week goes with a mark; and the check of a target database is blocked while the app's own key can write a table. No trip route, rule or screen changed, and no grade moves.",
       "review20261224SmallCorrections": "When the server refuses a change of a plan with a technical text, the timeline and the details show the page's own sentence again, as they did before the layover branch. Sentences written for people stay as they are. No rule of a trip changed, and no grade moves. A new plain test holds which texts are shown and which are replaced.",
       "review20261224DeletionThroughTheService": "Two database suites of the account deletion let the service itself ask for the approved steps and carry them out, where they called the steps by themselves before, and a Buddy review whose writer is gone takes no objection from a stranger. No trip route, rule or screen changed, and no grade moves.",
-      "review20261224DeletionWaitsForARefund": "Two database suites of the account deletion have five cases more: a payer who takes a credit in the same moment as a deletion begins or ends makes it wait, and a database without the question about open payments lets no deletion through. No trip route, rule or screen changed, and no grade moves."
+      "review20261224DeletionWaitsForARefund": "Two database suites of the account deletion have five cases more: a payer who takes a credit in the same moment as a deletion begins or ends makes it wait, and a database without the question about open payments lets no deletion through. No trip route, rule or screen changed, and no grade moves.",
+      "review20261224WaivedDebtStaysWaived": "A Finance draft without a number and its database suite: a debt that Finance waived stays waived when the failed refund is made after all. On this version the suite expects the word with which the server refuses a named payment that was lost to a dispute. No trip route, rule or screen changed, and no grade moves."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",

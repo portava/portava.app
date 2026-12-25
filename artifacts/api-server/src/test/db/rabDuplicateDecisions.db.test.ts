@@ -2281,7 +2281,7 @@ for (const all of [false, true]) describe(`Finance decides about a booking that 
       assert.deepEqual([await writtenOff(b, 900, b.payment, 900), await debt(b)], [[200, undefined], [0, 0, []]], f.trouble());
     }
     const before_ = sim.requests.length, r = await supports(b, b.payment, 1100, "later");
-    assert.deepEqual([r.httpStatus, r.body["error"], sim.requests.slice(before_).filter((x) => x.method === "POST").length, await debt(b)], [409, lost ? "nothing_to_refund" : "prior_payout_review", 0, [0, 0, []]]);
+    assert.deepEqual([r.httpStatus, r.body["error"], sim.requests.slice(before_).filter((x) => x.method === "POST").length, await debt(b)], [409, lost ? "payment_not_refundable" : "prior_payout_review", 0, [0, 0, []]]);
   });
 
   for (const stands of [true, false]) it(`11.00 are given back by hand later ${stands ? "beside the refund that stood" : "when the refund that stood has failed and Finance has closed it for nothing"}: that is another refund, and it is not waived`, async () => {
