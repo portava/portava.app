@@ -6,7 +6,8 @@
  *   Card → Map:  onMomentumScrollEnd reads activeIndex → calls onIndexChange,
  *               which the parent uses to call cameraRef.setCamera.
  *   Map → Card:  parent calls scrollToIndex (via forwarded ref) when a marker
- *               is tapped.
+ *               is tapped. Where the strip rests after that is not a choice of
+ *               the person and is not reported back.
  *
  * Animation:
  *   Active card is full scale + full opacity; adjacent cards are 96% scale +
@@ -1200,9 +1201,16 @@ export const MapCarousel = forwardRef<MapCarouselRef, MapCarouselProps>(
       }),
     ).current;
 
+    // The map is moving the strip, no finger is on it. Until it has arrived, a rest on the way is nobody's choice: it
+    // must not select that card, open its sheet and take the map there.
+    const movedByMap = useRef(false);
     useImperativeHandle(ref, () => ({
       scrollToIndex: (index: number, animated = true) => {
-        if (index < entities.length) flatListRef.current?.scrollToIndex({ index, animated, viewPosition: 0.5 }); // a list throws at an index past its end, and a layover that ended while its page was open takes the last card along
+        if (index >= entities.length) return;
+        movedByMap.current = animated && Math.abs(scrollX.value - index * SNAP_INTERVAL) > 1;
+        // To the card's own snap point, which is its place in getItemLayout. Not "the middle of the view": the list does
+        // not know its width before it is laid out and then rests half a card off.
+        flatListRef.current?.scrollToIndex({ index, animated }); // a list throws at an index past its end, and a layover that ended while its page was open takes the last card along
       },
     }));
 
@@ -1272,6 +1280,7 @@ export const MapCarousel = forwardRef<MapCarouselRef, MapCarouselProps>(
         const offsetX = e.nativeEvent.contentOffset.x;
         const index = Math.round(offsetX / SNAP_INTERVAL);
         const clamped = Math.max(0, Math.min(index, entities.length - 1));
+        if (movedByMap.current) { if (clamped === activeIndex) movedByMap.current = false; return; }
         if (clamped !== activeIndex) {
           emitSelection(clamped, false);
           onIndexChange(clamped);
@@ -1296,7 +1305,7 @@ export const MapCarousel = forwardRef<MapCarouselRef, MapCarouselProps>(
         return <EmptyCard onFiltersPress={onFiltersPress} />;
       }
       return (
-        <AnimatedFlatList keyboardShouldPersistTaps="handled"
+        <AnimatedFlatList testID="map-card-strip" keyboardShouldPersistTaps="handled"
           ref={flatListRef}
           data={entities}
           keyExtractor={(item) => item.id}
@@ -1310,6 +1319,7 @@ export const MapCarousel = forwardRef<MapCarouselRef, MapCarouselProps>(
           }}
           onScroll={scrollHandler}
           scrollEventThrottle={16}
+          onScrollBeginDrag={() => { movedByMap.current = false; }}
           onMomentumScrollEnd={handleMomentumScrollEnd}
           initialScrollIndex={activeIndex}
           getItemLayout={(_data, index) => ({
