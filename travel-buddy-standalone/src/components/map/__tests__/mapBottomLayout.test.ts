@@ -3,11 +3,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cardHeight, LIVE_PULSE_HEIGHT, MAP_STATUS_ROOM, mapBottomLayout, shelfParts, TIME_MACHINE_HEIGHT, ZOOM_BUTTONS_HEIGHT } from '../mapBottomLayout.ts';
 
-// The height of the window, the safe area below, the end of the controls at the top and of the lowest button at the right.
+// The height of the window, the safe area below, the end of the controls at the top, of the lowest button at the right and of one line below it.
 const PHONES = {
-  'iPhone SE': { windowHeight: 667, safeBottom: 0, controlsBottom: 191, buttonsBottom: 293 },
-  'iPhone 13 Pro': { windowHeight: 844, safeBottom: 34, controlsBottom: 218, buttonsBottom: 320 },
-  'iPhone 17 Pro Max': { windowHeight: 956, safeBottom: 34, controlsBottom: 233, buttonsBottom: 335 },
+  'iPhone SE': { windowHeight: 667, safeBottom: 0, controlsBottom: 191, buttonsBottom: 293, noticesBottom: 319 },
+  'iPhone 13 Pro': { windowHeight: 844, safeBottom: 34, controlsBottom: 218, buttonsBottom: 320, noticesBottom: 346 },
+  'iPhone 17 Pro Max': { windowHeight: 956, safeBottom: 34, controlsBottom: 233, buttonsBottom: 335, noticesBottom: 361 },
 };
 const DETENTS = ['collapsed', 'medium', 'full'] as const;
 
@@ -42,11 +42,11 @@ for (const [phone, screen] of Object.entries(PHONES)) {
   for (const detent of ['collapsed', 'medium'] as const) {
     for (const [timeMachine, livePulse] of [[TIME_MACHINE_HEIGHT, LIVE_PULSE_HEIGHT], [160, 136]] as const) {
       for (const chips of [0, 36, 80]) {
-        test(`${phone}, card ${detent}, cards ${timeMachine} and ${livePulse}, buttons ${chips}: the shelf ends below the controls`, () => {
+        test(`${phone}, card ${detent}, cards ${timeMachine} and ${livePulse}, buttons ${chips}: the shelf ends below the controls, above the open card also below the lines there`, () => {
           const at = mapBottomLayout({ ...screen, bar: 96, detent, shelfHeight: 0 });
           const shown = shelfParts({ room: at.shelfRoom, chips, timeMachine, livePulse });
           const height = chips + (shown.timeMachine ? 8 + timeMachine : 0) + (shown.livePulse ? 8 + livePulse : 0);
-          if (shown.timeMachine || shown.livePulse) assert.ok(screen.windowHeight - at.shelf! - height >= screen.controlsBottom, `${height} on ${at.shelfRoom}`);
+          if (shown.timeMachine || shown.livePulse) assert.ok(screen.windowHeight - at.shelf! - height >= (detent === 'collapsed' ? screen.controlsBottom : screen.noticesBottom), `${height} on ${at.shelfRoom}`);
           assert.ok(!shown.timeMachine || shown.livePulse, 'the Time Machine goes first');
           // What is shown does not change the room, so the second answer is the first one.
           const again = mapBottomLayout({ ...screen, bar: 96, detent, shelfHeight: height });

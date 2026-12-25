@@ -30,18 +30,21 @@ export interface MapBottom {
   cardMax: number;
   /** Where the shelf begins; null while the card is pulled all the way up and takes its place. */
   shelf: number | null;
-  /** How tall the shelf may become before it goes under the controls at the top. */
+  /** How tall the shelf may become before it goes under the controls at the top. Above the open card it also ends below the
+   *  buttons at the right and the lines there; one tap folds the card, and there is room for everything again. */
   shelfRoom: number;
   /** Where the zoom buttons begin; null where they would lie on the controls at the top. Two fingers zoom as well. */
   zoom: number | null;
 }
 
-export function mapBottomLayout({ windowHeight, safeBottom, controlsBottom, buttonsBottom, bar, detent, shelfHeight }: {
+export function mapBottomLayout({ windowHeight, safeBottom, controlsBottom, buttonsBottom, noticesBottom, bar, detent, shelfHeight }: {
   windowHeight: number;
   safeBottom: number;
   /** From the top of the screen: the end of the header with its controls, and of the lowest button at the right. */
   controlsBottom: number;
   buttonsBottom: number;
+  /** The end of the lines below those buttons that say what is missing; the same as buttonsBottom without one. */
+  noticesBottom: number;
   /** The measured height of the "Ask Compass" bar with the safe area below it; 0 without a bar. */
   bar: number;
   detent: PreviewDetent;
@@ -53,7 +56,7 @@ export function mapBottomLayout({ windowHeight, safeBottom, controlsBottom, butt
   if (detent === 'full') return { card, cardMax, shelf: null, shelfRoom: 0, zoom: null };
   const shelf = card + Math.min(cardHeight(detent, windowHeight), cardMax) + GAP;
   const zoom = shelfHeight > 0 ? shelf + shelfHeight + GAP : shelf;
-  return { card, cardMax, shelf, shelfRoom: Math.max(0, windowHeight - controlsBottom - GAP - shelf), zoom: windowHeight - zoom - ZOOM_BUTTONS_HEIGHT >= buttonsBottom ? zoom : null };
+  return { card, cardMax, shelf, shelfRoom: Math.max(0, windowHeight - (detent === 'collapsed' ? controlsBottom : noticesBottom) - GAP - shelf), zoom: windowHeight - zoom - ZOOM_BUTTONS_HEIGHT >= buttonsBottom ? zoom : null };
 }
 
 /** Heights of the Time Machine and of a Live Pulse card before they were measured for the first time. */
