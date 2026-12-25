@@ -463,6 +463,19 @@ describe("another meeting place that the Buddy suggests", { skip }, () => {
     assert.deepEqual(filed(id), []);
   });
 
+  it("a present place that cannot be read is left out, not called missing; and an accept that the database refuses changes nothing", async () => {
+    const id = await asked();
+    await suggest(id, { proposedLocation: OTHER });
+    const gone = { status: 400, body: { code: "PGRST204", message: "Could not find the 'rab_meeting_label' column of 'rent_buddy_bookings' in the schema cache" } };
+    let refused = 0;
+    bridge.faults.push(({ method, target, params }) => (target === "rent_buddy_bookings" && (method === "PATCH" || /rab_meeting_label/.test(params.get("select") ?? "")) ? (refused++, gone) : null));
+    const [seen] = await read(id);
+    assert.deepEqual([refused, seen!.currentValue, seen!.proposedValue], [1, {}, { meeting_place: OTHER }]);
+    const accepted = await answer(id, seen!.id, "accept");
+    assert.ok(accepted.status >= 500, String(accepted.status));
+    assert.deepEqual([refused, place(id), filed(id)[0]!.status], [2, PLACE, "pending"]);
+  });
+
   it("does not change an exact appointment: the answer says that it needs a new offer", async () => {
     const id = await asked();
     set(id, `rab_quote_version=1, start_time='10:00', rab_zone='UTC', rab_starts_at='${tomorrow()}T10:00:00Z', status='scheduled'`);

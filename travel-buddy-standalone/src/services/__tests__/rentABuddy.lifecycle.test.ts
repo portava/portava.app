@@ -137,6 +137,7 @@ describe('describeChangeRequest', () => {
     const to = (currentValue: Record<string, unknown>) => describeChangeRequest({ changeField: 'meeting_place', currentValue, proposedValue: { meeting_place: 'Café A Brasileira' } });
     assert.equal(to({ meeting_place: 'Rossio' }), 'Meeting place: Rossio → Café A Brasileira');
     assert.equal(to({ meeting_place: null }), 'Meeting place: (not set) → Café A Brasileira');
+    assert.equal(to({}), 'New meeting place: Café A Brasileira', 'the server could not read the present one');
   });
   it('a missing current value says so instead of printing undefined', () => {
     assert.equal(

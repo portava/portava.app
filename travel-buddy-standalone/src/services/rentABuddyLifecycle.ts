@@ -125,5 +125,6 @@ export function describeChangeRequest(cr: ChangeRequestLike): string {
   if (!f) {
     return `${bookingStatusLabel(cr.changeField)}: ${JSON.stringify(cr.currentValue ?? {})} → ${JSON.stringify(cr.proposedValue ?? {})}`;
   }
+  if (cr.changeField === 'meeting_place' && cr.currentValue?.[f.key] === undefined) return `New meeting place: ${fmt(cr.proposedValue?.[f.key])}`; // null: there is none yet. Not there: the server could not read it
   return `${f.label}: ${fmt(cr.currentValue?.[f.key], f.suffix)} → ${fmt(cr.proposedValue?.[f.key], f.suffix)}`;
 }

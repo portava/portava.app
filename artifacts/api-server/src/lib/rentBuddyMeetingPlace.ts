@@ -22,12 +22,18 @@ export function placeIn(meetupLocation: unknown): string | null {
   return typeof meetupLocation === "string" && meetupLocation.trim() ? meetupLocation.trim().replace(/\s+/g, " ") : null;
 }
 
-/** Stores a booking with its place, and without it only where the database has no column for one. */
+/**
+ * Stores a booking with its place, and without it only where the database has no column for one. Our own
+ * client asks the migration ledger about that column before it sends anything: when the ledger could not
+ * be read, nothing was stored, so it is tried once more before the place is given up. The answer to the
+ * traveller names the place that was stored, and the checkout says so when there is none.
+ */
 export async function insertWithPlace(
   place: string | null, insert: (columns: { rab_meeting_label?: string }) => PromiseLike<{ data: any; error: any }>,
 ): Promise<{ data: any; error: any }> {
   if (!place) return insert({});
-  const stored = await insert({ rab_meeting_label: place });
+  let stored = await insert({ rab_meeting_label: place });
+  if (stored.error?.code === "SCHEMA_UNKNOWN") stored = await insert({ rab_meeting_label: place });
   return stored.error && lacks4202(stored.error) ? insert({}) : stored;
 }
 
