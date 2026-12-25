@@ -27,7 +27,10 @@
  *       the person or withheld here by name;
  *   X13 production has every table and column the registry names; a table that
  *       still awaits its migration is marked, and is then said to be unread
- *       instead of failing the whole export.
+ *       instead of failing the whole export;
+ *   X14 a person's Safe Return sessions are there with whom they chose to be
+ *       told, what happened and whom they shared their place with; how far each
+ *       person was reached, and where anybody was, is not.
  *
  * Run: node --import tsx/esm --test src/test/personalDataExport.test.ts
  */
@@ -159,6 +162,7 @@ function seed(): Record<string, Row[]> {
     appeals: [{ id: "a1", appellant_id: ALICE, reason: "mistake", state: "open", moderator_id: "staff-2", resolution_note: null }],
     passport_postcards: [{ id: "pc1", user_id: ALICE, stamp_revoked_by: "staff-3", caption: "hello" }],
     blocks: [{ id: "b1", blocker_id: ALICE, blocked_id: CAROL }],
+    safe_return_sessions: [{ id: "sr-a", user_id: ALICE, status: "safe" }, { id: "sr-b", user_id: BOB, status: "safe" }],
   };
 }
 
@@ -176,7 +180,7 @@ before(async () => {
   app.use("/api", exportRouter);
   app.use("/api", moderationRouter);
   app.use("/api", reviewsRouter);
-  for (const router of ["trails", "rentABuddy", "rentABuddySpec"] as const) app.use("/api", (await import(`../routes/${router}.js`)).default);
+  for (const router of ["trails", "rentABuddy", "rentABuddySpec", "safeReturn"] as const) app.use("/api", (await import(`../routes/${router}.js`)).default);
   app.use("/api/rent-a-buddy/products", (await import("../routes/rentBuddyProducts.js")).default);
   server = createServer(app);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -221,11 +225,11 @@ describe("GET /api/me/export", () => {
     assert.match(res.headers.get("cache-control") ?? "", /no-store/);
     assert.match(res.headers.get("content-disposition") ?? "", /^attachment; filename="portava-data-\d{4}-\d{2}-\d{2}\.json"$/);
 
-    const ownCollectionIds = ["c-a"];
+    const ownParentIds = ["c-a", "sr-a"];
     for (const r of exportReads()) {
       if (r.table === "profiles" && r.select === "id, handle, name") continue; // the people lookup, X6
       const byOwner = r.eq.some(([, v]) => v === ALICE);
-      const byOwnParent = r.in.length > 0 && r.in.every(([, vs]) => vs.every((v) => ownCollectionIds.includes(String(v))));
+      const byOwnParent = r.in.length > 0 && r.in.every(([, vs]) => vs.every((v) => ownParentIds.includes(String(v))));
       assert.ok(byOwner || byOwnParent, `unscoped read of ${r.table}: ${JSON.stringify(r)}`);
     }
   });
@@ -326,11 +330,15 @@ describe("GET /api/me/export", () => {
  * table has, so what the export leaves out was really there to be taken.
  * Reads that are not writes go to makeClient, the same fake as above.
  */
+const DEFAULTS: Readonly<Record<string, Row>> = {
+  safe_return_sessions: { status: "pending" },
+  safe_return_live_shares: { status: "active", started_at: "2026-12-25T00:00:00.000Z" },
+};
 function makeWritableClient(store: Record<string, Row[]>) {
   const client = makeClient(store);
   const readFrom = client.from;
   client.from = (table: string) => {
-    let insert: Row | null = null;
+    let insert: Row | Row[] | null = null;
     let patch: Row | null = null;
     let one = false;
     let limit = Infinity;
@@ -341,12 +349,12 @@ function makeWritableClient(store: Record<string, Row[]>) {
       const rows = (store[table] ??= []);
       if (insert) {
         const blank = Object.fromEntries([...(tables.get(table) ?? [])].map((c) => [c, null]));
-        const row = { ...blank, id: randomUUID(), created_at: new Date().toISOString(), ...insert };
-        rows.push(row);
-        return { data: one ? row : [row], error: null };
+        const made = [insert].flat().map((row) => ({ ...blank, id: randomUUID(), created_at: new Date().toISOString(), ...DEFAULTS[table], ...row }));
+        rows.push(...made);
+        return { data: one ? made[0] : made, error: null };
       }
       let hit = rows.filter((r) => where.every((w) => w(r)));
-      if (patch) { for (const r of hit) Object.assign(r, patch); return { data: hit, error: null }; }
+      if (patch) { for (const r of hit) Object.assign(r, patch); return { data: one ? hit[0] ?? null : hit, error: null }; }
       for (const [c, ascending] of [...orders].reverse()) {
         hit = [...hit].sort((a, b) => (ascending ? 1 : -1) * String(a[c]).localeCompare(String(b[c])));
       }
@@ -357,7 +365,7 @@ function makeWritableClient(store: Record<string, Row[]>) {
     let paged = false;
     const chain: any = {
       select: (cols: string) => { read.select(cols); return chain; },
-      insert: (row: Row) => { insert = row; return chain; },
+      insert: (row: Row | Row[]) => { insert = row; return chain; },
       upsert: (row: Row) => { insert = row; return chain; },
       update: (p: Row) => { patch = p; return chain; },
       eq: (c: string, v: unknown) => { read.eq(c, v); where.push((r) => r[c] === v); return chain; },
@@ -540,7 +548,7 @@ describe("X11 — a safety report is in the export of the person who filed it", 
     ]);
     assert.deepEqual(f.data.disputesRaised.map((r: Row) => [r.booking_id, r.reason, r.status]), [[BOOKING, "harassment", "open"]]);
     for (const withheld of ["staff wrote this", "policy_violation"]) assert.equal(JSON.stringify(f.data).includes(withheld), false, withheld);
-    assert.ok(f.notIncluded.some((n: string) => /Safe Return/.test(n) && /disputes that the other person/.test(n)), "and the file says what is not in it");
+    assert.ok(f.notIncluded.some((n: string) => /check-ins outside Rent-a-Buddy/.test(n) && /disputes that the other person/.test(n)), "and the file says what is not in it");
 
     // The one it is about reads nothing of it, though the alerts name him.
     assert.ok(store.rent_buddy_safety_events.some((r) => r.target_user_id === BOB), "an alert names Bob");
@@ -711,6 +719,82 @@ describe("X12 — no report a person filed is missing without a word", () => {
     const readable = grant[1].split(",").map((c) => c.trim());
     assert.equal(readable.length, 12);
     for (const c of EXPORT_SECTIONS.find((s) => s.table === "moderation_reports")!.columns!) assert.ok(readable.includes(c), c);
+  });
+});
+
+describe("X14 — Safe Return", () => {
+  const TABLES = {
+    safe_return_sessions: [],
+    safe_return_contacts: ["notified_at", "acknowledged_at"],
+    safe_return_events: ["user_id", "metadata"],
+    safe_return_live_shares: ["user_id", "last_location_snapshot_id"],
+  } as Readonly<Record<string, readonly string[]>>;
+  const of = (table: string) => EXPORT_SECTIONS.find((s) => s.table === table)!;
+
+  async function press(path: string, body: Row): Promise<any> {
+    const r = await fetch(`http://127.0.0.1:${port}/api/me/safe-return${path}`, {
+      method: "POST", headers: { Authorization: "Bearer alice-token", "Content-Type": "application/json" }, body: JSON.stringify(body),
+    });
+    const text = await r.text();
+    assert.ok(r.ok, `POST ${path}: ${r.status} ${text}`);
+    return JSON.parse(text);
+  }
+
+  it("a session set up in the app is there, with its note, its contact, its events and its location share", async () => {
+    const store: Record<string, Row[]> = { ...seed(), user_follows: [], safe_return_sessions: [], feature_flags: [{ flag: "safe_return_enabled", enabled: true }] };
+    store.profiles.push({ id: CAROL, handle: "carol", name: "Carol" });
+    store.blocks = [];
+    const client = makeWritableClient(store);
+    _setTestClient(client, true as any);
+    const { session } = await press("/sessions", {
+      timerMinutes: 60, escalationLevel: 1, trustedCircleEnabled: true, liveShareEnabled: true, emergencyNote: "Blue jacket, room 12",
+      contacts: [{ contactUserId: BOB, contactName: "Bobby", contactPhone: "+351 900 000 000", contactMethod: "in_app", canReceiveLiveLocation: true },
+        { contactUserId: CAROL, contactMethod: "in_app" }],
+    });
+    await press(`/sessions/${session.id}/start`, {});
+    const contact = store.safe_return_contacts[0];
+    const { startShare } = await import("../services/safeReturn/SafeReturnLiveShareService.js");
+    assert.ok(await startShare(client, session.id, ALICE, BOB, contact.id as string, 30));
+    await press(`/sessions/${session.id}/confirm`, {});
+    // What the server notes for itself: whether Bob was reached, a trip's host, where Alice was.
+    Object.assign(contact, { notified_at: "2026-12-25T01:00:00Z" });
+    Object.assign(store.safe_return_live_shares[0], { last_location_snapshot_id: "snapshot-1" });
+    store.safe_return_events.push({ id: "e9", session_id: session.id, user_id: ALICE, event_type: "host_alert_incomplete", metadata: { hostId: "the-host-of-the-trip", reason: "notification_not_created" }, created_at: "2026-12-25T01:00:00Z" });
+
+    const f = (await get()).body;
+    assert.deepEqual(f.data.safeReturnSessions.map((r: Row) => [r.id, r.status, r.emergency_note, r.trusted_circle_enabled]), [[session.id, "safe", "Blue jacket, room 12", true]]);
+    assert.deepEqual(f.data.safeReturnContacts.map((r: Row) => [r.session_id, r.contact_user_id, r.contact_name, r.contact_phone, r.can_receive_live_location]).sort(), [[session.id, BOB, "Bobby", "+351 900 000 000", true], [session.id, CAROL, null, null, false]]);
+    assert.deepEqual(f.data.safeReturnEvents.map((r: Row) => r.event_type).sort(), ["host_alert_incomplete", "live_share_started", "safe_confirmed", "session_created", "session_started"]);
+    assert.deepEqual(f.data.safeReturnShares.map((r: Row) => [r.session_id, r.recipient_user_id, r.recipient_contact_id]), [[session.id, BOB, contact.id]]);
+    assert.deepEqual(f.people, { [BOB]: { handle: "bob", name: "Bob" }, [CAROL]: { handle: "carol", name: "Carol" } }, "those whom Alice chose are named");
+    for (const withheld of ["notified_at", "snapshot-1", "the-host-of-the-trip", "notification_not_created"]) assert.equal(JSON.stringify(f.data.safeReturnContacts.concat(f.data.safeReturnEvents, f.data.safeReturnShares)).includes(withheld), false, withheld);
+
+    // Bob is somebody else's contact: that is hers to tell him, and not in his file.
+    const bob = (await get("bob-token")).body;
+    for (const key of ["safeReturnSessions", "safeReturnContacts", "safeReturnEvents", "safeReturnShares"]) assert.deepEqual(bob.data[key], [], key);
+    assert.equal(JSON.stringify(bob.data).includes("Blue jacket"), false);
+  });
+
+  it("nothing of a stranger's session comes with it, and every column is given or withheld by name", async () => {
+    const store: Record<string, Row[]> = seed();
+    for (const [table, withheld] of Object.entries(TABLES)) {
+      const cols = [...tables.get(table)!];
+      for (const c of withheld) assert.ok(cols.includes(c), `${table}.${c} does not exist`);
+      const row = (who: string, owner: string) => ({ ...Object.fromEntries(cols.map((c) => [c, `${who}:${c}`])), ...(cols.includes("user_id") ? { user_id: owner } : {}), ...(table === "safe_return_sessions" ? { id: `${who}:session_id` } : {}) });
+      store[table] = [row("hers", ALICE), row("his", BOB)];
+    }
+    const f = await buildPersonalDataExport(makeClient(store), ALICE);
+    for (const [table, withheld] of Object.entries(TABLES)) {
+      const mine = store[table][0];
+      assert.deepEqual(f.data[of(table).key], [Object.fromEntries(Object.entries(mine).filter(([c]) => !withheld.includes(c)))], table);
+    }
+    assert.equal(JSON.stringify(f.data).includes("his:"), false);
+  });
+
+  it("the file says that where a person was is not in it", () => {
+    assert.ok(NOT_INCLUDED.some((n) => /where you were during a Safe Return/.test(n)));
+    assert.equal(NOT_INCLUDED.some((n) => /Safe Return sessions/.test(n)), false, "it does not deny what it holds");
+    for (const t of ["safe_return_contacts", "safe_return_events", "safe_return_live_shares"]) assert.ok(of(t).omitWhy, `${t} says what it leaves out`);
   });
 });
 

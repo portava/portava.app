@@ -196,7 +196,7 @@ function ViewerSettings() {
           <SettingsSection title="Your Data">
             {/* For everybody, whether or not they ever reported anything, so that the line itself tells nobody that they did. */}
             <Text style={styles.dataNote}>
-              Your download includes any safety reports and alerts you have made, in your own words. Save it where only you can open it.
+              Your download includes any safety reports, alerts and Safe Return sessions you have made. Save it where only you can open it.
             </Text>
             <SettingsRow
               icon={<Download size={18} color={PP.ink} />}

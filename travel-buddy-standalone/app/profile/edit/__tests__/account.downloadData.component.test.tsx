@@ -113,11 +113,11 @@ describe('Account — Download your data', () => {
   it('A4 says before the button that the file holds safety reports, and says it whole', async () => {
     const ui = await render(<AccountScreen />);
     await screen.findByTestId('account-download-data');
-    const warning = screen.getByText(/safety reports and alerts/);
+    const warning = screen.getByText(/safety reports, alerts and Safe Return sessions/);
     expect(warning).toHaveTextContent(/only you can open it/);
     expect(warning.props.numberOfLines).toBeUndefined();
     const drawn = JSON.stringify(ui.toJSON());
-    expect(drawn.indexOf('safety reports and alerts')).toBeLessThan(drawn.indexOf('Download your data'));
+    expect(drawn.indexOf('safety reports, alerts and')).toBeLessThan(drawn.indexOf('Download your data'));
     expect(mockDownload).not.toHaveBeenCalled();
   });
 });
