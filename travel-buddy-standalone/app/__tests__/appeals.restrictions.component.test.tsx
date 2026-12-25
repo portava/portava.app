@@ -36,10 +36,11 @@ jest.mock('../../src/lib/supabase', () => ({
   },
 }));
 
+let mockParams: Record<string, string> = {};
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   router: { push: jest.fn(), back: jest.fn() },
-  useLocalSearchParams: () => ({}),
+  useLocalSearchParams: () => mockParams,
 }));
 
 // NOTE: intentionally exhaustive — the real handler calls Reanimated internals.
@@ -81,6 +82,7 @@ function toResponse(r: Reply) {
 beforeAll(() => { process.env.EXPO_PUBLIC_API_BASE_URL = 'http://api.test'; });
 
 beforeEach(() => {
+  mockParams = {};
   posted = [];
   restrictionsReply = {
     status: 200,
@@ -168,6 +170,36 @@ describe('Appeals screen — the person\'s Trust restrictions (OD-TRUST-4)', () 
     await act(async () => { await fireEvent.press(ui.getByText('Submit Appeal')); });
     await waitFor(() => expect(posted.length).toBe(1));
     expect(posted[0]).toMatchObject({ targetType: 'trust_restriction', targetId: 'r-host' });
+  });
+
+  it.each([{}, { targetType: 'post' }, { targetId: 'missing' },
+    { targetType: 'post', targetId: 'invalid' },
+    { targetType: 'unknown', targetId: 'accd45a5-6197-4eb4-af94-3f802054a9de' },
+  ])('never offers a form without a usable decision: %p', async params => {
+    mockParams = { ...params } as Record<string, string>;
+    const ui = await render(<AppealsScreen />);
+    await ui.findByText(HOSTING);
+    expect(ui.queryByText('+ New Appeal')).toBeNull();
+    expect(ui.queryByLabelText('Submit Appeal')).toBeNull();
+    expect(ui.getAllByText('Appeal this restriction')).toHaveLength(2);
+  });
+
+  it('keeps the decision in the notification and never reuses a draft for a different restriction', async () => {
+    mockParams = { targetType: 'trust_score_event', targetId: 'accd45a5-6197-4eb4-af94-3f802054a9de' };
+    const ui = await render(<AppealsScreen />);
+    await ui.findByText(HOSTING);
+    const field = () => ui.getByPlaceholderText(/Explain why/);
+    await fireEvent.changeText(field(), 'Private notes on this trust score');
+    await fireEvent.press(ui.getAllByText('Appeal this restriction')[0]);
+    expect(field().props.value).toBe('');
+    await fireEvent.changeText(field(), 'Different restriction');
+    await fireEvent.press(ui.getByText('Cancel'));
+    await fireEvent.press(ui.getByText('+ New Appeal'));
+    expect(field().props.value).toBe('');
+    await fireEvent.changeText(field(), 'This score needs another look');
+    await fireEvent.press(ui.getByLabelText('Submit Appeal'));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toMatchObject({ ...mockParams, reason: 'This score needs another look' });
   });
 
   it('R4 an explicit empty list shows no restriction section', async () => {

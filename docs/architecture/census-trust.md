@@ -4594,7 +4594,7 @@ TV-U1, TV-P0**.
   shares no location and performs no country/trip lookup. This supersedes §14's absence-of-SOS claim;
   approved platform-wide community-guidelines content/destination and device proof remain missing.
 - TV-4b: an unread/malformed appeal history now shows failure and retry rather than "No appeals yet"
-  (`travel-buddy-standalone/app/appeals.tsx:104#const loadAppeals = useCallback(async () => {`).
+  (`travel-buddy-standalone/app/appeals.tsx:115#const loadAppeals = useCallback(async () => {`).
   Only a readable empty list is empty; retry does not submit an appeal or erase the independent
   restriction list. Account ban/suspension is still not a Trust-restriction appeal target.
 
