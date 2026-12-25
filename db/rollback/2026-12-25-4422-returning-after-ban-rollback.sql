@@ -1,4 +1,4 @@
--- Takes returning_after_ban.sql out again. Every sign, match and check goes with it, and the switch. Trust events, score
+-- Takes 4422_returning_after_ban.sql out again. Every sign, match and check goes with it, and the switch. Trust events, score
 -- limits, holds and bans that were made meanwhile stay: they belong to the accounts and can be lifted by the team.
 -- Turn `ban_return_enabled` off and wait a minute before, so that no server is in the middle of it.
 BEGIN;

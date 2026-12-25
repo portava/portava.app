@@ -1080,15 +1080,6 @@ const UNSEEDED_DISPOSITIONS = new Set([
 // check-flag-polarity offers when a migration seeds an UNSEEDED_READS flag.
 const UNSEEDED_READS = [
   {
-    flag: 'ban_return_enabled',
-    file: 'services/moderation/returningAccounts.ts',
-    disposition: 'deliberate',
-    reason:
-      'Its row comes, switched off, with the migration that makes the tables it needs. That one is still a proposal ' +
-      'without a number (src/test/db/proposals/returning_after_ban.sql). Until then no row means off, and nothing is ' +
-      'read or written. This entry goes when the migration gets its number.',
-  },
-  {
     flag: 'place_provenance_stamping_enabled',
     file: 'lib/placeProvenance.ts',
     disposition: 'deliberate',

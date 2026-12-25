@@ -1,4 +1,4 @@
-/** PROPOSED: somebody who was banned signs up again (proposals/returning_after_ban.sql, services/moderation/returningAccounts.ts).
+/** PROPOSED: somebody who was banned signs up again (4422_returning_after_ban.sql, services/moderation/returningAccounts.ts).
  *
  * The real functions of the server on a throwaway copy of the real schema. Only the sign-in service is a fake, which
  * remembers who it locked. What is there afterwards is read over a connection of its own, and never from an answer. */
@@ -24,8 +24,8 @@ import { lit, makeBridge, type Bridge } from './postgrestSqlBridge.js';
 import { refused, tableRulingsWorld, type Json } from './tableRulingsWorld.js';
 
 const it = (name: string, run: () => Promise<void>) => test(name, { timeout: 60_000 }, run);
-const file = (name: string) => readFileSync(new URL(`./proposals/${name}.sql`, import.meta.url), 'utf8');
-const UP = file('returning_after_ban'), DOWN = file('returning_after_ban.rollback'), KEY = 'synthetic-key-for-this-test-only-000000';
+const file = (name: string) => readFileSync(new URL(name, import.meta.url), 'utf8');
+const UP = file('../../migrations/4422_returning_after_ban.sql'), DOWN = file('../../../../../db/rollback/2026-12-25-4422-returning-after-ban-rollback.sql'), KEY = 'synthetic-key-for-this-test-only-000000';
 const YEARS_2 = 2 * 365.25 * 86_400_000;
 type Offence = keyof typeof START_SCORE;
 

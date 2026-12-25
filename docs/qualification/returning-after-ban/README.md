@@ -49,7 +49,7 @@ This is an exception to the rule that a deletion leaves nothing that can be matc
 
 1. A lawyer agrees: with the codes, the two years, the lower start, and closing an account until somebody has decided.
 2. The privacy policy says that this is kept about banned people, and for how long.
-3. The migration is applied. It seeds the switch off.
+3. Migration 4422 is applied. It seeds the switch off.
 4. `BAN_RETURN_KEY` is set on the server: a random text of at least 32 characters, used for nothing else. It must not be changed or lost: with another one nobody is recognised any more. If it is missing while the switch is on, `/healthz/schedulers` shows `returningAccounts` as failing, and the list of the team says so.
 5. The trust engine is on (`trust_engine_enabled`). Without it a low start waits, and nobody is let in with one.
 6. Somebody is responsible for the list of the team.
@@ -61,7 +61,7 @@ To stop it, turn the switch off. Holds, limits and scores that were made stay, a
 
 | Part | File |
 | --- | --- |
-| Tables and functions, a proposal without a number | `artifacts/api-server/src/test/db/proposals/returning_after_ban.sql`, and `.rollback.sql` |
+| Tables and functions | `artifacts/api-server/src/migrations/4422_returning_after_ban.sql`, and `db/rollback/2026-12-25-4422-returning-after-ban-rollback.sql` |
 | Recognising, deciding, the job | `artifacts/api-server/src/services/moderation/returningAccounts.ts`, `src/lib/returningAccountsSweep.ts` |
 | The score, its limit, the restrictions | `artifacts/api-server/src/services/trust/returningStart.ts` |
 | The offence of a ban | `artifacts/api-server/src/lib/banOffence.ts` |
@@ -71,6 +71,6 @@ To stop it, turn the switch off. Holds, limits and scores that were made stay, a
 
 One thing changes although the switch is off: an objection that is upheld now also lifts the limit that came with that trust event, and the score is worked out again. Before, the limit stayed.
 
-## When it gets a number
+## Its number
 
-`with-a-number.patch` beside this file moves the proposal to `4422_returning_after_ban.sql` and makes every entry that the checks ask for then: what a deletion does with the three tables, the switch in the beta policy, the known gaps of production, and the counts. Apply it with `git apply docs/qualification/returning-after-ban/with-a-number.patch`. If the number is taken, replace `4422` in the patch first. Tried in a copy: the static checks pass that need no live database, and the 32 database tests pass with the change installed and without it.
+It is migration 4422, with everything that the checks ask for then: what a deletion does with the three tables, the switch in the beta policy, the known gaps of production, and the counts. It is applied nowhere yet.

@@ -1,6 +1,3 @@
--- PROPOSAL, not a migration. Unnumbered: whoever joins this gives it a number after 4421. Nothing applies this file
--- except returningAfterBan.db.test.ts.
---
 -- The owner decided on 25 December 2026: somebody who was banned and signs up again begins with a lower trust score,
 -- depending on what the ban was for. The app could not do that, because nothing about a banned person outlives the
 -- account. This makes three tables for the server alone. Of the others only trust_events gets an index.
@@ -16,7 +13,7 @@
 -- This is an exception to the rule that a deletion leaves no code behind that leads back to a person (2140). The owner made
 -- it for banned people only. A lawyer has to agree before the switch `ban_return_enabled` is turned on. It is off here, and
 -- while it is off the server neither writes nor reads any of this.
--- Rollback: returning_after_ban.rollback.sql takes everything out again.
+-- Rollback: db/rollback/2026-12-25-4422-returning-after-ban-rollback.sql takes everything out again.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 DO $guard$
