@@ -91,6 +91,7 @@ describe('§6.4 — the content drawer', () => {
     }
     await waitFor(() => expect(screen.getByText('MEDIA 3')).toBeTruthy());
     expect(screen.getByText('VOICE 0')).toBeTruthy();
+    expect(screen.getByText('RUMAZI 1')).toBeTruthy();
   });
 
   it('lists the index it was GIVEN — including a link row', async () => {

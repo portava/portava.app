@@ -151,13 +151,13 @@ describe('SignIn screen — redesign smoke test', () => {
   it('renders PortavaLogoMark', async () => {
     await render(<SignIn />);
     // PortavaLogoMark renders as an SVG without a text label — verify sign-in screen mounts without crashing
-    expect(screen.getByText('PORTAV')).toBeTruthy();
+    expect(screen.getByLabelText('Rumazi')).toHaveTextContent('RUMAZI');
   });
 
-  it('renders PortavaWordmark ("PORTAV")', async () => {
+  it('renders the wordmark with the name of the app', async () => {
     await render(<SignIn />);
-    expect(screen.getByText('PORTAV')).toBeTruthy();
-    // The "A" is rendered as an SVG path (gradient glyph), not a text node — no text assertion needed.
+    expect(screen.getByLabelText('Rumazi')).toHaveTextContent('RUMAZI');
+    expect(screen.queryByText(/PORTAV/)).toBeNull();
   });
 
   it('renders "Continue with Apple" social button', async () => {
