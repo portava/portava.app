@@ -248,6 +248,15 @@ describe("C the choice of the app over the answers of the real router", () => {
     unreadable.add("rent_buddy_bookings");
     assert.equal((await call(BUDDY, "GET", "/me/requests")).status, 500);
   });
+  it("says in which country the session is, to both people: the app finds the emergency numbers by it", async () => {
+    const running = booking("running", "in_progress", 0, started(MIN));
+    for (const [stored, told] of [["Vietnam", "Vietnam"], [undefined, null]] as const) {
+      const [listed] = await list([running], { country_code: stored }) as Array<SafetyListBooking & { country?: string | null }>;
+      assert.equal(listed!.country, told);
+      for (const who of [BUDDY, TRAVELER]) assert.equal((await call(who, "GET", "/bookings/running")).body.booking.country, told);
+      assert.equal((await call(NOBODY, "GET", "/bookings/running")).status, 403);
+    }
+  });
 });
 
 const listAs = list;

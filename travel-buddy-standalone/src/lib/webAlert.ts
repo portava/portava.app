@@ -14,8 +14,9 @@ import { currentAccountKey, onObservedLoginChange } from '../services/observedOw
 /**
  * `account`: whose notice it is, as currentAccountKey() named them when the act began. For an answer that comes after
  * the login has ended. Null is nobody's; without it, it belongs to whoever is signed in now. A phone does not use it.
+ * `first`: shown before the questions that wait already, as a phone shows its newest one.
  */
-export interface AccountAlertOptions extends AlertOptions { readonly account?: string | null }
+export interface AccountAlertOptions extends AlertOptions { readonly account?: string | null; readonly first?: boolean }
 
 export interface WebAlertQuestion {
   readonly id: number;
@@ -42,7 +43,7 @@ const known = (account: string | null | undefined): string | null => (account &&
 const signedIn = (): string | null => known(currentAccountKey());
 
 const ask = (title: string, message?: string, buttons?: AlertButton[], options?: AccountAlertOptions): void => {
-  change([...waiting, {
+  const question: WebAlertQuestion = {
     id: ++lastId,
     title: title ?? '',
     message: message ?? '',
@@ -50,7 +51,8 @@ const ask = (title: string, message?: string, buttons?: AlertButton[], options?:
     buttons: buttons?.length ? buttons : [{ text: tr('common.ok') }],
     options: options ?? {},
     account: options?.account === undefined ? signedIn() : known(options.account),
-  }]);
+  };
+  change(options?.first ? [question, ...waiting] : [...waiting, question]);
   if (options?.account) endOtherAccountsQuestions(); // somebody else may be here already
 };
 

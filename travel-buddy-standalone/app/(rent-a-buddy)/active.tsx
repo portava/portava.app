@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  View, Text, ScrollView, Pressable, StyleSheet, Alert, Modal, Switch, Linking, ActivityIndicator,
+  View, Text, ScrollView, Pressable, StyleSheet, Modal, Switch, ActivityIndicator,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
@@ -10,7 +10,7 @@ import {
 import { color, space, radius, type as t, shadow, layout, avatar } from '../../src/theme/tokens';
 import { TravelLoadingState, TravelErrorState } from '../../src/components/primitives'; import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx';
 import { getBooking, addExtraTime, reportBooking, safetyCheckin, endBookingEarly, type BuddyBooking, bookingErrorCopy, completeBooking, submitCheckIn, triggerEmergencyPhrase, type EmergencyPhraseOption } from '../../src/services/rentABuddy';
-import { changeNotice, mayHaveArrived, noReply, REPEAT_IS_SAFE } from '../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../src/lib/refreshFailure'; import { StaleNote } from '../../src/components/rentabuddy/StaleNote'; import { DANGER, EmergencyStrip, NO_PROMISE, SafetyAlertPanel, alertInstead, askAndAlert, callForHelp, loginEnded, type Told } from '../../src/components/rentabuddy/SafetyAlertPanel'; import { whyNotEnded } from '../../src/services/rentABuddySafetyBooking'; import { currentAccountKey } from '../../src/services/observedOwnerSnapshot';
+import { changeNotice, mayHaveArrived, noReply, REPEAT_IS_SAFE } from '../../src/services/rentABuddyBookingErrors'; import { Alert, askToCall, useSessionIn } from '../../src/components/rentabuddy/emergencyCall'; import { isTemporaryFailure } from '../../src/lib/refreshFailure'; import { StaleNote } from '../../src/components/rentabuddy/StaleNote'; import { DANGER, EmergencyStrip, NO_PROMISE, SafetyAlertPanel, alertInstead, askAndAlert, callForHelp, loginEnded, type Told } from '../../src/components/rentabuddy/SafetyAlertPanel'; import { whyNotEnded } from '../../src/services/rentABuddySafetyBooking'; import { currentAccountKey } from '../../src/services/observedOwnerSnapshot';
 import { describeGateRefusal, type GateRefusal } from '../../src/services/rentABuddyGates';
 import { RabGateRefusalState } from '../../src/components/rentabuddy/RabGateRefusalState'; import { BuddyPageHeader } from '../../src/components/rentabuddy/BuddyPageHeader';
 import {
@@ -221,7 +221,7 @@ export default function RentABuddyActive() {
     setBooking(res.data.booking); setAddedH(0); setStale(null); return res.data.booking ?? undefined;
   }, [bookingId]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); }, [load]); useSessionIn(booking);
 
   useEffect(() => {
     timerRef.current = setInterval(() => setElapsed(e => e + 1), 1000);
@@ -357,7 +357,7 @@ export default function RentABuddyActive() {
       unknown ? (noReply(res) ? alone ? tr('buddyHost.portavaDidNotAnswerSoSafetyCheck', { names: alone.names && `${sentenceGap()}${alone.names}`, noPromise: NO_PROMISE, danger: DANGER }) : tr('buddyHost.portavaDidNotAnswerSoSafetyCheck2', { danger: DANGER }) : alone ? tr('buddyHost.somethingWentWrongPortavaSoSafetyCheck', { names: alone.names && `${sentenceGap()}${alone.names}`, noPromise: NO_PROMISE, danger: DANGER }) : tr('buddyHost.somethingWentWrongPortavaSoSafetyCheck2', { danger: DANGER })) : alone ? tr('buddyHost.itCouldNotRecordedSessionOurSafety', { names: alone.names && `${sentenceGap()}${alone.names}`, noPromise: NO_PROMISE, danger: DANGER }) : res.error === 'unauthenticated' ? tr('buddyHost.portavaDidNotAnswerIfDangerCall') : bookingErrorCopy(res.error, tr('buddyHost.ifDangerCallEmergencyServicesNow')),
       [
         { text: tr('common.ok') }, ...(alone?.another ?? []),
-        { text: tr('buddyHost.callEmergencyServices'), style: 'destructive', onPress: () => Linking.openURL('tel:112') },
+        callForHelp,
       ],
     );
   };
@@ -385,10 +385,10 @@ export default function RentABuddyActive() {
       if (r.ok) {
         Alert.alert(tr('buddyHost.sessionEnded'), tr('buddyHost.theSessionHasBeenEndedOurSafety'));
         router.replace({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bookingId } });
-      } else if (r.error === 'report_not_stored' || r.error === 'exit_report_unconfirmed') { const leave = () => router.replace({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bookingId } }); Alert.alert(r.error === 'exit_report_unconfirmed' ? tr('buddyHost.sessionEndedReportUnconfirmed') : tr('buddyHost.sessionEndedReportNotSent'), bookingErrorCopy(r.error), [{ text: tr('common.notNow'), style: 'cancel', onPress: leave }, { text: tr('buddyHost.callEmergencyServices'), style: 'destructive', onPress: () => { void Linking.openURL('tel:112'); leave(); } }, { text: tr('buddyHost.sendItAgain'), onPress: () => { void choosePhraseOption(id); } }]); } else if (r.error === 'invalid_transition') { await sayWhyNotEnded(); } else {
+      } else if (r.error === 'report_not_stored' || r.error === 'exit_report_unconfirmed') { const leave = () => router.replace({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bookingId } }); Alert.alert(r.error === 'exit_report_unconfirmed' ? tr('buddyHost.sessionEndedReportUnconfirmed') : tr('buddyHost.sessionEndedReportNotSent'), bookingErrorCopy(r.error), [{ text: tr('common.notNow'), style: 'cancel', onPress: leave }, { ...callForHelp, onPress: () => { callForHelp.onPress(); leave(); } }, { text: tr('buddyHost.sendItAgain'), onPress: () => { void choosePhraseOption(id); } }]); } else if (r.error === 'invalid_transition') { await sayWhyNotEnded(); } else {
         Alert.alert(noReply(r) ? tr('buddyHost.noReplyYet') : tr('buddyHost.couldNotEndSession'), noReply(r) ? tr('buddyHost.theSessionMayMayNotHaveEnded') : tr('buddyHost.pleaseCallEmergencyServicesIfDanger'), [
           { text: tr('common.ok') },
-          { text: tr('buddyHost.callEmergencyServices'), style: 'destructive', onPress: () => Linking.openURL('tel:112') },
+          callForHelp,
         ]);
       }
       return;
@@ -403,11 +403,11 @@ export default function RentABuddyActive() {
       Alert.alert(
         r.ok ? tr('buddyHost.supportContacted') : noReply(r) ? tr('buddyHost.noReplyYet') : tr('buddyHost.couldNotReachSupport'),
         r.ok ? tr('buddyHost.ourSafetyTeamWillReviewSession') : (noReply(r) ? tr('buddyHost.yourReportMayMayNotHaveArrived') : tr('buddyHost.pleaseCallEmergencyServicesIfDanger')),
-        r.ok ? undefined : [{ text: tr('common.ok') }, { text: tr('buddyHost.callEmergencyServices'), style: 'destructive', onPress: () => { void Linking.openURL('tel:112'); } }],
+        r.ok ? undefined : [{ text: tr('common.ok') }, callForHelp],
       );
       return;
     }
-    if (id === 'emergency') { Linking.openURL('tel:112'); }
+    if (id === 'emergency') callForHelp.onPress();
   };
 
   const withHelp = (state: React.ReactNode) => <View style={{ flex: 1, paddingBottom: insets.bottom, backgroundColor: color.paper }}><BuddyPageHeader title={tr('buddyBooking.session')} /><View style={{ flex: 1 }}>{state}</View><SafetyAlertPanel bookingId={bookingId || null} /></View>; if (loading) return withHelp(<TravelLoadingState label={tr('buddyHost.loadingSession')} />);
@@ -431,12 +431,7 @@ export default function RentABuddyActive() {
           </View>
           <Text style={styles.headerTitle}>{booking?.category ? codeText(booking.category).toUpperCase() : tr('buddyHost.meetup')}</Text>
         </View>
-        <Pressable style={styles.emergencyBtn} onPress={() => {
-          Alert.alert(tr('buddyHost.emergencyServices'), tr('buddyHost.openPhoneDialerCallEmergencyServices'), [
-            { text: tr('common.cancel'), style: 'cancel' },
-            { text: tr('buddyHost.callEmergencyServices'), style: 'destructive', onPress: () => Linking.openURL('tel:112') },
-          ]);
-        }}>
+        <Pressable style={styles.emergencyBtn} onPress={askToCall}>
           <Phone size={14} color={color.signal} />
           <Text style={styles.emergencyText}>{tr('buddyHost.sos')}</Text>
         </Pressable>

@@ -128,7 +128,7 @@ export const buddyHost: Translation<typeof en> = {
   liveSession: 'ENCUENTRO EN CURSO',
   meetup: 'ENCUENTRO',
   emergencyServices: 'Servicios de emergencia',
-  openPhoneDialerCallEmergencyServices: '¿Abrir el teclado del teléfono para llamar a emergencias (112 / 911)?',
+  openPhoneDialerCallEmergencyServices: '¿Abrir el teclado del teléfono para llamar a emergencias ({number})?',
   sos: 'SOS',
   yourBuddy: 'Tu Buddy',
   verified: 'Verificado',

@@ -125,7 +125,7 @@ export const buddyHost = {
   liveSession: 'LIVE SESSION',
   meetup: 'MEETUP',
   emergencyServices: 'Emergency Services',
-  openPhoneDialerCallEmergencyServices: 'Open your phone dialer to call emergency services (112 / 911)?',
+  openPhoneDialerCallEmergencyServices: 'Open your phone dialer to call emergency services ({number})?',
   sos: 'SOS',
   yourBuddy: 'Your Buddy',
   verified: 'Verified',

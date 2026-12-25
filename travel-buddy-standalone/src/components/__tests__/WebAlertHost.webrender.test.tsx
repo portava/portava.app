@@ -5,7 +5,7 @@
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { Alert, Modal, Pressable, Text, TextInput } from 'react-native';
-import { installWebAlert, webAlertInstalled } from '../../lib/webAlert.ts';
+import { installWebAlert, webAlertInstalled, type AccountAlertOptions } from '../../lib/webAlert.ts';
 import { showAlert } from '../../lib/showAlert.ts';
 import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
 import { QUIET_MS, WebAlertHost } from '../WebAlertHost.tsx';
@@ -115,6 +115,16 @@ it('several questions are asked one after the other, also one that an answer ask
   const seen: string[] = [];
   while (dialog()) { seen.push(dialog()!.querySelector('[role="heading"]')!.textContent!); await act(async () => { buttons()[0].click(); }); }
   expect(seen).toEqual(['First', 'Second', 'Third']);
+});
+
+it('one that must not wait comes before those that do, and takes none of them away', async () => {
+  await act(async () => {
+    Alert.alert('First', '', [{ text: 'Call', onPress: () => Alert.alert('Numbers', '', undefined, { first: true } as AccountAlertOptions) }]);
+    Alert.alert('Second');
+  });
+  const seen: string[] = [];
+  while (dialog()) { seen.push(dialog()!.querySelector('[role="heading"]')!.textContent!); await act(async () => { buttons()[0].click(); }); }
+  expect(seen).toEqual(['First', 'Numbers', 'Second']);
 });
 
 it('the focus goes to the cancel button, stays in the question, and goes back', async () => {

@@ -165,7 +165,7 @@ export interface BuddyBooking {
   startTime: string | null;
   durationH: number;
   groupSize: number;
-  city: string;
+  city: string; /** As the Buddy's profile names it. An older server does not say it. */ country?: string | null;
   category: string;
   notes: string | null;
   totalUsd: number;

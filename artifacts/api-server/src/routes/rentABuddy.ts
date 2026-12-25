@@ -735,7 +735,7 @@ function mapBooking(row: any) {
     startTime: row.start_time,
     durationH: row.duration_h ? Number(row.duration_h) : 0,
     groupSize: row.group_size,
-    city: row.city,
+    city: row.city, country: row.country_code ?? null, // the app finds the emergency numbers of a session by it
     category: row.category,
     notes: row.notes,
     routePlan: row.route_plan ?? [],

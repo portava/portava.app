@@ -136,8 +136,10 @@ describe("GET /countries/:code/essentials", () => {
 
   it("resolves a country NAME to ISO2", async () => {
     useClient(makeSc({ flagOn: true }));
-    const { body } = await get(server, "/api/countries/Japan/essentials");
-    assert.equal(body.essentials?.code, "JP");
+    for (const [name, code] of [["Japan", "JP"], ["Vietnam", "VN"], ["Viet Nam", "VN"], ["UK", "GB"], ["us", "US"]]) {
+      const { body } = await get(server, `/api/countries/${encodeURIComponent(name!)}/essentials`);
+      assert.equal(body.essentials?.code, code, name);
+    }
   });
 
   it("returns null essentials for an uncovered country (honest unknown, not a guess)", async () => {
@@ -151,13 +153,14 @@ describe("GET /countries/:code/essentials", () => {
 describe("GET /trips/:tripId/essentials", () => {
   const TRIP = "aaaaaaaa-0000-4000-8000-000000000001";
   it("aggregates destination countries from trip_destinations", async () => {
-    useClient(makeSc({ flagOn: true, dests: [{ country: "France", position: 0 }, { country: "IT", position: 1 }] }));
+    useClient(makeSc({ flagOn: true, dests: [{ country: "France", position: 0 }, { country: "IT", position: 1 }, { country: "UK", position: 2 }] }));
     const { body } = await get(server, `/api/trips/${TRIP}/essentials`);
     assert.equal(body.enabled, true);
-    assert.equal(body.items.length, 2);
+    assert.equal(body.items.length, 3);
     assert.equal(body.items[0].country, "FR");
     assert.equal(body.items[0].essentials.emergency.all, "112");
     assert.equal(body.items[1].country, "IT");
+    assert.equal(body.items[2].essentials.emergency.all, "999", "the United Kingdom, by its short name");
     assert.equal(body.disclaimer, CONFIRM_DISCLAIMER);
   });
 

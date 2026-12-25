@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import {
-  View, Text, ScrollView, StyleSheet, Pressable, Alert, Modal, TextInput, ActivityIndicator, Linking, AppState,
+  View, Text, ScrollView, StyleSheet, Pressable, Modal, TextInput, ActivityIndicator, Linking, AppState,
 } from 'react-native'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
@@ -14,8 +14,8 @@ import {
   getMyRequests, reportBooking, endBookingEarly, feelUnsafe, confirmCashBalance,
   type AlertAbout, type BuddyBooking, bookingErrorCopy
 } from '../../../src/services/rentABuddy';
-import { describeSafetyBooking, hasBegun, pickSafetyBooking, rankSafetyBookings, whyNotEnded, type NamedBooking as Named, type SafetyChoice } from '../../../src/services/rentABuddySafetyBooking'; import { changeNotice } from '../../../src/services/rentABuddyBookingErrors'; import { answerWithin, READ_ANSWER_MS } from '../../../src/lib/answerWithin';
-import { alertChanged, alertCount, alertStarted, useEmergencyAlerts } from '../../../src/components/rentabuddy/emergencyAlerts'; import { ANOTHER, DANGER, EmergencyStrip, NOT_SURE, askAfterEarlier, askOther, callForHelp, fromAnswer, loginEnded, sendAlert, waitingAlerts } from '../../../src/components/rentabuddy/SafetyAlertPanel'; import { currentAccountKey } from '../../../src/services/observedOwnerSnapshot'; import { formatStoredClock, tr, fullStop, joinSentences, sentenceGap } from '../../../src/i18n/index.ts';
+import { describeSafetyBooking, hasBegun, isOfNow, pickSafetyBooking, rankSafetyBookings, whyNotEnded, type NamedBooking as Named, type SafetyChoice } from '../../../src/services/rentABuddySafetyBooking'; import { changeNotice } from '../../../src/services/rentABuddyBookingErrors'; import { answerWithin, READ_ANSWER_MS } from '../../../src/lib/answerWithin';
+import { alertChanged, alertCount, alertStarted, useEmergencyAlerts } from '../../../src/components/rentabuddy/emergencyAlerts'; import { Alert, sessionIn } from '../../../src/components/rentabuddy/emergencyCall'; import { ANOTHER, DANGER, EmergencyStrip, NOT_SURE, askAfterEarlier, askOther, callForHelp, fromAnswer, loginEnded, sendAlert, waitingAlerts } from '../../../src/components/rentabuddy/SafetyAlertPanel'; import { currentAccountKey } from '../../../src/services/observedOwnerSnapshot'; import { formatStoredClock, tr, fullStop, joinSentences, sentenceGap } from '../../../src/i18n/index.ts';
 
 const REPORT_AGAIN = tr('buddyHost.portavaDidNotAnswerSoReportMay2');
 
@@ -196,8 +196,9 @@ export default function BuddySafetyTools() {
     const nr = reads.current += 1, at = Date.now(), account = currentAccountKey(); // of the question: the answer can wait while the app sleeps
     const read = getMyRequests().then((res) => {
       if (!res.ok || !Array.isArray(res.data?.requests)) return undefined;
-      if (!lastRead.current || lastRead.current.nr < nr) lastRead.current = { bookings: res.data.requests, nr, at, account };
-      return pickSafetyBooking(res.data.requests, Date.now());
+      const found = pickSafetyBooking(res.data.requests, Date.now());
+      if (!lastRead.current || lastRead.current.nr < nr) { lastRead.current = { bookings: res.data.requests, nr, at, account }; if (inFront.current && account === currentAccountKey()) sessionIn((found?.booking ?? res.data.requests[0])?.country, !!found && isOfNow(found.kind)); }
+      return found;
     }).catch(() => undefined);
     drawAgain(); // what was read before may be too old by now
     void read.then(drawAgain);
@@ -420,7 +421,7 @@ export default function BuddySafetyTools() {
 
   function handleEmergency() {
     const now = bookingNow(), asked = alertCount(), name = nameable(now); // read now: what is drawn may be older
-    Alert.alert(
+    Alert.ask(
       tr('buddyHost.emergency'),
       tr('buddyHost.ifImmediateDangerCallLocalEmergency', { value: (now === undefined || (now?.kind === 'running' && now.certain) ? '' : name ? `${tr('buddyHost.anAlertWouldName', { safetyBooking: describeSafetyBooking(name) })}${name.certain ? '' : `${sentenceGap()}${NOT_SURE}`}\n\n`
           : `${tr('buddyHost.weFoundNoSessionHere')}${notMet(now)}\n\n`), askAfterEarlier: askAfterEarlier(idOf(now)) }

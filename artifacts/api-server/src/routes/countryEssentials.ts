@@ -24,7 +24,7 @@ import {
   ESSENTIALS_DATASET_DATE,
 } from "../lib/countryEssentials.js";
 
-const FLAG = "country_essentials_enabled";
+const FLAG = "country_essentials_enabled"; /** "UK" is a name of GB, and not a code. */ const codeOf = (raw: string) => toCountryCode(raw) ?? (/^[A-Za-z]{2}$/.test(raw) ? raw.toUpperCase() : null);
 const router = Router();
 
 interface EssentialsPayload {
@@ -98,7 +98,7 @@ router.get("/countries/:code/essentials", asyncHandler(async (req, res) => {
   }
 
   const raw = String(req.params.code ?? "").trim();
-  const iso = /^[A-Za-z]{2}$/.test(raw) ? raw.toUpperCase() : toCountryCode(raw);
+  const iso = codeOf(raw);
   if (!iso) { sendError(res, "invalid_payload", "Unrecognized country"); return; }
 
   const essentials = await resolveEssentials(sc, iso);
@@ -127,7 +127,7 @@ router.get("/trips/:tripId/essentials", asyncHandler(async (req, res) => {
   const countries: string[] = [];
   const pushCountry = (raw: string | null | undefined) => {
     if (!raw) return;
-    const iso = /^[A-Za-z]{2}$/.test(String(raw).trim()) ? String(raw).trim().toUpperCase() : toCountryCode(String(raw));
+    const iso = codeOf(String(raw).trim());
     if (iso && !countries.includes(iso)) countries.push(iso);
   };
 

@@ -608,7 +608,9 @@ a refused gate as its own state: which gate refused, and what unblocks it.
   review was refused). **I need to check my passport** is the discreet
   emergency phrase: it records the safety event and opens a private prompt only
   the traveller sees (I am okay → check-in; End booking now; Share location;
-  Start Safe Return; Contact support; Use emergency button → dials 112).
+  Start Safe Return; Contact support; Use emergency button → dials the number of
+  the session's country, or offers police, ambulance and fire where each has its
+  own; 112 where the country is not known).
 - **Server:** `/start`, `/complete`, `/traveler-confirm`, `/check-in`,
   `/safety/emergency-phrase` (all existing).
 - **Check:** `SELECT status, started_at, completed_at FROM rent_buddy_bookings WHERE id = :id;`

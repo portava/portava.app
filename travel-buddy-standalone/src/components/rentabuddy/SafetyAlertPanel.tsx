@@ -6,7 +6,7 @@
  * Nothing here promises that somebody reads an alert at once.
  */
 import React from 'react';
-import { ActivityIndicator, Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { AlertTriangle, PhoneCall } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { feelUnsafe, type AlertAbout, type AlertBooking } from '../../services/rentABuddy.ts';
@@ -15,7 +15,7 @@ import { mayHaveArrived, noReply } from '../../services/rentABuddyBookingErrors.
 import { currentAccountKey } from '../../services/observedOwnerSnapshot.ts';
 import {
   alertChanged, alertCount, alertStarted, alertTime, alertToShow, dismissAlert, knownAlerts, maybeEarlierBooking, useEmergencyAlerts, whoIsThere, type EmergencyAlert,
-} from './emergencyAlerts.ts'; import { tr, sentenceGap, joinSentences } from '../../i18n/index.ts';
+} from './emergencyAlerts.ts'; import { Alert, callEmergencyServices } from './emergencyCall.ts'; import { tr, sentenceGap, joinSentences } from '../../i18n/index.ts';
 
 export const DANGER = tr('buddyHost.ifDangerCallLocalEmergencyServicesNow');
 export const NO_PROMISE = tr('buddyHost.weCannotSayWhenTheyWillRead');
@@ -25,7 +25,7 @@ type Button = { text: string; style?: 'cancel' | 'destructive'; onPress?: () => 
 
 /** Alerts that wait for the booking. When the app is about to leave the front its timers may stop, so they are sent at once. */
 export const waitingAlerts = new Set<() => void>();
-export const callForHelp = { text: tr('buddyHost.callEmergencyServices'), style: 'destructive' as const, onPress: () => { for (const go of [...waitingAlerts]) go(); void Linking.openURL('tel:112'); } };
+export const callForHelp = { text: tr('buddyHost.callEmergencyServices'), style: 'destructive' as const, onPress: () => { for (const go of [...waitingAlerts]) go(); callEmergencyServices(); } };
 
 /** What is known of the alerts before, and the question whether to send one now. */
 export function askAfterEarlier(bookingId: string | null | undefined): string {
@@ -130,7 +130,7 @@ export async function alertInstead(bookingId: string, details: string): Promise<
 /** Asks first. `also`: what it is about and what else will happen, as the end of the sentence that offers the alert, and `after` does it, once the alert was answered or its time is over. What it shows then says again what became of the alert. */
 export function askAndAlert(bookingId: string | null, also = '', after?: (told: Told | null) => void, offer?: Offer): void {
   const asked = alertCount(), account = currentAccountKey(), done = (told: Told | null) => { if (whoIsThere(account) === 'same') after?.(told); };
-  Alert.alert(tr('buddyHost.areYouFeelingUnsafe'), tr('buddyHost.weCanSendAlertOurSafetyTeam', { also: also && `${sentenceGap()}${also}`, noPromise: NO_PROMISE, danger: DANGER, askAfterEarlier: askAfterEarlier(bookingId) }), [
+  Alert.ask(tr('buddyHost.areYouFeelingUnsafe'), tr('buddyHost.weCanSendAlertOurSafetyTeam', { also: also && `${sentenceGap()}${also}`, noPromise: NO_PROMISE, danger: DANGER, askAfterEarlier: askAfterEarlier(bookingId) }), [
     { text: tr('common.cancel'), style: 'cancel' },
     callForHelp,
     // Two quick presses open this twice: the second must not send again without saying so.

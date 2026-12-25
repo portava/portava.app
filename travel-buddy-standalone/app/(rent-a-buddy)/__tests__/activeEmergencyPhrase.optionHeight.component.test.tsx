@@ -16,6 +16,7 @@ import { render, fireEvent, waitFor, screen } from '@testing-library/react-nativ
 
 // NOTE: intentional stub — only replace/push/back and the booking id param are read.
 jest.mock('expo-router', () => ({
+  useFocusEffect: (effect: () => void | (() => void)) => require('react').useEffect(effect, [effect]),
   router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true },
   useLocalSearchParams: () => ({ bookingId: 'bk-1' }),
 }));

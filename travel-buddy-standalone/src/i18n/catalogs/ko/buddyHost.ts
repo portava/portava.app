@@ -128,7 +128,7 @@ export const buddyHost: Translation<typeof en> = {
   liveSession: '만남 진행 중',
   meetup: '만남',
   emergencyServices: '긴급 구조',
-  openPhoneDialerCallEmergencyServices: '휴대폰의 전화 앱을 열어 긴급 구조 번호(112 / 911)로 전화할까요?',
+  openPhoneDialerCallEmergencyServices: '휴대폰의 전화 앱을 열어 긴급 구조 번호({number})로 전화할까요?',
   sos: 'SOS',
   yourBuddy: '내 버디',
   verified: '인증됨',

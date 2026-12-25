@@ -42,19 +42,24 @@ export interface TripEssentialsItem {
   essentials: CountryEssentials | null;
 }
 
-/** One country's essentials. Null when unavailable OR not covered (honest unknown). */
-export async function getCountryEssentials(code: string): Promise<CountryEssentials | null> {
-  if (!isSupabaseConfigured || !apiBase() || !code) return null;
+/**
+ * One country's essentials, as the server answered. Null: no answer, so it is worth asking again. `essentials` null: an
+ * answer, that there is nothing (not covered, or no country it knows). `enabled` false is none: the server says that also
+ * when it could not read whether they are switched on.
+ */
+export async function readCountryEssentials(code: string): Promise<{ essentials: CountryEssentials | null } | null> {
+  if (!isSupabaseConfigured || !apiBase() || !code) return { essentials: null };
   try {
     const res = await authedFetch(`${apiBase()}/api/countries/${encodeURIComponent(code)}/essentials`);
-    if (!res.ok) return null;
+    if (!res.ok) return res.status === 400 ? { essentials: null } : null;
     const body = await res.json();
-    if (body?.enabled === false) return null;
-    return (body?.essentials as CountryEssentials) ?? null;
+    return body?.enabled === false ? null : { essentials: (body?.essentials as CountryEssentials) ?? null };
   } catch {
     return null;
   }
 }
+/** One country's essentials. Null when unavailable OR not covered (honest unknown). */
+export const getCountryEssentials = async (code: string): Promise<CountryEssentials | null> => (await readCountryEssentials(code))?.essentials ?? null;
 
 /** Essentials for every destination country on a trip. Null = feature unavailable. */
 export async function getTripEssentials(tripId: string): Promise<TripEssentialsItem[] | null> {
