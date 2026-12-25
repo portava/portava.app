@@ -297,6 +297,19 @@ describe("the other doors", () => {
     for (const [why, how] of HIDDEN) assert.equal(await asked(how), nothing, why);
   });
 
+  for (const path of [crew, `${crew}/map`]) it(`GET ${path.replace(TRIP, ":id")} tells somebody who is only invited who is coming, and not where anybody is`, async () => {
+    for (const seat of [{ role: "invited", status: "invited" }, { role: "member", status: "invited" }]) {
+      const store = world({ [SESSIONS]: [share()] }), look = async () => (await ask(store, "bob", "GET", path)), bob = store.tables.trip_members!.find((row) => row.user_id === BOB)!, was = { ...bob };
+      assert.match(JSON.stringify((await look()).body), /IT Park/, "control: a member sees the area");
+      Object.assign(bob, seat);
+      const { status, body } = await look(), card = body.members.find((m: any) => m.userId === ALICE);
+      assert.deepEqual([status, card.statusLabel, card.areaLabel, card.liveShareActive], [200, "location_hidden", null, false]);
+      assert.doesNotMatch(JSON.stringify(body), /IT Park|Cebu/);
+      Object.assign(bob, was);
+      assert.match(JSON.stringify((await look()).body), /IT Park/, "and once they have accepted, they see it");
+    }
+  });
+
   const presence = (user_id: string) => ({ trip_id: TRIP, user_id, presence_state: "at_plan", visibility: "crew", source: "explicit", confidence: 0.9, observed_at: at(-MIN), expires_at: at(HOUR), freshness: "live", expired: false, observed_seconds_ago: 60 });
   const states = { trip_presence_current: [presence(ALICE), presence(BOB)] };
   it("GET /trips/:id/presence leaves a paused member out, as it does a private state; their own stays, and they are told", async () => {

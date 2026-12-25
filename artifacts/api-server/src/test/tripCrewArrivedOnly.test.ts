@@ -327,12 +327,31 @@ describe("somebody who is only invited", () => {
     const invited = (store: CrewStore) => { Object.assign(store.tables.trip_members!.find((row) => row.user_id === BOB)!, { role: "invited", status: "invited" }); return store; };
     for (const over of [rows, { ...rows, safe_return_sessions: [{ user_id: ALICE, trip_id: TRIP, status: "active" }] }]) {
       const said = (card: any) => [card.statusLabel, card.planCheckInStatus, card.safeReturnActive];
-      const nothing = said(await cardOf(world([], rows)));
-      assert.notDeepEqual(said(await cardOf(world([checkIn()], over))), nothing, "control: a member is told");
+      const nothing = ["location_hidden", null, false];
+      assert.notDeepEqual(said(await cardOf(world([checkIn()], over))), said(await cardOf(world([], rows))), "control: a member is told");
       assert.deepEqual(said(await cardOf(invited(world([checkIn()], over)))), nothing);
     }
     const unread = invited(world([checkIn()], rows)); unread.fails = (q) => q.table === "plan_checkins";
     assert.equal((await getCrewMap(unread.client, TRIP, BOB, NOW)).checkInsUnreadable, false, "and not of one that could not be read");
+  });
+  it("sees who is coming, and of nobody where they are, until they accept", async () => {
+    const share = { id: "s", trip_id: TRIP, user_id: ALICE, status: "active", visibility_level: "neighborhood", allowed_member_ids: [BOB], expires_at: at(HOUR), purpose: "live_session_sharing" };
+    for (const default_visibility of ["city_only", "neighborhood", "nearby", "arrived_only", "hidden"]) for (const ghost_mode_enabled of [false, true]) {
+      const rows = { trip_crew_location_preferences: [{ trip_id: TRIP, user_id: ALICE, default_visibility, ghost_mode_enabled, share_arrival_status: true, share_safe_return_status: true }], trip_crew_location_sessions: [share] };
+      for (const seat of [{ role: "invited", status: "invited" }, { role: "member", status: "invited" }]) {
+        const store = world([checkIn()], rows), bob = store.tables.trip_members!.find((row) => row.user_id === BOB)!;
+        if (!ghost_mode_enabled) assert.equal((await cardOf(store)).areaLabel, "IT Park, Cebu City", "control: a member sees the share");
+        Object.assign(bob, seat);
+        const card = await cardOf(store);
+        // The same card whatever this person chose, so that it says nothing about them; and not "Not sharing", which would.
+        assert.deepEqual([card.statusLabel, card.liveShareActive, card.liveShareExpiresAt, card.safeReturnActive, card.planCheckInStatus, card.ghostMode],
+          ["location_hidden", false, null, false, null, false], `${default_visibility}, ghost ${ghost_mode_enabled}, ${seat.role}`);
+        saysNothingOfThePosition(card);
+        assert.equal(card.userId, ALICE, "but who is coming is told");
+        Object.assign(bob, { role: "member", status: "accepted" });
+        if (!ghost_mode_enabled) assert.equal((await cardOf(store)).areaLabel, "IT Park, Cebu City", "and once they have accepted, they see it");
+      }
+    }
   });
   it("a Safe Return does not bring the area back for them after the trip", async () => {
     const store = world([], { trip_crew_location_preferences: [{ trip_id: TRIP, user_id: ALICE, default_visibility: "neighborhood", share_safe_return_status: true }],
