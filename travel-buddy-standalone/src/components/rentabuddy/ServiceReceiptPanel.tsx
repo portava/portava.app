@@ -17,6 +17,14 @@ import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { color, radius, space } from '../../theme/tokens.ts';
 import { dayTime } from '../../lib/dateTime/dayTime.ts';
 import { SmallButton } from '../ui/SmallButton.tsx';
+import { TextBox } from '../ui/TextBox.tsx';
+import { TryAgain } from '../ui/TryAgain.tsx';
+import { formatMinorUnits, minorToTyped, typedToMinor } from '../../lib/currencyDigits.ts';
+
+const money = (minor: number, currency: string) => formatMinorUnits(minor, currency, 'en', 'code');
+const words = (code: string) => code.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+/** The most the server takes for one exchange. */
+const MOST = 999_999_999;
 
 function ReviewReceipt({ receipt, refresh }: { receipt: ServiceReviewReceipt; refresh: () => void }) {
   const [reason, setReason] = useState('');
@@ -44,7 +52,7 @@ function ReviewReceipt({ receipt, refresh }: { receipt: ServiceReviewReceipt; re
       </Text>
       {receipt.body && <Text>{receipt.body}</Text>}
       {receipt.appeal_state ? (
-        <Text>Appeal · {receipt.appeal_state}</Text>
+        <Text>Appeal · {receipt.appeal_state.replace(/_/g, ' ')}</Text>
       ) : editing ? (
         <>
           <TextInput
@@ -76,18 +84,19 @@ function CashEntry({
   currency: string;
   refresh: () => void;
 }) {
-  const [amount, setAmount] = useState(transfer.mine ? String(transfer.mine.amountMinor) : '');
+  const [amount, setAmount] = useState(transfer.mine ? minorToTyped(transfer.mine.amountMinor, transfer.mine.currency) : '');
   const [code, setCode] = useState(transfer.mine?.currency ?? currency);
   const [direction, setDirection] = useState<CashReport['direction']>(transfer.mine?.direction ?? 'to_buddy');
   const [busy, setBusy] = useState(false);
   const saving = useRef(false); // a second tap can arrive before `busy` renders
+  const amountMinor = /^[A-Z]{3}$/.test(code) ? typedToMinor(amount, code) : null;
   async function save() {
-    if (saving.current) return;
+    if (saving.current || amountMinor === null) return;
     saving.current = true;
     setBusy(true);
     try {
       const result = await reportSegmentCash(bookingId, transfer.transferId, {
-        amountMinor: Number(amount),
+        amountMinor,
         currency: code,
         direction,
         revision: (transfer.mine?.revision ?? 0) + 1,
@@ -103,22 +112,8 @@ function CashEntry({
   return (
     <View style={s.card}>
       <Text>{transfer.mine ? 'Update your cash report' : 'Record the cash you exchanged'}</Text>
-      <TextInput
-        style={s.input}
-        accessibilityLabel="Cash currency"
-        value={code}
-        autoCapitalize="characters"
-        maxLength={3}
-        onChangeText={setCode}
-      />
-      <TextInput
-        style={s.input}
-        accessibilityLabel="Amount in minor units"
-        placeholder="Amount in minor units (USD cents)"
-        keyboardType="number-pad"
-        value={amount}
-        onChangeText={setAmount}
-      />
+      <TextBox label="Amount" placeholder="0.00" keyboardType="decimal-pad" value={amount} onChangeText={setAmount} />
+      <TextBox label="Currency" placeholder="USD" value={code} autoCapitalize="characters" autoCorrect={false} maxLength={3} onChangeText={setCode} />
       <SmallButton
         label={
           direction === 'to_buddy'
@@ -130,7 +125,7 @@ function CashEntry({
       <SmallButton
         label="Save my cash report"
         onPress={save}
-        disabled={busy || !/^\d{1,12}$/.test(amount) || !/^[A-Z]{3}$/.test(code)}
+        disabled={busy || amountMinor === null || amountMinor > MOST}
       />
     </View>
   );
@@ -194,22 +189,15 @@ function Receipts({ bookingId }: { bookingId: string }) {
       {statement && (
         <View style={s.card}>
           <Text style={s.title}>Service settlement</Text>
-          <Text>{statement.state.replace(/_/g, ' ')}</Text>
+          <Text>{words(statement.state)}</Text>
           {statement.currentPaymentState && statement.currentPaymentState !== 'current' && (
             <Text>Current payment status · {statement.currentPaymentState.replace(/_/g, ' ')}</Text>
           )}
           {statement.dueMinor != null && (
-            <Text>
-              Service amount · {statement.dueMinor} {statement.currency} minor units
-            </Text>
+            <Text>Service amount · {money(statement.dueMinor, statement.currency)}</Text>
           )}
-          <Text>
-            Current card balance · {statement.currentCardNetMinor ?? statement.cardNetMinor}{' '}
-            {statement.currency} minor units
-          </Text>
-          <Text>
-            Agreed cash balance · {statement.cashNetMinor} {statement.currency} minor units
-          </Text>
+          <Text>Current card balance · {money(statement.currentCardNetMinor ?? statement.cardNetMinor, statement.currency)}</Text>
+          <Text>Agreed cash balance · {money(statement.cashNetMinor, statement.currency)}</Text>
           {statement.nextUpdate && (
             <Text>Next Finance update · {dayTime(statement.nextUpdate)}</Text>
           )}
@@ -250,8 +238,10 @@ function Receipts({ bookingId }: { bookingId: string }) {
           <SmallButton label="Refresh settlement" onPress={refresh} />
         </View>
       )}
-      {error && (review || settlement) && <Text accessibilityRole="alert">Some of this could not be refreshed and may be out of date.</Text>}
-      {error && <SmallButton label="Retry service receipts" onPress={refresh} />}
+      {error && <Text accessibilityRole="alert" style={s.failed}>
+        {review || settlement ? 'Some of this could not be refreshed and may be out of date.' : 'Reviews and receipts of this booking could not be loaded.'}
+      </Text>}
+      {error && <TryAgain onPress={refresh} />}
     </View>
   );
 }
@@ -260,4 +250,5 @@ const s = StyleSheet.create({
   card: { padding: space.md, gap: space.sm, backgroundColor: color.paper, borderRadius: radius.md },
   input: { borderWidth: 1, borderColor: color.mute, borderRadius: radius.md, padding: space.sm },
   title: { fontWeight: '600' },
+  failed: { textAlign: 'center' },
 });

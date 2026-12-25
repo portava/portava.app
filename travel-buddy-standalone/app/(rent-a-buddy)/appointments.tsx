@@ -21,6 +21,11 @@ import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/
 import { dayTime } from '../../src/lib/dateTime/dayTime.ts';
 import { useCriterionNames } from '../../src/hooks/useCriterionNames.ts';
 import { BuddyPageHeader } from '../../src/components/rentabuddy/BuddyPageHeader.tsx';
+import { currencyDigits } from '../../src/lib/currencyDigits.ts';
+
+/** A price of an offer. Without a currency it is no price. */
+const quoteWords = (minor: number, currency: string | null | undefined) =>
+  currency ? `${currency} ${(minor / 10 ** currencyDigits(currency)).toFixed(currencyDigits(currency))}` : 'Price unavailable';
 
 const factorLabels = {
   expertise: 'Expertise fit',
@@ -122,7 +127,7 @@ function LaterBuddyTimes({ original, buddyId, tripId }: { original: PublishedApp
       const civil = appointmentCivilTime(request.appointment.start, match.timeZone);
       return <View key={request.termsDigest}>
         <Text>{match.displayName ?? 'Buddy'} · {civil.date} {civil.time} ({match.timeZone}) · {match.meetingPlace}</Text>
-        <Text>{match.quoteMinor === null ? 'Price unavailable' : match.currency === 'USD' ? 'USD ' + (match.quoteMinor / 100).toFixed(2) : match.quoteMinor + ' minor units (' + match.currency + ')'}</Text>
+        <Text>{match.quoteMinor === null ? 'Price unavailable' : quoteWords(match.quoteMinor, match.currency)}</Text>
         {match.currency === 'USD' && match.quoteMinor !== null && <Button label="Review later offer" onPress={() => {
           if (Date.now() < validUntil * 1000) reviewOffer(request, match, tripId);
           else void load();
@@ -364,9 +369,7 @@ function AppointmentSearch() {
                 <Text>
                   {m.quoteMinor === null
                     ? 'Price unavailable'
-                    : m.currency === 'USD'
-                      ? `USD ${(m.quoteMinor / 100).toFixed(2)}`
-                      : `${m.quoteMinor} minor units (${m.currency ?? 'currency unknown'})`}
+                    : quoteWords(m.quoteMinor, m.currency)}
                 </Text>
                 <MatchExplanation match={m} />
                 {a.currency === 'USD' && m.currency === a.currency && m.quoteMinor !== null && (

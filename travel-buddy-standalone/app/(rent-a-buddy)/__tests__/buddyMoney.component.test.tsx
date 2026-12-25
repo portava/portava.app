@@ -229,7 +229,7 @@ describe('the service receipt', () => {
   const statement = (over: object = {}) => ok({ statement: { state: 'cash_reports_open', dueMinor: 2400, cardNetMinor: 0, currentCardNetMinor: 2640, cashNetMinor: 0, currency: 'USD', currentPaymentState: 'current', ...over }, transfers: [] });
   const cash = { amountMinor: 1200, currency: 'USD', direction: 'to_buddy', revision: 1 };
   beforeEach(() => { on('getReviewRight').mockResolvedValue(ok({ eligible: false, reviews: [] })); });
-  const enter = async () => fireEvent.changeText(await screen.findByLabelText('Amount in minor units'), '1200');
+  const enter = async () => fireEvent.changeText(await screen.findByLabelText('Amount'), '12.00');
 
   it('two taps send one cash report', async () => {
     on('readSegmentSettlement').mockResolvedValue(statement());
@@ -269,20 +269,21 @@ describe('the service receipt', () => {
     on('readSegmentSettlement').mockResolvedValueOnce(statement({ currentCardNetMinor: 4400, currentPaymentState: 'refund_pending' }))
       .mockResolvedValueOnce(statement({ state: 'decision_required', currentCardNetMinor: 0, currentPaymentState: 'returned_by_issuer' })).mockResolvedValueOnce(lost);
     await render(<ServiceReceiptPanel bookingId="b1" />);
-    expect(await screen.findByText('Current card balance · 4400 USD minor units')).toBeTruthy();
+    expect(await screen.findByText(/^Current card balance · USD.44\.00$/)).toBeTruthy();
     expect(screen.getByText('Current payment status · refund pending')).toBeTruthy();
     await fireEvent.press(screen.getByText('Refresh settlement'));
-    expect(await screen.findByText('Current card balance · 0 USD minor units')).toBeTruthy();
+    expect(await screen.findByText(/^Current card balance · USD.0\.00$/)).toBeTruthy();
     expect(screen.getByText('Current payment status · returned by issuer')).toBeTruthy();
     await fireEvent.press(screen.getByText('Refresh settlement'));
-    expect(await screen.findByText('Retry service receipts')).toBeTruthy();
+    expect(await screen.findByText('Try again')).toBeTruthy();
+    expect(screen.getByRole('alert')).toBeTruthy();
     expect(screen.queryByText(/Current card balance/)).toBeNull();
   });
 
   it('another account on the same booking screen does not keep the receipt', async () => {
     on('readSegmentSettlement').mockResolvedValueOnce(statement()).mockResolvedValue({ ok: false, error: 'forbidden' });
     await render(<ServiceReceiptPanel bookingId="b1" />);
-    await screen.findByText('Current card balance · 2640 USD minor units');
+    await screen.findByText(/^Current card balance · USD.26\.40$/);
     await become(ben);
     expect(screen.queryByText(/Current card balance/)).toBeNull();
   });

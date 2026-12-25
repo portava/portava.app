@@ -296,7 +296,7 @@ export function BookingLifecyclePanel({
                 'Could not confirm the booking.')}
             >
               {busy === 'confirm' ? <ActivityIndicator color={color.onInk} /> : <ThumbsUp size={16} color={color.onInk} />}
-              <Text style={p.primaryText}>Confirm completion</Text>
+              <Text style={p.primaryText}>Confirm</Text>
             </Pressable>
             {onOpenDispute ? (
               <Pressable style={({ pressed }) => [p.btn, { flex: 1 }, pressed && { opacity: layout.pressedOpacity }]} onPress={onOpenDispute}>
