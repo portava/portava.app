@@ -328,6 +328,8 @@ export default function SignIn() {
     setError(null); setNotice(null);
     if (!isSupabaseConfigured) { setError('Sign-in is unavailable in this build.'); return; }
     if (!email.trim() || !password) { setError('Enter your email and password.'); return; }
+    // A login belongs to an email address. With a username the server only says that the details are wrong.
+    if (!email.includes('@')) { setError('Enter your email address, not your username.'); return; }
     if (mode === 'signup' && password.length < 6) { setError('Password must be at least 6 characters.'); return; }
     setBusy(true);
     const finish = beginSignInRoute();
@@ -363,6 +365,7 @@ export default function SignIn() {
     beginAttempt();
     setError(null); setNotice(null);
     if (!email.trim()) { setError('Enter your email address.'); return; }
+    if (!email.includes('@')) { setError('Enter your email address, not your username.'); return; }
     setBusy(true);
     try {
       const res = await requestPasswordReset(email.trim());
@@ -671,7 +674,7 @@ export default function SignIn() {
               <Mail size={16} color="rgba(255,255,255,0.45)" />
               <TextInput ref={emailField}
                 style={s.input}
-                placeholder={isForgot ? 'Your email address' : 'Email or username'}
+                placeholder="Your email address"
                 placeholderTextColor="rgba(255,255,255,0.65)"
                 value={email}
                 onChangeText={v => { setEmail(v); handleInputActivity(); }}
