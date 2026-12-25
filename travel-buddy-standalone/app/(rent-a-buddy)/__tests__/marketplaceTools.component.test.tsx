@@ -280,7 +280,7 @@ it('insights say lengths, days and services in words', async () => {
   await render(<Tools />);
   expect(await screen.findByText('Average time to submit an offer · 1 h 35 min')).toBeTruthy();
   expect(screen.getByText('Verified service time · 5 h 30 min')).toBeTruthy();
-  expect(screen.getByText(/Mon, Jan 4 · Late night · Asia\/Tokyo/)).toBeTruthy();
+  expect(screen.getByText(/Mon, Jan 4 · Late night · Tokyo time/)).toBeTruthy();
   expect(screen.getByText(/ · 1 traveler$/)).toBeTruthy();
   expect(screen.queryByText(/latenight|2027-01-04/)).toBeNull();
 });

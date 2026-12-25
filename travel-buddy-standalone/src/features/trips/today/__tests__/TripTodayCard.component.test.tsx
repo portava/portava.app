@@ -134,8 +134,8 @@ describe('TripTodayCard', () => {
     for (const [i, key] of ['now', 'next', 'who', 'canDo', 'changed'].entries()) {
       expect(queryByTestId(`trip-today-answer-${i}-${key}`)).not.toBeNull();
     }
-    expect(getAllByText(/^Dinner, be there by .*18:00\. Leave by .*17:30\.$/).length).toBeGreaterThan(0);
-    expect(getByText(/^Free time: .*until .*17:30 \(estimate\)\. 1 idea for it\.$/)).toBeTruthy();
+    expect(getAllByText(/^Dinner, be there by .*6:00 PM\. Leave by .*5:30 PM\.$/).length).toBeGreaterThan(0);
+    expect(getByText(/^Free time: .*until .*5:30 PM \(estimate\)\. 1 idea for it\.$/)).toBeTruthy();
     expect(queryByText(/Checking location/)).toBeNull(); // the app never samples by that number
     expect(queryByText(/certified|§|thing\(s\)|leave-by/)).toBeNull();
     expect(queryByTestId('trip-today-attention')).toBeNull();

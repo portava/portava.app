@@ -145,7 +145,7 @@ it.each([
 
 it('taking the flight\'s times reads the whole dashboard again, on the airport\'s clocks before that', async () => {
   await open();
-  await screen.findByText('TG911 lands Tue 8 Sep 2026, 15:30 (Bangkok time)');
+  await screen.findByText('TG911 lands Tue 8 Sep 2026, 3:30 PM (Bangkok time)');
   expect(getLayoverOverview).toHaveBeenCalledTimes(1);
   mockTie.mockResolvedValue({ state: 'done', status: 200, data: { ...JOURNEY, agreement: { inSync: true, arrival: null, departure: null } } });
   mockJourney.mockResolvedValue({ state: 'ok', data: { ...JOURNEY, agreement: { inSync: true, arrival: null, departure: null } } });

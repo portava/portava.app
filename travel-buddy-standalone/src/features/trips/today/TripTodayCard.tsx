@@ -208,7 +208,7 @@ const s = StyleSheet.create({
   title: { ...t.small, fontWeight: '600', color: color.ink },
   detail: { ...t.stamp, color: color.mute, marginTop: 2 },
   answers: { paddingHorizontal: space.lg, paddingBottom: space.sm, gap: space.xs },
-  answerRow: { flexDirection: 'column' }, touch: { minHeight: 44, alignSelf: 'flex-start' },
+  answerRow: { flexDirection: 'column' }, touch: { minHeight: 44, alignSelf: 'flex-start' }, inAnswers: { paddingHorizontal: 0, paddingBottom: 0 },
   question: { ...t.stamp, color: color.mute },
   answer: { ...t.small, color: color.ink },
   actions: { paddingHorizontal: space.lg, paddingBottom: space.sm },
@@ -248,7 +248,7 @@ function RunningLayover({ plan, again }: { plan: TodayCurrentPlan; again: (quiet
   return (
     <View style={s.answers} testID="trip-today-layover">
       <Text style={s.answer}>You are in this layover now</Text>
-      <Pressable onPress={open} style={[s.navButton, s.touch]} testID="trip-today-open-layover" accessibilityRole="button"
+      <Pressable onPress={open} style={[s.navButton, s.touch, s.inAnswers]} testID="trip-today-open-layover" accessibilityRole="button"
         accessibilityLabel={plan.title ? `Open layover: ${plan.title}` : 'Open layover'}>
         <Plane size={14} color={color.signal} />
         <Text style={s.navText}>Open layover</Text>

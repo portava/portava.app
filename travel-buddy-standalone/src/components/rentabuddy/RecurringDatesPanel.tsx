@@ -3,7 +3,8 @@ import { Text, View } from 'react-native';
 import { TextBox } from '../ui/TextBox.tsx';
 import { router } from 'expo-router';
 import { recurringDates } from '../../lib/rentBuddyRecurrence.ts';
-import { appointmentCivilTime } from '../../lib/rentBuddyAppointmentTime.ts';
+import { appointmentCivilTime, appointmentDay } from '../../lib/rentBuddyAppointmentTime.ts';
+import { showClock, zoneWords } from '../../lib/meetupTime.ts';
 import type { BuddyBooking } from '../../services/rentABuddy.ts';
 import { SmallButton } from '../ui/SmallButton.tsx';
 
@@ -48,7 +49,7 @@ export function RecurringDatesPanel({
   return (
     <View style={{ gap: 8 }}>
       <Text>
-        Recurring service · {civil.time} in {zone}
+        Recurring service · {showClock(civil.time, 'numeric')} ({zoneWords(zone)})
       </Text>
       <SmallButton
         label={unit === 'week' ? 'Repeat by week' : 'Repeat by day'}
@@ -61,7 +62,7 @@ export function RecurringDatesPanel({
         keyboardType="number-pad"
         onChangeText={setStep}
       />
-      <Text>Number of dates, including {civil.date}</Text>
+      <Text>Number of dates, including {appointmentDay(civil.date)}</Text>
       <TextBox
         accessibilityLabel="Number of service dates"
         value={count}
@@ -71,7 +72,7 @@ export function RecurringDatesPanel({
       {items.map(({ date, offers, picked }) => (
         <View key={date}>
           <Text>
-            {date} · {civil.time}
+            {appointmentDay(date)} · {showClock(civil.time, 'numeric')}
           </Text>
           {offers.map((b) => (
             <SmallButton

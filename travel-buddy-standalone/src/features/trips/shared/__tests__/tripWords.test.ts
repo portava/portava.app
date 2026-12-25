@@ -21,24 +21,24 @@ describe('lengths and counts', () => {
 
 describe('the trip\'s clock', () => {
   it('prints an instant where the trip is, not where the phone is', () => {
-    assert.equal(tripClock('2026-09-28T16:00:00Z', 'Asia/Tokyo'), '01:00');
-    assert.equal(tripClock('2026-09-28T16:00:00Z', 'America/New_York'), '12:00');
+    assert.equal(tripClock('2026-09-28T16:00:00Z', 'Asia/Tokyo'), '1:00 AM');
+    assert.equal(tripClock('2026-09-28T16:00:00Z', 'America/New_York'), '12:00 PM');
     assert.equal(tripClock('not a time', 'Asia/Tokyo'), '?');
   });
   it('names the day only when it is not the one the reader is on', () => {
     // At this moment it is 21:00 of the 28th in Tokyo.
-    assert.equal(tripMoment('2026-09-28T14:30:00Z', 'Asia/Tokyo', NOW), '23:30');
-    assert.equal(tripMoment('2026-09-28T16:00:00Z', 'Asia/Tokyo', NOW), 'Tue 29 Sep, 01:00');
-    assert.equal(tripMoment('2026-09-28T16:00:00Z', 'Asia/Tokyo', '2026-09-29'), '01:00', 'a list about that day does not repeat it');
-    assert.equal(tripMoment('2026-09-28T14:30:00Z', 'Asia/Tokyo', '2026-09-29'), 'Mon 28 Sep, 23:30');
+    assert.equal(tripMoment('2026-09-28T14:30:00Z', 'Asia/Tokyo', NOW), '11:30 PM');
+    assert.equal(tripMoment('2026-09-28T16:00:00Z', 'Asia/Tokyo', NOW), 'Tue 29 Sep, 1:00 AM');
+    assert.equal(tripMoment('2026-09-28T16:00:00Z', 'Asia/Tokyo', '2026-09-29'), '1:00 AM', 'a list about that day does not repeat it');
+    assert.equal(tripMoment('2026-09-28T14:30:00Z', 'Asia/Tokyo', '2026-09-29'), 'Mon 28 Sep, 11:30 PM');
   });
   it('a span names one day, or both when it runs into another one', () => {
-    assert.equal(tripSpan('2026-09-28T13:00:00Z', '2026-09-28T14:30:00Z', 'Asia/Tokyo', NOW), '22:00–23:30');
-    assert.equal(tripSpan('2026-09-29T01:00:00Z', '2026-09-29T03:00:00Z', 'Asia/Tokyo', NOW), 'Tue 29 Sep, 10:00–12:00');
-    assert.equal(tripSpan('2026-09-28T13:00:00Z', '2026-09-28T16:00:00Z', 'Asia/Tokyo', NOW), 'Mon 28 Sep, 22:00 – Tue 29 Sep, 01:00');
+    assert.equal(tripSpan('2026-09-28T13:00:00Z', '2026-09-28T14:30:00Z', 'Asia/Tokyo', NOW), '10:00 PM–11:30 PM');
+    assert.equal(tripSpan('2026-09-29T01:00:00Z', '2026-09-29T03:00:00Z', 'Asia/Tokyo', NOW), 'Tue 29 Sep, 10:00 AM–12:00 PM');
+    assert.equal(tripSpan('2026-09-28T13:00:00Z', '2026-09-28T16:00:00Z', 'Asia/Tokyo', NOW), 'Mon 28 Sep, 10:00 PM – Tue 29 Sep, 1:00 AM');
   });
   it('an unknown zone falls back to the phone\'s clock instead of throwing', () => {
-    assert.match(tripMoment('2026-09-28T14:30:00Z', 'Mars/Olympus', NOW), /\d\d:\d\d$/);
+    assert.match(tripMoment('2026-09-28T14:30:00Z', 'Mars/Olympus', NOW), /\d?\d:\d\d.[AP]M$/);
   });
 });
 

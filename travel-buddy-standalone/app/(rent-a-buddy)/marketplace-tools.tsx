@@ -12,6 +12,7 @@ import { DollarsInput, WhenInput } from '../../src/features/trips/shared/PlainIn
 import { SmallButton } from '../../src/components/ui/SmallButton.tsx';
 import { buddyServiceName } from '../../src/lib/buddyServices.ts';
 import { formatISODay } from '../../src/lib/dateTime/formatters.ts';
+import { zoneWords } from '../../src/lib/meetupTime.ts';
 import { BuddyPageHeader } from '../../src/components/rentabuddy/BuddyPageHeader.tsx';
 import { countOf, lengthWords } from '../../src/features/trips/shared/tripWords.ts';
 
@@ -554,7 +555,7 @@ function Tools() {
           <Text>Unbooked blocks on your published schedule</Text>
           {(data.gaps ?? []).map((g: Row) => (
             <Text key={g.date + g.block}>
-              {formatISODay(g.date, 'en-US', { weekday: 'short', month: 'short', day: 'numeric' })} · {BLOCKS[g.block] ?? g.block} · {String(g.zone ?? '').replaceAll('_', ' ')}
+              {formatISODay(g.date, 'en-US', { weekday: 'short', month: 'short', day: 'numeric' })} · {BLOCKS[g.block] ?? g.block} · {g.zone ? zoneWords(String(g.zone)) : ''}
             </Text>
           ))}
           {!data.gaps?.length && <Text>None in the next 30 days.</Text>}

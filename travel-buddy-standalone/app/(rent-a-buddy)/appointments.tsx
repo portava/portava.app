@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { appointmentCivilTime } from '../../src/lib/rentBuddyAppointmentTime';
+import { appointmentCivilTime, appointmentWords } from '../../src/lib/rentBuddyAppointmentTime';
 import { color, space, radius, type as typography } from '../../src/theme/tokens';
 import {
   changeSlotAlert, openSlotAlert, listSlotAlerts, type SlotWatch,
@@ -126,7 +126,7 @@ function LaterBuddyTimes({ original, buddyId, tripId }: { original: PublishedApp
     {page?.options.map(({ request, match, validUntil }) => {
       const civil = appointmentCivilTime(request.appointment.start, match.timeZone);
       return <View key={request.termsDigest}>
-        <Text>{match.displayName ?? 'Buddy'} · {civil.date} {civil.time} ({match.timeZone}) · {match.meetingPlace}</Text>
+        <Text>{match.displayName ?? 'Buddy'} · {appointmentWords(civil, match.timeZone)} · {match.meetingPlace}</Text>
         <Text>{match.quoteMinor === null ? 'Price unavailable' : quoteWords(match.quoteMinor, match.currency)}</Text>
         {match.currency === 'USD' && match.quoteMinor !== null && <Button label="Review later offer" onPress={() => {
           if (Date.now() < validUntil * 1000) reviewOffer(request, match, tripId);
@@ -363,7 +363,7 @@ function AppointmentSearch() {
                   {m.displayName ?? 'Buddy'} · {(m.scoreBp / 100).toFixed(2)}% match
                 </Text>
                 <Text>
-                  {m.meetingPlace} · {civil.date} {civil.time} ({m.timeZone})
+                  {m.meetingPlace} · {appointmentWords(civil, m.timeZone)}
                 </Text>
                 <Text>{m.arrivalKnown ? 'Arrival estimate verified' : 'Arrival estimate unavailable'}</Text>
                 <Text>

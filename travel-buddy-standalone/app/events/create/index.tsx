@@ -43,7 +43,7 @@ import { listMyTrips, type TripRow } from '../../../src/services/trips';
 import { searchUsers, type TravelerSearchResult } from '../../../src/services/follows';
 import { uploadMedia, validateMedia } from '../../../src/services/media';
 import { formatEventLocation } from '../../../src/lib/location/formatEventLocation';
-import { resolvePickedPlace } from '../../../src/lib/location/applyPickedPlace'; import { showClock } from '../../../src/lib/meetupTime.ts';
+import { resolvePickedPlace } from '../../../src/lib/location/applyPickedPlace'; import { showClock, zoneWords } from '../../../src/lib/meetupTime.ts';
 import { GlobalCalendarPicker } from '../../../src/components/selectors/GlobalCalendarPicker';
 import { GlobalTimePicker } from '../../../src/components/selectors/GlobalTimePicker';
 import {
@@ -997,7 +997,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   <Text style={styles.infoText}>
                     {startDate.toLocaleString(undefined, { weekday: 'long', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                     {endDate ? ` – ${endDate.toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}` : ''}
-                    {` · ${locationTimezone || Intl.DateTimeFormat().resolvedOptions().timeZone}`}
+                    {` · ${zoneWords(locationTimezone || Intl.DateTimeFormat().resolvedOptions().timeZone)}`}
                     {!locationTimezone ? ' (device time — pick a location in Step 3 for local time)' : ''}
                   </Text>
                 </View>

@@ -1,5 +1,5 @@
 import {ProductTerms} from "../../src/components/rentabuddy/ProductTerms"; import { BuddyPageHeader } from '../../src/components/rentabuddy/BuddyPageHeader';
-import { appointmentCivilTime } from '../../src/lib/rentBuddyAppointmentTime';
+import { appointmentCivilTime, appointmentWords } from '../../src/lib/rentBuddyAppointmentTime';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, ScrollView, Pressable, StyleSheet, TextInput,
@@ -33,6 +33,7 @@ import {
 } from '../../src/lib/dateTime/formatters';
 import { SmallButton } from '../../src/components/ui/SmallButton.tsx';
 import { dayTime } from '../../src/lib/dateTime/dayTime.ts';
+import { zoneWords } from '../../src/lib/meetupTime.ts';
 import { useCriterionNames } from '../../src/hooks/useCriterionNames.ts';
 import { EmptyState } from '../../src/components/ui/EmptyState.tsx';
 import { useSession } from '../../src/context/SessionContext';
@@ -814,7 +815,7 @@ export default function RentABuddyCheckout() {
           <Text style={styles.headerTitle}>Review appointment offer</Text>
           {(offers?.options ?? []).map(option => (
             <View key={option.termsDigest} style={{ paddingVertical: space.md, gap: space.sm }}>
-              <Text style={styles.inputLabel}>{option.meetingPlace} · {date} at {time} ({timeZone})</Text>
+              <Text style={styles.inputLabel}>{option.meetingPlace} · {appointmentWords({ date, time }, timeZone)}</Text>
               <Text>{option.startsAt ? `On this phone's clock: ${dayTime(option.startsAt)}` : null}</Text>
               <Text>{durationH} {Number(durationH) === 1 ? 'hour' : 'hours'} · {groupSize} {Number(groupSize) === 1 ? 'traveler' : 'travelers'} · USD {totalUsd?.toFixed(2)}</Text>
               {settlementTerms && <Text>Designated tip for {buddy.displayName || 'your Buddy'} · USD {(settlementTerms.tipMinor/100).toFixed(2)}</Text>}
@@ -1019,5 +1020,5 @@ const pol = StyleSheet.create({
 });
 
 function layoverBookingWindowCopy(startsAt?:string,endsBy?:string,timezone?:string):string {
- try { if(!startsAt||!endsBy||!timezone)return 'Return to your layover to refresh the certified booking window.';const options:Intl.DateTimeFormatOptions={timeZone:timezone,month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'};return `Airport local time (${timezone}): start after ${new Date(startsAt).toLocaleString(undefined,options)} and finish before ${new Date(endsBy).toLocaleString(undefined,options)}.`; } catch { return 'Return to your layover to refresh the certified booking window.'; }
+ try { if(!startsAt||!endsBy||!timezone)return 'Return to your layover to refresh the certified booking window.';const options:Intl.DateTimeFormatOptions={timeZone:timezone,month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'};return `Airport local time (${zoneWords(timezone)}): start after ${new Date(startsAt).toLocaleString(undefined,options)} and finish before ${new Date(endsBy).toLocaleString(undefined,options)}.`; } catch { return 'Return to your layover to refresh the certified booking window.'; }
 }

@@ -9,6 +9,7 @@
  * Pure, and safe to load under node:test.
  */
 import { errorCopy } from '../../../lib/errorCopy.ts';
+import { zoneWords } from '../../../lib/meetupTime.ts';
 
 /** The server's sentence when it was written for a person, else ''. */
 export const plainSentence = (text: string | null | undefined): string => (text ? errorCopy(text, '') : '');
@@ -27,21 +28,20 @@ export function lengthWords(minutes: number): string {
 
 export const deviceZone = (): string | null => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || null; } catch { return null; } };
 
-/** HH:MM on the TRIP's clock. Windows, venue visits and replan slots are instants
+/** The hour on the TRIP's clock, written as the phone writes hours. Windows, venue visits and replan slots are instants
  * judged against opening hours where the trip is; a phone still at home must not
  * restate them in its own zone. The device clock is used only without a usable zone. */
 export function tripClock(iso: string | null | undefined, zone: string | null | undefined): string {
   const d = new Date(iso ?? NaN);
   if (!Number.isFinite(d.getTime())) return '?';
-  if (zone) {
-    try { return new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d); } catch { /* an unknown zone: the device clock below */ }
-  }
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const written = (timeZone?: string) => new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', timeZone }).format(d);
+  if (zone) try { return written(zone); } catch { /* an unknown zone: the device clock below */ }
+  return written();
 }
 
 /** Names the trip's zone when the phone is in another one; null when they agree or it is unknown. */
 export function tripZoneNote(zone: string | null | undefined): string | null {
-  return zone && zone !== deviceZone() ? `Times are in ${zone.replace(/_/g, ' ')}.` : null;
+  return zone && zone !== deviceZone() ? `Times are in ${zoneWords(zone)}.` : null;
 }
 
 /** "Tue 29 Sep" on the trip's clock; '' for no moment. */

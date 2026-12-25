@@ -3,6 +3,7 @@ import { Text, View } from 'react-native';
 import { useSession } from '../../context/SessionContext.tsx';
 import { readMeetingCard, forgetMeetingCard, type MeetingCard } from '../../services/rabMeetingCard.ts';
 import { dayTime } from '../../lib/dateTime/dayTime.ts';
+import { zoneWords } from '../../lib/meetupTime.ts';
 import { SmallButton } from '../ui/SmallButton.tsx';
 
 export function OfflineMeetingCard({ bookingId }: { bookingId?: string }) {
@@ -30,13 +31,13 @@ function SavedCard({ user, booking }: { user: string; booking?: string }) {
     };
   }, [user, booking]);
   if (!card || Date.now() >= card.expiresAt) return null;
-  const when = new Date(card.startsAt).toLocaleString(undefined, { timeZone: card.zone });
+  const when = new Date(card.startsAt).toLocaleString(undefined, { timeZone: card.zone, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   return (
     <View accessibilityLabel="Saved offline meeting card" style={{ padding: 16, gap: 6 }}>
       <Text>Saved meeting details</Text>
       <Text>{card.place}</Text>
       <Text>
-        {when} ({card.zone})
+        {when} ({zoneWords(card.zone)})
       </Text>
       <Text>Last checked {dayTime(card.checkedAt)}. Reconnect to verify changes.</Text>
       <SmallButton

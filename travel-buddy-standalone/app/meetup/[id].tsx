@@ -34,7 +34,7 @@ import {
   DATE_NEEDED, afterShowing, changedParts, meetupEditForm, meetupPatch, needsDate, overwrittenParts,
   type MeetupEditForm, type MeetupEditPart,
 } from '../../src/lib/meetupEditForm.ts';
-import { meetupWallTime, showClock, showMeetupDay, showMeetupDayTime } from '../../src/lib/meetupTime.ts';
+import { meetupWallTime, showClock, showMeetupDay, showMeetupDayTime, zoneWords } from '../../src/lib/meetupTime.ts';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
 import { NavBarFiller } from '../../src/hooks/useNavBarCollapse'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 
@@ -1010,7 +1010,7 @@ export default function MeetupScreen() {
       {/* Success toast */}
       <Animated.View style={[s.toast, { opacity: toastOpacity }]} pointerEvents="none">
         <Check size={14} color="#fff" />
-        <Text style={s.toastText}>Added to your calendar{calendarZone ? ` (${calendarZone.replace(/_/g, ' ')} time)` : ''}</Text>
+        <Text style={s.toastText}>Added to your calendar{calendarZone ? ` (${zoneWords(calendarZone)})` : ''}</Text>
       </Animated.View>
 
       {/* Permission-denied bottom sheet */}

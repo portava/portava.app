@@ -5,6 +5,7 @@
  * time pickers in the airport's local time (overnight layovers supported),
  * live duration preview, then straight into the layover dashboard.
  */
+import { zoneWords } from '../../lib/meetupTime.ts';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   View, Text, Modal, ScrollView, Pressable, Switch,
@@ -252,7 +253,7 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
   };
 
   const tzNote = airport
-    ? `Times are local to ${airport.iataCode} (${airport.timezone})`
+    ? `Times are local to ${airport.iataCode} (${zoneWords(airport.timezone)})`
     : 'Pick an airport from the list so times use its local timezone';
 
   return (
@@ -318,7 +319,7 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
             <View style={styles.selectedCard}>
               <MapPin size={14} color={color.deep} />
               <Text style={styles.selectedText} numberOfLines={1}>
-                {airport.city}, {airport.country} · {airport.timezone}
+                {airport.city}, {airport.country} · {zoneWords(airport.timezone)}
               </Text>
             </View>
           )}

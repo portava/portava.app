@@ -98,13 +98,13 @@ describe('TRIP-F21 TripFreeTimeCard', () => {
     fireEvent.press(getByTestId('trip-bored'));
     await findByTestId('trip-bored-answer');
     expect(getByTestId(`trip-bored-option-${EXP.id}`)).toBeTruthy();
-    expect(getByTestId('trip-bored-window').props.children).toMatch(/^You are free until .*\d\d:\d\d\. That is 2 h from now\.$/);
+    expect(getByTestId('trip-bored-window').props.children).toMatch(/^You are free until .*\d?\d:\d\d.[AP]M\. That is 2 h from now\.$/);
     expect(queryByTestId('trip-bored-reading')).toBeNull(); // the idea itself is listed; the server's count is no text for a traveler
   });
 });
 
 describe('the clock of the trip, not of the phone', () => {
-  const ZONES = [['Pacific/Kiritimati', '03:30–06:30', '03:00–07:00 · 4 h (estimate)'], ['Pacific/Pago_Pago', '02:30–05:30', '02:00–06:00 · 4 h (estimate)']];
+  const ZONES = [['Pacific/Kiritimati', '3:30 AM–6:30 AM', '3:00 AM–7:00 AM · 4 h (estimate)'], ['Pacific/Pago_Pago', '2:30 AM–5:30 AM', '2:00 AM–6:00 AM · 4 h (estimate)']];
   const textOf = (n: any): string => (typeof n === 'string' ? n : (n?.children ?? []).map(textOf).join(''));
   it.each(ZONES)('in %s a window and a venue visit read in local hours, and the zone is named', async (timezone, visit, windowLine) => {
     serve(base({ 'GET /freedom-windows': { status: 200, body: { ...FREEDOM.body, tripBounds: { start: null, end: null, timezone } } } }));
@@ -113,13 +113,13 @@ describe('the clock of the trip, not of the phone', () => {
     const all = textOf({ children: [toJSON()].flat() });
     expect(all).toContain(windowLine);
     expect(all).toContain(`${visit} · 2 h 30 min there`);
-    expect(all).toMatch(/(Tue 29|Wed 30) Sep, 0[23]:00–/); // on another day than today, the day is named
-    if (timezone !== Intl.DateTimeFormat().resolvedOptions().timeZone) expect(all).toContain(`Times are in ${timezone.replace(/_/g, ' ')}.`);
+    expect(all).toMatch(/(Tue 29|Wed 30) Sep, [23]:00 AM–/); // on another day than today, the day is named
+    if (timezone !== Intl.DateTimeFormat().resolvedOptions().timeZone) expect(all).toContain(`Times are in ${timezone.split('/')[1].replace(/_/g, ' ')} time.`);
   });
   it('an unknown or missing zone falls back to the device clock without naming one', () => {
     const iso = '2026-09-29T13:30:00Z';
     const d = new Date(iso);
-    const device = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    const device = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
     expect([tripClock(iso, null), tripClock(iso, 'Not/AZone'), tripClock(null, 'Asia/Tokyo'), tripZoneNote(null)]).toEqual([device, device, '?', null]);
   });
 });
@@ -144,7 +144,7 @@ describe('TRIP-F21 TripReplanCard', () => {
     expect(getByTestId('trip-pulse-unread').props.children.join('')).toMatch(/transit/);
   });
 
-  it.each([['Pacific/Kiritimati', 'Wed 30 Sep, 05:30'], ['Pacific/Pago_Pago', '04:30']])('a replan for a trip in %s shows the slot there', async (timezone, shown) => {
+  it.each([['Pacific/Kiritimati', 'Wed 30 Sep, 5:30 AM'], ['Pacific/Pago_Pago', '4:30 AM']])('a replan for a trip in %s shows the slot there', async (timezone, shown) => {
     serve((m, p) => (m === 'GET' && p.endsWith('/pulse') ? PULSE : m === 'POST' && p.endsWith('/replan') ? { ...REPLAN(), body: { ...REPLAN().body, timezone } } : undefined));
     const { findByTestId, getByText } = await render(<TripReplanCard tripId={TRIP} />);
     fireEvent.press(await findByTestId('trip-replan'));
