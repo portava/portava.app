@@ -109,7 +109,7 @@ function SuggestSheet({
   'use no memo'; const [date, setDate] = useState(typed?.proposedDate ?? booking.bookingDate.slice(0, 10));
   const [time, setTime] = useState(typed?.proposedTime ?? booking.startTime ?? '');
   const [duration, setDuration] = useState(String(typed?.proposedDurationH ?? booking.durationH));
-  const [location, setLocation] = useState(typed?.proposedLocation ?? booking.city);
+  const [location, setLocation] = useState(typed?.proposedLocation ?? booking.meetingPlace ?? booking.city);
   const [locationPickerOpen, setLocationPickerOpen] = useState(false);
   const [datePickerOpen, setDatePickerOpen] = useState(false);
   const [message, setMessage] = useState(typed?.message ?? '');

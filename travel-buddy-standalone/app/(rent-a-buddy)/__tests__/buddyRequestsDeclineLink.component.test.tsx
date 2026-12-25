@@ -83,6 +83,12 @@ it('lists a rebooked (pending) request and opens its Decline sheet from the link
   expect(declineBooking).toHaveBeenCalledWith('bk-3', 'Unavailable on this date');
 });
 
+it('names the place where the traveller wants to meet, before the Buddy answers', async () => {
+  jest.mocked(getDashboardRequests).mockResolvedValue({ ok: true, data: { requests: [request('bk-1', { startTime: null, meetingPlace: 'Rossio, by the fountain' })] } } as any);
+  await render(<BuddyRequests />);
+  expect(await screen.findByText('Rossio, by the fountain')).toBeTruthy();
+});
+
 it('does not open the Decline sheet without a decline link', async () => {
   await open();
   expect(screen.queryByText('Decline booking')).toBeNull();

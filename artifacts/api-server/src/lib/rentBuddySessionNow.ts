@@ -207,7 +207,7 @@ const BEFORE_4202 = "id, status, booking_date, start_time, duration_h, city, sta
 export async function withOrBefore4202<T>(read: (all: boolean) => Promise<T>): Promise<T> {
   try { return await read(true); } catch (thrown) {
     const err = thrown instanceof UnreadableError ? thrown.cause : thrown;
-    if (!isMissingColumnError(err) && !isOneOf(["SCHEMA_MISSING", "SCHEMA_UNKNOWN"], (err as { code?: string } | null)?.code)) throw thrown;
+    if (!lacks4202(err)) throw thrown;
     return read(false);
   }
 }
@@ -371,3 +371,7 @@ export function sessionOverAt(b: Row): number {
   const start = startOf(b, null);
   return start.known ? start.to + lengthOf(b) : NaN;
 }
+
+/** The database has no column of 4202, or our own client could not learn whether it has: see `withOrBefore4202`. */
+export const lacks4202 = (error: unknown): boolean =>
+  isMissingColumnError(error) || isOneOf(["SCHEMA_MISSING", "SCHEMA_UNKNOWN"], (error as { code?: string } | null)?.code);

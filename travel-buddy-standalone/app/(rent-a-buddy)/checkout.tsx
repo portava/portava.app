@@ -4,7 +4,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, ScrollView, Pressable, StyleSheet, TextInput,
   Alert, Modal,
-} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
+} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx'; import { SAFE_RETURN_CHECK_IN, SAFE_RETURN_CHECK_IN_SUB } from '../../src/lib/buddySafeReturnCopy.ts';
 import { makeIdempotencyKey } from '../../src/services/intelCapture';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
@@ -118,7 +118,7 @@ const BUDDY_DURATION_OPTIONS: DurationOption[] = [
 // location needs a running Safe Return timer and a contact chosen from it, so the form says where that is done.
 // "Public zones only" was no choice: the server refuses a private meeting place in every booking, as the notice
 // under "Meetup location" says.
-const SAFE_RETURN_SUB = 'When your booked time is over, we send you a notification that asks if you are all right. Only you get it.';
+const LONGEST_PLACE = 400; // the server takes no longer one
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -388,7 +388,7 @@ export default function RentABuddyCheckout() {
     }
     const bookingId = res.data.booking?.id;
     if (bookingId) {
-      if (material) {pendingKeys.current.delete(material);await storage?.setItem(storageKey,'').catch(()=>{});} if (safeReturn && res.data.safeReturnStored !== true) Alert.alert('Check-in reminder not set', 'Your booking request was sent, but we could not save the Safe Return check-in. We will not ask you at the end of the session, so set a reminder of your own.');
+      if (material) {pendingKeys.current.delete(material);await storage?.setItem(storageKey,'').catch(()=>{});} const lost = whatWasNotKept(asked, res.data); if (lost) Alert.alert('Not everything was saved', `Your booking request was sent. ${lost}`);
       router.replace({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bookingId, fromCheckout: '1' } });
     }
   };
@@ -640,7 +640,7 @@ export default function RentABuddyCheckout() {
           <TextInput
             style={styles.input}
             value={customZone}
-            onChangeText={v => { setCustomZone(v); setZoneIndex(null); }}
+            onChangeText={v => { setCustomZone(v); setZoneIndex(null); }} maxLength={LONGEST_PLACE}
             placeholder="e.g. Louvre main entrance, near the pyramid"
             placeholderTextColor={color.mute}
           />
@@ -656,8 +656,8 @@ export default function RentABuddyCheckout() {
             testID="checkout-safe-return"
           >
             <View style={{ flex: 1 }}>
-              <Text style={styles.safePrefLabel}>Safe Return check-in</Text>
-              <Text style={styles.safePrefSub}>{SAFE_RETURN_SUB}{time ? '' : ' Without a start time it counts from when your Buddy starts the session in the app.'}</Text>
+              <Text style={styles.safePrefLabel}>{SAFE_RETURN_CHECK_IN}</Text>
+              <Text style={styles.safePrefSub}>{SAFE_RETURN_CHECK_IN_SUB}{time ? '' : ' Without a start time it counts from when your Buddy starts the session in the app.'}</Text>
             </View>
             <View style={[styles.safeToggle, safeReturn && styles.safeToggleOn]}>
               <Text style={[styles.safeToggleText, safeReturn && styles.safeToggleTextOn]}>{safeReturn ? 'ON' : 'OFF'}</Text>
@@ -1001,6 +1001,17 @@ const pol = StyleSheet.create({
   title: { ...t.bodyStrong, color: color.ink, flex: 1 },
   body: { ...t.body, color: color.mute, marginTop: space.sm, lineHeight: 20 },
 });
+
+/** What the server did not keep of a request that it took: its answer says so, or it is an older one and says nothing. */
+function whatWasNotKept(asked: Parameters<typeof createBooking>[0], kept: { booking: BuddyBooking | null; safeReturnStored?: boolean }): string {
+  return [
+    // The place of a layover is in its notes, whatever the server knows.
+    asked.meetupLocation && !asked.layoverSessionId && !kept.booking?.meetingPlace
+      ? 'We could not save the meeting place with it. When your Buddy accepts, tell them in the chat of the booking where you want to meet.' : '',
+    asked.safeReturnEnabled && kept.safeReturnStored !== true
+      ? 'We could not save the Safe Return check-in, and we will not ask you at the end of the session. Set a reminder of your own.' : '',
+  ].filter(Boolean).join(' ');
+}
 
 function layoverBookingWindowCopy(startsAt?:string,endsBy?:string,timezone?:string):string {
  try { if(!startsAt||!endsBy||!timezone)return 'Return to your layover to refresh the certified booking window.';const options:Intl.DateTimeFormatOptions={timeZone:timezone,month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'};return `Airport local time (${timezone}): start after ${new Date(startsAt).toLocaleString(undefined,options)} and finish before ${new Date(endsBy).toLocaleString(undefined,options)}.`; } catch { return 'Return to your layover to refresh the certified booking window.'; }

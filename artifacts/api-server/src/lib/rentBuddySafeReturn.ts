@@ -2,11 +2,12 @@
  * "Safe Return check-in" of the checkout: the traveller is asked, when the
  * session is over, whether they are all right.
  *
- * THE CHOICE travels with POST /rent-a-buddy/bookings as `safeReturnEnabled` and
- * is kept in `rent_buddy_emergency_contacts_snapshot` (0134), one row of the
- * traveller for the booking. It is not on the booking itself: the Buddy can read
- * that, and what a person does for their safety is not told to the other one. The
- * Buddy's own row, which /start writes, counts for nothing here.
+ * THE CHOICE travels with POST /rent-a-buddy/bookings as `safeReturnEnabled`, can be
+ * changed until the session is over (PUT …/safety/safe-return), and is kept in
+ * `rent_buddy_emergency_contacts_snapshot` (0134), one row of the traveller for the
+ * booking. It is not on the booking itself: the Buddy can read that, and what a person
+ * does for their safety is not told to the other one. The Buddy's own row, which /start
+ * writes, counts for nothing here.
  *
  * THE REMINDER is sent by the minute loop of safeReturnScheduler.ts, once for a
  * session. It asks and nothing else: it starts no Safe Return timer and tells nobody.
@@ -76,6 +77,17 @@ export async function keepSafeReturnChoice(
       log?.error?.({ err, bookingId }, "the Safe Return check-in chosen at the checkout was NOT stored — the traveller is told");
       return { safeReturnStored: false };
     }
+  }
+}
+
+/** What is stored now, for the traveller alone. Nothing at all when it cannot be read: "off" would be a guess. */
+export async function readSafeReturnChoice(db: SupabaseClient, log: Log, bookingId: string, travelerId: string): Promise<{ safeReturnCheckIn?: boolean }> {
+  try {
+    const mine = await must("reading the choice", db.from(CHOICES).select("safe_return_enabled").eq("booking_id", bookingId).eq("user_id", travelerId));
+    return { safeReturnCheckIn: mine.some((row) => row.safe_return_enabled === true) };
+  } catch (err) {
+    log?.error?.({ err, bookingId }, "the Safe Return check-in of a booking could not be read — the traveller is not told whether it is on");
+    return {};
   }
 }
 

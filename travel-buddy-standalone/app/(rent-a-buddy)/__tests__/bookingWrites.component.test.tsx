@@ -169,6 +169,18 @@ describe('booking form', () => {
 });
 
 describe('booking page', () => {
+  it.each([
+    ['requested', 'Meeting place in the request'], ['declined', 'Meeting place in the request'],
+    ['scheduled', 'Agreed public meeting place'], ['in_progress', 'Agreed public meeting place'],
+  ])('names the meeting place of a booking without a start time, and calls it agreed only when the Buddy accepted (%s)', async (status, label) => {
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ id: 'bk-1' });
+    on('getBooking').mockResolvedValue(booking({ startTime: null, meetingPlace: 'Rossio, by the fountain', viewerIsTraveler: true, status }));
+    await render(<BookingDetail />);
+    expect(await screen.findByText('Rossio, by the fountain')).toBeTruthy();
+    expect(screen.getByText(label)).toBeTruthy();
+    expect(screen.queryByText(/Your Buddy will confirm the exact public meeting spot/)).toBeNull();
+  });
+
   const open = async (over: object = {}) => {
     (useLocalSearchParams as jest.Mock).mockReturnValue({ id: 'bk-1', bookingId: 'bk-1' });
     on('getBooking').mockResolvedValue(booking(over));

@@ -9,7 +9,7 @@ import {
 } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow, layout, avatar } from '../../src/theme/tokens';
 import { TravelLoadingState, TravelErrorState } from '../../src/components/primitives'; import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx';
-import { getBooking, addExtraTime, reportBooking, safetyCheckin, endBookingEarly, type BuddyBooking, bookingErrorCopy, completeBooking, submitCheckIn, triggerEmergencyPhrase, type EmergencyPhraseOption } from '../../src/services/rentABuddy';
+import { getBooking, addExtraTime, reportBooking, setSafeReturnCheckIn, endBookingEarly, type BuddyBooking, bookingErrorCopy, completeBooking, submitCheckIn, triggerEmergencyPhrase, type EmergencyPhraseOption } from '../../src/services/rentABuddy';
 import { changeNotice, mayHaveArrived, noReply, REPEAT_IS_SAFE } from '../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../src/lib/refreshFailure'; import { StaleNote } from '../../src/components/rentabuddy/StaleNote'; import { DANGER, EmergencyStrip, NO_PROMISE, SafetyAlertPanel, alertInstead, askAndAlert, callForHelp, loginEnded, type Told } from '../../src/components/rentabuddy/SafetyAlertPanel'; import { whyNotEnded } from '../../src/services/rentABuddySafetyBooking'; import { currentAccountKey } from '../../src/services/observedOwnerSnapshot';
 import { describeGateRefusal, type GateRefusal } from '../../src/services/rentABuddyGates';
 import { RabGateRefusalState } from '../../src/components/rentabuddy/RabGateRefusalState'; import { BuddyPageHeader } from '../../src/components/rentabuddy/BuddyPageHeader';
@@ -21,7 +21,7 @@ import {
 } from '../../src/services/safeReturn'; import { liveShareNoticeCopy, LIVE_SHARE_NOT_STARTED } from '../../src/lib/liveShareRecipient.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStickyBarInset } from '../../src/hooks/useBottomInset';
-import { SessionShares } from '../../src/components/safeReturn/LiveShareStatusCard.tsx';
+import { SessionShares } from '../../src/components/safeReturn/LiveShareStatusCard.tsx'; import { SAFE_RETURN_CHECK_IN, SAFE_RETURN_CHECK_IN_SUB } from '../../src/lib/buddySafeReturnCopy.ts';
 import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
 import { useOneAtATime } from '../../src/hooks/useOneAtATime';
 
@@ -184,7 +184,7 @@ export default function RentABuddyActive() {
 
   const [elapsed, setElapsed] = useState(0);
   const [addedH, setAddedH] = useState(0), [stale, setStale] = useState<'old' | 'checking' | null>(null); // as on the booking page: until the booking was read, no more time
-  const [safeReturn, setSafeReturn] = useState(false);
+  const [changing, setChanging] = useState<boolean | null>(null); // what Safe Return check-in is being changed to
   const [shareOwner] = useState(captureMessagingOwnerRequest);
   const [shareRevision, setShareRevision] = useState(0);
   const [circleShareLoading, setCircleShareLoading] = useState(false);
@@ -333,10 +333,22 @@ export default function RentABuddyActive() {
     Alert.alert("Couldn't end the session", bookingErrorCopy(res.error, 'The session could not be completed. Please try again.'));
   };
 
-  const recordCheckIn = async (type: 'arrival' | 'check_ok' | 'start_safe_return', done: string) => {
+  /** Changes the stored choice. The switch shows what the server has, so after a refusal it is back where it was. */
+  const changeSafeReturn = async (on: boolean, say = true): Promise<boolean> => {
+    if (!bookingId) return false;
+    setChanging(on);
+    const account = currentAccountKey(), res = await setSafeReturnCheckIn(bookingId, on).catch(() => ({ ok: false as const, error: 'no_answer' }));
+    setChanging(null); if (loginEnded(account)) return false;
+    if (res.ok) { setBooking((b) => b && { ...b, safeReturnCheckIn: on }); return true; }
+    if (say) Alert.alert(...changeNotice(res, on ? 'Safe Return check-in is not on' : 'Safe Return check-in is still on', 'We could not save the change. Please try again.', 'Portava did not answer, so your change may or may not have been saved. This page looks again.'));
+    if (noReply(res)) void load();
+    return false;
+  };
+
+  const recordCheckIn = async (type: 'arrival' | 'check_ok' | 'start_safe_return', done: string | Promise<string>) => {
     if (!bookingId) return false;
     const account = currentAccountKey(), res = await submitCheckIn(bookingId, type, booking?.city); if (loginEnded(account)) return false;
-    if (res.ok) { Alert.alert('Check-in recorded', done); return true; }
+    if (res.ok) { Alert.alert('Check-in recorded', await done); return true; }
     const g = describeGateRefusal(res.error, res.gate);
     if (g) { setGate(g); return false; }
     Alert.alert(...changeNotice(res, "Check-in didn't save", 'Please try again. If you feel unsafe, use the SOS button.', 'Portava did not answer, so your check-in may or may not have been recorded. You can send it again. If you feel unsafe, use the SOS button.')); return false;
@@ -394,8 +406,8 @@ export default function RentABuddyActive() {
       return;
     }
     if (id === 'share_location') { void chooseRecipient(); return; }
-    if (id === 'safe_return') { // shown as on only when Portava recorded it
-      setSafeReturn(await recordCheckIn('start_safe_return', 'Safe Return check-in is on for this session.'));
+    if (id === 'safe_return') { // both at once: the call for help does not wait for the switch. Said as on only when Portava stored it
+      await recordCheckIn('start_safe_return', changeSafeReturn(true, false).then((on) => (on ? 'Safe Return check-in is on for this session.' : 'Safe Return check-in could not be switched on. You can try the switch in the Safety panel.')));
       return;
     }
     if (id === 'contact_support') {
@@ -498,7 +510,7 @@ export default function RentABuddyActive() {
           <MapPin size={16} color={color.signal} />
           <View style={{ flex: 1 }}>
             <Text style={styles.locationLabel}>Meetup location</Text>
-            <Text style={styles.locationVal}>{booking?.city ?? 'Public location'}</Text>
+            <Text style={styles.locationVal}>{booking?.meetingPlace ?? booking?.city ?? 'Public location'}</Text>
           </View>
         </View>
 
@@ -509,27 +521,27 @@ export default function RentABuddyActive() {
             <Text style={styles.safetyTitle}>Safety panel</Text>
           </View>
           <View style={styles.safetyBody}>
-            <View style={styles.safetyToggleRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.safetyToggleLabel}>Safe Return check-in</Text>
-                <Text style={styles.safetyToggleSub}>Get a check-in prompt when the session ends</Text>
+            {/* The choice of the checkout, as it is stored. Only the traveller has it, and only until the session is over. */}
+            {booking && booking.viewerIsTraveler !== false && ['confirmed', 'scheduled', 'in_progress'].includes(booking.status) && (
+              <View style={styles.safetyToggleRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.safetyToggleLabel}>{SAFE_RETURN_CHECK_IN}</Text>
+                  <Text style={styles.safetyToggleSub}>
+                    {booking.safeReturnCheckIn === undefined ? 'We could not read whether it is on. Open this page again to see it.' : SAFE_RETURN_CHECK_IN_SUB}
+                  </Text>
+                </View>
+                {booking.safeReturnCheckIn !== undefined && (
+                  <Switch
+                    accessibilityLabel={SAFE_RETURN_CHECK_IN}
+                    value={changing ?? booking.safeReturnCheckIn}
+                    disabled={changing !== null}
+                    onValueChange={(on) => void changeSafeReturn(on)}
+                    trackColor={{ true: color.success, false: color.haze }}
+                    thumbColor={color.paperRaised}
+                  />
+                )}
               </View>
-              <Switch
-                value={safeReturn}
-                onValueChange={async (v) => {
-                  setSafeReturn(v);
-                  if (v && bookingId) {
-                    // Broad-area check-in (city only, no GPS) so safety team knows you are OK
-                    const account = currentAccountKey(), checkin = await safetyCheckin(bookingId, {
-                      checkinType: 'check_ok', // rent_buddy_checkin_type (0047/0113) has no 'safe_return_enabled'; 'start_safe_return' would open a distress event
-                      response: 'ok',
-                    }).catch(() => null); if (loginEnded(account)) setSafeReturn(false); else if (!checkin?.ok) { setSafeReturn(false); Alert.alert(...changeNotice(checkin ?? { ok: false, error: 'no_answer' }, 'Safe Return check-in failed', 'We could not record your check-in. Please try again.', 'Portava did not answer, so your check-in may or may not have been recorded. You can turn Safe Return on again.')); }
-                  }
-                }}
-                trackColor={{ true: color.success, false: color.haze }}
-                thumbColor={color.paperRaised}
-              />
-            </View>
+            )}
             <View style={[styles.safetyToggleRow, { borderTopWidth: 1, borderTopColor: color.haze }]}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.safetyToggleLabel}>Share location with Trusted Circle</Text>

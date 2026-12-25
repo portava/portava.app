@@ -148,7 +148,7 @@ export interface BuddyBooking {
   quoteVersion?: number;
   generation?: number;
   buddyAccepted?: boolean;
-  viewerIsTraveler?: boolean;
+  viewerIsTraveler?: boolean; /** Only for the traveller, in getBooking. Absent: it could not be read, or an older server. */ safeReturnCheckIn?: boolean;
   quoteRetired?: boolean;
   quoteExpiresAt?:string; answerBy?: string | null; // server: when an answer stops being possible (deadline or service date); waiting requests only
   requestId?: string;
@@ -1089,13 +1089,13 @@ export function buddyOfferBody(payload: BuddyOfferPayload): Parameters<typeof su
 
 // ── Safety routes ─────────────────────────────────────────────────────────────
 
-export async function safetyCheckin(
+/** The traveller's "Safe Return check-in" of a booking: the choice of the checkout, changed later. */
+export async function setSafeReturnCheckIn(
   bookingId: string,
-  payload: { checkinType: string; response?: string },
-): Promise<ApiResult<{ ok: boolean }>> {
-  return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/safety/checkin`, {
-    method: 'POST',
-    body: JSON.stringify(payload),
+  on: boolean,
+): Promise<ApiResult<{ ok: boolean; safeReturnCheckIn: boolean }>> {
+  return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/safety/safe-return`, {
+    method: 'PUT', body: JSON.stringify({ on }),
   });
 }
 
