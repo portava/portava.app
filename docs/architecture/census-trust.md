@@ -3879,8 +3879,8 @@ comment, message, event, review or listing **arrives as a bare UUID**, and that 
   **No admin screen reads `/admin/moderation/reports` or calls the new review route yet.**
 
 Proof: `adminModerationReportReview.test.ts`, 17 / 17, over a fake whose writes persist
-(`artifacts/api-server/src/test/adminModerationReportReview.test.ts:273#it("a CONCURRENT close (the claim matches no row) is a 409 and writes NO audit row"`,
-`artifacts/api-server/src/test/adminModerationReportReview.test.ts:247#it("actioned: the audit row names the accountable author, the moderator and the note; the report row carries neither"`).
+(`artifacts/api-server/src/test/adminModerationReportReview.test.ts:276#it("a CONCURRENT close (the claim matches no row) is a 409 and writes NO audit row"`,
+`artifacts/api-server/src/test/adminModerationReportReview.test.ts:250#it("actioned: the audit row names the accountable author, the moderator and the note; the report row carries neither"`).
 Mutations, each red then restored: category filter dropped; failed snapshot read as empty; deleted
 message text shown; one-row claim check dropped; owner-lookup failure ignored; no compensation;
 moderator id/note on the report row; unowned subject closed unattributed.
@@ -4190,7 +4190,7 @@ for lane B, who owns the Trust rows; it answers §35.2 items 1 and 3.*
   No `expires_at`, by the ruling: a suspension's expiry stays on `user_account_states.expires_at`.
 
 Tests: `artifacts/api-server/src/test/moderationReportCapture.test.ts:135#it("the capture survives the author editing and then deleting the post (the reason it exists)"`
-and `artifacts/api-server/src/test/moderationReportCapture.test.ts:277#it("3705 not applied: the old row shape`
+and `artifacts/api-server/src/test/moderationReportCapture.test.ts:289#it("3705 not applied: the old row shape`
 (17 / 17, store-backed fake; 12 mutations, each red then restored). The SQL was rehearsed on PGlite
 over the baseline's two moderation tables plus 3700; its live-DB proof is
 `artifacts/api-server/src/test/db/moderationReportCapture.db.test.ts:2#moderationReportCapture — migration 3705`, not run

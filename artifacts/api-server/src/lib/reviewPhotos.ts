@@ -13,6 +13,7 @@
 import { readPlaceInteraction } from "./discoveryPlaceGovernance.js";
 import { postMediaStorageRef } from "./media/postMediaModerationHold.js";
 import { isOwnStoredFile } from "./mediaPathOwnership.js";
+import { openReportPhotos, type ReportPhoto } from "./reportPhotos.js";
 
 /** Stands in the media address where a bucket would (routes/mediaFile.ts). No bucket has this name. */
 export const REVIEW_PHOTOS = "review-photos";
@@ -57,4 +58,20 @@ export async function reviewPhotoFile(sc: any, viewerId: string, address: string
   const { data: author, error: authorError } = await sc.from("profiles").select("id, account_status").eq("id", review.reviewer_id).maybeSingle();
   if (authorError) return "unreadable";
   return author && (author.account_status ?? "active") === "active" ? file : "not_found";
+}
+
+/** Every photo the review names, whatever stands there. A moderator is told of all of them, also of one that no reader is shown. */
+export const storedReviewPhotos = (photos: unknown): string[] => listOf(photos).filter((ref): ref is string => typeof ref === "string" && ref !== "");
+
+/**
+ * For the moderator of a report about this review: each photo opens for a minute, as the photos of a report do
+ * (lib/reportPhotos.ts), if the author uploaded it. A review that is hidden or removed, or whose author's account is not
+ * in use, is no exception: that is what they have to judge. The address names the author, also of an anonymous review.
+ * So it is only for somebody whom the report tells the author already (GET /admin/moderation/reports/:id/review-photos).
+ */
+export async function openReportedReviewPhotos(sc: any, review: { reviewer_id: string | null; photos?: unknown }): Promise<ReportPhoto[]> {
+  const { reviewer_id: author, photos } = review;
+  // Without a sender openReportPhotos trusts the column. Nobody checked whose file a review names, so here nothing opens then.
+  return (await Promise.all(storedReviewPhotos(photos).map(async (ref): Promise<ReportPhoto[]> =>
+    (author ? openReportPhotos(sc, { reporter_id: author, image_url: ref }) : [{ state: "not_opened" }])))).flat();
 }

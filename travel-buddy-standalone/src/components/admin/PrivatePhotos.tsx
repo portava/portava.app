@@ -1,6 +1,7 @@
 /**
- * Private photos that came with a report or an appeal, for an administrator. They are loaded only when asked for: their
- * address lives for a minute, and every look is noted on the server. Nothing of them is kept on the device.
+ * Private photos that came with a report or an appeal, or stand in a reported review, for an administrator. They are
+ * loaded only when asked for: their address lives for a minute, and every look is noted on the server. Nothing of them is
+ * kept on the device.
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -11,12 +12,12 @@ import type { ReportPhoto } from '../../services/reportsAdmin.ts';
 export interface PrivatePhotosProps {
   id: string;
   count: number;
-  /** What they came with. */
-  of: 'report' | 'appeal';
+  /** What they came with. A row can show those of a report and of the review it is about, so every button says which. */
+  of: 'report' | 'appeal' | 'review';
   load: (id: string, context: OwnedApiContext) => Promise<ReportPhoto[]>;
 }
 
-const SENDER = { report: 'reporter', appeal: 'appellant' } as const;
+const SENDER = { report: 'reporter', appeal: 'appellant', review: 'author' } as const;
 const notShown = (state: Exclude<ReportPhoto['state'], 'ok'>, of: PrivatePhotosProps['of']): string => ({
   gone: 'This photo no longer exists.',
   unavailable: 'This photo could not be read right now. Try again.',
@@ -44,7 +45,7 @@ export function PrivatePhotos({ id, count, of, load: read }: PrivatePhotosProps)
     setPhotos(loaded);
     setFailed(!loaded);
   };
-  const what = count === 1 ? 'photo' : `${count} photos`;
+  const label = `${photos ? 'Hide' : 'Show'} ${count === 1 ? 'photo' : `${count} photos`} of this ${of}`;
 
   return (
     <View style={s.box}>
@@ -63,10 +64,10 @@ export function PrivatePhotos({ id, count, of, load: read }: PrivatePhotosProps)
         onPress={() => { if (photos) setPhotos(null); else void load(); }}
         accessibilityRole="button"
         aria-busy={busy}
-        accessibilityLabel={photos ? `Hide ${what}` : `Show ${what} of this ${of}`}
+        accessibilityLabel={label}
         testID={`${of}-photos-${id}`}
       >
-        {busy ? <ActivityIndicator size="small" color="#1D4ED8" /> : <Text style={s.buttonText}>{photos ? `Hide ${what}` : `Show ${what}`}</Text>}
+        {busy ? <ActivityIndicator size="small" color="#1D4ED8" /> : <Text style={s.buttonText}>{label}</Text>}
       </Pressable>
     </View>
   );
