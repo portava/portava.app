@@ -11,6 +11,8 @@ import { appointmentCriteria, requestAppointmentInventory } from '../../src/serv
 import { noReply, REPEAT_IS_SAFE } from '../../src/services/rentABuddyBookingErrors';
 import { color, space, radius, type as typography } from '../../src/theme/tokens';
 import { buddyServiceName } from '../../src/lib/buddyServices.ts';
+import { formatISODay } from '../../src/lib/dateTime/formatters.ts';
+import { BuddyPageHeader } from '../../src/components/rentabuddy/BuddyPageHeader.tsx';
 import { deviceZone } from '../../src/features/trips/shared/tripWords.ts';
 
 const categories = ['city', 'language', 'shopping', 'arrival', 'content', 'adventure', 'nightlife', 'other'];
@@ -159,13 +161,13 @@ function AppointmentForm() {
     });
   }
   return (
+    <View style={{ flex: 1, backgroundColor: color.paper }}>
+    <BuddyPageHeader title={flexible ? 'Search flexible appointment times' : 'Request a fixed appointment'} />
     <FormScrollView
       keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
       style={{ backgroundColor: color.paper }}
-      contentContainerStyle={{ padding: space.lg, paddingTop: insets.top + space.md, gap: space.sm }}
+      contentContainerStyle={{ padding: space.lg, paddingBottom: insets.bottom + space.xl, gap: space.sm }}
     >
-      <Choice label="Back" onPress={() => router.back()} />
-      <Text style={typography.heading}>{flexible ? 'Search flexible appointment times' : 'Request a fixed appointment'}</Text>
       <Choice selected={flexible} label="Flexible start times" onPress={() => setFlexible(!flexible)} />
       {flexible && <Text>Choose the first possible start and how often to check. You can review each verified offer separately.</Text>}
       <Choice label={place?.name ?? 'Select public meeting place'} onPress={() => setDialog('place')} />
@@ -177,7 +179,7 @@ function AppointmentForm() {
           <Choice key={c} label={buddyServiceName(c)} selected={c === service} onPress={() => setService(c)} />
         ))}
       </View>
-      <Choice label={date || 'Select date'} onPress={() => setDialog('date')} />
+      <Choice label={date ? formatISODay(date, undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) : 'Select date'} onPress={() => setDialog('date')} />
       <Choice label={time || 'Select local time'} onPress={() => setDialog('time')} />
       <Text>Meeting time zone</Text>
       <TextInput
@@ -289,6 +291,7 @@ function AppointmentForm() {
         title="Meeting time"
       />
     </FormScrollView>
+    </View>
   );
 }
 const s = StyleSheet.create({

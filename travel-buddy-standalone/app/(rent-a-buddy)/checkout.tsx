@@ -241,6 +241,9 @@ export default function RentABuddyCheckout() {
       setSelectedPackage(pkg);
       setDuration(pkg.durationH * 3600);
       setCategory(pkg.category as BuddyCategory);
+    } else if (!params.exactService && !params.layoverSessionId && !params.replacesId) {
+      const offered = CATEGORIES.filter(c => res.data.buddy?.categories?.includes(c.key)); // the page starts on 'city'
+      if (offered.length > 0) setCategory(chosen => chosen !== 'city' || offered.some(c => c.key === 'city') ? chosen : offered[0].key);
     }
   }, [buddyId, params.packageId, params.replacesId, params.expectedQuote, params.expectedGeneration]);
 
@@ -521,7 +524,8 @@ export default function RentABuddyCheckout() {
         {!params.layoverSessionId && !selectedPackage && (
           <Section title="Type of experience">
             <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingVertical: space.xs }}>
-              {CATEGORIES.map(c => (
+              {/* What this Buddy offers, and a wish of one's own; a Buddy without a list leaves the choice open. */}
+              {CATEGORIES.filter(c => !buddy.categories?.length || buddy.categories.includes(c.key) || c.key === 'other' || c.key === category).map(c => (
                 <Pressable
                   key={c.key}
                   style={[styles.catChip, category === c.key && styles.catChipActive]}
@@ -537,7 +541,7 @@ export default function RentABuddyCheckout() {
         {params.previousOuting && <ProductTerms title="Previously accepted outing" value={params.previousOuting}/>}
         {params.gapPreview && <ProductTerms value={params.gapPreview} title="Outing and firm return" />}
         {params.marketOfferId && <Section title="Marketplace proposal">
-          {!!params.marketStartsAt && <Text>Proposed start · {params.marketStartsAt}</Text>}
+          {!!params.marketStartsAt && <Text>Proposed start · {dayTime(params.marketStartsAt)}</Text>}
           {!!params.marketMessage && <Text>{params.marketMessage}</Text>}
           {!!params.marketServices && <ProductTerms value={params.marketServices} title="Included services" />}
           {!!params.marketAddons && <ProductTerms value={params.marketAddons} title="Offered add-ons" />}

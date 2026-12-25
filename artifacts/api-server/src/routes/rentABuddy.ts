@@ -1000,15 +1000,8 @@ async function geocodeBuddyCity(city: string, country: string | null): Promise<{
   return coords;
 }
 
-/** The orders a traveller can choose: column and whether it goes up. "Best match" is none of them: nearness, then reviews. */
-const SEARCH_ORDER: ReadonlyMap<unknown, ReadonlyArray<readonly [string, boolean]>> = new Map([
-  ["highest_rated", [["average_rating", false]]],
-  ["available_soon", [["available_now", false], ["response_time_h", true]]],
-  ["price_low", [["hourly_rate_usd", true]]],
-  ["price_high", [["hourly_rate_usd", false]]],
-  ["response_time", [["response_time_h", true]]],
-  ["newest", [["created_at", false]]],
-] as const);
+/** The orders a traveller can choose. "Best match" is none of them: nearness, then reviews. */
+const SEARCH_ORDERS: ReadonlySet<unknown> = new Set(["highest_rated", "available_soon", "price_low", "price_high", "response_time", "newest"]);
 
 router.post("/rent-a-buddy/search", async (req, res) => {
   const serviceClient = sc();
@@ -1019,7 +1012,7 @@ router.post("/rent-a-buddy/search", async (req, res) => {
     city, category, language, maxBudgetUsd, buddyLevel, sortBy, verifiedOnly, minRating,
     nightlifeAvailable, publicMeetupOnly, lat, lng, page = 1, perPage = 20,
   } = req.body ?? {};
-  const wantedOrder = SEARCH_ORDER.get(sortBy);
+  const wantedOrder = SEARCH_ORDERS.has(sortBy);
 
   // Reject any non-numeric (but present) coord value — string, boolean, object, etc.
   if (isNonNumericCoord(lat) || isNonNumericCoord(lng)) {
@@ -1067,7 +1060,14 @@ router.post("/rent-a-buddy/search", async (req, res) => {
     .select(BUDDY_PUBLIC_COLUMNS, { count: "exact" })
     .eq("status", "active")
     .eq("admin_status", "active");
-  for (const [column, ascending] of wantedOrder ?? []) query = query.order(column, { ascending, nullsFirst: false });
+  // Each name written out: the check of the columns production has reads them here.
+  const up = { ascending: true, nullsFirst: false }, down = { ascending: false, nullsFirst: false };
+  if (sortBy === "highest_rated") query = query.order("average_rating", down);
+  if (sortBy === "available_soon") query = query.order("available_now", down);
+  if (sortBy === "available_soon" || sortBy === "response_time") query = query.order("response_time_h", up);
+  if (sortBy === "price_low") query = query.order("hourly_rate_usd", up);
+  if (sortBy === "price_high") query = query.order("hourly_rate_usd", down);
+  if (sortBy === "newest") query = query.order("created_at", down);
   query = query.order("review_count", { ascending: false });
 
   // With an origin point, proximity ranking happens in JS across the whole

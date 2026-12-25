@@ -12,6 +12,7 @@ import { DollarsInput, WhenInput } from '../../src/features/trips/shared/PlainIn
 import { SmallButton } from '../../src/components/ui/SmallButton.tsx';
 import { buddyServiceName } from '../../src/lib/buddyServices.ts';
 import { formatISODay } from '../../src/lib/dateTime/formatters.ts';
+import { BuddyPageHeader } from '../../src/components/rentabuddy/BuddyPageHeader.tsx';
 import { countOf, lengthWords } from '../../src/features/trips/shared/tripWords.ts';
 
 /** Where an introduction stands. The server sends only its name for it. */
@@ -374,20 +375,17 @@ export default function MarketplaceTools() {
     await refresh();
   };
   return (
+    <View style={{ flex: 1, backgroundColor: color.paper }}>
+    <BuddyPageHeader title={titles[mode]} />
     <FormScrollView
       keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
       style={{ backgroundColor: color.paper }}
       contentContainerStyle={{
         padding: space.lg,
-        paddingTop: insets.top + space.md,
         paddingBottom: insets.bottom + space.xl,
         gap: space.md,
       }}
     >
-      <Action label="Back" onPress={() => router.back()} />
-      <Text accessibilityRole="header" style={{ fontSize: 25, fontWeight: '700', color: color.ink }}>
-        {titles[mode]}
-      </Text>
       {!!msg && <Text accessibilityLiveRegion="polite">{msg.replaceAll('_', ' ')}</Text>}
       {unread && action('Try again', async () => { await refresh(); setUnread(false); })}
       {mode === 'studio' && (
@@ -865,5 +863,6 @@ export default function MarketplaceTools() {
         </>
       )}
     </FormScrollView>
+    </View>
   );
 }

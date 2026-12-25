@@ -20,6 +20,7 @@ import { noReply, REPEAT_IS_SAFE } from '../../src/services/rentABuddyBookingErr
 import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/useInputAccountEpoch';
 import { dayTime } from '../../src/lib/dateTime/dayTime.ts';
 import { useCriterionNames } from '../../src/hooks/useCriterionNames.ts';
+import { BuddyPageHeader } from '../../src/components/rentabuddy/BuddyPageHeader.tsx';
 
 const factorLabels = {
   expertise: 'Expertise fit',
@@ -252,12 +253,12 @@ function AppointmentSearch() {
     setMatches((prev) => (more ? [...prev, ...r.data.results] : r.data.results));
   }
   return (
+    <View style={{ flex: 1, backgroundColor: color.paper }}>
+    <BuddyPageHeader title="Fixed appointments" onBack={current ? () => void loadRequests() : undefined} />
     <ScrollView
       style={{ backgroundColor: color.paper }}
-      contentContainerStyle={{ padding: space.lg, paddingTop: insets.top + space.md, gap: space.sm }}
+      contentContainerStyle={{ padding: space.lg, paddingBottom: insets.bottom + space.xl, gap: space.sm }}
     >
-      <Button label="Back" onPress={() => (current ? void loadRequests() : router.back())} />
-      <Text style={styles.heading}>Fixed appointments</Text>
       {!!alertNotice && <Text accessibilityRole="alert">{alertNotice}</Text>}
       {alertId && <Button label="Review the alerted appointment" onPress={()=>void resolveAlert(alertId)} />}
       {!current && <Button label="My exact-slot alerts" onPress={()=>void loadAlerts()} />}
@@ -383,10 +384,10 @@ function AppointmentSearch() {
         </>
       )}
     </ScrollView>
+    </View>
   );
 }
 const styles = StyleSheet.create({
-  heading: { ...typography.heading, color: color.ink },
   label: { ...typography.bodyStrong, color: color.ink },
   button: {
     padding: space.sm,

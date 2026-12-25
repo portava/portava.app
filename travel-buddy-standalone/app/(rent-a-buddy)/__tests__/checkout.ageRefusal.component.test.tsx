@@ -85,7 +85,7 @@ import RentABuddyCheckout from '../checkout';
 
 const BUDDY = {
   id: 'buddy-77', userId: 'user-77', displayName: 'Carlos', city: 'Mexico City', country: 'Mexico',
-  categories: ['city'], languages: ['English'], verified: true, averageRating: 4.8, reviewCount: 18,
+  categories: ['city', 'nightlife'], languages: ['English'], verified: true, averageRating: 4.8, reviewCount: 18,
   hourlyRateUsd: 22, status: 'active', tagline: null, bio: null, coverPhotoUrl: null, responseTimeH: 1,
   distanceKm: null, buddyLevel: null, meetupBaseLat: null, meetupBaseLng: null,
 };
@@ -370,6 +370,23 @@ it('layover checkout shows airport time, keeps its specialism, and sends the ses
  await fillForm();expect(screen.getByTestId('layover-booking-window')).toHaveTextContent(/Asia\/Singapore/);expect(screen.queryByText('Type of experience')).toBeNull();
  await fireEvent.press(screen.getByText('Select (optional)'));await fireEvent.press(screen.getByTestId('pick-time'));await fireEvent.press(screen.getByTestId('checkout-confirm-btn'));
  await waitFor(()=>expect(request).toHaveBeenCalledTimes(1));const body=JSON.parse(String(request.mock.calls[0][1]?.body));expect(body).toMatchObject({category:'layover',layoverSessionId:'session-123',startTime:'09:00'});expect(body).not.toHaveProperty('bookingEndsBy');expect(body).not.toHaveProperty('packageId');await waitFor(()=>expect(alert).toHaveBeenCalledWith('Booking failed',expect.stringMatching(/outside your certified layover window/i)));expect(router.replace).not.toHaveBeenCalled();
+});
+
+describe('the kinds of service at the checkout',()=>{
+  const open=async(categories:string[])=>{
+    (useLocalSearchParams as jest.Mock).mockReturnValue({buddyId:BUDDY.id});
+    (getBuddyProfile as jest.Mock).mockResolvedValue({ok:true,data:{buddy:{...BUDDY,categories},packages:[],addons:[],availability:[],reviews:[],savedByMe:false}});
+    await render(<RentABuddyCheckout />);await screen.findByText('Type of experience');
+  };
+  it('are the ones this Buddy offers, and a wish of one\'s own',async()=>{
+    await open(['shopping','language']);
+    ['Language Bridge','Shopping Helper','Custom'].forEach(kind=>expect(screen.getByText(kind)).toBeTruthy());
+    ['City Explorer','Nightlife Guide','Airport Arrival'].forEach(kind=>expect(screen.queryByText(kind)).toBeNull());
+  });
+  it('stay open when the Buddy has named none',async()=>{
+    await open([]);
+    ['City Explorer','Nightlife Guide','Custom'].forEach(kind=>expect(screen.getByText(kind)).toBeTruthy());
+  });
 });
 
 describe('fixed appointment consent',()=>{
