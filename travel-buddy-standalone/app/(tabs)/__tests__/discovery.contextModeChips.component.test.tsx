@@ -264,7 +264,7 @@ describe('DiscoveryHub — context mode chips', () => {
     // already receives the default mode.
     expect(view.queryByText('Near Me')).toBeNull();
     expect(mockForYouModes).toContain('in_city');
-    expect(view.getByText(/Featured by Portava/)).toBeTruthy();
+    expect(view.getByText(/Featured by Rumazi/)).toBeTruthy();
 
     // Expand the filters panel (SlidersHorizontal toggle button —
     // fireEvent.press walks up from the icon stub to the Pressable).
@@ -272,7 +272,7 @@ describe('DiscoveryHub — context mode chips', () => {
     await act(async () => {});
 
     // Open filters take the room of the banner and the strips: with both, no list was left on a phone.
-    expect(view.queryByText(/Featured by Portava/)).toBeNull();
+    expect(view.queryByText(/Featured by Rumazi/)).toBeNull();
 
     // All chips render; default mode is 'in_city' → 'In City' is active,
     // others are not, and nothing here is disabled or city-picker-gated.

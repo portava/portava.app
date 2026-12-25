@@ -76,7 +76,7 @@ async function call(u: string, init: RequestInit = {}): Promise<{ status: number
 }
 
 function action(r: { status: number; json: unknown } | null, fallback: string): DiscoveryAction {
-  if (!r) return { ok: false, message: 'Could not reach Portava. Nothing was changed — try again.' };
+  if (!r) return { ok: false, message: 'Could not reach Rumazi. Nothing was changed — try again.' };
   const j = isRecord(r.json) ? r.json : null;
   if (r.status >= 200 && r.status < 300 && j?.ok === true) return { ok: true, message: j ? str(j.message) : null };
   return { ok: false, message: (j && str(j.message)) ?? fallback };
@@ -84,7 +84,7 @@ function action(r: { status: number; json: unknown } | null, fallback: string): 
 
 export async function getDiscovery(sessionId: string): Promise<DiscoveryRead> {
   const r = await call(url(sessionId));
-  if (!r) return { ok: false, message: 'Could not reach Portava to load travellers you agreed to see.' };
+  if (!r) return { ok: false, message: 'Could not reach Rumazi to load travellers you agreed to see.' };
   return parseDiscoveryRead(r.status, r.json);
 }
 

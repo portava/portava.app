@@ -167,9 +167,9 @@ export function PortavaWordmark({
     <View style={styles.wordmarkRow}>
       <Text
         style={[styles.wordmarkText, { fontSize: height, letterSpacing, color: textColor }]}
-        accessibilityLabel="Portava"
+        accessibilityLabel="Rumazi"
       >
-        PORTAV
+        RUM
       </Text>
       <Svg
         width={finalASize * 0.72}
@@ -190,6 +190,14 @@ export function PortavaWordmark({
           fill="url(#wm-a)"
         />
       </Svg>
+      <Text
+        style={[styles.wordmarkText, { fontSize: height, letterSpacing, color: textColor, marginLeft: letterSpacing }]}
+        accessible={false}
+        accessibilityElementsHidden
+        importantForAccessibility="no"
+      >
+        ZI
+      </Text>
     </View>
   );
 }

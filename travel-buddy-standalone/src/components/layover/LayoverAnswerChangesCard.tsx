@@ -46,7 +46,7 @@ const STORED_STATES = new Set(['recorded', 'already_recorded']);
 export function changeSentence(c: LayoverAnswerChange, timezone: string | null): string {
   switch (c.field) {
     case 'verdict':
-      return `Portava's answer changed: ${describeVerdict(c.next).label} (was ${describeVerdict(c.previous).label}).`;
+      return `Rumazi's answer changed: ${describeVerdict(c.next).label} (was ${describeVerdict(c.previous).label}).`;
     case 'returnState':
       return `Return status: ${returnStateWords(String(c.next)).toLowerCase()} (was ${returnStateWords(String(c.previous)).toLowerCase()}).`;
     case 'hardReturnTime': {
@@ -60,7 +60,7 @@ export function changeSentence(c: LayoverAnswerChange, timezone: string | null):
         ? `Usable time: ${fmtDur(c.next)} (was ${fmtDur(c.previous)}), more than the time that has passed explains.`
         : `Usable time changed (${String(c.previous)} → ${String(c.next)}).`;
     case 'confidence':
-      return `How sure Portava is: ${String(c.next).toLowerCase()} (was ${String(c.previous).toLowerCase()}).`;
+      return `How sure Rumazi is: ${String(c.next).toLowerCase()} (was ${String(c.previous).toLowerCase()}).`;
     default:
       return `${c.field}: ${String(c.next)} (was ${String(c.previous)}).`;
   }
@@ -151,7 +151,7 @@ export function LayoverAnswerChangesCard({ sessionId, snapshotId, persisted, tim
           ? shown.lines.map((line, i) => <Text key={i} style={styles.line} testID={`layover-answer-change-${i}`}>• {line}</Text>)
           : (
             <Text style={styles.mute} testID="layover-answer-changes-earlier-gone">
-              Portava no longer keeps the earlier answer, so it cannot say what changed. The answer above is the current one.
+              Rumazi no longer keeps the earlier answer, so it cannot say what changed. The answer above is the current one.
             </Text>
           )}
         <Pressable
@@ -171,8 +171,8 @@ export function LayoverAnswerChangesCard({ sessionId, snapshotId, persisted, tim
     <View style={styles.card} testID={`layover-answer-changes-${shown.kind}`}>
       <Text style={styles.mute}>
         {shown.kind === 'not_stored'
-          ? "Portava is not keeping its answers right now, so it cannot say what changed since your last one."
-          : `Portava could not check what changed since your last answer. ${shown.message}`}
+          ? "Rumazi is not keeping its answers right now, so it cannot say what changed since your last one."
+          : `Rumazi could not check what changed since your last answer. ${shown.message}`}
       </Text>
       {shown.kind === 'cannot_check' ? (
         <Pressable accessibilityRole="button" accessibilityLabel="Check again" testID="layover-answer-changes-retry" style={styles.btn} onPress={() => setAttempt((n) => n + 1)}>

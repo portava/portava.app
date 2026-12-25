@@ -227,7 +227,7 @@ export default function BuddyAddons() {
           setAddons(now.data.addons);
           return now.data.addons.find((a) => a.title === form.title && !addons.some((was) => was.id === a.id)) ?? null;
         }, Date.now());
-        if (!added) { Alert.alert('No reply yet', added === null ? 'Portava does not have this add-on. You can save it again.' : 'This add-on may or may not have been saved, and that could not be checked. Close this and look at your list before you save it again.'); return; }
+        if (!added) { Alert.alert('No reply yet', added === null ? 'Rumazi does not have this add-on. You can save it again.' : 'This add-on may or may not have been saved, and that could not be checked. Close this and look at your list before you save it again.'); return; }
         done();
         return;
       }

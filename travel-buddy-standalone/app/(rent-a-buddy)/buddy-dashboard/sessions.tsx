@@ -92,7 +92,7 @@ export default function BuddySessions() {
       if (g) { setGate(g); return; }
       if (noReply(res)) await load(true); // both happen only once; the list says what the server holds
       Alert.alert(...changeNotice(res, "That didn't go through", kind === 'start' ? 'Could not start the session.' : 'Could not complete the session.',
-        `Portava did not answer, so the session may or may not have ${kind === 'start' ? 'started' : 'been completed'}. If its button is still here, you can press it again.`));
+        `Rumazi did not answer, so the session may or may not have ${kind === 'start' ? 'started' : 'been completed'}. If its button is still here, you can press it again.`));
     } finally {
       lock.current = false;
       setActing(null);

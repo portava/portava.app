@@ -339,7 +339,7 @@ export default function ExplorePortavaScreen() {
     <View style={s.root}>
       <AppHeader
         variant="detail"
-        title="Explore Portava"
+        title="Explore Rumazi"
         onBack={() => router.back()}
       />
 

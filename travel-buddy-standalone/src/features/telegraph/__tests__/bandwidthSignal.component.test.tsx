@@ -203,7 +203,7 @@ describe('the ladder sheds on the MEASURED signal without touching the setting',
     expect(await screen.findByTestId('data-saver-automatic')).toBeTruthy();
     // Verifier F4: what the app OBSERVED (its own API answering slowly) — not a
     // claim about the person's connection, which the signal cannot see.
-    expect(screen.getByText('On automatically: Portava has been slow to respond.')).toBeTruthy();
+    expect(screen.getByText('On automatically: Rumazi has been slow to respond.')).toBeTruthy();
     expect(screen.queryByText(/your connection/i)).toBeNull();
   });
 

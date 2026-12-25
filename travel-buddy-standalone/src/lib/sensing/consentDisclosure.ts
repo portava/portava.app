@@ -58,7 +58,7 @@ export const CONSENT_DISCLOSURES: Readonly<Record<string, ConsentDisclosure>> = 
     title: 'Help improve live place intelligence',
     paragraphs: Object.freeze([
       'Your Quick Signals can be combined with reports from other travelers to show what a place is like right now.',
-      "Your identity and exact location aren't shown publicly with the signal. Portava uses your contribution to generate aggregated place intelligence.",
+      "Your identity and exact location aren't shown publicly with the signal. Rumazi uses your contribution to generate aggregated place intelligence.",
     ]),
     footnote: 'You can turn Intelligence Contributions off anytime in Privacy settings.',
     summary: 'Your Quick Signals count toward aggregated intelligence. Your identity and exact location are never shown publicly with them.',

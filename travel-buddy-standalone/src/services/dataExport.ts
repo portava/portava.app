@@ -64,7 +64,7 @@ const defaultDeps: DataExportDeps = {
   shareFile: async (uri, current) => {
     const Sharing = require('expo-sharing') as typeof import('expo-sharing');
     if (!(await Sharing.isAvailableAsync()) || !current()) return false;
-    await Sharing.shareAsync(uri, { mimeType: 'application/json', UTI: 'public.json', dialogTitle: 'Your Portava data' });
+    await Sharing.shareAsync(uri, { mimeType: 'application/json', UTI: 'public.json', dialogTitle: 'Your Rumazi data' });
     return true;
   },
   shareText: async (title, text) => { await Share.share({ title, message: text }); },
@@ -130,7 +130,7 @@ export function dataExportErrorMessage(error: DataExportError): string {
   switch (error) {
     case 'rate_limited': return 'You have downloaded your data a few times this hour. Please try again later.';
     case 'unauthenticated': return 'Please sign in again, then download your data.';
-    case 'network': return 'Could not reach Portava. Check your connection and try again.';
+    case 'network': return 'Could not reach Rumazi. Check your connection and try again.';
     case 'share_failed': return 'Your data was ready, but it could not be saved or shared on this device. Please try again.';
     case 'not_configured': return 'Downloading your data is not available in this build.';
     default: return 'Your data could not be gathered right now. Nothing was sent; please try again.';

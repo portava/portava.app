@@ -1026,8 +1026,8 @@ export default function MeetupScreen() {
           <CalendarDays size={32} color={color.signal} style={{ alignSelf: 'center', marginBottom: space.sm }} />
           <Text style={s.modalTitle}>Calendar Access Required</Text>
           <Text style={s.modalBody}>
-            Portava needs calendar permission to add this meetup.
-            Open your device Settings and enable Calendar access for Portava.
+            Rumazi needs calendar permission to add this meetup.
+            Open your device Settings and enable Calendar access for Rumazi.
           </Text>
           <Pressable
             style={s.modalSettingsBtn}

@@ -529,7 +529,7 @@ describe("what a dispute holds and what a payout does, over real restarts", { sk
       const b = await buddy("feelost"), c = await charged(b), lost = lose(c, PART), doomed = await w.worker();
       w.loseReply("returnPlatformFee", when);
       await assert.rejects(hear(lost, doomed), WorkerGone);
-      assert.deepEqual([(await atProcessor(b, c)).feeBack, (await row(c))["adjustment"]], [when === "after" ? PART_FEE : 0, PART_FEE], "Portava's share is booked before its fee is back");
+      assert.deepEqual([(await atProcessor(b, c)).feeBack, (await row(c))["adjustment"]], [when === "after" ? PART_FEE : 0, PART_FEE], "Rumazi's share is booked before its fee is back");
       assert.equal(await w.one("SELECT processed_at IS NULL FROM public.payment_webhook_events WHERE provider_event_id=$1", [eventId(lost)]), true, "the loss is not settled, so it is delivered again");
       const next = await w.worker();
       if (first === "the fee's own report") await w.deliver(next);
@@ -595,7 +595,7 @@ describe("what a dispute holds and what a payout does, over real restarts", { sk
         const { feeBack } = await atProcessor(b, c), total = losses.reduce((n, v) => n + v, 0);
         assert.deepEqual([await atProcessor(b, c), left(b)], [{ refunded, feeBack: keeps ? 400 : FEE }, keeps]);
         assert.deepEqual([(await row(c))["feeBack"], (await row(c))["adjustment"]], [feeBack, 0]);
-        assert.equal(NET - keeps + feeBack, refunded + total, "the Buddy and Portava bear it between them");
+        assert.equal(NET - keeps + feeBack, refunded + total, "the Buddy and Rumazi bear it between them");
         await agree(b, keeps);
         assert.equal(await pay(b), keeps);
       });

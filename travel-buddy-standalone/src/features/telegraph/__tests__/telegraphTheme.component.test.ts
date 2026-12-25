@@ -54,7 +54,7 @@ const KEYS: Array<keyof TelegraphPalette> = [
   'operational', 'operationalOn', 'attention', 'attentionOn', 'haze', 'faint', 'success', // the last three: census T123
 ];
 
-describe('§11.1 — Telegraph supports both Portava themes', () => {
+describe('§11.1 — Telegraph supports both Rumazi themes', () => {
   it('both palettes exist and define every key', () => {
     for (const scheme of ['light', 'dark'] as const) {
       const p = TELEGRAPH_PALETTES[scheme];

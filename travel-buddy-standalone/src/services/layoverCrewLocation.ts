@@ -43,7 +43,7 @@ async function authedFetch(url: string, opts: RequestInit): Promise<{ res: Respo
   return { res, noAnswer: lackedToken(res.status, headers, account) };
 }
 
-const UNREAD: CrewLocationRead = { ok: false, reason: 'unreachable', message: 'Could not reach Portava to load crew locations.' };
+const UNREAD: CrewLocationRead = { ok: false, reason: 'unreachable', message: 'Could not reach Rumazi to load crew locations.' };
 
 export function getCrewLocation(sessionId: string): Promise<CrewLocationRead> {
   return answerWithin(CREW_LOCATION_ANSWER_MS, async (signal) => {
@@ -66,7 +66,7 @@ export type CrewLocationWrite = { ok: true } | { ok: false; reason: string; mess
 const NOT_SAVED: CrewLocationWrite = { ok: false, reason: 'unavailable', message: 'Could not check your sign-in, so nothing was changed. Please try again.' };
 
 /** The request may have arrived: only a new read can tell. */
-const UNCONFIRMED = { ok: false, reason: 'unreachable', message: 'Portava did not answer, so this may or may not have been saved. Please try again.' } as const;
+const UNCONFIRMED = { ok: false, reason: 'unreachable', message: 'Rumazi did not answer, so this may or may not have been saved. Please try again.' } as const;
 
 function write(url: string, init: RequestInit): Promise<CrewLocationWrite> {
   return answerWithin(CREW_LOCATION_ANSWER_MS, (signal) => sendWrite(url, { ...init, signal }), UNCONFIRMED);

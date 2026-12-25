@@ -112,7 +112,7 @@ function buildGenericOgSvg(): string {
   <rect width="${OG_IMAGE_WIDTH}" height="${OG_IMAGE_HEIGHT}" fill="url(#bg)"/>
   <rect x="28" y="28" width="${OG_IMAGE_WIDTH - 56}" height="${OG_IMAGE_HEIGHT - 56}" fill="none" stroke="${gold}" stroke-width="3"/>
   <rect x="40" y="40" width="${OG_IMAGE_WIDTH - 80}" height="${OG_IMAGE_HEIGHT - 80}" fill="none" stroke="${gold}" stroke-width="1" opacity="0.55"/>
-  <text x="${OG_IMAGE_WIDTH / 2}" y="300" text-anchor="middle" font-family="Georgia, serif" font-size="72" letter-spacing="14" fill="${gold}">${escapeXml("PORTAVA")}</text>
+  <text x="${OG_IMAGE_WIDTH / 2}" y="300" text-anchor="middle" font-family="Georgia, serif" font-size="72" letter-spacing="14" fill="${gold}">${escapeXml("RUMAZI")}</text>
   <line x1="360" y1="350" x2="840" y2="350" stroke="${gold}" stroke-width="1.5" opacity="0.6"/>
   <text x="${OG_IMAGE_WIDTH / 2}" y="410" text-anchor="middle" font-family="Georgia, serif" font-size="30" fill="${cream}" opacity="0.8">${escapeXml("Scan the world, one stamp at a time")}</text>
 </svg>`;

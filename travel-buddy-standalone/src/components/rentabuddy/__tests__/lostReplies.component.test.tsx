@@ -87,7 +87,7 @@ it('ServicePlanPanel: a choice without an answer reads the plan again and says s
   const reload = jest.fn();
   await render(<ServicePlanPanel booking={booking({ viewerIsTraveler: true, status: 'requested', timeZone: 'UTC' })} reload={reload} />); await settle();
   await press(screen.getByText('Confirm selected dates and total'));
-  expect(screen.getByText(/Portava did not answer, so your choice may or may not have been saved. The plan above is the current one/)).toBeTruthy();
+  expect(screen.getByText(/Rumazi did not answer, so your choice may or may not have been saved. The plan above is the current one/)).toBeTruthy();
   expect(on('decideServicePlan')).toHaveBeenCalledTimes(1);
   expect(on('bookingServicePlans')).toHaveBeenCalledTimes(2);
   expect(reload).toHaveBeenCalledTimes(1);

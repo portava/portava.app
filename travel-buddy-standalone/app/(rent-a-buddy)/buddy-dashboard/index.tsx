@@ -307,7 +307,7 @@ export default function BuddyDashboard() {
                 const now = noReply(res) ? await rentABuddy.getDashboardAvailability() : null;
                 const known = now?.ok && now.data.settings ? now.data.settings.availableNow === true : null;
                 setAvailableNow(known ?? !v);
-                Alert.alert(...changeNotice(res, 'Could not update', 'Please try again.', known === null ? undefined : 'Portava did not answer. The switch was read again and shows what is saved now.'));
+                Alert.alert(...changeNotice(res, 'Could not update', 'Please try again.', known === null ? undefined : 'Rumazi did not answer. The switch was read again and shows what is saved now.'));
               }
             }}
             trackColor={{ false: color.haze, true: color.success }}

@@ -337,7 +337,7 @@ function RequestCard({
         </View>
       ) : null}
 
-      {looking && <Text accessibilityRole="alert" style={rc.notesBody}>Portava did not answer. Checking whether your suggestion was sent. This can take a moment…</Text>}
+      {looking && <Text accessibilityRole="alert" style={rc.notesBody}>Rumazi did not answer. Checking whether your suggestion was sent. This can take a moment…</Text>}
 
       {/* Actions */}
       <View style={rc.actions}>
@@ -520,8 +520,8 @@ export default function BuddyRequests() {
       return;
     }
     if (found) {
-      if (here.current && formOpen.current) { Alert.alert('Not known yet', `Portava did not answer. It has a suggestion of yours for a request, but that may be an earlier one. ${later}`); return; }
-      Alert.alert('Not known yet', 'Portava did not answer. It has a suggestion of yours for this request, but that may be an earlier one. Open the booking and look before you send another.', [
+      if (here.current && formOpen.current) { Alert.alert('Not known yet', `Rumazi did not answer. It has a suggestion of yours for a request, but that may be an earlier one. ${later}`); return; }
+      Alert.alert('Not known yet', 'Rumazi did not answer. It has a suggestion of yours for this request, but that may be an earlier one. Open the booking and look before you send another.', [
         { text: 'Not now', style: 'cancel' },
         { text: 'Open booking', onPress: () => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id } }) },
         ...(here.current ? [{ text: 'Send another', onPress: reopen }] : []),
@@ -529,8 +529,8 @@ export default function BuddyRequests() {
       return;
     }
     keep();
-    if (here.current && formOpen.current) { Alert.alert('Suggestion not sent', `Portava does not have it. ${kept}`); return; }
-    Alert.alert('Suggestion not sent', 'Portava does not have your suggestion. You can send it again.', here.current ? [{ text: 'Not now', style: 'cancel' }, { text: 'Send it again', onPress: reopen }] : undefined); // the page with the form can be gone
+    if (here.current && formOpen.current) { Alert.alert('Suggestion not sent', `Rumazi does not have it. ${kept}`); return; }
+    Alert.alert('Suggestion not sent', 'Rumazi does not have your suggestion. You can send it again.', here.current ? [{ text: 'Not now', style: 'cancel' }, { text: 'Send it again', onPress: reopen }] : undefined); // the page with the form can be gone
   }, []);
 
   const handleSuggest = useCallback(async (payload: Suggested) => {
@@ -708,4 +708,4 @@ const modal = StyleSheet.create({
   fieldLabel: { ...t.bodyStrong, color: color.ink, fontSize: 13, marginBottom: space.xs },
 });
 
-const WAITING_IF_LISTED = 'Portava did not answer, so your answer may or may not have arrived. If the request is still in this list, you can answer it again.';
+const WAITING_IF_LISTED = 'Rumazi did not answer, so your answer may or may not have arrived. If the request is still in this list, you can answer it again.';

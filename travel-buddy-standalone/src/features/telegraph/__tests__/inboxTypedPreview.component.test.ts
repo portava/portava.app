@@ -62,7 +62,7 @@ describe('§6.2 typed kinds are LABELLED in the inbox, never shown as their enve
       ['announcement', null, 'Announcement'],
       ['memory_note', null, 'Memory Note'],
       ['action', 'add_to_trip', 'Suggested a plan'],
-      ['portava_object', 'hidden_gem', 'Shared a Portava item'],
+      ['portava_object', 'hidden_gem', 'Shared a Rumazi item'],
     ];
     for (const [msgType, subtype, expected] of cases) {
       const out = systemMessageInboxPreview(

@@ -24,7 +24,7 @@ export async function generationAvailability(sc: any, env: Env = process.env) {
   const enabled = configuration(env).ready && await isFlagEnabled(sc, "higgsfield_generation_enabled");
   return { enabled, image: enabled, video: enabled && videoConfigured(env), policyVersion: GENERATION_POLICY,
     provider: "Higgsfield", models, retentionDays: 7,
-    disclosure: "Your prompt is sent to Higgsfield (and ByteDance for video) to create an AI draft. It is private in Portava until you choose to share it. Generated scenes are not evidence of a real place or visit. Drafts expire after 7 days." };
+    disclosure: "Your prompt is sent to Higgsfield (and ByteDance for video) to create an AI draft. It is private in Rumazi until you choose to share it. Generated scenes are not evidence of a real place or visit. Drafts expire after 7 days." };
 }
 export async function reserveGeneration(sc: any, ownerId: string, input: GenerationInput, env: Env = process.env): Promise<GenerationJob> {
   const available = await generationAvailability(sc, env);

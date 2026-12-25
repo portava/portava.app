@@ -539,7 +539,7 @@ export function GlobalPlacePicker({
     const seen = new Set(items.filter((i) => i.kind === 'place').map((i: any) => i.place.id));
     const popularRows = popular.filter((p) => !seen.has(p.id) && notShown(p));
     if (popularRows.length > 0) {
-      items.push({ kind: 'section', label: 'Popular on Portava', icon: 'trending' });
+      items.push({ kind: 'section', label: 'Popular on Rumazi', icon: 'trending' });
       popularRows.forEach((p) => items.push({ kind: 'place', place: p, icon: 'pin' }));
     }
   } else {

@@ -231,7 +231,7 @@ describe('what the server would file twice', () => {
     on(find).mockResolvedValue(null);
     await press(screen.getByText('Check again'));
     await lookToTheEnd();
-    expect(screen.getByText(/Portava does not have your .*You can send it again/)).toBeTruthy();
+    expect(screen.getByText(/Rumazi does not have your .*You can send it again/)).toBeTruthy();
     expect(on(send)).toHaveBeenCalledTimes(1);
     expect(shut(button())).toBe(false);
     await press(button());
@@ -512,7 +512,7 @@ describe('what the server would file twice', () => {
   });
 });
 
-it('an add-on that Portava does not have can be saved again, and one that could not be looked for is said to be unknown', async () => {
+it('an add-on that Rumazi does not have can be saved again, and one that could not be looked for is said to be unknown', async () => {
   on('getDashboardAddons').mockResolvedValueOnce(ok({ addons: [] }));
   on('createAddon').mockResolvedValue(unanswered);
   await render(<Addons />); await settle();
@@ -524,7 +524,7 @@ it('an add-on that Portava does not have can be saved again, and one that could 
   on('getDashboardAddons').mockResolvedValue(ok({ addons: [] }));
   await press(screen.getByText('Save add-on'));
   await lookToTheEnd();
-  expect(alerts().at(-1)).toMatch(/^No reply yet: Portava does not have this add-on/);
+  expect(alerts().at(-1)).toMatch(/^No reply yet: Rumazi does not have this add-on/);
   expect(on('createAddon')).toHaveBeenCalledTimes(2);
 });
 
@@ -660,7 +660,7 @@ describe('safety', () => {
     await render(<Safety />); await settle();
     await press(screen.getByText('Emergency'));
     await answerAlert('Notify safety team');
-    expect(alerts().at(-1)).toMatch(/^No reply yet: Portava did not answer.*emergency services/);
+    expect(alerts().at(-1)).toMatch(/^No reply yet: Rumazi did not answer.*emergency services/);
     expect(on('feelUnsafe')).toHaveBeenCalledWith(null, 'Emergency button pressed from Safety Tools.');
   });
 });

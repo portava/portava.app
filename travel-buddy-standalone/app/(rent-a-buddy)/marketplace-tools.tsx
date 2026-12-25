@@ -69,7 +69,7 @@ function ScopedRescueAlerts() {
         const now=await cashRescueAlerts(); // the reply may have been saved: read, never sent again by itself
         if(current!==seq.current)return;
         if(now.ok)setRows(now.data.alerts);
-        setError('Portava did not answer. '+(now.ok?'The requests below show whether your reply was saved.':'Your reply may or may not have been saved. Refresh before you press again.'));
+        setError('Rumazi did not answer. '+(now.ok?'The requests below show whether your reply was saved.':'Your reply may or may not have been saved. Refresh before you press again.'));
         return;
       }
       const kept=!response&&isTemporaryFailure(result); // a poll that got no answer says nothing about the open requests
@@ -249,7 +249,7 @@ function Tools() {
   };
   const request = async (path: string, body?: unknown) => {
     const r = await rabProduct<any>(path, body);
-    if (!r.ok && noReply(r)) throw body === undefined ? new Error('Portava did not answer. Please try again.') : new Unanswered();
+    if (!r.ok && noReply(r)) throw body === undefined ? new Error('Rumazi did not answer. Please try again.') : new Unanswered();
     if (!r.ok) throw new Error(r.error === 'unauthenticated' || r.error === 'own_buddy_profile' ? bookingErrorCopy(r.error) : r.error);
     return r.data.data;
   };
@@ -266,8 +266,8 @@ function Tools() {
       if (['gaps', 'feedback'].includes(mode)) return; // nothing to read back, and a new read would empty the form
       const now = await refresh(true).then((stored) => ({ stored }), () => null);
       if (mode === 'radar' && now) setMsg(now.stored?.prefs && radarText(radarForm(now.stored.prefs)) === radarText(f) ? 'Radar settings saved'
-        : 'Portava did not answer, and your changes are not saved yet. What you entered is still here, so you can save it again.');
-      else setMsg(now ? 'Portava did not answer, so this may or may not have been saved. What you entered is still here, and the rest was read again just now.' : bookingErrorCopy('no_answer'));
+        : 'Rumazi did not answer, and your changes are not saved yet. What you entered is still here, so you can save it again.');
+      else setMsg(now ? 'Rumazi did not answer, so this may or may not have been saved. What you entered is still here, and the rest was read again just now.' : bookingErrorCopy('no_answer'));
     } finally {
       lock.current = false;
       setBusy(false);

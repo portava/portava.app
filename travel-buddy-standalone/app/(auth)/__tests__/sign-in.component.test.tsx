@@ -185,9 +185,9 @@ describe('SignIn screen — redesign smoke test', () => {
     expect(screen.getByLabelText('Sign In')).toBeTruthy();
   });
 
-  it('renders the New to Portava passport card', async () => {
+  it('renders the New to Rumazi passport card', async () => {
     await render(<SignIn />);
-    expect(screen.getByLabelText('Portava passport')).toBeTruthy();
+    expect(screen.getByLabelText('Rumazi passport')).toBeTruthy();
   });
 
   it('renders "Create your Passport" CTA', async () => {

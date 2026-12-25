@@ -420,7 +420,7 @@ export function describeReturnAlerts(status: ReturnAlertStatus | null, fmt: (iso
       return `Return alerts on: ${parts.join(' and ')}.`;
     }
     case 'permission_denied':
-      return 'Return alerts are off: notifications are not allowed for Portava. Turn them on in Settings to be warned when it is time to head back.';
+      return 'Return alerts are off: notifications are not allowed for Rumazi. Turn them on in Settings to be warned when it is time to head back.';
     case 'permission_not_asked':
       return 'Return alerts are off. Turn them on to be warned when it is time to head back.';
     case 'unavailable':

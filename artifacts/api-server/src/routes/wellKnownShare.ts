@@ -61,7 +61,7 @@ const router = Router();
 // ── App identity (keep in sync with travel-buddy-standalone/app.json) ────────
 // serve.js reads these out of app.json at runtime; the api-server deployment
 // does not ship that file, so the identifiers are pinned here.
-const APP_NAME = "Portava";
+const APP_NAME = "Rumazi";
 const IOS_BUNDLE_ID = "com.passporttravelbuddy.app";
 const ANDROID_PACKAGE = "com.passporttravelbuddy.app";
 const APP_SCHEME = "travelbuddy";

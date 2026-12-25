@@ -87,7 +87,7 @@ export function LayoverPinnedTerminalCard({ terminalInfo, airportCode }: { termi
           {lines.map((l) => (
             <Text key={l.key} style={styles.line} testID={`layover-pinned-terminal-${l.key}`}>{l.text}</Text>
           ))}
-          <Text style={styles.mute}>From the airport's official information, checked by Portava.</Text>
+          <Text style={styles.mute}>From the airport's official information, checked by Rumazi.</Text>
         </>
       )}
     </View>

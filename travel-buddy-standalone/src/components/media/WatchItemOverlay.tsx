@@ -192,7 +192,7 @@ export function WatchItemOverlay({
 
   const handleShare = useCallback(async () => {
     // The link of the post: its page carries the picture for the preview, and it opens the app.
-    const message = item.caption || 'Check this out on Portava!';
+    const message = item.caption || 'Check this out on Rumazi!';
     try {
       const result = await Share.share(withLink(message, canonicalUrl(`/posts/${item.id}`)));
       if (result.action === Share.dismissedAction) return;

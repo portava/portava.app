@@ -293,7 +293,7 @@ export function ServicePlanPanel({
       if (r.ok) {
         setChoices(null);
         if (!current) setError('Your choice was saved, but the current plan could not be loaded. Refresh it to see it.');
-      } else if (noReply(r)) setError('Portava did not answer, so your choice may or may not have been saved. ' + (current ? 'The plan above is the current one.' : 'Refresh the plan to see it.'));
+      } else if (noReply(r)) setError('Rumazi did not answer, so your choice may or may not have been saved. ' + (current ? 'The plan above is the current one.' : 'Refresh the plan to see it.'));
       else setError('The plan could not be applied. Review the current dates, terms and consent.');
       if (r.ok || noReply(r)) void reload(); // not waited for: these buttons do not depend on the booking page
     } catch {

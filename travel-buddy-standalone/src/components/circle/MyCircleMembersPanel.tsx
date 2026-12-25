@@ -200,7 +200,7 @@ export function MyCircleMembersPanel({ ownerId }: { ownerId: string }) {
           ) : (() => {
             const candidates = friends.data.filter((f) => !memberIds.has(f.id) && !hidden(f.id));
             if (candidates.length === 0) {
-              return <Text style={s.stateText}>Every friend you have is already in your circle — or you have no friends on Portava yet.</Text>;
+              return <Text style={s.stateText}>Every friend you have is already in your circle — or you have no friends on Rumazi yet.</Text>;
             }
             return candidates.map((f) => (
               <Row

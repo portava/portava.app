@@ -63,7 +63,7 @@ export function RabGateRefusalState({
         ) : null}
       </View>
       <Pressable style={s.more} onPress={() => setDetails(d => !d)} hitSlop={8} accessibilityRole="button" accessibilityState={{ expanded: details }} testID={`${testID}-details`}>
-        <Text style={s.moreText}>Details for the Portava team</Text>
+        <Text style={s.moreText}>Details for the Rumazi team</Text>
         <Chevron size={14} color={color.mute} />
       </Pressable>
       {details ? (

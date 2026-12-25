@@ -79,7 +79,7 @@ describe("deploymentEnvironmentRefusal — the rule", () => {
     const base = { [DEPLOYMENT_ENV_VAR]: "beta", NODE_ENV: "production", SUPABASE_URL: BETA_SUPABASE_URL, EXPO_PUBLIC_SUPABASE_URL: BETA_SUPABASE_URL };
     for (const [name, value] of [
       ["EXPO_PUBLIC_API_BASE_URL", "https://portava.replit.app"],
-      ["EXPO_PUBLIC_WEB_ORIGIN", "https://PORTAVA.Replit.App"],
+      ["EXPO_PUBLIC_WEB_ORIGIN", "https://RUMAZI.Replit.App"],
       ["ALLOWED_ORIGINS", "https://portava-beta.replit.app,https://portava.replit.app"],
       ["API_BASE_URL", "https://api.portava.replit.app/v1"],
       // the public domain in front of the same deployment (2026-11)

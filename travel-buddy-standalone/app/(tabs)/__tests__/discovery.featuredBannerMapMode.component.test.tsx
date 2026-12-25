@@ -246,7 +246,7 @@ jest.mock('../../../src/services/discoveryLocalCache', () => ({
 }));
 
 // ── Constant ──────────────────────────────────────────────────────────────────
-const BANNER_A11Y_LABEL = "Featured by Portava — see this week's top picks";
+const BANNER_A11Y_LABEL = "Featured by Rumazi — see this week's top picks";
 
 describe('DiscoveryHub — map view is not covered by the Featured banner', () => {
   beforeEach(() => {
@@ -265,7 +265,7 @@ describe('DiscoveryHub — map view is not covered by the Featured banner', () =
     await act(async () => {});
     expect(mockForYouProps.at(-1)?.viewMode).toBe('map');
     expect(screen.queryByLabelText(BANNER_A11Y_LABEL)).toBeNull();
-    expect(screen.queryByText('Featured by Portava 🏆')).toBeNull();
+    expect(screen.queryByText('Featured by Rumazi 🏆')).toBeNull();
     expect(typeof mockForYouProps.at(-1)?.listTopInset).toBe('number');
 
     await fireEvent.press(screen.getByText('List'));

@@ -255,5 +255,5 @@ export const SESSION_REFUSAL_WORDS: Record<string, string> = {
   expired: 'That session has already ended — outcomes are only taken during it.',
   already_closed: 'That session is already closed.',
   feature_disabled: "Sessions aren't switched on in this build.",
-  unavailable: "Couldn't reach Portava — nothing was changed.",
+  unavailable: "Couldn't reach Rumazi — nothing was changed.",
 };

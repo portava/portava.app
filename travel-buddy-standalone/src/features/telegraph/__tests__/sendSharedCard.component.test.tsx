@@ -119,7 +119,7 @@ it.each([
   ['no connection', OFFLINE, 'The connection was interrupted. It is saved on this device. Open the chat once you are connected and it will try again.', 'Keep this chat open and it will try again once you are connected.'],
   ['a pause of four minutes', { ok: false, data: null, errorKind: 'rate_limited', retryable: true, retryAfterSeconds: 200 }, 'You are sending too fast. It is saved on this device. Open the chat in about 4 min and it will try again.', 'Keep this chat open and it will try again in about 4 min.'],
   ['a pause of unknown length', { ok: false, data: null, errorKind: 'rate_limited', retryable: true, retryAfterSeconds: null }, 'You are sending too fast. It is saved on this device. Open the chat in a minute and it will try again.', 'Keep this chat open and it will try again in a minute.'],
-  ['a server that could not answer', UNCHECKED, 'Portava could not send it right now. It is saved on this device. Open the chat in a little while and it will try again.', 'Keep this chat open and it will try again in a little while.'],
+  ['a server that could not answer', UNCHECKED, 'Rumazi could not send it right now. It is saved on this device. Open the chat in a little while and it will try again.', 'Keep this chat open and it will try again in a little while.'],
 ])('%s: the words are true for the cause and say that the chat has to be open', async (_name, failure, elsewhere, inChat) => {
   mockPost.mockResolvedValue(failure);
   const kind = { msgType: 'system', subtype: 'discovery_card' } as const;

@@ -130,7 +130,7 @@ function fullPayload() {
             renderClass: 'predicted',
             intelSourceClass: 'portava_prediction',
             observedAt: '2026-08-31T11:00:00.000Z',
-            label: 'Portava prediction · busyness',
+            label: 'Rumazi prediction · busyness',
             claimType: 'busyness',
             value: { confidence: 0.66 },
             media: null,

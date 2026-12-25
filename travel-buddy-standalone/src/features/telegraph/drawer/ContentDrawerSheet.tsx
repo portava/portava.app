@@ -171,7 +171,7 @@ export function ContentDrawerSheet({
             {DRAWER_TABS.map((name) => (
               <TabChip
                 key={name}
-                label={name}
+                label={name === 'PORTAVA' ? 'RUMAZI' : name}
                 active={tab === name}
                 count={counts ? counts[name] : null}
                 onPress={() => { setTab(name); resetSearch(); }}

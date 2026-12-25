@@ -569,7 +569,7 @@ export function mapPinShare(title: string, route: string | null | undefined, pay
   const id = kind === 'place' && canonicalPlaceId ? canonicalPlaceId : routeId;
   if ((kind === 'place' && /%2F/i.test(id)) || (kind === 'profile' && id.includes('-'))) return null;
   if (kind === 'trip' && visibility && visibility !== 'public') return null;
-  const text = `Check out ${title} on Portava!`;
+  const text = `Check out ${title} on Rumazi!`;
   return {
     text: kind === 'trip' && !visibility ? `${text}\nOnly people on this trip can open it.` : text,
     url: canonicalUrl(ENTITY_PATHS[kind]('') + id),

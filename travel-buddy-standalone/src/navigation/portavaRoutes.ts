@@ -318,7 +318,7 @@ export const PORTAVA_ROUTES: PortavaRouteDefinition[] = [
   {
     key: 'featured',
     path: 'featured',
-    title: 'Featured by Portava',
+    title: 'Featured by Rumazi',
     parent: null,
     icon: 'Trophy',
     requiresAuth: false,
@@ -396,7 +396,7 @@ export const PORTAVA_ROUTES: PortavaRouteDefinition[] = [
   {
     key: 'explore-portava',
     path: 'explore-portava',
-    title: 'Explore Portava',
+    title: 'Explore Rumazi',
     parent: null,
     icon: null,
     requiresAuth: false,
@@ -1054,7 +1054,7 @@ export const PORTAVA_ROUTES: PortavaRouteDefinition[] = [
   {
     key: 'gems-share-icon-preview',
     path: 'gems/share-icon-preview',
-    title: 'Portava Share Icon Preview',
+    title: 'Rumazi Share Icon Preview',
     parent: 'gems-directory',
     icon: null,
     requiresAuth: false,
@@ -1750,7 +1750,7 @@ export const PORTAVA_ROUTES: PortavaRouteDefinition[] = [
   {
     key: 'admin-portava-posts',
     path: 'admin/portava-posts',
-    title: '@Portava Posts',
+    title: 'Rumazi Posts',
     parent: null,
     icon: null,
     requiresAuth: true,
@@ -1759,7 +1759,7 @@ export const PORTAVA_ROUTES: PortavaRouteDefinition[] = [
   {
     key: 'admin-featured',
     path: 'admin/featured',
-    title: 'Featured by @Portava',
+    title: 'Featured by Rumazi',
     parent: 'admin-portava-posts',
     icon: null,
     requiresAuth: true,
@@ -1768,7 +1768,7 @@ export const PORTAVA_ROUTES: PortavaRouteDefinition[] = [
   {
     key: 'admin-portava-post-new',
     path: 'admin/portava-post',
-    title: 'New @Portava Post',
+    title: 'New Rumazi Post',
     parent: 'admin-portava-posts',
     icon: null,
     requiresAuth: true,
@@ -1777,7 +1777,7 @@ export const PORTAVA_ROUTES: PortavaRouteDefinition[] = [
   {
     key: 'admin-portava-post-edit',
     path: 'admin/portava-post-edit',
-    title: 'Edit @Portava Post',
+    title: 'Edit Rumazi Post',
     parent: 'admin-portava-posts',
     icon: null,
     requiresAuth: true,

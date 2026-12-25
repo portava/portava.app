@@ -81,7 +81,7 @@ export default function RentABuddyReview() {
         unanswered.current = true;
         const right = await getReviewRight(bookingId);
         if (right.ok && right.data.reviews?.some((r) => r.authored)) { setSubmitted(true); return; }
-        Alert.alert('No reply yet', 'Portava did not answer, so your review may or may not have been received. You can submit it again: a booking takes one review from you.');
+        Alert.alert('No reply yet', 'Rumazi did not answer, so your review may or may not have been received. You can submit it again: a booking takes one review from you.');
         return;
       }
       if (!res.ok && !(unanswered.current && res.error === 'already_reviewed')) {
@@ -205,7 +205,7 @@ export default function RentABuddyReview() {
             style={[styles.textArea, { borderColor: color.deep, borderWidth: 1.5 }]}
             value={privateNote}
             onChangeText={setPrivateNote}
-            placeholder="Any concerns or feedback for the Portava team only…"
+            placeholder="Any concerns or feedback for the Rumazi team only…"
             placeholderTextColor={color.mute}
             multiline
             numberOfLines={3}

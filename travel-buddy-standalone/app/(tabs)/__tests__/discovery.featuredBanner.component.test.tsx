@@ -241,11 +241,11 @@ jest.mock('../../../src/services/discoveryLocalCache', () => ({
 }));
 
 // ── Constant ──────────────────────────────────────────────────────────────────
-const BANNER_A11Y_LABEL = "Featured by Portava — see this week's top picks";
+const BANNER_A11Y_LABEL = "Featured by Rumazi — see this week's top picks";
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
-describe('DiscoveryHub — Featured by Portava banner', () => {
+describe('DiscoveryHub — Featured by Rumazi banner', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockIsAuthed = false;
@@ -270,7 +270,7 @@ describe('DiscoveryHub — Featured by Portava banner', () => {
 
     // Banner is visible for unauthenticated users.
     expect(view.getByLabelText(BANNER_A11Y_LABEL)).toBeTruthy();
-    expect(view.getByText('Featured by Portava 🏆')).toBeTruthy();
+    expect(view.getByText('Featured by Rumazi 🏆')).toBeTruthy();
 
     // Pressing the banner routes to /featured.
     // Access router.push via require so we get the live jest.fn() reference
@@ -292,6 +292,6 @@ describe('DiscoveryHub — Featured by Portava banner', () => {
 
     // Banner must be present regardless of auth state — it is not gated.
     expect(view.getByLabelText(BANNER_A11Y_LABEL)).toBeTruthy();
-    expect(view.getByText('Featured by Portava 🏆')).toBeTruthy();
+    expect(view.getByText('Featured by Rumazi 🏆')).toBeTruthy();
   });
 });

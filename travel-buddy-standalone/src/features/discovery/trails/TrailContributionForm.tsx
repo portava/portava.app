@@ -16,7 +16,7 @@ export function TrailContributionForm({ trailId, onDone, contribute = contribute
   const submit = async () => {
     if (pending.current) return;
     const source = trailSourceFromLink(link);
-    if (!source) { setResult({ state: 'failed', detail: 'Paste a Portava link to a post, place, event, or route.' }); return; }
+    if (!source) { setResult({ state: 'failed', detail: 'Paste a Rumazi link to a post, place, event, or route.' }); return; }
     pending.current = true; setBusy(true); setResult(null);
     try {
       const answer = await contribute(trailId, source, relationship);
@@ -31,9 +31,9 @@ export function TrailContributionForm({ trailId, onDone, contribute = contribute
     {succeeded ? <Text style={ds.notice} testID="trail-contribution-success">
       {result.state === 'added' ? 'Added to this Trail.' : 'Suggestion sent. It will appear after the content owner approves it.'}
     </Text> : <>
-      <Text style={ds.notice}>Share a Portava post, place, event, or route. Suggestions for someone else's content need their approval.</Text>
-      <TextInput value={link} onChangeText={setLink} editable={!busy} placeholder="Paste a Portava link" autoCapitalize="none" autoCorrect={false}
-        keyboardType="url" returnKeyType="done" onSubmitEditing={() => { void submit(); }} style={ds.input} accessibilityLabel="Portava content link" testID="trail-contribution-link" />
+      <Text style={ds.notice}>Share a Rumazi post, place, event, or route. Suggestions for someone else's content need their approval.</Text>
+      <TextInput value={link} onChangeText={setLink} editable={!busy} placeholder="Paste a Rumazi link" autoCapitalize="none" autoCorrect={false}
+        keyboardType="url" returnKeyType="done" onSubmitEditing={() => { void submit(); }} style={ds.input} accessibilityLabel="Rumazi content link" testID="trail-contribution-link" />
       <View style={ds.chips}>
         {(['primary', 'supporting'] as const).map((kind) => <Pressable key={kind} disabled={busy} style={[ds.ghost, relationship === kind && ds.ghostOn]}
           accessibilityRole="radio" accessibilityState={{ checked: relationship === kind }} testID={`trail-contribution-${kind}`} onPress={() => setRelationship(kind)}>

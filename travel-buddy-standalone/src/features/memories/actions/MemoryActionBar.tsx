@@ -228,7 +228,7 @@ export function MemoryActionBar({ memoryId, autoAction = null, access, claimActi
               {plan.caution ? <Text style={s.note}>{CAUTION_TEXT[plan.caution]}</Text> : null}
               <Text style={s.body} testID="do-again-historical">{plan.fusion.historical.claim}</Text>
               <Text style={s.body} testID="do-again-current">
-                {plan.fusion.current.available ? plan.fusion.current.statement : 'Portava can\'t say whether it is open right now.'}
+                {plan.fusion.current.available ? plan.fusion.current.statement : 'Rumazi can\'t say whether it is open right now.'}
               </Text>
               <TripSection plan={plan} onPickTrip={(id) => { void runDoAgain(id); }} />
             </ScrollView>

@@ -356,7 +356,7 @@ describe("Finance settles an unconfirmed Buddy payout, and payouts are off until
     assert.equal((await atStripe(b.recipient)).length, 1);
   });
 
-  it("a refund made by hand while nobody knows whether the payout arrived: Portava's part of the fee waits, and goes back once Finance finds it paid", async () => {
+  it("a refund made by hand while nobody knows whether the payout arrived: Rumazi's part of the fee waits, and goes back once Finance finds it paid", async () => {
     const b = await unheard("refunded_meanwhile"), charge = async () => (await w.all<Json>("SELECT intent_ref AS intent, amount_refunded_minor::int AS refunded, platform_fee_refunded_minor::int AS fee FROM public.rent_buddy_booking_payments WHERE id=$1", [b.payment]))[0]!;
     const owed = async () => w.all<Json>("SELECT payment_id, total_minor::int AS total FROM public.rab_refund_fees_owed((SELECT recipient_party_id FROM public.rent_buddy_monthly_payouts WHERE id=$1),'USD')", [b.payout]);
     sim.control.payPayout(b.ref);
@@ -1198,7 +1198,7 @@ describe("Finance settles an unconfirmed Buddy payout, and payouts are off until
     assert.deepEqual([(await row(third!))["amount"], await b.debt(), await b.findings()], [NET, { debtMinor: 0, journalDebtMinor: 0, writtenOffMinor: 0, unusedWriteOffMinor: 0, charges: [] }, []], "premise: 72.00 less the 36.00");
     sim.control.refundByHand(await w.one<string>("SELECT intent_ref FROM public.rent_buddy_booking_payments WHERE id=$1", [two.payment]), 2000);
     assert.ok((await deliver()).every((x) => x === 200));
-    assert.deepEqual([(await b.debt())["charges"], await b.findings()], [[{ paymentId: two.payment, shortMinor: 1637 }], []], "20.00 less the 3.63 of the fee that Portava returns");
+    assert.deepEqual([(await b.debt())["charges"], await b.findings()], [[{ paymentId: two.payment, shortMinor: 1637 }], []], "20.00 less the 3.63 of the fee that Rumazi returns");
     for (const paymentId of [b.payment, three.payment]) assert.deepEqual(await b.writeOff({ paymentId, amountMinor: 1637, seenMinor: 1637 }), [409, "not_this_charge"]);
   });
 
@@ -1439,7 +1439,7 @@ describe("Finance settles an unconfirmed Buddy payout, and payouts are off until
     await deliver();
     assert.deepEqual(await w.all("SELECT state, amount_refunded_minor::int AS back FROM public.rent_buddy_booking_payments WHERE id=$1", [late.id]), [{ state: "refunded", back: 4400 }]);
     assert.deepEqual([await planning(2, b.payment, other.payment), await named(b.booking), await named(late.id)], [["booking_paid_twice", null], [], ["refund_fee_not_returned", "second_payment_unresolved"]]);
-    assert.deepEqual([(await send((await heldBy(other))!))["result"], (await paidOut(b)).map(([amount]) => amount), await heldBy(b)], ["requested", [NET - 800], null], "only the other booking is paid, less the fee that Portava still has of the refund by hand: the report names it");
+    assert.deepEqual([(await send((await heldBy(other))!))["result"], (await paidOut(b)).map(([amount]) => amount), await heldBy(b)], ["requested", [NET - 800], null], "only the other booking is paid, less the fee that Rumazi still has of the refund by hand: the report names it");
   });
 
   // ── how Stripe is read ─────────────────────────────────────────────────────

@@ -185,7 +185,7 @@ export default function PortavaPostEditScreen() {
         <Pressable onPress={() => router.back()} style={s.backBtn}>
           <Text style={s.backText}>← Back</Text>
         </Pressable>
-        <Text style={s.title}>Edit @Portava Post</Text>
+        <Text style={s.title}>Edit Rumazi Post</Text>
         {post.postStatus === 'published' && (
           <View style={s.liveBadge}>
             <Text style={s.liveBadgeText}>LIVE</Text>
