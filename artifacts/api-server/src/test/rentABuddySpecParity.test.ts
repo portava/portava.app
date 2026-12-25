@@ -569,7 +569,7 @@ describe("the short request refuses a private meeting place, as POST /bookings d
 
   it("REFUSES it (400 invalid_location) and creates no booking; a public place, and none, are taken (201)", async () => {
     rstate.buddyProfiles[0].new_buddy_public_only = true;
-    for (const over of [{ meetupLocation: "my apartment" }, { meetupLocation: { type: "private" } }, { meetupType: "private" }, { meetupType: "public", meetupLocation: "my room" }]) {
+    for (const over of [{ meetupLocation: "my apartment" }, { meetupLocation: "my flat" }, { meetupLocation: { type: "private" } }, { meetupType: "private" }, { meetupType: "public", meetupLocation: "my room" }]) {
       const r = await send(over);
       assert.deepEqual([r.status, r.body.error], [400, "invalid_location"], `${JSON.stringify(over)}: ${JSON.stringify(r.body)}`);
       assert.equal(rstate.insertedBookings.length, 0);
@@ -579,6 +579,14 @@ describe("the short request refuses a private meeting place, as POST /bookings d
       assert.equal(r.status, 201, `${JSON.stringify(over)}: ${JSON.stringify(r.body)}`);
       assert.equal(rstate.insertedBookings.length, i + 1);
     }
+  });
+
+  it("does not take the word of a restricted account that its own flat is public (403 public_meetup_required)", async () => {
+    rstate.userLimits = [{ user_id: TRAVELER_ID, public_meetup_required: true }];
+    const refused = await send({ meetupType: "public", meetupLocation: "my flat" });
+    assert.deepEqual([refused.status, refused.body.error, rstate.insertedBookings.length], [403, "public_meetup_required", 0]);
+    const taken = await send({ meetupType: "public", meetupLocation: "Hotel lobby" });
+    assert.deepEqual([taken.status, rstate.insertedBookings.length], [201, 1]);
   });
 });
 

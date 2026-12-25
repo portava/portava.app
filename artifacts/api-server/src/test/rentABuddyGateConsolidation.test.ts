@@ -574,7 +574,7 @@ describe("rent_buddy_city_restrictions changes booking-gate behaviour", () => {
       id: "cr-1", city: "Miami", category: null,
       require_public_meetup: true, disable_deposit_cash: false, require_full_in_app: false,
     }];
-    const blocked = await directBooking({ meetupLocation: "come to my room" });
+    const blocked = await directBooking({ meetupLocation: "my flat" });
     assert.equal(blocked.status, 400, JSON.stringify(blocked.body));
     assert.equal(blocked.body.error, "public_meetup_required");
     assert.equal(state.insertedBookings.length, 0, "no booking row should be created");
@@ -1039,7 +1039,7 @@ describe("RAB marketplace product entry points",()=>{
 // everything fails here too. The short request is in rentABuddySpecParity.test.ts.
 
 const PRIVATE_PLACES: unknown[] = [
-  "my apartment", "Come to my room", "The hotel room, floor 3", "my\n apartment", "my\0 apartment",
+  "my apartment", "my flat", "My house", "a private apartment", "Come to my room", "The hotel room, floor 3", "my\n apartment", "my\0 apartment",
   { type: "private" }, { type: "public", name: "my apartment" }, ["my apartment"],
 ];
 
@@ -1081,7 +1081,7 @@ describe("a private meeting place is refused, and nothing is stored", () => {
       if (label) state.bookings[original].rab_meeting_label = label;
       return req("POST", `/api/buddy-bookings/${original}/rebook`, { bookingDate: FUTURE_DATE, startTime: "10:00" });
     };
-    refused(await again("my apartment"), "my apartment");
+    for (const place of ["my apartment", "my flat"]) refused(await again(place), place);
     taken(await again("Museum entrance, by the clock"), 1);
     taken(await again(), 2);
   });
