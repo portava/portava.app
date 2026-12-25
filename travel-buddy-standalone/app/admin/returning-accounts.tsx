@@ -1,9 +1,10 @@
 /** New accounts of somebody who was banned before. The worst offences, and a phone number that fits, wait here for the
  * team. Which account it was before is not said: that one is deleted, or somebody else's. */
 import React, { useEffect, useRef, useState } from 'react';
-import { Text, TextInput, View, type ScrollView } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
+import { Text, TextInput, View, type ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AdminButton, AdminEmpty, AdminError, AdminHeader, AdminLoading, adminStyles as a } from '../../src/components/admin/AdminConsoleParts.tsx';
+import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { useSession } from '../../src/context/SessionContext.tsx';
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin.ts';
@@ -63,7 +64,7 @@ function List({ owner }: { owner: MessagingOwnerRequest }) {
     setRows(before => before.filter(row => row.id !== picked.row.id)); setNotice(ASK[picked.decision].done); setPicked(null); setReason('');
   }
 
-  return <FormScrollView ref={list} contentContainerStyle={a.body} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+  return <FormScrollView ref={list} contentContainerStyle={a.body} automaticallyAdjustKeyboardInsets>
     <View style={a.row}>
       <AdminButton label="Waiting" tone={state === 'open' ? 'primary' : 'neutral'} disabled={saving} onPress={() => show('open')} />
       <AdminButton label="Decided" tone={state === 'decided' ? 'primary' : 'neutral'} disabled={saving} onPress={() => show('decided')} />
@@ -80,7 +81,7 @@ function List({ owner }: { owner: MessagingOwnerRequest }) {
         <AdminButton label="Cancel" disabled={saving} onPress={() => { setPicked(null); setReason(''); }} />
       </View>
     </View> : null}
-    {rows.length > 0 || loading || error || works === 'off' ? null : <AdminEmpty message={state === 'open' ? 'Nobody waits for a decision.' : 'Nothing was decided yet.'} />}
+    {rows.length || loading || error || works === 'off' ? null : <AdminEmpty message={state === 'open' ? 'Nobody waits for a decision.' : 'Nothing was decided yet.'} />}
     {rows.map(item => <View key={item.id} style={a.card} testID={`returning-${item.id}`}>
       <Text style={a.cardTitle}>{nameOf(item)}</Text>
       <Text style={a.meta}>Banned before for: {offenceOf(item.offence).label}</Text>
