@@ -204,15 +204,11 @@ export const KNOWN_DEAD_WRITE_LITERALS: Record<string, { count: number; note: st
   // and marks the row in visibility and moderation_status, which are plain text.
   // The posts delete above it uses the same literal and is legal: posts.status is
   // another enum, which does have 'deleted'.
-  "src/services/appeals/resolveAppeal.ts:event_rsvps.status:attending": {
-    count: 1,
-    note:
-      "A GRANTED APPEAL NEVER RESTORES THE RSVP. event_rsvp_status is " +
-      "cant_go | going | interested | maybe; the intended label is 'going'. The " +
-      "event_membership branch returns { ok: false, action: 'noop' } every time, so " +
-      "an upheld appeal silently does nothing. This one looks like a plain rename, " +
-      "but it changes user-visible outcomes and belongs with the others.",
-  },
+  // STRUCK OFF (2026-12-25): `src/services/appeals/resolveAppeal.ts:event_rsvps.status:attending`.
+  // event_rsvp_status is cant_go | going | interested | maybe, so an appeal about a
+  // place at an event could not be approved while the person had an RSVP. It is not
+  // renamed to 'going': the owner decided that an RSVP which still exists stays as
+  // it is, whatever it answers. The approval writes nothing there now.
   "src/routes/tripCrewLocation.ts:trip_crew_location_events.event_type:ghost_mode_on": {
     count: 1,
     note:

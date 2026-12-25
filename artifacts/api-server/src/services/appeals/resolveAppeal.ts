@@ -164,10 +164,10 @@ export function classifyTripMembershipRestoration(
 }
 
 /**
- * The event twin. Removal DELETEs the RSVP row, so an absent row means the
- * restoration is owed — and re-creating it is an INSERT whose capacity and
- * waitlist meaning is a product decision, not one this code may take.
- * No command has been named for it, hence `requiredCommand: null`.
+ * The event twin. Removal DELETEs the RSVP row, so an absent row is owed, and
+ * re-creating it is an INSERT whose capacity and waitlist meaning is a product
+ * decision, not one this code may take (no command is named: `requiredCommand: null`).
+ * A row that is present, whatever it answers, owes nothing (owner ruling 2026-12-25).
  */
 export function classifyEventMembershipRestoration(
   rsvpRow: { status?: string | null } | null | undefined,
@@ -319,28 +319,28 @@ async function reverseDecision( // resolveAppeal, at the foot, says when there w
     // ── Membership restoration ──────────────────────────────────────────────
 
     case "event_membership": {
-      // The EXACT twin of the trip_membership defect below: removing an
-      // attendee DELETES the RSVP row (routes/events.ts host-removal, leave and
-      // cancel paths all `.from("event_rsvps").delete()`), so this UPDATE
-      // matches zero rows in precisely the case the appeal is about — and zero
-      // matched rows resolves as `error: null`, which the old code reported as
-      // "event_membership_restored".
-      const { data, error } = await sc
+      // Removing an attendee DELETES the RSVP row (routes/events.ts: removal
+      // and ban by the host, leave and cancel), so an absent row is the case
+      // the appeal is about. Re-creating it is an INSERT, and what an insert
+      // means here (does event capacity still apply, does the appellant land on
+      // the waitlist, does a closed event reopen for them) is a product decision
+      // this function must not make on a moderator's behalf: it is DEFERRED.
+      //
+      // A row that is there counts as the person's own answer and stays as it is
+      // (owner ruling 2026-12-25): "going" could overrule their "maybe" or "can't
+      // go" and the event's capacity. NO write runs and nothing is owed, also where
+      // a host changed the answer instead of removing it (events.ts, attendee
+      // status). The same classifier builds the operator queue, so both agree.
+      const { data: rsvpRow, error } = await sc
         .from("event_rsvps")
-        .update({ status: "attending", updated_at: new Date().toISOString() })
+        .select("status")
         .eq("event_id", target_id)
         .eq("user_id", appellant_id)
-        .select("event_id, user_id, status");
-      if (error) return { ok: false, action: "noop", reason: `event rsvp restore failed: ${error.message}` };
-      if (affectedRows(data) === 0) {
-        // No RSVP row: re-creating one is an INSERT, and what an insert means
-        // here — does event capacity still apply, does the appellant land on
-        // the waitlist, does a closed event reopen for them — is a product
-        // decision this function must not make on a moderator's behalf.
-        const owed = classifyEventMembershipRestoration(null) as RestorationOwed;
-        return deferRestoration(appeal, owed.reason);
-      }
-      return { ok: true, action: "event_membership_restored" };
+        .maybeSingle();
+      if (error) return { ok: false, action: "noop", reason: `event rsvp read failed: ${error.message}` };
+      const classified = classifyEventMembershipRestoration(rsvpRow);
+      if (classified.owed) return deferRestoration(appeal, classified.reason);
+      return { ok: true, action: "event_membership_already_present" };
     }
 
     case "trip_membership": {
@@ -712,11 +712,11 @@ function placeEnded(status: string | null | undefined): RestorationOwed {
 export const NOTHING_TAKEN_BACK: Readonly<Partial<Record<string, string>>> = {
   account_warning_acknowledged: "The approval does not remove the warning by itself: a moderator has to do that by hand.",
   trip_membership_already_present: "You are on the trip, so there was nothing to restore.",
+  event_membership_already_present: "You still have your RSVP for this event, and your answer was not changed.",
   event_not_withheld: "No decision of a moderator is holding your event back, so there was nothing to restore.",
   decision_not_in_force: "The decision is not in force, so nothing more had to be undone.", // true as well when an earlier attempt of this approval undid it
 };
 const NOT_IN_FORCE: ReversalApplied = { ok: true, action: "decision_not_in_force" };
-
 /** The decisions that are taken back by an UPDATE. It matches a row that was never taken away as well, so the row is read first. */
 const IN_FORCE: Readonly<Partial<Record<string, { read: (sc: any, id: string, person: string) => any; when: (row: any) => boolean }>>> = {
   post:              { read: (sc, id, person) => sc.from("posts").select("deleted_at").eq("id", id).eq("author_id", person), when: (r) => r.deleted_at != null },
