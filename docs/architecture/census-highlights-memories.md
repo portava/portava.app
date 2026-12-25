@@ -10272,13 +10272,13 @@ Local verification passed nine PostgreSQL cases on the designated reusable fixtu
 
 ### December 25 the file of a Highlight follows the Highlight — H91, no verdict moves
 
-The byte check had a rule of its own for a Highlight's file, "public and unexpired". People who had a `travelers_nearby`, `circle_only` or `trip_only` Highlight in their list were refused its photo or video, and a public Highlight its owner had archived or set to `KEEP_PRIVATE_FOREVER` left the lists while its file stayed open. Branch 3e now asks what the Highlight's own page asks (`artifacts/api-server/src/routes/highlights.ts:3317#export async function decideHighlightOpens(`), for each of the file owner's Highlights that name the file: the record's gate, then the owner's account. A refusal there decides nothing about the owner's other uses of the same file.
+The byte check had a rule of its own for a Highlight's file, "public and unexpired". People who had a `travelers_nearby`, `circle_only` or `trip_only` Highlight in their list were refused its photo or video, and a public Highlight its owner had archived or set to `KEEP_PRIVATE_FOREVER` left the lists while its file stayed open. Branch 3e now asks what the Highlight's own page asks (`artifacts/api-server/src/routes/highlights.ts:3318#export async function decideHighlightOpens(`), for each of the file owner's Highlights that name the file: the record's gate, then the owner's account. A refusal there decides nothing about the owner's other uses of the same file.
 
 H91 stays W on the personalization consumers alone; the media bytes named in §P.5 and §W2.4 are closed. H81 and H82 are about the precision of a location and are not touched: the bytes carry none of the row's location fields.
 
 `travelers_nearby` keeps the meaning it has had since migration 0026: every signed-in person who is not across a block. No distance is measured on any Highlight surface. The app calls this audience "Nearby travelers"; whether it should become one is the owner's question.
 
-Found, not changed here: the lists (the profile's, the feed, the following feed) and the engagement routes do not ask for the account of the owner. The page and the file do. A banned person's Highlight is therefore still listed, without its picture.
+The lists (the profile's, the feed, the following feed) and the engagement routes did not ask for the account of the owner when this was written. The next section closes that, with the same rule for the page, the file and the lists.
 
 A Story that was saved as a Highlight and then deleted left the Highlight in the lists without its picture, because the Story row that names the file refused it first. **Owner decision 2026-12-25: the Highlight stays, with its photo or video.** A Story that does not show its file now leaves the decision to the Highlight (`artifacts/api-server/src/lib/mediaAccess.ts:1273#async function storyOpens(`), and to nothing else: a trip cover does not bring the file back. Restoring the Story or posting it again no longer closes the Highlight's picture either. After the recovery window the owner keeps the file only while they have the Highlight, shown or archived. The Story archive says before a deletion that the Highlight is not deleted with it. `privacy-policy-draft.md` already describes it this way.
 
@@ -10287,3 +10287,21 @@ A Story a moderator removed stays removed: neither a Highlight nor a cover opens
 Evidence: `artifacts/api-server/src/test/highlightFileAudience.test.ts`, 41 tests over the mounted routes. For each audience, the profile list, the feed, the Highlight's page and its file admit the same people out of eight; 37 fail on the rule it replaces. Twenty-six mutants, twenty-six killed. The same questions gave the same answers over PostgreSQL 16 and PostgREST.
 
 - NOT-GRADED: artifacts/api-server/src/test/highlightFileAudience.test.ts — the evidence of this section; no row here rests on it alone
+
+### December 25 a Highlight follows the account of its owner — no verdict moves
+
+Only the page of a Highlight asked for the account of its owner. While the owner was banned, suspended, deactivated or waiting for deletion, the profile list, `/highlights/active`, the following feed, the preview in a collection, the card in a chat, the likers and every action behind `resolveViewAccess` went on as before. All of them now ask one reader (`artifacts/api-server/src/lib/highlightOwnerAccounts.ts:66#export async function refusedHighlightOwners(`), which applies the rule of `resolveAccountRestriction` over the same select, with one read for all owners of a page (one per 150 on a longer one).
+
+- The single verdict and the batched one ask it after the audience and before §10/§11 (`artifacts/api-server/src/routes/highlights.ts:683#const closed = owners.get(ownerId);`, `artifacts/api-server/src/routes/highlights.ts:791#refusedHighlightOwners(sc, viewerId, ownerIds, log, "decideHighlightViewAccessMany"),`). The order matters: the share card asks a `withheld` answer again for itself, so `withheld` must never stand for a closed account.
+- The three lists ask it before the page is cut (`artifacts/api-server/src/routes/highlights.ts:1282#), req.log, "GET /users/:userId/highlights");`, `artifacts/api-server/src/routes/highlights.ts:1511#), req.log, "GET /highlights/active");`, `artifacts/api-server/src/routes/highlights.ts:3094#), req.log, "GET /highlights/following-feed");`), so a withheld Highlight does not take the place of another.
+- An account that cannot be read closes the Highlights it decides and no others, and is logged. The page answers 503 and the card `unknown`; the lists serve the rest.
+- The answer is the state of now and is stored nowhere, so a Highlight is back by itself when the restriction ends. The owner keeps their own, on its page too, which used to refuse the owner of a deactivated account.
+- The card names no closed account: the reason is `not_found` (`artifacts/api-server/src/services/telegraph/shareables.ts:822#access.reason === "missing" || access.reason === "owner_inactive" ? "not_found"`).
+
+Highlights do not take the private-profile rule that posts have. H84 stays W on owner decision D6: this withholds the Highlights of an account that waits for deletion, and erases nothing.
+
+Found, not changed here: the count of new Highlights in the inbox badge (`artifacts/api-server/src/routes/messaging.ts:1461#// 3. Count active highlights from circle members`) still counts those of a restricted owner, and archived ones.
+
+Evidence: 15 tests over the real routes and a real client (`artifacts/api-server/src/test/highlightOwnerAccount.test.ts:201#describe("the highlight of a restricted owner"`) for each of the four states, for their end, for a suspension that had already ended, for the reads of a page and for an account that cannot be read; 14 fail on the code before. The batched verdict is held to the single one, row by row, beside every other refusal (`artifacts/api-server/src/test/collectionsPreviewPrivacy.test.ts:744#describe("the batched Highlight verdict is the single verdict, whatever the account of the owner"`). Twenty-five mutants, twenty-five killed.
+
+- NOT-GRADED: artifacts/api-server/src/test/highlightOwnerAccount.test.ts — the evidence of this section; no row here rests on it alone
