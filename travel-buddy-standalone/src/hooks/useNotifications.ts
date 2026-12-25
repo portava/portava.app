@@ -24,6 +24,7 @@ import { getDeviceTimezone } from '../services/pushTokenService.ts';
 import { captureMessagingOwnerRequest, messagingOwnerToken } from '../services/messagingOwnerRequest.ts';
 import { ownedApiEndpoint } from '../services/ownedApiRequest.ts';
 import { showNotificationToast } from '../components/NotificationToast.tsx';
+import { mayShowInApp } from '../lib/foregroundAlerts.ts';
 import { _connectOnce, STREAM_RECONNECT_BASE_MS, nextStreamReconnectDelay, grownReconnectDelay } from './notificationStreamUtils.ts';
 import { denyNotifications, emitNotificationEvent, subscribeNotificationEvents, notifyInboxChange, subscribeNotificationChanges } from '../services/notificationEvents.ts';
 
@@ -310,7 +311,7 @@ export function useNotificationStream() {
               const item = createdNotification(data, owner.ownerId);
               if (!item || seen.has(item.id)) continue;
               remember(item.id);
-              showNotificationToast(item);
+              if (mayShowInApp(item)) showNotificationToast(item);
               emitNotificationEvent(item);
             } else if (name === 'unread_count.updated' || name === 'inbox.invalidated') {
               notifyInboxChange({kind: 'refresh'});

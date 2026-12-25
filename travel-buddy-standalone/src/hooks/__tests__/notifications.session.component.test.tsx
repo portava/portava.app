@@ -9,6 +9,7 @@ import { invalidateDiscoveryCaches, setDiscoveryViewerFromSession } from '../../
 import { disposeObservedOwnerSession, emitObservedAuthEvent, observedOwnerSession, observedOwnerAccessToken, seedObservedOwnerSession } from '../../services/__tests__/observedOwnerSessionFixture.ts';
 import { emitNotificationEvent, subscribeNotificationEvents } from '../../services/notificationEvents.ts';
 import { bumpSocialVersion } from '../useSocialVersion.ts';
+import { forgetShownAlerts, phoneAlertBehavior } from '../../lib/foregroundAlerts.ts';
 
 // NOTE: intentionally exhaustive — control the observed SDK only.
 jest.mock('../../lib/supabase.ts', () => require('../../services/__tests__/observedAuthStub.ts'));
@@ -70,6 +71,7 @@ class Stream {
 }
 beforeEach(() => {
   jest.clearAllMocks();
+  forgetShownAlerts(); // the tests reuse their ids
   Object.defineProperty(AppState, 'currentState', { value: 'active', configurable: true });
   mockToken = async () => observedOwnerAccessToken(first, 'one');
   process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
@@ -417,6 +419,13 @@ it('accepts the server projection without userId, normalizes local paths and rej
   await act(async () => { s.event('notification.created', {id, category, priority, eventType, title, body, actionUrl, createdAt}); });
   await act(async () => { pressHandler('Private valid')(); });
   expect(push).toHaveBeenCalledWith('/(tabs)');
+});
+it('a notice the phone has already shown by push does not come a second time from the stream', async () => {
+  await render(<Live />);
+  phoneAlertBehavior({ notificationId: 'pushed' });
+  await act(async () => { streams[0]!.event('notification.created', row('pushed')); streams[0]!.event('notification.created', row('fresh')); });
+  expect(screen.queryByText('Private pushed')).toBeNull();
+  expect(screen.getByText('Private fresh')).toBeTruthy();
 });
 it('does not connect after token resolution in the background', async () => {
   const delayed = deferred<string>();

@@ -55,7 +55,7 @@ import { color } from '../src/theme/tokens';
 import { NotificationToastProvider } from '../src/components/NotificationToast';
 import { StampEarnedToastProvider } from '../src/components/stamps/StampEarnedToast';
 import { StampAnimationProvider } from '../src/context/StampAnimationContext';
-import { setNotificationHandler } from '../src/lib/safeNotifications'; import { registerCallNotificationChannel } from '../src/lib/callNotificationChannel'; // the call channel (id, importance, legacy-id deletion) — on this line so no cited line moves
+import { setNotificationHandler } from '../src/lib/safeNotifications'; import { phoneAlertBehavior, setOpenPage } from '../src/lib/foregroundAlerts.ts'; import { registerCallNotificationChannel } from '../src/lib/callNotificationChannel'; // the call channel (id, importance, legacy-id deletion) — on this line so no cited line moves
 import { BlockedIdsProvider } from '../src/context/BlockedIdsContext';
 import { CallProvider } from '../src/context/CallContext';
 import { TrailHistoryProvider } from '../src/context/TrailHistoryContext';
@@ -261,6 +261,8 @@ function PushSetup() {
   usePushToken();
   useNotificationStream();
   useNotificationHandler();
+  const openPage = usePathname();
+  useEffect(() => { setOpenPage(openPage); }, [openPage]);
 
   // Register the foreground notification handler after mount via the safe
   // wrapper. This avoids crashing at module load if the native half of
@@ -268,12 +270,7 @@ function PushSetup() {
   useEffect(() => {
     if (Platform.OS === 'web') return;
     setNotificationHandler({
-      handleNotification: async () => ({
-        shouldShowBanner: true,
-        shouldPlaySound: true,
-        shouldSetBadge: false,
-        shouldShowList: true,
-      }),
+      handleNotification: async (notification) => phoneAlertBehavior(notification.request.content.data),
     });
 
     // Register the Android notification channel for incoming calls.

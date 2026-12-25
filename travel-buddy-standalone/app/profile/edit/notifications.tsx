@@ -21,6 +21,8 @@ import {
 } from '../../../src/components/settings/SettingsUI';
 import { getDeviceTimezone } from '../../../src/services/pushTokenService';
 import { SmallButton } from '../../../src/components/ui/SmallButton.tsx';
+import { PhoneNotificationsNotice } from '../../../src/components/settings/PhoneNotificationsNotice.tsx';
+import { showClock, zoneWords } from '../../../src/lib/meetupTime.ts';
 
 const CATEGORY_LABELS: Record<NotificationCategory, { label: string; description: string }> = {
   plans:       { label: 'Plans',        description: 'Plan items, approvals, check-ins' },
@@ -67,12 +69,13 @@ function QuietTimePicker({
   const [hh, setHh] = useState(value.split(':')[0] ?? '22');
   const [mm, setMm] = useState(value.split(':')[1] ?? '00');
 
+  const h = Math.min(23, Math.max(0, parseInt(hh, 10) || 0));
+  const m = Math.min(59, Math.max(0, parseInt(mm, 10) || 0));
+  const typed = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
   const handleSave = useCallback(() => {
-    const h = Math.min(23, Math.max(0, parseInt(hh, 10) || 0));
-    const m = Math.min(59, Math.max(0, parseInt(mm, 10) || 0));
-    onSave(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
+    onSave(typed);
     onClose();
-  }, [hh, mm, onSave, onClose]);
+  }, [typed, onSave, onClose]);
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
@@ -103,6 +106,8 @@ function QuietTimePicker({
                 placeholderTextColor={PP.inkMuted}
               />
             </View>
+            {/* The boxes take 24 hours. What they mean is said on the phone's own clock, so that "10" is not saved for 10 PM. */}
+            <Text style={pk.reads} testID="quiet-time-reads">{hh.trim() ? showClock(typed, 'numeric') : ' '}</Text>
             <View style={pk.actions}>
               <Pressable accessibilityRole="button" onPress={onClose} style={pk.cancelBtn}>
                 <Text style={pk.cancelText}>Cancel</Text>
@@ -129,6 +134,7 @@ const pk = StyleSheet.create({
     width: 64, textAlign: 'center', paddingVertical: space.sm, backgroundColor: PP.paper,
   },
   colon: { ...t.heading, color: PP.ink },
+  reads: { ...t.small, color: PP.inkMuted, textAlign: 'center' },
   actions: { flexDirection: 'row', gap: space.md, justifyContent: 'center' },
   cancelBtn: { paddingVertical: space.sm, paddingHorizontal: space.lg },
   cancelText: { ...t.body, color: PP.inkMuted },
@@ -257,6 +263,7 @@ function NotificationSettings({ settings }: { settings: ReturnType<typeof useNot
   }
 
   const prefs = preferences;
+  const quietZone = prefs?.timezone ?? getDeviceTimezone();
   const feedback = error ? (
     <View style={st.center}>
       <Text accessibilityRole="alert">{error}</Text>
@@ -271,6 +278,7 @@ function NotificationSettings({ settings }: { settings: ReturnType<typeof useNot
       right={saving ? <ActivityIndicator accessibilityLabel="Saving notification settings" size="small" color={PP.inkLight} /> : undefined}
     >
       {feedback}
+      <PhoneNotificationsNotice />
       {/* Delivery */}
       <SettingsSection title="Delivery" subtitle="Where notifications reach you.">
         <ToggleRow
@@ -315,7 +323,7 @@ function NotificationSettings({ settings }: { settings: ReturnType<typeof useNot
       <SettingsSection title="Quiet hours" subtitle="No notifications during these hours.">
         <View style={st.tzRow}>
           <Text style={st.tzText}>
-            {`Quiet hours use ${prefs.timezone ? 'your saved timezone' : 'your device timezone'}: ${prefs.timezone ?? getDeviceTimezone() ?? 'unknown'}`}
+            {quietZone ? `Quiet hours follow ${zoneWords(quietZone)}.` : 'Quiet hours follow the clock of this phone.'}
           </Text>
         </View>
         <SettingsDivider />
@@ -335,7 +343,7 @@ function NotificationSettings({ settings }: { settings: ReturnType<typeof useNot
               onPress={() => setEditingTime('start')}
               right={
                 <View style={st.timeBtn}>
-                  <Text style={st.timeDisplay}>{prefs.quietStart}</Text>
+                  <Text style={st.timeDisplay}>{showClock(prefs.quietStart, 'numeric')}</Text>
                   <Text style={st.timeEdit}>Edit</Text>
                 </View>
               }
@@ -347,7 +355,7 @@ function NotificationSettings({ settings }: { settings: ReturnType<typeof useNot
               onPress={() => setEditingTime('end')}
               right={
                 <View style={st.timeBtn}>
-                  <Text style={st.timeDisplay}>{prefs.quietEnd}</Text>
+                  <Text style={st.timeDisplay}>{showClock(prefs.quietEnd, 'numeric')}</Text>
                   <Text style={st.timeEdit}>Edit</Text>
                 </View>
               }
@@ -416,7 +424,7 @@ const st = StyleSheet.create({
   },
   channelLabel: { ...t.small, color: PP.inkMuted, fontWeight: '500' },
   timeBtn: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  timeDisplay: { ...t.bodyStrong, color: PP.inkLight, fontFamily: 'Courier' },
+  timeDisplay: { ...t.bodyStrong, color: PP.inkLight },
   timeEdit: { ...t.small, color: PP.inkLight, fontWeight: '600' },
   tzRow: { paddingHorizontal: space.lg, paddingVertical: space.sm },
   tzText: { ...t.small, color: PP.inkMuted },
