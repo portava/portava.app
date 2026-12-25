@@ -21,7 +21,7 @@ import { View, Text, Pressable, StyleSheet, Platform } from 'react-native';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { CalendarClock, X } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../theme/tokens.ts';
-import { BringInSight } from '../hooks/useFieldInSight.ts';
+import { BringInSight } from '../hooks/useFieldInSight.ts'; import { useKeyboardAway } from '../hooks/useKeyboardAway.ts';
 
 interface Props {
   value: Date | null;
@@ -61,7 +61,7 @@ function formatTime(d: Date): string {
 export function DatePickerField({
   value, onChange, onClear, minimumDate, placeholder = 'Pick a date', mode = 'date',
 }: Props) {
-  'use no memo'; const bringInSight = useContext(BringInSight), wheel = useRef<View>(null); const [show, setShow] = useState(false); const [turnedBack, setTurnedBack] = useState(0);
+  'use no memo'; const bringInSight = useContext(BringInSight), wheel = useRef<View>(null); const [show, setShow] = useState(false); useKeyboardAway(show); const [turnedBack, setTurnedBack] = useState(0);
   /** Where a wheel without a value starts. "Done" takes it when nobody turned the wheel: it is what the wheel shows. */
   const [opened, setOpened] = useState(() => new Date());
   const start = mode === 'time' ? new Date(2000, 0, 1, opened.getHours(), opened.getMinutes()) : (minimumDate ?? opened);
