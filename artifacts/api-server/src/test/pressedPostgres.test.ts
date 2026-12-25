@@ -163,6 +163,12 @@ test("a historical Memory replay repins only when both kernel changes are presen
   assert.equal(pressedMigrationOmissions(order, ["4036"]).has("4067_participants.sql"), false);
 });
 
+test('a chain without the flights leaves out the approved deletion steps that name them, and what is built on those', () => {
+  const order = ['3826_flights.sql', '3827_connection.sql', '4418_events.sql', '4419_bookings.sql', '4420_steps.sql', '4421_doors.sql'];
+  for (const absent of ['3826', '3827']) assert.deepEqual([...pressedMigrationOmissions(order, [absent]).keys()].filter((file) => file > '4').sort(), ['4420_steps.sql', '4421_doors.sql'], absent);
+  assert.deepEqual([...pressedMigrationOmissions(order, ['4418']).keys()].sort(), ['4418_events.sql', '4421_doors.sql']);
+});
+
 test('a database closes only after the writes that a route left behind, and never waits for good', async () => {
   const written: string[] = [], open: Array<() => void> = [];
   const engine = { request: async ([step]: string[]) => { await new Promise<void>((done) => { open.push(done); }); written.push(step!); return 'null'; } };
