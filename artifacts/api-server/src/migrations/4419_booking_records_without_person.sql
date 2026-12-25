@@ -21,7 +21,7 @@
 --    takes them out.
 -- 3. The booking and the page. A request that is still open is closed, because nobody is left to answer it. The page goes
 --    if nothing refuses, and stays as an empty shell if somebody's booking still needs it.
--- 4. Thirteen functions that freeze a row, or that ask "is this the traveller?", get a line. They are changed in place and
+-- 4. Fourteen functions that freeze a row, or that ask "is this the traveller?", get a line. They are changed in place and
 --    not written out again, so a newer text of theirs is kept, and one that looks different stops this file. One trigger
 --    listens to one column instead of all.
 -- 5. What only the old booking itself held until now: an open dispute holds the Buddy as well, and money of a booking
@@ -205,9 +205,11 @@ BEGIN
     -- The next administrator takes over a case whose owner has left (4231, 4225).
     ('rab_finance_followup(uuid,uuid,timestamptz,uuid)','DO UPDATE SET next_update=','DO UPDATE SET owner_id=coalesce(rab_finance_followups.owner_id,excluded.owner_id),next_update='),
     ('rab_staffing_action(uuid,text,text,date,text,boolean)','AND owner_id=p_actor RETURNING','AND (owner_id=p_actor OR owner_id IS NULL) RETURNING'),
-    -- NOT IN (…, NULL) is not true, so whoever knew the number of the booking could report cash for it (4317). The other
-    -- functions that ask in this way go on only for an open booking, and one without its two people is never open.
-    ('rab_record_cash(uuid,uuid,uuid,integer,bigint,text,text)','p_actor NOT IN (peer,b.traveler_id)','(p_actor IS DISTINCT FROM peer AND p_actor IS DISTINCT FROM b.traveler_id)')
+    -- NOT IN (…, NULL) is not true, so whoever knew the number of the booking could report cash for it (4317), and whoever
+    -- knew the number of a review could object to it, which hides it until somebody decides (4210). The other functions
+    -- that ask in this way go on only for an open booking, and one without its two people is never open.
+    ('rab_record_cash(uuid,uuid,uuid,integer,bigint,text,text)','p_actor NOT IN (peer,b.traveler_id)','(p_actor IS DISTINCT FROM peer AND p_actor IS DISTINCT FROM b.traveler_id)'),
+    ('rab_appeal_review(uuid,uuid,text)','p_actor NOT IN (r.reviewer_id,r.reviewee_id)','(p_actor IS DISTINCT FROM r.reviewer_id AND p_actor IS DISTINCT FROM r.reviewee_id)')
   ) v(signature,old_text,new_text) LOOP
     IF to_regprocedure('public.'||e.signature) IS NULL THEN RAISE EXCEPTION 'PRECONDITION FAILED (booking_records_without_person): % is missing',e.signature; END IF;
     body := pg_get_functiondef(('public.'||e.signature)::regprocedure);
@@ -250,7 +252,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $fn$
     AND NOT EXISTS(SELECT 1 FROM (VALUES ('rab_apply_quote_guard','booking_loses_person('),('rab_market_checkout','booking_loses_person('),('rab_gap_booking_guard','booking_loses_person('),
         ('rab_save_experience_receipt','booking_loses_person('),('rab_check_settlement_quote','page.user_id IS NOT NULL'),('refuse_buddy_booking_during_deletion','buddy IS NULL'),
         ('layover_buddy_booking_guard','b.traveler_id IS NOT NULL'),('rab_intro_request_guard','introduction_loses_person('),('rab_protect_studio_package','row_only_loses_person('),('rab_fence_estimate_write','row_only_loses_person('),
-        ('rab_record_cash','p_actor IS DISTINCT FROM b.traveler_id')) v(name,line)
+        ('rab_record_cash','p_actor IS DISTINCT FROM b.traveler_id'),('rab_appeal_review','p_actor IS DISTINCT FROM r.reviewer_id')) v(name,line)
       WHERE NOT EXISTS(SELECT 1 FROM pg_catalog.pg_proc f WHERE f.pronamespace='public'::regnamespace AND f.proname=v.name AND pg_catalog.strpos(f.prosrc,v.line)>0))
     -- A new column of the page that needs a value and has none by itself could not be emptied.
     AND NOT EXISTS(SELECT 1 FROM pg_catalog.pg_attribute a WHERE a.attrelid='public.rent_buddy_profiles'::regclass AND a.attnum>0 AND NOT a.attisdropped

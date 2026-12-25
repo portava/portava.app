@@ -1,5 +1,5 @@
--- Takes back 4419_booking_records_without_person.sql: the line it put into each of thirteen functions, ten functions of
--- its own and nine triggers, and one trigger listens to every column again. Nothing else. The text of the thirteen is then
+-- Takes back 4419_booking_records_without_person.sql: the line it put into each of fourteen functions, ten functions of
+-- its own and nine triggers, and one trigger listens to every column again. Nothing else. The text of the fourteen is then
 -- what it was.
 --
 -- It refuses for one reason. Once a deletion has kept a row without its person, the older functions would treat it wrongly:
@@ -60,7 +60,8 @@ BEGIN
       E'  IF TG_OP=''UPDATE'' AND public.row_only_loses_person(to_jsonb(OLD),to_jsonb(NEW),''{traveler_id,buddy_user_id}'') THEN RETURN NEW; END IF;\n  SELECT * INTO b FROM public.rent_buddy_bookings WHERE id=NEW.booking_id FOR SHARE;'),
     ('rab_finance_followup(uuid,uuid,timestamptz,uuid)','DO UPDATE SET next_update=','DO UPDATE SET owner_id=coalesce(rab_finance_followups.owner_id,excluded.owner_id),next_update='),
     ('rab_staffing_action(uuid,text,text,date,text,boolean)','AND owner_id=p_actor RETURNING','AND (owner_id=p_actor OR owner_id IS NULL) RETURNING'),
-    ('rab_record_cash(uuid,uuid,uuid,integer,bigint,text,text)','p_actor NOT IN (peer,b.traveler_id)','(p_actor IS DISTINCT FROM peer AND p_actor IS DISTINCT FROM b.traveler_id)')
+    ('rab_record_cash(uuid,uuid,uuid,integer,bigint,text,text)','p_actor NOT IN (peer,b.traveler_id)','(p_actor IS DISTINCT FROM peer AND p_actor IS DISTINCT FROM b.traveler_id)'),
+    ('rab_appeal_review(uuid,uuid,text)','p_actor NOT IN (r.reviewer_id,r.reviewee_id)','(p_actor IS DISTINCT FROM r.reviewer_id AND p_actor IS DISTINCT FROM r.reviewee_id)')
   ) v(signature,old_text,new_text) LOOP
     body := pg_get_functiondef(('public.'||e.signature)::regprocedure);
     CONTINUE WHEN strpos(body,e.new_text)=0; -- a later migration wrote it without the line, or it was never there

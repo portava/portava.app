@@ -5696,8 +5696,8 @@
         "artifacts/api-server/src/test/db/accountDeletionTableFates.db.test.ts": "58a8f9f8f2d1ee978cff0cdf75a143e2c615a44d",
         "artifacts/api-server/src/test/db/accountTableDoorsProposal.db.test.ts": "03b0aab2326c4bc3efc88ac6a51056dfe5307691",
         "artifacts/api-server/src/test/db/accountTableRulingsProposal.db.test.ts": "0a760b1f4e7bf15fa43e118033ff5478e2402d49",
-        "artifacts/api-server/src/test/db/accountTableRulingsService.db.test.ts": "827ccd8448dfb3175bfa934033a6340e17c4e3da",
-        "artifacts/api-server/src/test/db/bookingRecordsWithoutPersonProposal.db.test.ts": "2f79dd3d578b35c175e601de4badaa5e80630ddd",
+        "artifacts/api-server/src/test/db/accountTableRulingsService.db.test.ts": "4975ebe9377ed646fd55ad068e796ea8085e4e02",
+        "artifacts/api-server/src/test/db/bookingRecordsWithoutPersonProposal.db.test.ts": "470aa91ee2bb007678823d2c1992a1943fa59124",
         "artifacts/api-server/src/test/db/tableRulingsWorld.ts": "6fb7ce56e07b1d56f94a63a01bf6c02e6773d01e",
         "travel-buddy-standalone/src/features/trips/planning/__tests__/planChangeError.test.ts": "65a3abf35901e9a901a287bfeea74c2794014524"
       },
@@ -5881,7 +5881,8 @@
       "review20261224Comments": "A comment in the test of the approved deletion steps was brought up to date. No statement changed and no grade moves.",
       "review20261224JoinedOrganizerWhoLeft": "What Pulse ranks leaves out an event without an organizer, as every other place that offers events does. The trips it ranks are chosen as before and no grade moves.",
       "review20261224DeletionLateLook": "Three database suites of the account deletion gained cases: a person whose deletion has started can still leave a shared map, switch location sharing off and block somebody; what a call for help or a rescue writes into the trip's history after the approved steps ran is cleared in the last look; a film that the provider still makes after a week goes with a mark; and the check of a target database is blocked while the app's own key can write a table. No trip route, rule or screen changed, and no grade moves.",
-      "review20261224SmallCorrections": "When the server refuses a change of a plan with a technical text, the timeline and the details show the page's own sentence again, as they did before the layover branch. Sentences written for people stay as they are. No rule of a trip changed, and no grade moves. A new plain test holds which texts are shown and which are replaced."
+      "review20261224SmallCorrections": "When the server refuses a change of a plan with a technical text, the timeline and the details show the page's own sentence again, as they did before the layover branch. Sentences written for people stay as they are. No rule of a trip changed, and no grade moves. A new plain test holds which texts are shown and which are replaced.",
+      "review20261224DeletionThroughTheService": "Two database suites of the account deletion let the service itself ask for the approved steps and carry them out, where they called the steps by themselves before, and a Buddy review whose writer is gone takes no objection from a stranger. No trip route, rule or screen changed, and no grade moves."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",

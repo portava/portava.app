@@ -4,8 +4,8 @@
  * Two people with finished bookings of every kind, and beside them a row in every table that
  * can hang on a booking, on a Buddy page or on a request, one for each column that can name
  * one of the two. Then the traveller leaves, or the Buddy, or both. The claim, the steps, the
- * triggers and the keys are real. Only Storage and Auth are fakes. The approved steps run where
- * the service will call them, and the holds are the ones that approvedHolds.ts leaves.
+ * triggers and the keys are real. Only Storage and Auth are fakes. The service itself
+ * asks for the approved steps, carries them out and lets go of the holds, with the yes that a case gives.
  *
  * What is there afterwards is read over a connection of its own, and the whole database is
  * searched for the id, the handle and the address of whoever left. */
@@ -19,8 +19,7 @@ import { groupDigest, TABLE_PROPOSALS, type TableProposal } from '../../lib/dele
 import { renderTableRulings } from '../../scripts/renderTableRulings.js';
 import { executeAccountDeletion } from '../../services/accountDeletion/AccountDeletionService.js';
 import { BOOKING_RECORDS_READY, heldAfterApproval } from '../../services/accountDeletion/approvedHolds.js';
-import { approvedRulingsReady, carryOutApprovedRulings, type Rulings } from '../../services/accountDeletion/approvedRulings.js';
-import { OWNED_READS } from '../../services/accountDeletion/erasureHoldReads.js';
+import { _setRulingsForTest, type Rulings } from '../../services/accountDeletion/approvedRulings.js';
 import { REFUSING_REFERENCES } from '../../services/accountDeletion/erasureHolds.js';
 import type { Json, Theirs } from '../helpers/syntheticRows.js';
 import { openFates, personLinks, searchEverywhere, type Fate } from '../helpers/tableFates.js';
@@ -150,38 +149,24 @@ describe('PROPOSED: booking records without the person who left', { skip: HAVE_D
     UPDATE rent_buddy_disputes SET status='resolved'; UPDATE rent_buddy_support_reports SET status='closed'; UPDATE rab_late_rescues SET finance_state='released'; COMMIT`);
 
   // ── A deletion ──────────────────────────────────────────────────────────────
-  const list = REFUSING_REFERENCES as unknown as Json[], WHOLE = [...REFUSING_REFERENCES], texts = OWNED_READS as Json, ask = texts.shared_moment_contributions; let deletions = 0;
-  /** Deletes the account for good, with the lines in it that the service will have. Null when it is gone, otherwise what stopped it.
-   * `meanwhile` happens after the claim, just before the last steps. */
+  const WHOLE = [...REFUSING_REFERENCES]; let deletions = 0, restore: (() => void) | undefined;
+  /** Deletes the account for good, with this yes. Null when it is gone, otherwise what stopped it.
+   * `meanwhile` happens after the claim, just before the last steps. Deletions beside each other have the same yes. */
   async function leave(user: string, given: Rulings = YES, meanwhile?: () => Promise<unknown>): Promise<string | null> {
     const { data, error } = await world.client.rpc('request_recoverable_account_deletion', { p_user: user }); assert.equal(data?.ok, true, JSON.stringify(error ?? data));
     // They asked an hour ago: a deletion may refuse to start right after the request.
     await world.db.query("UPDATE public.user_deletion_requests SET requested_at=requested_at-interval '1 hour' WHERE user_id=$1", [user]);
-    let previous = '', released = false, ours = false, began = false, carried = false, stopped: string | undefined;
-    const own = async <Value>(run: () => Promise<Value>) => { ours = true; try { return await run(); } finally { ours = false; } };
-    const steps = async (moment: 'first' | 'last') => {
-      const [claim] = await read('SELECT deletion_request_id,execution_token FROM user_deletion_requests WHERE recovery_generation=$1', data.generation);
-      await own(() => carryOutApprovedRulings(worker.client, user, { request: claim!.deletion_request_id, token: claim!.execution_token }, moment, given)).catch(failure => { stopped = failure.message; });
-      if (stopped) throw new Error(stopped);
-    };
+    let released = false, happened = false; if (deletions++ === 0) restore = _setRulingsForTest(given);
     const worker = world.harness.worker(user, undefined, async call => {
-      if (ours) return; const last = previous; previous = call; if (call === 'PATCH collections') released = true;
-      if (last === 'rpc/erase_media_events_for_actor' && call !== last && !began) { began = true; await steps('first'); }
-      if (released && last === 'GET post_destination_references' && !carried) { carried = true; await meanwhile?.(); await steps('last'); }
+      if (call === 'PATCH collections') released = true;
+      if (released && call === 'rpc/apply_account_table_ruling' && !happened) { happened = true; await meanwhile?.(); }
     });
-    const sc = new Proxy(worker.client, { get: (client, key) => (key !== 'rpc' ? client[key] : async (name: string, args: unknown) => {
-      const answer = await client.rpc(name, args); return name !== 'account_deletion_checks_ready' || await own(() => approvedRulingsReady(client, given)) ? answer : { data: false, error: null };
-    }) });
-    // The two lines of approvedHolds.ts: the same loop over what is left of the list, and the texts of an album only while
-    // they can collide. Deletions beside each other have the same approvals.
-    const still = await heldAfterApproval(world.client, WHOLE, given);
-    if (deletions++ === 0) { list.splice(0, list.length, ...still.references); if (!still.contributions) texts.shared_moment_contributions = (sc: any) => sc.from('shared_moment_contributions').select('id').is('id', null); }
     try {
-      const outcome = await executeAccountDeletion(sc, user, { actorId: world.admin, generation: String(data.generation), reason: 'Synthetic deletion' });
+      const outcome = await executeAccountDeletion(worker.client, user, { actorId: world.admin, generation: String(data.generation), reason: 'Synthetic deletion' });
       const there = (await read('SELECT 1 FROM auth.users WHERE id=$1 UNION ALL SELECT 1 FROM profiles WHERE id=$1', user)).length;
       if (outcome.ok && there === 0) return null;
-      return stopped ?? (outcome.steps.filter(({ ok }) => !ok).map(({ step, error: why }) => `${step}: ${why}`).join(' | ') || 'the identity is still there');
-    } finally { if (--deletions === 0) { list.splice(0, list.length, ...WHOLE); texts.shared_moment_contributions = ask; } }
+      return outcome.steps.filter(({ ok }) => !ok).map(({ step, error: why }) => `${step}: ${why}`).join(' | ') || 'the identity is still there';
+    } finally { if (--deletions === 0) restore!(); }
   }
   /** Where anything still says who left. */
   async function named(user: string): Promise<string[]> {
@@ -249,6 +234,8 @@ describe('PROPOSED: booking records without the person who left', { skip: HAVE_D
     await world.db.query('ALTER TABLE rent_buddy_profiles ADD COLUMN proposed_mark integer NOT NULL DEFAULT 0; ALTER TABLE rent_buddy_profiles ALTER COLUMN proposed_mark DROP DEFAULT'); try { assert.equal(await ready(), false); } finally { await world.db.query('ALTER TABLE rent_buddy_profiles DROP COLUMN proposed_mark'); }
     const [{ text }] = await read(`SELECT pg_get_functiondef('rab_record_cash(uuid,uuid,uuid,integer,bigint,text,text)'::regprocedure) AS text`) as [Json];
     await world.db.query(text.replace('p_actor IS DISTINCT FROM b.traveler_id', 'p_actor<>b.traveler_id')); try { assert.equal(await ready(), false); } finally { await world.db.query(text); }
+    const [{ text: objection }] = await read(`SELECT pg_get_functiondef('rab_appeal_review(uuid,uuid,text)'::regprocedure) AS text`) as [Json];
+    await world.db.query(objection.replace('p_actor IS DISTINCT FROM r.reviewer_id', 'p_actor<>r.reviewer_id')); try { assert.equal(await ready(), false); } finally { await world.db.query(objection); }
     assert.equal(await ready(), true);
   });
 
@@ -334,6 +321,10 @@ describe('PROPOSED: booking records without the person who left', { skip: HAVE_D
     assert.equal((await read('SELECT count(*)::int AS n FROM layover_buddy_booking_links WHERE booking_id=$1', layover.id))[0]!.n, 0);
     for (const { id } of [tour, layover]) await send('UPDATE rent_buddy_bookings SET updated_at=now(),dispute_window_expires_at=now() WHERE id=$1', id);
     await refused(/booking_unavailable/, cash, stranger, tour.id, transfer, 1, 4000, 'USD', 'to_buddy'); await send(cash, p.buddy, tour.id, transfer, 1, 4000, 'USD', 'to_buddy');
+    // An objection hides the review until somebody decides. Only the two people of the review can make one.
+    await world.db.query('UPDATE rent_buddy_reviews SET is_public=true WHERE id=$1', [h.review.id]); const objection = 'SELECT public.rab_appeal_review($1,$2,$3) AS id', objections = async () => (await read('SELECT appellant FROM rab_review_appeals WHERE review_id=$1', h.review.id)).map(({ appellant }) => appellant);
+    await refused(/review_unavailable/, objection, stranger, h.review.id, 'SYNTHETIC'); await refused(/review_unavailable/, objection, p.traveller, h.review.id, 'SYNTHETIC'); await refused(/review_unavailable/, objection, null, h.review.id, 'SYNTHETIC'); assert.deepEqual(await objections(), []);
+    await send(objection, p.buddy, h.review.id, 'SYNTHETIC'); assert.deepEqual(await objections(), [p.buddy]);
     for (const status of ['confirmed', 'scheduled', 'in_progress']) await refused(/booking_party_unavailable|traveler_consent_required|meetup_review_required/, `UPDATE rent_buddy_bookings SET status='${status}' WHERE id=$1`, tour.id);
     await refused(/booking_party_unavailable/, `UPDATE rent_buddy_bookings SET status='confirmed' WHERE id=$1`, h.bookings.old.id);
     await send('UPDATE rent_buddy_bookings SET rab_settlement_hold=false WHERE id=$1', tour.id);

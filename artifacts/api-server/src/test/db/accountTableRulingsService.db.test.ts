@@ -1,10 +1,10 @@
 /** What the owner said yes to, carried out inside a real deletion, on a real database.
  *
- * The three lines with which AccountDeletionService.ts calls
- * services/accountDeletion/approvedRulings.ts stand in the header of that file. For the
- * service itself there is no yes here (withoutRulings.ts); the made-up yes runs at those places:
- * the harness sees every call by name and lets something happen before it. The claim, the
- * identity and all rows are real, only Storage and Auth are fakes.
+ * AccountDeletionService.ts asks, and carries the steps out at its two moments, with the
+ * made-up yes that a case gives. Outside an attempt there is none (withoutRulings.ts). The
+ * harness sees every call by name, reads what each step answered, and lets something happen
+ * between the moments. The claim, the identity and all rows are real, only Storage and Auth
+ * are fakes.
  *
  * The approvals are made up: rows that go, a name that is cleared, an id in a list, a text
  * that is emptied, a link to a post of theirs, a document that has that post somewhere in it,
@@ -21,7 +21,7 @@ import { groupDigest, stepsDigest, type Fate, type RulingStep, type TableProposa
 import { renderTableRulings } from '../../scripts/renderTableRulings.js';
 import { executeAccountDeletion, type DeletionOutcome } from '../../services/accountDeletion/AccountDeletionService.js';
 import { readDeletionReconciliation } from '../../services/accountDeletion/DeletionReconciliation.js';
-import { approvedRulingsReady, carryOutApprovedRulings, ROWS_AT_ONCE, RULING_STOPPED, type Moment, type Rulings } from '../../services/accountDeletion/approvedRulings.js';
+import { _setRulingsForTest, ROWS_AT_ONCE, RULING_STOPPED, rowsIn, type Rulings } from '../../services/accountDeletion/approvedRulings.js';
 import { interruptionHarness, type Row } from '../helpers/accountDeletionInterruption.js';
 import { enableSyntheticDeletion } from '../helpers/permanentDeletionRollout.js';
 import { openPressedLayoverDb, PRESSED_SKIP_REASON } from './pressedLayoverDb.js';
@@ -127,38 +127,24 @@ describe('approved rulings inside a real deletion', { skip: PRESSED_SKIP_REASON 
   const receipt = async (s: Subject) => (await apart.query('SELECT * FROM user_deletion_requests WHERE recovery_generation=$1', [s.generation])).rows[0] as Row;
   const identity = async (s: Subject) => (await apart.query('SELECT count(*)::int AS n FROM auth.users WHERE id=$1', [s.user])).rows[0].n as number;
 
-  /** Whatever is asked of it, it answers with an error at once. */
-  const over = (): any => new Proxy(() => {}, { apply: over, get: (_, key) => (key === 'then' ? (done: (answer: unknown) => void) => done({ data: null, error: { message: 'the line has returned' } }) : over) });
-  /** One attempt with the three lines of approvedRulings.ts in it. When one of the calls
-   * after the claim returns, nothing goes through any more except the end of a failed
-   * attempt. `between` happens after the first call and before the last one. */
+  /** One attempt with this yes. `early` and `touched`: what each table of the first and of the
+   * last moment answered. `between` happens after the first moment and before the last one. */
   async function attempt(s: Subject, given: Rulings, between?: () => Promise<void>) {
-    const seen: { ready?: boolean; early?: Record<string, number>; touched?: Record<string, number>; error?: string; calls: string[]; outcome?: DeletionOutcome } = { calls: [] };
-    let previous = '', released = false, ours = false, returned = false;
-    const own = async <Value>(run: () => Promise<Value>) => { ours = true; try { return await run(); } finally { ours = false; } };
-    const carryOut = async (moment: Moment) => {
-      const claim = await receipt(s);
-      try { return await own(() => carryOutApprovedRulings(worker.client, s.user, { request: claim.deletion_request_id, token: claim.execution_token }, moment, given)); }
-      catch (error: any) { seen.error = error.message; returned = true; return undefined; }
-    };
+    const seen: { ready: boolean; early: Record<string, number>; touched: Record<string, number>; error?: string; calls: string[]; outcome?: DeletionOutcome } = { ready: true, early: {}, touched: {}, calls: [] };
+    let released = false;
     const worker = h.worker(s.user, undefined, async call => {
-      if (ours) { seen.calls.push(call); return; }
-      const last = previous; previous = call; if (call === 'PATCH collections') released = true;
-      if (last === 'rpc/erase_media_events_for_actor' && call !== last) { seen.early = await carryOut('first'); await between?.(); }
-      if (released && last === 'GET post_destination_references' && !seen.touched && !returned) seen.touched = await carryOut('last');
-      // A read is repeated when it fails, and does no harm here. Everything else ends at once.
-      if (returned && !call.startsWith('GET ') && call !== 'rpc/finish_account_deletion_attempt') throw new Error('the line has returned');
+      if (/^rpc\/(?:account_table_(?:rulings|doors)_ready|apply_account_table_ruling)$/.test(call)) seen.calls.push(call);
+      if (call === 'PATCH collections' && !released) { released = true; await between?.(); }
     });
-    const sc = new Proxy(worker.client, { get(client, key) {
-      if (key === 'from') return (table: string) => (returned ? over() : client.from(table));
-      if (key !== 'rpc') return client[key];
-      return async (name: string, args: unknown) => {
-        if (returned && name !== 'finish_account_deletion_attempt') return over();
-        const answer = await client.rpc(name, args); if (name !== 'account_deletion_checks_ready') return answer;
-        seen.ready = await own(() => approvedRulingsReady(client, given)); return seen.ready ? answer : { data: false, error: null };
-      };
-    } });
-    seen.outcome = await executeAccountDeletion(sc, s.user, s.opts);
+    const sc = new Proxy(worker.client, { get: (client, key) => (key !== 'rpc' ? client[key] : async (name: string, args: Row) => {
+      const answer = await client.rpc(name, args), at = released ? seen.touched : seen.early;
+      if (name === 'apply_account_table_ruling' && !answer.error) at[args.p_table] = (at[args.p_table] ?? 0) + answer.data.touched;
+      return answer;
+    }) }), restore = _setRulingsForTest(given);
+    try { seen.outcome = await executeAccountDeletion(sc, s.user, s.opts); } finally { restore(); }
+    const step = (name: string) => seen.outcome!.steps.find(each => each.step === name), stopped = seen.outcome.steps.find(({ ok }) => !ok);
+    if (stopped?.step === 'authorize_permanent_deletion') seen.ready = false; else seen.error = stopped?.error;
+    for (const [name, rows] of [['carry_out_first_rulings', seen.early], ['carry_out_approved_rulings', seen.touched]] as const) if (step(name)?.ok) assert.equal(step(name)!.count ?? 0, rowsIn(rows), `${name} says how many rows`);
     return seen as Required<typeof seen>;
   }
   /** What a finished deletion does to these rows without any ruling: some keys let go of the
@@ -179,8 +165,8 @@ describe('approved rulings inside a real deletion', { skip: PRESSED_SKIP_REASON 
   }
 
   async function refusedBeforeTheClaim(given: Rulings, why: string, s: Subject, was: Record<string, any>) {
-    const pending = await receipt(s), { ready, outcome, touched } = await attempt(s, given);
-    assert.deepEqual([ready, touched, outcome.ok, outcome.steps.map(({ step }) => step), outcome.deletionRequestId], [false, undefined, false, ['authorize_permanent_deletion'], undefined], why);
+    const pending = await receipt(s), { ready, outcome, early, touched } = await attempt(s, given);
+    assert.deepEqual([ready, early, touched, outcome.ok, outcome.steps.map(({ step }) => step), outcome.deletionRequestId], [false, {}, {}, false, ['authorize_permanent_deletion'], undefined], why);
     assert.deepEqual(await receipt(s), pending, `${why}: not claimed`); assert.deepEqual(await left(s), was, why);
   }
 
@@ -235,7 +221,7 @@ describe('approved rulings inside a real deletion', { skip: PRESSED_SKIP_REASON 
   it('stops before any content goes when a table of the first moment fails, and says that it began', async () => {
     const { s, was } = await start(), content = await h.content(s.user), first = await refusing('post_event_links', 'DELETE', () => attempt(s, ANSWERED));
     assert.match(first.error, new RegExp(`^${RULING_STOPPED}:post_event_links:.*synthetic_refusal`));
-    assert.deepEqual([first.touched, first.outcome.ok, await identity(s), (await receipt(s)).status], [undefined, false, 1, 'failed'], 'the last moment was never reached');
+    assert.deepEqual([first.outcome.steps.at(-1)!.step, first.touched, first.outcome.ok, await identity(s), (await receipt(s)).status], ['carry_out_first_rulings', {}, false, 1, 'failed'], 'the last moment was never reached');
     assert.deepEqual(await h.content(s.user), { ...content, events: 0 }, 'posts, stories, files and drafts are all there');
     assert.deepEqual(await left(s), { ...was, map_telemetry_events: { [s.other]: 2 } }, 'only the approved table before it was changed');
     const { request, report } = { request: (await receipt(s)).deletion_request_id, report: await readDeletionReconciliation(db.client, (await receipt(s)).deletion_request_id, s.generation) };
@@ -248,7 +234,7 @@ describe('approved rulings inside a real deletion', { skip: PRESSED_SKIP_REASON 
   it('keeps the identity when a table of the last moment fails, and the next attempt does the rest', async () => {
     const { s, was } = await start(), first = await refusing('stories', 'UPDATE', () => attempt(s, ANSWERED));
     assert.match(first.error, new RegExp(`^${RULING_STOPPED}:stories:.*synthetic_refusal`));
-    assert.deepEqual([first.outcome.ok, await identity(s), h.authCount(s.user), (await receipt(s)).status], [false, 1, 0, 'failed'], 'nobody was asked to remove the identity');
+    assert.deepEqual([first.outcome.steps.at(-1)!.step, first.outcome.ok, await identity(s), h.authCount(s.user), (await receipt(s)).status], ['carry_out_approved_rulings', false, 1, 0, 'failed'], 'nobody was asked to remove the identity');
     const done = carriedOut(s, was);
     assert.deepEqual(await left(s), { ...was, map_telemetry_events: done.map_telemetry_events, post_event_links: done.post_event_links, place_living_cache: done.place_living_cache, conversation_action_refs: done.conversation_action_refs }, 'the tables before it are done, the ones after it were not begun');
     const second = await attempt(s, ANSWERED);
