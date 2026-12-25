@@ -25,7 +25,7 @@ On a public trip that is shown in Discover, `GET /api/discovery/search` finds th
 
 **Also decided on 2026-12-24:** it is on until the owner turns it off. That is a second, independent proposal, `trip_shown_in_discovery.sql` with its rollback and `tripShownInDiscovery.db.test.ts`: a new trip starts with the setting on. It has no effect while the trip is private, and the app creates every trip private; when its owner makes it public, the edit form shows the switch already on. The same setting also shows the trip itself in search and in Pulse.
 
-Trips that exist keep what they have. The edit form writes the setting whenever anything else is saved, so a stored `false` does not tell whether the owner chose it. Switching those on would show trips to strangers without their owners having done anything, so that is left for the owner to decide.
+Trips that exist keep what they have. The edit form writes the setting whenever anything else is saved, so a stored `false` does not tell whether the owner chose it. Switching those on would show trips to strangers without their owners having done anything, so the owner decided to leave them as they are.
 
 ## Who creates such proposals
 
