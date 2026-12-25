@@ -27,8 +27,8 @@ describe('postcard canonical source lifecycle', { skip: process.env.LOCAL_DB_URL
   before(async () => {
     db = await openPressedLayoverDb(); owner = (await db.seedUser('postcard-canonical')).id;
     await db.setFlag('media_canonical_enabled', true);
-    await db.setFlag('media_canonical_schema_fallback_enabled', false);
-  });
+    await db.setFlag('media_canonical_schema_fallback_enabled', false); // Below: the review of a restoration refuses, and does not wait, while anybody holds these two tables. Autovacuum does so at any moment.
+    for (const table of ['memories', 'memory_items']) await db.exec(`ALTER TABLE public.${table} SET (autovacuum_enabled=false)`); });
   after(async () => { await Promise.all(sessions.map(client => client.end())); await db?.close(); });
   afterEach(async () => { await Promise.all(sessions.splice(0).map(client => client.end())); });
   async function source(shared = false, upperCasePost = false, options: {pending?: boolean; owner?: string} = {}) {

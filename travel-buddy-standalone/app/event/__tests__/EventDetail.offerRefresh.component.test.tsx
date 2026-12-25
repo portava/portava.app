@@ -180,7 +180,7 @@ import {
 
 // ── Fixed clock and people ─────────────────────────────────────────────────────
 const T0 = Date.parse('2026-12-17T12:00:00.000Z');
-const EVENT_ID = '7d1c3c2e-5b0a-4f7e-9a51-0c6a1f2e9b10';
+const EVENT_ID = '7d1c3c2e-5b0a-4f7e-9a51-0c6a1f2e9b10'; const STARTS = new Date(2026, 11, 18, 19); // 7:00 PM on the clock of this computer, wherever it stands
 const OTHER_EVENT_ID = '2f8e6a40-1c9d-4b3a-8e77-5d4c3b2a1f09';
 const HOST = 'u-host';
 const GOING = 'u-going';
@@ -253,7 +253,7 @@ class SyntheticEventsServer {
       id, hostId: HOST, hostName: null, hostHandle: null, hostAvatarUrl: null,
       title: id === this.id ? 'Rooftop supper club' : 'Unrelated walk', description: null,
       locationName: this.place.locationName, locationLat: null, locationLng: null,
-      startsAt: '2026-12-18T19:00:00.000Z', endsAt: null,
+      startsAt: STARTS.toISOString(), endsAt: null,
       coverUrl: null, coverMediaType: null, coverSource: null,
       maxAttendees: this.max, ageMin: null, ageMax: null, trustScoreMin: null, verifiedOnly: false,
       visibility: 'public', state: this.state, chatEnabled: true, chatThreadId: null, waitlistEnabled: true,
@@ -500,14 +500,15 @@ describe('Texts of the event page that leave the app', () => {
     ['ar', 'Harbour', '\u200F\u2068الجمعة، 18 ديسمبر\u2069 · \u20687:00 م\u2069'], ['ar', null, '\u200F\u2068الجمعة، 18 ديسمبر\u2069 · \u20687:00 م\u2069'],
   ] as const)('the reminder on the phone names the start, in the language of the app (%s, place: %s)', async (locale, locationName, when) => {
     if (locationName) server.place = { locationName, city: 'Da Nang' };
-    server.plan('POST', /\/reminders$/, { kind: 'reply', reply: { status: 201, body: { id: 'r1', remind_at: '2026-12-18T18:00:00.000Z' } } });
+    const hourBefore = new Date(STARTS.getTime() - 3_600_000);
+    server.plan('POST', /\/reminders$/, { kind: 'reply', reply: { status: 201, body: { id: 'r1', remind_at: hourBefore.toISOString() } } });
     jest.spyOn(ActionSheetIOS, 'showActionSheetWithOptions').mockImplementation((_options, choose) => choose(1)); // one hour before
     const schedule = jest.mocked(scheduleLocalNotificationAt).mockClear();
     await mountAs(LATER);
     await speaking(locale, async () => { await fireEvent.press(screen.getByText('Reminders')); await settle(); });
     const body = await speaking(locale, async () => (locationName ? tr('system.eventStartsWhenAt', { when, place: 'Harbour, Da Nang' }) : tr('system.eventStartsWhen', { when })));
     if (locale === 'en') expect(body).toBe(locationName ? 'Starts Fri, Dec 18 · 7:00 PM — Harbour, Da Nang' : 'Starts Fri, Dec 18 · 7:00 PM');
-    expect(schedule).toHaveBeenCalledWith(new Date('2026-12-18T18:00:00.000Z'), expect.objectContaining({ title: 'Rooftop supper club', body }));
+    expect(schedule).toHaveBeenCalledWith(hourBefore, expect.objectContaining({ title: 'Rooftop supper club', body }));
   });
 });
 

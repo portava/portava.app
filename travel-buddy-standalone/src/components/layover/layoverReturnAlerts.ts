@@ -371,7 +371,7 @@ export async function syncReturnAlerts(
       return { state: 'unavailable' };
     }
     ids.push(id); set.push(a);
-  } if (stored) for (const [i, id] of stored.ids.entries()) if (!ids.includes(id) && (!sameDeadline || set.some((a) => a.rung === stored.alerts[i]?.rung))) await deps.cancel(id); // set by a version that gave them no names, or for another deadline. One that is missing in the plan although the deadline is the same is due, and may ring late
+  } const old = stored?.ids ?? [], over = sameDeadline ? [] : (['RETURN_SOON', 'RETURN_NOW'] as const).filter((rung) => !set.some((a) => a.rung === rung)).map((rung) => alertName(plan.sessionId, rung)); /* no longer planned: by name, for the record may not tell */ for (const id of new Set([...old, ...over])) if (!ids.includes(id) && (!sameDeadline || set.some((a) => a.rung === stored.alerts[old.indexOf(id)]?.rung))) await deps.cancel(id); // set by a version that gave them no names, or for another deadline. One that is missing in the plan although the deadline is the same is due, and may ring late
   const record: StoredAlerts = {
     version: 1,
     sessionId: plan.sessionId,

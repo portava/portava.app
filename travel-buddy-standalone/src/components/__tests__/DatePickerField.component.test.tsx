@@ -12,6 +12,6 @@ it('opens the wheel of the phone at noon of the stored day, which is that day al
   try {
     await render(<DatePickerField value="1975-05-12" onChange={() => {}} />);
     await fireEvent.press(screen.getByText('Mon, May 12, 1975'));
-    expect(mockWheel).toHaveBeenLastCalledWith(new Date(1975, 4, 12, 12));
+    expect(mockWheel).toHaveBeenLastCalledWith(new Date('1975-05-12T12:00:00.000Z'));
   } finally { Object.assign(Platform, { OS: os }); }
 });

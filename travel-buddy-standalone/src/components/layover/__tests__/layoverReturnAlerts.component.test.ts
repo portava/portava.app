@@ -242,3 +242,45 @@ describe('describeReturnAlerts — the sentence never claims "on" without a sche
     expect(describeReturnAlerts({ state: 'permission_not_asked' }, fmt)).toMatch(/^Return alerts are off/);
   });
 });
+
+describe('an alert for a time that no longer counts', () => {
+  const SOONER = new Date(NOW + 20 * MIN).toISOString(); // too close for "head back soon": only "go now" is planned
+  const phone = () => {
+    const f = fakeDeps({ granted: true });
+    /** The phone calls each alert by the name the app gives it. Before there were names it made up its own. */
+    const byName: ReturnAlertDeps['schedule'] = async (at, content) => {
+      f.scheduled.set(content.identifier!, { at: at.toISOString(), title: content.title, body: content.body, data: content.data });
+      return content.identifier!;
+    };
+    return { ...f, byName, held: () => [...f.scheduled.values()].map((a) => [a.data.rung, a.at]) };
+  };
+
+  it('goes even when the record of it could not be read at that moment', async () => {
+    const f = phone(), read = f.deps.read;
+    f.deps.schedule = f.byName;
+    await syncReturnAlerts(plan(), f.deps);
+    expect(f.held()).toHaveLength(2);
+    f.deps.read = async () => { f.deps.read = read; throw new Error('busy'); };
+    await syncReturnAlerts(plan(SOONER), f.deps);
+    expect(f.held()).toEqual([['RETURN_NOW', SOONER]]);
+  });
+
+  it('goes even when the record still names what an older version of the app had set', async () => {
+    const f = phone(), write = f.deps.write;
+    await syncReturnAlerts(plan(), f.deps);
+    f.deps.schedule = f.byName;
+    f.deps.write = async () => { f.deps.write = write; throw new Error('disk full'); };
+    await speaking('vi', () => syncReturnAlerts(plan(), f.deps)); // new words, and no record of them
+    expect(f.held()).toHaveLength(2);
+    await speaking('vi', () => syncReturnAlerts(plan(SOONER), f.deps));
+    expect(f.held()).toEqual([['RETURN_NOW', SOONER]]);
+  });
+
+  it('stays when its time has just come: it may ring late', async () => {
+    const f = phone();
+    f.deps.schedule = f.byName;
+    await syncReturnAlerts(plan(), f.deps);
+    await syncReturnAlerts(plan(DEADLINE, Date.parse(DEADLINE) - 29 * MIN), f.deps);
+    expect(f.held().map(([rung]) => rung)).toEqual(['RETURN_SOON', 'RETURN_NOW']);
+  });
+});
