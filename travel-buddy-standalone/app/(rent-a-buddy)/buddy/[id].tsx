@@ -24,6 +24,7 @@ import { bookingErrorCopy, changeNotice, noReply, REPEAT_IS_SAFE } from '../../.
 import { ReportSheet } from '../../../src/components/ReportSheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStickyBarInset } from '../../../src/hooks/useBottomInset';
+import { useSession } from '../../../src/context/SessionContext';
 import { UserOverflowMenu } from '../../../src/components/interaction/UserOverflowMenu';
 import { MeetupAreaPreview } from '../../../src/components/location/MeetupAreaPreview';
 import { formatAwayRange, upcomingAwayRanges } from '../../../src/lib/awayDates';
@@ -127,6 +128,7 @@ function PackageCard({ pkg, onBook }: { pkg: BuddyPackage; onBook: () => void })
 export default function BuddyProfileScreen() {
   'use no memo'; const insets = useSafeAreaInsets();
   const { inset: barInset, onBarLayout } = useStickyBarInset();
+  const { userId } = useSession();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [data, setData] = useState<{
     buddy: BuddyProfileType | null;
@@ -197,6 +199,7 @@ export default function BuddyProfileScreen() {
   );
 
   const buddy = data.buddy;
+  const mine = !!userId && buddy.userId === userId;
   const avgRating = buddy.averageRating ?? 0;
   const upcomingAway = upcomingAwayRanges(blockedRanges);
 
@@ -502,9 +505,10 @@ export default function BuddyProfileScreen() {
         </View>
         <Pressable
           style={({ pressed }) => [styles.bookBtn, pressed && { opacity: layout.pressedOpacity }]}
-          onPress={() => router.push({ pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: buddy.id } })}
+          accessibilityRole="button"
+          onPress={() => router.push(mine ? '/(rent-a-buddy)/buddy-dashboard' as any : { pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: buddy.id } })}
         >
-          <Text style={styles.bookBtnText}>Book Now</Text>
+          <Text style={styles.bookBtnText}>{mine ? 'Your dashboard' : 'Book Now'}</Text>
         </Pressable>
       </View>
     </View>

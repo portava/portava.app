@@ -208,13 +208,13 @@ export function BuddyCard({
             <Text style={styles.profileBtnText}>View Profile</Text>
           </Pressable>
 
-          {/* Request Booking */}
-          <Pressable
+          {/* Request Booking. Nobody can book themselves. */}
+          {viewer === `u:${buddy.userId}` ? null : <Pressable
             style={({ pressed }) => [styles.bookBtn, pressed && { opacity: 0.7 }]}
             onPress={handleBook} accessibilityRole="button"
           >
             <Text style={styles.bookBtnText}>Book</Text>
-          </Pressable>
+          </Pressable>}
         </View>
 
         {/* Compass feedback menu */}

@@ -9,7 +9,7 @@ import { makeIdempotencyKey } from '../../src/services/intelCapture';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
   Shield, CheckCircle, Info, ChevronDown, ChevronUp,
-  AlertTriangle, MapPin, CalendarCheck, Calendar, Clock, ChevronRight,
+  AlertTriangle, MapPin, CalendarCheck, Calendar, Clock, ChevronRight, Users,
 } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow, layout, avatar } from '../../src/theme/tokens';
 import { TravelLoadingState, TravelErrorState } from '../../src/components/primitives';
@@ -34,6 +34,8 @@ import {
 import { SmallButton } from '../../src/components/ui/SmallButton.tsx';
 import { dayTime } from '../../src/lib/dateTime/dayTime.ts';
 import { useCriterionNames } from '../../src/hooks/useCriterionNames.ts';
+import { EmptyState } from '../../src/components/ui/EmptyState.tsx';
+import { useSession } from '../../src/context/SessionContext';
 
 type AsyncStorageStub = { setItem(k: string, v: string): Promise<void>; getItem(k: string): Promise<string | null> };
 const getStorage = (): AsyncStorageStub | null => {
@@ -180,6 +182,7 @@ export default function RentABuddyCheckout() {
   const [showTimePicker, setShowTimePicker] = useState(false);
   const [blockedRanges, setBlockedRanges] = useState<BuddyBlockedRange[]>([]);
   const [groupSize, setGroupSize] = useState(Number(params.exactParty) || 1);
+  const { userId } = useSession();
   const [zoneIndex, setZoneIndex] = useState<number | null>(null);
   const [customZone, setCustomZone] = useState(params.publicPlace ?? '');
   const [notes, setNotes] = useState('');
@@ -420,6 +423,15 @@ export default function RentABuddyCheckout() {
     }
     await submitBooking(false);
   };
+
+  // The server refuses this at the very end; say it before anything is filled in.
+  if (!loading && !error && buddy && userId && buddy.userId === userId) return (
+    <View style={styles.page}>
+      <BuddyPageHeader title="Book a Buddy" />
+      <EmptyState icon={Users} title="This is your own profile" description="You cannot book yourself as a Buddy."
+        primaryAction={{ label: 'Open your Buddy dashboard', onPress: () => router.replace('/(rent-a-buddy)/buddy-dashboard' as any) }} />
+    </View>
+  );
 
   if (loading || error || !buddy) return (
     <View style={styles.page}>
