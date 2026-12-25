@@ -98,7 +98,7 @@ const SINGLE: Readonly<Record<string, string>> = {
   'compass_sense_nudges.action_url': 'a link inside the app',
   'discovery_places.header_image_url': 'artwork the app drew (generated-visuals), which belongs to the place',
   'discovery_places.image_url': 'a picture of the place; no request of a person writes it',
-  'discovery_places.photos': 'pictures of the place; no request of a person writes them',
+  'discovery_places.photos': 'the place stays, and whether its photos go is decision 5',
   'events.cover_url': 'the event stays, and whether its cover goes is decision 5',
   'events.price_url': 'a link to another site',
   'events.ticket_url': 'a link to another site',
@@ -124,9 +124,31 @@ const SINGLE: Readonly<Record<string, string>> = {
   'rent_buddy_bookings.rab_market_offer_terms': 'a copy of the offer',
   'roam_group_uploads.path': 'a copy of the storage_path of its asset',
   'roam_outing_media.asset_path': 'a copy of the storage_path of its asset',
-  'telegraph_report_evidence.context': 'evidence for a report that somebody filed; the file goes with the message it was copied from',
-  'telegraph_report_evidence.media_url_snapshot': 'evidence for a report that somebody filed; the file goes with the message it was copied from',
+  'telegraph_report_evidence.context': 'evidence for a report that somebody filed; the file stays for it, also if its message goes, unless it has a media record (ownFolders.ts)',
+  'telegraph_report_evidence.media_url_snapshot': 'evidence for a report that somebody filed; the file stays for it, also if its message goes, unless it has a media record (ownFolders.ts)',
   'trips.cover_url': 'the trip stays, and whether its cover goes is decision 5',
 };
 export const REVIEWED_FILE_COLUMNS: Readonly<Record<string, string>> = { ...SINGLE,
   ...Object.fromEntries(GROUPS.flatMap(([reason, columns]) => columns.trim().split(/\s+/).map(column => [column, reason]))) };
+
+const DRAWN = 'a picture the app drew of an event, a trip or a place (generated-visuals)', STAMP = 'artwork from the stamp catalogue', ELSEWHERE = 'a link to another site';
+/** The same for rows without any link to an account (D6), as far as the name of a column
+ * says that it holds a file or an address: why it keeps no file of somebody who leaves.
+ * Their jsonb columns were not all read. The one whose files stay is the copy of a
+ * reported post or message, moderation_report_captures.snapshot (ownFolders.ts). A recap of
+ * somebody else (live_place_recap_snapshots.payload) names pictures as well. Those go: only
+ * its maker can read it, and the relay does not open the pictures of others there. */
+export const UNLINKED_FILE_COLUMNS: Readonly<Record<string, string>> = {
+  'account_deletion_files_unconfirmed.path': 'the list of this deletion itself',
+  'compass_intent_modes.icon': 'a sign in the app',
+  'discovery_place_photos.photo_url': 'a picture of a place from a map provider',
+  'entry_requirements.official_source_url': ELSEWHERE, 'external_place_references.provider_url': ELSEWHERE, 'message_link_previews.url': ELSEWHERE,
+  ...Object.fromEntries(['card_path', 'hero_path', 'share_path', 'source_image_url', 'source_url', 'storage_path', 'thumbnail_path'].map(column => [`generated_visuals.${column}`, DRAWN])),
+  'media_caption_translation_artifacts.storage_path': 'goes with the media record', 'media_dubbing_artifacts.storage_path': 'goes with the media record',
+  'media_generation_jobs.storage_path': 'a picture this person asked for, which is theirs',
+  'post_media_moderation_ledger.storage_path': 'what was decided about a file, which holds without the file',
+  ...Object.fromEntries(['stamp_artwork_versions.hero_path', 'stamp_artwork_versions.public_url', 'stamp_artwork_versions.storage_path', 'stamp_artwork_versions.thumbnail_path', 'stamp_artwork_versions.thumbnail_url',
+    'stamp_collections.icon_url', 'stamp_definitions.icon_url', 'stamp_definitions.universal_artwork_url', 'stamp_generation_queue.cleanup_error_paths'].map(column => [column, STAMP])),
+  'story_purge_queue.media_url': 'a story file that waits for its removal', 'story_purge_queue.storage_path': 'a story file that waits for its removal',
+  'telegraph_forward_media_jobs.storage_paths': 'copies for a message on its way, in the folder of whoever forwards it',
+};

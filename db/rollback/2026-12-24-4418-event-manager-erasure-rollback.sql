@@ -1,7 +1,7 @@
--- PROPOSAL for review. Restores the 4358 body of event_guard_manager_decision, and nothing else.
+-- Restores the 4358 body of event_guard_manager_decision, and nothing else.
 -- Keep permanent account deletion off before and after: with the 4358 body, erasing anyone who decided
 -- a join request or attendance is refused again. Names already erased stay erased.
--- Run before the 4358 rollback. To return, apply eventManagerErasureProposal.sql again.
+-- Run before the 4358 rollback. To return, apply 4418_event_manager_erasure.sql again.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 DO $guard$

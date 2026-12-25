@@ -329,7 +329,7 @@ import { fetchBlockedSet, submitterIsVisible } from "./blocks.js";
 import { inactiveSubmitterIds, submitterInGoodStanding } from "./discoveryCacheEligibility.js";
 import { loadActiveProtectedZones } from "./protectedZoneStore.js";
 import { applyProtection, type ProtectedZone } from "./protectedLocations.js";
-import { toCanonicalCategory } from "./placeCategories.js";
+import { toCanonicalCategory } from "./placeCategories.js"; import { keepRecommendations } from "./recommendationChoices.js";
 import { normaliseCategoryAffinities } from "./discoveryPde.js";
 import { trailTrendStatesFromRankEvents } from "./discoveryTrailAffinity.js";
 import { MOMENTUM_BASELINE_WINDOW_MS, MOMENTUM_PAGE_SIZE, MOMENTUM_ROW_LIMIT } from "./discoveryLocalMomentum.js"; import { trendingObjectiveOrder } from "./discoverySurfaceObjectiveRank.js";  // §93 (W11-X1, DV-09)
@@ -495,7 +495,7 @@ export async function eligibleListPlaces(sc: any, viewerId: string, placeIds: re
     const inactive = await inactiveSubmitterIds(sc, (data as Array<{ submitted_by?: unknown }>).map((r) => r.submitted_by));
     if (blocked === null || inactive === null) return null;
     const zones = await loadActiveProtectedZones(sc);
-    for (const r of data as Array<Record<string, unknown>>) {
+    for (const r of await keepRecommendations(sc, viewerId, data as Array<Record<string, unknown>>, (place) => ({ kind: "place", authorId: place["submitted_by"], title: place["name"], labels: [place["category"], place["place_type"]] }))) {
       if (!submitterIsVisible(r["submitted_by"], blocked) || !submitterInGoodStanding(r["submitted_by"], inactive)) continue;
       // THE zone decision, unchanged in behaviour and no longer inline:
       // zoneAllowsPosition (declared below, beside the two Q12 legs that now

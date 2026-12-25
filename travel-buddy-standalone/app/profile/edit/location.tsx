@@ -10,7 +10,7 @@
 import { MapPrivacySection } from '../../../src/components/map/MapPrivacySection.tsx';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, Text, Pressable, Switch, ActivityIndicator, StyleSheet, Alert } from 'react-native';
-import { router } from 'expo-router';
+import { router, useNavigation } from 'expo-router';
 import {
   MapPin, Navigation, EyeOff, Users, ChevronRight, PauseCircle, PlayCircle, Eye,
 } from 'lucide-react-native';
@@ -122,7 +122,7 @@ function useLocationPrefs() {
       setLoading(false);
     });
     return () => { alive = false; };
-  }, []);
+  }, []); useReadAgainOnFocus((p) => { if (!saveLock.current) { setPrefs(p); setLoadError(false); setUnsure('no'); } });
 
   const save = useCallback(async (patch: Partial<LocationPrivacy>) => {
     if (!prefs) return;
@@ -674,3 +674,16 @@ const sx = StyleSheet.create({
   sheetOptionDesc: { ...t.small, color: PP.inkMuted, fontSize: 12, lineHeight: 16 },
   checkDot: { width: dot.s8, height: dot.s8, borderRadius: dot.s8 / 2, backgroundColor: PP.inkLight },
 });
+
+/** Compass Preferences changes the same setting. When this screen comes back, it shows what is stored now. */
+function useReadAgainOnFocus(show: (prefs: LocationPrivacy) => void) {
+  const navigation = useNavigation(), latest = useRef(show);
+  useEffect(() => { latest.current = show; });
+  useEffect(() => {
+    let first = true;
+    return navigation.addListener('focus', () => {
+      if (first) { first = false; return; }
+      void getMyLocationPrivacy().then((p) => { if (p) latest.current(p); });
+    });
+  }, [navigation]);
+}

@@ -11,7 +11,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { randomUUID } from "node:crypto";
 import { isPostgrestBackedClient } from "../../lib/supabase.js";
-import { retryClassFor } from "../../lib/push.js";
+import { retryClassFor } from "../../lib/push.js"; import { noticeSwitch } from "../../lib/compassNoticeSwitches.js";
 import { PushRetryQueue, holdPushClaim } from "../../lib/pushRetryQueue.js";
 import { logger as rootLogger } from "../../lib/logger.js";
 import { NotificationPrivacyGuard, type PrivacyContext } from "./NotificationPrivacyGuard.js";
@@ -57,7 +57,7 @@ export interface CreateNotificationInput {
 }
 
 /** Why `create` wrote nothing — `createDetailed` says which, `create` keeps answering null. */
-export type NotificationCreateRefusal = 'missing_fields' | 'duplicate' | 'privacy_blocked' | 'privacy_unreadable' | 'insert_failed';
+export type NotificationCreateRefusal = 'missing_fields' | 'duplicate' | 'privacy_blocked' | 'privacy_unreadable' | 'insert_failed' | /** the person switched this kind of Compass notice off */ 'switched_off';
 
 export interface NotificationRow {
   id: string;
@@ -164,7 +164,7 @@ export class NotificationService {
       logger.warn('NotificationService.create: missing title/body/category');
       return { row: null, refusal: 'missing_fields' };
     }
-
+    const allowed = await noticeSwitch(this.db, input.userId, input.eventType); if (allowed !== 'allowed') return { row: null, refusal: allowed === 'off' ? 'switched_off' : 'privacy_unreadable' }; // the five switches of the Compass Preferences page; other notices are not asked about
     // 2. Deduplication check
     const dedupResult = await this.dedup.check({
       userId:     input.userId,

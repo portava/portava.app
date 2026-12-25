@@ -60,7 +60,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isKillSwitchEngaged } from "./featureFlags.js";
-import { fetchBlockedSet } from "./blocks.js";
+import { fetchBlockedSet } from "./blocks.js"; import { withPrivateCopy } from "./locationPrivateCopy.js";
 import {
   coarsenPosition,
   effectiveDiscoveryVisibility,
@@ -148,10 +148,10 @@ export async function readCircleLocations(
 
   // 4 + 5. Consent and the master switch, read in parallel, fail-closed on either.
   const [prefsRes, upsRes] = await Promise.all([
-    sc
+    withPrivateCopy(sc, memberIds, sc
       .from("location_preferences")
       .select("user_id, trusted_circle_share, location_mode, sharing_paused, discovery_visibility")
-      .in("user_id", memberIds),
+      .in("user_id", memberIds)),
     sc
       .from("user_privacy_settings")
       .select("user_id, allow_location_sharing")

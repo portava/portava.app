@@ -220,7 +220,7 @@ before(async () => {
   });
   app.use(eventsRouter);
   app.use(globalErrorHandler);
-  server = http.createServer(app);
+  server = http.createServer(app); server.keepAliveTimeout = 0; // building the database blocks this process for longer than an idle connection is kept
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${(server.address() as any).port}`;
 });

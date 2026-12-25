@@ -18,7 +18,7 @@
  * "no data" instead of an error.
  */
 
-export const READINESS_FLAG = "trip_readiness_enabled"; import { planScopeAdmitsCrew } from "../policies/privateAnchorAccess.js"; import { withPlanTimes } from "../../../server/trips/planItemTimes.js"; import { possibleDays } from "../../../lib/dailyBriefEngine.js"; // census-trips §96: on this line so no cited line moves
+export const READINESS_FLAG = "trip_readiness_enabled"; import { planScopeAdmitsCrew } from "../policies/privateAnchorAccess.js"; import { isLayoverRow } from "../policies/layoverInPlan.js"; import { withPlanTimes } from "../../../server/trips/planItemTimes.js"; import { possibleDays } from "../../../lib/dailyBriefEngine.js"; // census-trips §96: on this line so no cited line moves
 
 /** Stored items older than this are lazily recomputed on read. */
 export const READINESS_STALE_MS = 10 * 60 * 1000;
@@ -295,13 +295,13 @@ export async function loadAcceptedMemberIds(
   return [...ids];
 }
 
-/** Pending Trip Autopilot proposals — defensive (table may not exist). D11: safeSelect is RIGHT here — the caller (routes/tripReadiness.ts:341) turns these into ADDITIVE next-best-action nudges appended after the readiness items, so [] asserts nothing about the trip and is honestly equivalent for every caller. Ruled harmless; left alone. */
-export async function fetchPendingAutopilotProposals(sc: any, tripId: string): Promise<any[]> {
+/** This person's own pending Trip Autopilot proposals: the reason of one names plans as its owner sees them, a layover or a private place included, and nobody else can open it (routes/compassAutopilot.ts) — defensive (table may not exist). D11: safeSelect is RIGHT here — the caller (routes/tripReadiness.ts:341) turns these into ADDITIVE next-best-action nudges appended after the readiness items, so [] asserts nothing about the trip and is honestly equivalent for every caller. Ruled harmless; left alone. */
+export async function fetchPendingAutopilotProposals(sc: any, tripId: string, userId: string): Promise<any[]> {
   return safeSelect(sc, (c) =>
     c
       .from("trip_autopilot_proposals")
       .select("id, trip_id, user_id, issue_type, severity, reason, status, created_at")
-      .eq("trip_id", tripId)
+      .eq("trip_id", tripId).eq("user_id", userId)
       .eq("status", "pending")
       .order("created_at", { ascending: true }),
   );
@@ -537,7 +537,7 @@ export async function computeReadiness(sc: any, tripId: string, opts: { stages?:
       .neq("status", "cancelled"),
   );
   const planUnavailable = planRead === null;
-  const planItems = (await withPlanTimes(sc, tripId, (planRead ?? []) as any[])).filter((p) => planScopeAdmitsCrew(p)); // census-trips §96: readiness is the TRIP's (persisted, served to every member), so it counts only plans the whole crew may see — a private plan's day, stay or transport is not announced to the crew; an unread scope counts for nobody
+  const planItems = (await withPlanTimes(sc, tripId, ((planRead ?? []) as any[]).filter((p) => !isLayoverRow(p)))).filter((p) => planScopeAdmitsCrew(p)); // census-trips §96: readiness is the TRIP's (persisted, served to every member), so it counts only plans the whole crew may see — a private plan's day, stay or transport is not announced to the crew; an unread scope counts for nobody. TR425: a layover is one person's day and not the trip's, so nobody's counts, for its own traveller neither
 
   // maybeSingle(), so safeSelectOrNull's array shape does not apply: read the
   // error explicitly. `undefined` = not read; `null` = read, and absent.

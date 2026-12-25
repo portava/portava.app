@@ -41,7 +41,7 @@ export type { OperationalPhase };
 export type PriorityMode = 'NORMAL' | 'AT_RISK_MODE' | 'SAFETY_EVENT';
 export type HealthLevel = 'HEALTHY' | 'ATTENTION' | 'AT_RISK' | 'CRITICAL';
 
-export interface TodayCurrentPlan { id: string; title: string | null; category: string | null; status: string | null; startsAt: string | null; endsAt: string | null; locationName: string | null }
+export interface TodayCurrentPlan { id: string; title: string | null; category: string | null; status: string | null; startsAt: string | null; endsAt: string | null; locationName: string | null; /** The viewer's own layover, when that is what runs now: its session. An older server does not send it. */ layoverSessionId?: string | null }
 export interface TodayNextCommitment { id: string; type: string; arriveBy: string; startsAt: string | null; placeId: string | null; mustLeaveBy: string | null; windowId: string | null }
 export interface TodayFreeWindow { id: string; beginsAt: string; endsAt: string; durationMinutes: number; certified: boolean; confidence: string }
 export interface TodayCrewSummary { total: number; accepted: number; invited: number; featureEnabled: boolean; liveSharing: number | null; safeReturnActive: number | null; withLocation: number | null; detail: string | null }
@@ -141,7 +141,7 @@ export interface TodayAnswer { key: 'now' | 'next' | 'who' | 'canDo' | 'changed'
  */
 export function todayAnswers(t: TripToday): TodayAnswer[] {
   const now = t.currentPlan
-    ? `${todayHeadline(t)} — ${t.currentPlan.title ?? 'a plan'}${t.currentPlan.locationName ? ` at ${t.currentPlan.locationName}` : ''}`
+    ? `${t.currentPlan.layoverSessionId ? '' : `${todayHeadline(t)} — `}${t.currentPlan.title ?? 'a plan'}${t.currentPlan.locationName ? ` at ${t.currentPlan.locationName}` : ''}` // a layover runs on the days before and after the trip too: then the phase would say that nothing is in progress
     : `${todayHeadline(t)}. ${t.nowState.reason}`;
   let next: string;
   if (t.nextCommitment) {

@@ -1186,6 +1186,19 @@ const EXEMPT = [
   },
 
   {
+    file: 'src/test/db/guardedLiveSuites.http.db.test.ts',
+    reason:
+      'Registered database test that asks the questions of four CI-project suites of the local database. It builds ' +
+      'the REAL @supabase/supabase-js client against a PostgREST binary it spawns ITSELF (TRIPS_LOCAL_POSTGREST), ' +
+      'bound to 127.0.0.1 on a port it probes, serving LOCAL_DB_URL, which pressedPostgresServer refuses unless ' +
+      'the host is loopback. The origin is built in the file and never read from the environment, and the tokens ' +
+      'are minted from a secret generated per run, so no Supabase credential variable is named or used. It skips ' +
+      'without a local database. CI reaches it through the file glob of ' +
+      'scripts/local-db/run-tests.sh, which this named-script scanner does not expand. The four ' +
+      'suites keep their guard. EXEMPTION MEANS UNGUARDED, NOT SAFE — if the origin or a token ever comes from the ' +
+      'environment, the exemption is void and this file must import the guard.',
+  },
+  {
     file: 'src/test/mediaAccessFailClosed.test.ts',
     pinnedTestEnv: true,
     reason:

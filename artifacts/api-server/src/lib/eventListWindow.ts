@@ -24,6 +24,24 @@ export function eventWindow(past: boolean, ownDrafts = false, now = Date.now()):
   return `ends_at.gt.${at},and(ends_at.is.null,starts_at.gt.${startedBy}),and(ends_at.is.null,starts_at.is.null)`;
 }
 
+/** The same rule for an event that has been read. */
+export function eventIsOver(e: { starts_at?: string | null; ends_at?: string | null }, now = Date.now()): boolean {
+  if (e.ends_at) return Date.parse(e.ends_at) <= now;
+  return e.starts_at ? Date.parse(e.starts_at) + HOURS_WITHOUT_AN_END * 3_600_000 <= now : false;
+}
+
+/** How long after a page its next one may be asked for. The app gives up on the whole walk after 15 seconds. */
+const NEXT_PAGE_WITHIN_MS = 20_000;
+
+/**
+ * The same filter for the lists that are read by page number: what is over is left out. An event that ends between two
+ * pages would move the rest up by one, and the app would never see the one at the edge. So each page still counts what
+ * ended a little before the page in front of it was read. Nothing is skipped; at worst the last one comes twice.
+ */
+export function pagedEventWindow(page: number, now = Date.now()): string {
+  return eventWindow(false, false, now - (page - 1) * NEXT_PAGE_WITHIN_MS);
+}
+
 /** The order of every list: by start, the undated ones last, and by id where the start is the same. */
 export function byStart(past: boolean) {
   const at = (e: { starts_at?: string | null }) => (e.starts_at ? Date.parse(e.starts_at) : null);

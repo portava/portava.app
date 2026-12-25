@@ -1,4 +1,4 @@
-import './composerDraftTestRuntime.ts';
+import { replyToPublish } from './composerDraftTestRuntime.ts';
 /**
  * PostcardComposer — §37 "Thumbnail generation" on the production upload path.
  *
@@ -12,6 +12,7 @@ import './composerDraftTestRuntime.ts';
  * shipped default (off), i.e. the path production takes today.
  */
 import React from 'react';
+import { Alert } from 'react-native';
 import { render, fireEvent, act, waitFor } from '@testing-library/react-native';
 import type * as ImagePickerNS from 'expo-image-picker';
 
@@ -177,6 +178,33 @@ describe('PostcardComposer — a video postcard gets a real poster (§37)', () =
     const { onSuccess } = await pickAndPost('video');
     expect((mockCompleteUpload.mock.calls[0]![2] as { thumbnailPath?: string }).thumbnailPath).toBeUndefined();
     await waitFor(() => expect(onSuccess).toHaveBeenCalled());
+  });
+});
+
+describe('PostcardComposer — a postcard that the server holds', () => {
+  beforeEach(() => { resolvePick = null; mockCompleteUpload.mockClear(); });
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  it.each([
+    ['pending_location_exit', undefined, 'Posted — not live yet', /once you've left this spot\.$/],
+    ['pending_delay', false, 'Posted — not live yet', /Pending posts shows when\.\n\nPosted without stamp/],
+    ['published', false, 'Posted without stamp', /./],
+  ] as const)('%s (stamp applied: %s) is told once, as "%3$s"', async (postStatus, stampOverlayApplied, title, words) => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    replyToPublish({ postStatus });
+    mockCompleteUpload.mockResolvedValueOnce({ ok: true, data: { ok: true, mediaCount: 1, hasVideo: false, stampOverlayApplied } as never });
+    const { onSuccess } = await pickAndPost('image');
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(alert.mock.calls.map((call) => call[0])).toEqual([title]);
+    expect(alert.mock.calls[0]![1]).toMatch(words);
+  });
+
+  it('one that is out closes without a word', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    replyToPublish({ postStatus: 'published' });
+    const { onSuccess } = await pickAndPost('image');
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(alert).not.toHaveBeenCalled();
   });
 });
 

@@ -1750,7 +1750,7 @@ function eventGatesItsViewers(e: any): boolean {
 
 /** Public, in a public-read state, gating no viewer: servable to every viewer the host has not banned. */
 function eventIsPubliclyReadable(e: any): boolean {
-  return e?.visibility === "public" && EVENT_PUBLIC_READ_STATES.has(String(e?.state)) && !eventGatesItsViewers(e);
+  return e?.visibility === "public" && EVENT_PUBLIC_READ_STATES.has(String(e?.state)) && !eventGatesItsViewers(e) && e?.host_id !== null; // without a host an event is offered to nobody new
 }
 
 interface MemberAccess {

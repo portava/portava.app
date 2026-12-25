@@ -26,10 +26,10 @@
  * catalog: foreign keys that refuse, columns set to null under a check, a unique
  * key that treats nulls as equal, and delete triggers that can raise. A new one of
  * those fails the test. A refusal from an update trigger is not covered. */
-import { logger } from '../../lib/logger.js';
+import { logger } from '../../lib/logger.js'; import { heldAfterApproval } from './approvedHolds.js';
 import { MORE_MEDIA_RECORDS, removalAccepts } from './accountMediaDeletion.js'; import { ACCEPTED_STATUSES } from '../../lib/rentBuddyBookingStatus.js';
 import { UNRESOLVED_REPORT_STATUSES } from '../../lib/moderationCounts.js';
-import { goesWithAsset, LASTING_REMOVALS, namesOwnFiles, unwrittenFiles } from './accountFiles.js'; import { otherNamesOf } from '../../lib/media/purgePaths.js';
+import { goesWithAsset, LASTING_REMOVALS, namesOwnFiles, unwrittenFiles } from './accountFiles.js'; import { otherNamesOf } from '../../lib/media/purgePaths.js'; import { ownFoldersRefusal } from './ownFolders.js';
 import { IDENTITY_COPY_UNSETTLED } from './identityRedactionJournal.js';
 import { isServiceReference, LEDGER_READS, OWNED_READS, PRESENCE_READS, readReference, SERVICE_READS, type OwnedTable, type Reference } from './erasureHoldReads.js';
 
@@ -41,9 +41,11 @@ export const EARLIER_EVIDENCE_UNREADABLE = 'earlier_evidence_unreadable';
 /** The service role has no right to read it. Asking again changes nothing. */
 export const ERASURE_HOLD_FORBIDDEN = 'erasure_hold_not_permitted';
 /** Not a hold: a removal failed, and the identity would go without those rows. */
-export const LASTING_RECORDS = 'lasting_records_remain';
+export const LASTING_RECORDS = 'lasting_records_remain', /** The same, for a draft that an AI provider makes and that came too late for its step. */ GENERATED_DRAFT_MADE = 'generated_draft_made';
 /** Not a hold: a file may be left that nobody could name once the rows are gone. */
 export const FILE_NAMES_UNREAD = 'file_names_unread';
+/** Not holds: the person asked less than a minute ago, and the account could not be closed. */
+export const ASKED_JUST_NOW = 'asked_just_now', ACCOUNT_NOT_CLOSED = 'account_not_closed';
 /** Not a hold either: the claim was made, its reply was lost, and it was given back. */
 export const UNSTARTED_CLAIM_RELEASED = 'Deletion authorization reply was lost before any removal; the request is ready for another reviewed attempt';
 /** Not a hold either: the database lacks what this worker needs, or did not say. */
@@ -51,7 +53,7 @@ import { ACCOUNT_DELETION_SETTING, DELETION_SWITCHED_OFF } from './deletionSwitc
 export const PERMANENT_DELETION_PAUSED = DELETION_SWITCHED_OFF;
 export const RULES_UNAVAILABLE = 'Permanent deletion reconciliation schema is unavailable';
 export type ErasureHold = 'ledger_records' | 'rent_a_buddy_records' | 'report_evidence' | 'moment_recap' | 'trust_restriction'
-  | 'circle_chat' | 'trip_subgroup_plan' | 'moment_contributions' | 'open_dispute' | 'buddy_booking' | 'trail_payment' | 'trail_payment_operator' | MediaHold;
+  | 'circle_chat' | 'trip_subgroup_plan' | 'moment_contributions' | 'open_dispute' | 'buddy_booking' | 'trail_payment' | 'trail_payment_operator' | 'buddy_payment' | MediaHold;
 /** The record names a file that is not known to be theirs. A post names the same file
  * and disagrees about whose it is. Nothing says where a copy of the file is. */
 export type MediaHold = 'foreign_media_file' | 'media_post_conflict' | 'unlocated_media_copy';
@@ -136,8 +138,8 @@ async function isHeld(sc: any, userId: string, { owned, by, references }: typeof
       }
       const [table, column] = reference;
       let query = readReference(sc, reference).in(column, ids);
-      // A booking with oneself goes with the account; only another person's stays.
-      if (owned === 'rent_buddy_profiles' && table === 'rent_buddy_bookings') query = query.neq('traveler_id', userId);
+      // A booking with oneself goes with the account; only another person's stays, also when that person has left. The database does not count a missing traveller as another one.
+      if (owned === 'rent_buddy_profiles' && table === 'rent_buddy_bookings') { if ((await rowsOf(table, readReference(sc, reference).in(column, ids).is('traveler_id', null).limit(1))).length > 0) return true; query = query.neq('traveler_id', userId); }
       // A plan for the whole crew may lose its subgroup; only a subgroup's own cannot.
       if (table === 'trip_plan_items') query = query.eq('plan_scope', 'subgroup');
       if ((await rowsOf(table, query.limit(1))).length > 0) return true;
@@ -247,8 +249,8 @@ export async function readErasureHolds(sc: any, userId: string): Promise<{ holds
   for (const [table, read] of Object.entries(LEDGER_READS)) {
     await check('ledger_records', async () => (await rowsOf(table, read(sc).eq('beneficiary_user_id', userId).limit(1))).length > 0);
   }
-  for (const entry of REFUSING_REFERENCES) await check(entry.hold, () => isHeld(sc, userId, entry));
-  await check('moment_contributions', () => contributionsCollide(sc, userId));
+  const still = await heldAfterApproval(sc, REFUSING_REFERENCES); for (const entry of still.references) await check(entry.hold, () => isHeld(sc, userId, entry));
+  if (still.contributions) await check('moment_contributions', () => contributionsCollide(sc, userId));
   await check('open_dispute', () => disputeOpen(sc, userId)); await check('buddy_booking', async () => await bookingsUnderway(sc, userId) > 0); await check('trail_payment', () => trailPaymentOpen(sc, userId)); await check('trail_payment_operator', () => trailPaymentNeedsOperator(sc, userId));
   await check('foreign_media_file', async () => { await mediaHolds(sc, userId, found => holds.add(found)); return false; });
   if (failures.length > 0) logger.warn({ unread: failures.map(({ table, sqlstate }) => ({ table, sqlstate })) }, 'account deletion holds could not be read');
@@ -284,8 +286,10 @@ const REFUSALS: Record<string, string> = {
   [ERASURE_HOLD_UNREADABLE]: 'Records that could block this deletion could not be read.',
   [EARLIER_EVIDENCE_UNREADABLE]: 'What an earlier attempt could not confirm could not be read.',
   [ERASURE_HOLD_FORBIDDEN]: "This service is not allowed to read one of the record types that can block a deletion. Trying again will not help: it needs a read grant, or the owner's decision.",
+  [ASKED_JUST_NOW]: 'This person asked for the deletion less than a minute ago. Until a minute has passed, one of our servers may still save what they write. The account can still be recovered. Try again in a minute.',
+  [ACCOUNT_NOT_CLOSED]: 'The account could not be closed to new posts and messages. Start another reviewed attempt, which tries again.',
   [UNSTARTED_CLAIM_RELEASED]: 'The reply that authorizes this attempt was lost. The request is ready for another reviewed attempt.',
-  [CLAIM_UNCONFIRMED]: 'The reply that authorizes this attempt was lost. The request may be held, and if it is, the account can no longer be recovered. Read the reconciliation report before another attempt.',
+  [CLAIM_UNCONFIRMED]: 'The reply that authorizes this attempt was lost. The request may be held, and if it is, the account can no longer be recovered. Read the reconciliation report before another attempt.', [GENERATED_DRAFT_MADE]: 'An AI draft of this person, a picture or a video, was made while this attempt ran, or could not be ruled out. Start another reviewed attempt, which takes it as well.',
 };
 /** What each one means, and whether anybody can put it right today. The database
  * fixes whose record or post it is once the record was taken down or restored, and
@@ -295,7 +299,7 @@ export const MEDIA_REFUSALS: ReadonlyArray<readonly [hold: MediaHold, text: stri
   ['media_post_conflict', 'A post names the same file as a media record of theirs, and the two disagree about whose files these are. If the post is somebody else\'s, no correction exists, and the owner has to decide. If it is their own and still up, somebody with database access can correct where it says the copy is.'],
   ['unlocated_media_copy', 'A post that was taken down showed a smaller copy of their file, and where that copy is stored was never recorded. No correction exists, and the owner has to decide.'],
 ];
-export const BOOKING_HOLDS = 'This person has a Buddy booking that is agreed, under way or waiting for confirmation, as the traveller or as the Buddy. It has to be finished or cancelled first.';
+export const BOOKING_HOLDS = 'This person has a Buddy booking that is agreed, under way or waiting for confirmation, as the traveller or as the Buddy. It has to be finished or cancelled first.'; /** Money of a Buddy booking, refused by the database itself (booking_records_without_person). */ export const BUDDY_PAYMENT_HOLDS = 'This person has a Buddy booking whose money is not settled yet: a payment that can still be taken, one that the bank disputes, a refund that is owed or asked for, or cash on which the two people disagree. It has to be settled first.';
 /** Sent to the payment provider and not settled there, or a refund or a dispute that
  * has no result yet. No table of Trail's payments can be read here (4403). */
 export const PAYMENT_HOLDS = 'This person has a Trail payment that is still open: it is waiting to be taken, cancelled or refunded, or it is disputed. It has to be settled with the payment provider first.';
@@ -305,7 +309,7 @@ export const PAYMENT_HOLDS = 'This person has a Trail payment that is still open
 export const OPERATOR_HOLDS = "This person has a Trail payment that was taken and is not settled yet. Usually an operator has to settle it: somebody else's share of the same fare cannot follow, somebody who shares the fare asked to withdraw and that is paused, a newer fare waits until this money went back, the money went back twice, or money that was granted back did not arrive. The operators' list of Trail payments shows which one it is. It ends once an operator closes the case, or nothing is left to settle. While a withdrawal is paused, an operator has to end that share before the case can be closed. For money that did not arrive, closing the case is not enough. That ends once the payment provider reports it as returned, or an operator records that they sent it back by hand. If the payment is not on that list, the carrier credited money that this person has not asked for yet. Closing a case does not help then, and no operator can settle it: only this person can take the credit, as long as the carrier still offers it. It ends once the payment provider reports that money as returned.";
 /** Holds that somebody can end today, with the words for it. Nothing about them waits for
  * the owner, and none of them keeps the database from removing the identity. */
-export const ENDING_HOLDS: Readonly<Partial<Record<ErasureHold, string>>> = { buddy_booking: BOOKING_HOLDS, trail_payment: PAYMENT_HOLDS, trail_payment_operator: OPERATOR_HOLDS };
+export const ENDING_HOLDS: Readonly<Partial<Record<ErasureHold, string>>> = { buddy_booking: BOOKING_HOLDS, buddy_payment: BUDDY_PAYMENT_HOLDS, trail_payment: PAYMENT_HOLDS, trail_payment_operator: OPERATOR_HOLDS };
 const holdsIn = (error: string) => error.slice(ERASURE_HELD.length + 1).split(',') as ErasureHold[];
 const toDecide = (error: string) => holdsIn(error).filter(hold => !(hold in ENDING_HOLDS)).join(', ').replaceAll('_', ' ');
 const heldBy = (error: string) => (error.startsWith(`${ERASURE_HELD}:`)
@@ -324,15 +328,15 @@ const NAMES_NOT_KEPT = 'Some stored files were not confirmed removed, and that c
 
 interface Stopped { ok: boolean; steps: ReadonlyArray<{ step?: string; error?: string }> }
 /** The words for an operator when an attempt stopped for a reason it can name:
- * before its first removal, with media records left for the next attempt, or just
- * before the sign-in identity. */
+ * before its first removal, with media records or AI drafts left for the next attempt
+ * (generatedMedia.ts has the words for those), or just before the sign-in identity. */
 export function erasureHoldRefusal(outcome: Stopped): string | null {
   if (outcome.ok) return null;
   const steps = outcome.steps.filter(({ step }) => step !== 'finalize_execution_claim'), first = steps[0], last = steps.at(-1);
-  const early = heldBy(first?.error ?? '');
+  const early = heldBy(first?.error ?? '') ?? (last?.step === 'close_account' ? heldBy(last.error ?? '') : null); // the account is closed before the first removal
   const claimed = ['check_erasure_holds', 'read_earlier_attempt'].includes(first?.step ?? '') || first?.error === UNSTARTED_CLAIM_RELEASED;
-  const late = last?.step === 'prepare_auth_deletion' ? heldBy(last.error ?? '') : last?.step === 'confirm_identity_provider_erasure' ? vendorHolds(last.error ?? '')
-    : last?.step === 'confirm_lasting_removals' ? lastingRecords(last.error ?? '') : last?.step === 'confirm_file_names' ? unnamedFiles(last.error ?? '') : last?.step === 'record_storage_outcome' && last.error ? NAMES_NOT_KEPT : last?.error === MORE_MEDIA_RECORDS ? `${MORE_MEDIA_RECORDS}.` : null;
+  const late = last?.step === 'erase_generated_media' ? last.error ?? null : last?.step === 'prepare_auth_deletion' || last?.step === 'confirm_account_media_before_auth' ? heldBy(last.error ?? '') ?? lastingRecords(last.error ?? '') : last?.step === 'confirm_identity_provider_erasure' ? vendorHolds(last.error ?? '')
+    : last?.step === 'confirm_lasting_removals' || last?.step === 'erase_late_records' ? lastingRecords(last.error ?? '') : last?.step === 'confirm_file_names' ? unnamedFiles(last.error ?? '') : last?.step === 'record_storage_outcome' && last.error ? NAMES_NOT_KEPT : last?.step === 'erase_unnamed_files' && last.error ? ownFoldersRefusal(last.error) : last?.error === MORE_MEDIA_RECORDS ? `${MORE_MEDIA_RECORDS}.` : null;
   const refusal = early ? `${early} ${NOTHING_NOW}${claimed ? ` ${RECOVERY_CLOSED}` : ''}` : late && `${late} ${CONTENT_GONE}`;
   return refusal && steps.length < outcome.steps.length ? `${refusal} ${MAY_BE_CLAIMED}` : refusal;
 }

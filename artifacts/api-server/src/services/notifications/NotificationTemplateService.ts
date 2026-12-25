@@ -1376,3 +1376,27 @@ TEMPLATES.push(offAppCaseTemplate); TEMPLATE_MAP.set(offAppCaseTemplate.eventTyp
 // Owner, D18-2 (2026-12-22): somebody left the trip. Names the person and never the trip. Appended to preserve all existing template indexes.
 const memberLeftTemplate = tpl({ eventType: 'trip.member_left', category: 'trips', defaultPriority: 'normal', defaultChannels: ['in_app', 'push'], title: ({ actor }) => `${actor || 'Someone'} left your trip`, body: () => 'They no longer see the plan or the chat.', actionUrl: ({ tripId }) => tripId ? `/trip/${tripId}` : '/notifications' });
 TEMPLATES.push(memberLeftTemplate); TEMPLATE_MAP.set(memberLeftTemplate.eventType, memberLeftTemplate);
+
+// The five personal notices of Compass (compass/CompassNoticeProducer.ts). They count people and never name one. Appended to preserve all existing template indexes.
+for (const notice of [
+  tpl({ eventType: 'compass.notice.new_recommendation', category: 'compass', defaultPriority: 'normal', defaultChannels: ['in_app', 'push'],
+    title: ({ city }) => `A pick for you in ${city}`,
+    body: ({ name }) => `${name} looks like a good match for you. Take a look.`,
+    actionUrl: ({ type, id }) => type === 'hidden_gem' ? `/gems/${id}` : `/(tabs)/discovery?compassPlaceId=${id}` }),
+  tpl({ eventType: 'compass.notice.nearby_traveler', category: 'compass', defaultPriority: 'normal', defaultChannels: ['in_app', 'push'],
+    title: () => 'Travelers near you share your interests',
+    body: ({ count, interest, city }) => `${count} travelers around ${city || 'you'} are into ${interest} too. See the map.`,
+    actionUrl: () => '/map?entry=compass' }),
+  tpl({ eventType: 'compass.notice.trending_city', category: 'compass', defaultPriority: 'normal', defaultChannels: ['in_app', 'push'],
+    title: ({ city }) => `Trending in ${city}`,
+    body: ({ city }) => `A spot in ${city} is getting popular right now. See what is trending.`,
+    actionUrl: ({ city }) => `/trending?destination=${encodeURIComponent(city ?? '')}` }),
+  tpl({ eventType: 'compass.notice.buddy_available', category: 'compass', defaultPriority: 'normal', defaultChannels: ['in_app', 'push'],
+    title: ({ city }) => `A local buddy is free in ${city}`,
+    body: () => 'They have time in the next few days. See if you would get along.',
+    actionUrl: ({ id }) => `/(rent-a-buddy)/buddy/${id}` }),
+  tpl({ eventType: 'compass.notice.event_match', category: 'compass', defaultPriority: 'normal', defaultChannels: ['in_app', 'push'],
+    title: ({ city }) => `An event for you in ${city}`,
+    body: ({ interest }) => `It matches your interest in ${interest}. Take a look at the details.`,
+    actionUrl: ({ id }) => `/event/${id}` }),
+]) { TEMPLATES.push(notice); TEMPLATE_MAP.set(notice.eventType, notice); }

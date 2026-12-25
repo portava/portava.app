@@ -40,7 +40,7 @@ function seg(over: Partial<FlightSegment> & { id: string }): FlightSegment {
     scheduledDepartureAt: iso(T0), scheduledArrivalAt: iso(T0 + 10 * H),
     estimatedDepartureAt: null, estimatedArrivalAt: null,
     departureTerminal: null, arrivalTerminal: null, departureGate: null, arrivalGate: null,
-    status: "unknown", statusSource: null, statusObservedAt: null, bookingRef: null, createdBy: "ana",
+    status: "unknown", statusSource: null, statusObservedAt: null, bookingRef: null, createdBy: "ana", state: "planned",
     ...over,
   };
 }

@@ -24,7 +24,7 @@ export interface AdminRequestOptions {
   treat403AsForbidden?: boolean;
   /** Sent as `Idempotency-Key`: the same key again is the same request. Not used with `session`. */
   requestKey?: string;
-  /** Not used with `session`, which has its own. More time than a read or a change normally gets: an upload, a payment. */
+  /** More time than a read or a change normally gets: an upload, a payment, the deletion of an account. Without it a request with `session` gets ten seconds. */
   limitMs?: number;
   session?: OwnedApiContext;
 }
@@ -44,7 +44,7 @@ async function request<T>(
   if (opts?.session) {
     try {
       const response = await fetchOwnedApi(path, {
-        ...opts.session, method: init?.method, body: init?.body as object | undefined,
+        ...opts.session, method: init?.method, body: init?.body as object | undefined, timeoutMs: opts.limitMs,
       });
       // A gateway may refuse access with an empty or non-JSON body. Keep
       // the HTTP refusal so the owning screen can retire its private rows.

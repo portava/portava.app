@@ -19,7 +19,7 @@ import {
   runWallAction,
 } from './wallItemShared.tsx';
 import { ContextThreadView } from '../ContextThreadView.tsx';
-import type { PostcardProjection } from '../../types/wallProjection.ts';
+import type { PostcardProjection } from '../../types/wallProjection.ts'; import { HideCardMenu } from '../../../../components/compass/HideCardMenu.tsx'; import { fromFeedback } from '../../../../services/hiddenChoices.ts';
 
 export function PostcardWallItem({ projection }: { projection: PostcardProjection }) {
   const media = projection.media?.[0];
@@ -59,7 +59,7 @@ export function PostcardWallItem({ projection }: { projection: PostcardProjectio
           </Text>
         </View>
       </Pressable>
-      <ContextualActionChips projection={projection} />
+      <View style={s.below}><View style={s.chips}><ContextualActionChips projection={projection} /></View><HideCardMenu card={fromFeedback(projection.feedback)} style={s.menu} /></View>
       {projection.contextThread ? (
         <ContextThreadView thread={projection.contextThread} projection={projection} />
       ) : null}
@@ -78,11 +78,11 @@ const s = StyleSheet.create({
     overflow: 'hidden',
     ...shadow.float,
   },
-  mediaWrap: { width: '100%' },
+  mediaWrap: { width: '100%' }, below: { flexDirection: 'row', alignItems: 'flex-start' }, chips: { flex: 1 }, menu: { marginTop: space.xs }, // the menu level with the chips
   dateStamp: {
     position: 'absolute',
     top: space.sm,
-    right: space.sm,
+    left: space.sm, // on the right it covered the button that opens the picture in full
     backgroundColor: color.paperRaised,
     borderRadius: radius.sm,
     paddingHorizontal: space.sm,
