@@ -1221,10 +1221,11 @@ const styles = StyleSheet.create({
   collapsedBtnText:{ ...t.small, color: color.ink, fontWeight: '600' },
 
   footer:    { position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', gap: space.sm, paddingHorizontal: space.lg, paddingTop: space.md, backgroundColor: color.paper, borderTopWidth: 1, borderTopColor: color.haze },
-  footerBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingVertical: space.md },
+  // As wide as its words ask for, and the rest of the row shared: in equal thirds "Reminder set" stood on its own border.
+  footerBtn: { flexGrow: 1, flexShrink: 1, paddingHorizontal: space.sm, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingVertical: space.md },
   footerEnd: { borderColor: 'rgba(255,77,46,0.35)' },
   footerBtnDim: { opacity: 0.55 },
-  footerBtnText: { ...t.small, fontWeight: '700', color: color.ink },
+  footerBtnText: { ...t.small, flexShrink: 1, fontWeight: '700', color: color.ink },
 
   driftCard:  { backgroundColor: '#FFF4E5', borderRadius: radius.md, padding: space.md, gap: 4 },
   driftTitle: { ...t.small, fontWeight: '700', color: color.ink },
