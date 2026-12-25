@@ -144,7 +144,7 @@ describe('LayoverCrewSection — a closed landside gate does not take the crew s
     jest.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(200, ROSTER_REFUSED));
     await render(<LayoverCrewSection sessionId="sess-1" timezone="Asia/Taipei" />);
     await waitFor(() =>
-      expect(screen.getByText(/does not leave room to go and meet a crew/)).toBeTruthy(),
+      expect(screen.getByText(/^Going into the city is not on for your layover right now/)).toBeTruthy(),
     );
     expect(screen.getByLabelText('Start a crew')).toBeTruthy();
     expect(screen.getByTestId('layover-crew-roster-not-a-clearance')).toBeTruthy();

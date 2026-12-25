@@ -295,8 +295,8 @@ export function LayoverCrewSection({ sessionId, timezone, refreshKey = 0 }: Prop
          * gate just refused.
          */
         <Text style={styles.body}>
-          Your layover does not leave room to go and meet a crew in the city right now, so
-          none is being offered. This changes with your return deadline.
+          Going into the city is not on for your layover right now, so no crew is offered.
+          The answer at the top of this page says why.
         </Text>
       ) : state.city ? (
         <Text style={styles.body}>No crews here yet. Start one.</Text>

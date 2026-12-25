@@ -213,8 +213,8 @@ function gateSentence(gate: LayoverBuddySafetyGate | null): string {
   if (gate && gate.returnState && gate.returnState !== 'NORMAL') {
     return "It's time to head back to the airport, so local buddies aren't offered right now.";
   }
-  if (gate?.verdict === 'no') {
-    return "There's not enough time to leave the airport and get back, so local buddies aren't offered.";
+  if (gate?.verdict === 'no') { // the clock, a refused border or an open question: the gate does not say which
+    return "Leaving the airport is not on for this layover, so local buddies aren't offered. The answer at the top of this page says why.";
   }
   if (gate?.verdict === 'stay_airside') {
     return "You're staying airside this time, so local buddies aren't offered.";
