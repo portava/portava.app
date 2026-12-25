@@ -16,6 +16,7 @@
  * cards expose "Plan" through the existing PlanPicker flow (user-confirmed;
  * mutations never fire from a bare tap).
  */
+import { codeWords } from '../../lib/codeWords.ts';
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, View, Text, Pressable, Modal, StyleSheet, Image, Linking } from 'react-native';
 import { directionsUrl } from '../../lib/maps.ts';
@@ -357,7 +358,7 @@ function PlaceBlockCard({ place, onAddToPlan }: {
             <ChevronRight size={14} color={color.faint} />
           </View>
           <View style={s.metaRow}>
-            {place.category ? <Text style={s.metaChip}>{place.category}</Text> : null}
+            {place.category ? <Text style={s.metaChip}>{codeWords(place.category)}</Text> : null}
             <ConfidencePill confidence={place.confidence} testID={`compass-confidence-${place.id}`} />
             {place.openNow != null ? (
               <Text style={[s.confidencePill, place.openNow

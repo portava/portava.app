@@ -168,12 +168,12 @@ describe('the reads that threw on a projected payload', () => {
   // `trip.visibility.replace('_', ' ')`
   it('carousel: a trip card renders its visibility without throwing', async () => {
     await renderCard(tripEntity({ visibility: 'buddies' }));
-    expect(screen.getByText('buddies')).toBeTruthy();
+    expect(screen.getByText('Buddies')).toBeTruthy();
   });
 
   it('preview: a trip card renders its visibility without throwing', async () => {
     await renderPreview(tripEntity({ visibility: 'private' }));
-    expect(screen.getByText('private')).toBeTruthy();
+    expect(screen.getByText('Private')).toBeTruthy();
   });
 
   it('a trip with no projected visibility renders the card anyway', async () => {

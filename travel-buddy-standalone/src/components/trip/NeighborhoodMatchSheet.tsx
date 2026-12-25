@@ -5,6 +5,7 @@
  * Step 2 — Ranked areas: neighborhood cards with compass pick highlighted,
  *           OSM disclaimer, and "Check this location" CTA.
  */
+import { codeWords } from '../../lib/codeWords.ts';
 import React, { useState, useEffect } from 'react';
 import {
   View,
@@ -475,7 +476,7 @@ export function LocationCheckSheet({
                         {place.name}
                       </Text>
                       {place.category ? (
-                        <Text style={styles.savedPlaceCategory} numberOfLines={1}>{place.category}</Text>
+                        <Text style={styles.savedPlaceCategory} numberOfLines={1}>{codeWords(place.category)}</Text>
                       ) : null}
                     </View>
                     {isSelected && <Check size={16} color={color.onInk} />}

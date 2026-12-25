@@ -8,6 +8,7 @@
  * Horizontally-scrolling chips — NOT an infinite vertical feed (§46.2). Counts
  * describe fresh perspectives / confirmations (contribution signals), not views.
  */
+import { codeWords } from '../../../lib/codeWords.ts';
 import React from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { Sparkles, Gem } from 'lucide-react-native';
@@ -57,7 +58,7 @@ export function ForYouNowStrip({ items, onSelect }: ForYouNowStripProps) {
               ) : (
                 <Sparkles size={15} color={color.signal} strokeWidth={2} />
               )}
-              <Text style={styles.category}>{item.category}</Text>
+              <Text style={styles.category}>{codeWords(item.category)}</Text>
               <Text style={styles.count}>{kindCopy(item)}</Text>
             </Pressable>
           );

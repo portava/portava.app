@@ -37,7 +37,8 @@ import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
 import { PlainBottomFiller } from '../../src/hooks/useBottomInset';
 import { ThreadPickerSheet } from '../../src/components/ThreadPickerSheet';
 import { StampButton } from '../../src/components/stamps/StampButton';
-import { gemCategoryWords, gemLayoverWords, gemPriceWords } from '../../src/lib/gemWords.ts';
+import { codeWords } from '../../src/lib/codeWords.ts';
+import { gemLayoverWords, gemPriceWords } from '../../src/lib/gemWords.ts';
 import * as Sentry from '@sentry/react-native';
 import { useAuthAnnouncement } from '../../src/hooks/useAuthAnnouncement.ts';
 import { icon } from '../../src/theme/tokens'; import { errorCopy } from '../../src/lib/errorCopy.ts';
@@ -409,7 +410,7 @@ function GemDetailForViewer() {
         {/* Name + meta */}
         <View style={styles.section}>
           <View style={styles.categoryPill}>
-            <Text style={styles.categoryPillText}>{gemCategoryWords(gem.category)}</Text>
+            <Text style={styles.categoryPillText}>{codeWords(gem.category)}</Text>
           </View>
           <Text style={styles.detailName}>{gem.name}</Text>
 

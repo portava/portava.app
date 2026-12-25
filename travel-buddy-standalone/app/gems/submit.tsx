@@ -23,7 +23,8 @@ import { canNext as wizardCanNext, buildSubmitPayload } from '../../src/lib/gems
 import { GemLocationPreview } from '../../src/components/gems/GemLocationPreview';
 import { uploadMedia } from '../../src/services/media';
 import { avatar, icon } from '../../src/theme/tokens';
-import { gemCategoryWords, gemLayoverWords, gemPriceWords, gemSharingWords } from '../../src/lib/gemWords.ts';
+import { codeWords } from '../../src/lib/codeWords.ts';
+import { gemLayoverWords, gemPriceWords, gemSharingWords } from '../../src/lib/gemWords.ts';
 // Global Input Intelligence — Phase 5 (Creation). Inline, NON-BLOCKING duplicate
 // detection (§20/§55) + §23 validation on the gem name. Degrades to nothing when
 // the (parallel-PR) endpoint is absent; never blocks or changes submit.
@@ -602,7 +603,7 @@ function ReviewStep({ form }: { form: FormState }) {
 
       <View style={styles.reviewCard}>
         <ReviewRow label="Name"        value={form.name} />
-        <ReviewRow label="Category"    value={gemCategoryWords(form.category)} />
+        <ReviewRow label="Category"    value={codeWords(form.category)} />
         <ReviewRow label="City"        value={[form.neighborhood, form.city, form.country].filter(Boolean).join(', ')} />
         {!hasCoords && form.gpsLabel && <ReviewRow label="Location detected" value={form.gpsLabel} />}
         {form.description    && <ReviewRow label="Description"  value={form.description} />}

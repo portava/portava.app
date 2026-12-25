@@ -16,6 +16,7 @@
  *                       published (a draft has no event id to invite against)
  *   9. Preview       — summary + Publish / Save as draft
  */
+import { codeWords } from '../../../src/lib/codeWords.ts';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { WritingAssistControl } from '../../../src/platform/input-assistance/compass/WritingAssistControl.tsx';
 import { AI_WRITING_FIELD_IDS } from '../../../src/platform/input-assistance/compass/compassFields.ts';
@@ -877,7 +878,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                               scheduleSave();
                             }}
                           >
-                            <Text style={styles.compassChipText}>{s.category}</Text>
+                            <Text style={styles.compassChipText}>{codeWords(s.category)}</Text>
                           </Pressable>
                           <Pressable
                             hitSlop={6}

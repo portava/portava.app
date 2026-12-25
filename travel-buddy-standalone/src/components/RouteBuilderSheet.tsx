@@ -6,6 +6,7 @@
  * set start/end points with GlobalPlacePicker, pick a route style,
  * and tap "Generate route".
  */
+import { codeWords } from '../lib/codeWords.ts';
 import React, { useState, useCallback } from 'react';
 import {
   View, Text, Modal, ScrollView, Pressable, TextInput,
@@ -359,7 +360,7 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
                 </View>
                 <View style={styles.stopInfo}>
                   <Text style={styles.stopTitle} numberOfLines={1}>{stop.title}</Text>
-                  {stop.category ? <Text style={styles.stopCategory}>{stop.category}</Text> : null}
+                  {stop.category ? <Text style={styles.stopCategory}>{codeWords(stop.category)}</Text> : null}
                 </View>
                 <View style={styles.stopActions}>
                   <Pressable

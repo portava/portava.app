@@ -1,3 +1,4 @@
+import { codeWords } from '../lib/codeWords.ts';
 import { compassPlaceRoute } from '../hooks/compass/useCompassCards.ts'; import { showAlert } from '../lib/showAlert.ts'; import { forThisAccount } from '../services/forThisAccount.ts';
 import React, { useState, useEffect, useCallback, useRef, Component, type ErrorInfo, type ReactNode } from 'react';
 import { View, Text, Image, Pressable, ScrollView, StyleSheet, Alert, ActivityIndicator } from 'react-native';
@@ -386,7 +387,7 @@ export function TripSavedPlacesSection({ tripId }: { tripId: string }) {
               <View style={tsp.cardBody}>
                 <Text style={tsp.name} numberOfLines={1}>{place.name}</Text>
                 {place.category ? (
-                  <Text style={tsp.category} numberOfLines={1}>{place.category}</Text>
+                  <Text style={tsp.category} numberOfLines={1}>{codeWords(place.category)}</Text>
                 ) : null}
                 {place.address ? (
                   <Text style={tsp.address} numberOfLines={1}>{place.address}</Text>

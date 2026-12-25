@@ -19,7 +19,8 @@ import { useGemList, useSavedGems, useLayoverGems } from '../../src/hooks/useHid
 import { getCurrentGps } from '../../src/services/location';
 import { verificationBadge, sensitivityLabel, type HiddenGem, type GemCategory } from '../../src/services/hiddenGems';
 import { GemStateBadge } from '../../src/components/gems/GemStateBadge';
-import { gemCategoryWords, gemPriceWords } from '../../src/lib/gemWords.ts';
+import { codeWords } from '../../src/lib/codeWords.ts';
+import { gemPriceWords } from '../../src/lib/gemWords.ts';
 import { DarkPage } from '../../src/components/ui/DarkPage.tsx';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
 import { NavBarFiller } from '../../src/hooks/useNavBarCollapse';
@@ -62,7 +63,7 @@ function GemCard({ gem, onPress }: { gem: HiddenGem; onPress: () => void }) {
       <View style={styles.cardBody}>
         <View style={styles.cardHeader}>
           <View style={[styles.categoryBadge, { backgroundColor: categoryColor(gem.category) }]}>
-            <Text style={styles.categoryText}>{gemCategoryWords(gem.category)}</Text>
+            <Text style={styles.categoryText}>{codeWords(gem.category)}</Text>
           </View>
           {isProtected && (
             <View style={styles.protectedBadge}>

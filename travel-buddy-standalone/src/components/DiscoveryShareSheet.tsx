@@ -5,6 +5,7 @@
  * The user picks a recent thread and optionally adds a caption.
  * Sends the card as msgType='system', subtype='discovery_card'.
  */
+import { codeWords } from '../lib/codeWords.ts';
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
@@ -371,7 +372,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
         {item && (
           <View style={s.preview}>
             <View style={s.previewChip}>
-              <Text style={s.previewChipText}>{item.category}</Text>
+              <Text style={s.previewChipText}>{codeWords(item.category)}</Text>
             </View>
             <Text style={s.previewTitle} numberOfLines={1}>{item.title}</Text>
             <View style={s.previewLocRow}>

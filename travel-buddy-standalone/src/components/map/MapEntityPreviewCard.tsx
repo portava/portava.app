@@ -10,6 +10,7 @@
  * coordinates. The display reads the `approximateLabel` from the server
  * payload when available.
  */
+import { codeWords } from '../../lib/codeWords.ts';
 import React from 'react';
 import { useFsqPhoto } from '../../hooks/useFsqPhoto.ts';
 import { resolveHeaderImage } from '../../lib/visuals/resolveHeaderImage.ts';
@@ -348,7 +349,7 @@ function TripCard({
             payload the producer emits. */}
         {p?.visibility ? (
           <View style={s.chip}>
-            <Text style={s.chipText}>{p.visibility}</Text>
+            <Text style={s.chipText}>{codeWords(p.visibility)}</Text>
           </View>
         ) : null}
       </View>

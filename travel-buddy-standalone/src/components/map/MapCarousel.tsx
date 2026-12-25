@@ -12,6 +12,7 @@
  *   Active card is full scale + full opacity; adjacent cards are 96% scale +
  *   80% opacity, interpolated from the scroll offset via Reanimated.
  */
+import { codeWords } from '../../lib/codeWords.ts';
 import { EventViewport } from '../../features/eventMenu/EventMenuScrollView.tsx';
 import { VisibleProjectedRecommendation } from '../discovery/VisibleRecommendation.tsx';
 import React, {
@@ -513,7 +514,7 @@ function TripCardBody({ obj }: { obj: MapObject }) {
             MapObject and `visibility` came back undefined. */}
         {p?.visibility ? (
           <View style={cs.chip}>
-            <Text style={cs.chipText}>{p.visibility}</Text>
+            <Text style={cs.chipText}>{codeWords(p.visibility)}</Text>
           </View>
         ) : null}
       </View>
