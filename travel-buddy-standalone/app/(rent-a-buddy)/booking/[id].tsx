@@ -19,7 +19,7 @@ import { ServicePlanPanel } from '../../../src/components/rentabuddy/ServicePlan
 import { LateRescuePanel } from '../../../src/components/rentabuddy/LateRescuePanel';
 import { BookingRecoveryOptions } from '../../../src/components/rentabuddy/BookingRecoveryOptions';
 import { Stamp } from '../../../src/components/ui';
-import { appointmentAction, getBooking, cancelBooking, getOrCreateBookingThread, addExtraTime, optInStayConnected, reportBooking, rebookBooking, getBuddyBlockedDates, openDispute, findSentBooking, isBookingUnavailable, bookingErrorCopy, type BuddyBooking, type BuddyBlockedRange, type DisputeReason } from '../../../src/services/rentABuddy';
+import { appointmentAction, getBooking, cancelBooking, getOrCreateBookingThread, addExtraTime, optInStayConnected, reportBooking, rebookBooking, getBuddyBlockedDates, openDispute, findSentBooking, isBookingUnavailable, needsAnotherPlace, bookingErrorCopy, type BuddyBooking, type BuddyBlockedRange, type DisputeReason } from '../../../src/services/rentABuddy';
 import { changeNotice, noReply } from '../../../src/services/rentABuddyBookingErrors';
 import { isTemporaryFailure } from '../../../src/lib/refreshFailure';
 import { SentCheckNotice, useSentCheck } from '../../../src/components/rentabuddy/SentCheck';
@@ -934,6 +934,10 @@ function BookingForViewer() {
             Alert.alert(
               isBookingUnavailable(res.error) ? 'Not available yet' : 'Could not rebook',
               bookingErrorCopy(res.error),
+              needsAnotherPlace(res.error) ? [
+                { text: 'Not now', style: 'cancel' },
+                { text: 'New request', onPress: () => router.push({ pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: booking.buddyId } }) },
+              ] : undefined,
             );
           } else if (res.data?.bookingId) {
             const newId = res.data.bookingId;

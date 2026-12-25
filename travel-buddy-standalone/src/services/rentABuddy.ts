@@ -16,7 +16,7 @@ import type { BuddyCancelledPayment, BuddyMoneyBack } from '../lib/buddyCancelle
 // here because rentABuddy.ts is where every caller imports from.
 export {
   BOOKING_UNAVAILABLE_CODES,
-  isBookingUnavailable,
+  isBookingUnavailable, needsAnotherPlace,
   bookingErrorCopy,
   bookingRefusalAction,
   classifyBookingRefusal,

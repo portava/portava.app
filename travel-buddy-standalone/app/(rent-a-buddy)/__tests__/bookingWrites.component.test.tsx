@@ -344,6 +344,18 @@ describe('booking page', () => {
     expect(on('rebookBooking')).toHaveBeenCalledTimes(1);
   });
 
+  it('a new booking refused for its private meeting place leads to a new request, where a place can be chosen', async () => {
+    on('rebookBooking').mockResolvedValue({ ok: false, error: 'invalid_location', httpStatus: 400 });
+    await bookAgain();
+    await fireEvent.press(screen.getByText('Book'));
+    await waitFor(() => expect(alerts()).toHaveLength(1));
+    expect(alerts()[0]).toMatch(/^Could not rebook: The meeting place of this booking isn't public/);
+    const buttons = (Alert.alert as unknown as jest.Mock).mock.calls[0]![2] as { text: string; onPress?: () => void }[];
+    expect(router.push).not.toHaveBeenCalled();
+    buttons.find((b) => b.text === 'New request')!.onPress!();
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/(rent-a-buddy)/checkout', params: { buddyId: 'buddy-77' } });
+  });
+
   it.each([['lost', lost], ['cut off by the gateway', { ok: false, error: 'HTTP 504', httpStatus: 504 }]])('a new booking whose reply was %s is not called a failure', async (_, reply) => {
     on('rebookBooking').mockResolvedValue(reply);
     await bookAgain();
