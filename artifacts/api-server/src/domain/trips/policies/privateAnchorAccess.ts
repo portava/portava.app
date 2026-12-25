@@ -313,3 +313,15 @@ export function unreadPlanSources(access: PlanItemAccess, rows: ReadonlyArray<Pl
   if (access.selectionUnread !== undefined) unread.push("trip_plan_item_audience");
   return unread;
 }
+
+/**
+ * Is this plan private, and somebody else's? Then nobody but its creator may change it or take it out (the owner's
+ * decision of 2026-12-24): not the trip's owner, and not a person it was shared with, for seeing it is not changing it.
+ * Private is every plan whose place is not marked as public, or whose scope is not the crew's; what was not read counts
+ * as private. A layover is its traveller's alone whatever its row says, so that no answer tells it from the others.
+ */
+export function isSomebodyElsesPrivatePlan(row: PlanRowLike, personId: string): boolean {
+  if (typeof row.creator_id === "string" && row.creator_id === personId) return false;
+  return row.location_is_private !== false || !planScopeAdmitsCrew(row) || isLayoverRow(row);
+}
+import { isLayoverRow } from "./layoverInPlan.js";

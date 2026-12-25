@@ -1,9 +1,9 @@
 /**
  * TripPlanSection: what it says when the server could not check everything that was shared, and what it calls an entry
- * made from a hidden gem. The answer goes through the real fetchTripPlan.
+ * made from a hidden gem, or a layover. The answer goes through the real fetchTripPlan.
  */
 import React from 'react'; import { StyleSheet } from 'react-native';
-import { act, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
@@ -61,6 +61,17 @@ it('says nothing of the kind about a whole plan (control), and names both kinds 
   expect(notice()).toBeNull();
   expect(screen.getAllByText('Hidden Gem')).toHaveLength(2);
   expect(screen.getAllByText('Place')).toHaveLength(1);
+});
+
+it('a layover is a kind of its own: named once on its row, found by its own filter, and no longer lost under "Other"', async () => {
+  const layover = { ...item('Layover in London (LHR)', 'layover_session'), category: 'layover', sourceId: 's1' }, other = { ...item('Private plan', 'manual'), category: 'other' };
+  await show({ items: [layover, other], canEdit: true });
+  const rows = () => ['Layover in London (LHR)', 'Private plan'].filter((title) => screen.queryByText(title));
+  expect(screen.getAllByText('Layover')).toHaveLength(2); // the filter, and the one tag of the row
+  await fireEvent.press(screen.getByRole('button', { name: 'Layover' }));
+  expect(rows()).toEqual(['Layover in London (LHR)']);
+  await fireEvent.press(screen.getByRole('button', { name: 'Other' }));
+  expect(rows()).toEqual(['Private plan']);
 });
 
 it('the head of a plan with entries breaks into two lines: in one, "Add" lay beyond the edge of a phone', async () => {

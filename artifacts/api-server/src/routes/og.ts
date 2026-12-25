@@ -302,7 +302,7 @@ async function resolveEntity(
       .eq("id", idSafe)
       .maybeSingle();
 
-    if (!ev) return PRIVATE_ENTITY(path);
+    if (!ev || (ev as any).host_id === null) return PRIVATE_ENTITY(path); // without a host it is open to nobody new
 
     // Only public events get real OG metadata; everything else gets the
     // generic private card.  Block check: a blocked host → fallback.

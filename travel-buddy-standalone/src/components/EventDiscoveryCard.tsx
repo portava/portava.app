@@ -6,6 +6,8 @@
  * privacy badge, age requirement chip, attendee count + capacity/waitlist,
  * price/free chip, join/request/save/add-to-trip CTA matrix.
  */
+import { HideCardMenu } from './compass/HideCardMenu.tsx';
+import { fromEvent } from '../services/hiddenChoices.ts';
 import React, { useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { CachedImage, withStorageParams } from './CachedImage.tsx';
@@ -274,6 +276,7 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
             </View>
           )}
 
+          <HideCardMenu card={fromEvent(event)} label={`Hide or mute from ${event.title}`} />
           {/* CTA button */}
           {isOpen && !event.myRsvp && onRsvp && (
             <Pressable

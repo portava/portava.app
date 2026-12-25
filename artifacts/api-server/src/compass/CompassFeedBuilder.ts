@@ -47,7 +47,7 @@ import { getFeedShares, getCreatorCaps } from "../services/ranking/rankingConfig
 import { isFlagEnabled } from "../lib/featureFlags.js";
 import { buildPlaceAffinities } from "../services/ranking/MediaFeedRankingService.js";
 import { logger } from "../lib/logger.js";
-import { getRestrictionState } from "../services/trust/TrustRestrictionService.js";
+import { getRestrictionState } from "../services/trust/TrustRestrictionService.js"; import { withoutLift } from "../lib/chosenVisibility.js";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -181,7 +181,7 @@ async function applyAuthorBoosts(
   db: SupabaseClient | null | undefined,
   results: PipelineResult[],
   authorScores: Map<string, ActiveUserScoreResult>,
-  overrideWithheld: Set<string> | undefined,
+  overrideWithheld: Set<string> | undefined, unlifted: ReadonlySet<string>,
 ): Promise<PipelineResult[]> {
   const lift = new Map<string, number>();
   for (const r of results) {
@@ -192,7 +192,7 @@ async function applyAuthorBoosts(
   const candidates = [...lift].filter(([, b]) => b > 0).map(([a]) => a);
   const withheld = overrideWithheld ?? await loadBoostLiftWithheld(db, candidates);
   const boosted: PipelineResult[] = results.map((r) => {
-    if (!r.item.authorId) return r;
+    if (!r.item.authorId || unlifted.has(r.item.id)) return r;
     const boost = withheld.has(r.item.authorId) ? 0 : (lift.get(r.item.authorId) ?? 0);
     if (boost <= 0) return r;
     return { ...r, finalScore: r.finalScore + boost, item: { ...r.item, activeVisibilityBoost: boost } };
@@ -442,7 +442,7 @@ async function runFeedPipeline(
   }
 
   // Apply boosts (minus any lift D-24c withholds) and re-sort
-  const boosted: PipelineResult[] = await applyAuthorBoosts(db, results, authorScores, _overrides.boostWithheld);
+  const unlifted = await loadUnlifted(db, results); const boosted: PipelineResult[] = await applyAuthorBoosts(db, results, authorScores, _overrides.boostWithheld, unlifted);
 
   // ── DiscoveryRankingService additional boost pass ─────────────────────────
   // Applies activity boost, new-contributor boost, underexposure boost, and
@@ -564,10 +564,10 @@ async function runFeedPipeline(
     // The engine returns [fairInsert1?, fairInsert2?] (up to 2 items total).
     // D-24c: fair exposure is a boost too — no lift for a messaging-restricted
     // or unreadable author (read only for the authors it could lift).
-    const fairWithheld = await loadFairExposureWithheld(db, boosted, profile, appearanceCounts, cooldownSet, _overrides.boostWithheld);
+    const liftable = boosted.filter((r) => !unlifted.has(r.item.id)); const fairWithheld = await loadFairExposureWithheld(db, liftable, profile, appearanceCounts, cooldownSet, _overrides.boostWithheld);
     const { items: fairInserts } = applyFairExposure(
       [],      // empty → returned array contains ONLY the new inserts
-      boosted,
+      liftable,
       profile,
       db,
       appearanceCounts,
@@ -613,7 +613,7 @@ async function runFeedPipeline(
       allocatedPool = allocateFeedSlots(finalPool, shares, {
         surface: "compass",
         underexposedItemIds,
-        liftWithheldAuthorIds: await loadSlotLiftWithheld(db, finalPool, underexposedItemIds),
+        liftWithheldAuthorIds: await loadSlotLiftWithheld(db, finalPool, underexposedItemIds), unliftedItemIds: unlifted,
       });
     } catch (err) {
       logger.warn({ err, userId: profile.userId }, "Compass feed: slot allocation/underexposure fetch failed — using unallocated pool");
@@ -678,14 +678,14 @@ export async function rankItemsForDiscovery(
       }),
     );
   }
-  const boosted: PipelineResult[] = await applyAuthorBoosts(db, results, authorScores, _overrides.boostWithheld);
+  const unlifted = await loadUnlifted(db, results); const boosted: PipelineResult[] = await applyAuthorBoosts(db, results, authorScores, _overrides.boostWithheld, unlifted);
 
   // Fair exposure
   let finalPool = boosted;
   if (!_overrides.skipFairExposure && boosted.length > 0) {
     const preloaded = await preloadFairExposureData(db, boosted);
-    const fairWithheld = await loadFairExposureWithheld(db, boosted, profile, preloaded.counts, preloaded.cooldowns, _overrides.boostWithheld);  // D-24c
-    const { items: fairInserts } = applyFairExposure([], boosted, profile, db, preloaded.counts, preloaded.cooldowns, fairWithheld);
+    const liftable = boosted.filter((r) => !unlifted.has(r.item.id)); const fairWithheld = await loadFairExposureWithheld(db, liftable, profile, preloaded.counts, preloaded.cooldowns, _overrides.boostWithheld);  // D-24c
+    const { items: fairInserts } = applyFairExposure([], liftable, profile, db, preloaded.counts, preloaded.cooldowns, fairWithheld);
     if (fairInserts.length > 0) {
       const fairIds = new Set(fairInserts.map((r) => r.item.id));
       finalPool = [...fairInserts, ...boosted.filter((r) => !fairIds.has(r.item.id))];
@@ -711,7 +711,7 @@ export async function rankItemsForDiscovery(
     try {
       const shares = await getFeedShares(db);
       const underexposedItemIds = await loadUnderexposedItemIds(db, finalPool.map((r) => r.item.id));
-      finalPool = allocateFeedSlots(finalPool, shares, { surface: "discovery", underexposedItemIds, liftWithheldAuthorIds: await loadSlotLiftWithheld(db, finalPool, underexposedItemIds) }); // D-24c
+      finalPool = allocateFeedSlots(finalPool, shares, { surface: "discovery", underexposedItemIds, liftWithheldAuthorIds: await loadSlotLiftWithheld(db, finalPool, underexposedItemIds), unliftedItemIds: unlifted }); // D-24c
     } catch (err) {
       logger.warn({ err, userId: profile.userId }, "Discovery ranking: slot allocation/underexposure fetch failed — using unallocated pool");
     }
@@ -949,4 +949,9 @@ export async function compassEligibleForDiscovery(
     rejectedCount:     summary.rejectedCount,
     liveExcludedCount: summary.liveExcludedCount,
   };
+}
+
+/** The posts and Buddy profiles whose people switched the lift off. Without a client nothing is lifted anyway (D-24c). */
+async function loadUnlifted(db: SupabaseClient | null, results: PipelineResult[]): Promise<Set<string>> {
+  return db ? withoutLift(db, results.map((r) => ({ id: r.item.id, type: r.item.type, personId: r.item.authorId }))) : new Set();
 }

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { isRunning } from "./helpers/isRunning.js";
 
 const repository = fileURLToPath(new URL("../../../../", import.meta.url));
 const preparation = join(repository, ".github/scripts/prepare-media-encoding-tools.mjs");
@@ -268,8 +269,8 @@ if (name === 'curl') {
     if (descendant) {
       let alive = true;
       for (let attempt = 0; attempt < 40 && alive; attempt++) {
-        try { process.kill(descendant, 0); await new Promise(resolve => setTimeout(resolve, 50)); }
-        catch (error) { assert.equal((error as NodeJS.ErrnoException).code, "ESRCH"); alive = false; }
+        alive = isRunning(descendant);
+        if (alive) await new Promise(resolve => setTimeout(resolve, 50));
       }
       if (alive) { process.kill(descendant, "SIGKILL"); assert.fail("preparation leaked its observed build descendant"); }
     }

@@ -1294,16 +1294,16 @@ describe("the copy of a gem is judged by every reader of the plan", () => {
     const kept = () => { const r = item(id(810)); return [r.title, r.category, r.location_name, r.lat, r.notes]; };
     const STORED = ["Quiet cove", "nature", "Quiet cove, Da Nang", EXACT.lat, "bring water"];
 
-    it("what is stored stays, for the person who added it and for the trip's owner; what they changed is saved", async () => {
+    it("what is stored stays, for the person who added it and for the trip's owner; what they changed is saved, unless it is somebody else's private plan", async () => {
       for (const who of ["friend", "stranger"]) for (const private_ of [false, true]) {
         useWorld([gem({ submitted_by: REVERSE })], { trip_plan_items: [copy({ location_is_private: private_ })], trips: [{ id: TRIP, owner_id: STRANGER, status: "active", destination_city: "Da Nang", plan_edit_permission: "all_members" }] });
         for (const m of world.tables.trip_members!) m.role = m.user_id === STRANGER ? "owner" : "member"; // the owner may edit everybody's items
         assert.equal((await form(who)).title, "Private plan");
         const answer = await patch(who, await form(who, { status: "confirmed", lat: null, lng: null }));
-        assert.equal(answer.status, 200, `${who}: ${JSON.stringify(answer.body)}`);
-        assert.deepEqual([kept(), item(id(810)).status], [STORED, "confirmed"], who);
+        const theirs = who === "stranger" && private_; assert.equal(answer.status, theirs ? 403 : 200, `${who}: ${JSON.stringify(answer.body)}`);
+        assert.deepEqual([kept(), item(id(810)).status], [STORED, theirs ? copy().status : "confirmed"], who);
         assert.equal(told(answer.body), false, JSON.stringify(answer.body));
-        assert.equal(answer.body.title, "Private plan");
+        if (!theirs) assert.equal(answer.body.title, "Private plan");
       }
     });
 

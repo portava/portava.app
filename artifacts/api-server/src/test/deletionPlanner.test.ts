@@ -28,6 +28,7 @@
  */
 import { describe, it, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import { buildDeletionGraph } from "../lib/deletion/graph.js";
 import { deletionGraph } from "../lib/deletion/index.js";
@@ -37,7 +38,7 @@ import { UNSET_POLICY, type DeletionPolicy } from "../services/accountDeletion/p
 import { executePlannedDeletion, planRefusals } from "../services/accountDeletion/DeletionExecutor.js";
 import { dryRunDeletion, formatDryRun } from "../services/accountDeletion/DeletionDryRun.js";
 import { verifyDeletion } from "../services/accountDeletion/verification.js";
-import { registerStorageCleanupHook, _resetHooks } from "../services/accountDeletion/hooks.js";
+import { listStorageCleanupHooks, registerStorageCleanupHook, _resetHooks } from "../services/accountDeletion/hooks.js";
 import { makeFailClosedClient } from "./helpers/failClosedSupabase.js";
 
 const USER = "11111111-2222-4333-8444-555555555555";
@@ -201,6 +202,16 @@ describe("the planner orders by dependency and is deterministic", () => {
   it("formats a plan a reviewer can read", () => {
     const text = formatPlan(buildDeletionPlan({ userId: USER, policy: UNSET_POLICY }), { limit: 3 });
     assert.match(text, /UNRESOLVED: \d+ \(of which OWNER_REQUIRED by the graph: \d+\)/);
+  });
+});
+
+describe("the storage hooks", () => {
+  it("each names a step that the deletion really has, and the drafts of the AI provider have one", () => {
+    _resetHooks();
+    const service = readFileSync(new URL("../services/accountDeletion/AccountDeletionService.ts", import.meta.url), "utf8"), hooks = listStorageCleanupHooks();
+    assert.ok(hooks.length >= 10, String(hooks.length));
+    assert.deepEqual(hooks.filter(({ implementedBy }) => !new RegExp(`['"]${implementedBy}['"]`).test(service)).map(({ id }) => id), []);
+    assert.equal(hooks.find(({ tables }) => tables.includes("media_generation_jobs"))?.implementedBy, "erase_generated_media");
   });
 });
 

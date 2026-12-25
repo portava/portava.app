@@ -628,3 +628,27 @@ Open "Ask Compass about this layover" (`compass-toggle`). Ask one question at a 
 12. Whether "Back on time" restores the departure time after a delay report.
 13. What `layover_sessions.status` becomes after "Return to airport".
 14. How the historical corpus for L241 is exported read-only.
+
+## Addition of 2026-12-24: TR425, the layover in its place in the trip
+
+These go with step 1, after point 5 (two flights are entered and the layover is started), and with step 16 (the layover ends).
+
+- **The trip's side.** From the landing on, "Layover in <city> (<IATA>), between <flight> and <flight>" stands directly under the name of the
+  trip, with "Next flight leaves <time> (<city> time)" and "Open layover" (`trip-running-layover-now`). Before the landing it stands under
+  the Today card (`trip-running-layover-ahead`). Today says that the traveller is in this layover and leads into it.
+- **The leg.** If the trip has legs, press "Choose a leg" in the connection's row and pick the leg the flights are flown on. The row then says
+  "Part of this leg: …", and so does the layover's own page.
+- **The layover's side.** Its page has a card "Part of your trip: <title>" with both flights and the leg (`layover-journey-card`), and "Back to
+  trip" leads back there (`layover-journey-back-to-trip`).
+- **A flight that moves.** Under "Flights on this trip" change the time of the next flight to an earlier one: the layover's countdown, its row in
+  the plan and the return alerts on the phone have the new time.
+- **One person's, if somebody else is on the trip.** They see no layover of A's. Their plan shows "Private plan" for those hours, their Today and
+  their map show nothing, and they can add a plan during them. When they change the flight, A gets a notice, A's countdown stays, and the
+  first thing on A's layover page is the new time with "Use the new time".
+- **Step 16.** After the layover ended, the trip shows no running layover any more, and Today is the trip's again.
+- **Lead SQL, read only.** The row of `trip_plan_items` with `source_type = 'layover_session'` and this session has `plan_scope = 'solo'` while the
+  layover runs and `status = 'done'` afterwards; both flights of the session carry the chosen `leg_id` in `trip_transport_segments`.
+
+| id | step | what | what to look for |
+| --- | --- | --- | --- |
+| TR425 | 1, 16 | Layover nested in journey | the trip hands over to the running layover, the layover names its trip and leg, and the trip has it back when it ends |

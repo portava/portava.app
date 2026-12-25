@@ -2,6 +2,7 @@ import React from 'react';
 import { AppState } from 'react-native';
 import { act, cleanup, fireEvent, render } from '@testing-library/react-native';
 import { router } from 'expo-router';
+import { _resetHiddenChoices } from '../../../services/hiddenChoices.ts';
 import { CompassPassportSuggestions } from '../CompassPassportSuggestions.tsx';
 import { freshToken } from '../../../services/apiToken.ts';
 import {
@@ -256,4 +257,16 @@ it('keeps a refused write retryable without opening the profile', async () => {
   expect(ui.getByText('Couldn’t confirm follow.')).toBeTruthy();
   expect(ui.getByRole('button', { name: 'Retry Kim' })).toBeTruthy();
   expect(router.push).not.toHaveBeenCalled();
+});
+
+it('a suggestion with a category can be hidden from its card; a person has no such menu', async () => {
+  reply(page(event, place, kim));
+  const ui = await render(strip());
+  await settle();
+  expect(ui.queryByRole('button', { name: 'Hide or mute from Kim' })).toBeNull();
+  await act(async () => { fireEvent.press(ui.getByRole('button', { name: 'Hide or mute from Market' })); });
+  await act(async () => { fireEvent.press(ui.getByText('Hide this category (food)')); });
+  expect(ui.queryByText('Market')).toBeNull();
+  expect(ui.getByText('Park')).toBeTruthy();
+  await act(async () => { _resetHiddenChoices(); });
 });

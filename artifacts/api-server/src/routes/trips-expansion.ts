@@ -41,7 +41,7 @@ import {
   TRIP_LIFECYCLE_STATES,
   type LifecycleInputs,
 } from "../domain/trips/services/TripLifecycle.js";
-import { operationalState } from "../domain/trips/projections/TripSafetyProjection.js"; import { loadAcceptedMemberIds } from "../domain/trips/services/tripReadiness.js"; import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS } from "../domain/trips/policies/privateAnchorAccess.js"; import { planItemAccessFor } from "../server/trips/privateAnchorShares.js"; import { refuseIfTrustRestricted } from "../lib/discoveryTrustGate.js"; import { refuseIfInviterCannotHost } from "../lib/tripTrustGate.js"; import { refuseIfLinkCreatorMayNotInvite } from "../domain/trips/policies/inviteLinkAuthority.js";
+import { operationalState } from "../domain/trips/projections/TripSafetyProjection.js"; import { loadAcceptedMemberIds } from "../domain/trips/services/tripReadiness.js"; import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS } from "../domain/trips/policies/privateAnchorAccess.js"; import { isSomebodyElsesLayover } from "../domain/trips/policies/layoverInPlan.js"; import { planItemAccessFor } from "../server/trips/privateAnchorShares.js"; import { refuseIfTrustRestricted } from "../lib/discoveryTrustGate.js"; import { refuseIfInviterCannotHost } from "../lib/tripTrustGate.js"; import { refuseIfLinkCreatorMayNotInvite } from "../domain/trips/policies/inviteLinkAuthority.js";
 import {
   isTripKernelEnabled,
   readCommandEnvelope,
@@ -322,7 +322,7 @@ router.get("/trips/invites", async (req, res) => {
   const tripMap: Record<string, any> = {};
   for (const t of trips ?? []) tripMap[(t as any).id] = t;
 
-  const ownerIds = [...new Set((trips ?? []).map((t: any) => t.owner_id as string))]; const blocked = await readBlockExclusions(sc, user.id, { among: ownerIds.filter(Boolean) }); if (!blocked.ok) { sendExclusionsUnavailable(req, res, blocked, "trips/invites"); return; } // as GET /me/trip-invites/pending
+  const ownerIds = [...new Set((trips ?? []).map((t: any) => t.owner_id as string).filter(Boolean))]; const blocked = await readBlockExclusions(sc, user.id, { among: ownerIds }); if (!blocked.ok) { sendExclusionsUnavailable(req, res, blocked, "trips/invites"); return; } // as GET /me/trip-invites/pending. A trip whose organizer deleted the account has no owner: one null among the ids, and every invitation lost its inviter
   const profileMap: Record<string, any> = {};
   if (ownerIds.length > 0) {
     // Enrichment only: an unreadable `profiles` leaves `inviter: null` on the
@@ -338,7 +338,7 @@ router.get("/trips/invites", async (req, res) => {
 
   const invites = (rows as any[]).map((row) => {
     const trip = tripMap[row.trip_id];
-    if (!trip || tripHasEnded(trip) || isExcluded(blocked, trip.owner_id)) return null;
+    if (!trip || !trip.owner_id || tripHasEnded(trip) || isExcluded(blocked, trip.owner_id)) return null; // without an organizer nobody can accept it, and the pending list leaves it out as well
     const inviter = profileMap[trip.owner_id] ?? null;
     return {
       tripId:             trip.id,
@@ -3195,7 +3195,7 @@ export async function readTripLifecycleFacts(
 ): Promise<Pick<LifecycleInputs, "confirmedBookings" | "travelLegs" | "completedPlanItems" | "recordedMemories" | "activeDisruptions">> {
   const [reservations, plans, memories, sessions] = await Promise.all([
     sc.from("trip_reservations").select("id, type, starts_at, ends_at, extraction, created_from").eq("trip_id", tripId).eq("status", "confirmed"),
-    sc.from("trip_plan_items").select("id, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`).eq("trip_id", tripId).eq("status", "done").is("removed_at", null),
+    sc.from("trip_plan_items").select("id, source_type, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`).eq("trip_id", tripId).eq("status", "done").is("removed_at", null),
     sc.from("passport_memories").select("id").eq("trip_id", tripId),
     sc.from("safe_return_sessions")
       .select("id, user_id, status, escalation_level, closed_at, notify_trip_crew_enabled")
@@ -3205,7 +3205,7 @@ export async function readTripLifecycleFacts(
   const rows = (r: any): any[] | null => (r?.error ? null : ((r?.data ?? []) as any[]));
 
   const resRows = rows(reservations);
-  const planRows = rows(plans) === null ? null : withholdDecidedPlanItems(rows(plans)!, await planItemAccessFor(sc, tripId, viewerId)); // census-trips §96: the viewer's lifecycle counts only plans they may see
+  const planRows = rows(plans) === null ? null : withholdDecidedPlanItems(rows(plans)!.filter((p) => !isSomebodyElsesLayover(p, viewerId)), await planItemAccessFor(sc, tripId, viewerId)); // census-trips §96: the viewer's lifecycle counts only plans they may see. TR425: somebody else's layover is nothing that this trip did for them
   const memoryRows = rows(memories);
   const sessionRows = rows(sessions);
   const tripSessions = sessionRows?.length ? await sessionsOfTrip(sc, tripId, ownerId, sessionRows) : sessionRows; // null: not readable, so the fact is not known
@@ -3404,7 +3404,7 @@ export default router;
  * cannot be read is an error. Who organises it goes to signed-in viewers only.
  */
 async function sendVisitorTripView(sc: any, res: any, viewerId: string | null, t: any, joinRequest: string | null, withholdFutureDates: boolean): Promise<void> {
-  const account = await resolveAccountRestriction(sc, t.owner_id);
+  if (t.owner_id === null) { sendError(res, "not_found", "Trip not found"); return; } const account = await resolveAccountRestriction(sc, t.owner_id);
   if (account.state !== "ok") throw readUnavailable("profiles", { message: account.reason });
   if (account.accountStatus !== "active" || account.restriction.kind !== "none") { sendError(res, "not_found", "Trip not found"); return; }
   let host: Parameters<typeof toVisitorTripView>[2]["host"] = null;

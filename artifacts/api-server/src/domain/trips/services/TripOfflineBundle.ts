@@ -34,7 +34,7 @@
  *
  * PURE.
  */
-import { createHmac, timingSafeEqual } from "node:crypto"; import { canBegin, nextShown, type ItemTime } from "./PlanItemTime.js";
+import { createHmac, timingSafeEqual } from "node:crypto"; import { canBegin, nextShown, type ItemTime } from "./PlanItemTime.js"; import { layoversAmong } from "../policies/layoverInPlan.js"; import { currentLayover, type StoredPlanRow } from "./TripOperationalPhase.js";
 
 export const OFFLINE_BUNDLE_SCHEMA_VERSION = 1;
 export const OFFLINE_BUNDLE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -46,7 +46,7 @@ export interface BundleCommitment {
 }
 export interface BundlePlan {
   id: string; title: string; status: string; dayDate: string | null;
-  startsAt: string | null; endsAt: string | null; locationName: string | null;
+  startsAt: string | null; endsAt: string | null; locationName: string | null; /** Beside somebody else's private plan alone: may the viewer finish it or clear it away (mayChangeOthersPlans)? */ mayChange?: boolean;
 }
 export interface BundleAddress {
   /** "reservation" | "commitment" | "plan" */
@@ -87,7 +87,7 @@ export interface TripOfflineBundle {
   expiresAt: string;
   contents: {
     nextCommitments: BundleCommitment[];
-    /** The in-progress plan, else the next confirmed one, else null. */
+    /** The layover this person is in, else the in-progress plan, else the next confirmed one, else null. Never somebody else's layover. */
     activePlan: BundlePlan | null;
     plans: BundlePlan[];
     /** §62's route chain when the operational gate is on and the chain could be read; else null, and `notCarried.selectedRoute` says why. */
@@ -170,7 +170,7 @@ export interface BundleInputs {
   sourceTripVersion: number;
   commitments: readonly BundleCommitment[];
   plans: readonly BundlePlan[]; /** What was shared with the viewer could not all be read. */ plansUnread?: boolean;
-  reservations: ReadonlyArray<{ id: string; title: string; locationName: string | null; startsAt: string | null }>; /** Bookings of others that are left out (openBookings). */ bookingsNotShown?: "more" | "unchecked" | null; /** What the hours of the plans mean, by id. It chooses what is next and is not in the bundle. */ planTimes?: ReadonlyMap<string, ItemTime>;
+  reservations: ReadonlyArray<{ id: string; title: string; locationName: string | null; startsAt: string | null }>; /** Bookings of others that are left out (openBookings). */ bookingsNotShown?: "more" | "unchecked" | null; /** What the hours of the plans mean, by id. It chooses what is next and is not in the bundle. */ planTimes?: ReadonlyMap<string, ItemTime>; /** For whom the copy is, and the plan as stored: whose a layover is (policies/layoverInPlan.ts) `plans` no longer say. Neither is in the bundle. */ viewerId?: string; storedPlans?: readonly StoredPlanRow[];
   /** 2794: open meeting checkpoints, read under the operational gate; omitted when the gate is off. */
   meetingPoints?: readonly BundleMeetingPoint[];
   /** §62's route chain, read under the operational gate; null with `routeReading` saying why when not. */
@@ -202,14 +202,14 @@ export function buildOfflineBundle(input: BundleInputs, now: number, ttlMs: numb
     .sort((a, b) => ms(a.requiredArrivalAt ?? a.startsAt) - ms(b.requiredArrivalAt ?? b.startsAt))
     .slice(0, 10);
   const plans = [...input.plans].filter((p) => p.status !== "cancelled");
-  const timed = plans.map((plan) => ({ plan, starts_at: plan.startsAt, plan_time: input.planTimes?.get(plan.id) }));
-  const inProgress = plans.find((p) => p.status === "in_progress") ?? null;
-  // By the exact start where that is known, else by the shown hour.
-  const nextConfirmed = nextShown(timed.filter(({ plan }) => plan.status === "confirmed"), now)?.plan ?? null;
+  const stored = input.storedPlans ?? [], viewer = input.viewerId ?? "", layovers = layoversAmong(stored, viewer), layover = currentLayover(stored, viewer, now); const timed = plans.map((plan) => ({ plan, starts_at: plan.startsAt, plan_time: layovers.has(plan.id) ? undefined : input.planTimes?.get(plan.id) })); // the times of a layover are true instants, as stored
+  const inProgress = plans.find((p) => p.id === layover?.id) ?? plans.find((p) => p.status === "in_progress" && !layovers.has(p.id)) ?? null;
+  // By the exact start where that is known, else by the shown hour. A layover that is somebody else's, or over, is not what comes next.
+  const nextConfirmed = nextShown(timed.filter(({ plan }) => plan.status === "confirmed" && layovers.get(plan.id) !== false), now)?.plan ?? null;
   const criticalAddresses: BundleAddress[] = [
     ...input.reservations.filter((r) => r.locationName).map((r) => ({ kind: "reservation", id: r.id, title: r.title, address: r.locationName as string, at: r.startsAt })),
     ...nextCommitments.filter((c) => c.placeName).map((c) => ({ kind: "commitment", id: c.id, title: c.title ?? c.type, address: c.placeName as string, at: c.requiredArrivalAt ?? c.startsAt })),
-    ...timed.filter((t) => t.plan.locationName && (canBegin(t)?.latest ?? -Infinity) >= now).map(({ plan: p }) => ({ kind: "plan", id: p.id, title: p.title, address: p.locationName as string, at: p.startsAt })),
+    ...timed.filter((t) => t.plan.locationName && layovers.get(t.plan.id) !== false && (canBegin(t)?.latest ?? -Infinity) >= now).map(({ plan: p }) => ({ kind: "plan", id: p.id, title: p.title, address: p.locationName as string, at: p.startsAt })),
   ];
   return {
     bundleSchemaVersion: OFFLINE_BUNDLE_SCHEMA_VERSION,

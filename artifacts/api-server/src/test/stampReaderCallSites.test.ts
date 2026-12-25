@@ -343,6 +343,7 @@ function walk(dir: string, out: string[] = []): string[] {
     const p = path.join(dir, e.name);
     if (e.isDirectory()) {
       if (e.name === "test" || e.name === "__tests__" || e.name === "node_modules") continue;
+      if (p.endsWith(path.join("lib", "deletion", "proposals"))) continue; // names every table for the owner and reads none
       walk(p, out);
     } else if (e.name.endsWith(".ts") && !e.name.endsWith(".test.ts") && !e.name.endsWith(".d.ts")) {
       out.push(p);
