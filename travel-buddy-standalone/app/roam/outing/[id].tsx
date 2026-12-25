@@ -100,7 +100,8 @@ function Detail({ id, viewer }: { id: string; viewer: string }) {
       if (isCurrent()) setTold(errorCopy(err, 'We could not confirm this. Refresh the outing before you try again.'));
     } finally {
       acting.current = false;
-      if (isCurrent()) { setBusy(false); reread(); }
+      setBusy(false); // also after a pause of the app, which reads the outing again by itself
+      if (isCurrent()) reread();
     }
   }
   const mine = row?.mine;

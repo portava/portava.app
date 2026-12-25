@@ -855,7 +855,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
   },
-  hideMenu: { margin: -8 },
+  hideMenu: { margin: -8, marginLeft: -5 }, // the gap on its left is narrower, and the button beside it keeps its own area
   saveBtn: {
     width: avatar.s28, height: avatar.s28,
     borderRadius: avatar.s28 / 2,

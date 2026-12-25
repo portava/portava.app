@@ -66,7 +66,7 @@ import {
   type PulseIntelItem,
 } from '../../src/features/map/pulse/pulseMapBridge.ts';
 import { detectArrivalPick } from '../../src/features/map/arrival/arrivalPromptModel.ts';
-import { NOW_OFFSET } from '../../src/features/map/time/timeMachine.ts';
+import { NOW_OFFSET, offsetLabel } from '../../src/features/map/time/timeMachine.ts';
 import { IntentSheet } from '../../src/components/map/IntentSheet.tsx';
 import { LayersSheet, loadLayerPreferences } from '../../src/components/map/LayersSheet.tsx';
 import { LivePlaceSheet } from '../../src/components/map/LivePlaceSheet.tsx';
@@ -2988,6 +2988,12 @@ function FullScreenMapScreenInner() {
                 accessibilityLabel="Show me something else"
               >
                 <Text style={s2.altChipText}>Show me something else</Text>
+              </Pressable>
+            ) : null}
+            {/* Another hour is chosen and there is no room for the Time Machine: what the map shows, and the way back. */}
+            {atTemporalOffset && !onShelf.timeMachine ? (
+              <Pressable style={s2.altChip} onPress={() => setTimeOffset(NOW_OFFSET)} accessibilityRole="button" testID="map-back-to-now">
+                <Text style={s2.altChipText}>Showing {offsetLabel(timeOffset)} · Back to now</Text>
               </Pressable>
             ) : null}
           </View>

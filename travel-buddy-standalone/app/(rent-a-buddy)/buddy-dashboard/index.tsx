@@ -15,7 +15,7 @@ import {
 } from '../../../src/components/primitives';
 import { Stamp } from '../../../src/components/ui';
 import { color, space, radius, type as t, shadow, avatar } from '../../../src/theme/tokens';
-import { buddyServiceName } from '../../../src/lib/buddyServices.ts';
+import { buddyServiceName } from '../../../src/lib/buddyServices.ts'; import { splitIso } from '../../../src/lib/eventDateTime.ts';
 import { countOf } from '../../../src/features/trips/shared/tripWords.ts';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyDashboardSummary, BuddyBooking, ChecklistItem } from '../../../src/services/rentABuddy';
@@ -50,7 +50,7 @@ function StatusBanner({ status }: { status: string }) {
     rejected: {
       color: '#C0392B', bg: '#FFF0EE',
       label: 'Application not approved',
-      sub: 'Your application was not approved at this time. You may re-apply after 30 days.',
+      sub: 'Your application was not approved. You can apply again.',
     },
     suspended: {
       color: '#C0392B', bg: '#FFF0EE',
@@ -173,8 +173,12 @@ export default function BuddyDashboard() {
     if (reqRes.ok) {
       setRequests(reqRes.data.requests.slice(0, 3));
     }
-    // What the Buddy accepted: the running session first, then the next days.
-    if (sesRes.ok) setUpcoming(['in_progress', 'scheduled'].flatMap((status) => sesRes.data.filter((b) => b.status === status)).slice(0, 3));
+    // What the Buddy accepted: the running session first, then the next days. One that never began stays "scheduled" for
+    // good, so older days are left to "See all"; yesterday counts, for a late session begins after midnight.
+    if (sesRes.ok) {
+      const from = splitIso(new Date(Date.now() - 86_400_000).toISOString()).dateStr;
+      setUpcoming([...sesRes.data.filter((b) => b.status === 'in_progress'), ...sesRes.data.filter((b) => b.status === 'scheduled' && b.bookingDate >= from)].slice(0, 3));
+    }
     if (clRes.ok && clRes.data) {
       setChecklist(clRes.data.checklist);
       setChecklistComplete(clRes.data.allComplete);
@@ -210,7 +214,7 @@ export default function BuddyDashboard() {
         <Text style={statusScreen.title}>Application under review</Text>
         <Text style={statusScreen.body}>
           Your Buddy application is being reviewed by our team. This usually takes
-          1–3 business days. We'll notify you as soon as a decision is made.
+          3–5 business days. We'll notify you as soon as a decision is made.
         </Text>
         <TravelButton
           label="Back"
@@ -228,8 +232,13 @@ export default function BuddyDashboard() {
         <Text style={statusScreen.title}>Application not approved</Text>
         <Text style={statusScreen.body}>
           Unfortunately your application wasn't approved at this time.
-          Review our Buddy guidelines and you may re-apply after 30 days.
+          Review our Buddy guidelines. You can apply again.
         </Text>
+        <TravelButton
+          label="Apply again"
+          variant="primary"
+          onPress={() => router.push('/(rent-a-buddy)/become' as any)}
+        />
         <TravelButton
           label="View guidelines"
           variant="secondary"

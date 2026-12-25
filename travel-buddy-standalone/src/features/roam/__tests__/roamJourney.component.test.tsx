@@ -608,6 +608,18 @@ describe("Outing details lead on", () => {
     expect(await screen.findByText("Request places")).toBeTruthy();
   });
 
+  it("can be used again when the app was away while the request was on its way", async () => {
+    let answer!: (value: { outcome: string }) => void;
+    jest.mocked(openOutingDetail).mockResolvedValue(arch);
+    jest.mocked(actOnOuting).mockReturnValueOnce(new Promise((done) => { answer = done as typeof answer; }) as ReturnType<typeof actOnOuting>);
+    await render(<OutingDetail />);
+    await tapWhenShown("Request places");
+    await appState("background");
+    await act(async () => { answer({ outcome: "pending" }); });
+    await appState("active");
+    expect(await screen.findByText("Request places")).not.toBeDisabled();
+  });
+
   it("sends a host to Live Plans instead of asking for places", async () => {
     jest.mocked(openOutingDetail).mockResolvedValue({ ...arch, host: true } as typeof arch);
     await render(<OutingDetail />);

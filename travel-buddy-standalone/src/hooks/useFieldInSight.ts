@@ -48,11 +48,14 @@ export function useFieldInSight(list: RefObject<ScrollView | null>, alone: boole
   const bring = useCallback((it: HostInstance) => {
     const box = list.current?.getNativeScrollRef(), inside = (list.current as unknown as WithInside | null)?.getInnerViewRef();
     if (!box || !inside) return;
+    // The keyboard of a field above may still be there, and a list that makes the room itself reaches behind it.
+    const keyboard = Keyboard.isVisible() ? Keyboard.metrics()?.screenY : undefined;
     it.measureLayout(inside, (_x, y, _w, height) => where(box, (top, tall) => where(inside, (start) => {
-      const by = Math.min(start + y + height + GAP - (top + tall), start + y - GAP - top);
+      const end = Math.min(top + tall, keyboard === undefined ? Infinity : keyboard - sheetTop);
+      const by = Math.min(start + y + height + GAP - end, start + y - GAP - top);
       if (by > 1) list.current?.scrollTo({ y: top - start + by, animated: true });
     })), () => {});
-  }, [list]);
+  }, [list, sheetTop]);
 
   useEffect(() => {
     if (Platform.OS === 'ios') {

@@ -87,7 +87,6 @@ const STEPS: QuizStep[] = [
     options: [
       { label: 'Public meetups only', value: 'public_only', emoji: '🏙️' },
       { label: 'Verified Buddies only', value: 'verified_only', emoji: '✅' },
-      { label: 'Female Buddy only', value: 'female_only', emoji: '👩' },
       { label: 'No specific preferences', value: 'none', emoji: '🤝' },
     ],
     multi: true,
@@ -153,7 +152,6 @@ export default function MatchQuiz() {
           budgetMinUsd: budgetMinUsd ?? null,
           budgetMaxUsd: budgetMaxUsd ?? null,
           bookingLength: (answers.bookingLength as string) || null,
-          femaleOnly: safetyArr.includes('female_only'),
           publicOnly: safetyArr.includes('public_only'),
           safetyPrefs: { verifiedOnly: safetyArr.includes('verified_only') },
           rawAnswers: Object.fromEntries(

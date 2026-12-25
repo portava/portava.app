@@ -26,7 +26,7 @@ export function typedToMinor(text: string, currency: string): number | null {
 }
 
 /** A price in dollars as the pages write it: whole dollars without cents, and never "$12.5". */
-export const dollarsText = (usd: number): string => `$${usd % 1 ? usd.toFixed(2) : usd}`;
+export const dollarsText = (usd: number): string => `$${Number(usd) % 1 ? Number(usd).toFixed(2) : usd}`;
 
 /** Minor units as a person types them, for a field that already has an amount. */
 export const minorToTyped = (minor: number, currency: string): string => (minor / 10 ** currencyDigits(currency)).toFixed(currencyDigits(currency));

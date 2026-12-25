@@ -185,11 +185,12 @@ it('the dashboard keeps requests and accepted bookings apart, the running one fi
   on('getBuddyDashboard').mockResolvedValue(ok(dashboard)); on('getProfileChecklist').mockResolvedValue(ok({ checklist: [], allComplete: true }));
   on('getDashboardRequests').mockResolvedValue(ok({ requests: [booking({ id: 'r1', status: 'requested', notes: 'asks for a day' })] }));
   on('listMyBuddySessions').mockResolvedValue(ok([
-    booking({ id: 's1', status: 'scheduled', notes: 'next week' }), booking({ id: 's2', status: 'in_progress', notes: 'right now' }),
+    booking({ id: 's0', status: 'scheduled', notes: 'never began', bookingDate: '2020-01-05' }),
+    booking({ id: 's1', status: 'scheduled', notes: 'next week', bookingDate: '2099-01-05' }), booking({ id: 's2', status: 'in_progress', notes: 'right now' }),
     booking({ id: 's3', status: 'completed_pending_traveler_confirmation', notes: 'already over' }),
   ]));
   await render(<Dashboard />); await settle();
-  const words = screen.getAllByText(/^(Booking requests|Upcoming bookings|asks for a day|right now|next week|already over)$/).map((n) => n.props.children);
+  const words = screen.getAllByText(/^(Booking requests|Upcoming bookings|asks for a day|right now|next week|already over|never began)$/).map((n) => n.props.children);
   // The number tile and the "Manage" row carry the same names as the two sections.
   expect(words.filter((w) => !/^[A-Z]/.test(w))).toEqual(['asks for a day', 'right now', 'next week']);
   expect(words.indexOf('asks for a day')).toBeLessThan(words.lastIndexOf('Upcoming bookings'));

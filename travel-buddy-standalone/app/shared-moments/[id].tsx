@@ -98,7 +98,7 @@ export default function SharedMomentDetailScreen() {
   // Neither has a way back on this page, so both ask first.
   const askLeave = () => Alert.alert('Leave this Moment?', 'You will no longer see it. To come back you may need a new invitation.', [
     { text: 'Stay', style: 'cancel' }, { text: 'Leave', style: 'destructive', onPress: () => void leave() }]);
-  const askArchive = () => Alert.alert('Archive this Moment?', 'Everyone can still look at it. Nobody can add posts, join or plan outings in it any more.', [
+  const askArchive = () => Alert.alert('Archive this Moment?', 'It leaves the lists, and nobody can add posts or join any more. Outings planned in it can no longer be opened, also by people who have a place.', [
     { text: 'Keep it open', style: 'cancel' }, { text: 'Archive', style: 'destructive', onPress: () => void archive() }]);
 
   return (
