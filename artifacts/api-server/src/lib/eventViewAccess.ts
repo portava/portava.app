@@ -4,7 +4,7 @@ const TRIP_ROLES: readonly string[] = ["owner", "co_host", "member", "viewer"]; 
 
 interface EventAccessSubject {
   id: string;
-  host_id: string;
+  host_id: string; // or null, as a row can be read: its host deleted the account (migration 2139)
   state?: string | null;
   visibility?: string | null;
   circle_id?: string | null;
@@ -75,13 +75,13 @@ async function resolveEventViewAccess(client: SupabaseClient, event: EventAccess
   roles: Map<string, string>; friends: Set<string>; rsvps: Map<string, string>;
   circles: Set<string>; trips: Map<string, { role: string; status: string }>;
 }): Promise<EventViewAccess> {
-  if (!event || typeof event.id !== "string" || !event.id || typeof event.host_id !== "string" || !event.host_id || !viewerId) return "unavailable";
+  if (!event || typeof event.id !== "string" || !event.id || event.host_id !== null && (typeof event.host_id !== "string" || !event.host_id) || !viewerId) return "unavailable";
   if (event.host_id === viewerId) return "allowed";
   try {
     const role = page ? page.roles.get(event.id) : (await readAccessRow(client.from("event_roles").select("role")
       .eq("event_id", event.id).eq("user_id", viewerId).maybeSingle(), "role"))?.role;
     if (role && ["co_host", "moderator"].includes(String(role))) return "allowed";
-    if (["draft", "cancelled", "archived"].includes(event.state ?? "")) return "denied";
+    if (["draft", "cancelled", "archived"].includes(event.state ?? "")) return "denied"; if (event.host_id === null) return role !== "banned" && (role || await answerOf(client, event.id, viewerId, page?.rsvps)) ? "allowed" : "denied"; // without a host it stays for whoever is part of it, and for nobody else, whatever its audience was
     if (event.visibility === "public") return "allowed";
     if (event.visibility === "circle") {
       if (!event.circle_id) return "denied";
@@ -104,12 +104,17 @@ async function resolveEventViewAccess(client: SupabaseClient, event: EventAccess
         .maybeSingle(), "user_a");
       if (friendship) return "allowed";
     }
-    const rsvp = page ? page.rsvps.get(event.id) : await readAccessRow(client.from("event_rsvps").select("status")
-      .eq("event_id", event.id).eq("user_id", viewerId).maybeSingle(), "status");
+    const rsvp = await answerOf(client, event.id, viewerId, page?.rsvps);
     return rsvp || role ? "allowed" : "denied";
   } catch {
     return "unavailable";
   }
+}
+
+/** What this person answered to the event: from the list's own read when it has one. */
+async function answerOf(client: SupabaseClient, eventId: string, viewerId: string, rsvps?: Map<string, string>) {
+  return rsvps ? rsvps.get(eventId) : readAccessRow(client.from("event_rsvps").select("status")
+    .eq("event_id", eventId).eq("user_id", viewerId).maybeSingle(), "status");
 }
 
 /** Ids per read: they travel in the address of the request. */
@@ -120,12 +125,14 @@ const AUDIENCE_CHUNK = 100;
  * either direction, and for an event of a circle or a trip only who is in it now. An answer that is stored does not
  * end with a block, so whoever sends to the people of an event asks here first, and asks again before a late retry. That
  * holds for every message, also for a cancellation. Whoever manages the event as co-host or moderator hears of it without
- * being in the circle or the trip, as they can open it. Throws when anything cannot be read: the caller then tells nobody.
+ * being in the circle or the trip, as they can open it. Of an event without a host those hear who can still open it
+ * (whoIsPartOf). Throws when anything cannot be read: the caller then tells nobody.
  */
 export async function whoMayHearOfEvent(client: SupabaseClient, eventId: string, userIds: readonly string[]): Promise<Set<string>> {
   if (userIds.length === 0) return new Set();
   const { data: event, error } = await client.from("events").select("id, host_id, visibility, circle_id, trip_id").eq("id", eventId).maybeSingle();
-  if (error || !event?.host_id) throw new EventAccessUnavailableError("events", error ?? "no event");
+  if (error || !event || event.host_id !== null && !event.host_id) throw new EventAccessUnavailableError("events", error ?? "no event");
+  if (event.host_id === null) return whoIsPartOf(client, eventId, userIds);
   const blocked = await readBlockExclusions(client, event.host_id, { among: userIds.filter((id) => id !== event.host_id) });
   if (!blocked.ok) throw new EventAccessUnavailableError("blocks", "the blocks of the host could not be read");
   const heard = userIds.filter((id) => !isExcluded(blocked, id));
@@ -151,6 +158,24 @@ export async function whoMayHearOfEvent(client: SupabaseClient, eventId: string,
 }
 /** The roles of an event that open it whatever its audience is (resolveEventViewAccess). */
 const MANAGERS: readonly string[] = ["co_host", "moderator"];
+
+/** Of these people, who has a role on the event or answered it: an event without a host is open to nobody else. */
+export async function whoIsPartOf(client: SupabaseClient, eventId: string, userIds: readonly string[]): Promise<Set<string>> {
+  const part = new Set<string>(), banned = new Set<string>();
+  for (let i = 0; i < userIds.length; i += AUDIENCE_CHUNK) {
+    const some = userIds.slice(i, i + AUDIENCE_CHUNK);
+    const [roles, answers] = await Promise.all([
+      client.from("event_roles").select("user_id, role").eq("event_id", eventId).in("user_id", some),
+      client.from("event_rsvps").select("user_id").eq("event_id", eventId).in("user_id", some),
+    ]);
+    if (roles.error || !Array.isArray(roles.data)) throw new EventAccessUnavailableError("event_roles", roles.error);
+    if (answers.error || !Array.isArray(answers.data)) throw new EventAccessUnavailableError("event_rsvps", answers.error);
+    for (const r of roles.data as any[]) (r.role === "banned" ? banned : part).add(r.user_id);
+    for (const a of answers.data as any[]) part.add(a.user_id);
+  }
+  for (const id of banned) part.delete(id);
+  return part;
+}
 
 /**
  * An event-access input (the event row, or the caller's event_roles row) could

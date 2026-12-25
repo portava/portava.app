@@ -42,9 +42,9 @@ const TABLES: Record<string, { tells: string[]; judges: Judge[] }> = {
 const NAMED: Record<string, string> = {
   "src/domain/trips/contracts/tripViewerProjections.ts trip_plan_items id, title, trip_id, creator_id, created_at, location_is_private, privacy_scope": "the search; searchCandidates.ts drops every row its access withholds",
   "src/routes/plan.ts trip_plan_items PLAN": "the one read of a plan; GET /plan and the timeline judge what it gives (hiddenGemCircle.test.ts)",
-  "src/server/trips/planItemAudience.ts trip_plan_items * in audienceOnlyPatch": "the caller's own item; PATCH answers with it through planPatchAnswer (hiddenGemCircle.test.ts)",
-  "src/routes/telegraphChat.ts trip_plan_items id, title, trip_id": "source_type telegraph and the caller's own: the words of a chat's suggestion",
-  "src/server/trips/planItemTimes.ts trip_plan_items id, source_type, source_id, category, day_date, starts_at, ends_at": "the source tells how its hours are written; nothing of it is answered",
+  "src/server/trips/planItemAudience.ts trip_plan_items * in audienceOnlyPatch": "the caller's own item; PATCH answers with it through planPatchAnswer (hiddenGemCircle.test.ts)", "src/server/trips/layoverPlanRow.ts trip_plan_items * in storedRow": "does the row follow a layover: only compared; what PATCH answers of it goes through planPatchAnswer",
+  "src/routes/telegraphChat.ts trip_plan_items id, title, trip_id": "source_type telegraph and the caller's own: the words of a chat's suggestion", "src/routes/airport.ts trip_plan_items privacy_scope, notes, lock_type, sort_order": "the traveller's own row, whose source is their layover and no gem; written back to that row, never answered",
+  "src/server/trips/planItemTimes.ts trip_plan_items id, source_type, source_id, category, day_date, starts_at, ends_at": "the source tells how its hours are written; nothing of it is answered", "src/domain/trips/commands/layoverOverlap.ts trip_plan_items id, source_type, source_id, category, day_date, starts_at, ends_at": "the plan that is being moved: the source tells how its hours are written; nothing of it is answered",
   "src/routes/trips.ts trip_plan_items id, sort_order, day_date, starts_at, ends_at, source_type, source_id, updated_at": "the source tells how its hours are written; the answer is the ids the caller sent, with their places in the order",
   "src/domain/trips/services/tripReadiness.ts trip_plan_items id, category, status, source_type, source_id, day_date, starts_at, ends_at, privacy_scope": "the source tells how its hours are written; the days and the kinds of plans are counted, and no row is answered",
   "src/services/intel/PresenceVerifier.ts trip_plan_items id, trip_id, category, source_type, source_id, day_date, starts_at, ends_at, created_at, creator_id, added_by": "the caller's own stops at the place they stand at; the answer is a yes or a no",
@@ -59,6 +59,8 @@ const NAMED: Record<string, string> = {
   "src/routes/mapProjectionTemporal.ts route_stops id, route_plan_id, structured_location, planned_arrival_time, planned_departure_time": "a point becomes a zone, counted over people who agreed",
   "src/routes/wishlist.ts wishlist_places place_id": "is there another save of an id the caller sent",
   "src/services/discovery/DiscoveryWishlistSave.ts wishlist_places place_id": "is there a save of an id the caller sent",
+  "src/lib/mapSuggestions.ts wishlist_places place_id": "the viewer's own ids; only compared with pins this viewer may see already, so that what they saved is not hidden from them",
+  "src/lib/mapSuggestions.ts trip_saved_places place_id": "the viewer's own ids; only compared with pins this viewer may see already, so that what they saved is not hidden from them",
 };
 /** Selects the scan cannot read, in a file that names one of the tables. */
 const UNRESOLVED: Record<string, string> = {

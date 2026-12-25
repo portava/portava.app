@@ -148,7 +148,7 @@ export function tripRetainedRecordWriteGuard() {
       if (!sc) return next();
       // Preserve the provider error until the shared gate distinguishes an outage
       // from a rejected sign-in. Only a definitive rejection belongs to the route.
-      const identity = await getGatedUser(sc, token, { log: (req as { log?: unknown }).log });
+      const identity = await getGatedUser(sc, token, { log: (req as { log?: unknown }).log, req });
       // These existing safety exceptions need no retained-record lookup.
       // On timeout their mandatory requireUser still authenticates the request.
       if (identity.error?.status === 408 && req.method === "POST" &&

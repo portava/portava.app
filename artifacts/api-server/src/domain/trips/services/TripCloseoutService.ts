@@ -26,7 +26,7 @@ import { executeTripCommand } from "../commands/tripKernel.js";
 import { localClock } from "./TripOperationalPhase.js"; import { ENDED_SHARE, tellSharersOfEnd } from "./TripCrewShareEndedNotice.js";
 import { planCloseout, type CloseoutInputs, type CloseoutStepPlan, type ReconciliationQuestion } from "./TripCloseout.js";
 import { buildTripMemoryProjection, buildTripPassportProjection, readPostTripInputs, type PostTripInputs } from "../projections/TripPostTripProjections.js";
-import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess } from "../policies/privateAnchorAccess.js";
+import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess } from "../policies/privateAnchorAccess.js"; import { isSomebodyElsesLayover } from "../policies/layoverInPlan.js";
 import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js";
 
 const log = logger.child({ mod: "tripCloseout" });
@@ -55,13 +55,13 @@ export async function runTripCloseout(sc: any, tripId: string, opts: { now?: Dat
 
   const { data: items, error: iErr } = await sc
     .from("trip_plan_items")
-    .select("id, title, status, day_date, location_name, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
+    .select("id, title, status, day_date, location_name, source_type, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
     .eq("trip_id", tripId)
     .is("removed_at", null);
   if (iErr) { unread.push("trip_plan_items"); log.warn({ err: iErr.message, tripId }, "closeout: plan items unreadable"); }
-  // census-trips §81: the closeout is read by a person; another member's private place reaches them as a slot.
+  // census-trips §81: the closeout is read by a person; another member's private place reaches them as a slot. TR425: nobody is asked whether they made it to somebody else's layover.
   const closeoutViewer = opts.viewerUserId ?? opts.actorUserId ?? null;
-  const shownItems = iErr ? [] : withholdDecidedPlanItems((items ?? []) as any[], closeoutViewer ? await planItemAccessFor(sc, tripId, closeoutViewer) : ownerOnlyAccess("")); if (!shownItems) unread.push("trip_plan_items"); const planItems = (shownItems ?? []).map((p) => ({
+  const shownItems = iErr ? [] : withholdDecidedPlanItems(((items ?? []) as any[]).filter((p) => !isSomebodyElsesLayover(p, closeoutViewer ?? "")), closeoutViewer ? await planItemAccessFor(sc, tripId, closeoutViewer) : ownerOnlyAccess("")); if (!shownItems) unread.push("trip_plan_items"); const planItems = (shownItems ?? []).map((p) => ({
     id: String(p.id), title: p.title ?? null, status: p.status ?? null, dayDate: p.day_date ?? null, locationName: p.location_name ?? null,
   }));
 

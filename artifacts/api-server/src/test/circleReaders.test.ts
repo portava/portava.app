@@ -1203,10 +1203,11 @@ describe("the list of the readers", () => {
     "services/memory/memoryAudienceRevocation.ts": ["resolveRevocationTargets"], // the same
   };
   /** The database functions that read the table know no blocks. in_accepted_circle is older than the migrations. */
-  const FUNCTIONS = ["caller_in_circle_of", "compass_commit_memory", "in_accepted_circle"];
+  const FUNCTIONS = ["account_table_rulings", "account_table_rulings_ready", "apply_account_table_ruling", "caller_in_circle_of", "compass_commit_memory", "in_accepted_circle"];
   const CALLED = {
     "compass/CompassMemoryService.ts": ["compass_commit_memory in createMemory"], // after teachingMembership, which passes the gate
     "domain/telegraph/policies/conversationMemoryBoundary.ts": ["compass_commit_memory in the file"], // a list of names
+    "services/accountDeletion/approvedRulings.ts": ["account_table_rulings_ready in approvedRulingsReady", "apply_account_table_ruling in carryOut"], // whether somebody else is still in the circle of a deleted account; shows nobody anything
   };
   /** Who looks up a circle's chat by its owner. Only the sync, the seats and the messages of a meetup do. */
   const CHATS = { "lib/chatSync.ts": 2, "lib/circleSeat.ts": 1, "routes/meetups.ts": 3, "services/groupChatSync.ts": 2 };

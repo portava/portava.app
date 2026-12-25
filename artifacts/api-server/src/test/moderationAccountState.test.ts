@@ -360,9 +360,9 @@ describe("resolveAccountRestriction — the one read path", () => {
     assert.equal((await resolveAccountRestriction(c as any, USER.id)).state, "unavailable");
   });
 
-  it("no profile row yet is a positive 'active, no restriction' (user_id is an FK to profiles)", async () => {
+  it("no profile row yet is a positive 'active, no restriction' (user_id is an FK to profiles), and the answer says that there is none", async () => {
     const w = world({ tables: { profiles: [], user_account_states: [] } });
-    assert.deepEqual(await resolveAccountRestriction(makeClient(w), USER.id), { state: "ok", accountStatus: "active", restriction: { kind: "none" } });
+    assert.deepEqual(await resolveAccountRestriction(makeClient(w), USER.id), { state: "ok", accountStatus: "active", restriction: { kind: "none" }, noProfile: true });
   });
 
   it("deleted / pending_deletion / deactivated pass through as the account status, not as restrictions", async () => {
@@ -1139,6 +1139,27 @@ describe("delayed post publisher holds a restricted author's post", () => {
     const outF = await runDelayedPostPublisher({ client: makeClient(wf) });
     assert.equal(outF.published, 0);
     assert.equal(wf.tables.posts![0]!.post_status, "pending_delay", "never published on an unread ban");
+  });
+
+  it("permanent deletion that has started → held, also after a failed attempt; only asked for → as before; unreadable → held; an active author is not asked about", async () => {
+    const run = async (accountStatus: string, request: string | null, fail?: World["fail"]) => {
+      const w = world({
+        tables: {
+          profiles: [{ id: USER.id, account_status: accountStatus }], posts: [POST(USER.id)],
+          user_deletion_requests: request ? [{ user_id: USER.id, status: request }] : [],
+          safe_return_sessions: [], delayed_post_location_events: [], job_health: [],
+        }, fail,
+      });
+      await runDelayedPostPublisher({ client: makeClient(w) });
+      return [w.tables.posts![0]!.post_status, w.ops.filter((o) => o.table === "user_deletion_requests").length];
+    };
+    assert.deepEqual(await run("deactivated", "executing"), ["pending_delay", 1]);
+    assert.deepEqual(await run("deactivated", "failed"), ["pending_delay", 1]);
+    assert.deepEqual(await run("deleted", "failed"), ["pending_delay", 1]);
+    assert.deepEqual(await run("deactivated", "pending"), ["published", 1]);
+    assert.deepEqual(await run("deactivated", null), ["published", 1]);
+    assert.deepEqual(await run("deactivated", "pending", { "user_deletion_requests:select": { message: "down" } }), ["pending_delay", 1]);
+    assert.deepEqual(await run("active", null, { "user_deletion_requests:select": { message: "down" } }), ["published", 0]);
   });
 });
 

@@ -59,7 +59,7 @@ export interface BookingForPayment {
   /** rent_buddy_bookings.payment_status (rent_buddy_payment_status enum). */
   readonly paymentStatus: string;
   readonly reviewedTipMinor?: number;
-  readonly travelerId: string;
+  /** Null once the traveller has deleted the account. */ readonly travelerId: string | null;
   readonly buddyProfileId: string;
   readonly buddyUserId: string | null;
   /** The service country snapshotted on the booking (2212). */

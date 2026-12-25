@@ -35,7 +35,7 @@ describe("TripCompassDisruptionPlanProjection bounded request contract", () => {
     const query = requests[1]!.url;
     assert.equal(query.pathname, "/rest/v1/trip_plan_items");
     assert.deepEqual(Object.fromEntries(query.searchParams), {
-      select: "id,title,place_id,status,creator_id,location_is_private,privacy_scope",
+      select: "id,title,place_id,status,source_type,creator_id,location_is_private,privacy_scope",
       trip_id: `eq.${TRIP}`, day_date: `eq.${TODAY}`, status: "neq.cancelled", removed_at: "is.null", limit: "5",
     });
     assert.equal(requests.filter(({ url }) => url.pathname.endsWith("/trip_plan_items") && url.searchParams.get("select") !== "id,source_id,source_type,creator_id").length, 1); // beside it: what the items were made from (gemPlanItems.ts)

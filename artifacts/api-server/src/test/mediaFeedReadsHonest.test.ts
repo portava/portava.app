@@ -280,7 +280,10 @@ describe("Watch feed — counts exact, the viewer's state named when unread (cen
   });
 
   it("MW7 — ranking inputs unread: the page is served and each input is named", async () => {
-    use(seed({ failReads: { compass_user_preferences: true, rank_events: true } }));
+    // Whom the viewer wants to be shown is unread too: then only verified people are, so these are.
+    const spec = seed({ failReads: { compass_user_preferences: true, rank_events: true } });
+    for (const person of spec.tables.profiles!) person.verified = true;
+    use(spec);
     const r = await get(WATCH);
     assert.equal(r.status, 200);
     assert.equal(r.body.items.length, 2);

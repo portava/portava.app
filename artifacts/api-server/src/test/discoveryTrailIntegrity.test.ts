@@ -75,11 +75,12 @@ describe("C — 3415 and 3416 carry the TypeScript's rules", () => {
 
   it("C6. nothing but migrations and tests names trail_relations — no reader, so no ranker reads it", () => {
     const hits: string[] = [];
-    // The one file that may name the table without reading it: the production-drift
+    // The first file that may name the table without reading it: the production-drift
     // ratchet, whose KNOWN_PRODUCTION_GAPS key records that production LACKS it
     // (census-discovery §64.14). It opens no client and issues no query. Exempt by
     // exact path only, so a reader added anywhere else — scripts included — still fails.
-    const NAMES_WITHOUT_READING = new Set([join("scripts", "checkProductionDrift.ts")]);
+    // And the proposals for the owner, which name every table with what a deletion does to it.
+    const NAMES_WITHOUT_READING = new Set([join("scripts", "checkProductionDrift.ts"), join("lib", "deletion", "proposals", "knowledge.ts")]);
     const walk = (dir: string) => {
       for (const name of readdirSync(dir)) {
         const p = join(dir, name);

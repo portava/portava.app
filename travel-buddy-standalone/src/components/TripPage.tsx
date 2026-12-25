@@ -42,7 +42,7 @@ const TRIP_VISIBILITY_LABEL: Record<string, string> = {
 };
 
 /* ── Trip hero header ── */
-export function TripHero({ trip, timezone, shownStatus }: { trip: TripDetail; timezone?: string | null; /** what the page's own clock says: the head and the page change together */ shownStatus?: string | null }) {
+export function TripHero({ trip, timezone, shownStatus, underHead }: { trip: TripDetail; timezone?: string | null; /** what the page's own clock says: the head and the page change together */ shownStatus?: string | null; /** What is true right now, between the head and the buttons. */ underHead?: React.ReactNode }) {
   'use no memo'; const [addPlanOpen, setAddPlanOpen] = useState(false);
   const hasDates = !!(trip.startDate && trip.endDate);
   const dates = hasDates
@@ -93,7 +93,7 @@ export function TripHero({ trip, timezone, shownStatus }: { trip: TripDetail; ti
         </View>
       </View>
 
-      <View style={hero.actions}>
+      {underHead}<View style={hero.actions}>
         <Action icon={<CalendarPlus size={18} color={color.signal} />} label="Add Plan" onPress={() => setAddPlanOpen(true)} />
         <Action icon={<UserPlus size={18} color={color.ink} />} label="Invite Buddy" onPress={() => router.push(`/circle?tripId=${encodeURIComponent(trip.id)}` as any)} />
         <Action icon={<Sparkles size={18} color={color.signal} />} label="Ask Compass" onPress={() => router.push('/(tabs)/ai')} />

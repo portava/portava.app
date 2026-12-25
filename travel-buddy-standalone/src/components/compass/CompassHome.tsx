@@ -1,3 +1,5 @@
+import { HideCardMenu } from './HideCardMenu.tsx';
+import { fromCompass, fromEvent, isHiddenCard, leaveHidden, useHiddenChoices, type HiddenSets } from '../../services/hiddenChoices.ts';
 import { compassPlaceRoute } from '../../hooks/compass/useCompassCards.ts';
 import { CompassRoamOutings } from "../../features/roam/CompassRoamOutings.tsx";
 /**
@@ -14,7 +16,7 @@ import { CompassRoamOutings } from "../../features/roam/CompassRoamOutings.tsx";
  * Honesty rules: every section is backed by server data; sections with no
  * real data (null/empty) render nothing. No template cards, no placeholders.
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, Pressable, StyleSheet, ActivityIndicator, AppState } from 'react-native';
 import {
   Compass, Sparkles, Users, CalendarClock, Moon, CloudSun, Sun,
@@ -80,8 +82,9 @@ function SectionTitle({ icon, label }: { icon: React.ReactNode; label: string })
 function EventRow({ ev }: { ev: CompassHomeEvent }) {
   const time = eventTimeLabel(ev.startsAt);
   return (
+    <View style={s.withMenu}>
     <Pressable
-      style={({ pressed }) => [s.eventRow, pressed && { opacity: 0.8 }]}
+      style={({ pressed }) => [s.eventRow, { flex: 1 }, pressed && { opacity: 0.8 }]}
       onPress={() => router.push(`/event/${ev.id}` as any)}
       accessibilityLabel={`Event ${ev.title}`}
     >
@@ -93,7 +96,21 @@ function EventRow({ ev }: { ev: CompassHomeEvent }) {
       </View>
       <Text style={s.eventGo}>View</Text>
     </Pressable>
+    <HideCardMenu card={fromEvent(ev)} label={`Hide or mute from ${ev.title}`} />
+    </View>
   );
+}
+
+/** The headline of tonight counts its events: it goes with the first of them. */
+function withoutHidden(home: CompassHomeResponse | null, hidden: HiddenSets): CompassHomeResponse | null {
+  if (!home || hidden.category.size + hidden.topic.size === 0) return home;
+  const tonight = home.tonightVibe && leaveHidden(home.tonightVibe.events, fromEvent, hidden);
+  return {
+    ...home,
+    bestNextMove: home.bestNextMove && isHiddenCard(hidden, fromCompass(home.bestNextMove)) ? null : home.bestNextMove,
+    startingSoon: home.startingSoon && leaveHidden(home.startingSoon, fromEvent, hidden),
+    tonightVibe: home.tonightVibe && tonight?.length ? { headline: tonight === home.tonightVibe.events ? home.tonightVibe.headline : '', events: tonight } : null,
+  };
 }
 
 // ── Public component ──────────────────────────────────────────────────────────
@@ -112,7 +129,9 @@ export function CompassHome({
   /** Called when a nonce-triggered refetch settles (success or failure). */
   onRefreshed?: () => void;
 }) {
-  const [home, setHome] = useState<CompassHomeResponse | null>(null);
+  const [read, setHome] = useState<CompassHomeResponse | null>(null);
+  const hidden = useHiddenChoices();
+  const home = useMemo(() => withoutHidden(read, hidden), [read, hidden]);
   const [loading, setLoading] = useState(true);
   const loadedAt = useRef(0);
   const inFlight = useRef(false);
@@ -201,6 +220,7 @@ export function CompassHome({
 
       {/* Best next move */}
       {showData && home?.bestNextMove ? (
+        <View>
         <Pressable style={({ pressed }) => [s.card, pressed && { opacity: 0.85 }]} onPress={bestMoveTap}>
           <SectionTitle icon={<Sparkles size={13} color={color.signal} />} label="Best next move" />
           <Text style={s.cardTitle} numberOfLines={2}>
@@ -210,6 +230,8 @@ export function CompassHome({
             {[home.bestNextMove.category, home.bestNextMove.city].filter(Boolean).join(' · ')}
           </Text>
         </Pressable>
+        <HideCardMenu card={fromCompass(home.bestNextMove)} label={`Hide or mute from ${home.bestNextMove.title ?? 'your top pick'}`} style={s.cardMenu} />
+        </View>
       ) : null}
 
       {/* Rediscovery (§8) — memory resurfaced on returning to this city.
@@ -247,7 +269,7 @@ export function CompassHome({
       {showData && home?.tonightVibe ? (
         <View style={s.card}>
           <SectionTitle icon={<Moon size={13} color={color.signal} />} label="Tonight's vibe" />
-          <Text style={s.cardMeta}>{home.tonightVibe.headline}</Text>
+          {home.tonightVibe.headline ? <Text style={s.cardMeta}>{home.tonightVibe.headline}</Text> : null}
           {home.tonightVibe.events.slice(0, 3).map((ev) => <EventRow key={`tv_${ev.id}`} ev={ev} />)}
         </View>
       ) : null}
@@ -296,6 +318,9 @@ const s = StyleSheet.create({
   cardTitle:       { ...t.bodyStrong, color: color.ink },
   cardMeta:        { ...t.small, color: color.mute },
   personLine:      { ...t.small, color: color.ink },
+  /** Beside the card's own button and not inside it. */
+  cardMenu:        { position: 'absolute', top: space.md, right: space.md, padding: 4 },
+  withMenu:        { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   eventRow:        { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: 4 },
   eventTitle:      { ...t.small, fontWeight: '700', color: color.ink },
   eventMeta:       { ...t.small, color: color.mute, fontSize: 10 },

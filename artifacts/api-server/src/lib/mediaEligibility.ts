@@ -136,7 +136,7 @@ export interface ViewerCtx {
    * Omit or leave empty and every trip_only item is excluded, which is the
    * safe direction: following someone is not membership of their trip.
    */
-  viewerTripIds?: Set<string>;
+  viewerTripIds?: Set<string>; /** The viewer's Compass choices, on a feed that suggests. Absent on a feed of follows, saves or one opened item. */ choices?: CompassChoices;
 }
 
 export interface EligibilityResult {
@@ -233,7 +233,7 @@ export async function filterEligibleMediaCandidates(
   // All public Media readers (Watch, Grid, World, search and shared single
   // items) cross this gate. Stored location labels cannot revive a withheld
   // catalog place. Unreadable policy is a retryable refusal, not empty success.
-  candidates = await filterMediaByCurrentPlace(sc, candidates);
+  candidates = await filterMediaByCurrentPlace(sc, candidates); if (viewerCtx.choices) candidates = await keepRecommendations<MediaCandidate>(sc, viewerCtx.viewerUserId, candidates, recommendedPost, { choices: viewerCtx.choices });
   if (candidates.length === 0) return { eligible: [], blockFetchFailed: false };
 
   // ── Step 1: Blocks (fail-closed) ───────────────────────────────────────────
@@ -617,3 +617,6 @@ export const FOLLOWING_FEED_ADMITTED_VISIBILITIES: ReadonlySet<string> = new Set
   "followers_only",
   "followers",
 ]);
+
+import type { CompassChoices } from "./compassChoices.js";
+import { keepRecommendations, recommendedPost } from "./recommendationChoices.js";

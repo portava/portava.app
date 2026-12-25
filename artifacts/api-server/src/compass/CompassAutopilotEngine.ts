@@ -25,7 +25,7 @@ import { getWeatherContext, type DailyWeather } from "../lib/weatherCache.js";
 import { tripKernelClient, executeTripCommand, planCommandTypeForPatch } from "../domain/trips/commands/tripKernel.js";
 import { COMPASS_AUTOPILOT_ALGORITHM_VERSION } from "./CompassAlgorithmVersion.js";
 import { recordOpportunityCompletion } from "../domain/trips/services/tripOpportunityMetrics.js";
-import { buildTripCompassPlanProjection } from "../domain/trips/projections/TripCompassPlanProjection.js"; import { planTimesForShift } from "../server/trips/planItemTimes.js"; import { comparable, comparesAsStored, exactly, type ItemTime } from "../domain/trips/services/PlanItemTime.js"; import { buildTripCompassTripSummaryProjection, type TripCompassTripSummary } from "../domain/trips/projections/TripCompassTripSummaryProjection.js"; import { acceptTripProjection, TRIP_PROJECTION_SCHEMA_VERSION } from "../domain/trips/contracts/TripProjectionEnvelope.js"; // CT-02
+import { buildTripCompassPlanProjection } from "../domain/trips/projections/TripCompassPlanProjection.js"; import { planTimesForShift } from "../server/trips/planItemTimes.js"; import { privateItemEditRefusal } from "../server/trips/privateAnchorShares.js"; import { isSomebodyElsesPrivatePlan } from "../domain/trips/policies/privateAnchorAccess.js"; import { comparable, comparesAsStored, exactly, type ItemTime } from "../domain/trips/services/PlanItemTime.js"; import { LAYOVER_PLAN_SOURCE, liesInside, type Span } from "../domain/trips/policies/layoverInPlan.js"; import { buildTripCompassTripSummaryProjection, type TripCompassTripSummary } from "../domain/trips/projections/TripCompassTripSummaryProjection.js"; import { acceptTripProjection, TRIP_PROJECTION_SCHEMA_VERSION } from "../domain/trips/contracts/TripProjectionEnvelope.js"; // CT-02
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -53,7 +53,7 @@ export interface PlanItem {
   lng: number | null;
   sourceType: string;
   sourceId: string | null;
-  sortOrder: number;
+  sortOrder: number; /** Somebody else's private plan: nobody but its creator changes it. */ notTheirs?: true;
 }
 
 export interface TripIssue {
@@ -188,7 +188,7 @@ function hhmm(iso: string | null): string {
 }
 
 function isMovable(item: PlanItem, settings: AutopilotSettings): boolean {
-  if (item.lockType === "fixed") return false; // never, regardless of settings
+  if (item.lockType === "fixed" || item.sourceType === LAYOVER_PLAN_SOURCE || item.notTheirs) return false; // never, regardless of settings; a layover moves with its flights (server/trips/layoverPlanRow.ts), and a private plan is its creator's
   if (item.lockType === "flexible") return settings.allowMoveFlexible;
   return settings.allowMoveOptional;
 }
@@ -323,7 +323,7 @@ export async function fetchPlanItems(sc: SupabaseClient, tripId: string, viewerI
   }).accepted) {
     return { status: "unread", reason: "trip_plan_items could not be read" };
   } if (built.projection.accessStatus !== "ok") return { status: "unread", reason: "who may see this plan could not be read" };
-  return { status: "ok", items: built.projection.rows.map(toPlanItem) };
+  return { status: "ok", items: built.projection.rows.map((row) => ({ ...toPlanItem(row), ...(isSomebodyElsesPrivatePlan(row, viewerId) && { notTheirs: true as const }) })) };
   // (No try/catch: the projection settles its own read failures into `ok: false`,
   // which the branch above reports as unread.)
 }
@@ -333,7 +333,7 @@ export async function fetchPlanItems(sc: SupabaseClient, tripId: string, viewerI
 /**
  * Detect timing conflicts: for each day, sort timed items and flag pairs where
  * the gap between one item's end and the next item's start is less than the
- * estimated transit time between them (or where they plainly overlap).
+ * estimated transit time between them (or where they plainly overlap). What lies inside a layover of theirs is no conflict with it: neighbours().
  */
 export function detectTimingConflicts(items: PlanItem[]): TripIssue[] {
   const issues: TripIssue[] = [];
@@ -344,7 +344,7 @@ export function detectTimingConflicts(items: PlanItem[]): TripIssue[] {
     if (!byDay.has(day)) byDay.set(day, []);
     byDay.get(day)!.push(it);
   }
-  for (const [, dayItems] of byDay) {
+  for (const dayItems of [...byDay.values()].flatMap(neighbours)) {
     const sorted = [...dayItems].sort((a, b) => (a.time?.order ?? Date.parse(a.startsAt!)) - (b.time?.order ?? Date.parse(b.startsAt!)));
     for (let i = 0; i < sorted.length - 1; i++) {
       const a = sorted[i];
@@ -555,7 +555,7 @@ export function buildRepairProposals(
       // pull the same day's next movable item earlier into the freed slot.
       // Everything else on the trip is untouched (partial re-plan, never full).
       const broken = byId.get(String(issue.meta?.itemId ?? issue.itemIds[0] ?? ""));
-      if (!broken) continue;
+      if (!broken || broken.notTheirs) continue;
       const changes: ItemChange[] = [{
         itemId: broken.id,
         title: broken.title,
@@ -936,10 +936,10 @@ export async function applyProposal(
   let applied = 0, unread = false;
   const blocked: string[] = [];
   for (const c of changes) {
-    const live = byId.get(c.itemId);
+    const live = byId.get(c.itemId), { refusal } = await privateItemEditRefusal(sc, proposal.trip_id, c.itemId, proposal.user_id, Object.keys(c.after ?? {}).map((k) => APPLYABLE_FIELDS[k] ?? k)); if (refusal) { blocked.push(`${c.title}: ${refusal.message}`); unread ||= refusal.code !== "forbidden"; continue; }
     if (!live) { if (c.after?.status !== "cancelled") blocked.push(`${c.title}: item no longer exists`); continue; } // one that was to be cancelled is gone already, perhaps by an earlier try
-    if (live.lockType === "fixed") { blocked.push(`${c.title}: item is Fixed — never auto-moved`); continue; }
-    if (!isMovable(live, settings)) { blocked.push(`${c.title}: not permitted by your autopilot settings`); continue; }
+    if (live.lockType === "fixed") { blocked.push(`${c.title}: item is Fixed — never auto-moved`); continue; } if (live.sourceType === LAYOVER_PLAN_SOURCE) { blocked.push(`${c.title}: it follows your layover. Open the layover to change it.`); continue; }
+    if (!isMovable({ ...live, notTheirs: undefined }, settings)) { blocked.push(`${c.title}: not permitted by your autopilot settings`); continue; }
     const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
     for (const [k, col] of Object.entries(APPLYABLE_FIELDS)) {
       if (c.after && Object.prototype.hasOwnProperty.call(c.after, k)) patch[col] = (c.after as any)[k];
@@ -1117,4 +1117,24 @@ const dayOfItem = (item: PlanItem): string | null => item.dayDate ?? item.starts
 /** Without this a plan whose hours cannot be compared just now would count as one without a clash. */
 function nameUnreadTimes(items: PlanItem[], unreadSources: string[]): void {
   if (items.some((i) => i.startsAt && i.timeUnread)) unreadSources.push("trip_plan_item_times");
+}
+
+/**
+ * The lists of one day in which each item is compared with the next. A layover of the person's own holds the plans inside
+ * it (domain/trips/policies/layoverInPlan.ts), and a long one stands between two others. So the plans are compared without
+ * it, and then it is compared with the last one that begins before it and the first one after that, of those that do not
+ * lie inside. A second layover of theirs is one of these, unless one of the two holds the other. A layover of somebody
+ * else is not among the items (TripCompassPlanProjection).
+ */
+function neighbours(items: PlanItem[]): PlanItem[][] {
+  const plans = items.filter((i) => i.sourceType !== LAYOVER_PLAN_SOURCE), layovers = items.filter((i) => i.sourceType === LAYOVER_PLAN_SOURCE);
+  const span = ({ start, end }: { start: number; end: number | null }): Span => ({ startMs: start, endMs: end ?? start });
+  return [plans, ...layovers.map((layover, n) => {
+    const beside = [...plans, ...layovers.slice(n + 1)].flatMap((item) => {
+      const [own, its] = (spansOf(layover, item) ?? []).map(span);
+      return !own || !its || liesInside(its, own) || (item.sourceType === LAYOVER_PLAN_SOURCE && liesInside(own, its)) ? [] : [{ item, after: its.startMs - own.startMs }];
+    }).sort((a, b) => a.after - b.after);
+    const [before, after] = [beside.filter((b) => b.after < 0).slice(-1), beside.filter((b) => b.after >= 0).slice(0, 1)];
+    return [...before.map((b) => b.item), layover, ...after.map((b) => b.item)]; // in this order: of two that begin together the layover comes first
+  })];
 }

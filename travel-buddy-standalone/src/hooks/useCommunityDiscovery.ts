@@ -11,7 +11,7 @@ import type { DiscoveryItem, TravelerPick } from '../data/discovery.ts';
 import { getCommunityPlaces } from '../services/discovery.ts'; import { useReadOnReturn } from './useRefreshOnReturn.ts';
 import type { CommunityPlaceItem, DiscoveryPlace } from '../services/discovery.ts';
 import { communityBylineText } from '../features/discovery/communityByline.ts';
-import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange, type DiscoveryScope } from '../services/discoveryViewerScope.ts';
+import { fromPlace } from '../services/hiddenChoices.ts'; const hideableOf = (item: CommunityPlaceItem) => fromPlace({ category: item.category, tags: item.tag ? [item.tag] : [] }); import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange, type DiscoveryScope } from '../services/discoveryViewerScope.ts';
 function timeAgo(isoString: string): string {
   const diff = Date.now() - new Date(isoString).getTime();
   const mins = Math.floor(diff / 60_000);
@@ -72,7 +72,7 @@ function toDiscoveryItem(item: CommunityPlaceItem): DiscoveryItem {
     worthItCount: item.worthItCount ?? null,
     avgRating:    item.avgRating ?? null,
     reviewCount:  item.reviewCount ?? null,
-    lat:          item.lat ?? null, // the live open-now identity anchor (lead ruling D-67)
+    hideable:     hideableOf(item), lat: item.lat ?? null, // the live open-now identity anchor (lead ruling D-67)
     lng:          item.lng ?? null,
   };
 }
@@ -92,7 +92,7 @@ function toTravelerPick(item: CommunityPlaceItem): TravelerPick {
     source:  (item.source ?? 'traveler') as TravelerPick['source'],
     status:  (item.status ?? 'provisional') as TravelerPick['status'],
     verified: item.verified,
-    lat:      item.lat ?? null, // the live open-now identity anchor (lead ruling D-67)
+    hideable: hideableOf(item), lat: item.lat ?? null, // the live open-now identity anchor (lead ruling D-67)
     lng:      item.lng ?? null,
   };
 }
