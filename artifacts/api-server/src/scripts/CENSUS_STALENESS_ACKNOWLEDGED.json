@@ -5885,7 +5885,7 @@
         "artifacts/api-server/src/domain/trips/services/tripCrewLocation.ts": "d2834703d1a012f2988cd069c47135381633ace1",
         "travel-buddy-standalone/src/features/trips/map/tripMapSources.ts": "6f417df362e41db25e48c2ce42ec841a5cf975ff",
         "travel-buddy-standalone/src/components/map/MapFilterSheet.tsx": "ff5f3d230f098b02c049f042ac04367bd6d69595",
-        "travel-buddy-standalone/src/components/map/MapCarousel.tsx": "035deafd587c1711946db058d205f67821d999a8",
+        "travel-buddy-standalone/src/components/map/MapCarousel.tsx": "d210416ac32fd705568edd51f7efecefbec0ba39",
         "travel-buddy-standalone/src/components/map/__tests__/MapCardProjectedPayload.component.test.tsx": "dcb6d44ce9ae6e7c3424c6a68139a0e1583cdde3",
         "travel-buddy-standalone/src/features/map/search/searchAdapter.ts": "9e7800bb9b56d5a14586aa2b0fd32ac70b2918a0",
         "travel-buddy-standalone/src/components/map/LivePulseCard.tsx": "d338402af6ff20aa936f0d86e4f15bbb08651dce",
@@ -5932,7 +5932,7 @@
       "review20261223ReleaseRepairs": "The action row saves a Compass place under the id that other cards use and never removes a crewmate's save. Meet Here sends once and says when the answer is unknown. A crew card says arrived only after the person's own check-in and shows nobody who pauses sharing. The crew section also tells somebody who was taken off the trip that their share ended. The card of an event, the label that says how fresh a place is and the sheet that says why it is shown ask the time whenever they are drawn, in the finished app too, so \"live\" ends with the event. The cache tests pin that a report which only aged or is disputed changes no other saved area. No new layer, entry point, permission or data source.",
       "review20261223EmergencyAndVoice": "A gem saved from its card on the map is stored with the type of a gem, as its own page stores it, so that the server knows it for one. The actions of the card, their order and their conditions are the same, and so is the map. The map's own saved places leave out a \"My circle\" gem that is closed to the viewer by now.",
       "review20261224MapTripDays": "The two trip cards of the map name the days of a trip as they are stored, also west of Greenwich. What the cards show besides, when they appear, and the days and hours of every other object are unchanged.",
-      "review20261224MapCamera": "The camera handle of the top controls has the type of the installed map SDK now, no longer any type at all, and a comment names the method that is called. The test of the recenter button takes the same type. What the button does, and what the row about the floating controls says, are unchanged. The map view behind them moves its camera again when the person asks for their own place or taps the count of a cluster; before, those three called a method that the SDK does not have."
+      "review20261224MapCamera": "The camera handle of the top controls has the type of the installed map SDK now, no longer any type at all, and a comment names the method that is called. The test of the recenter button takes the same type. What the button does, and what the row about the floating controls says, are unchanged. The map view behind them moves its camera again when the person asks for their own place or taps the count of a cluster; before, those three called a method that the SDK does not have. The comment at the head of the card strip names the method that is called, too; nothing else in that file changed."
     },
     {
       "census": "census-input-intelligence.md",
