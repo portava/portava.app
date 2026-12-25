@@ -32,6 +32,8 @@ import {
   fromISODate, fromHHmm, formatDisplayDate, formatDisplayTime, toISODate,
 } from '../../src/lib/dateTime/formatters';
 import { SmallButton } from '../../src/components/ui/SmallButton.tsx';
+import { dayTime } from '../../src/lib/dateTime/dayTime.ts';
+import { useCriterionNames } from '../../src/hooks/useCriterionNames.ts';
 
 type AsyncStorageStub = { setItem(k: string, v: string): Promise<void>; getItem(k: string): Promise<string | null> };
 const getStorage = (): AsyncStorageStub | null => {
@@ -163,6 +165,7 @@ export default function RentABuddyCheckout() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const pendingKeys=useRef(new Map<string,string>());
+  const criterion = useCriterionNames();
   const [offers, setOffers] = useState<{options: AppointmentOption[]; acceptSafety: boolean} | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const once = useOneAtATime(), sent = useSentCheck(), filed = sent.state?.is === 'sent', forget = sent.clear; // `sent`: a request without a key got no reply
@@ -796,14 +799,14 @@ export default function RentABuddyCheckout() {
           {(offers?.options ?? []).map(option => (
             <View key={option.termsDigest} style={{ paddingVertical: space.md, gap: space.sm }}>
               <Text style={styles.inputLabel}>{option.meetingPlace} · {date} at {time} ({timeZone})</Text>
-              <Text>{option.startsAt ? new Date(option.startsAt).toUTCString() : null}</Text>
-              <Text>{durationH} hours · {groupSize} travelers · USD {totalUsd?.toFixed(2)}</Text>
+              <Text>{option.startsAt ? `On this phone's clock: ${dayTime(option.startsAt)}` : null}</Text>
+              <Text>{durationH} {Number(durationH) === 1 ? 'hour' : 'hours'} · {groupSize} {Number(groupSize) === 1 ? 'traveler' : 'travelers'} · USD {totalUsd?.toFixed(2)}</Text>
               {settlementTerms && <Text>Designated tip for {buddy.displayName || 'your Buddy'} · USD {(settlementTerms.tipMinor/100).toFixed(2)}</Text>}
               {settlementTerms?.milestones.map(m=><Text key={m.id}>{m.label} · USD {(m.amountMinor/100).toFixed(2)}</Text>)}
-              <Text>Service radius {option.radiusM} m{option.requireEta ? ' · Verified arrival required' : ''}</Text>
+              <Text>Service radius {option.radiusM / 1000} km{option.requireEta ? ' · Verified arrival required' : ''}</Text>
               {option.budgetMinor !== null && <Text>Budget USD {(option.budgetMinor/100).toFixed(2)}</Text>}
-              {Object.entries(option.required).map(([key,level]) => <Text key={key}>Required {key} · {level}/5</Text>)}
-              {Object.entries(option.preferred).map(([key,level]) => <Text key={key}>Preferred {key} · {level}/5</Text>)}
+              {Object.entries(option.required).map(([key,level]) => <Text key={key}>Required: {criterion.wish(key, level)}</Text>)}
+              {Object.entries(option.preferred).map(([key,level]) => <Text key={key}>Preferred: {criterion.wish(key, level)}</Text>)}
               <Pressable accessibilityRole="button" style={styles.pkgOption} disabled={submitting}
                 onPress={() => void once(() => submitBooking(offers!.acceptSafety,option))}>
                 <Text style={styles.pkgOptionText}>Request this offer</Text>

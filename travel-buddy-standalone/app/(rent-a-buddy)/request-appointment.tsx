@@ -65,7 +65,7 @@ function AppointmentForm() {
     [showFold, setShowFold] = useState(false);
   const [duration, setDuration] = useState('2'),
     [party, setParty] = useState(initialParty ?? '1'),
-    [radiusM, setRadius] = useState('5000');
+    [radiusKm, setRadius] = useState('5');
   const [budget, setBudget] = useState(''),
     [service, setService] = useState(
       initialService && categories.includes(initialService) ? initialService : 'city',
@@ -95,7 +95,7 @@ function AppointmentForm() {
     ] as Array<[string, string, (v:string)=>void]> : []),
     ['Duration in hours', duration, setDuration],
     ['Travelers', party, setParty],
-    ['Service radius in metres', radiusM, setRadius],
+    ['Service radius in km', radiusKm, setRadius],
     ['Maximum party total in USD (optional)', budget, setBudget],
   ];
   async function submit() {
@@ -109,7 +109,7 @@ function AppointmentForm() {
       !/^\d+(\.\d)?$/.test(duration) ||
       Number(duration) <= 0 ||
       !/^[1-9]\d*$/.test(party) ||
-      !/^\d+$/.test(radiusM) ||
+      !/^\d+(\.\d{1,2})?$/.test(radiusKm) ||
       (budget !== '' && !/^\d+(\.\d{1,2})?$/.test(budget))
     ) {
       setMessage('Choose a verified public place, local date and time, and check the appointment amounts.');
@@ -127,7 +127,7 @@ function AppointmentForm() {
         service,
         place_id: place.canonicalId,
         party: Number(party),
-        radius_m: Number(radiusM),
+        radius_m: Math.round(Number(radiusKm) * 1000),
         currency: 'USD',
         required,
         preferred,

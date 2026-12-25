@@ -58,6 +58,9 @@ it('submits a flexible window with the original constraints and opens only its r
   await fireEvent.press(screen.getByText('Request matching offers'));
   expect(requestAppointmentInventory).not.toHaveBeenCalled();
   await fireEvent.changeText(screen.getByLabelText('Minutes between possible starts'), '30');
+  // People type kilometers; the server keeps meters.
+  expect(screen.getByLabelText('Service radius in km').props.value).toBe('5');
+  await fireEvent.changeText(screen.getByLabelText('Service radius in km'), '2.5');
   await fireEvent.press(screen.getByText('Request matching offers'));
   expect(requestAppointmentInventory).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -69,7 +72,7 @@ it('submits a flexible window with the original constraints and opens only its r
       appointment: expect.objectContaining({
         party: 2,
         place_id: 'station',
-        radius_m: 5000,
+        radius_m: 2500,
         market: 'Fixture',
       }),
     }),

@@ -676,12 +676,12 @@ function BookingForViewer() {
         {booking.quoteVersion ? (
           <View style={{ paddingHorizontal: space.lg }}>
             {booking.status === 'requested' && <Text>{booking.quoteRetired ? 'Offer changed. Review a fresh offer to continue.' : booking.buddyAccepted ? 'Buddy accepted this offer' : 'Waiting for Buddy acceptance'}</Text>}
-            <Text>{booking.bookingDate} · {booking.startTime} {booking.timeZone} · {booking.groupSize} travelers · USD {booking.totalUsd.toFixed(2)}</Text>
+            <Text>{formatISODay(booking.bookingDate, 'en-US', { weekday: 'short', month: 'short', day: 'numeric' })} · {booking.startTime?.slice(0, 5)} {booking.timeZone} · {booking.groupSize} {booking.groupSize === 1 ? 'traveler' : 'travelers'} · USD {booking.totalUsd.toFixed(2)}</Text>
             {booking.settlementTerms && <View>
               <Text>Tip for the Buddy on this booking · USD {(booking.settlementTerms.tipMinor/100).toFixed(2)}</Text>
               {booking.settlementTerms.milestones.map(m=><Text key={m.id}>{m.label} · USD {(m.amountMinor/100).toFixed(2)}</Text>)}
             </View>}
-            {booking.startsAt && <Text>{new Date(booking.startsAt).toUTCString()}</Text>}
+            {booking.startsAt && <Text>On this phone's clock: {dayTime(booking.startsAt)}</Text>}
             {booking.status === 'requested' && booking.quoteExpiresAt && <Text>Offer expires {dayTime(booking.quoteExpiresAt)}</Text>}
             {booking.status === 'requested' && booking.viewerIsTraveler && booking.buddyAccepted && !booking.quoteRetired && planManagedBooking!==booking.id && (
               <Pressable accessibilityRole="button" disabled={confirmingOffer} style={styles.actionBtn}

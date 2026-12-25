@@ -79,7 +79,7 @@ jest.mock('../../../src/services/adminApi.ts', () => ({
   freshToken: jest.fn().mockResolvedValue(null),
 }));
 
-import { getBooking, getBuddyProfile, getBuddyBlockedDates, createBooking, checkoutAppointmentOptions, type BuddyPackage } from '../../../src/services/rentABuddy';
+import { appointmentCriteria, getBooking, getBuddyProfile, getBuddyBlockedDates, createBooking, checkoutAppointmentOptions, type BuddyPackage } from '../../../src/services/rentABuddy';
 import { color } from '../../../src/theme/tokens.ts';
 import RentABuddyCheckout from '../checkout';
 
@@ -402,11 +402,15 @@ describe('fixed appointment consent',()=>{
     (checkoutAppointmentOptions as jest.Mock).mockResolvedValue({ok:true,data:{options:[option]}});
     (createBooking as jest.Mock).mockResolvedValue({ok:false,error:'network_error'});
     jest.spyOn(Alert,'alert').mockImplementation(()=>{});
+    jest.mocked(appointmentCriteria).mockResolvedValue({ok:true,data:{criteria:[{key:'transport:car',label:'Has a car'}]}});
     await fillForm();
     await fireEvent.changeText(screen.getByLabelText('Designated tip in USD'), '2.25');
     for(let attempt=0;attempt<2;attempt++){
       await fireEvent.press(screen.getByTestId('checkout-confirm-btn'));
       await waitFor(()=>expect(screen.getByText('Request this offer')).toBeTruthy());
+      // Said in words: no code, no meters, no "5/5" for something one has or has not.
+      expect(screen.getByText('Required: Has a car')).toBeTruthy();
+      expect(screen.getByText('Service radius 5 km')).toBeTruthy();
       expect(createBooking).toHaveBeenCalledTimes(attempt);
       await fireEvent.press(screen.getByText('Request this offer'));
       await waitFor(()=>expect(createBooking).toHaveBeenCalledTimes(attempt+1));

@@ -6,7 +6,6 @@ import { appointmentCivilTime } from '../../src/lib/rentBuddyAppointmentTime';
 import { color, space, radius, type as typography } from '../../src/theme/tokens';
 import {
   changeSlotAlert, openSlotAlert, listSlotAlerts, type SlotWatch,
-  appointmentCriteria,
   findExactBuddies,
   getLaterBuddyTimes,
   type LaterBuddyTime,
@@ -20,6 +19,7 @@ import { isTemporaryFailure } from '../../src/lib/refreshFailure';
 import { noReply, REPEAT_IS_SAFE } from '../../src/services/rentABuddyBookingErrors';
 import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/useInputAccountEpoch';
 import { dayTime } from '../../src/lib/dateTime/dayTime.ts';
+import { useCriterionNames } from '../../src/hooks/useCriterionNames.ts';
 
 const factorLabels = {
   expertise: 'Expertise fit',
@@ -189,19 +189,7 @@ function AppointmentSearch() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const sequence = useRef(0);
-  const [criterionLabels, setCriterionLabels] = useState<Record<string, string>>({});
-  useEffect(() => {
-    let mounted = true;
-    void appointmentCriteria()
-      .then((r) => {
-        if (mounted && r.ok)
-          setCriterionLabels(Object.fromEntries(r.data.criteria.map((c) => [c.key, c.label])));
-      })
-      .catch(() => {});
-    return () => {
-      mounted = false;
-    };
-  }, []);
+  const criterion = useCriterionNames();
   const loadRequests = useCallback(async () => {
     const seq = ++sequence.current;
     setCurrent(null);
@@ -354,7 +342,7 @@ function AppointmentSearch() {
               .map(([k]) => (
                 <Button
                   key={k}
-                  label={`Prioritize ${criterionLabels[k] ?? k}`}
+                  label={`Prioritize ${criterion.name(k)}`}
                   onPress={() => void rank(current, 'priority', k)}
                 />
               ))}
