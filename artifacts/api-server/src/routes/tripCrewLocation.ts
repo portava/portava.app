@@ -7,7 +7,7 @@
  *
  * Exception — GET /trips/:tripId/crew/map:
  *   Invited (pending) members are also permitted so they can see who else is
- *   on the trip before deciding to accept the invitation.
+ *   on the trip before deciding to accept the invitation. They get names only: no area, no arrival, no share.
  *
  * Exact coordinates are never returned — all responses use blurred area labels.
  *
