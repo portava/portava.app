@@ -129,13 +129,13 @@ export type DecisionResult = { ok: true; match: ReturnMatch } | { ok: false; why
  * done. After a failure it is free again at once, and after a server that stopped halfway in two minutes. */
 export async function decideMatch(sc: any, id: string, decision: Decision, by: string, reason: string | null): Promise<DecisionResult> {
   const state: MatchState = decision === 'keep_out' ? 'kept_out' : decision;
-  const taken = await sc.from('ban_return_matches').update({ decided_by: by, decided_at: new Date().toISOString() }).eq('id', id).eq('state', 'open').neq('user_id', by)
-    .or(`decided_by.is.null,decided_at.lt.${new Date(Date.now() - TAKEN_MS).toISOString()}`).select(MATCH);
+  const now = Date.now(), taken = await sc.from('ban_return_matches').update({ decided_by: by, decided_at: new Date(now).toISOString() }).eq('id', id).eq('state', 'open').neq('user_id', by)
+    .or(`decided_by.is.null,decided_at.lt.${new Date(now - TAKEN_MS).toISOString()}`).select(MATCH);
   if (taken.error) return { ok: false, why: 'failed', error: String(taken.error.message ?? 'database error') };
   const match = taken.data?.[0] as ReturnMatch | undefined;
   if (!match) return { ok: false, why: 'not_open' };
   const finish = async (start: object = {}) => {
-    const done = must<any[]>(await sc.from('ban_return_matches').update({ state, decided_at: new Date().toISOString(), ...start }).eq('id', id).eq('state', 'open').eq('decided_by', by).select('id'), 'the match');
+    const done = must<any[]>(await sc.from('ban_return_matches').update({ state, ...start }).eq('id', id).eq('state', 'open').eq('decided_by', by).select('id'), 'the match');
     if (done.length === 0) throw new Error('somebody else has decided meanwhile');
     return { ok: true as const, match: { ...match, ...start } };
   };
