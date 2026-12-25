@@ -122,7 +122,7 @@ describe("the answer with a booking", () => {
   it("holds none of it after a change by the trip's owner or a co-host", async () => {
     const HISTORY = ["trip_operational_projections_enabled"], KERNEL = [...HISTORY, "trip_kernel_enabled"];
     const reviewed = { version: 1, title: "Hotel", type: "stay", startsAt: "2031-05-10T15:00:00.000Z", endsAt: "2031-05-12T11:00:00.000Z" };
-    const inPlan = { id: id(70), trip_id: TRIP, creator_id: ANA, title: "Hotel Azul", category: "accommodation", source_type: "manual", source_id: STAY, status: "confirmed", version: 1, day_date: "2031-05-10", starts_at: null, ends_at: null, notes: null, removed_at: null };
+    const inPlan = { id: id(70), trip_id: TRIP, creator_id: ANA, title: "Hotel Azul", category: "accommodation", source_type: "manual", source_id: STAY, status: "confirmed", version: 1, day_date: "2031-05-10", starts_at: null, ends_at: null, notes: null, removed_at: null, location_is_private: false, privacy_scope: "crew" }; // as a confirmation stores it
     const changes: Array<{ name: string; flags?: string[]; row?: Row; plan?: Row; who?: string[]; method: string; path?: string; body?: Row; headers?: Record<string, string>; status?: string }> = [
       { name: "a change", method: "PATCH", body: { title: "Hotel" } },
       { name: "a change of the version that was read", flags: HISTORY, method: "PATCH", body: { title: "Hotel" }, headers: { "if-match": "1" } },

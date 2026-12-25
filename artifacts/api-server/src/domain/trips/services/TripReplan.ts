@@ -163,7 +163,7 @@ export function replanDay(inputs: ReplanInputs): ReplanDiff {
   for (const plan of inputs.plans) {
     const start=ms(plan.startsAt), end=ms(plan.endsAt);
     if (start !== null && end !== null && end > start && !["cancelled","skipped","done"].includes(plan.status ?? "")) {
-      occupied.push({planId:plan.id,travelers:plan.participantIds,start,end});
+      occupied.push({planId:plan.id,travelers:plan.takesTimeOf ?? plan.participantIds,start,end});
     }
   }
   // A late arrival propagates: every plan downstream of it shifts by the same
@@ -197,8 +197,8 @@ export function replanDay(inputs: ReplanInputs): ReplanDiff {
     const from = { startsAt: p.startsAt, endsAt: p.endsAt };
     const startMs = ms(p.startsAt), endMs = ms(p.endsAt);
     const duration = startMs !== null && endMs !== null ? endMs - startMs : 0;
-    if (locked.has(p.id) || p.status === "done" || p.status === "cancelled" || p.status === "skipped") {
-      entries.push({ op: "keep", planId: p.id, title: p.title, from, to: from, reason: "NO_CHANGE_NEEDED", detail: locked.has(p.id) ? "locked by the caller" : `status ${p.status}`, sharedMutation: false, impact: null, experienceId: null });
+    if (locked.has(p.id) || p.layover === true || p.status === "done" || p.status === "cancelled" || p.status === "skipped") { // the reader's own layover: its times are the flights' (TR425)
+      entries.push({ op: "keep", planId: p.id, title: p.title, from, to: from, reason: "NO_CHANGE_NEEDED", detail: locked.has(p.id) ? "locked by the caller" : p.layover === true ? "it follows the flights" : `status ${p.status}`, sharedMutation: false, impact: null, experienceId: null });
       continue;
     }
     if(inputs.constraints?.alternate) {

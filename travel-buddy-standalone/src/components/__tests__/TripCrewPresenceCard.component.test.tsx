@@ -219,6 +219,17 @@ describe('the WRITE path — SET_PRESENCE reaching a screen', () => {
     expect(await findByText(/newer update already covers this/)).toBeTruthy();
   });
 
+  it('a REFUSAL that comes with a sentence shows the sentence, and not the machine word', async () => {
+    const detail = 'This account is being deleted, so nothing new can be saved.';
+    const refused = jest.fn(async (): Promise<TripCommandResult> => ({
+      ok: false, kind: 'refused', status: 403, reason: 'account_deletion_started', detail, currentVersion: null, expectedVersion: null,
+    }));
+    const r = await render(<TripCrewPresenceCard tripId={TRIP_ID} load={loader(board([]))} set={refused as any} />);
+    fireEvent.press(await r.findByTestId('presence-set-available'));
+    expect(await r.findByText(`Not recorded. ${detail}`)).toBeTruthy();
+    expect(r.queryByText(/account_deletion_started/)).toBeNull();
+  });
+
   it('a REFUSAL says that nothing was recorded; an UNAVAILABLE says the fate is unknown', async () => {
     // The two must not be merged: one means the kernel said no, the other that
     // it may never have been asked.

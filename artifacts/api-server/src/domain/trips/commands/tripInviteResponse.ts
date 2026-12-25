@@ -149,7 +149,7 @@ export async function respondLegacyInvitation(
 /** Requests has always defined a 48-hour wait after a decline. Both entry
  * points use the same direction, current host to declining traveler. */
 export async function declineHost(sc: SupabaseClient, res: Response, tripId: string): Promise<string | null> {
-  const {data, error} = await sc.from("trips").select("owner_id").eq("id", tripId).maybeSingle();
+  const {data, error} = await sc.from("trips").select("owner_id").eq("id", tripId).maybeSingle(); if (!error && data?.owner_id === null) return changed(res); // the organizer deleted the account: the database says the same (4325, 4326), and trying again never helps
   if (error || !data?.owner_id) {
     sendError(res, "degraded_unavailable", "Could not verify the trip organizer.");
     return null;

@@ -1,9 +1,9 @@
 /**
  * Compass preferences that cannot be read or saved.
  *
- * The page showed its defaults after a failed read, as if they were the person's own. The lists are
- * saved whole, so the first tap on a chip replaced the stored interests with that one. The same
- * happened after a save whose answer held only what had been sent.
+ * The page showed its defaults after a failed read, as if they were the person's own, and the first tap
+ * on a chip replaced the stored interests with that one. Now a tap sends its one entry; the page still
+ * shows no choices that it could not read, and an answer that holds only the change empties nothing.
  *
  *   P1  unread: no choices, a retry, and nothing is sent; then the stored ones
  *   P2  an answer that holds only the change does not empty the other lists
@@ -92,7 +92,13 @@ beforeEach(() => {
     const kind = kindOf(method, path);
     calls.push({ method, path, body, who });
     const work = () => {
-      if (kind === 'save') rows[who] = { ...rows[who], ...body };
+      if (kind === 'save') {
+        const { list_changes: lists = {}, ...rest } = body as { list_changes?: Record<string, { add?: string[]; remove?: string[] }> };
+        rows[who] = { ...rows[who], ...rest };
+        for (const [list, { add = [], remove = [] }] of Object.entries(lists)) {
+          rows[who][list] = [...((rows[who][list] as string[] | undefined) ?? []).filter((one) => !remove.includes(one)), ...add];
+        }
+      }
       if (kind === 'boost') { ranking[who] = body!.enabled as boolean; return { ok: true }; }
       return { preferences: { ...rows[who], boost_visibility_enabled: ranking[who] ?? true } };
     };
@@ -135,7 +141,7 @@ it('P1 shows no choices after a failed read, and the stored ones after a retry',
   await waitFor(() => expect(picked('beach')).toBe(true));
   expect(screen.queryByText(FAILED)).toBeNull();
   await fireEvent.press(chip('food')!);
-  await waitFor(() => expect(saves()).toEqual([{ interests: ['beach', 'culture', 'food'] }]));
+  await waitFor(() => expect(saves()).toEqual([{ list_changes: { interests: { add: ['food'] } } }]));
   expect(alert).not.toHaveBeenCalled();
 });
 
@@ -147,7 +153,7 @@ it('P2 an answer that holds only the change does not empty the other lists', asy
   await waitFor(() => expect(picked('beach')).toBe(true));
   await fireEvent.press(chip('food')!);
   await waitFor(() => expect(saves()).toHaveLength(2));
-  expect(saves()[1]).toEqual({ interests: ['beach', 'culture', 'food'] });
+  expect(saves()[1]).toEqual({ list_changes: { interests: { add: ['food'] } } });
   expect(rows.mira.interests).toEqual(['beach', 'culture', 'food']);
 });
 
@@ -185,7 +191,7 @@ it('P4 quick taps arrive in order, and an older answer does not undo a newer tap
   expect([picked('food'), picked('art')]).toEqual([true, true]);
   await first.go();
   await waitFor(() => expect(saves()).toHaveLength(2));
-  expect(saves()[1]).toEqual({ interests: ['beach', 'culture', 'food', 'art'] });
+  expect(saves()[1]).toEqual({ list_changes: { interests: { add: ['art'] } } });
   expect([picked('food'), picked('art')]).toEqual([true, true]);
   await second.go();
   await waitFor(() => expect(rows.mira.interests).toEqual(['beach', 'culture', 'food', 'art']));

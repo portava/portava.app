@@ -44,7 +44,7 @@ import { makeConfidence, type Confidence } from "../lib/liveIntelligence.js";
 import { isQuietHours } from "./CompassNotificationEngine.js";
 import { getWeatherContext } from "../lib/weatherCache.js";
 import { NotificationService } from "../services/notifications/NotificationService.js"; import { planStatusEventId } from "../services/notifications/causalEvents.js"; // census-telegraph T397
-import { freeGapFromPlan } from "../domain/trips/invariants/TripFreedomEngine.js"; import { buildTripCompassDayPlanProjection, buildTripCompassPlanProjection } from "../domain/trips/projections/TripCompassPlanProjection.js"; import { acceptTripProjection, TRIP_PROJECTION_SCHEMA_VERSION } from "../domain/trips/contracts/TripProjectionEnvelope.js"; import { exactly, upNext } from "../domain/trips/services/PlanItemTime.js";
+import { freeGapFromPlan } from "../domain/trips/invariants/TripFreedomEngine.js"; import { buildTripCompassDayPlanProjection, buildTripCompassPlanProjection } from "../domain/trips/projections/TripCompassPlanProjection.js"; import { acceptTripProjection, TRIP_PROJECTION_SCHEMA_VERSION } from "../domain/trips/contracts/TripProjectionEnvelope.js"; import { exactly, upNext } from "../domain/trips/services/PlanItemTime.js"; import { currentLayover } from "../domain/trips/services/TripOperationalPhase.js";
 import { NotificationRouter } from "../services/notifications/NotificationRouter.js";
 import { fetchUserTimezone, localHourFor, nowUtcInstant } from "../lib/localTime.js";
 import { resolveCurrentTrip } from "./CompassCurrentTrip.js"; import { closedGemStops } from "../server/trips/privateAnchorShares.js"; import { circleMeetupsClosedTo, readMeetupTripPeople } from "../lib/meetupTripAccess.js"; import { eventsStillOpenTo } from "./CompassEventAccess.js";
@@ -844,7 +844,7 @@ export function senseSettingsPatchComplete(
 
 /**
  * The items that begin today, with their exact starts, until `midnight` on the user's clock. Null when another item can
- * begin before the next one, or before midnight: then nobody knows that the time is free. The whole plan is read, since a
+ * begin before the next one, or before midnight: then nobody knows that the time is free. Nor is it while the user is in a layover of their own. The whole plan is read, since a
  * day of the trip is not a day in UTC and a copied event has none.
  */
 async function fetchTimedPlan(sc: SupabaseClient, tripId: string, viewerId: string, nowMs: number, midnight: number): Promise<Array<{ id: string; starts_at: string | null }> | null> {
@@ -853,7 +853,7 @@ async function fetchTimedPlan(sc: SupabaseClient, tripId: string, viewerId: stri
     acceptedSchemaVersion: TRIP_PROJECTION_SCHEMA_VERSION, metric: "TripCompassPlanProjection",
   }).accepted || built.projection.accessStatus !== "ok") throw new SenseReadError("trip_plan_items", built.ok ? "the plan projection was refused" : built.reason);
   const { rows } = built.projection;
-  if (!upNext(rows, nowMs, midnight).sure) return null;
+  if (currentLayover(rows, viewerId, nowMs) || !upNext(rows, nowMs, midnight).sure) return null;
   return rows.map((r) => ({ id: r.id, at: exactly(r.plan_time?.start ?? null) }))
     .filter(({ at }) => at !== null && at < midnight && at >= midnight - 24 * 3_600_000)
     .map(({ id, at }) => ({ id, starts_at: new Date(at!).toISOString() }));

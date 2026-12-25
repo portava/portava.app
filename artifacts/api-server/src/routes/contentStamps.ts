@@ -21,7 +21,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError, isAcceptedTripMember } from "../lib/http.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js";
-import { getServiceClient } from "../lib/supabase.js"; import { isBlockedBetween } from "../lib/blockGuard.js"; import { gemRefusal, GEM_DOOR_COLUMNS } from "../services/hiddenGems/gemDoor.js";
+import { getServiceClient } from "../lib/supabase.js"; import { isBlockedBetween } from "../lib/blockGuard.js"; import { readEventViewAccess } from "../lib/eventViewAccess.js"; import { gemRefusal, GEM_DOOR_COLUMNS } from "../services/hiddenGems/gemDoor.js";
 import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js";
 import {
   stampEntity,
@@ -273,7 +273,7 @@ async function verifyEventStampAccess(
   }
 
   // Host always has access.
-  if (hostId === viewerId) return true;
+  if (hostId === viewerId) return true; if (hostId === null) { const access = await readEventViewAccess(sc, ev as any, viewerId); if (access !== "allowed") sendError(res, access === "denied" ? "not_found" : "degraded_unavailable", access === "denied" ? "Event not found" : "We could not check this event right now. Please try again shortly."); return access === "allowed"; } // without a host it is open to whoever is part of it
 
   // Staff (co_host / moderator) always have access — mirrors canViewEvent.
   const { data: staffRole } = await sc

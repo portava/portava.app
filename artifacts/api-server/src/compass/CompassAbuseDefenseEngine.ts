@@ -606,7 +606,7 @@ async function detectBookingLoops(
     // Count 5★ bookings per pair
     const pairCounts = new Map<string, number>();
     for (const r of rows) {
-      if (!fiveStarBookingIds.has(r.id as string)) continue; // ensure 5★
+      if (!r.traveler_id || !fiveStarBookingIds.has(r.id as string)) continue; // ensure 5★; travellers who left are not one person
       const key = [r.traveler_id, r.buddy_id].sort().join("|");
       pairCounts.set(key, (pairCounts.get(key) ?? 0) + 1);
     }
@@ -1117,7 +1117,7 @@ async function detectRefundAbuse(
 
     const countByUser = new Map<string, number>();
     for (const r of rows) {
-      countByUser.set(r.traveler_id, (countByUser.get(r.traveler_id) ?? 0) + 1);
+      if (r.traveler_id) countByUser.set(r.traveler_id, (countByUser.get(r.traveler_id) ?? 0) + 1); // travellers who left are not one person
     }
 
     for (const [uid, count] of countByUser) {

@@ -1,5 +1,4 @@
--- PROPOSAL for review (D26-1). Not a migration: Codex assigns the number and adds the ledger entry.
--- Loaded only into disposable databases by eventManagerErasure.db.test.ts.
+-- Tested by eventManagerErasure.db.test.ts. Rollback: db/rollback/2026-12-24-4418-event-manager-erasure-rollback.sql.
 --
 -- 4358 checks the authority of whoever is named on a decision. Erasing that person sets the name to
 -- NULL (2138's foreign keys), which 4358 reads as a new decision by nobody, so the whole deletion

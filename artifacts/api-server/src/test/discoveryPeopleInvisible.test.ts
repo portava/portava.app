@@ -335,7 +335,7 @@ describe("A24 — the viewer is never hidden from themself", () => {
     };
     const r = await readDiscoveryInvisiblePeople(sc, [V1, OFF], V1);
     assert.equal(r.ok, true);
-    assert.deepEqual(asked, [[OFF]], "the viewer's own consent was read on a surface that publishes OTHER people");
+    assert.deepEqual(asked, [[OFF], [OFF]], "the viewer's own consent was read on a surface that publishes OTHER people"); // the location settings, and the old copy on the Compass page
     assert.ok(r.ok && !r.hidden.has(V1));
     assert.ok(r.ok && r.hidden.has(OFF));
   });

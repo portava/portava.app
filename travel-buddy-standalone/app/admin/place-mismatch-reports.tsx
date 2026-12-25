@@ -95,7 +95,7 @@ function ReportRow({ item, tab, onAccept, onReject, actioning }: RowProps) {
 
         <Text style={s.footer}>
           Reporter&nbsp;
-          <Text style={s.mono}>{item.reporter_id.slice(0, 8)}…</Text>
+          <Text style={s.mono}>{item.reporter_id ? `${item.reporter_id.slice(0, 8)}…` : 'unknown'}</Text>
           {'  ·  '}
           {new Date(item.created_at).toLocaleDateString()}
           {item.resolved_at

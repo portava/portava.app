@@ -104,6 +104,7 @@ import { coarsenForFriend, isMapVisibleEvent, isMapVisibleTrip } from './mapEnti
 import { mapCache } from '../features/map/cache/mapCache.ts';
 import type { Staleness } from '../features/map/cache/mapCache.ts';
 import { advanceStage, type LoadingStage } from '../features/map/cache/loadingStrategy.ts';
+import { choicesSent, fromMapObject, hiddenNow, hiddenSince, isHiddenCard, NOTHING_HIDDEN, savedChoices, useHiddenChoices, type HiddenSets } from '../services/hiddenChoices.ts';
 import { useSession } from '../context/SessionContext.tsx'; import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/discoveryViewerScope.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 /**
@@ -215,6 +216,10 @@ export const GATEWAY_SOURCE_FOR_LAYER: Record<ToggleableEntityType, string> = {
   trips: 'trips',
   friends: 'circle',
 };
+
+const NONE: readonly string[] = [];
+/** "event:abc" and "abc" are one thing. */
+const rawId = (id: string) => id.slice(id.indexOf(':') + 1);
 
 /** The radius the gateway viewport covers when the caller only knows a centre. */
 const DEFAULT_VIEWPORT_RADIUS_KM = 50;
@@ -509,6 +514,10 @@ export function useMapEntities(opts: {
    * consulted when `camera` is provided.
    */
   settleDebounceMs?: number;
+  /** Categories the person switched on for this map. They show although they are hidden from suggestions. */
+  askedCategories?: readonly string[];
+  /** Ids of what the person opened by link or picked in the search. They show too. */
+  askedIds?: readonly string[];
 }): UseMapEntitiesResult {
   const {
     enabledLayers, city, lat, lng, zoom = 12,
@@ -523,7 +532,18 @@ export function useMapEntities(opts: {
     myCities = false,
     camera = null,
     settleDebounceMs = DEFAULT_SETTLE_DEBOUNCE_MS,
+    askedCategories = NONE, askedIds = NONE,
   } = opts;
+
+  // What was hidden from a card. The server leaves it out of the next answer; what is on the map goes at once.
+  // `answered` is what the server knew when it gave these objects: what it still sends then is theirs.
+  const hidden = useHiddenChoices();
+  const [answered, setAnswered] = useState<HiddenSets>(NOTHING_HIDDEN);
+  // A hide is newer than a link or a chip that was used before it.
+  const [hiddenAtOpen] = useState(hiddenNow);
+  const [takenBack, setTakenBack] = useState<readonly string[]>(NONE);
+  const category = askedCategories.filter((one) => !hiddenSince(hidden, hiddenAtOpen).category.has(one)).join(',');
+  const show = askedIds.filter((id) => !takenBack.includes(rawId(id))).join(',');
 
   // The account this projection belongs to. It is a CACHE KEY INPUT, not a
   // filter: see the `cacheScope` note below.
@@ -644,6 +664,8 @@ export function useMapEntities(opts: {
       meetingPoints ? 'meeting_points' : null,
       worldIntelligence ? 'world_intelligence' : null,
       myCities ? 'my_cities' : null,
+      category ? `asked:${category}` : null,
+      show ? 'opened' : null,
     ].filter((v): v is string => v !== null),
   });
 
@@ -679,7 +701,7 @@ export function useMapEntities(opts: {
       if (cancelled || !isCurrentDiscoveryScope(seedScope) || !cached || cached.objects.length === 0) return;
       // A later network result always wins; a cache seed must never clobber it.
       if (loadedScopeRef.current === cacheScope) return;
-      setObjects(cached.objects as MapObject[]); paintedRef.current = { scope: cacheScope, access: seedScope };
+      setAnswered(NOTHING_HIDDEN); setObjects(cached.objects as MapObject[]); paintedRef.current = { scope: cacheScope, access: seedScope };
       setEntities(mapObjectsToEntities(cached.objects as MapObject[]));
       setStaleness(cached.staleness);
       setStage((prev) => advanceStage(prev, 'cached_geography'));
@@ -732,6 +754,7 @@ export function useMapEntities(opts: {
     const current = () => seq === seqRef.current && requestAccountId === accountIdRef.current && isCurrentDiscoveryScope(requestScope);
 
     if (!hasLoaded.current) setLoading(true);
+    const known = savedChoices();
 
     const now = Date.now(); /** No transport answered. That is not an empty map: this viewport's own objects stay, anything else goes. */ const showNoAnswer = () => { const painted = paintedRef.current; if (cacheScope === null || painted?.scope !== cacheScope || !isCurrentDiscoveryScope(painted.access)) { setObjects([]); setEntities([]); setStaleness(null); setLiveEnrichment(null); setSource('legacy'); paintedRef.current = null; loadedScopeRef.current = null; } setUnreadLayers(enabledLayers); setError('The map could not be updated.'); };
 
@@ -777,6 +800,7 @@ export function useMapEntities(opts: {
           bbox: bboxFromCenter(effectiveLat, effectiveLng, radiusKm),
           zoom: effectiveZoom,
           kinds: wantedKinds,
+          category: category ? category.split(',') : undefined, show: show ? show.split(',') : undefined,
           limit: 200,
           signal: controller.signal,
         });
@@ -854,6 +878,7 @@ export function useMapEntities(opts: {
       // per-layer object compete on the same ladder rather than by arrival order.
       merged.sort(compareByRenderingPriority);
 
+      setAnswered(known);
       setObjects(merged);
       setEntities(mapObjectsToEntities(merged));
       // 'mixed' is unreachable now that the gateway serves every layer this
@@ -944,7 +969,7 @@ export function useMapEntities(opts: {
   }, [
     enabledLayers, city, effectiveLat, effectiveLng, effectiveZoom, radiusKm,
     crowdFlow, places, saved, memories, safety, meetingPoints,
-    worldIntelligence, myCities,
+    worldIntelligence, myCities, category, show,
     // Derived from every value above, but READ inside the callback (the cache
     // write-through), so the mechanical rule stated above applies to it too.
     cacheScope,
@@ -960,12 +985,30 @@ export function useMapEntities(opts: {
     void doFetch();
   }, [doFetch]);
 
+  const since = useMemo(() => hiddenSince(hidden, answered), [hidden.category, hidden.topic, answered]); // eslint-disable-line react-hooks/exhaustive-deps
+  const gone = useMemo(() => new Set(since.category.size + since.topic.size === 0 ? NONE : objects.filter((obj) => isHiddenCard(since, fromMapObject(obj))).map((obj) => obj.id)), [objects, since]);
+  // Once it is saved, or taken back, the map is read again: groups are counted anew and the stored copy is replaced.
+  const seen = useRef(hidden), mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const refetch = useRef(doFetch);
+  refetch.current = doFetch;
+  useEffect(() => {
+    const before = seen.current;
+    seen.current = hidden;
+    if (before.category === hidden.category && before.topic === hidden.topic) return;
+    if (before.category.size + before.topic.size + hidden.category.size + hidden.topic.size === 0) return;
+    if (gone.size > 0) setTakenBack((ids) => [...ids, ...[...gone].map(rawId)]);
+    void choicesSent().then(() => { if (mounted.current && seen.current.category === hidden.category && seen.current.topic === hidden.topic) void refetch.current(); });
+  }, [hidden, gone]);
+
   const windows = useMemo(() => objects.flatMap(obj => obj.kind === 'trip_stop' && obj.payload ? [{ ...(obj.payload as TripWindow), expiresAt: obj.expiresAt }] : []), [objects]);
   const now = useTripWindowClock(windows);
   const expired = new Set(objects.filter(obj => obj.kind === 'trip_stop' && obj.payload && tripWindowEnded({ ...(obj.payload as TripWindow), expiresAt: obj.expiresAt }, now)).map(obj => obj.id));
+  const shownEntities = useMemo(() => (gone.size ? entities.filter((entity) => !gone.has(entity.id)) : entities), [entities, gone]);
+  const shownObjects = useMemo(() => (gone.size ? objects.filter((obj) => !gone.has(obj.id)) : objects), [objects, gone]);
   return {
-    entities: expired.size ? entities.filter(entity => !expired.has(entity.id)) : entities,
-    objects: expired.size ? objects.filter(obj => !expired.has(obj.id)) : objects,
+    entities: expired.size ? shownEntities.filter(entity => !expired.has(entity.id)) : shownEntities,
+    objects: expired.size ? shownObjects.filter(obj => !expired.has(obj.id)) : shownObjects,
     loading: loading && !hasLoaded.current,
     error,
     refresh,

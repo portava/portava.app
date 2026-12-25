@@ -75,7 +75,7 @@ import {
   type CommandOutcome,
 } from "../services/memory/MemoryDomainService.js";
 import { nameVisibilitySet, presentedName } from "../lib/publicIdentity";
-import { z } from "zod";
+import { z } from "zod"; import { withoutPlaceWhileThere } from "../lib/delayedPosting.js";
 import { postMediaStorageRef } from '../lib/media/postMediaModerationHold.js'; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";
 import { presentPosters, storagePresence } from '../lib/media/storageBackedPostMedia.js';
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -864,7 +864,7 @@ const createHighlightSchema = z.object({
   caption: z.string().max(500).nullable().optional(),
   locationName: z.string().max(200).nullable().optional(),
   locationCity: z.string().max(100).nullable().optional(),
-  locationCountry: z.string().max(100).nullable().optional(),
+  locationCountry: z.string().max(100).nullable().optional(), showPlaceNow: z.boolean().optional(), // lib/delayedPosting
   visibility: z
     .enum(["public", "travelers_nearby", "circle_only", "trip_only", "private"])
     .default("public"),
@@ -915,7 +915,7 @@ router.post("/highlights", async (req, res) => {
     sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid payload");
     return;
   }
-  const d = parsed.data; if (namesAnotherPersonsFile(d.mediaUrl, user.id) || namesAnotherPersonsFile(d.mediaThumbnailUrl, user.id)) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } // before any write
+  const d = await withoutPlaceWhileThere(getServiceClient() ?? client, user.id, parsed.data); if (namesAnotherPersonsFile(d.mediaUrl, user.id) || namesAnotherPersonsFile(d.mediaThumbnailUrl, user.id)) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } // before any write
 
   // Reject video highlights longer than 10 seconds, or with missing duration
   if (d.mediaType.startsWith("video/")) {

@@ -10,14 +10,14 @@
  * Ruling 3 — a completed deletion receipt stops naming a person, and carries the
  *            policy and worker versions plus per-domain counts.
  */
-import { describe, it } from "node:test";
+import { describe, it } from "node:test"; import './helpers/withoutRulings.js';
 import assert from "node:assert/strict";
-import { accountPostFixture, accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
+import { accountPostFixture, accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { withFolders } from "./helpers/storageFolders.js";
 import {
   executeAccountDeletion, permanentDeletionEnabled,
   DELETION_POLICY_VERSION,
   DELETION_WORKER_VERSION,
-} from "../services/accountDeletion/AccountDeletionService.js";
+} from "../services/accountDeletion/AccountDeletionService.js"; import { groupDigest, type TableProposal } from "../lib/deletion/proposals/index.js"; import { _setRulingsForTest, RULING_STOPPED } from "../services/accountDeletion/approvedRulings.js";
 
 const USER = "11111111-1111-1111-1111-111111111111";
 
@@ -101,7 +101,7 @@ function fakeClient(fx: Fixture) {
     async rpc(fn: string, args: any) {
       if (fn === 'erase_account_post') return accountPostFixture(this, rows, args);
       rpcCalls.push({ fn, args }); const receipt = authorize(fn, args); if (receipt) return receipt; return { data: fn === 'erase_media_events_for_actor' ? { deleted: 0, more: false } : null, error: null }; },
-    storage: { from: () => ({ remove: async () => ({ data: null, error: null }) }) },
+    storage: withFolders({ from: () => ({ remove: async () => ({ data: null, error: null }) }) }),
     auth: { admin: { deleteUser: async () => ({ data: null, error: null }) } },
   };
 }
@@ -232,5 +232,62 @@ describe("permanent deletion rollout", () => {
       if (old === undefined) delete process.env.ACCOUNT_DELETION_ENABLED;
       else process.env.ACCOUNT_DELETION_ENABLED = old;
     }
+  });
+});
+
+describe("what the owner approved for single tables is carried out by the deletion itself", () => {
+  const proposal = (table: string, more: Partial<TableProposal> = {}): TableProposal => ({ table, group: "made-up", fate: "remove", steps: [{ act: "delete", column: "user_id" }], holds: "synthetic", why: "synthetic", evidence: "synthetic", ...more });
+  // One of each moment: right after the claim, before the identity goes, and once more for what an open request can write.
+  const LIST = [proposal("early", { first: true }), proposal("ordinary"), proposal("trip_events")];
+  const YES = { proposals: LIST, approvals: [{ group: "made-up", digest: groupDigest("made-up", LIST), on: "2026-12-24" }] };
+  type Answer = { data: unknown; error: { message: string } | null };
+  const refused: Answer = { data: null, error: { message: "refused" } };
+  /** A deletion of somebody with one post, with this yes, and every effect in its order. */
+  async function deletion(answers: { ready?: Answer; apply?: (table: string, time: number) => Answer | undefined } = {}, given = YES) {
+    const sc: any = fakeClient({ posts: ["p-own"] }), rpc = sc.rpc.bind(sc), seen: string[] = [], times: Record<string, number> = {}, claims = new Set<string>(); let claim = "";
+    sc.rpc = async (fn: string, args: any) => {
+      if (fn === "apply_account_table_ruling") {
+        seen.push(args.p_table); claims.add(`${args.p_user} ${args.p_token}`); times[args.p_table] = (times[args.p_table] ?? 0) + 1;
+        return answers.apply?.(args.p_table, times[args.p_table]!) ?? { data: { touched: 1, done: true }, error: null };
+      }
+      if (["account_table_rulings_ready", "claim_account_permanent_deletion", "erase_media_events_for_actor", "erase_account_post", "prepare_account_auth_deletion"].includes(fn)) seen.push(fn);
+      if (fn === "claim_account_permanent_deletion") claim = `${USER} ${args.p_token}`;
+      return fn === "account_table_rulings_ready" ? answers.ready ?? { data: true, error: null } : rpc(fn, args);
+    };
+    sc.auth.admin.deleteUser = async () => { seen.push("the identity"); return { data: null, error: null }; };
+    const restore = _setRulingsForTest(given);
+    try { const out = await executeAccountDeletion(sc, USER, PERMANENT_DELETION_TEST_OPTIONS); return { seen, out, claims: [...claims], claim, stopped: out.steps.find(({ ok }) => !ok), count: (name: string) => out.steps.find(({ step }) => step === name)?.count }; } finally { restore(); }
+  }
+  const BEFORE = ["account_table_rulings_ready", "claim_account_permanent_deletion", "erase_media_events_for_actor"], LAST = ["early", "ordinary", "trip_events"];
+
+  it("asks before the claim, and carries the steps out at each of its moments with the claim it holds", async () => {
+    const { seen, out, claims, claim, count } = await deletion();
+    assert.deepEqual(seen, [...BEFORE, "early", "erase_account_post", ...LAST, "trip_events", "trip_events", "prepare_account_auth_deletion", "the identity"], JSON.stringify(out.steps.filter(({ ok }) => !ok)));
+    assert.deepEqual([out.ok, claims, count("carry_out_first_rulings"), count("carry_out_approved_rulings")], [true, [claim], 1, 3]);
+  });
+
+  it("does not claim anybody unless the database says yes, and only true is a yes", async () => {
+    for (const ready of [{ data: false, error: null }, { data: null, error: null }, { data: "true", error: null }, refused]) {
+      const { seen, out } = await deletion({ ready });
+      assert.deepEqual([seen, out.ok, out.steps.map(({ step }) => step)], [["account_table_rulings_ready"], false, ["authorize_permanent_deletion"]], JSON.stringify(ready));
+    }
+    const { seen, out } = await deletion({}, { ...YES, approvals: [{ ...YES.approvals[0]!, digest: "of other steps" }] });
+    assert.deepEqual([seen, out.ok], [[], false], "a yes to other steps is none, and nobody is asked");
+  });
+
+  it("stops where the database refuses a table, and the identity stays", async () => {
+    const early = await deletion({ apply: () => refused });
+    assert.deepEqual([early.seen, early.stopped?.step, early.stopped?.error], [[...BEFORE, "early"], "carry_out_first_rulings", `${RULING_STOPPED}:early:refused`], "no post, message or file went");
+    const last = await deletion({ apply: table => (table === "ordinary" ? refused : undefined) });
+    assert.deepEqual([last.seen, last.stopped?.step], [[...BEFORE, "early", "erase_account_post", "early", "ordinary"], "carry_out_approved_rulings"]);
+    for (const [time, step] of [[2, "erase_late_records"], [3, "prepare_auth_deletion"]] as const) {
+      const late = await deletion({ apply: (table, at) => (table === "trip_events" && at === time ? refused : undefined) });
+      assert.deepEqual([late.stopped?.step, late.stopped?.error, late.seen.includes("the identity"), late.out.ok], [step, "lasting_records_remain:trip_events", false, false]);
+    }
+  });
+
+  it("asks and changes nothing without a yes", async () => {
+    const { seen, out } = await deletion({}, { proposals: LIST, approvals: [] });
+    assert.deepEqual([seen, out.ok], [["claim_account_permanent_deletion", "erase_media_events_for_actor", "erase_account_post", "prepare_account_auth_deletion", "the identity"], true]);
   });
 });

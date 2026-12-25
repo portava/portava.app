@@ -16,7 +16,7 @@ import { initTelegraphBroadcast } from "./lib/telegraphBroadcast";
 import { startSafeReturnScheduler } from "./lib/safeReturnScheduler"; import { startSafetySignalRedriveScheduler } from "./lib/safetySignalRedriveScheduler.js"; // Fable pass 3 §1.1: the durable re-drive of a help request (on this line so no cited line moves)
 import { startDelayedPostPublisher } from "./lib/delayedPostPublisher";
 import { startCompassAbuseScanScheduler } from "./lib/compassAbuseScanScheduler";
-import { startCompassSenseScheduler } from "./lib/compassSenseScheduler";
+import { startCompassSenseScheduler } from "./lib/compassSenseScheduler"; import { startCompassNoticeScheduler } from "./lib/compassNoticeScheduler.js";
 import { startDiscoveryCacheWarmer } from "./lib/discoveryWarmup";
 import { startPushRetryWorker, queryPushRetryHealth } from "./lib/pushRetryWorker";
 import { startZombieTokenSweeper } from "./lib/zombieTokenSweeper";
@@ -132,7 +132,7 @@ app.listen(port, (err) => {
   // (aware/active) users even when the app is closed. Passive users are
   // never evaluated; all runSense gates (permissions, quiet hours, dedupe,
   // daily caps) apply unchanged.
-  startCompassSenseScheduler();
+  startCompassSenseScheduler(); startCompassNoticeScheduler(); // the personal notices of Compass: two flag reads a pass until compass_personal_notices_enabled is on
   startPushRetryWorker();
   startZombieTokenSweeper();
   startEventWaitlistSweeper();

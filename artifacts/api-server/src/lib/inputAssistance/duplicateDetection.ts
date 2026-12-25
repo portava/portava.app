@@ -481,7 +481,7 @@ export async function scanDuplicateEvents(
       .from('events')
       .select('id, title, city, country, starts_at, visibility, state')
       .or(preds.join(','))
-      .eq('visibility', 'public')
+      .eq('visibility', 'public').not('host_id', 'is', null) // without a host an event is offered to nobody new
       // `deleted` and `banned` are not labels of the `event_state` enum (draft |
       // open | full | waitlist | started | completed | cancelled | archived).
       // The enum cast happens for `.not(col,'in',…)` exactly as it does for

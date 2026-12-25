@@ -1093,6 +1093,16 @@ const UNSEEDED_READS = [{ flag: 'voice_upload_cleanup_enabled', file: 'services/
       '"fix" it: the flag should be seeded by the same migration that guarantees the column, not by a ' +
       'phantom-flag cleanup.',
   },
+  {
+    flag: 'compass_personal_notices_enabled',
+    file: 'lib/compassNoticeSwitches.ts',
+    disposition: 'owner-decision',
+    reason:
+      'The five new Compass notices (compass/CompassNoticeProducer.ts). No row, off and unreadable all mean that ' +
+      'nobody gets one, so the server is complete without the row. The owner creates it when people may be ' +
+      'notified: INSERT INTO feature_flags (flag, enabled, description) VALUES (\'compass_personal_notices_enabled\', ' +
+      'true, \'Personal Compass notices\'). Seeding it would only add a switch before that decision.',
+  },
 ];
 
 // ─────────────────────────────────────────────────────────────────────────────
