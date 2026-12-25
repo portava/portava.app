@@ -518,6 +518,16 @@
       "why": "The reply quote in the sender's own 201 (POST /threads/:id/messages, added 2026-10-22). Any throw in the quote build — the two block-scoped helpers included — answers { replyContext: 'unavailable' }: no quoted body and no quoted sender name are served, the message itself is already written and acknowledged. Both helpers answer their own unreadable value (withhold) without throwing, so this catch is reached only by a throw they do not model."
     },
     {
+      "key": "services/notifications/buddyNotices.ts::tellWaiting::catch#1",
+      "kind": "catch",
+      "reads": [
+        "readBlockExclusions"
+      ],
+      "fingerprint": "c2a2f227663aa18b",
+      "closedBy": "denies",
+      "why": "A throw anywhere in the try, the block read included, lands here and ends the pass: the people of that read are neither claimed (notified_at stays) nor told of the Buddy. readBlockExclusions itself never rejects (every failure is `ok: false`, which isExcluded treats as excluded, so nobody of that read is told); those told before the throw were read as not blocked. Judged 2026-12-24 (what the Rent a Buddy pages promise to tell)."
+    },
+    {
       "key": "services/notifications/socialActivityNotifier.ts::deliverSocialNotification::catch#1",
       "kind": "catch",
       "reads": [

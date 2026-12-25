@@ -10,7 +10,8 @@ import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { getSenderShares, stopLiveShare, type SenderPage } from '../../services/safeReturn.ts';
 
 import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
-import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts'; import { formatDateTime, formatCountdown, tr } from '../../i18n/index.ts';
+import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
+import { dayTime } from '../../lib/dateTime/dayTime.ts'; import { formatCountdown, tr } from '../../i18n/index.ts';
 
 interface Props {
   shareId: string;
@@ -145,7 +146,7 @@ function ShareStatus({ shareId, sessionId, expiresAt, recipientName, onStopped, 
         <MapPin size={16} color={color.deep} />
         <View style={{flex:1}}>
           <Text style={styles.label}>{ordinal ? tr('safety.locationShare', { ordinal }) : tr('safety.sharingApproximateArea')}</Text>
-          {startedAt && <Text style={styles.sub}>{tr('safety.started', { dateTime: formatDateTime(startedAt) })}</Text>}
+          {startedAt && <Text style={styles.sub}>{tr('safety.started', { dateTime: dayTime(startedAt) })}</Text>}
           {recipientName ? (
             <Text style={styles.sub}>{tr('safety.with', { recipientName })}</Text>
           ) : null}

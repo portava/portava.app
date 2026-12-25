@@ -189,7 +189,6 @@ export const auth: Translation<typeof en> = {
   or: 'أو',
   yourName: 'اسمك',
   yourEmailAddress: 'عنوان بريدك الإلكتروني',
-  emailOrUsername: 'البريد الإلكتروني أو اسم المستخدم',
   email: 'البريد الإلكتروني',
   password: 'كلمة المرور',
   hidePassword: 'إخفاء كلمة المرور',
@@ -243,4 +242,7 @@ export const auth: Translation<typeof en> = {
   showPasswordConfirmation: 'إظهار تأكيد كلمة المرور',
   yourPasswordNotChangedPleaseTryAgain: 'لم يتم تغيير كلمة المرور. يُرجى إعادة المحاولة.',
   nameLabel: 'الاسم',
+  enterEmailNotUsername: 'يُرجى إدخال عنوان بريدك الإلكتروني، لا اسم المستخدم.',
+  accountPermanentlyDeleted: 'تم حذف حسابك نهائيًا',
+  accountCannotBeRecovered: 'لم يعد من الممكن استعادته. تُزال بيانات تسجيل دخولك في آخر خطوة، وقد يستغرق ذلك بعض الوقت. لا يلزمك فعل أي شيء.',
 };

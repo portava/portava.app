@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { uuid } from 'expo-modules-core';
 import { z } from 'zod';
 import { Button as ReviewButton } from '../../eventMenu/controls.tsx';
@@ -10,6 +10,7 @@ import { CompassTrailPreview } from './CompassTrailPreview.tsx';
 import { TrailPartyProposal } from './TrailPartyProposal.tsx';
 import { TRAIL_PAYMENT_TEXT, trailPaymentNotice } from '../shared/trailPaymentNotice.ts';
 import { ds } from '../../discovery/shared/discoveryStyles.ts';
+import { space } from '../../../theme/tokens.ts';
 import { amountText, displayAmount, minorAmount, moneyText } from '../../eventMenu/api.ts';
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
 import { fetchOwnedApi, requestNotSent } from '../../../services/ownedApiRequest.ts';
@@ -89,6 +90,9 @@ function lines(review: Review, zone: string): Line[] {
     })),
   ];
 }
+
+/** On the card itself nothing keeps a line off its edge; the heading stands at `space.lg`, and a button has `space.sm` of its own. */
+const onCard = StyleSheet.create({ text: { paddingHorizontal: space.lg, paddingBottom: space.md }, actions: { paddingHorizontal: space.sm } });
 
 function Button({ title, run, disabled = false }: { title: string; run: () => void; disabled?: boolean }) {
   return <ReviewButton label={title} onPress={run} disabled={disabled}/>;
@@ -508,7 +512,7 @@ function Session({ tripId, zone }: { tripId: string; zone: string }) {
   function partyAt(i: number) {
     if (!review) return '';
     const party = (i < review.stops.length ? review.stop_attendees?.[i] : review.leg_passengers?.[i - review.stops.length]) ?? review.attendees;
-    return commaList(party?.map(id => labels.get(id) ?? id) ?? []);
+    return commaList(party?.map(id => labels.get(id) ?? tr('tripPayments.aTravelerInList')) ?? []);
   }
   if (proposing) return <View style={ds.card}><TrailPartyProposal base={base} done={previous => {
     // A replacement has a payment of its own. The old one stays in the history until it has an outcome.
@@ -517,15 +521,15 @@ function Session({ tripId, zone }: { tripId: string; zone: string }) {
   }}/></View>;
   return <View style={ds.card}>
     <Text style={ds.heading}>{tr('tripPayments.wholeTrailReviews')}</Text>
-    {selected && outcome ? <Text style={ds.detail} accessibilityLiveRegion="polite">{outcome}</Text> : null}
+    {selected && outcome ? <Text style={[ds.detail, onCard.text]} accessibilityLiveRegion="polite">{outcome}</Text> : null}
     {message ? <><Text style={ds.notice}>{message}</Text><Button title={tr('tripPayments.reloadReviews')} run={() => setRefresh(x => x + 1)}/></> : null}
-    {!selected && replaced ? <Text style={ds.detail} accessibilityLiveRegion="polite">{tr('tripPayments.youReplacedEarlierReview', { replaced })}</Text> : null}
-    {!selected && <TrailFarePayments base={base}/>}
-    {!selected && <Button title={tr('tripPayments.startReviseTrailReview')} run={() => setProposing(true)}/>}
-    {!loading && !selected && !requests.length && !message && <Text style={ds.detail}>{tr('tripPayments.noCurrentReviewsTrip')}</Text>}
-    {!selected && requests.length>1 && <TripAlternatives base={base} zone={zone} options={requests} choose={select}/>}
-    {!selected && requests.map((r,i) => <Button key={r.request} title={tr('tripPayments.review', { title: r.title || tr('tripPayments.trailNumber', { number: i + 1 }) })} run={() => { setOutcome(''); select(r.request); }}/>)}
-    {selected && loading && <Text accessibilityLiveRegion="polite">{tr('tripPayments.readingCurrentReview')}</Text>}
+    {!selected && replaced ? <Text style={[ds.detail, onCard.text]} accessibilityLiveRegion="polite">{tr('tripPayments.youReplacedEarlierReview', { replaced })}</Text> : null}
+    {!selected && <View style={onCard.actions}><TrailFarePayments base={base}/>
+    <Button title={tr('tripPayments.startReviseTrailReview')} run={() => setProposing(true)}/></View>}
+    {!loading && !selected && !requests.length && !message && <Text style={[ds.detail, onCard.text]}>{tr('tripPayments.noCurrentReviewsTrip')}</Text>}
+    {!selected && requests.length > 0 && <View style={onCard.actions}>{requests.length>1 && <TripAlternatives base={base} zone={zone} options={requests} choose={select}/>}
+    {requests.map((r,i) => <Button key={r.request} title={tr('tripPayments.review', { title: r.title || tr('tripPayments.trailNumber', { number: i + 1 }) })} run={() => { setOutcome(''); select(r.request); }}/>)}</View>}
+    {selected && loading && <Text style={[ds.detail, onCard.text]} accessibilityLiveRegion="polite">{tr('tripPayments.readingCurrentReview')}</Text>}
     {review && <View style={{ padding: 12 }}>
       <Text style={ds.title}>{tr('tripPayments.returnBy', { localTime: localTime(review.deadline, zone) })}</Text>
       {lines(review, zone).map((line, i) => <View key={i}>
@@ -540,7 +544,7 @@ function Session({ tripId, zone }: { tripId: string; zone: string }) {
       {!review.quote && <Text style={ds.detail}>{tr('tripPayments.waitingForRouteFares')}</Text>}
       {review.allocation_editor?.payers?.map(p => {
         const total = review.allocation_editor?.allocations?.reduce((sum,row) => sum+(row[p.id] ?? 0),0);
-        return <Text key={p.id} style={ds.detail}>{dotted(p.name ?? p.id, total == null ? tr('tripPayments.splitPending') :
+        return <Text key={p.id} style={ds.detail}>{dotted(p.name ?? tr('telegraph.aTraveler'), total == null ? tr('tripPayments.splitPending') :
           tr(p.approved ? 'tripPayments.amountApproved' : 'tripPayments.amountAwaitingApproval', { money: moneyText(total,review.currency) }))}</Text>;
       })}
       {!!review.quote && review.allocation_editor && !editing && <Button title={tr('tripPayments.editStopFareSplits')} run={() => setEditing(true)}/>}

@@ -115,4 +115,6 @@ export const safety: Sentences = {
   "reason_detail is required for profile reports": "プロフィールの報告にはreason_detailが必要です",
   "No active subgroup by that id on this trip (TRIP_SUBGROUP_NOT_FOUND)": "この旅行に、該当IDの有効なサブグループはありません（TRIP_SUBGROUP_NOT_FOUND）",
   "You are not a current member of that subgroup (TRIP_SUBGROUP_NOT_MEMBER)": "現在、そのサブグループのメンバーではありません（TRIP_SUBGROUP_NOT_MEMBER）",
+  "That photo is someone else's upload": "その写真は、ほかの人がアップロードしたものです",
+  "Attach one of your own": "自分の写真を添付してください",
 };

@@ -115,4 +115,6 @@ export const safety: Sentences = {
   "reason_detail is required for profile reports": "Cần mô tả chi tiết khi báo cáo hồ sơ",
   "No active subgroup by that id on this trip (TRIP_SUBGROUP_NOT_FOUND)": "Chuyến đi này không có nhóm nhỏ đó đang hoạt động",
   "You are not a current member of that subgroup (TRIP_SUBGROUP_NOT_MEMBER)": "Bạn hiện không phải là thành viên của nhóm nhỏ đó",
+  "That photo is someone else's upload": "Ảnh đó do người khác tải lên",
+  "Attach one of your own": "Hãy đính kèm ảnh của chính bạn",
 };

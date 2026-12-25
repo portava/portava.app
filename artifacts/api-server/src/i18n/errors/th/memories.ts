@@ -247,7 +247,6 @@ export const memories: Sentences = {
   "The trip's membership could not be checked just now, so this audience cannot be confirmed": "ขณะนี้ไม่สามารถตรวจสอบสมาชิกของทริปได้ จึงยืนยันผู้ชมกลุ่มนี้ไม่ได้",
   "A custom audience with nobody on the list shares this Memory with no one": "กลุ่มผู้ชมที่กำหนดเองซึ่งไม่มีใครในรายชื่อเท่ากับไม่ได้แชร์ความทรงจำนี้กับใคร",
   "Add at least one person, or choose another audience": "เพิ่มอย่างน้อยหนึ่งคน หรือเลือกผู้ชมกลุ่มอื่น",
-  "This Memory is set to “Don't resurface”, so it is not sent to the AI": "ความทรงจำนี้ตั้งค่าเป็น “ไม่ต้องนำกลับมาแสดง” จึงไม่ได้ส่งไปยัง AI",
   "This Memory is set to “Don't include in recaps”, so it is not sent to the AI": "ความทรงจำนี้ตั้งค่าเป็น “ไม่ใส่ในสรุปการเดินทาง” จึงไม่ได้ส่งไปยัง AI",
   "This Memory is set to “Keep private forever”, so it is not sent to the AI": "ความทรงจำนี้ตั้งค่าเป็น “เก็บเป็นส่วนตัวตลอดไป” จึงไม่ได้ส่งไปยัง AI",
   "This Memory is set to “Don't use for personalization”, so it is not sent to the AI": "ความทรงจำนี้ตั้งค่าเป็น “ไม่ใช้ปรับให้เหมาะกับฉัน” จึงไม่ได้ส่งไปยัง AI",
@@ -266,4 +265,5 @@ export const memories: Sentences = {
   "a split must leave at least one item on the source": "การแยกต้องเหลืออย่างน้อยหนึ่งรายการในต้นทาง",
   "CREATE_HIGHLIGHT payload violates the Highlight invariants": "ข้อมูลของ CREATE_HIGHLIGHT ไม่เป็นไปตามข้อกำหนดของไฮไลท์",
   "highlights.expires_at cannot hold a PERMANENT Highlight on this database (2975 not applied)": "highlights.expires_at เก็บไฮไลท์ถาวรในฐานข้อมูลนี้ไม่ได้ (ยังไม่ได้ใช้ 2975)",
+  "This Memory is set to “Do not bring this up again”, so it is not sent to the AI": "ความทรงจำนี้ตั้งค่าเป็น “ไม่ต้องนำกลับมาแสดงอีก” จึงไม่ได้ส่งไปยัง AI",
 };

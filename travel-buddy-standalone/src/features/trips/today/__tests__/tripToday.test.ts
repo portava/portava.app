@@ -6,6 +6,7 @@
  */
 import { describe, it, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { showClock } from '../../../../lib/meetupTime.ts';
 
 process.env.EXPO_PUBLIC_SUPABASE_URL ??= 'https://test.supabase.co';
 process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ??= 'test-anon-key';
@@ -80,17 +81,18 @@ describe('fetchTripToday', () => {
 describe('the five answers, in §11.2\'s order', () => {
   before(async () => { mod = await import('../tripToday.ts'); });
   it('now, next, who, canDo, changed — each from the field the projection names', () => {
-    const a = mod.todayAnswers(today() as any, 'UTC');
+    const NOW = Date.parse('2026-09-13T12:00:00Z');
+    const a = mod.todayAnswers(today({ timezone: 'UTC' }) as any, NOW);
     assert.deepEqual(a.map((x) => x.key), ['now', 'next', 'who', 'canDo', 'changed']);
-    assert.match(a[0]!.answer, /^Free time\. no plan is running/);
-    assert.equal(a[1]!.answer, 'event, arrive by 16:00 — leave by 15:20');
-    assert.equal(a[2]!.answer, '3 on the crew, 1 sharing live');
-    assert.equal(a[3]!.answer, '200 min free until 15:20 (not certified) — 1 thing you could do');
-    assert.equal(a[4]!.answer, 'Nothing has changed');
+    assert.equal(a[0]!.answer, 'Free time. Nothing is planned for right now.');
+    assert.equal(a[1]!.answer, `An event, be there by ${showClock('16:00', 'numeric')}. Leave by ${showClock('15:20', 'numeric')}.`);
+    assert.equal(a[2]!.answer, '3 on this trip, 1 sharing a location.');
+    assert.equal(a[3]!.answer, `Free time: 3 h 20 min, until ${showClock('15:20', 'numeric')} (estimate). 1 idea for it.`);
+    assert.equal(a[4]!.answer, 'Nothing has changed.');
   });
   it('the hours are read on the clock of the trip; a zone this phone does not know leaves the clock of the phone', () => {
-    const hours = (zone: string) => mod.todayAnswers(today() as any, zone).map((x) => x.answer).join('\n').match(/\d\d:\d\d/g);
-    assert.deepEqual(hours('Asia/Ho_Chi_Minh'), ['23:00', '22:20', '22:20']);
+    const hours = (timezone: string) => mod.todayAnswers(today({ timezone }) as any, NOW).map((x) => x.answer).join('\n').match(/\d+:\d\d.[AP]M/g);
+    assert.deepEqual(hours('Asia/Ho_Chi_Minh'), ['23:00', '22:20', '22:20'].map((clock) => showClock(clock, 'numeric')));
     assert.deepEqual(hours('Nowhere/At_All'), hours(Intl.DateTimeFormat().resolvedOptions().timeZone));
   });
   it('a running plan is "now"; no next commitment and no window are said as such; health and unresolved actions are "changed"', () => {
@@ -100,27 +102,63 @@ describe('the five answers, in §11.2\'s order', () => {
       nextCommitment: null, freeWindows: [], health: 'ATTENTION', healthReasons: [{ code: 'RISK_OPEN', level: 'ATTENTION', subjectIds: ['r1'], detail: 'one open risk' }],
       unresolvedActions: [{ kind: 'review_risk', subjectIds: ['r1'], detail: 'review the risk', severity: 'normal' }],
     }) as any);
-    assert.equal(a[0]!.answer, 'On a plan — Louvre at Paris');
-    assert.equal(a[1]!.answer, 'Nothing scheduled next');
-    assert.equal(a[3]!.answer, 'No free window right now');
-    assert.equal(a[4]!.answer, 'ATTENTION: one open risk · 1 thing needs a decision');
+    assert.equal(a[0]!.answer, 'Louvre at Paris');
+    assert.equal(a[1]!.answer, 'Nothing with a fixed time comes next.');
+    assert.equal(a[3]!.answer, 'No open slot between fixed times right now.');
+    assert.equal(a[4]!.answer, 'Something on this trip needs a look. 1 thing needs a decision.');
   });
   it('when the §17.2 switch suppresses discovery, "what can I do" is the server\'s suppression sentence and the banner names the priority', () => {
-    const t = today({ attention: { mode: 'SAFETY_EVENT', priority: ['safety', 'official help', 'location coordination'], suppression: { commercial: true, discovery: true, reason: 'TRIP_DISRUPTION_SUPPRESSED', detail: 'Discovery is paused while a safety event is open' } } }) as any;
+    const t = today({ attention: { mode: 'SAFETY_EVENT', priority: ['safety', 'official_help', 'location_coordination'], suppression: { commercial: true, discovery: true, reason: 'TRIP_DISRUPTION_SUPPRESSED', detail: 'Discovery is paused while a safety event is open' } } }) as any;
     const a = mod.todayAnswers(t);
     assert.equal(a[3]!.answer, 'Discovery is paused while a safety event is open');
-    assert.deepEqual(mod.attentionBanner(t), { title: 'Safety first', detail: 'safety → official help → location coordination. Discovery is paused while a safety event is open' });
+    assert.deepEqual(mod.attentionBanner(t), { title: 'Safety first', detail: 'First: staying safe, then official help, then finding each other. Discovery is paused while a safety event is open' });
     assert.equal(mod.attentionBanner(today() as any), null);
-    const atRisk = mod.attentionBanner(today({ attention: { mode: 'AT_RISK', priority: ['logistics', 'affected commitments', 'recovery'], suppression: { commercial: true, discovery: false, reason: null, detail: null } } }) as any);
-    assert.deepEqual(atRisk, { title: 'This trip needs attention', detail: 'logistics → affected commitments → recovery' });
+    const atRisk = mod.attentionBanner(today({ attention: { mode: 'AT_RISK', priority: ['logistics', 'affected_commitments', 'recovery'], suppression: { commercial: true, discovery: false, reason: null, detail: null } } }) as any);
+    assert.deepEqual(atRisk, { title: 'This trip needs attention', detail: 'First: getting around, then the plans this touches, then getting back on track.' });
   });
-  it('the headline is the phase in words, or "not in progress"; crew without the map feature says so; the sensing line is the server\'s interval', () => {
+  it('the headline is the phase in words, or "not in progress"; crew without the map feature says so', () => {
     assert.equal(mod.todayHeadline(today() as any), 'Free time');
     assert.equal(mod.todayHeadline(today({ nowState: { phase: null, reason: 'the trip has not started', primaryFocus: null } }) as any), 'Not in progress today');
     const a = mod.todayAnswers(today({ crewSummary: { total: 4, accepted: 3, invited: 1, featureEnabled: false, liveSharing: null, safeReturnActive: null, withLocation: null, detail: 'off' } }) as any);
-    assert.equal(a[2]!.answer, '3 of 4 on the crew; where they are is not shared here');
-    assert.equal(mod.sensingLine(today() as any), 'Checking location every 15 min (idle)');
-    assert.equal(mod.sensingLine(today({ sensing: { level: 'safety', intervalSeconds: 30, reasons: ['SAFE_RETURN_ACTIVE'], reading: 'x' } }) as any), 'Checking location every 30 s (safety) — SAFE_RETURN_ACTIVE');
+    assert.equal(a[2]!.answer, '3 of 4 on this trip. Where they are is not shared here.');
+    for (const [phase, words] of [['ARRIVAL_DAY', 'Arrival day'], ['NIGHTLIFE', 'Night out'], ['DEPARTURE_DAY', 'Departure day'], ['DISRUPTED', 'Something went wrong']]) {
+      assert.equal(mod.todayHeadline(today({ nowState: { phase, reason: 'r', primaryFocus: null } }) as any), words);
+    }
+  });
+  it('what the server writes for a developer is put in words, never shown: ids, codes, section marks', () => {
+    const id = '8f3c1a2b-0000-4000-8000-000000000001';
+    const t = today({
+      health: 'DISRUPTED',
+      healthReasons: [
+        { code: 'TRIP_RISK_REALISED', level: 'DISRUPTED', subjectIds: [id], detail: `risk ${id} has been realised` },
+        { code: 'REGROUP_OPEN', level: 'ATTENTION', subjectIds: [], detail: 'regroup checkpoint "Dragon Bridge" is open: 2 of 3 not yet arrived (§11.3)' },
+        { code: 'TRIP_TEMPORAL_CONFLICT', level: 'AT_RISK', subjectIds: [id], detail: `PLAN_OVERLAP: ${id} and ${id} overlap` },
+        { code: 'SOMETHING_NEW', level: 'ATTENTION', subjectIds: [], detail: `trip_risks ${id}` },
+      ],
+      unresolvedActions: [
+        { kind: 'place_commitment', subjectIds: [id], detail: `commitment ${id} has no start or arrival time and is not on the timeline`, severity: 'normal' },
+        { kind: 'resolve_conflict', subjectIds: [id], detail: `PLAN_OVERLAP: ${id} and ${id} overlap`, severity: 'critical' },
+        { kind: 'resolve_conflict', subjectIds: [id], detail: `PLAN_OVERLAP: ${id} again`, severity: 'critical' },
+      ],
+      attention: { mode: 'AT_RISK', priority: ['logistics'], suppression: { commercial: true, discovery: true, reason: 'TRIP_DISRUPTION_SUPPRESSED', detail: 'the trip is AT_RISK: commercial recommendations and entertainment discovery are suppressed (§17.2)' } },
+    }) as any;
+    assert.equal(mod.todayAnswers(t)[4]!.answer,
+      'A risk somebody noted for this trip has happened. Meeting at Dragon Bridge: 2 of 3 not there yet. Two plans overlap in time. Something on this trip needs a look. 3 things need a decision.');
+    assert.deepEqual(mod.openThings(t), [
+      { text: 'Two plans overlap in time', urgent: true },
+      { text: 'Something with a fixed time has no time yet, so it is missing from the plan', urgent: false },
+    ]);
+    assert.equal(mod.todayAnswers(t)[3]!.answer, 'Ideas are on hold until the problem on this trip is solved.');
+    for (const reason of ['trip has no dates', 'trip is cancelled', 'local date 2026-09-13 is outside 2026-10-01..2026-10-05']) {
+      assert.match(mod.todayWhy(today({ nowState: { phase: null, reason, primaryFocus: null } }) as any), /^[A-Z][^_§]*\.$/);
+      assert.doesNotMatch(mod.todayWhy(today({ nowState: { phase: null, reason, primaryFocus: null } }) as any), /2026/);
+    }
+  });
+  it('without the trip\'s zone (an older server) the phone\'s own clock is used, never world time', () => {
+    const iso = '2026-09-13T16:00:00Z', d = new Date(iso);
+    const own = showClock(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`, 'numeric');
+    assert.ok(mod.todayAnswers(today() as any, Date.parse('2026-09-13T15:00:00Z'))[1]!.answer.includes(`be there by ${own}`));
+    assert.ok(mod.todayAnswers(today({ timezone: 'Asia/Tokyo' }) as any, Date.parse('2026-09-13T15:00:00Z'))[1]!.answer.includes(`be there by ${showClock('01:00', 'numeric')}`));
   });
 });
 
@@ -133,6 +171,11 @@ describe('"Where am I now?" in a layover (census-trips TR425)', () => {
     for (const phase of ['ACTIVE_PLAN', 'ARRIVAL_DAY', null]) assert.equal(now({ ...plan, layoverSessionId: 's1' }, phase), 'Layover in London (LHR) at Heathrow Airport');
   });
   it('reads as before when the server does not say that it is this person\'s own', () => {
-    for (const other of [plan, { ...plan, layoverSessionId: null }]) assert.equal(now(other, 'ACTIVE_PLAN'), 'On a plan — Layover in London (LHR) at Heathrow Airport');
+    for (const other of [plan, { ...plan, layoverSessionId: null }]) assert.equal(now(other, 'ACTIVE_PLAN'), 'Layover in London (LHR) at Heathrow Airport');
+  });
+  it('the headline does not say either that nothing is in progress, on a day outside the trip', () => {
+    const on = (layoverSessionId: string | null) => { const t = today({ currentPlan: { ...plan, layoverSessionId }, nowState: { phase: null, reason: 'local date 2026-09-01 is outside the trip', primaryFocus: null } }) as any; return [mod.todayHeadline(t), mod.todayWhy(t)]; };
+    assert.deepEqual(on('s1'), ['In a layover', '']);
+    assert.deepEqual(on(null), ['Not in progress today', 'Today is not one of the days of this trip.']);
   });
 });

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, Text, View } from 'react-native';
+import { TextBox } from '../ui/TextBox.tsx';
 import { router } from 'expo-router';
 import {
   changeLateRescue,
@@ -246,7 +247,7 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
           <Text>{tr('buddyBooking.recoveryCutoff', { cutoff: format(state.cutoff!) })}</Text>
           {traveler && state.arrivalBy && <>
             <Text>{tr('buddyBooking.howLongCanWaitBuddyArriveCurrent', { arrivalBy: format(state.arrivalBy), cutoff: format(state.cutoff!) })}</Text>
-            <TextInput accessibilityLabel={tr('buddyBooking.minutesYouCanWait')} value={wait} onChangeText={(v) => setWait(latinDigits(v))} keyboardType="number-pad"/>
+            <TextBox label={tr('buddyBooking.minutesYouCanWait')} value={wait} onChangeText={(v) => setWait(latinDigits(v))} keyboardType="number-pad"/>
             <Button label={tr('buddyBooking.updateArrivalLimit')} disabled={busy || !/^\d{1,4}$/.test(wait) || Number(wait)<1 || Number(wait)>1440} onPress={()=>void act(
               ()=>setCashRescueWait(booking.id,state.generation,state.revision,Number(wait)),
               ()=>tr('buddyBooking.theSearchChangedReviewCurrentDeadline'),
@@ -263,7 +264,7 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
                   void read();
                 }}
               />
-              <TextInput
+              <TextBox
                 accessibilityLabel={tr('buddyBooking.minutesUntilRequiredReturn')}
                 placeholder={tr('buddyBooking.minutesUntilRequiredReturn')}
                 value={returnMinutes}
@@ -346,7 +347,7 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
       )}
       {!traveler && active && state && ['unreported', 'waiting'].includes(state.outcome) && (
         <>
-          <TextInput
+          <TextBox
             accessibilityLabel={tr('buddyBooking.minutesUntilArrival')}
             value={minutes}
             onChangeText={(v) => setMinutes(latinDigits(v))}
@@ -391,7 +392,7 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
             </Text>
             {traveler ? (
               <>
-                <TextInput
+                <TextBox
                   accessibilityLabel={tr('buddyBooking.agreedServiceMinutes')}
                   placeholder={tr('buddyBooking.agreedServiceMinutes')}
                   value={serviceMinutes}
@@ -420,8 +421,8 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
                   {tr('buddyBooking.travelerAgreedToFor', { span: formatSpan(state.meetup.seconds / 60, 'minute', 'long'), withCode: formatWithCode((state.meetup.totalMinor / 100).toFixed(2), 'USD') })
 }
                 </Text>
-                <TextInput style={ltrInput()}
-                  accessibilityLabel={tr('buddyBooking.travelersMeetupCode')}
+                <TextBox style={ltrInput()}
+                  label={tr('buddyBooking.travelersMeetupCode')}
                   value={enteredCode}
                   onChangeText={(v) => setEnteredCode(latinDigits(v))}
                   autoCapitalize="characters"

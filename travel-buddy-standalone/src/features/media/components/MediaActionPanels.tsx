@@ -365,7 +365,7 @@ const s = StyleSheet.create({
   rowPressed: { opacity: 0.6 },
   rowLabel: { ...t.body, color: color.ink, flex: 1 },
   input: {
-    ...t.body,
+    ...t.body, lineHeight: undefined, minHeight: 44,
     color: color.ink,
     borderWidth: 1,
     borderColor: color.haze,

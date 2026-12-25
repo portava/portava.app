@@ -18,7 +18,7 @@ import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx'; import { er
 import {
   setGeofence, revealExactLocation,
   type PublicPreviewLevel, type ExactVisibility, type GeofenceData,
-} from '../../services/geofence.ts'; import { formatDistance, parseTypedCoordinate, tr } from '../../i18n/index.ts'; import { trx } from '../../i18n/rich.ts';
+} from '../../services/geofence.ts'; import { formatDistance, joinSentences, tr } from '../../i18n/index.ts'; import { trx } from '../../i18n/rich.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -51,8 +51,10 @@ const RADIUS_PRESETS = [50, 100, 150, 250, 500];
 export function GeofenceSettingsSheet({
   tripId, isOwner, featureEnabled, existing, onClose, onSaved,
 }: GeofenceSettingsSheetProps) {
-  const [lat, setLat] = useState(String(existing ? '0' : ''));
-  const [lng, setLng] = useState(String(existing ? '0' : ''));
+  // The server never tells the exact place, not even its owner. So a stored one stays unless another is chosen here.
+  const [chosen, setChosen] = useState<{ lat: number; lng: number; name: string } | null>(null);
+  const [searched, setSearched] = useState(0);
+  const stored = !!existing && !existing.placeMissing;
   const [locationName, setLocationName] = useState(existing?.locationName ?? '');
   const [city, setCity] = useState(existing?.city ?? '');
   const [neighborhood, setNeighborhood] = useState(existing?.neighborhood ?? '');
@@ -81,8 +83,7 @@ export function GeofenceSettingsSheet({
     });
     if (fill.city) setCity(fill.city);
     if (fill.neighborhood) setNeighborhood(fill.neighborhood);
-    if (place.lat != null) setLat(String(place.lat));
-    if (place.lng != null) setLng(String(place.lng));
+    if (place.lat != null && place.lng != null) { setChosen({ lat: place.lat, lng: place.lng, name: place.displayName }); setSearched((n) => n + 1); }
     if (!locationName.trim() && place.displayName) setLocationName(place.displayName);
     if (!hasConflict) return;
     Alert.alert(
@@ -113,18 +114,15 @@ export function GeofenceSettingsSheet({
   if (!featureEnabled || !isOwner) return null;
 
   const handleSave = async () => {
-    const latN = parseTypedCoordinate(lat) ?? NaN;
-    const lngN = parseTypedCoordinate(lng) ?? NaN;
-    if (isNaN(latN) || isNaN(lngN)) {
-      setErr(tr('tripLive.enterValidCoordinatesLatLngMeetupLocation'));
+    if (!chosen && !stored) {
+      setErr(tr('tripLive.chooseMeetingPlaceFirst'));
       return;
     }
     setSaving(true);
     setErr('');
     try {
       await setGeofence(tripId, {
-        lat: latN,
-        lng: lngN,
+        ...(chosen ? { lat: chosen.lat, lng: chosen.lng } : {}),
         locationName: locationName.trim() || null,
         city: city.trim() || null,
         neighborhood: neighborhood.trim() || null,
@@ -133,6 +131,8 @@ export function GeofenceSettingsSheet({
         exactVisibility,
         checkInRequired,
         checkInRadiusM: radiusM,
+        checkInWindowStart: existing?.checkInWindowStart ?? null, // no field for them here, and a save would clear them
+        checkInWindowEnd: existing?.checkInWindowEnd ?? null,
         arrivalStatusVisible,
         noShowAffectsReliability,
         hostEnabled,
@@ -140,7 +140,7 @@ export function GeofenceSettingsSheet({
       onSaved();
       onClose();
     } catch (e: any) {
-      setErr(errorCopy(e, tr('tripLive.couldNotSaveGeofenceSettings')));
+      setErr(errorCopy(e, tr('tripLive.couldNotSaveMeetingPlace')));
     } finally {
       setSaving(false);
     }
@@ -180,8 +180,8 @@ export function GeofenceSettingsSheet({
 
           <View style={s.header}>
             <Shield size={18} color={color.deep} />
-            <Text style={s.headerTitle}>{tr('tripLive.meetupLocationSettings')}</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel={tr('tripLive.closeGeofenceSettings')} onPress={onClose} hitSlop={8} style={{ marginStart: 'auto' }}>
+            <Text style={s.headerTitle}>{tr('tripLive.meetingPlaceAndCheckIn')}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('common.close')} onPress={onClose} hitSlop={8} style={{ marginStart: 'auto' }}>
               <X size={20} color={color.mute} />
             </Pressable>
           </View>
@@ -190,36 +190,43 @@ export function GeofenceSettingsSheet({
 
             {/* Enable/disable toggle */}
             <View style={s.row}>
-              <Text style={s.label}>{tr('tripLive.enableGeofenceTrip')}</Text>
-              <Switch accessibilityLabel={tr('tripLive.enableGeofenceTrip')} value={hostEnabled} onValueChange={setHostEnabled} trackColor={{ true: color.deep }} />
+              <Text style={s.label}>{tr('tripLive.checkInAtMeetingPlace')}</Text>
+              <Switch accessibilityLabel={tr('tripLive.checkInAtMeetingPlace')} value={hostEnabled} onValueChange={setHostEnabled} trackColor={{ true: color.deep }} />
             </View>
 
             {hostEnabled && (
               <>
-                {/* Exact meetup coordinates (private — never shown to guests) */}
+                {/* The exact meeting place (private — never shown to guests) */}
                 <View style={s.section}>
                   <View style={s.sectionHeader}>
                     <MapPin size={14} color={color.deep} />
-                    <Text style={s.sectionTitle}>{tr('tripLive.meetupCoordinates')}</Text>
+                    <Text style={s.sectionTitle}>{tr('tripLive.meetingPlace')}</Text>
                     <Text style={s.badge}>{tr('common.private')}</Text>
                   </View>
-                  <Text style={s.sectionDesc}>{tr('tripLive.theseStayServerSideOnlyGuestsNever')}</Text>
+                  <Text style={s.sectionDesc}>
+                    {joinSentences(tr('tripLive.guestsNeverSeeCoordinates'), stored && !chosen && tr('tripLive.savedPlaceStaysUntilAnother'))}
+                  </Text>
 
                   {/* The map and the place search below rest while an answer is on its way: this sheet closes with it,
                       and on iOS closing it under an open one leaves the app without touches. */}
                   <View pointerEvents={saving || revealing ? 'none' : 'auto'}>
                     <GpsLocationCapture
-                      onCapture={(result) => {
-                        if (result) {
-                          setLat(String(result.lat));
-                          setLng(String(result.lng));
-                        } else {
-                          setLat('');
-                          setLng('');
-                        }
-                      }}
+                      key={searched} // a place found by its name is shown like one from the map
+                      onLight
+                      initialLabel={chosen?.name ?? (stored ? existing.locationName || tr('tripLive.theSavedPlace') : undefined)}
+                      onCapture={(result) => setChosen(result && result.lat != null && result.lng != null ? { lat: result.lat, lng: result.lng, name: result.displayName } : null)}
                     />
                   </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    testID="geofence-pick-place"
+                    style={s.pickPlaceBtn}
+                    onPress={() => setPlacePickerOpen(true)}
+                    disabled={saving || revealing}
+                  >
+                    <MapPin size={13} color={color.signal} />
+                    <Text style={s.pickPlaceText}>{tr('tripLive.searchForAPlace')}</Text>
+                  </Pressable>
 
                   <Text style={s.fieldLabel}>{trx('tripLive.venueLocationName', { text: <Text style={s.opt}>{tr('tripLive.shownToAcceptedMembers')}</Text> })}</Text>
                   <TextInput
@@ -237,16 +244,7 @@ export function GeofenceSettingsSheet({
                     <Eye size={14} color={color.deep} />
                     <Text style={s.sectionTitle}>{tr('tripLive.whatNonAcceptedGuestsSee')}</Text>
                   </View>
-                  <Text style={s.fieldLabel}>{tr('tripLive.cityForPublicPreview')}</Text>
-                  <Pressable
-                    testID="geofence-pick-place"
-                    style={s.pickPlaceBtn}
-                    onPress={() => setPlacePickerOpen(true)}
-                    disabled={saving || revealing}
-                  >
-                    <MapPin size={13} color={color.signal} />
-                    <Text style={s.pickPlaceText}>{tr('tripLive.searchForAPlace')}</Text>
-                  </Pressable>
+                  <Text style={s.fieldLabel}>{tr('profile.city')}</Text>
                   <TextInput style={s.input} value={city} onChangeText={setCity} placeholder={tr('tripLive.eGParis')} placeholderTextColor={color.faint} />
                   <Text style={s.fieldLabel}>{trx('tripLive.neighborhood2', { text: <Text style={s.opt}>{tr('tripLive.optional')}</Text> })}</Text>
                   <TextInput style={s.input} value={neighborhood} onChangeText={setNeighborhood} placeholder={tr('tripLive.eGLeMarais')} placeholderTextColor={color.faint} />
@@ -334,11 +332,11 @@ export function GeofenceSettingsSheet({
                             style={[s.presetChip, radiusM === r && s.presetChipActive]}
                             onPress={() => setRadiusM(r)}
                           >
-                            <Text style={[s.presetText, radiusM === r && s.presetTextActive]}>{formatDistance(r, 'm', 'tiny')}</Text>
+                            <Text style={[s.presetText, radiusM === r && s.presetTextActive]}>{formatDistance(r, 'm')}</Text>
                           </Pressable>
                         ))}
                       </View>
-                      <Text style={s.optionDesc}>{tr('tripLive.membersMustWithinMeetupCheck', { distance: formatDistance(radiusM, 'm', 'tiny') })}</Text>
+                      <Text style={s.optionDesc}>{tr('tripLive.membersMustWithinMeetupCheck', { distance: formatDistance(radiusM, 'm') })}</Text>
                     </>
                   )}
                 </View>
@@ -372,7 +370,7 @@ export function GeofenceSettingsSheet({
             {err ? <Text style={s.errText}>{err}</Text> : null}
 
             <Pressable style={[s.saveBtn, saving && { opacity: 0.5 }]} onPress={handleSave} disabled={saving}>
-              <Text style={s.saveBtnText}>{saving ? tr('common.saving') : tr('tripLive.saveGeofenceSettings')}</Text>
+              <Text style={s.saveBtnText}>{saving ? tr('common.saving') : tr('common.save')}</Text>
             </Pressable>
           </ScrollView>
         </View>
@@ -415,7 +413,7 @@ const s = StyleSheet.create({
   label:         { ...t.body, color: color.ink, fontWeight: '600', flex: 1 },
   fieldLabel:    { ...t.small, color: color.mute, fontWeight: '600' },
   opt:           { fontWeight: '400', color: color.faint },
-  input:         { backgroundColor: '#fff', borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, padding: 10, ...t.body, color: color.ink },
+  input:         { backgroundColor: '#fff', borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, padding: 10, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink },
   optionRow:     { flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 10, borderRadius: radius.sm, backgroundColor: '#fff', borderWidth: 1, borderColor: color.haze },
   optionRowActive:{ borderColor: color.deep, backgroundColor: '#EFF5F7' },
   radioOuter:    { width: icon.s18, height: icon.s18, borderRadius: icon.s18 / 2, borderWidth: 2, borderColor: color.mute, alignItems: 'center', justifyContent: 'center', marginTop: 2 },

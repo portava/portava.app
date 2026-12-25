@@ -9,6 +9,7 @@
     "NSLocationAlwaysUsageDescription": "Portava usa tu ubicación en segundo plano para seguir el avance de la ruta, activar los check-ins y publicar automáticamente tu publicación cuando te vas de un lugar.",
     "NSCameraUsageDescription": "Portava usa la cámara para las videollamadas y para que puedas añadir fotos a tus publicaciones y a tu Pasaporte.",
     "NSPhotoLibraryUsageDescription": "Portava accede a tu fototeca para que puedas subir fotos de tus viajes y de tu perfil.",
+    "NSPhotoLibraryAddUsageDescription": "Portava añade una foto o un video a tu fototeca cuando eliges guardarlo ahí.",
     "NSMicrophoneUsageDescription": "Portava usa el micrófono para las llamadas de voz y las videollamadas, para las publicaciones con video y para el dictado en el dispositivo mientras mantienes pulsado el botón del micrófono.",
     "NSSpeechRecognitionUsageDescription": "Portava convierte tu voz en texto en este dispositivo mientras mantienes pulsado el botón del micrófono. El audio no se envía a ningún servidor ni se guarda.",
     "NSMotionUsageDescription": "Portava lee datos de movimiento aproximados en este dispositivo para saber cuánta gente hay en un lugar. Las lecturas se agrupan por niveles en tu teléfono, y los datos de movimiento originales nunca salen de él.",

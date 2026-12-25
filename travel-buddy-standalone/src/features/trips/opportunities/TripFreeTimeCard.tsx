@@ -24,11 +24,13 @@ import { color, space, radius, type as t, shadow } from '../../../theme/tokens.t
 import { failureLine } from '../../live/liveApi.ts';
 import {
   fetchFreedomWindows, fetchTripOpportunities, fetchBored, acceptOpportunity, writeLine,
-  tripClock, tripZoneNote, heldBackLine,
+  tripClock, tripZoneNote,
   type TripRead, type FreedomView, type OpportunitiesView, type BoredView, type TripExperience,
-} from './tripFreeTime.ts'; import { formatSpan, tr, sentenceGap } from '../../../i18n/index.ts'; import { dotted, fromTo } from '../../../lib/inLine.ts';
+  boredIdeasWords, boredWindowWords, ideaWords, lengthWords, tripSpan,
+} from './tripFreeTime.ts'; import { estimated } from '../shared/tripWords.ts'; import { tr } from '../../../i18n/index.ts'; import { dotted, fromTo } from '../../../lib/inLine.ts';
 
 export function TripFreeTimeCard({ tripId }: { tripId: string }) {
+  'use no memo'; // its words depend on today
   const [pilot,setPilot]=useState<Record<string,string>>({});
   const [free, setFree] = useState<TripRead<FreedomView> | undefined>(undefined);
   const [opps, setOpps] = useState<TripRead<OpportunitiesView> | undefined>(undefined);
@@ -79,12 +81,12 @@ export function TripFreeTimeCard({ tripId }: { tripId: string }) {
     <View key={e.id} style={s.option} testID={`trip-${where}-option-${e.id}`}>
       <View style={{ flex: 1 }}>
         <Text style={s.optTitle}>{e.name}</Text>
-        <Text style={s.meta}>{dotted(fromTo(hhmm(e.arriveAt), hhmm(e.leaveBy), '–'), !!e.stayMinutes && tr('tripLive.there', { span: formatSpan(e.stayMinutes, 'minute', 'short') }))}</Text>
-        {e.explanation.slice(0, 1).map((x) => <Text key={x} style={s.meta}>{x}</Text>)}
+        <Text style={s.meta}>{dotted(fromTo(hhmm(e.arriveAt), hhmm(e.leaveBy), '–'), !!e.stayMinutes && tr('tripLive.there', { span: lengthWords(e.stayMinutes) }))}</Text>
+        {ideaWords(e) ? <Text style={s.meta}>{ideaWords(e)}</Text> : null}
         {added[e.id] ? <Text style={s.note} testID={`trip-${where}-option-${e.id}-result`}>{added[e.id].text}</Text> : null}
       </View>
       {!added[e.id]?.done ? (
-        <Pressable style={s.chip} disabled={busy} onPress={() => void add(e)} testID={`trip-${where}-option-${e.id}-add`}><Text style={s.chipText}>{tr('tripLive.addToPlan')}</Text></Pressable>
+        <Pressable style={s.chip} accessibilityRole="button" accessibilityLabel={tr('tripLive.addIdeaToPlan', { name: e.name })} disabled={busy} onPress={() => void add(e)} testID={`trip-${where}-option-${e.id}-add`}><Text style={s.chipText}>{tr('tripLive.addToPlan')}</Text></Pressable>
       ) : null}
     </View>
   );
@@ -97,11 +99,11 @@ export function TripFreeTimeCard({ tripId }: { tripId: string }) {
         : free.state === 'failed' ? (
           <View testID="trip-free-failed">
             <Text style={s.error}>{failureLine(free.call, tr('tripLive.yourFreeTime'))}</Text>
-            <Pressable onPress={() => void load()} testID="trip-free-retry"><Text style={s.action}>{tr('common.tryAgain')}</Text></Pressable>
+            <Pressable accessibilityRole="button" onPress={() => void load()} testID="trip-free-retry"><Text style={s.action}>{tr('common.tryAgain')}</Text></Pressable>
           </View>
         ) : free.state === 'ok' ? (
           <>
-            {free.value.windows.length === 0 ? <Text style={s.detail} testID="trip-free-none">{free.value.reading || tr('tripLive.noFreeWindowsTimeline')}</Text> : null}
+            {free.value.windows.length === 0 ? <Text style={s.detail} testID="trip-free-none">{tr('tripLive.noFreeWindowsTimeline')}</Text> : null}
             {free.value.conflicts.length > 0 ? <Text style={s.error} testID="trip-free-conflicts">{tr('tripLive.timingConflictsTripFreeTimeAroundThem', { count: free.value.conflicts.length })}</Text> : null}
             {zoneNote && free.value.windows.length > 0 ? <Text style={s.meta} testID="trip-free-zone">{zoneNote}</Text> : null}
             {free.value.windows.slice(0, 4).map((w) => {
@@ -109,7 +111,7 @@ export function TripFreeTimeCard({ tripId }: { tripId: string }) {
               return (
                 <View key={w.id} style={s.window} testID={`trip-window-${w.id}`}>
                   {pilot[w.id]&&<Pressable accessibilityRole="button" onPress={()=>router.push(pilot[w.id]==='gap'?{pathname:'/(rent-a-buddy)/marketplace-tools',params:{mode:'gaps',trip:tripId,window:w.id}} as any:'/(rent-a-buddy)/search' as any)}><Text style={s.action}>{pilot[w.id]==='gap'?tr('tripLive.planBuddyOutingFirmReturn'):tr('tripLive.browseBuddies')}</Text></Pressable>}
-                  <Text style={s.optTitle}>{dotted(fromTo(hhmm(w.beginsAt), hhmm(w.endsAt), '–'), `${formatSpan(w.durationMinutes, 'minute', 'short')}${w.certified ? '' : `${sentenceGap()}${tr('tripLive.estimate')}`}`)}</Text>
+                  <Text style={s.optTitle}>{dotted(tripSpan(w.beginsAt, w.endsAt, zone), estimated(lengthWords(w.durationMinutes), w.certified))}</Text>
                   {w.requiredDestination ? <Text style={s.meta}>{tr('tripLive.thenNextCommitment', { hhmm: hhmm(w.requiredDestination.arriveBy) })}</Text> : null}
                   {opps?.state === 'ok' && opps.value.suppressed ? null : p ? p.executable.slice(0, 2).map(option('window')) : null}
                 </View>
@@ -120,20 +122,20 @@ export function TripFreeTimeCard({ tripId }: { tripId: string }) {
 
       {opps?.state === 'failed' ? <Text style={s.error} testID="trip-opps-failed">{failureLine(opps.call, tr('tripLive.optionsForYourFreeTime'))}</Text> : null}
       {opps?.state === 'ok' && opps.value.suppressed ? (
-        <Text style={s.detail} testID="trip-opps-suppressed">{heldBackLine(opps.value)}</Text>
+        <Text style={s.detail} testID="trip-opps-suppressed">{opps.value.attentionMode === 'SAFETY_EVENT' ? tr('tripLive.ideasOnHoldSafe') : tr('tripLive.ideasOnHoldProblem')}</Text>
       ) : null}
 
-      <Pressable style={s.goBtn} disabled={asking} onPress={() => void askBored()} testID="trip-bored">
+      <Pressable accessibilityRole="button" style={s.goBtn} disabled={asking} onPress={() => void askBored()} testID="trip-bored">
         <Sparkles size={12} color={color.onInk} /><Text style={s.goText}>{tr('tripLive.imBored')}</Text>
       </Pressable>
       {asking ? <ActivityIndicator size="small" color={color.signal} /> : null}
       {bored?.state === 'failed' ? <Text style={s.error} testID="trip-bored-failed">{failureLine(bored.call, tr('tripLive.whatYouCouldDoNow'))}</Text> : null}
-      {bored?.state === 'off' ? <Text style={s.detail} testID="trip-bored-off">{tr('tripLive.thisIsntSwitchedBuild')}</Text> : null}
+      {bored?.state === 'off' ? <Text style={s.detail} testID="trip-bored-off">{tr('memories.thisNotAvailableYet')}</Text> : null}
       {bored?.state === 'ok' ? (
         <View testID="trip-bored-answer">
-          <Text style={s.detail}>{bored.value.readings.window}</Text>
+          <Text style={s.detail} testID="trip-bored-window">{boredWindowWords(bored.value)}</Text>
           {bored.value.candidates && !bored.value.candidates.suppressed ? bored.value.candidates.executable.slice(0, 4).map(option('bored')) : null}
-          <Text style={s.meta} testID="trip-bored-reading">{bored.value.readings.candidates}</Text>
+          {boredIdeasWords(bored.value) ? <Text style={s.meta} testID="trip-bored-reading">{boredIdeasWords(bored.value)}</Text> : null}
         </View>
       ) : null}
     </View>

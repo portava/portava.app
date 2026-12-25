@@ -2,11 +2,10 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { appointmentCivilTime } from '../../src/lib/rentBuddyAppointmentTime';
+import { appointmentCivilTime, appointmentWords } from '../../src/lib/rentBuddyAppointmentTime';
 import { color, space, radius, type as typography } from '../../src/theme/tokens';
 import {
   changeSlotAlert, openSlotAlert, listSlotAlerts, type SlotWatch,
-  appointmentCriteria,
   findExactBuddies,
   getLaterBuddyTimes,
   type LaterBuddyTime,
@@ -18,7 +17,15 @@ import {
 
 import { isTemporaryFailure } from '../../src/lib/refreshFailure';
 import { noReply, REPEAT_IS_SAFE } from '../../src/services/rentABuddyBookingErrors';
-import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/useInputAccountEpoch'; import { codeText, formatDateTime, formatPercent, formatStoredDay, formatStoredClock, formatWithCode, isolate, tr } from '../../src/i18n/index.ts';
+import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/useInputAccountEpoch'; import { codeText, formatPercent, formatStoredClock, formatStoredDay, formatWithCode, tr } from '../../src/i18n/index.ts'; import { dotted } from '../../src/lib/inLine.ts';
+import { dayTime } from '../../src/lib/dateTime/dayTime.ts';
+import { useCriterionNames } from '../../src/hooks/useCriterionNames.ts';
+import { BuddyPageHeader } from '../../src/components/rentabuddy/BuddyPageHeader.tsx';
+import { currencyDigits } from '../../src/lib/currencyDigits.ts';
+
+/** A price of an offer. Without a currency it is no price. */
+const quoteWords = (minor: number, currency: string | null | undefined) =>
+  currency ? formatWithCode((minor / 10 ** currencyDigits(currency)).toFixed(currencyDigits(currency)), currency) : tr('buddyBooking.priceUnavailable');
 
 const factorLabels = {
   expertise: tr('buddyBooking.expertiseFit'),
@@ -119,8 +126,8 @@ function LaterBuddyTimes({ original, buddyId, tripId }: { original: PublishedApp
     {page?.options.map(({ request, match, validUntil }) => {
       const civil = appointmentCivilTime(request.appointment.start, match.timeZone);
       return <View key={request.termsDigest}>
-        <Text>{isolate(match.displayName ?? tr('buddyBooking.buddy'))} · {formatStoredDay(civil.date)} {formatStoredClock(civil.time)} ({match.timeZone}) · {isolate(match.meetingPlace)}</Text>
-        <Text>{match.quoteMinor === null ? tr('buddyBooking.priceUnavailable') : match.currency === 'USD' ? formatWithCode((match.quoteMinor / 100).toFixed(2), 'USD') : tr('buddyBooking.minorUnits', { quoteMinor: match.quoteMinor, currency: match.currency ?? '' })}</Text>
+        <Text>{dotted(match.displayName ?? tr('buddyBooking.buddy'), appointmentWords(civil, match.timeZone), match.meetingPlace)}</Text>
+        <Text>{match.quoteMinor === null ? tr('buddyBooking.priceUnavailable') : quoteWords(match.quoteMinor, match.currency)}</Text>
         {match.currency === 'USD' && match.quoteMinor !== null && <Button label={tr('buddyBooking.reviewLaterOffer')} onPress={() => {
           if (Date.now() < validUntil * 1000) reviewOffer(request, match, tripId);
           else void load();
@@ -188,19 +195,7 @@ function AppointmentSearch() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const sequence = useRef(0);
-  const [criterionLabels, setCriterionLabels] = useState<Record<string, string>>({});
-  useEffect(() => {
-    let mounted = true;
-    void appointmentCriteria()
-      .then((r) => {
-        if (mounted && r.ok)
-          setCriterionLabels(Object.fromEntries(r.data.criteria.map((c) => [c.key, c.label])));
-      })
-      .catch(() => {});
-    return () => {
-      mounted = false;
-    };
-  }, []);
+  const criterion = useCriterionNames();
   const loadRequests = useCallback(async () => {
     const seq = ++sequence.current;
     setCurrent(null);
@@ -263,19 +258,19 @@ function AppointmentSearch() {
     setMatches((prev) => (more ? [...prev, ...r.data.results] : r.data.results));
   }
   return (
+    <View style={{ flex: 1, backgroundColor: color.paper }}>
+    <BuddyPageHeader title={tr('buddyBooking.fixedAppointments')} onBack={current ? () => void loadRequests() : undefined} />
     <ScrollView
       style={{ backgroundColor: color.paper }}
-      contentContainerStyle={{ padding: space.lg, paddingTop: insets.top + space.md, gap: space.sm }}
+      contentContainerStyle={{ padding: space.lg, paddingBottom: insets.bottom + space.xl, gap: space.sm }}
     >
-      <Button label={tr('common.back')} onPress={() => (current ? void loadRequests() : router.back())} />
-      <Text style={styles.heading}>{tr('buddyBooking.fixedAppointments')}</Text>
       {!!alertNotice && <Text accessibilityRole="alert">{alertNotice}</Text>}
       {alertId && <Button label={tr('buddyBooking.reviewTheAlertedAppointment')} onPress={()=>void resolveAlert(alertId)} />}
       {!current && <Button label={tr('buddyBooking.myExactSlotAlerts')} onPress={()=>void loadAlerts()} />}
       {!current && watchPage && <View>
         {!watchPage.watches.length && <Text>{tr('buddyBooking.noActiveSlotAlerts')}</Text>}
         {watchPage.watches.map(w=><View key={w.id}>
-          <Text>{formatDateTime(w.starts_at)} · {w.notified_at?tr('buddyBooking.alertIssued'):tr('buddyBooking.watching')}</Text>
+          <Text>{dotted(dayTime(w.starts_at), w.notified_at?tr('buddyBooking.alertIssued'):tr('buddyBooking.watching'))}</Text>
           <Button label={tr('buddyBooking.checkExactSlot')} onPress={()=>void resolveAlert(w.id)}/>
           <Button label={tr('buddyBooking.cancelAlert')} onPress={async()=>{
             const seq=++alertSeq.current;
@@ -353,7 +348,7 @@ function AppointmentSearch() {
               .map(([k]) => (
                 <Button
                   key={k}
-                  label={tr('buddyBooking.prioritize', { criterionLabel: codeText(criterionLabels[k] ?? k) })}
+                  label={tr('buddyBooking.prioritize', { criterionLabel: criterion.name(k) })}
                   onPress={() => void rank(current, 'priority', k)}
                 />
               ))}
@@ -368,15 +363,13 @@ function AppointmentSearch() {
                   {tr('buddyBooking.match', { displayName: m.displayName ?? tr('buddyBooking.buddy'), percent: formatPercent((m.scoreBp / 100).toFixed(2)) })}
                 </Text>
                 <Text>
-                  {isolate(m.meetingPlace)} · {formatStoredDay(civil.date)} {formatStoredClock(civil.time)} ({m.timeZone})
+                  {dotted(m.meetingPlace, appointmentWords(civil, m.timeZone))}
                 </Text>
                 <Text>{m.arrivalKnown ? tr('buddyBooking.arrivalEstimateVerified') : tr('buddyBooking.arrivalEstimateUnavailable')}</Text>
                 <Text>
                   {m.quoteMinor === null
                     ? tr('buddyBooking.priceUnavailable')
-                    : m.currency === 'USD'
-                      ? formatWithCode((m.quoteMinor / 100).toFixed(2), 'USD')
-                      : tr('buddyBooking.minorUnits', { quoteMinor: m.quoteMinor, currency: m.currency ?? tr('buddyBooking.currencyUnknown') })}
+                    : quoteWords(m.quoteMinor, m.currency)}
                 </Text>
                 <MatchExplanation match={m} />
                 {a.currency === 'USD' && m.currency === a.currency && m.quoteMinor !== null && (
@@ -394,10 +387,10 @@ function AppointmentSearch() {
         </>
       )}
     </ScrollView>
+    </View>
   );
 }
 const styles = StyleSheet.create({
-  heading: { ...typography.heading, color: color.ink },
   label: { ...typography.bodyStrong, color: color.ink },
   button: {
     padding: space.sm,

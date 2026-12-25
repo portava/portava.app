@@ -55,7 +55,7 @@ import { color } from '../src/theme/tokens';
 import { NotificationToastProvider } from '../src/components/NotificationToast';
 import { StampEarnedToastProvider } from '../src/components/stamps/StampEarnedToast';
 import { StampAnimationProvider } from '../src/context/StampAnimationContext';
-import { setNotificationHandler } from '../src/lib/safeNotifications'; import { registerCallNotificationChannel } from '../src/lib/callNotificationChannel'; import { giveAndroidOurTexts } from '../src/lib/androidTexts'; import { renewReturnAlertWords } from '../src/components/layover/layoverReturnAlerts'; import { renewAlerts } from '../src/lib/ownAlerts'; // the call channel (id, importance, legacy-id deletion) — on this line so no cited line moves
+import { setNotificationHandler } from '../src/lib/safeNotifications'; import { phoneAlertBehavior, setOpenPage } from '../src/lib/foregroundAlerts.ts'; import { registerCallNotificationChannel } from '../src/lib/callNotificationChannel'; import { giveAndroidOurTexts } from '../src/lib/androidTexts'; import { renewReturnAlertWords } from '../src/components/layover/layoverReturnAlerts'; import { renewAlerts } from '../src/lib/ownAlerts'; // the call channel (id, importance, legacy-id deletion) — on this line so no cited line moves
 import { BlockedIdsProvider } from '../src/context/BlockedIdsContext';
 import { CallProvider } from '../src/context/CallContext';
 import { TrailHistoryProvider } from '../src/context/TrailHistoryContext';
@@ -261,19 +261,16 @@ function PushSetup() {
   usePushToken();
   useNotificationStream();
   useNotificationHandler();
+  const openPage = usePathname();
+  useEffect(() => { setOpenPage(openPage); }, [openPage]);
 
   // Register the foreground notification handler after mount via the safe
-  // wrapper. This avoids crashing at module load if ExpoTopicSubscriptionModule
-  // or other expo-notifications native modules are absent in the current build.
+  // wrapper. This avoids crashing at module load if the native half of
+  // expo-notifications is absent in the current build.
   useEffect(() => {
     if (Platform.OS === 'web') return;
     setNotificationHandler({
-      handleNotification: async () => ({
-        shouldShowBanner: true,
-        shouldPlaySound: true,
-        shouldSetBadge: false,
-        shouldShowList: true,
-      }),
+      handleNotification: async (notification) => phoneAlertBehavior(notification.request.content.data),
     });
 
     // Register the Android notification channel for incoming calls.
@@ -367,6 +364,18 @@ function RootLayoutApp() { // the app; RootLayout (at the foot) renders it only 
                         <Stack.Screen name="intel/trail" options={{ presentation: 'modal' }} />
                         <Stack.Screen name="intel/moment" options={{ presentation: 'modal' }} />
                         <Stack.Screen name="settings/intel-prompts" /><Stack.Screen name="media/add-gem" options={{ presentation: 'transparentModal', animation: 'slide_from_bottom', contentStyle: { backgroundColor: 'transparent' } }} />{/* owner's iPhone 2026-10-22: unregistered, add-gem pushed as an opaque card and a grey band showed above its sheet instead of the Media tab; a transparent modal keeps the tab visible under the dimmed backdrop. Shares this line so no cited line moves */}
+                        {/* The pages with the phone's own title bar have it from the first moment. A page above a sheet is a sheet too, and there a bar that
+                            is switched on from inside builds the page anew, which switches it off and on again, without an end: the whole app fell to its error page. */}
+                        <Stack.Screen name="recaps/[id]" options={{ title: tr('memories.travelRecap'), headerShown: true }} />
+                        <Stack.Screen name="route/[id]" options={{ title: tr('itinerary.route'), headerShown: true }} />
+                        <Stack.Screen name="shared-moments/[id]" options={{ title: tr('memories.sharedMoment2'), headerShown: true }} />
+                        <Stack.Screen name="roam/activity" options={{ title: tr('gems.roamActivity'), headerShown: true }} />
+                        <Stack.Screen name="roam/calendar" options={{ title: tr('gems.roamCalendar'), headerShown: true }} />
+                        <Stack.Screen name="roam/communities" options={{ title: tr('gems.communityFollows'), headerShown: true }} />
+                        <Stack.Screen name="roam/live-plans" options={{ title: tr('gems.livePlans'), headerShown: true }} />
+                        <Stack.Screen name="roam/offer/[token]" options={{ title: tr('gems.yourOutingOffer'), headerShown: true }} />
+                        <Stack.Screen name="roam/outing/[id]" options={{ title: tr('gems.outingDetails'), headerShown: true }} />
+                        <Stack.Screen name="roam/recap/[id]" options={{ title: tr('gems.outingRecap2'), headerShown: true }} />
                       </Stack>
                       <RecoveryNavigation request={recoveryRequest} /><EndedLogin /><HiddenChoiceToast />
                       <CallSurface /><CompactPlaybackHost />{/* §6.3 T62: the one thread-video player — after the Stack, outside every list */}
@@ -429,10 +438,10 @@ import { installMediaOfflineWarmup } from '../src/services/media/mediaOfflineDev
  * Defined at the tail with its import, for the same reason as the setups above.
  */
 function PlaybackAudioModeSetup() {
-  useEffect(() => { void applyPlaybackAudioMode(); void sweepRecordings(Date.now()); }, []); // and voice messages that a stopped app left behind go
+  useEffect(() => { void applyPlaybackAudioMode(); void sweepRecordings(Date.now()); void sweepHighlightShares(); }, []); // and what was left behind goes: voice messages of a stopped app, files of old shares
   return null;
 }
-import { applyPlaybackAudioMode } from '../src/services/audio/playbackAudioMode'; import { sweepRecordings } from '../src/features/telegraph/voice/recordingFiles'; import { AppLanguageSetup } from '../src/components/AppLanguageSetup'; import { firstOpened } from '../src/i18n/ownRestart';
+import { applyPlaybackAudioMode } from '../src/services/audio/playbackAudioMode'; import { sweepRecordings } from '../src/features/telegraph/voice/recordingFiles'; import { sweepHighlightShares } from '../src/services/highlightShareDevice'; import { AppLanguageSetup } from '../src/components/AppLanguageSetup'; import { firstOpened } from '../src/i18n/ownRestart';
 
 // ── Deployment consistency gate ─────────────────────────────────────────────
 // Appended at the foot so every line the censuses cite keeps its number; ES

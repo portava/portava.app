@@ -6,7 +6,22 @@ import { uuid } from 'expo-modules-core';
 import { cashRescueAlerts, type CashRescueAlert, rabProduct } from '../../src/services/rentABuddy'; import { isTemporaryFailure } from '../../src/lib/refreshFailure'; import { bookingErrorCopy, noReply, REPEAT_IS_SAFE } from '../../src/services/rentABuddyBookingErrors';
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
 import { ProductTerms } from '../../src/components/rentabuddy/ProductTerms';
-import { color, space, radius } from '../../src/theme/tokens'; import { errorCopy } from '../../src/lib/errorCopy'; import { codeText, formatDateTime, formatTime, formatWithCode, formatStoredDay, formatSpan, plainNumber, parseTypedCoordinate, numberNeeded, tr } from '../../src/i18n/index.ts'; import { factsLine } from '../../src/lib/factsLine'; import { storedCategory, storedCity, storedLanguage, storedLanguages } from '../../src/lib/typedNames';
+import { color, space, radius } from '../../src/theme/tokens'; import { errorCopy } from '../../src/lib/errorCopy'; import { codeText, formatWithCode, monthTitle, plainNumber, parseTypedCoordinate, numberNeeded, tr } from '../../src/i18n/index.ts'; import { factsLine } from '../../src/lib/factsLine'; import { storedCategory, storedCity, storedLanguage, storedLanguages } from '../../src/lib/typedNames';
+import { clockTime, dayTime } from '../../src/lib/dateTime/dayTime.ts';
+import { DollarsInput, WhenInput } from '../../src/features/trips/shared/PlainInputs.tsx';
+import { SmallButton } from '../../src/components/ui/SmallButton.tsx';
+import { buddyServiceName } from '../../src/lib/buddyServices.ts';
+import { formatISODay } from '../../src/lib/dateTime/formatters.ts';
+import { zoneWords } from '../../src/lib/meetupTime.ts';
+import { BuddyPageHeader } from '../../src/components/rentabuddy/BuddyPageHeader.tsx';
+import { lengthWords } from '../../src/features/trips/shared/tripWords.ts';
+
+/** Where an introduction stands. The server sends only its name for it. */
+const INTRO_STATE: Record<string, string> = {
+  suggested: tr('buddyHost.introductionSuggested'), requested: tr('buddyHost.introductionWaitingForAnswer'), declined: tr('buddyHost.introductionDeclined'),
+  withdrawn: tr('buddyHost.introductionWithdrawn'), introduced: tr('buddyHost.introductionIntroduced'),
+};
+const BLOCKS: Record<string, string> = { morning: tr('buddyHost.morning'), afternoon: tr('buddyHost.afternoon'), evening: tr('buddyHost.evening'), latenight: tr('settings.lateNight') };
 type Row = Record<string, any>;
 /** A change that got no answer: it may have been made. */
 class Unanswered extends Error {}
@@ -65,7 +80,7 @@ function ScopedRescueAlerts() {
   useEffect(()=>{void read();const timer=setInterval(()=>void read(),30000);return()=>{clearInterval(timer);seq.current++;};},[read]);
   return <View><Action label={tr('buddyHost.refreshReplacementAlerts')} disabled={busy} onPress={()=>void read()}/>
     {!!error && <Text>{error}</Text>}
-    {rows.map(r=><View key={r.proof}><Text>{tr('buddyHost.partyCashRespond', { service: codeText(r.service), market: r.market, meeting: r.meeting, count: r.party, dateTime: formatDateTime(r.start), time: formatTime(r.end, { hour: 'numeric', minute: '2-digit', second: '2-digit' }), withCode: formatWithCode((r.price/100).toFixed(2), 'USD'), time2: formatTime(r.expires, { hour: 'numeric', minute: '2-digit', second: '2-digit' }) })}</Text>
+    {rows.map(r=><View key={r.proof}><Text>{tr('buddyHost.partyCashRespond', { service: codeText(r.service), market: r.market, meeting: r.meeting, count: r.party, dateTime: dayTime(r.start), time: clockTime(r.end), withCode: formatWithCode((r.price/100).toFixed(2), 'USD'), time2: clockTime(r.expires) })}</Text>
       <Action label={r.responded?tr('buddyHost.withdrawAvailability'):tr('buddyHost.acceptThisReplacementAlert')} disabled={busy} onPress={()=>void read({offer:r.offer,proof:r.proof,accept:!r.responded})}/></View>)}</View>;
 }
 function Field({ label, value, onChange }: { label: string; value: string; onChange: (s: string) => void }) {
@@ -104,7 +119,7 @@ const titles: Record<string, string> = {
   insights: tr('buddyHost.privateProviderInsights'),
   staffing: tr('buddyHost.demandAndStaffing'),
   moderation: tr('buddyHost.studioModeration'),
-  gaps: tr('buddyHost.bookBuddyIntoTripsGap'),
+  gaps: tr('buddy.bookIntoTripsGap'),
   introductions: tr('buddyHost.nextCityIntroductions'),
   feedback: tr('buddyHost.outingFeedback'),
   trials: tr('buddyHost.pilotOutcomes'),
@@ -115,7 +130,7 @@ const studioFields = {
   market: tr('buddyHost.marketCity'),
   service: tr('buddyHost.serviceCategory'),
   hours: tr('buddyHost.durationHours'),
-  feeMinor: tr('buddyHost.fixedFeeUsdCents'),
+  feeMinor: tr('buddyHost.fixedFeeUsd'),
   capacity: tr('buddyHost.maximumParticipants'),
   itinerary: tr('buddyHost.itineraryOneStopPerLine'),
   meeting: tr('buddyHost.publicMeetingOptions'),
@@ -132,16 +147,25 @@ const gapFields = {
   startArea: tr('buddyHost.publicStartArea'),
   finishArea: tr('buddyHost.publicReturnArea'),
   goal: tr('buddyHost.whatWantDo'),
-  budgetMinor: tr('buddyHost.totalBudgetUsdCents'),
+  budgetMinor: tr('buddyHost.totalBudgetUsd'),
   language: tr('buddyHost.language'),
   party: tr('buddyHost.participants'),
   minutes: tr('buddyHost.outingDurationMinutes'),
   transport: tr('buddyHost.transportNeeds'),
   accessibility: tr('buddyHost.accessibilityNeeds'),
-  areaLat: tr('buddyHost.publicAreaLatitudeOneDecimal'),
-  areaLng: tr('buddyHost.publicAreaLongitudeOneDecimal'),
   zone: tr('buddyHost.localTimeZone'),
 };
+/** The area comes with the chosen window; nobody types coordinates. */
+const gapValues = { ...gapFields, areaLat: '', areaLng: '' };
+const monthName = (month: string) => {
+  const d = new Date(month + 'T12:00:00Z');
+  return Number.isNaN(d.getTime()) ? month : monthTitle(d.getUTCFullYear(), d.getUTCMonth());
+};
+const monthBy = (month: string, step: number) => {
+  const d = new Date(month + 'T12:00:00Z');
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + step, 1)).toISOString().slice(0, 10);
+};
+const ANSWERS: Record<string, string> = { yes: tr('common.yes'), no: tr('common.no'), skipped: tr('buddyHost.iWouldRatherNotSay'), unknown: tr('buddyHost.iDoNotKnow') };
 const STUDIO_NUMBERS = ['hours', 'feeMinor', 'capacity'], GAP_NUMBERS = ['budgetMinor', 'party', 'minutes', 'areaLat', 'areaLng']; const previousMonth = () => {
   const d = new Date();
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1)).toISOString().slice(0, 10);
@@ -171,7 +195,12 @@ function values(f: Row, keys: Record<string, string>, numbers: string[], arrays:
     ]),
   );
 }
+/** A link can change the part of the page that is shown: each starts with nothing of the one before. */
 export default function MarketplaceTools() {
+  const { mode, booking, trip, window, recovery } = useLocalSearchParams<Record<string, string>>();
+  return <Tools key={[mode, booking, trip, window, recovery].join('|')} />;
+}
+function Tools() {
   const {
     mode: raw,
     booking,
@@ -312,7 +341,9 @@ export default function MarketplaceTools() {
   );
   const fields = (labels: Record<string, string>) =>
     Object.entries(labels).map(([k, l]) => (
-      <Field key={k} label={l} value={String(f[k] ?? '')} onChange={(v) => put(k, v)} />
+      k.endsWith('Minor')
+        ? <DollarsInput key={k} label={l} value={String(f[k] ?? '')} set={(v) => put(k, v)} />
+        : <Field key={k} label={l} value={String(f[k] ?? '')} onChange={(v) => put(k, v)} />
     ));
   const studio = values(
     f,
@@ -320,7 +351,7 @@ export default function MarketplaceTools() {
     STUDIO_NUMBERS,
     ['itinerary', 'includes', 'excludes', 'addons'],
   );
-  const brief = values(f, gapFields, GAP_NUMBERS);
+  const brief = values(f, gapValues, GAP_NUMBERS);
   const chooseEdition = (r: Row) => {
     setSelection(r);
     setPreview(null);
@@ -350,20 +381,17 @@ export default function MarketplaceTools() {
     await refresh();
   };
   return (
+    <View style={{ flex: 1, backgroundColor: color.paper }}>
+    <BuddyPageHeader title={titles[mode]} />
     <FormScrollView
       keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
       style={{ backgroundColor: color.paper }}
       contentContainerStyle={{
         padding: space.lg,
-        paddingTop: insets.top + space.md,
         paddingBottom: insets.bottom + space.xl,
         gap: space.md,
       }}
     >
-      <Action label={tr('common.back')} onPress={() => router.back()} />
-      <Text accessibilityRole="header" style={{ fontSize: 25, fontWeight: '700', color: color.ink }}>
-        {titles[mode]}
-      </Text>
       {!!msg && <Text accessibilityLiveRegion="polite">{codeText(msg)}</Text>}
       {unread && action(tr('common.tryAgain'), async () => { await refresh(); setUnread(false); })}
       {mode === 'studio' && (
@@ -481,7 +509,7 @@ export default function MarketplaceTools() {
           {(data?.services ?? []).map((s: string) => (
             <Toggle
               key={s}
-              label={codeText(s)}
+              label={buddyServiceName(s)}
               value={(f.services ?? []).includes(s)}
               onChange={(v) =>
                 put(
@@ -510,29 +538,36 @@ export default function MarketplaceTools() {
           />
         </>
       )}
-      {['insights', 'staffing'].includes(mode) && fields({ month: tr('buddyHost.reportingMonthYyyyMm01') })}
+      {['insights', 'staffing'].includes(mode) && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm }}>
+          <SmallButton label={tr('buddyHost.monthBefore')} disabled={busy} onPress={() => put('month', monthBy(f.month, -1))} />
+          <Text style={{ fontWeight: '700', color: color.ink }}>{monthName(f.month)}</Text>
+          <SmallButton label={tr('buddyHost.monthAfter')} disabled={busy || f.month >= monthBy(previousMonth(), 1)} onPress={() => put('month', monthBy(f.month, 1))} />
+        </View>
+      )}
       {mode === 'insights' && data && (
         <>
           <Text>{tr('buddyHost.offersSent', { offers: data.offers })}</Text>
-          <Text>{tr('buddyHost.averageTimeSubmitOffer', { span: data.responseMinutes==null?tr('common.unknown'):formatSpan(data.responseMinutes, 'minute', 'long') })}</Text>
+          <Text>{tr('buddyHost.averageTimeSubmitOffer', { span: data.responseMinutes==null?tr('buddyHost.noOfferSentInThisMonth'):lengthWords(data.responseMinutes) })}</Text>
           <Text>{tr('buddyHost.offersAccepted', { accepted: data.accepted })}</Text>
           <Text>{tr('buddyHost.offersExpired', { expired: data.expired })}</Text>
-          <Text>{tr('buddyHost.verifiedServiceMinutes', { servedMinutes: data.servedMinutes })}</Text>
+          <Text>{tr('buddyHost.verifiedServiceTime', { span: lengthWords(Number(data.servedMinutes) || 0) })}</Text>
           <Text>{tr('buddyHost.unbookedBlocksPublishedSchedule')}</Text>
           {(data.gaps ?? []).map((g: Row) => (
             <Text key={g.date + g.block}>
-              {factsLine(formatStoredDay(g.date), word(g.block), g.zone)}
+              {factsLine(formatISODay(g.date, { weekday: 'short', month: 'short', day: 'numeric' }), BLOCKS[g.block] ?? word(g.block), g.zone && zoneWords(String(g.zone)))}
             </Text>
           ))}
+          {!data.gaps?.length && <Text>{tr('buddyHost.noUnbookedBlocksNext30Days')}</Text>}
           <Text>{tr('buddyHost.localUnmetDemand')}</Text>
           {data.unmetDemand?.length ? (
             data.unmetDemand.map((d: Row) => (
               <Text key={d.service}>
-                {tr('buddyHost.travelers', { service: word(d.service), count: d.travelers })}
+                {tr('buddyHost.travelers', { service: buddyServiceName(d.service), count: d.travelers })}
               </Text>
             ))
           ) : (
-            <Text>{tr('buddyHost.noPublishableCohortMonth')}</Text>
+            <Text>{tr('buddyHost.tooFewTravelersAskedToShowNumbers')}</Text>
           )}
         </>
       )}
@@ -576,6 +611,7 @@ export default function MarketplaceTools() {
       )}
       {mode === 'gaps' && (
         <>
+          {!recovery && !trip && <Text>{tr('buddyHost.chooseTripToSeeFreeTime')}</Text>}
           {!recovery &&
             (data ?? []).map((t: Row) =>
               action(t.title, async () => {
@@ -586,16 +622,19 @@ export default function MarketplaceTools() {
                 setWindows((await request('gaps?trip=' + t.id)).windows);
               }),
             )}
+          {!recovery && data?.length === 0 && (
+            <Text>{tr('buddyHost.noTripYetThatThisCanFill')}</Text>
+          )}
           {trip && (
             <Text>
               {windows.length
                 ? tr('buddyHost.availableWindowsBeforeNextCommitment', { title: trip.title })
-                : tr('buddyHost.noEligiblePilotWindowTrip')}
+                : tr('buddyHost.tripHasNoFreeTimeForBuddy', { title: trip.title })}
             </Text>
           )}
           {windows.map((w) =>
             action(
-              tr('buddyHost.fromTo', { from: formatDateTime(new Date(w.start)), to: formatDateTime(new Date(w.end)) }),
+              tr('buddyHost.fromTo', { from: dayTime(w.start), to: dayTime(w.end) }),
               async () => {
                 chooseWindow(w);
               },
@@ -606,18 +645,17 @@ export default function MarketplaceTools() {
           )}
           {enroll?.arm === 'gap' && (
             <>
-              {fields({
-                startsAt: tr('buddyHost.startIsoDateTimeOffset'),
-                returnBy: tr('buddyHost.firmReturnIsoDateTimeOffset'),
-                ...gapFields,
-              })}
+              <WhenInput label={tr('events.start')} value={String(f.startsAt ?? '')} set={(v) => put('startsAt', v)} testID="gap-start" />
+              <WhenInput label={tr('buddyBooking.firmReturn')} value={String(f.returnBy ?? '')} set={(v) => put('returnBy', v)} testID="gap-return" />
+              {fields(gapFields)}
               <Text>
                 {tr('buddyHost.choosePublicAreasEverythingSharedBrief')
 }
               </Text>
               <Action
                 label={tr('buddyHost.previewSharedBrief')}
-                onPress={() => { const unread = unreadNumber(f, gapFields, GAP_NUMBERS); setMsg(unread ?? ''); if (!unread) setPreview({ ...brief, returnBy: f.returnBy, opens_at: f.startsAt }); }}
+                disabled={!(Number.isInteger(brief.budgetMinor) && Number(brief.budgetMinor) > 0)}
+                onPress={() => { const unread = unreadNumber(f, gapFields, GAP_NUMBERS.filter((k) => k in gapFields)); setMsg(unread ?? ''); if (!unread) setPreview({ ...brief, returnBy: f.returnBy, opens_at: f.startsAt }); }}
               />
               {preview && (
                 <>
@@ -690,7 +728,7 @@ export default function MarketplaceTools() {
           {booking && referral && !referral.isTraveler && referral.scope?.active && (
             <>
               <Text>
-                {tr('buddyHost.travelerRequested', { market: referral.scope.market, service: word(referral.scope.service) })}
+                {tr('buddyHost.travelerRequested', { market: referral.scope.market, service: buddyServiceName(referral.scope.service) })}
               </Text>
               {action(tr('buddyHost.findQualifiedColleagues'), async () => {
                 setColleagues(await request('colleagues?booking=' + booking));
@@ -711,10 +749,15 @@ export default function MarketplaceTools() {
               )}
             </>
           )}
+          {data?.length === 0 && (
+            <Text>
+              {tr('buddyHost.noIntroductionsYetAskYourBuddy')}
+            </Text>
+          )}
           {(data ?? []).map((r: Row) => (
             <View key={r.id} style={{ gap: space.sm }}>
               <Text>
-                {factsLine(r.buddyName, r.market, word(r.service), word(r.state))}
+                {factsLine(r.buddyName, r.market, r.service && buddyServiceName(r.service), INTRO_STATE[r.state] ?? word(r.state))}
               </Text>
               {r.shared && <ProductTerms title={tr('buddyHost.approvedIntroduction')} value={r.shared} />}
               {r.role === 'traveler' && !!r.buddyName?.trim() && r.state === 'suggested' && (
@@ -812,21 +855,22 @@ export default function MarketplaceTools() {
             <View key={k}>
               <Text>{k === 'goals' ? tr('buddyHost.didAchieveOutingGoals') : tr('buddyHost.didReturnTime')}</Text>
               {['yes', 'no', 'skipped', 'unknown'].map((v) => (
-                <Toggle key={v} label={codeText(v)} value={f[k] === v} onChange={() => put(k, v)} />
+                <Toggle key={v} label={ANSWERS[v]!} value={f[k] === v} onChange={() => put(k, v)} />
               ))}
             </View>
           ))}
           {action(tr('buddyHost.saveOptionalFeedback'), async () => {
-            const r = await request('gap-feedback', {
+            await request('gap-feedback', {
               booking,
               goals: f.goals ?? 'skipped',
               onTime: f.onTime ?? 'skipped',
             });
-            setMsg(tr('buddyHost.recordedGoalsReturn', { goals: word(r.goals), ontime: word(r.on_time) }));
+            setMsg(tr('buddyHost.thankYouYourAnswersAreSaved'));
           })}
         </>
       )}
     </FormScrollView>
+    </View>
   );
 }
 
@@ -845,7 +889,7 @@ function numberIn(f: Row, k: string): number {
 }
 /** What to say about the first of these fields whose text is no number; null when all are fine. */
 function unreadNumber(f: Row, labels: Record<string, string>, numbers: string[]): string | null {
-  const k = numbers.find((name) => !(numberIn(f, name) >= (/^area/.test(name) ? -180 : 0)));
-  return k ? numberNeeded(labels[k]!, k === 'hours' || /^area/.test(k) ? 1 : 0) : null;
+  const k = numbers.find((name) => !(numberIn(f, name) >= 0));
+  return k ? numberNeeded(labels[k]!, k === 'hours' ? 1 : k.endsWith('Minor') ? 2 : 0) : null;
 }
 const radarNumbers = { radiusKm: tr('buddyHost.radiusFromPublicServiceBaseKm'), dailyLimit: tr('buddyHost.maximumNotificationsPerDay') };

@@ -13,6 +13,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Modal,
   Pressable,
   ScrollView,
@@ -40,11 +41,14 @@ import {
   importReservations,
   confirmReservation,
   dismissReservation,
+  removeReservation,
   type TripBookings, type TripReservation,
 } from '../../services/tripIntel.ts';
 import {uuid} from 'expo-modules-core';
 import {ReservationLinks} from './ReservationLinks.tsx';
 import {ReservationCalendar} from './ReservationCalendar.tsx';
+import { useOneAtATime } from '../../hooks/useOneAtATime.ts';
+import { notDone } from '../../lib/notDone.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
 import { bookingDraft, bookingDraftNote, bookingTimeText, bookingZone, bookingZoneNote, reviewedTimes, showsDeadline } from '../../lib/bookingTime.ts'; import { errorCopy } from '../../lib/errorCopy.ts'; import { forwardArrow, latinDigits, tr } from '../../i18n/index.ts'; import { ltrInput } from '../../i18n/direction.ts';
@@ -61,19 +65,19 @@ const RESERVATION_TYPES = [
 
 type ReservationType = (typeof RESERVATION_TYPES)[number];
 
-function TypeIcon({ type, size = 16 }: { type: string; size?: number }) {
+function TypeIcon({ type, size = 16, on }: { type: string; size?: number; on?: string }) {
   switch (type as ReservationType) {
-    case 'flight':    return <Plane    size={size} color={color.deep}   />;
-    case 'stay':      return <BedDouble size={size} color={color.deep}  />;
-    case 'activity':  return <Star     size={size} color={color.warn}   />;
-    case 'transport': return <Car      size={size} color={color.mute}   />;
-    default:          return <Tag      size={size} color={color.faint}  />;
+    case 'flight':    return <Plane    size={size} color={on ?? color.deep}   />;
+    case 'stay':      return <BedDouble size={size} color={on ?? color.deep}  />;
+    case 'activity':  return <Star     size={size} color={on ?? color.warn}   />;
+    case 'transport': return <Car      size={size} color={on ?? color.mute}   />;
+    default:          return <Tag      size={size} color={on ?? color.faint}  />;
   }
 }
 
 // ── Reservation card ──────────────────────────────────────────────────────────
 
-function ReservationCard({ item, zone: tripZone }: { item: TripReservation; zone?: string | null }) {
+function ReservationCard({ item, zone: tripZone, onRemove }: { item: TripReservation; zone?: string | null; onRemove?: () => void }) {
   'use no memo'; const zone = bookingZone(item, tripZone);
   const soon = showsDeadline(item, zone, Date.now());
   const note = bookingZoneNote(item, zone);
@@ -107,6 +111,11 @@ function ReservationCard({ item, zone: tripZone }: { item: TripReservation; zone
           </Text>
         </View>
       )}
+      {onRemove ? (
+        <Pressable style={s.removeBtn} onPress={onRemove} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr('itinerary.removeBookingFromTrip', { title: item.title })}>
+          <Text style={s.dismissText}>{tr('common.remove')}</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -127,6 +136,15 @@ interface DraftRow {
   confirmed: boolean;
   error?: string | null;
 }
+
+const draftRow = (r: TripReservation, zone?: string | null): DraftRow => ({
+  id: r.id, version: r.version, source: r,
+  type: (RESERVATION_TYPES.includes(r.type as ReservationType) ? r.type : 'other') as ReservationType,
+  title: r.title,
+  startsAt: bookingDraft(r, 'startsAt', bookingZone(r, zone)),
+  endsAt: bookingDraft(r, 'endsAt', bookingZone(r, zone)),
+  dismissed: false, confirming: false, confirmed: false,
+});
 
 function ReviewRow({
   row,
@@ -166,7 +184,7 @@ function ReviewRow({
               style={[s.typeChip, row.type === tp && s.typeChipActive]}
               onPress={() => onChange(row.id, { type: tp })}
             >
-              <TypeIcon type={tp} size={12} />
+              <TypeIcon type={tp} size={12} on={row.type === tp ? color.onInk : undefined} />
               <Text style={[s.typeChipText, row.type === tp && s.typeChipTextActive]}>
                 {TYPE_LABEL[tp]}
               </Text>
@@ -180,20 +198,26 @@ function ReviewRow({
         style={s.reviewInput}
         value={row.title}
         onChangeText={(v) => onChange(row.id, { title: v })}
-        placeholder={tr('common.title')} maxLength={300}
+        placeholder={tr('common.title')} accessibilityLabel={tr('common.title')} maxLength={300}
         placeholderTextColor={color.faint}
       />
 
-      {/* Times */}
-      <View style={{ flexDirection: 'row', gap: space.sm, marginBottom: space.sm }}>
+      {/* Times, one under the other: beside each other the hour was cut off */}
+      <View style={s.timeRow}>
+        <Text style={s.timeLabel}>{tr('tripLive.starts')}</Text>
         <TextInput
+          accessibilityLabel={tr('tripLive.starts')}
           style={[s.reviewInput, { flex: 1, marginBottom: 0 }, ltrInput()]}
           value={row.startsAt}
           onChangeText={(v) => onChange(row.id, { startsAt: latinDigits(v) })}
           placeholder={tr('itinerary.startEG2026080110')}
           placeholderTextColor={color.faint}
         />
+      </View>
+      <View style={s.timeRow}>
+        <Text style={s.timeLabel}>{tr('tripLive.ends')}</Text>
         <TextInput
+          accessibilityLabel={tr('tripLive.ends')}
           style={[s.reviewInput, { flex: 1, marginBottom: 0 }, ltrInput()]}
           value={row.endsAt}
           onChangeText={(v) => onChange(row.id, { endsAt: latinDigits(v) })}
@@ -256,12 +280,15 @@ export function ImportSheet({
   tripId,
   zone,
   visible,
+  waiting,
   onDismiss,
   onImported,
 }: {
   tripId: string;
   zone?: string | null;
   visible: boolean;
+  /** Bookings read earlier and not decided yet: the sheet opens with these instead of the text box. */
+  waiting?: readonly TripReservation[];
   onDismiss: () => void;
   onImported: () => void;
 }) {
@@ -277,12 +304,14 @@ export function ImportSheet({
   // Reset on open
   useEffect(() => {
     if (visible) {
-      setStep('paste');
+      setStep(waiting?.length ? 'review' : 'paste');
       setText('');
       setLoading(false);
       setExtractionError(null);
-      setRows([]);
+      setAmbiguous(0);
+      setRows((waiting ?? []).map((r) => draftRow(r, zone)));
     }
+    // Only as it opens: a decided row must keep saying so when the list behind is read again.
   }, [visible]);
 
   function handleCancel() {
@@ -323,18 +352,7 @@ export function ImportSheet({
       return;
     }
     setAmbiguous(result.ambiguousReferences??0);
-    setRows(
-      result.reservations.map((r) => ({
-        id: r.id,version:r.version,source:r,
-        type: (RESERVATION_TYPES.includes(r.type as ReservationType) ? r.type : 'other') as ReservationType,
-        title: r.title,
-        startsAt: bookingDraft(r, 'startsAt', bookingZone(r, zone)),
-        endsAt: bookingDraft(r, 'endsAt', bookingZone(r, zone)),
-        dismissed: false,
-        confirming: false,
-        confirmed: false,
-      })),
-    );
+    setRows(result.reservations.map((r) => draftRow(r, zone)));
     setStep('review');
   }
 
@@ -380,7 +398,7 @@ export function ImportSheet({
           {/* Header */}
           <View style={sh.header}>
             <Text style={sh.title}>
-              {step === 'paste' ? tr('itinerary.pasteAConfirmation') : tr('itinerary.reviewExtractedReservations')}
+              {step === 'paste' ? tr('itinerary.pasteAConfirmation') : waiting ? tr('itinerary.bookingsToConfirm') : tr('itinerary.reviewExtractedReservations')}
             </Text>
             <Pressable accessibilityRole="button" accessibilityLabel={tr('itinerary.closeReservationImport')} onPress={onDismiss} hitSlop={8}>
               <X size={20} color={color.ink} />
@@ -445,7 +463,7 @@ export function ImportSheet({
                 <View style={sh.allDoneBox}>
                   <Check size={22} color={color.success} />
                   <Text style={sh.allDoneText}>{tr('itinerary.allDoneReservationsHaveBeenProcessed')}</Text>
-                  <Pressable style={sh.submitBtn} onPress={onDismiss}>
+                  <Pressable accessibilityRole="button" style={[sh.submitBtn, { alignSelf: 'stretch' }]} onPress={onDismiss}>
                     <Text style={sh.submitText}>{tr('common.close')}</Text>
                   </Pressable>
                 </View>
@@ -477,10 +495,11 @@ const NOT_SHOWN = {
 
 // ── Main section ──────────────────────────────────────────────────────────────
 
-export function TripReservationsSection({ tripId, zone }: { tripId: string; zone?: string | null }) {
+export function TripReservationsSection({ tripId, zone, isOwner = false }: { tripId: string; zone?: string | null; isOwner?: boolean }) {
   const [reservations, setReservations] = useState<TripBookings | null>(null);
   const [loading, setLoading] = useState(false);
-  const [importOpen, setImportOpen] = useState(false);
+  const [sheet, setSheet] = useState<'paste' | 'review' | null>(null);
+  const once = useOneAtATime();
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -499,6 +518,16 @@ export function TripReservationsSection({ tripId, zone }: { tripId: string; zone
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
+  const askRemove = (r: TripReservation) => Alert.alert(
+    tr('itinerary.takeBookingOffTrip'),
+    tr('itinerary.bookingRemovedHereStaysBooked', { title: r.title }),
+    [{ text: tr('itinerary.keepBooking'), style: 'cancel' }, { text: tr('common.remove'), style: 'destructive', onPress: () => void once(async () => {
+      const done = await removeReservation(tripId, r);
+      if (done !== true) notDone('remove this booking', done || undefined);
+      await load(); // also after a refusal: it may have changed or be gone already
+    }) }],
+  );
+
   // null means feature is off — render nothing
   if (reservations === null && !loading) return null;
 
@@ -514,7 +543,7 @@ export function TripReservationsSection({ tripId, zone }: { tripId: string; zone
         <Text style={s.headTitle}>{tr('itinerary.reservations')}</Text>
         <Pressable
           style={s.pasteBtn}
-          onPress={() => setImportOpen(true)}
+          onPress={() => setSheet('paste')}
           testID="paste-confirmation-btn"
         >
           <ClipboardPaste size={14} color={color.signal} />
@@ -537,12 +566,16 @@ export function TripReservationsSection({ tripId, zone }: { tripId: string; zone
             <View>
               <Text style={s.groupLabel}>{tr('itinerary.awaitingConfirmation')}</Text>
               {pending.map((r) => <ReservationCard key={r.id} item={r} zone={zone} />)}
+              <Pressable style={s.reviewBtn} onPress={() => setSheet('review')} accessibilityRole="button" testID="review-waiting-btn">
+                <Check size={14} color={color.onInk} />
+                <Text style={s.confirmText}>{tr('itinerary.checkAndConfirmBookings', { count: pending.length })}</Text>
+              </Pressable>
             </View>
           )}
           {confirmed.length > 0 && (
             <View>
               <Text style={s.groupLabel}>{tr('itinerary.confirmed')}</Text>
-              {confirmed.map((r) => <View key={r.id}><ReservationCard item={r} zone={zone}/>
+              {confirmed.map((r) => <View key={r.id}><ReservationCard item={r} zone={zone} onRemove={isOwner || r.canReviewCalendar ? () => askRemove(r) : undefined}/>
                 {r.canReviewCalendar && r.version != null && <ReservationLinks trip={tripId} reservation={{id:r.id,version:r.version}}/>}
                 {r.canReviewCalendar && <ReservationCalendar key={r.id+'/'+r.version} trip={tripId} reservation={r}/>}
               </View>)}
@@ -556,8 +589,9 @@ export function TripReservationsSection({ tripId, zone }: { tripId: string; zone
       <ImportSheet
         tripId={tripId}
         zone={zone}
-        visible={importOpen}
-        onDismiss={() => setImportOpen(false)}
+        visible={sheet !== null}
+        waiting={sheet === 'review' ? pending : undefined}
+        onDismiss={() => setSheet(null)}
         onImported={load}
       />
     </View>
@@ -607,6 +641,12 @@ const s = StyleSheet.create({
     marginBottom: space.sm,
     letterSpacing: 1,
     textTransform: 'uppercase',
+  },
+
+  removeBtn: { alignSelf: 'flex-end', minHeight: 32, justifyContent: 'center' },
+  reviewBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 44,
+    marginHorizontal: space.lg, marginBottom: space.md, borderRadius: radius.pill, backgroundColor: color.ink,
   },
 
   card: {
@@ -662,10 +702,12 @@ const s = StyleSheet.create({
     borderRadius: radius.sm,
     paddingHorizontal: space.md,
     paddingVertical: space.sm,
-    ...t.body,
+    ...t.body, lineHeight: undefined, minHeight: 44,
     color: color.ink,
     marginBottom: space.sm,
   },
+  timeRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.sm },
+  timeLabel: { ...t.small, color: color.mute, minWidth: 44 },
   typeChip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -717,7 +759,7 @@ const s = StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: color.signal,
   },
-  confirmText: { ...t.small, color: color.onInk, fontWeight: '700' },
+  confirmText: { ...t.small, color: color.onInk, fontWeight: '700', flexShrink: 1 },
 
   reviewRowDone: {
     flexDirection: 'row',

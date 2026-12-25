@@ -16,9 +16,13 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Info, Zap, Car, Phone } from 'lucide-react-native';
 import { getTripEssentials, type TripEssentialsItem, type CountryEssentials } from '../../services/countryEssentials.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { countryName, tr } from '../../i18n/index.ts'; import { trx } from '../../i18n/rich.ts'; import { commaList } from '../../lib/inLine.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { COUNTRY_DICTIONARY } from '../../platform/input-assistance/data/countries.ts'; import { countryName, tr } from '../../i18n/index.ts'; import { trx } from '../../i18n/rich.ts'; import { commaList } from '../../lib/inLine.ts';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
+
+/** The server names a country by its code. */
+const nameOfCountry = (code: string) => countryName(COUNTRY_DICTIONARY.find((c) => c.code === code)?.label ?? code);
 
 function plugHint(plugTypes: string[]): string {
   if (!plugTypes.length) return '';
@@ -35,15 +39,15 @@ function driveLabel(side: string | null): string {
 // ── Sub-components ────────────────────────────────────────────────────────────
 
 function EssentialsCard({ item }: { item: TripEssentialsItem }) {
-  const { country, essentials } = item;
+  const { essentials } = item, country = nameOfCountry(item.country);
   if (!essentials) return null;
   const e: CountryEssentials = essentials;
 
   return (
-    <View style={styles.card} accessibilityLabel={tr('itinerary.goodToKnow', { country: countryName(country) })}>
+    <View style={styles.card} accessibilityLabel={tr('itinerary.goodToKnow', { country })}>
       <View style={styles.cardHeader}>
         <Info size={14} color={color.deep} />
-        <Text style={styles.cardTitle}>{countryName(country)}</Text>
+        <Text style={styles.cardTitle}>{country}</Text>
       </View>
 
       {/* Plug / power */}

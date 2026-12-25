@@ -16,8 +16,8 @@
  * suggestions is an error with a retry, never "no suggestions".
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, Pressable, StyleSheet, Alert, Modal, ActivityIndicator } from 'react-native';
-import { Play, CheckCircle, MapPin, ThumbsUp, Clock, Calendar } from 'lucide-react-native';
+import { View, Text, TextInput, Pressable, StyleSheet, Alert, Modal, ActivityIndicator } from 'react-native';
+import { Play, CheckCircle, MapPin, ThumbsUp, Clock, Calendar, UserX, MessageSquare } from 'lucide-react-native';
 import { color, space, radius, type as t, layout } from '../../theme/tokens.ts';
 import {
   startBooking,
@@ -27,6 +27,8 @@ import {
   suggestChanges,
   getBookingChangeRequests,
   respondToChangeRequest,
+  reportNoShow,
+  reportBooking,
   bookingErrorCopy,
   type BuddyBooking,
   type BookingChangeRequest,
@@ -34,10 +36,11 @@ import {
 } from '../../services/rentABuddy.ts';
 import { changeNotice, noReply } from '../../services/rentABuddyBookingErrors.ts';
 import { describeGateRefusal, type GateRefusal } from '../../services/rentABuddyGates.ts';
-import { lifecycleActions, describeChangeRequest, type BookingParty } from '../../services/rentABuddyLifecycle.ts';
+import { bookingTimeCame, lifecycleActions, describeChangeRequest, type BookingParty } from '../../services/rentABuddyLifecycle.ts';
 import { RabGateRefusalState } from './RabGateRefusalState.tsx';
 import { GlobalCalendarPicker } from '../selectors/GlobalCalendarPicker.tsx';
-import { GlobalTimePicker } from '../selectors/GlobalTimePicker.tsx'; import { formatStoredClock, formatStoredDay, tr } from '../../i18n/index.ts'; import { localTodayKey } from '../../utils/localDate.ts';
+import { GlobalTimePicker } from '../selectors/GlobalTimePicker.tsx';
+import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx'; import { formatStoredClock, formatStoredDay, tr } from '../../i18n/index.ts'; import { localTodayKey } from '../../utils/localDate.ts';
 
 type Failure = { ok: false; error: string; gate?: string; transportFailed?: boolean; httpStatus?: number };
 
@@ -99,6 +102,40 @@ function SuggestTimeModal({ visible, onClose, onSend }: {
   );
 }
 
+/** Each side's own words on a reported no-show. They go to the support team, never to the other side. */
+function NoShowAccountModal({ visible, busy, onClose, onSend }: {
+  visible: boolean; busy: boolean; onClose: () => void; onSend: (account: string) => void;
+}) {
+  const [account, setAccount] = useState('');
+  const ready = account.trim().length > 0 && !busy;
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <KeyboardSafeScrollView>
+        <View style={m.overlay}>
+          <View style={m.sheet}>
+            <Text style={m.title}>{tr('telegraph.whatHappened')}</Text>
+            <Text style={m.sub}>{tr('buddyBooking.supportReadsOtherSideDoesNot')}</Text>
+            <TextInput
+              style={[m.field, m.account]} value={account} onChangeText={setAccount} multiline maxLength={1000}
+              placeholder={tr('buddyBooking.whereWereYouWhenHowReach')} placeholderTextColor={color.mute}
+              accessibilityLabel={tr('buddyBooking.whatHappened')} testID="no-show-account"
+            />
+            <View style={m.actions}>
+              <Pressable style={m.cancel} onPress={onClose} accessibilityRole="button"><Text style={m.cancelText}>{tr('buddyBooking.neverMind')}</Text></Pressable>
+              <Pressable
+                style={[m.send, !ready && { opacity: 0.4 }]} disabled={!ready} accessibilityRole="button"
+                onPress={() => onSend(account.trim())} testID="no-show-account-send"
+              >
+                <Text style={m.sendText}>{busy ? tr('common.sending') : tr('common.send')}</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </KeyboardSafeScrollView>
+    </Modal>
+  );
+}
+
 export function BookingLifecyclePanel({
   booking,
   party,
@@ -117,6 +154,7 @@ export function BookingLifecyclePanel({
   const lock = useRef(false);
   const [gate, setGate] = useState<GateRefusal | null>(null);
   const [suggestOpen, setSuggestOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
 
   const [changes, setChanges] = useState<BookingChangeRequest[] | null>(null);
   const [changesLoading, setChangesLoading] = useState(false);
@@ -177,7 +215,10 @@ export function BookingLifecyclePanel({
   const pending = (changes ?? []).filter((c) => c.status === 'pending');
 
   const awaitingTraveler = booking.status === 'completed_pending_traveler_confirmation' && party === 'buddy';
-  const anything = actions.start || actions.complete || actions.confirmCompletion || actions.checkIn || showChanges || awaitingTraveler;
+  const noShowReported = booking.status === 'no_show_pending' && party !== null;
+  const canReportNoShow = actions.reportNoShow && bookingTimeCame(booking);
+  const didNotCome = party === 'traveler' ? tr('buddyBooking.didYourBuddyNotCome') : tr('buddyBooking.didTheTravellerNotCome');
+  const anything = noShowReported || actions.start || actions.complete || actions.confirmCompletion || actions.checkIn || showChanges || awaitingTraveler;
   if (!anything && !gate) return null;
 
   return (
@@ -255,7 +296,7 @@ export function BookingLifecyclePanel({
                 tr('buddyBooking.couldNotConfirmBooking'))}
             >
               {busy === 'confirm' ? <ActivityIndicator color={color.onInk} /> : <ThumbsUp size={16} color={color.onInk} />}
-              <Text style={p.primaryText}>{tr('buddyBooking.confirmCompletion')}</Text>
+              <Text style={p.primaryText}>{tr('common.confirm')}</Text>
             </Pressable>
             {onOpenDispute ? (
               <Pressable style={({ pressed }) => [p.btn, { flex: 1 }, pressed && { opacity: layout.pressedOpacity }]} onPress={onOpenDispute}>
@@ -285,6 +326,45 @@ export function BookingLifecyclePanel({
           >
             <ThumbsUp size={15} color={color.deep} />
             <Text style={p.btnText}>{tr('buddyBooking.allGood')}</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      {canReportNoShow ? (
+        <Pressable
+          style={({ pressed }) => [p.btn, pressed && { opacity: layout.pressedOpacity }]}
+          disabled={busy !== null}
+          accessibilityRole="button"
+          testID="lifecycle-no-show"
+          onPress={() => Alert.alert(
+            didNotCome,
+            tr('buddyBooking.reportOnlyAfterYouWaited'),
+            [
+              { text: tr('buddyBooking.notYet'), style: 'cancel' },
+              {
+                text: tr('buddyBooking.sendIssueReport'),
+                style: 'destructive',
+                onPress: () => run('no-show', () => reportNoShow(booking.id),
+                  { title: tr('buddyBooking.noShowReportSent'), body: tr('buddyBooking.otherSideHasTwoHours') },
+                  tr('buddyBooking.couldNotSendYourReport')),
+              },
+            ],
+          )}
+        >
+          {busy === 'no-show' ? <ActivityIndicator color={color.signal} /> : <UserX size={15} color={color.signal} />}
+          <Text style={[p.btnText, { color: color.signal }]}>{party === 'traveler' ? tr('buddyBooking.myBuddyDidNotCome') : tr('buddyBooking.theTravellerDidNotCome')}</Text>
+        </Pressable>
+      ) : null}
+
+      {noShowReported ? (
+        <View style={p.confirmBox} testID="lifecycle-no-show-reported">
+          <Text style={p.note}>{tr('buddyBooking.noShowWasReportedBothSides')}</Text>
+          <Pressable
+            style={({ pressed }) => [p.btn, pressed && { opacity: layout.pressedOpacity }]}
+            disabled={busy !== null} accessibilityRole="button" onPress={() => setAccountOpen(true)}
+          >
+            <MessageSquare size={15} color={color.deep} />
+            <Text style={p.btnText}>{tr('buddyBooking.sayWhatHappened')}</Text>
           </Pressable>
         </View>
       ) : null}
@@ -344,6 +424,20 @@ export function BookingLifecyclePanel({
         </View>
       ) : null}
 
+      <NoShowAccountModal
+        visible={accountOpen}
+        busy={busy === 'account'}
+        onClose={() => setAccountOpen(false)}
+        onSend={(account) => {
+          void run('account', async () => {
+            // Not reason 'no_show': that one accuses the other side, and this may be the accused one's answer.
+            const res = await reportBooking(booking.id, { reason: 'no_show_account', details: account });
+            if (res.ok) setAccountOpen(false); // what was written stays until it has arrived
+            return res;
+          }, { title: tr('telegraph.sent'), body: tr('buddyBooking.supportReadsItWithReport') }, tr('buddyBooking.couldNotSendWhatYouWrote'));
+        }}
+      />
+
       <SuggestTimeModal
         visible={suggestOpen}
         onClose={() => setSuggestOpen(false)}
@@ -382,6 +476,7 @@ const p = StyleSheet.create({
 
 const m = StyleSheet.create({
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end' },
+  account: { ...t.body, color: color.ink, minHeight: 110, textAlignVertical: 'top' },
   sheet: { backgroundColor: color.paper, padding: space.lg, gap: space.md, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg },
   title: { ...t.title, color: color.ink },
   sub: { ...t.small, color: color.mute },

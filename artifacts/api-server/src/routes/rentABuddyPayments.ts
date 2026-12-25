@@ -221,7 +221,7 @@ export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSli
     const failures = req.body?.seenFailedRefundIds ?? [];
     if (!Array.isArray(failures) || failures.length > 100 || !failures.every((x) => typeof x === "string" && UUID.test(x))) return sendError(res, "invalid_payload", "seenFailedRefundIds lists the failed refunds that the payment list showed");
     const alreadyHas = intOrUndefined(req.body?.alreadyHasMinor);
-    if (alreadyHas === null) return sendError(res, "invalid_payload", "alreadyHasMinor must be a positive integer of minor units");
+    if (alreadyHas === null) return sendError(res, "invalid_payload", "alreadyHasMinor must be a non-negative integer of minor units: what the list showed that the traveller already has");
     // Admin is decided from the verified token's profile, never from the body.
     let actorIsAdmin = false;
     if (trigger === "service_unavailable" || trigger === "safety_issue_upheld" || trigger === "support_decision") {

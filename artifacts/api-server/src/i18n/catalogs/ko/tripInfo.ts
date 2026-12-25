@@ -14,8 +14,8 @@ export const tripInfo: Translation<typeof en> = {
   beforeTrip: "여행 전",
   afterTrip: "여행 후",
   tripDay: "{number}일차",
-  theDestination: "여행지",
   madeItTo: "‘{plan}’에 다녀왔나요?",
   madeItToThatPlan: "그 계획대로 다녀왔나요?",
   fromSuggestion: "추천에서 추가됨: {why}",
+  fromIdeas: "자유 시간 아이디어에서 추가했어요.",
 };

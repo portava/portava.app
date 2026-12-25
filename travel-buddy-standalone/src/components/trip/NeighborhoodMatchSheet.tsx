@@ -5,6 +5,7 @@
  * Step 2 — Ranked areas: neighborhood cards with compass pick highlighted,
  *           OSM disclaimer, and "Check this location" CTA.
  */
+import { codeWords } from '../../lib/codeWords.ts';
 import React, { useState, useEffect } from 'react';
 import {
   View,
@@ -18,9 +19,11 @@ import {
   Platform,
 } from 'react-native'; import { ClockRoom } from '../ui/ClockRoom.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
 import { showAlert } from '../../lib/showAlert.ts';
+import { notDone } from '../../lib/notDone.ts';
 import Slider from '@react-native-community/slider';
-import { X, MapPin, Star, AlertTriangle, Check, Map, Maximize2 } from 'lucide-react-native'; import { List } from '../icons/directional.tsx';
+import { X, MapPin, Star, AlertTriangle, Check, Map, Maximize2, Search } from 'lucide-react-native'; import { List } from '../icons/directional.tsx';
 import { LocationCheckMapPicker } from './LocationCheckMapPicker';
+import { GlobalPlacePicker } from '../selectors/GlobalPlacePicker.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, space, radius, type as t, shadow, dot} from '../../theme/tokens.ts';
 import {
@@ -31,7 +34,7 @@ import {
 } from '../../services/neighborhoods.ts';
 import { useTripSavedPlaces } from '../../hooks/useTripSavedPlaces.ts';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { loadViewMode, saveViewMode } from './locationCheckViewModeStorage.ts'; import { codeText, formatDistance, formatPercent, parseTypedCoordinate, tr, sentenceGap, labelled } from '../../i18n/index.ts'; import { trx } from '../../i18n/rich.ts'; import { ltrInput, sliderInverted } from '../../i18n/direction.ts';
+import { loadViewMode, saveViewMode } from './locationCheckViewModeStorage.ts'; import { formatDistance, formatPercent, tr, sentenceGap, labelled } from '../../i18n/index.ts'; import { trx } from '../../i18n/rich.ts'; import { sliderInverted } from '../../i18n/direction.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -191,6 +194,7 @@ export function LocationCheckSheet({
   const [lng, setLng] = useState('');
   const [selectedPlaceName, setSelectedPlaceName] = useState<string | null>(null);
   const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(null);
+  const [searching, setSearching] = useState(false);
   const [loading, setLoading] = useState(false);
   const [verdict, setVerdict] = useState<LocationVerdict | null>(null);
   // The persisted user preference — loaded from AsyncStorage, updated when the
@@ -237,10 +241,10 @@ export function LocationCheckSheet({
   }
 
   async function handleCheck() {
-    const latNum = parseTypedCoordinate(lat) ?? NaN;
-    const lngNum = parseTypedCoordinate(lng) ?? NaN;
+    const latNum = parseFloat(lat);
+    const lngNum = parseFloat(lng);
     if (isNaN(latNum) || isNaN(lngNum)) {
-      showAlert(tr('itinerary.invalidCoordinates'), tr('itinerary.enterValidLatitudeLongitudeNumbers'));
+      showAlert(tr('itinerary.choosePlaceFirst'), selectedPlaceName ? tr('itinerary.placeWithoutPosition') : tr('itinerary.choosePlaceFirstHint'));
       return;
     }
     setLoading(true);
@@ -440,7 +444,7 @@ export function LocationCheckSheet({
           </Modal>
         </>
       ) : (
-        /* ── List + manual entry view ── */
+        /* ── List + search view ── */
         <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets showsVerticalScrollIndicator={false}>
           {/* ── Saved places picker ── */}
           {placesLoading ? (
@@ -472,7 +476,7 @@ export function LocationCheckSheet({
                         {place.name}
                       </Text>
                       {place.category ? (
-                        <Text style={styles.savedPlaceCategory} numberOfLines={1}>{codeText(place.category)}</Text>
+                        <Text style={styles.savedPlaceCategory} numberOfLines={1}>{codeWords(place.category)}</Text>
                       ) : null}
                     </View>
                     {isSelected && <Check size={16} color={color.onInk} />}
@@ -481,17 +485,17 @@ export function LocationCheckSheet({
               })}
               <View style={styles.savedPlacesDivider}>
                 <View style={styles.savedPlacesDividerLine} />
-                <Text style={styles.savedPlacesDividerText}>{tr('itinerary.orEnterManually')}</Text>
+                <Text style={styles.savedPlacesDividerText}>{tr('itinerary.orSearch')}</Text>
                 <View style={styles.savedPlacesDividerLine} />
               </View>
             </View>
           ) : null}
 
-          {/* ── Manual coordinate entry ── */}
+          {/* ── Any other place ── */}
           <Text style={styles.locationSheetSub}>
             {geoPlaces.length > 0
-              ? tr('itinerary.adjustCoordinatesTypeNewOnesBelow')
-              : tr('itinerary.enterCoordinatesCheckHowSpotFitsTrip')}
+              ? tr('itinerary.anyOtherPlaceCanBeChecked')
+              : tr('itinerary.pickPlaceSeeHowItFits')}
           </Text>
           {selectedPlaceName ? (
             <View style={styles.selectedPlacePill}>
@@ -499,33 +503,34 @@ export function LocationCheckSheet({
               <Text style={styles.selectedPlacePillText} numberOfLines={1}>{selectedPlaceName}</Text>
               <Pressable
                 hitSlop={8}
-                onPress={() => { setSelectedPlaceName(null); setSelectedPlaceId(null); }}
+                onPress={() => { setSelectedPlaceName(null); setSelectedPlaceId(null); setLat(''); setLng(''); }}
                 accessibilityLabel={tr('itinerary.clearSelectedPlace')}
               >
                 <X size={13} color={color.mute} />
               </Pressable>
             </View>
           ) : null}
-          <View style={styles.coordRow}>
-            <TextInput
-              style={[styles.coordInput, ltrInput()]}
-              placeholder={tr('itinerary.latitude')}
-              placeholderTextColor={color.faint}
-              keyboardType="decimal-pad"
-              value={lat}
-              onChangeText={(v) => { setLat(v); setSelectedPlaceName(null); setSelectedPlaceId(null); }}
-              accessibilityLabel={tr('itinerary.latitude')}
-            />
-            <TextInput
-              style={[styles.coordInput, ltrInput()]}
-              placeholder={tr('itinerary.longitude')}
-              placeholderTextColor={color.faint}
-              keyboardType="decimal-pad"
-              value={lng}
-              onChangeText={(v) => { setLng(v); setSelectedPlaceName(null); setSelectedPlaceId(null); }}
-              accessibilityLabel={tr('itinerary.longitude')}
-            />
-          </View>
+          <Pressable
+            style={styles.savedPlaceRow}
+            onPress={() => setSearching(true)}
+            accessibilityRole="button"
+            testID="stay-search-place"
+          >
+            <View style={styles.savedPlaceIconWrap}>
+              <Search size={14} color={color.signal} />
+            </View>
+            <Text style={[styles.savedPlaceName, { flexShrink: 1 }]}>{tr('itinerary.searchHotelAddressArea')}</Text>
+          </Pressable>
+          <GlobalPlacePicker
+            visible={searching}
+            title={tr('itinerary.whereThinkingOfStaying')}
+            usedFor="trip_stay"
+            onSelect={(place) => {
+              handleSelectPlace({ name: place.displayName || place.name, lat: place.lat, lng: place.lng });
+              setSearching(false);
+            }}
+            onClose={() => setSearching(false)}
+          />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={tr('itinerary.checkLocation')}
@@ -574,10 +579,12 @@ export function NeighborhoodMatchSheet({ visible, tripId, onClose }: Neighborhoo
     const scaledPriorities = Object.fromEntries(
       Object.entries(prefs.priorities).map(([k, v]) => [k, v / 100]),
     ) as Record<string, number>;
-    await setTripAreaPreferences(tripId, {
+    const saved = await setTripAreaPreferences(tripId, {
       sleepVsPlay: prefs.sleepVsPlay,
       priorities: scaledPriorities,
     });
+    // The areas are ranked with the wishes the server holds: unsaved ones would give the old answer.
+    if (!saved) { setSubmitting(false); notDone('save what matters to you'); return; }
     const match = await fetchNeighborhoodMatch(tripId);
     setSubmitting(false);
     setResult(match);
@@ -1002,22 +1009,6 @@ const styles = StyleSheet.create({
     ...t.small,
     color: color.mute,
     marginBottom: space.lg,
-  },
-  coordRow: {
-    flexDirection: 'row',
-    gap: space.md,
-    marginBottom: space.lg,
-  },
-  coordInput: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.sm,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    ...t.body,
-    color: color.ink,
-    backgroundColor: color.paperRaised,
   },
   locationCheckBtn: {
     backgroundColor: color.signal,

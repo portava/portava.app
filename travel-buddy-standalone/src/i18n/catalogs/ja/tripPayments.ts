@@ -524,7 +524,7 @@ export const tripPayments: Translation<typeof en> = {
   transportRulesUnavailable: '移動のルールを利用できません',
   weCouldntReadHowTripGetsAround: 'この旅行の移動手段を読み取れませんでした。',
   transportRules: '移動のルール',
-  transportRulesCantReadSetDeployment: '移動のルールはまだここで表示・設定できないため、予定の間の移動はすべての移動手段で確認します。',
+  transportRulesCantReadSetDeployment: '移動のルールはまだ設定できません。予定の間の移動は、すべての移動手段について確認します。',
   howTripGetsAround: 'この旅行の移動手段',
   everyModeIsAllowed: 'すべての移動手段を使えます。',
   notUsed: '使わないもの：{modes}。',
@@ -770,4 +770,8 @@ export const tripPayments: Translation<typeof en> = {
   theServerGaveNoUsableAnswer: 'サーバーから有効な応答がありませんでした。',
   nothingWasSentNotSignedIn: '何も送信されていません（ログインしていません）。',
   couldNotSaveSettings: '設定を保存できませんでした。',
+  enterAmountsAsNumbers: '金額は数字で入力してください（例：{example}、{other}）。',
+  addDatesToSeeEstimate: '費用の目安を見るには、この旅行に日付を追加してください。',
+  checkDatesLastBeforeFirst: 'この旅行の日付を確認してください。最終日が初日より前になっています。',
+  aTravelerInList: '旅行者',
 };

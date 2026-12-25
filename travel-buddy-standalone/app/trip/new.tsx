@@ -600,7 +600,7 @@ function Field({
 const styles = StyleSheet.create({
   label: { ...t.stamp, fontFamily: 'Courier', color: color.mute, marginBottom: space.sm },
   input: {
-    ...t.body, color: color.ink,
+    ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink,
     backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze,
     borderRadius: radius.md, paddingHorizontal: space.lg, paddingVertical: space.md,
   },

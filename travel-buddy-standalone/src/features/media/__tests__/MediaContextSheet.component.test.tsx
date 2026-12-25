@@ -9,7 +9,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { MediaContextSheet } from '../components/MediaContextSheet.tsx';
 import { MediaPerspectiveViewerScreen } from '../screens/MediaPerspectiveViewerScreen.tsx';
 import { MediaTimelineScreen } from '../screens/MediaTimelineScreen.tsx';
-import { openClusterPerspectives } from '../services/perspectiveOpeners.ts';
+import { openClusterOrPlacePage, openClusterPerspectives, openExperienceOrItsPage, openPersonOrTheirPage, openPlaceOrItsPage } from '../services/perspectiveOpeners.ts';
 import { getPerspectiveViewerContext, clearPerspectiveViewerContext } from '../state/perspectiveViewerContext.ts';
 import type { MediaProjection } from '../types/media.ts';
 
@@ -163,6 +163,28 @@ describe('§14 Map → current geographic cluster (openClusterPerspectives)', ()
     expect(opened).toBe(false);
     expect(mockPush).not.toHaveBeenCalled();
     expect(getPerspectiveViewerContext()).toBeNull();
+  });
+});
+
+describe('a card without anything for the viewer opens its own page', () => {
+  it.each([
+    ['cluster', () => openClusterOrPlacePage({ placeId: PLACE, label: 'An Thuong', perspectiveCount: 0, freshness: 'fresh' })],
+    ['place', () => openPlaceOrItsPage(PLACE)],
+  ])('%s: the place, also when the read breaks off', async (_, open) => {
+    mockPlaceView.mockResolvedValue({ ok: false, data: null, errorKind: 'server', message: 'x' });
+    await open();
+    expect(mockPush.mock.calls).toEqual([[`/place/${PLACE}`]]);
+    mockPlaceView.mockRejectedValue(new Error('offline'));
+    await open();
+    expect(mockPush).toHaveBeenCalledTimes(2);
+  });
+
+  it('an event, a trip and a person', () => {
+    const none = { heroMedia: [], perspectiveCount: 0 };
+    openExperienceOrItsPage({ ...none, id: 'x', kind: 'event', eventId: 'e1' } as never);
+    openExperienceOrItsPage({ ...none, id: 't1', kind: 'trip', tripId: null } as never);
+    openPersonOrTheirPage({ contributor: { id: 'p1', displayName: 'Ana', username: 'ana' }, media: [] } as never);
+    expect(mockPush.mock.calls).toEqual([['/event/e1'], ['/trip/t1'], ['/u/ana']]);
   });
 });
 

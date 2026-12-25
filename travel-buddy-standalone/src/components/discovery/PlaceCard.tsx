@@ -31,7 +31,7 @@ function isInternalTag(tag: string): boolean {
   return /^osm[:/]/i.test(tag);
 }
 
-const HEADER_HEIGHT = 140;
+const HEADER_HEIGHT = 140, ACTION_GAP = 6, ACTION_HIT = { top: 8, bottom: 8, left: ACTION_GAP / 2, right: ACTION_GAP / 2 }; // six actions fit an iPhone in one row
 
 interface PlaceCardProps {
   place: DiscoveryPlace;
@@ -299,7 +299,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
         )}
         {/* Rating overlay on image */}
         {place.rating != null && (
-          <View pointerEvents="none" style={[styles.ratingOverlay, saveId !== null && { end: 46 }]}>{/* the stamp stands in the corner */}
+          <View pointerEvents="none" testID={`place-card-rating-${place.id}`} style={[styles.ratingOverlay, saveId !== null && styles.ratingBesideStamp]}>
             <Text style={styles.ratingOverlayStar}>★</Text>
             <Text style={styles.ratingOverlayValue}>{formatDecimal(place.rating.toFixed(1))}</Text>
           </View>
@@ -456,7 +456,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
               ]}
               onPress={alreadyAdded ? undefined : onAddToPlan}
               disabled={alreadyAdded}
-              hitSlop={6}
+              hitSlop={ACTION_HIT}
               accessibilityRole="button"
               // "Added ✓" is the only signal that the press already happened,
               // and the tick is a glyph inside a Text. The state says it too.
@@ -484,7 +484,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
                   sourceId:   place.id,
                   category:   place.category ?? null,
                 })}
-                hitSlop={6}
+                hitSlop={ACTION_HIT}
                 accessibilityRole="button"
                 testID={`place-card-route-${place.id}`}
               >
@@ -497,7 +497,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
               <Pressable
                 style={({ pressed }) => [styles.actionBtn, pressed && { opacity: 0.7 }]}
                 onPress={openDirections}
-                hitSlop={6}
+                hitSlop={ACTION_HIT}
                 accessibilityRole="button"
                 testID={`place-card-directions-${place.id}`}
               >
@@ -506,17 +506,18 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
               </Pressable>
             )}
 
+            <View style={styles.iconActions}>
             {/*
               A TOGGLE whose only visual state was the glyph's fill colour, and
               which announced as an unnamed button in both states. Role, a label
               that names the place (the card is one of many identical rows) and
               `selected` so the saved state is not carried by colour alone.
             */}
-            <View style={styles.iconRow}>{saveId !== null && <Pressable
+            {saveId !== null && <Pressable
               style={({ pressed }) => [styles.saveBtn, saved && styles.saveBtnActive, pressed && { opacity: 0.7 }]}
               onPress={toggleSaved}
               disabled={savePending}
-              hitSlop={6}
+              hitSlop={ACTION_HIT}
               accessibilityRole="button"
               accessibilityLabel={saved ? tr('discovery.removeFromSaved', { name: place.name }) : tr('discovery.save', { name: place.name })}
               accessibilityState={{ selected: saved, busy: savePending }}
@@ -529,7 +530,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
             {saveId !== null && <Pressable
               style={({ pressed }) => [styles.wishlistBtn, pressed && { opacity: 0.7 }]}
               onPress={() => setPickerVisible(true)}
-              hitSlop={6}
+              hitSlop={ACTION_HIT}
               accessibilityRole="button"
               accessibilityLabel={tr('discovery.addTripWishlist', { name: place.name })}
               testID={`place-card-wishlist-${place.id}`}
@@ -566,7 +567,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
                     });
                 }}
                 disabled={dismissing}
-                hitSlop={6}
+                hitSlop={ACTION_HIT}
                 accessibilityRole="button"
                 accessibilityLabel={tr('discovery.notInterestedIn', { name: place.name })}
                 // `disabled` already stops the second press and told nobody: the
@@ -576,7 +577,8 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
               >
                 <ThumbsDown size={14} color={dismissFailed ? color.signal : color.faint} />
               </Pressable>
-            ) : null}{hideable ? <HideCardMenu card={hideable} label={tr('compass.hideOrMuteFrom', { name: place.name })} style={styles.hideMenu} face={styles.wishlistBtn} tint={color.deep} /> : null}</View>
+            ) : null}{hideable ? <HideCardMenu card={hideable} label={tr('compass.hideOrMuteFrom', { name: place.name })} style={styles.hideMenu} face={styles.wishlistBtn} tint={color.deep} /> : null}
+            </View>
           </View>
           {dismissFailed ? (
             /*
@@ -714,6 +716,7 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: radius.pill,
   },
+  ratingBesideStamp: { top: 13, end: 8 + avatar.s30 + space.sm }, // the stamp button lay on it
   ratingOverlayStar: {
     fontSize: 10,
     color: '#F59E0B',
@@ -827,16 +830,19 @@ const styles = StyleSheet.create({
     marginTop: space.xs,
   },
   actionRow: {
-    flexDirection: 'row', flexWrap: 'wrap', // Plan, Route, Directions and four icons are wider than a phone
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: space.md,
+    gap: ACTION_GAP,
     marginTop: space.xs,
   },
+  // Stays together: with little room it goes to a row of its own, where "Not interested" was cut off by the card's edge.
+  iconActions: { flexDirection: 'row', alignItems: 'center', gap: ACTION_GAP, marginStart: 'auto' },
   actionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: space.sm,
+    paddingHorizontal: ACTION_GAP,
     paddingVertical: 4,
     borderRadius: radius.sm,
     backgroundColor: color.haze,
@@ -849,7 +855,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
   },
-  iconRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginStart: 'auto' }, hideMenu: { margin: -8 },
+  hideMenu: { margin: -8, marginStart: -5 }, // the gap at its start is narrower, and the button beside it keeps its own area
   saveBtn: {
     width: avatar.s28, height: avatar.s28,
     borderRadius: avatar.s28 / 2,

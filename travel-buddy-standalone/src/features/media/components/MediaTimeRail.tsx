@@ -24,8 +24,9 @@ import { OBSERVATION_COLOR, isForecastClass } from '../state/stateColors.ts';
 import {
   RENDER_CLASS_OBSERVATION,
   confidenceChipLabel,
+  itemWords,
   nowIsLive,
-  nowStateLabel, timelineItemLabel,
+  nowStateLabel,
 } from '../state/timeBands.ts';
 import { FreshnessBadge } from './FreshnessBadge.tsx'; import { tr } from '../../../i18n/index.ts';
 
@@ -93,7 +94,7 @@ function NowRow({ now, stale }: { now: TimelineBand; stale: boolean }) {
       {live ? (
         <FreshnessBadge freshness="live" label={nowStateLabel(now)} />
       ) : (
-        <Text style={styles.neutral}>{tr('media.noCurrentRead')}</Text>
+        <Text style={styles.neutral}>{stale ? tr('media.noCurrentRead') : nowStateLabel(now)}</Text>
       )}
     </View>
   );
@@ -115,7 +116,7 @@ function TypicalRow({ band }: { band: TimelineBand }) {
       <Text style={[styles.bandLabel, { color: accent }]}>{tr('media.typically')}</Text>
       {band.items.slice(0, 3).map((it, i) => (
         <Text key={`${it.claimType ?? 'typical'}-${i}`} style={styles.patternLine} numberOfLines={1}>
-          {timelineItemLabel(it) ?? tr('media.typicalPattern')}
+          {itemWords(it) ?? tr('media.typicalPattern')}
         </Text>
       ))}
     </View>
@@ -139,7 +140,7 @@ function LikelyNextRow({ band }: { band: TimelineBand }) {
       {band.items.slice(0, 3).map((it, i) => (
         <View key={`${it.claimType ?? 'forecast'}-${i}`} style={styles.forecastLine}>
           <Text style={styles.forecastLabel} numberOfLines={1}>
-            {timelineItemLabel(it) ?? tr('media.likelyNext')}
+            {itemWords(it) ?? tr('media.likelyNext')}
           </Text>
           <View style={[styles.confChip, { borderColor: accent }]}>
             <Text style={[styles.confChipText, { color: accent }]}>

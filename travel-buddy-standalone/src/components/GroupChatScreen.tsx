@@ -27,6 +27,7 @@ import {
   TextInput,
   Animated,
 } from 'react-native';
+import { notDone } from '../lib/notDone.ts';
 import { useThreadReadState } from '../features/telegraph/lifecycle/useThreadReadState.ts'; // §7.2/§7.3: seen + receipts (replaced a direct message_thread_members read)
 import { AvatarImage } from './ui/DisplayMediaImage.tsx';
 import { MentionInput, type MentionInputHandle } from './MentionInput.tsx';
@@ -551,7 +552,8 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
   [readState, readerAvatarUrl]);
 
   const handleDeleteForMe = useCallback(async (msgId: string) => {
-    await deleteMessage(msgId);
+    const res = await deleteMessage(msgId);
+    if (!res.ok) notDone('delete this message', res.message);
     reload();
   }, [reload]);
 
@@ -645,7 +647,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
         <Pressable
           hitSlop={8}
           style={styles.headerIconBtn}
-          accessibilityLabel={threadMuted ? tr('telegraph.unmuteThread') : tr('telegraph.muteThread')}
+          accessibilityRole="button" accessibilityLabel={threadMuted ? tr('telegraph.unmuteThread') : tr('telegraph.muteThread')}
           onPress={async () => {
             const next = !threadMuted; const tid = thread?.id; // the THREAD id: `id` is the trip/circle id, so this used to mute nothing
             const res = tid ? await muteThread(tid, next) : { ok: false as const, message: tr('telegraph.thisConversationNotOpenYet') };
@@ -876,6 +878,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
           );
         }}
         onContentSizeChange={viewport.onContentSizeChange}
+        onLayout={viewport.onLayout}
         ItemSeparatorComponent={() => <View style={{ height: space.sm }} />}
       />
 

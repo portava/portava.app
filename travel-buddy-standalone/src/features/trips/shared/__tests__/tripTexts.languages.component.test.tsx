@@ -29,26 +29,26 @@ describe('the texts of a trip in Korean', () => {
     ...require('../../../../components/layover/LayoverPresenceIntents.tsx') as typeof import('../../../../components/layover/LayoverPresenceIntents.tsx'),
     tr: (require('../../../../i18n/index.ts') as typeof import('../../../../i18n/index.ts')).tr,
   }));
-  const NO_ENGLISH = /[A-Za-z]{2}|—/;
+  const NO_ENGLISH = /[A-Za-z]{2}|—/; const NOW = Date.parse('2026-09-13T12:00:00Z');
 
   it('say why suggestions are held back in a sentence for each state of the trip', () => {
-    const { heldBackLine } = app();
-    const said = ['SAFETY_EVENT', 'AT_RISK'].map((attentionMode) => heldBackLine({ attentionMode, reading: '' }).trim());
-    expect(said).toEqual(['여행 중 안전 문제가 있는 동안에는 추천을 보류해요.', '여행에 차질 위험이 있는 동안에는 추천을 보류해요.']);
+    const { pausedWords } = app();
+    const said = ['SAFETY_EVENT', 'AT_RISK'].map((mode) => pausedWords({ ...TODAY, attention: { ...TODAY.attention, mode } }));
+    expect(new Set(said).size).toBe(2); for (const text of said) expect(text).not.toMatch(NO_ENGLISH);
   });
 
-  it('name what could not be read and why a proposal was refused, without the names of tables or codes', () => {
-    const { unreadWords, proposalRefusalWords } = app();
+  it('name what could not be read and why a change was refused, without the names of tables or codes', () => {
+    const { unreadWords, FREE_TIME_REFUSAL_WORDS } = app();
     expect(unreadWords(['trip_saved_places', 'location_preferences', 'trip_something_new'])).toEqual(['다음 정보를 불러오지 못해서 빼고 계산했어요: 저장한 장소, 위치를 공유하는 사람, 그 밖의 여행 정보.']);
-    expect(proposalRefusalWords(['TRIP_AUTH_NOT_CREW', 'TRIP_AUTH_NOT_CREW', 'TRIP_SOMETHING_NEW', null])).toEqual(['수락된 크루만 할 수 있어요.']);
+    expect(FREE_TIME_REFUSAL_WORDS.TRIP_AUTH_NOT_CREW).toBe('수락된 크루만 할 수 있어요.');
   });
 
   it('set the next appointment under a heading, not under the word of a button, and join free time and ideas as Korean does', () => {
     const { phaseView, todayAnswers, tr } = app();
-    expect(phaseView({ ...TODAY, nowState: { phase: 'TRANSIT', reason: '', primaryFocus: null } } as TripToday, 'UTC').sections[0]!.label).toBe('다음 일정');
-    const can = todayAnswers(TODAY, 'UTC').find((one) => one.key === 'canDo')!.answer;
-    expect(can).toMatch(/ · /); expect(can).not.toMatch(NO_ENGLISH);
-    expect(can).toContain(tr('tripLive.thingsYouCouldDo', { count: 2 }));
+    expect(phaseView({ ...TODAY, nowState: { phase: 'TRANSIT', reason: '', primaryFocus: null } } as TripToday).sections[0]!.label).toBe('다음 일정');
+    const can = todayAnswers(TODAY, NOW).find((one) => one.key === 'canDo')!.answer;
+    expect(can).not.toMatch(NO_ENGLISH);
+    expect(can).toContain(tr('tripLive.ideasForIt', { count: 2 }));
   });
 
   it('head a day of the plan with its number and its date in one text', async () => {

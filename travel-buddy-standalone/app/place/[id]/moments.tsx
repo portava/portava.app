@@ -53,7 +53,7 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: color.paper }, content: { padding: space.lg, gap: space.md },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl }, heading: { ...t.heading, color: color.ink },
   title: { ...t.bodyStrong, color: color.ink }, body: { ...typography.body, color: color.mute, textAlign: 'center' },
-  create: { gap: space.sm, marginTop: space.sm }, input: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md, ...typography.body, color: color.ink },
+  create: { gap: space.sm, marginTop: space.sm }, input: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md, ...typography.body, lineHeight: undefined, minHeight: 44, color: color.ink },
   button: { backgroundColor: color.signal, borderRadius: radius.md, padding: space.md, alignItems: 'center' }, disabled: { opacity: .5 }, buttonText: { ...t.bodyStrong, color: color.paper },
   empty: { padding: space.xl, gap: space.sm, alignItems: 'center' }, card: { backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md, gap: space.xs },
   meta: { ...typography.caption, color: color.signal },

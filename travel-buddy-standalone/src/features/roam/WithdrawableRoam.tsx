@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Button, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { useMediaSurfaceActivity } from "../../hooks/useMediaSurfaceActivity.ts";
 import { watchRoamRecovery } from "../../services/roamRecovery.ts"; import { errorCopy } from "../../lib/errorCopy.ts";
 import {
@@ -8,7 +8,10 @@ import {
   myRoamWithdrawals,
   tripPartyAction,
   type RoamWithdrawal,
-} from "../../services/roamOutings.ts"; import { receiptMessage } from "./receiptWords.ts"; import { formatDateTime, tr, joinSentences } from '../../i18n/index.ts';
+} from "../../services/roamOutings.ts"; import { receiptMessage } from "./receiptWords.ts";
+import { dayTime } from "../../lib/dateTime/dayTime.ts";
+import { SmallButton } from "../../components/ui/SmallButton.tsx";
+import { space } from "../../theme/tokens.ts"; import { tr, joinSentences } from '../../i18n/index.ts';
 
 const outcomes: Record<string, string> = {
   withdrawn: tr('gems.yourRequestWasWithdrawn'),
@@ -131,11 +134,11 @@ export function WithdrawableRoam({ own }: { own?: OwnRequest | null }) {
   const hidden = items.filter((item) => !same(item, own));
   if (!own && !hidden.length && !failed && !message && !unsure) return null;
   const button = (item: RoamWithdrawal) => {
-    const when = formatDateTime(item.startsAt);
+    const when = dayTime(item.startsAt);
     return (
-      <Button
+      <SmallButton
         key={item.kind + item.id}
-        title={
+        label={
           item.kind === "consent"
             ? tr('gems.withdrawMyApproval', { when })
             : tr('gems.withdrawThisRequest', { when })
@@ -150,7 +153,7 @@ export function WithdrawableRoam({ own }: { own?: OwnRequest | null }) {
     ...hidden.map((item) => item.kind),
   ]);
   return (
-    <View>
+    <View style={{ gap: space.sm }}>
       {own && button(own)}
       {/* The outing itself can still be open: sometimes only the trip changed. */}
       {hidden.length > 0 && <Text>{tr('gems.youCanWithdrawFromThese')}</Text>}
@@ -162,8 +165,8 @@ export function WithdrawableRoam({ own }: { own?: OwnRequest | null }) {
         </Text>
       )}
       {failed && unsure?.kind !== "consent" && (
-        <Button
-          title={tr('gems.checkRequestsICanWithdraw')}
+        <SmallButton
+          label={tr('gems.checkRequestsICanWithdraw')}
           disabled={busy}
           onPress={() =>
             void run(async () => {
@@ -180,8 +183,8 @@ export function WithdrawableRoam({ own }: { own?: OwnRequest | null }) {
         </Text>
       )}
       {unsure?.kind === "consent" && (
-        <Button
-          title={tr('gems.checkIfMyApprovalWithdrawn')}
+        <SmallButton
+          label={tr('gems.checkIfMyApprovalWithdrawn')}
           disabled={busy}
           onPress={() => void run(() => check(unsure))}
         />

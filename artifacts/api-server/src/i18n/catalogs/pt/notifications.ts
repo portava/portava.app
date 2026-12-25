@@ -407,4 +407,9 @@ export const notifications: Translation<typeof en> = {
   layoverFlightGoneBodyTimeUnknown: "Sua escala ainda conta com ele. Abra a escala para verificar seus planos.",
   yourCity: "sua cidade",
   aPlaceFirst: "Um lugar",
+  alertWithoutSenderBody: "Abra o app para ver quem escreveu.",
+  returningTitle: "Sobre sua nova conta",
+  returningStarted: "Reconhecemos que uma conta anterior sua foi banida. Esta conta começa com uma pontuação de confiança mais baixa. Ela sobe quando as coisas correm bem. Se isto for um engano, você pode apresentar uma contestação.",
+  returningLimited: "Nossa equipe está verificando sua nova conta. Até lá, você não pode organizar planos, enviar mensagens nem participar de planos privados ou próximos de você. Se isto demorar demais, você pode apresentar uma contestação.",
+  returningCleared: "Nossa equipe verificou sua conta, e está tudo certo. Você pode usar todo o Portava.",
 };

@@ -35,7 +35,9 @@ import {
 import {
   AssistancePanel,
   HostAssistance,
-} from "../../src/features/roam/AssistedOffers.tsx"; import { formatDateTime, isolate, plainNumber, tr } from '../../src/i18n/index.ts'; import { roamWord } from '../../src/features/roam/roamWords.ts';
+} from "../../src/features/roam/AssistedOffers.tsx";
+import { dayTime } from "../../src/lib/dateTime/dayTime.ts";
+import { receiptMessage } from "../../src/features/roam/receiptWords.ts"; import { isolate, plainNumber, tr } from '../../src/i18n/index.ts';
 export default function LivePlans() {
   const { userId } = useSession();
   const { isEnabled } = useFeatureFlags();
@@ -132,11 +134,7 @@ function Panel({ assisted }: { assisted: boolean }) {
       setCards(null);
       await refresh();
       if (!isCurrent()) return;
-      setMessage(
-        receipt.party
-          ? tr('gems.bookingResultFor', { outcome: roamWord(receipt.outcome), count: receipt.party })
-          : tr('gems.outingResult', { outcome: roamWord(receipt.outcome) }),
-      );
+      setMessage(receiptMessage[receipt.outcome] ?? tr('gems.yourOutingsBelowShowWhereItStands'));
     });
   }
   const travelers = Number(plainNumber(qty, 0)), invalidSelection = busy || !city.trim() || !Number.isSafeInteger(travelers) || travelers < 1;
@@ -216,9 +214,9 @@ function Panel({ assisted }: { assisted: boolean }) {
             {isolate(String(c.activity))} · {isolate(c.place)}
           </Text>
           <Text>
-            {c.upcoming && c.startsAt ? tr('gems.startsPlacesAvailableMeetBefore', { start: formatDateTime(c.startsAt), count: c.remaining, meeting: c.meeting, until: formatDateTime(c.meetUntil) }) : tr('gems.placesAvailableMeetBefore', { count: c.remaining, meeting: c.meeting, until: formatDateTime(c.meetUntil) })
-
-}
+            {c.upcoming && c.startsAt
+              ? tr('gems.startsPlacesAvailableMeetBefore', { start: dayTime(c.startsAt), count: c.remaining, meeting: c.meeting, until: dayTime(c.meetUntil) })
+              : tr('gems.placesAvailableMeetBefore', { count: c.remaining, meeting: c.meeting, until: dayTime(c.meetUntil) })}
           </Text>
           <Button label={tr('gems.viewOutingDetails')} run={() => router.push(("/roam/outing/" + c.id) as any)} />
           <Button
@@ -282,7 +280,7 @@ function Panel({ assisted }: { assisted: boolean }) {
       {publishing && (
         <>
           {!sources.length && (
-            <Text>{tr('gems.noEligiblePublicPostsCanonicalVenue')}</Text>
+            <Text>{tr('gems.noPublicPostThatNamesAPlace')}</Text>
           )}
           {sources.map((s) => (
             <Button

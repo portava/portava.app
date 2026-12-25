@@ -247,7 +247,6 @@ export const memories: Sentences = {
   "The trip's membership could not be checked just now, so this audience cannot be confirmed": "暂时无法确认旅行成员，因此无法确定此可见范围",
   "A custom audience with nobody on the list shares this Memory with no one": "自定义可见范围的名单为空，此回忆不会分享给任何人",
   "Add at least one person, or choose another audience": "请至少添加一个人，或选择其他可见范围",
-  "This Memory is set to “Don't resurface”, so it is not sent to the AI": "此回忆已设为“不再重现”，因此不会发送给 AI",
   "This Memory is set to “Don't include in recaps”, so it is not sent to the AI": "此回忆已设为“不纳入回顾”，因此不会发送给 AI",
   "This Memory is set to “Keep private forever”, so it is not sent to the AI": "此回忆已设为“永久保持私密”，因此不会发送给 AI",
   "This Memory is set to “Don't use for personalization”, so it is not sent to the AI": "此回忆已设为“不用于个性化推荐”，因此不会发送给 AI",
@@ -266,4 +265,5 @@ export const memories: Sentences = {
   "a split must leave at least one item on the source": "拆分后，原回忆中必须至少保留一个项目",
   "CREATE_HIGHLIGHT payload violates the Highlight invariants": "CREATE_HIGHLIGHT 的内容不符合精选规则",
   "highlights.expires_at cannot hold a PERMANENT Highlight on this database (2975 not applied)": "此数据库的 highlights.expires_at 无法保存 PERMANENT 精选（2975 未应用）",
+  "This Memory is set to “Do not bring this up again”, so it is not sent to the AI": "此回忆已设为“不再主动展示”，因此不会发送给 AI",
 };

@@ -13,9 +13,10 @@ import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
 import { Avatar } from '../../../components/ui/Avatar.tsx';
 import { Clock, CalendarClock } from 'lucide-react-native';
 import { color, space, radius, type as t, dot} from '../../../theme/tokens.ts';
+import { showClock } from '../../../lib/meetupTime.ts';
 import { fetchArrivalBoard } from '../../../services/tripIntel.ts';
 import { UserIdentityLink } from '../../../components/interaction/UserIdentityLink.tsx';
-import type { CrewMemberCard } from './tripCrewLocation.ts'; import { appLocale, formatDayFirst, formatHour, formatSpan, formatStoredClock, tr } from '../../../i18n/index.ts';
+import type { CrewMemberCard } from './tripCrewLocation.ts'; import { appLocale, formatDayFirst, formatHour, formatSpan, tr } from '../../../i18n/index.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -70,7 +71,7 @@ const isInstant = (time: string): boolean => /T.*(Z|[+-]\d\d:?\d\d)$/.test(time)
 /** "10 May at 18:05", or only the day: the digits themselves, whatever the zone of the phone. */
 function formatWritten(time: string): string {
   const day = formatDayFirst(`${time.slice(0, 10)}T12:00:00Z`, { timeZone: 'UTC' });
-  return time.length > 10 ? tr('tripLive.at3', { day, storedClock: formatStoredClock(time.slice(11, 16)) }) : day;
+  return time.length > 10 ? tr('tripLive.at3', { day, storedClock: showClock(time.slice(11, 16), 'numeric') }) : day;
 }
 
 // ── Status dot ────────────────────────────────────────────────────────────────

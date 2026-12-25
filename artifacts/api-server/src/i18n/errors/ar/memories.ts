@@ -247,7 +247,6 @@ export const memories: Sentences = {
   "The trip's membership could not be checked just now, so this audience cannot be confirmed": "تعذّر التحقق من أعضاء الرحلة الآن، لذلك لا يمكن تأكيد هذا الجمهور",
   "A custom audience with nobody on the list shares this Memory with no one": "إذا كانت قائمة الجمهور المخصّص فارغة، فلن تُشارَك هذه الذكرى مع أحد",
   "Add at least one person, or choose another audience": "يُرجى إضافة شخص واحد على الأقل أو اختيار جمهور آخر",
-  "This Memory is set to “Don't resurface”, so it is not sent to the AI": "هذه الذكرى مضبوطة على «عدم إعادة الإظهار»، لذلك لا تُرسل إلى الذكاء الاصطناعي",
   "This Memory is set to “Don't include in recaps”, so it is not sent to the AI": "هذه الذكرى مضبوطة على «عدم تضمينها في الملخصات»، لذلك لا تُرسل إلى الذكاء الاصطناعي",
   "This Memory is set to “Keep private forever”, so it is not sent to the AI": "هذه الذكرى مضبوطة على «إبقاؤها خاصة إلى الأبد»، لذلك لا تُرسل إلى الذكاء الاصطناعي",
   "This Memory is set to “Don't use for personalization”, so it is not sent to the AI": "هذه الذكرى مضبوطة على «عدم استخدامها للتخصيص»، لذلك لا تُرسل إلى الذكاء الاصطناعي",
@@ -267,4 +266,5 @@ export const memories: Sentences = {
   "a split must leave at least one item on the source": "يجب أن يبقى عنصر واحد على الأقل في الذكرى الأصلية عند التقسيم",
   "CREATE_HIGHLIGHT payload violates the Highlight invariants": "لا يمكن إنشاء لحظة بارزة بهذه البيانات",
   "highlights.expires_at cannot hold a PERMANENT Highlight on this database (2975 not applied)": "لا يدعم هذا الخادم اللحظات البارزة الدائمة بعد",
+  "This Memory is set to “Do not bring this up again”, so it is not sent to the AI": "هذه الذكرى مضبوطة على «عدم إظهار هذه الذكرى مجددًا»، لذلك لا تُرسل إلى الذكاء الاصطناعي",
 };

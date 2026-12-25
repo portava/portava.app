@@ -153,7 +153,7 @@ describe("a chat that people with different languages read", () => {
       // The app offers to call back by this word, because "video" is not in the Arabic line.
       assert.deepEqual(messages.filter((shown) => "callKind" in shown).map((shown) => [Number(shown.id.slice(-2)), shown.callKind]), language === "en" ? [] : [[3, "voice"], [2, "video"], [1, "voice"]]);
       const meetup = messages.find((shown) => shown.id === message(9))!.card;
-      assert.deepEqual([meetup.status, meetup.projection.title, meetup.projection.subtitle], ["cancelled", "Voice call", `${{ vi: "Đã hủy", ar: "أُلغي", en: "Cancelled" }[language]} · Hang Be · ${at(40)}`]);
+      assert.deepEqual([meetup.status, meetup.projection.title, meetup.projection.subtitle], ["cancelled", "Voice call", { vi: "Đã hủy · Hang Be · 1 tháng 11, 2026, 12:40", ar: "أُلغي · Hang Be · 1 نوفمبر 2026، 12:40", en: "Cancelled · Hang Be · 1 November 2026, 12:40" }[language]]);
     }
   });
 

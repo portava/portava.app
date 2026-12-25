@@ -1,6 +1,8 @@
 import { watchTrips } from "../../services/roamOutings.ts";
 import React, { useState } from "react";
-import { Button, Modal, Text, TextInput } from "react-native"; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../../components/ui/ClockRoom.tsx'; import { FormScrollView } from '../../components/ui/FormScrollView.tsx'; import { isolate, tr } from '../../i18n/index.ts';
+import { Modal, Text } from "react-native"; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../../components/ui/ClockRoom.tsx'; import { FormScrollView } from '../../components/ui/FormScrollView.tsx';
+import { TextBox } from "../../components/ui/TextBox.tsx";
+import { SmallButton } from '../../components/ui/SmallButton.tsx'; import { isolate, tr } from '../../i18n/index.ts';
 export function WatchPlanningChoice({
   city,
   select,
@@ -29,8 +31,8 @@ export function WatchPlanningChoice({
   }
   return (
     <>
-      <Button
-        title={city ? tr('gems.planning', { city }) : tr('gems.planForACity')}
+      <SmallButton
+        label={city ? tr('gems.planning', { city }) : tr('gems.planForACity')}
         onPress={() => {
           setTrips([]);
           setValue(city ?? "");
@@ -46,8 +48,8 @@ export function WatchPlanningChoice({
       ><ClockRoom sheet ground="#fff" />
         <FormScrollView sheetTop={insets.top} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 24, gap: 16 }}>
           <Text>{tr('gems.chooseCityFeed')}</Text>
-          <Button
-            title={tr('gems.chooseOneMyTrips')}
+          <SmallButton
+            label={tr('gems.chooseOneMyTrips')}
             onPress={() => {
               void watchTrips()
                 .then((v) => setTrips(v.trips))
@@ -55,33 +57,33 @@ export function WatchPlanningChoice({
             }}
           />
           {trips.map((t) => (
-            <Button
+            <SmallButton
               key={t.id}
               disabled={busy}
-              title={isolate(t.title) + " · " + isolate(t.city)}
+              label={isolate(t.title) + " · " + isolate(t.city)}
               onPress={() => void apply(t.city, t.id)}
             />
           ))}
-          <TextInput
-            accessibilityLabel={tr('gems.planningCity')}
+          <TextBox
+            label={tr('gems.planningCity')}
             value={value}
             onChangeText={setValue}
             maxLength={120}
           />
-          <Button
-            title={tr('gems.useCity15Minutes')}
+          <SmallButton
+            label={tr('gems.useCity15Minutes')}
             disabled={busy || !value.trim()}
             onPress={() => void apply(value.trim())}
           />
           {!!city && (
-            <Button
-              title={tr('gems.clearPlanningCity')}
+            <SmallButton
+              label={tr('gems.clearPlanningCity')}
               disabled={busy}
               onPress={() => void apply(null)}
             />
           )}
-          <Button
-            title={tr('common.close')}
+          <SmallButton
+            label={tr('common.close')}
             disabled={busy}
             onPress={() => setOpen(false)}
           />

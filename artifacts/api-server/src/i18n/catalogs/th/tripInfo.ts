@@ -14,8 +14,8 @@ export const tripInfo: Translation<typeof en> = {
   beforeTrip: "ก่อนทริป",
   afterTrip: "หลังทริป",
   tripDay: "วันที่ {number} ของทริป",
-  theDestination: "จุดหมาย",
   madeItTo: "คุณได้ไป “{plan}” ไหม",
   madeItToThatPlan: "คุณได้ไปตามแผนนั้นไหม",
   fromSuggestion: "เพิ่มจากคำแนะนำ: {why}",
+  fromIdeas: "เพิ่มจากไอเดียสำหรับเวลาว่างของคุณ",
 };

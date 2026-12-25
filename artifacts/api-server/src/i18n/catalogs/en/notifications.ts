@@ -449,4 +449,9 @@ export const notifications = {
   layoverFlightGoneBodyTimeUnknown: "Your layover still counts with it. Open it to check your plans.",
   yourCity: "your city",
   aPlaceFirst: "A place",
+  alertWithoutSenderBody: "Open the app to see who wrote.",
+  returningTitle: "About your new account",
+  returningStarted: "We recognised that an earlier account of yours was banned. This account begins with a lower trust score. It rises when things go well. If this is a mistake, you can object.",
+  returningLimited: "Our team is checking your new account. Until then you cannot host, send messages, or join private or nearby plans. If this takes too long, you can object.",
+  returningCleared: "Our team has checked your account, and everything is fine. You can use all of Portava.",
 } as const;

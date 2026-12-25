@@ -85,7 +85,6 @@ export const meetups = {
   createInvite: { one: 'Create & Invite {count}', other: 'Create & Invite {count}' },
   createMeetup: 'Create Meetup',
   approximateAreaOnlyExactMeetupPoint: 'Approximate area only — the exact meetup point is agreed after booking.',
-  openfreemapContributors: '© OpenFreeMap contributors',
   weCouldntLoadWhoCanInvite: "We couldn't load who you can invite.",
   theInvitesWereNotSentPleaseTry: 'The invites were not sent. Please try again.',
   nobodyElseTripYet: 'Nobody else is on this trip yet.',
@@ -194,7 +193,6 @@ export const meetups = {
   added: 'Added ✓',
   addToCalendar: 'Add to Calendar',
   viewTrip: 'View trip ›',
-  addedCalendarTime: 'Added to your calendar ({calendarZone} time)',
   addedToYourCalendar: 'Added to your calendar',
   calendarAccessRequired: 'Calendar Access Required',
   portavaNeedsCalendarPermissionAddMeetup: 'Portava needs calendar permission to add this meetup. Open your device Settings and enable Calendar access for Portava.',
@@ -239,4 +237,5 @@ export const meetups = {
   descriptionNone: 'Description: none',
   timeNone: 'Time: none',
   ageLimitNone: 'Age limit: none',
+  detailsChangedAfterAgreed: 'The meeting details changed after you agreed.',
 } as const;

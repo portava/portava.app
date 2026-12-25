@@ -307,7 +307,7 @@ export const TELEGRAPH_DYNAMIC_SHARE_PRODUCERS: readonly DynamicShareProducer[] 
     note: "Returns a stored share's existing subtype to the sender after matching the original message. Replaying the response writes no message." }, { file: "artifacts/api-server/src/services/telegraph/messageIdentity.ts", produces: [], expression: "subtype: row.subtype", family: "OPERATIONAL", sourceDomain: null, writesMessages: false, note: "Answers a repeated typed send with the sender's own message that is already stored; telegraphKinds.ts writes it. Creates no message and no new family." },
   { file: "artifacts/api-server/src/routes/groupChat.ts", produces: [],
     expression: "subtype: m.subtype ?? null", family: "OPERATIONAL", sourceDomain: null, writesMessages: false,
-    note: "Projects an existing authorized message's subtype into the sender response; does not create a new message family." },
+    note: "Projects an existing authorized message's subtype into the sender response; does not create a new message family." }, { file: "artifacts/api-server/src/services/telegraph/noticeTexts.ts", produces: [], expression: "msg_type: msgType", family: "OPERATIONAL", sourceDomain: null, writesMessages: false, note: "Asks whether a stored row is a location, to put the label of a withheld place into the reader's language. Reads only; writes no message." },
   { file: "travel-buddy-standalone/src/features/telegraph/outbox/pendingMessages.ts", produces: [],
     expression: "subtype: entry.display.subtype", family: "OPERATIONAL", sourceDomain: null, writesMessages: false,
     note: "Renders the account-scoped encrypted outbox's existing display subtype; no server write or new source family." },

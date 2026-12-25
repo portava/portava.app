@@ -22,7 +22,8 @@ import {
   setThreadNotificationPolicy,
   type ThreadNotificationLevel,
   type ThreadNotificationPolicy,
-} from './threadNotificationApi.ts'; import { formatDateTime, tr } from '../../../i18n/index.ts';
+} from './threadNotificationApi.ts'; import { tr } from '../../../i18n/index.ts';
+import { dayTime } from '../../../lib/dateTime/dayTime.ts';
 
 export interface ThreadNotificationSheetProps {
   visible: boolean;
@@ -117,7 +118,7 @@ export function ThreadNotificationSheet({ visible, threadId, onClose, onChanged 
             ) : null}
             {load.policy.temporaryMuteActive && load.policy.mutedUntil ? (
               <Text style={styles.rowSub} testID="thread-notification-temp-active">
-                {tr('telegraph.mutedUntil', { dateTime: formatDateTime(load.policy.mutedUntil) })}
+                {tr('telegraph.mutedUntil', { dateTime: dayTime(load.policy.mutedUntil) })}
               </Text>
             ) : null}
           </View>

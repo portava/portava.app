@@ -165,6 +165,48 @@ describe("LB — the planner's postings as 3822 payloads", () => {
     await paymentLedgerAdapterWith(sc, lookups("acct:payable")).post(planPaymentPostings(payment({ intentRef: "PI-UPPER CASE" }), zero, { ...zero, capturedMinor: 5400, feeCollectedMinor: 800 }, "t")[0]!);
     assert.equal(calls.find((c) => c.fn === "payment_post_transaction")!.p["external_ref"], undefined);
   });
+
+  it("LB8 a refund of a Trail fare after its payer's profile is gone is booked on the account of its capture, and on no other", async () => {
+    const FARE = "4a5b6c7d-3333-4abc-8def-000000000030";
+    const gone = { code: "PL422", message: "payment_invalid_request: profile_not_found — insert violates foreign key constraint" };
+    const world = (booked: { data: unknown; error: unknown }, ensureError?: { code: string; message: string }) => {
+      const calls: Array<{ fn: string; p: Record<string, any> }> = [], asked: string[] = [];
+      const { sc: known } = recorder();
+      const sc = {
+        async rpc(fn: string, args: { p: Record<string, any> }) {
+          calls.push({ fn, p: args.p });
+          return ensureError && args.p["owner_kind"] === "user" ? { data: null, error: ensureError } : known.rpc(fn, args);
+        },
+        from(table: string) {
+          const q: any = {};
+          for (const step of ["select", "eq", "order", "limit"]) q[step] = (...args: unknown[]) => { asked.push([table, step, ...args.map(String)].join(" ")); return step === "limit" ? Promise.resolve(booked) : q; };
+          return q;
+        },
+      };
+      return { asked, port: paymentLedgerAdapterWith(sc, lookups(null)), posted: () => calls.filter((c) => c.fn !== "payment_account_ensure").map((c) => c.p["entries"].map((e: any) => [e.account_id, e.amount_minor])) };
+    };
+    const posting = (kind: "capture" | "refund" | "chargeback") => ({ key: `k-${kind}`, kind, fare: { payer: PROFILE, trip: "t" }, subjectId: FARE, bookingId: FARE, processor: "fake", currency: "EUR", occurredAt: "t", externalRef: null,
+      entries: [{ account: "processor_clearing" as const, partyId: null, amountMinor: kind === "capture" ? 300 : -300, reason: "refund" as const }, { account: "user_receivable" as const, partyId: null, amountMinor: kind === "capture" ? -300 : 300, reason: "refund" as const }] });
+    const clearing = "acct:processor:fake:processor_clearing:EUR", own = { data: [{ beneficiary_account_id: "acct:of-the-capture" }], error: null };
+
+    for (const [kind, sign] of [["capture", ""], ["refund", "-"]] as const) {
+      const w = world(own, gone);
+      assert.deepEqual(await w.port.post(posting(kind)), { ok: true, replayed: false }, kind);
+      assert.deepEqual(w.posted(), [[[clearing, sign ? "300" : "-300"], ["acct:of-the-capture", `${sign}300`]]], kind);
+      assert.deepEqual(w.asked, ["select beneficiary_account_id", "eq scope trail_fare", "eq kind capture", "eq cause_kind booking", `eq cause_id ${FARE}`, "eq currency EUR", "order occurred_at [object Object]", "limit 1"].map((x) => `payment_transactions ${x}`), kind);
+    }
+    const lost = world(own, gone), loss = await lost.port.post(posting("chargeback"));
+    assert.deepEqual([loss, lost.asked, lost.posted()], [{ ok: false, reason: "rejected", detail: "payment_account_ensure: invalid_request" }, [], []], "Finance decides about a loss of such a payer");
+    const there = world(own);
+    assert.equal((await there.port.post(posting("refund"))).ok, true);
+    assert.deepEqual([there.asked, there.posted()[0]![1]], [[], [`acct:user:${PROFILE}:user_receivable:EUR`, "-300"]], "while the profile is there nothing else is asked");
+    const none = world({ data: [], error: null }, gone), refused = await none.port.post(posting("refund"));
+    assert.deepEqual([refused, none.posted()], [{ ok: false, reason: "rejected", detail: "payment_account_ensure: invalid_request" }, []], "no capture is booked, so there is no account to take");
+    const unread = world({ data: null, error: { code: "57014", message: "scripted" } }, gone), later = await unread.port.post(posting("refund"));
+    assert.deepEqual([!later.ok && later.reason, unread.posted()], ["ledger_unavailable", []], "not read is not none: the same posting is made again");
+    const busy = world(own, { code: "40P01", message: "scripted" }), again = await busy.port.post(posting("refund"));
+    assert.deepEqual([!again.ok && again.reason, busy.asked, busy.posted()], ["ledger_unavailable", [], []], "a lock says nothing about the profile");
+  });
 });
 
 describe("PR — provider objects are stored as an allow-listed projection", () => {

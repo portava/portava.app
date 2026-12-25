@@ -28,7 +28,6 @@ export const system = {
   sharePost: 'Check out this post!',
   sharePostOnPortava: 'Check out this post on Portava!',
   shareEvent: 'Check out this event on Portava: {title}',
-  shareCaption: '{caption} — via Portava',
   shareTripTitle: 'Join my trip!',
   shareTripTitleNamed: 'Join my trip — {trip}!',
   shareTrip: "I'm planning a trip and I'd love for you to join!",
@@ -54,4 +53,6 @@ export const system = {
   shareOnlyTripPeople: 'Only people on this trip can open it.',
   shareStampOfNoName: '{handle} just earned a passport stamp! 🌍',
   shareMyStampNoName: 'I just earned a passport stamp! 🌍',
+  eventStartsWhenAt: 'Starts {when} — {place}',
+  eventStartsWhen: 'Starts {when}',
 } as const;

@@ -115,4 +115,6 @@ export const safety: Sentences = {
   "reason_detail is required for profile reports": "reason_detail é obrigatório em denúncias de perfis",
   "No active subgroup by that id on this trip (TRIP_SUBGROUP_NOT_FOUND)": "Não há nenhum subgrupo ativo com esse id nesta viagem (TRIP_SUBGROUP_NOT_FOUND)",
   "You are not a current member of that subgroup (TRIP_SUBGROUP_NOT_MEMBER)": "Você não faz parte desse subgrupo no momento (TRIP_SUBGROUP_NOT_MEMBER)",
+  "That photo is someone else's upload": "Essa foto foi enviada por outra pessoa",
+  "Attach one of your own": "Anexe uma foto sua",
 };

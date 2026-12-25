@@ -295,4 +295,5 @@ export const events: Sentences = {
   "remindAt must be in the future": "remindAt debe ser una fecha futura",
   "A moderator cancelled this event ({code}), so its visibility cannot be changed until a moderator restores it or an appeal is approved": "Un moderador canceló este evento ({code}), así que su visibilidad no se puede cambiar hasta que un moderador lo restablezca o se apruebe una apelación",
   "Cannot accept invite: Event not found": "No se puede aceptar la invitación: no se encontró el evento",
+  "Choose the meeting place first": "Elige primero el punto de encuentro",
 };

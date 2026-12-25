@@ -150,7 +150,8 @@ async function alerts(): Promise<AlertsLike> {
   };
 }
 
-const ALERTS_KEY = '@travel_buddy/trip_reminder_alerts_v1';
+export const TRIP_ALERTS_KEY = '@travel_buddy/trip_reminder_alerts_v1';
+const ALERTS_KEY = TRIP_ALERTS_KEY;
 
 async function readAlertMap(a: AlertsLike): Promise<Record<string, string>> {
   try {

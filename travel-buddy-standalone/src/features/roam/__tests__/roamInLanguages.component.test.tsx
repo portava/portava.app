@@ -51,17 +51,17 @@ const party = (state: NonNullable<RoamOuting["mine"]>["state"], size: number) =>
 
 const WORDS = {
   en: {
-    size: "2", offered: (start: string, until: string) => `Starts ${start}. 1 place available. Meet at Tháp Rùa before ${until}.`, ask: "Request 2 places", result: "Booking result: pending for 2.",
+    size: "2", offered: (start: string, until: string) => `Starts ${start}. 1 place available. Meet at Tháp Rùa before ${until}.`, ask: "Request 2 places", result: "The host received the party request.",
     mine: "Pending for 2", waiting: "@lan · 3 guests · waitlisted", offer: "Offer 3 places",
     interrupted: "Tháp Rùa. Your party checked in. Your party of 2 is withdrawn.",
   },
   vi: {
-    size: "2", offered: (start: string, until: string) => `Bắt đầu ${start}. Còn 1 chỗ. Gặp nhau tại Tháp Rùa trước ${until}.`, ask: "Yêu cầu 2 chỗ", result: "Kết quả đặt chỗ cho 2 người: đang chờ duyệt.",
+    size: "2", offered: (start: string, until: string) => `Bắt đầu ${start}. Còn 1 chỗ. Gặp nhau tại Tháp Rùa trước ${until}.`, ask: "Yêu cầu 2 chỗ", result: "Người tổ chức đã nhận được yêu cầu của nhóm.",
     mine: "Đang chờ duyệt · 2 người", waiting: "@lan · 3 khách · đang trong danh sách chờ", offer: "Đề nghị 3 chỗ",
     interrupted: "Tháp Rùa. Nhóm của bạn đã check-in. Nhóm 2 người của bạn: đã rút.",
   },
   ar: {
-    size: "٢", offered: (start: string, until: string) => `تبدأ ${start}. مقعد واحد متاح. اللقاء في Tháp Rùa قبل ${until}.`, ask: "طلب مقعدين", result: "نتيجة الحجز لشخصين: بانتظار الموافقة.",
+    size: "٢", offered: (start: string, until: string) => `تبدأ ${start}. مقعد واحد متاح. اللقاء في Tháp Rùa قبل ${until}.`, ask: "طلب مقعدين", result: "استلم المضيف طلب المجموعة.",
     mine: "بانتظار الموافقة · شخصان", waiting: "@lan · 3 ضيوف · في قائمة الانتظار", offer: "تقديم عرض بـ 3 مقاعد",
     interrupted: "Tháp Rùa. تم تسجيل وصول مجموعتك. حالة مجموعتك (شخصان): تم السحب.",
   },
@@ -74,7 +74,7 @@ describe.each(["en", "vi", "ar"] as const)("Roam in %s", (locale) => {
     ...require("../InterruptedRoamActions.tsx") as typeof import("../InterruptedRoamActions.tsx"),
     service: require("../../../services/roamOutings.ts") as jest.Mocked<typeof import("../../../services/roamOutings.ts")>,
     recovery: require("../../../services/roamRecovery.ts") as jest.Mocked<typeof import("../../../services/roamRecovery.ts")>,
-    ...require("../../../i18n/index.ts") as typeof import("../../../i18n/index.ts"),
+    ...require("../../../i18n/index.ts") as typeof import("../../../i18n/index.ts"), ...require("../../../lib/dateTime/dayTime.ts") as typeof import("../../../lib/dateTime/dayTime.ts"),
   }));
   const words = WORDS[locale];
   const plain = () => ({ normalizer: app().withoutMarks });
@@ -94,7 +94,7 @@ describe.each(["en", "vi", "ar"] as const)("Roam in %s", (locale) => {
   });
 
   it("finds an outing, asks for places and answers a waiting party", async () => {
-    const { LivePlans, service, render, screen, tr, formatDateTime } = app();
+    const { LivePlans, service, render, screen, tr, dayTime } = app();
     service.openUpcomingPlans.mockResolvedValue({ cards: [CARD] });
     service.actOnOuting.mockResolvedValue({ outcome: "pending", party: 2 });
     const hosted = outing({
@@ -108,7 +108,7 @@ describe.each(["en", "vi", "ar"] as const)("Roam in %s", (locale) => {
     await edit(tr("gems.partySize"), words.size);
     await tap(tr("gems.showUpcomingOutings"));
     expect(service.openUpcomingPlans).toHaveBeenCalledWith("Hà Nội", 2, undefined);
-    const moment = (iso: string) => app().withoutMarks(formatDateTime(iso));
+    const moment = (iso: string) => app().withoutMarks(dayTime(iso));
     expect(screen.getByText(words.offered(moment(CARD.startsAt), moment(CARD.meetUntil)), plain())).toBeTruthy();
     noEnglish();
 
@@ -126,7 +126,7 @@ describe.each(["en", "vi", "ar"] as const)("Roam in %s", (locale) => {
     recovery.pendingRoamOutings.mockResolvedValue(["abcdefgh-outing"]);
     service.resolveRoamAction.mockResolvedValue({ receipt: { outcome: "checked_in" }, current: outing({ mine: party("withdrawn", 2) }) });
     await render(<InterruptedRoamActions />);
-    await tap(app().withoutMarks(tr("gems.checkInterruptedRequest", { id: "abcdefgh" })));
+    await tap(app().withoutMarks(tr("gems.checkInterruptedRequest")));
     expect(service.resolveRoamAction).toHaveBeenCalledWith("me", "abcdefgh-outing");
     expect(screen.getByText(words.interrupted, plain())).toBeTruthy();
     noEnglish();

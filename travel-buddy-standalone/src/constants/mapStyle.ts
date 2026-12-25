@@ -88,6 +88,8 @@ export const DARK_MAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/dark';
  * same CDN and the same tiles the app already downloads today.
  */
 const OFM_VECTOR_TILES = 'https://tiles.openfreemap.org/planet';
+/** What OpenFreeMap asks to have written beside its map wherever the map's own (i) is not shown. */
+export const MAP_CREDIT = 'OpenFreeMap © OpenMapTiles Data from OpenStreetMap'; // i18n-ignore: the credit in the words of the licence
 
 /**
  * Glyph endpoint. Verified 2026-08-31.

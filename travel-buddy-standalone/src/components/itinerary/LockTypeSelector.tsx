@@ -1,9 +1,16 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
-import type { TripPlanLockType } from '../../types/models.ts';
+import type { TripPlanItemStatus, TripPlanLockType } from '../../types/models.ts';
 import { color, radius, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 // ── Lock type metadata (shared by selector + badges) ──────────────────────────
+
+export const STATUS_LABEL: Record<TripPlanItemStatus, string> = {
+  confirmed: tr('itinerary.planConfirmed'),
+  tentative: tr('itinerary.planTentative'),
+  done:      tr('itinerary.planDone'),
+  cancelled: tr('itinerary.planCancelled'),
+};
 
 export const LOCK_LABEL: Record<TripPlanLockType, string> = {
   fixed:    tr('itinerary.lockFixed'),

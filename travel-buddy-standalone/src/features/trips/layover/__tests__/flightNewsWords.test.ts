@@ -7,7 +7,7 @@ import { setActiveLocale, type Catalog } from '../../../../i18n/core.ts';
 import { APP_LOCALES, type AppLocale } from '../../../../i18n/locales.ts';
 import { speaking } from '../../../../i18n/testing/speaking.ts';
 import { shownName } from '../../../../lib/location/shownPlace.ts';
-import { formatStoredClock } from '../../../../i18n/format.ts';
+import { showClock } from '../../../../lib/meetupTime.ts';
 import { airportClock, airportClockToday, flightEntryProblem, flightNews, flightTimesChange, legChoices, legSaveWords, type TripFlight, type TripLeg } from '../tripLayoverConnections.ts';
 
 const flight = (id: string, designator: string | null, over: Partial<TripFlight> = {}): TripFlight => ({
@@ -22,7 +22,7 @@ describe('the hour at an airport', () => {
   it('stands without its day on that day, however a language joins the two', async () => {
     for (const locale of OTHERS) {
       const [full, today, tomorrow, hour] = await speaking(locale, () => [
-        airportClock(LEAVES, 'Asia/Tokyo', 'Tokyo'), airportClockToday(LEAVES, 'Asia/Tokyo', 'Tokyo', THAT_DAY), airportClockToday(LEAVES, 'Asia/Tokyo', 'Tokyo', BEFORE), formatStoredClock('08:30'),
+        airportClock(LEAVES, 'Asia/Tokyo', 'Tokyo'), airportClockToday(LEAVES, 'Asia/Tokyo', 'Tokyo', THAT_DAY), airportClockToday(LEAVES, 'Asia/Tokyo', 'Tokyo', BEFORE), showClock('08:30', 'numeric'),
       ].map((x) => withoutMarks(String(x))));
       assert.equal(tomorrow, full, locale);
       assert.match(full!, /2027/, locale);

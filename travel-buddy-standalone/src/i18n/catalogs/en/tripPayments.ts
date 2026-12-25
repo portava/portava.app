@@ -521,7 +521,7 @@ export const tripPayments = {
   transportRulesUnavailable: 'Transport rules unavailable',
   weCouldntReadHowTripGetsAround: "We couldn't read how this trip gets around.",
   transportRules: 'Transport rules',
-  transportRulesCantReadSetDeployment: "Transport rules can't be read or set here yet, so travel between plans is checked by every mode.",
+  transportRulesCantReadSetDeployment: 'Transport rules can\'t be set yet. The way between two plans is checked for every kind of transport.',
   howTripGetsAround: 'How this trip gets around',
   everyModeIsAllowed: 'Every mode is allowed.',
   notUsed: 'Not used: {modes}.',
@@ -767,4 +767,8 @@ export const tripPayments = {
   theServerGaveNoUsableAnswer: 'The server gave no usable answer.',
   nothingWasSentNotSignedIn: 'nothing was sent (not signed in).',
   couldNotSaveSettings: 'Could not save settings.',
+  enterAmountsAsNumbers: 'Enter amounts as numbers, e.g. {example} or {other}.',
+  addDatesToSeeEstimate: 'Add dates to this trip to see an estimate of what it costs.',
+  checkDatesLastBeforeFirst: 'Check the dates of this trip. The last day is before the first one.',
+  aTravelerInList: 'a traveler',
 } as const;

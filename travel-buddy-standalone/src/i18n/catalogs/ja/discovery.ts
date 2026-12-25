@@ -622,7 +622,7 @@ export const discovery: Translation<typeof en> = {
   cityVisualState: '写真と動画で見る都市の様子',
   places: '場所',
   noPlacesAroundYet: '周辺の場所はまだありません',
-  placesFillWorldLensLearnsWhatsNear: '「ワールド」レンズが周辺の情報を集めるにつれて、場所が増えていきます。',
+  placesFillWorldLensLearnsWhatsNear: '近くに見どころが出てくると、ここに場所が表示されます。',
   placesAroundTapOneSeeCurrentPicture: '周辺の場所です。タップすると現在の様子が表示されます。',
   open3: '{name}を開く',
   backToPlaces: '場所の一覧に戻る',
@@ -969,4 +969,5 @@ export const discovery: Translation<typeof en> = {
   muteTopicOfPost: 'この投稿のトピックをミュート',
   youHidThesePlaces: '自分で非表示にした場所です',
   youCanShowHiddenPlacesAgain: '「コンパスの好み」の「非表示のコンテンツ」で、再び表示できます。',
+  trendingAllHidden: 'ここのトレンドは、すべて非表示に設定した内容です。',
 };

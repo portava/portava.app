@@ -84,15 +84,15 @@ export async function closeCheckpoint(tripId: string, checkpointId: string, outc
 
 /** The server's refusal reasons for these routes, in words. */
 export const REGROUP_REFUSAL_WORDS: Record<string, string> = {
-  TRIP_KERNEL_UNAVAILABLE: tr('tripLive.notWrittenRegroupsRecordedOnlyThrough'),
-  TRIP_MEETING_NOT_PARTICIPANT: tr('tripLive.youreNotOnePeopleCheckpoint'),
+  TRIP_KERNEL_UNAVAILABLE: tr('tripLive.regroupNotAvailableNothingChanged'),
+  TRIP_MEETING_NOT_PARTICIPANT: tr('tripLive.meetingForOtherPeople'),
   TRIP_AUTH_NOT_HOST: tr('tripLive.onlyPersonWhoCalledTripHostCan'),
   TRIP_AUTH_NOT_CREW: tr('tripLive.onlyAcceptedCrewCanDo'),
-  TRIP_MEETING_INVALID_TRANSITION: tr('tripLive.thatCheckpointHasAlreadyMovedRefresh'),
+  TRIP_MEETING_INVALID_TRANSITION: tr('tripLive.meetingChangedMeanwhile'),
   TRIP_MEETING_NO_CANDIDATE: tr('tripLive.noMeetingPointCouldWorkedOutCrew'),
-  TRIP_MEETING_NOT_FOUND: tr('tripLive.thatCheckpointNoLongerExists'),
-  TRIP_VERSION_CONFLICT: tr('tripLive.theTripChangedUnderRefreshTryAgain'),
-  feature_disabled: tr('tripLive.regroupsArentSwitchedBuild'),
+  TRIP_MEETING_NOT_FOUND: tr('tripLive.meetingNoLongerExists'),
+  TRIP_VERSION_CONFLICT: tr('tripLive.tripChangedMeanwhileTryAgain'),
+  feature_disabled: tr('tripLive.regroupNotAvailableYet'),
 };
 
 export function refusalLine(f: Extract<RegroupWrite<never>, { ok: false }>): string {

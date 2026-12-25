@@ -198,8 +198,8 @@ describe('L149 — the window is the server\'s recompute, before and after', () 
     await waitFor(() => expect(screen.getByTestId('layover-disruption-recompute')).toBeTruthy());
     expect(screen.getByText(/Usable time: 3h 10m → 4h 20m \(\+70 min\)/)).toBeTruthy();
     // The airport-local hard return is the server's string, verbatim.
-    expect(screen.getByText(/→ 20:40/)).toBeTruthy();
-    expect(screen.getByText(/Return state: NORMAL → NORMAL/)).toBeTruthy();
+    expect(screen.getByText(/→ 8:40.PM/)).toBeTruthy();
+    expect(screen.getByText(/Way back: On track → On track/)).toBeTruthy();
     expect(screen.getByTestId('layover-disruption-recomputed-not-appended')).toBeTruthy();
     expect(screen.getByText(/Your flight moved \+120 min; your usable time moved \+70 min\. It was recomputed, not added on\./)).toBeTruthy();
   });
@@ -225,8 +225,8 @@ describe('L149 — the window is the server\'s recompute, before and after', () 
 
     await waitFor(() => expect(screen.getByTestId('layover-disruption-recompute')).toBeTruthy());
     expect(screen.getByText(/Usable time: 5h 45m → 5h \(−44 min\)/)).toBeTruthy();
-    expect(screen.getByText(/Return state: NORMAL → RETURN_SOON/)).toBeTruthy();
-    expect(screen.getByText(/→ 18:05/)).toBeTruthy();
+    expect(screen.getByText(/Way back: On track → Head back soon/)).toBeTruthy();
+    expect(screen.getByText(/→ 6:05.PM/)).toBeTruthy();
   });
 
   it('6b. when the recompute moved the window by exactly the flight\'s minutes, it says so rather than claiming a non-linear result', async () => {

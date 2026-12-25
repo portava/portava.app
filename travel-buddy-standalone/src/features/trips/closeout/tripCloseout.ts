@@ -12,7 +12,7 @@
  * and the same 503 and reason come back for that. Answering again is safe: the
  * server keys an answer by plan and answer.
  */
-import { isConfigured, apiBase, bearerToken } from '../shared/auth.ts'; import { tr } from '../../../i18n/index.ts'; import { dotted } from '../../../lib/inLine.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts';
+import { isConfigured, apiBase, bearerToken } from '../shared/auth.ts'; import { joinSentences, tr } from '../../../i18n/index.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts';
 
 export type CloseoutAnswer = 'completed' | 'skipped';
 export interface CloseoutQuestion { planId: string; question: string; answers: readonly CloseoutAnswer[] }
@@ -84,16 +84,14 @@ export async function answerCloseoutQuestion(tripId: string, planId: string, ans
 
 /* ── pure readings ──────────────────────────────────────────────────────── */
 
-/** What the closeout card says about the steps: performed / deferred / failed counts in one line. */
+/** What the closeout card says about the steps: only what the traveler can do something about. */
 export function closeoutSummary(c: TripCloseout): string {
-  const n = (s: CloseoutStep['status']) => c.steps.filter((x) => x.status === s).length;
-  const parts: string[] = [];
-  if (n('performed') > 0) parts.push(tr('tripLive.stepSPerformed', { count: n('performed') }));
-  if (n('actionable') > 0) parts.push(tr('tripLive.stepSWouldActCompletion', { count: n('actionable') }));
-  if (n('deferred') > 0) parts.push(tr('tripLive.deferredHere', { count: n('deferred') }));
-  if (n('failed') > 0) parts.push(tr('tripLive.failed', { count: n('failed') }));
-  if (c.unread.length > 0) parts.push(tr('tripLive.inputSNotRead', { count: c.unread.length }));
-  return parts.length > 0 ? dotted(...parts) : tr('tripLive.nothingDoCloseout');
+  const failed = c.steps.filter((x) => x.status === 'failed').length;
+  return joinSentences(
+    c.questions.length > 0 && tr('tripLive.answersKeptWithTrip'),
+    failed > 0 && tr('tripLive.partsNotFinished', { count: failed }),
+    c.unread.length > 0 && tr('tripLive.someOfTripNotRead'),
+  );
 }
 
 /** The answer words for the two outcomes, in the spec's register. */

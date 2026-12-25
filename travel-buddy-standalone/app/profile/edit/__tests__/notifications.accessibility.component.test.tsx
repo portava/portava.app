@@ -82,7 +82,10 @@ it('discards a cancelled draft, reopens at the confirmed time and saves only the
   expect(mockSave).not.toHaveBeenCalled();
   await press('Cancel');
   await press('End');
+  await fireEvent.changeText(screen.getByLabelText('Quiet hours end, hours'), '18');
+  expect(screen.getByTestId('quiet-time-reads')).toHaveTextContent(/^6:00.PM$/); // the boxes take 24 hours, and say so
   await fireEvent.changeText(screen.getByLabelText('Quiet hours end, hours'), '6');
+  expect(screen.getByTestId('quiet-time-reads')).toHaveTextContent(/^6:00.AM$/);
   await press('Save');
   expect(mockSave).toHaveBeenCalledWith({quietEnd:'06:00'});
 });

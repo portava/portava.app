@@ -622,7 +622,7 @@ export const discovery: Translation<typeof en> = {
   cityVisualState: 'A cidade em imagens',
   places: 'Lugares',
   noPlacesAroundYet: 'Nenhum lugar ao seu redor ainda',
-  placesFillWorldLensLearnsWhatsNear: 'Os lugares aparecem à medida que a lente Mundo aprende o que há perto de você.',
+  placesFillWorldLensLearnsWhatsNear: 'Os lugares aparecem aqui quando há algo para ver perto de você.',
   placesAroundTapOneSeeCurrentPicture: 'Lugares ao seu redor. Toque em um para ver como está agora.',
   open3: 'Abrir {name}',
   backToPlaces: 'Voltar aos lugares',
@@ -969,4 +969,5 @@ export const discovery: Translation<typeof en> = {
   muteTopicOfPost: 'Silenciar um assunto desta publicação',
   youHidThesePlaces: 'Você ocultou estes lugares',
   youCanShowHiddenPlacesAgain: 'Você pode voltar a mostrá-los em “Preferências da Bússola”, na seção “Conteúdo oculto”.',
+  trendingAllHidden: 'Você escolheu ocultar o que está em alta aqui.',
 };

@@ -425,4 +425,9 @@ export const notifications: Translation<typeof en> = {
   layoverFlightGoneBodyTimeUnknown: "Chặng quá cảnh của bạn vẫn tính theo chuyến bay này. Hãy mở chặng quá cảnh để kiểm tra kế hoạch.",
   yourCity: "thành phố của bạn",
   aPlaceFirst: "Một địa điểm",
+  alertWithoutSenderBody: "Mở ứng dụng để xem ai đã nhắn.",
+  returningTitle: "Về tài khoản mới của bạn",
+  returningStarted: "Chúng tôi nhận ra rằng một tài khoản trước đây của bạn đã bị cấm. Tài khoản này bắt đầu với điểm tin cậy thấp hơn. Điểm sẽ tăng khi mọi việc diễn ra tốt. Nếu đây là nhầm lẫn, bạn có thể gửi kháng nghị.",
+  returningLimited: "Đội ngũ của chúng tôi đang kiểm tra tài khoản mới của bạn. Cho đến khi kiểm tra xong, bạn không thể tổ chức, gửi tin nhắn, hay tham gia các kế hoạch riêng tư hoặc ở gần. Nếu việc này kéo dài quá lâu, bạn có thể gửi kháng nghị.",
+  returningCleared: "Đội ngũ của chúng tôi đã kiểm tra tài khoản của bạn và mọi thứ đều ổn. Bạn có thể dùng toàn bộ Portava.",
 };

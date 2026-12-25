@@ -933,7 +933,6 @@ export const telegraph: Translation<typeof en> = {
   deleteForEveryone: '全員のチャットから削除',
   deleteMessageEveryoneConversationDisappears: 'このメッセージを、この会話の全員のチャットから削除しますか？ほかの人の画面からも消え、メッセージが削除されたことが表示されます。',
   messageActions2: 'メッセージの操作',
-  savedToYourIdeas: '「{title}」をアイデアに保存しました。',
   showTranslation: '翻訳を表示',
   showOriginal: '原文を表示',
   requestingTranslation: '翻訳をリクエスト中…',
@@ -1425,4 +1424,7 @@ export const telegraph: Translation<typeof en> = {
   someoneAskedForHelp: '誰かが助けを求めています',
   goingBehindFaces: { other: '参加' },
   quotedStatus: '「{status}」',
+  recordingGone: 'この録音は、この端末ではもう開けません。もう一度録音してください。',
+  recordingGoneUnconfirmed: 'この録音は、この端末ではもう開けません。また、前回送信できたかどうか確認できませんでした。チャットにない場合は、もう一度録音してください。',
+  openVoiceToDiscard: '破棄するには、そのチャットで「音声」を開いてください。',
 };

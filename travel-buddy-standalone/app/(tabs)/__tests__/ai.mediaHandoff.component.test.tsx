@@ -33,6 +33,7 @@ jest.mock('../../../src/services/compass', () => ({
 }));
 const reply = { ok: true, data: { message: 'ok', quickActions: [], pendingProposals: [], uiBlocks: [], payload: null, conversationId: 'c-1' } };
 jest.mock('../../../src/components/ui/KeyboardSafeView', () => ({ KeyboardSafeScrollView: jest.requireActual('react-native').View }));
+jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) }));
 jest.mock('../../../src/hooks/useNavBarCollapse', () => ({
   ...jest.requireActual('../../../src/hooks/useNavBarCollapse'),
   useNavBarScrollHandler: () => () => undefined, NavBarFiller: () => null,

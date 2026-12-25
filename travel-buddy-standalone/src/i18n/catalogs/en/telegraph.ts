@@ -930,7 +930,6 @@ export const telegraph = {
   deleteForEveryone: 'Delete for everyone',
   deleteMessageEveryoneConversationDisappears: 'Delete this message for everyone in this conversation? It disappears from their screens too, and they will see that a message was deleted.',
   messageActions2: 'Message actions',
-  savedToYourIdeas: '"{title}" saved to your ideas.',
   showTranslation: 'Show translation',
   showOriginal: 'Show original',
   requestingTranslation: 'Requesting translation…',
@@ -1422,4 +1421,7 @@ export const telegraph = {
   someoneAskedForHelp: 'Someone asked for help',
   goingBehindFaces: { one: 'going', other: 'going' },
   quotedStatus: '“{status}”',
+  recordingGone: 'This recording can no longer be opened on this device. Please record it again.',
+  recordingGoneUnconfirmed: 'This recording can no longer be opened on this device, and we could not confirm an earlier try. If it is not in the chat, please record it again.',
+  openVoiceToDiscard: 'Open Voice in that chat to discard it.',
 } as const;

@@ -42,7 +42,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { AlertTriangle } from 'lucide-react-native';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
-import { fmtClock, fmtDur } from './layoverFormat.ts'; import { errorCopy } from '../../lib/errorCopy.ts'; import { ltrInput } from '../../i18n/direction.ts'; import { returnStateWord } from './layoverWords.ts';
+import { airportHourWords, fmtClock, fmtDur, returnStateWords } from './layoverFormat.ts'; import { errorCopy } from '../../lib/errorCopy.ts'; import { ltrInput } from '../../i18n/direction.ts';
 import {
   readRememberedDisruption,
   rememberDisruption,
@@ -266,10 +266,10 @@ export function LayoverDisruptionCard({ sessionId, canReport, timezone, departur
             {tr('layover.usableTime', { dur: fmtDur(rc.before.usableMinutes), dur2: fmtDur(rc.after.usableMinutes), signedMin: signedMin(rc.usableMinutesDelta) })}
           </Text>
           <Text style={styles.line} testID="layover-disruption-hard-return">
-            {tr('layover.beBackAirport', { clock: fmtClock(rc.before.hardReturnTime, timezone), hardReturnLocal: rc.after.hardReturnLocal ? formatStoredClock(rc.after.hardReturnLocal) : fmtClock(rc.after.hardReturnTime, timezone) })}
+            {tr('layover.beBackAirport', { clock: fmtClock(rc.before.hardReturnTime, timezone), hardReturnLocal: rc.after.hardReturnLocal ? airportHourWords(rc.after.hardReturnLocal) : fmtClock(rc.after.hardReturnTime, timezone) })}
           </Text>
           <Text style={styles.line} testID="layover-disruption-return-state">
-            {tr('layover.returnState', { returnState: returnStateWord(rc.before.returnState, rc.before.returnState), returnState2: returnStateWord(rc.after.returnState, rc.after.returnState) })}
+            {tr('layover.returnState', { returnState: returnStateWords(rc.before.returnState), returnState2: returnStateWords(rc.after.returnState) })}
           </Text>
           <Text
             style={styles.line}
@@ -421,7 +421,7 @@ const styles = StyleSheet.create({
   controls:    { gap: space.sm },
   row:         { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   inputRow:    { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  input:       { ...t.small, flex: 1, color: color.ink, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.sm, paddingVertical: space.sm },
+  input:       { ...t.small, lineHeight: undefined, minHeight: 44, flex: 1, color: color.ink, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.sm, paddingVertical: space.sm },
   btn:         { borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised, borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: space.sm, minWidth: 64, alignItems: 'center' },
   btnPrimary:  { backgroundColor: color.ink, borderColor: color.ink },
   btnDim:      { opacity: 0.4 },
@@ -457,4 +457,4 @@ function ServerDisruptionStatus({ member, timezone }: { member: KnownLedgerDisru
   );
 }
 
-import { layoverAccountRevision } from '../../lib/layoverOfflineStorage.ts'; import { formatDecimal, formatStoredClock, plainNumber, latinDigits, tr } from '../../i18n/index.ts';
+import { layoverAccountRevision } from '../../lib/layoverOfflineStorage.ts'; import { formatDecimal, plainNumber, latinDigits, tr } from '../../i18n/index.ts';

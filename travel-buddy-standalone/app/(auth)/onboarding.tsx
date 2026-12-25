@@ -480,7 +480,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     paddingHorizontal: 14,
     paddingVertical: 11,
-    ...t.body,
+    ...t.body, lineHeight: undefined, minHeight: 44,
     color: color.ink,
     backgroundColor: color.paperRaised,
   },

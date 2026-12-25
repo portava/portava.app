@@ -49,8 +49,9 @@ const PUBLIC_PREVIEW_VISIBILITIES = new Set(["public", "buddies"]);
 // ── Schema ────────────────────────────────────────────────────────────────────
 
 const createSchema = z.object({
-  lat:                       z.number().min(-90).max(90),
-  lng:                       z.number().min(-180).max(180),
+  /** Left out: the stored meeting point stays where it is. */
+  lat:                       z.number().min(-90).max(90).optional(),
+  lng:                       z.number().min(-180).max(180).optional(),
   checkInRadiusM:            z.number().int().min(50).max(5000).default(150),
   publicPreviewLevel:        z.enum(PUBLIC_PREVIEW_LEVELS).default("neighborhood"),
   exactVisibility:           z.enum(EXACT_VISIBILITY).default("exact_after_acceptance"),
@@ -449,7 +450,16 @@ router.get("/trips/:tripId/geofence", async (req, res) => {
     myStatus = (chk as any)?.status ?? "not_checked_in";
   }
 
-  const exactLabel = revealExact
+  // The host knows the place they chose. Without its name the settings came up empty, and saving them deleted it.
+  const knowsPlace = revealExact || role === "owner";
+  let placeMissing = false;
+  if (role === "owner") { // put to 0, 0 by an older app (see the save below): the host has to choose it again
+    const { data: lost, error: lostError } = await db.from("plan_geofences").select("id").eq("id", g.id).eq("lat", 0).eq("lng", 0).maybeSingle();
+    if (lostError) req.log.warn({ err: lostError }, "geofence: could not check whether the place is set");
+    placeMissing = !lostError && !!lost;
+  }
+
+  const exactLabel = knowsPlace
     ? (g.location_name ?? g.venue_name ?? g.neighborhood ?? g.city ?? tr(requestLocale(req), "checkIn.exactShared"))
     : (g.exact_visibility === "exact_after_acceptance"
         ? tr(requestLocale(req), "checkIn.revealAfterAcceptance")
@@ -473,7 +483,8 @@ router.get("/trips/:tripId/geofence", async (req, res) => {
       venueName:                g.venue_name ?? null,
       // Exact location label (never raw coords)
       locationLabel:            exactLabel,
-      locationName:             revealExact ? (g.location_name ?? null) : null,
+      locationName:             knowsPlace ? (g.location_name ?? null) : null,
+      ...(placeMissing ? { placeMissing } : {}),
       exactLocationRevealed:    revealExact,
       checkInRadiusM:           g.check_in_radius_m,
       myCheckInStatus:          myStatus,
@@ -543,8 +554,6 @@ router.post("/trips/:tripId/geofence", async (req, res) => {
   const d = parsed.data;
   const record = {
     trip_id:                    tripId,
-    lat:                        d.lat,
-    lng:                        d.lng,
     check_in_radius_m:          radiusM,
     public_preview_level:       d.publicPreviewLevel,
     exact_visibility:           d.exactVisibility,
@@ -582,17 +591,23 @@ router.post("/trips/:tripId/geofence", async (req, res) => {
     return;
   }
 
-  let writeError: any = null; const moved = isAnotherPlace(existing, record);
+  // Apps up to December 2026 sent 0, 0 for "the place you already have", and every change of the radius put the meeting
+  // point into the sea and forgot who had arrived. Nobody meets there, so it still means that.
+  const place = typeof d.lat === "number" && typeof d.lng === "number" && (d.lat !== 0 || d.lng !== 0) ? { lat: d.lat, lng: d.lng } : null;
+  const nowhere = !existing || (Number((existing as any).lat) === 0 && Number((existing as any).lng) === 0);
+  if (!place && nowhere) { sendError(res, "invalid_payload", "Choose the meeting place first."); return; }
+
+  let writeError: any = null; const moved = place !== null && isAnotherPlace(existing, { ...record, ...place });
   if (moved && !(await leaveArrivalsBehind(db, (existing as any).id))) { sendError(res, "degraded_unavailable", "We could not update who has already checked in, so the meeting point was not changed. Please try again."); return; } if ((existing as any)?.id) {
     const { error } = await db
       .from("plan_geofences")
-      .update(record)
+      .update({ ...record, ...place })
       .eq("id", (existing as any).id);
     writeError = error; if (moved && !error) await leaveArrivalsBehind(db, (existing as any).id); // whoever checked in at the old place in between
   } else {
     const { error } = await db
       .from("plan_geofences")
-      .insert(record);
+      .insert({ ...record, ...place });
     writeError = error;
   }
 

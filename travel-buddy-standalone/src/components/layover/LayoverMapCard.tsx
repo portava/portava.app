@@ -79,7 +79,7 @@ import type {
   PlanStop, MapBudgetChips,
   PublicAirport,
 } from '../../services/layover.ts';
-import { fmtClock, fmtDur } from './layoverFormat.ts'; import { STOP_NOT_ON_OFFER, describeEnvelope, type EnvelopeGate } from './layoverEnvelopeFacts.ts'; import type { CrewmateShare } from '../../services/layoverCrewLocationContract.ts'; // census-layover L124
+import { airportHourWords, fmtClock, fmtDur, returnStateWords } from './layoverFormat.ts'; import { STOP_NOT_ON_OFFER, describeEnvelope, type EnvelopeGate } from './layoverEnvelopeFacts.ts'; import type { CrewmateShare } from '../../services/layoverCrewLocationContract.ts'; // census-layover L124
 // §16 — the ONE staleness rule on this client, mirroring the server's own
 // (`LayoverDegradedService.bundleFreshness`) including the `>=` boundary and
 // the fail-closed `known: false`. A second rule here (`Date.parse(staleAfter)
@@ -484,7 +484,7 @@ export function LayoverMapCard(props: Props | LayoverMapCardCachedProps) { retur
             <Clock size={14} color={color.mute} />
             <Text style={styles.sheetLabel}>
               {airportReturn?.returnState
-                ? returnStateLabel(airportReturn.returnState)
+                ? returnStateWords(airportReturn.returnState)
                 : tr('layover.yourReturn')}
             </Text>
           </View>
@@ -608,7 +608,7 @@ function crewWho(c: CrewmateShare): string {
 //
 // What the cached plan does not carry, and so is not drawn: stop coordinates (no stop pins offline),
 // stop ids (no per-pin bands), the gate's status and cautions, and the confidence haircut's minutes.
-import type { CachedLayoverPlan } from '../../lib/layoverPlanCache.ts'; import { bandWord, levelWord, returnStateLabel } from './layoverWords.ts'; import { LayoverRoutedMapPanel } from './LayoverRoutedMapPanel.tsx'; import { routedMapState, type RoutedMapData } from '../../lib/layoverRoutedMap.ts'; import { LayoverRoutedMapLayer } from './LayoverRoutedMapLayer.tsx'; import { LayoverAirportLayout } from './LayoverAirportLayout.tsx'; import { LayoverGoogleRouteMap } from './LayoverGoogleRouteMap'; import { formatAgo, formatDistance, formatSpan, formatStoredClock, tr, withoutMarks, sentenceGap, fullStop } from '../../i18n/index.ts';
+import type { CachedLayoverPlan } from '../../lib/layoverPlanCache.ts'; import { bandWord, levelWord } from './layoverWords.ts'; import { LayoverRoutedMapPanel } from './LayoverRoutedMapPanel.tsx'; import { routedMapState, type RoutedMapData } from '../../lib/layoverRoutedMap.ts'; import { LayoverRoutedMapLayer } from './LayoverRoutedMapLayer.tsx'; import { LayoverAirportLayout } from './LayoverAirportLayout.tsx'; import { LayoverGoogleRouteMap } from './LayoverGoogleRouteMap'; import { formatAgo, formatDistance, formatSpan, tr, withoutMarks, sentenceGap, fullStop } from '../../i18n/index.ts';
 
 export interface LayoverMapCardCachedProps {
   /** The record `readCachedPlan` returned. Its instants are the server's, verbatim. */
@@ -716,7 +716,7 @@ function LayoverMapCardCached({ cached, cachedReturn, nowMs }: LayoverMapCardCac
           <Plane size={13} color={color.signalDim} />
           <Text style={styles.routeReturnText} testID={cachedReturn ? 'layover-map-offline-return-deadline' : 'layover-map-offline-return-unsaved'}>
             {cachedReturn
-              ? tr('layover.backLastCertifiedNotLive', { iataCode: a.iataCode, hardReturnLocal: cachedReturn.hardReturnLocal ? formatStoredClock(cachedReturn.hardReturnLocal) : fmtClock(cachedReturn.hardReturnTime, a.timezone) })
+              ? tr('layover.backLastCertifiedNotLive', { iataCode: a.iataCode, hardReturnLocal: cachedReturn.hardReturnLocal ? airportHourWords(cachedReturn.hardReturnLocal) : fmtClock(cachedReturn.hardReturnTime, a.timezone) })
               : tr('layover.backNoReturnTimeSavedPhone', { iataCode: a.iataCode })}
           </Text>
         </View>

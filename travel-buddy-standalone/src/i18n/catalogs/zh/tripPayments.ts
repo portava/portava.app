@@ -524,7 +524,7 @@ export const tripPayments: Translation<typeof en> = {
   transportRulesUnavailable: '无法加载出行规则',
   weCouldntReadHowTripGetsAround: '我们无法读取这次旅行的出行方式。',
   transportRules: '出行规则',
-  transportRulesCantReadSetDeployment: '这里暂时无法读取或设置出行规则，因此计划之间的路程会按所有出行方式检查。',
+  transportRulesCantReadSetDeployment: '暂时还不能设置出行规则。两项计划之间的路程会按所有交通方式检查。',
   howTripGetsAround: '这次旅行的出行方式',
   everyModeIsAllowed: '允许所有出行方式。',
   notUsed: '不使用：{modes}。',
@@ -770,4 +770,8 @@ export const tripPayments: Translation<typeof en> = {
   theServerGaveNoUsableAnswer: '服务器没有返回可用的结果。',
   nothingWasSentNotSignedIn: '未发送任何内容（未登录）。',
   couldNotSaveSettings: '无法保存设置。',
+  enterAmountsAsNumbers: '请以数字填写金额，例如 {example} 或 {other}。',
+  addDatesToSeeEstimate: '为这次旅行添加日期，即可查看费用估算。',
+  checkDatesLastBeforeFirst: '请检查这次旅行的日期。最后一天早于第一天。',
+  aTravelerInList: '一位旅行者',
 };

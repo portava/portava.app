@@ -622,7 +622,7 @@ export const discovery: Translation<typeof en> = {
   cityVisualState: '사진과 동영상으로 보는 도시의 지금',
   places: '장소',
   noPlacesAroundYet: '아직 주변에 장소가 없어요',
-  placesFillWorldLensLearnsWhatsNear: '‘세계’ 렌즈가 주변을 알아 가면서 장소가 채워져요.',
+  placesFillWorldLensLearnsWhatsNear: '주변에 볼 만한 것이 생기면 여기에 장소가 표시돼요.',
   placesAroundTapOneSeeCurrentPicture: '내 주변의 장소예요. 하나를 탭하면 지금 모습을 볼 수 있어요.',
   open3: '{name} 열기',
   backToPlaces: '장소 목록으로 돌아가기',
@@ -969,4 +969,5 @@ export const discovery: Translation<typeof en> = {
   muteTopicOfPost: '이 게시물의 주제 숨기기',
   youHidThesePlaces: '직접 숨긴 장소예요',
   youCanShowHiddenPlacesAgain: '‘나침반 맞춤 설정’의 ‘숨긴 콘텐츠’에서 다시 표시할 수 있어요.',
+  trendingAllHidden: '여기서 인기 급상승 중인 항목은 모두 숨기기로 설정한 항목이에요.',
 };

@@ -40,7 +40,8 @@
  * surface may appear at all, and it wins. The withholding is reported with the
  * server's own reason, never silently.
  */
-import { clockThere, commitmentLine, type TodayCurrentPlan, type TripToday } from './tripToday.ts'; import { appLocale, formatSpan, tr } from '../../../i18n/index.ts'; import { shownCode, shownCodeLabel } from '../../../lib/shownCode.ts'; import { commaList, dotted } from '../../../lib/inLine.ts'; import { shownName } from '../../../lib/location/shownPlace.ts';
+import type { TodayCurrentPlan, TodayFreeWindow, TodayNextCommitment, TripToday } from './tripToday.ts'; import { joinSentences, tr, withStop } from '../../../i18n/index.ts';
+import { commitmentWords, countOf, estimated, healthWords, lengthWords, tripMoment, written } from '../shared/tripWords.ts'; import { commaList, dotted } from '../../../lib/inLine.ts'; import { shownName } from '../../../lib/location/shownPlace.ts';
 
 /** §3.2's eight, exactly as `domain/trips/services/TripOperationalPhase.ts` emits them. */
 export const OPERATIONAL_PHASES = [
@@ -57,8 +58,10 @@ export const SECTION_KEYS = ['plan', 'commitment', 'windows', 'crew', 'opportuni
 export type SectionKey = (typeof SECTION_KEYS)[number];
 
 export interface PhasePresentation {
-  /** §3.2's second column, as this client would say it. The server's own `primaryFocus` is preferred when present. */
-  focus: string;
+  /** What this part of the trip is called. */
+  label: string;
+  /** Why the trip is in it right now. */
+  why: string;
   /** What this phase leads with, in order. */
   lead: SectionKey[];
   /** What this phase withholds, and why. */
@@ -68,38 +71,38 @@ export interface PhasePresentation {
 
 const P: Record<OperationalPhase, PhasePresentation> = {
   ARRIVAL_DAY: {
-    focus: tr('tripLive.arrivalLogisticsAccommodationCrewArrivals'),
+    label: tr('tripLive.arrivalDay'), why: tr('tripLive.whyArrivalDay'),
     lead: ['actions', 'crew', 'commitment'], suppress: [], suppressionReason: null,
   },
   FREE_TIME: {
-    focus: tr('tripLive.temporalFreedomWindowsSavedIdeasNearby'),
+    label: tr('tripLive.freeTime'), why: tr('tripLive.whyFreeTime'),
     lead: ['windows', 'opportunities', 'crew'], suppress: [], suppressionReason: null,
   },
   ACTIVE_PLAN: {
-    focus: tr('tripLive.currentActivityParticipantsNextConstraint'),
+    label: tr('tripLive.onAPlan'), why: tr('tripLive.whyOnAPlan'),
     lead: ['plan', 'commitment', 'crew'], suppress: [], suppressionReason: null,
   },
   TRANSIT: {
-    focus: tr('tripLive.routeDestinationEtaGroupProgressTransport'),
+    label: tr('tripLive.phaseOnTheWay'), why: tr('tripLive.whyOnTheWay'),
     lead: ['commitment', 'crew', 'plan'], suppress: [], suppressionReason: null,
   },
   NIGHTLIFE: {
-    focus: tr('tripLive.liveVibeCrowdMovementQueueEntryConstraints'),
+    label: tr('tripLive.nightOut'), why: tr('tripLive.whyNightOut'),
     lead: ['crew', 'opportunities', 'commitment'], suppress: [], suppressionReason: null,
   },
   REST: {
-    focus: tr('tripLive.suppressLowValueInterruptionsAvoidAggressive'),
+    label: tr('tripLive.restingPhase'), why: tr('tripLive.whyResting'),
     lead: ['health', 'actions'], suppress: ['opportunities', 'windows'],
-    suppressionReason: tr('tripLive.restingWithheld'),
+    suppressionReason: 'resting',
   },
   DEPARTURE_DAY: {
-    focus: tr('tripLive.checkoutBaggageAirportTimingRemaining'),
+    label: tr('tripLive.departureDay'), why: tr('tripLive.whyDepartureDay'),
     lead: ['commitment', 'actions', 'opportunities'], suppress: [], suppressionReason: null,
   },
   DISRUPTED: {
-    focus: tr('tripLive.recoveryFirstUxEntertainmentCommercial'),
+    label: tr('tripLive.phaseWentWrong'), why: tr('tripLive.whyWentWrong'),
     lead: ['health', 'actions', 'commitment'], suppress: ['opportunities'],
-    suppressionReason: tr('tripLive.recoveryWithheld'),
+    suppressionReason: 'unsolved',
   },
 };
 
@@ -114,30 +117,34 @@ export function phasePresentation(phase: unknown): PhasePresentation | null {
 
 export interface PhaseSection { key: SectionKey; label: string; detail: string }
 
-/** The names the card shows: English has the server's own words. */
-export const PHASE_NAME: Record<OperationalPhase, string> = {
-  ARRIVAL_DAY: tr('tripLive.phaseArrivalDay'), FREE_TIME: tr('tripLive.phaseFreeTime'), ACTIVE_PLAN: tr('tripLive.phaseActivePlan'), TRANSIT: tr('tripLive.phaseTransit'),
-  NIGHTLIFE: tr('tripLive.phaseNightlife'), REST: tr('tripLive.phaseRest'), DEPARTURE_DAY: tr('tripLive.phaseDepartureDay'), DISRUPTED: tr('tripLive.phaseDisrupted'),
-};
+// ── sentences both halves of the card use ───────────────────────────────────
+
+export const currentPlanWords = (p: TodayCurrentPlan): string => (p.locationName ? tr('tripLive.planAt', { title: shownName(p.title) ?? tr('tripLive.aPlanNow'), place: p.locationName }) : shownName(p.title) ?? tr('tripLive.aPlanNow'));
+
+/** What comes next, on the trip's clock. A leave-by time that could not be worked out is said, not left out. */
+export function nextWords(c: TodayNextCommitment, zone: string | null | undefined, now: number = Date.now()): string {
+  const what = commitmentWords(c.type), known = (iso: string | null) => !!iso && Number.isFinite(Date.parse(iso));
+  const be = known(c.arriveBy) ? tr('tripLive.beThereBy', { what, time: tripMoment(c.arriveBy, zone, now) }) : withStop(what);
+  return joinSentences(be, known(c.mustLeaveBy) ? tr('tripLive.leaveByTime', { time: tripMoment(c.mustLeaveBy!, zone, now) }) : tr('tripLive.cannotSayWhenToLeave'));
+}
+
+export function freeWords(w: TodayFreeWindow, zone: string | null | undefined, now: number = Date.now()): string {
+  const from = Date.parse(w.beginsAt), left = (Date.parse(w.endsAt) - now) / 60_000, until = tripMoment(w.endsAt, zone, now);
+  return estimated(from > now ? tr('tripLive.fromUntil', { from: tripMoment(w.beginsAt, zone, now), until }) : tr('tripLive.lengthUntil', { span: lengthWords(Number.isFinite(left) ? left : w.durationMinutes), time: until }), w.certified);
+}
+
+/** Why no ideas are offered while the trip needs attention. */
+export const pausedWords = (t: TripToday): string =>
+  written(t.attention.suppression.detail, t.attention.suppression.detailEn) || (t.attention.mode === 'SAFETY_EVENT' ? tr('tripLive.ideasOnHoldSafe') : tr('tripLive.ideasOnHoldProblem'));
 
 /** The content of one section, drawn from the projection. Null when it has nothing to say. */
-function section(key: SectionKey, t: TripToday, zone?: string | null): PhaseSection | null {
+function section(key: SectionKey, t: TripToday, now: number = Date.now()): PhaseSection | null {
   switch (key) {
-    case 'plan': {
-      const p = t.currentPlan;
-      if (!p) return null;
-      return { key, label: tr('tripLive.nowLabel'), detail: planLine(p) };
-    }
-    case 'commitment': {
-      const c = t.nextCommitment;
-      if (!c) return null;
-      // Said as the second of the five answers says it.
-      return { key, label: tr('tripLive.nextAppointment'), detail: commitmentLine(c, zone) };
-    }
+    case 'plan': return t.currentPlan ? { key, label: tr('tripLive.nowLabel'), detail: currentPlanWords(t.currentPlan) } : null;
+    case 'commitment': return t.nextCommitment ? { key, label: tr('tripLive.nextAppointment'), detail: nextWords(t.nextCommitment, t.timezone, now) } : null;
     case 'windows': {
       const w = t.freeWindows[0];
-      if (!w) return null; const span = formatSpan(w.durationMinutes, 'minute', 'short'); const time = clockThere(w.endsAt, zone);
-      return { key, label: tr('tripLive.free'), detail: time ? tr(w.certified ? 'tripLive.until' : 'tripLive.untilNotCertified', { span, time }) : tr(w.certified ? 'tripLive.untilLater' : 'tripLive.untilLaterNotCertified', { span }) };
+      return w ? { key, label: tr('tripLive.freeTime'), detail: freeWords(w, t.timezone, now) } : null;
     }
     case 'crew': {
       const c = t.crewSummary;
@@ -149,28 +156,32 @@ function section(key: SectionKey, t: TripToday, zone?: string | null): PhaseSect
     }
     case 'opportunities': {
       if (t.opportunities.status !== 'ok' || t.opportunities.items.length === 0) return null;
-      return { key, label: tr('tripLive.couldDo'), detail: tr('tripLive.thingS', { count: t.opportunities.items.length, items: commaList(t.opportunities.items.slice(0, 2).map((o) => o.title ?? o.label ?? tr('tripLive.anIdea'))) }) };
+      const names = t.opportunities.items.map((o) => o.title ?? o.label).filter((x): x is string => !!x);
+      const more = t.opportunities.items.length - Math.min(names.length, 2), named = commaList(names.slice(0, 2));
+      return { key, label: tr('tripLive.ideas'), detail: names.length === 0 ? countOf(t.opportunities.items.length, 'idea') : more > 0 ? tr('tripLive.namesAndMore', { names: named, count: more }) : named };
     }
     case 'actions': {
       if (t.unresolvedActions.length === 0) return null;
-      const critical = t.unresolvedActions.filter((u) => u.severity === 'critical').length;
-      return { key, label: tr('tripLive.toSortOut'), detail: critical > 0 ? tr('tripLive.openCritical', { count: t.unresolvedActions.length, critical, detail: t.unresolvedActions[0]!.detail }) : tr('tripLive.open', { count: t.unresolvedActions.length, detail: t.unresolvedActions[0]!.detail }) };
+      // Each of them is listed at the end of the card; here it is said how many there are.
+      const urgent = t.unresolvedActions.filter((u) => u.severity === 'critical').length;
+      return { key, label: tr('tripLive.toSortOut'), detail: commaList([countOf(t.unresolvedActions.length, 'open thing'), ...(urgent > 0 ? [tr('tripLive.countUrgent', { count: urgent })] : [])]) };
     }
     case 'health': {
       if (t.health === 'HEALTHY' && t.healthReasons.length === 0) return null;
-      return { key, label: tr('tripLive.state'), detail: t.healthReasons.length > 0 ? tr('tripLive.healthWithReason', { health: shownCodeLabel(t.health), reason: t.healthReasons[0]!.detail }) : shownCodeLabel(t.health) };
+      return { key, label: tr('tripLive.whatIsGoingOn'), detail: t.healthReasons.length > 0 ? healthWords(t.healthReasons[0]!) : tr('itinerary.tripNeedsALook') };
     }
     default:
       return null;
   }
 }
 
+/** What is hidden, in a sentence of its own, by the reason the phase names. */
+const HIDDEN: Record<string, Partial<Record<SectionKey, string>>> = { resting: { opportunities: tr('tripLive.ideasHiddenResting'), windows: tr('tripLive.freeTimeHiddenResting') }, unsolved: { opportunities: tr('tripLive.ideasHiddenUntilSolved') } };
+
 export interface PhaseView {
   phase: OperationalPhase | null;
-  /** The server's own words when it sent them; else this client's copy of §3.2's column. */
-  focus: string | null;
   sections: PhaseSection[];
-  /** Sections this phase withheld that WOULD have had content, and why. Never silent. */
+  /** Sections this phase withheld that WOULD have had content, and a sentence that says so. Never silent. */
   withheld: { key: SectionKey; reason: string }[];
 }
 
@@ -180,25 +191,23 @@ export interface PhaseView {
  * with the reason, because a card that quietly drops content and a card with
  * nothing to show look identical.
  */
-export function phaseView(t: TripToday, zone?: string | null): PhaseView {
+export function phaseView(t: TripToday, now: number = Date.now()): PhaseView {
   const phase = isOperationalPhase(t.nowState.phase) ? t.nowState.phase : null;
   const pres = phase ? P[phase] : null;
-  if (!pres) return { phase: null, focus: t.nowState.primaryFocus ?? null, sections: [], withheld: [] };
+  if (!pres) return { phase: null, sections: [], withheld: [] };
   const suppressed = new Map<SectionKey, string>();
-  for (const k of pres.suppress) suppressed.set(k, pres.suppressionReason ?? tr('tripLive.withheldByPhase'));
+  for (const k of pres.suppress) suppressed.set(k, HIDDEN[pres.suppressionReason ?? '']?.[k] ?? tr('tripLive.someHiddenForNow'));
   // §17.2 outranks §3.2: a switch that suppressed discovery suppresses it in
-  // the phase block too, in the server's words.
-  if (t.attention.suppression.discovery || t.attention.suppression.commercial) {
-    suppressed.set('opportunities', t.attention.suppression.detail ?? tr('tripLive.withheldByMode', { mode: shownCode(t.attention.mode) }));
-  }
+  // the phase block too, and says why.
+  if (t.attention.suppression.discovery || t.attention.suppression.commercial) suppressed.set('opportunities', pausedWords(t));
   const sections = pres.lead
     .filter((k) => !suppressed.has(k))
-    .map((k) => section(k, t, zone))
+    .map((k) => section(k, t, now))
     .filter((s): s is PhaseSection => s !== null);
   const withheld = [...suppressed.entries()]
     .filter(([k]) => section(k, t) !== null)
     .map(([key, reason]) => ({ key, reason }));
-  return { phase, focus: (appLocale() === 'en' ? t.nowState.primaryFocus : null) ?? pres.focus, sections, withheld }; // the server writes it in English
+  return { phase, sections, withheld };
 }
 
 /** Is this section suppressed by the phase? The card asks before rendering anything below the block. */
@@ -206,16 +215,4 @@ export function phaseSuppresses(t: TripToday, key: SectionKey): boolean {
   if (key === 'opportunities' && (t.attention.suppression.discovery || t.attention.suppression.commercial)) return true;
   const pres = phasePresentation(t.nowState.phase);
   return pres ? pres.suppress.includes(key) : false;
-}
-
-/** The same for the sections, named when a phase withholds one. */
-export const SECTION_NAME: Record<SectionKey, string> = {
-  plan: tr('tripLive.sectionPlan'), commitment: tr('tripLive.sectionCommitment'), windows: tr('tripLive.sectionWindows'), crew: tr('tripLive.sectionCrew'),
-  opportunities: tr('tripLive.sectionOpportunities'), actions: tr('tripLive.sectionActions'), health: tr('tripLive.sectionHealth'),
-};
-
-function planLine(p: TodayCurrentPlan): string {
-  const title = shownName(p.title) ?? tr('tripLive.aPlan'); const place = p.locationName; const status = p.status ? shownCode(p.status) : null;
-  if (place) return status ? tr('tripLive.planAtWithStatus', { title, place, status }) : tr('tripLive.planAt', { title, place });
-  return status ? tr('tripLive.planWithStatus', { title, status }) : title;
 }

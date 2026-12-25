@@ -107,13 +107,16 @@ export function SafetyNumberScreen({ peerName, threadId, onDismiss, belowClock =
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.subtitle}>
-          {trx('safety.yourChatEndEndEncrypted', { peerName: <Text style={styles.peerName}>{isolate(peerName)}</Text> })}
-        </Text>
+        {/* Only with a number: without one nobody knows that the chat is encrypted, and there is nothing to compare. */}
+        {rows.length > 0 ? (<>
+          <Text style={styles.subtitle}>
+            {trx('safety.yourChatEndEndEncrypted', { peerName: <Text style={styles.peerName}>{isolate(peerName)}</Text> })}
+          </Text>
 
-        <Text style={styles.instructions}>
-          {tr('safety.compareNumberPersonViaTrustedChannel', { peerName })}
-        </Text>
+          <Text style={styles.instructions}>
+            {tr('safety.compareNumberPersonViaTrustedChannel', { peerName })}
+          </Text>
+        </>) : null}
 
         {loading && (
           <ActivityIndicator style={styles.spinner} size="large" color="#4A90E2" />

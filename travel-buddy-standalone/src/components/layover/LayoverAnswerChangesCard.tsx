@@ -42,30 +42,19 @@ import { getLayoverAnswerChanges, type LayoverAnswerChange, type LayoverAnswerCh
 const SNAPSHOT_ID = /^snap:[0-9a-f]{32}$/;
 const STORED_STATES = new Set(['recorded', 'already_recorded']);
 
-/** A return time that moved, and by how much. The minutes are the server's. */
-function returnTimeSentence(c: LayoverAnswerChange, timezone: string | null): string {
-  const times = { clock: fmtClock(String(c.next), timezone), clock2: fmtClock(String(c.previous), timezone) };
-  const moved = typeof c.minutesMoved === 'number' ? c.minutesMoved : 0;
-  if (moved === 0) return tr('layover.beBackAirport2', times);
-  const span = formatSpan(Math.abs(moved), 'minute', 'short');
-  return moved < 0
-    ? tr('layover.beBackAirportEarlier', { ...times, span })
-    : tr('layover.beBackAirportLater', { ...times, span });
-}
-
 /** One change, in a traveller's words. Every value printed is the server's. */
 export function changeSentence(c: LayoverAnswerChange, timezone: string | null): string {
   switch (c.field) {
     case 'verdict':
       return tr('layover.portavasAnswerChangedWas', { label: describeVerdict(c.next).label, label2: describeVerdict(c.previous).label });
     case 'returnState':
-      // In English too it is a word here ("on track"), not the code that the other cards show.
-      return tr('layover.returnStatusWas', {
-        own: returnStateWord(String(c.next)),
-        own2: returnStateWord(String(c.previous)),
-      });
-    case 'hardReturnTime':
-      return returnTimeSentence(c, timezone);
+      return tr('layover.returnStatusWas', { own: returnStateWord(String(c.next)), own2: returnStateWord(String(c.previous)) });
+    case 'hardReturnTime': {
+      const times = { clock: fmtClock(String(c.next), timezone), clock2: fmtClock(String(c.previous), timezone) };
+      const moved = typeof c.minutesMoved === 'number' ? c.minutesMoved : 0, span = formatSpan(Math.abs(moved), 'minute', 'short');
+      if (moved === 0) return tr('layover.beBackAirport2', times);
+      return moved < 0 ? tr('layover.beBackAirportEarlier', { ...times, span }) : tr('layover.beBackAirportLater', { ...times, span });
+    }
     case 'usableMinutes':
       return typeof c.next === 'number' && typeof c.previous === 'number'
         ? tr('layover.usableTimeMoreThanTimeHasPassed', { dur: fmtDur(c.next), dur2: fmtDur(c.previous) })

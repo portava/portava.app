@@ -739,7 +739,7 @@ router.patch("/passport/postcards/:id", async (req, res) => {
 /* ===========================================================================
  * PATCH /passport/postcards/:id/remove — remove from passport (owner only)
  * ===========================================================================
- * Sets status to removed_from_passport — does NOT delete the original post.
+ * The postcard is marked as deleted; the original post stays. The person's own client may not write `status` (2152).
  */
 router.patch("/passport/postcards/:id/remove", async (req, res) => {
   const auth = await requireUser(req, res);
@@ -758,9 +758,11 @@ router.patch("/passport/postcards/:id/remove", async (req, res) => {
   if (!existing) { sendError(res, "not_found", "Postcard not found"); return; }
   if (existing.user_id !== user.id) { sendError(res, "forbidden", "Not your postcard"); return; }
 
-  const { error } = await client
+  const sc = getServiceClient();
+  if (!sc) { sendError(res, "db_error", "The postcard could not be removed."); return; }
+  const { error } = await sc
     .from("passport_postcards")
-    .update({ status: "removed_from_passport", pinned_at: null })
+    .update({ status: "deleted", pinned_at: null })
     .eq("id", postcardId)
     .eq("user_id", user.id);
 

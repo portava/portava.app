@@ -8,7 +8,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import {
   Search, MapPin, Users, Shield,
   ChevronDown, ChevronUp, Star, Plane, ShoppingBag,
-  Globe, Camera, Music, BookOpen, AlertCircle, Bell,
+  Globe, Camera, Music, BookOpen, AlertCircle, Bell, Calendar,
 } from 'lucide-react-native'; import { ArrowLeft, ChevronRight, HelpCircle } from '../../src/components/icons/directional';
 import { color, space, radius, type as t, shadow, layout, avatar } from '../../src/theme/tokens';
 import {
@@ -463,6 +463,12 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
           <Text style={styles.matchBtnText}>{tr('buddy.matchMe')}</Text>
         </Pressable>
       </View>
+
+      <Pressable accessibilityRole="button" style={styles.savedRow} onPress={() => router.push('/(rent-a-buddy)/my-bookings' as any)}>
+        <Calendar size={16} color={color.signal} />
+        <Text style={styles.savedRowText}>{tr('buddy.myBookings')}</Text>
+        <ChevronRight size={16} color={color.mute} />
+      </Pressable>
 
       {/* Saved Buddies */}
       <Pressable

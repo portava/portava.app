@@ -17,9 +17,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, FlatList, Pressable, StyleSheet, Alert, RefreshControl, ActivityIndicator } from 'react-native';
 import { router } from 'expo-router';
+import { useReadAfterLeaving } from '../../../src/hooks/useRefreshOnReturn.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
 import { Play, CheckCircle } from 'lucide-react-native'; import { ArrowLeft, ChevronRight } from '../../../src/components/icons/directional';
 import { color, space, radius, type as t, layout } from '../../../src/theme/tokens';
+import { buddyServiceName } from '../../../src/lib/buddyServices.ts';
+import { countOf } from '../../../src/features/trips/shared/tripWords.ts';
+import { formatISODay } from '../../../src/lib/dateTime/formatters.ts';
 import { TravelLoadingState, TravelErrorState, TravelEmptyState } from '../../../src/components/primitives';
 import {
   listMyBuddySessions, startBooking, completeBooking, bookingErrorCopy, type BuddyBooking,
@@ -29,7 +33,8 @@ import { isTemporaryFailure } from '../../../src/lib/refreshFailure';
 import { changeNotice, noReply } from '../../../src/services/rentABuddyBookingErrors';
 import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 import { describeGateRefusal, type GateRefusal } from '../../../src/services/rentABuddyGates';
-import { RabGateRefusalState } from '../../../src/components/rentabuddy/RabGateRefusalState'; import { codeText, formatSpan, formatStoredClock, formatStoredDay, tr } from '../../../src/i18n/index.ts';
+import { RabGateRefusalState } from '../../../src/components/rentabuddy/RabGateRefusalState';
+import { showClock } from '../../../src/lib/meetupTime.ts'; import { formatSpan, tr } from '../../../src/i18n/index.ts'; import { factsLine } from '../../../src/lib/factsLine';
 
 export default function BuddySessions() {
   const insets = useSafeAreaInsets();
@@ -59,6 +64,7 @@ export default function BuddySessions() {
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+  useReadAfterLeaving(useCallback(() => { void load(true); }, [load]));
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -151,8 +157,8 @@ export default function BuddySessions() {
                 onPress={() => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: item.id } })}
               >
                 <View style={{ flex: 1 }}>
-                  <Text style={s.date}>{formatStoredDay(item.bookingDate)}{item.startTime ? ` · ${formatStoredClock(item.startTime.slice(0, 5))}` : ''}</Text>
-                  <Text style={s.meta}>{tr('buddyHost.pax2', { category: codeText(item.category), city: item.city, span: formatSpan(item.durationH, 'hour'), count: item.groupSize })}</Text>
+                  <Text style={s.date}>{factsLine(formatISODay(item.bookingDate, { weekday: 'short', month: 'short', day: 'numeric' }), item.startTime && showClock(item.startTime, 'numeric'))}</Text>
+                  <Text style={s.meta}>{factsLine(buddyServiceName(item.category), item.city, formatSpan(item.durationH, 'hour'), countOf(item.groupSize, 'person'))}</Text>
                 </View>
                 <Text style={s.status}>{bookingStatusLabel(item.status)}</Text>
                 <ChevronRight size={16} color={color.mute} />

@@ -1,5 +1,5 @@
 import React, { useCallback, useRef, useState } from "react";
-import { Button, Image, Text, View } from "react-native";
+import { Image, Text, View } from "react-native";
 import { Video, ResizeMode } from "expo-av";
 import { useFocusEffect } from "expo-router";
 import { launchImageLibraryAsync } from "expo-image-picker"; import { phonePicker } from "../../lib/media/phonePicker.ts";
@@ -11,7 +11,9 @@ import {
   groupRecap,
   groupUploads,
   viewGroupUpload,
-} from "../../services/roamOutings.ts"; import { formatDateTime, tr } from '../../i18n/index.ts'; import { mediaWord } from './roamWords.ts';
+} from "../../services/roamOutings.ts";
+import { dayTime } from "../../lib/dateTime/dayTime.ts";
+import { SmallButton } from "../../components/ui/SmallButton.tsx"; import { tr } from '../../i18n/index.ts'; import { mediaWord } from './roamWords.ts';
 export function GroupRecapMedia({
   id,
   viewer,
@@ -95,9 +97,9 @@ export function GroupRecapMedia({
   return (
     <View>
       {items.map((item) => (
-        <Button
+        <SmallButton
           key={item.id}
-          title={tr('gems.viewGroup', { kind: mediaWord(item.kind) })}
+          label={tr('gems.viewGroup', { kind: mediaWord(item.kind) })}
           disabled={busy}
           onPress={() =>
             void run(async (current) => {
@@ -130,8 +132,8 @@ export function GroupRecapMedia({
           />
         ))}
       {canAttach && (
-        <Button
-          title={tr('gems.addGroupOnlyMedia')}
+        <SmallButton
+          label={tr('gems.addGroupOnlyMedia')}
           disabled={busy}
           onPress={() =>
             void run(async (current) => {
@@ -142,8 +144,8 @@ export function GroupRecapMedia({
         />
       )}
       {canAttach && uploads?.uploadEnabled && (
-        <Button
-          title={tr('gems.uploadFromMyLibraryGroup')}
+        <SmallButton
+          label={tr('gems.uploadFromMyLibraryGroup')}
           disabled={busy}
           onPress={() =>
             void run(async (current) => {
@@ -171,11 +173,11 @@ export function GroupRecapMedia({
       )}
       {canAttach &&
         uploads?.items.map((a) => (
-          <Button
+          <SmallButton
             key={a.path}
             disabled={busy}
-            title={
-              tr('gems.attachMy', { kind: mediaWord(a.kind), dateTime: formatDateTime(a.created_at) }
+            label={
+              tr('gems.attachMy', { kind: mediaWord(a.kind), dateTime: dayTime(a.created_at) }
 
 
 )

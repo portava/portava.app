@@ -371,7 +371,7 @@ export function SubmitPlaceSheet({ visible, city, onClose, onSubmitted }: Submit
                   iOS closing it under an open one leaves the app without touches. */}
               {showExactLoc && (
                 <View style={styles.exactLocSection} pointerEvents={submitting ? 'none' : 'auto'}>
-                  <GpsLocationCapture
+                  <GpsLocationCapture onLight
                     onCapture={(result) => {
                       if (result) {
                         setLatText(String(result.lat));
@@ -519,7 +519,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     paddingHorizontal: space.md,
     paddingVertical: space.sm + 2,
-    ...t.body,
+    ...t.body, lineHeight: undefined, minHeight: 44,
     color: color.ink,
     backgroundColor: color.paperRaised,
     fontSize: 14,

@@ -40,7 +40,8 @@ import { AvatarImage } from '../../src/components/ui/DisplayMediaImage';
 import { useBlockedIds } from '../../src/context/BlockedIdsContext';
 import { TripCard } from '../../src/components/cards/TripCard';
 import { TripCardSkeleton } from '../../src/components/loading/TripCardSkeleton';
-import { EmptyState } from '../../src/components/ui/EmptyState'; import { errorCopy } from '../../src/lib/errorCopy.ts'; import { appLocale, isolate, placeWithCountry, tr as trText } from '../../src/i18n/index.ts'; import { trx } from '../../src/i18n/rich.ts';
+import { EmptyState } from '../../src/components/ui/EmptyState'; import { errorCopy } from '../../src/lib/errorCopy.ts';
+import { SmallButton } from '../../src/components/ui/SmallButton.tsx'; import { appLocale, isolate, placeWithCountry, tr as trText } from '../../src/i18n/index.ts'; import { trx } from '../../src/i18n/rich.ts';
 
 function MeetupsShortcut({ count }: { count: number }) {
   const label = count > 9 ? '9+' : count > 0 ? String(count) : null;
@@ -222,9 +223,10 @@ function PendingInvitesSection({ onAccepted, inbox }: {
 
   const now = useTripWindowClock(invites);
   const currentInvites = invites.filter(invite => !tripWindowEnded(invite, now));
-  if (error) return <Pressable accessibilityRole="button" onPress={reload}>
-    <Text>{trText('trips.tryAgain', { error })}</Text>
-  </Pressable>;
+  if (error) return <View style={{ gap: space.sm, padding: space.lg }}>
+    <Text style={{ color: color.ink }}>{error}</Text>
+    <SmallButton label={trText('common.tryAgain')} onPress={reload} />
+  </View>;
   if (!currentInvites.length) return null;
 
   async function handleDone() {

@@ -1,6 +1,7 @@
 import {RecurringDatesPanel} from './RecurringDatesPanel.tsx';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, TextInput, Pressable, Alert } from 'react-native';
+import { View, Text, Pressable, Alert } from 'react-native';
+import { TextBox } from '../ui/TextBox.tsx';
 import { router } from 'expo-router';
 import {
   bookingServicePlans,
@@ -12,7 +13,10 @@ import {
   type ServiceOccurrence,
 } from '../../services/rentABuddy.ts';
 import { noReply } from '../../services/rentABuddyBookingErrors.ts';
-import { color, space, type as typography } from '../../theme/tokens.ts'; import { codeText, formatDateTime, formatWithCode, formatStoredDay, formatStoredClock, plainNumber, tr } from '../../i18n/index.ts'; import { commaList, factsLine } from '../../lib/factsLine.ts';
+import { color, space, type as typography } from '../../theme/tokens.ts';
+import { buddyServiceName } from '../../lib/buddyServices.ts';
+import { appointmentDay } from '../../lib/rentBuddyAppointmentTime.ts';
+import { showClock } from '../../lib/meetupTime.ts'; import { codeText, formatDateTime, formatWithCode, formatStoredDay, plainNumber, tr } from '../../i18n/index.ts'; import { commaList, factsLine } from '../../lib/factsLine.ts';
 
 const money = (minor: number) => formatWithCode((minor / 100).toFixed(2), 'USD');
 const dateTime = (value: string, zone?: string) =>
@@ -376,7 +380,7 @@ export function ServicePlanPanel({
           {choices.map((b) => (
             <Action
               key={b.id}
-              label={factsLine(picked.includes(b.id) ? tr('common.selected') : tr('common.select'), `${formatStoredDay(b.bookingDate)} ${formatStoredClock(b.startTime ?? '')}`, codeText(b.category), money(b.totalMinor ?? Math.round(b.totalUsd * 100)))}
+              label={factsLine(picked.includes(b.id) ? tr('common.selected') : tr('common.select'), `${appointmentDay(b.bookingDate)} ${b.startTime ? showClock(b.startTime, 'numeric') : ''}`.trim(), buddyServiceName(b.category), money(b.totalMinor ?? Math.round(b.totalUsd * 100)))}
               onPress={() =>
                 setPicked((ids) =>
                   ids.includes(b.id)
@@ -389,14 +393,14 @@ export function ServicePlanPanel({
             />
           ))}
           {kind!=='handoff' && picked.length>0 && [booking,...choices.filter(b=>picked.includes(b.id))].map(b=>{
-            const position=roles[b.id]??{name:b.category,essential:true}, service=codeText(b.category), day=formatStoredDay(b.bookingDate); // the role is stored as the code until the traveler writes another one
+            const position=roles[b.id]??{name:b.category,essential:true}, service=buddyServiceName(b.category), day=appointmentDay(b.bookingDate); // the role is stored as the code until the traveler writes another one
             return <View key={b.id}><Text>{factsLine(day, service, b.meetingPlace)}</Text>
-              <TextInput accessibilityLabel={tr('buddyHost.serviceRoleFor', { service, day })} maxLength={80} value={position.name===b.category?service:position.name} onChangeText={shown=>setRoles(r=>({...r,[b.id]:{...position,name:shown===service?b.category:shown}}))}/>
+              <TextBox accessibilityLabel={tr('buddyHost.serviceRoleFor', { service, day })} maxLength={80} value={position.name===b.category?service:position.name} onChangeText={shown=>setRoles(r=>({...r,[b.id]:{...position,name:shown===service?b.category:shown}}))}/>
               <Action label={position.essential?tr('buddyHost.requiredMakeOptional'):tr('buddyHost.optionalMakeRequired')} onPress={()=>setRoles(r=>({...r,[b.id]:{...position,essential:!position.essential}}))}/>
             </View>;
           })}
           {kind === 'handoff' && choices.length > 0 && (
-            <TextInput
+            <TextBox
               accessibilityLabel={tr('buddyHost.amountOutgoingServiceUsd')}
               placeholder={tr('buddyHost.outgoingServiceAmountUsd')}
               keyboardType="decimal-pad"

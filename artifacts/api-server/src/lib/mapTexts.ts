@@ -48,7 +48,7 @@ function subtitleText(locale: ServerLocale, obj: MapObject, english: string, p: 
       return swapStart(english, shown, placeWord(locale, p.category));
     }
     case "event": {
-      const day = String(p.startsAt ?? "").slice(0, 10);
+      const day = p.startsAt ? /\d{4}-\d{2}-\d{2}$/.exec(english)?.[0] : undefined; // on the clock of its place, so not always the day of `startsAt`
       return day ? swapEnd(english, day, dayText(locale, day)) : english;
     }
     case "meeting_point": {

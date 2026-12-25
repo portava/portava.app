@@ -88,7 +88,6 @@ export const meetups: Translation<typeof en> = {
   createInvite: { other: '만들고 {count}명 초대하기' },
   createMeetup: '모임 만들기',
   approximateAreaOnlyExactMeetupPoint: '대략적인 지역만 표시돼요. 정확한 만나는 곳은 예약 후에 정해요.',
-  openfreemapContributors: '© OpenFreeMap 기여자',
   weCouldntLoadWhoCanInvite: '초대할 수 있는 사람을 불러오지 못했어요.',
   theInvitesWereNotSentPleaseTry: '초대장을 보내지 못했어요. 다시 시도해 주세요.',
   nobodyElseTripYet: '아직 이 여행에 다른 사람이 없어요.',
@@ -197,7 +196,6 @@ export const meetups: Translation<typeof en> = {
   added: '추가됨 ✓',
   addToCalendar: '캘린더에 추가',
   viewTrip: '여행 보기 ›',
-  addedCalendarTime: '캘린더에 추가했어요({calendarZone} 시간)',
   addedToYourCalendar: '캘린더에 추가했어요',
   calendarAccessRequired: '캘린더 접근 권한 필요',
   portavaNeedsCalendarPermissionAddMeetup: '이 모임을 추가하려면 Portava에 캘린더 권한이 필요해요. 기기 설정을 열어 Portava의 캘린더 접근을 허용해 주세요.',
@@ -242,4 +240,5 @@ export const meetups: Translation<typeof en> = {
   descriptionNone: '설명: 없음',
   timeNone: '시간: 없음',
   ageLimitNone: '나이 제한: 없음',
+  detailsChangedAfterAgreed: '동의한 뒤에 만남 정보가 바뀌었어요.',
 };

@@ -115,4 +115,6 @@ export const safety: Sentences = {
   "reason_detail is required for profile reports": "프로필을 신고하려면 reason_detail이 필요해요",
   "No active subgroup by that id on this trip (TRIP_SUBGROUP_NOT_FOUND)": "이 여행에 해당 ID의 활성 소그룹이 없어요(TRIP_SUBGROUP_NOT_FOUND)",
   "You are not a current member of that subgroup (TRIP_SUBGROUP_NOT_MEMBER)": "현재 그 소그룹의 멤버가 아니에요(TRIP_SUBGROUP_NOT_MEMBER)",
+  "That photo is someone else's upload": "다른 사람이 올린 사진이에요",
+  "Attach one of your own": "직접 올린 사진을 첨부해 주세요",
 };

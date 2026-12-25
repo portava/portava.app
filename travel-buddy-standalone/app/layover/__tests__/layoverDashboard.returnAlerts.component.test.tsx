@@ -203,6 +203,25 @@ describe('return alerts on the dashboard', () => {
     expect(screen.queryByTestId('layover-return-alerts-enable')).toBeNull();
   });
 
+  it.each([
+    ['refused', { granted: false, status: 'denied' }], ['never asked', { granted: false, status: 'undetermined' }], ['unreadable', {}],
+  ])('a reminder the server keeps is not called "set" on a phone that will not warn: %s', async (_name, perms) => {
+    await mountWith(perms);
+    await waitFor(() => expect(screen.getByTestId('layover-return-alerts-text')).toBeTruthy());
+    expect(screen.queryByText('Reminder set')).toBeNull();
+    expect(screen.getByText('Remind me')).toBeTruthy();
+  });
+
+  it('a refused permission can only be changed in Settings, and one tap opens them', async () => {
+    const { Linking } = require('react-native');
+    const open = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined);
+    await mountWith({ granted: false, status: 'denied' });
+    await waitFor(() => expect(screen.getByTestId('layover-return-alerts-settings')).toBeTruthy());
+    await act(async () => { fireEvent.press(screen.getByTestId('layover-return-alerts-settings')); });
+    expect(open).toHaveBeenCalledTimes(1);
+    open.mockRestore();
+  });
+
   it('a traveller nobody has asked is offered "Turn on", which goes through the reminder flow', async () => {
     await mountWith({ granted: false, status: 'undetermined' });
     await waitFor(() => expect(screen.getByTestId('layover-return-alerts-enable')).toBeTruthy());

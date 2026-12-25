@@ -45,7 +45,7 @@ export default function BuddyOffer() {
   const insets = useSafeAreaInsets();
   const { requestId } = useLocalSearchParams<{ requestId?: string }>();
   const [category, setCategory] = useState<BuddyCategory | null>(null);
-  const [price, setPrice] = useState('');
+  const [price, setPrice] = useState(''), usd = Math.max(0, parseTypedNumber(price, 2) ?? 0);
   const [date, setDate] = useState('');
   const [time, setTime] = useState('');
   const [location, setLocation] = useState('');
@@ -73,7 +73,7 @@ export default function BuddyOffer() {
   function validate(): boolean {
     const errs: Record<string, string> = {};
     if (!category) errs.category = tr('buddyHost.selectACategory');
-    if (!((parseTypedNumber(price, 2) ?? 0) > 0)) {
+    if (!usd) {
       errs.price = tr('buddyHost.enterAValidPrice');
     }
     if (!date.trim()) errs.date = tr('buddyHost.enterAProposedDate');
@@ -82,11 +82,11 @@ export default function BuddyOffer() {
   }
 
   function canSend() {
-    return category != null && (parseTypedNumber(price, 2) ?? 0) > 0 && date.trim().length > 0;
+    return category != null && !!usd && date.trim().length > 0;
   }
 
   async function handleSend() {
-    if (!validate() || !category) return;
+    if (!validate() || !category || !usd) return;
     if (!requestId) {
       Alert.alert(
         tr('buddyHost.noRequestSelected'),
@@ -99,7 +99,7 @@ export default function BuddyOffer() {
     setSending(true); check.clear();
     try {
       const offer = {
-        priceUsd: parseTypedNumber(price, 2)!,
+        priceUsd: usd,
         proposedDate: date.trim(),
         proposedTime: time.trim() || undefined,
         meetupLocation: location.trim() || undefined,
@@ -317,7 +317,7 @@ const fi = StyleSheet.create({
   input: {
     borderWidth: 1.5, borderColor: color.haze, borderRadius: radius.md,
     paddingHorizontal: space.md, paddingVertical: space.md,
-    ...t.body, color: color.ink, backgroundColor: color.paperRaised,
+    ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, backgroundColor: color.paperRaised,
   },
   inputError: { borderColor: color.signal },
   multiline: { height: 100, textAlignVertical: 'top' },

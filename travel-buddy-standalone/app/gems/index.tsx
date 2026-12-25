@@ -22,6 +22,8 @@ import { useGemList, useSavedGems, useLayoverGems } from '../../src/hooks/useHid
 import { getCurrentGps } from '../../src/services/location';
 import { verificationBadge, sensitivityLabel, type HiddenGem, type GemCategory } from '../../src/services/hiddenGems';
 import { GemStateBadge } from '../../src/components/gems/GemStateBadge';
+import { codeWords } from '../../src/lib/codeWords.ts';
+import { gemPriceWords } from '../../src/lib/gemWords.ts';
 import { DarkPage } from '../../src/components/ui/DarkPage.tsx';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
 import { NavBarFiller } from '../../src/hooks/useNavBarCollapse';
@@ -44,7 +46,7 @@ const CATEGORIES: Array<{ key: GemCategory | 'all'; label: string; icon: string 
 
 // ── Gem card ──────────────────────────────────────────────────────────────────
 
-import { VisibleRecommendation } from '../../src/components/discovery/VisibleRecommendation.tsx'; import { codeText, formatSpan, isolate, placeComma, tr, sentenceGap, fullStop } from '../../src/i18n/index.ts'; import { priceRangeText } from '../../src/lib/gems/priceRangeText.ts';
+import { VisibleRecommendation } from '../../src/components/discovery/VisibleRecommendation.tsx'; import { formatSpan, isolate, placeComma, tr, sentenceGap, fullStop } from '../../src/i18n/index.ts';
 
 /** `suggested`: not one of their saved gems. */
 function GemCard({ gem, onPress, suggested = false }: { gem: HiddenGem; onPress: () => void; suggested?: boolean }) {
@@ -53,7 +55,7 @@ function GemCard({ gem, onPress, suggested = false }: { gem: HiddenGem; onPress:
 
   return (
     <VisibleRecommendation item={gem.id} token={gem.recommendationId}>
-    <TouchableOpacity accessibilityRole="button" accessibilityLabel={[gem.name, gem.category && codeText(gem.category), isProtected && tr('gems.protected'), `${gem.neighborhood ? `${gem.neighborhood}${placeComma()}` : ''}${gem.city}${isApproximate ? `${sentenceGap()}${tr('gems.approx')}` : ''}`, gem.description, verificationBadge(gem.verificationLevel), gem.priceRange && priceRangeText(gem.priceRange)].filter(Boolean).join(`${fullStop()}${sentenceGap()}`)} style={styles.card} onPress={onPress} activeOpacity={0.8}>
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel={[gem.name, codeWords(gem.category), isProtected && tr('gems.protected'), `${gem.neighborhood ? `${gem.neighborhood}${placeComma()}` : ''}${gem.city}${isApproximate ? `${sentenceGap()}${tr('gems.approx')}` : ''}`, gem.description, verificationBadge(gem.verificationLevel), gem.priceRange && gemPriceWords(gem.priceRange)].filter(Boolean).join(`${fullStop()}${sentenceGap()}`)} style={styles.card} onPress={onPress} activeOpacity={0.8}>
       {gem.imageUrl ? (
         <CachedImage
           source={{ uri: gem.imageUrl }}
@@ -65,7 +67,7 @@ function GemCard({ gem, onPress, suggested = false }: { gem: HiddenGem; onPress:
       <View style={styles.cardBody}>
         <View style={styles.cardHeader}>
           <View style={[styles.categoryBadge, { backgroundColor: categoryColor(gem.category) }]}>
-            <Text style={styles.categoryText}>{gem.category && codeText(gem.category)}</Text>
+            <Text style={styles.categoryText}>{codeWords(gem.category)}</Text>
           </View>
           {isProtected && (
             <View style={styles.protectedBadge}>
@@ -104,11 +106,11 @@ function GemCard({ gem, onPress, suggested = false }: { gem: HiddenGem; onPress:
 
         <View style={styles.cardFooter}>
           <View style={styles.verBadge}>
-            <Ionicons name="checkmark-circle-outline" size={12} color="#4CAF7D" />
-            <Text style={styles.verText}>{verificationBadge(gem.verificationLevel)}</Text>
+            <Ionicons name={gem.verificationLevel === 'unverified' ? 'help-circle-outline' : 'checkmark-circle-outline'} size={12} color={gem.verificationLevel === 'unverified' ? '#8A9BB5' : '#4CAF7D'} />
+            <Text style={[styles.verText, gem.verificationLevel === 'unverified' && styles.notVerified]}>{verificationBadge(gem.verificationLevel)}</Text>
           </View>
           <View style={styles.statsRow}>
-            {gem.priceRange ? <Text style={styles.price}>{priceRangeText(gem.priceRange)}</Text> : null}
+            {gem.priceRange ? <Text style={styles.price}>{gemPriceWords(gem.priceRange)}</Text> : null}
             <Ionicons name="bookmark-outline" size={13} color="#8A9BB5" />
             <Text style={styles.statNum}>{gem.saveCount}</Text>
           </View>
@@ -247,7 +249,7 @@ function DiscoverTab({ viewMode = 'list' }: { viewMode?: 'list' | 'map' }) {
           </View>
         ) : gems.length === 0 ? (
           <View style={styles.center}>
-            <Ionicons name="diamond-outline" size={48} color="#8A9BB5" />
+            <Ionicons accessible={false} name="diamond-outline" size={48} color="#8A9BB5" />
             <Text style={styles.emptyTitle}>{tr('gems.noHiddenGemsFound')}</Text>
             <Text style={styles.emptySubtitle}>{tr('gems.tryDifferentCityCategory')}</Text>
           </View>
@@ -291,7 +293,7 @@ function SavedTab() {
   if (gems.length === 0) {
     return (
       <View style={styles.center}>
-        <Ionicons name="bookmark-outline" size={48} color="#8A9BB5" />
+        <Ionicons accessible={false} name="bookmark-outline" size={48} color="#8A9BB5" />
         <Text style={styles.emptyTitle}>{tr('gems.noSavedGemsYet')}</Text>
         <Text style={styles.emptySubtitle}>{tr('gems.saveGemsWantRevisit')}</Text>
       </View>
@@ -360,7 +362,7 @@ function LayoverTab() {
         </TouchableOpacity>
       ) : gems.length === 0 ? (
         <View style={styles.center}>
-          <Ionicons name="airplane-outline" size={48} color="#8A9BB5" />
+          <Ionicons accessible={false} name="airplane-outline" size={48} color="#8A9BB5" />
           <Text style={styles.emptyTitle}>{tr('gems.noQuickGemsNearby')}</Text>
           <Text style={styles.emptySubtitle}>{tr('gems.tryALongerWindow')}</Text>
         </View>
@@ -554,10 +556,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#1E2D45',
     borderRadius: 12,
     paddingHorizontal: 12,
-    paddingVertical: 10,
     gap: 8,
   },
-  searchInput: { flex: 1, minWidth: 0, color: '#E8F0FE', fontSize: 15 },
+  searchInput: { flex: 1, minWidth: 0, color: '#E8F0FE', fontSize: 15, paddingVertical: 10 },
   searchBtn: {
     backgroundColor: '#4C8BF5',
     borderRadius: 10,
@@ -619,6 +620,7 @@ const styles = StyleSheet.create({
 
   cardFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   verBadge: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  notVerified: { color: '#8A9BB5' },
   verText: { color: '#4CAF7D', fontSize: 12, fontWeight: '600' },
   statsRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   price: { color: '#8A9BB5', fontSize: 13, marginEnd: 4 },

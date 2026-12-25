@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Button, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { useSession } from "../../context/SessionContext.tsx";
 import {
   pendingSubmissions,
@@ -13,7 +13,8 @@ import {
   resolveRoamAction,
 } from "../../services/roamOutings.ts";
 import { partyState } from "./HoldNotice.tsx"; import { receiptMessage } from "./receiptWords.ts";
-import { WithdrawableRoam, type OwnRequest } from "./WithdrawableRoam.tsx"; import { errorCopy } from "../../lib/errorCopy.ts"; import { formatStoredInstant, tr, joinSentences } from '../../i18n/index.ts'; import { audienceWord } from './roamWords.ts';
+import { WithdrawableRoam, type OwnRequest } from "./WithdrawableRoam.tsx"; import { errorCopy } from "../../lib/errorCopy.ts";
+import { SmallButton } from "../../components/ui/SmallButton.tsx"; import { formatStoredInstant, tr, joinSentences } from '../../i18n/index.ts'; import { audienceWord } from './roamWords.ts';
 /** `own` is the viewer's request on the outing this screen shows, if any. */
 export function InterruptedRoamActions({ own }: { own?: OwnRequest | null }) {
   const { userId } = useSession();
@@ -71,7 +72,7 @@ function Recovery({ viewer }: { viewer: string }) {
       }
       const state = current.mine
         ? tr('gems.yourPartyOfIs', { count: current.mine.party, state: partyState(current.mine) })
-        : (current.active ? tr('gems.currentMeetingRevisionOutingActive', { checkpoint: current.checkpoint }) : tr('gems.currentMeetingRevisionOutingEnded', { checkpoint: current.checkpoint }));
+        : current.active ? tr('gems.theOutingStillTakesPlace') : tr('gems.theOutingHasEnded');
       if (alive.current) setMessage(tr('gems.interruptedResult', { meeting: current.meeting, result, state }));
     } catch {
       if (alive.current)
@@ -97,8 +98,8 @@ function Recovery({ viewer }: { viewer: string }) {
               where: s.body.meeting != null ? String(s.body.meeting) : audienceWord(String(s.body.audience ?? "")),
               when: s.body.startsAt != null ? formatStoredInstant(String(s.body.startsAt)) : String(s.body.asset ?? s.body.path ?? "") })}
           </Text>
-          <Button
-            title={tr('gems.retryTheOriginalSubmission')}
+          <SmallButton
+            label={tr('gems.retryTheOriginalSubmission')}
             disabled={busy}
             onPress={() => {
               setBusy(true);
@@ -114,8 +115,8 @@ function Recovery({ viewer }: { viewer: string }) {
                 });
             }}
           />
-          <Button
-            title={tr('gems.forgetLocalRetry')}
+          <SmallButton
+            label={tr('gems.forgetLocalRetry')}
             disabled={busy}
             onPress={() => {
               void forgetSubmission(viewer, s).catch(() =>
@@ -125,10 +126,10 @@ function Recovery({ viewer }: { viewer: string }) {
           />
         </View>
       ))}
-      {ids.map((id) => (
-        <Button
+      {ids.map((id, i) => (
+        <SmallButton
           key={id}
-          title={tr('gems.checkInterruptedRequest', { id: id.slice(0, 8) })}
+          label={ids.length > 1 ? tr('gems.checkInterruptedRequestNumber', { number: i + 1 }) : tr('gems.checkInterruptedRequest')}
           disabled={busy}
           onPress={() => void check(id)}
         />

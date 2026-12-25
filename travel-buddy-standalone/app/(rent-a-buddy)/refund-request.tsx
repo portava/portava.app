@@ -18,7 +18,8 @@ import { buddyCancelledPaymentText, buddyPaymentSettled } from '../../src/lib/bu
 import { bookingErrorCopy, getRefundRequest, submitRefundRequest, type RefundReason, type RefundRequestView } from '../../src/services/rentABuddy';
 import { noReply } from '../../src/services/rentABuddyBookingErrors';
 import { describeGateRefusal, type GateRefusal } from '../../src/services/rentABuddyGates';
-import { color, layout, radius, space, type as t } from '../../src/theme/tokens'; import { formatDateTime, formatSpan, tr } from '../../src/i18n/index.ts';
+import { color, layout, radius, space, type as t } from '../../src/theme/tokens';
+import { dayTime } from '../../src/lib/dateTime/dayTime.ts'; import { formatSpan, tr } from '../../src/i18n/index.ts';
 
 const REASONS: readonly { value: RefundReason; label: string }[] = [
   { value: 'cancelled', label: tr('buddyBooking.theBookingWasCancelled') },
@@ -117,7 +118,7 @@ function RefundRequestFor({ bookingId }: { bookingId: string }) {
 
         {request && <View style={s.card}>
           <Text accessibilityRole="header" style={s.heading}>{request.progress === 'finished' ? tr('buddyBooking.yourLastRequest') : tr('buddyBooking.yourRequest')}</Text>
-          <Text style={s.small}>{tr('buddyBooking.sent', { dateTime: formatDateTime(request.createdAt) })}</Text>
+          <Text style={s.small}>{tr('buddyBooking.sent', { dateTime: dayTime(request.createdAt) })}</Text>
           {!!request.details && <Text style={s.text}>{request.details}</Text>}
           <Text accessibilityLiveRegion="polite" style={s.text}>{request.progress in PROGRESS && request.progress !== 'support' ? PROGRESS[request.progress] : buddyPaymentSettled(view.payment) ? SUPPORT_SETTLED : PROGRESS['support']}</Text>
         </View>}

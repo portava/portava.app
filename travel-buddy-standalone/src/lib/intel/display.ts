@@ -24,7 +24,7 @@ import {
   type ConfidenceBand,
   type SourceClass,
 } from './contracts.ts';
-import { CONFLICT_LABEL, normalizeConflictState, type ConflictState } from './conflict.ts'; import { codeText, formatAgo, formatSpan, formatSpanRange, isolate, justNow, labelled, tr } from '../../i18n/index.ts';
+import { CONFLICT_LABEL, normalizeConflictState, type ConflictState } from './conflict.ts'; import { codeLabel, codeText, formatAgo, formatSpan, formatSpanRange, isolate, justNow, labelled, tr } from '../../i18n/index.ts';
 
 /**
  * Coarse cohort-size bucket (mirror of api-server `SourceCountBucket`). The EXACT
@@ -199,7 +199,14 @@ export function claimTypeLabel(claimType: string): string {
     case 'inventory.status': return tr('intel.availability');
     case 'service.wait': return tr('intel.service');
     case 'transit.condition': return tr('intel.route');
-    default: return codeText(claimType);
+    case 'access.reservation': return tr('intel.claimReservation');
+    case 'access.dress': return tr('intel.claimDress');
+    case 'experience.next_move': return tr('intel.claimNextMove');
+    case 'crowd.direction': return tr('intel.claimDirection');
+    case 'vibe.state': return tr('intel.claimMood');
+    case 'event.status': return tr('intel.venueEvent');
+    case 'closure.state': return tr('intel.claimClosure');
+    default: return codeLabel(claimType.replace(/[._]+/g, ' '));
   }
 }
 
@@ -316,23 +323,12 @@ function capitalize(s: string): string {
 }
 
 // ── The server's codes inside a line ─────────────────────────────────────────
-// "crowd level: busy (corroborated, recent)". A code this build has no word for is shown in its own.
+// "Tue 18:00 — Crowd usually packed (provisional confidence)". A code this build has no word for is shown in its own.
 const VALUE_WORDS: Record<string, Record<string, string>> = {
   'crowd.level': { ...CROWD_WORDS, unsafe_density: tr('intel.crowdUnsafe') },
   'crowd.trajectory': TRAJECTORY_WORDS,
   'vibe.state': { dead: tr('intel.vibeDead'), chill: tr('intel.vibeChill'), social: tr('intel.vibeSocial'), high_energy: tr('intel.vibeHighEnergy'), going_off: tr('intel.vibeGoingOff') },
   'crowd.mix': { local: tr('intel.mixLocal'), traveler: tr('intel.mixTraveler'), expat: tr('intel.mixExpat'), mixed: tr('intel.mixMixed') }, 'inventory.status': { available: tr('intel.stockAvailable'), limited: tr('intel.stockLimited'), sold_out: tr('intel.stockSoldOut') }, 'transit.condition': { normal: tr('intel.routeNormal'), delayed: tr('intel.routeDelayed'), disrupted: tr('intel.routeDisrupted'), closed: tr('intel.routeClosed') }, 'closure.state': { open: tr('intel.closureOpen'), temporarily_closed: tr('intel.closureTemporary'), closed_for_private_event: tr('intel.closurePrivateEvent'), permanently_closed: tr('intel.closurePermanent') },
-};
-const TRUTH_WORDS: Record<string, string> = {
-  observed: tr('intel.truthObserved'), corroborated: tr('intel.truthCorroborated'), inferred: tr('intel.truthInferred'), predicted: tr('intel.truthPredicted'),
-  conflicting: tr('intel.truthConflicting'), stale: tr('intel.truthStale'), unknown: tr('intel.truthUnknown'),
-};
-const FRESHNESS_WORDS: Record<string, string> = {
-  live: tr('intel.freshnessLive'), recent: tr('intel.freshnessRecent'), aging: tr('intel.freshnessAging'), stale: tr('intel.truthStale'),
-  historical: tr('intel.freshnessHistorical'), unknown: tr('intel.truthUnknown'),
-};
-const COVERAGE_WORDS: Record<string, string> = {
-  few: tr('intel.coverageFew'), several: tr('intel.coverageSeveral'), many: tr('intel.coverageMany'), unknown: tr('intel.coverageUnknown'),
 };
 const BAND_WORDS: Record<string, string> = {
   unverified: tr('intel.confidenceUnverified'), provisional: tr('intel.confidenceProvisional'), likely_current: tr('intel.confidenceLikelyCurrent'),
@@ -340,12 +336,7 @@ const BAND_WORDS: Record<string, string> = {
 };
 const wordFor = (words: Record<string, string> | undefined, code: string | null | undefined): string => words?.[code ?? ''] ?? codeText(code ?? '');
 
-/** "crowd level" for `crowd.level`. */
-export const claimName = (claimType: string): string => codeText(claimType).replace(/\./g, ' ');
 export const valueWord = (claimType: string, code: string): string => wordFor(VALUE_WORDS[claimType], code);
-export const truthWord = (code: string): string => wordFor(TRUTH_WORDS, code);
-export const freshnessWord = (code: string): string => wordFor(FRESHNESS_WORDS, code);
-export const coverageWord = (code: string): string => wordFor(COVERAGE_WORDS, code);
 export const bandWord = (code: string): string => wordFor(BAND_WORDS, code);
 
 /** The word to show of a value that comes as an object, and what it is about ("N1 bus: Delayed"). The server's fields (quickSignal.ts). */

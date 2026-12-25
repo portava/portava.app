@@ -284,10 +284,10 @@ router.post("/autopilot/proposals/:id/confirm", asyncHandler(async (req, res) =>
   // "confirmed" would record an action that did not happen. It is resolved as
   // `expired` instead, which the client reads like a decline with a reason.
   const status = evidence === "expired" ? "expired" : "confirmed";
-  await sc
+  { const { error: refused } = await sc
     .from("trip_autopilot_proposals")
     .update({ status, resolved_at: new Date().toISOString() })
-    .eq("id", proposal.id);
+    .eq("id", proposal.id); if (refused) req.log?.error({ err: refused }, "an applied proposal could not be marked"); }
 
   res.json({ compassEnabled: true, status, applied, blocked: blocked.map((line) => heartbeatText(requestLocale(req), line)), evidence });
 }));
@@ -301,10 +301,10 @@ router.post("/autopilot/proposals/:id/decline", asyncHandler(async (req, res) =>
   const proposal = await loadOwnPendingProposal(sc, res, req.params.id, auth.user.id);
   if (!proposal) return;
 
-  await sc
+  { const { error: refused } = await sc
     .from("trip_autopilot_proposals")
     .update({ status: "declined", resolved_at: new Date().toISOString() })
-    .eq("id", proposal.id);
+    .eq("id", proposal.id); if (refused) { sendError(res, "db_error", refused.message); return; } }
 
   res.json({ compassEnabled: true, status: "declined" });
 }));

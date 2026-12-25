@@ -26,6 +26,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context'; // React Native's own keeps clear of the clock on an iPhone only
 import { router } from 'expo-router';
+import { useReadAfterLeaving } from '../src/hooks/useRefreshOnReturn.ts';
 import { Clock, MapPin, XCircle, Zap } from 'lucide-react-native'; import { ArrowLeft } from '../src/components/icons/directional';
 import { color, space, radius, type as t } from '../src/theme/tokens';
 import {
@@ -38,7 +39,7 @@ import {
 } from '../src/services/posts';
 import { decisionNeeded, DECISION_TEXT, phoneCannotTellExit } from '../src/lib/postsWaitingForAuthor';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { errorCopy } from '../src/lib/errorCopy'; import { codeText, formatDate, formatTime, joinDateTime, tr } from '../src/i18n/index.ts';
+import { NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { errorCopy } from '../src/lib/errorCopy'; import { TryAgain } from '../src/components/ui/TryAgain'; import { codeText, formatDate, formatTime, joinDateTime, tr } from '../src/i18n/index.ts';
 
 function statusLabel(post: PendingPostRow): string {
   switch (post.postStatus) {
@@ -150,6 +151,7 @@ export default function PendingPostsScreen() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+  useReadAfterLeaving(load);
 
   async function handleMakePrivate(post: PendingPostRow) {
     Alert.alert(
@@ -247,6 +249,7 @@ export default function PendingPostsScreen() {
       {error ? (
         <View style={s.center}>
           <Text style={s.errorText}>{error}</Text>
+          <TryAgain onPress={() => { setLoading(true); load(); }} />
         </View>
       ) : posts.length === 0 ? (
         <View style={s.center}>
@@ -294,7 +297,7 @@ const s = StyleSheet.create({
   back: { padding: 4 },
   title: { ...t.heading, color: color.ink, flexShrink: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: space.xl },
-  errorText: { ...t.body, color: color.signal },
+  errorText: { ...t.body, color: color.signal, textAlign: 'center' },
   emptyTitle: { ...t.bodyStrong, color: color.ink, fontSize: 15 },
   emptySub: { ...t.small, color: color.mute, textAlign: 'center' },
   list: { padding: space.md, gap: space.md },

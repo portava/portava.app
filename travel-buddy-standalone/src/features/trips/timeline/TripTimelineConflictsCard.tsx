@@ -66,7 +66,7 @@ export function TripTimelineConflictsCard({ tripId, load = fetchTripTimeline }: 
               <Text style={s.detail}>{d.plans.map((p) => p.title).join(' / ')}</Text>
             </View>
           ))}
-          <Text style={s.reading}>{read.timeline.atRiskReading}</Text>
+          <Text style={s.reading}>{tr('itinerary.openOneToChangeTime')}</Text>
         </View>
       </View>
     </View>

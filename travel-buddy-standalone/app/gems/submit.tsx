@@ -23,6 +23,8 @@ import { canNext as wizardCanNext, buildSubmitPayload, layoverMinutes, layoverPr
 import { GemLocationPreview } from '../../src/components/gems/GemLocationPreview';
 import { uploadMedia } from '../../src/services/media';
 import { avatar, icon } from '../../src/theme/tokens';
+import { codeWords } from '../../src/lib/codeWords.ts';
+import { gemLayoverWords, gemPriceWords, gemSharingWords } from '../../src/lib/gemWords.ts';
 // Global Input Intelligence — Phase 5 (Creation). Inline, NON-BLOCKING duplicate
 // detection (§20/§55) + §23 validation on the gem name. Degrades to nothing when
 // the (parallel-PR) endpoint is absent; never blocks or changes submit.
@@ -37,7 +39,7 @@ import {
 import { GEO_FIELD_IDS } from '../../src/platform/input-assistance/geographic/geoFields.ts';
 import { SmartInput } from '../../src/platform/input-assistance/components/SmartInput.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../src/lib/errorCopy.ts';
 import type { ApproximateAreaPick } from '../../src/platform/input-assistance/geographic/geoSuggestions.ts';
-import type { InputSuggestion } from '../../src/platform/input-assistance/types/inputSuggestion.ts'; import { countryName, formatSpan, placeWithCountry, tr, titleThen, placeComma } from '../../src/i18n/index.ts'; import { priceRangeText } from '../../src/lib/gems/priceRangeText.ts'; import { storedCountry } from '../../src/lib/typedNames.ts';
+import type { InputSuggestion } from '../../src/platform/input-assistance/types/inputSuggestion.ts'; import { countryName, formatSpan, placeWithCountry, tr, titleThen, placeComma } from '../../src/i18n/index.ts'; import { storedCountry } from '../../src/lib/typedNames.ts';
 
 /**
  * G136 — "Use approximate area": the Gem is placed by its city, never a point.
@@ -400,7 +402,7 @@ function DetailsStep({ form, update }: { form: FormState; update: (k: keyof Form
               style={[styles.priceBtn, form.priceRange === p && styles.priceBtnActive]}
               onPress={() => update('priceRange', form.priceRange === p ? '' : p)}
             >
-              <Text style={[styles.priceBtnText, form.priceRange === p && styles.priceBtnTextActive]}>{priceRangeText(p)}</Text>
+              <Text style={[styles.priceBtnText, form.priceRange === p && styles.priceBtnTextActive]}>{gemPriceWords(p)}</Text>
             </TouchableOpacity>
           ))}
         </View>
@@ -601,16 +603,16 @@ function ReviewStep({ form }: { form: FormState }) {
 
       <View style={styles.reviewCard}>
         <ReviewRow label={tr('common.name')}        value={form.name} />
-        <ReviewRow label={tr('gems.category2')}    value={CATEGORIES.find((c) => c.key === form.category)?.label ?? form.category} />
+        <ReviewRow label={tr('gems.category2')}    value={CATEGORIES.find((c) => c.key === form.category)?.label ?? codeWords(form.category)} />
         <ReviewRow label={tr('gems.city2')}        value={placeWithCountry([form.neighborhood, form.city].filter(Boolean).join(placeComma()), form.country)} />
         {!hasCoords && form.gpsLabel && <ReviewRow label={tr('gems.locationDetected')} value={form.gpsLabel} />}
         {form.description    && <ReviewRow label={tr('common.description')}  value={form.description} />}
         {form.bestTimeToGo   && <ReviewRow label={tr('gems.bestTime')}    value={form.bestTimeToGo} />}
         {form.safetyNotes    && <ReviewRow label={tr('gems.safetyNotes')} value={form.safetyNotes} />}
-        {form.priceRange     && <ReviewRow label={tr('gems.priceRange')}  value={priceRangeText(form.priceRange)} />}
+        {form.priceRange     && <ReviewRow label={tr('gems.priceRange')}  value={gemPriceWords(form.priceRange)} />}
         {form.vibeTags       && <ReviewRow label={tr('gems.vibeTags')}    value={form.vibeTags} />}
-        {form.layoverSafe    && <ReviewRow label={tr('gems.layoverSafe')} value={tr('gems.yesFrom', { span: formatSpan(layoverMinutes(form) ?? '?', 'minute', 'short') })} />}
-        <ReviewRow label={tr('gems.privacy')}     value={SENSITIVITY_OPTIONS.find((o) => o.key === form.sensitivityLevel)?.label ?? form.sensitivityLevel} />
+        {form.layoverSafe    && <ReviewRow label={tr('gems.layoverSafe')} value={layoverMinutes(form) ? tr('gems.yesFrom', { span: gemLayoverWords(layoverMinutes(form)!) }) : tr('common.yes')} />}
+        <ReviewRow label={tr('gems.privacy')}     value={gemSharingWords(form.sensitivityLevel)} />
       </View>
 
       <View style={styles.submissionNote}>

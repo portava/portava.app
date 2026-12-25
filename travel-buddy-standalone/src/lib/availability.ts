@@ -14,17 +14,18 @@ import type {
   CityEvent,
   TripWindow,
 } from '../types/models.ts'; import { tr } from '../i18n/index.ts';
+import { splitIso } from './eventDateTime.ts';
 
 const WEEKDAYS: Weekday[] = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 
-function weekdayOf(iso: string): Weekday {
-  return WEEKDAYS[new Date(iso).getDay()];
+/** On the clock of the place, like the hours of an event; without a zone on the phone's. */
+function weekdayOf(iso: string, zone?: string | null): Weekday {
+  return WEEKDAYS[new Date(`${splitIso(iso, zone).dateStr}T00:00:00Z`).getUTCDay()];
 }
 
-function withinTrip(trip: TripWindow, citySlug: string, iso: string): boolean {
-  if (trip.citySlug !== citySlug) return false;
-  const d = new Date(iso).getTime();
-  return d >= new Date(trip.startDate + 'T00:00:00').getTime() && d <= new Date(trip.endDate + 'T23:59:59').getTime();
+function withinTrip(trip: TripWindow, citySlug: string, iso: string, zone?: string | null): boolean {
+  const day = splitIso(iso, zone).dateStr;
+  return trip.citySlug === citySlug && day >= trip.startDate && day <= trip.endDate;
 }
 
 /**
@@ -38,12 +39,12 @@ export function isWithinAvailability(av: Availability | null, ev: CityEvent): bo
   if (!av) return null;
 
   // 1. Trip-specific window for this city/date overrides everything.
-  const trip = av.trips.find((t) => withinTrip(t, ev.citySlug, ev.startAt));
+  const trip = av.trips.find((t) => withinTrip(t, ev.citySlug, ev.startAt, ev.timezone));
   if (trip) return trip.blocks.includes(ev.block);
 
   // 2. Recurring weekly.
   if (av.weekly) {
-    const wd = weekdayOf(ev.startAt);
+    const wd = weekdayOf(ev.startAt, ev.timezone);
     const blocks = av.weekly.days[wd];
     if (blocks && blocks.length) return blocks.includes(ev.block);
   }

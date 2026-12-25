@@ -189,7 +189,6 @@ export const auth: Translation<typeof en> = {
   or: 'HOẶC',
   yourName: 'Tên của bạn',
   yourEmailAddress: 'Địa chỉ email của bạn',
-  emailOrUsername: 'Email hoặc tên người dùng',
   email: 'Email',
   password: 'Mật khẩu',
   hidePassword: 'Ẩn mật khẩu',
@@ -243,4 +242,7 @@ export const auth: Translation<typeof en> = {
   showPasswordConfirmation: 'Hiện mật khẩu xác nhận',
   yourPasswordNotChangedPleaseTryAgain: 'Mật khẩu của bạn chưa được thay đổi. Vui lòng thử lại.',
   nameLabel: 'Tên',
+  enterEmailNotUsername: 'Nhập địa chỉ email của bạn, không phải tên người dùng.',
+  accountPermanentlyDeleted: 'Tài khoản của bạn đã bị xóa vĩnh viễn',
+  accountCannotBeRecovered: 'Không thể khôi phục tài khoản này nữa. Thông tin đăng nhập của bạn được xóa sau cùng, và việc đó có thể mất một thời gian. Bạn không cần làm gì cả.',
 };

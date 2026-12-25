@@ -46,7 +46,7 @@
  * viewer was removed from does not survive in the historical view.
  */
 import type { SupabaseClient } from "@supabase/supabase-js"; import { circleMeetupsClosedTo, readMeetupTripPeople } from "../../lib/meetupTripAccess.js";
-import { createEventAttendanceReader, readEventCancellation, type EventAttendeeIdentity } from "./eventAttendance.js"; import { actionsWhileLive } from "./actionLiveness.js"; import type { ServerLocale } from "../../i18n/index.js"; import { bookingTitle, cardWord } from "./cardWords.js"; import { savedByBoth } from "./conversationTexts.js";
+import { createEventAttendanceReader, readEventCancellation, type EventAttendeeIdentity } from "./eventAttendance.js"; import { actionsWhileLive } from "./actionLiveness.js"; import { timezoneForCoords } from "../../lib/inputAssistance/geoResolver.js"; import type { ServerLocale } from "../../i18n/index.js"; import { bookingTitle, cardWord } from "./cardWords.js"; import { savedByBoth } from "./conversationTexts.js";
 import {
   type SharedRelationship,
   type TelegraphAction,
@@ -62,7 +62,7 @@ export interface SharedContextItem {
   /** §3.4 `currentVersion?` — the source object's own version/updated marker. */
   currentVersion?: string;
   title: string;
-  startsAt?: string;
+  startsAt?: string; /** An event: the zone of its place, never the place itself. */ timezone?: string | null;
   endsAt?: string;
   relationship: SharedRelationship;
   status: string;
@@ -213,7 +213,7 @@ export interface SharedContextCandidate {
   title: string;
   status: string;
   currentVersion?: string;
-  startsAt?: string | null;
+  startsAt?: string | null; timezone?: string | null;
   endsAt?: string | null;
   relationship: SharedRelationship;
   /** Which canonical table proved mutuality. Not free text — see the list. */
@@ -277,7 +277,7 @@ export function admitCandidate(c: SharedContextCandidate, nowMs: number): Admiss
   if (c.currentVersion) item.currentVersion = c.currentVersion;
   if (c.startsAt) item.startsAt = c.startsAt;
   if (c.endsAt) item.endsAt = c.endsAt;
-  if (c.objectType === "EVENT") item.eventAttendance = c.eventAttendance ?? null;
+  if (c.objectType === "EVENT") { item.eventAttendance = c.eventAttendance ?? null; item.timezone = c.timezone ?? null; }
   return { admitted: true, item };
 }
 
@@ -494,7 +494,7 @@ export async function resolveSharedEvents(
 
   const { data: events, error: eErr } = await client
     .from("events")
-    .select("id, host_id, title, starts_at, ends_at, state, updated_at")
+    .select("id, host_id, title, starts_at, ends_at, state, updated_at, location_lat, location_lng")
     .in("id", ids);
   if (eErr) {
     problems.push({ resolver: "events", message: eErr.message ?? "events read failed" });
@@ -516,7 +516,7 @@ export async function resolveSharedEvents(
       title: (e.title as string) ?? cardWord(locale, "event"),
       status: (e.state as string) ?? "published",
       currentVersion: (e.updated_at as string) ?? undefined,
-      startsAt: (e.starts_at as string) ?? null,
+      startsAt: (e.starts_at as string) ?? null, timezone: timezoneForCoords(e.location_lat as number | null, e.location_lng as number | null),
       endsAt: (e.ends_at as string) ?? null,
       relationship: relationshipFor(e.host_id as string, viewerId, counterpartIds),
       source: "event_attendees",

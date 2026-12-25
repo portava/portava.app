@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react"; import { errorCopy } from "../../lib/errorCopy.ts";
-import { Button, Text, TextInput, View } from "react-native";
+import { Text, View } from "react-native";
+import { TextBox } from "../../components/ui/TextBox.tsx";
 import { useFocusEffect } from "expo-router";
 import { uuid } from "expo-modules-core";
 import {
@@ -7,7 +8,8 @@ import {
   updateCohost,
   findRoamVenues,
   type RoamOuting,
-} from "../../services/roamOutings.ts"; import { ltrInput } from "../../i18n/direction.ts"; import { isolate, tr } from '../../i18n/index.ts';
+} from "../../services/roamOutings.ts";
+import { SmallButton } from "../../components/ui/SmallButton.tsx"; import { ltrInput } from "../../i18n/direction.ts"; import { dotted } from "../../lib/inLine.ts"; import { tr } from '../../i18n/index.ts';
 export function VenueChoice({
   city,
   select,
@@ -29,7 +31,7 @@ export function VenueChoice({
   );
   return (
     <View>
-      <TextInput
+      <TextBox
         accessibilityLabel={tr('gems.publicVenueName')}
         placeholder={tr('gems.publicVenueNameOptional')}
         value={query}
@@ -41,8 +43,8 @@ export function VenueChoice({
           select("");
         }}
       />
-      <Button
-        title={tr('gems.findVenues')}
+      <SmallButton
+        label={tr('gems.findVenues')}
         disabled={query.trim().length < 2}
         onPress={() => {
           const v = ++generation.current;
@@ -59,9 +61,9 @@ export function VenueChoice({
         }}
       />
       {places.map((p) => (
-        <Button
+        <SmallButton
           key={p.id}
-          title={isolate(p.name) + " · " + isolate(p.city)}
+          label={dotted(p.name, p.city)}
           onPress={() => {
             generation.current++;
             select(p.id);
@@ -86,15 +88,15 @@ export function InviteCohost({
     [message, setMessage] = useState("");
   return (
     <View>
-      <TextInput style={ltrInput()}
+      <TextBox style={ltrInput()}
         value={handle}
         onChangeText={setHandle}
-        accessibilityLabel={tr('gems.cohostHandle')}
+        label={tr('gems.cohostHandle')}
         placeholder="@cohost"
         autoCapitalize="none"
       />
-      <Button
-        title={tr('gems.inviteCohost')}
+      <SmallButton
+        label={tr('gems.inviteCohost')}
         disabled={!handle.trim()}
         onPress={() => {
           void updateCohost(row.id, {
@@ -145,15 +147,17 @@ export function CohostInvitations({
       {rows.map((r) => (
         <View key={r.id}>
           <Text>
-            {tr('gems.revision', { meeting: r.meeting, checkpoint: r.checkpoint, handle: "@" + r.handle })}
+            {r.mine
+              ? tr('gems.asksYouToHostTogether', { handle: "@" + r.handle, meeting: r.meeting })
+              : tr('gems.youAskedToHostWithYou', { handle: "@" + r.handle, meeting: r.meeting })}
           </Text>
           {(r.mine ? (["accept", "close"] as const) : (["close"] as const)).map(
             (action) => (
-              <Button
+              <SmallButton
                 key={action}
-                title={
+                label={
                   action === "accept"
-                    ? tr('gems.acceptCohostAuthority')
+                    ? tr('gems.hostItTogether')
                     : r.mine
                       ? tr('gems.declineInvitation')
                       : tr('gems.cancelInvitation')

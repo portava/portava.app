@@ -23,7 +23,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStickyBarInset } from '../../src/hooks/useBottomInset';
 import { SessionShares } from '../../src/components/safeReturn/LiveShareStatusCard.tsx';
 import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
-import { useOneAtATime } from '../../src/hooks/useOneAtATime'; import { codeText, formatSpan, formatUsd, tr, sentenceGap, joinSentences } from '../../src/i18n/index.ts'; import { letterOf } from '../../src/lib/signNames.ts';
+import { useOneAtATime } from '../../src/hooks/useOneAtATime';
+import { buddyServiceName } from '../../src/lib/buddyServices.ts'; import { formatSpan, formatUsd, tr, sentenceGap, joinSentences } from '../../src/i18n/index.ts'; import { letterOf } from '../../src/lib/signNames.ts';
 
 function pad(n: number) { return String(n).padStart(2, '0'); }
 
@@ -93,14 +94,14 @@ function ContactPickerModal({
   );
 }
 
-function AddTimeModal({ visible, onClose, onAdd }: { visible: boolean; onClose: () => void; onAdd: (h: number) => void }) {
+function AddTimeModal({ visible, forBuddy, onClose, onAdd }: { visible: boolean; forBuddy: boolean; onClose: () => void; onAdd: (h: number) => void }) {
   const [hours, setHours] = useState(1);
   return (
     <Modal visible={visible} transparent animationType="slide">
       <View style={modal.overlay}>
         <View style={modal.sheet}>
           <Text style={modal.title}>{tr('buddyHost.addTime')}</Text>
-          <Text style={modal.sub}>{tr('buddyHost.extendSessionBuddyRateSameBooked')}</Text>
+          <Text style={modal.sub}>{forBuddy ? tr('buddyHost.extendSessionTravellerRateSame') : tr('buddyHost.extendSessionBuddyRateSameBooked')}</Text>
           <View style={modal.stepper}>
             <Pressable accessibilityRole="button" accessibilityLabel={tr('buddyBooking.oneHourLess')} style={modal.stepBtn} onPress={() => setHours(h => Math.max(1, h - 1))}>
               <Text style={modal.stepBtnText}>−</Text>
@@ -124,13 +125,13 @@ function AddTimeModal({ visible, onClose, onAdd }: { visible: boolean; onClose: 
   );
 }
 
-function EndModal({ visible, onClose, onEnd }: { visible: boolean; onClose: () => void; onEnd: () => void }) {
+function EndModal({ visible, forBuddy, onClose, onEnd }: { visible: boolean; forBuddy: boolean; onClose: () => void; onEnd: () => void }) {
   return (
     <Modal visible={visible} transparent animationType="slide">
       <View style={modal.overlay}>
         <View style={modal.sheet}>
           <Text style={modal.title}>{tr('buddyHost.endSession')}</Text>
-          <Text style={modal.sub}>{tr('buddyHost.areSureWantEndMeetupBuddyMake')}</Text>
+          <Text style={modal.sub}>{forBuddy ? tr('buddyHost.areSureWantEndMeetupTraveller') : tr('buddyHost.areSureWantEndMeetupBuddyMake')}</Text>
           <View style={modal.actions}>
             <Pressable style={modal.cancelBtn} onPress={onClose}>
               <Text style={modal.cancelBtnText}>{tr('buddyHost.keepGoing')}</Text>
@@ -182,7 +183,7 @@ export default function RentABuddyActive() {
   const [loading, setLoading] = useState(!!bookingId);
   const [error, setError] = useState<string | null>(null);
 
-  const [elapsed, setElapsed] = useState(0);
+  const [now, setNow] = useState(Date.now);
   const [addedH, setAddedH] = useState(0), [stale, setStale] = useState<'old' | 'checking' | null>(null); // as on the booking page: until the booking was read, no more time
   const [safeReturn, setSafeReturn] = useState(false);
   const [shareOwner] = useState(captureMessagingOwnerRequest);
@@ -224,7 +225,7 @@ export default function RentABuddyActive() {
   useEffect(() => { load(); }, [load]); useSessionIn(booking);
 
   useEffect(() => {
-    timerRef.current = setInterval(() => setElapsed(e => e + 1), 1000);
+    timerRef.current = setInterval(() => setNow(Date.now()), 1000);
     return () => { if (timerRef.current) clearInterval(timerRef.current); };
   }, []);
 
@@ -303,9 +304,16 @@ export default function RentABuddyActive() {
     }
   });
 
-  const totalDurationS = ((booking?.durationH ?? 1) + addedH) * 3600;
-  const remaining = Math.max(0, totalDurationS - elapsed);
-  const cashBalance = booking ? Math.round(booking.totalUsd * 0.7) : 0;
+  // The server's start counts, not the moment this page was opened. A page opened before the start, or after the end, runs no clock.
+  const running = booking?.status === 'in_progress', from = Date.parse(booking?.startedAt ?? ''), to = running ? now : Date.parse(booking?.completedAt ?? '');
+  // Both sides come here: the traveller from the booking, the Buddy from "Safety" above the chat.
+  const forBuddy = booking?.viewerIsTraveler === false;
+  // The server's rules: a session that is over takes no more time and has no end to set; a reviewed offer keeps its length.
+  const open = !booking || ['confirmed', 'scheduled', 'in_progress'].includes(booking.status), canAddTime = open && !booking?.quoteVersion;
+  const elapsed = Number.isFinite(from) && Number.isFinite(to) ? Math.max(0, Math.floor((to - from) / 1000)) : null;
+  const totalDurationS = ((booking?.durationH ?? 0) + addedH) * 3600;
+  // As on the booking page: what the server says is due, and only until one of the two has confirmed it.
+  const cashBalance = !booking || booking.settlementHold || booking.cashBalanceConfirmedByBuddy || booking.cashBalanceConfirmedByTraveler ? 0 : booking.cashBalanceUsd ?? 0;
 
   // "End session" COMPLETES the booking on the server (the traveller's completion
   // is final; the buddy's opens the traveller's confirmation window). It used to
@@ -318,7 +326,9 @@ export default function RentABuddyActive() {
     const account = currentAccountKey(), res = await completeBooking(booking.id);
     setEnding(false); if (loginEnded(account)) return;
     if (res.ok) {
-      router.replace({ pathname: '/(rent-a-buddy)/review' as any, params: { bookingId: booking.id } });
+      // A Buddy's "end" waits for the traveller's confirmation, and a review is open only after it: the booking says so.
+      if (forBuddy) router.replace({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: booking.id } });
+      else router.replace({ pathname: '/(rent-a-buddy)/review' as any, params: { bookingId: booking.id } });
       return;
     }
     const g = describeGateRefusal(res.error, res.gate);
@@ -411,6 +421,7 @@ export default function RentABuddyActive() {
   };
 
   const withHelp = (state: React.ReactNode) => <View style={{ flex: 1, paddingBottom: insets.bottom, backgroundColor: color.paper }}><BuddyPageHeader title={tr('buddyBooking.session')} /><View style={{ flex: 1 }}>{state}</View><SafetyAlertPanel bookingId={bookingId || null} /></View>; if (loading) return withHelp(<TravelLoadingState label={tr('buddyHost.loadingSession')} />);
+  if (!bookingId) return withHelp(<TravelErrorState title={tr('buddyHost.noSessionIsOpen')} sub={tr('buddyHost.openItFromYourBooking')} />);
   if (gate && !booking) return withHelp(<RabGateRefusalState refusal={gate} onRetry={() => { setGate(null); void load(); }} />);
   if (error) return withHelp(<TravelErrorState title={tr('buddyHost.couldntLoadSession')} sub={error} onRetry={load} />);
 
@@ -426,10 +437,10 @@ export default function RentABuddyActive() {
         </Pressable>
         <View style={styles.headerCenter}>
           <View style={styles.liveBadge}>
-            <Zap size={10} color={color.success} fill={color.success} />
-            <Text style={styles.liveText}>{tr('buddyHost.liveSession')}</Text>
+            {running ? <Zap size={10} color={color.success} fill={color.success} /> : null}
+            <Text style={[styles.liveText, !running && { color: color.onInk }]}>{running ? tr('buddyHost.liveSession') : booking?.startedAt ? tr('buddyHost.sessionOver') : tr('buddyHost.sessionNotStarted')}</Text>
           </View>
-          <Text style={styles.headerTitle}>{booking?.category ? codeText(booking.category).toUpperCase() : tr('buddyHost.meetup')}</Text>
+          <Text style={styles.headerTitle}>{(buddyServiceName(booking?.category) || tr('buddyHost.meetup')).toUpperCase()}</Text>
         </View>
         <Pressable style={styles.emergencyBtn} onPress={askToCall}>
           <Phone size={14} color={color.signal} />
@@ -452,29 +463,29 @@ export default function RentABuddyActive() {
         {/* Buddy card */}
         <View style={styles.buddyCard}>
           <View style={styles.buddyAvatar}>
-            <Text style={styles.buddyInitial}>{tr('buddyHost.buddy').charAt(0)}</Text>
+            <Text style={styles.buddyInitial}>{letterOf(forBuddy ? tr('buddyHost.traveller') : tr('buddyHost.buddy'))}</Text>
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.buddyName}>{tr('buddyHost.yourBuddy')}</Text>
+            <Text style={styles.buddyName}>{forBuddy ? tr('buddyHost.yourTraveller') : tr('buddyHost.yourBuddy')}</Text>
             <Text style={styles.buddyCity}>{booking?.city ?? '—'}</Text>
-          </View>
-          <View style={styles.verifiedPill}>
-            <CheckCircle size={12} color={color.success} />
-            <Text style={styles.verifiedText}>{tr('buddyHost.verified')}</Text>
           </View>
         </View>
 
         {/* Timer */}
         <View style={styles.timerBlock}>
           <Text style={styles.timerLabel}>{tr('buddyHost.timeElapsed')}</Text>
-          <Text style={styles.timerElapsed}>{formatElapsed(elapsed)}</Text>
-          <View style={styles.timerRow}>
-            <Text style={styles.timerRemainingLabel}>{tr('buddyHost.remaining')}</Text>
-            <Text style={styles.timerRemaining}>{formatElapsed(remaining)}</Text>
-          </View>
-          <View style={styles.timerBarBg}>
-            <View style={[styles.timerBarFill, { width: `${Math.min(100, (elapsed / totalDurationS) * 100)}%` as any }]} />
-          </View>
+          <Text style={styles.timerElapsed}>{elapsed === null ? '--:--' : formatElapsed(elapsed)}</Text>
+          {elapsed === null ? (
+            <Text style={styles.timerRemainingLabel}>{running || booking?.startedAt ? (Number.isFinite(from) ? tr('buddyHost.sessionNoLongerRunningEndNotRecorded') : tr('buddyHost.startTimeCouldNotBeRead')) : tr('buddyHost.timeRunsFromStartOfSession')}</Text>
+          ) : running && totalDurationS > 0 ? (<>
+            <View style={styles.timerRow}>
+              <Text style={styles.timerRemainingLabel}>{tr('buddyHost.remaining')}</Text>
+              <Text style={styles.timerRemaining}>{formatElapsed(Math.max(0, totalDurationS - elapsed))}</Text>
+            </View>
+            <View style={styles.timerBarBg}>
+              <View style={[styles.timerBarFill, { width: `${Math.min(100, (elapsed / totalDurationS) * 100)}%` as any }]} />
+            </View>
+          </>) : null}
         </View>
 
         {/* Cash reminder */}
@@ -482,8 +493,8 @@ export default function RentABuddyActive() {
           <View style={[styles.cashBanner, { marginHorizontal: space.lg }]}>
             <AlertTriangle size={16} color={color.warn} />
             <View style={{ flex: 1 }}>
-              <Text style={styles.cashTitle}>{tr('buddyHost.cashBalance', { usd: formatUsd(cashBalance) })}</Text>
-              <Text style={styles.cashSub}>{tr('buddyHost.payBuddyCashEndSessionNeverPay')}</Text>
+              <Text style={styles.cashTitle}>{tr('buddyHost.cashBalance', { usd: formatUsd(cashBalance.toFixed(2)) })}</Text>
+              <Text style={styles.cashSub}>{forBuddy ? tr('buddyHost.yourTravellerPaysYouInCash') : tr('buddyHost.payBuddyCashEndSessionNeverPay')}</Text>
             </View>
           </View>
         )}
@@ -550,7 +561,6 @@ export default function RentABuddyActive() {
                 // The alert is about the session the person has open. The end of the session comes after it and is told apart:
                 // an alert must not depend on it, and what became of the alert is said as soon as it is known.
                 // Only a session that was read as running can be ended.
-                const running = !!bookingId && booking?.status === 'in_progress';
                 askAndAlert(bookingId || null, running ? tr('buddyHost.aboutThisSessionAndEndIt') : bookingId ? tr('buddyHost.aboutThisBooking') : '', (told) => { if (running) void endAfterAlert(told); },
                   // It was started after this screen read it: the server says so with the alert, and the end is offered then.
                   (about) => (!running && about.bookingId === bookingId && about.status === 'in_progress'
@@ -571,7 +581,7 @@ export default function RentABuddyActive() {
                 <Text style={[styles.reportText, { color: color.deep }]}>{tr('buddyHost.allGood')}</Text>
               </Pressable>
             </View>
-            <Pressable
+            {!forBuddy && <Pressable
               style={[styles.reportBtn, { borderTopWidth: 1, borderTopColor: color.haze }]}
               onPress={handlePhrase}
               testID="active-emergency-phrase"
@@ -579,7 +589,7 @@ export default function RentABuddyActive() {
             >
               <Shield size={13} color={color.deep} />
               <Text style={[styles.reportText, { color: color.deep }]}>{tr('buddyHost.iNeedCheckMyPassport')}</Text>
-            </Pressable>
+            </Pressable>}
             <Pressable
               style={[styles.reportBtn, { borderTopWidth: 1, borderTopColor: color.haze }]}
               onPress={() => {
@@ -614,15 +624,15 @@ export default function RentABuddyActive() {
       </ScrollView>
 
       {/* Bottom actions */}
-      <View style={[styles.bottomBar, { paddingBottom: insets.bottom + space.sm }]} onLayout={onBarLayout}>
-        <Pressable
+      {open && <View style={[styles.bottomBar, { paddingBottom: insets.bottom + space.sm }]} onLayout={onBarLayout}>
+        {canAddTime && <Pressable
           style={({ pressed }) => [styles.addTimeBtn, (pressed || !!stale) && { opacity: layout.pressedOpacity }]}
           disabled={!!stale} accessibilityState={{ disabled: !!stale }}
           onPress={() => setAddTimeVisible(true)}
         >
           <Plus size={16} color={color.ink} />
           <Text style={styles.addTimeBtnText}>{tr('buddyHost.addTime')}</Text>
-        </Pressable>
+        </Pressable>}
         <Pressable
           style={({ pressed }) => [styles.endBtn, pressed && { opacity: layout.pressedOpacity }]}
           onPress={() => setEndVisible(true)}
@@ -630,15 +640,15 @@ export default function RentABuddyActive() {
           {ending ? <ActivityIndicator color={color.onInk} size="small" /> : <X size={16} color={color.onInk} />}
           <Text style={styles.endBtnText}>{tr('buddyHost.endSession2')}</Text>
         </Pressable>
-      </View>
+      </View>}
 
-      <AddTimeModal visible={addTimeVisible} onClose={() => setAddTimeVisible(false)} onAdd={h => void once(async () => {
+      <AddTimeModal visible={addTimeVisible} forBuddy={forBuddy} onClose={() => setAddTimeVisible(false)} onAdd={h => void once(async () => {
         const account = currentAccountKey(), res = await addExtraTime(bookingId, h); if (loginEnded(account)) return;
         if (res.ok) setAddedH(a => a + h);
         else if (noReply(res)) { setStale('checking'); Alert.alert(tr('buddyHost.noReplyYet'), tr('buddyHost.theTimeMayHaveBeenAddedCheck')); await load(); }
         else Alert.alert(tr('common.error'), bookingErrorCopy(res.error, tr('buddyHost.couldNotAddTime')));
       })} />
-      <EndModal visible={endVisible} onClose={() => setEndVisible(false)} onEnd={() => { void handleEnd(); }} />
+      <EndModal visible={endVisible} forBuddy={forBuddy} onClose={() => setEndVisible(false)} onEnd={() => { void handleEnd(); }} />
       <EmergencyPhraseModal
         prompt={phrasePrompt}
         options={phraseOptions}
@@ -690,8 +700,6 @@ const styles = StyleSheet.create({
   buddyInitial: { fontSize: 20, fontWeight: '700', color: color.onInk },
   buddyName: { ...t.bodyStrong, color: color.ink },
   buddyCity: { ...t.small, color: color.mute },
-  verifiedPill: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#EEF8F3', borderRadius: 999, paddingHorizontal: space.sm, paddingVertical: 4 },
-  verifiedText: { fontSize: 10, fontWeight: '700', color: color.success, fontFamily: 'Courier' },
   timerBlock: {
     backgroundColor: color.ink, padding: space.xl,
     alignItems: 'center', gap: space.sm,
@@ -699,7 +707,7 @@ const styles = StyleSheet.create({
   timerLabel: { fontSize: 10, fontWeight: '700', color: color.onInkMute, fontFamily: 'Courier', letterSpacing: 2 },
   timerElapsed: { fontSize: 56, fontWeight: '800', color: color.onInk, fontFamily: 'Courier', letterSpacing: -2 },
   timerRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  timerRemainingLabel: { ...t.small, color: color.onInkMute },
+  timerRemainingLabel: { ...t.small, color: color.onInkMute, textAlign: 'center' },
   timerRemaining: { ...t.bodyStrong, color: color.onInk, fontFamily: 'Courier' },
   timerBarBg: { width: '100%', height: 4, backgroundColor: 'rgba(250,249,246,0.15)', borderRadius: 2, overflow: 'hidden', marginTop: space.sm },
   timerBarFill: { height: '100%', backgroundColor: color.signal, borderRadius: 2 },

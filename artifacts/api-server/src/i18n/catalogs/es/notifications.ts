@@ -407,4 +407,9 @@ export const notifications: Translation<typeof en> = {
   layoverFlightGoneBodyTimeUnknown: "Tu escala todavía se calcula con ese vuelo. Ábrela para revisar tus planes.",
   yourCity: "tu ciudad",
   aPlaceFirst: "Un lugar",
+  alertWithoutSenderBody: "Abre la app para ver quién escribió.",
+  returningTitle: "Sobre tu cuenta nueva",
+  returningStarted: "Reconocimos que una cuenta anterior tuya fue expulsada. Esta cuenta empieza con una puntuación de confianza más baja. Sube cuando las cosas van bien. Si es un error, puedes apelar.",
+  returningLimited: "Nuestro equipo está revisando tu cuenta nueva. Hasta que termine, no puedes organizar, enviar mensajes ni unirte a planes privados o cercanos. Si tarda demasiado, puedes apelar.",
+  returningCleared: "Nuestro equipo revisó tu cuenta y todo está bien. Puedes usar todas las funciones de Portava.",
 };

@@ -33,7 +33,8 @@ import { AvailabilityChip } from './AvailabilityChip.tsx';
 import type { AvailabilityChipState } from '../../lib/availabilityChip.ts';
 import { TravelerStateChip } from './TravelerStateChip.tsx';
 import type { TravelerStateView } from '../../services/passportProjection.ts';
-import { avatar } from '../../theme/tokens.ts'; import { formatCompact, placeWithCountry, tr } from '../../i18n/index.ts'; import { centredLine } from './stampLettering.ts'; import { factLine } from '../../lib/profile/factLine.ts'; import { interestText } from '../../lib/profile/interestOptions.ts';
+import { avatar } from '../../theme/tokens.ts';
+import { countWord } from '../../lib/countWord.ts'; import { formatCompact, placeWithCountry, tr } from '../../i18n/index.ts'; import { centredLine } from './stampLettering.ts'; import { factLine } from '../../lib/profile/factLine.ts'; import { interestText } from '../../lib/profile/interestOptions.ts';
 
 type AnyProfile = OwnProfile | PublicProfile;
 
@@ -232,7 +233,7 @@ export function StatTicket({ n, id, label, onPress, iconOnly, loading }: StatIte
         <Text style={[st.statN, { color }]} testID={`passport-stat-n-${id}`}>{n}</Text>
       )}
       {!iconOnly ? (
-        <Text style={st.statL}>{label}</Text>
+        <Text style={st.statL}>{loading ? label : countWord(n, id, label)}</Text>
       ) : null}
       <View style={[st.statUnderline, { backgroundColor: color }]} />
     </Pressable>

@@ -128,6 +128,19 @@ describe('NeighborhoodMatchSheet — full two-step flow', () => {
     nb.runLocationCheck.mockResolvedValue(null);
   });
 
+  it('wishes that could not be saved are not answered with areas for the old ones', async () => {
+    const nb = require('../../services/neighborhoods.ts');
+    const alert = jest.spyOn(require('react-native').Alert, 'alert').mockImplementation(() => {});
+    nb.setTripAreaPreferences.mockResolvedValueOnce(false);
+    const { NeighborhoodMatchSheet } = require('../trip/NeighborhoodMatchSheet.tsx');
+    const view = await render(React.createElement(NeighborhoodMatchSheet, { visible: true, tripId: TRIP_ID, onClose: jest.fn() }));
+    await act(async () => { fireEvent.press(view.getByText('Find neighborhoods →')); });
+    expect(alert).toHaveBeenCalledWith('Could not save what matters to you', expect.any(String));
+    expect(nb.fetchNeighborhoodMatch).not.toHaveBeenCalled();
+    expect(view.getByText('Find neighborhoods →')).toBeTruthy();
+    alert.mockRestore();
+  });
+
   /**
    * ONE mount, navigate step 1 → step 2 in sequence, assert all step-2 concerns.
    * Consolidated per RNTL render-count limit (first ~2 renders flush reliably).

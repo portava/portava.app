@@ -115,6 +115,7 @@ import {
   type MatchPreferences,
 } from "../services/rentBuddy/CompatibilityScoreService.js";
 import { NotificationPreferenceService } from "../services/notifications/NotificationPreferenceService.js";
+import { notifyWaitlistedTravelers, tellBuddyPerson } from "../services/notifications/buddyNotices.js";
 import { syncFavoritesCount } from "../services/rentBuddy/ReliabilityCounters.js";
 import { ADDON_ALLOWED_STATUSES, UPCOMING_STATUSES } from "../lib/rentBuddyBookingStatus.js";
 import {
@@ -1088,7 +1089,7 @@ router.post("/rent-a-buddy/me/available-now", async (req, res) => {
   invalidateSuggestedCityCache();
 
   // Notify waitlisted travelers
-  notifyWaitlistedTravelers(svc, buddyProfile).catch(() => {});
+  void notifyWaitlistedTravelers(svc, buddyProfile);
 
   res.json({ ok: true, availableUntil: until });
 });
@@ -1113,22 +1114,6 @@ router.delete("/rent-a-buddy/me/available-now", async (req, res) => {
 
   res.json({ ok: true });
 });
-
-// ── Waitlist matching notification helper ─────────────────────────────────────
-
-async function notifyWaitlistedTravelers(svc: any, buddyProfile: any) {
-  const { data: waitlistRows } = await svc
-    .from("rent_buddy_waitlist")
-    .select("*")
-    .eq("city", buddyProfile.city)
-    .eq("status", "active")
-    .or(`category.is.null,category.in.(${(buddyProfile.categories ?? []).join(",")})`);
-
-  if (!waitlistRows || (waitlistRows as any[]).length === 0) return;
-
-  const notifyIds = (waitlistRows as any[]).map((w: any) => w.user_id);
-  logger.info({ buddyId: buddyProfile.id, city: buddyProfile.city, count: notifyIds.length }, "notifying waitlisted travelers");
-}
 
 // ── Request a Buddy ───────────────────────────────────────────────────────────
 
@@ -1445,6 +1430,7 @@ router.post("/rent-a-buddy/requests/:requestId/offers", async (req, res) => {
 
   if (error) return sendError(res, 'db_error', error.message);
   emitAnalyticsEvent(svc, "offer_sent", { userId: user.id, buddyId: buddyProfile.id, city: req_.city, category: req_.category, amountUsd: Number(proposedPriceUsd) });
+  void tellBuddyPerson(svc, req_.traveler_id, "offer_received", (data as any).id, { requestId, ...(req_.city ? { city: String(req_.city) } : {}) });
   res.status(201).json({ offer: mapOffer(data) });
 });
 

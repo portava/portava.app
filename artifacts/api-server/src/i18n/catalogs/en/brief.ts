@@ -106,4 +106,5 @@ export const brief = {
   askMealNear: "Find {meal} options near {place} before my {meetup} meetup",
   askMealIn: "Find {meal} options before my {meetup} meetup in {city}",
   askMeal: "Find {meal} options before my {meetup} meetup",
+  freeAfterLast: "Free after your last plan",
 } as const;

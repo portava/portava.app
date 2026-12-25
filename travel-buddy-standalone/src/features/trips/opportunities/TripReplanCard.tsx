@@ -15,18 +15,21 @@
  *     silently a quiet trip.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, TextInput, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
+import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
 import { Shuffle, Radio } from 'lucide-react-native';
 
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
 import { failureLine } from '../../live/liveApi.ts';
 import {
   replanToday, simulateChange, previewChange, fetchTripPulse, changeOf, writeLine,
-  tripClock, tripZoneNote, unreadWords, proposalRefusalWords,
+  tripMoment, tripZoneNote, unreadWords, replanWords, entryWords, DECISION_WORDS,
   type TripRead, type TripWrite, type ReplanView, type ReplanEntry, type SimulationView, type TripPulseView,
-} from './tripFreeTime.ts'; import { latinDigits, tr, joinSentences } from '../../../i18n/index.ts'; import { shownCode } from '../../../lib/shownCode.ts'; import { ltrInput } from '../../../i18n/direction.ts'; import { commaList, dotted } from '../../../lib/inLine.ts';
+} from './tripFreeTime.ts'; import { joinSentences, tr, withStop } from '../../../i18n/index.ts'; import { shownCode } from '../../../lib/shownCode.ts';
+import { commaList, dotted } from '../../../lib/inLine.ts';
+import { DatePickerField } from '../../../components/DatePickerField';
+import { formatISODay } from '../../../lib/dateTime/formatters.ts';
 
-const DECIDED_BY: Record<string, string> = { host: tr('tripLive.decidedByHost'), majority: tr('tripLive.decidedByMajority'), unanimous: tr('tripLive.decidedByUnanimous'), anyone: tr('tripLive.decidedByAnyone') };
+const SHOWN_DAY = { weekday: 'short', month: 'short', day: 'numeric' } as const;
 
 export function TripReplanCard({ tripId }: { tripId: string }) {
   const [pulse, setPulse] = useState<TripRead<TripPulseView> | undefined>(undefined);
@@ -65,7 +68,7 @@ export function TripReplanCard({ tripId }: { tripId: string }) {
       setChecks((c) => ({ ...c, [key]: r.ok ? [verdict(r.value), ...r.value.safety, ...r.value.unread].join('\n') : writeLine(r) }));
     } else {
       const r = await previewChange(tripId, change, zone);
-      setChecks((c) => ({ ...c, [key]: r.ok ? [dotted(r.value.summary, r.value.bookingsAtRisk > 0 && tr('tripLive.bookingsAtRisk', { count: r.value.bookingsAtRisk }), DECIDED_BY[r.value.decisionRule] ?? tr('tripLive.decidedBy', { rule: shownCode(r.value.decisionRule) })), ...r.value.safety, ...r.value.unread].join('\n') : writeLine(r) }));
+      setChecks((c) => ({ ...c, [key]: r.ok ? [joinSentences(r.value.summary, r.value.bookingsAtRisk > 0 && tr('tripLive.bookingsAtRisk', { count: r.value.bookingsAtRisk }), DECISION_WORDS[r.value.decisionRule] ?? DECISION_WORDS.host), ...r.value.safety, ...r.value.unread].join('\n') : writeLine(r) }));
     }
   }, [tripId, plan]);
 
@@ -75,10 +78,10 @@ export function TripReplanCard({ tripId }: { tripId: string }) {
     const r = await replanToday(tripId, { createProposals: true,day:plan.value.day,reviewToken:plan.value.reviewToken,...(alternate?{alternate}:{}) });
     setBusy(false);
     if (!r.ok) { setSent(writeLine(r)); return; }
-    if (r.value.skipped) { setSent(r.value.skipped === 'trip_kernel_enabled is false' ? tr('tripLive.noProposalsKernelOff') : tr('tripLive.noProposalsWereCreated', { skipped: r.value.skipped })); return; }
+    if (r.value.skipped) { setSent(tr('tripLive.nothingSentToCrew')); return; }
     const made = r.value.created.filter((c) => c.proposalId).length;
     const refused = r.value.created.filter((c) => !c.proposalId);
-    setSent(refused.length ? joinSentences(tr('tripLive.proposalsSentCrewRefused', { count: made, count2: refused.length }), ...proposalRefusalWords(refused.map((c) => c.reason))) : tr('tripLive.proposalsSentCrew', { count: made }));
+    setSent(refused.length ? tr('tripLive.proposalsSentCrewRefused', { count: made, count2: refused.length }) : tr('tripLive.proposalsSentCrew', { count: made }));
   }, [busy, tripId,plan,alternate]);
 
   // Pulse and replan sit behind the same operational gate: off means this card has nothing to offer.
@@ -93,13 +96,13 @@ export function TripReplanCard({ tripId }: { tripId: string }) {
             : pulse.state === 'failed' ? (
               <View testID="trip-pulse-failed">
                 <Text style={s.error}>{failureLine(pulse.call, tr('tripLive.theTripPulse'))}</Text>
-                <Pressable onPress={() => void loadPulse()} testID="trip-pulse-retry"><Text style={s.action}>{tr('common.tryAgain')}</Text></Pressable>
+                <Pressable accessibilityRole="button" onPress={() => void loadPulse()} testID="trip-pulse-retry"><Text style={s.action}>{tr('common.tryAgain')}</Text></Pressable>
               </View>
             ) : (
               <>
-                <Text style={s.detail} testID="trip-pulse-counts">{tr('tripLive.signalsMatterTripFilteredOut', { count: pulse.value.signals, dropped: pulse.value.dropped })}</Text>
-                {pulse.value.unreadSources.length > 0 ? <Text style={s.error} testID="trip-pulse-unread">{tr('tripLive.couldntReadSignalsFromThereMayMissing', { unreadSources: commaList(pulse.value.unreadSources.map(shownCode)) })}</Text> : null}
-                {pulse.value.reading ? <Text style={s.meta}>{pulse.value.reading}</Text> : null}
+                <Text style={s.detail} testID="trip-pulse-counts">{pulse.value.signals === 0 ? tr('tripLive.nothingNewAroundTrip') : pulse.value.news.length > 0 ? tr('tripLive.newAroundTrip') : tr('tripLive.thingsChangedAroundTrip', { count: pulse.value.signals })}</Text>
+                {pulse.value.news.map((line) => <Text key={line} style={s.detail}>• {line}</Text>)}
+                {pulse.value.unreadSources.length > 0 ? <Text style={s.error} testID="trip-pulse-unread">{tr('tripLive.couldNotCheckSources', { sources: commaList(pulse.value.unreadSources) })}</Text> : null}
               </>
             )}
         </View>
@@ -107,33 +110,32 @@ export function TripReplanCard({ tripId }: { tripId: string }) {
 
       <View style={[s.headRow, { marginTop: space.sm }]}><Shuffle size={16} color={color.deep} /><Text style={s.title}>{tr('tripLive.replanToday')}</Text></View>
       <Text style={s.meta}>{tr('tripLive.aSuggestionOnlyNothingPlanChangesUnless')}</Text>
-      <TextInput accessibilityLabel={tr('tripLive.tripDateToReplan')} placeholder={tr('time.dateHint')} style={ltrInput()} value={day} editable={!busy} onChangeText={v=>{setDay(latinDigits(v));setPlan(null);setChecks({});setSent(null);}}/>
-      <Pressable style={s.goBtn} disabled={busy || (!!day && !/^\d{4}-\d{2}-\d{2}$/.test(day))} onPress={() => void replan()} testID="trip-replan"><Text style={s.goText}>{day?tr('tripLive.reviewThisDay'):tr('tripLive.replanToday')}</Text></Pressable>
+      <DatePickerField value={day} disabled={busy} placeholder={tr('tripLive.anotherDayOrToday')} onChange={(v) => { setDay(v); setPlan(null); setChecks({}); setSent(null); }} />
+      <Pressable accessibilityRole="button" style={s.goBtn} disabled={busy} onPress={() => void replan()} testID="trip-replan"><Text style={s.goText}>{day?tr('tripLive.reviewThisDay'):tr('tripLive.replanToday')}</Text></Pressable>
       {busy && !plan ? <ActivityIndicator size="small" color={color.signal} /> : null}
       {plan && !plan.ok ? <Text style={s.error} testID="trip-replan-failed">{writeLine(plan)}</Text> : null}
       {plan?.ok ? (
         <View testID="trip-replan-diff">
-          <Text style={s.detail}>{plan.value.summary}</Text>
+          <Text style={s.detail} testID="trip-replan-summary">{replanWords(plan.value)}</Text>
           {tripZoneNote(plan.value.timezone) ? <Text style={s.meta} testID="trip-replan-zone">{tripZoneNote(plan.value.timezone)}</Text> : null}
-          <TextInput accessibilityLabel={tr('tripLive.alternativeServiceDate')} placeholder={tr('tripLive.compareAnotherDateYyyyMmDd')} style={alternateDay ? ltrInput() : undefined} value={alternateDay} editable={!busy}
-            onChangeText={(v) => setAlternateDay(latinDigits(v))}/>
-          {!!alternateDay && plan.value.entries.filter(e=>e.planId).map(e=><Pressable key={e.planId} disabled={busy} onPress={()=>void compareDate(e.planId!)}><Text style={s.action}>{tr('tripLive.compareOn', { title: e.title ?? '', alternateDay })}</Text></Pressable>)}
-          {alternate && plan.value.entries.filter(e=>e.planId===alternate.planId && e.op==='keep').map(e=><Text key={e.planId}>{e.detail}</Text>)}
+          {plan.value.entries.some((e) => e.planId) ? <DatePickerField value={alternateDay} disabled={busy} placeholder={tr('tripLive.compareWithAnotherDay')} onChange={setAlternateDay} /> : null}
+          {!!alternateDay && plan.value.entries.filter(e=>e.planId).map(e=><Pressable key={e.planId} accessibilityRole="button" disabled={busy} onPress={()=>void compareDate(e.planId!)}><Text style={s.action}>{tr('tripLive.tryOnDay', { title: e.title ?? tr('tripLive.thisPlan'), day: formatISODay(alternateDay, SHOWN_DAY) })}</Text></Pressable>)}
+          {alternate && plan.value.entries.filter(e=>e.planId===alternate.planId && e.op==='keep').map(e=><Text key={e.planId} style={s.meta}>{withStop(entryWords(e) || tr('tripLive.noOtherTimeThatDay'))}</Text>)}
           {plan.value.unread.length > 0 ? <Text style={s.error} testID="trip-replan-unread">{joinSentences(...unreadWords(plan.value.unread))}</Text> : null}
           {plan.value.entries.map((e, i) => (e.op === 'keep' ? null : (
             <View key={`${e.op}-${e.planId ?? e.experienceId ?? i}`} style={s.entry} testID={`trip-replan-entry-${i}`}>
-              <Text style={s.optTitle}>{entryLine(e, plan.value.timezone)}</Text>
-              <Text style={s.meta}>{dotted(e.detail, e.sharedMutation && tr('tripLive.theCrewDecides'))}</Text>
+              <Text style={s.optTitle}>{entryLine(e, plan.value)}</Text>
+              <Text style={s.meta}>{joinSentences(withStop(entryWords(e)), e.sharedMutation && withStop(tr('tripLive.theCrewDecides')))}</Text>
               <View style={s.chips}>
-                <Pressable style={s.chip} onPress={() => void check(i, e, 'simulate')} testID={`trip-replan-entry-${i}-simulate`}><Text style={s.chipText}>{tr('tripLive.simulate')}</Text></Pressable>
-                <Pressable style={s.chip} onPress={() => void check(i, e, 'impact')} testID={`trip-replan-entry-${i}-impact`}><Text style={s.chipText}>{tr('tripLive.impact')}</Text></Pressable>
+                <Pressable accessibilityRole="button" style={s.chip} onPress={() => void check(i, e, 'simulate')} testID={`trip-replan-entry-${i}-simulate`}><Text style={s.chipText}>{tr('tripLive.simulate')}</Text></Pressable>
+                <Pressable accessibilityRole="button" style={s.chip} onPress={() => void check(i, e, 'impact')} testID={`trip-replan-entry-${i}-impact`}><Text style={s.chipText}>{tr('tripLive.impact')}</Text></Pressable>
               </View>
               {checks[`${i}:simulate`] ? <Text style={s.note} testID={`trip-replan-entry-${i}-simulation`}>{checks[`${i}:simulate`]}</Text> : null}
               {checks[`${i}:impact`] ? <Text style={s.note} testID={`trip-replan-entry-${i}-impact-result`}>{checks[`${i}:impact`]}</Text> : null}
             </View>
           )))}
           {plan.value.proposals > 0 ? (
-            <Pressable style={s.chip} disabled={busy} onPress={() => void propose()} testID="trip-replan-propose">
+            <Pressable accessibilityRole="button" style={s.chip} disabled={busy} onPress={() => void propose()} testID="trip-replan-propose">
               <Text style={s.chipText}>{tr('tripLive.sendAsProposals', { count: plan.value.proposals })}</Text>
             </Pressable>
           ) : null}
@@ -163,9 +165,9 @@ const s = StyleSheet.create({
 });
 
 /** "Move Museum → 15:30", "Cancel Museum". */
-function entryLine(e: ReplanEntry, zone: string | null): string {
+function entryLine(e: ReplanEntry, { timezone, day }: ReplanView): string {
   const title = e.title ?? tr('tripLive.aPlan');
-  const time = e.to?.startsAt ? tripClock(e.to.startsAt, zone) : null;
+  const time = e.to?.startsAt ? tripMoment(e.to.startsAt, timezone, day) : null;
   switch (e.op) {
     case 'move': return time ? tr('tripLive.replanMoveTo', { title, time }) : tr('tripLive.replanMove', { title });
     case 'add': return time ? tr('tripLive.replanAddAt', { title, time }) : tr('tripLive.replanAdd', { title });
@@ -174,7 +176,7 @@ function entryLine(e: ReplanEntry, zone: string | null): string {
   }
 }
 
-function verdict({ feasibility, conflicts, explanation: [explanation = ''] }: SimulationView): string {
-  if (feasibility === 'FEASIBLE') return tr('tripLive.feasible', { explanation });
-  return feasibility === 'INFEASIBLE' ? tr('tripLive.notFeasibleConflicts', { count: conflicts, explanation }) : tr('tripLive.cantTell', { explanation });
+function verdict({ feasibility, conflicts }: SimulationView): string {
+  if (feasibility === 'FEASIBLE') return tr('tripLive.worksWithPlan');
+  return feasibility === 'INFEASIBLE' ? tr('tripLive.clashesWithOtherThings', { count: conflicts }) : tr('tripLive.cannotTellWhetherWorks');
 }

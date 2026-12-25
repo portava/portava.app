@@ -165,19 +165,20 @@ describe('TripBudgetSection', () => {
 
   // ── 3. Unavailable state ────────────────────────────────────────────────────
 
-  it('shows reason text when estimate is unavailable', async () => {
-    fetchCostEstimate.mockResolvedValue(UNAVAILABLE_ESTIMATE);
+  it('says what is missing when the estimate is unavailable, never the reason\'s code', async () => {
+    fetchCostEstimate.mockResolvedValue({ ...UNAVAILABLE_ESTIMATE, reason: 'dates_not_set' });
 
     const view = await mount();
 
-    await view.findByText('No baseline data for this destination yet.');
+    await view.findByText('Add dates to this trip to see an estimate of what it costs.');
+    expect(view.queryByText(/dates_not_set/)).toBeNull();
     expect(view.queryByText('Per day')).toBeNull();
   });
 
-  it('says a reason that is a code in the words of the reader', async () => {
+  it('says that there is no estimate in the words of the reader, never the reason\'s code', async () => {
     fetchCostEstimate.mockResolvedValue({ available: false, reason: 'no_baseline_data' });
 
-    await speaking('ko', async () => { await (await mount()).findByText('이 여행지의 기준 가격 정보가 없어요'); });
+    await speaking('ko', async () => { const view = await mount(); await view.findByText('아직 이 여행지의 예상 비용이 없어요.'); expect(view.queryByText(/no_baseline_data/)).toBeNull(); });
   });
 
   it('shows fallback text when available:false with no reason', async () => {

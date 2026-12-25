@@ -524,7 +524,7 @@ export const tripPayments: Translation<typeof en> = {
   transportRulesUnavailable: 'Không tải được quy tắc di chuyển',
   weCouldntReadHowTripGetsAround: 'Chúng tôi không đọc được cách di chuyển của chuyến đi này.',
   transportRules: 'Quy tắc di chuyển',
-  transportRulesCantReadSetDeployment: 'Hiện chưa thể đọc hoặc đặt quy tắc di chuyển ở đây, nên việc đi lại giữa các kế hoạch được kiểm tra với mọi phương tiện.',
+  transportRulesCantReadSetDeployment: 'Hiện chưa thể đặt quy tắc di chuyển. Quãng đường giữa hai kế hoạch được kiểm tra cho mọi loại phương tiện.',
   howTripGetsAround: 'Cách di chuyển của chuyến đi này',
   everyModeIsAllowed: 'Mọi phương tiện đều được phép.',
   notUsed: 'Không dùng: {modes}.',
@@ -770,4 +770,8 @@ export const tripPayments: Translation<typeof en> = {
   theServerGaveNoUsableAnswer: 'Máy chủ không trả về kết quả dùng được.',
   nothingWasSentNotSignedIn: 'chưa gửi gì cả (bạn chưa đăng nhập).',
   couldNotSaveSettings: 'Không thể lưu cài đặt.',
+  enterAmountsAsNumbers: 'Hãy nhập số tiền bằng chữ số, ví dụ {example} hoặc {other}.',
+  addDatesToSeeEstimate: 'Hãy thêm ngày cho chuyến đi này để xem chi phí ước tính.',
+  checkDatesLastBeforeFirst: 'Hãy kiểm tra ngày của chuyến đi này. Ngày cuối đang sớm hơn ngày đầu.',
+  aTravelerInList: 'một du khách',
 };

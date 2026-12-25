@@ -16,7 +16,8 @@ import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-nati
 import { CircleCheck, MapPinCheck } from 'lucide-react-native';
 import { selfCheckIn, type EventDetail } from '../../services/events.ts';
 import { checkInWindow, readAttendanceTimes } from '../../lib/eventCheckIn.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts'; import { formatDateTime, formatTime, tr } from '../../i18n/index.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts';
+import { eventClock, eventDay } from '../../lib/eventDateTime.ts'; import { formatTime, tr } from '../../i18n/index.ts';
 
 interface Props {
   event: EventDetail;
@@ -75,7 +76,7 @@ export function EventCheckInCard({ event, viewerId, onCheckedIn, now }: Props) {
       <View style={s.card} testID="event-checkin-not-yet">
         <MapPinCheck size={18} color={color.mute} />
         <Text style={[s.sub, { flex: 1 }]}>
-          {tr('events.checkInOpensAt', { dateTime: formatDateTime(w.opensAt, { weekday: 'short', hour: '2-digit', minute: '2-digit' }) })}
+          {tr('events.checkInOpensAt', { dateTime: `${eventDay(new Date(w.opensAt).toISOString(), event.timezone, { weekday: 'short' })} ${eventClock(new Date(w.opensAt).toISOString(), event.timezone)}` })}
         </Text>
       </View>
     );

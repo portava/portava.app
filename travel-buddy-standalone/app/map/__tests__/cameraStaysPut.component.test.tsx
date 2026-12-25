@@ -134,8 +134,11 @@ jest.mock('../../../src/services/messagingOwnerRequest', () => ({
   ...jest.requireActual('../../../src/services/messagingOwnerRequest'), captureMessagingOwnerRequest: () => ({ ownerId: 'me', sessionId: 's', isCurrent: () => true }),
 }));
 jest.mock('../../../src/services/mapCompassCommands', () => ({ ...jest.requireActual('../../../src/services/mapCompassCommands'), flyToCompassQuery: async () => {} }));
-// NOTE: intentional stub — sheet not under test here.
-jest.mock('../../../src/components/map/LivePlaceSheet', () => ({ LivePlaceSheet: () => null }));
+// NOTE: intentional stub — draws nothing and hands over its close button.
+jest.mock('../../../src/components/map/LivePlaceSheet', () => {
+  const sheet: { close?: () => void } = {};
+  return { __sheet: sheet, LivePlaceSheet: ({ onClose }: { onClose: () => void }) => { sheet.close = onClose; return null; } };
+});
 // NOTE: intentional stub — sheet not under test here.
 jest.mock('../../../src/components/map/MapContributionSheet', () => ({ MapContributionSheet: () => null }));
 // NOTE: intentional stub — sheet not under test here.
@@ -150,10 +153,15 @@ jest.mock('../../../src/features/map/telemetry/mapTelemetry', () => ({
   emitMapEvent: jest.fn(),
 }));
 
-// NOTE: intentional stub — the carousel is not under test here.
+// NOTE: intentional stub — the carousel draws nothing here, and says which card it was given and sent to.
 jest.mock('../../../src/components/map/MapCarousel', () => {
   const R = require('react');
-  return { MapCarousel: R.forwardRef((_: unknown, ref: React.Ref<unknown>) => { R.useImperativeHandle(ref, () => ({ scrollToIndex: () => {} })); return null; }) };
+  const strip: { activeIndex?: number; onIndexChange?: (index: number) => void; sent: unknown[][] } = { sent: [] };
+  return { __strip: strip, MapCarousel: R.forwardRef(({ activeIndex, onIndexChange }: { activeIndex: number; onIndexChange: (index: number) => void }, ref: React.Ref<unknown>) => {
+    Object.assign(strip, { activeIndex, onIndexChange });
+    R.useImperativeHandle(ref, () => ({ scrollToIndex: (...to: unknown[]) => { strip.sent.push(to); } }));
+    return null;
+  }) };
 });
 // NOTE: intentionally exhaustive — both pull Supabase, and nobody else is on this map.
 jest.mock('../../../src/hooks/useMapTravelers', () => ({ useMapTravelers: () => ({ travelers: [], loading: false }) }));
@@ -263,6 +271,52 @@ describe('the full-screen map leaves the camera where the person put it', () => 
     await settle(14.7, 121.1, true);
     await settle(14.8, 121.2, true);
     expect(sentTo()).toEqual([]);
+  });
+});
+
+describe('the strip of cards stays on the card the person chose', () => {
+  const { __strip: strip } = jest.requireMock('../../../src/components/map/MapCarousel') as { __strip: { activeIndex: number; onIndexChange: (index: number) => void; sent: unknown[][] } };
+  const { __sheet: sheet } = jest.requireMock('../../../src/components/map/LivePlaceSheet') as { __sheet: { close?: () => void } };
+  const draw = () => act(async () => { mockSource.draw!(); });
+
+  it('after its sheet was closed, also when the pins come again or in another order', async () => {
+    await open();
+    expect(strip.activeIndex).toBe(0);
+    await act(async () => { strip.onIndexChange(1); });
+    expect(sheet.close).toBeDefined();
+    await act(async () => { sheet.close!(); });
+    pins(event('near', 14.62, 120.99), event('far', 14.9, 121.3));
+    strip.sent = [];
+    await draw();
+    expect(strip.activeIndex).toBe(1);
+    expect(strip.sent).toEqual([]); // it lies there already
+
+    pins(event('nearer', 14.601, 120.981), event('near', 14.62, 120.99), event('far', 14.9, 121.3));
+    await draw();
+    expect(strip.activeIndex).toBe(2);
+    expect(strip.sent).toEqual([[2, false]]);
+
+    pins(event('near', 14.62, 120.99), event('nearer', 14.601, 120.981)); // it is gone: the nearest again
+    await draw();
+    expect(strip.activeIndex).toBe(1);
+  });
+
+  it('and on the one a link named', async () => {
+    mockParams.current = { focusId: 'far' };
+    await open();
+    expect(strip.activeIndex).toBe(1);
+    pins(event('nearer', 14.601, 120.981), event('near', 14.62, 120.99), event('far', 14.9, 121.3));
+    await draw();
+    expect(strip.activeIndex).toBe(2);
+  });
+
+  it('but a search begins at its own first result', async () => {
+    await open();
+    await act(async () => { strip.onIndexChange(1); });
+    await act(async () => { sheet.close!(); });
+    const { __bar } = jest.requireMock('../../../src/components/map/AskCompassBar') as { __bar: { found: (results: unknown, query: string) => void } };
+    await act(async () => { __bar.found(mapObjectsToEntities([event('near', 14.62, 120.99), event('far', 14.9, 121.3)]), 'bars'); });
+    expect(strip.activeIndex).toBe(0);
   });
 });
 

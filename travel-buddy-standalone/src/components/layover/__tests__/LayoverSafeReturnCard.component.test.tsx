@@ -476,7 +476,7 @@ test('the certified return state, not the local clock, drives the headline', asy
   };
   await render(<CardUnderTest overview={escalated} nowMs={CERTIFIED_MS} canAbort />);
   expect(screen.getByTestId('safe-return-title').props.children).toBe('Your connection is at risk');
-  expect(screen.getByTestId('safe-return-state').props.children).toBe('CONNECTION AT RISK');
+  expect(screen.getByTestId('safe-return-state').props.children).toBe('Connection at risk');
 });
 
 test('a non-active session offers no abort control at all', async () => {

@@ -206,7 +206,9 @@ export interface PromptQuestion {
 
 const Q_ARRIVAL: PromptQuestion = { id: 'arrival', topic: 'energy', prompt: QUICK_SIGNAL_PROMPTS.arrival.prompt, kind: 'context', context: 'arrival', options: QUICK_SIGNAL_PROMPTS.arrival.options, labelFor: optionLabel, phase1: true };
 const Q_INSIDE: PromptQuestion = { id: 'inside', topic: 'trajectory', prompt: QUICK_SIGNAL_PROMPTS.inside.prompt, kind: 'context', context: 'inside', options: QUICK_SIGNAL_PROMPTS.inside.options, labelFor: optionLabel, phase1: true };
-const Q_ENTRANCE: PromptQuestion = { id: 'entrance', topic: 'line', prompt: QUICK_SIGNAL_PROMPTS.entrance.prompt, kind: 'context', context: 'entrance', options: QUICK_SIGNAL_PROMPTS.entrance.options, labelFor: optionLabel, phase1: true };
+/** The server's answers for the line are bare minutes. */
+const LINE_LENGTHS: Record<string, string> = { none: tr('intel.lineNone'), '<10': tr('intel.lineUnder', { minutes: formatSpan(10, 'minute', 'short') }), '10-20': formatSpanRange(10, 20, 'minute', 'short'), '20-40': formatSpanRange(20, 40, 'minute', 'short'), '40+': tr('intel.lineOver', { minutes: formatSpan(40, 'minute', 'short') }) };
+const Q_ENTRANCE: PromptQuestion = { id: 'entrance', topic: 'line', prompt: QUICK_SIGNAL_PROMPTS.entrance.prompt, kind: 'context', context: 'entrance', options: QUICK_SIGNAL_PROMPTS.entrance.options, labelFor: (o) => LINE_LENGTHS[o] ?? o, phase1: true };
 const Q_WALKIN: PromptQuestion = { id: 'walkin', topic: 'walk-in', prompt: tr('intel.walkingWithoutBooking'), kind: 'walkIn', options: ['accepted', 'turned away'], labelFor: optionLabel, phase1: true };
 const Q_EXIT: PromptQuestion = { id: 'exit', topic: 'why leave', prompt: QUICK_SIGNAL_PROMPTS.exit.prompt, kind: 'context', context: 'exit', options: QUICK_SIGNAL_PROMPTS.exit.options, labelFor: optionLabel, phase1: false };
 /** music.current — §29 Included nightlife family; a controlled genre picker (no free text). */
@@ -296,7 +298,7 @@ export const MIN_BAND_FOR_LIVE_STATE: ConfidenceBand = 'likely_current';
 // any divergence from the server. So the third copy is retired and this module
 // re-exports the guarded one. Three copies become two, and the survivor is the
 // one a test is watching.
-import { SOURCE_CLASSES, SOURCE_CLASS_LABELS, type SourceClass } from '../../types/mapObjects.ts'; import { tr } from '../../i18n/index.ts';
+import { SOURCE_CLASSES, SOURCE_CLASS_LABELS, type SourceClass } from '../../types/mapObjects.ts'; import { formatSpan, formatSpanRange, tr } from '../../i18n/index.ts';
 
 export { SOURCE_CLASSES, SOURCE_CLASS_LABELS, type SourceClass };
 
@@ -379,7 +381,7 @@ const OPTION_LABELS: Record<string, string> = {
   accepted: tr('intel.answerAccepted'), 'turned away': tr('intel.answerTurnedAway'),
 };
 export function optionLabel(option: string): string {
-  return OPTION_LABELS[option] ?? option;
+  const text = OPTION_LABELS[option] ?? option; return text.charAt(0).toLocaleUpperCase() + text.slice(1); // a button starts with a capital
 }
 /** The same for the options of a correction, which are genres when it is about the music. */
 export const correctionLabelFor = (claimType: string) => (option: string): string =>

@@ -1,9 +1,12 @@
 import React, { useState } from 'react';
-import { Button, Text, TextInput, View } from 'react-native';
+import { Text, View } from 'react-native';
+import { TextBox } from '../ui/TextBox.tsx';
 import { router } from 'expo-router';
 import { recurringDates } from '../../lib/rentBuddyRecurrence.ts';
-import { appointmentCivilTime } from '../../lib/rentBuddyAppointmentTime.ts';
-import type { BuddyBooking } from '../../services/rentABuddy.ts'; import { formatStoredClock, formatStoredDay, formatWithCode, plainNumber, tr } from '../../i18n/index.ts';
+import { appointmentCivilTime, appointmentDay } from '../../lib/rentBuddyAppointmentTime.ts';
+import { showClock, zoneWords } from '../../lib/meetupTime.ts';
+import type { BuddyBooking } from '../../services/rentABuddy.ts';
+import { SmallButton } from '../ui/SmallButton.tsx'; import { dotted } from '../../lib/inLine.ts'; import { formatStoredDay, formatWithCode, plainNumber, tr } from '../../i18n/index.ts';
 
 export function RecurringDatesPanel({
   anchor,
@@ -46,21 +49,21 @@ export function RecurringDatesPanel({
   return (
     <View style={{ gap: 8 }}>
       <Text>
-        {tr('buddyBooking.recurringServiceIn', { storedClock: formatStoredClock(civil.time), zone })}
+        {tr('buddyBooking.recurringServiceIn', { storedClock: showClock(civil.time, 'numeric'), zone: zoneWords(zone) })}
       </Text>
-      <Button
-        title={unit === 'week' ? tr('buddyBooking.repeatByWeek') : tr('buddyBooking.repeatByDay')}
+      <SmallButton
+        label={unit === 'week' ? tr('buddyBooking.repeatByWeek') : tr('buddyBooking.repeatByDay')}
         onPress={() => setUnit(unit === 'week' ? 'day' : 'week')}
       />
       <Text>{unit === 'week' ? tr('buddyBooking.repeatEveryNumberWeeks') : tr('buddyBooking.repeatEveryNumberDays')}</Text>
-      <TextInput
+      <TextBox
         accessibilityLabel={tr('buddyBooking.recurrenceInterval')}
         value={step}
         keyboardType="number-pad"
         onChangeText={setStep}
       />
-      <Text>{tr('buddyBooking.numberOfDatesIncluding', { storedDay: formatStoredDay(civil.date) })}</Text>
-      <TextInput
+      <Text>{tr('buddyBooking.numberOfDatesIncluding', { storedDay: appointmentDay(civil.date) })}</Text>
+      <TextBox
         accessibilityLabel={tr('buddyBooking.numberOfServiceDates')}
         value={count}
         keyboardType="number-pad"
@@ -69,12 +72,12 @@ export function RecurringDatesPanel({
       {items.map(({ date, offers, picked }) => (
         <View key={date}>
           <Text>
-            {formatStoredDay(date)} · {formatStoredClock(civil.time)}
+            {dotted(appointmentDay(date), showClock(civil.time, 'numeric'))}
           </Text>
           {offers.map((b) => (
-            <Button
+            <SmallButton
               key={b.id}
-              title={
+              label={
                 picked?.id === b.id ? tr('buddyBooking.selectedBuddy', { buddyId: b.buddyId, withCode: formatWithCode(((b.totalMinor ?? Math.round(b.totalUsd * 100)) / 100).toFixed(2), 'USD') }) : tr('buddyBooking.buddy2', { buddyId: b.buddyId, withCode: formatWithCode(((b.totalMinor ?? Math.round(b.totalUsd * 100)) / 100).toFixed(2), 'USD') }
 
 
@@ -84,8 +87,8 @@ export function RecurringDatesPanel({
             />
           ))}
           {offers.length === 0 && (
-            <Button
-              title={tr('buddyBooking.findExactOffer', { date: formatStoredDay(date) })}
+            <SmallButton
+              label={tr('buddyBooking.findExactOffer', { date: formatStoredDay(date) })}
               onPress={() =>
                 router.push({
                   pathname: '/(rent-a-buddy)/checkout',
@@ -106,8 +109,8 @@ export function RecurringDatesPanel({
           )}
         </View>
       ))}
-      <Button
-        title={tr('buddyBooking.reviewTheseDatedOffers')}
+      <SmallButton
+        label={tr('buddyBooking.reviewTheseDatedOffers')}
         disabled={!items.length || items.some((x) => !x.picked)}
         onPress={() => onSelect(items.map((x) => x.picked!.id))}
       />

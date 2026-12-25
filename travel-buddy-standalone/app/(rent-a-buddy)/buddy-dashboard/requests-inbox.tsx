@@ -6,12 +6,14 @@ import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Clock, Users, DollarSign, MapPin } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
+import { buddyServiceName } from '../../../src/lib/buddyServices.ts';
 import { TravelLoadingState, TravelErrorState, TravelEmptyState } from '../../../src/components/primitives';
 import { bookingErrorCopy, getMatchingRequests, type BuddyRequest } from '../../../src/services/rentABuddy';
 import { isTemporaryFailure } from '../../../src/lib/refreshFailure';
 import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 import { deadlinePassed, useDeadlineClock } from '../../../src/hooks/useDeadlineClock';
-import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey'; import { codeText, formatHoursMinutes, formatLeft, formatSpan, formatUsd, tr } from '../../../src/i18n/index.ts';
+import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey';
+import { dollarsText } from '../../../src/lib/currencyDigits.ts'; import { codeText, formatHoursMinutes, formatLeft, formatSpan, tr } from '../../../src/i18n/index.ts';
 
 function RequestCard({ item, onPress }: { item: BuddyRequest; onPress: () => void }) {
   'use no memo'; const timeLeft = item.expiresAt
@@ -25,7 +27,7 @@ function RequestCard({ item, onPress }: { item: BuddyRequest; onPress: () => voi
     <Pressable style={c.card} onPress={onPress}>
       <View style={c.header}>
         <View style={c.categoryBadge}>
-          <Text style={c.categoryText}>{codeText(item.category)}</Text>
+          <Text style={c.categoryText}>{buddyServiceName(item.category)}</Text>
         </View>
         {timeLeft != null ? (
           <View style={[c.timeBadge, expiringSoon && c.timeBadgeUrgent]}>
@@ -57,7 +59,7 @@ function RequestCard({ item, onPress }: { item: BuddyRequest; onPress: () => voi
         {item.budgetMaxUsd != null ? (
           <View style={c.stat}>
             <DollarSign size={13} color={color.mute} />
-            <Text style={c.statLabel}>{tr('buddyHost.upToHr', { usd: formatUsd(item.budgetMaxUsd) })}</Text>
+            <Text style={c.statLabel}>{tr('buddyHost.upToHr', { usd: dollarsText(item.budgetMaxUsd) })}</Text>
           </View>
         ) : null}
       </View>

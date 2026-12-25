@@ -2,13 +2,16 @@
  * calls/IncomingCallScreen — full-screen incoming call UI (spec §12).
  * Voice calls: Decline / Accept. Video calls: Decline / Accept Voice /
  * Accept Video — the camera never turns on without explicit action.
+ * It rings until a button is touched: what comes after that (no network, no
+ * microphone) is on the screen.
  */
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { AboveSheets } from '../AboveSheets.tsx';
 import { CallAvatar } from './CallAvatar.tsx';
 import { Phone, PhoneOff, Video } from 'lucide-react-native';
 import type { IncomingCallInfo } from '../../context/CallContext.tsx';
+import { startRinging } from '../../lib/ring.ts';
 import { avatar } from '../../theme/tokens.ts';
 import { VerifiedStamp } from '../ui/VerifiedStamp.tsx'; import { tr } from '../../i18n/index.ts';
 
@@ -21,7 +24,13 @@ export function IncomingCallScreen({
   onAcceptVideo: () => void;
   onDecline: () => void;
 }) {
+  const [touched, setTouched] = useState<string | null>(null);
+  const ringingFor = visible && info && info.callId !== touched ? info.callId : null;
+  useEffect(() => (ringingFor ? startRinging() : undefined), [ringingFor]);
+
   if (!info) return null;
+  const { callId } = info;
+  const answer = (act: () => void) => () => { setTouched(callId); act(); };
   const isVideo = info.callType === 'video';
   const displayName = info.caller.name
     ?? (info.caller.handle ? `@${info.caller.handle}` : tr('calls.traveler'));
@@ -44,14 +53,14 @@ export function IncomingCallScreen({
         </View>
 
         <View style={s.actions}>
-          <ActionBtn color="#DC2626" label={tr('common.decline')} onPress={onDecline}>
+          <ActionBtn color="#DC2626" label={tr('common.decline')} onPress={answer(onDecline)}>
             <PhoneOff size={26} color="#fff" />
           </ActionBtn>
-          <ActionBtn color="#159447" label={isVideo ? tr('calls.acceptAsVoice') : tr('common.accept')} onPress={onAcceptVoice}>
+          <ActionBtn color="#159447" label={isVideo ? tr('calls.acceptAsVoice') : tr('common.accept')} onPress={answer(onAcceptVoice)}>
             <Phone size={26} color="#fff" />
           </ActionBtn>
           {isVideo ? (
-            <ActionBtn color="#2563EB" label={tr('calls.acceptWithVideo')} onPress={onAcceptVideo}>
+            <ActionBtn color="#2563EB" label={tr('calls.acceptWithVideo')} onPress={answer(onAcceptVideo)}>
               <Video size={26} color="#fff" />
             </ActionBtn>
           ) : null}

@@ -31,7 +31,7 @@ import { presenceAccessibleLabel, presenceIsCurrent, presenceLine, saysNoPlace }
 
 interface Props {
   member: CrewMemberCardType;
-  isBlockedByViewer?: boolean;
+  isBlockedByViewer?: boolean; /** The viewer is only invited. The server then hides everybody, so the row says why instead of "Location hidden", as if this person had chosen that. */ afterJoining?: boolean;
   onBlockSuccess?: (userId: string) => void;
 }
 
@@ -87,7 +87,7 @@ function formatExpiry(iso: string): string | null {
   return formatLeft(formatSpan(Math.ceil(mins / 60), 'hour'));
 }
 
-export function CrewMemberCard({ member, isBlockedByViewer = false, onBlockSuccess }: Props) {
+export function CrewMemberCard({ member, isBlockedByViewer = false, afterJoining = false, onBlockSuccess }: Props) {
   'use no memo'; const [hidden, setHidden] = useState(false);
 
   if (hidden) return null;
@@ -99,7 +99,7 @@ export function CrewMemberCard({ member, isBlockedByViewer = false, onBlockSucce
   const effectivePlanCheckIn = isBlockedByViewer ? null : member.planCheckInStatus;
 
   const positionIsCurrent = !isBlockedByViewer && presenceIsCurrent(member);
-  const status = getStatusConfig(effectiveStatusLabel, isBlockedByViewer ? null : member.liveShareExpiresAt, positionIsCurrent);
+  const status = { ...getStatusConfig(effectiveStatusLabel, isBlockedByViewer ? null : member.liveShareExpiresAt, positionIsCurrent), ...(afterJoining && !isBlockedByViewer && member.statusLabel === 'location_hidden' ? { label: tr('tripLive.afterYouJoin') } : {}) };
   const displayName = member.name ?? member.handle ?? tr('common.unknown');
   // Shown only while the member shares something and the server judged the
   // position; a hidden or blocked member has no position line to speak of.

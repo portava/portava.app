@@ -183,7 +183,7 @@ const s = StyleSheet.create({
   content:           { padding: space.lg, paddingBottom: 60 },
   notice:            { ...t.small, color: color.mute, backgroundColor: color.haze, padding: space.md, borderRadius: radius.sm, marginBottom: space.lg, lineHeight: 18 },
   label:             { ...t.small, color: color.mute, fontWeight: '600', marginBottom: space.sm, marginTop: space.lg },
-  input:             { ...t.body, color: color.ink, backgroundColor: color.haze, borderRadius: radius.md, padding: space.md, borderWidth: 1, borderColor: color.haze, marginBottom: space.sm },
+  input:             { ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, backgroundColor: color.haze, borderRadius: radius.md, padding: space.md, borderWidth: 1, borderColor: color.haze, marginBottom: space.sm },
   textarea:          { minHeight: 72 },
   chips:             { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   row:               { flexDirection: 'row', gap: space.sm },

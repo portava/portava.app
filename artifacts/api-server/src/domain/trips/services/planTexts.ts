@@ -36,7 +36,7 @@ export function findingsForReader<T extends { detail: string }>(locale: ServerLo
 export function rescueForReader<T extends { steps: { action: string; detail: string }[]; escalation: { why: string }[] }>(locale: ServerLocale, plan: T): T {
   if (locale === SOURCE_LOCALE) return plan;
   const text = (english: string) => storedText(locale, "rescue", english, (name, value) =>
-    (name === "home" || name === "country" ? (value === "the destination" ? tr(locale, "tripInfo.theDestination") : countryForReader(locale, value)) : value));
+    (name === "home" || name === "country" ? countryForReader(locale, value) : value));
   return {
     ...plan, steps: plan.steps.map((step) => ({ ...step, action: text(step.action), detail: text(step.detail) })),
     escalation: plan.escalation.map((one) => ({ ...one, why: text(one.why) })),
@@ -66,7 +66,7 @@ export function closeoutForReader<T extends { questions: { question: string }[] 
 
 /**
  * The note of a plan that was added from one of our suggestions (POST /opportunities/:id/accept in tripProjections.ts) is
- * stored in English with the reasons for it. One that somebody has rewritten stays. The app sends a note back only when
+ * stored in English, until December 2026 with the reasons for it. One that somebody has rewritten stays. The app sends a note back only when
  * the person has changed it.
  */
 function suggestionNote(locale: ServerLocale, note: unknown): unknown {

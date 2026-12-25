@@ -6,6 +6,7 @@
  * set start/end points with GlobalPlacePicker, pick a route style,
  * and tap "Generate route".
  */
+import { codeWords } from '../lib/codeWords.ts';
 import React, { useState, useCallback } from 'react';
 import {
   View, Text, Modal, ScrollView, Pressable, TextInput,
@@ -19,7 +20,7 @@ import { createRoutePlan, isStopNotInPlan, type CandidateStopInput, type RouteSt
 import { showAlert } from '../lib/showAlert.ts';
 import { fetchTripPlan } from '../features/trips/planning/tripPlan.ts';
 import { GlobalPlacePicker } from './selectors/GlobalPlacePicker.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
-import type { Place } from '../lib/location/placeTypes.ts'; import { codeText, tr } from '../i18n/index.ts';
+import type { Place } from '../lib/location/placeTypes.ts'; import { tr } from '../i18n/index.ts';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -359,7 +360,7 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
                 </View>
                 <View style={styles.stopInfo}>
                   <Text style={styles.stopTitle} numberOfLines={1}>{stop.title}</Text>
-                  {stop.category ? <Text style={styles.stopCategory}>{codeText(stop.category)}</Text> : null}
+                  {stop.category ? <Text style={styles.stopCategory}>{codeWords(stop.category)}</Text> : null}
                 </View>
                 <View style={styles.stopActions}>
                   <Pressable
@@ -468,7 +469,7 @@ const styles = StyleSheet.create({
   nameInput: {
     backgroundColor: color.paperRaised, borderRadius: radius.md,
     borderWidth: 1, borderColor: color.haze, padding: space.md,
-    ...t.body, color: color.ink, fontSize: 14,
+    ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, fontSize: 14,
   },
   pinRow: {
     flexDirection: 'row', alignItems: 'center', gap: space.sm,

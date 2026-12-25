@@ -66,9 +66,9 @@ export function AcousticSensingSection({ captureAllowed }: { captureAllowed: boo
           onValueChange={toggleAcoustic}
           disabled={acoustic === undefined || (!acousticPurposeOn && (!captureAllowed || acousticPending))}
         />
-        {acousticPending ? <FieldHint>{tr('intel.updatingSoundLevelPermission')}</FieldHint> : null}
+        {acousticPending ? <FieldHint inRow>{tr('intel.updatingSoundLevelPermission')}</FieldHint> : null}
         {acoustic?.persistence === 'failed' ? (
-          <FieldHint tone="error">
+          <FieldHint inRow tone="error">
             {acoustic.intent === 'withdraw'
               ? tr('intel.soundLevelPermissionOffRunButCouldnt')
               : tr('intel.couldntSaveSoundLevelGrantSoundLevel')}
@@ -77,7 +77,7 @@ export function AcousticSensingSection({ captureAllowed }: { captureAllowed: boo
         {acoustic?.persistence === 'failed' && acoustic.intent === 'withdraw' ? (
           <SettingsRow title={tr('intel.retrySavingWithdrawal')} onPress={() => { void toggleAcoustic(false); }} chevron={false} />
         ) : null}
-        <FieldHint>
+        <FieldHint inRow>
           {tr('intel.soundLevelSensingUsesTemporaryMicrophone')}
         </FieldHint>
       </SettingsSection>

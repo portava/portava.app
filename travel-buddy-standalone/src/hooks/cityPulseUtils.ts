@@ -8,10 +8,11 @@
  * tests.
  */
 import type { CityEvent, Interest } from '../types/models.ts';
+import { splitIso } from '../lib/eventDateTime.ts';
 
-/** Local copy — avoids a relative import that fails in the tsx CJS resolution path. */
-function blockOf(iso: string): CityEvent['block'] {
-  const h = new Date(iso).getHours();
+/** The part of the day in which it begins, on the clock of its place. */
+function blockOf(iso: string, zone: string | null): CityEvent['block'] {
+  const h = parseInt(splitIso(iso, zone).timeStr, 10);
   if (h < 12) return 'morning';
   if (h < 17) return 'afternoon';
   if (h < 22) return 'evening';
@@ -36,14 +37,15 @@ export function mapApiEvent(
     (e.start_time as string) ??
     (e.starts_at as string) ??
     '';
+  const timezone = (e.timezone as string | null) ?? null;
   return {
     id:            e.id as string,
     kind:          (e.kind as CityEvent['kind']) ?? 'event',
     title:         e.title as string,
     city:          (e.city as string) ?? city,
     citySlug:      (e.city_slug as string) ?? (e.citySlug as string) ?? currentCitySlug,
-    startAt,
-    block:         blockOf(startAt),
+    startAt,       timezone,
+    block:         blockOf(startAt, timezone),
     category:      (e.category as Interest) ?? 'social', hideable:      { category: (e.category as string | null) ?? null, topics: Array.isArray(e.tags) ? e.tags as string[] : [] },
     attendeeCount: (e.goingCount as number) ?? (e.attendee_count as number) ?? 0,
     capacity:      (e.maxAttendees as number) ?? (e.max_capacity as number) ?? undefined,

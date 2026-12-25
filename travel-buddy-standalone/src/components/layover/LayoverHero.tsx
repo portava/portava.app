@@ -9,10 +9,11 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { BadgeCheck, Moon, Plane } from 'lucide-react-native';
 import { color, space, radius, type as t, dot} from '../../theme/tokens.ts';
-import { fmtClock, fmtDur, remainingMin, tierDotColor } from './layoverFormat.ts';
+import { airportHourWords, fmtClock, fmtDur, remainingMin, tierDotColor } from './layoverFormat.ts';
+import { describeTier } from './layoverVerdictFacts.ts';
 import type {
   LayoverLocalTimes, LayoverSession, LayoverWindow, PublicAirport,
-} from '../../services/layover.ts'; import { cityAndCountry } from './layoverWords.ts'; import { formatStoredClock, tr } from '../../i18n/index.ts';
+} from '../../services/layover.ts'; import { cityAndCountry } from './layoverWords.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   airport: PublicAirport;
@@ -20,9 +21,12 @@ interface Props {
   window: LayoverWindow;
   localTimes: LayoverLocalTimes;
   nowMs: number;
+  /** The server's answer to "can I leave the airport?", as the card below draws it. */
+  verdict: unknown;
 }
 
-export function LayoverHero({ airport, session, window: win, localTimes, nowMs }: Props) {
+export function LayoverHero({ airport, session, window: win, localTimes, nowMs, verdict }: Props) {
+  const tier = describeTier(win.tier, { label: win.tierLabel, blurb: win.tierBlurb }, verdict);
   const tz = airport.timezone;
   const active = session.status === 'active';
 
@@ -54,14 +58,14 @@ export function LayoverHero({ airport, session, window: win, localTimes, nowMs }
           <Text style={styles.clockLabel}>{tr('layover.localTime')}</Text>
           <Text style={styles.clock}>{fmtClock(new Date(nowMs), tz)}</Text>
           <View style={[styles.tierChip]}>
-            <View style={[styles.tierDot, { backgroundColor: tierDotColor(win.tier) }]} />
+            <View style={[styles.tierDot, { backgroundColor: tierDotColor(tier.held ? 'airport_only' : win.tier) }]} />
             {win.overnight && <Moon size={11} color={color.onInk} />}
-            <Text style={styles.tierText}>{win.tierLabel}</Text>
+            <Text style={styles.tierText}>{tier.label}</Text>
           </View>
         </View>
       </View>
 
-      <Text style={styles.tierBlurb}>{win.tierBlurb}</Text>
+      <Text style={styles.tierBlurb}>{tier.blurb}</Text>
 
       {/* Countdown */}
       {active && (
@@ -90,9 +94,9 @@ export function LayoverHero({ airport, session, window: win, localTimes, nowMs }
           <View style={[styles.hardMarker, { start: `${hardPct}%` }]} />
         </View>
         <View style={styles.timelineLabels}>
-          <Text style={styles.tlText}>↓ {formatStoredClock(localTimes.arrivalLocal)}</Text>
+          <Text style={styles.tlText}>↓ {airportHourWords(localTimes.arrivalLocal)}</Text>
           <Text style={[styles.tlText, { color: color.signal }]}>{tr('layover.return', { clock: fmtClock(win.hardReturnTime, tz) })}</Text>
-          <Text style={styles.tlText}>{formatStoredClock(localTimes.departureLocal)} <Plane size={10} color={color.onInkMute} /></Text>
+          <Text style={styles.tlText}>{airportHourWords(localTimes.departureLocal)} <Plane size={10} color={color.onInkMute} /></Text>
         </View>
       </View>
     </View>

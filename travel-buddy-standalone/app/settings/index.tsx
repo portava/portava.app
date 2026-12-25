@@ -776,7 +776,7 @@ const styles = StyleSheet.create({
   avoidField: {
     flex: 1, backgroundColor: color.paperRaised, borderRadius: radius.md,
     borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md,
-    paddingVertical: space.sm, ...t.body, color: color.ink, fontSize: 13,
+    paddingVertical: space.sm, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, fontSize: 13,
   },
   avoidAdd: {
     paddingHorizontal: space.md, paddingVertical: space.sm, backgroundColor: color.deep,

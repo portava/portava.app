@@ -52,7 +52,7 @@ jest.mock('../../../src/services/intelConsent', () => ({
 const TEXTS = {
   vi: {
     title: 'Cuộc sống về đêm · Tín hiệu nhanh', titleEnd: /Tín hiệu nhanh$/, withWhom: 'Chỉ mình tôi', connection: 'Tôi làm việc ở đây', sent: 'Đã gửi',
-    answers: ['chật kín', 'đang đông nhất', '10–20 phút', 'bị từ chối', 'Hip-hop'],
+    answers: ['Chật kín', 'Đang đông nhất', '10–20 phút', 'Bị từ chối', 'Hip-hop'],
     refused: 'Chưa gửi được — chạm để thử lại.',
   },
   ar: {

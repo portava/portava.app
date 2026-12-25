@@ -19,7 +19,7 @@ import {
   Switch,
   TextInput,
 } from 'react-native';
-import { closeThenNavigate } from '../../src/lib/deferredNavigate.ts';
+import { closeThenNavigate, closeThenRun } from '../../src/lib/deferredNavigate.ts';
 import { Avatar } from '../../src/components/ui/Avatar';
 import { localDateKey, localTodayKey, localYesterdayKey } from '../../src/utils/localDate';
 import { useThreadPreferences } from '../../src/features/telegraph/translation/useThreadPreferences.ts';
@@ -354,6 +354,14 @@ const makeSheetStyles = (p: TelegraphPalette) => StyleSheet.create({ // census T
 
 // ── Message bubble ────────────────────────────────────────────────────────────
 
+/** Puts a message into the saved ones and says so, with the way to them. */
+function keepMessage(threadId: string, messageId: string) {
+  void saveMessage(threadId, messageId).then((r) => {
+    if (r.ok) Alert.alert(tr('telegraph.saved'), tr('telegraph.messageSavedCollection'), [{ text: tr('common.ok') }, { text: tr('telegraph.viewSaved'), onPress: () => router.push('/messages/saved' as never) }]);
+    else Alert.alert(tr('common.error'), errorCopy(r.message, tr('telegraph.couldNotSaveMessage')));
+  });
+}
+
 function MessageBubble({
   item,
   mine,
@@ -587,7 +595,7 @@ function MessageBubble({
                 })}
               onSave={() => {
               sendFeedback(recPayload.id ?? '', recPayload.category ?? '', 'save').catch(() => {});
-              Alert.alert(tr('telegraph.saved'), tr('telegraph.savedToYourIdeas', { title: recPayload.title }));
+              if (threadId) keepMessage(threadId, item.id);
             }}
             onShare={() => {
               sendFeedback(recPayload.id ?? '', recPayload.category ?? '', 'share').catch(() => {});
@@ -1196,8 +1204,8 @@ function ThreadContent({ params, userId, sessionRevision }: {
     if (index < 0 || !listRef.current) return unavailable();
     listRef.current.scrollToIndex({index, animated:true, viewPosition:0.5});
   }
+  /** Once the sheet it was chosen in is away: iOS drops a notice shown while one is closing. */
   function openDrawerMessage(messageId: string) {
-    setShowContentDrawer(false);
     requestedJump.current = {messageId, retried:false};
     jumpToDrawerMessage(messageId);
   }
@@ -1459,8 +1467,10 @@ function ThreadContent({ params, userId, sessionRevision }: {
     );
   }, []);
 
-  // Shared back + title header element (used in loading/error states too)
-  function ThreadHeader({ compact }: { compact?: boolean }) {
+  // Shared back + title header (used in loading/error states too). Called, not used
+  // as an element: a component made in here is a new one on every update of the
+  // page, and a touch on one of its buttons at that moment is lost.
+  function threadHeader(compact = false) {
     const displayName = isDirect
       ? (dmProfile?.name ?? headerTitle)
       : headerTitle;
@@ -1635,7 +1645,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
             <Pressable
               hitSlop={8}
               style={styles.headerIconBtn}
-              accessibilityLabel={threadIsMuted ? tr('telegraph.unmuteThread') : tr('telegraph.muteThread')}
+              accessibilityRole="button" accessibilityLabel={threadIsMuted ? tr('telegraph.unmuteThread') : tr('telegraph.muteThread')}
               accessibilityHint={tr('telegraph.longPressNotificationOptions')}
               onLongPress={() => setShowNotificationSheet(true)}
               onPress={async () => {
@@ -1656,7 +1666,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
   }
 
   // Quick-action bar shown below the header for trip / circle threads
-  function QuickActionBar() {
+  function quickActionBar() {
     if (threadType === 'trip' && contextId) {
       return (
         <View style={styles.quickBar}>
@@ -1689,7 +1699,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
   if (loading) {
     return (
       <View style={{ flex: 1, backgroundColor: palette.surface }}>
-        <ThreadHeader compact />
+        {threadHeader(true)}
         <View style={styles.center}><ActivityIndicator color={palette.operational} /></View>
       </View>
     );
@@ -1698,7 +1708,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
   if (error) {
     return (
       <View style={{ flex: 1, backgroundColor: palette.surface }}>
-        <ThreadHeader compact />
+        {threadHeader(true)}
         <View style={styles.center}>
           <Text style={styles.errText}>{error}</Text>
           <Pressable
@@ -1719,7 +1729,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
 
   return (
     <KeyboardSafeScrollView style={styles.screen}>
-      <ThreadHeader />
+      {threadHeader()}
       {!telegraphHeader.loading && !threadType && (
         <Pressable accessibilityRole="button" accessibilityLabel={tr('telegraph.retryConversationDetails')}
           onPress={telegraphHeader.retry} style={styles.waitingBanner}>
@@ -1733,7 +1743,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
           onTranslateToggle={v => preferences.save('autoTranslate', v)}
         />
       )}
-      <QuickActionBar />
+      {quickActionBar()}
 
       {/* Telegraph §2.2 / §3: the Shared Context Rail sits between the header
           and the message stream. It renders nothing when there is no mutual
@@ -1915,6 +1925,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
           );
         }}
         onContentSizeChange={viewport.onContentSizeChange}
+        onLayout={viewport.onLayout}
       />
       </ThreadSharePlaybackContext.Provider>
 
@@ -2104,12 +2115,13 @@ function ThreadContent({ params, userId, sessionRevision }: {
         }}
       />
 
-      <ThreadActionSheets threadId={id ?? ''} editing={editingMsg} onCloseEdit={() => setEditingMsg(null)} onEdited={() => { void reload(); }} history={historyMsg} onCloseHistory={() => setHistoryMsg(null)} askVisible={showAsk} onCloseAsk={() => setShowAsk(false)} /><ContentDrawerSheet
+      <ThreadActionSheets threadId={id ?? ''} editing={editingMsg} onCloseEdit={() => setEditingMsg(null)} onEdited={() => { void reload(); }} history={historyMsg} onCloseHistory={() => setHistoryMsg(null)} askVisible={showAsk} onCloseAsk={() => setShowAsk(false)}
+        onOpenAskHit={openDrawerMessage} /><ContentDrawerSheet
         key={showContentDrawer ? 'open' : 'closed'}
-        onOpenMessage={openDrawerMessage}
+        onOpenMessage={(messageId) => closeThenRun(() => setShowContentDrawer(false), () => openDrawerMessage(messageId))}
         visible={showContentDrawer}
         threadId={id ?? ''}
-        onClose={() => setShowContentDrawer(false)} onAsk={() => { setShowContentDrawer(false); setShowAsk(true); }}
+        onClose={() => setShowContentDrawer(false)} onAsk={() => closeThenRun(() => setShowContentDrawer(false), () => setShowAsk(true))}
       />
 
       {/* Startup checks availability only. Opening Recap reads its current content. */}
@@ -2299,10 +2311,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
         onReply={(msg) => { setReplyingTo(msg); setActionMsg(null); }}
         onSave={(msg) => {
           if (!id) return;
-          saveMessage(id, msg.id).then((r) => {
-            if (r.ok) Alert.alert(tr('telegraph.saved'), tr('telegraph.messageSavedCollection'), [{ text: tr('common.ok') }, { text: tr('telegraph.viewSaved'), onPress: () => router.push('/messages/saved' as never) }]);
-            else Alert.alert(tr('common.error'), errorCopy(r.message, tr('telegraph.couldNotSaveMessage')));
-          });
+          keepMessage(id, msg.id);
         }}
         onUnsent={() => { void reload(); }} onEdit={(m) => setEditingMsg(m)} onHistory={(m) => setHistoryMsg(m)} canEdit={canEditMessage(actionMsg, actionMsgMine, treatAsE2eeForEdit(conversationProjection))} blockLabel={isDirect && otherUserId ? tr('telegraph.blockThisPerson2') : undefined} onBlockSender={isDirect && otherUserId ? () => { void (async () => { if (!telegraphHeader.isCurrent()) return; setBlockingUser(true); const blocked = await blockUser(otherUserId); if (!activeRoute.current) return; setBlockingUser(false); if (blocked.ok) router.replace('/messages'); else Alert.alert(tr('telegraph.couldNotBlock'), blockFailedCopy(blocked.error)); })(); } : undefined}
         onForward={flagEnabled('telegraph_forwarding_enabled') && actionMsg && !actionMsg.deleted && actionMsg.deliveryStatus !== 'sending' && actionMsg.deliveryStatus !== 'failed' && !isE2ee ? (msg) => closeThenNavigate(() => setActionMsg(null), { pathname: '/messages/conversation-tools', params: { threadId: id, messageId: msg.id, mode: 'forward' } } as never) : undefined}

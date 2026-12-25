@@ -58,7 +58,7 @@ type Safe = typeof import('../safeNotifications.ts');
 async function start(locale: 'en' | 'vi' | 'ar', { quiet = false } = {}) {
   jest.resetModules();
   // NOTE: intentional stub — safeNotifications.ts reads only these two.
-  jest.doMock('react-native', () => ({ Platform: { OS: mockPhone.os }, NativeModules: { ExpoNotifications: {} } }));
+  jest.doMock('react-native', () => ({ Platform: { OS: mockPhone.os } })); jest.doMock('expo-modules-core', () => ({ requireOptionalNativeModule: (name: string) => (name === 'ExpoNotificationPermissionsModule' ? {} : null) }));
   (require('../../i18n/core.ts') as typeof import('../../i18n/core.ts')).setActiveLocale(locale, { en: null, vi, ar }[locale] as Catalog | null);
   const layover = require('../../components/layover/layoverReturnAlerts.ts') as Alerts;
   const own = require('../ownAlerts.ts') as Own;
@@ -104,13 +104,22 @@ describe('return alerts of a layover', () => {
     await start('ar');
     expect(rings()).toEqual(AR);
     const [soon, now] = [...mockPhone.alarms.values()];
-    expect(soon!.body).toContain('\u206809:00 م\u2069'); // the airport's clock, in the form of this language
+    expect(soon!.body).toContain('\u20689:00 م\u2069'); // the airport's clock, in the form of this language
     expect({ ...now, title: '', body: '' }).toEqual({ ...before, title: '', body: '' }); // as loud as before, and it leads to the same place
     const app = await start('vi');
     expect(rings()).toEqual(VI);
     expect(await openLayover(app)).toMatchObject({ state: 'scheduled', rescheduled: false });
     await app.layover.cancelReturnAlerts('s1');
     expect([rings(), mockPhone.disk.size, mockPhone.asked]).toEqual([[], 0, 0]);
+  });
+
+  it('still belong to the account that set them, so that the end of its login takes them back', async () => {
+    await openLayover(await start('en'));
+    for (const [id, alarm] of mockPhone.alarms) mockPhone.alarms.set(id, { ...alarm, data: { ...alarm.data, forAccount: 'me' } }); // as with a login
+    const { safe } = await start('vi'); // before it is known who is signed in
+    expect(rings()).toEqual(VI);
+    expect((await safe.cancelAlertsOf('me')).size).toBe(2);
+    expect(rings()).toEqual([]);
   });
 
   it('that an older version has set are found by their record, and name the airport once the layover is opened', async () => {
@@ -312,6 +321,31 @@ describe('the reminder of an event', () => {
     expect(new Set(bodies().map(([, , body]) => body))).toEqual(new Set(['Sắp bắt đầu — Harbour, Da Nang']));
     await app.own.removeAlert({ of: 'event', eventId: 'e1', reminderId: 'r1' });
     expect(times()).toEqual([LATER]);
+  });
+
+  const starting = { ...event, startsAt: '2099-01-10T10:00:00.000Z', timezone: 'Asia/Tokyo' } as const;
+
+  it('names the start on the clock of the event, in the language of the last start, and stays the alert of the account that set it', async () => {
+    const { own, safe } = await start('en');
+    (require('../../services/accountId.ts') as typeof import('../../services/accountId.ts'))._setTestAccountId('me');
+    await safe.scheduleLocalNotificationAt(new Date(AT), own.alertContent(starting));
+    expect(bodies()[0]![2]).toMatch(/^Starts Sat, Jan 10 · 7:00.PM \(Tokyo time\) — Harbour, Da Nang$/);
+    const next = await start('vi'); // nobody is signed in yet
+    expect(bodies()[0]![2]).toContain('19:00');
+    expect([...mockPhone.alarms.values()][0]!.data).toMatchObject({ url: '/event/e1', forAccount: 'me' });
+    expect([...await next.safe.cancelAlertsOf('me')]).toEqual(['event-reminder:e1:r1']);
+    expect(mockPhone.alarms.size).toBe(0);
+  });
+
+  it('of an older version counts as one that rings here, once the event is opened', async () => {
+    setLoose('Starting soon — Harbour, Da Nang');
+    const app = await start('en');
+    await app.own.claimEventAlerts('e1', [starting]);
+    expect(bodies()[0]![2]).toMatch(/^Starts Sat, Jan 10/);
+    const kept = require('../eventReminderAlerts.ts') as typeof import('../eventReminderAlerts.ts');
+    expect([await kept.eventAlertHere('r1'), await kept.startInAlert('r1')]).toEqual([true, starting.startsAt]);
+    await kept.dropEventAlert('r1');
+    expect(mockPhone.alarms.size).toBe(0);
   });
 
   it('is not set on a phone that holds none for this event, and stays when the phone refuses the new one or all of them', async () => {

@@ -23,7 +23,8 @@ import { Modal, Pressable, Text, TextInput, View, ActivityIndicator, ScrollView 
 // census T123: colours come from the scheme's palette (useMessageActionSheet), not the static tokens.
 import { askConversation, type TelegraphSearchError } from '../services/telegraphSearch.ts'; import { SIGN_IN_UNCHECKED, signInUncheckedCopy } from '../../../services/signInMissing.ts';
 import type { SearchHit } from '../types/index.ts';
-import { useMessageActionSheet } from '../messageActions/sheetStyles.ts'; import { KeyboardSafeScrollView } from '../../../components/ui/KeyboardSafeView.tsx'; import { formatDateTime, isolate, tr } from '../../../i18n/index.ts';
+import { useMessageActionSheet } from '../messageActions/sheetStyles.ts'; import { KeyboardSafeScrollView } from '../../../components/ui/KeyboardSafeView.tsx';
+import { dayTime } from '../../../lib/dateTime/dayTime.ts'; import { isolate, tr } from '../../../i18n/index.ts';
 
 export interface AskConversationSheetProps {
   visible: boolean;
@@ -47,7 +48,7 @@ export function askErrorCopy(e: TelegraphSearchError | undefined): string {
 
 function when(iso: string): string {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : formatDateTime(d);
+  return Number.isNaN(d.getTime()) ? '' : dayTime(d);
 }
 
 export function AskConversationSheet({ visible, threadId, onClose, onOpenMessage }: AskConversationSheetProps) { const { palette, sheet } = useMessageActionSheet();

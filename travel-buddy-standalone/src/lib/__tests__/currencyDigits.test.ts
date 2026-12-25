@@ -12,7 +12,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CURRENCY_DIGITS, currencyDigits } from '../currencyDigits.ts'; import { formatMinorUnits } from '../../i18n/index.ts';
+import { CURRENCY_DIGITS, currencyDigits, dollarsText, minorToTyped, typedToMinor } from '../currencyDigits.ts'; import { setPhoneDecimalSign } from '../../i18n/typedNumbers.ts'; import { formatMinorUnits } from '../../i18n/index.ts';
 
 const APP = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const PROVIDER = 'artifacts/api-server/src/services/payments/PaymentProvider.ts';
@@ -53,4 +53,21 @@ test('no code of the app asks Intl for the decimals of a currency', () => {
     }
   }
   assert.deepEqual(asking, [], 'use currencyDigits() of src/lib/currencyDigits.ts');
+});
+
+test('a price in dollars has either no cents or two of them', () => {
+  assert.deepEqual([35, 12.5, 0, 1250.75, 20.1 + 0.2].map(dollarsText), ['$35', '$12.50', '$0', '$1250.75', '$20.30']);
+});
+
+test('an amount that is there already is read back as itself, whichever decimal sign the keypad of the phone has', () => {
+  try {
+    for (const sign of ['.', ',']) {
+      setPhoneDecimalSign(sign);
+      for (const [minor, currency] of [[12500, 'TND'], [12000, 'KWD'], [4005, 'USD'], [500, 'JPY']] as const) {
+        const typed = minorToTyped(minor, currency);
+        assert.equal(typedToMinor(typed, currency), minor, `${typed} ${currency}`);
+        assert.ok(currency === 'JPY' || typed.includes(sign), typed);
+      }
+    }
+  } finally { setPhoneDecimalSign(null); }
 });

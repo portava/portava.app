@@ -618,23 +618,23 @@ router.post("/admin/compass/version", async (req, res) => {
     }
 
     // Retire any currently active algorithm versions
-    await sc
+    { const { error: refused } = await sc
       .from("compass_algorithm_versions")
       .update({ rollout_status: "retired", retired_at: now })
-      .eq("rollout_status", "active");
+      .eq("rollout_status", "active"); if (refused) { sendError(res, "db_error", refused.message); return; } }
 
     // Deactivate ALL previously active weight sets (only one should be active
     // at a time; this is the authoritative deactivation step)
-    await sc
+    { const { error: refused } = await sc
       .from("compass_admin_weight_sets")
       .update({ is_active: false, updated_at: now })
-      .eq("is_active", true);
+      .eq("is_active", true); if (refused) { sendError(res, "db_error", refused.message); return; } }
 
     // Activate the selected weight set
-    await sc
+    { const { error: refused } = await sc
       .from("compass_admin_weight_sets")
       .update({ is_active: true, updated_at: now })
-      .eq("id", weightSetId);
+      .eq("id", weightSetId); if (refused) { sendError(res, "db_error", refused.message); return; } }
 
     // Create new algorithm version row
     const { data, error } = await sc
@@ -722,38 +722,38 @@ router.post("/admin/compass/rollback", async (req, res) => {
     }
 
     // Mark current version as rolled_back
-    await sc
+    { const { error: refused } = await sc
       .from("compass_algorithm_versions")
       .update({ rollout_status: "rolled_back", retired_at: now })
-      .eq("id", currentVersion.id);
+      .eq("id", currentVersion.id); if (refused) { sendError(res, "db_error", refused.message); return; } }
 
     // Deactivate the current version's weight set
     if (currentVersion.weight_set_id) {
-      await sc
+      { const { error: refused } = await sc
         .from("compass_admin_weight_sets")
         .update({ is_active: false, updated_at: now })
-        .eq("id", currentVersion.weight_set_id);
+        .eq("id", currentVersion.weight_set_id); if (refused) { sendError(res, "db_error", refused.message); return; } }
     }
 
     // Reactivate previous version and its weight set (if available)
     if (prevVersion) {
-      await sc
+      { const { error: refused } = await sc
         .from("compass_algorithm_versions")
         .update({ rollout_status: "active", retired_at: null })
-        .eq("id", prevVersion.id);
+        .eq("id", prevVersion.id); if (refused) { sendError(res, "db_error", refused.message); return; } }
 
       if (prevVersion.weight_set_id) {
         // First deactivate any currently active weight sets
-        await sc
+        { const { error: refused } = await sc
           .from("compass_admin_weight_sets")
           .update({ is_active: false, updated_at: now })
-          .eq("is_active", true);
+          .eq("is_active", true); if (refused) { sendError(res, "db_error", refused.message); return; } }
 
         // Then activate the previous version's weight set
-        await sc
+        { const { error: refused } = await sc
           .from("compass_admin_weight_sets")
           .update({ is_active: true, updated_at: now })
-          .eq("id", prevVersion.weight_set_id);
+          .eq("id", prevVersion.weight_set_id); if (refused) { sendError(res, "db_error", refused.message); return; } }
       }
     }
 
@@ -841,10 +841,10 @@ router.patch("/admin/compass/frontload-rules", async (req, res) => {
 
     for (const { flag, enabled } of parsed.data.rules) {
       try {
-        await sc
+        const { error: refused } = await sc
           .from("feature_flags")
           .upsert({ flag, enabled }, { onConflict: "flag" });
-        results.push({ flag, enabled, ok: true });
+        results.push({ flag, enabled, ok: !refused });
       } catch {
         results.push({ flag, enabled, ok: false });
       }
@@ -874,12 +874,12 @@ router.post("/admin/compass/users/:userId/remove-boost-eligibility", async (req,
   if (!targetUserId) { sendError(res, "invalid_payload", "Missing userId"); return; }
 
   try {
-    await sc
+    { const { error: refused } = await sc
       .from("compass_active_user_scores")
       .upsert(
         { user_id: targetUserId, boost_eligible: false },
         { onConflict: "user_id" },
-      );
+      ); if (refused) { sendError(res, "db_error", refused.message); return; } }
 
     await invalidate(sc, targetUserId, "admin_boost_eligibility_removed");
     await logAdminAction(sc, adminId, "remove_boost_eligibility", targetUserId);
@@ -901,12 +901,12 @@ router.post("/admin/compass/users/:userId/restore-boost-eligibility", async (req
   if (!targetUserId) { sendError(res, "invalid_payload", "Missing userId"); return; }
 
   try {
-    await sc
+    { const { error: refused } = await sc
       .from("compass_active_user_scores")
       .upsert(
         { user_id: targetUserId, boost_eligible: true },
         { onConflict: "user_id" },
-      );
+      ); if (refused) { sendError(res, "db_error", refused.message); return; } }
 
     await invalidate(sc, targetUserId, "admin_boost_eligibility_restored");
     await logAdminAction(sc, adminId, "restore_boost_eligibility", targetUserId);

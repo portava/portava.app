@@ -9,7 +9,8 @@ import { CachedImage } from '../CachedImage.tsx';
 import { Users, Star, BadgeCheck } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { LayoverPresenceIntents } from './LayoverPresenceIntents.tsx';
 import type { LayoverBuddiesAnswer, LayoverBuddy, LayoverBuddySafetyGate, LayoverBuddyTrustRequirement, LayoverPresenceAnswer } from '../../services/layover.ts';
-import { primaryIdentityText } from '../../lib/displayIdentity.ts'; import { errorCopy } from '../../lib/errorCopy.ts'; import { formatDecimal, formatUsd, tr } from '../../i18n/index.ts'; import { letterOf, nameWords } from '../../lib/signNames.ts';
+import { primaryIdentityText } from '../../lib/displayIdentity.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
+import { dollarsText } from '../../lib/currencyDigits.ts'; import { formatDecimal, tr } from '../../i18n/index.ts'; import { letterOf, nameWords } from '../../lib/signNames.ts';
 
 /**
  * census-layover L127 / L128 / L294 — the presence ANSWER, not just its count.
@@ -191,7 +192,7 @@ export function LayoverPeopleSection({
                         <Text style={styles.metaStamp}>{formatDecimal(Number(b.averageRating).toFixed(1))} ({b.reviewCount})</Text>
                       </View>
                     )}
-                    {b.hourlyRateUsd != null && <Text style={styles.metaStamp}>{tr('layover.hr', { usd: formatUsd(b.hourlyRateUsd) })}</Text>}
+                    {b.hourlyRateUsd != null && <Text style={styles.metaStamp}>{tr('layover.hr', { usd: dollarsText(b.hourlyRateUsd) })}</Text>}
                   </View>
                 </View>
               </Pressable>
@@ -213,7 +214,7 @@ function gateSentence(gate: LayoverBuddySafetyGate | null): string {
   if (gate && gate.returnState && gate.returnState !== 'NORMAL') {
     return tr('layover.itsTimeHeadBackAirportSoLocal');
   }
-  if (gate?.verdict === 'no') {
+  if (gate?.verdict === 'no') { // the clock, a refused border or an open question: the gate does not say which
     return tr('layover.theresNotEnoughTimeLeaveAirportGet');
   }
   if (gate?.verdict === 'stay_airside') {

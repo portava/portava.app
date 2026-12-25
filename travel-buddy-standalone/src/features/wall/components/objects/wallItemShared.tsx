@@ -15,7 +15,7 @@ import { FullscreenPhoto } from '../../../../components/ui/FullscreenPhoto.tsx';
  */
 
 import React from 'react';
-import { View, Text, Pressable, StyleSheet, useWindowDimensions, Alert } from 'react-native';
+import { View, Text, Pressable, StyleSheet, useWindowDimensions, Alert, type StyleProp, type TextStyle } from 'react-native';
 import { CachedImage } from '../../../../components/CachedImage.tsx'; import { avatarImageUri } from '../../../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
 import { router } from 'expo-router';
 import {
@@ -45,7 +45,7 @@ import { ShareSheet } from '../../../../components/ShareSheet.tsx';
 import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../../../../services/discoveryViewerScope.ts';
 import { useInputAccountEpoch } from '../../../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import { useWallActionOptions, type WallActionOptions } from '../WallActionContext.tsx';
-import { followUser } from '../../../../services/follows.ts';
+import { CONNECTED_INSTEAD, followUser } from '../../../../services/follows.ts';
 import { bumpSocialVersion } from '../../../../hooks/useSocialVersion.ts';
 import { openDirectThread } from '../../../../services/messaging.ts'; import { chatNotOpened } from '../../../../features/telegraph/sharing/chatNotOpened.ts'; import { errorCopy } from '../../../../lib/errorCopy.ts';
 import type {
@@ -256,6 +256,7 @@ export async function runWallAction(action: WallAction, projection: WallProjecti
         if (!current()) return false;
         const res = await followUser(target);
         if (!current()) return false;
+        if (res.ok && res.data?.friendRequest) { bumpSocialVersion(); Alert.alert(...CONNECTED_INSTEAD[res.data.status ?? 'outgoing_pending']); return false; }
         if (!res.ok || res.data?.following !== true) throw new Error(res.message ?? tr('common.pleaseTryAgain'));
         bumpSocialVersion();
         trackFollowFromFeed(projection, projection.objectType === 'discovery');
@@ -371,6 +372,21 @@ export function WallImage({
     : <View style={frameStyle}>{image}</View>;
 }
 
+// ── Text of a post ────────────────────────────────────────────────────────────
+
+/** The words of a post, cut off after `lines`. A press opens the post: the rest of them, its comments and its stamps. */
+export function WallPostText({ projection, lines, style }: { projection: WallProjection; lines: number; style: StyleProp<TextStyle> }) {
+  const [opened, setOpened] = React.useState(false);
+  if (!projection.text) return null;
+  return <>
+    <Text style={style} numberOfLines={lines} accessibilityRole="button" accessibilityHint={tr('compass.opensThePost')}
+      onPress={() => { trackAction(projection, 'tap'); setOpened(true); }}>
+      {projection.text}
+    </Text>
+    {opened && <PostTakeover postId={projection.canonicalObjectId} onClose={() => setOpened(false)} />}
+  </>;
+}
+
 // ── Actor byline ─────────────────────────────────────────────────────────────
 
 function initialsOf(name: string): string {
@@ -391,8 +407,15 @@ export function ActorByline({
 }) {
   'use no memo'; const name = actor?.displayName ?? tr('common.someone');
   const showExperience = !!experienceAt && experienceAt !== publishedAt;
+  // The person opens their profile. Still a heading, so that VoiceOver can go from post to post.
+  const handle = actor?.handle;
+  const meta = dotted(handle && ltrText(`@${handle}`), postedText(formatRelative(publishedAt)));
+  const happened = showExperience ? happenedText(formatRelative(experienceAt as string)) : null;
   return (
-    <View style={s.byline} accessible accessibilityRole="header">
+    <Pressable style={s.byline} accessible accessibilityRole="header" disabled={!handle} testID="wall-byline"
+      accessibilityLabel={commaList([name, actor?.isBuddy ? actor.buddyRole ?? tr('posts.buddy') : null, meta, happened].filter((part): part is string => !!part))}
+      accessibilityHint={handle ? tr('posts.opensThisProfile') : undefined}
+      onPress={handle ? () => router.push(`/u/${encodeURIComponent(handle)}` as never) : undefined}>
       <View style={s.avatar}>
         {avatarImageUri(actor?.avatarUrl) ? (
           <CachedImage source={{ uri: avatarImageUri(actor?.avatarUrl) ?? undefined }} style={s.avatarImg} />
@@ -412,12 +435,10 @@ export function ActorByline({
           )}
         </View>
         <Text style={s.meta} numberOfLines={showExperience && appLocale() !== 'en' ? 2 : 1}>
-          {actor?.handle ? `${ltrText(`@${actor.handle}`)} · ` : ''}
-          {postedText(formatRelative(publishedAt))}
-          {showExperience ? `  ·  ${happenedText(formatRelative(experienceAt as string))}` : ''}
+          {meta}{happened ? `  ·  ${happened}` : ''}
         </Text>
       </View>
-    </View>
+    </Pressable>
   );
 }
 
@@ -637,7 +658,8 @@ export function NotInterestedControl({
 }
 
 const s = StyleSheet.create({
-  byline: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  // The room at the right is for the "Not interested" control, which lies over the card.
+  byline: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingEnd: space.xl },
   avatar: {
     width: avatar.s40,
     height: avatar.s40,
@@ -698,7 +720,7 @@ const s = StyleSheet.create({
   notInterested: {
     position: 'absolute',
     top: space.sm,
-    end: space.lg, // the feed's own padding: with less it stood across the edge of the card
+    end: space.lg + space.sm, // inside the card, which stands space.lg from the edge of the list
     padding: space.xs,
     zIndex: 2,
   }, notInterestedOnPicture: { top: 20, end: 78, backgroundColor: color.paperRaised, borderRadius: radius.pill }, // a postcard starts with its picture: beside the button that opens it in full
@@ -714,7 +736,7 @@ const s = StyleSheet.create({
 
 // Imported at the TAIL so no cited line above moves; ESM hoists it.
 import { pickWallImageRef, wallImageTargetPx } from '../../services/wallImageVariant.ts';
-import { entityUrl } from '../../../../services/shareAdapters.ts'; import { HideCardMenu } from '../../../../components/compass/HideCardMenu.tsx'; import { fromFeedback } from '../../../../services/hiddenChoices.ts'; import { appLocale, formatAgo, formatDate as dateText, justNow, formatSpan, ltrText, tr } from '../../../../i18n/index.ts'; import { OWN_NAMES } from '../../../../lib/location/shownPlace.ts';
+import { entityUrl } from '../../../../services/shareAdapters.ts'; import { HideCardMenu } from '../../../../components/compass/HideCardMenu.tsx'; import { fromFeedback } from '../../../../services/hiddenChoices.ts'; import { appLocale, formatAgo, formatDate as dateText, justNow, formatSpan, ltrText, tr } from '../../../../i18n/index.ts'; import { OWN_NAMES } from '../../../../lib/location/shownPlace.ts'; import { commaList, dotted } from '../../../../lib/inLine.ts';
 
 // ── Share (spec §2 "share") — at the tail for the same reason ───────────────
 

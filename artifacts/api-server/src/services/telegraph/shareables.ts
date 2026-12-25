@@ -51,7 +51,7 @@ import { canReadMemory } from "../memory/memoryReadPolicy.js"; import { readMemo
 import { sequenceStateEnabled, applySequenceWindow, withinSequenceWindow } from "./sequenceState.js";
 import { applyHistoryWindow, historyBoundEnabled, visibleFromOf } from "../groupChatHistoryBound.js"; import { bookingStartText } from "../../server/trips/planItemTimes.js"; import { isUnsettledBooking } from "../../server/trips/bookingAnswer.js"; // the hour without a zone it does not have
 import { decideHighlightViewAccess } from "../../routes/highlights.js";
-import { checkEventEligibility } from "../../routes/events.js"; import { readEventViewAccess } from "../../lib/eventViewAccess.js"; import { withoutBlockedSeats } from "../../lib/circleSeat.js";
+import { checkEventEligibility } from "../../routes/events.js"; import { readEventViewAccess } from "../../lib/eventViewAccess.js"; import { withoutBlockedSeats } from "../../lib/circleSeat.js"; import { eventStartText, writtenText } from "../../lib/eventStartText.js";
 import { isFlagEnabled } from "../../lib/featureFlags.js"; import { storageImageOrNull } from "./messageTreeImages.js"; import { SOURCE_LOCALE, type ServerLocale } from "../../i18n/index.js"; import { bookingTitle, buddyCategoryWord, cardCode, cardWord, hourlyRate } from "./cardWords.js"; import { stampName } from "../passport/passportTexts.js"; // census-telegraph T446 (B58 TM-1): on this line so no cited line moves
 import { absenceDisclosure } from "../../lib/privacy/absenceDisclosure.js"; import { actionsWhileLive } from "./actionLiveness.js"; // census-telegraph T320/T411; on this line so no cited line moves
 import { nameVisibilitySet, presentedName, resolveHandle } from "../../lib/publicIdentity.js"; import { readPairDirections } from "../../lib/exclusionSet.js"; // census-telegraph T220; on this line so no cited line moves
@@ -430,7 +430,7 @@ const loadEvent: Loader = async (client, id, viewerId, { locale }) => {
   const { data, error } = await client
     .from("events")
     .select(
-      "id, host_id, title, city, starts_at, state, visibility, cover_url, circle_id, trip_id, age_min, age_max, trust_score_min, verified_only, updated_at",
+      "id, host_id, title, city, starts_at, state, visibility, cover_url, circle_id, trip_id, age_min, age_max, trust_score_min, verified_only, updated_at, location_lat, location_lng",
     )
     .eq("id", id)
     .maybeSingle();
@@ -472,7 +472,7 @@ const loadEvent: Loader = async (client, id, viewerId, { locale }) => {
       "EVENT",
       id,
       (r.title as string) ?? cardWord(locale, "event"),
-      [r.city, r.starts_at].filter(Boolean).join(" · ") || null,
+      [r.city, eventStartText(r, locale)].filter(Boolean).join(" · ") || null,
       (r.cover_url as string) ?? null,
       (r.updated_at as string) ?? null,
     ),
@@ -508,7 +508,7 @@ const loadMeetup: Loader = async (client, id, viewerId, { locale }) => {
       "MEETUP",
       id,
       (r.title as string) ?? cardWord(locale, "meetup"),
-      [r.status === "cancelled" ? cardWord(locale, "cancelled") : null, r.location_name, r.starts_at].filter(Boolean).join(" · ") || null,
+      [r.status === "cancelled" ? cardWord(locale, "cancelled") : null, r.location_name, writtenText(r.starts_at, locale)].filter(Boolean).join(" · ") || null,
       null,
       (r.updated_at as string) ?? null,
     ),

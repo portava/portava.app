@@ -329,8 +329,8 @@ export const formatAmount = (value: number | string): string =>
 export const formatWithCode = (value: number | string, code: string): string => tr('units.amountWithCode', { code, amount: formatAmount(value) });
 
 /** How many decimals an amount in the smallest unit has: 2 for USD, 0 for VND and JPY. */
-export { currencyDigits as currencyDecimals } from '../lib/currencyDigits.ts';
-import { currencyDigits } from '../lib/currencyDigits.ts';
+export { currencyDigits as currencyDecimals } from '../lib/currencyTable.ts';
+import { currencyDigits } from '../lib/currencyTable.ts';
 
 /** An amount in the smallest unit (cents) as a price. The formatter is told the digits: left to itself it would round some of them away. */
 export function formatMinorUnits(minor: number, currency: string, options?: Intl.NumberFormatOptions): string {

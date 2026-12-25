@@ -100,7 +100,8 @@ function StampDetailContent({
           {stamp.titleOverride ?? stamp.definition?.name ?? legacy.label}
         </Text>
 
-        {rarity && rarityColor && (
+        {/* The drawn stamp names its rarity itself; an artwork picture does not. */}
+        {legacy.universalArtworkUrl && rarity && rarityColor && (
           <View style={[styles.rarityBadge, { backgroundColor: rarityColor + '25' }]}>
             <Text style={[styles.rarityText, { color: rarityColor }]}>
               {codeText(rarity).toUpperCase()}

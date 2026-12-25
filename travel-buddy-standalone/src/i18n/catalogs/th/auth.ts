@@ -189,7 +189,6 @@ export const auth: Translation<typeof en> = {
   or: 'หรือ',
   yourName: 'ชื่อของคุณ',
   yourEmailAddress: 'ที่อยู่อีเมลของคุณ',
-  emailOrUsername: 'อีเมลหรือชื่อผู้ใช้',
   email: 'อีเมล',
   password: 'รหัสผ่าน',
   hidePassword: 'ซ่อนรหัสผ่าน',
@@ -243,4 +242,7 @@ export const auth: Translation<typeof en> = {
   showPasswordConfirmation: 'แสดงการยืนยันรหัสผ่าน',
   yourPasswordNotChangedPleaseTryAgain: 'รหัสผ่านของคุณไม่ได้ถูกเปลี่ยน โปรดลองอีกครั้ง',
   nameLabel: 'ชื่อ',
+  enterEmailNotUsername: 'ใส่ที่อยู่อีเมลของคุณ ไม่ใช่ชื่อผู้ใช้',
+  accountPermanentlyDeleted: 'บัญชีของคุณถูกลบอย่างถาวรแล้ว',
+  accountCannotBeRecovered: 'ไม่สามารถกู้คืนบัญชีได้อีก ข้อมูลเข้าสู่ระบบของคุณจะถูกลบเป็นลำดับสุดท้าย ซึ่งอาจใช้เวลาสักพัก คุณไม่ต้องทำอะไร',
 };

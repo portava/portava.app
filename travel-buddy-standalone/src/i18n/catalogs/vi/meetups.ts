@@ -88,7 +88,6 @@ export const meetups: Translation<typeof en> = {
   createInvite: { other: 'Tạo và mời {count} người' },
   createMeetup: 'Tạo buổi gặp mặt',
   approximateAreaOnlyExactMeetupPoint: 'Chỉ là khu vực gần đúng – điểm gặp mặt chính xác được thống nhất sau khi đặt.',
-  openfreemapContributors: '© Những người đóng góp cho OpenFreeMap',
   weCouldntLoadWhoCanInvite: 'Chúng tôi không tải được những người bạn có thể mời.',
   theInvitesWereNotSentPleaseTry: 'Chưa gửi được lời mời. Vui lòng thử lại.',
   nobodyElseTripYet: 'Chuyến đi này chưa có ai khác.',
@@ -197,7 +196,6 @@ export const meetups: Translation<typeof en> = {
   added: 'Đã thêm ✓',
   addToCalendar: 'Thêm vào lịch',
   viewTrip: 'Xem chuyến đi ›',
-  addedCalendarTime: 'Đã thêm vào lịch của bạn (giờ {calendarZone})',
   addedToYourCalendar: 'Đã thêm vào lịch của bạn',
   calendarAccessRequired: 'Cần quyền truy cập lịch',
   portavaNeedsCalendarPermissionAddMeetup: 'Portava cần quyền truy cập lịch để thêm buổi gặp mặt này. Hãy mở Cài đặt của thiết bị và bật quyền truy cập Lịch cho Portava.',
@@ -242,4 +240,5 @@ export const meetups: Translation<typeof en> = {
   descriptionNone: 'Mô tả: không có',
   timeNone: 'Thời gian: không có',
   ageLimitNone: 'Giới hạn độ tuổi: không có',
+  detailsChangedAfterAgreed: 'Thông tin buổi gặp đã thay đổi sau khi bạn đồng ý.',
 };

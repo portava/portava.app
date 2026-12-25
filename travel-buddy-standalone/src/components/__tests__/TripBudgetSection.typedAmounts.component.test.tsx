@@ -43,12 +43,14 @@ it.each([['en', null, 'en-US', 'USD'], ['en', null, 'vi-VN', 'USD'], ['en', null
   await waitFor(() => expect(mockSaved.mock.calls).toEqual([[{ totalBudget: 2500 }]]));
 });
 
-it('a total that is no amount stays in the field, with what is wrong, until it is one', async () => {
+it('a total that is no amount changes nothing, says so, and is still in the field when that is opened again', async () => {
   await open({ totalBudget: 800 });
   await fireEvent.press(await screen.findByText('$800'));
   await fireEvent.changeText(screen.getByDisplayValue('800'), '1200 USD');
   await leave();
-  expect(screen.getByRole('alert')).toHaveTextContent('Budget: enter a number such as 12.50.');
+  expect(screen.getByRole('alert')).toHaveTextContent('Your budget change was not confirmed. Check the amount and try again.');
+  expect(mockSaved).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByText('$800'));
   await fireEvent.changeText(screen.getByDisplayValue('1200 USD'), '1200');
   await leave();
   expect(mockSaved.mock.calls).toEqual([[{ totalBudget: 1200 }]]);
@@ -60,7 +62,8 @@ it.each(['600 USD', '600..', '-600'])('a breakdown with %s for food is not saved
   await fireEvent.press(await screen.findByLabelText('Edit budget breakdown'));
   await fireEvent.changeText(screen.getByDisplayValue('500'), typed);
   await fireEvent.press(screen.getByLabelText('Save breakdown'));
-  expect(screen.getByRole('alert')).toHaveTextContent('food: enter a number such as 12.50.');
+  expect(screen.getByRole('alert')).toHaveTextContent('Your budget change was not confirmed. Check the amount and try again.');
+  expect(mockSaved).not.toHaveBeenCalled();
   await fireEvent.changeText(screen.getByDisplayValue(typed), '600');
   await fireEvent.press(screen.getByLabelText('Save breakdown'));
   await waitFor(() => expect(mockSaved.mock.calls).toEqual([[{ breakdown: { food: 600, transport: 300 }, totalBudget: 900 }]]));

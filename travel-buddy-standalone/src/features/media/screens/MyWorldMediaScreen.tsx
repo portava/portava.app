@@ -41,7 +41,7 @@ import {
 } from '../state/myMediaStore.ts';
 import { clustersFromOwnMedia, type MediaMapCluster } from '../state/mediaMapStore.ts';
 import { MediaMapScreen } from './MediaMapScreen.tsx';
-import { MediaSearchScreen } from './MediaSearchScreen.tsx'; import { tr } from '../../../i18n/index.ts';
+import { MediaSearchScreen, type MediaSearchScreenProps } from './MediaSearchScreen.tsx'; import { tr } from '../../../i18n/index.ts';
 
 export interface MyWorldMediaScreenProps {
   mode: PresentationMode;
@@ -51,9 +51,12 @@ export interface MyWorldMediaScreenProps {
   /** Map mode: open one of your own places' perspectives (§14 Map entry). */
   onOpenCluster?: (cluster: MediaMapCluster) => void;
   onOpenPlace?: (placeId: string) => void;
+  onOpenGem?: MediaSearchScreenProps['onOpenGem'];
+  onOpenExperience?: MediaSearchScreenProps['onOpenExperience'];
+  onOpenPerson?: MediaSearchScreenProps['onOpenPerson'];
 }
 
-export function MyWorldMediaScreen({ mode, onOpenMedia, center = null, onOpenCluster, onOpenPlace }: MyWorldMediaScreenProps) {
+export function MyWorldMediaScreen({ mode, onOpenMedia, center = null, onOpenCluster, onOpenPlace, onOpenGem, onOpenExperience, onOpenPerson }: MyWorldMediaScreenProps) {
   const [my, dispatch] = useReducer(myMediaReducer, INITIAL_MY_MEDIA_STATE);
 
   const fetcher = useCallback((opts: { signal: AbortSignal }) => fetchMyWorld({ signal: opts.signal }), []);
@@ -87,7 +90,7 @@ export function MyWorldMediaScreen({ mode, onOpenMedia, center = null, onOpenClu
             <X size={20} color={color.onInk} strokeWidth={2} />
           </Pressable>
         </View>
-        <MediaSearchScreen initialScope="me" fixedScope onOpenMedia={onOpenMedia} onOpenPlace={onOpenPlace} />
+        <MediaSearchScreen initialScope="me" fixedScope onOpenMedia={onOpenMedia} onOpenPlace={onOpenPlace} onOpenGem={onOpenGem} onOpenExperience={onOpenExperience} onOpenPerson={onOpenPerson} />
       </View>
     );
   }

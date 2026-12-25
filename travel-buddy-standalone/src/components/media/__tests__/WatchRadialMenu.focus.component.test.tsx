@@ -26,6 +26,11 @@ jest.mock('../WatchItemOverlay.tsx', () => ({
   ...jest.requireActual('../WatchItemOverlay.tsx'),
   WatchItemOverlay: () => null,
 }));
+// NOTE: intentional stub — the share sheet has its own suite; here it says which post it was opened with.
+jest.mock('../../ShareSheet.tsx', () => {
+  const { Text } = require('react-native');
+  return { ShareSheet: ({ visible, postId }: { visible: boolean; postId: string }) => (visible ? <Text>{`sharing ${postId}`}</Text> : null) };
+});
 
 const item: MediaFeedItem = {
   id: 'focus-cell', videoUrl: 'https://example.com/focus.mp4', posterUrl: null, duration: null,
@@ -87,16 +92,18 @@ describe.each(['ios', 'android'] as const)('Watch quick menu on %s', os => {
   });
 });
 
+// Its words, in the language of the app, are tested with the sheet (ShareSheet.nativeDismiss).
 it.each([
-  ['en', '', 'Check this out on Portava!'], ['en', 'Sunset', 'Sunset — via Portava'],
-  ['vi', '', 'Xem thử trên Portava nhé!'], ['vi', 'Sunset', 'Sunset — qua Portava'],
-  ['ar', '', 'إليك هذا على Portava!'], ['ar', 'Sunset', 'Sunset — عبر Portava'],
-] as const)('Telegraph sends a text in the language of the app (%s, caption "%s")', async (locale, caption, message) => {
+  ['en', ''], ['en', 'Sunset'],
+  ['vi', ''], ['vi', 'Sunset'],
+  ['ar', ''], ['ar', 'Sunset'],
+] as const)('Telegraph opens the share sheet for this post and sends nothing by itself (%s, caption "%s")', async (locale, caption) => {
   const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
   await render(feed(0, caption));
   await openMenu();
   await speaking(locale, async () => { await fireEvent.press(button('Telegraph')); await settle(); });
-  expect(share.mock.calls).toEqual([[{ message }]]);
+  expect(screen.getByText('sharing focus-cell')).toBeTruthy();
+  expect(share).not.toHaveBeenCalled();
 });
 
 it('runs one action when it is activated again while the menu is closing', async () => {

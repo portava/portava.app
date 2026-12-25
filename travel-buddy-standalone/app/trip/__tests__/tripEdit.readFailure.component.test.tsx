@@ -11,7 +11,7 @@
  * Run with: pnpm --dir travel-buddy-standalone run test:component
  */
 import React from 'react';
-import { render, act, screen } from '@testing-library/react-native';
+import { render, act, fireEvent, screen } from '@testing-library/react-native';
 
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'),
@@ -41,6 +41,11 @@ jest.mock('../../../src/services/trips', () => ({
   getTrip: (...a: unknown[]) => mockGetTrip(...a),
   getTripMemberRole: (...a: unknown[]) => mockGetTripMemberRole(...a),
   updateTrip: jest.fn(),
+}));
+
+const mockListDestinations = jest.fn();
+jest.mock('../../../src/services/tripDestinations', () => ({
+  ...jest.requireActual('../../../src/services/tripDestinations'), listDestinations: (...a: unknown[]) => mockListDestinations(...a),
 }));
 
 import EditTrip from '../edit.tsx';
@@ -78,5 +83,17 @@ describe('Edit trip — failed reads', () => {
     await render(<EditTrip />);
     await act(async () => {});
     expect(screen.getByText('Only the trip owner can edit this trip.')).toBeTruthy();
+  });
+
+  it('stops that could not be read can be asked for again', async () => {
+    mockGetTrip.mockResolvedValue(TRIP);
+    mockGetTripMemberRole.mockResolvedValue('co_host');
+    mockListDestinations.mockReset().mockRejectedValueOnce(new Error('offline')).mockResolvedValue([]);
+    await render(<EditTrip />);
+    await fireEvent(await screen.findByLabelText('Toggle multi-city mode'), 'valueChange', true);
+    expect(await screen.findByText(/^Couldn't load this trip's stops/)).toBeTruthy();
+    await fireEvent.press(screen.getByText('Try again'));
+    expect(screen.queryByText(/^Couldn't load this trip's stops/)).toBeNull();
+    expect(mockListDestinations).toHaveBeenCalledTimes(2);
   });
 });

@@ -19,7 +19,10 @@ import type { NotificationCategory } from '../../../src/services/notifications';
 import {
   SettingsScreen, SettingsSection, SettingsRow, SettingsDivider, ToggleRow,
 } from '../../../src/components/settings/SettingsUI';
-import { getDeviceTimezone } from '../../../src/services/pushTokenService'; import { formatStoredClock, numberProblem, parseTypedInteger, tr } from '../../../src/i18n/index.ts'; import { ltrBox } from '../../../src/i18n/direction';
+import { getDeviceTimezone } from '../../../src/services/pushTokenService';
+import { SmallButton } from '../../../src/components/ui/SmallButton.tsx';
+import { PhoneNotificationsNotice } from '../../../src/components/settings/PhoneNotificationsNotice.tsx';
+import { showClock, zoneWords } from '../../../src/lib/meetupTime.ts'; import { numberProblem, parseTypedInteger, tr } from '../../../src/i18n/index.ts'; import { ltrBox } from '../../../src/i18n/direction';
 
 const CATEGORY_LABELS: Record<NotificationCategory, { label: string; description: string }> = {
   plans:       { label: tr('profile.plans'),        description: tr('profile.planItemsApprovalsCheckIns') },
@@ -66,12 +69,13 @@ function QuietTimePicker({
   const [hh, setHh] = useState(value.split(':')[0] ?? '22');
   const [mm, setMm] = useState(value.split(':')[1] ?? '00');
 
+  const h = Math.min(23, Math.max(0, parseTypedInteger(hh) ?? 0));
+  const m = Math.min(59, Math.max(0, parseTypedInteger(mm) ?? 0));
+  const typed = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
   const handleSave = useCallback(() => { const unread = numberProblem([tr('profile.hours', { label }), hh], [tr('profile.minutes', { label }), mm]); if (unread) { Alert.alert(tr('common.notSaved'), unread); return; }
-    const h = Math.min(23, Math.max(0, parseTypedInteger(hh) ?? 0));
-    const m = Math.min(59, Math.max(0, parseTypedInteger(mm) ?? 0));
-    onSave(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
+    onSave(typed);
     onClose();
-  }, [hh, mm, label, onSave, onClose]);
+  }, [hh, mm, typed, label, onSave, onClose]);
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
@@ -102,6 +106,8 @@ function QuietTimePicker({
                 placeholderTextColor={PP.inkMuted}
               />
             </View>
+            {/* The boxes take 24 hours. What they mean is said on the phone's own clock, so that "10" is not saved for 10 PM. */}
+            <Text style={pk.reads} testID="quiet-time-reads">{hh.trim() ? showClock(typed, 'numeric') : ' '}</Text>
             <View style={pk.actions}>
               <Pressable accessibilityRole="button" onPress={onClose} style={pk.cancelBtn}>
                 <Text style={pk.cancelText}>{tr('common.cancel')}</Text>
@@ -123,11 +129,12 @@ const pk = StyleSheet.create({
   label: { ...t.bodyStrong, color: PP.ink, textAlign: 'center' },
   inputs: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm },
   input: {
-    ...t.heading, color: PP.ink,
+    ...t.heading, lineHeight: undefined, minHeight: 44, color: PP.ink,
     borderWidth: 1, borderColor: PP.border, borderRadius: radius.sm,
     width: 64, textAlign: 'center', paddingVertical: space.sm, backgroundColor: PP.paper,
   },
   colon: { ...t.heading, color: PP.ink },
+  reads: { ...t.small, color: PP.inkMuted, textAlign: 'center' },
   actions: { flexDirection: 'row', gap: space.md, justifyContent: 'center' },
   cancelBtn: { paddingVertical: space.sm, paddingHorizontal: space.lg },
   cancelText: { ...t.body, color: PP.inkMuted },
@@ -256,10 +263,11 @@ function NotificationSettings({ settings }: { settings: ReturnType<typeof useNot
   }
 
   const prefs = preferences;
+  const quietZone = prefs?.timezone ?? getDeviceTimezone();
   const feedback = error ? (
     <View style={st.center}>
       <Text accessibilityRole="alert">{error}</Text>
-      <Pressable accessibilityRole="button" onPress={reload} hitSlop={8}><Text>{tr('common.retry')}</Text></Pressable>
+      <SmallButton centered label={tr('common.retry')} onPress={reload} />
     </View>
   ) : null;
   if (!prefs) return <SettingsScreen title={tr('profile.notifications')}>{feedback}</SettingsScreen>;
@@ -270,6 +278,7 @@ function NotificationSettings({ settings }: { settings: ReturnType<typeof useNot
       right={saving ? <ActivityIndicator accessibilityLabel={tr('profile.savingNotificationSettings')} size="small" color={PP.inkLight} /> : undefined}
     >
       {feedback}
+      <PhoneNotificationsNotice />
       {/* Delivery */}
       <SettingsSection title={tr('profile.delivery')} subtitle={tr('profile.whereNotificationsReachYou')}>
         <ToggleRow
@@ -278,14 +287,6 @@ function NotificationSettings({ settings }: { settings: ReturnType<typeof useNot
           subtitle={tr('profile.receiveAlertsDevice')}
           value={prefs.pushEnabled}
           onValueChange={(v) => handleGlobalToggle('pushEnabled', v)}
-        />
-        <SettingsDivider />
-        <ToggleRow
-          disabled={saving}
-          title={tr('profile.emailNotifications')}
-          subtitle={tr('profile.receiveAlertsViaEmail')}
-          value={prefs.emailEnabled}
-          onValueChange={(v) => handleGlobalToggle('emailEnabled', v)}
         />
         <SettingsDivider />
         <ToggleRow
@@ -322,7 +323,7 @@ function NotificationSettings({ settings }: { settings: ReturnType<typeof useNot
       <SettingsSection title={tr('profile.quietHours')} subtitle={tr('profile.suppressPushDuringQuietWindow')}>
         <View style={st.tzRow}>
           <Text style={st.tzText}>
-            {prefs.timezone ? tr('profile.quietHoursUseSavedTimezone', { timezone: prefs.timezone ?? getDeviceTimezone() ?? tr('profile.unknown') }) : tr('profile.quietHoursUseDeviceTimezone', { timezone: prefs.timezone ?? getDeviceTimezone() ?? tr('profile.unknown') })}
+            {quietZone ? tr('profile.quietHoursFollowZone', { zone: zoneWords(quietZone) }) : tr('profile.quietHoursFollowPhone')}
           </Text>
         </View>
         <SettingsDivider />
@@ -342,7 +343,7 @@ function NotificationSettings({ settings }: { settings: ReturnType<typeof useNot
               onPress={() => setEditingTime('start')}
               right={
                 <View style={st.timeBtn}>
-                  <Text style={st.timeDisplay}>{formatStoredClock(prefs.quietStart)}</Text>
+                  <Text style={st.timeDisplay}>{showClock(prefs.quietStart, 'numeric')}</Text>
                   <Text style={st.timeEdit}>{tr('common.edit')}</Text>
                 </View>
               }
@@ -354,7 +355,7 @@ function NotificationSettings({ settings }: { settings: ReturnType<typeof useNot
               onPress={() => setEditingTime('end')}
               right={
                 <View style={st.timeBtn}>
-                  <Text style={st.timeDisplay}>{formatStoredClock(prefs.quietEnd)}</Text>
+                  <Text style={st.timeDisplay}>{showClock(prefs.quietEnd, 'numeric')}</Text>
                   <Text style={st.timeEdit}>{tr('common.edit')}</Text>
                 </View>
               }
@@ -371,14 +372,6 @@ function NotificationSettings({ settings }: { settings: ReturnType<typeof useNot
           subtitle={tr('profile.showSenderNamePreviewTextPush')}
           value={prefs.messagePreviews}
           onValueChange={(v) => handleGlobalToggle('messagePreviews', v)}
-        />
-        <SettingsDivider />
-        <ToggleRow
-          disabled={saving}
-          title={tr('profile.locationSensitivePreviews')}
-          subtitle={tr('profile.includeLocationContextNotifications')}
-          value={prefs.locationPreviews}
-          onValueChange={(v) => handleGlobalToggle('locationPreviews', v)}
         />
       </SettingsSection>
 
@@ -431,7 +424,7 @@ const st = StyleSheet.create({
   },
   channelLabel: { ...t.small, color: PP.inkMuted, fontWeight: '500' },
   timeBtn: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  timeDisplay: { ...t.bodyStrong, color: PP.inkLight, fontFamily: 'Courier' },
+  timeDisplay: { ...t.bodyStrong, color: PP.inkLight },
   timeEdit: { ...t.small, color: PP.inkLight, fontWeight: '600' },
   tzRow: { paddingHorizontal: space.lg, paddingVertical: space.sm },
   tzText: { ...t.small, color: PP.inkMuted },

@@ -9,6 +9,7 @@
     "NSLocationAlwaysUsageDescription": "Portavaはバックグラウンドでも位置情報を使って、ルートの進み具合の記録、チェックイン、場所を離れた後の投稿の自動公開を行います。",
     "NSCameraUsageDescription": "Portavaはビデオ通話と、投稿やパスポートへの写真の追加にカメラを使います。",
     "NSPhotoLibraryUsageDescription": "Portavaは旅行の写真やプロフィール写真をアップロードするために、写真ライブラリにアクセスします。",
+    "NSPhotoLibraryAddUsageDescription": "Portavaは写真や動画の保存を選んだときに、それを写真ライブラリに追加します。",
     "NSMicrophoneUsageDescription": "Portavaは音声通話とビデオ通話、動画の投稿、そしてマイクボタンを押している間のデバイス上での音声入力にマイクを使います。",
     "NSSpeechRecognitionUsageDescription": "Portavaはマイクボタンを押している間、このデバイス上で話した言葉を文字にします。音声がサーバーに送信されたり保存されたりすることはありません。",
     "NSMotionUsageDescription": "Portavaはこのデバイスでおおまかな動きを読み取り、場所の混み具合を調べます。読み取った値は端末内で段階に分けられ、元の動きのデータが端末の外に出ることはありません。",

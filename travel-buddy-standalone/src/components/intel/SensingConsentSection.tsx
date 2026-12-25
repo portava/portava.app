@@ -62,7 +62,7 @@ function AreaLocationRow() {
     return () => { mounted.current = false; subscription.remove(); };
   }, []);
   if (Platform.OS === 'web' || !access || access === 'granted') return null;
-  if (access === 'unavailable') return <FieldHint>{tr('intel.locationUnavailableDevicePortavaCant')}</FieldHint>;
+  if (access === 'unavailable') return <FieldHint inRow>{tr('intel.locationUnavailableDevicePortavaCant')}</FieldHint>;
   const press = async () => {
     setSettingsError(false);
     if (access === 'settings') {
@@ -76,7 +76,7 @@ function AreaLocationRow() {
     <SettingsRow title={access === 'settings' ? tr('intel.openLocationSettings') : tr('intel.allowLocationWhileUsingPortava')}
       subtitle={tr('intel.areaSensingNeedsForegroundLocationIdentify')}
       onPress={() => { void press(); }} testID="sensing-location-access" />
-    {settingsError && <FieldHint tone="error">{tr('intel.openDeviceSettingsChangePortavasLocation')}</FieldHint>}
+    {settingsError && <FieldHint inRow tone="error">{tr('intel.openDeviceSettingsChangePortavasLocation')}</FieldHint>}
   </>;
 }
 
@@ -137,10 +137,10 @@ function SensingConsentSectionForOwner() {
       subtitle={tr('intel.threeSeparateChoicesEachOffUntilTurn')}
     >
       {read === undefined ? (
-        <FieldHint>{tr('common.loading')}</FieldHint>
+        <FieldHint inRow>{tr('common.loading')}</FieldHint>
       ) : !state ? (
         <>
-          <FieldHint tone="error">{tr('intel.couldntLoadTheseSettingsSoTheyCant')}</FieldHint>
+          <FieldHint inRow tone="error">{tr('intel.couldntLoadTheseSettingsSoTheyCant')}</FieldHint>
           <SettingsRow title={tr('common.tryAgain')} onPress={() => setAttempt((n) => n + 1)} chevron={false} testID="sensing-consent-retry" />
         </>
       ) : (
@@ -162,10 +162,10 @@ function SensingConsentSectionForOwner() {
         })
       )}
       {state && !state.available ? (
-        <FieldHint>{tr('intel.areaSensingIsntAvailableYetSoThese')}</FieldHint>
+        <FieldHint inRow>{tr('intel.areaSensingIsntAvailableYetSoThese')}</FieldHint>
       ) : null}
-      {state?.localWithdrawalPending?.length ? <FieldHint tone="error">{tr('intel.aWithdrawalWaitingSavedAffectedSensing')}</FieldHint> : null}
-      {writeFailed ? <FieldHint tone="error">{writeFailed}</FieldHint> : null}
+      {state?.localWithdrawalPending?.length ? <FieldHint inRow tone="error">{tr('intel.aWithdrawalWaitingSavedAffectedSensing')}</FieldHint> : null}
+      {writeFailed ? <FieldHint inRow tone="error">{writeFailed}</FieldHint> : null}
       {state?.available && state.consents.capture.effective && <AreaLocationRow />}
       <SensingErasureControl />
     </SettingsSection>

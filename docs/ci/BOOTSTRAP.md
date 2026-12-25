@@ -457,10 +457,10 @@ in this document points at the CI project. Do not export
 `PORTAVA_PROD_READ_ONLY_AUDIT` while doing any of it — the six scripts that honour
 it would then be pointed at production while you believe you are looking at CI.
 
-Everything else — `seed-portava-account.ts`, `seed-test-media.ts`,
-`check-media-bucket-privacy.ts`, every other seeder and fix script — is **outside**
+Everything else — `seed-portava-account.ts`, the backfills, the fix scripts — is **outside**
 that chokepoint. **Nothing will stop you from pointing them at production.** You are
-the guard for steps 5 and 6.
+the guard for steps 5 and 6. Only the scripts that make test or demo content, such as
+`seed-test-media.ts`, refuse every database that is not on your own machine.
 
 **Verify:** the ref in your address bar, read character by character.
 
@@ -759,10 +759,10 @@ the state you are creating.
 
 **The obvious fixture is a trap.** `seed-test-media.ts` inserts `post_media` rows with
 `storage_bucket: "post-media"` and `storage_path:
-"${userId}/${postId}/media.mp4"` (`:479`–`:480`) and performs **zero storage
+"${userId}/${postId}/media.mp4"` (`:468`–`:469`) and performs **zero storage
 uploads** — verified by reading the file: it contains no `.storage`, no `upload(`,
-and no `createBucket` anywhere in its 696 lines. Its only other occurrence of the
-word "storage" is a Google sample-video URL (`:100`), which it stores in `public_url`
+and no `createBucket` anywhere in its 685 lines. Its only other occurrence of the
+word "storage" is a Google sample-video URL (`:89`), which it stores in `public_url`
 — a field `checkMediaObjects` never looks at. Every row it writes names a Storage
 object that will never exist.
 
@@ -770,9 +770,9 @@ object that will never exist.
 > not "to have some data", not to see the check do something. It guarantees 100%
 > dangling rows and turns `check:media-objects` permanently red on a database that is
 > otherwise correct. The resulting red is an artefact of the seeder and carries no
-> information about the schema, the storage layer, or the bootstrap. It is also
-> unguarded (§3 step 1), so it will run against whatever `SUPABASE_URL` is in your
-> shell.
+> information about the schema, the storage layer, or the bootstrap. Since December
+> 2026 it refuses anyway: it runs only against a database on your own machine
+> (§3 step 1).
 
 **Recommendation: do not trust `check:media-objects` in CI, and say so out loud.**
 A correct fixture requires uploading a real object to the CI `post-media` bucket and

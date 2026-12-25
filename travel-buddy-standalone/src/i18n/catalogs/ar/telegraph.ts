@@ -933,7 +933,6 @@ export const telegraph: Translation<typeof en> = {
   deleteForEveryone: 'الحذف لدى الجميع',
   deleteMessageEveryoneConversationDisappears: 'حذف هذه الرسالة لدى كل من في هذه المحادثة؟ ستختفي من شاشاتهم أيضًا، وسيرون أن رسالة قد حُذفت.',
   messageActions2: 'إجراءات الرسالة',
-  savedToYourIdeas: 'تم حفظ "{title}" في أفكارك.',
   showTranslation: 'إظهار الترجمة',
   showOriginal: 'إظهار النص الأصلي',
   requestingTranslation: 'جارٍ طلب الترجمة…',
@@ -1425,4 +1424,7 @@ export const telegraph: Translation<typeof en> = {
   someoneAskedForHelp: 'طلب شخص ما المساعدة',
   goingBehindFaces: { zero: 'سيحضرون', one: 'سيحضر', two: 'سيحضران', few: 'سيحضرون', many: 'سيحضرون', other: 'سيحضرون' },
   quotedStatus: '«{status}»',
+  recordingGone: 'لم يعد من الممكن فتح هذا التسجيل على هذا الجهاز. يُرجى التسجيل مرة أخرى.',
+  recordingGoneUnconfirmed: 'لم يعد من الممكن فتح هذا التسجيل على هذا الجهاز، وتعذّر علينا تأكيد محاولة إرسال سابقة. إذا لم يكن في المحادثة، فيُرجى التسجيل مرة أخرى.',
+  openVoiceToDiscard: 'افتح الرسائل الصوتية في تلك المحادثة للتخلص منه.',
 };

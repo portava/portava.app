@@ -103,7 +103,7 @@ export function CommitmentDetailsFields({ value, onChange, zone, zoneFrom, phone
 const s = StyleSheet.create({
   detail: { ...t.stamp, color: color.mute, marginTop: space.xs },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.xs, marginTop: space.xs },
-  input: { ...t.small, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.sm, paddingVertical: space.xs },
+  input: { ...t.small, lineHeight: undefined, minHeight: 44, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.sm, paddingVertical: space.xs },
   chip: { alignSelf: 'flex-start', paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, marginTop: space.xs },
   chipOn: { backgroundColor: color.deep, borderColor: color.deep },
   chipText: { ...t.small, color: color.ink },

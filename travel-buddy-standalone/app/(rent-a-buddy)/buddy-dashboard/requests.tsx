@@ -4,6 +4,7 @@ import {
   TextInput, Modal, RefreshControl, ScrollView, AppState,
 } from 'react-native'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
+import { useReadAfterLeaving } from '../../../src/hooks/useRefreshOnReturn.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
 import { Star, X, Check, Edit2, AlertCircle } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
 import { GlobalPlacePicker } from '../../../src/components/selectors/GlobalPlacePicker';
@@ -17,9 +18,11 @@ import { DatePickerField } from '../../../src/components/DateTimePickerField';
 import { GlobalCalendarPicker } from '../../../src/components/selectors/GlobalCalendarPicker';
 import { formatISODay, toISODate, fromHHmm, fromISODate } from '../../../src/lib/dateTime/formatters';
 import { color, space, radius, type as t, icon, avatar, dot } from '../../../src/theme/tokens';
+import { buddyServiceName } from '../../../src/lib/buddyServices.ts';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyBooking } from '../../../src/services/rentABuddy';
-import { bookingErrorCopy, changeNotice, findLate, noReply } from '../../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../../src/lib/refreshFailure'; import { StaleNote } from '../../../src/components/rentabuddy/StaleNote'; import { asTyped, codeText, formatDate, formatSpan, formatStoredClock, formatUsd, numberProblem, parseTypedNumber, tr } from '../../../src/i18n/index.ts';
+import { bookingErrorCopy, changeNotice, findLate, noReply } from '../../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../../src/lib/refreshFailure'; import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
+import { showClock } from '../../../src/lib/meetupTime.ts'; import { asTyped, formatDate, formatSpan, formatUsd, numberProblem, parseTypedNumber, tr } from '../../../src/i18n/index.ts'; import { letterOf } from '../../../src/lib/signNames.ts';
 
 const DECLINE_REASONS = { // what is sent: what the Buddy reads
   'Unavailable on this date': tr('buddyHost.declineUnavailable'),
@@ -274,7 +277,7 @@ function RequestCard({
       {/* Traveller row */}
       <View style={rc.topRow}>
         <View style={rc.avatar}>
-          <Text style={rc.avatarText}>{(booking.travelerId ?? '??').slice(0, 2).toUpperCase()}</Text>
+          <Text style={rc.avatarText}>{letterOf(tr('buddyHost.traveller'))}</Text>
         </View>
         <View style={{ flex: 1 }}>
           <Text style={rc.travelerName}>{tr('buddyHost.traveller')}</Text>
@@ -284,7 +287,7 @@ function RequestCard({
           </View>
         </View>
         <View style={[rc.pill, { backgroundColor: '#EEF6FF' }]}>
-          <Text style={[rc.pillText, { color: color.deep }]}>{codeText(booking.category).toUpperCase()}</Text>
+          <Text style={[rc.pillText, { color: color.deep }]}>{buddyServiceName(booking.category)}</Text>
         </View>
       </View>
 
@@ -295,7 +298,7 @@ function RequestCard({
           { label: tr('buddyHost.duration'), value: formatSpan(booking.durationH, 'hour') },
           { label: tr('buddyHost.groupSize'), value: tr('buddyHost.people', { count: booking.groupSize }) },
           { label: tr('buddyHost.location'), value: booking.meetingPlace ?? booking.city },
-          ...(booking.startTime ? [{ label: tr('buddyHost.startTime'), value: formatStoredClock(booking.startTime) }] : []),
+          ...(booking.startTime ? [{ label: tr('buddyHost.startTime'), value: showClock(booking.startTime, 'numeric') }] : []),
         ].map(({ label, value }) => (
           <View key={label} style={rc.detailRow}>
             <Text style={rc.detailLabel}>{label}</Text>
@@ -415,6 +418,7 @@ export default function BuddyRequests() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+  useReadAfterLeaving(useCallback(() => { void load(true); }, [load]));
 
   // Resume: a request shown before the app went to the background may have
   // closed meanwhile (deadline or service date passed, a newer quote replaced
@@ -505,7 +509,7 @@ export default function BuddyRequests() {
     const found = await findLate(async () => { const res = await rentABuddy.getBookingChangeRequests(id); return res.ok ? rentABuddy.sentSuggestion(res, last.payload, last.at) : undefined; }, last.gaveUpAt);
     setLooking((ids) => ids.filter((one) => one !== id));
     const keep = () => { unsure.current.delete(id); unsent.current.set(id, last.payload); };
-    const day = requestDay(booking), which = booking.startTime ? tr('buddyHost.theRequestForAt', { day, time: formatStoredClock(booking.startTime.slice(0, 5)) }) : tr('buddyHost.theRequestFor', { day });
+    const day = requestDay(booking), which = booking.startTime ? tr('buddyHost.theRequestForAt', { day, time: showClock(booking.startTime, 'numeric') }) : tr('buddyHost.theRequestFor', { day });
     const later = tr('buddyHost.sendCloseFormFirstThenPressSuggest', { which }), kept = tr('buddyHost.thatSuggestionIsKept', { later });
     const reopen = () => { keep(); if (formOpen.current) Alert.alert(tr('buddyHost.anotherFormIsOpen'), kept); else setSuggestBooking(booking); };
     if (found === undefined) { Alert.alert(tr('buddyHost.noReplyYet'), tr('buddyHost.yourSuggestionMayMayNotHaveBeen')); return; }
@@ -698,7 +702,7 @@ const modal = StyleSheet.create({
   input: {
     borderWidth: 1.5, borderColor: color.haze, borderRadius: radius.md,
     paddingHorizontal: space.md, paddingVertical: space.md,
-    ...t.body, color: color.ink, backgroundColor: color.paperRaised,
+    ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, backgroundColor: color.paperRaised,
   },
   multiline: { height: 80, textAlignVertical: 'top' },
   fieldLabel: { ...t.bodyStrong, color: color.ink, fontSize: 13, marginBottom: space.xs },

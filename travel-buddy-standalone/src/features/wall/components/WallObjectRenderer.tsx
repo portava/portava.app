@@ -20,6 +20,7 @@ import {
   ActorByline,
   ContextualActionChips,
   PlaceLine,
+  WallPostText,
 } from './objects/wallItemShared.tsx';
 import { ContextThreadView } from './ContextThreadView.tsx';
 import type {
@@ -44,11 +45,7 @@ function SocialUpdateWallItem({ projection }: { projection: SocialUpdateProjecti
         publishedAt={projection.publishedAt}
         experienceAt={projection.experienceAt}
       />
-      {projection.text ? (
-        <Text style={s.updateText} numberOfLines={5}>
-          {projection.text}
-        </Text>
-      ) : null}
+      <WallPostText projection={projection} lines={5} style={s.updateText} />
       <PlaceLine projection={projection} />
       <ContextualActionChips projection={projection} />
       {projection.contextThread ? (

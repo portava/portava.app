@@ -13,12 +13,21 @@ that were both explicitly held open pending exactly this number:
 
 ## The rule, in one paragraph
 
-Nothing in this repository deletes an orphaned object or an orphaned row.
+No job in this repository looks for orphaned objects or rows and deletes them.
+A job that cleans up after one known upload is something else: a note, a row or
+the folder of that upload says that it was never finished. Among these are the
+parts of a large chat upload (`lib/messageMediaPartsSweep.ts`) and the copies for
+a forwarded message that was given up (`lib/telegraphForwardMediaSweep.ts`), both
+always on; abandoned postcard uploads (`services/media/PendingUploadSweep.ts`),
+behind a switch; and
+[voice recordings that were never sent](#voice-recordings-that-were-never-sent),
+switched off.
 Orphaned storage objects are **quarantined**, not deleted, and remain restorable
 for at least 90 days. Orphaned rows are **snapshotted** and are not deleted at
 all. At window end, deletion is a **scheduled decision taken by a person**, made
-against evidence that the window produced. It is never an automatic job, and
-there is deliberately no code path in this repo that would make it one.
+against evidence that the window produced. For the two populations below it is
+never an automatic job, and there is deliberately no code path in this repo that
+would make it one.
 
 ---
 
@@ -284,3 +293,33 @@ that table.
 3376's "exact retention must be decided with privacy/legal review" still applies
 there. The 30 days above was decided for testing and must not be carried over to
 production by default.
+
+---
+
+## Voice recordings that were never sent
+
+**Switched off. Only the owner of the app switches it on.**
+
+The app uploads a recording first and then sends the voice message. When the
+second step fails, the file stays in `post-media` under `<person>/voice/`, and
+nothing names it: an orphan like those in population A.
+
+**Why this one may be deleted by a job, and the others may not.** Nothing in the
+data tells an abandoned upload from a photo whose reference was lost by a mistake.
+That is the reason for the rule above. For these recordings something does tell
+it: the server writes a note *before* it stores the file, and drops the note when
+the message is stored. A note that is still there says that the recording may
+never have been sent, and then the places that can name it are asked as well. A
+recording without a note, such as every older one, is not touched and stays with
+the quarantine plan.
+
+| | |
+|---|---|
+| what it would remove | a noted recording that is two days old by three clocks (database, server, storage), and that nothing names: no message, also no deleted one, no earlier text of a message, no table of reports, appeals or moderation, and no table where the app saves a file of a person (posts, stories, highlights, memories, reviews, profiles, covers, drafts of events and others). The function `voice_upload_unsent` in the proposal has the full list, and says what is not asked. It is asked for each file right before that file is removed |
+| a late send | as soon as the table is there, a recording can be sent for one day after its upload. After that the app uploads it again, for the same message. So no voice message can come to name a file that is old enough to be removed. An app from before this does so at the second press of Send at the latest, but not with a recording that it kept after a try whose answer was lost, or that was refused while the voice window was closed: the person has to record that one once more |
+| in doubt | whatever cannot be read, dated or removed for certain stays, is tried again, and is a failure at `GET /api/healthz/schedulers`, job `voiceUploadSweep` |
+| the note | path, person and time, for the server alone. It goes after the file, so while the switch is off it stays. It is not tied to the account, because the deletion of an account does not find these files |
+| switch | `voice_upload_cleanup_enabled`, created OFF. Switched off again, it also stops a pass that is running, except for the one file that is on its way out. It comes with the table in `artifacts/api-server/src/test/db/proposals/voice_upload_notes.sql`, a proposal that has no number and is applied nowhere |
+| code | `services/telegraph/voiceUploadNotes.ts`, once an hour through `lib/voiceUploadSweep.ts`, at most 100 files or five minutes at a time |
+| the census above | counts a noted recording as referenced, because the note names it. So the quarantine plan never lists one |
+| not covered | photos and videos in chats. `docs/BUILD-BACKLOG.md` says what is missing for them |

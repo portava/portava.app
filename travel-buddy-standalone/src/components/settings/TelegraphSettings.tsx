@@ -48,12 +48,12 @@ export function useTelegraphSettings(viewer: string | null) {
     };
   }, [viewer, attempt]));
   const status = state.status === 'failed' ? (
-    <Pressable accessibilityRole="button" onPress={() => setAttempt(n => n + 1)} style={{paddingVertical:space.sm}}>
+    <Pressable accessibilityRole="button" onPress={() => setAttempt(n => n + 1)} style={{paddingVertical:space.sm,paddingHorizontal:space.md}}>
       <Text accessibilityRole="alert" style={{color:color.ink}}>{tr('settings.chatUnconfirmed')}</Text>
       <Text style={{color:color.deep}}>{tr('settings.chatCheckAgain')}</Text>
     </Pressable>
   ) : state.status === 'ready' ? null : (
-    <Text accessibilityLiveRegion="polite" style={{color:color.mute}}>
+    <Text accessibilityLiveRegion="polite" style={{color:color.mute,paddingVertical:space.sm,paddingHorizontal:space.md}}>
       {state.status === 'saving' ? tr('settings.chatSaving') : tr('settings.chatChecking')}
     </Text>
   );

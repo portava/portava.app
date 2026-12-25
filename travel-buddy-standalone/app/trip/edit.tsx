@@ -16,6 +16,7 @@ import { GlobalCalendarPicker } from '../../src/components/selectors/GlobalCalen
 import { GlobalPlacePicker } from '../../src/components/selectors/GlobalPlacePicker';
 import { DestinationListEditor, type DestinationEntry } from '../../src/components/trip/DestinationListEditor';
 import { listDestinations } from '../../src/services/tripDestinations';
+import { TryAgain } from '../../src/components/ui/TryAgain';
 import { VideoThumbnail } from '../../src/components/ui/VideoThumbnail';
 import { color, space, radius, type as t } from '../../src/theme/tokens';
 import { formatDisplayDate, fromISODate } from '../../src/lib/dateTime/formatters';
@@ -94,6 +95,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
   // them as duplicates against rows that are still there. Empty and unread are
   // now different, and the editor is not shown for the second.
   const [destinationsError, setDestinationsError] = useState<string | null>(null);
+  const [destinationsTry, setDestinationsTry] = useState(0);
 
   // Synchronous guard: prevents re-entry on a rapid double-tap before the
   // setBusy(true) state update has caused a re-render and updated the
@@ -164,7 +166,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
       setDestinations([]);
       setDestinationsError(trText('trips.couldntLoadTripsStopsEditingThemNow'));
     });
-  }, [multiCity, id, live]);
+  }, [multiCity, id, live, destinationsTry]);
 
   const pickCover = useCallback(async () => {
     const assets = await pickMedia({
@@ -380,7 +382,10 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
 
           {multiCity ? (
             destinationsError ? (
-              <Text style={styles.errorText}>{destinationsError}</Text>
+              <View style={{ gap: space.md }}>
+                <Text style={styles.errorText}>{destinationsError}</Text>
+                <TryAgain onPress={() => setDestinationsTry((n) => n + 1)} />
+              </View>
             ) : (
               <DestinationListEditor
                 tripId={id}
@@ -610,7 +615,7 @@ const styles = StyleSheet.create({
   toggleSub: { ...t.small, color: color.mute },
   label: { ...t.stamp, fontFamily: 'Courier', color: color.mute, marginBottom: space.sm },
   input: {
-    ...t.body, color: color.ink,
+    ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink,
     backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze,
     borderRadius: radius.md, paddingHorizontal: space.lg, paddingVertical: space.md,
   },

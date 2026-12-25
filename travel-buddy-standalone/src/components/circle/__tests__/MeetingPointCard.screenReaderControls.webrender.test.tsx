@@ -7,6 +7,7 @@
  */
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { currentWebAlert, installWebAlert } from '../../../lib/webAlert.ts';
 import type { MeetingPoint } from '../../../services/circle.ts';
 import { WebAlertHost } from '../../WebAlertHost.tsx';
@@ -16,9 +17,6 @@ jest.mock('../../../lib/supabase.ts', () => require('../../../services/__tests__
 jest.mock('../../../services/apiToken.ts', () => ({ ...jest.requireActual('../../../services/apiToken.ts'), freshToken: async () => 'token' }));
 // NOTE: intentional stub — the place search has its own tests.
 jest.mock('../../selectors/GlobalPlacePicker.tsx', () => ({ GlobalPlacePicker: () => null }));
-jest.mock('react-native-safe-area-context', () => ({
-  ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
-}));
 
 const POINT: MeetingPoint = {
   id: 'p', venueLabel: 'Old Bar', approximateLabel: 'Makati CBD', description: null, lat: 14.55, lng: 121.02,
@@ -54,7 +52,7 @@ beforeEach(async () => {
     });
   }) as unknown as typeof fetch;
   root = createRoot(document.body.appendChild(document.createElement('div')));
-  await act(async () => { root.render(<><WebAlertHost /><MeetingPointCard meetingPoint={POINT} contextType="trip" contextId="trip-1" onUpdate={jest.fn()} showUpdateAction /></>); });
+  await act(async () => { root.render(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, bottom: 0, left: 0, right: 0 } }}><WebAlertHost /><MeetingPointCard meetingPoint={POINT} contextType="trip" contextId="trip-1" onUpdate={jest.fn()} showUpdateAction /></SafeAreaProvider>); });
 });
 afterEach(async () => {
   while (currentWebAlert()) await click('OK'); // notices wait in a queue that outlives a test

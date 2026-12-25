@@ -10,6 +10,7 @@ import {
 import { router } from 'expo-router';
 import { MapPin, CalendarDays, Globe } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { TryAgain } from '../../src/components/ui/TryAgain.tsx';
 import { ChevronRight, ArrowLeft } from '../../src/components/icons/directional';
 import { listMyTrips, type TripRow } from '../../src/services/trips';
 import { getMyPassportStamps } from '../../src/services/passportStamps';
@@ -99,9 +100,11 @@ export default function TravelHistoryScreen() {
   // A failed read is not an empty history: say it could not be read.
   const [tripsUnavailable, setTripsUnavailable] = useState(false);
   const [placesUnavailable, setPlacesUnavailable] = useState(false);
+  const [attempt, setAttempt] = useState(0); const again = () => setAttempt((n) => n + 1);
 
   useEffect(() => {
     let alive = true;
+    setLoading(true); setError(null); setTripsUnavailable(false); setPlacesUnavailable(false);
     (async () => {
       try {
         const [tripsRes, stampsRes] = await Promise.allSettled([
@@ -145,7 +148,7 @@ export default function TravelHistoryScreen() {
       }
     })();
     return () => { alive = false; };
-  }, []);
+  }, [attempt]);
 
   return (
     <View style={[r.root, { backgroundColor: PP.paper }]}>
@@ -171,6 +174,7 @@ export default function TravelHistoryScreen() {
       ) : error ? (
         <View style={r.center}>
           <Text style={r.errorText}>{error}</Text>
+          <TryAgain onPress={again} />
         </View>
       ) : (
         <ScrollView contentContainerStyle={r.content}>
@@ -185,7 +189,8 @@ export default function TravelHistoryScreen() {
             {pastTrips.length === 0 ? (
               <View style={r.emptyCard}>
                 <Text style={r.emptyText}>{tripsUnavailable ? tr('stories.yourTripsCouldNotLoaded') : tr('stories.noCompletedTripsYet')}</Text>
-                <Text style={r.emptyHint}>{tripsUnavailable ? tr('stories.checkConnectionOpenPageAgain') : tr('stories.tripsFinishWillAppearHere')}</Text>
+                <Text style={r.emptyHint}>{tripsUnavailable ? tr('common.checkYourConnection') : tr('stories.tripsFinishWillAppearHere')}</Text>
+                {tripsUnavailable ? <TryAgain onPress={again} /> : null}
               </View>
             ) : (
               <View style={r.card}>
@@ -210,7 +215,8 @@ export default function TravelHistoryScreen() {
             {visitedPlaces.length === 0 ? (
               <View style={r.emptyCard}>
                 <Text style={r.emptyText}>{placesUnavailable ? tr('stories.yourStampsCouldNotLoaded') : tr('stories.noStampsCollectedYet')}</Text>
-                <Text style={r.emptyHint}>{placesUnavailable ? tr('stories.checkConnectionOpenPageAgain') : tr('stories.placesStampWillAppearHere')}</Text>
+                <Text style={r.emptyHint}>{placesUnavailable ? tr('common.checkYourConnection') : tr('stories.placesStampWillAppearHere')}</Text>
+                {placesUnavailable ? <TryAgain onPress={again} /> : null}
               </View>
             ) : (
               <View style={r.card}>

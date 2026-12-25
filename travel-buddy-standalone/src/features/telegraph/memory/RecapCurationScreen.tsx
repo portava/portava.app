@@ -7,7 +7,8 @@ import { usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey.ts';
 import { useMediaSurfaceActivity } from '../../../hooks/useMediaSurfaceActivity.ts';
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
 import { useTelegraphPalette } from '../theme/telegraphTheme.ts';
-import { draftSavedMessage, fetchRecapChoices, saveMessageAsMemoryDraft, type MemoryDraft, type RecapChoices, type RecapMode } from './memoryApi.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { formatDateTime, tr } from '../../../i18n/index.ts';
+import { draftSavedMessage, fetchRecapChoices, saveMessageAsMemoryDraft, type MemoryDraft, type RecapChoices, type RecapMode } from './memoryApi.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
+import { dayTime } from '../../../lib/dateTime/dayTime.ts'; import { tr } from '../../../i18n/index.ts';
 
 interface Props { threadId: string; planId?: string | null; mode: RecapMode }
 export function RecapCurationScreen(props: Props) {
@@ -76,7 +77,7 @@ function OwnedSelection({ threadId, planId, mode }: Props) {
         onPress={() => { if (current()) { select(item.messageId); setError(null); } }}
         style={[s.item, { borderColor: selected === item.messageId ? p.operational : p.hairline, backgroundColor: p.surfaceRaised }]}>
         <Text style={{ color: p.recvText }}>{item.label} {index + 1}{saved[item.messageId] ? ` · ${tr('telegraph.draftCreated')}` : ''}</Text>
-        <Text style={{ color: p.mute }}>{formatDateTime(item.createdAt)}</Text>
+        <Text style={{ color: p.mute }}>{dayTime(item.createdAt)}</Text>
       </Pressable>)}
       {choices?.truncated && <Text style={{ color: p.mute }}>{tr('telegraph.showingMostRecentAvailableItems')}</Text>}
       {chosen && <MessageSourcePreview threadId={threadId} planId={planId} mode={mode} messageId={chosen.messageId} />}

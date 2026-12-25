@@ -327,11 +327,11 @@ export function isQuietHours(
       ? nowMinutes
       : localMinutesOfDay(new Date(), timezone ?? null);
 
-  if (start <= end) {
+  if (start < end) {
     // Same-day window (e.g. 08:00–20:00)
     return now >= start && now < end;
   } else {
-    // Overnight window (e.g. 22:00–07:00)
+    // Overnight window (e.g. 22:00–07:00). The same time twice is the whole day, as for a push.
     return now >= start || now < end;
   }
 }

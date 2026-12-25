@@ -15,7 +15,7 @@ import {
   SettingsSection,
 } from '../../../src/components/settings/SettingsUI';
 import { PP } from '../../../src/theme/passportTokens';
-import { space, radius, type as t } from '../../../src/theme/tokens'; import { errorCopy } from '../../../src/lib/errorCopy';
+import { space, radius, type as t } from '../../../src/theme/tokens'; import { errorCopy } from '../../../src/lib/errorCopy'; import { TryAgain } from '../../../src/components/ui/TryAgain';
 import {
   getMyModerationReports,
   MODERATION_CATEGORY_LABELS,
@@ -87,9 +87,11 @@ export default function YourReportsScreen() {
   const [reports, setReports]   = useState<ModerationReport[]>([]);
   const [loading, setLoading]   = useState(true);
   const [error, setError]       = useState<string | null>(null);
+  const [attempt, setAttempt]   = useState(0);
 
   useEffect(() => {
     let alive = true;
+    setLoading(true); setError(null);
     (async () => {
       const res = await getMyModerationReports(50);
       if (!alive) return;
@@ -98,7 +100,7 @@ export default function YourReportsScreen() {
       else setError(errorCopy(res.error, tr('profile.couldNotLoadReports')));
     })();
     return () => { alive = false; };
-  }, []);
+  }, [attempt]);
 
   return (
     <SettingsScreen
@@ -109,7 +111,7 @@ export default function YourReportsScreen() {
         {loading ? (
           <View style={sx.center}><ActivityIndicator color={PP.ink} /></View>
         ) : error ? (
-          <View style={sx.center}><Text style={sx.errorText}>{error}</Text></View>
+          <View style={sx.center}><Text style={sx.errorText}>{error}</Text><TryAgain onPress={() => setAttempt((n) => n + 1)} /></View>
         ) : reports.length === 0 ? (
           <View style={sx.center}>
             <Flag size={28} color={PP.inkMuted} />

@@ -22,6 +22,7 @@
  * stages. A boundary is never shown in another zone than the stage's: when the
  * stage's zone cannot be computed here, the served instant is shown as it is.
  */
+import { showClock, zoneWords } from '../../../lib/meetupTime.ts';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
 import { CheckCircle2, CalendarRange } from 'lucide-react-native';
@@ -33,7 +34,7 @@ import { ZonedTimeField } from '../shared/ZonedTimeField.tsx';
 import { typedTimeOf, instantInZone, dateWords, usableZone, EMPTY_TYPED_TIME, type TypedTime } from '../shared/tripLocalTime.ts';
 import { stageBoundsDraft } from '../planning/structureDetailDrafts.ts';
 import { nextArrow, stageBoundsCommand, type Bounds, type StageArrow } from './tripStagePayloads.ts';
-import { setStageBounds, moveStage, stageControlKey, type StageChangeResult } from './tripStageEntries.ts'; import { readPlan, shiftedHours, type ReadRows } from './shiftedHours.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { formatStoredClock, formatStoredInstant, joinDateTime, tr, sentenceGap } from '../../../i18n/index.ts'; import { dotted } from '../../../lib/inLine.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts';
+import { setStageBounds, moveStage, stageControlKey, type StageChangeResult } from './tripStageEntries.ts'; import { readPlan, shiftedHours, type ReadRows } from './shiftedHours.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { formatStoredInstant, joinDateTime, tr, sentenceGap } from '../../../i18n/index.ts'; import { dotted } from '../../../lib/inLine.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts';
 
 type Stage = TripStructure['stages'][number];
 
@@ -67,7 +68,7 @@ function stageName(st: Stage): string {
 function boundaryWords(iso: string | null, zone: string): string {
   if (!iso) return tr('tripLive.boundaryNotSet');
   const local = instantInZone(iso, zone);
-  return local ? joinDateTime(dateWords(local.date), formatStoredClock(local.time)) : formatStoredInstant(iso);
+  return local ? joinDateTime(dateWords(local.date), showClock(local.time, 'numeric')) : formatStoredInstant(iso);
 }
 
 export function TripStageControls({ tripId, refreshKey = 0, onChanged, load = fetchTripStructure, setBounds = setStageBounds, move = moveStage, loadPlan = readPlan }: Props) {
@@ -157,7 +158,7 @@ export function TripStageControls({ tripId, refreshKey = 0, onChanged, load = fe
             <View style={{ flex: 1 }}>
               <Text style={s.title}>{dotted(stageName(st), STATE_LABEL[st.state] ?? st.state)}</Text>
               <Text style={s.detail} testID={`stage-control-dates-${st.id}`}>
-                {tr('tripLive.startsEnds', { starts: boundaryWords(st.startsAt, st.timezone), ends: boundaryWords(st.endsAt, st.timezone), timezone: st.timezone })}
+                {tr('tripLive.startsEnds', { starts: boundaryWords(st.startsAt, st.timezone), ends: boundaryWords(st.endsAt, st.timezone), timezone: zoneWords(st.timezone) })}
               </Text>
               {!zoneOk ? <Text style={s.detail} testID={`stage-control-zone-unusable-${st.id}`}>{usableZone(st.timezone) === null ? tr('tripLive.thisStagesTimeZoneCantUsedPhone') : tr('tripLive.thisStagesSavedDatesCantReadPhone')}</Text> : null}
               <View style={s.buttons}>

@@ -1,5 +1,5 @@
 /**
- * One-off live verification (final launch queue):
+ * One-off verification against a real database and API (final launch queue):
  *  A. Wizard fields → buddy profile at approval: apply with all 5 wizard
  *     fields, complete training via service role, approve as admin, then
  *     assert the 4 non-availability_blocks fields (display_name, bio,
@@ -19,21 +19,19 @@
  *  - catalog_id links the reconciler writes onto user_stamps/passport_stamps
  *    rows. Reconciliation is idempotent; these mutations are its purpose.
  *
- * Safety: refuses to run against non-local hosts unless ALLOW_REMOTE_VERIFY=1.
+ * Safety: runs only against this machine, a local Supabase stack and an API
+ * server connected to it. The first import refuses everything else with exit
+ * code 2, and there is no switch for it.
  *
  * Run: node --env-file-if-exists=.env --import tsx/esm src/scripts/verify-approval-and-reconcile.ts [baseUrl]
  */
+import "../lib/localTargetGuard.mjs";
 import { createClient } from "@supabase/supabase-js";
 import { TRAINING_CHECKLIST_ITEMS } from "../routes/rentABuddy.js";
 
 const SUPABASE_URL = process.env.SUPABASE_URL!;
 const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!;
 const BASE = process.argv[2] ?? "http://localhost:80";
-
-if (!/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(BASE) && process.env.ALLOW_REMOTE_VERIFY !== "1") {
-  console.error(`Refusing to run mutating verification against non-local host "${BASE}". Set ALLOW_REMOTE_VERIFY=1 to override.`);
-  process.exit(1);
-}
 
 const svc = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
 

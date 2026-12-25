@@ -619,7 +619,7 @@ export const discovery = {
   cityVisualState: 'City visual state',
   places: 'Places',
   noPlacesAroundYet: 'No places around you yet',
-  placesFillWorldLensLearnsWhatsNear: "Places fill in as the World lens learns what's near you.",
+  placesFillWorldLensLearnsWhatsNear: 'Places show up here once there is something to see near you.',
   placesAroundTapOneSeeCurrentPicture: 'Places around you — tap one to see its current picture.',
   open3: 'Open {name}',
   backToPlaces: 'Back to places',
@@ -966,4 +966,5 @@ export const discovery = {
   muteTopicOfPost: 'Mute a topic of this post',
   youHidThesePlaces: 'You hid these places',
   youCanShowHiddenPlacesAgain: 'You can show them again in Compass Preferences, under Hidden Content.',
+  trendingAllHidden: 'You chose to hide what is trending here.',
 } as const;

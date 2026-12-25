@@ -100,7 +100,7 @@ export async function dismissBriefRecommendation(
 ): Promise<{ ok: boolean; data?: any; status?: number }> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false };
   try {
-    const { res, data } = await briefRequest(`/api/trips/${tripId}/daily-brief/dismiss/${recommendationId}`, {
+    const { res, data } = await briefRequest(`/api/trips/${tripId}/daily-brief/dismiss/${encodeURIComponent(recommendationId)}`, {
       method: 'POST',
       body: JSON.stringify({ category }),
     });
@@ -221,7 +221,7 @@ export async function sendFeedback(
 ): Promise<{ ok: boolean }> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false };
   try {
-    const { res } = await briefRequest(`/api/telegraph/recommendations/${recommendationId}/feedback`, {
+    const { res } = await briefRequest(`/api/telegraph/recommendations/${encodeURIComponent(recommendationId)}/feedback`, {
       method: 'POST',
       body: JSON.stringify({ category, signal, tripId: tripId ?? null }),
     });

@@ -15,7 +15,7 @@
  */
 import { partsInZone } from '../platform/input-assistance/paste/itineraryTimes.ts';
 import { localDateKey } from '../utils/localDate.ts';
-import { meetupMoment, meetupWallDate, meetupWallTime, meetupWallUtc, showMeetupDay, showMeetupTime, usableZone } from './meetupTime.ts'; import { formatDate, joinDateTime } from '../i18n/format.ts'; import { fromHHmm } from './dateTime/formatters.ts'; import { tr } from '../i18n/index.ts';
+import { meetupMoment, meetupWallDate, meetupWallTime, meetupWallUtc, showMeetupDay, showMeetupTime, usableZone, zoneWords } from './meetupTime.ts'; import { formatDate, joinDateTime } from '../i18n/format.ts'; import { fromHHmm } from './dateTime/formatters.ts'; import { tr } from '../i18n/index.ts';
 
 export type PlanTimeKind = 'moment' | 'written' | 'day' | 'unsettled';
 
@@ -87,21 +87,19 @@ export function knownInstant(kind: PlanTimeKind, value: string | null | undefine
   return kind === 'written' && wall && known ? instantIn(known, wall) : null;
 }
 
-/** Whose clock a shown moment is on, when that is not plainly the phone's own: "Asia/Tokyo time". Null: nothing to say. */
+/** Whose clock a shown moment is on, when that is not plainly the phone's own: "Tokyo time". Null: nothing to say. */
 export function clockNote(kind: PlanTimeKind, value: string | null | undefined, zone: string | null | undefined): string | null {
   const at = kind === 'moment' ? storedInstant(value) : null;
   if (at === null) return null;
   const known = usableZone(zone);
   if (!known) return tr('itinerary.yourPhonesTime');
-  return clockAt(at, known) === clockAt(at, null) ? null : tr('itinerary.time', { zoneName: zoneName(known) });
+  return clockAt(at, known) === clockAt(at, null) ? null : zoneWords(known);
 }
-
-const zoneName = (zone: string) => zone.replace(/_/g, ' '); // i18n-ignore: the name of a time zone is the same in every language
 
 /** In which zone a typed hour of a moment is read. */
 export function typedZone(zone: string | null | undefined): string {
   const known = usableZone(zone);
-  return known ? zoneName(known) : tr('itinerary.yourPhonesTimeZone');
+  return known ? zoneWords(known) : tr('itinerary.yourPhonesTimeZone');
 }
 
 /** The instant of a typed hour, in the zone in which it was shown. */

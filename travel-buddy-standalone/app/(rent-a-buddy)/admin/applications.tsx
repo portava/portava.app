@@ -19,6 +19,7 @@ import {
   listAdminApplications, reviewApplication, limitApplication, suspendApplication,
   type AdminApplication,
 } from '../../../src/services/rentABuddyAdmin';
+import { dollarsText } from '../../../src/lib/currencyDigits.ts';
 
 type Tab = 'pending' | 'under_review' | 'approved' | 'rejected';
 
@@ -320,7 +321,7 @@ export default function AdminApplicationsScreen() {
                 <Text style={detail.label}>BIO</Text>
                 <Text style={detail.value}>{selected.bio || '—'}</Text>
                 <Text style={detail.label}>HOURLY RATE</Text>
-                <Text style={detail.value}>{selected.hourlyRateUsd != null ? `${selected.hourlyRateUsd}/hr` : '—'}</Text>
+                <Text style={detail.value}>{selected.hourlyRateUsd != null ? `${dollarsText(selected.hourlyRateUsd)}/hr` : '—'}</Text>
                 <Text style={detail.label}>AVAILABILITY</Text>
                 <Text style={detail.value}>{formatAvailability(selected.availability)}</Text>
                 <Text style={detail.label}>MEETUP ZONES</Text>

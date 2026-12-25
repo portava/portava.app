@@ -87,6 +87,12 @@ export class DispatchNotStarted extends Error {}
 /** The claim a dispatch holds in the retry queue. `settled`: turned into the started claim or the retry, or lost to a worker; route() then leaves it alone. */
 interface PushClaim { started: StartedDispatch | null; settled: boolean }
 
+/** "Message previews" is off: the alert on the lock screen does not say who wrote. The notice inside the app keeps its words. */
+const CHAT_ALERTS: ReadonlySet<string> = new Set(['telegraph.message', 'telegraph.message_request', 'telegraph.mention', 'telegraph.announcement', 'telegraph.location', 'telegraph.coordination']);
+async function withoutSender(db: SupabaseClient, notification: NotificationRow): Promise<NotificationRow> {
+  if (!CHAT_ALERTS.has(notification.eventType)) return notification; const l = await noticeLocale(db, notification.userId); return { ...notification, title: tr(l, 'notifications.messageBody'), body: tr(l, 'notifications.alertWithoutSenderBody') };
+}
+
 export class NotificationRouter {
   private readonly prefService: NotificationPreferenceService;
 
@@ -230,8 +236,8 @@ export class NotificationRouter {
     // whose worker reads the preferences again before it sends anything, and waits while they stay unreadable.
     const deferForPreferences = unreadableReason !== undefined && wantedChannels.includes('push')
       && retryClassFor({ category: notification.category, eventType: notification.eventType }) === "safety";
-    const push = (): Promise<void> => activeChannels.includes('push') || deferForPreferences
-      ? this.sendPush(notification, userId, beforeDispatch !== undefined, claim, deferForPreferences ? PREFERENCES_UNREADABLE : null)
+    const push = async (): Promise<void> => activeChannels.includes('push') || deferForPreferences
+      ? this.sendPush(prefs.messagePreviews ? notification : await withoutSender(this.db, notification), userId, beforeDispatch !== undefined, claim, deferForPreferences ? PREFERENCES_UNREADABLE : null)
       : this.recordDecision(notification, userId, claim, declinedStatus, unreadableReason);
     if (pushOnly) { await push(); return; }
     const results = await Promise.allSettled([

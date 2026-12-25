@@ -247,7 +247,6 @@ export const memories: Sentences = {
   "The trip's membership could not be checked just now, so this audience cannot be confirmed": "Impossible de vérifier les membres du voyage pour le moment, cette audience ne peut donc pas être confirmée",
   "A custom audience with nobody on the list shares this Memory with no one": "Une audience personnalisée sans personne dans la liste ne partage ce souvenir avec personne",
   "Add at least one person, or choose another audience": "Ajoutez au moins une personne, ou choisissez une autre audience",
-  "This Memory is set to “Don't resurface”, so it is not sent to the AI": "Ce souvenir a le réglage « Ne plus me le remontrer », il n’est donc pas envoyé à l’IA",
   "This Memory is set to “Don't include in recaps”, so it is not sent to the AI": "Ce souvenir a le réglage « Exclure des récaps », il n’est donc pas envoyé à l’IA",
   "This Memory is set to “Keep private forever”, so it is not sent to the AI": "Ce souvenir a le réglage « Garder privé pour toujours », il n’est donc pas envoyé à l’IA",
   "This Memory is set to “Don't use for personalization”, so it is not sent to the AI": "Ce souvenir a le réglage « Ne pas utiliser pour la personnalisation », il n’est donc pas envoyé à l’IA",
@@ -266,4 +265,5 @@ export const memories: Sentences = {
   "a split must leave at least one item on the source": "une séparation doit laisser au moins un élément dans le souvenir d’origine",
   "CREATE_HIGHLIGHT payload violates the Highlight invariants": "les données de CREATE_HIGHLIGHT ne respectent pas les règles des temps forts",
   "highlights.expires_at cannot hold a PERMANENT Highlight on this database (2975 not applied)": "highlights.expires_at ne peut pas contenir un temps fort permanent dans cette base de données (2975 non appliquée)",
+  "This Memory is set to “Do not bring this up again”, so it is not sent to the AI": "Ce souvenir a le réglage « Ne plus me le remontrer », il n’est donc pas envoyé à l’IA",
 };

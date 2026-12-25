@@ -30,6 +30,7 @@ import {
   TextInput,
   useWindowDimensions,
 } from 'react-native';
+import { notDone } from '../lib/notDone.ts';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -264,7 +265,7 @@ function ReplyRow({
           : await likeComment(postId, reply.id);
         if (!mutation.isCurrent()) return;
         if (result) onLikeChange(reply.id, result.likedByMe, result.likeCount);
-        else onLikeChange(reply.id, wasLiked, prevCount);
+        else { onLikeChange(reply.id, wasLiked, prevCount); notDone(wasLiked ? 'take back your like' : 'like this comment'); }
       });
     } finally {
       if (mutation.isCurrent()) setLiking(false);
@@ -500,7 +501,7 @@ function CommentItem({
           : await likeComment(postId, comment.id);
         if (!mutation.isCurrent()) return;
         if (result) onLikeChange(comment.id, result.likedByMe, result.likeCount);
-        else onLikeChange(comment.id, wasLiked, prevCount);
+        else { onLikeChange(comment.id, wasLiked, prevCount); notDone(wasLiked ? 'take back your like' : 'like this comment'); }
       });
     } finally {
       if (mutation.isCurrent()) setLiking(false);
@@ -807,7 +808,7 @@ function CommentsSectionContent({ postId, onCountChange, onInputFocus }: Section
         if (mutation.isCurrent() && result) {
           setComments((prev) => prev.filter((c) => c.id !== commentId));
           onCountChange(result.commentCount);
-        }
+        } else if (mutation.isCurrent()) notDone('delete this comment');
       } finally { mutation.finish(); }
     },
     [postId, onCountChange, beginMutation, setComments],
@@ -1242,7 +1243,7 @@ function CommentsSheetContent({ visible, postId, onClose, onCountChange, onComme
         if (mutation.isCurrent() && result) {
           setComments((prev) => prev.filter((c) => c.id !== commentId));
           onCountChange(result.commentCount);
-        }
+        } else if (mutation.isCurrent()) notDone('delete this comment');
       } finally { mutation.finish(); }
     },
     [postId, onCountChange, beginMutation, setComments],

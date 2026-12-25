@@ -205,7 +205,7 @@ const s = StyleSheet.create({
   disabled: { opacity: 0.4 },
   hint: { ...t.small, color: color.mute, flex: 1 },
   editor: { gap: space.sm },
-  input: { ...t.body, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.sm, paddingVertical: space.xs },
+  input: { ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.sm, paddingVertical: space.xs },
   link: { flexDirection: 'row', alignItems: 'center' },
 });
 

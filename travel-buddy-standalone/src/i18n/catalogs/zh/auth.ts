@@ -189,7 +189,6 @@ export const auth: Translation<typeof en> = {
   or: '或',
   yourName: '你的名字',
   yourEmailAddress: '你的邮箱地址',
-  emailOrUsername: '邮箱或用户名',
   email: '邮箱',
   password: '密码',
   hidePassword: '隐藏密码',
@@ -243,4 +242,7 @@ export const auth: Translation<typeof en> = {
   showPasswordConfirmation: '显示确认密码',
   yourPasswordNotChangedPleaseTryAgain: '你的密码未更改。请重试。',
   nameLabel: '名字',
+  enterEmailNotUsername: '请输入你的邮箱地址，而不是用户名。',
+  accountPermanentlyDeleted: '你的账号已被永久删除',
+  accountCannotBeRecovered: '它已无法恢复。你的登录信息会最后移除，这可能需要一段时间。你无需做任何操作。',
 };

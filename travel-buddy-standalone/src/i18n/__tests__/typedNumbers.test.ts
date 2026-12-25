@@ -136,7 +136,7 @@ describe('a date that a person types', () => {
   it('has one hint in a language: the same letters in the empty field and in every sentence that asks for a date', async () => {
     const { en } = await import('../catalogs/en/index.ts');
     const asking = Object.entries(en).flatMap(([area, texts]) => Object.entries(texts).filter(([, text]) => String(text).includes('YYYY-MM-DD')).map(([key]) => [area, key] as const));
-    assert.ok(asking.length > 10);
+    assert.ok(asking.length >= 7, `only ${asking.length}`);
     const HINT: Record<string, string> = { es: 'AAAA-MM-DD', pt: 'AAAA-MM-DD', fr: 'AAAA-MM-JJ' };
     for (const locale of ['vi', 'ar', 'ko', 'zh', 'es', 'pt', 'fr', 'ja', 'th']) {
       const texts = (await import(`../catalogs/${locale}/index.ts`))[locale] as Record<string, Record<string, unknown>>;

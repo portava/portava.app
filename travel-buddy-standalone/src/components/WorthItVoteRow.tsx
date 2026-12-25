@@ -16,9 +16,12 @@ interface WorthItVoteRowProps {
   entityId: string;
   /** 'place' for discovery_places, 'gem' for hidden_gems */
   entityType?: 'place' | 'gem';
+  /** 'onDark' where the row stands on a dark card: its words are light there. */
+  tone?: 'default' | 'onDark';
 }
 
-export function WorthItVoteRow({ entityId, entityType = 'place' }: WorthItVoteRowProps) {
+export function WorthItVoteRow({ entityId, entityType = 'place', tone = 'default' }: WorthItVoteRowProps) {
+  const dark = tone === 'onDark';
   const { isAuthed } = useSession();
 
   const [worthItCount, setWorthItCount] = useState(0);
@@ -96,8 +99,8 @@ export function WorthItVoteRow({ entityId, entityType = 'place' }: WorthItVoteRo
   if (loadError) {
     return (
       <View style={s.row}>
-        <Text style={s.label}>{tr('ui.worthIt')}</Text>
-        <Text style={s.tally}>{tr('ui.couldntLoadVotes')}</Text>
+        <Text style={[s.label, dark && s.labelOnDark]}>{tr('ui.worthIt')}</Text>
+        <Text style={[s.tally, dark && s.tallyOnDark]}>{tr('ui.couldntLoadVotes')}</Text>
         <Pressable
           onPress={() => setReloadKey((k) => k + 1)}
           accessibilityRole="button"
@@ -105,7 +108,7 @@ export function WorthItVoteRow({ entityId, entityType = 'place' }: WorthItVoteRo
           testID="votes-retry"
           hitSlop={8}
         >
-          <Text style={s.retry}>{tr('common.tryAgain')}</Text>
+          <Text style={[s.retry, dark && s.retryOnDark]}>{tr('common.tryAgain')}</Text>
         </Pressable>
       </View>
     );
@@ -115,7 +118,7 @@ export function WorthItVoteRow({ entityId, entityType = 'place' }: WorthItVoteRo
 
   return (
     <View style={s.row}>
-      <Text style={s.label}>{tr('ui.worthIt')}</Text>
+      <Text style={[s.label, dark && s.labelOnDark]}>{tr('ui.worthIt')}</Text>
 
       <View style={s.pills}>
         {/* Worth It */}
@@ -168,7 +171,7 @@ export function WorthItVoteRow({ entityId, entityType = 'place' }: WorthItVoteRo
       </View>
 
       {totalVotes > 0 && (
-        <Text style={s.tally}>
+        <Text style={[s.tally, dark && s.tallyOnDark]}>
           {tr('ui.recommend', { percent: formatPercent(Math.round((worthItCount / totalVotes) * 100)) })}
         </Text>
       )}
@@ -223,7 +226,10 @@ const s = StyleSheet.create({
   retry: { fontSize: 12, fontWeight: '700', color: '#2563EB' },
   tally: {
     fontSize:   11,
-    color:      '#9CA3AF',
+    color:      '#6B7280',
     marginStart: 4,
   },
+  labelOnDark: { color: '#E8F0FE' },
+  tallyOnDark: { color: '#B0C4DE' },
+  retryOnDark: { color: '#8AB4FF' },
 });

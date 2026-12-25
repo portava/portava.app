@@ -17,15 +17,8 @@ import {
 } from '../../src/services/events';
 import { Avatar } from '../../src/components/ui';
 import { color, space, radius, type as t, shadow } from '../../src/theme/tokens';
-import { formatEventLocation } from '../../src/lib/location/formatEventLocation'; import { errorCopy } from '../../src/lib/errorCopy'; import { formatDate as dateText, tr } from '../../src/i18n/index.ts'; import { trx } from '../../src/i18n/rich.ts';
-
-function formatDate(iso: string | null | undefined): string {
-  if (!iso) return tr('events.dateTbd');
-  return dateText(iso, {
-    weekday: 'short', month: 'short', day: 'numeric',
-    hour: '2-digit', minute: '2-digit',
-  });
-}
+import { eventWhen } from '../../src/lib/eventDateTime';
+import { formatEventLocation } from '../../src/lib/location/formatEventLocation'; import { errorCopy } from '../../src/lib/errorCopy'; import { tr } from '../../src/i18n/index.ts'; import { trx } from '../../src/i18n/rich.ts';
 
 export default function EventInvitesScreen() {
   const insets = useSafeAreaInsets();
@@ -113,7 +106,7 @@ export default function EventInvitesScreen() {
               <View key={invite.id} style={styles.card}>
                 {invite.inviter && (
                   <View style={styles.inviterRow}>
-                    <Avatar uri={invite.inviter.avatarUrl ?? ''} size={28} />
+                    <Avatar uri={invite.inviter.avatarUrl ?? ''} user={invite.inviter} size={28} />
                     <Text style={styles.inviterText}>
                       {!(invite.inviter.displayName ?? invite.inviter.handle) ? tr('events.someoneInvitedYou') : trx('events.invitedEvent', { displayName: <Text style={styles.inviterName}>
                         {invite.inviter.displayName ?? invite.inviter.handle}
@@ -128,7 +121,7 @@ export default function EventInvitesScreen() {
                     {ev.startsAt && (
                       <View style={styles.metaRow}>
                         <CalendarClock size={12} color={color.mute} />
-                        <Text style={styles.metaText}>{formatDate(ev.startsAt)}</Text>
+                        <Text style={styles.metaText}>{eventWhen(ev.startsAt, ev.timezone)}</Text>
                       </View>
                     )}
                     {ev.locationName && (

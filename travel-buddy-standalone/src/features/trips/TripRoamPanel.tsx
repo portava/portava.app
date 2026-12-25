@@ -1,3 +1,4 @@
+import { meetingChanged } from "../../lib/meetingChanged.ts";
 import { useMediaSurfaceActivity } from "../../hooks/useMediaSurfaceActivity.ts";
 import { InterruptedRoamActions } from "../roam/InterruptedRoamActions.tsx";
 import { HoldNotice, lapsedHold, partyState } from "../roam/HoldNotice.tsx";
@@ -16,7 +17,8 @@ import {
   type TripOutingChoice,
   type TripPartyReview,
 } from "../../services/roamOutings.ts";
-import { Button, DeadlineButton } from "../sharedMoments/RoamOutingsPanel.tsx"; import { errorCopy } from "../../lib/errorCopy.ts"; import { codeText, formatDateTime, ltrText, tr } from '../../i18n/index.ts'; import { listed } from './shared/tripWords.ts';
+import { Button, DeadlineButton } from "../sharedMoments/RoamOutingsPanel.tsx"; import { errorCopy } from "../../lib/errorCopy.ts";
+import { dayTime } from "../../lib/dateTime/dayTime.ts"; import { codeText, joinSentences, ltrText, tr } from '../../i18n/index.ts'; import { listed } from './shared/tripWords.ts';
 
 // Match 4384. These request outcomes never created a party. Unknown receipts
 // and admitted parties (including a later withdrawal) keep their reservation.
@@ -233,7 +235,7 @@ export function TripRoamPanel({
           <View key={c.stop + c.outing}>
             <Text>
               {c.title} · {c.activity} · {c.meeting} ·{" "}
-              {formatDateTime(c.starts_at)}
+              {dayTime(c.starts_at)}
             </Text>
             {earlier && (
               <Text>
@@ -283,7 +285,7 @@ export function TripRoamPanel({
       {links.map((l) => (
         <View key={l.id}>
           <Text>
-            {tr('itinerary.revisionMeetBy', { title: l.title, meeting: l.meeting, checkpoint: l.checkpoint, dateTime: formatDateTime(l.meetUntil) })
+            {tr('itinerary.revisionMeetBy', { title: l.title, meeting: l.meeting, dateTime: dayTime(l.meetUntil) })
 }
           </Text>
           <Text>
@@ -310,7 +312,7 @@ export function TripRoamPanel({
           {!l.receipt && canReview(l) && l.coordinator !== undefined && (
             <Text>
               {l.coordinator
-                ? tr('itinerary.coordinatorTheyCanRequestPlacesOnce', { coordinatorName: coordinatorName(l.coordinator), dateTime: formatDateTime(l.coordinator.expiresAt) })
+                ? tr('itinerary.coordinatorTheyCanRequestPlacesOnce', { coordinatorName: coordinatorName(l.coordinator), dateTime: dayTime(l.coordinator.expiresAt) })
                 : tr('itinerary.thisTripHasNoCoordinatorWhoCan')}
             </Text>
           )}
@@ -347,8 +349,7 @@ export function TripRoamPanel({
             )}
           {l.currentState === "checked_in" && (
             <Text>
-              {tr('itinerary.checkedRevisionCurrentMeetingRevision', { memberCheckpoint: l.memberCheckpoint ?? '', checkpoint: l.checkpoint })
-}
+              {joinSentences(tr('itinerary.checkedInSentence'), meetingChanged(l.checkpoint, l.memberCheckpoint))}
             </Text>
           )}
           {viewer === l.booker &&
@@ -418,7 +419,7 @@ export function TripRoamPanel({
               {canReview(l) && (proposal?.link === l.id ? (
                 <>
                   <Text>
-                    {tr('itinerary.canSubmitTravelersRevisionPermission', { handle: proposal.handle || proposal.principal, count: proposal.attendees.length, meeting: proposal.meeting, checkpoint: proposal.checkpoint, dateTime: formatDateTime(proposal.expiresAt) })
+                    {tr('itinerary.canSubmitTravelersRevisionPermission', { handle: proposal.handle || proposal.principal, count: proposal.attendees.length, meeting: proposal.meeting, dateTime: dayTime(proposal.expiresAt) })
 
 
 }

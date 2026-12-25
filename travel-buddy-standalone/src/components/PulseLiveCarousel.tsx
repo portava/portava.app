@@ -10,6 +10,7 @@
  * "Ongoing" = startAt <= now < startAt + DEFAULT_DURATION (2-hour proxy).
  */
 
+import { codeWords } from '../lib/codeWords.ts';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
@@ -28,7 +29,7 @@ import Animated, {
 import { router, useFocusEffect } from 'expo-router';
 import type { CityEvent } from '../types/models.ts';
 import { pv } from '../theme/pulseTheme.ts';
-import { type as t, dot} from '../theme/tokens.ts'; import { appLocale, codeLabel, formatHoursMinutes, formatSpan, tr } from '../i18n/index.ts'; import { readingSign } from '../i18n/direction.ts';
+import { type as t, dot} from '../theme/tokens.ts'; import { appLocale, formatHoursMinutes, formatSpan, tr } from '../i18n/index.ts'; import { readingSign } from '../i18n/direction.ts';
 
 // ── Constants ────────────────────────────────────────────────────────────────
 
@@ -238,7 +239,7 @@ function CarouselInner({
               <Text style={styles.liveText}>{tr('posts.live')}</Text>
             </View>
             <Text style={styles.eventTitle} numberOfLines={2}>{ev.title}</Text>
-            <Text style={styles.categoryText} numberOfLines={1}>{codeLabel(ev.category)}</Text>
+            <Text style={styles.categoryText} numberOfLines={1}>{codeWords(ev.category)}</Text>
           </View>
 
           {/* Right: ends-in + attendees */}

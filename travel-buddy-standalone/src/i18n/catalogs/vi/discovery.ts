@@ -622,7 +622,7 @@ export const discovery: Translation<typeof en> = {
   cityVisualState: 'Thành phố qua hình ảnh',
   places: 'Địa điểm',
   noPlacesAroundYet: 'Chưa có địa điểm nào quanh bạn',
-  placesFillWorldLensLearnsWhatsNear: 'Địa điểm sẽ hiện dần khi ống kính Thế giới nắm được những gì ở gần bạn.',
+  placesFillWorldLensLearnsWhatsNear: 'Địa điểm sẽ hiện ở đây khi có điều gì đó để xem ở gần bạn.',
   placesAroundTapOneSeeCurrentPicture: 'Địa điểm quanh bạn — chạm vào một nơi để xem hình ảnh hiện tại.',
   open3: 'Mở {name}',
   backToPlaces: 'Quay lại danh sách địa điểm',
@@ -969,4 +969,5 @@ export const discovery: Translation<typeof en> = {
   muteTopicOfPost: 'Ẩn một chủ đề của bài viết này',
   youHidThesePlaces: 'Bạn đã ẩn những địa điểm này',
   youCanShowHiddenPlacesAgain: 'Bạn có thể hiện lại trong Tùy chọn La bàn, mục Nội dung đã ẩn.',
+  trendingAllHidden: 'Bạn đã chọn ẩn những gì đang thịnh hành ở đây.',
 };

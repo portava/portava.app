@@ -325,7 +325,7 @@ for this spec (there are none).
 | H1 | Canonical Memory facts independent of viewer layout and AI narrative | NB | `memories` rows are read and serialized straight to the client (`artifacts/api-server/src/routes/memories.ts:3258#function mapMemory`, the one serialization point every Memory response spreads); there is no fact layer beneath a projection | |
 | H2 | Automatic Memories private-first; publishing always a separate projection decision | BBW | `routes/stories.ts:585-620` — "save to Highlight" hard-codes `visibility: "public"` regardless of the source Story's audience (close-friends, allow-lists). Publishing is not a decision; it is a side effect | pre |
 | H3 | AI may summarize supported evidence but may not manufacture historical facts | NB | No AI path over Memories exists; no guard exists either | |
-| H4 | Planned/saved/nearby never represented as "experienced" without occurrence evidence or user confirmation | **BAC** | `routes/geofence.ts:821-873` (a stamp requires an actual check-in, then only a *suggested* memory) and `routes/location.ts:400-440` (GPS city stamp → *suggested* memory). Suggestions are inert until explicit acceptance (`services/passport/PassportMemoryService.ts:150`). Matches §6's "GPS proximity: weak alone; typically candidate-level only" | pre |
+| H4 | Planned/saved/nearby never represented as "experienced" without occurrence evidence or user confirmation | **BAC** | `routes/geofence.ts:836-888` (a stamp requires an actual check-in, then only a *suggested* memory) and `routes/location.ts:400-440` (GPS city stamp → *suggested* memory). Suggestions are inert until explicit acceptance (`services/passport/PassportMemoryService.ts:150`). Matches §6's "GPS proximity: weak alone; typically candidate-level only" | pre |
 | H5 | Historical truth and current-world truth are separate | NB | No mechanism encodes the boundary; §14's fusion path does not exist | |
 
 ### §2 Bounded services (11)
@@ -676,7 +676,7 @@ Two requirements, plus four standing caveats that shape but do not change the ve
 
 - **Flag state in production is unknown.** `memory_projection` (`2183`), `memory_recaps`
   (`2214_memory_recaps.sql:57`, seeded `false`) and `passport_memories_enabled` (read at
-  `routes/geofence.ts:857`, `routes/location.ts:427`) all gate live behaviour. Every verdict above
+  `routes/geofence.ts:872`, `routes/location.ts:427`) all gate live behaviour. Every verdict above
   is graded on the code path, which is flag-independent. Whether `memory_events` /
   `memory_projections` currently receive writes in production turns on `memory_projection` and I
   did not query.
@@ -1594,8 +1594,8 @@ row, and the wording each one supports was re-read at the new line before it was
 | H129's `forgetMemory` | Originally line 2283, then line 2364 at the prior review | `routes/compass.ts:2905#await forgetMemory(sc, auth.user.id, req.params.memoryId, reviewedAt)` | The route passes the signed-in user, requested memory and optional reviewed revision to the same deletion service. |
 | H4's GPS city stamp | `routes/location.ts:342-382` | `routes/location.ts:400-440` | +58 lines above it; the block is unchanged. |
 | the `passport_memories_enabled` gate | `routes/location.ts:365` | `routes/location.ts:427` | The mechanical +58 lands on `});`, which is what `:365` had been pointing at too. A sentence about a flag read should not point at a closing paren, so this one goes to the line that names the flag. |
-| H4's check-in stamp | `routes/geofence.ts:634-676` | `routes/geofence.ts:821-873` | **Not the merge's doing — this was wrong before it.** `geofence.ts` is byte-identical between `254e1876` and the merged tree, and `:634-676` names the plan-geofence *reveal* handler, not the check-in stamp. The block H4 actually grades — the flag, `createStamp` at `verificationLevel: checkin`, then `createSuggestedMemory` — is `:821-873`. Found by re-reading a neighbour of a citation the merge did move; H4 stays **BAC** because the code it describes is exactly what is at the corrected lines. *(Corrected here to `:809-861` and repointed to `:821-873` on 2026-09-22: the 2026-09-22 geofence admin-defaults change inserted 12 lines at `:199-216`, entirely above this block and entirely outside the check-in handler, which begins at `routes/geofence.ts:680`. The block is byte-identical.)* |
-| the same gate in geofence | `routes/geofence.ts:658` | `routes/geofence.ts:857` | Same pre-existing error: `:658` is a route banner comment; the flag read is the `.eq("flag", "passport_memories_enabled")` line itself — `:845` when this row was written, `:857` since the same +12 shift. |
+| H4's check-in stamp | `routes/geofence.ts:649-691` | `routes/geofence.ts:836-888` | **Not the merge's doing — this was wrong before it.** `geofence.ts` is byte-identical between `254e1876` and the merged tree, and `:634-676` names the plan-geofence *reveal* handler, not the check-in stamp. The block H4 actually grades — the flag, `createStamp` at `verificationLevel: checkin`, then `createSuggestedMemory` — is `:821-873`. Found by re-reading a neighbour of a citation the merge did move; H4 stays **BAC** because the code it describes is exactly what is at the corrected lines. *(Corrected here to `:809-861` and repointed to `:821-873` on 2026-09-22: the 2026-09-22 geofence admin-defaults change inserted 12 lines at `:199-216`, entirely above this block and entirely outside the check-in handler, which begins at `routes/geofence.ts:695`. The block is byte-identical.)* |
+| the same gate in geofence | `routes/geofence.ts:673` | `routes/geofence.ts:872` | Same pre-existing error: `:673` is a route banner comment; the flag read is the `.eq("flag", "passport_memories_enabled")` line itself — `:860` when this row was written, `:872` since the same +12 shift. |
 
 **What this section would have looked like if it had gone the other way (P24).** If any of the
 twenty-two new tools had named a Memory, H115–H122 would have had to move off NB and H129 off
@@ -1656,7 +1656,7 @@ section B records — re-declare at the squash when this lands — is unchanged 
 | The accessor that has to say "there is none" | `artifacts/api-server/src/compass/MemoryCompassTools.ts:736#evidence_store` | `getMemoryEvidence` answers `evidence_store: "absent"` first, then lists the artifacts attached to the Memory with a caveat that they are not §6-normalized evidence. |
 | The minimum clarifying question | `artifacts/api-server/src/compass/MemoryCompassTools.ts:841#clarifyingQuestion` | Three material facts, ONE question, in a fixed priority order. A draft missing all three produces one question, not an interrogation. |
 | Two write-shaped tools that write nothing | `artifacts/api-server/src/compass/MemoryCompassTools.ts:801#toolMemoryCreateDraft` and `:871#toolMemorySuggestCorrection` | Both return a proposal with `requires_confirmation` and a `confirm_via` naming the existing authenticated route, which re-authorizes. Field allow-lists at `:780#DRAFTABLE_FIELDS` and `:784#CORRECTABLE_FIELDS`, both deliberately SHORTER than `patchMemorySchema`: audience lists, visibility and lifecycle state cannot be proposed by prose. |
-| The wiring | `artifacts/api-server/src/compass/CompassTools.ts:633#MEMORY_COMPASS_TOOL_DEFINITIONS` (spread) and `artifacts/api-server/src/compass/CompassTools.ts:2519#MEMORY_COMPASS_TOOL_NAMES.has` (dispatch) | One import, one spread, one branch, one prompt block — the shape Telegraph's §18.3 block already established in this file. |
+| The wiring | `artifacts/api-server/src/compass/CompassTools.ts:633#MEMORY_COMPASS_TOOL_DEFINITIONS` (spread) and `artifacts/api-server/src/compass/CompassTools.ts:2521#MEMORY_COMPASS_TOOL_NAMES.has` (dispatch) | One import, one spread, one branch, one prompt block — the shape Telegraph's §18.3 block already established in this file. |
 | The §16 boundary as prompt text | `artifacts/api-server/src/compass/MemoryCompassTools.ts:1087#MEMORY_COMPASS_PROMPT_RULES` | Listed LAST on purpose. It is the weakest of the three layers, and it exists only for §16's "may" clauses, which cannot be expressed as a refusal. |
 | The suites | `artifacts/api-server/src/test/memoryCompassTools.test.ts:333#bypass` (35 tests) and `artifacts/api-server/src/test/memoryPublishPolicy.test.ts:197#refuses` (18 tests) | Both registered in `package.json`'s `test` script. |
 
@@ -2904,7 +2904,7 @@ listed with the occurrence evidence it requires:
 
 | seam | what it requires before it mints | verdict at `6d4fd1a06` |
 |---|---|---|
-| `POST /api/trips/:tripId/geofence/check-in` | a GPS fix inside the meetup radius, inside the window, by an ACCEPTED member, whose check-in row actually persisted (`artifacts/api-server/src/routes/geofence.ts:773#if (distanceM > radiusM) {`) | enforces |
+| `POST /api/trips/:tripId/geofence/check-in` | a GPS fix inside the meetup radius, inside the window, by an ACCEPTED member, whose check-in row actually persisted (`artifacts/api-server/src/routes/geofence.ts:788#if (distanceM > radiusM) {`) | enforces |
 | `POST /api/me/passport-stamps/gps` | `artifacts/api-server/src/routes/location.ts:524#if (stampType === "city_visit" && city && trustLevel === "gps_verified") {` — GPS-verified or nothing | enforces |
 | `POST /api/hidden-gems/:id/verify-visit` | `artifacts/api-server/src/routes/hiddenGems.ts:979#const result = await recordGpsCheckin` and then only when the check-in is not flagged suspicious | enforces |
 | `POST /api/me/safe-return/sessions/:id/confirm` | the traveller's own explicit "I am safe" (`artifacts/api-server/src/routes/safeReturn.ts:668#stampType: "safe_return",`), which is §1's *user confirmation* limb | enforces |
@@ -4345,7 +4345,7 @@ counted file this section changed, with the argument for why it cannot move a ve
 
 | **ID** | **was** | **now** | why |
 |---|---|---|---|
-| **H3** | **N** | **W** | the row's evidence — *"No AI path over Memories exists; no guard exists either"* — is FALSE at HEAD and has been since §C. The path is `artifacts/api-server/src/compass/MemoryCompassTools.ts:1096#executeMemoryCompassTool`, eight `memory_*` tools, reached from `artifacts/api-server/src/compass/CompassTools.ts:2524#executeMemoryCompassTool` inside `executeCompassTool`, reached from `artifacts/api-server/src/routes/compass.ts:1510#let result = repeatedCitySearch ?` inside the tool loop. The guard is `artifacts/api-server/src/compass/MemoryCompassTools.ts:1087#MEMORY_COMPASS_PROMPT_RULES` plus `truth_class`/`establishes_current_status` on every fact. `W` and not `C` on the two reasons this document has already recorded for the same object: there is no SUPPORTED EVIDENCE to summarize (H24, `memory_evidence` exists nowhere), and the "may not manufacture" half is mechanical for participants, attendance and identity and PROMPT TEXT ONLY for states and outcomes (H126) |
+| **H3** | **N** | **W** | the row's evidence — *"No AI path over Memories exists; no guard exists either"* — is FALSE at HEAD and has been since §C. The path is `artifacts/api-server/src/compass/MemoryCompassTools.ts:1096#executeMemoryCompassTool`, eight `memory_*` tools, reached from `artifacts/api-server/src/compass/CompassTools.ts:2526#executeMemoryCompassTool` inside `executeCompassTool`, reached from `artifacts/api-server/src/routes/compass.ts:1510#let result = repeatedCitySearch ?` inside the tool loop. The guard is `artifacts/api-server/src/compass/MemoryCompassTools.ts:1087#MEMORY_COMPASS_PROMPT_RULES` plus `truth_class`/`establishes_current_status` on every fact. `W` and not `C` on the two reasons this document has already recorded for the same object: there is no SUPPORTED EVIDENCE to summarize (H24, `memory_evidence` exists nowhere), and the "may not manufacture" half is mechanical for participants, attendance and identity and PROMPT TEXT ONLY for states and outcomes (H126) |
 | **H266** | **N** | **W** | the row's evidence — *"No AI presentation exists"* — is FALSE at HEAD, by the same three links. §28.17 asks for a deterministic fallback renderer when AI presentation fails. A deterministic fallback EXISTS: `artifacts/api-server/src/routes/compass.ts:2348#ai_error` returns `HONEST_FALLBACK_MESSAGE`, a module constant at `artifacts/api-server/src/routes/compass.ts:1180#HONEST_FALLBACK_MESSAGE`. It renders NO Memory fact — it is the sentence *"Compass AI assistant is temporarily unavailable."* So the fallback is built and it is not a renderer: half, which is `W` |
 | **H264** | **C** | **C** | unmoved, restated because this section repaired a second instance of the defect that produced its green. §28.11 is now enforced on `GET /memories/:id` as well as on the block-lookup branch, which strengthens an existing `C` rather than moving one |
 
@@ -4411,7 +4411,7 @@ The chain, every link opened at HEAD:
    throws or returns nothing.
 3. `artifacts/api-server/src/routes/compass.ts:1510#let result = repeatedCitySearch ?` runs **only inside
    `for (const tc of toolCalls)`**. No `toolCalls`, no tool execution.
-4. `artifacts/api-server/src/compass/CompassTools.ts:2524#executeMemoryCompassTool` is the only
+4. `artifacts/api-server/src/compass/CompassTools.ts:2526#executeMemoryCompassTool` is the only
    production reference to the Memory dispatcher.
 5. `artifacts/api-server/src/compass/MemoryCompassTools.ts:1096#executeMemoryCompassTool` is the
    only production definition, and a repository-wide grep finds **no other production caller of
@@ -6334,11 +6334,11 @@ No migration. No flag changed. No write bypasses the memory kernel: the only Mem
 
 ### §TM.2 Client, per flow
 
-- **HM-F09.** The Memory screen's StampButton was seeded from `memory_likes` but wrote an entity STAMP, a different table. It is now controlled by `useMemoryLike` (`travel-buddy-standalone/src/hooks/useMemoryLike.ts:20#useMemoryLike`), which writes `POST|DELETE /memories/:id/like`. The screen passes it as `controlledStamp` at `travel-buddy-standalone/src/features/memories/social/MemorySocialBar.tsx:51#controlledStamp`. A refused delete is now said rather than hidden behind `router.back()`, at `travel-buddy-standalone/app/memory/[id].tsx:182#if`.
+- **HM-F09.** The Memory screen's StampButton was seeded from `memory_likes` but wrote an entity STAMP, a different table. It is now controlled by `useMemoryLike` (`travel-buddy-standalone/src/hooks/useMemoryLike.ts:21#useMemoryLike`), which writes `POST|DELETE /memories/:id/like`. The screen passes it as `controlledStamp` at `travel-buddy-standalone/src/features/memories/social/MemorySocialBar.tsx:51#controlledStamp`. A refused delete is now said rather than hidden behind `router.back()`, at `travel-buddy-standalone/app/memory/[id].tsx:182#if`.
 - **HM-F12.** The tagged person approves or removes their own tag, and the owner may remove a participant but is never offered an approve. The section is `travel-buddy-standalone/src/features/memories/social/MemoryParticipantsSection.tsx:90#MemoryParticipantsSection`. A tagged person who may not read the Memory (§23: participation alone grants no access) can still answer their tag from the "not found" screen, because `GET /memories/:id/tags` answers a tagged person: `travel-buddy-standalone/src/features/memories/social/MemoryParticipantsSection.tsx:144#MemoryTagConsentFallback`.
 - **HM-F13.** Save and unsave are offered to non-owners. The saved shelf is `/memory/saved`. Share runs the gate, then posts the `MEMORY` reference into a chosen thread (`POST /threads/:id/share`, resolved per reader at read time), at `travel-buddy-standalone/src/features/memories/social/MemoryShareSheet.tsx:36#MemoryShareSheet`. "Share link" appears only for a public Memory.
 - **HM-F11.** Three routes, `/memory/timeline`, `/memory/place-history` and `/memory/people-history`, share one list shell with loading, error-with-retry and empty states (`travel-buddy-standalone/src/features/memories/social/MemoryRowsScreen.tsx:59#MemoryRowsScreen`). An unbuildable projection (`degraded_unavailable`) is an error, never "no memories". The owner reaches them from the Memory screen. People history is offered only for an APPROVED participant.
-- **HM-F14.** The profile Memories tab keeps the `passport_memories` list and adds the `memories` albums the server lets this viewer see, with cursor paging: `travel-buddy-standalone/src/features/memories/social/ProfileMemoryAlbums.tsx:35#export function ProfileMemoryAlbums`, mounted line-neutrally at `travel-buddy-standalone/app/passport/[username].tsx:609#ProfileMemoryAlbums`.
+- **HM-F14.** The profile Memories tab keeps the `passport_memories` list and adds the `memories` albums the server lets this viewer see, with cursor paging: `travel-buddy-standalone/src/features/memories/social/ProfileMemoryAlbums.tsx:35#export function ProfileMemoryAlbums`, mounted line-neutrally at `travel-buddy-standalone/app/passport/[username].tsx:610#ProfileMemoryAlbums`.
 - **HM-F15.** `/trip/:id/recap` is at `travel-buddy-standalone/app/trip/[id]/recap.tsx:34#TripRecapRoute`, linked from the Trip Memory section at `travel-buddy-standalone/src/features/memories/TripMemorySection.tsx:104#trip-open-recap` (moved out of the trip screen verbatim by §AB). "Not on this trip" (`not_found`) is kept apart from "could not build it".
 - **HM-F17.** `/shared-moments/:id` is rebuilt.
   - A non-member is shown the preview, at `travel-buddy-standalone/app/shared-moments/[id].tsx:55#getSharedMomentPreview`. That means accept or decline an invitation, ask to join, or invitation only: `travel-buddy-standalone/src/features/sharedMoments/SharedMomentJoinPanel.tsx:23#SharedMomentJoinPanel`.
@@ -6425,7 +6425,7 @@ dispatched at `artifacts/api-server/src/routes/memories.ts:524#commandType: "CRE
 - **The entry.** The hub routes Memory to the new screen
   (`travel-buddy-standalone/src/components/create/CreateHubSheet.tsx:76#route: '/memory/new'`),
   and `/memory/edit` without an id now redirects there instead of spinning
-  (`travel-buddy-standalone/app/memory/edit.tsx:152#if (!id) return <Redirect`),
+  (`travel-buddy-standalone/app/memory/edit.tsx:178#if (!id) return <Redirect`),
   line-neutral.
 - **Precision on the wire.** `createMemory` accepts `locationPrecision`
   (`travel-buddy-standalone/src/services/memories.ts:350#taggedUserIds?: string[];`,
@@ -6516,8 +6516,8 @@ faked network), not production.
    - `getTripMemory` and `createTripMemory` now carry `kind`. The create sends the §19 key, and a blind retry reuses it (`travel-buddy-standalone/src/services/memories.ts:532#CREATE_MEMORY_FROM_TRIP`). These edits are line-neutral, because census-media cites `travel-buddy-standalone/src/services/memories.ts:627#export async function addMemoryItemFromUrl(`.
 3. **A refused report was thanked as sent** (view and react).
    - `reportHighlight` resolves `{ok:false}` and never rejects. The viewer chained `.then(() => 'Reported')`.
-   - It now says so (`travel-buddy-standalone/src/components/HighlightViewer.tsx:474#tr('stories.couldNotSendReport')`).
-   - In the same file, a like that landed with an unreadable count (`likeCount: null`, as the server reports it) no longer erases the number (`travel-buddy-standalone/src/components/HighlightViewer.tsx:439#typeof serverCount === 'number'`).
+   - It now says so (`travel-buddy-standalone/src/components/HighlightViewer.tsx:476#tr('stories.couldNotSendReport')`).
+   - In the same file, a like that landed with an unreadable count (`likeCount: null`, as the server reports it) no longer erases the number (`travel-buddy-standalone/src/components/HighlightViewer.tsx:440#typeof serverCount === 'number'`).
 4. **"0 viewers / No views yet." from a failed read** (view and react).
    - The owner's viewers sheet now shows an error with Try again (`travel-buddy-standalone/src/components/HighlightViewersSheet.tsx:45#else setFailed(true)`).
    - It also drops a late answer for the previous Highlight (`travel-buddy-standalone/src/components/HighlightViewersSheet.tsx:43#if (stale) return`).
@@ -6527,7 +6527,7 @@ faked network), not production.
 6. **The owner's failed read became the empty-state invitation** (post a Highlight).
    - The Passport dropped the hook's `unreadable` flag. Its Travel Highlights strip drew "Share travel moments as highlights" over Highlights the owner had posted.
    - The strip now says it could not load them and offers Try again (`travel-buddy-standalone/src/components/passport/PassportHighlightsStrip.tsx:129#passport-highlights-unreadable`).
-   - The Passport is wired line-neutrally (`travel-buddy-standalone/app/(tabs)/passport.tsx:319#highlightsUnreadable`).
+   - The Passport is wired line-neutrally (`travel-buddy-standalone/app/(tabs)/passport.tsx:317#highlightsUnreadable`).
 7. **A deleted or moderator-removed Story could be resurrected as a Highlight.**
    - `POST /stories/:id/save-to-highlight` selected `state` and never read it.
    - It now answers `not_found` before any write. The fix is one line, and line-neutral (`artifacts/api-server/src/routes/stories.ts:868#state === "deleted"`).
@@ -8615,7 +8615,7 @@ Branch `claude/b58-mem-canon`. Two migrations were WRITTEN and applied to no dat
 7. **The app.**
    - **The composer** offers the picker only when the server says enabled (`travel-buddy-standalone/src/features/memories/canonical/MemoryTypePicker.tsx:42#if (!enabled) return null;`).
    - **Create** sends the chosen type and the picked place's name (`travel-buddy-standalone/app/memory/new.tsx:148#...(memoryType ? { memoryType } : {})`).
-   - **Edit** sends a type only when it was changed, and a name only with a newly picked place (`travel-buddy-standalone/app/memory/edit.tsx:279#...(typeTouched.current ? { memoryType } : {})`).
+   - **Edit** sends a type only when it was changed, and a name only with a newly picked place (`travel-buddy-standalone/app/memory/edit.tsx:306#...(typeTouched.current ? { memoryType } : {})`).
    - **The Memory screen** leads its place line with the name the place had then (`travel-buddy-standalone/app/memory/[id].tsx:439#{memoryPlaceLine(memory)}` and `:445#{memoryPlaceLine(memory)}`).
 
 ### §BH.3 The tests
@@ -9113,12 +9113,12 @@ watch registration, acknowledgement and application-wide progress.
 
 The public path is owned Memory detail → Options → Edit → When it happened →
 explicit Save. The existing editor loads saved bounds
-(`travel-buddy-standalone/app/memory/edit.tsx:228#setStartTime(memoryTimeDraft(m.startsAt))`),
+(`travel-buddy-standalone/app/memory/edit.tsx:255#setStartTime(memoryTimeDraft(m.startsAt))`),
 mounts separate start/end controls
-(`travel-buddy-standalone/app/memory/edit.tsx:397#<MemoryTimeInputs bound="start"`,
-`travel-buddy-standalone/app/memory/edit.tsx:398#<MemoryTimeInputs bound="end"`),
+(`travel-buddy-standalone/app/memory/edit.tsx:425#<MemoryTimeInputs bound="start"`,
+`travel-buddy-standalone/app/memory/edit.tsx:426#<MemoryTimeInputs bound="end"`),
 and includes only changed time keys in its existing PATCH
-(`travel-buddy-standalone/app/memory/edit.tsx:277#...(startResult.value !== undefined`,
+(`travel-buddy-standalone/app/memory/edit.tsx:304#...(startResult.value !== undefined`,
 `travel-buddy-standalone/src/services/memories.ts:748#export async function updateMemory(`).
 Clear sends explicit null; incomplete typed input is an error, not a clear.
 Offsets are explicit and labeled; neither an occurrence zone nor a time is
@@ -9130,7 +9130,7 @@ microsecond inversion even though the controls preserved those digits. The
 unchanged reviewer regression was rerun red before the repair and green after.
 The local comparison now validates explicit-offset instants, compares their
 whole-second UTC boundaries and then zero-padded fractional digit strings
-(`travel-buddy-standalone/app/memory/edit.tsx:102#function memoryTimeBefore(`).
+(`travel-buddy-standalone/app/memory/edit.tsx:123#function memoryTimeBefore(`).
 It rejects newly edited micro/nanosecond and longer-fraction inversions without
 rounding either payload. Equivalent offsets, trailing zeros and negative epochs
 have passing controls. Unrelated saves neither repair nor reject old inverted
@@ -9225,7 +9225,7 @@ These are local runs, on fakes, PGlite and a throwaway PostgreSQL. They are not 
 
 | id | standing | what is now true, and what still stops it |
 | --- | --- | --- |
-| H14 | BUILT-BUT-WRONG | The first reason in §BI.4 no longer holds. The owner editor now offers the deterministic draft: Preview, then Use draft, then edit, then the existing Save. Preview never writes (`travel-buddy-standalone/src/features/memories/MemoryNarrativeDraft.tsx:47#memories.useDraftReplacesCaptionHereCanEdit`), and the draft is mounted in the editor (`travel-buddy-standalone/app/memory/edit.tsx:389#<MemoryNarrativeDraft request={request}`). The second reason stands: Q-NARR-5 (whether the deterministic renderer alone is §2's MemoryNarrativeService) is the lead's ruling, and no ruling exists |
+| H14 | BUILT-BUT-WRONG | The first reason in §BI.4 no longer holds. The owner editor now offers the deterministic draft: Preview, then Use draft, then edit, then the existing Save. Preview never writes (`travel-buddy-standalone/src/features/memories/MemoryNarrativeDraft.tsx:47#memories.useDraftReplacesCaptionHereCanEdit`), and the draft is mounted in the editor (`travel-buddy-standalone/app/memory/edit.tsx:417#<MemoryNarrativeDraft request={request}`). The second reason stands: Q-NARR-5 (whether the deterministic renderer alone is §2's MemoryNarrativeService) is the lead's ruling, and no ruling exists |
 | H261 | BUILT-BUT-WRONG | Both halves now have code. The cross-trip half is H105, C since §BN. The backfill half is H37, W above. W, because H37's storage (3992) is unapplied and its flag is off |
 | H195 | BUILT-BUT-WRONG | Owner-selected import batches now drive the legacy mirror at 0.500 confidence (H37 above). W for §AZ.4's reason: 3674–3676 and now 3992 are unapplied |
 | H33 | NOT-BUILT | Nothing was added that stores an audience and location-precision policy per Memory. H146 adds a command over the existing control tables; it is not a policy store |

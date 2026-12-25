@@ -251,7 +251,7 @@ describe("the tables", () => {
   });
 
   it("call the settings of a memory what the other texts of the server call them", () => {
-    const named = { "“Don't resurface”": "memoryText.control_DO_NOT_RESURFACE", "“Don't include in recaps”": "memoryText.control_DO_NOT_INCLUDE_IN_RECAPS", "“Keep private forever”": "memoryText.control_KEEP_PRIVATE_FOREVER", "“Don't use for personalization”": "memoryText.control_RETAIN_BUT_DO_NOT_PERSONALIZE" } as const;
+    const named = { "“Do not bring this up again”": "memoryText.control_DO_NOT_RESURFACE", "“Don't include in recaps”": "memoryText.control_DO_NOT_INCLUDE_IN_RECAPS", "“Keep private forever”": "memoryText.control_KEEP_PRIVATE_FOREVER", "“Don't use for personalization”": "memoryText.control_RETAIN_BUT_DO_NOT_PERSONALIZE" } as const;
     const lists = { vi: vietnameseWords, ar: arabicWords, ko: koreanWords, zh: chineseWords, es: spanishWords, pt: portugueseWords, fr: frenchWords, ja: japaneseWords, th: thaiWords };
     for (const [locale, words] of Object.entries(lists) as [keyof typeof lists, typeof vietnameseWords][]) {
       assert.deepEqual(words.memorySettings, Object.fromEntries(Object.entries(named).map(([english, key]) => [english, tr(locale, key)])), locale);

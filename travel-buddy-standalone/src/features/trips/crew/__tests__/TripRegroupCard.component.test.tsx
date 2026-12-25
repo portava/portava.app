@@ -49,7 +49,7 @@ describe('TRIP-F19 TripRegroupCard', () => {
     serve((m, p) => (m === 'GET' && p === listPath ? LIST([CHECKPOINT]) : undefined));
     const { findByTestId } = await render(<TripRegroupCard tripId={TRIP} />);
     expect((await findByTestId(`trip-checkpoint-${CP}-states`)).props.children).toBe('1 arrived · 1 on the way · 1 not yet');
-    expect(arrivalSummary({ ...CHECKPOINT, participants: [] })).toBe('No one is listed for this checkpoint.');
+    expect(arrivalSummary({ ...CHECKPOINT, participants: [] })).toBe('Nobody is listed for this meeting yet.');
   });
 
   it('marking myself arrived is a kernel write; the list is re-read after the server confirms', async () => {
@@ -75,7 +75,7 @@ describe('TRIP-F19 TripRegroupCard', () => {
     });
     const { findByTestId, getByTestId } = await render(<TripRegroupCard tripId={TRIP} />);
     fireEvent.press(await findByTestId(`trip-checkpoint-${CP}-en_route`));
-    await waitFor(() => expect(getByTestId('trip-regroup-note').props.children).toMatch(/^Not written: the trip feature that records regroups is off/));
+    await waitFor(() => expect(getByTestId('trip-regroup-note').props.children).toMatch(/^Nothing was changed\. Calling the crew together from here is not available yet\./));
     fireEvent.press(getByTestId(`trip-checkpoint-${CP}-en_route`));
     await waitFor(() => expect(calls.filter((c) => c.method === 'POST').length).toBe(2));
     const [a, b] = calls.filter((c) => c.method === 'POST');
@@ -141,7 +141,7 @@ describe('TRIP-F19 TripRegroupCard', () => {
     fireEvent.press(await findByTestId('trip-meeting-point-ask'));
     await findByTestId('trip-meeting-point');
     expect(getByText('Meet at Han Market')).toBeTruthy();
-    expect(getByText("1 of the crew couldn't be placed (no shared location).")).toBeTruthy();
+    expect(getByText('1 of the crew does not share a location, so their way was not counted.')).toBeTruthy();
     fireEvent.press(getByTestId('trip-regroup-here'));
     await waitFor(() => expect(getByTestId('trip-regroup-note').props.children).toBe('Regroup called at Han Market.'));
     expect(calls.find((c) => c.path === `/api/trips/${TRIP}/regroup`)!.body).toMatchObject({ candidateId: 'saved:9' });

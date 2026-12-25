@@ -467,4 +467,6 @@ export const buddies: Sentences = {
   "Another could not be refunded yet": "もう1件はまだ返金できていません",
   "Please ask again or contact support": "もう一度申請するか、サポートにお問い合わせください",
   "{refusal} Another payment attempt for this booking is still open with the payment provider and may still go through. Ask again shortly to have it cancelled": "{refusal}この予約の別の支払いが決済会社でまだ処理中で、このまま決済される可能性があります。キャンセルするには、しばらくしてからもう一度申請してください",
+  "This profile could not be loaded": "このプロフィールを読み込めませんでした",
+  "Your saved Buddies could not be loaded": "保存したバディを読み込めませんでした",
 };

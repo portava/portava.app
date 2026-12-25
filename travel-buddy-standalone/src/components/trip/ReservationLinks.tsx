@@ -1,11 +1,12 @@
 import {tripInstantLabel} from '../../features/trips/shared/tripLocalTime.ts';
 import {meetupWallUtc} from '../../lib/meetupTime.ts';
 import React,{useEffect,useRef,useState} from 'react';
-import {Button,Text,TextInput,View} from 'react-native';
+import {Pressable,StyleSheet,Text,TextInput,View} from 'react-native';
+import {color,radius,space,type as t} from '../../theme/tokens.ts';
 import {z} from 'zod';
 import {usePrivateSurfaceKey} from '../../hooks/usePrivateSurfaceKey.ts';
 import {captureMessagingOwnerRequest} from '../../services/messagingOwnerRequest.ts';
-import {fetchOwnedApi} from '../../services/ownedApiRequest.ts'; import { codeText, formatDateTime, tr } from '../../i18n/index.ts';
+import {fetchOwnedApi} from '../../services/ownedApiRequest.ts'; import { codeText, formatDateTime, tr } from '../../i18n/index.ts'; import {dotted,fromTo} from '../../lib/inLine.ts';
 
 const choice=z.object({id:z.string().uuid(),title:z.string(),linked:z.boolean(),note:z.string().nullable()});
 const linked=z.object({id:z.string().uuid(),title:z.string(),status:z.string(),start:z.string().nullable(),end:z.string().nullable(),note:z.string(),
@@ -51,14 +52,29 @@ function Links({trip,reservation,zone}:Props) {
     }catch{if(owner.isCurrent()){setChoices([]);setLinks([]);setMessage(tr('itinerary.couldNotReadCurrentLinksTryAgain'));}}
     finally{if(owner.isCurrent())setBusy(false);}
   }
-  return <View><Button title={reservation?tr('itinerary.linkBookingAnotherTrip'):tr('itinerary.showBookingsLinkedFromOtherTrips')} disabled={busy} onPress={()=>void load()}/>
-    {message && <Text accessibilityLiveRegion="polite">{message}</Text>}
-    {choices.map(t=><View key={t.id}><Text>{t.title}</Text>
-      <TextInput accessibilityLabel={tr('itinerary.noteFor', { title: t.title })} value={notes[t.id]??''} maxLength={1000} onChangeText={v=>setNotes(n=>({...n,[t.id]:v}))}/>
-      <Button title={t.linked?tr('itinerary.saveTripNote'):tr('itinerary.shareScheduleWith', { title: t.title })} disabled={busy} onPress={()=>void load({action:'link',trip:t.id,version:reservation?.version,note:notes[t.id]??''})}/>
-      {t.linked && <Button title={tr('itinerary.removeLinkFrom', { title: t.title })} disabled={busy} onPress={()=>void load({action:'unlink',trip:t.id})}/>}</View>)}
-    {links.map(r=><View key={r.id}><Text>{r.title} · {codeText(r.status)}</Text>
-      {r.start && <Text>{when(r.shownStart,r.start,zone)}{r.end?' – '+when(r.shownEnd,r.end,zone):''}</Text>}
-      {!!r.note && <Text>{r.note}</Text>}</View>)}
+  return <View style={[s.block,s.edge]}><LinkButton title={reservation?tr('itinerary.linkBookingAnotherTrip'):tr('itinerary.showBookingsLinkedFromOtherTrips')} disabled={busy} onPress={()=>void load()}/>
+    {message ? <Text style={s.text} accessibilityLiveRegion="polite">{message}</Text> : null}
+    {choices.map(c=><View key={c.id} style={s.block}><Text style={s.title}>{c.title}</Text>
+      <TextInput style={s.input} placeholder={tr('itinerary.noteForThisTripOptional')} placeholderTextColor={color.mute} accessibilityLabel={tr('itinerary.noteFor', { title: c.title })} value={notes[c.id]??''} maxLength={1000} onChangeText={v=>setNotes(n=>({...n,[c.id]:v}))}/>
+      <LinkButton title={c.linked?tr('itinerary.saveTripNote'):tr('itinerary.shareScheduleWith', { title: c.title })} disabled={busy} onPress={()=>void load({action:'link',trip:c.id,version:reservation?.version,note:notes[c.id]??''})}/>
+      {c.linked && <LinkButton title={tr('itinerary.removeLinkFrom', { title: c.title })} disabled={busy} onPress={()=>void load({action:'unlink',trip:c.id})}/>}</View>)}
+    {links.map(r=><View key={r.id} style={s.block}><Text style={s.title}>{dotted(r.title,codeText(r.status))}</Text>
+      {r.start && <Text style={s.text}>{r.end?fromTo(when(r.shownStart,r.start,zone),when(r.shownEnd,r.end,zone)):when(r.shownStart,r.start,zone)}</Text>}
+      {!!r.note && <Text style={s.text}>{r.note}</Text>}</View>)}
   </View>;
 }
+
+function LinkButton({title,disabled,onPress}:{title:string;disabled:boolean;onPress:()=>void}) {
+  return <Pressable accessibilityRole="button" accessibilityState={{disabled}} disabled={disabled} onPress={onPress} style={[s.button,disabled&&s.off]}><Text style={s.buttonText}>{title}</Text></Pressable>;
+}
+
+const s=StyleSheet.create({
+  block:{gap:space.xs,paddingVertical:space.xs},
+  edge:{paddingHorizontal:space.lg},
+  title:{...t.bodyStrong,color:color.ink},
+  text:{...t.small,color:color.ink},
+  input:{...t.small, lineHeight: undefined, minHeight: 44,color:color.ink,borderWidth:1,borderColor:color.haze,borderRadius:radius.md,paddingHorizontal:space.md,paddingVertical:space.sm,backgroundColor:color.paperRaised},
+  button:{alignSelf:'flex-start',paddingVertical:space.sm,paddingHorizontal:space.md,borderRadius:radius.pill,borderWidth:1,borderColor:color.haze},
+  off:{opacity:0.5},
+  buttonText:{...t.small,color:color.deep,fontWeight:'600'},
+});

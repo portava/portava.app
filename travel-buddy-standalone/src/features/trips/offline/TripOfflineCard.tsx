@@ -10,7 +10,9 @@
  * asks to revalidate stays visible until the traveller confirms it.
  */
 import {currentDiscoveryScope} from '../../../services/discoveryViewerScope.ts';
-import {usePrivateSurfaceKey} from '../../../hooks/usePrivateSurfaceKey.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
+import {usePrivateSurfaceKey} from '../../../hooks/usePrivateSurfaceKey.ts'; import { countOf, estimated, tripMoment } from '../shared/tripWords.ts';
+import { formatISODay } from '../../../lib/dateTime/formatters.ts';
+import { errorCopy } from '../../../lib/errorCopy.ts';
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, ActivityIndicator, StyleSheet, Pressable } from 'react-native';
 import { Download, RefreshCw, CloudOff } from 'lucide-react-native';
@@ -19,7 +21,7 @@ import { color, space, radius, type as t, shadow } from '../../../theme/tokens.t
 import {
   fetchOfflineBundle, storeBundle, loadStoredBundle, loadQueue, replayQueue, revalidateOperation, bundleStaleness, copyNote, plansUnread, resolveOfflineConflict, enqueueOperation,
   type StoredBundle, type QueuedEntry, type ReplayResult,
-} from './tripOffline.ts'; import { codeText, formatStoredDay, formatStoredInstant, tr } from '../../../i18n/index.ts'; import { shownCode } from '../../../lib/shownCode.ts'; import { dotted } from '../../../lib/inLine.ts'; import { shownName } from '../../../lib/location/shownPlace.ts';
+} from './tripOffline.ts'; import { codeLabel, joinSentences, tr, withStop } from '../../../i18n/index.ts'; import { commaList } from '../../../lib/inLine.ts'; import { shownName } from '../../../lib/location/shownPlace.ts';
 
 interface Props {
   tripId: string;
@@ -37,7 +39,23 @@ interface Props {
   revalidate?: typeof revalidateOperation; /** census-trips TR340: the trip's destination, the centre of the offline map, and the tile seams. */ destination?: { lat: number | null | undefined; lng: number | null | undefined } | null; tiles?: TripTileSeams;
 }
 
-const asWords = (type: string) => codeText(type.toLowerCase()); export function TripOfflineCard(props:Props) {
+const CHANGE_WORDS: Record<string, string> = { JOIN_PLAN: tr('tripLive.changeJoinPlan'), LEAVE_PLAN: tr('tripLive.changeLeavePlan'), CANCEL_PLAN: tr('tripLive.changeCancelPlan'), COMPLETE_ACTIVITY: tr('tripLive.changeMarkDone') };
+const changeWords = (type: string) => CHANGE_WORDS[type] ?? codeLabel(type.toLowerCase());
+const WHY: Record<QueuedEntry['state'], string> = {
+  pending: tr('tripLive.sentWhenYouReconnect'), held: tr('tripLive.heldUntilKernel'),
+  conflict: tr('tripLive.reviewUpdatedTripBeforeRetrying'), revalidate: tr('tripLive.theServerAsksConfirmAgainstCurrentTrip'),
+};
+/** What became of the changes that were sent; only what happened is said. */
+function sentWords(counts: Partial<Record<string, number>>): string {
+  const n = (key: string) => counts[key] ?? 0, again = n('conflicted') + n('revalidate');
+  const parts = [
+    n('replayed') > 0 ? tr('tripLive.changesSent', { count: n('replayed') }) : '', n('duplicates') > 0 ? tr('tripLive.changesHadArrived', { count: n('duplicates') }) : '',
+    again > 0 ? tr('tripLive.changesNeedLook', { count: again }) : '', n('rejected') > 0 ? tr('tripLive.changesNotAccepted', { count: n('rejected') }) : '',
+  ].filter(Boolean);
+  return parts.length > 0 ? withStop(commaList(parts)) : tr('tripLive.nothingToSend');
+}
+
+export function TripOfflineCard(props:Props) {
   const key=usePrivateSurfaceKey();
   return <OfflineTrip key={key+'/'+props.tripId} {...props}/>;
 }
@@ -64,10 +82,10 @@ function OfflineTrip({
     setBusy('refresh'); setRefreshed(null); setNote(null);
     try {
       const r = await fetchBundle(tripId);
-      if (r.state === 'ok' && plansUnread(r.signed.bundle) && stored && !plansUnread(stored.signed.bundle) && !bundleStaleness(stored.signed.bundle, now(), r.signed.bundle.sourceTripVersion).stale) { setRefreshed(r.signed.bundle.sourceTripVersion); setNote(tr('tripLive.notRefreshedStoredCopyUnchanged', { plansUnread: plansUnread(r.signed.bundle) ?? '' })); } /* it is of the same version, and whole */ else if (r.state === 'ok') { setStored(await store(tripId, r.signed, now())); setRefreshed(r.signed.bundle.sourceTripVersion); setNote(r.signed.readings?.staleness ?? tr('tripLive.offlineCopyRefreshed')); }
+      if (r.state === 'ok' && plansUnread(r.signed.bundle) && stored && !plansUnread(stored.signed.bundle) && !bundleStaleness(stored.signed.bundle, now(), r.signed.bundle.sourceTripVersion).stale) { setRefreshed(r.signed.bundle.sourceTripVersion); setNote(tr('tripLive.notRefreshedStoredCopyUnchanged', { plansUnread: plansUnread(r.signed.bundle) ?? '' })); } /* it is of the same version, and whole */ else if (r.state === 'ok') { setStored(await store(tripId, r.signed, now())); setRefreshed(r.signed.bundle.sourceTripVersion); setNote(tr('tripLive.offlineCopyRefreshed')); }
       else if (r.state === 'revoked') { setStored(null); setPending([]); setNote(tr('tripLive.accessEndedSavedItineraryRemoved')); }
       else if (r.state === 'off') setNote(tr('tripLive.offlineCopiesNotIssuedHere'));
-      else setNote(tr('tripLive.couldNotRefreshStoredCopyIfAny', { detail: errorCopy(r.detail, tr('tripLive.tryAgainLater')) }));
+      else setNote(tr(stored ? 'tripLive.couldNotRefreshStoredCopyIfAny' : 'tripLive.couldNotRefreshOfflineCopy', { detail: errorCopy(r.detail, tr('tripLive.tryAgainLater')) }));
     } catch { setNote(tr('tripLive.couldNotSaveOfflineCopyTraveler')); }
     finally { setBusy(null); }
   }, [tripId, fetchBundle, store, now, stored]);
@@ -124,7 +142,7 @@ function OfflineTrip({
           </Text>
           {stored && c ? (
             <Text style={s.detail} testID="trip-offline-summary">
-              {tr('tripLive.readVersionValidUntilPlanSCommitment', { sourceTripVersion: stored.signed.bundle.sourceTripVersion, expiresAt: formatStoredInstant(stored.signed.bundle.expiresAt), count: c.plans.length, count2: c.nextCommitments.length, count3: c.criticalAddresses.length, count4: c.meetingPoints.length })}
+              {tr('tripLive.goodUntilInIt', { time: tripMoment(stored.signed.bundle.expiresAt, null, now()), plans: countOf(c.plans.length, 'plan'), fixedTimes: countOf(c.nextCommitments.length, 'fixed time'), addresses: countOf(c.criticalAddresses.length, 'address'), places: countOf(c.meetingPoints.length, 'meeting place') })}
             </Text>
           ) : (
             <Text style={s.detail}>{tr('tripLive.refreshOnceWhileOnlineKeepPlanAddresses')}</Text>
@@ -132,18 +150,18 @@ function OfflineTrip({
           {stored && c ? (
             <Text style={s.detail} testID="trip-offline-route">
               {c.selectedRoute
-                ? (c.selectedRoute.unplaced.length > 0 ? tr('tripLive.routeStopSHopSTravelTimes', { count: c.selectedRoute.stops.length, count2: c.selectedRoute.hops.length, count3: c.selectedRoute.unplaced.length }) : tr('tripLive.routeStopSHopSTravelTimes2', { count: c.selectedRoute.stops.length, count2: c.selectedRoute.hops.length }))
-                : tr('tripLive.noRouteOffline', { selectedRoute: stored.signed.bundle.notCarried?.selectedRoute ? copyNote(stored.signed.bundle.notCarried.selectedRoute, tr('tripLive.routeNotInCopy')) : tr('tripLive.notCarried') })}
+                ? joinSentences(tr('tripLive.routeIsInIt', { stops: countOf(c.selectedRoute.stops.length, 'stop'), travelTimes: countOf(c.selectedRoute.hops.length, 'travel time') }), c.selectedRoute.unplaced.length > 0 && tr('tripLive.plansNotPartOfRoute', { count: c.selectedRoute.unplaced.length }))
+                : tr('tripLive.routeNotInIt')}
             </Text>
           ) : null}
           {stored && c ? (
             <Text style={s.detail} testID="trip-offline-windows">
               {c.certifiedContext.freeWindows
-                ? tr('tripLive.freeWindowsReadVersionCertified', { count: c.certifiedContext.freeWindows.length, sourceTripVersion: c.certifiedContext.sourceTripVersion, count2: c.certifiedContext.freeWindows.filter((w) => w.certified).length })
-                : tr('tripLive.noFreeWindowsOffline', { windowsReading: copyNote(c.certifiedContext.windowsReading, tr('tripLive.windowsNotInCopy')) })}
+                ? tr('tripLive.freeTimeIsInIt', { slots: estimated(countOf(c.certifiedContext.freeWindows.length, 'slot'), c.certifiedContext.freeWindows.every((w) => w.certified)) })
+                : tr('tripLive.freeTimeNotInIt')}
             </Text>
           ) : null}
-          {stored?.signed.bundle.notCarried?.moreReservations ? <Text style={s.detail} testID="trip-offline-more">{copyNote(stored.signed.bundle.notCarried.moreReservations, tr('tripLive.moreBookingsNotShown'))}</Text> : null}{stored && plansUnread(stored.signed.bundle) ? <Text style={[s.detail, { color: color.warn }]} testID="trip-offline-incomplete">{tr('tripLive.notCompleteRefreshWhileOnline', { plansUnread: plansUnread(stored.signed.bundle) ?? '' })}</Text> : null}{staleness?.stale ? <Text style={[s.detail, { color: color.warn }]} testID="trip-offline-stale">{staleness.detail}</Text> : null}{tileOwner ? <TripOfflineTiles tripId={tileOwner} stored={stored} destination={destination} {...tiles} /> : null}{/* census-trips TR340 */}
+          {stored?.signed.bundle.notCarried?.moreReservations ? <Text style={s.detail} testID="trip-offline-more">{copyNote(stored.signed.bundle.notCarried.moreReservations, tr('tripLive.moreBookingsNotShown'))}</Text> : null}{stored && plansUnread(stored.signed.bundle) ? <Text style={[s.detail, { color: color.warn }]} testID="trip-offline-incomplete">{tr('tripLive.notCompleteRefreshWhileOnline', { plansUnread: plansUnread(stored.signed.bundle) ?? '' })}</Text> : null}{staleness?.stale ? <Text style={[s.detail, { color: color.warn }]} testID="trip-offline-stale">{joinSentences(staleness.because === 'version_behind' ? tr('tripLive.tripChangedSinceCopy') : tr('tripLive.copyTooOld'), tr('tripLive.refreshItWhileOnline'))}</Text> : null}{tileOwner ? <TripOfflineTiles tripId={tileOwner} stored={stored} destination={destination} {...tiles} /> : null}{/* census-trips TR340 */}
         </View>
       </View>
 
@@ -154,7 +172,7 @@ function OfflineTrip({
           onPress={()=>void edit(async()=> (await enqueue(tripId,{type:'COMPLETE_ACTIVITY',
             expectedTripVersion:stored.signed.bundle.sourceTripVersion,payload:{item_id:plan.id,patch:{status:'done'}}})).ok,
             tr('tripLive.completionSavedDeviceReplayWhenConnected'))}>
-          <Text style={s.buttonText}>{queued?tr('tripLive.completionPendingFor',{title:shownName(plan.title)}):tr('tripLive.queueCompletionFor',{title:shownName(plan.title)})}</Text>
+          <Text style={s.buttonText}>{queued ? tr('tripLive.completionPendingFor', { title: shownName(plan.title) }) : tr('tripLive.queueCompletionFor', { title: shownName(plan.title) })}</Text>
         </Pressable>;
       })}
       {pending.length > 0 ? (
@@ -162,10 +180,9 @@ function OfflineTrip({
           <Text style={s.title}>{pending.some(e=>e.state==='conflict')?tr('tripLive.savedChangeSReview',{count:pending.length}):tr('tripLive.changeSQueuedReconnect',{count:pending.length})}</Text>
           {pending.map((e) => (
             <View key={e.op.operationId} style={s.queueRow} testID={`trip-offline-op-${e.op.operationId}`}>
-              <Text style={s.detail}>{withNote(dotted(asWords(e.op.type), shownCode(e.state)), e.note || e.state !== 'pending' ? errorCopy(e.note, WHY[e.state]) : null)}</Text>
+              <Text style={s.detail}>{joinSentences(withStop(changeWords(e.op.type)), e.note ? errorCopy(e.note, WHY[e.state]) : WHY[e.state])}</Text>
               {e.state === 'conflict' && <View>
-                <Text style={s.detail}>{tr('tripLive.savedVersionLastServerVersion', { expectedTripVersion: e.op.expectedTripVersion ?? tr('tripLive.unknown'), conflictVersion: Math.max(e.conflictVersion??0, version??0) || tr('tripLive.unknown') })}</Text>
-                {(() => {
+                                {(() => {
                   const target=e.op.payload.item_id ?? e.op.payload.plan_id;
                   const item=c?.plans.find(p=>p.id===target);
                   if (refreshed===null || version!==refreshed || staleness?.stale || refreshed < (e.conflictVersion??0) ||
@@ -173,14 +190,14 @@ function OfflineTrip({
                     return <Text style={s.detail}>{tr('tripLive.refreshOfflineCopyReviewCurrentTrip')}</Text>;
                   }
                   if (target && (!item || item.status==='done' || item.status==='cancelled' || (item.mayChange===false && e.op.type==='COMPLETE_ACTIVITY'))) {
-                    return <Text style={s.detail}>{tr('tripLive.thisActivityNoLongerAvailableSavedChange')}</Text>;
+                    return <Text style={s.detail}>{item?.mayChange===false ? tr('tripLive.noLongerYoursToChange') : tr('tripLive.thisActivityNoLongerAvailableSavedChange')}</Text>;
                   }
                   return <>
-                    {item && <Text style={s.detail}>{dotted(shownName(item.title), [shownCode(item.status), item.dayDate && formatStoredDay(item.dayDate)].filter(Boolean).join(' '))}</Text>}
+                    {item && <Text style={s.detail}>{tr('tripLive.inThePlanNow', { what: commaList([shownName(item.title), item.dayDate ? formatISODay(item.dayDate, { weekday: 'short', month: 'short', day: 'numeric' }) : ''].filter(Boolean)) })}</Text>}
                     <Pressable accessibilityRole="button" disabled={busy!==null} style={s.button}
                       testID={'trip-offline-retry-'+e.op.operationId}
                       onPress={()=>void edit(()=>resolveConflict(tripId,e.op.operationId,refreshed),tr('tripLive.reviewedChangeQueuedReplay'))}>
-                      <Text style={s.buttonText}>{tr('tripLive.queueChangeAgainstVersion', { refreshed })}</Text>
+                      <Text style={s.buttonText}>{tr('tripLive.keepMyChange')}</Text>
                     </Pressable>
                   </>;
                 })()}
@@ -191,7 +208,7 @@ function OfflineTrip({
                 </Pressable>
               </View>}
               {e.state === 'revalidate' && version !== null ? (
-                <Pressable disabled={busy!==null} onPress={() => void edit(()=>revalidate(tripId,e.op.operationId,version),tr('tripLive.confirmedChangeQueuedReplay'))} style={s.button} testID={`trip-offline-confirm-${e.op.operationId}`} accessibilityRole="button">
+                <Pressable disabled={busy!==null} onPress={() => void edit(()=>revalidate(tripId,e.op.operationId,version),tr('tripLive.reviewedChangeQueuedReplay'))} style={s.button} testID={`trip-offline-confirm-${e.op.operationId}`} accessibilityRole="button">
                   <Text style={s.buttonText}>{tr('tripLive.confirmAgainstCurrentTrip')}</Text>
                 </Pressable>
               ) : null}
@@ -203,10 +220,10 @@ function OfflineTrip({
       {lastReplay && lastReplay.state === 'replayed' ? (
         <View style={s.queue} testID="trip-offline-replay-result">
           <Text style={s.detail}>
-            {tr('tripLive.replayedAlreadyAppliedConflictsRejected', { replayed: lastReplay.counts.replayed ?? 0, duplicates: lastReplay.counts.duplicates ?? 0, conflicted: lastReplay.counts.conflicted ?? 0, rejected: lastReplay.counts.rejected ?? 0, revalidate: lastReplay.counts.revalidate ?? 0 })}
+            {sentWords(lastReplay.counts)}
           </Text>
           {lastReplay.settled.filter((x) => x.outcome === 'conflict' || x.outcome === 'rejected').map((x) => (
-            <Text key={x.op.operationId} style={[s.detail, { color: color.warn }]}>{withNote(tr('tripLive.changeOutcome', { change: asWords(x.op.type), outcome: shownCode(x.outcome) }), x.detail ? errorCopy(x.detail, x.outcome === 'conflict' ? WHY.conflict : tr('tripLive.tripDidNotAcceptIt')) : null)}</Text>
+            <Text key={x.op.operationId} style={[s.detail, { color: color.warn }]}>{joinSentences(withStop(changeWords(x.op.type)), errorCopy(x.detail ?? '', x.outcome === 'conflict' ? WHY.conflict : tr('tripLive.tripDidNotAcceptIt')))}</Text>
           ))}
         </View>
       ) : null}
@@ -219,7 +236,7 @@ function OfflineTrip({
         </Pressable>
         {pending.some((e) => e.state === 'pending' || e.state === 'held') ? (
           <Pressable onPress={() => void doReplay()} disabled={busy !== null} style={s.button} testID="trip-offline-replay" accessibilityRole="button">
-            <Text style={s.buttonText}>{busy === 'replay' ? tr('tripLive.replaying') : tr('tripLive.replayQueuedChanges')}</Text>
+            <Text style={s.buttonText}>{busy === 'replay' ? tr('common.sending') : tr('tripLive.replayQueuedChanges')}</Text>
           </Pressable>
         ) : null}
       </View>
@@ -240,11 +257,3 @@ const s = StyleSheet.create({
   button: { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze },
   buttonText: { ...t.small, color: color.ink, flexShrink: 1 },
 });
-
-/** What a queued change waits for when the server gave no words for a person. */
-const WHY: Record<QueuedEntry['state'], string> = {
-  conflict: tr('tripLive.reviewUpdatedTripBeforeRetrying'),
-  revalidate: tr('tripLive.theServerAsksConfirmAgainstCurrentTrip'),
-  held: tr('tripLive.heldUntilKernel'), pending: tr('tripLive.sentWhenYouReconnect'),
-};
-const withNote = (change: string, note: string | null | undefined): string => (note ? tr('tripLive.changeWithNote', { change, note }) : change);

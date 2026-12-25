@@ -5,12 +5,16 @@
  * The builders write English. It goes into the decision ledger, into proposals that the crew reads later and to the
  * assistant, and some of it is compared, so it is translated in the routes, on its way to one reader, and found again
  * by its wording (i18n/stored.ts). The ids in it say nothing to a person: the other languages leave them out.
+ *
+ * The app says many of these notes in its own words, and reads the kind, the names and the numbers out of the English.
+ * So the English goes along beside the translation, as `reasonEn`, `detailEn` and `explanationEn`; an English answer has
+ * it in the text itself.
  */
-import { formatDate, semicolon, utcMoment, withUnit } from "../../../i18n/format.js";
+import { formatDate, formatList, semicolon, utcMoment, withUnit } from "../../../i18n/format.js";
 import { translateFailure } from "../../../i18n/errors/translate.js";
 import { SOURCE_LOCALE, tr, type ServerLocale } from "../../../i18n/index.js";
 import { trName } from "../../../i18n/names.js";
-import { storedText } from "../../../i18n/stored.js";
+import { storedSentences, storedText } from "../../../i18n/stored.js";
 import { stampName } from "../../../services/passport/passportTexts.js";
 
 const ID = "(?:(?:fw|rec):[\\w:-]+|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})";
@@ -47,8 +51,8 @@ export function tripNowText(locale: ServerLocale, english: string, zone?: string
   return own === text ? english : own;
 }
 
-/** 'move plan "Museum"; changes a confirmed plan; …': the title can have semicolons of its own. */
-export function impactText(locale: ServerLocale, english: string): string {
+/** The clauses of a proposal from before December 2026: 'move plan "Museum"; changes a confirmed plan; …'. The title can have semicolons of its own. */
+export function impactText(locale: ServerLocale, english: string): string { if (english.length <= LONGEST_IMPACT && IMPACT_SENTENCES.test(english)) return impactSentences(locale, english);
   const change = /^(?:(?:move|cancel|remove) plan "[\s\S]*"|add plan|move commitment \w+(?: [\w:-]+)?)(?=; )/.exec(english)?.[0];
   if (locale === SOURCE_LOCALE || change === undefined) return english;
   return [change, ...english.slice(change.length + 2).split("; ")].map((clause) => tripNowText(locale, clause)).join(semicolon(locale));
@@ -57,6 +61,8 @@ export function impactText(locale: ServerLocale, english: string): string {
 type Explained = { explanation: readonly string[] };
 const explained = <T extends Explained>(locale: ServerLocale, zone?: string | null) => (one: T): T =>
   ({ ...one, explanation: one.explanation.map((line) => tripNowText(locale, line, zone)) });
+/** The same for an idea for free time, with the English beside it. */
+const idea = (locale: ServerLocale, zone?: string | null) => <T extends Explained>(one: T): T => ({ ...explained<T>(locale, zone)(one), explanationEn: one.explanation });
 
 /** The Today card: why the day is what it is, what is wrong, what waits for a decision, why suggestions are held back. */
 export function todayForReader<T extends {
@@ -64,12 +70,12 @@ export function todayForReader<T extends {
   attention: { suppression: { detail: string | null } };
 }>(locale: ServerLocale, today: T): T {
   if (locale === SOURCE_LOCALE) return today;
-  const detail = <D extends { detail: string }>(one: D): D => ({ ...one, detail: tripNowText(locale, one.detail) });
+  const detail = <D extends { detail: string }>(one: D): D => ({ ...one, detail: tripNowText(locale, one.detail), detailEn: one.detail });
   const { suppression } = today.attention;
   return {
-    ...today, nowState: { ...today.nowState, reason: tripNowText(locale, today.nowState.reason) },
+    ...today, nowState: { ...today.nowState, reason: tripNowText(locale, today.nowState.reason), reasonEn: today.nowState.reason },
     healthReasons: today.healthReasons.map(detail), unresolvedActions: today.unresolvedActions.map(detail),
-    attention: { ...today.attention, suppression: { ...suppression, detail: suppression.detail && tripNowText(locale, suppression.detail) } },
+    attention: { ...today.attention, suppression: { ...suppression, detail: suppression.detail && tripNowText(locale, suppression.detail), detailEn: suppression.detail } },
   };
 }
 
@@ -81,7 +87,7 @@ export function opportunitiesForReader<T extends { reading: string; windows: rea
   locale: ServerLocale, zone: string | null, answer: T,
 ): T {
   if (locale === SOURCE_LOCALE) return answer;
-  return { ...readingForReader(locale, answer), windows: answer.windows.map((one) => ({ ...one, executable: one.executable.map(explained(locale, zone)) })) };
+  return { ...readingForReader(locale, answer), windows: answer.windows.map((one) => ({ ...one, executable: one.executable.map(idea(locale, zone)) })) };
 }
 
 /** "I am bored": the free time of now and what fits into it. */
@@ -91,7 +97,7 @@ export function boredForReader<T extends {
   if (locale === SOURCE_LOCALE) return answer;
   const { timezone: zone, candidates, readings } = answer;
   return {
-    ...answer, candidates: candidates && { ...candidates, executable: (candidates.executable as readonly Explained[]).map(explained(locale, zone)) },
+    ...answer, candidates: candidates && { ...candidates, executable: (candidates.executable as readonly Explained[]).map(idea(locale, zone)) },
     readings: { ...readings, window: tripNowText(locale, readings.window, zone), candidates: tripNowText(locale, readings.candidates, zone) },
   };
 }
@@ -99,7 +105,7 @@ export function boredForReader<T extends {
 /** What a replan proposes. The proposals the crew votes on are stored with the English texts (proposalForReader). */
 export function replanForReader<T extends { summary: string; entries: readonly { detail: string }[] }>(locale: ServerLocale, zone: string | null, diff: T): T {
   if (locale === SOURCE_LOCALE) return diff;
-  return { ...diff, summary: tripNowText(locale, diff.summary, zone), entries: diff.entries.map((entry) => ({ ...entry, detail: tripNowText(locale, entry.detail, zone) })) };
+  return { ...diff, summary: tripNowText(locale, diff.summary, zone), entries: diff.entries.map((entry) => ({ ...entry, detail: tripNowText(locale, entry.detail, zone), detailEn: entry.detail })) };
 }
 
 /** What a change would touch. `safetyImplications` keeps its English lines: the app looks for a name in them. */
@@ -138,3 +144,12 @@ export function memoryCandidatesForReader<T extends { candidates: readonly { kin
     }),
   };
 }
+
+/** What a change touches as previewImpact writes it: 'This moves "Museum". The plan is already confirmed. It affects …'. It always says whether something clashes, so a sentence of somebody's own is not taken for it. */
+/** A title has 200 characters at most, and the rest is ours. Whoever makes a proposal can send a text of their own instead, of any length. */
+const LONGEST_IMPACT = 1_000;
+const IMPACT_SENTENCES = /^This (?:(?:moves|cancels|removes|adds) (?:"[^]+"|a plan)|moves a fixed time)\. (?:[^]+ )?It clashes with /;
+
+const impactSentences = (locale: ServerLocale, english: string): string =>
+  storedSentences(locale, "tripNow", english, (name, value) => (name === "things"
+    ? formatList(locale, value.split(/, | and /).map((one) => storedText(locale, "tripNow", one))) : value));

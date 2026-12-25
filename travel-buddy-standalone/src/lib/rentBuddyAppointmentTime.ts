@@ -1,3 +1,14 @@
+import { formatISODay } from './dateTime/formatters.ts';
+import { showClock, zoneWords } from './meetupTime.ts'; import { inBrackets, joinDateTime } from '../i18n/index.ts';
+
+/** "Mon, Jan 4": a day of an appointment, as people read it. */
+export const appointmentDay = (date: string): string => formatISODay(date, { weekday: 'short', month: 'short', day: 'numeric' });
+
+/** "Mon, Jan 4, 7:30 PM (Tokyo time)": day and hour on the clock of the meeting place. */
+export function appointmentWords(at: { date: string; time: string }, zone: string): string {
+  return `${joinDateTime(appointmentDay(at.date), showClock(at.time, 'numeric'))}${inBrackets(zoneWords(zone))}`;
+}
+
 /** Recover the displayed civil time and the exact occurrence from an issued UTC appointment. */
 export function appointmentCivilTime(seconds: number, timeZone: string): { date: string; time: string; fold?: 0 | 1 } {
   const formatter = new Intl.DateTimeFormat('en-CA', { // locale-format-ok: read back as numbers, and sent as YYYY-MM-DD

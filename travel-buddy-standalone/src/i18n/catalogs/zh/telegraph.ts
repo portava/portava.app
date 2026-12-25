@@ -933,7 +933,6 @@ export const telegraph: Translation<typeof en> = {
   deleteForEveryone: '为所有人删除',
   deleteMessageEveryoneConversationDisappears: '要为此对话中的所有人删除这条消息吗？它也会从对方的屏幕上消失，对方会看到有一条消息已删除。',
   messageActions2: '消息操作',
-  savedToYourIdeas: '“{title}”已保存到你的点子。',
   showTranslation: '显示翻译',
   showOriginal: '显示原文',
   requestingTranslation: '正在请求翻译…',
@@ -1425,4 +1424,7 @@ export const telegraph: Translation<typeof en> = {
   someoneAskedForHelp: '有人请求帮助',
   goingBehindFaces: { other: '参加' },
   quotedStatus: '“{status}”',
+  recordingGone: '这段录音已无法在这台设备上打开。请重新录制。',
+  recordingGoneUnconfirmed: '这段录音已无法在这台设备上打开，我们也无法确认之前的发送是否成功。如果聊天中没有这段录音，请重新录制。',
+  openVoiceToDiscard: '在那个聊天中打开“语音”即可丢弃。',
 };

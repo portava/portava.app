@@ -541,7 +541,7 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   input: {
-    ...t.body,
+    ...t.body, lineHeight: undefined, minHeight: 44,
     color: color.ink,
     backgroundColor: color.paperRaised,
     borderWidth: StyleSheet.hairlineWidth,

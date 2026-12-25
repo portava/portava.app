@@ -108,7 +108,11 @@ describe('an offer', () => {
     expect(screen.queryByText(/Cash balance due/)).toBeNull();
     await press('Send Offer');
     expect(on('submitOffer')).not.toHaveBeenCalled();
-    expect(told()).toEqual(['Deposit amount: enter a number such as 12.50.']);
+    expect(told()).toEqual(['Enter it as an amount, for example 20 or 12.50.']);
+    await fireEvent.changeText(screen.getByPlaceholderText('e.g. 20'), '1,250');
+    await press('Send Offer');
+    expect(on('submitOffer')).not.toHaveBeenCalled();
+    expect(told().at(-1)).toBe('It cannot be more than the price.');
     await fireEvent.changeText(screen.getByPlaceholderText('e.g. 20'), '20');
     await press('Send Offer');
     expect(on('submitOffer').mock.calls[0]![1]).toMatchObject({ proposedPriceUsd: 80, depositAmountUsd: 20, cashBalanceDue: 60 });
@@ -134,20 +138,20 @@ describe('the fee rules', () => {
 });
 
 describe('the marketplace tools', () => {
-  it('take five thousand cents as that, and show no preview of an amount that cannot be read', async () => {
+  it('take fifty dollars and a half as that, and show no preview of an amount that cannot be read', async () => {
     mockParams = { mode: 'studio' };
     onPhone('vi-VN');
     on('rabProduct').mockImplementation(async (_path: string, body: unknown) => ok({ data: body ? { edition: 1, state: 'draft', series: 's' } : [] }));
     await render(<MarketplaceTools />); await settle();
-    const fee = screen.getByLabelText('Fixed fee (USD cents)');
+    const fee = screen.getByLabelText('Fixed fee (USD)');
     await fireEvent.changeText(fee, '50 USD');
     await press('Preview traveler edition');
-    expect(screen.getByText('Fixed fee (USD cents): enter a number such as 20.')).toBeOnTheScreen();
+    expect(screen.getByText('Fixed fee (USD): enter a number such as 12,50.')).toBeOnTheScreen();
     expect(screen.queryByText('Save new draft')).toBeNull();
-    await fireEvent.changeText(fee, '5,000');
+    await fireEvent.changeText(fee, '50,5');
     await press('Preview traveler edition');
     await press('Save new draft');
-    expect(on('rabProduct').mock.calls.find((call) => call[1])![1]).toMatchObject({ content: { feeMinor: 5000, capacity: 1, hours: 1 } });
+    expect(on('rabProduct').mock.calls.find((call) => call[1])![1]).toMatchObject({ content: { feeMinor: 5050, capacity: 1, hours: 1 } });
   });
 
   it('fill the form of a cancelled outing with its stored place, which is a number', async () => {

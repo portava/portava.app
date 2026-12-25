@@ -87,11 +87,13 @@ describe.each(['en', 'vi', 'ar'] as const)('in %s', (locale) => {
 
   it('a language typed in the own language finds the Buddies who speak it, and they are shown in it', async () => {
     const { Marketplace, api, render, screen, fireEvent, tr } = app();
-    mockParams.of = { city: 'Da Nang' };
+    mockParams.of = { city: 'Da Nang', language: 'Vietnamese' }; // as the Match Quiz hands it over
     api.searchBuddies.mockResolvedValue({ ok: true, data: { buddies: [buddy], total: 1, page: 1, perPage: 10 } } as never);
     await render(<Marketplace />);
     await fireEvent.press(screen.getByText(tr('buddy.moreFilters')));
     const field = screen.getByPlaceholderText(tr('buddy.eGEnglishSpanish'));
+    expect(field.props.value).toBe(words.card[3].split(' · ')[0]);
+    expect(api.searchBuddies.mock.calls[0]![0]).toMatchObject({ language: 'Vietnamese' });
     await fireEvent.changeText(field, words.typed);
     await fireEvent(field, 'submitEditing');
     expect(api.searchBuddies.mock.calls.at(-1)![0]).toMatchObject({ city: 'Da Nang', language: 'Vietnamese' });

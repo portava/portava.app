@@ -703,7 +703,7 @@ describe("Telegraph", () => {
     assert.equal(asked.body.intent, "plan_day");
     assert.equal(asked.body.summary, tr("vi", "command.dayPlanIn", { city: "Hue" }));
     assert.deepEqual([asked.body.suggestions[0].title, asked.body.suggestions[0].estimatedTime, asked.body.proposedActions[0].params.title], ["Buổi sáng đi biển hoặc đi chợ", "2-3 giờ", "Đi biển buổi sáng"]);
-    assert.equal(later.body.summary, "Here's a suggested plan for today in Hue. Tap any action to add it to your trip or create a meetup.");
+    assert.equal(later.body.summary, "Here's a suggested plan for today in Hue. Tap one to add it to your trip, or create a meetup.");
     // The questions behind the buttons of the daily brief must be understood in the language they are written in.
     for (const locale of ["vi", "ar", "ko", "zh", ...FIVE] as const) {
       const values = { city: "Hue", place: "Hang Be", meetup: "Coffee", meal: tr(locale, "brief.dinner") };
@@ -734,6 +734,20 @@ describe("Telegraph", () => {
     // English that shares a small word with one of the five, and English endings inside a sentence of theirs.
     expectIntents("en", ["no overlapping plans please", "Do I have clashes", "Do we have conflicting bookings?", "Where do we go clubbing", "no nightclubs", "Las Vegas clubbing"], ["fix_schedule_conflict", "fix_schedule_conflict", "fix_schedule_conflict", "find_nightlife", "find_nightlife", "find_nightlife"]);
     assert.deepEqual(wrong, []);
+  });
+
+  it("puts on the plan what was asked for, without the asking, in every language", async () => {
+    const { planTitleFrom } = await import("../routes/telegraphCommands.js");
+    const named = {
+      "Add sushi with Aya to my plan": "Sushi with Aya", "Add a plan": "A plan", "Thêm sushi với Aya vào kế hoạch của tôi": "Sushi với Aya", "أضف سوشي مع آية إلى خطتي": "سوشي مع آية", "아야랑 초밥을 내 계획에 추가해줘": "아야랑 초밥", "일정에 가을 산책 추가": "가을 산책",
+      "把和 Aya 吃寿司加到我的计划里": "和 Aya 吃寿司", "将寿司加入行程": "寿司", "Agrega una cena en Casa Pepe a mi itinerario": "Una cena en Casa Pepe", "Adicione sushi com a Aya ao meu roteiro": "Sushi com a Aya",
+      "Ajoute un sushi avec Aya à mon programme de voyage": "Un sushi avec Aya", "アヤと寿司を予定に追加して": "アヤと寿司", "予定に寿司を追加してください": "寿司", "เพิ่มซูชิกับอายะลงในแผนของฉัน": "ซูชิกับอายะ",
+      // Written in another way: all of the words stay, and the person changes them in the form.
+      "Buổi trưa cho sushi vào nhé": "Buổi trưa cho sushi vào nhé",
+    };
+    assert.deepEqual(Object.fromEntries(Object.keys(named).map((said) => [said, planTitleFrom(said)])), named);
+    const { compass } = (await import("../../../../travel-buddy-standalone/src/i18n/catalogs/en/compass.ts")) as { compass: { addToPlan: string } };
+    for (const said of [compass.addToPlan, "Thêm vào kế hoạch", "أضف إلى الخطة", "일정에 추가하기", "添加到计划", "Añadir al plan", "Agrégalo al plan", "Adicionar ao roteiro", "Ajouter au programme", "予定に追加", "เพิ่มลงในแผน"]) assert.equal(planTitleFrom(said), "", said);
   });
 
   it("never translates the name of a place, what somebody typed or how an event is spelled", async () => {
@@ -842,7 +856,7 @@ describe("trips", () => {
     const contexts = [{ now: 0 }, {
       now: 0, destinationCountry: "Vietnam", homeCountry: "Germany", emergencyNumber: "113", crewWithPosition: ["a"],
       transport: { id: "t", mode: "flight", providerRef: "VN12", fallbackId: null }, lodging: { id: "l", title: "x", confirmationRef: "C9" },
-    }] as unknown as Parameters<typeof planRescue>[1][];
+    }, { now: 0, homeCountry: "Germany", emergencyNumber: "113", crewWithPosition: ["a", "b", "c"], nextCommitment: { id: "n", type: "event", arriveBy: "" }, transport: { id: "t", mode: "train", providerRef: null, fallbackId: "f" } }] as unknown as Parameters<typeof planRescue>[1][];
     const texts = (of: ReturnType<typeof planRescue>) => [...of.steps.flatMap((step) => [step.action, step.detail]), ...of.escalation.map((one) => one.why)];
     for (const problem of RESCUE_PROBLEMS) for (const context of contexts) for (const locale of ["vi", "ar", "ko", "zh", "es", "pt", "fr", "ja", "th"] as const) {
       const english = planRescue(problem, context);

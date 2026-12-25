@@ -1,7 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Button, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { useSession } from '../../context/SessionContext.tsx';
-import { readMeetingCard, forgetMeetingCard, type MeetingCard } from '../../services/rabMeetingCard.ts'; import { meetingPlaceText } from '../../lib/rentBuddyPublicZones.ts'; import { formatDateTime, tr } from '../../i18n/index.ts';
+import { readMeetingCard, forgetMeetingCard, type MeetingCard } from '../../services/rabMeetingCard.ts';
+import { dayTime } from '../../lib/dateTime/dayTime.ts';
+import { zoneWords } from '../../lib/meetupTime.ts';
+import { SmallButton } from '../ui/SmallButton.tsx'; import { meetingPlaceText } from '../../lib/rentBuddyPublicZones.ts'; import { formatDateTime, tr } from '../../i18n/index.ts';
 
 export function OfflineMeetingCard({ bookingId }: { bookingId?: string }) {
   const { userId, accountStatus } = useSession();
@@ -28,17 +31,17 @@ function SavedCard({ user, booking }: { user: string; booking?: string }) {
     };
   }, [user, booking]);
   if (!card || Date.now() >= card.expiresAt) return null;
-  const when = formatDateTime(card.startsAt, { timeZone: card.zone });
+  const when = formatDateTime(card.startsAt, { timeZone: card.zone, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   return (
     <View accessibilityLabel={tr('buddyBooking.savedOfflineMeetingCard')} style={{ padding: 16, gap: 6 }}>
       <Text>{tr('buddyBooking.savedMeetingDetails')}</Text>
       <Text>{meetingPlaceText(card.place)}</Text>
       <Text>
-        {when} ({card.zone})
+        {when} ({zoneWords(card.zone)})
       </Text>
-      <Text>{tr('buddyBooking.lastCheckedReconnectVerifyChanges', { dateTime: formatDateTime(card.checkedAt) })}</Text>
-      <Button
-        title={tr('buddyBooking.removeSavedCard')}
+      <Text>{tr('buddyBooking.lastCheckedReconnectVerifyChanges', { dateTime: dayTime(card.checkedAt) })}</Text>
+      <SmallButton
+        label={tr('buddyBooking.removeSavedCard')}
         onPress={() => {
           void forgetMeetingCard(user, card.bookingId)
             .then(() => setCard(null))

@@ -286,7 +286,7 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   empty: { ...t.body, color: color.mute, textAlign: 'center', paddingVertical: space.xxl },
   cityRow: { flexDirection: 'row', gap: 6, paddingHorizontal: space.lg, paddingVertical: space.sm, borderBottomWidth: 1, borderColor: color.haze },
-  cityInput: { backgroundColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.md, paddingVertical: 8, ...t.body, color: color.ink },
+  cityInput: { backgroundColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.md, paddingVertical: 8, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink },
 });
 
 const row = StyleSheet.create({

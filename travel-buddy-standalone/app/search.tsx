@@ -1056,7 +1056,7 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
-    ...t.body,
+    ...t.body, lineHeight: undefined, minHeight: 22,
     color: color.ink,
     padding: 0,
   },

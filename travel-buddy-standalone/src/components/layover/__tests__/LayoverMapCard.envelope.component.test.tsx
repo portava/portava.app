@@ -538,7 +538,7 @@ describe('L126 offline — the map card renders from the cached plan, never as l
     expect(screen.queryByText(/SAFE ENVELOPE/)).toBeNull();
     expect(screen.getByTestId('layover-map-offline-not-a-clearance')).toBeTruthy();
     // The route still ends with the return leg and the last certified deadline.
-    expect(screen.getByText(/Back at TPE by 17:30 — last certified, not live/)).toBeTruthy();
+    expect(screen.getByText(/Back at TPE by 5:30.PM — last certified, not live/)).toBeTruthy();
     expect(screen.getAllByTestId('layover-map-offline-route-leg').map((n) => shownText(n))).toEqual(['1. Raohe Night Market']);
     // Nothing that needs the network is offered: no return-now button, no budget chips.
     expect(screen.queryByTestId('layover-map-airport-return-btn')).toBeNull();

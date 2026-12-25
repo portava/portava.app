@@ -622,7 +622,7 @@ export const discovery: Translation<typeof en> = {
   cityVisualState: 'ภาพรวมของเมือง',
   places: 'สถานที่',
   noPlacesAroundYet: 'ยังไม่มีสถานที่รอบตัวคุณ',
-  placesFillWorldLensLearnsWhatsNear: 'สถานที่จะเพิ่มขึ้นเมื่อเลนส์ “โลก” รู้ว่ามีอะไรอยู่ใกล้คุณ',
+  placesFillWorldLensLearnsWhatsNear: 'สถานที่จะแสดงที่นี่เมื่อมีอะไรให้ดูใกล้คุณ',
   placesAroundTapOneSeeCurrentPicture: 'สถานที่รอบตัวคุณ แตะเพื่อดูภาพปัจจุบัน',
   open3: 'เปิด {name}',
   backToPlaces: 'กลับไปที่สถานที่',
@@ -969,4 +969,5 @@ export const discovery: Translation<typeof en> = {
   muteTopicOfPost: 'เลิกแนะนำหัวข้อของโพสต์นี้',
   youHidThesePlaces: 'คุณซ่อนสถานที่เหล่านี้ไว้',
   youCanShowHiddenPlacesAgain: 'คุณแสดงสถานที่เหล่านี้อีกครั้งได้ใน “ความชอบสำหรับเข็มทิศ” ตรง “เนื้อหาที่ซ่อนไว้”',
+  trendingAllHidden: 'คุณเลือกซ่อนสิ่งที่กำลังมาแรงที่นี่ไว้',
 };

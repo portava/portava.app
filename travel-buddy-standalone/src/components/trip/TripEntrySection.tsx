@@ -20,6 +20,7 @@ import {
   StyleSheet,
   Linking,
 } from 'react-native';
+import { notDone } from '../../lib/notDone.ts';
 import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
 import { ShieldCheck, Globe, Clock } from 'lucide-react-native'; import { ChevronRight } from '../icons/directional.tsx';
 import { color, space, radius, type as t, shadow } from '../../theme/tokens.ts';
@@ -280,8 +281,9 @@ export function TripEntrySection({ tripId, onLoad }: TripEntrySectionProps) {
   const handlePassportSelect = useCallback(async (passport: TravelerPassport) => {
     setPickerOpen(false);
     setSettingPassport(true);
-    await setTripPassport(tripId, passport.id);
+    const ok = await setTripPassport(tripId, passport.id);
     setSettingPassport(false);
+    if (!ok) notDone('choose this passport');
     load();
   }, [tripId, load]);
 
@@ -330,7 +332,7 @@ export function TripEntrySection({ tripId, onLoad }: TripEntrySectionProps) {
       {/* Other travelers */}
       {others.length > 0 ? (
         <View style={s.othersWrap}>
-          <Text style={s.othersLabel}>{tr('itinerary.otherTravelers')}</Text>
+          <Text style={s.othersLabel}>{tr('itinerary.otherTravelersWithoutNames')}</Text>
           {others.map((t, i) => (
             <OtherTravelerRow key={t.userId ?? i} traveler={t} />
           ))}

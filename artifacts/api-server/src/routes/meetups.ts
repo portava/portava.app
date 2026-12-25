@@ -23,6 +23,7 @@ import { requireUser, isAcceptedTripMember, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js"; import { refuseRetainedTripWrite } from "../lib/tripRetainedRecordGuard.js"; import { refuseTripActionIfRestricted } from "../lib/tripTrustGate.js";
 import { isKillSwitchEngaged, killSwitchStateUnknown, KILL_SWITCH_UNKNOWN_MESSAGE } from '../lib/featureFlags.js';
 import { enrichSpans } from "../lib/enrichSpans.js";
+import { notifyMeetupInvited } from "../services/notifications/socialActivityNotifier.js";
 import { notifyPlanTimeConfirmed } from "../services/notifications/planNotifications.js"; import { noticeDate } from "../services/notifications/noticeLanguage.js"; import type { ServerLocale } from "../i18n/index.js"; // census-telegraph T397: the confirm-time notification goes through the ledger (it was a sendPushWithRetry outside it)
 import {
   getAgeEligibilityReason,
@@ -231,7 +232,7 @@ router.post("/meetups", async (req, res) => {
         : client.from("meetup_invites").insert(inviteRows));
       if (iErr) inviteErrors.push(iErr.message);
       else {
-        await createMeetupInboxItems(client, meetupId, (meetup as any).title, inviteRows.map((r) => r.user_id), user.id);
+        void notifyMeetupInvited(getServiceClient(), { actorId: user.id, recipientIds: inviteRows.map((r) => r.user_id), meetupId, title: (meetup as any).title });
       }
     }
   }
@@ -585,7 +586,7 @@ router.post("/meetups/:meetupId/invites", async (req, res) => {
   if (toInvite.length > 0) {
     const { error: inviteInsertErr } = await client.from("meetup_invites").insert(toInvite.map((uid) => ({ meetup_id: meetupId, user_id: uid })));
     if (inviteInsertErr) { req.log.error({ err: inviteInsertErr }, "insert meetup invites"); sendError(res, "db_error", inviteInsertErr.message); return; }
-    await createMeetupInboxItems(client, meetupId, (meetup as any).title, toInvite, user.id);
+    void notifyMeetupInvited(getServiceClient(), { actorId: user.id, recipientIds: toInvite, meetupId, title: (meetup as any).title });
   }
 
   res.json({ invited: toInvite, skipped: [...alreadyInvited], ineligible, ageIneligible });
@@ -1029,21 +1030,6 @@ async function postCancelSystemMessage(
   });
   // Best-effort: the cancel itself already succeeded — only log delivery failure.
   if (msgErr) console.warn("meetup cancel system message insert failed (best-effort):", msgErr.message ?? msgErr);
-}
-
-async function createMeetupInboxItems(
-  client: any,
-  meetupId: string,
-  title: string,
-  userIds: string[],
-  creatorId: string,
-): Promise<void> {
-  // Insert a row into meetup_invites (already done by caller).
-  // We also want to create a request inbox item — however, that table is
-  // not generalised yet. We store the meetup invite itself and the mobile app
-  // reads pending meetup_invites from GET /api/me/meetup-invites.
-  // No separate inbox table row required — the count endpoint is extended.
-  void meetupId; void title; void userIds; void creatorId;
 }
 
 async function postConfirmTimeSystemMessage(

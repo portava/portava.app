@@ -11,6 +11,7 @@ import {
   ActivityIndicator, Alert,
 } from 'react-native';
 import { router } from 'expo-router';
+import { useReadAfterLeaving } from '../../../src/hooks/useRefreshOnReturn.ts';
 import { Avatar } from '../../../src/components/ui/Avatar';
 import { Users, Settings, PauseCircle, X } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -42,13 +43,14 @@ interface ContextGroup {
 
 function WatcherRow({ watcher }: { watcher: CircleWatcher }) {
   return (
-    <View style={s.watcherRow}>
+    <Pressable style={s.watcherRow} disabled={!watcher.username} accessibilityRole="button" accessibilityHint={tr('profile.opensTheProfile')}
+      onPress={() => router.push(`/u/${encodeURIComponent(watcher.username!)}` as any)}>
       <Avatar uri={watcher.avatarUrl} name={watcher.displayName || watcher.username} size={36} />
       <View style={{ flex: 1 }}>
         <Text style={s.watcherName}>{watcher.displayName || watcher.username}</Text>
         {watcher.username ? <Text style={s.watcherHandle}>@{watcher.username}</Text> : null}
       </View>
-    </View>
+    </Pressable>
   );
 }
 
@@ -64,9 +66,9 @@ export default function WhoCanSeeMeScreen() {
   const [pausingAll, setPausingAll] = useState(false);
   const navBarScrollHandler = useNavBarScrollHandler();
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
     if (!live || !userId) { setLoading(false); return; }
-    setLoading(true);
+    if (!silent) setLoading(true);
     setLoadError(false);
 
     try {
@@ -125,6 +127,7 @@ export default function WhoCanSeeMeScreen() {
   }, [live, userId]);
 
   useEffect(() => { load(); }, [load]);
+  useReadAfterLeaving(useCallback(() => { void load(true); }, [load]));
 
   async function handlePauseAll() {
     Alert.alert(
@@ -205,7 +208,7 @@ export default function WhoCanSeeMeScreen() {
       ) : loadError ? (
         <View style={s.center}>
           <Text style={s.errorText}>{tr('profile.failedLoadCheckConnection')}</Text>
-          <Pressable style={s.retryBtn} onPress={load}>
+          <Pressable style={s.retryBtn} onPress={() => { void load(); }}>
             <Text style={s.retryText}>{tr('common.tryAgain')}</Text>
           </Pressable>
         </View>

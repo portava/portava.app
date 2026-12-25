@@ -175,12 +175,12 @@ export function SettingsDivider() {
 }
 
 export function SettingsRow({
-  icon, title, subtitle, wholeSubtitle, onPress, right, chevron = true, danger, disabled, testID,
+  icon, title, subtitle, onPress, right, chevron = true, danger, disabled, testID,
   accessibilityRole: arole, accessibilityState: astate, accessibilityLabel: alabel,
 }: {
   icon?: React.ReactNode;
   title: string;
-  subtitle?: string; /** Never cut, however large the letters are: for a row that has no page of its own to say the rest. */ wholeSubtitle?: boolean;
+  subtitle?: string;
   onPress?: () => void;
   /** Right-side control (e.g. Switch, value text). Replaces the chevron. */
   right?: React.ReactNode;
@@ -196,8 +196,9 @@ export function SettingsRow({
     <>
       {icon ? <View style={[st.rowIcon, danger && st.rowIconDanger]}>{icon}</View> : null}
       <View style={{ flex: 1 }}>
-        <Text style={[st.rowTitle, danger && st.rowTitleDanger]} numberOfLines={2}>{title}</Text>
-        {subtitle ? <Text style={st.rowSubtitle} numberOfLines={wholeSubtitle ? undefined : 3}>{subtitle}</Text> : null}
+        <Text style={[st.rowTitle, danger && st.rowTitleDanger]}>{title}</Text>
+        {/* Never cut off: several of these are the terms a person agrees to by the switch beside them. */}
+        {subtitle ? <Text style={st.rowSubtitle}>{subtitle}</Text> : null}
       </View>
       {right !== undefined
         ? right
@@ -234,7 +235,7 @@ export function ToggleRow({
   return (
     <SettingsRow
       title={title}
-      subtitle={subtitle} wholeSubtitle
+      subtitle={subtitle}
       right={
         <Switch
           accessibilityState={{ checked: value, disabled: disabled }}
@@ -349,9 +350,10 @@ export function FieldLabel({ children, right }: { children: React.ReactNode; rig
   );
 }
 
-export function FieldHint({ children, tone }: { children: React.ReactNode; tone?: 'error' | 'success' }) {
+/** `inRow`: the hint stands on a section's card itself, where nothing around it keeps it off the edge. */
+export function FieldHint({ children, tone, inRow }: { children: React.ReactNode; tone?: 'error' | 'success'; inRow?: boolean }) {
   return (
-    <Text style={[st.fieldHint, tone === 'error' && st.hintError, tone === 'success' && st.hintSuccess]}>
+    <Text style={[st.fieldHint, inRow && st.fieldHintInRow, tone === 'error' && st.hintError, tone === 'success' && st.hintSuccess]}>
       {children}
     </Text>
   );
@@ -471,10 +473,11 @@ const st = StyleSheet.create({
     color: PP.inkMuted, letterSpacing: 1.2, textTransform: 'uppercase',
   },
   fieldHint: { ...t.small, color: PP.inkMuted, fontSize: 11, marginTop: 2, lineHeight: 15 },
+  fieldHintInRow: { paddingHorizontal: space.lg, paddingVertical: space.sm, marginTop: 0 },
   hintError: { color: PP.seal },
   hintSuccess: { color: '#2E7D5B' },
   input: {
-    ...t.body, color: PP.ink,
+    ...t.body, lineHeight: undefined, color: PP.ink,
     backgroundColor: '#FFFDF7',
     borderWidth: 1, borderColor: PP.border,
     borderRadius: radius.sm,

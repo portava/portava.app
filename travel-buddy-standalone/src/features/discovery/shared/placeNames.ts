@@ -44,3 +44,29 @@ export function usePlaceName(id: string, load: typeof fetchPlaceName = fetchPlac
   }, [id, load]);
   return s;
 }
+
+/** What a post or an event on a Trail is called: the post's first line or its author, the event's title. Null: it cannot be said. */
+export async function fetchItemTitle(kind: string, id: string): Promise<string | null> {
+  const at = encodeURIComponent(id);
+  if (kind === 'event') {
+    const r = await readDiscoveryJson<{ title: string }>(`/api/events/${at}`, (b) => typeof b?.title === 'string' && b.title.trim().length > 0);
+    return r.state === 'ok' ? r.data.title.trim() : null;
+  }
+  if (kind !== 'post') return null;
+  const r = await readDiscoveryJson<{ content?: string | null; author?: { name?: string | null; handle?: string | null } | null }>(`/api/posts/${at}`, (b) => !!b && typeof b === 'object');
+  if (r.state !== 'ok') return null;
+  const line = (r.data.content ?? '').split('\n').map((l) => l.trim()).find(Boolean);
+  if (line) return line;
+  const by = r.data.author?.name || (r.data.author?.handle ? `@${r.data.author.handle}` : null);
+  return by ? tr('discovery.postBy', { displayName: by }) : null;
+}
+
+export function useItemTitle(kind: string, id: string, load: typeof fetchItemTitle = fetchItemTitle): string | null {
+  const [title, setTitle] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    void load(kind, id).then((t) => { if (live) setTitle(t); }, () => {});
+    return () => { live = false; };
+  }, [kind, id, load]);
+  return title;
+}

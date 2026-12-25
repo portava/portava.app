@@ -32,7 +32,7 @@
         "NSLocationWhenInUseUsageDescription": "Portava uses your location to show nearby places and auto-publish posts after you leave a spot.",
         "NSLocationAlwaysAndWhenInUseUsageDescription": "Portava uses your location in the background to track route progress, trigger check-ins, and automatically publish your post after you leave a spot.",
         "NSCameraUsageDescription": "Portava uses your camera for video calls and so you can add photos to posts and your passport.",
-        "NSPhotoLibraryUsageDescription": "Portava accesses your photo library so you can upload trip photos and profile pictures.",
+        "NSPhotoLibraryUsageDescription": "Portava accesses your photo library so you can upload trip photos and profile pictures.", "NSPhotoLibraryAddUsageDescription": "Portava adds a photo or video to your photo library when you choose to save it there.",
         "NSMicrophoneUsageDescription": "Portava uses your microphone for voice and video calls, video posts, and on-device dictation while you hold the microphone button.",
         "NSSpeechRecognitionUsageDescription": "Portava turns your speech into text on this device while you hold the microphone button. Speech audio is not sent to a server or saved.",
         "NSMotionUsageDescription": "Portava reads coarse motion on this device to work out how busy a place is. The readings are turned into buckets on your phone and the raw motion never leaves it.",

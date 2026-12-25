@@ -287,8 +287,8 @@ function PlaceDetail({
           {view.heroMedia[0] ? (
             <View style={styles.heroStripBlock}>
               {view.heroMedia[0].publishedAt && <Text style={styles.coverage}>
-                {view.heroMedia[0].observedAt ? tr('discovery.observed', { dateTime: formatDateTime(view.heroMedia[0].observedAt) }) : tr('discovery.observationTimeUnknown')}
-                {` · ${tr('discovery.published', { dateTime: formatDateTime(view.heroMedia[0].publishedAt) })}`}
+                {view.heroMedia[0].observedAt ? tr('discovery.observed', { dateTime: dayTime(view.heroMedia[0].observedAt) }) : tr('discovery.observationTimeUnknown')}
+                {` · ${tr('discovery.published', { dateTime: dayTime(view.heroMedia[0].publishedAt) })}`}
               </Text>}
               <IntelligenceStrip
                 observationClass={view.heroMedia[0].observationClass}
@@ -448,4 +448,5 @@ const tailStyles = StyleSheet.create({
 
 import { router } from 'expo-router';
 import { typography } from '../../../theme/tokens.ts';
-import { RequestAViewPrompt } from '../components/RequestAViewPrompt.tsx'; import { formatDateTime, tr } from '../../../i18n/index.ts';
+import { RequestAViewPrompt } from '../components/RequestAViewPrompt.tsx';
+import { dayTime } from '../../../lib/dateTime/dayTime.ts'; import { tr } from '../../../i18n/index.ts';

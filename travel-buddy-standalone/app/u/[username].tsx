@@ -49,6 +49,7 @@ import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
 import { NavBarFiller } from '../../src/hooks/useNavBarCollapse';
 import { useMilestoneCelebration } from '../../src/hooks/useMilestoneCelebration';
 import { TenKStampsBadge } from '../../src/components/TenKStampsBadge';
+import { closeThenRun } from '../../src/lib/deferredNavigate';
 import { errorCopy } from '../../src/lib/errorCopy';
 import { PassportScrollView } from '../../src/components/passport/PassportScrollView.tsx'; import { appLocale, codeText, formatNumber, formatDecimal, tr } from '../../src/i18n/index.ts'; import { travelWord } from '../../src/lib/profile/travelWords.ts'; import { beginsWithSign } from '../../src/lib/signNames.ts';
 type Tab = 'postcards' | 'activity' | 'stamps' | 'map' | 'about';
@@ -375,8 +376,7 @@ function KebabMenu({
   }
 
   function handleReport() {
-    setOpen(false);
-    setReportSheetVisible(true);
+    closeThenRun(() => setOpen(false), () => setReportSheetVisible(true));
   }
 
   return (
@@ -1022,7 +1022,7 @@ function PublicPassportScreenNative() {
             { id: 'Postcards', n: postcards.length, label: tr('profile.statPostcards', { count: postcards.length }) },
             { id: 'Countries', n: countries, label: tr('profile.statCountries', { count: countries }) },
             { id: 'Cities', n: cities, label: tr('profile.statCities', { count: cities }) },
-            { id: 'Followers', n: follow.loading ? '—' : follow.followersCount, label: follow.loading ? tr('common.followers') : tr('profile.statFollowers', { count: follow.followersCount }), onPress: canOpenFollowLists ? () => openFollowList('followers') : undefined },
+            { id: 'Followers', n: follow.loading ? '—' : follow.followersCount ?? '—', label: follow.loading || follow.followersCount === null ? tr('common.followers') : tr('profile.statFollowers', { count: follow.followersCount }), onPress: canOpenFollowLists ? () => openFollowList('followers') : undefined },
             { id: 'Stamps Earned', n: stampsEarned ?? '—', label: stampsEarned == null ? tr('profile.stampsEarned') : tr('profile.statStamps', { count: stampsEarned }) },
           ].map((item, i) => (
             <React.Fragment key={item.id}>
@@ -1037,7 +1037,7 @@ function PublicPassportScreenNative() {
                 <Text style={styles.statsN} testID={`stats-n-${item.id}`}>
                   {item.n}
                 </Text>
-                <Text style={styles.statsL}>{item.label}</Text>
+                <Text style={styles.statsL} numberOfLines={1} adjustsFontSizeToFit>{item.label}</Text>
               </Pressable>
             </React.Fragment>
           ))}
@@ -1095,7 +1095,7 @@ function PublicPassportScreenNative() {
         {stampsEarned !== null && <TenKStampsBadge stampsEarned={stampsEarned} />}
 
         {/* Following pill */}
-        {follow.followingCount > 0 && (
+        {(follow.followingCount ?? 0) > 0 && (
           <Pressable
             style={styles.followingPill}
             onPress={canOpenFollowLists ? () => openFollowList('following') : undefined}
@@ -1105,7 +1105,7 @@ function PublicPassportScreenNative() {
           >
             <Users size={12} color={color.mute} />
             <Text style={styles.followingText}>
-              {tr('profile.followingTravelers', { count: follow.followingCount })}
+              {tr('profile.followingTravelers', { count: follow.followingCount ?? 0 })}
             </Text>
           </Pressable>
         )}
@@ -1265,7 +1265,7 @@ const styles = StyleSheet.create({
     marginHorizontal: space.lg, marginTop: space.sm,
     paddingVertical: 10,
   },
-  statsCell: { flex: 1, alignItems: 'center' },
+  statsCell: { flex: 1, alignItems: 'center', paddingHorizontal: 2 },
   statsDivider: { width: 1, height: 28, backgroundColor: color.haze },
   statsN: { ...t.heading, color: color.ink, fontSize: 18 },
   statsL: { fontFamily: 'Courier', fontSize: 9, color: color.mute, fontWeight: '700', textAlign: 'center' },

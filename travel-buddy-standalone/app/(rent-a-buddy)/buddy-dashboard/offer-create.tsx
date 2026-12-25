@@ -15,7 +15,10 @@ import {
   getMyBuddyProfile, type BuddyRequest, type PricingSuggestion, bookingErrorCopy, findSentOffer
 } from '../../../src/services/rentABuddy';
 import { changeNotice, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors';
-import { SentCheckNotice, useSentCheck } from '../../../src/components/rentabuddy/SentCheck'; import { codeText, formatSpan, formatUsd, numberProblem, plainNumber, parseTypedNumber, tr } from '../../../src/i18n/index.ts'; import { factsLine } from '../../../src/lib/factsLine';
+import { SentCheckNotice, useSentCheck } from '../../../src/components/rentabuddy/SentCheck';
+import { DollarsInput, StopsInput, WhenInput, type Stop } from '../../../src/features/trips/shared/PlainInputs.tsx';
+import { SmallButton } from '../../../src/components/ui/SmallButton.tsx';
+import { buddyServiceName } from '../../../src/lib/buddyServices.ts'; import { fromTo } from '../../../src/lib/inLine.ts'; import { asTyped, formatSpan, formatUsd, numberProblem, plainNumber, parseTypedNumber, tr } from '../../../src/i18n/index.ts'; import { factsLine } from '../../../src/lib/factsLine';
 
 const EXPIRY_OPTIONS = [
   { label: formatSpan(6, 'hour', 'long'), value: 6 },
@@ -28,6 +31,10 @@ const PAYMENT_MODES = [
   { label: tr('buddyHost.depositCash'), value: 'deposit_plus_cash' },
 ];
 
+/** Rows left empty are no stops. A row with only one half stays, so that it is refused and not lost. */
+const stopsOf = (rows: Stop[], required: boolean) => rows.filter((r) => r.area.trim() || r.minutes.trim())
+  .map((r) => ({ area: r.area.trim(), minutes: Number(plainNumber(r.minutes, 0)), required })); const amountIn = (text: string) => { const n = parseTypedNumber(text, 2); return n !== null && n >= 0 ? n : null; };
+
 export default function OfferCreate() {
   const insets = useSafeAreaInsets();
   const { requestId } = useLocalSearchParams<{ requestId: string }>();
@@ -37,19 +44,23 @@ export default function OfferCreate() {
   const [submitting, setSubmitting] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
-  const [route,setRoute]=useState({start:'',end:'',required:'',optional:'',fallback:'',expenses:''});
+  const [route,setRoute]=useState({start:'',end:'',fallback:'',expenses:''});
+  const [required,setRequired]=useState<Stop[]>([{area:'',minutes:''}]);
+  const [optional,setOptional]=useState<Stop[]>([]);
   const [effort,setEffort]=useState('');const effortId=useRef('');
-  const recordEffort=async(outcome:'submitted'|'abandoned')=>{if(!request?.gap||!effort.trim())return;effortId.current||=uuid.v4();return rabProduct('proposal-effort',{id:effortId.current,request:requestId,seconds:Math.round(Number(plainNumber(effort, 2))*60),outcome});};
-  const [proposedPriceUsd, setProposedPriceUsd] = useState(''); const price = parseTypedNumber(proposedPriceUsd, 2);
-  const [depositAmountUsd, setDepositAmountUsd] = useState(''); const deposit = depositAmountUsd.trim() === '' ? 0 : parseTypedNumber(depositAmountUsd, 2); // null: typed, and no amount
+  const recordEffort=async(outcome:'submitted'|'abandoned')=>{if(!request?.gap||!effort.trim())return;effortId.current||=uuid.v4();return rabProduct('proposal-effort',{id:effortId.current,request:requestId,seconds:Math.round((parseTypedNumber(effort, 2)??NaN)*60),outcome});};
+  const [proposedPriceUsd, setProposedPriceUsd] = useState('');
+  const [depositAmountUsd, setDepositAmountUsd] = useState('');
   const [meetupLocation, setMeetupLocation] = useState('');
   const [message, setMessage] = useState('');
   const [includedServices, setIncludedServices] = useState('');
   const [paymentMode, setPaymentMode] = useState<'full_in_app' | 'deposit_plus_cash'>('full_in_app');
   const [expiresInHours, setExpiresInHours] = useState(12);
   const submitLockRef = useRef(false);
-  const form = JSON.stringify([route, proposedPriceUsd, depositAmountUsd, meetupLocation, message, includedServices, paymentMode, expiresInHours]);
+  const form = JSON.stringify([route, required, optional, proposedPriceUsd, depositAmountUsd, meetupLocation, message, includedServices, paymentMode, expiresInHours]);
   const check = useSentCheck(form), { look, clear } = check;
+  const price = amountIn(proposedPriceUsd), deposit = paymentMode === 'deposit_plus_cash' && depositAmountUsd.trim() ? amountIn(depositAmountUsd) : 0; // null: typed, and no amount
+  const cashDue = paymentMode === 'deposit_plus_cash' && deposit !== null ? Math.max(0, Math.round((price ?? 0) * 100) - Math.round(deposit * 100)) / 100 : 0;
 
   useEffect(() => {
     async function init() {
@@ -78,22 +89,21 @@ export default function OfferCreate() {
   }, [requestId, attempt]);
 
   const submit = useCallback(async () => {
-    if (submitLockRef.current) return; const unread = numberProblem([tr('buddyHost.proposedPriceUsd'), proposedPriceUsd, 2], ...(paymentMode === 'deposit_plus_cash' ? [[tr('buddyHost.depositAmount'), depositAmountUsd, 2] as const] : []), ...(request?.gap ? [[tr('buddyHost.preparationMinutes'), effort, 2] as const, [tr('buddyHost.estimatedExternalExpensesUsd'), route.expenses, 2] as const] : [])); if (unread) { Alert.alert(tr('buddyHost.missingInfo'), unread); return; }
-    if (!requestId || price === null || deposit === null && paymentMode === 'deposit_plus_cash') {
+    if (submitLockRef.current) return; const unread = numberProblem([tr('buddyHost.proposedPriceUsd'), proposedPriceUsd, 2], ...(request?.gap ? [[tr('buddyHost.preparationMinutes'), effort, 2] as const, [tr('buddyHost.costsOnTheWayUsd'), route.expenses, 2] as const] : [])); if (unread) { Alert.alert(tr('buddyHost.missingInfo'), unread); return; }
+    if (!requestId || !price) {
       Alert.alert(tr('buddyHost.missingInfo'), tr('buddyHost.pleaseEnterProposedPrice'));
       return;
     }
+    if (deposit === null || deposit > price) { Alert.alert(tr('buddyHost.checkTheDeposit'), deposit === null ? tr('buddyHost.enterItAsAmountForExample', { whole: 20, cents: asTyped('12.50', 2) }) : tr('buddyHost.depositNotMoreThanPrice')); return; }
     submitLockRef.current = true;
     setSubmitting(true); clear();
     try {
       const offer = {
-        ...(request?.gap?{proposedStart:route.start,proposedEnd:route.end,gapPlan:{finishArea:request.gap.shared.finishArea,expensesMinor:Math.round(Number(plainNumber(route.expenses, 2))*100),fallback:route.fallback,
-          stops:[...[...route.required.split('\n')].filter(Boolean).map(v=>({v,required:true})),...route.optional.split('\n').filter(Boolean).map(v=>({v,required:false}))].map(({v,required})=>{const i=Math.max(v.lastIndexOf('|'),v.lastIndexOf('｜'));return {area:i<0?'':v.slice(0,i).trim(),minutes:Number(plainNumber(v.slice(i+1), 0)),required};})}}:{}),
+        ...(request?.gap?{proposedStart:route.start,proposedEnd:route.end,gapPlan:{finishArea:request.gap.shared.finishArea,expensesMinor:Number(route.expenses),fallback:route.fallback,
+          stops:[...stopsOf(required,true),...stopsOf(optional,false)]}}:{}),
         proposedPriceUsd: price,
-        depositAmountUsd: paymentMode === 'deposit_plus_cash' ? deposit! : undefined,
-        cashBalanceDue: paymentMode === 'deposit_plus_cash'
-          ? Math.max(0, price - deposit!)
-          : 0,
+        depositAmountUsd: paymentMode === 'deposit_plus_cash' ? deposit : undefined,
+        cashBalanceDue: cashDue,
         meetupLocation: meetupLocation.trim() || undefined,
         message: message.trim() || undefined,
         includedServices: splitTyped(includedServices),
@@ -111,7 +121,7 @@ export default function OfferCreate() {
       submitLockRef.current = false;
       setSubmitting(false);
     }
-  }, [request,effort,route,requestId, proposedPriceUsd, depositAmountUsd, meetupLocation, message, includedServices, paymentMode, expiresInHours, look, clear]);
+  }, [request,effort,route,required,optional,requestId, price, deposit, cashDue, meetupLocation, message, includedServices, paymentMode, expiresInHours, look, clear]);
 
   // Without the request there is nothing to price, so the form is not offered.
   if (!request) return (
@@ -127,10 +137,6 @@ export default function OfferCreate() {
     </View>
   );
 
-  const cashDue = paymentMode === 'deposit_plus_cash' && deposit !== null
-    ? Math.max(0, (price ?? 0) - deposit)
-    : 0;
-
   return (
     <KeyboardSafeScrollView style={[s.root, { paddingTop: insets.top }]}>
       <View style={s.header}>
@@ -143,7 +149,7 @@ export default function OfferCreate() {
       <FormScrollView style={s.body} contentContainerStyle={s.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {request ? (
           <View style={s.requestSummary}>
-            <Text style={s.requestTitle}>{factsLine(request.city, codeText(request.category), formatSpan(request.durationMinutes / 60, 'hour'))}</Text>
+            <Text style={s.requestTitle}>{factsLine(request.city, buddyServiceName(request.category), formatSpan(request.durationMinutes / 60, 'hour'))}</Text>
             {request.notes ? <Text style={s.requestNote}>"{request.notes}"</Text> : null}
           </View>
         ) : null}
@@ -151,13 +157,25 @@ export default function OfferCreate() {
         {priceSuggestion ? (
           <View style={s.suggestionBanner}>
             <DollarSign size={14} color={color.deep} />
-            <Text style={s.suggestionText}>{priceSuggestion.label}</Text>
+            <Text style={s.suggestionText}>
+              {request
+                ? tr('buddyHost.suggestedRangeForServiceInCity', { range: fromTo(formatUsd(priceSuggestion.minUsd), formatUsd(priceSuggestion.maxUsd), '–'), service: buddyServiceName(request.category), city: request.city })
+                : priceSuggestion.label}
+            </Text>
           </View>
         ) : null}
 
-        {request?.gap&&<><ProductTerms title={tr('buddyHost.travelerApprovedBrief')} value={request.gap}/>{Object.entries({start:tr('buddyHost.startTimeWithOffset'),end:tr('buddyHost.finishTimeWithOffset'),required:tr('buddyHost.requiredStopsOnePerLineAreaMinutes'),optional:tr('buddyHost.optionalStopsOnePerLineAreaMinutes'),expenses:tr('buddyHost.estimatedExternalExpensesUsd'),fallback:tr('buddyHost.fallbackRoute')}).map(([k,l])=><View key={k}><Text style={s.label}>{l}</Text><TextInput accessibilityLabel={l} style={s.input} multiline value={route[k as keyof typeof route]} onChangeText={v=>setRoute(old=>({...old,[k]:v}))}/></View>)}</>}
+        {request?.gap&&<><ProductTerms title={tr('buddyHost.travelerApprovedBrief')} value={request.gap}/>
+          <WhenInput label={tr('buddyHost.yourStart')} value={route.start} set={start=>setRoute(old=>({...old,start}))} testID="offer-start"/>
+          <WhenInput label={tr('buddyHost.yourFinish')} value={route.end} set={end=>setRoute(old=>({...old,end}))} testID="offer-end"/>
+          <StopsInput id="required" label={tr('buddyHost.requiredStopsWithMinutes')} stops={required} set={setRequired}/>
+          <StopsInput id="optional" label={tr('buddyHost.optionalStopsWithMinutes')} stops={optional} set={setOptional}/>
+          <DollarsInput label={tr('buddyHost.costsOnTheWayUsd')} value={route.expenses} set={expenses=>setRoute(old=>({...old,expenses}))}/>
+          <Text style={s.label}>{tr('buddyHost.ifSomethingFallsThroughFallback')}</Text>
+          <TextInput accessibilityLabel={tr('buddyHost.ifSomethingFallsThrough')} style={s.input} multiline value={route.fallback} onChangeText={fallback=>setRoute(old=>({...old,fallback}))}/>
+        </>}
         {request?.gap&&<><Text style={s.label}>{tr('buddyHost.optionalTimeSpentPreparingOfferMinutes')}</Text><TextInput accessibilityLabel={tr('buddyHost.preparationMinutes')} keyboardType="decimal-pad" style={s.input} value={effort} onChangeText={setEffort}/>
-        <Pressable onPress={async()=>{const r=await recordEffort('abandoned');if(r&&!r.ok)Alert.alert(...changeNotice(r,tr('buddyHost.timeEntryCouldNotSaved'),undefined,REPEAT_IS_SAFE));else router.back();}}><Text>{tr('buddyHost.leaveWithoutSubmitting')}</Text></Pressable></>}
+        <SmallButton label={tr('buddyHost.leaveWithoutSubmitting')} onPress={async()=>{const r=await recordEffort('abandoned');if(r&&!r.ok)Alert.alert(...changeNotice(r,tr('buddyHost.timeEntryCouldNotSaved'),undefined,REPEAT_IS_SAFE));else router.back();}}/></>}
         <Text style={s.label}>{tr('buddyHost.yourPriceTotal')}</Text>
         <View style={s.inputRow}>
           <Text style={s.currencySign}>$</Text>
@@ -274,7 +292,7 @@ const s = StyleSheet.create({
   label: { ...t.small, color: color.mute, fontWeight: '600', marginBottom: space.sm, marginTop: space.lg },
   inputRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: color.haze, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, overflow: 'hidden' },
   currencySign: { ...t.body, color: color.mute, paddingHorizontal: space.md },
-  input: { ...t.body, color: color.ink, backgroundColor: color.haze, borderRadius: radius.md, padding: space.md, borderWidth: 1, borderColor: color.haze },
+  input: { ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, backgroundColor: color.haze, borderRadius: radius.md, padding: space.md, borderWidth: 1, borderColor: color.haze },
   inputFlex: { flex: 1, minWidth: 0, borderWidth: 0, borderRadius: 0 },
   textarea: { minHeight: 70 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },

@@ -2649,10 +2649,10 @@ router.post("/airport/sessions/:id/stops/reorder", async (req, res) => {
   }
 
   for (let i = 0; i < orderedIds.length; i++) {
-    await sc.from("layover_plan_stops")
+    { const { error: refused } = await sc.from("layover_plan_stops")
       .update({ stop_order: i, updated_at: new Date().toISOString() })
       .eq("id", orderedIds[i])
-      .eq("session_id", session.id);
+      .eq("session_id", session.id); if (refused) { sendError(res, "db_error", refused.message); return; } }
   }
 
   await emitLayoverEvent(sc, session.id, user.id, "plan_reordered", { count: orderedIds.length });

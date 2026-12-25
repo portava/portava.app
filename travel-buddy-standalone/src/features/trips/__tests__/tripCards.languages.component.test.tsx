@@ -40,12 +40,12 @@ const VOTES: DecisionRead = {
 
 const SAYS = {
   vi: {
-    window: '13:00–17:00 · 240 phút (ước tính)', next: 'sau đó có mặt tại lịch hẹn tiếp theo chậm nhất 17:30', zone: 'Giờ được hiển thị theo múi giờ Asia/Ho Chi Minh.',
+    window: 'Thứ 3, 29 thg 9, 13:00–17:00 · 4 giờ (ước tính)', next: 'Sau đó có mặt ở việc có giờ cố định tiếp theo chậm nhất 17:30',
     add: 'Thêm vào kế hoạch', added: 'Đã thêm vào kế hoạch của bạn (dự kiến).',
     tally: '1 có · 0 không · 0 phiếu trắng – 1/3 người đã bỏ phiếu', yes: 'Có', voted: 'Đã ghi nhận phiếu', typed: 'Đi Hội An sớm hơn',
   },
   ar: {
-    window: '01:00 م–05:00 م · 240 دقيقة (تقديري)', next: 'ثم الوصول إلى موعدك التالي بحلول 05:30 م', zone: 'الأوقات حسب توقيت Asia/Ho Chi Minh.',
+    window: 'الثلاثاء، 29 سبتمبر، 1:00 م–5:00 م · 4 ساعات (تقديري)', next: 'ثم يجب الحضور إلى موعدك الثابت التالي بحلول 5:30 م',
     add: 'إضافة إلى الخطة', added: 'تمت الإضافة إلى خطتك (بشكل مبدئي).',
     tally: 'نعم: 1 · لا: 0 · امتناع: 0 — صوّت 1 من أصل 3', yes: 'نعم', voted: 'تم تسجيل الصوت', typed: 'الذهاب إلى هوي آن مبكرًا',
   },
@@ -73,7 +73,8 @@ describe.each(['vi', 'ar'] as const)('the cards of a trip in %s', (locale) => {
     const window = await screen.findByTestId('trip-window-w1');
     const lines = window.children.map((line) => (typeof line === 'string' ? line : plain(line)));
     expect(lines).toEqual(expect.arrayContaining([says.window, says.next]));
-    expect(plain(screen.getByTestId('trip-free-zone'))).toBe(says.zone);
+    const zone = plain(screen.getByTestId('trip-free-zone'));
+    expect(zone).toMatch(/Ho Chi Minh/); expect(zone).not.toMatch(/\/|بتوقيت.*بتوقيت/); // the city, not the name of the zone, and "time of" only once
     expect(englishOnScreen('tripLive')).toEqual([]);
 
     await fireEvent.press(screen.getByText(says.add));

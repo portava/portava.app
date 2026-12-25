@@ -44,15 +44,15 @@ const request = {
 const WORDS = {
   en: {
     city: 'Da Nang', language: 'Korean', country: 'Vietnam', spoken: 'Vietnamese', rate: '22.5', culture: 'Culture & Arts', morning: /^Morning\n6am–12pm$/,
-    request: ['NIGHTLIFE', '3 people', '2h', '$54.00'], reason: 'Category not a match', addon: ['Extra Hour', 'Extend the booking by one additional hour'],
+    request: ['Nightlife Guide', '3 people', '2h', '$54.00'], reason: 'Category not a match', addon: ['Extra Hour', 'Extend the booking by one additional hour'],
   },
   vi: {
     city: 'Đà Nẵng', language: 'tiếng Hàn', country: 'Việt Nam', spoken: 'Tiếng Việt', rate: '22,5', culture: 'Văn hóa & nghệ thuật', morning: /^Buổi sáng\n/,
-    request: ['CUỘC SỐNG VỀ ĐÊM', '3 người', '2 giờ', '54,00 US$'], reason: 'Danh mục không phù hợp', addon: ['Thêm một giờ', 'Kéo dài lượt đặt thêm một giờ'],
+    request: ['Hướng dẫn giải trí về đêm', '3 người', '2 giờ', '54,00 US$'], reason: 'Danh mục không phù hợp', addon: ['Thêm một giờ', 'Kéo dài lượt đặt thêm một giờ'],
   },
   ar: {
     city: 'دا نانغ', language: 'الكورية', country: 'فيتنام', spoken: 'الفيتنامية', rate: '22.5', culture: 'الثقافة والفنون', morning: /^الصباح\n/,
-    request: ['الحياة الليلية', '3 أشخاص', '2 س', '54.00 US$'], reason: 'الفئة غير مناسبة', addon: ['ساعة إضافية', 'تمديد الحجز ساعة إضافية واحدة'],
+    request: ['دليل الحياة الليلية', '3 أشخاص', '2 س', '54.00 US$'], reason: 'الفئة غير مناسبة', addon: ['ساعة إضافية', 'تمديد الحجز ساعة إضافية واحدة'],
   },
 } as const;
 
@@ -65,7 +65,7 @@ describe.each(['en', 'vi', 'ar'] as const)('in %s', (locale) => {
   beforeEach(() => { jest.clearAllMocks(); });
 
   it('applies with names in the own language, and the names the server compares are sent', async () => {
-    const { Alert, Apply, api, render, screen, fireEvent, tr } = app();
+    const { Apply, api, render, screen, fireEvent, tr } = app();
     api.getMyApplication.mockResolvedValue({ ok: true, data: { application: applied } } as never);
     api.getTrainingChecklist.mockResolvedValue({ ok: true, data: { checklist: [], allComplete: true } } as never);
     api.getProfileChecklist.mockResolvedValue({ ok: false, error: 'not_found', httpStatus: 404 } as never);
@@ -87,11 +87,13 @@ describe.each(['en', 'vi', 'ar'] as const)('in %s', (locale) => {
     await next();
     await next();
     // A rate that is no number is not left out: the person is told, and stays on the step.
-    const told = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const hint = () => screen.queryByText(tr('buddyHost.enterRateAsAmount', { amount: locale === 'vi' ? '35,50' : '35.50' }));
+    expect(hint()).toBeNull();
     await fireEvent.changeText(screen.getByDisplayValue(words.rate), '22 USD');
     await next();
-    expect(told.mock.calls[0]?.[1]).toBe(tr('common.enterNumberSuchAs', { field: tr('buddyHost.hourlyRateUsd'), example: locale === 'vi' ? '12,50' : '12.50' }));
+    expect(hint()).toBeTruthy();
     await fireEvent.changeText(screen.getByDisplayValue('22 USD'), words.rate);
+    expect(hint()).toBeNull();
     await next();
     expect(read(words.morning)).toBeTruthy();
     await next();

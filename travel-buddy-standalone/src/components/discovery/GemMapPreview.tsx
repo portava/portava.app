@@ -28,7 +28,7 @@ export interface GemMapPreviewProps {
   locationLabel?: string | null;
 }
 
-import { MAP_STYLE_URL } from '../../constants/mapStyle.ts';
+import { MAP_STYLE_URL, MAP_CREDIT } from '../../constants/mapStyle.ts';
 import { openInMaps } from '../../lib/openInMaps.ts';
 import { avatar } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts'; import { ltrBox } from '../../i18n/direction.ts';
 const MAP_STYLE = MAP_STYLE_URL;
@@ -104,7 +104,7 @@ export function GemMapPreview({ lat, lng, coordsPrecision, locationLabel }: GemM
           {isApprox ? (
             <Text style={s.approxNotice}>{tr('map.approximateAreaExactLocationProtected')}</Text>
           ) : null}
-          <Text style={s.attribution}>{tr('map.openfreemapContributors')}</Text>
+          <Text style={s.attribution}>{MAP_CREDIT}</Text>
         </View>
         <Pressable
           style={s.openMapsBtn}

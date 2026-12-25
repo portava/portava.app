@@ -3,6 +3,7 @@ import {
   View, Text, ScrollView, Pressable, StyleSheet, Switch, RefreshControl, Alert, AppState,
 } from 'react-native';
 import { router } from 'expo-router';
+import { useReadAfterLeaving } from '../../../src/hooks/useRefreshOnReturn.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { DarkTop } from '../../../src/components/ui/DarkPage.tsx';
 import {
   Calendar, Star, TrendingUp, Shield, Bell, Clock,
@@ -14,11 +15,14 @@ import {
 } from '../../../src/components/primitives';
 import { Stamp } from '../../../src/components/ui';
 import { color, space, radius, type as t, shadow, avatar } from '../../../src/theme/tokens';
+import { buddyServiceName } from '../../../src/lib/buddyServices.ts'; import { splitIso } from '../../../src/lib/eventDateTime.ts';
+import { countOf } from '../../../src/features/trips/shared/tripWords.ts';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyDashboardSummary, BuddyBooking, ChecklistItem } from '../../../src/services/rentABuddy';
+import { bookingStatusLabel } from '../../../src/services/rentABuddyLifecycle';
 import { isTemporaryFailure } from '../../../src/lib/refreshFailure';
 import { StaleNote } from '../../../src/components/rentabuddy/StaleNote'; import { formatISODay } from '../../../src/lib/dateTime/formatters';
-import { bookingErrorCopy, changeNotice, noReply } from '../../../src/services/rentABuddyBookingErrors'; import { LayoverSpecialistDeclaration } from '../../../src/components/layover/LayoverSpecialistDeclaration'; import { signedUsd } from '../../../src/lib/signedUsd'; import { codeText, formatDecimal, formatSpan, tr } from '../../../src/i18n/index.ts';
+import { bookingErrorCopy, changeNotice, noReply } from '../../../src/services/rentABuddyBookingErrors'; import { LayoverSpecialistDeclaration } from '../../../src/components/layover/LayoverSpecialistDeclaration'; import { signedUsd } from '../../../src/lib/signedUsd'; import { formatDecimal, formatSpan, tr } from '../../../src/i18n/index.ts'; import { factsLine } from '../../../src/lib/factsLine';
 
 function StatusBanner({ status }: { status: string }) {
   if (status === 'active') return null;
@@ -102,30 +106,51 @@ function NavTile({ label, sub, onPress, badge }: { label: string; sub: string; o
   );
 }
 
+function BookingCard({ booking: bk }: { booking: BuddyBooking }) {
+  return (
+    <TravelCard style={{ padding: space.md }} onPress={() => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bk.id } })}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+        <View style={{ flexShrink: 1 }}>
+          <Text style={s.bkDate}>{formatISODay(bk.bookingDate, { month: 'short', day: 'numeric', weekday: 'short' })}</Text>
+          <Text style={s.bkCat}>{factsLine(buddyServiceName(bk.category), formatSpan(bk.durationH, 'hour'), countOf(bk.groupSize, 'person'))}</Text>
+        </View>
+        <View style={[s.statusPill, { backgroundColor: bk.status === 'scheduled' ? '#E8F5EE' : '#FFF8ED' }]}>
+          <Text style={[s.statusText, { color: bk.status === 'scheduled' ? color.success : color.warn }]}>
+            {bookingStatusLabel(bk.status).toUpperCase()}
+          </Text>
+        </View>
+      </View>
+      {bk.notes ? <Text style={s.bkNote} numberOfLines={2}>{bk.notes}</Text> : null}
+    </TravelCard>
+  );
+}
+
 export default function BuddyDashboard() {
   const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [summary, setSummary] = useState<BuddyDashboardSummary | null>(null);
+  const [requests, setRequests] = useState<BuddyBooking[]>([]);
   const [upcoming, setUpcoming] = useState<BuddyBooking[]>([]);
   const [availableNow, setAvailableNow] = useState(false);
   const [checklistOpen, setChecklistOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const loaded = useRef(false);
   // What could not be read: `all` is the dashboard shown from an earlier read, the others are parts that were never read.
-  const [unread, setUnread] = useState({ all: false, upcoming: false, checklist: false });
+  const [unread, setUnread] = useState({ all: false, requests: false, upcoming: false, checklist: false });
   const [checklist, setChecklist] = useState<ChecklistItem[]>([]);
   const [checklistComplete, setChecklistComplete] = useState(false);
 
-  const hadRequests = useRef(false), hadChecklist = useRef(false);
+  const hadRequests = useRef(false), hadSessions = useRef(false), hadChecklist = useRef(false);
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     setError(null);
-    const [dashRes, reqRes, clRes, availRes] = await Promise.all([
+    const [dashRes, reqRes, clRes, availRes, sesRes] = await Promise.all([
       rentABuddy.getBuddyDashboard(),
       rentABuddy.getDashboardRequests(),
       rentABuddy.getProfileChecklist(),
       rentABuddy.getDashboardAvailability(),
+      rentABuddy.listMyBuddySessions(),
     ]);
     if (!silent) setLoading(false);
     if (dashRes.ok) {
@@ -136,16 +161,23 @@ export default function BuddyDashboard() {
     }
     setUnread((was) => ({
       all: loaded.current && !dashRes.ok,
-      upcoming: !reqRes.ok && (was.upcoming || !hadRequests.current), checklist: !clRes.ok && (was.checklist || !hadChecklist.current),
+      requests: !reqRes.ok && (was.requests || !hadRequests.current), upcoming: !sesRes.ok && (was.upcoming || !hadSessions.current), checklist: !clRes.ok && (was.checklist || !hadChecklist.current),
     }));
     if (reqRes.ok) hadRequests.current = true;
+    if (sesRes.ok) hadSessions.current = true;
     if (clRes.ok) hadChecklist.current = true;
     // Hydrate the header switch from the saved setting so it reflects reality.
     if (availRes.ok && availRes.data?.settings) {
       setAvailableNow(availRes.data.settings.availableNow === true);
     }
     if (reqRes.ok) {
-      setUpcoming(reqRes.data.requests.slice(0, 3));
+      setRequests(reqRes.data.requests.slice(0, 3));
+    }
+    // What the Buddy accepted: the running session first, then the next days. One that never began stays "scheduled" for
+    // good, so older days are left to "See all"; yesterday counts, for a late session begins after midnight.
+    if (sesRes.ok) {
+      const from = splitIso(new Date(Date.now() - 86_400_000).toISOString()).dateStr;
+      setUpcoming([...sesRes.data.filter((b) => b.status === 'in_progress'), ...sesRes.data.filter((b) => b.status === 'scheduled' && b.bookingDate >= from)].slice(0, 3));
     }
     if (clRes.ok && clRes.data) {
       setChecklist(clRes.data.checklist);
@@ -154,6 +186,7 @@ export default function BuddyDashboard() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+  useReadAfterLeaving(useCallback(() => { void load(true); }, [load]));
 
   // Resume: the request count and previews were read before the app went to the
   // background; a request may have closed meanwhile (the server only counts and
@@ -201,6 +234,11 @@ export default function BuddyDashboard() {
           {tr('buddyHost.unfortunatelyApplicationWasntApproved')
 }
         </Text>
+        <TravelButton
+          label={tr('buddyHost.applyAgain')}
+          variant="primary"
+          onPress={() => router.push('/(rent-a-buddy)/become' as any)}
+        />
         <TravelButton
           label={tr('buddyHost.viewGuidelines')}
           variant="secondary"
@@ -314,10 +352,31 @@ export default function BuddyDashboard() {
         />
       </View>
 
-      {/* Upcoming bookings */}
+      {/* Requests that wait for an answer */}
+      <TravelSectionHeader
+        title={tr('buddyHost.bookingRequests')}
+        onAction={isActive ? () => router.push('/(rent-a-buddy)/buddy-dashboard/requests' as any) : undefined}
+        actionLabel={tr('common.seeAll')}
+      />
+      {unread.requests ? (
+        <TravelErrorState title={tr('buddyHost.couldntLoadYourRequests')} onRetry={() => { void load(true); }} />
+      ) : requests.length === 0 ? (
+        <TravelEmptyState
+          title={tr('buddyHost.noOpenRequests')}
+          sub={tr('buddyHost.newBookingRequestsWillAppearHere')}
+        />
+      ) : (
+        <View style={s.cardList}>
+          {requests.map((bk) => (
+            <BookingCard key={bk.id} booking={bk} />
+          ))}
+        </View>
+      )}
+
+      {/* Accepted bookings */}
       <TravelSectionHeader
         title={tr('buddyHost.upcomingBookings2')}
-        onAction={isActive ? () => router.push('/(rent-a-buddy)/buddy-dashboard/requests' as any) : undefined}
+        onAction={isActive ? () => router.push('/(rent-a-buddy)/buddy-dashboard/sessions' as any) : undefined}
         actionLabel={tr('common.seeAll')}
       />
       {unread.upcoming ? (
@@ -325,25 +384,12 @@ export default function BuddyDashboard() {
       ) : upcoming.length === 0 ? (
         <TravelEmptyState
           title={tr('buddyHost.noUpcomingBookings')}
-          sub={tr('buddyHost.newBookingRequestsWillAppearHere')}
+          sub={tr('buddyHost.bookingsYouAcceptWillAppearHere')}
         />
       ) : (
         <View style={s.cardList}>
           {upcoming.map((bk) => (
-            <TravelCard key={bk.id} style={{ padding: space.md }} onPress={() => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bk.id } })}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                <View style={{ flexShrink: 1 }}>
-                  <Text style={s.bkDate}>{formatISODay(bk.bookingDate, { month: 'short', day: 'numeric', weekday: 'short' })}</Text>
-                  <Text style={s.bkCat}>{tr('buddyHost.pax', { category: codeText(bk.category), span: formatSpan(bk.durationH, 'hour'), count: bk.groupSize })}</Text>
-                </View>
-                <View style={[s.statusPill, { backgroundColor: bk.status === 'scheduled' ? '#E8F5EE' : '#FFF8ED' }]}>
-                  <Text style={[s.statusText, { color: bk.status === 'scheduled' ? color.success : color.warn }]}>
-                    {codeText(bk.status).toUpperCase()}
-                  </Text>
-                </View>
-              </View>
-              {bk.notes ? <Text style={s.bkNote} numberOfLines={2}>{bk.notes}</Text> : null}
-            </TravelCard>
+            <BookingCard key={bk.id} booking={bk} />
           ))}
         </View>
       )}

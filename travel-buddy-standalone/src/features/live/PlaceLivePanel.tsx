@@ -23,10 +23,10 @@ import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { failureLine } from './liveApi.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   fetchCompassDecision, fetchLiveState, fetchTypicalPatterns, fetchNeighborhoodPulse, fetchPlaceOpportunity,
-  fetchOpenSession, startSessionFromOpportunity, closeSession, decisionCaveat, typicalLines, claimValueWord,
+  fetchOpenSession, startSessionFromOpportunity, closeSession, decisionCaveat, typicalLines, claimLine, truthWords,
   DECISION_WORDS, DECISION_REASON_WORDS, OPPORTUNITY_WORDS, OPPORTUNITY_REFUSAL_WORDS, SESSION_OUTCOMES, SESSION_REFUSAL_WORDS,
   type Read, type CompassDecisionView, type LiveStateView, type TypicalPattern, type PulseView, type OpportunityAnswer, type SessionView,
-} from './placeLive.ts'; import { formatClock, formatPercent, tr } from '../../i18n/index.ts'; import { claimName, coverageWord, freshnessWord, truthWord, valueWord } from '../../lib/intel/display.ts';
+} from './placeLive.ts'; import { formatClock, formatPercent, inBrackets, tr } from '../../i18n/index.ts'; import { valueWord } from '../../lib/intel/display.ts';
 
 interface Props {
   placeId: string;
@@ -122,11 +122,7 @@ export function PlaceLivePanel({ placeId, neighborhood, pos }: Props) {
                 {decisionCaveat(decision.value) ? <Text style={s.error} testID="place-decision-caveat">{decisionCaveat(decision.value)}</Text> : null}
                 <Text style={s.sub} testID="place-decision-summary">{decision.value.summary}</Text>
                 {decision.value.reasons.filter((r) => DECISION_REASON_WORDS[r]).map((r) => <Text key={r} style={s.meta}>• {DECISION_REASON_WORDS[r]}</Text>)}
-                {decision.value.grounding ? (
-                  <Text style={s.meta} testID="place-decision-grounding">
-                    {tr('intel.basedOnCoverage', { truthClass: truthWord(decision.value.grounding.truthClass), freshness: freshnessWord(decision.value.grounding.freshness), coverage: coverageWord(decision.value.grounding.coverage) })}
-                  </Text>
-                ) : null}
+                {truthWords(decision.value.grounding) ? <Text style={s.meta} testID="place-decision-grounding">{tr('intel.basedOn', { what: truthWords(decision.value.grounding)! })}</Text> : null}
                 {decision.value.confirmation?.required ? <Text style={s.meta}>{tr('intel.switchingLeavesWhereNowOnlyCanDecide')}</Text> : null}
                 <Pressable onPress={() => void loadDecision()} testID="place-decision-again"><Text style={s.action}>{tr('intel.askAgain')}</Text></Pressable>
               </>
@@ -151,7 +147,7 @@ export function PlaceLivePanel({ placeId, neighborhood, pos }: Props) {
                 {live.value.state === 'unknown' && !live.value.liveReadFailed ? <Text style={s.sub}>{tr('intel.noCurrentReportsHereIsntSameQuiet')}</Text> : null}
                 {live.value.claims.map((c, i) => (
                   <Text key={`${c.claimType}-${i}`} style={s.sub}>
-                    {claimLine(c)}
+                    {claimLine(c.claimType, c.value)}{truthWords(c.truth) ? inBrackets(truthWords(c.truth)!) : ''}
                   </Text>
                 ))}
                 {live.value.validUntil ? <Text style={s.meta}>{tr('intel.goodUntil', { hhmm: hhmm(live.value.validUntil) ?? '' })}</Text> : null}
@@ -247,9 +243,3 @@ const s = StyleSheet.create({
   goBtn: { alignSelf: 'flex-start', marginTop: space.xs, paddingVertical: space.xs, paddingHorizontal: space.md, borderRadius: radius.pill, backgroundColor: color.deep },
   goText: { ...t.stamp, color: color.onInk, fontWeight: '700' },
 });
-
-/** "crowd level: busy (corroborated, recent)": what is reported and, when the server says it, what that rests on. */
-function claimLine({ claimType, value: reported, truth }: LiveStateView['claims'][number]): string {
-  const line = { claim: claimName(claimType), value: claimValueWord(claimType, reported) ?? '—' };
-  return truth ? tr('intel.claimLineGrounded', { ...line, truthClass: truthWord(truth.truthClass), freshness: freshnessWord(truth.freshness) }) : tr('intel.claimLine', line);
-}

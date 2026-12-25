@@ -67,9 +67,9 @@ const GEM = {
 const GUIDE = { guideLevel: 2, contributionCount: 2, cityExpertise: ['Huế', 'Hội An'], bio: null };
 
 const ON_THE_PAGE = {
-  en: ['nature', 'Hoa Lư, Ninh Bình, Vietnam', 'Unverified', 'free', '90 min+', '#sunrise', '2 contributions · Huế, Hội An'],
-  vi: ['Thiên nhiên', 'Hoa Lư, Ninh Bình, Việt Nam', 'Chưa xác minh', 'Miễn phí', 'Từ 90 phút', '#sunrise', '2 đóng góp · Huế, Hội An'],
-  ar: ['الطبيعة', 'Hoa Lư, Ninh Bình, فيتنام', 'غير موثّقة', 'مجاني', '90 دقيقة فأكثر', '#sunrise', 'مساهمتان · Huế، Hội An'],
+  en: ['Nature', 'Hoa Lư, Ninh Bình, Vietnam', 'Unverified', 'Free', '1 h 30 min or more', '#sunrise', '2 contributions · Huế, Hội An'],
+  vi: ['Thiên nhiên', 'Hoa Lư, Ninh Bình, Việt Nam', 'Chưa xác minh', 'Miễn phí', 'Từ 1 giờ 30 phút', '#sunrise', '2 đóng góp · Huế, Hội An'],
+  ar: ['الطبيعة', 'Hoa Lư, Ninh Bình, فيتنام', 'غير موثّقة', 'مجاني', 'ساعة واحدة و30 دقيقة فأكثر', '#sunrise', 'مساهمتان · Huế، Hội An'],
 };
 const VISITED = {
   en: 'You were 50 m away. This gem has been upgraded to Community Verified! 🎉',
@@ -83,9 +83,9 @@ const TYPED = {
   ar: { country: 'اليابان', tags: 'quiet، sunrise', minutes: '٩٠' },
 };
 const REVIEW = {
-  en: ['Adventure', 'Kyoto, Japan', 'free', 'Yes — 90 min', 'Approximate'],
-  vi: ['Phiêu lưu', 'Kyoto, Nhật Bản', 'Miễn phí', 'Có, từ 90 phút', 'Gần đúng'],
-  ar: ['مغامرة', 'Kyoto, اليابان', 'مجاني', 'نعم، 90 دقيقة على الأقل', 'تقريبي'],
+  en: ['Adventure', 'Kyoto, Japan', 'Free', 'Yes, from 1 h 30 min', 'Approximate'],
+  vi: ['Phiêu lưu', 'Kyoto, Nhật Bản', 'Miễn phí', 'Có, từ 1 giờ 30 phút', 'Gần đúng'],
+  ar: ['مغامرة', 'Kyoto, اليابان', 'مجاني', 'نعم، ساعة واحدة و30 دقيقة على الأقل', 'تقريبي'],
 };
 
 jest.setTimeout(30000);
@@ -150,7 +150,7 @@ describe.each(['en', 'vi', 'ar'] as const)('hidden gems in %s', (locale) => {
     await type(tr('gems.whatLocalsCallIt'), 'Moss Steps');
     // The server compares the country with the city, by the name it knows.
     await waitFor(() => expect(assist).toHaveBeenCalledWith(expect.objectContaining({ text: 'Moss Steps', draft: { city: 'Kyoto', country: 'Japan' } }), expect.anything()));
-    await press(REVIEW[locale][0]);
+    await press(tr('gems.adventureName'));
     await type(tr('gems.eGChillInstagramHiddenLocalsOnly'), TYPED[locale].tags);
     await press(REVIEW[locale][2]);
     await act(async () => { fireEvent(screen.getByLabelText(tr('gems.goodForAirportLayovers')), 'valueChange', true); });

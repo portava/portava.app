@@ -33,7 +33,8 @@ import { color, space, radius, type as t, dot} from '../theme/tokens.ts';
 import { FitsCard } from './PulseFits.tsx';
 import { sortEventsByStartTime } from '../hooks/cityPulseUtils.ts';
 import { useVisibleEvent } from '../features/eventMenu/useVisibleEvent.ts';
-import { eventHref } from '../lib/feedAttribution.ts'; import { atHour, formatHour, formatHours, tr } from '../i18n/index.ts';
+import { eventHref } from '../lib/feedAttribution.ts';
+import { eventClock, eventHour, eventOtherDay, splitIso } from '../lib/eventDateTime.ts'; import { atHour, formatHour, formatHours, tr } from '../i18n/index.ts'; import { dotted } from '../lib/inLine.ts';
 
 // ── Types & constants ─────────────────────────────────────────────────────────
 
@@ -48,9 +49,9 @@ const BANDS: { key: TimeBand; label: string; sub: string }[] = [
 
 // ── Pure helpers ──────────────────────────────────────────────────────────────
 
-/** Returns the time-band the current local hour falls in. */
-function currentBand(): TimeBand {
-  const h = new Date().getHours();
+/** The time-band it is now, on the clock of the place the events are in. */
+function currentBand(zone?: string | null): TimeBand {
+  const h = parseInt(splitIso(new Date().toISOString(), zone).timeStr, 10);
   if (h < 12) return 'morning';
   if (h < 17) return 'afternoon';
   if (h < 22) return 'evening';
@@ -67,20 +68,10 @@ function isHappeningNow(ev: CityEvent, nowMs: number): boolean {
   return diff >= -60 * 60 * 1000 && diff <= 60 * 60 * 1000;
 }
 
-/** "9 AM" / "2:30 PM" from any ISO string, using local time. */
-function fmtTime(iso: string): string {
-  // The minutes are left out of a full hour, as people say it. With a 24-hour clock they
-  // stay ("14:00"), because "14" alone does not read as a time.
-  //   9 AM, 2:30 PM
-  //   09:00, 14:30
-  //   9 ص، 2:30 م
-  return formatHour(iso);
-}
-
 // ── Sub-components ────────────────────────────────────────────────────────────
 
 function NowChip({ ev, sessionId }: { ev: CityEvent; sessionId?: string | null }) {
-  const visibleRef=useVisibleEvent(ev.id,ev.evidenceResponse);
+  'use no memo'; const visibleRef=useVisibleEvent(ev.id,ev.evidenceResponse);
   return (
     <Pressable ref={visibleRef} collapsable={false}
       style={s.nowChip}
@@ -90,7 +81,7 @@ function NowChip({ ev, sessionId }: { ev: CityEvent; sessionId?: string | null }
       <View style={s.nowChipBody}>
         <Text style={s.nowChipTitle} numberOfLines={1}>{ev.title}</Text>
         <Text style={s.nowChipMeta}>
-          {tr('discovery.going', { time: fmtTime(ev.startAt), count: ev.attendeeCount ?? 0 })}
+          {tr('discovery.going', { time: eventHour(ev.startAt, ev.timezone), count: ev.attendeeCount ?? 0 })}
         </Text>
       </View>
     </Pressable>
@@ -98,18 +89,18 @@ function NowChip({ ev, sessionId }: { ev: CityEvent; sessionId?: string | null }
 }
 
 function ChronRow({ ev, sessionId }: { ev: CityEvent; sessionId?: string | null }) {
-  const visibleRef=useVisibleEvent(ev.id,ev.evidenceResponse);
+  'use no memo'; const visibleRef=useVisibleEvent(ev.id,ev.evidenceResponse), otherDay = eventOtherDay(ev.startAt, ev.timezone);
   return (
     <Pressable ref={visibleRef} collapsable={false}
       style={s.chronRow}
       onPress={() => router.push(eventHref(ev.id, sessionId, ev.evidenceResponse) as any)}
     >
-      <Text style={s.chronTime}>{fmtTime(ev.startAt)}</Text>
+      <Text style={s.chronTime}>{eventClock(ev.startAt, ev.timezone, false)}</Text>
       <View style={s.chronDivider} />
       <View style={s.chronBody}>
         <Text style={s.chronTitle} numberOfLines={2}>{ev.title}</Text>
         <Text style={s.chronMeta}>
-          {ev.capacity ? tr('discovery.goingMax', { count: ev.attendeeCount ?? 0, capacity: ev.capacity }) : tr('discovery.going2', { count: ev.attendeeCount ?? 0 })
+          {dotted(otherDay, ev.capacity ? tr('discovery.goingMax', { count: ev.attendeeCount ?? 0, capacity: ev.capacity }) : tr('discovery.going2', { count: ev.attendeeCount ?? 0 }))
 }
         </Text>
       </View>
@@ -135,7 +126,8 @@ export function ExploreTodaySection({
    */
   sessionId?: string | null;
 }) {
-  const [band, setBand] = useState<TimeBand>(currentBand);
+  'use no memo'; const [chosen, setBand] = useState<TimeBand | null>(null);
+  const band = chosen ?? currentBand(events[0]?.timezone);
 
   const happeningNow = useMemo(() => {
     const nowMs = Date.now();

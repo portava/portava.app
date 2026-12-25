@@ -467,4 +467,6 @@ export const buddies: Sentences = {
   "Another could not be refunded yet": "다른 한 건은 아직 환불하지 못했어요",
   "Please ask again or contact support": "다시 요청하거나 고객지원에 문의해 주세요",
   "{refusal} Another payment attempt for this booking is still open with the payment provider and may still go through. Ask again shortly to have it cancelled": "{refusal} 이 예약의 다른 결제 시도가 결제 대행사에 아직 열려 있어 그대로 결제될 수도 있어요. 취소하려면 잠시 후 다시 요청해 주세요",
+  "This profile could not be loaded": "이 프로필을 불러오지 못했어요",
+  "Your saved Buddies could not be loaded": "저장한 버디를 불러오지 못했어요",
 };

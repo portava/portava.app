@@ -88,7 +88,6 @@ export const meetups: Translation<typeof en> = {
   createInvite: { zero: 'إنشاء اللقاء بلا دعوات', one: 'إنشاء ودعوة شخص واحد', two: 'إنشاء ودعوة شخصين', few: 'إنشاء ودعوة {count} أشخاص', many: 'إنشاء ودعوة {count} شخصًا', other: 'إنشاء ودعوة {count} شخص' },
   createMeetup: 'إنشاء لقاء',
   approximateAreaOnlyExactMeetupPoint: 'منطقة تقريبية فقط — يُتفق على نقطة اللقاء الدقيقة بعد الحجز.',
-  openfreemapContributors: '© المساهمون في OpenFreeMap',
   weCouldntLoadWhoCanInvite: 'تعذّر علينا تحميل من يمكنك دعوتهم.',
   theInvitesWereNotSentPleaseTry: 'لم تُرسَل الدعوات. يُرجى إعادة المحاولة.',
   nobodyElseTripYet: 'لا يوجد أحد آخر في هذه الرحلة بعد.',
@@ -197,7 +196,6 @@ export const meetups: Translation<typeof en> = {
   added: 'تمت الإضافة ✓',
   addToCalendar: 'إضافة إلى التقويم',
   viewTrip: 'عرض الرحلة ›',
-  addedCalendarTime: 'تمت الإضافة إلى تقويمك (بتوقيت {calendarZone})',
   addedToYourCalendar: 'تمت الإضافة إلى تقويمك',
   calendarAccessRequired: 'يلزم الوصول إلى التقويم',
   portavaNeedsCalendarPermissionAddMeetup: 'يحتاج Portava إلى إذن التقويم لإضافة هذا اللقاء. يُرجى فتح إعدادات جهازك وتفعيل الوصول إلى التقويم لتطبيق Portava.',
@@ -242,4 +240,5 @@ export const meetups: Translation<typeof en> = {
   descriptionNone: 'الوصف: لا يوجد',
   timeNone: 'الوقت: غير محدد',
   ageLimitNone: 'الحد العمري: لا يوجد',
+  detailsChangedAfterAgreed: 'تغيّرت تفاصيل اللقاء بعد موافقتك.',
 };

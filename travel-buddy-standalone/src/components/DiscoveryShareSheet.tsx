@@ -5,6 +5,7 @@
  * The user picks a recent thread and optionally adds a caption.
  * Sends the card as msgType='system', subtype='discovery_card'.
  */
+import { codeWords } from '../lib/codeWords.ts';
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
@@ -39,7 +40,7 @@ import { searchUsers } from '../services/follows.ts';
 import type { TravelerSearchResult } from '../services/follows.ts';
 import { useInputAccountEpoch } from '../platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import { createInputRequestScheduler } from '../platform/input-assistance/services/inputRequestScheduler.ts';
-import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/discoveryViewerScope.ts'; import { codeText, tr } from '../i18n/index.ts'; import { foundIn } from '../lib/foundIn.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/discoveryViewerScope.ts'; import { tr } from '../i18n/index.ts'; import { foundIn } from '../lib/foundIn.ts';
 
 export interface DiscoverySharePayload {
   sourceId: string;
@@ -371,7 +372,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
         {item && (
           <View style={s.preview}>
             <View style={s.previewChip}>
-              <Text style={s.previewChipText}>{codeText(item.category)}</Text>
+              <Text style={s.previewChipText}>{codeWords(item.category)}</Text>
             </View>
             <Text style={s.previewTitle} numberOfLines={1}>{item.title}</Text>
             <View style={s.previewLocRow}>
@@ -595,7 +596,7 @@ const s = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
-    ...t.body,
+    ...t.body, lineHeight: undefined, minHeight: 22,
     color: color.ink,
     fontSize: 14,
     padding: 0,

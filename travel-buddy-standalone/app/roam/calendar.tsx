@@ -1,5 +1,6 @@
+import { meetingChanged } from "../../src/lib/meetingChanged";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
 import { z } from "zod";
 import { useSession } from "../../src/context/SessionContext";
@@ -8,7 +9,9 @@ import { InterruptedRoamActions } from "../../src/features/roam/InterruptedRoamA
 import { useMediaSurfaceActivity } from "../../src/hooks/useMediaSurfaceActivity";
 import { captureMessagingOwnerRequest } from "../../src/services/messagingOwnerRequest";
 import { fetchOwnedApi } from "../../src/services/ownedApiRequest";
-import { watchRoamRecovery } from "../../src/services/roamRecovery.ts"; import { formatDateTime, tr } from '../../src/i18n/index.ts'; import { roamWord } from '../../src/features/roam/roamWords.ts';
+import { watchRoamRecovery } from "../../src/services/roamRecovery.ts";
+import { dayTime } from "../../src/lib/dateTime/dayTime.ts";
+import { SmallButton } from "../../src/components/ui/SmallButton.tsx"; import { tr } from '../../src/i18n/index.ts'; import { roamWord } from '../../src/features/roam/roamWords.ts';
 
 // The last three fields are absent on an older server. A bad value must not stop
 // the list, and a bad hold or review must not read as a confirmed place.
@@ -108,22 +111,20 @@ function Saved({ viewer }: { viewer: string }) {
   return <ScrollView contentContainerStyle={{ padding: 20, gap: 16 }}>
     <Stack.Screen options={{ title: tr('gems.roamCalendar'), headerShown: true }} />
     <Text>{tr('gems.onlyCanSeeListSavingRemovingLink')}</Text>
-    <Pressable accessibilityRole="button" onPress={() => void read()}><Text>{tr('gems.refreshCalendar')}</Text></Pressable>
+    <SmallButton label={tr('gems.refreshCalendar')} onPress={() => void read()} />
     {!!status && <Text>{status}</Text>}
     {items.map(item => {
       const ended = item.status === "ended" || Date.parse(item.endsAt) <= Date.now();
       return <View key={item.id} style={{ gap: 6, paddingVertical: 12, borderTopWidth: 1, borderColor: "#879495" }}>
         <Text style={{ fontSize: 17, fontWeight: "600" }}>{item.meeting}</Text>
-        <Text>{Number.isFinite(Date.parse(item.startsAt)) ? formatDateTime(item.startsAt) : tr('gems.startTimeNotAvailable')}</Text>
+        <Text>{Number.isFinite(Date.parse(item.startsAt)) ? dayTime(item.startsAt) : tr('gems.startTimeNotAvailable')}</Text>
         {ended ? <Text>{tr('gems.ended')}</Text> : bookingStatus(item, () => void read())}
         {item.guestInParty && !ended && !closed.includes(item.membership ?? "")
           && <Text>{tr('gems.joiningSomeoneElseWhoMadeRequestSee')}</Text>}
-        <Text>{item.acceptedCheckpoint != null ? item.party ? tr('gems.meetingRevisionAcceptedParty', { checkpoint: item.checkpoint ?? tr('gems.notAvailable'), acceptedCheckpoint: item.acceptedCheckpoint, count: item.party }) : tr('gems.meetingRevisionAccepted', { checkpoint: item.checkpoint ?? tr('gems.notAvailable'), acceptedCheckpoint: item.acceptedCheckpoint }) : item.party ? tr('gems.meetingRevisionPartyOf', { checkpoint: item.checkpoint ?? tr('gems.notAvailable'), count: item.party }) : tr('gems.meetingRevision', { checkpoint: item.checkpoint ?? tr('gems.notAvailable') })
-}</Text>
-        <Pressable accessibilityRole="button" onPress={() => router.push(("/roam/outing/" + item.id) as never)}>
-          <Text>{tr('gems.viewOuting')}</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" onPress={() => void read(item.id)}><Text>{tr('gems.removeFromCalendar')}</Text></Pressable>
+        {!!meetingChanged(item.checkpoint, item.acceptedCheckpoint) && <Text>{meetingChanged(item.checkpoint, item.acceptedCheckpoint)}</Text>}
+        {!!item.party && <Text>{tr('gems.partyOf', { count: item.party })}</Text>}
+        <SmallButton label={tr('gems.viewOuting')} onPress={() => router.push(("/roam/outing/" + item.id) as never)} />
+        <SmallButton label={tr('gems.removeFromCalendar')} onPress={() => void read(item.id)} />
       </View>;
     })}
     <InterruptedRoamActions />

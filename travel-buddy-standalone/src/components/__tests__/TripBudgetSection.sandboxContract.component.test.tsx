@@ -97,14 +97,42 @@ describe('TripBudgetSection — the sandbox request matches the server schema', 
     expect(Number.isInteger(sent.extraDays)).toBe(true);
     for (const c of sent.protectedCategories) expect(SERVER_CATEGORIES).toContain(c);
 
-    // An amount that cannot be read is told, not left out of the scenario; one below zero is a smaller budget.
+    // Amounts with the comma of the keypad, and less money with a minus. What cannot be read is told, not left out of the scenario.
+    const type = async (label: string, text: string) => {
+      await act(async () => { fireEvent.changeText(view.getByLabelText(label), text); });
+      await waitFor(() => expect(view.getByLabelText(label).props.value).toBe(text));
+    };
+    const run = () => act(async () => { fireEvent.press(view.getByText('Run scenario')); });
+    await type('Budget delta', '-200,50');
+    for (const unread of ['150 USD', '1,5,00', '-150']) {
+      await type('Daily spend override', unread);
+      await run();
+      await waitFor(() => expect(view.getByText('Enter amounts as numbers, e.g. 150 or 150.50.')).toBeTruthy());
+      expect(m.runBudgetSandbox).toHaveBeenCalledTimes(1);
+    }
+    await type('Daily spend override', '150,50');
+    await type('Budget delta', '-200 USD');
+    await run();
+    expect(m.runBudgetSandbox).toHaveBeenCalledTimes(1);
+    await type('Budget delta', '-200,50');
+    await run();
+    await waitFor(() => expect(m.runBudgetSandbox).toHaveBeenLastCalledWith('trip-1', { extraDays: 2, dailySpendOverride: 150.5, budgetDelta: -200.5, protectedCategories: ['lodging', 'nightlife'] }));
+    // Dollars have two decimals, so three digits behind a sign are thousands.
+    await type('Daily spend override', '1,500');
+    await type('Budget delta', '-1.500');
+    await run();
+    await waitFor(() => expect(m.runBudgetSandbox).toHaveBeenLastCalledWith('trip-1', { extraDays: 2, dailySpendOverride: 1500, budgetDelta: -1500, protectedCategories: ['lodging', 'nightlife'] }));
+  });
+
+  it('names amounts that the money of the trip can have: dong have no decimals', async () => {
+    const m = require('../../services/tripIntel.ts');
     m.runBudgetSandbox.mockClear();
-    await fireEvent.changeText(view.getByLabelText('Budget delta'), '-200 USD');
+    m.fetchCostEstimate.mockResolvedValue({ ...ESTIMATE, currency: 'VND' });
+    const view = await render(<TripBudgetSection tripId="trip-2" isOwnerOrCohost={false} isOwner={false} />);
+    await fireEvent.press(await view.findByText('What if…'));
+    await fireEvent.changeText(await view.findByLabelText('Daily spend override'), '150,50');
     await fireEvent.press(view.getByText('Run scenario'));
-    expect(view.getByText('Budget delta: enter a number such as 12.50.')).toBeTruthy();
+    expect(await view.findByText('Enter amounts as numbers, e.g. 150 or 1500.')).toBeTruthy();
     expect(m.runBudgetSandbox).not.toHaveBeenCalled();
-    await fireEvent.changeText(view.getByLabelText('Budget delta'), '-1.500');
-    await fireEvent.press(view.getByText('Run scenario'));
-    await waitFor(() => expect(m.runBudgetSandbox).toHaveBeenCalledWith('trip-1', expect.objectContaining({ budgetDelta: -1500 })));
   });
 });

@@ -33,8 +33,8 @@ it('reads nothing until it is opened, then shows each flight in the time of its 
   await render(<TripFlightsList tripId="t1" currentUserId="me" zoneOf={zoneOf} load={load} />);
   expect(load).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByRole('button', { name: 'Flights on this trip' }));
-  await waitFor(() => screen.getByText('Planned: leaves Tue 1 Jun 2027, 17:00 (SFO time), lands Wed 2 Jun 2027, 11:05 (LHR time)'));
-  expect(screen.getByText('Latest: lands Wed 2 Jun 2027, 11:45 (LHR time)')).toBeTruthy();
+  await waitFor(() => screen.getByText('Planned: leaves Tue 1 Jun 2027, 5:00 PM (SFO time), lands Wed 2 Jun 2027, 11:05 AM (LHR time)'));
+  expect(screen.getByText('Latest: lands Wed 2 Jun 2027, 11:45 AM (LHR time)')).toBeTruthy();
   expect(screen.getByText('Flight · SFO → ? · Cancelled')).toBeTruthy();
   expect(zoneOf.mock.calls.map((c) => c[0]).sort()).toEqual(['LHR', 'SFO']); // each airport once
   await fireEvent.press(screen.getByRole('button', { name: 'Hide flights' }));
@@ -44,7 +44,7 @@ it('reads nothing until it is opened, then shows each flight in the time of its 
 it('an airport without a known zone is shown in UTC and never typed in for somebody', async () => {
   zoneOf.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(null);
   await opened({ load: jest.fn().mockResolvedValue(ok(flight('a', 'BA286'))) });
-  await waitFor(() => screen.getByText('Planned: leaves Wed 2 Jun 2027, 00:00 UTC, lands Wed 2 Jun 2027, 10:05 UTC'));
+  await waitFor(() => screen.getByText('Planned: leaves Wed 2 Jun 2027, 12:00 AM UTC, lands Wed 2 Jun 2027, 10:05 AM UTC'));
   await fireEvent.press(screen.getByTestId('trip-flight-edit-a'));
   expect(screen.getByTestId('trip-flight-a-departureLocal').props.value).toBe('');
 });

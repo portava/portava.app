@@ -407,4 +407,9 @@ export const notifications: Translation<typeof en> = {
   layoverFlightGoneBodyTimeUnknown: "Votre escale se base encore sur ce vol. Ouvrez-la pour vérifier votre programme.",
   yourCity: "proximité",
   aPlaceFirst: "Un lieu",
+  alertWithoutSenderBody: "Ouvrez l’application pour voir qui vous a écrit.",
+  returningTitle: "À propos de votre nouveau compte",
+  returningStarted: "Nous avons constaté que l’un de vos anciens comptes avait été banni. Ce compte commence avec un score de confiance plus bas. Ce score augmente quand tout se passe bien. S’il s’agit d’une erreur, vous pouvez déposer un recours.",
+  returningLimited: "Notre équipe vérifie votre nouveau compte. D’ici là, vous ne pouvez rien organiser, ni envoyer de messages, ni participer à des programmes privés ou à proximité. Si cela prend trop de temps, vous pouvez déposer un recours.",
+  returningCleared: "Notre équipe a vérifié votre compte, et tout est en ordre. Vous pouvez utiliser toutes les fonctions de Portava.",
 };

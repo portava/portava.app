@@ -407,4 +407,9 @@ export const notifications: Translation<typeof en> = {
   layoverFlightGoneBodyTimeUnknown: "乗り継ぎは、まだこのフライトをもとに計算しています。乗り継ぎを開いて、計画を確認してください。",
   yourCity: "今いる都市",
   aPlaceFirst: "ある場所",
+  alertWithoutSenderBody: "誰からのメッセージかは、アプリを開いて確認してください。",
+  returningTitle: "新しいアカウントについて",
+  returningStarted: "以前のアカウントが永久停止になっていたことがわかりました。このアカウントは低めの信頼スコアから始まります。問題なく利用を続けると、スコアは上がります。間違いの場合は、異議を申し立てられます。",
+  returningLimited: "チームが新しいアカウントを確認しています。確認が終わるまで、ホストになること、メッセージを送ること、非公開の予定や近くの予定に参加することはできません。時間がかかりすぎる場合は、異議を申し立てられます。",
+  returningCleared: "チームによるアカウントの確認が終わり、問題はありませんでした。Portavaのすべての機能を利用できます。",
 };

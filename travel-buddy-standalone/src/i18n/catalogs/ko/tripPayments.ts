@@ -524,7 +524,7 @@ export const tripPayments: Translation<typeof en> = {
   transportRulesUnavailable: '이동 규칙을 불러올 수 없음',
   weCouldntReadHowTripGetsAround: '이 여행의 이동 방식을 불러오지 못했어요.',
   transportRules: '이동 규칙',
-  transportRulesCantReadSetDeployment: '아직 여기에서는 이동 규칙을 읽거나 설정할 수 없어서, 계획 사이의 이동은 모든 이동 수단을 기준으로 확인해요.',
+  transportRulesCantReadSetDeployment: '아직 이동 규칙을 설정할 수 없어요. 두 계획 사이의 이동은 모든 이동 수단을 기준으로 확인해요.',
   howTripGetsAround: '이 여행의 이동 방식',
   everyModeIsAllowed: '모든 이동 수단을 사용할 수 있어요.',
   notUsed: '사용하지 않음: {modes}.',
@@ -770,4 +770,8 @@ export const tripPayments: Translation<typeof en> = {
   theServerGaveNoUsableAnswer: '서버가 사용할 수 있는 응답을 보내지 않았어요.',
   nothingWasSentNotSignedIn: '아무것도 전송되지 않았어요(로그인하지 않음).',
   couldNotSaveSettings: '설정을 저장하지 못했어요.',
+  enterAmountsAsNumbers: '금액을 숫자로 입력해 주세요(예: {example} 또는 {other}).',
+  addDatesToSeeEstimate: '이 여행에 날짜를 추가하면 예상 비용을 볼 수 있어요.',
+  checkDatesLastBeforeFirst: '이 여행의 날짜를 확인해 주세요. 마지막 날이 첫날보다 빨라요.',
+  aTravelerInList: '여행자',
 };

@@ -54,8 +54,8 @@ it('when the flight and the layover have different times it says both, and takes
   const load = reads(ok({ agreement: { ...synced, inSync: false, arrival: { flight: '2027-06-02T10:45:00Z', layover: LANDS } } }));
   const tie = jest.fn().mockResolvedValue(done()), onChanged = jest.fn();
   await show({ load, tie: tie as any, onChanged });
-  expect(screen.getByText('BA286 lands Wed 2 Jun 2027, 11:45 (London time)')).toBeTruthy();
-  expect(screen.getByText('This layover starts Wed 2 Jun 2027, 11:05 (London time)')).toBeTruthy();
+  expect(screen.getByText('BA286 lands Wed 2 Jun 2027, 11:45 AM (London time)')).toBeTruthy();
+  expect(screen.getByText('This layover starts Wed 2 Jun 2027, 11:05 AM (London time)')).toBeTruthy();
   expect(screen.queryByText(/This layover ends/)).toBeNull(); // the other end agrees
   await fireEvent.press(screen.getByText('Use the flight’s times'));
   expect(tie.mock.calls).toEqual([['s1', { tripId: 't1', arrivalSegmentId: 'in', departureSegmentId: 'out' }]]);
@@ -79,9 +79,9 @@ it('not tied to a flight: the flights that fit, whose trip they are from, and At
   const tie = jest.fn().mockResolvedValue(done()), onChanged = jest.fn();
   await show({ load: reads(ok({ ...UNLINKED, candidates })), tie: tie as any, onChanged });
   expect(screen.getByText('Not tied to a flight yet.')).toBeTruthy();
-  expect(screen.getByText('BA286 from SFO lands Wed 2 Jun 2027, 11:05 (London time)')).toBeTruthy();
-  expect(screen.getByText('BA1442 to FCO leaves Wed 2 Jun 2027, 17:20 (London time)')).toBeTruthy();
-  expect(screen.getByText('AZ201 to LIN leaves Wed 2 Jun 2027, 18:00 (London time)')).toBeTruthy();
+  expect(screen.getByText('BA286 from SFO lands Wed 2 Jun 2027, 11:05 AM (London time)')).toBeTruthy();
+  expect(screen.getByText('BA1442 to FCO leaves Wed 2 Jun 2027, 5:20 PM (London time)')).toBeTruthy();
+  expect(screen.getByText('AZ201 to LIN leaves Wed 2 Jun 2027, 6:00 PM (London time)')).toBeTruthy();
   expect(screen.getByText('From your trip Work. The layover moves to that trip.')).toBeTruthy();
   expect(screen.getByText('When you attach a flight, this layover takes its times.')).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'Attach BA286 and BA1442 to this layover' }));
@@ -120,7 +120,7 @@ it('flights without a number are named by their airport, or by their place aroun
   await show({ load: reads(ok({ ...now, candidates })) });
   expect(screen.getByText('Flight → this layover → flight')).toBeTruthy();
   const offer = (id: string) => within(screen.getByTestId(`layover-journey-offer-${id}`));
-  const [LANDING, LEAVING] = ['Wed 2 Jun 2027, 11:05 (London time)', 'Wed 2 Jun 2027, 17:20 (London time)'];
+  const [LANDING, LEAVING] = ['Wed 2 Jun 2027, 11:05 AM (London time)', 'Wed 2 Jun 2027, 5:20 PM (London time)'];
   for (const text of [`Flight from SFO lands ${LANDING}`, `Flight to FCO leaves ${LEAVING}`, 'The two flights this layover has now will no longer be tied to it.']) expect(offer('a-b').getByText(text)).toBeTruthy();
   for (const text of [`Your flight lands ${LANDING}`, `Your next flight leaves ${LEAVING}`, 'The next flight this layover has now will no longer be tied to it.']) expect(offer('in-c').getByText(text)).toBeTruthy();
   expect(offer('d-out').getByText('The arriving flight this layover has now will no longer be tied to it.')).toBeTruthy();
@@ -148,7 +148,7 @@ it('"Saved" goes when the times differ again, and does not come back with them',
   await fireEvent.press(screen.getByText('Use the flight’s times'));
   await waitFor(() => screen.getByText(saved));
   await view.rerender(card({ load, refreshKey: 1 }));
-  await waitFor(() => screen.getByText('BA1442 leaves Wed 2 Jun 2027, 16:50 (London time)'));
+  await waitFor(() => screen.getByText('BA1442 leaves Wed 2 Jun 2027, 4:50 PM (London time)'));
   expect(screen.queryByText(saved)).toBeNull();
   load.mockResolvedValue(ok());
   await view.rerender(card({ load, refreshKey: 2 }));
@@ -185,7 +185,7 @@ it('a layover that is over is not told what it could still become', async () => 
 
 it('on the way back to the airport the difference is said, and nothing is offered that would be refused', async () => {
   await show({ status: 'returning', load: reads(ok({ agreement: { ...synced, inSync: false, departure: { flight: '2027-06-02T16:50:00Z', layover: LEAVES } } })) });
-  expect(screen.getByText('BA1442 leaves Wed 2 Jun 2027, 17:50 (London time)')).toBeTruthy();
+  expect(screen.getByText('BA1442 leaves Wed 2 Jun 2027, 5:50 PM (London time)')).toBeTruthy();
   expect(screen.getAllByRole('button')).toHaveLength(1);
 });
 

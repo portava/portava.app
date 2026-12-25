@@ -1,5 +1,6 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { router } from 'expo-router';
 import { MapPin, Calendar, User as UserIcon } from 'lucide-react-native';
 import type { OwnProfile, PublicProfile } from '../types/models.ts';
 import { color, space, radius, type as t } from '../theme/tokens.ts';
@@ -19,12 +20,11 @@ const TRAVEL_STYLE_LABEL: Record<string, string> = {
 export function AboutTab({
   profile,
   isOwner,
-  onOpenSettings,
 }: {
   profile: OwnProfile | PublicProfile;
   isOwner: boolean;
-  onOpenSettings?: () => void;
 }) {
+  const openSettings = () => router.push('/profile/edit');
   const interests = profile.interests ?? [];
   const style = profile.travelStyle;
   const joined = profile.createdAt
@@ -42,7 +42,7 @@ export function AboutTab({
       <View style={ab.empty}>
         <Text style={ab.emptyTitle}>{tr('ui.nothingHereYet')}</Text>
         {isOwner && (
-          <Pressable style={ab.editBtn} onPress={onOpenSettings}>
+          <Pressable accessibilityRole="button" style={ab.editBtn} onPress={openSettings}>
             <Text style={ab.editBtnText}>{tr('ui.addProfileDetails')}</Text>
           </Pressable>
         )}
@@ -103,7 +103,7 @@ export function AboutTab({
       ) : null}
 
       {isOwner && (
-        <Pressable style={ab.editBtn} onPress={onOpenSettings}>
+        <Pressable accessibilityRole="button" style={ab.editBtn} onPress={openSettings}>
           <Text style={ab.editBtnText}>{tr('ui.editInPassportSettings')}</Text>
         </Pressable>
       )}

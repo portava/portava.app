@@ -581,7 +581,7 @@ export interface LiveForYouItem {
    * Absent means "not promotional", never "unknown" — see promotionLabelFor.
    */
   promotionLabel?: string;
-  action?: WallAction;
+  action?: WallAction; /** For the menu to hide its category or mute a topic. */ feedback?: { category: string | null; hashtags: string[] };
 }
 
 // ── Session intent (spec §17) ────────────────────────────────────────────────

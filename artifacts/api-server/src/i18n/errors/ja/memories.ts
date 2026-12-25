@@ -247,7 +247,6 @@ export const memories: Sentences = {
   "The trip's membership could not be checked just now, so this audience cannot be confirmed": "現在、旅行のメンバー情報を確認できないため、この公開範囲を確定できません",
   "A custom audience with nobody on the list shares this Memory with no one": "カスタムの公開範囲に誰も含まれていないため、この思い出は誰にも共有されません",
   "Add at least one person, or choose another audience": "少なくとも1人追加するか、別の公開範囲を選んでください",
-  "This Memory is set to “Don't resurface”, so it is not sent to the AI": "この思い出は「再表示しない」に設定されているため、AIには送信されません",
   "This Memory is set to “Don't include in recaps”, so it is not sent to the AI": "この思い出は「ふりかえりに含めない」に設定されているため、AIには送信されません",
   "This Memory is set to “Keep private forever”, so it is not sent to the AI": "この思い出は「ずっと非公開にする」に設定されているため、AIには送信されません",
   "This Memory is set to “Don't use for personalization”, so it is not sent to the AI": "この思い出は「パーソナライズに使用しない」に設定されているため、AIには送信されません",
@@ -266,4 +265,5 @@ export const memories: Sentences = {
   "a split must leave at least one item on the source": "分割後も、元の思い出に少なくとも1つの項目を残す必要があります",
   "CREATE_HIGHLIGHT payload violates the Highlight invariants": "CREATE_HIGHLIGHTの内容がハイライトの条件を満たしていません",
   "highlights.expires_at cannot hold a PERMANENT Highlight on this database (2975 not applied)": "このデータベースのhighlights.expires_atには期限のないハイライトを保存できません（2975が未適用）",
+  "This Memory is set to “Do not bring this up again”, so it is not sent to the AI": "この思い出は「この思い出を今後は自動で表示しない」に設定されているため、AIには送信されません",
 };

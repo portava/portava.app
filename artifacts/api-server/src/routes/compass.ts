@@ -93,7 +93,7 @@ import {
   type NetworkHint,
   type BatteryHint,
 } from "../compass/CompassFrontLoadEngine.js";
-import { describePreferences, forgetCachedChoices, saveCompassPreferences } from "../compass/CompassPreferencesStore.js"; import { compassPreferencesPatchSchema } from "../lib/compassChoices.js"; import { captureCacheBuild, getCachedFeed, setCachedFeed, invalidate as invalidateCompassFeed } from "../compass/CompassCacheEngine.js";
+import { describePreferences, forgetCachedChoices, saveCompassPreferences, type AlreadyThere } from "../compass/CompassPreferencesStore.js"; import { compassPreferencesPatchSchema } from "../lib/compassChoices.js"; import { captureCacheBuild, getCachedFeed, setCachedFeed, invalidate as invalidateCompassFeed } from "../compass/CompassCacheEngine.js";
 import {
   resolveExplanation,
   isSensitiveKey,
@@ -2230,7 +2230,7 @@ router.post("/compass/ask", async (req, res) => {
       // (hallucinated references). When no blocks were declared, synthesis runs
       // from the tool log and droppedInventedIds stays 0.
       const uiBlockMeta = { droppedInventedIds: 0 };
-      const uiBlocks = await buildUiBlocks(sc, payload, toolLog, uiBlockMeta).catch(() => []);
+      const uiBlocks = await buildUiBlocks(sc, payload, toolLog, uiBlockMeta, user.id).catch(() => []);
       // Attach signed recommendation tokens + pre-register served recommendations
       // so chat-card "viewed" outcomes attribute to this serving.
       const uiBlockRegRows = enrichUiBlocksWithRecommendationTokens(user.id, uiBlocks);
@@ -2307,7 +2307,7 @@ router.post("/compass/ask", async (req, res) => {
     // (hallucinated references). When no blocks were declared, synthesis runs
     // from the tool log and droppedInventedIds stays 0.
     const uiBlockMeta = { droppedInventedIds: 0 };
-    const uiBlocks = await buildUiBlocks(sc, payload, toolLog, uiBlockMeta).catch(() => []);
+    const uiBlocks = await buildUiBlocks(sc, payload, toolLog, uiBlockMeta, user.id).catch(() => []);
     // Attach signed recommendation tokens + pre-register served recommendations
     // so chat-card "viewed" outcomes attribute to this serving.
     const uiBlockRegRows = enrichUiBlocksWithRecommendationTokens(user.id, uiBlocks);
@@ -2760,7 +2760,7 @@ router.patch("/compass/me/preferences", async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client not available"); return; }
 
   const { boost_visibility_enabled: chosen, ...preferences } = parsed.data, switched = chosen === undefined ? null : await saveBoostPreference(sc, user.id, chosen);
-  const { error } = switched?.error ? switched // nothing else to save: only the caches have to forget the old switch
+  const { error, already }: { error: { message: string } | null; already?: AlreadyThere } = switched?.error ? switched // nothing else to save: only the caches have to forget the old switch
     : Object.keys(preferences).length > 0 ? await saveCompassPreferences(sc, user.id, preferences) : (await forgetCachedChoices(sc, user.id), { error: null });
 
   if (error) {
@@ -2782,7 +2782,7 @@ router.patch("/compass/me/preferences", async (req, res) => {
     req.log.warn({ err: readBackErr, userId: user.id }, "compass/me/preferences: saved, but read-back failed; echoing request body");
   }
   const { boost_visibility_enabled: _copy, ...echo }: Record<string, unknown> = (readBackErr ? null : await describePreferences(sc, user.id, updated)) ?? { user_id: user.id, ...preferences, list_changes: undefined }, boost = (await readBoostPreference(sc, user.id)) ?? chosen;
-  res.json({ preferences: boost === undefined ? echo : { ...echo, boost_visibility_enabled: boost } });
+  res.json({ preferences: boost === undefined ? echo : { ...echo, boost_visibility_enabled: boost }, already }); // `already`: hidden or muted before this request
 });
 
 // ── Phase 6: Compass Remembers — layered memory CRUD ──────────────────────────

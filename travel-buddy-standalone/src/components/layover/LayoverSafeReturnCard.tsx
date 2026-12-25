@@ -40,7 +40,7 @@ import {
   summarizeCertification,
   type PostureTone,
 } from './layoverReturnFacts.ts';
-import { fmtClock, fmtDur } from './layoverFormat.ts'; import { LayoverCheckpointControl, checkpointCapability, reportFor, type KeptReport } from './LayoverCheckpointControl.tsx'; import { LayoverCrewAbortToggle } from './LayoverCrewAbortToggle.tsx'; // census-layover L144; same line, so no cited line moves
+import { airportHourWords, fmtClock, fmtDur, returnStateWords, travelModeWords } from './layoverFormat.ts'; import { LayoverCheckpointControl, checkpointCapability, reportFor, type KeptReport } from './LayoverCheckpointControl.tsx'; import { LayoverCrewAbortToggle } from './LayoverCrewAbortToggle.tsx'; // census-layover L144; same line, so no cited line moves
 
 interface Props {
   overview: LayoverOverview;
@@ -106,7 +106,7 @@ export function LayoverSafeReturnCard({ overview, nowMs, canAbort, abort: contro
       <View style={styles.headRow}>
         <Plane size={16} color={tone} />
         <Text style={[styles.state, { color: tone }]} testID="safe-return-state">
-          {returnStateLabel(posture?.returnState ?? 'NORMAL')}
+          {returnStateWords(posture?.returnState ?? 'NORMAL')}
         </Text>
       </View>
       <Text style={styles.title} testID="safe-return-title">{headline.title}</Text>
@@ -121,7 +121,7 @@ export function LayoverSafeReturnCard({ overview, nowMs, canAbort, abort: contro
           </Text>
         </View>
         <Text style={styles.deadlineTime} testID="safe-return-hard-time">
-          {deadline.hardReturnLocal ? formatStoredClock(deadline.hardReturnLocal) : fmtClock(deadline.hardReturnTime, tz)}
+          {deadline.hardReturnLocal ? airportHourWords(deadline.hardReturnLocal) : fmtClock(deadline.hardReturnTime, tz)}
         </Text>
         {posture ? (
           <Text style={styles.deadlineSub} testID="safe-return-minutes-left">
@@ -217,7 +217,7 @@ export function LayoverSafeReturnCard({ overview, nowMs, canAbort, abort: contro
           <Text style={styles.contractSub}>
             {tr('layover.includesAReturnBuffer', { span: formatSpan(contract.bufferMinutes, 'minute', 'short') })}
           </Text>
-          {/* Route responses retain their own server expiry beside the deadline. */}{contract.route ? <LayoverAbortRouteSummary route={contract.route} nowMs={nowMs} /> :
+          {/* Route responses retain their own server expiry beside the deadline. */}{contract.route ? <LayoverAbortRouteSummary route={contract.route} timezone={contract.airport.timezone} nowMs={nowMs} /> :
           <Text style={styles.contractSub} testID="contract-route-unavailable">
             {tr('layover.noRouteGuidanceAvailableHereUseOwn')}
           </Text>}
@@ -331,13 +331,13 @@ function LayoverReturnRouteAction({ sessionId, controller }: { sessionId: string
   </Pressable>;
 }
 
-function LayoverAbortRouteSummary({ route, nowMs }: { route: AbortReturnRoute; nowMs: number }) {
+function LayoverAbortRouteSummary({ route, timezone, nowMs }: { route: AbortReturnRoute; timezone: string | null; nowMs: number }) {
   const expired = !Number.isFinite(Date.parse(route.expiresAt)) || Date.parse(route.expiresAt) <= nowMs;
   return <View testID="contract-measured-route">
     <Text style={styles.contractSub}>{route.mode === 'walk' ? tr('layover.walkEstimatedAllow', { span: formatSpan(route.minutes, 'minute', 'short'), span2: formatSpan(route.conservativeMinutes, 'minute', 'short') }) : tr('layover.driveEstimatedAllow', { span: formatSpan(route.minutes, 'minute', 'short'), span2: formatSpan(route.conservativeMinutes, 'minute', 'short') })}</Text>
     {expired ? <Text testID="contract-route-expired" style={styles.stale}>{tr('layover.lastRouteEstimateHasExpiredCheckCurrent')}</Text> : null}
     {!route.canMeetDeadline ? <Text testID="contract-route-late" style={styles.stale}>{tr('layover.thisRouteEstimatedReachAirportAfter')}</Text> : null}
-    {route.conveyances.map((leg, i) => <Text key={i} style={styles.contractSub}>{i + 1}. {labelled(modeWord(leg.mode), formatSpan(leg.minutes, 'minute', 'short'))}{leg.endsAt ? ` · ${isolate(leg.endsAt)}` : ''}</Text>)}
+    {route.conveyances.map((leg, i) => <Text key={i} style={styles.contractSub}>{i + 1}. {dotted(labelled(travelModeWords(leg.mode), formatSpan(leg.minutes, 'minute', 'short')), leg.endsAt && tr('layover.thereAtClock', { clock: fmtClock(leg.endsAt, timezone) }))}</Text>)}
   </View>;
 }
 
@@ -367,4 +367,4 @@ function LayoverReturnProduct({sessionId,initial}:{sessionId:string;initial:Layo
   </View>;
 }
 
-import { LayoverBuddyAbortToggle, BuddyAbortNotice } from './LayoverBuddyAbortToggle.tsx'; import { endedClause, modeWord, returnStateLabel } from './layoverWords.ts'; import { formatSpan, formatStoredClock, isolate, tr, labelled } from '../../i18n/index.ts';
+import { LayoverBuddyAbortToggle, BuddyAbortNotice } from './LayoverBuddyAbortToggle.tsx'; import { endedClause } from './layoverWords.ts'; import { formatSpan, tr, labelled } from '../../i18n/index.ts'; import { dotted } from '../../lib/inLine.ts';

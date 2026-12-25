@@ -10,14 +10,20 @@
  * single call would have had to choose which of those two moments to do the
  * membership check at, and either choice is wrong.
  *
- * WHAT HAPPENS WHEN A SEND FAILS AFTER AN UPLOAD SUCCEEDS: nothing is written
- * to the thread and the uploaded object is left in storage, unreferenced. That
- * is the same behaviour the photo and video paths have had since they were
- * built — `POST /api/media/upload` then `POST /threads/:id/media` — and it is
- * recorded in `docs/BUILD-BACKLOG.md` rather than quietly matched.
+ * WHAT HAPPENS WHEN A SEND FAILS AFTER AN UPLOAD SUCCEEDS: the uploaded file is
+ * in storage and no message names it. The app keeps its address and can send it
+ * later. Once the table for it is installed, the server notes every upload and
+ * can remove those that were never sent, two days later at the earliest, when
+ * the owner of the app has switched that on. So that a removed file is never
+ * sent, the server then takes an upload for one day. After that it answers
+ * RECORDING_EXPIRED, and the sheet uploads the recording again, for the same
+ * message. Photos and videos have no such note: see `docs/BUILD-BACKLOG.md`.
  */
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
 import { freshToken } from '../../../services/apiToken.ts'; import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts'; import { mayHaveRun } from '../../../services/mayHaveRun.ts'; import { CHANGE_ANSWER_MS, UPLOAD_ANSWER_MS, answerWithin } from '../../../lib/answerWithin.ts'; import { tr, errorText } from '../../../i18n/index.ts';
+
+/** The server does not take this upload any more, because it may be gone. Nothing was sent. The recording has to be uploaded again. */
+export const RECORDING_EXPIRED = 'recording_expired';
 
 export interface VoiceUploadResult {
   url: string;
@@ -137,7 +143,7 @@ export async function sendVoiceMessage(
     mimeType: string;
     sizeBytes?: number | null;
   },
-  opts?: { replyToId?: string | null; /** The same for every try of one recording, so that the server answers a repeated one with the first. */ clientId?: string | null; /** Asked right before the request leaves the phone. */ mayLeave?: () => boolean },
+  opts?: { replyToId?: string | null; /** The same for every try of one recording, so that the server answers a repeated one with the first. */ clientId?: string | null; /** Where this recording had been uploaded before: a try with one of these may have arrived, and it is this message. */ uploadedBefore?: string[]; /** Asked right before the request leaves the phone. */ mayLeave?: () => boolean },
 ): Promise<VoiceResult<VoiceMessage>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'unconfigured' };
   let left = false; // what has left may still arrive without an answer; what has not left by then never does
@@ -155,6 +161,7 @@ export async function sendVoiceMessage(
         payload,
         replyToId: opts?.replyToId ?? null,
         clientId: opts?.clientId ?? null,
+        ...(opts?.uploadedBefore?.length ? { uploadedBefore: opts.uploadedBefore } : {}),
       }),
     });
     if (!res.ok) {

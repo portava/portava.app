@@ -37,7 +37,7 @@ export function SensingErasureControl() {
       onPress={() => Alert.alert(tr('intel.deleteRecentContributions2'), tr('intel.thisRemovesRecentAreaSensingContributions'), [
         { text: tr('common.cancel'), style: 'cancel' }, { text: tr('common.delete'), style: 'destructive', onPress: () => { void erase(); } },
       ])} />
-    {pending && !busy ? <FieldHint>{tr('intel.areaSensingPausedDeviceUntilDeletion')}</FieldHint> : null}
-    {feedback ? <FieldHint tone={feedback.failed ? 'error' : undefined}>{feedback.text}</FieldHint> : null}
+    {pending && !busy ? <FieldHint inRow>{tr('intel.areaSensingPausedDeviceUntilDeletion')}</FieldHint> : null}
+    {feedback ? <FieldHint inRow tone={feedback.failed ? 'error' : undefined}>{feedback.text}</FieldHint> : null}
   </>;
 }

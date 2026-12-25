@@ -58,7 +58,7 @@ export const words: Words = {
   },
   /** What the owner set for a Memory, with the quotation marks the sentence has. */
   memorySettings: {
-    "“Don't resurface”": "“Không nhắc lại”", "“Don't include in recaps”": "“Không đưa vào tổng kết”", "“Keep private forever”": "“Giữ riêng tư mãi mãi”",
+    "“Do not bring this up again”": "“Không nhắc lại kỷ niệm này nữa”", "“Don't include in recaps”": "“Không đưa vào tổng kết”", "“Keep private forever”": "“Giữ riêng tư mãi mãi”",
     "“Don't use for personalization”": "“Không dùng để cá nhân hóa”",
   },
   zones: { "{zone} time": "giờ {zone}", "the time of a place whose time zone we do not know": "giờ của một nơi mà chúng tôi không biết múi giờ" },

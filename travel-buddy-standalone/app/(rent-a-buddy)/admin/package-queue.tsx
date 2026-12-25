@@ -11,6 +11,7 @@ import { supabase } from '../../../src/lib/supabase';
 import { adminPost } from '../../../src/services/adminApi';
 import { answerWithin, READ_ANSWER_MS } from '../../../src/lib/answerWithin';
 import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
+import { dollarsText } from '../../../src/lib/currencyDigits.ts';
 
 interface PendingPackage {
   id: string;
@@ -67,7 +68,7 @@ function PackageItem({ pkg, onApprove, onDisable, actioning }: {
 
       <View style={item.meta}>
         <Text style={item.metaText}>{pkg.category} · {pkg.city}</Text>
-        <Text style={item.metaText}>{formatUsd(pkg.priceUsd)} · {formatSpan(pkg.durationH, 'hour')} · Group {pkg.maxGroup}</Text>
+        <Text style={item.metaText}>{dollarsText(pkg.priceUsd)} · {formatSpan(pkg.durationH, 'hour')} · Group {pkg.maxGroup}</Text>
       </View>
 
       {(needsNightlife || isGroup) && (
@@ -94,7 +95,7 @@ function PackageItem({ pkg, onApprove, onDisable, actioning }: {
 }
 
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
-import { bookingErrorCopy, changeNotice, noReply } from '../../../src/services/rentABuddyBookingErrors'; import { formatDate, formatUsd, formatSpan } from '../../../src/i18n/index.ts';
+import { bookingErrorCopy, changeNotice, noReply } from '../../../src/services/rentABuddyBookingErrors'; import { formatDate, formatSpan } from '../../../src/i18n/index.ts';
 
 export default function PackageQueue() {
   useRequireAdmin();

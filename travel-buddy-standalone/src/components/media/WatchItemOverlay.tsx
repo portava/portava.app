@@ -36,7 +36,7 @@ import {
 } from 'react-native';
 import { Avatar } from '../ui/Avatar.tsx';
 import { recordMediaShare, mediaSignalRecorder } from '../../services/mediaInteractions.ts'; import { emitMediaSignal, emitMediaNorthStar } from '../../features/media/telemetry/mediaTelemetry.ts';
-import { ShareSheet } from '../ShareSheet.tsx'; import { isolate, tr, withoutMarks } from '../../i18n/index.ts';
+import { ShareSheet } from '../ShareSheet.tsx'; import { withLink } from '../../lib/shareLink.ts'; import { canonicalUrl } from '../../constants/canonicalUrl.ts'; import { isolate, tr, withoutMarks } from '../../i18n/index.ts';
 import { formatCompactCount } from '../../lib/counterFormat.ts'; import { UNREAD_COUNT_MARK, unreadCountLabel } from '../../lib/unreadCount.ts';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { useLayoverAwareBottomInset } from '../../hooks/useBottomInset.ts'; import { getOverlayHeaderTotalHeight } from '../ui/AppHeader.tsx'; // census-media §40.11: the rail's vertical budget
@@ -191,23 +191,17 @@ export function WatchItemOverlay({
   }, [isGemsMode]);
 
   const handleShare = useCallback(async () => {
-    // Point the share sheet at an actual image/frame (video thumbnail, or the
-    // still image for photo posts) so the native preview shows real content
-    // instead of falling back to a generic app-icon placeholder.
-    const previewUrl = item.posterUrl || item.videoUrl || null;
+    // The link of the post: its page carries the picture for the preview, and it opens the app.
     const message = item.caption || withoutMarks(tr('system.shareThis'));
     try {
-      await Share.share(
-        Platform.OS === 'ios'
-          ? { message, url: previewUrl ?? undefined }
-          : { message: previewUrl ? `${message}\n${previewUrl}` : message },
-      );
+      const result = await Share.share(withLink(message, canonicalUrl(`/posts/${item.id}`)));
+      if (result.action === Share.dismissedAction) return;
       // Record share event in background — never block on this
       recordMediaShare(item.id, 'native').catch(() => {});
     } catch {
       // User dismissed — no share event recorded
     }
-  }, [item.id, item.caption, item.posterUrl, item.videoUrl]);
+  }, [item.id, item.caption]);
 
   // Defensive fallback: if the profile join for this post's author fails to
   // resolve (schema drift / missing row), displayName and username both come

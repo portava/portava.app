@@ -4,7 +4,7 @@
 import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
-import { noteAccessReduced } from './accessRevocation.ts'; import { currentDiscoveryScope, isCurrentDiscoveryRequest, isCurrentDiscoveryScope, viewerKeyForToken } from './discoveryViewerScope.ts';
+import { noteAccessReduced } from './accessRevocation.ts'; import { currentDiscoveryScope, isCurrentDiscoveryRequest, isCurrentDiscoveryScope, viewerKeyForToken } from './discoveryViewerScope.ts'; import { tr } from '../i18n/index.ts';
 import type { DiscoveryScope } from './discoveryViewerScope.ts';
 
 function apiBase(): string {
@@ -37,8 +37,9 @@ export interface FollowStatus {
   userId: string;
   isFollowing: boolean;
   followsYou: boolean;
-  followersCount: number;
-  followingCount: number;
+  /** null: a private account shows its numbers only to its followers. */
+  followersCount: number | null;
+  followingCount: number | null;
 }
 
 export interface FollowUser {
@@ -100,6 +101,12 @@ export async function followUser(userId: string, context?: OwnedApiContext): Pro
     return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : undefined };
   }
 }
+
+/** What to say when following a private account became a connection instead of a follow. */
+export const CONNECTED_INSTEAD: Record<'outgoing_pending' | 'friends', [title: string, message: string]> = {
+  outgoing_pending: [tr('profile.friendRequestSentTitle'), tr('profile.accountPrivateHaveToAccept')],
+  friends: [tr('profile.youAreFriendsNow'), tr('profile.theyHadAlreadySentRequest')],
+};
 
 /* ---------- Unfollow ---------- */
 

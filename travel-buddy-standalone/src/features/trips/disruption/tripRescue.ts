@@ -9,7 +9,7 @@
  * adds nothing. Whether a disruption was DECLARED is the server's word too
  * (`declared.ok`) — with the kernel off it says so, and the card says so.
  */
-import { isConfigured, apiBase, bearerToken } from '../shared/auth.ts'; import { codeText, tr } from '../../../i18n/index.ts'; import { noAnswerText } from '../shared/tripWords.ts';
+import { isConfigured, apiBase, bearerToken } from '../shared/auth.ts'; import { codeText, joinSentences, tr } from '../../../i18n/index.ts'; import { noAnswerText } from '../shared/tripWords.ts';
 
 export const RESCUE_PROBLEMS = ['missed_transport', 'hotel_issue', 'lost_crew', 'no_ride', 'travel_document', 'stranded', 'emergency'] as const;
 export type RescueProblem = (typeof RESCUE_PROBLEMS)[number];
@@ -69,21 +69,18 @@ export async function requestRescue(tripId: string, problem: RescueProblem): Pro
   }
 }
 
-/** One line on whether the disruption was declared, in the server's words — never "declared" on the client's own authority. */
-export function declaredLine(r: RescueResponse): string {
-  if (r.declared.ok) return r.declared.duplicate ? tr('itinerary.disruptionAlreadyDeclaredCrewSamePage') : tr('itinerary.disruptionDeclaredTripNowUnderAttention');
-  if (r.declared.skipped) return tr('itinerary.disruptionNotDeclared', { skipped: r.declared.skipped });
-  return tr('itinerary.disruptionNotDeclared2', { reason: r.declared.reason ?? tr('itinerary.refused') });
+const ESCALATE_TO: Record<string, string> = {
+  airline: tr('itinerary.toAirline'), airport: tr('itinerary.toAirport'), rail_or_transit_operator: tr('itinerary.toTransitOperator'), property: tr('itinerary.toProperty'),
+  embassy_consulate: tr('itinerary.toConsulate'), local_emergency: tr('itinerary.toLocalEmergency'), human_support: tr('itinerary.toHumanSupport'), trip_crew: tr('itinerary.toTripCrew'), trusted_circle: tr('itinerary.toTrustedCircle'),
+};
+const ESCALATE_WHEN: Record<string, 'itinerary.contactNow' | 'itinerary.contactIfUnresolved' | 'itinerary.contactIfUnsafe'> = { now: 'itinerary.contactNow', if_unresolved: 'itinerary.contactIfUnresolved', if_unsafe: 'itinerary.contactIfUnsafe' };
+
+/** Whom to contact, when and why. A target this version does not know keeps its own name. */
+export function escalationLine(e: RescueEscalation): string {
+  return joinSentences(tr(ESCALATE_WHEN[e.when] ?? 'itinerary.contactNow', { who: ESCALATE_TO[e.to] ?? codeText(e.to) }), e.why);
 }
 
-/** The server's words in a plan: how bad it is, who does a step, whom to turn to and when (TripRescue.ts there). */
-const RESCUE_WORD: Record<string, string> = {
-  minor: tr('itinerary.severityMinor'), major: tr('itinerary.severityMajor'), critical: tr('itinerary.severityCritical'),
-  traveller: tr('itinerary.whoTraveller'), compass: tr('itinerary.whoCompass'), crew: tr('itinerary.whoCrew'),
-  airline: tr('itinerary.toAirline'), rail_or_transit_operator: tr('itinerary.toTransitOperator'), airport: tr('itinerary.toAirport'),
-  property: tr('itinerary.toProperty'), human_support: tr('itinerary.toHumanSupport'), trip_crew: tr('itinerary.toTripCrew'),
-  local_emergency: tr('itinerary.toLocalEmergency'), embassy_consulate: tr('itinerary.toConsulate'), trusted_circle: tr('itinerary.toTrustedCircle'),
-  now: tr('itinerary.whenNow'), if_unresolved: tr('itinerary.whenUnresolved'), if_unsafe: tr('itinerary.whenUnsafe'),
-};
-/** One this version does not know is shown in its own words, never dropped. */
-export const rescueWord = (code: string): string => RESCUE_WORD[code] ?? codeText(code);
+/** Whether the trip shows the problem to the crew. Only the server knows, so a refusal of any kind says that it does not. */
+export function declaredLine(r: RescueResponse): string {
+  return r.declared.ok ? tr('itinerary.notedOnTripCrewSees') : tr('itinerary.notNotedTellCrewYourself');
+}

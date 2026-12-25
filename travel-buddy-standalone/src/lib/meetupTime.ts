@@ -13,7 +13,7 @@
  * To know the MOMENT (a calendar entry, "is it past?") use meetupMoment with the
  * zone the meetup is in.
  */
-import { dateMs, usableZone, wallTimeToInstant } from '../platform/input-assistance/paste/itineraryTimes.ts'; import { formatTime, formatDate } from '../i18n/format.ts'; import { dotted } from './inLine.ts';
+import { dateMs, usableZone, wallTimeToInstant } from '../platform/input-assistance/paste/itineraryTimes.ts'; import { formatTime, formatDate } from '../i18n/format.ts'; import { dotted } from './inLine.ts'; import { tr } from '../i18n/core.ts';
 
 export { usableZone };
 
@@ -56,6 +56,12 @@ export function showMeetupTime(value: string | null | undefined, hour: '2-digit'
 export function showMeetupDayTime(value: string | null | undefined): string {
   const day = showMeetupDay(value);
   return day && dotted(day, showMeetupTime(value));
+}
+
+/** "Tokyo time" for "Asia/Tokyo", as people say it. A zone that names no place, such as UTC, keeps its own name. */
+export function zoneWords(zone: string): string {
+  const name = zone.split('/').pop()!.replace(/_/g, ' '); // i18n-ignore: the name of a place, taken from its time zone
+  return zone.includes('/') && !zone.startsWith('Etc/') ? tr('itinerary.time', { zoneName: name }) : name;
 }
 
 /** An hour without a day, as a time option carries it ("19:30", "19:30:00"). */

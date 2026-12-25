@@ -358,7 +358,7 @@ const m = StyleSheet.create({
     borderColor: color.haze,
     borderRadius: radius.md,
     padding: 12,
-    ...t.body,
+    ...t.body, lineHeight: undefined, minHeight: 44,
     color: color.ink,
     backgroundColor: '#fff',
   },

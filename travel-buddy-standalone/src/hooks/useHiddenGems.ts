@@ -3,6 +3,7 @@
  * All hooks poll/cache via useState + useEffect; no external state library needed.
  */
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { notDone } from '../lib/notDone.ts';
 import { useInputAccountEpoch } from '../platform/input-assistance/hooks/useInputAccountEpoch.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 import {
   listGems,
@@ -110,7 +111,7 @@ export function useGemDetail(gemId: string, tripId?: string) {
         setSavedByMe(true);
         setGem((g) => g ? { ...g, saveCount: g.saveCount + 1 } : g);
       }
-    } catch { /* ignore */ }
+    } catch (error) { notDone(savedByMe ? 'remove this gem' : 'save this gem', error); }
   }, [gem, savedByMe]);
 
   return { gem, savedByMe, guideProfile, loading, error, refresh: load, refreshQuietly, toggleSave };

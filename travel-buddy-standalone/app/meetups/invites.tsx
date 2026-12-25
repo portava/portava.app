@@ -113,7 +113,7 @@ export default function MeetupInvitesScreen() {
             return (
               <View key={inv.inviteId} style={styles.card} testID={`meetup-invite-${inv.inviteId}`}>
                 <View style={styles.inviterRow}>
-                  <Avatar uri={inv.creator?.avatarUrl ?? ''} size={28} />
+                  <Avatar uri={inv.creator?.avatarUrl ?? ''} user={inv.creator} size={28} />
                   <Text style={styles.inviterText}>
                     {!inviterName(inv.creator) ? tr('meetups.someoneInvitedYou') : trx('meetups.invitedMeetup', { inviterName: <Text style={styles.inviterName}>{inviterName(inv.creator)}</Text> })}
                   </Text>

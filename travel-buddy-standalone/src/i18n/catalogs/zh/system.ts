@@ -23,7 +23,6 @@ export const system: Translation<typeof en> = {
   sharePost: '看看这篇帖子！',
   sharePostOnPortava: '来 Portava 看看这篇帖子！',
   shareEvent: '来 Portava 看看这个活动：{title}',
-  shareCaption: '{caption}（来自 Portava）',
   shareTripTitle: '加入我的旅行！',
   shareTripTitleNamed: '加入我的旅行：{trip}！',
   shareTrip: '我正在计划一次旅行，希望你能一起来！',
@@ -49,4 +48,6 @@ export const system: Translation<typeof en> = {
   shareOnlyTripPeople: '只有参加这次旅行的人才能打开。',
   shareStampOfNoName: '{handle} 刚刚获得了一枚护照印章！🌍',
   shareMyStampNoName: '我刚刚获得了一枚护照印章！🌍',
+  eventStartsWhenAt: '开始时间：{when}，地点：{place}',
+  eventStartsWhen: '开始时间：{when}',
 };

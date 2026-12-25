@@ -295,4 +295,5 @@ export const events: Sentences = {
   "remindAt must be in the future": "remindAt 必须是将来的时间",
   "A moderator cancelled this event ({code}), so its visibility cannot be changed until a moderator restores it or an appeal is approved": "审核员已取消此活动（{code}），在审核员恢复活动或申诉获批之前，无法更改其可见范围",
   "Cannot accept invite: Event not found": "无法接受邀请：找不到该活动",
+  "Choose the meeting place first": "请先选择集合地点",
 };

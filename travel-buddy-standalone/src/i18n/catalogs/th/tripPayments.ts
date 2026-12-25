@@ -524,7 +524,7 @@ export const tripPayments: Translation<typeof en> = {
   transportRulesUnavailable: 'ไม่สามารถโหลดกติกาการเดินทางได้',
   weCouldntReadHowTripGetsAround: 'เราอ่านไม่ได้ว่าทริปนี้เดินทางอย่างไร',
   transportRules: 'กติกาการเดินทาง',
-  transportRulesCantReadSetDeployment: 'ที่นี่ยังอ่านหรือตั้งกติกาการเดินทางไม่ได้ การเดินทางระหว่างแผนจึงตรวจสอบด้วยทุกวิธี',
+  transportRulesCantReadSetDeployment: 'ยังตั้งกติกาการเดินทางไม่ได้ การเดินทางระหว่างสองแผนจะตรวจสอบกับการเดินทางทุกรูปแบบ',
   howTripGetsAround: 'วิธีเดินทางของทริปนี้',
   everyModeIsAllowed: 'ใช้ได้ทุกวิธี',
   notUsed: 'ไม่ใช้: {modes}',
@@ -770,4 +770,8 @@ export const tripPayments: Translation<typeof en> = {
   theServerGaveNoUsableAnswer: 'เซิร์ฟเวอร์ไม่ได้ให้คำตอบที่ใช้ได้',
   nothingWasSentNotSignedIn: 'ไม่ได้ส่งอะไรออกไป (ยังไม่ได้เข้าสู่ระบบ)',
   couldNotSaveSettings: 'ไม่สามารถบันทึกการตั้งค่าได้',
+  enterAmountsAsNumbers: 'ใส่จำนวนเงินเป็นตัวเลข เช่น {example} หรือ {other}',
+  addDatesToSeeEstimate: 'เพิ่มวันที่ให้ทริปนี้เพื่อดูค่าใช้จ่ายโดยประมาณ',
+  checkDatesLastBeforeFirst: 'ตรวจสอบวันที่ของทริปนี้ วันสุดท้ายอยู่ก่อนวันแรก',
+  aTravelerInList: 'นักเดินทางคนหนึ่ง',
 };

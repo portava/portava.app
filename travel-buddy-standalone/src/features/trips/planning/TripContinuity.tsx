@@ -5,6 +5,7 @@ import {uuid} from 'expo-modules-core';
 import {router} from 'expo-router';
 import {z} from 'zod';
 import {Button} from '../../eventMenu/controls.tsx';
+import {space} from '../../../theme/tokens.ts';
 import {usePrivateSurfaceKey} from '../../../hooks/usePrivateSurfaceKey.ts';
 import {captureMessagingOwnerRequest} from '../../../services/messagingOwnerRequest.ts';
 import {fetchOwnedApi} from '../../../services/ownedApiRequest.ts'; import {formatStoredInstant,tr,withoutMarks} from '../../../i18n/index.ts'; import {dotted} from '../../../lib/inLine.ts';
@@ -87,7 +88,7 @@ function Continuity({tripId,onChanged}:{tripId:string;onChanged:()=>void}) {
     } finally {running.current=false;if(owner.isCurrent())setBusy(false);}
   }
   const me=account.current?.ownerId;
-  return <View>
+  return <View style={{gap:space.sm}}>
     <Button label={view?tr('tripPayments.refreshTripOptions'):tr('tripPayments.copyExportHandOverTrip')} disabled={busy} onPress={()=>void run('read')}/>
     {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
     {view && <>

@@ -119,7 +119,7 @@ const WORDS = {
     alerts: (soon: string, now: string) => `Return alerts on: ${soon} (head back soon) and ${now} (head back now).`,
     now: ['Head back to TPE now', (at: string) => `It is your return time (${at}). Go to the airport now to make your flight.`],
     message: 'On a layover in Taipei with about 4h to spare — any quick tips?',
-    shift: '+15m', state: 'NORMAL', delayed: 'Delayed', band: 'TIGHT',
+    shift: '+15m', state: 'On track', delayed: 'Delayed', band: 'TIGHT',
     crew: (at: string) => `Mai: 101 · Venue · until ${at}`,
   },
   vi: {
@@ -173,7 +173,7 @@ describe.each(['en', 'vi', 'ar'] as const)('the layover dashboard in %s', (local
     expect(textOf('layover-return-alerts-text')).toBe(words.alerts(at('2026-10-04T10:00:00.000Z'), at(HARD_RETURN)));
     expect(mockSchedule).toHaveBeenCalledTimes(2);
     const [when, content] = mockSchedule.mock.calls[1];
-    expect([when.toISOString(), withoutMarks(content.title), withoutMarks(content.body)]).toEqual([HARD_RETURN, words.now[0], words.now[1](locale === 'en' ? '18:30' : at(HARD_RETURN))]); // in English as the server writes the airport's clock
+    expect([when.toISOString(), withoutMarks(content.title), withoutMarks(content.body)]).toEqual([HARD_RETURN, words.now[0], words.now[1](at(HARD_RETURN))]);
 
     // Codes of the server are words of the reader; the test ids still carry the codes.
     await waitFor(() => expect(screen.getByTestId('layover-crew-location-mate-u-2')).toBeTruthy());

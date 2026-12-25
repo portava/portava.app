@@ -4,7 +4,9 @@
  * Surfaces GET /api/compass/city-confidence honesty in the Compass UI:
  *   • deep      → "Deep local data" pill
  *   • moderate  → "Growing local data" pill
- *   • thin      → "Still learning this city" pill + the honest note line
+ *   • thin      → "Still learning this city" pill + a line that says so
+ *
+ * The answer's own `note` is written for the assistant ("be upfront that …") and is never shown.
  *
  * Self-hides while loading, when no city is set, or when the fetch fails —
  * this is a trust signal, never a blocker.
@@ -59,8 +61,8 @@ export function CityConfidenceBadge({ city }: Props) {
         <Radar size={11} color={tint} />
         <Text style={[s.pillText, { color: tint }]}>{TIER_LABELS[tier]}</Text>
       </View>
-      {tier === 'thin' && !!conf.note && (
-        <Text style={s.note} numberOfLines={2}>{conf.note}</Text>
+      {tier === 'thin' && (
+        <Text style={s.note}>{tr('compass.littleKnownCity', { city: city?.trim() ?? '' })}</Text>
       )}
     </View>
   );

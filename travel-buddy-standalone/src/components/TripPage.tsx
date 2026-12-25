@@ -1,3 +1,4 @@
+import { codeWords } from '../lib/codeWords.ts';
 import { compassPlaceRoute } from '../hooks/compass/useCompassCards.ts'; import { showAlert } from '../lib/showAlert.ts'; import { forThisAccount } from '../services/forThisAccount.ts';
 import React, { useState, useEffect, useCallback, useRef, Component, type ErrorInfo, type ReactNode } from 'react';
 import { View, Text, Image, Pressable, ScrollView, StyleSheet, Alert, ActivityIndicator } from 'react-native';
@@ -386,7 +387,7 @@ export function TripSavedPlacesSection({ tripId }: { tripId: string }) {
               <View style={tsp.cardBody}>
                 <Text style={tsp.name} numberOfLines={1}>{place.name}</Text>
                 {place.category ? (
-                  <Text style={tsp.category} numberOfLines={1}>{codeText(place.category)}</Text>
+                  <Text style={tsp.category} numberOfLines={1}>{codeWords(place.category)}</Text>
                 ) : null}
                 {place.address ? (
                   <Text style={tsp.address} numberOfLines={1}>{place.address}</Text>
@@ -623,9 +624,8 @@ function MemberAvatar({ u, currentUserId }: { u: User; currentUserId?: string | 
 
   if (!ringState?.hasActive) {
     return (
-      <Pressable key={u.id} onPress={() => router.push(`/profile/${u.handle}`)} style={cr.avatarWrap}>
+      <Pressable key={u.id} accessibilityRole="button" accessibilityLabel={tr('gems.openProfileOf', { name: u.name })} onPress={() => router.push(`/profile/${u.handle}`)} style={cr.avatarWrap}>
         {img}
-        <View style={cr.onlineDot} />
       </Pressable>
     );
   }
@@ -636,7 +636,6 @@ function MemberAvatar({ u, currentUserId }: { u: User; currentUserId?: string | 
         <HighlightRing size={48} hasActive allViewed={ringState.allViewed} onPress={() => setViewerOpen(true)}>
           {img}
         </HighlightRing>
-        <View style={cr.onlineDot} />
       </Pressable>
       <HighlightViewer
         visible={viewerOpen}
@@ -1176,7 +1175,6 @@ const cr = StyleSheet.create({
   count: { ...t.bodyStrong, color: color.ink },
   avatars: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm },
   avatarWrap: {},
-  onlineDot: { position: 'absolute', end: 0, bottom: 0, width: dot.s12, height: dot.s12, borderRadius: dot.s12 / 2, backgroundColor: color.success, borderWidth: 2, borderColor: color.paperRaised },
   inviteBtn: { width: avatar.s48, height: avatar.s48, borderRadius: avatar.s48 / 2, borderWidth: 1.5, borderStyle: 'dashed', borderColor: color.signal, alignItems: 'center', justifyContent: 'center' },
   inviteRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   inviteText: { ...t.small, fontWeight: '700', color: color.signal, flexShrink: 1 },

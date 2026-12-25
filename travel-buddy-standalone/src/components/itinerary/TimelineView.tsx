@@ -11,7 +11,7 @@ import type { TripPlanItem, TripPlanCategory, TripPlanItemStatus } from '../../t
 import { removePlanItem, updatePlanItem, reorderTimelineStops } from '../../features/trips/planning/tripPlan.ts';
 import { planChangeWords } from '../../features/trips/planning/planChangeError.ts';
 import { closeThenRun } from '../../lib/deferredNavigate.ts';
-import { LOCK_LABEL, LOCK_STYLE } from './LockTypeSelector.tsx';
+import { LOCK_LABEL, LOCK_STYLE, STATUS_LABEL } from './LockTypeSelector.tsx';
 import { color, space, radius, type as t, dot } from '../../theme/tokens.ts';
 import { planDay, planTimeText, samePlanSlot } from '../../lib/planTime.ts'; import { isGemPlanSource } from '../../lib/gemPlanSource.ts'; import { mayChangePlanItem, mayEditPlanItem } from '../../lib/privatePlan.ts'; import { followsLayover, isLayoverPlanSource, ownLayoverOf } from '../../lib/layoverPlanSource.ts'; import { formatISODay } from '../../lib/dateTime/formatters.ts'; import { codeText, formatDate, dayWord, tr } from '../../i18n/index.ts'; import { shownName } from '../../lib/location/shownPlace.ts';
 
@@ -159,7 +159,7 @@ function PlanItemCard({
             )}
             <View style={{ flex: 1 }} />
             <View style={[ic.statusBadge, { backgroundColor: statusStyle.bg }]}>
-              <Text style={[ic.statusText, { color: statusStyle.fg }]}>{codeText(item.status)}</Text>
+              <Text style={[ic.statusText, { color: statusStyle.fg }]}>{STATUS_LABEL[item.status] ?? codeText(item.status)}</Text>
             </View>
             {hasMenu && <View style={{width:20}} />}
           </View>

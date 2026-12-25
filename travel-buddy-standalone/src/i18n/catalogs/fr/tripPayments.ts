@@ -524,7 +524,7 @@ export const tripPayments: Translation<typeof en> = {
   transportRulesUnavailable: 'Règles de transport indisponibles',
   weCouldntReadHowTripGetsAround: 'Nous n’avons pas pu lire comment on se déplace pendant ce voyage.',
   transportRules: 'Règles de transport',
-  transportRulesCantReadSetDeployment: 'Les règles de transport ne peuvent pas encore être lues ni définies ici ; les déplacements entre les éléments du programme sont donc vérifiés avec tous les modes.',
+  transportRulesCantReadSetDeployment: 'Les règles de transport ne peuvent pas encore être définies. Le trajet entre deux éléments du programme est vérifié pour tous les moyens de transport.',
   howTripGetsAround: 'Comment on se déplace pendant ce voyage',
   everyModeIsAllowed: 'Tous les modes sont autorisés.',
   notUsed: 'Non utilisés : {modes}.',
@@ -770,4 +770,8 @@ export const tripPayments: Translation<typeof en> = {
   theServerGaveNoUsableAnswer: 'Le serveur n’a pas donné de réponse exploitable.',
   nothingWasSentNotSignedIn: 'rien n’a été envoyé (connexion au compte requise).',
   couldNotSaveSettings: 'Impossible d’enregistrer les paramètres.',
+  enterAmountsAsNumbers: 'Saisissez les montants en chiffres, par exemple {example} ou {other}.',
+  addDatesToSeeEstimate: 'Ajoutez des dates à ce voyage pour voir une estimation de son coût.',
+  checkDatesLastBeforeFirst: 'Vérifiez les dates de ce voyage. Le dernier jour est avant le premier.',
+  aTravelerInList: 'un voyageur',
 };

@@ -247,7 +247,6 @@ export const memories: Sentences = {
   "The trip's membership could not be checked just now, so this audience cannot be confirmed": "Hiện không thể kiểm tra thành viên của chuyến đi, nên không thể xác nhận đối tượng xem này",
   "A custom audience with nobody on the list shares this Memory with no one": "Nếu danh sách tùy chỉnh không có ai thì kỷ niệm này không được chia sẻ với ai cả",
   "Add at least one person, or choose another audience": "Hãy thêm ít nhất một người hoặc chọn đối tượng xem khác",
-  "This Memory is set to “Don't resurface”, so it is not sent to the AI": "Kỷ niệm này được đặt là “Không nhắc lại”, nên không được gửi đến AI",
   "This Memory is set to “Don't include in recaps”, so it is not sent to the AI": "Kỷ niệm này được đặt là “Không đưa vào tổng kết”, nên không được gửi đến AI",
   "This Memory is set to “Keep private forever”, so it is not sent to the AI": "Kỷ niệm này được đặt là “Giữ riêng tư mãi mãi”, nên không được gửi đến AI",
   "This Memory is set to “Don't use for personalization”, so it is not sent to the AI": "Kỷ niệm này được đặt là “Không dùng để cá nhân hóa”, nên không được gửi đến AI",
@@ -267,4 +266,5 @@ export const memories: Sentences = {
   "a split must leave at least one item on the source": "khi tách phải để lại ít nhất một mục ở kỷ niệm ban đầu",
   "CREATE_HIGHLIGHT payload violates the Highlight invariants": "không thể tạo khoảnh khắc nổi bật với những thông tin này",
   "highlights.expires_at cannot hold a PERMANENT Highlight on this database (2975 not applied)": "máy chủ này chưa hỗ trợ khoảnh khắc nổi bật vĩnh viễn",
+  "This Memory is set to “Do not bring this up again”, so it is not sent to the AI": "Kỷ niệm này được đặt là “Không nhắc lại kỷ niệm này nữa”, nên không được gửi đến AI",
 };

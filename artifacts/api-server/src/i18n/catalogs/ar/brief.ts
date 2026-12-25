@@ -100,4 +100,5 @@ export const brief: Translation<typeof en> = {
   askMealNear: "ابحث عن خيارات {meal} قرب {place} قبل لقاء {meetup}",
   askMealIn: "ابحث عن خيارات {meal} في {city} قبل لقاء {meetup}",
   askMeal: "ابحث عن خيارات {meal} قبل لقاء {meetup}",
+  freeAfterLast: "وقت فراغ بعد آخر خطة لك",
 };

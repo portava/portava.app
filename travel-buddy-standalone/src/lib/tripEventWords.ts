@@ -14,7 +14,7 @@ const CATEGORY_WORDS: ReadonlyMap<string, string> = new Map(Object.entries({
   Social: tr('events.categorySocial'), Shopping: tr('events.categoryShopping'), Nature: tr('events.categoryNature'),
 }));
 /** A category as it is shown. It is free text, so it can also be a word of the host's own. */
-export const categoryToShow = (stored: string): string => (appLocale() === 'en' ? stored : CATEGORY_WORDS.get(stored) ?? codeLabel(stored));
+export const categoryToShow = (stored: string): string => (appLocale() === 'en' ? stored : categoryLabel(stored)); /** The same with a capital also in English, for where nobody edits it: "food_tour" is "Food tour". */ export const categoryLabel = (stored: string): string => CATEGORY_WORDS.get(stored) ?? codeLabel(stored);
 
 /** For comparing: without capitals, accents ("musica" is "Música") and the Arabic article, so "حياة ليلية" is "الحياة الليلية". */
 const plain = (text: string): string => foldForMatch(text).replace(/(^|\s)(و?)ال/g, '$1$2');

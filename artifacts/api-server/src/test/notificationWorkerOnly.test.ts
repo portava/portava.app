@@ -22,7 +22,7 @@ import { workerSchemaRefusal } from "../scripts/runNotificationWorker.js";
 
 const DB = {} as never;
 const EMPTY = { unstarted: 0, retries: 0, retriesAsked: 0, startedUnconfirmed: 0, alarmsOwed: 0 }; // alarmsOwed: review repair 8 of 2026-12-19
-const tick = (ms = 15) => new Promise<void>((r) => setTimeout(r, ms));
+const tick = (ms = 15) => new Promise<void>((r) => setTimeout(r, ms)); /** Waits for passes to have run, three seconds at most: a busy machine runs fewer of them in a fixed time. */ const until = async (ok: () => boolean) => { for (let i = 0; i < 300 && !ok(); i++) await tick(10); };
 function gate() { let open!: () => void; const wait = new Promise<void>((r) => { open = r; }); return { wait, open }; }
 
 describe("worker-only mode", () => {
@@ -35,7 +35,7 @@ describe("worker-only mode", () => {
     const seen: string[] = [];
     const worker = start({ db: () => DB, pollMs: 5,
       recover: async () => { seen.push("recover"); }, retry: async () => { seen.push("retry"); } });
-    await tick(40);
+    await tick(40); await until(() => seen.filter((s) => s === "recover").length >= 2 && seen.filter((s) => s === "retry").length >= 2);
     assert.equal(await worker.stop(), "drained");
     assert.equal(await worker.done, "stopped");
     assert.ok(seen.filter((s) => s === "recover").length >= 2 && seen.filter((s) => s === "retry").length >= 2, seen.join());
@@ -95,7 +95,7 @@ describe("worker-only mode", () => {
     const worker = start({ db: () => DB, pollMs: 5, exitWhenEmpty: true, confirmEmptyAfterMs: 1, recover: () => g.wait, retry: async () => { retries++; }, backlog: async () => EMPTY });
     let ended = false;
     void worker.done.then(() => { ended = true; });
-    await tick(60);
+    await tick(60); await until(() => retries >= 4);
     assert.ok(retries >= 4, `retries ran ${retries} times while the first dispatch stalled`);
     assert.equal(ended, false, "the backlog reads empty, but a first dispatch is still sending");
     g.open();
@@ -112,7 +112,7 @@ describe("worker-only mode", () => {
   it("a recovery pass that stalls does not hold up the retries", async () => {
     let retries = 0;
     const worker = start({ db: () => DB, pollMs: 5, recover: () => new Promise<void>(() => {}), retry: async () => { retries++; } });
-    await tick(40);
+    await tick(40); await until(() => retries >= 3);
     assert.ok(retries >= 3, `retries ran ${retries} times`);
     assert.equal(await worker.stop(20), "unfinished", "and the stalled first dispatch is reported at the stop");
   });
@@ -121,7 +121,7 @@ describe("worker-only mode", () => {
     let retries = 0;
     const worker = start({ db: () => DB, pollMs: 5,
       recover: async () => { throw new Error("handoff unreadable"); }, retry: async () => { retries++; throw new Error("queue unreadable"); } });
-    await tick(40);
+    await tick(40); await until(() => retries >= 3);
     assert.ok(retries >= 3);
     assert.equal(await worker.stop(), "drained");
   });
@@ -166,7 +166,7 @@ describe("worker-only mode", () => {
     let started = 0;
     const worker = start({ db: () => DB, pollMs: 5, recover: async () => {},
       retry: () => (++started === 1 ? new Promise<void>(() => {}) : Promise.resolve()) });
-    await tick(60);
+    await tick(60); await until(() => started >= 4);
     assert.ok(started >= 4, `retry passes started: ${started}`);
     assert.equal(await worker.stop(20), "unfinished");
   });
@@ -178,7 +178,7 @@ describe("worker-only mode", () => {
       retry: () => (++started === 1 ? g.wait : Promise.resolve()), backlog: async () => EMPTY });
     let ended = false;
     void worker.done.then(() => { ended = true; });
-    await tick(60);
+    await tick(60); await until(() => started >= 4);
     assert.ok(started >= 4, `retry passes started: ${started}`);
     assert.equal(ended, false, "a pass of its own is still running");
     g.open();
@@ -193,7 +193,7 @@ describe("worker-only mode", () => {
     await tick(60);
     assert.deepEqual([started, most], [1, 1]);
     g.open();
-    await tick(30);
+    await tick(30); await until(() => started >= 2);
     assert.ok(started >= 2, "and the next one starts once it has ended");
     assert.equal(await worker.stop(), "drained");
   });
@@ -222,7 +222,7 @@ describe("worker-only mode", () => {
     let reads = 0, switches = 0;
     const worker = start({ db: () => DB, pollMs: 5, reportEveryMs: 10, recover: () => new Promise<void>(() => {}), retry: () => new Promise<void>(() => {}),
       backlog: async () => { reads++; return { ...EMPTY, retries: 3 }; }, pushSwitch: async () => { switches++; return "off"; } });
-    await tick(80);
+    await tick(80); await until(() => reads >= 3 && switches >= 3);
     assert.ok(reads >= 3 && switches >= 3, `backlog read ${reads} times, the push switch ${switches} times`);
     assert.equal(await worker.stop(10), "unfinished");
     assert.deepEqual(await worker.whatIsLeft(), { ...EMPTY, retries: 3 });

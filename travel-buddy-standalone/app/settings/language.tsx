@@ -67,7 +67,6 @@ export default function LanguageScreen() {
     <SettingsRow
       title={title}
       subtitle={subtitle}
-      wholeSubtitle
       onPress={() => pick(option)}
       disabled={busy}
       right={option === choice ? <Check size={18} color={PP.inkLight} /> : null}

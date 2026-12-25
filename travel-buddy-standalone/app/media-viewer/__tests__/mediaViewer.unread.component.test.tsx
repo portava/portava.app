@@ -10,7 +10,7 @@
  *   U3  a photo opened by its id is drawn, with no spinner over it and no sound button
  *   U4  CONTROL: while the read is still under way there is a spinner and no message
  *   U5  a photo from the Grid stays on screen when its post cannot be read
- *   U6  sharing it says so in the language of the person who shares
+ *   U6  the share button says so in the language of the person who shares, and opens the share sheet
  *
  * Run with: pnpm test:component
  */
@@ -64,6 +64,12 @@ jest.mock('expo-linear-gradient', () => {
   return { LinearGradient: (props: object) => <View {...props} /> };
 });
 
+// NOTE: intentional exhaustive stub — the share sheet has its own suite; here it says which post it was opened with.
+jest.mock('../../../src/components/ShareSheet.tsx', () => {
+  const { Text } = require('react-native');
+  return { ShareSheet: ({ visible, postId }: { visible: boolean; postId: string }) => (visible ? <Text>{`sharing ${postId}`}</Text> : null) };
+});
+
 import MediaViewer from '../[id].tsx';
 import { setViewerContext, clearViewerContext } from '../../../src/lib/viewerContext.ts';
 
@@ -102,6 +108,15 @@ describe('MediaViewer — a post that cannot be read, a photo opened by its id',
     expect(mockRead.mock.calls).toEqual([['m-1'], ['m-1']]);
   });
 
+  it('the share button opens the sheet for the post on screen', async () => {
+    mockRead.mockImplementation(async (id: string) => photo(id));
+    await render(<MediaViewer />);
+    await waitFor(() => expect(pictures()).toContain(PICTURE));
+    expect(screen.queryByText('sharing m-1')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('Share this media'));
+    expect(screen.getByText('sharing m-1')).toBeTruthy();
+  });
+
   it('U2 a post that is gone says so, with nothing to try again', async () => {
     mockRead.mockResolvedValue({ ok: false, data: null, errorKind: 'not_found', message: 'Not found' });
     await render(<MediaViewer />);
@@ -138,13 +153,12 @@ describe('MediaViewer — a post that cannot be read, a photo opened by its id',
     expect(spinning()).toBe(false);
   });
 
-  it.each([['en', 'Check this out on Portava!'], ['vi', 'Xem thử trên Portava nhé!'], ['ar', 'إليك هذا على Portava!']] as const)('U6 the shared text is in the language of the app (%s)', async (locale, message) => {
+  it.each([['en', 'Share this media'], ['vi', 'Chia sẻ ảnh hoặc video này'], ['ar', 'مشاركة هذه الوسائط']] as const)('U6 the share button is named in the language of the app, and only the sheet sends something (%s)', async (locale, name) => {
     const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
     mockRead.mockImplementation(async (id: string) => photo(id));
-    await render(<MediaViewer />);
-    const button = await screen.findByLabelText('Share this media');
-    await speaking(locale, () => fireEvent.press(button));
-    expect(share.mock.calls).toEqual([[{ message }]]);
+    await speaking(locale, async () => { await render(<MediaViewer />); await fireEvent.press(await screen.findByLabelText(name)); });
+    expect(screen.getByText('sharing m-1')).toBeTruthy();
+    expect(share).not.toHaveBeenCalled(); // its words, and their language, are tested with the sheet (ShareSheet.nativeDismiss)
     share.mockRestore();
   });
 });

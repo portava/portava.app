@@ -14,11 +14,11 @@
  * message with a way back, never a crash or a blank.
  */
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { View, Text, ScrollView, StyleSheet, ActivityIndicator } from 'react-native';
 import { useLocalSearchParams, router, useFocusEffect } from 'expo-router';
 import { MapPin } from 'lucide-react-native';
-import { AppHeader } from '../../src/components/ui/AppHeader';
+import { AppHeader } from '../../src/components/ui/AppHeader'; import { TryAgain } from '../../src/components/ui/TryAgain.tsx';
 import { CachedImage } from '../../src/components/CachedImage';
 import { AvatarImage } from '../../src/components/ui/DisplayMediaImage.tsx';
 import { MediaStampOverlay } from '../../src/components/StampOverlayBadge';
@@ -85,42 +85,42 @@ export default function PostcardViewer() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [post, setPost] = useState<PostRow | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<'memories.postcardNotFound' | 'memories.couldNotLoadPostcard' | null>(null);
+  const reads = useRef(0); // only the newest answer counts, and none after leaving
 
-  useFocusEffect(
-    useCallback(() => {
-      if (!id) {
-        setLoading(false);
-        setError(tr('memories.postcardNotFound'));
-        return;
-      }
-      let cancelled = false;
-      setLoading(true);
-      setError(null);
-      getPostById(id)
-        .then((result) => {
-          if (cancelled) return;
-          if (result.ok && result.data) {
-            setPost(result.data);
-          } else {
-            setError(
-              result.errorKind === 'not_found'
-                ? tr('memories.postcardNotFound')
-                : tr('memories.couldNotLoadPostcard'),
-            );
-          }
-        })
-        .catch(() => {
-          if (!cancelled) setError(tr('memories.couldNotLoadPostcard'));
-        })
-        .finally(() => {
-          if (!cancelled) setLoading(false);
-        });
-      return () => {
-        cancelled = true;
-      };
-    }, [id]),
-  );
+  const load = useCallback(() => {
+    const read = ++reads.current;
+    if (!id) {
+      setLoading(false);
+      setError('memories.postcardNotFound');
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    getPostById(id)
+      .then((result) => {
+        if (read !== reads.current) return;
+        if (result.ok && result.data) {
+          setPost(result.data);
+        } else {
+          setError(
+            result.errorKind === 'not_found'
+              ? 'memories.postcardNotFound'
+              : 'memories.couldNotLoadPostcard',
+          );
+        }
+      })
+      .catch(() => {
+        if (read === reads.current) setError('memories.couldNotLoadPostcard');
+      })
+      .finally(() => {
+        if (read === reads.current) setLoading(false);
+      });
+    return () => {
+      reads.current += 1;
+    };
+  }, [id]);
+  useFocusEffect(load);
 
   const readyMedia = (post?.media ?? []).filter((m) => m.processing_status !== 'failed');
   const place = post ? placeLabelOf(post) : null;
@@ -137,8 +137,9 @@ export default function PostcardViewer() {
       ) : error || !post ? (
         <View style={s.center}>
           <Text style={s.errorText} testID="postcard-error">
-            {error ?? tr('memories.couldNotLoadPostcard')}
+            {tr(error ?? 'memories.couldNotLoadPostcard')}
           </Text>
+          {error === 'memories.postcardNotFound' ? null : <TryAgain onPress={() => { load(); }} />}
         </View>
       ) : (
         <ScrollView keyboardShouldPersistTaps="handled"

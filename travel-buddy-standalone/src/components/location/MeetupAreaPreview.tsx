@@ -22,7 +22,7 @@ export interface MeetupAreaPreviewProps {
   lng: number;
 }
 
-import { MAP_STYLE_URL as MAP_STYLE } from '../../constants/mapStyle.ts'; import { tr } from '../../i18n/index.ts'; import { ltrBox } from '../../i18n/direction.ts';
+import { MAP_STYLE_URL as MAP_STYLE, MAP_CREDIT } from '../../constants/mapStyle.ts'; import { tr } from '../../i18n/index.ts'; import { ltrBox } from '../../i18n/direction.ts';
 
 const MAP_HEIGHT = 180;
 const ZOOM = 13;
@@ -75,7 +75,7 @@ export function MeetupAreaPreview({ lat, lng }: MeetupAreaPreviewProps) {
       <Text style={s.approxNote}>
         {tr('meetups.approximateAreaOnlyExactMeetupPoint')}
       </Text>
-      <Text style={s.attribution}>{tr('meetups.openfreemapContributors')}</Text>
+      <Text style={s.attribution}>{MAP_CREDIT}</Text>
     </View>
   );
 }

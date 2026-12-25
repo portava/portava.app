@@ -55,7 +55,7 @@ export const words: Words = {
   },
   /** What the owner set for a Memory, with the quotation marks the sentence has. */
   memorySettings: {
-    "“Don't resurface”": "‘다시 떠올리지 않기’", "“Don't include in recaps”": "‘돌아보기에 포함하지 않기’", "“Keep private forever”": "‘영원히 비공개로 유지’",
+    "“Do not bring this up again”": "‘다시 꺼내 보여 주지 않기’", "“Don't include in recaps”": "‘돌아보기에 포함하지 않기’", "“Keep private forever”": "‘영원히 비공개로 유지’",
     "“Don't use for personalization”": "‘맞춤 추천에 사용하지 않기’",
   },
   zones: { "{zone} time": "{zone} 시간대", "the time of a place whose time zone we do not know": "시간대를 알 수 없는 장소의 시간" },

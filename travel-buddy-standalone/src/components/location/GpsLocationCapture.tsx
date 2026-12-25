@@ -22,6 +22,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { getCurrentGps, reverseGeocodeToPlace } from '../../services/location.ts';
 import { MapLocationPicker } from './MapLocationPicker';
 import type { Place } from '../../lib/location/placeTypes.ts';
+import { color } from '../../theme/tokens.ts';
 
 // Keep GpsCaptureResult exported for backward compat with machines/tests.
 export type { GpsCaptureResult } from './GpsLocationCapture.machine';
@@ -38,11 +39,15 @@ interface Props {
    * it once; 0/absent never does. The point is still the one the person places.
    */
   openMapRequest?: number;
+  /** On a light page or sheet. The colours of old are those of the dark Hidden Gems form. */
+  onLight?: boolean;
 }
 
 type CaptureState = 'idle' | 'loading' | 'success' | 'denied' | 'error';
 
-export function GpsLocationCapture({ onCapture, initialLabel, initialLat, initialLng, openMapRequest }: Props) {
+export function GpsLocationCapture({ onCapture, initialLabel, initialLat, initialLng, openMapRequest, onLight = false }: Props) {
+  const s = onLight ? light : dark;
+  const [accent, quiet] = onLight ? [color.deep, color.mute] : ['#4C8BF5', '#8A9BB5'];
   const [state, setState] = useState<CaptureState>(initialLabel ? 'success' : 'idle');
   const [label, setLabel] = useState<string>(initialLabel ?? '');
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -91,7 +96,7 @@ export function GpsLocationCapture({ onCapture, initialLabel, initialLat, initia
   if (state === 'loading') {
     return (
       <View style={s.row}>
-        <ActivityIndicator size="small" color="#4C8BF5" />
+        <ActivityIndicator size="small" color={accent} />
         <Text style={s.loadingText}>{tr('discovery.gettingYourLocation')}</Text>
       </View>
     );
@@ -100,7 +105,7 @@ export function GpsLocationCapture({ onCapture, initialLabel, initialLat, initia
   if (state === 'success') {
     return (
       <View style={s.successBox}>
-        <Ionicons name="location" size={18} color="#4C8BF5" />
+        <Ionicons name="location" size={18} color={accent} />
         <View style={{ flex: 1 }}>
           <Text style={s.successLabel}>{tr('discovery.locationPinned')}</Text>
           <Text style={s.successValue} numberOfLines={2}>{shownPlace(label)}</Text>
@@ -122,7 +127,7 @@ export function GpsLocationCapture({ onCapture, initialLabel, initialLat, initia
   if (state === 'denied') {
     return (
       <View style={s.messageBox}>
-        <Ionicons name="location-outline" size={18} color="#8A9BB5" />
+        <Ionicons name="location-outline" size={18} color={quiet} />
         <View style={{ flex: 1 }}>
           <Text style={s.messageText}>
             {IN_BROWSER
@@ -154,7 +159,7 @@ export function GpsLocationCapture({ onCapture, initialLabel, initialLat, initia
   if (state === 'error') {
     return (
       <View style={s.messageBox}>
-        <Ionicons name="warning-outline" size={18} color="#8A9BB5" />
+        <Ionicons name="warning-outline" size={18} color={quiet} />
         <View style={{ flex: 1 }}>
           <Text style={s.messageText}>
             {IN_BROWSER
@@ -184,12 +189,12 @@ export function GpsLocationCapture({ onCapture, initialLabel, initialLat, initia
   return (
     <View style={s.idleWrap}>
       <TouchableOpacity accessibilityRole="button" accessibilityLabel={tr('discovery.useMyCurrentLocation')} style={s.captureBtn} onPress={capture} activeOpacity={0.75}>
-        <Ionicons name="location-outline" size={18} color="#4C8BF5" />
+        <Ionicons name="location-outline" size={18} color={accent} />
         <Text style={s.captureBtnText}>{tr('discovery.useMyCurrentLocation')}</Text>
       </TouchableOpacity>
 
       {IN_BROWSER ? null : <TouchableOpacity accessibilityRole="button" accessibilityLabel={tr('discovery.pickOnMap')} style={s.mapBtn} onPress={() => setPickerOpen(true)} activeOpacity={0.75}>
-        <Ionicons name="map-outline" size={18} color="#8A9BB5" />
+        <Ionicons name="map-outline" size={18} color={quiet} />
         <Text style={s.mapBtnText}>{tr('discovery.pickOnMap')}</Text>
       </TouchableOpacity>}
 
@@ -204,7 +209,7 @@ export function GpsLocationCapture({ onCapture, initialLabel, initialLat, initia
   );
 }
 
-const s = StyleSheet.create({
+const dark = StyleSheet.create({
   row: {
     flexDirection: 'row', alignItems: 'center', gap: 10,
     paddingVertical: 12,
@@ -251,6 +256,23 @@ const s = StyleSheet.create({
   settingsLink: { color: '#4C8BF5', fontSize: 13, fontWeight: '600' },
   retryLink: { color: '#4C8BF5', fontSize: 13, fontWeight: '600' },
 });
+
+const light: typeof dark = {
+  ...dark,
+  loadingText: { ...dark.loadingText, color: color.mute },
+  captureBtn: { ...dark.captureBtn, backgroundColor: color.paperRaised, borderColor: color.deep },
+  captureBtnText: { ...dark.captureBtnText, color: color.deep },
+  mapBtn: { ...dark.mapBtn, backgroundColor: color.paperRaised, borderColor: color.haze },
+  mapBtnText: { ...dark.mapBtnText, color: color.ink },
+  successBox: { ...dark.successBox, backgroundColor: color.paperRaised, borderColor: color.deep },
+  successLabel: { ...dark.successLabel, color: color.mute },
+  successValue: { ...dark.successValue, color: color.ink },
+  changeLink: { ...dark.changeLink, color: color.deep },
+  messageBox: { ...dark.messageBox, backgroundColor: color.paperRaised, borderColor: color.haze },
+  messageText: { ...dark.messageText, color: color.ink },
+  settingsLink: { ...dark.settingsLink, color: color.deep },
+  retryLink: { ...dark.retryLink, color: color.deep },
+};
 
 /** In a browser the map picker is only a page that says so (MapLocationPicker.web.tsx), and no button may open the settings. */
 const IN_BROWSER = Platform.OS === 'web';

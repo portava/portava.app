@@ -295,4 +295,5 @@ export const events: Sentences = {
   "remindAt must be in the future": "Thời gian nhắc phải ở trong tương lai",
   "A moderator cancelled this event ({code}), so its visibility cannot be changed until a moderator restores it or an appeal is approved": "Người kiểm duyệt đã hủy sự kiện này ({code}), nên không thể đổi người được xem cho đến khi người kiểm duyệt khôi phục sự kiện hoặc kháng nghị được chấp thuận",
   "Cannot accept invite: Event not found": "Không thể chấp nhận lời mời: Không tìm thấy sự kiện",
+  "Choose the meeting place first": "Hãy chọn điểm hẹn trước",
 };

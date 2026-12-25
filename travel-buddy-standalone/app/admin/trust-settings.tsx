@@ -130,7 +130,7 @@ function SettingRow({
           <TouchableOpacity
             style={[styles.saveBtn, saving && styles.saveBtnDisabled]}
             onPress={() => {
-              const typed = plainNumber(draft, Infinity), n = Number(typed);
+              const typed = plainNumber(draft, Infinity), n = Number(typed); // a keypad has one of the two, by its region
               if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(typed) || !Number.isFinite(n)) { Alert.alert('Error', 'Please enter a valid number'); return; }
               onSave(n);
             }}

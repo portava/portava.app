@@ -2,22 +2,45 @@
  * Shared formatting helpers for Layover Mode UI.
  */
 import { color } from '../../theme/tokens.ts';
-import type { LayoverTier } from '../../services/layover.ts'; import { formatStoredClock, formatTime, tr } from '../../i18n/index.ts';
+import type { LayoverTier } from '../../services/layover.ts';
+import { showClock } from '../../lib/meetupTime.ts'; import { modeWord, returnStateWord } from './layoverWords.ts'; import { formatStoredClock, formatTime, tr } from '../../i18n/index.ts';
 
-/** Format an instant as HH:MM in the airport's timezone (falls back to UTC slice). */
+/** An instant on the airport's clock, written the phone's way: "5:20 PM" or "17:20" (falls back to UTC). */
 export function fmtClock(iso: string | Date | null | undefined, tz?: string | null): string {
   if (!iso) return '—';
   const d = typeof iso === 'string' ? new Date(iso) : iso;
   if (Number.isNaN(d.getTime())) return '—';
   try {
     return formatTime(d, {
-      hour: '2-digit',
+      hour: 'numeric',
       minute: '2-digit',
       timeZone: tz ?? undefined,
     });
   } catch {
     return tr('layover.utc', { storedClock: formatStoredClock(d.toISOString().slice(11, 16)) });
   }
+}
+
+/** An hour at the airport as the server sends it ("17:20"), written like every other hour on this phone. */
+export function airportHourWords(clock: string): string {
+  return /^\d{1,2}:\d{2}$/.test(clock) ? showClock(clock, 'numeric') : clock;
+}
+
+const capital = (word: string): string => word.charAt(0).toLocaleUpperCase() + word.slice(1);
+const RETURN_STATES = new Set([
+  'NORMAL', 'RETURN_SOON', 'RETURN_NOW', 'CONNECTION_AT_RISK', // "On track", "Head back soon", "Head back now", "Connection at risk"
+]);
+
+/** The state of the way back, in words. One that this app does not know yet is shown without its underscores. */
+export function returnStateWords(state: string): string {
+  return RETURN_STATES.has(state) ? capital(returnStateWord(state)) : returnStateWord(state);
+}
+
+/** How one gets there, in words: the server says "transit" on one route and "TRANSIT" on another. */
+export function travelModeWords(mode: string | null | undefined): string {
+  const code = (mode ?? '').toLowerCase().trim();
+  if (code === '' || code === 'unknown') return tr('layover.travel2');
+  return capital(modeWord(code));
 }
 
 /** "135" → "2h 15m", "45" → "45m". Lives in the pure `layoverDuration.ts` (see there); re-exported so no caller changes. */

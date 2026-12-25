@@ -15,7 +15,7 @@ function listIn(file: string, list: RegExp): string[] {
   return [...found.matchAll(/["'](\w+)["']/g)].map(([, code]) => code!);
 }
 const RESCUE = 'domain/trips/services/TripRescue.ts'; const LIFECYCLE = 'domain/trips/services/TripLifecycle.ts';
-const rescue = [/ESCALATION_TARGETS = \[([^\]]+)\]/, /who: ([^;]+);/, /when: ([^}]+)\}/, /severity: ([^;]+);/].flatMap((list) => listIn(RESCUE, list));
+const [rescueTo, rescueWhen] = [/ESCALATION_TARGETS = \[([^\]]+)\]/, /when: ([^}]+)\}/].map((list) => listIn(RESCUE, list)) as [string[], string[]];
 const lifecycle = [/FORWARD_LIFECYCLE = \[([^\]]+)\]/, /ALTERNATIVE_LIFECYCLE = \[([^\]]+)\]/].flatMap((list) => listIn(LIFECYCLE, list));
 const stageTypes = listIn('migrations/2760_trip_stages.sql', /stage_type IN \(([^)]+)\)/);
 const stageStates = listIn('migrations/2760_trip_stages.sql', /state IN \(([^)]+)\)/);
@@ -46,11 +46,12 @@ describe.each(APP_LOCALES.filter((one) => one !== 'en'))('the codes of a trip in
   }));
 
   it('have words in a rescue plan and for where a trip stands', () => {
-    const { rescueWord, lifecycleLabel } = app();
+    const { escalationLine, lifecycleLabel } = app(); const contact = (to: string, when = 'now') => escalationLine({ to, when, why: '' } as Parameters<typeof escalationLine>[0]).toLowerCase();
     const stands = (state: string) => lifecycleLabel({ tripId: 't', lifecycle: state, reason: null, unread: [], storedStatus: null });
-    expect(rescue.filter((code) => rescueWord(code) === inWords(code))).toEqual([]);
+    expect(rescueTo.filter((to) => contact(to).includes(inWords(to)))).toEqual([]);
+    expect(new Set(rescueWhen.map((when) => contact(rescueTo[0]!, when))).size).toBe(rescueWhen.length); // one it does not know is "now"
     expect(lifecycle.filter((state) => stands(state).toLowerCase() === inWords(state))).toEqual(SAME_WORD[locale]?.lifecycle ?? []);
-    expect([rescue.length, lifecycle.length]).toEqual([18, 13]); // or the lists were not read
+    expect([rescueTo.length, rescueWhen.length, lifecycle.length]).toEqual([9, 3, 13]); // or the lists were not read
   });
 
   it('have words on the card of the stages', async () => {

@@ -104,8 +104,10 @@ export function HighlightRing({
   const badgeSize = Math.round(size * 0.28);
   const badgeOffset = ringWidth + gap - 1; // sits just outside the inner edge
 
+  // Without a press of its own the ring lets a tap on the picture through to the row or circle around it.
+  const Touch = onPress ? Pressable : View;
   return (
-    <Pressable accessible={false} onPress={onPress} hitSlop={4}>
+    <Touch {...(onPress ? { accessible: false, onPress, hitSlop: 4 } : {})}>
       {ringAction}
       <Animated.View style={{ transform: [{ scale: pulseAnim }] }}>
         <View style={{ width: totalSize, height: totalSize, alignItems: 'center', justifyContent: 'center' }}>
@@ -171,7 +173,7 @@ export function HighlightRing({
           )}
         </View>
       </Animated.View>
-    </Pressable>
+    </Touch>
   );
 }
 

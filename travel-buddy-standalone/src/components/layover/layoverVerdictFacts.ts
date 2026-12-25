@@ -82,6 +82,27 @@ export function describeVerdict(verdict: unknown): VerdictCopy {
   return isLeaveVerdict(verdict) ? VERDICT_COPY[verdict] : UNKNOWN_VERDICT_COPY;
 }
 
+/** The tiers whose words keep a traveller inside: they hold whatever the verdict is. */
+const STAYING_TIERS: ReadonlySet<unknown> = new Set(['too_short', 'airport_only']);
+
+const HELD_BLURB: Record<Exclude<LeaveVerdict, 'yes'>, string> = {
+  tight:            tr('layover.heldTight'),
+  no:               tr('layover.heldNo'),
+  entry_unverified: tr('layover.heldEntryUnverified'),
+  stay_airside:     tr('layover.heldStayAirside'),
+};
+
+/**
+ * The chip and the line at the top of the page. The server names the tier from the clock alone ("You can make one
+ * focused trip out"), so it stood above "No — stay airside". A tier's words may send a traveller out only when the
+ * verdict does; otherwise the verdict speaks here too. `held`: the tier's own words were not used.
+ */
+export function describeTier(tier: unknown, words: { label: string; blurb: string }, verdict: unknown): { label: string; blurb: string; held: boolean } {
+  if (STAYING_TIERS.has(tier) || verdict === 'yes' || (verdict === 'tight' && tier === 'quick_city')) return { ...words, held: false };
+  const { badge } = describeVerdict(verdict);
+  return { label: badge, blurb: own(HELD_BLURB, verdict) ?? tr('layover.heldUnknown'), held: true };
+}
+
 export type LandsideBadgeTone = 'ask' | 'closed' | 'open' | 'caution' | 'return' | 'done' | 'unknown';
 
 export interface LandsideBadge {

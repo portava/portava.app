@@ -467,4 +467,6 @@ export const buddies: Sentences = {
   "Another could not be refunded yet": "Một khoản khác chưa thể hoàn tiền",
   "Please ask again or contact support": "Hãy yêu cầu lại hoặc liên hệ bộ phận hỗ trợ",
   "{refusal} Another payment attempt for this booking is still open with the payment provider and may still go through. Ask again shortly to have it cancelled": "{refusal} Một lần thanh toán khác cho lượt đặt này vẫn đang mở ở đơn vị thanh toán và vẫn có thể được thực hiện. Hãy yêu cầu lại sau ít phút để hủy lần thanh toán đó",
+  "This profile could not be loaded": "Không thể tải hồ sơ này",
+  "Your saved Buddies could not be loaded": "Không thể tải bạn đồng hành đã lưu của bạn",
 };

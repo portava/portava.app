@@ -48,9 +48,9 @@ import { useWatchStamp } from '../../hooks/useWatchStamp.ts';
 import type { MediaFeedItem } from '../../types/media.ts';
 import { color, radius, avatar, dot} from '../../theme/tokens.ts';
 import { usePlanPicker } from '../PlanPickerController.tsx';
-import { Share } from 'react-native'; import { tr } from '../../i18n/index.ts'; import { OWN_NAMES } from '../../lib/location/shownPlace.ts';
+import { ShareSheet } from '../ShareSheet.tsx'; import { recordMediaShare } from '../../services/mediaInteractions.ts'; import { tr } from '../../i18n/index.ts'; import { OWN_NAMES } from '../../lib/location/shownPlace.ts';
 import { isPrivateMediaRefOf } from '../../services/playbackUri.ts';
-import { hydratedMediaSource } from '../../services/mediaRequestSource.ts'; import { ltrBox } from '../../i18n/direction.ts'; import { forwardChevron, isRTL, withoutMarks } from '../../i18n/index.ts';
+import { hydratedMediaSource } from '../../services/mediaRequestSource.ts'; import { ltrBox } from '../../i18n/direction.ts'; import { forwardChevron, isRTL } from '../../i18n/index.ts';
 
 const { height: SCREEN_H, width: SCREEN_W } = Dimensions.get('window');
 const MUTE_KEY = 'media:muted';
@@ -226,13 +226,10 @@ const CellWrapper = React.memo(function CellWrapper({
     });
   }, [item, openPlanPicker]);
 
+  const [sendMounted, setSendMounted] = useState(false), [sendOpen, setSendOpen] = useState(false);
   const handleShareTelegraph = useCallback(() => {
-    Share.share({
-      message: withoutMarks(item.caption
-        ? tr('system.shareCaption', { caption: item.caption })
-        : tr('system.shareThis')),
-    }).catch(() => {});
-  }, [item.caption]);
+    setSendMounted(true); setSendOpen(true);
+  }, []);
 
   const handleFindHere = useCallback(() => {
     const query = item.place?.name?.trim() || item.place?.city?.trim();
@@ -498,6 +495,8 @@ const CellWrapper = React.memo(function CellWrapper({
         onShareTelegraph={handleShareTelegraph}
         onFindHere={handleFindHere}
       />
+      {sendMounted ? <ShareSheet visible={sendOpen} postId={item.id} onClose={() => setSendOpen(false)}
+        onShareSuccess={(target) => { recordMediaShare(item.id, target === 'external' || target === 'copy_link' ? 'native' : 'telegraph').catch(() => {}); }} /> : null}
     </View>
   );
 });

@@ -189,7 +189,6 @@ export const auth: Translation<typeof en> = {
   or: '또는',
   yourName: '이름',
   yourEmailAddress: '이메일 주소',
-  emailOrUsername: '이메일 또는 사용자 이름',
   email: '이메일',
   password: '비밀번호',
   hidePassword: '비밀번호 숨기기',
@@ -243,4 +242,7 @@ export const auth: Translation<typeof en> = {
   showPasswordConfirmation: '확인용 비밀번호 표시',
   yourPasswordNotChangedPleaseTryAgain: '비밀번호가 변경되지 않았어요. 다시 시도해 주세요.',
   nameLabel: '이름',
+  enterEmailNotUsername: '사용자 이름이 아닌 이메일 주소를 입력해 주세요.',
+  accountPermanentlyDeleted: '계정이 영구 삭제됐어요',
+  accountCannotBeRecovered: '이제 복구할 수 없어요. 로그인 정보는 마지막에 삭제되며 시간이 걸릴 수 있어요. 따로 할 일은 없어요.',
 };

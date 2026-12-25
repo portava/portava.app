@@ -5,7 +5,8 @@ import {z} from 'zod';
 import {Button, ui} from '../../eventMenu/controls.tsx';
 import {captureMessagingOwnerRequest} from '../../../services/messagingOwnerRequest.ts';
 import {fetchOwnedApi} from '../../../services/ownedApiRequest.ts';
-import {trailPaymentNotice, type TrailPaymentNotice} from '../shared/trailPaymentNotice.ts'; import { formatDateTime, tr } from '../../../i18n/index.ts'; import {inOrder} from '../../../i18n/index.ts'; import {commaList, dotted} from '../../../lib/inLine.ts';
+import {trailPaymentNotice, type TrailPaymentNotice} from '../shared/trailPaymentNotice.ts'; import { tr } from '../../../i18n/index.ts'; import {inOrder} from '../../../i18n/index.ts'; import {commaList, dotted} from '../../../lib/inLine.ts';
+import { dayTime } from '../../../lib/dateTime/dayTime.ts';
 
 const id = z.string().uuid();
 const member = z.object({id, name:z.string().nullable()});
@@ -93,7 +94,7 @@ export function TrailPartyProposal({base,done}:{base:string;done:(previousPaymen
     {message ? <Text accessibilityLiveRegion="polite">{message}</Text> : null}
     {data && !data.choices.length && <Text style={ui.note}>{tr('tripPayments.thisTripNeedsCurrentPlanningSession')}</Text>}
     {data?.truncated && <Text style={ui.note}>{tr('tripPayments.showingFirst20MatchingRoutes')}</Text>}
-    {data && !selected && data.choices.map((c,i)=><Button key={c.context+c.layout+c.plan} label={c.surface==='pulse' ? tr('tripPayments.pulseRoute', { title: c.title ?? tr('tripPayments.trail'), stops: inOrder(...c.stops.map(s=>s.name ?? '')), time: formatDateTime(c.starts_s*1000), number: i+1 }) : tr('tripPayments.tripsRoute', { title: c.title ?? tr('tripPayments.trail'), stops: inOrder(...c.stops.map(s=>s.name ?? '')), time: formatDateTime(c.starts_s*1000), number: i+1 }
+    {data && !selected && data.choices.map((c,i)=><Button key={c.context+c.layout+c.plan} label={c.surface==='pulse' ? tr('tripPayments.pulseRoute', { title: c.title ?? tr('tripPayments.trail'), stops: inOrder(...c.stops.map(s=>s.name ?? '')), time: dayTime(c.starts_s*1000), number: i+1 }) : tr('tripPayments.tripsRoute', { title: c.title ?? tr('tripPayments.trail'), stops: inOrder(...c.stops.map(s=>s.name ?? '')), time: dayTime(c.starts_s*1000), number: i+1 }
 )}
       onPress={()=>setIndex(i)}/>)}
     {selected && owner.current && <Parties option={selected} self={owner.current.ownerId} send={body=>void submit(body)}/>}

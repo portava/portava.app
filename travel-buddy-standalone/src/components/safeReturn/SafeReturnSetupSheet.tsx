@@ -30,7 +30,8 @@ import { captureMessagingLogin, captureMessagingOwnerRequest } from '../../servi
 import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { runContactLoad } from './SafeReturnSetupSheet.contactLoad';
 import { showAlert } from '../../lib/showAlert.ts';
-import { NEED_HELP_EMERGENCY } from '../circle/needHelpCopy.ts'; import { formatTime, formatSpan, ltrText, tr } from '../../i18n/index.ts';
+import { NEED_HELP_EMERGENCY } from '../circle/needHelpCopy.ts';
+import { clockTime } from '../../lib/dateTime/dayTime.ts'; import { formatSpan, ltrText, tr } from '../../i18n/index.ts';
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface Props {
@@ -401,7 +402,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
 
           {/* Timer picker */}
           <Text style={styles.sectionLabel}>{tr('safety.checkInTimer')}</Text>
-          {layoverSessionId ? <Text testID="layover-certified-timer">{certifiedDeadline ? tr('safety.airportReturnDeadlineTimerCannotExtended', { time: formatTime(certifiedDeadline, { hour: 'numeric', minute: '2-digit', second: '2-digit' }) }) : tr('safety.airportReturnDeadlineCheckedAtStart')}</Text> : <View style={styles.optionRow}>
+          {layoverSessionId ? <Text testID="layover-certified-timer">{certifiedDeadline ? tr('safety.airportReturnDeadlineTimerCannotExtended', { time: clockTime(certifiedDeadline) }) : tr('safety.airportReturnDeadlineCheckedAtStart')}</Text> : <View style={styles.optionRow}>
             {TIMER_OPTIONS.map((opt) => (
               <Pressable
                 key={opt.label}

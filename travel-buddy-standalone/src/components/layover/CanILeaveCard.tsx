@@ -146,15 +146,15 @@ export function CanILeaveCard({ advice, window: win, airport, airportIntelligenc
       {/* Numbers */}
       <View style={styles.numbersRow}>
         <View style={styles.numBox}>
-          <Text style={styles.numValue}>{fmtDur(win.usableMinutes)}</Text>
+          <Text style={styles.numValue} numberOfLines={1} adjustsFontSizeToFit>{fmtDur(win.usableMinutes)}</Text>
           <Text style={styles.numLabel}>{tr('layover.usableOutAirport')}</Text>
         </View>
         <View style={styles.numBox}>
-          <Text style={styles.numValue}>{fmtClock(win.earliestOutTime, airport.timezone)}</Text>
+          <Text style={styles.numValue} numberOfLines={1} adjustsFontSizeToFit>{fmtClock(win.earliestOutTime, airport.timezone)}</Text>
           <Text style={styles.numLabel}>{tr('layover.earliestYoureOutDoor')}</Text>
         </View>
         <View style={styles.numBox}>
-          <Text style={[styles.numValue, { color: color.signalDim }]}>{fmtClock(win.hardReturnTime, airport.timezone)}</Text>
+          <Text style={[styles.numValue, { color: color.signalDim }]} numberOfLines={1} adjustsFontSizeToFit>{fmtClock(win.hardReturnTime, airport.timezone)}</Text>
           <Text style={styles.numLabel}>{tr('layover.hardReturnDeadline')}</Text>
         </View>
       </View>
@@ -227,7 +227,7 @@ const styles = StyleSheet.create({
   shortfall:  { ...t.small, color: color.signalDim, fontWeight: '600' },
 
   numbersRow: { flexDirection: 'row', gap: space.sm, marginTop: space.sm },
-  numBox:     { flex: 1, backgroundColor: color.paper, borderRadius: radius.md, padding: space.md, alignItems: 'center', gap: 4 },
+  numBox:     { flex: 1, backgroundColor: color.paper, borderRadius: radius.md, paddingVertical: space.md, paddingHorizontal: space.sm, alignItems: 'center', gap: 4 },
   numValue:   { ...t.heading, color: color.ink, fontVariant: ['tabular-nums'], textAlign: 'center' },
   numLabel:   { ...t.stamp, color: color.faint, textAlign: 'center' },
 

@@ -95,6 +95,12 @@ export default function SharedMomentDetailScreen() {
   const leave = async () => { if (momentId && await leaveSharedMoment(momentId)) exitAfterLeaving(); else Alert.alert(tr('memories.couldntLeaveMoment')); };
   const archive = async () => { if (momentId && await archiveSharedMoment(momentId)) void load(); else Alert.alert(tr('memories.couldntArchiveMoment')); };
 
+  // Neither has a way back on this page, so both ask first.
+  const askLeave = () => Alert.alert(tr('memories.leaveThisMomentQuestion'), tr('memories.leaveThisMomentBody'), [
+    { text: tr('memories.stayInMoment'), style: 'cancel' }, { text: tr('common.leave'), style: 'destructive', onPress: () => void leave() }]);
+  const askArchive = () => Alert.alert(tr('memories.archiveThisMomentQuestion'), tr('memories.archiveThisMomentBody'), [
+    { text: tr('memories.keepMomentOpen'), style: 'cancel' }, { text: tr('ui.archive'), style: 'destructive', onPress: () => void archive() }]);
+
   return (
     <SafeAreaView style={styles.safe} edges={['bottom']}>
       <MomentHeader title={detail.moment.title} />
@@ -111,8 +117,8 @@ export default function SharedMomentDetailScreen() {
         {active ? (
           <View style={styles.actions}>
             {canManage
-              ? <Pressable onPress={archive} style={styles.secondary}><Text style={styles.secondaryText}>{tr('memories.archiveMoment')}</Text></Pressable>
-              : <Pressable onPress={leave} style={styles.secondary} accessibilityRole="button"><Text style={styles.secondaryText}>{tr('memories.leaveMoment')}</Text></Pressable>}
+              ? <Pressable onPress={askArchive} style={styles.secondary} accessibilityRole="button"><Text style={styles.secondaryText}>{tr('memories.archiveMoment')}</Text></Pressable>
+              : <Pressable onPress={askLeave} style={styles.secondary} accessibilityRole="button"><Text style={styles.secondaryText}>{tr('memories.leaveMoment')}</Text></Pressable>}
           </View>
         ) : <Text style={styles.member}>{tr('memories.archived')}</Text>}
       </FormScrollView>

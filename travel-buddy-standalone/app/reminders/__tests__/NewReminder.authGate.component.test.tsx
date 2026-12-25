@@ -145,3 +145,40 @@ it('says that there are no trips only when the read answered so', async () => {
   await act(async () => { fireEvent.press(screen.getByText('Trip')); });
   expect(screen.getByText('No trips yet.')).toBeTruthy();
 });
+
+it('lets the title follow the chosen place until somebody writes their own', async () => {
+  mockSessionValue = { isAuthed: true, configured: true, userId: 'user-1' };
+  mockListSaved.mockResolvedValue([{ id: 'p-1', name: 'Tea house' }, { id: 'p-2', name: 'Night market' }] as never);
+  try {
+    await render(<NewReminderScreen />);
+    const title = () => screen.getByPlaceholderText("What's this reminder for?").props.value;
+    await fireEvent.press(screen.getByText('Saved place'));
+    expect(screen.getByRole('button', { name: 'Saved place', selected: true })).toBeTruthy();
+    await fireEvent.press(await screen.findByText('Tea house'));
+    expect(title()).toBe('Tea house');
+    await fireEvent.press(screen.getByText('Night market'));
+    expect(title()).toBe('Night market');
+    expect(screen.getByRole('button', { name: 'Night market', selected: true })).toBeTruthy();
+    await fireEvent.changeText(screen.getByPlaceholderText("What's this reminder for?"), 'Buy lanterns');
+    await fireEvent.press(screen.getByText('Tea house'));
+    expect(title()).toBe('Buy lanterns');
+    await fireEvent.changeText(screen.getByPlaceholderText("What's this reminder for?"), '');
+    await fireEvent.press(screen.getByText('Tea house'));
+    await fireEvent.press(screen.getByText('Custom'));
+    expect(title()).toBe('');
+  } finally { mockListSaved.mockResolvedValue([]); }
+});
+
+it('says that the plan could not be loaded, not that it is empty', async () => {
+  mockSessionValue = { isAuthed: true, configured: true, userId: 'user-1' };
+  mockListMyTrips.mockResolvedValueOnce([{ id: 't-1', title: 'Hue weekend' }] as never);
+  mockFetchTripPlan.mockRejectedValueOnce(new Error('offline'));
+  await render(<NewReminderScreen />);
+  await fireEvent.press(screen.getByText('Plan item'));
+  await fireEvent.press(await screen.findByText('Hue weekend'));
+  const again = await screen.findByRole('button', { name: /plan could not be loaded/ });
+  expect(screen.queryByText(/No plan items/)).toBeNull();
+  mockFetchTripPlan.mockResolvedValueOnce({ items: [{ id: 'i-1', title: 'Boat at nine' }] } as never);
+  await fireEvent.press(again);
+  expect(await screen.findByText('Boat at nine')).toBeTruthy();
+});

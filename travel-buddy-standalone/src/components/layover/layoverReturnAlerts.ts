@@ -48,16 +48,16 @@
  *     end of the layover — can cancel what an earlier mount scheduled;
  *   - a schedule the device refused is `unavailable`, never "on".
  */
-import AsyncStorage from '@react-native-async-storage/async-storage'; import type { LayoverOverview, LayoverOverviewRead } from '../../services/layover.ts';
+import AsyncStorage from '@react-native-async-storage/async-storage'; import type { LayoverOverview, LayoverOverviewRead } from '../../services/layover.ts'; import { airportHourWords } from './layoverFormat.ts';
 import {
-  cancelScheduledNotification,
+  ALERT_ACCOUNT, cancelScheduledNotification,
   getPermissionsAsync,
-  getScheduledNotificationIds,
+  getScheduledNotificationIds, getScheduledNotifications,
   iosTimeSensitiveAvailable,
   scheduleLocalNotificationAt,
   setNotificationChannelAsync,
   type LocalNotificationDelivery,
-} from '../../lib/safeNotifications.ts'; import { appLocale, formatStoredClock, tr } from '../../i18n/index.ts';
+} from '../../lib/safeNotifications.ts'; import { appLocale, tr } from '../../i18n/index.ts';
 
 /** Mirrors the server's `RETURN_SOON_LEAD_MIN` (LayoverSafetyEngine.ts). */
 export const RETURN_SOON_LEAD_MIN = 30;
@@ -174,7 +174,7 @@ export interface PlannedAlert {
 export interface ReturnAlertPlan {
   sessionId: string;
   /** The certified hard return time the plan was built from, verbatim. */
-  hardReturnTime: string; /** What the words name, kept with the alerts so that they can be made again. */ hardReturnLocal?: string | null; airportCode?: string | null;
+  hardReturnTime: string; /** What the words name, kept with the alerts so that they can be made again. */ hardReturnLocal?: string | null; airportCode?: string | null; /** Whose alerts they are, when they are made again before anybody is signed in. */ forAccount?: string;
   alerts: PlannedAlert[];
   /** The threshold a later sync compares a moved deadline against, and whose it is. */
   materialDriftMin: number;
@@ -204,7 +204,8 @@ export function planReturnAlerts(input: {
   // a notification on a traveller's phone that no certified record produced.
   if (!Number.isFinite(deadlineMs)) return plan;
   const airport = input.airportCode;
-  const time = input.hardReturnLocal && formatStoredClock(input.hardReturnLocal);
+  // The hour as this phone writes hours. The phone keeps the finished words and shows them without the app.
+  const time = input.hardReturnLocal && airportHourWords(input.hardReturnLocal);
   const soonMs = deadlineMs - RETURN_SOON_LEAD_MIN * 60_000;
   if (soonMs > input.nowMs) {
     plan.alerts.push({
@@ -259,7 +260,7 @@ export interface ReturnAlertDeps {
    * absent dependency, or a throw) = this device cannot say, and a stored
    * schedule it cannot see is scheduled again (OD-1012-LAY-1).
    */
-  scheduledIds?(): Promise<ReadonlySet<string> | null>;
+  scheduledIds?(): Promise<ReadonlySet<string> | null>; /** Whose alert it is, as the phone keeps it. */ ownerOf?(id: string): Promise<string | undefined>;
   cancel(id: string): Promise<void>;
   read(key: string): Promise<string | null>; /** The names of everything stored, for `renewReturnAlertWords`. */ keys?(): Promise<readonly string[]>;
   write(key: string, value: string): Promise<void>;
@@ -271,7 +272,7 @@ export const defaultReturnAlertDeps: ReturnAlertDeps = {
   schedule: (at, content, delivery) => (delivery ? scheduleLocalNotificationAt(at, content, delivery) : scheduleLocalNotificationAt(at, content)),
   ensureUrgentChannel: () => setNotificationChannelAsync(LAYOVER_RETURN_CHANNEL_ID, { ...LAYOVER_RETURN_CHANNEL, vibrationPattern: [...LAYOVER_RETURN_CHANNEL.vibrationPattern] }),
   timeSensitiveAvailable: () => iosTimeSensitiveAvailable(),
-  scheduledIds: () => getScheduledNotificationIds(),
+  scheduledIds: () => getScheduledNotificationIds(), ownerOf: async (id) => (await getScheduledNotifications()).find((one) => one.identifier === id)?.data[ALERT_ACCOUNT] as string | undefined,
   cancel: (id) => cancelScheduledNotification(id),
   read: (key) => AsyncStorage.getItem(key), keys: () => AsyncStorage.getAllKeys(),
   write: (key, value) => AsyncStorage.setItem(key, value),
@@ -314,6 +315,8 @@ export async function syncReturnAlerts(
 ): Promise<ReturnAlertStatus> { return inTurn(deps, () => syncNow(plan, deps)); } async function syncNow(plan: ReturnAlertPlan, deps: ReturnAlertDeps): Promise<ReturnAlertStatus> {
   let perms: { granted?: boolean; status?: string };
   try { perms = await deps.getPermissions(); } catch { perms = {}; }
+  // Nothing could be read: this phone has no way to warn, and a control that asks for permission would do nothing.
+  if (perms.granted === undefined && perms.status === undefined) return { state: 'unavailable' };
   if (perms.granted !== true) {
     // Never prompt from here. "denied" is the traveller's (or the OS's) answer;
     // anything else means nobody has asked, and the screen asks behind a tap.
@@ -355,7 +358,7 @@ export async function syncReturnAlerts(
     const content = {
       title: a.title,
       body: a.body,
-      data: { actionUrl: `/layover/${plan.sessionId}`, url: `/layover/${plan.sessionId}`, rung: a.rung }, identifier: alertName(plan.sessionId, a.rung),
+      data: { actionUrl: `/layover/${plan.sessionId}`, url: `/layover/${plan.sessionId}`, rung: a.rung, ...(plan.forAccount ? { [ALERT_ACCOUNT]: plan.forAccount } : {}) }, identifier: alertName(plan.sessionId, a.rung),
     };
     const delivery = alertDelivery(a.loudness, { channelReady, timeSensitive });
     const id = Object.keys(delivery).length > 0
@@ -425,6 +428,11 @@ export function describeReturnAlerts(status: ReturnAlertStatus | null, fmt: (iso
     case 'nothing_to_schedule':
       return null;
   }
+}
+
+/** True when it is known that this phone will not warn. The page must then not say that a reminder is set. */
+export function phoneCannotWarn(status: ReturnAlertStatus | null): boolean {
+  return status !== null && (status.state === 'permission_denied' || status.state === 'permission_not_asked' || status.state === 'unavailable');
 }
 
 // ── By what the alerts are set ───────────────────────────────────────────────
@@ -507,14 +515,14 @@ async function renewWords(sessionId: string, deps: ReturnAlertDeps, nowMs: numbe
   if (!stored || !Array.isArray(stored.alerts) || (stored.language ?? 'en') === appLocale()) return;
   const held = await deps.scheduledIds?.();
   if (!held) return;
-  const { hardReturnTime, hardReturnLocal, airportCode } = stored;
+  const { hardReturnTime, hardReturnLocal, airportCode } = stored; let forAccount: string | undefined; for (const id of stored.ids) forAccount ??= await deps.ownerOf?.(id); // at the start nobody is signed in yet, and the end of the login that set an alert has to find it later
   const plan = planReturnAlerts({ sessionId, hardReturnTime, hardReturnLocal: hardReturnLocal ?? null, airportCode: airportCode ?? null, nowMs });
   const alerts = plan.alerts.flatMap((a) => {
     const i = stored.alerts.findIndex((s) => s.rung === a.rung);
     const id = stored.ids[i];
     return id !== undefined && held.has(id) ? [{ ...a, at: stored.alerts[i]!.at, loudness: stored.alerts[i]!.loudness ?? a.loudness }] : [];
   });
-  if (alerts.length > 0) await syncNow({ ...plan, alerts, hardReturnLocal, airportCode }, deps);
+  if (alerts.length > 0) await syncNow({ ...plan, alerts, hardReturnLocal, airportCode, forAccount }, deps);
 }
 
 /** Did the phone have this alert, and has it no longer? False when it cannot say. */

@@ -59,7 +59,7 @@ describe('planReturnAlerts — the two §15 instants, from the certified deadlin
     expect(p.alerts[0]!.at).toBe(new Date(Date.parse(DEADLINE) - RETURN_SOON_LEAD_MIN * MIN).toISOString());
     expect(p.alerts[1]!.at).toBe(DEADLINE);
     expect(p.alerts[1]!.title).toBe('Head back to TPE now');
-    expect(p.alerts[0]!.body).toContain('by 21:00');
+    expect(p.alerts[0]!.body).toMatch(/by 9:00.PM/);
   });
 
   it('an instant already past is not planned', () => {
@@ -80,16 +80,16 @@ describe('the words of the alerts', () => {
 
   it('are in the language of the app, with the airport and its clock', async () => {
     expect(await words('en', true)).toEqual([
-      'Head back to TPE soon', 'Start back now to be at the airport by 21:00 for your flight.',
-      'Head back to TPE now', 'It is your return time (21:00). Go to the airport now to make your flight.',
+      'Head back to TPE soon', 'Start back now to be at the airport by 9:00 PM for your flight.',
+      'Head back to TPE now', 'It is your return time (9:00 PM). Go to the airport now to make your flight.',
     ]);
     expect(await words('vi', true)).toEqual([
       'Cần sớm quay lại TPE', 'Hãy bắt đầu quay lại ngay để có mặt ở sân bay trước 21:00, kịp chuyến bay của bạn.',
       'Quay lại TPE ngay', 'Đã đến giờ quay lại (21:00). Hãy đến sân bay ngay để kịp chuyến bay của bạn.',
     ]);
     expect(await words('ar', true)).toEqual([
-      'يجب العودة إلى \u2068TPE\u2069 قريبًا', 'يجب بدء العودة الآن للوصول إلى المطار بحلول \u206809:00 م\u2069 واللحاق برحلتك الجوية.',
-      'يجب العودة إلى \u2068TPE\u2069 الآن', 'حان وقت عودتك (\u206809:00 م\u2069). يجب التوجه إلى المطار الآن للحاق برحلتك الجوية.',
+      'يجب العودة إلى \u2068TPE\u2069 قريبًا', 'يجب بدء العودة الآن للوصول إلى المطار بحلول \u20689:00 م\u2069 واللحاق برحلتك الجوية.',
+      'يجب العودة إلى \u2068TPE\u2069 الآن', 'حان وقت عودتك (\u20689:00 م\u2069). يجب التوجه إلى المطار الآن للحاق برحلتك الجوية.',
     ]);
   });
 
@@ -160,7 +160,15 @@ describe('syncReturnAlerts — what the phone ends up holding', () => {
   it('a permission read that throws is treated as not given — never as granted', async () => {
     const f = fakeDeps({ granted: true });
     f.deps.getPermissions = async () => { throw new Error('native module missing'); };
-    expect(await syncReturnAlerts(plan(), f.deps)).toEqual({ state: 'permission_not_asked' });
+    expect(await syncReturnAlerts(plan(), f.deps)).toEqual({ state: 'unavailable' });
+    expect(f.scheduled.size).toBe(0);
+  });
+
+  it('a phone without the native half cannot be asked: it says so, and offers no control that would do nothing', async () => {
+    const f = fakeDeps({} as never);
+    const status = await syncReturnAlerts(plan(), f.deps);
+    expect(status).toEqual({ state: 'unavailable' });
+    expect(describeReturnAlerts(status, (iso) => iso)).toMatch(/could not be set on this device/);
     expect(f.scheduled.size).toBe(0);
   });
 

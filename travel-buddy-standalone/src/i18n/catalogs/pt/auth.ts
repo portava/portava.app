@@ -189,7 +189,6 @@ export const auth: Translation<typeof en> = {
   or: 'OU',
   yourName: 'Seu nome',
   yourEmailAddress: 'Seu endereço de e-mail',
-  emailOrUsername: 'E-mail ou nome de usuário',
   email: 'E-mail',
   password: 'Senha',
   hidePassword: 'Ocultar senha',
@@ -243,4 +242,7 @@ export const auth: Translation<typeof en> = {
   showPasswordConfirmation: 'Mostrar a confirmação da senha',
   yourPasswordNotChangedPleaseTryAgain: 'Sua senha não foi alterada. Tente novamente.',
   nameLabel: 'Nome',
+  enterEmailNotUsername: 'Insira seu endereço de e-mail, não seu nome de usuário.',
+  accountPermanentlyDeleted: 'Sua conta foi excluída definitivamente',
+  accountCannotBeRecovered: 'Ela não pode mais ser recuperada. Seu login é removido por último, e isso pode demorar um pouco. Você não precisa fazer nada.',
 };

@@ -1,6 +1,8 @@
 import React from 'react';
 import { Text, View } from 'react-native';
-import { color, space } from '../../theme/tokens.ts'; import { codeText, formatDecimal, formatStoredInstant, formatWithCode, isolate, tr } from '../../i18n/index.ts';
+import { color, space } from '../../theme/tokens.ts';
+import { dayTime } from '../../lib/dateTime/dayTime.ts';
+import { buddyServiceName } from '../../lib/buddyServices.ts'; import { formatDecimal, formatWithCode, isolate, tr } from '../../i18n/index.ts';
 
 const labels: Record<string, string> = {
   title: tr('buddyBooking.experience'),
@@ -45,8 +47,10 @@ const labels: Record<string, string> = {
   label: tr('common.description'),
   priceUsd: tr('buddyBooking.priceInUsd'),
 };
+const INSTANTS = ['returnBy', 'return_by', 'opens_at'];
 function lines(value: unknown, key = '', depth = 0): string[] {
   if (value == null || value === '' || depth > 5) return [];
+  if (typeof value === 'number' && !Number.isFinite(value)) return []; // typed, but no number
   if (Array.isArray(value)) return value.flatMap((v) => lines(v, key, depth + 1));
   if (typeof value === 'object')
     return Object.entries(value)
@@ -59,7 +63,9 @@ function lines(value: unknown, key = '', depth = 0): string[] {
         ? value
           ? tr('common.yes')
           : tr('common.no')
-        : typeof value === 'number' ? formatDecimal(value) : isolate(inWords(key, String(value)));
+        : INSTANTS.includes(key) && Number.isFinite(Date.parse(String(value)))
+          ? dayTime(String(value))
+          : ['service', 'category'].includes(key) ? buddyServiceName(String(value)) : typeof value === 'number' ? formatDecimal(value) : isolate(String(value)); // what somebody wrote
   return [key && labels[key] ? labels[key] + ' · ' + amount : amount];
 }
 export function ProductTerms({ title, value }: { title: string; value: unknown }) {
@@ -82,10 +88,4 @@ export function ProductTerms({ title, value }: { title: string; value: unknown }
       ))}
     </View>
   ) : null;
-}
-
-/** A moment or a service as this person reads it. Everything else is what somebody wrote. */
-function inWords(key: string, text: string): string {
-  if (/^(returnBy|return_by|opens_at)$/.test(key)) return formatStoredInstant(text);
-  return /^(service|category)$/.test(key) && /^[a-z_]+$/.test(text) ? codeText(text) : text;
 }

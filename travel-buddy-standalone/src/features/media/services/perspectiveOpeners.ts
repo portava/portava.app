@@ -72,3 +72,25 @@ export async function openPlaceByIdPerspectives(placeId: string, tapped?: MediaP
   if (!res.ok || !res.data) return false;
   return stageAndOpen(placeHandoff(res.data, tapped?.id ?? null));
 }
+
+// ── A card that has nothing to show in the viewer opens its own page: a press never ends in nothing. ──
+
+const openPage = (path: string) => router.push(path as never);
+const orPlacePage = (placeId: string, opened: Promise<boolean>): Promise<void> => {
+  const page = () => openPage(`/place/${encodeURIComponent(placeId)}`);
+  return opened.then((done) => { if (!done) page(); }, page);
+};
+
+export const openPlaceOrItsPage = (placeId: string, tapped?: MediaProjection | null) => orPlacePage(placeId, openPlaceByIdPerspectives(placeId, tapped));
+export const openClusterOrPlacePage = (cluster: MediaMapCluster) => orPlacePage(cluster.placeId, openClusterPerspectives(cluster));
+
+export function openExperienceOrItsPage(experience: MediaExperienceProjection, tapped?: MediaProjection | null): void {
+  if (openExperiencePerspectives(experience, tapped)) return;
+  const page = experience.kind === 'trip' ? 'trip' : 'event';
+  openPage(`/${page}/${encodeURIComponent((page === 'trip' ? experience.tripId : experience.eventId) ?? experience.id)}`);
+}
+
+export function openPersonOrTheirPage(group: PeopleLensGroup, tapped?: MediaProjection | null): void {
+  if (openPersonPerspectives(group, tapped)) return;
+  openPage(`/u/${encodeURIComponent(group.contributor.username ?? group.contributor.id)}`);
+}

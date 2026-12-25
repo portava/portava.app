@@ -28,7 +28,7 @@ import { LANGUAGE_WAIT_MS, noticeDate, noticeList } from "../services/notificati
 import { NotificationDigestService } from "../services/notifications/NotificationDigestService.js";
 import { NotificationService } from "../services/notifications/NotificationService.js";
 import { TEMPLATES } from "../services/notifications/NotificationTemplateService.js";
-import { notifyPostCommented } from "../services/notifications/socialActivityNotifier.js";
+import { notifyMeetupInvited, notifyPostCommented } from "../services/notifications/socialActivityNotifier.js"; import { NotificationRouter } from "../services/notifications/NotificationRouter.js"; import { carryOutMatch } from "../services/moderation/returningAccounts.js";
 import { creditAndAskAfterTrip } from "../services/passport/tripEndAwards.js";
 import { notifySafetySignal } from "../services/telegraph/safetyNotifications.js";
 
@@ -138,6 +138,43 @@ describe("one event, three readers", () => {
       [DALIA]: ["كيف كانت الرحلة؟", `شاركنا تقييمك لـ«${set("Huế với Mẹ")}» — رأيك يفيد المجتمع.`],
     });
     assert.equal(languageReads(db), 1);
+  });
+
+  it("an invitation to a meetup without a name says so in each language, and one with a name keeps it", async () => {
+    const db = world();
+    provider();
+    await notifyMeetupInvited(db as never, { actorId: ALICE, recipientIds: [BEN, CHI, DALIA], meetupId: TRIP, title: " " });
+    assert.deepEqual(stored(db), {
+      [BEN]: ["@alice invited you to a meetup", "New meetup invitation"], [CHI]: [tr("vi", "notifications.meetupInviteTitle", { actor: "@alice" }), tr("vi", "notifications.meetupInviteBody")],
+      [DALIA]: [tr("ar", "notifications.meetupInviteTitle", { actor: "@alice" }), tr("ar", "notifications.meetupInviteBody")],
+    });
+    const named = world();
+    await notifyMeetupInvited(named as never, { actorId: ALICE, recipientIds: [CHI], meetupId: TRIP, title: "Cà phê" });
+    assert.equal(stored(named)[CHI]![1], "Cà phê");
+  });
+
+  it("with message previews off the alert says in the reader's language that there is a message, and not from whom", async () => {
+    const db = world();
+    for (const own of db._store.notification_preferences!) own.message_previews = false;
+    provider();
+    for (const [userId, sourceId] of [[BEN, "m1"], [CHI, "m2"], [DALIA, "m3"]] as const) {
+      const row = await new NotificationService(db as never).create({ userId, eventType: "telegraph.message", sourceType: "message", sourceId, params: { actor: "@alice" } });
+      await new NotificationRouter(db as never).route(row!);
+    }
+    await until(() => phones.length === 3);
+    const alert = (locale: ServerLocale) => [tr(locale, "notifications.messageBody"), tr(locale, "notifications.alertWithoutSenderBody")];
+    assert.deepEqual(received(), byPhone({ [BEN]: ["New message", "Open the app to see who wrote."], [CHI]: alert("vi"), [DALIA]: alert("ar") }));
+    assert.match(JSON.stringify(stored(db)[CHI]), /@alice/, "the notice inside the app keeps its words");
+  });
+
+  it("somebody whose new account is looked at reads why in their language", async () => {
+    const match = (id: string, user_id: string) => ({ id, user_id, offence: "violence", matched_on: "phone", state: "new", hold: "none", start_score: null, trust_event_id: null });
+    const matches = [match("r1", BEN), match("r2", CHI), match("r3", DALIA)];
+    const db = world({ ban_return_matches: matches.map((one) => ({ ...one })), trust_restrictions: [] });
+    provider();
+    for (const one of matches) await carryOutMatch(db, one as never);
+    const said = (locale: ServerLocale) => [tr(locale, "notifications.returningTitle"), tr(locale, "notifications.returningLimited")];
+    assert.deepEqual(stored(db), { [BEN]: ["About your new account", "Our team is checking your new account. Until then you cannot host, send messages, or join private or nearby plans. If this takes too long, you can object."], [CHI]: said("vi"), [DALIA]: said("ar") });
   });
 
   it("a flight that a fellow traveler took out of the trip is told in the language of whoever has a layover on it, on the airport's clock", async () => {

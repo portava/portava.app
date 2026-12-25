@@ -622,7 +622,7 @@ export const discovery: Translation<typeof en> = {
   cityVisualState: '城市影像现况',
   places: '地点',
   noPlacesAroundYet: '你周围还没有地点',
-  placesFillWorldLensLearnsWhatsNear: '随着“世界”镜头逐渐了解你的周边，地点会陆续出现。',
+  placesFillWorldLensLearnsWhatsNear: '你附近有可看的内容时，地点就会显示在这里。',
   placesAroundTapOneSeeCurrentPicture: '你周围的地点。点按任意一个，查看它现在的样子。',
   open3: '打开 {name}',
   backToPlaces: '返回地点列表',
@@ -969,4 +969,5 @@ export const discovery: Translation<typeof en> = {
   muteTopicOfPost: '静音此帖子的某个话题',
   youHidThesePlaces: '你已隐藏这些地点',
   youCanShowHiddenPlacesAgain: '你可以在“指南针偏好”的“已隐藏的内容”中重新显示它们。',
+  trendingAllHidden: '这里的热门趋势都属于你已选择隐藏的内容。',
 };

@@ -1040,7 +1040,7 @@ const styles = StyleSheet.create({
     color: '#C43B23', // census-media §31.12: `signal` x 0.77
   },
   input: {
-    ...t.body,
+    ...t.body, lineHeight: undefined, minHeight: 44,
     color: color.ink,
     backgroundColor: color.paperRaised,
     borderWidth: 1,

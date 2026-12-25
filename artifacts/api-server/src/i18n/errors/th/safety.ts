@@ -115,4 +115,6 @@ export const safety: Sentences = {
   "reason_detail is required for profile reports": "ต้องระบุ reason_detail เมื่อรายงานโปรไฟล์",
   "No active subgroup by that id on this trip (TRIP_SUBGROUP_NOT_FOUND)": "ไม่มีกลุ่มย่อยที่ใช้งานอยู่ตามรหัสนั้นในทริปนี้ (TRIP_SUBGROUP_NOT_FOUND)",
   "You are not a current member of that subgroup (TRIP_SUBGROUP_NOT_MEMBER)": "ปัจจุบันคุณไม่ได้เป็นสมาชิกของกลุ่มย่อยนั้น (TRIP_SUBGROUP_NOT_MEMBER)",
+  "That photo is someone else's upload": "รูปภาพนั้นเป็นไฟล์ที่คนอื่นอัปโหลด",
+  "Attach one of your own": "แนบรูปภาพของคุณเอง",
 };

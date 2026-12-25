@@ -64,7 +64,7 @@ export const words: Words = {
   },
   /** What the owner set for a Memory, with the quotation marks the sentence has. */
   memorySettings: {
-    "“Don't resurface”": "“Não trazer de volta”", "“Don't include in recaps”": "“Deixar fora das retrospectivas”",
+    "“Do not bring this up again”": "“Não relembrar isto”", "“Don't include in recaps”": "“Deixar fora das retrospectivas”",
     "“Keep private forever”": "“Manter privado para sempre”", "“Don't use for personalization”": "“Manter, mas não personalizar com base nisto”",
   },
   zones: { "{zone} time": "o horário de {zone}", "the time of a place whose time zone we do not know": "o horário de um lugar cujo fuso horário desconhecemos" },

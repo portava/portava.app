@@ -3,11 +3,11 @@
  * hour at an airport. Every sentence exists with the number of the flight and without one: "your next flight" would not fit
  * into the place of a number in every language.
  */
-import { formatStoredClock, tr } from '../../../i18n/index.ts';
+import { tr } from '../../../i18n/index.ts'; import { showClock } from '../../../lib/meetupTime.ts';
 
-/** "17:20 (London time)": an hour on the clocks of an airport, or "17:20 UTC" when nobody knows how far the two are apart. */
+/** "5:20 PM (London time)": an hour on the clocks of an airport, or "5:20 PM UTC" when nobody knows how far the two are apart. */
 export function hourWords(time: string, there: boolean, place?: string | null): string {
-  const hour = formatStoredClock(time);
+  const hour = showClock(time, 'numeric');
   return !there ? tr('layover.clockUtc', { time: hour }) : place ? tr('layover.clockInPlace', { time: hour, place }) : tr('layover.clockThere', { time: hour });
 }
 

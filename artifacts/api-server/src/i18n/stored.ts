@@ -59,6 +59,9 @@ export function storedText(
   return english;
 }
 
+/** How many characters storedSentences() may hold against the messages, all its attempts together. */
+export const MOST_LOOKED_AT = 20_000;
+
 /** Where a sentence can end: behind its stop and a quotation mark, before a space or the end. */
 const SENTENCE_ENDS = /[.!?:…]["”’»)]*(?= |$)/g;
 
@@ -66,13 +69,16 @@ const SENTENCE_ENDS = /[.!?:…]["”’»)]*(?= |$)/g;
  * The same for a paragraph that was put together from several messages with a space between them. A name in it can have
  * a full stop of its own ("Starting from Hotel A. Da Nang."), so the paragraph is cut where all of its parts are
  * messages; the shortest are tried first. Where no such cut exists, a part that is none of them comes back as it is.
+ * A text that would take too much looking, which none of ours does, comes back in English: a person may have written it.
  */
 export function storedSentences(
   locale: ServerLocale, namespace: string, english: string, value: (name: string, english: string) => string = (_name, text) => text,
 ): string {
   if (locale === SOURCE_LOCALE) return english;
   const ends = [...new Set([...[...english.matchAll(SENTENCE_ENDS)].map((end) => end.index! + end[0].length), english.length])];
+  let looked = 0;
   const message = (from: number, to: number): string | null => {
+    if ((looked += to - from) > MOST_LOOKED_AT) return null;
     const text = english.slice(from, to);
     return shapesOf(namespace).some(({ pattern }) => pattern.test(text)) ? storedText(locale, namespace, text, value) : null;
   };
@@ -91,6 +97,7 @@ export function storedSentences(
   };
   const whole = cut(0);
   if (whole) return sentences(locale, whole);
+  if (looked > MOST_LOOKED_AT) return english;
   const parts: string[] = [];
   for (let from = 0; from < english.length;) {
     const later = ends.filter((to) => to > from);
@@ -98,5 +105,5 @@ export function storedSentences(
     parts.push(message(from, to) ?? english.slice(from, to));
     from = to + 1;
   }
-  return sentences(locale, parts);
+  return looked > MOST_LOOKED_AT ? english : sentences(locale, parts);
 }

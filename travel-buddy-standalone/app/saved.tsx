@@ -34,7 +34,7 @@ import { NavBarFiller } from '../src/hooks/useNavBarCollapse';
 import {
   Bookmark, FolderPlus, Folder, Trash2, X,
   MapPin, User, Image as ImageIcon, Hash, CalendarDays,
-  Pencil, BookmarkX,
+  Pencil, BookmarkX, type LucideIcon,
 } from 'lucide-react-native'; import { ChevronRight, ChevronLeft, ChevronRight as NavArrow } from '../src/components/icons/directional'; import { appLocale, codeLabel, tr, withoutMarks } from '../src/i18n/index.ts'; import { collectionName } from '../src/lib/collectionName.ts';
 
 // ── Suggested starter collections ────────────────────────────────────────────
@@ -163,8 +163,9 @@ function CollectionItemRow({ item, onOrganize }: { item: CollectionItem; onOrgan
   const dest = routeForItem(item);
   const isPlace = item.entityType === 'place';
   const title = item.entityType === 'hashtag' ? (dest ? `#${item.hashtagSlug}` : null) : item.title?.trim() || null;
-  const missingLabel = item.entityType === 'event' ? tr('posts.eventUnavailable') : isPlace ? tr('posts.placeUnavailable')
-    : item.entityType === 'gem' ? tr('posts.gemUnavailable') : item.entityType === 'hashtag' ? tr('posts.hashtagUnavailable') : item.entityId.slice(0, 8);
+  // Every kind has a sentence of its own: the word for the kind decides the ending of "unavailable" in several languages.
+  const missing: Partial<Record<string, string>> = { event: tr('posts.eventUnavailable'), place: tr('posts.placeUnavailable'), gem: tr('posts.gemUnavailable'), hashtag: tr('posts.hashtagUnavailable'), profile: tr('posts.profileUnavailable'), post: tr('posts.postUnavailable'), trip: tr('posts.tripUnavailable'), memory: tr('posts.memoryUnavailable'), highlight: tr('posts.highlightUnavailable') };
+  const missingLabel = missing[item.entityType] ?? codeLabel('unavailable');
   const inner = (
     <View style={s.itemRow}>
       {isPlace ? (
@@ -488,44 +489,29 @@ function RenameCollectionModal({ collection, onClose, onRenamed }: RenameCollect
   );
 }
 
-// ── Saved people entry — TM-social PLAT-F16 ──────────────────────────────────
-// Saved PROFILES live in user_saves, not in a collection, so they get their
-// own row here rather than a fake collection card with a guessed count.
-function SavedPeopleEntry() {
+// ── What is saved outside a collection ───────────────────────────────────────
+function SavedEntry({ label, Icon, testID, onPress }: { label: string; Icon: LucideIcon; testID?: string; onPress: () => void }) {
   return (
-    <Pressable
-      style={s.newCollectionRow}
-      onPress={() => router.push('/saved-people' as never)}
-      accessibilityRole="button"
-      accessibilityLabel={tr('posts.savedPeople')}
-      testID="saved-people-entry"
-    >
-      <User size={18} color={color.deep} />
-      <Text style={s.newCollectionText}>{tr('posts.savedPeople')}</Text>
+    <Pressable style={s.newCollectionRow} onPress={onPress} accessibilityRole="button" accessibilityLabel={label} testID={testID}>
+      <Icon size={18} color={color.deep} />
+      <Text style={s.newCollectionText}>{label}</Text>
       <View style={{ flex: 1 }} />
       <ChevronRight size={16} color={color.mute} />
     </Pressable>
   );
 }
 
-// ── Saved posts ───────────────────────────────────────────────────────────────
-// A post bookmark writes post_saves, which no collection lists, so a post the
-// user saved appeared nowhere on this screen. This row opens that list
-// (src/components/SavedPostsList).
-function SavedPostsEntry({ onPress }: { onPress: () => void }) {
+/** Saved people live in user_saves (TM-social PLAT-F16) and followed hashtags are listed nowhere else: each has a row, not a card with a guessed count. */
+function SavedEntries({ onPosts, onGems }: { onPosts: () => void; onGems: () => void }) {
   return (
-    <Pressable
-      style={s.newCollectionRow}
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={tr('posts.savedPosts')}
-      testID="saved-posts-entry"
-    >
-      <ImageIcon size={18} color={color.deep} />
-      <Text style={s.newCollectionText}>{tr('posts.savedPosts')}</Text>
-      <View style={{ flex: 1 }} />
-      <ChevronRight size={16} color={color.mute} />
-    </Pressable>
+    <>
+      <SavedEntry label={tr('posts.savedPlaces')} Icon={MapPin} onPress={() => router.push('/saved-places' as never)} />
+      <SavedEntry label={tr('posts.savedPeople')} Icon={User} testID="saved-people-entry" onPress={() => router.push('/saved-people' as never)} />
+      <SavedEntry label={tr('posts.hashtagsYouFollow')} Icon={Hash} testID="followed-hashtags-entry" onPress={() => router.push('/followed-hashtags' as never)} />
+      {/* A post bookmark writes post_saves, which no collection lists. */}
+      <SavedEntry label={tr('posts.savedPosts')} Icon={ImageIcon} testID="saved-posts-entry" onPress={onPosts} />
+      <SavedEntry label={tr('posts.savedGems')} Icon={Bookmark} onPress={onGems} />
+    </>
   );
 }
 
@@ -645,12 +631,7 @@ function SavedForViewer() {
               onScroll={navBarScrollHandler}
               scrollEventThrottle={16}
             >
-              <Pressable style={s.newCollectionRow} accessibilityRole="button" accessibilityLabel={tr('posts.savedPlaces')} onPress={() => router.push('/saved-places' as never)}>
-                <MapPin size={18} color={color.deep} /><Text style={s.newCollectionText}>{tr('posts.savedPlaces')}</Text>
-              </Pressable>
-              <SavedPeopleEntry />
-              <SavedPostsEntry onPress={() => setSavedPostsOpen(true)} />
-              <Pressable style={s.newCollectionRow} accessibilityRole="button" accessibilityLabel={tr('posts.savedGems')} onPress={() => setSavedGemsOpen(true)}><Bookmark size={18} color={color.deep} /><Text style={s.newCollectionText}>{tr('posts.savedGems')}</Text></Pressable>
+              <SavedEntries onPosts={() => setSavedPostsOpen(true)} onGems={() => setSavedGemsOpen(true)} />
               {/* Not the empty state: its starter chips would make duplicates of collections that exist. */}
               <View testID="collections-load-error">
                 <ErrorState message={tr('posts.yourCollectionsCouldNotLoadedTheyStill')} onRetry={() => void load()} />
@@ -663,12 +644,7 @@ function SavedForViewer() {
               onScroll={navBarScrollHandler}
               scrollEventThrottle={16}
             >
-              <Pressable style={s.newCollectionRow} accessibilityRole="button" accessibilityLabel={tr('posts.savedPlaces')} onPress={() => router.push('/saved-places' as never)}>
-                <MapPin size={18} color={color.deep} /><Text style={s.newCollectionText}>{tr('posts.savedPlaces')}</Text>
-              </Pressable>
-              <SavedPeopleEntry />
-              <SavedPostsEntry onPress={() => setSavedPostsOpen(true)} />
-              <Pressable style={s.newCollectionRow} accessibilityRole="button" accessibilityLabel={tr('posts.savedGems')} onPress={() => setSavedGemsOpen(true)}><Bookmark size={18} color={color.deep} /><Text style={s.newCollectionText}>{tr('posts.savedGems')}</Text></Pressable>
+              <SavedEntries onPosts={() => setSavedPostsOpen(true)} onGems={() => setSavedGemsOpen(true)} />
               <EmptyState
                 icon={Bookmark}
                 title={tr('posts.noCollectionsYet')}
@@ -698,12 +674,7 @@ function SavedForViewer() {
               scrollEventThrottle={16}
               ListHeaderComponent={
                 <>
-                      <Pressable style={s.newCollectionRow} accessibilityRole="button" accessibilityLabel={tr('posts.savedPlaces')} onPress={() => router.push('/saved-places' as never)}>
-                <MapPin size={18} color={color.deep} /><Text style={s.newCollectionText}>{tr('posts.savedPlaces')}</Text>
-              </Pressable>
-              <SavedPeopleEntry />
-                  <SavedPostsEntry onPress={() => setSavedPostsOpen(true)} />
-              <Pressable style={s.newCollectionRow} accessibilityRole="button" accessibilityLabel={tr('posts.savedGems')} onPress={() => setSavedGemsOpen(true)}><Bookmark size={18} color={color.deep} /><Text style={s.newCollectionText}>{tr('posts.savedGems')}</Text></Pressable>
+              <SavedEntries onPosts={() => setSavedPostsOpen(true)} onGems={() => setSavedGemsOpen(true)} />
                   <Pressable style={s.newCollectionRow} onPress={() => { setCreateName(''); setCreateOpen(true); }}>
                     <FolderPlus size={18} color={color.deep} />
                     <Text style={s.newCollectionText}>{tr('posts.newCollection')}</Text>

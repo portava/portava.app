@@ -21,10 +21,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X, Calendar, Plus, MapPin, Check } from 'lucide-react-native';
 import { closeThenNavigate } from '../lib/deferredNavigate.ts';
 import { color, space, radius, type as t, shadow, layout, avatar } from '../theme/tokens.ts';
+import { eventDay } from '../lib/eventDateTime.ts';
 import { listMyEvents, type EventListItem } from '../services/events.ts';
 import { freshToken as freshApiToken } from '../services/apiToken.ts';
-import { isSupabaseConfigured } from '../lib/supabase.ts'; import { errorCopy } from '../lib/errorCopy.ts';
-import type { MapsPlace } from '../lib/maps.ts'; import { formatDate, tr } from '../i18n/index.ts'; import { networkText } from '../lib/tripEventWords.ts';
+import { isSupabaseConfigured } from '../lib/supabase.ts'; import { errorCopy } from '../lib/errorCopy.ts'; import { TryAgain } from './ui/TryAgain.tsx';
+import type { MapsPlace } from '../lib/maps.ts'; import { tr } from '../i18n/index.ts'; import { dotted } from '../lib/inLine.ts'; import { networkText } from '../lib/tripEventWords.ts';
 
 // ── API helpers ───────────────────────────────────────────────────────────────
 
@@ -118,6 +119,8 @@ export function AddToEventSheet({ visible, place, onClose }: AddToEventSheetProp
   const [events, setEvents] = useState<EventListItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [unread, setUnread] = useState(false); // the list itself: then nothing is said about how many there are
+  const [attempt, setAttempt] = useState(0);
   const [submitting, setSubmitting] = useState<string | null>(null); // eventId being submitted
   const [addedIds, setAddedIds] = useState<Set<string>>(new Set());
 
@@ -125,7 +128,7 @@ export function AddToEventSheet({ visible, place, onClose }: AddToEventSheetProp
   useEffect(() => {
     if (!visible) return;
     setLoading(true);
-    setError(null);
+    setError(null); setUnread(false);
     setAddedIds(new Set());
     listMyEvents(30).then(async (result) => {
       if (result.ok && result.data) {
@@ -146,12 +149,12 @@ export function AddToEventSheet({ visible, place, onClose }: AddToEventSheetProp
           }
         }
       } else {
-        setError(errorCopy(result.message, tr('events.couldNotLoadEvents')));
+        setUnread(true); setError(errorCopy(result.message, tr('events.couldNotLoadEvents')));
       }
     }).catch(() => {
-      setError(tr('events.couldNotLoadEvents'));
+      setUnread(true); setError(tr('events.couldNotLoadEvents'));
     }).finally(() => setLoading(false));
-  }, [visible, place?.id]);
+  }, [visible, place?.id, attempt]);
 
   const handleSelectEvent = useCallback(async (event: EventListItem) => {
     if (!place || submitting) return;
@@ -214,7 +217,9 @@ export function AddToEventSheet({ visible, place, onClose }: AddToEventSheetProp
         <ScrollView style={{ maxHeight: 340 }} contentContainerStyle={{ gap: space.sm }}>
           {loading ? (
             <ActivityIndicator color={color.signal} style={{ marginVertical: space.xl }} />
-          ) : events.length === 0 && !loading ? (
+          ) : unread ? (
+            <TryAgain onPress={() => setAttempt((n) => n + 1)} />
+          ) : events.length === 0 ? (
             <View style={s.emptyWrap}>
               <Text style={s.emptyText}>
                 {tr('events.noUpcomingEventsCreateOneAttachPlace')}
@@ -244,10 +249,8 @@ export function AddToEventSheet({ visible, place, onClose }: AddToEventSheetProp
                       <Text style={s.eventTitle} numberOfLines={1}>{event.title}</Text>
                       {event.startsAt ? (
                         <Text style={s.eventMeta} numberOfLines={1}>
-                          {formatDate(event.startsAt, {
-                            month: 'short', day: 'numeric', year: 'numeric',
-                          })}
-                          {event.city ? ` · ${event.city}` : ''}
+                          {dotted(eventDay(event.startsAt, event.timezone, { month: 'short', day: 'numeric', year: 'numeric' }),
+                            event.city)}
                         </Text>
                       ) : event.city ? (
                         <Text style={s.eventMeta} numberOfLines={1}>{event.city}</Text>

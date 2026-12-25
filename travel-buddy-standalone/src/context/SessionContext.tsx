@@ -81,7 +81,7 @@ async function clearEndedLogin(userId: string, next: string | null): Promise<voi
     const { data, error } = await supabase.auth.getSession();
     if (error || data.session?.user.id === userId) return;
   }
-  await Promise.allSettled([forgetShareStarts(userId), clearPrivateAsyncKeys()]);
+  await Promise.allSettled([forgetShareStarts(userId), clearPrivateAsyncKeys(), dropAlertsOfEndedLogin(userId)]);
 }
 
 /**
@@ -534,3 +534,4 @@ export function useSession(): SessionContextValue {
 }
 
 import { clearLayoverOfflineStorage } from '../lib/layoverOfflineStorage.ts';
+import { dropAlertsOfEndedLogin } from '../lib/endedLoginAlerts.ts';

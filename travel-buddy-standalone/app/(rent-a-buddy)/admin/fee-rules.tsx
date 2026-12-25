@@ -23,7 +23,7 @@ import { adminPatch } from '../../../src/services/adminApi'; import { answerWith
 interface FeeRule {
   buddy_level: string;
   platform_fee_basis_points: number;
-  traveler_service_fee_usd: number | null; /** null: what stands in the field is no amount. */ percentTyped?: string;
+  traveler_service_fee_usd: number; /** What stands in the two fields once somebody typed there. */ percentTyped?: string; feeTyped?: string;
   traveler_service_fee_pct: number;
   description?: string;
 }
@@ -82,6 +82,7 @@ function RuleEditor({ rule, onChange }: { rule: FeeRule; onChange: (r: FeeRule) 
   // The text the operator is typing, kept separately from the stored rate so a
   // partially-typed "10." is not round-tripped through a number.
   const [percentText, setPercentText] = useState(asTyped(rule.platform_fee_basis_points / 100, 2));
+  const [feeText, setFeeText] = useState(asTyped(rule.traveler_service_fee_usd, 2));
   const offFlat = rule.platform_fee_basis_points !== FLAT_COMMISSION_BASIS_POINTS;
   return (
     <View style={ed.wrap}>
@@ -97,11 +98,11 @@ function RuleEditor({ rule, onChange }: { rule: FeeRule; onChange: (r: FeeRule) 
               value={percentText}
               onChangeText={(v) => {
                 setPercentText(v);
-                const n = parseTypedNumber(v, 2) ?? NaN;
+                const n = parseTypedNumber(v, 2);
                 // An unparseable entry leaves the stored rate alone. Coercing
                 // it to 0 — which `Number(v) || 0` did — turns a half-typed
                 // keystroke into a 0 % commission the operator never chose.
-                if (v.trim() === '' || !Number.isFinite(n) || n < 0 || n > 100) { onChange({ ...rule, percentTyped: v }); return; } // and is not saved
+                if (n === null || n < 0 || n > 100) { onChange({ ...rule, percentTyped: v }); return; } // and is not saved
                 onChange({ ...rule, percentTyped: v, platform_fee_basis_points: Math.round(n * 100) });
               }}
             />
@@ -113,11 +114,15 @@ function RuleEditor({ rule, onChange }: { rule: FeeRule; onChange: (r: FeeRule) 
           <Text style={ed.fieldLabel}>Traveler fee $</Text>
           <View style={ed.inputRow}>
             <DollarSign size={14} color={color.mute} />
-            <AmountInput
+            <TextInput
               style={ed.input}
               keyboardType="decimal-pad"
-              value={rule.traveler_service_fee_usd} zero="0"
-              onChange={(fee) => onChange({ ...rule, traveler_service_fee_usd: fee })}
+              value={feeText}
+              onChangeText={(v) => {
+                setFeeText(v);
+                const usd = parseTypedNumber(v, 2); // as beside it: what is no amount leaves the stored fee alone
+                onChange(usd === null || usd < 0 ? { ...rule, feeTyped: v } : { ...rule, feeTyped: v, traveler_service_fee_usd: usd });
+              }}
             />
           </View>
         </View>
@@ -127,7 +132,7 @@ function RuleEditor({ rule, onChange }: { rule: FeeRule; onChange: (r: FeeRule) 
         {rule.platform_fee_basis_points} basis points. Example {formatUsd(100)} booking: Buddy earns{' '}
         {formatUsd(((10000 - rule.platform_fee_basis_points) / 100).toFixed(2))} · Platform{' '}
         {formatUsd((rule.platform_fee_basis_points / 100).toFixed(2))} · Traveler pays{' '}
-        {rule.traveler_service_fee_usd === null ? '?' : formatUsd((100 + rule.traveler_service_fee_usd).toFixed(2))}
+        {formatUsd((100 + rule.traveler_service_fee_usd).toFixed(2))}
       </Text>{rateProblem(rule) ? <Text style={[ed.example, { color: color.warn }]}>{rateProblem(rule)}</Text> : null}
       {offFlat ? (
         <Text style={ed.example}>
@@ -141,7 +146,7 @@ function RuleEditor({ rule, onChange }: { rule: FeeRule; onChange: (r: FeeRule) 
 }
 
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
-import { bookingErrorCopy, changeNotice, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors'; import { formatUsd, asTyped, numberNeeded, parseTypedNumber } from '../../../src/i18n/index.ts'; import { AmountInput } from '../../../src/components/ui/AmountInput';
+import { bookingErrorCopy, changeNotice, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors'; import { formatUsd, asTyped, numberNeeded, parseTypedNumber } from '../../../src/i18n/index.ts';
 
 export default function FeeRulesEditor() {
   useRequireAdmin();
@@ -240,7 +245,7 @@ const ed = StyleSheet.create({
   field: { flex: 1 },
   fieldLabel: { ...t.small, color: color.mute, marginBottom: space.sm },
   inputRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: color.haze, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, gap: space.sm },
-  input: { ...t.body, color: color.ink, flex: 1, paddingVertical: space.md },
+  input: { ...t.body, lineHeight: undefined, minHeight: 46, color: color.ink, flex: 1, paddingVertical: space.md },
   example: { ...t.small, color: color.mute, fontStyle: 'italic', marginTop: space.sm },
 });
 
@@ -249,5 +254,5 @@ function rateProblem(rule: FeeRule): string | null {
   const level = LEVEL_LABELS[rule.buddy_level] ?? rule.buddy_level;
   const percent = rule.percentTyped === undefined ? 0 : parseTypedNumber(rule.percentTyped, 2);
   if (percent === null || percent < 0 || percent > 100) return numberNeeded(`${level}, platform fee %`, 2);
-  return rule.traveler_service_fee_usd === null ? numberNeeded(`${level}, traveler fee $`, 2) : null;
+  return rule.feeTyped !== undefined && (parseTypedNumber(rule.feeTyped, 2) ?? -1) < 0 ? numberNeeded(`${level}, traveler fee $`, 2) : null;
 }

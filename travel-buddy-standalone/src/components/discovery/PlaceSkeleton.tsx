@@ -50,9 +50,10 @@ export function PlaceCardSkeleton() {
   );
 }
 
-export function PlaceSkeletonList({ count = 6 }: { count?: number }) {
+/** `top`: the height of what floats above the list, as for the list itself. */
+export function PlaceSkeletonList({ count = 6, top = 0 }: { count?: number; top?: number }) {
   return (
-    <View style={{ paddingTop: space.sm }}>
+    <View style={{ paddingTop: top + space.sm }}>
       {Array.from({ length: count }).map((_, i) => (
         <PlaceCardSkeleton key={i} />
       ))}

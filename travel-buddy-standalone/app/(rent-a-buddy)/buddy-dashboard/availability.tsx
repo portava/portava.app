@@ -211,44 +211,46 @@ export default function BuddyAvailabilityScreen() {
         <Text style={s.sectionTitle}>{tr('buddyHost.weeklySchedule')}</Text>
         <Text style={s.sectionSub}>{tr('buddyHost.tapCellsMarkAvailableTimeBlocksTap')}</Text>
 
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: space.xl }}>
-          <View>
-            {/* Day headers */}
-            <View style={grid_.headerRow}>
-              <View style={grid_.blockCol} />
+        {/* All seven days fit: scrolled sideways, Sunday lay hidden. */}
+        <View style={grid_.wrap}>
+          {/* Day headers */}
+          <View style={grid_.headerRow}>
+            <View style={grid_.blockCol} />
+            {inWeekOrder(DAYS, (d) => DAY_OF_WEEK[d]).map((d) => {
+              const dayOn = TIME_BLOCKS.every((b) => grid[d]?.[b.key]);
+              return (
+                <Pressable
+                  key={d}
+                  style={grid_.dayHeader}
+                  accessibilityRole="checkbox"
+                  accessibilityLabel={tr('buddyHost.dayTheWholeDay', { day: weekdayName(DAY_OF_WEEK[d]) })}
+                  accessibilityState={{ checked: dayOn }}
+                  onPress={() => setDayAll(d, !dayOn)}
+                >
+                  <Text style={[grid_.dayText, dayOn && grid_.dayTextOn]}>{weekdayColumn(DAY_OF_WEEK[d], 3)}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          {TIME_BLOCKS.map((block) => (
+            <View key={block.key} style={grid_.row}>
+              <View style={grid_.blockCol}>
+                <Text style={grid_.blockLabel}>{block.label}</Text>
+                <Text style={grid_.blockSub}>{block.sub}</Text>
+              </View>
               {inWeekOrder(DAYS, (d) => DAY_OF_WEEK[d]).map((d) => {
-                const dayOn = TIME_BLOCKS.every((b) => grid[d]?.[b.key]);
+                const on = grid[d]?.[block.key] ?? false;
                 return (
-                  <Pressable
+                  <Pressable accessibilityRole="checkbox" accessibilityLabel={tr('buddyHost.dayAndBlock', { day: weekdayName(DAY_OF_WEEK[d]), block: block.label })} accessibilityState={{ checked: on }}
                     key={d}
-                    style={grid_.dayHeader}
-                    onPress={() => setDayAll(d, !dayOn)}
-                  >
-                    <Text style={[grid_.dayText, dayOn && grid_.dayTextOn]}>{weekdayColumn(DAY_OF_WEEK[d], 3)}</Text>
-                  </Pressable>
+                    style={[grid_.cell, on && grid_.cellOn]}
+                    onPress={() => toggleSlot(d, block.key)}
+                  />
                 );
               })}
             </View>
-            {TIME_BLOCKS.map((block) => (
-              <View key={block.key} style={grid_.row}>
-                <View style={grid_.blockCol}>
-                  <Text style={grid_.blockLabel}>{block.label}</Text>
-                  <Text style={grid_.blockSub}>{block.sub}</Text>
-                </View>
-                {inWeekOrder(DAYS, (d) => DAY_OF_WEEK[d]).map((d) => {
-                  const on = grid[d]?.[block.key] ?? false;
-                  return (
-                    <Pressable accessibilityRole="checkbox" accessibilityLabel={tr('buddyHost.dayAndBlock', { day: weekdayName(DAY_OF_WEEK[d]), block: block.label })} accessibilityState={{ checked: on }}
-                      key={d}
-                      style={[grid_.cell, on && grid_.cellOn]}
-                      onPress={() => toggleSlot(d, block.key)}
-                    />
-                  );
-                })}
-              </View>
-            ))}
-          </View>
-        </ScrollView>
+          ))}
+        </View>
 
         {/* Minimum notice */}
         <Text style={s.sectionTitle}>{tr('buddyHost.minimumNotice')}</Text>
@@ -364,16 +366,17 @@ const s = StyleSheet.create({
 });
 
 const grid_ = StyleSheet.create({
+  wrap: { marginBottom: space.xl, maxWidth: 480 },
   headerRow: { flexDirection: 'row', marginBottom: 2 },
   row: { flexDirection: 'row', marginBottom: 2 },
-  blockCol: { width: 90, justifyContent: 'center', paddingEnd: space.sm },
+  blockCol: { width: 76, justifyContent: 'center', paddingEnd: space.sm },
   blockLabel: { ...t.small, color: color.ink, fontWeight: '600', fontSize: 11 },
   blockSub: { fontFamily: 'Courier', fontSize: 8, color: color.mute, letterSpacing: 0.3 },
-  dayHeader: { width: 42, alignItems: 'center', paddingBottom: 4 },
+  dayHeader: { flex: 1, margin: 1, alignItems: 'center', paddingBottom: 4 },
   dayText: { ...t.stamp, color: color.mute },
   dayTextOn: { color: color.signal },
   cell: {
-    width: 42, height: 42, borderRadius: radius.sm,
+    flex: 1, height: 42, borderRadius: radius.sm,
     borderWidth: 1, borderColor: color.haze,
     backgroundColor: color.paperRaised, margin: 1,
   },

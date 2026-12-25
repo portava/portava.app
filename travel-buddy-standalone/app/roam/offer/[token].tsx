@@ -13,7 +13,8 @@ import { useFeatureFlags } from "../../../src/context/FeatureFlagsContext.tsx";
 import { useMediaSurfaceActivity } from "../../../src/hooks/useMediaSurfaceActivity.ts";
 import { offerApplication } from "../../../src/features/roam/offerApplication.ts";
 import { usePrivateSurfaceKey } from "../../../src/hooks/usePrivateSurfaceKey.ts";
-import { useSession } from "../../../src/context/SessionContext.tsx"; import { formatDateTime, tr } from '../../../src/i18n/index.ts';
+import { useSession } from "../../../src/context/SessionContext.tsx";
+import { dayTime } from "../../../src/lib/dateTime/dayTime.ts"; import { tr } from '../../../src/i18n/index.ts';
 
 export default function NamedOffer() {
   const { token } = useLocalSearchParams<{ token: string }>();
@@ -85,7 +86,7 @@ function Review({ token }: { token: string }) {
       {card && (
         <>
           <Text>
-            {tr('gems.revisionExpires', { meeting: card.meeting, checkpoint: card.checkpoint, dateTime: formatDateTime(card.expires) })
+            {tr('gems.meetingOfferEnds', { meeting: card.meeting, dateTime: dayTime(card.expires) })
 }
           </Text>
           <DeadlineButton

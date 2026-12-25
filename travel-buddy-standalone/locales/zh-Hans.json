@@ -9,6 +9,7 @@
     "NSLocationAlwaysUsageDescription": "Portava 会在后台使用你的位置来跟踪路线进度、触发签到，并在你离开某个地点后自动发布帖子。",
     "NSCameraUsageDescription": "Portava 使用相机进行视频通话，并让你为帖子和护照添加照片。",
     "NSPhotoLibraryUsageDescription": "Portava 访问你的照片图库，让你上传旅行照片和头像。",
+    "NSPhotoLibraryAddUsageDescription": "当你选择保存照片或视频时，Portava 会将它添加到你的照片图库。",
     "NSMicrophoneUsageDescription": "Portava 使用麦克风进行语音和视频通话、发布视频帖子，并在你按住麦克风按钮时在设备上进行听写。",
     "NSSpeechRecognitionUsageDescription": "你按住麦克风按钮时，Portava 会在这台设备上把语音转成文字。语音不会发送到服务器，也不会保存。",
     "NSMotionUsageDescription": "Portava 在这台设备上读取粗略的运动数据，以判断一个地点有多拥挤。读数会在你的手机上归为几个等级，原始运动数据绝不会离开手机。",

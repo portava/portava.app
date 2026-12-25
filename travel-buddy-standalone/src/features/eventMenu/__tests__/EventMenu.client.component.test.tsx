@@ -38,6 +38,8 @@ jest.mock('react-native-safe-area-context', () => ({
 
 it('preserves exact currency units and rejects unrepresentable budgets', () => {
   expect(minorAmount('9.50', 'USD')).toBe(950);
+  expect(minorAmount('9,50', 'USD')).toBe(950); // the keypad of a phone has a point or a comma
+  expect(minorAmount('1,250', 'USD')).toBe(125000); expect(() => minorAmount('1,2,3', 'USD')).toThrow(); // dollars have no third decimal: these are thousands (i18n/typedNumbers.ts), and the other is no number
   expect(minorAmount('900', 'JPY')).toBe(900);
   expect(minorAmount('0.125', 'KWD')).toBe(125);
   expect(displayAmount(125, 'KWD')).toBe('0.125');

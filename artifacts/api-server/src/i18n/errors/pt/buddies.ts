@@ -467,4 +467,6 @@ export const buddies: Sentences = {
   "Another could not be refunded yet": "Outro ainda não pôde ser reembolsado",
   "Please ask again or contact support": "Peça novamente ou entre em contato com o suporte",
   "{refusal} Another payment attempt for this booking is still open with the payment provider and may still go through. Ask again shortly to have it cancelled": "{refusal} Outra tentativa de pagamento desta reserva ainda está aberta no provedor de pagamento e ainda pode ser concluída. Peça novamente em breve para cancelá-la",
+  "This profile could not be loaded": "Não foi possível carregar este perfil",
+  "Your saved Buddies could not be loaded": "Não foi possível carregar seus Buddies salvos",
 };

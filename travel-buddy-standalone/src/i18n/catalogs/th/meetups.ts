@@ -88,7 +88,6 @@ export const meetups: Translation<typeof en> = {
   createInvite: { other: 'สร้างและเชิญ {count} คน' },
   createMeetup: 'สร้างนัดเจอ',
   approximateAreaOnlyExactMeetupPoint: 'บริเวณโดยประมาณเท่านั้น จุดนัดพบที่แน่นอนจะตกลงกันหลังการจอง',
-  openfreemapContributors: '© ผู้ร่วมพัฒนา OpenFreeMap',
   weCouldntLoadWhoCanInvite: 'เราไม่สามารถโหลดรายชื่อคนที่คุณเชิญได้',
   theInvitesWereNotSentPleaseTry: 'ยังไม่ได้ส่งคำเชิญ โปรดลองอีกครั้ง',
   nobodyElseTripYet: 'ยังไม่มีคนอื่นในทริปนี้',
@@ -197,7 +196,6 @@ export const meetups: Translation<typeof en> = {
   added: 'เพิ่มแล้ว ✓',
   addToCalendar: 'เพิ่มลงในปฏิทิน',
   viewTrip: 'ดูทริป ›',
-  addedCalendarTime: 'เพิ่มลงในปฏิทินของคุณแล้ว (เวลา {calendarZone})',
   addedToYourCalendar: 'เพิ่มลงในปฏิทินของคุณแล้ว',
   calendarAccessRequired: 'ต้องมีสิทธิ์เข้าถึงปฏิทิน',
   portavaNeedsCalendarPermissionAddMeetup: 'Portava ต้องมีสิทธิ์เข้าถึงปฏิทินเพื่อเพิ่มนัดเจอนี้ เปิดการตั้งค่าของอุปกรณ์แล้วเปิดใช้สิทธิ์เข้าถึงปฏิทินสำหรับ Portava',
@@ -242,4 +240,5 @@ export const meetups: Translation<typeof en> = {
   descriptionNone: 'คำอธิบาย: ไม่มี',
   timeNone: 'เวลา: ไม่มี',
   ageLimitNone: 'จำกัดอายุ: ไม่มี',
+  detailsChangedAfterAgreed: 'รายละเอียดการนัดพบเปลี่ยนไปหลังจากที่คุณตกลงแล้ว',
 };

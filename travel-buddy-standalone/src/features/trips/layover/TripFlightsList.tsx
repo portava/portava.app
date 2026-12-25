@@ -257,7 +257,7 @@ const s = StyleSheet.create({
   detail: { ...t.stamp, color: color.mute, marginTop: 2 },
   problem: { ...t.stamp, color: color.ink, marginTop: space.xs },
   label: { ...t.stamp, color: color.mute, marginTop: space.xs },
-  input: { ...t.small, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, minHeight: 44, paddingHorizontal: space.sm, marginTop: 2 },
+  input: { ...t.small, lineHeight: undefined, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, minHeight: 44, paddingHorizontal: space.sm, marginTop: 2 },
   buttons: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space.sm },
   button: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, marginTop: space.xs },
   buttonText: { ...t.small, color: color.ink },

@@ -1215,7 +1215,7 @@ const uc = StyleSheet.create({
   fieldLabelRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   resetLink: { fontSize: 11, color: color.mute, textDecorationLine: 'underline' },
   input: {
-    ...t.body,
+    ...t.body, lineHeight: undefined, minHeight: 44,
     color: color.ink,
     backgroundColor: color.paperRaised,
     borderWidth: 1,

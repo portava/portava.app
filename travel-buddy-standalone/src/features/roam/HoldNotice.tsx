@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
-import { AppState, Text, type StyleProp, type TextStyle } from "react-native"; import { formatDateTime, tr } from '../../i18n/index.ts'; import { roamWord } from './roamWords.ts';
+import { AppState, Text, type StyleProp, type TextStyle } from "react-native";
+import { dayTime } from "../../lib/dateTime/dayTime.ts"; import { tr } from '../../i18n/index.ts'; import { roamWord } from './roamWords.ts';
 
 type Held = { state?: string | null; heldUntil?: string | null };
 
@@ -60,7 +61,7 @@ export function HoldNotice({
         : !Number.isFinite(until)
           ? tr('gems.someoneWithdrewThesePlacesMayHoldRefresh')
           : until > Math.max(now, Date.now())
-            ? tr('gems.someoneWithdrewPlacesHeldUntilEveryone', { dateTime: formatDateTime(until) })
+            ? tr('gems.someoneWithdrewPlacesHeldUntilEveryone', { dateTime: dayTime(until) })
             : tr('gems.someoneWithdrewTimeApproveAgainHasPassed')}
     </Text>
   );

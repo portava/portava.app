@@ -3,20 +3,23 @@ import {
   View, Text, ScrollView, StyleSheet, Pressable, RefreshControl, Alert,
 } from 'react-native';
 import { router } from 'expo-router';
+import { useReadAfterLeaving } from '../../../src/hooks/useRefreshOnReturn.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { DarkTop } from '../../../src/components/ui/DarkPage.tsx';
-import { AlertCircle, DollarSign, Clock, TrendingUp, Flag } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
+import { AlertCircle, DollarSign, Clock, TrendingUp, Flag } from 'lucide-react-native'; import { ArrowLeft, ChevronRight } from '../../../src/components/icons/directional';
 import {
   TravelCard, TravelSectionHeader, TravelLoadingState, TravelErrorState,
   TravelEmptyState,
 } from '../../../src/components/primitives';
 import { Stamp } from '../../../src/components/ui';
 import { color, space, radius, type as t, shadow } from '../../../src/theme/tokens';
+import { buddyServiceName } from '../../../src/lib/buddyServices.ts';
+import { bookingStatusLabel } from '../../../src/services/rentABuddyLifecycle';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyEarnings, BuddyBooking } from '../../../src/services/rentABuddy';
 import { bookingErrorCopy, changeNotice } from '../../../src/services/rentABuddyBookingErrors';
 import { isTemporaryFailure } from '../../../src/lib/refreshFailure';
 import { StaleNote } from '../../../src/components/rentabuddy/StaleNote'; import { formatISODay } from '../../../src/lib/dateTime/formatters';
-import { usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey'; import { signedUsd } from '../../../src/lib/signedUsd'; import { appLocale, codeText, formatSpan, formatUsd, monthTitle, tr } from '../../../src/i18n/index.ts'; import { factsLine } from '../../../src/lib/factsLine';
+import { usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey'; import { signedUsd } from '../../../src/lib/signedUsd'; import { appLocale, formatSpan, formatUsd, monthTitle, tr } from '../../../src/i18n/index.ts'; import { factsLine } from '../../../src/lib/factsLine';
 
 function EarningBanner() {
   return (
@@ -48,23 +51,22 @@ function BookingRow({ booking }: { booking: BuddyBooking }) {
     completed: color.success,
     in_progress: color.deep,
     disputed: color.signal,
-    cancelled: color.haze,
-    pending: color.warn,
-    confirmed: color.warn,
+    requested: color.warn,
+    scheduled: color.warn,
   };
   return (
-    <View style={bk.row}>
+    <Pressable style={bk.row} accessibilityRole="button" accessibilityHint={tr('buddyHost.opensTheBooking')} onPress={() => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: booking.id } })}>
       <View style={{ flex: 1 }}>
         <Text style={bk.date}>{date}</Text>
-        <Text style={bk.meta}>{factsLine(codeText(booking.category), formatSpan(booking.durationH, 'hour'), booking.city)}</Text>
+        <Text style={bk.meta}>{factsLine(buddyServiceName(booking.category), formatSpan(booking.durationH, 'hour'), booking.city)}</Text>
       </View>
       <View style={{ alignItems: 'flex-end' }}>
         <Text style={bk.amount}>{formatUsd(booking.totalUsd.toFixed(2))}</Text>
         <Text style={[bk.status, { color: statusColor[booking.status] ?? color.mute }]}>
-          {codeText(booking.status).toUpperCase()}
+          {bookingStatusLabel(booking.status).toUpperCase()}
         </Text>
       </View>
-    </View>
+    </Pressable>
   );
 }
 
@@ -104,6 +106,7 @@ function EarningsView() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+  useReadAfterLeaving(useCallback(() => { void load(true); }, [load]));
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -184,6 +187,18 @@ function EarningsView() {
           sub={tr('buddyHost.bookingsUnderNumber')}
         />
       </View>
+
+      <Pressable
+        style={({ pressed }) => [s.ledgerRow, pressed && { opacity: 0.85 }]}
+        onPress={() => router.push('/(rent-a-buddy)/buddy-dashboard/earnings-ledger' as any)}
+        accessibilityRole="button"
+      >
+        <View style={{ flex: 1 }}>
+          <Text style={{ ...t.bodyStrong, color: color.ink }}>{tr('buddyHost.allTransactions')}</Text>
+          <Text style={{ ...t.small, color: color.mute }}>{tr('buddyHost.feesTipsAndWhatStillPaidOut')}</Text>
+        </View>
+        <ChevronRight size={16} color={color.mute} />
+      </Pressable>
 
       {/* Pending earnings */}
       <TravelSectionHeader title={tr('buddyHost.pendingClearance')} kicker={tr('buddyHost.awaiting')} />
@@ -321,6 +336,10 @@ const s = StyleSheet.create({
   headerTitle: { ...t.heading, color: color.onInk },
   grid: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: space.lg, marginTop: space.xl, gap: space.sm },
   cardList: { paddingHorizontal: space.lg, gap: space.sm, marginBottom: space.sm },
+  ledgerRow: {
+    flexDirection: 'row', alignItems: 'center', gap: space.md, marginHorizontal: space.lg, marginTop: space.lg,
+    padding: space.md, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze,
+  },
 });
 
 const stat = StyleSheet.create({

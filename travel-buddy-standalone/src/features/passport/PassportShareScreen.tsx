@@ -11,38 +11,41 @@
 import React from 'react';
 import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
+import { useIsFocused } from '@react-navigation/native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Share2 } from 'lucide-react-native';
 import { usePassport } from '../../hooks/usePassport.ts';
 import { useSession } from '../../context/SessionContext.tsx';
 import { ErrorState } from '../../components/ui/ErrorState.tsx';
 import { PassportQrSheet } from './PassportQrSheet.tsx';
+import { MemoryHeader } from './memorySurfaceParts.tsx';
 import { buildQrProjection } from './passportQrProjection.ts';
 import { color, space, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 export default function PassportShareScreen() {
   const { profile, stamps, loading, sectionLoading, stampsError, reload } = usePassport();
   const { isAuthed } = useSession();
+  const inFront = useIsFocused();
 
   const goBack = React.useCallback(() => {
     if (router.canGoBack?.()) router.back();
     else router.replace('/(tabs)/passport' as any);
   }, []);
 
-  if (loading && !profile) {
-    return (
-      <View style={s.center}>
-        <ActivityIndicator color={color.signal} />
-      </View>
-    );
-  }
+  /** Without the sheet the page needs a title and a way back of its own. */
+  const bare = (state: React.ReactNode) => (
+    <SafeAreaView style={s.root} edges={['top']}>
+      <MemoryHeader title={tr('passport.sharePassport2')} Icon={Share2} onBack={goBack} />
+      <View style={s.center}>{state}</View>
+    </SafeAreaView>
+  );
+
+  if (loading && !profile) return bare(<ActivityIndicator color={color.signal} />);
 
   if (!profile) {
-    return (
-      <View style={s.center}>
-        {isAuthed
-          ? <ErrorState message={tr('passport.yourPassportCouldNotLoadedSoCannot')} onRetry={reload} />
-          : <Text style={s.msg}>{tr('passport.signSharePassport')}</Text>}
-      </View>
-    );
+    return bare(isAuthed
+      ? <ErrorState message={tr('passport.yourPassportCouldNotLoadedSoCannot')} onRetry={reload} />
+      : <Text style={s.msg}>{tr('passport.signSharePassport')}</Text>);
   }
 
   const projection = buildQrProjection({
@@ -62,7 +65,7 @@ export default function PassportShareScreen() {
   return (
     <View style={s.root}>
       <PassportQrSheet
-        visible
+        visible={inFront} // else a page opened from outside, by a link or a notice, lies behind the sheet, and "Close" closes that one
         onClose={goBack}
         username={profile.username}
         projection={projection}

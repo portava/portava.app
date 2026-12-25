@@ -30,8 +30,8 @@ it('shows each stage\'s state and its boundaries in the stage\'s own zone, and o
   await render(<TripStageControls tripId="t1" load={load} />);
   await waitFor(() => screen.getByTestId('stage-controls'));
   expect(screen.getByText('1. City · Planned')).toBeTruthy();
-  expect(shownText(screen.getByTestId(`stage-control-dates-${S1}`))).toBe('Starts Tue 20 Oct 2026, 14:00 · Ends Fri 23 Oct 2026, 11:00 — Asia/Ho_Chi_Minh');
-  expect(shownText(screen.getByTestId(`stage-control-dates-${S2}`))).toBe('Starts not set · Ends not set — Asia/Ho_Chi_Minh');
+  expect(shownText(screen.getByTestId(`stage-control-dates-${S1}`))).toBe('Starts Tue 20 Oct 2026, 2:00 PM · Ends Fri 23 Oct 2026, 11:00 AM (Ho Chi Minh time)');
+  expect(shownText(screen.getByTestId(`stage-control-dates-${S2}`))).toBe('Starts not set · Ends not set (Ho Chi Minh time)');
   expect(screen.getByLabelText('Start stage 1. City')).toBeTruthy();
   expect(screen.queryByTestId(`stage-control-complete-${S1}`)).toBeNull();
   expect(screen.getByLabelText('Complete stage 2. Lodging')).toBeTruthy();

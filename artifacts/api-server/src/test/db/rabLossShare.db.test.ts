@@ -221,7 +221,7 @@ describe("who bears a lost dispute, and what the journal says about it", { skip:
     const party = await one("SELECT owner_id FROM public.payment_accounts WHERE id=$1", [account.accountId]);
     const buddy = await one("INSERT INTO public.rent_buddy_profiles(user_id,city,status,buddy_level) VALUES($1,'Lisbon','active','standard') RETURNING id", [user]);
     const booking = await one(`INSERT INTO public.rent_buddy_bookings(buddy_id,traveler_id,city,country_code,category,booking_date,start_time,duration_h,total_usd,deposit_usd,status,payment_mode)
-      VALUES($1,$2,'Lisbon',$3,'synthetic-service',(now()+interval '2 days')::date,'10:00',2,40,40,'confirmed','full_in_app') RETURNING id`, [buddy, traveller, market]);
+      VALUES($1,$2,'Lisbon',$3,'synthetic-service',(now()+interval '2 days')::date,'10:00',2,$4,$4,'confirmed','full_in_app') RETURNING id`, [buddy, traveller, market, (o.service ?? 4000) / 100]);
     const recipient = await verifiedRecipient(side.fake, { key: name, country: market, settlementCurrency: currency, profileId: user });
     const ask = await buildCharge({ key: name, recipientRef: recipient, sellerMarket: market, currency, serviceMinor: o.service ?? 4000, commissionMinor: o.commission ?? 400, referenceId: booking });
     const made = okValue(await side.fake.createPaymentIntent(ask)), intent = intentHandle(made), id = randomUUID(), now = new Date().toISOString();

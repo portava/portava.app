@@ -9,6 +9,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Check, X, Clock, DollarSign, MapPin } from 'lucide-react-native'; import { ArrowLeft } from '../../src/components/icons/directional';
 import { color, space, radius, type as t } from '../../src/theme/tokens';
+import { buddyServiceName } from '../../src/lib/buddyServices.ts';
 import { TravelLoadingState, TravelErrorState, TravelEmptyState } from '../../src/components/primitives';
 import {
   getRequestOffers, acceptOffer, declineOffer,
@@ -61,8 +62,8 @@ function OfferCard({ offer, requestOpen, onAccept, onDecline, accepting, busy }:
         <Text style={card.priceSub}>
           {offer.depositAmountUsd > 0
             ? ` · ${tr('buddyHost.deposit', { usd: formatUsd(offer.depositAmountUsd.toFixed(2)) })}`
-            : ` · ${tr('buddyHost.fullInApp')}`}
-          {offer.cashBalanceUsd > 0 ? ` ${tr('buddyHost.cash', { usd: formatUsd(offer.cashBalanceUsd.toFixed(2)) })}` : ''}
+            : offer.cashBalanceUsd > 0 ? '' : ` · ${tr('buddyHost.fullInApp')}`}
+          {offer.cashBalanceUsd > 0 ? (offer.depositAmountUsd > 0 ? ` ${tr('buddyHost.cash', { usd: formatUsd(offer.cashBalanceUsd.toFixed(2)) })}` : ` · ${tr('buddyHost.cashPart', { usd: formatUsd(offer.cashBalanceUsd.toFixed(2)) })}`) : ''}
         </Text>
       </View>
 
@@ -83,17 +84,17 @@ function OfferCard({ offer, requestOpen, onAccept, onDecline, accepting, busy }:
       {offer.expiresAt && isActive ? (
         <View style={card.expiryRow}>
           <Clock size={12} color={color.warn} />
-          <Text style={card.expiryText}>{tr('buddyHost.expires', { dateTime: formatDateTime(offer.expiresAt) })}</Text>
+          <Text style={card.expiryText}>{tr('buddyHost.expires', { dateTime: formatDateTime(offer.expiresAt, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) })}</Text>
         </View>
       ) : null}
 
       {isActive ? (
         <View style={card.actions}>
-          <Pressable style={[card.btn, card.declineBtn]} onPress={onDecline} disabled={busy}>
+          <Pressable accessibilityRole="button" style={[card.btn, card.declineBtn]} onPress={onDecline} disabled={busy}>
             <X size={16} color={color.signal} />
             <Text style={[card.btnLabel, { color: color.signal }]}>{tr('common.decline')}</Text>
           </Pressable>
-          <Pressable style={[card.btn, card.acceptBtn]} onPress={onAccept} disabled={busy}>
+          <Pressable accessibilityRole="button" style={[card.btn, card.acceptBtn]} onPress={onAccept} disabled={busy}>
             {accepting
               ? <ActivityIndicator size="small" color="#fff" />
               : (
@@ -130,7 +131,7 @@ function RequestOffers({ requestId }: { requestId?: string }) {
   const now = useDeadlineClock([request?.expiresAt, ...offers.map((offer) => offer.expiresAt)]);
 
   const load = useCallback(async (silent = false) => {
-    if (!requestId) { setError(tr('buddyHost.noRequestId')); setLoading(false); return; }
+    if (!requestId) { setError(tr('buddyHost.openOffersFromTheirRequest')); setLoading(false); return; }
     const read = ++reads.current;
     if (!silent) setLoading(true);
 
@@ -218,7 +219,7 @@ function RequestOffers({ requestId }: { requestId?: string }) {
         <View style={{ flex: 1 }}>
           <Text style={s.title}>{tr('buddyHost.buddyOffers')}</Text>
           {request && (
-            <Text style={s.sub}>{factsLine(request.city, codeText(request.category), formatSpan(request.durationMinutes / 60, 'hour'))}</Text>
+            <Text style={s.sub}>{factsLine(request.city, buddyServiceName(request.category), formatSpan(request.durationMinutes / 60, 'hour'))}</Text>
           )}
         </View>
         {pendingCount > 0 && !error && (
@@ -291,9 +292,9 @@ const card = StyleSheet.create({
   expiryRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginBottom: space.md },
   expiryText: { ...t.small, color: color.warn },
   actions: { flexDirection: 'row', gap: space.md, marginTop: space.md },
-  btn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, padding: space.md, borderRadius: radius.md, borderWidth: 1.5 },
+  btn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, paddingVertical: space.md, paddingHorizontal: space.sm, borderRadius: radius.md, borderWidth: 1.5 },
   declineBtn: { borderColor: `${color.signal}40`, backgroundColor: `${color.signal}08` },
-  acceptBtn: { borderColor: color.deep, backgroundColor: color.deep },
+  acceptBtn: { flex: 1.9, borderColor: color.deep, backgroundColor: color.deep },
   btnLabel: { ...t.body, fontWeight: '700', flexShrink: 1 },
 });
 

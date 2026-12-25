@@ -169,7 +169,7 @@ jest.mock('../../../src/components/events/SharedEventLinkPreview.tsx', () => ({ 
 
 import EventDetailScreen from '../[id].tsx';
 import { canonicalUrl } from '../../../src/constants/canonicalUrl.ts';
-import { speaking } from '../../../src/i18n/testing/speaking.ts';
+import { speaking } from '../../../src/i18n/testing/speaking.ts'; import { tr } from '../../../src/i18n/index.ts';
 import { cancelScheduledNotification, scheduleLocalNotificationAt } from '../../../src/lib/safeNotifications.ts';
 import { _setTestSupabase, _resetTestSupabase } from '../../../src/services/apiToken.ts';
 import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
@@ -495,16 +495,18 @@ describe('Texts of the event page that leave the app', () => {
   });
 
   it.each([
-    ['en', 'Harbour', 'Starting soon — Harbour, Da Nang'], ['en', null, 'Starting soon'],
-    ['vi', 'Harbour', 'Sắp bắt đầu — Harbour, Da Nang'], ['vi', null, 'Sắp bắt đầu'],
-    ['ar', 'Harbour', 'تبدأ الفعالية قريبًا — \u2068Harbour, Da Nang\u2069'], ['ar', null, 'تبدأ الفعالية قريبًا'],
-  ] as const)('the reminder on the phone is in the language of the app (%s, place: %s)', async (locale, locationName, body) => {
+    ['en', 'Harbour', 'Fri, Dec 18 · 7:00 PM'], ['en', null, 'Fri, Dec 18 · 7:00 PM'],
+    ['vi', 'Harbour', 'Thứ 6, 18 thg 12 · 19:00'], ['vi', null, 'Thứ 6, 18 thg 12 · 19:00'],
+    ['ar', 'Harbour', '\u200F\u2068الجمعة، 18 ديسمبر\u2069 · \u20687:00 م\u2069'], ['ar', null, '\u200F\u2068الجمعة، 18 ديسمبر\u2069 · \u20687:00 م\u2069'],
+  ] as const)('the reminder on the phone names the start, in the language of the app (%s, place: %s)', async (locale, locationName, when) => {
     if (locationName) server.place = { locationName, city: 'Da Nang' };
     server.plan('POST', /\/reminders$/, { kind: 'reply', reply: { status: 201, body: { id: 'r1', remind_at: '2026-12-18T18:00:00.000Z' } } });
     jest.spyOn(ActionSheetIOS, 'showActionSheetWithOptions').mockImplementation((_options, choose) => choose(1)); // one hour before
     const schedule = jest.mocked(scheduleLocalNotificationAt).mockClear();
     await mountAs(LATER);
     await speaking(locale, async () => { await fireEvent.press(screen.getByText('Reminders')); await settle(); });
+    const body = await speaking(locale, async () => (locationName ? tr('system.eventStartsWhenAt', { when, place: 'Harbour, Da Nang' }) : tr('system.eventStartsWhen', { when })));
+    if (locale === 'en') expect(body).toBe(locationName ? 'Starts Fri, Dec 18 · 7:00 PM — Harbour, Da Nang' : 'Starts Fri, Dec 18 · 7:00 PM');
     expect(schedule).toHaveBeenCalledWith(new Date('2026-12-18T18:00:00.000Z'), expect.objectContaining({ title: 'Rooftop supper club', body }));
   });
 });

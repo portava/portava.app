@@ -3,7 +3,7 @@
  * map, a way to travel. The codes themselves are compared, stored and sent as they come. One that this version has
  * never heard of is shown as it is.
  *
- * Some cards show English readers the code itself ("RETURN NOW"). They pass it as `english`; the other languages have
+ * Some cards show English readers the code itself ("medium"). They pass it as `english`; the other languages have
  * their word there too.
  */
 import { appLocale, codeText, formatList, placeWithCountry, tr } from '../../i18n/index.ts';
@@ -22,13 +22,12 @@ const RETURN_STATES: Words = {
   RETURN_NOW: tr('layover.stateHeadBackNow'),
   CONNECTION_AT_RISK: tr('layover.stateConnectionAtRisk'),
 };
-/** "on track", "head back soon". */
-export const returnStateWord = (code: string, english?: string): string => wordFor(RETURN_STATES, code, english);
-/** The same as a label of its own: "RETURN NOW" in English, "Quay lại ngay" in Vietnamese. */
-export function returnStateLabel(code: string): string {
-  const word = returnStateWord(code, codeText(code));
-  return word.charAt(0).toLocaleUpperCase() + word.slice(1);
-}
+/**
+ * "on track", "head back soon". A state that this version does not know is shown without its underscores, in small
+ * letters: "held at gate". With a capital, as a label of its own: returnStateWords() in layoverFormat.ts.
+ */
+export const returnStateWord = (state: string): string =>
+  (Object.hasOwn(RETURN_STATES, state) ? RETURN_STATES[state] : codeText(state).toLowerCase());
 
 const LEVELS: Words = {
   LOW: tr('layover.levelLow'),
@@ -52,8 +51,8 @@ const MODES: Words = {
   TRAIN: tr('layover.modeTrain'),
   SHUTTLE: tr('layover.modeShuttle'),
 };
-/** A way to travel: "walk", "train". */
-export const modeWord = (code: string): string => wordFor(MODES, code);
+/** A way to travel: "walk", "train". With a capital: travelModeWords() in layoverFormat.ts. */
+export const modeWord = (code: string): string => MODES[code.trim().toUpperCase()] ?? codeText(code);
 
 const ENDED: Words = { COMPLETED: tr('layover.endedCompleted'), CANCELLED: tr('layover.endedEarly'), EXPIRED: tr('layover.endedExpired') };
 /** "This layover is over (ended early)": a clause without its full stop, for {ended}. Not a word for a gap: a state does not fit into one sentence in every language. */

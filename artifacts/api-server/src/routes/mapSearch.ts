@@ -22,7 +22,7 @@ import { fetchBlockedSet } from "../lib/blocks.js";
 import { listMapTravelers } from "../lib/mapTravelers.js";
 import { findNearbyGems } from "../services/hiddenGems/HiddenGemDiscoveryService.js";
 import { applyGemPrivacyBatch } from "../services/hiddenGems/HiddenGemPrivacyGuard.js"; import { gemViewerFor } from "../services/hiddenGems/gemViewer.js";
-import { checkEventEligibility } from "./events.js"; import { mapSuggestionsFor } from "../lib/mapSuggestions.js"; import { eventWindow } from "../lib/eventListWindow.js";
+import { checkEventEligibility } from "./events.js"; import { mapSuggestionsFor } from "../lib/mapSuggestions.js"; import { eventWindow, SORT_WHAT_IS_FOUND, eastOf, upTo } from "../lib/eventListWindow.js";
 import {
   normalizeTraveler, normalizeGem, normalizeEvent, visibleGemDistanceKm,
   filterByQuery, rankResults, paginate, type MapSearchResult,
@@ -90,14 +90,14 @@ export async function loadNearbyEvents(
     .not("state", "in", '("draft","cancelled","archived")')
     .in("visibility", ["public", "friends_only"])
     .gte("location_lat", lat - latDelta).lte("location_lat", lat + latDelta)
-    .gte("location_lng", lng - lngDelta).lte("location_lng", lng + lngDelta);
+    .or(eastOf(lng - lngDelta)).lte("location_lng", lng + lngDelta);
   const w = opts.window;
   if (w) {
     q = q
       .lte("starts_at", w.startsBeforeIso)
-      .or(`ends_at.gte.${w.nowIso},starts_at.gte.${w.openEndedStartsAfterIso}`);
+      .or(`and(ends_at.gte.${w.nowIso},${upTo("ends_at")}),and(starts_at.gte.${w.openEndedStartsAfterIso},${upTo("starts_at")})`);
   } else q = q.or(eventWindow(false, false, opts.notOverAt)); // past events took the sixty places
-  const most = Math.max(1, Math.min(opts.limit ?? 60, 60)); const { data, error } = await q.order("starts_at", { ascending: true, nullsFirst: false }).order("id").limit(opts.keep ? 300 : most);
+  const most = Math.max(1, Math.min(opts.limit ?? 60, 60)); const { data, error } = await q.order(SORT_WHAT_IS_FOUND).order("starts_at", { ascending: true, nullsFirst: false }).order("id").limit(opts.keep ? 300 : most);
   // A read FAILURE is not an empty neighbourhood: return null so a caller that
   // needs the distinction (the §10 inferred-cause path reports eventsReadFailed)
   // can tell them apart. Callers that don't care coalesce null to [].

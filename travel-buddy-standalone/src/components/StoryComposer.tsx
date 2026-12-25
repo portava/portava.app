@@ -37,6 +37,7 @@ import {
   retentionUnavailableLine,
   type StoryRetentionResult,
 } from '../services/storyRetentionPolicy.ts'; import { readingSign } from '../i18n/direction.ts'; import { formatStoredDay, tr } from '../i18n/index.ts'; import { dotted } from '../lib/inLine.ts';
+import { SmallButton } from './ui/SmallButton.tsx';
 
 interface Props {
   visible: boolean;
@@ -553,8 +554,8 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
           {stamp.recording?.uri === mediaUri && mediaUri && <RecordingStampOption selected={stamp.enabled}
             disabled={locked} onChange={stamp.setEnabled} />}
           {stamp.stampError ? <View><Text accessibilityRole="alert">{stamp.stampError}</Text>
-            <Pressable accessibilityRole="button" onPress={() => void handlePost()}><Text>{tr('stories.retryRecordingStamp')}</Text></Pressable>
-            <Pressable accessibilityRole="button" onPress={handleClose}><Text>{tr('common.done')}</Text></Pressable></View> : null}
+            <SmallButton label={tr('stories.retryRecordingStamp')} onPress={() => void handlePost()} />
+            <SmallButton label={tr('common.done')} onPress={handleClose} /></View> : null}
           {/* Caption */}
           <TextInput
             style={s.captionInput}

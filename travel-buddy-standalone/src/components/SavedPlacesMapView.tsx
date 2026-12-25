@@ -11,6 +11,7 @@
  * Style: uses MapTiler Streets when EXPO_PUBLIC_MAPTILER_KEY is set,
  * otherwise falls back to the MapLibre demo tiles.
  */
+import { codeWords } from '../lib/codeWords.ts';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, Pressable, StyleSheet, ScrollView } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';

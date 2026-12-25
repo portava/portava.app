@@ -622,7 +622,7 @@ export const discovery: Translation<typeof en> = {
   cityVisualState: 'حالة المدينة بالصور',
   places: 'الأماكن',
   noPlacesAroundYet: 'لا توجد أماكن حولك بعد',
-  placesFillWorldLensLearnsWhatsNear: 'تظهر الأماكن تدريجيًا مع تعرّف عدسة العالم على ما هو قريب منك.',
+  placesFillWorldLensLearnsWhatsNear: 'ستظهر الأماكن هنا عندما يتوفر ما يمكن رؤيته بالقرب منك.',
   placesAroundTapOneSeeCurrentPicture: 'أماكن حولك — يمكنك النقر على أحدها لعرض صورته الحالية.',
   open3: 'فتح {name}',
   backToPlaces: 'العودة إلى الأماكن',
@@ -969,4 +969,5 @@ export const discovery: Translation<typeof en> = {
   muteTopicOfPost: 'كتم أحد مواضيع هذا المنشور',
   youHidThesePlaces: 'أخفيت هذه الأماكن',
   youCanShowHiddenPlacesAgain: 'يمكنك إظهارها من جديد في «تفضيلات البوصلة»، ضمن قسم «المحتوى المخفي».',
+  trendingAllHidden: 'لقد اخترت إخفاء ما هو رائج هنا.',
 };

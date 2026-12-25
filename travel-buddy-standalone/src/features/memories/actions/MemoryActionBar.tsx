@@ -27,6 +27,7 @@ import { View, Text, Pressable, Modal, ScrollView, ActivityIndicator, Alert, Lin
 import { router } from 'expo-router';
 import { Repeat, Navigation, MapPin, History } from 'lucide-react-native'; import { ListPlus } from '../../../components/icons/directional.tsx';
 import { color, space, radius, type as t } from '../../../theme/tokens.ts';
+import { closeThenRun } from '../../../lib/deferredNavigate.ts';
 import { TripWishlistPicker } from '../../../components/discovery/TripWishlistPicker.tsx'; import { errorCopy } from '../../../lib/errorCopy.ts';
 import {
   getMemoryActions, compileDoAgain, compileAddToTrip, compileTakeMeBack, compileBringForward,
@@ -236,7 +237,7 @@ export function MemoryActionBar({ memoryId, autoAction = null, access, claimActi
                 style={s.chip}
                 testID="do-again-add-to-trip"
                 accessibilityRole="button"
-                onPress={() => { const p = plan.addToTrip; setPlan(null); setPickerPlace(p); }}
+                onPress={() => { const p = plan.addToTrip; closeThenRun(() => setPlan(null), () => setPickerPlace(p)); }}
               >
                 <ListPlus size={15} color={color.deep} /><Text style={s.chipText}>{trText('memories.addToATrip')}</Text>
               </Pressable>
@@ -271,7 +272,7 @@ export function MemoryActionBar({ memoryId, autoAction = null, access, claimActi
                     testID={`bring-forward-add-${it.addToTrip.id}`}
                     accessibilityRole="button"
                     accessibilityLabel={trText('memories.addToATrip2', { name: it.addToTrip.name })}
-                    onPress={() => { const p = it.addToTrip; setForward(null); setPickerPlace(p); }}
+                    onPress={() => { const p = it.addToTrip; closeThenRun(() => setForward(null), () => setPickerPlace(p)); }}
                   >
                     <ListPlus size={15} color={color.deep} /><Text style={s.chipText}>{trText('common.add')}</Text>
                   </Pressable>
@@ -321,7 +322,7 @@ function TripSection({ plan, onPickTrip }: { plan: DoAgainPlan; onPickTrip: (tri
         f.windows.length > 0 ? (
           f.windows.map((w) => <Text key={w.id} style={s.body} testID="do-again-window">{trText('memories.free', { window: formatWindow(w.beginsAt, w.endsAt) })}</Text>)
         ) : <Text style={s.note} testID="do-again-no-window">{trText('memories.noFreeTimeHourMoreFoundTrip')}</Text>
-      ) : <Text style={s.note} testID="do-again-freedom-not-consulted">{trText('memories.freeTimeNotChecked', { info: f.info })}</Text>}
+      ) : <Text style={s.note} testID="do-again-freedom-not-consulted">{trText('memories.freeTimeNotChecked')}</Text>}
     </View>
   );
 }

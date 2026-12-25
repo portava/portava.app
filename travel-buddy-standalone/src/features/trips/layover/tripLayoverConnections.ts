@@ -15,7 +15,7 @@
  * three states apart (shared/tripApi.ts): a refusal is named, an unreachable
  * server is "unavailable", a gate that is off is "off" and draws nothing.
  */
-import { errorCopy } from '../../../lib/errorCopy.ts'; import { mayBeStored, readTripJson, sendTripWrite, writeFailureText, type ApiRead, type ApiWrite } from '../shared/tripApi.ts'; import { dateWords, instantInZone, readDateText, readTypedTime, usableZone } from '../shared/tripLocalTime.ts'; import { listed } from '../../../components/layover/layoverWords.ts'; import { codeText, formatCountdown, formatDayFirst, formatSpan, formatStoredClock, inBrackets, inOrder, joinDateTime, joinSentences, latinDigits, tr } from '../../../i18n/index.ts'; import { hourWords, missedConnectionWords, movedWords, type TimeOf } from './flightNewsWords.ts';
+import { errorCopy } from '../../../lib/errorCopy.ts'; import { showClock } from '../../../lib/meetupTime.ts'; import { mayBeStored, readTripJson, sendTripWrite, writeFailureText, type ApiRead, type ApiWrite } from '../shared/tripApi.ts'; import { dateWords, instantInZone, readDateText, readTypedTime, usableZone } from '../shared/tripLocalTime.ts'; import { listed } from '../../../components/layover/layoverWords.ts'; import { codeText, formatCountdown, formatDayFirst, formatSpan, inBrackets, inOrder, joinDateTime, joinSentences, latinDigits, tr } from '../../../i18n/index.ts'; import { hourWords, missedConnectionWords, movedWords, type TimeOf } from './flightNewsWords.ts';
 
 export type TimeBasis = 'estimated' | 'scheduled' | 'unknown';
 export interface KnownTime { at: string | null; basis: TimeBasis }
@@ -361,23 +361,24 @@ export function layoverTitle(at: { city: string | null; iata: string | null }, c
   return from && to ? tr('layover.layoverBetweenFlights', { layover: where, flight: from, flight2: to }) : from ? tr('layover.layoverAfterFlight', { layover: where, flight: from }) : to ? tr('layover.layoverBeforeFlight', { layover: where, flight: to }) : where;
 }
 
-/** An instant on the clocks of an airport: "Wed 2 Jun 2027, 17:20 (London time)". Never the phone's own time: without a usable zone it is UTC, and says so. */
+/** An instant on the clocks of an airport, the hour as the phone writes hours: "Wed 2 Jun 2027, 5:20 PM (London time)". Never the phone's own time: without a usable zone it is UTC, and says so. */
 export function airportClock(iso: string | null | undefined, zone: string | null | undefined, place: string | null | undefined): string | null {
   const local = instantInZone(iso, zone), at = local ?? instantInZone(iso, 'UTC');
   if (!at) return null;
   return joinDateTime(dateWords(at.date), hourWords(at.time, local !== null, place));
 }
 
-/** The same without the day when that is today there: "17:20 (London time)". */
+/** The same without the day when that is today there: "5:20 PM (London time)". */
 export function airportClockToday(iso: string | null | undefined, zone: string | null | undefined, place: string | null | undefined, now: number = Date.now()): string | null {
   const full = airportClock(iso, zone, place), known = usableZone(zone) ?? 'UTC';
   const today = instantInZone(new Date(now).toISOString(), known)?.date, at = instantInZone(iso, known);
   return full && at && at.date === today ? hourWords(at.time, usableZone(zone) !== null, place) : full;
 }
 
-/** Only the hour on those clocks, "17:20", for a text that is about one day. */
+/** Only the hour on those clocks, "5:20 PM", for a text that is about one day. */
 export function airportHour(iso: string | null | undefined, zone: string | null | undefined): string {
-  const local = instantInZone(iso, zone)?.time; return local ? formatStoredClock(local) : hourWords(instantInZone(iso, 'UTC')?.time ?? '--:--', false);
+  const local = instantInZone(iso, zone), at = local ?? instantInZone(iso, 'UTC');
+  return local ? showClock(local.time, 'numeric') : at ? hourWords(at.time, false) : tr('layover.clockUtc', { time: '--:--' });
 }
 
 /** The same instant as somebody types it, "2027-06-02 17:20", or empty when it cannot be shown in that airport's time. */
@@ -619,11 +620,11 @@ export interface FlightNews {
   use: string;
 }
 
-/** Two times as they are said together, "at 15:50" and "at 17:20": on the airport's clocks, and with the days only when they are not the same. Behind them the times alone, "15:50" and "17:20". */
+/** Two times as they are said together, "at 3:50 PM" and "at 5:20 PM": on the airport's clocks, and with the days only when they are not the same. Behind them the times alone, "3:50 PM" and "5:20 PM". */
 function saidTogether(one: string, other: string, zone: string | null): [string, string, string, string] | null {
   const known = usableZone(zone), a = instantInZone(one, known ?? 'UTC'), b = instantInZone(other, known ?? 'UTC');
   if (!a || !b) return null;
-  const hour = (x: { time: string }) => (known ? formatStoredClock(x.time) : hourWords(x.time, false)), day = (x: { date: string }) => formatDayFirst(`${x.date}T00:00:00Z`, { weekday: 'short', timeZone: 'UTC' });
+  const hour = (x: { time: string }) => (known ? showClock(x.time, 'numeric') : hourWords(x.time, false)), day = (x: { date: string }) => formatDayFirst(`${x.date}T00:00:00Z`, { weekday: 'short', timeZone: 'UTC' });
   const at = (x: { date: string; time: string }) => (a.date === b.date ? tr('layover.atTime', { time: hour(x) }) : tr('layover.onDayAtTime', { day: day(x), time: hour(x) }));
   const bare = (x: { date: string; time: string }) => (a.date === b.date ? hour(x) : tr('layover.dayAtTime', { day: day(x), time: hour(x) }));
   return [at(a), at(b), bare(a), bare(b)];

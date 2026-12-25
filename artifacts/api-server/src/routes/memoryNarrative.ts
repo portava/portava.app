@@ -55,7 +55,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 /** The words the owner set, for the refusal that names them. */
 const CONTROL_LABEL: Readonly<Record<MemoryResurfacingControl, string>> = Object.freeze({
-  DO_NOT_RESURFACE: "Don't resurface",
+  DO_NOT_RESURFACE: "Do not bring this up again",
   DO_NOT_INCLUDE_IN_RECAPS: "Don't include in recaps",
   KEEP_PRIVATE_FOREVER: "Keep private forever",
   RETAIN_BUT_DO_NOT_PERSONALIZE: "Don't use for personalization",

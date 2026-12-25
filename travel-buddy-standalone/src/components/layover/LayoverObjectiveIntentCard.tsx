@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
+import { TextBox } from '../ui/TextBox.tsx';
 import { objectiveIntentRequest, emptyObjectiveIntent, budgetAmount, displayBudget, type ObjectiveIntent } from '../../services/layoverObjectiveIntent.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 interface Props { sessionId: string; places: Array<{ placeId?: string | null; title: string }>; editable: boolean; onChanged: () => void }
@@ -41,8 +42,8 @@ function SessionIntentCard({ sessionId, places, editable, onChanged }: Props) {
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>{([[tr('layover.companyQuiet'), 'quiet'], [tr('layover.companySocial'), 'social'], [tr('layover.companyEither'), 'either'], [tr('layover.companyNotStated'), null]] as const).map(([label, value]) => choice(label, intent.socialPreference === value, () => setIntent(i => ({ ...i, socialPreference: value }))))}</View>
     <Text style={{ ...t.small, color: color.ink }}>{tr('layover.energyAvailable')}</Text>
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>{([[tr('layover.energyLow'), 'low'], [tr('layover.energySome'), 'medium'], [tr('layover.energyPlenty'), 'high'], [tr('layover.energyNotStated'), null]] as const).map(([label, value]) => choice(label, intent.availableEnergy === value, () => setIntent(i => ({ ...i, availableEnergy: value }))))}</View>
-    <TextInput accessibilityLabel={tr('layover.budgetCurrency')} placeholder={tr('layover.currencyCodeEGSgd')} value={currency} onChangeText={v => setCurrency(v.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3))} editable={ready && editable && !busy} autoCapitalize="characters" />
-    <TextInput accessibilityLabel={tr('layover.outingBudget')} placeholder={tr('layover.budgetCurrencyOptional')} value={amount} onChangeText={setAmount} editable={ready && editable && !busy} keyboardType="decimal-pad" />
+    <TextBox accessibilityLabel={tr('layover.budgetCurrency')} placeholder={tr('layover.currencyCodeEGSgd')} value={currency} onChangeText={v => setCurrency(v.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3))} editable={ready && editable && !busy} autoCapitalize="characters" />
+    <TextBox accessibilityLabel={tr('layover.outingBudget')} placeholder={tr('layover.budgetCurrencyOptional')} value={amount} onChangeText={setAmount} editable={ready && editable && !busy} keyboardType="decimal-pad" />
     {unique.length ? <Text style={{ ...t.small, color: color.mute }}>{tr('layover.placesWouldPersonallyMeaningfulVisit')}</Text> : null}
     {unique.map(p => choice(tr('layover.meaningfulToMe', { title: p.title }), intent.meaningfulPlaces.some(v => v.placeId === p.placeId), () => setIntent(i => ({ ...i, meaningfulPlaces: i.meaningfulPlaces.some(v => v.placeId === p.placeId) ? i.meaningfulPlaces.filter(v => v.placeId !== p.placeId) : [...i.meaningfulPlaces, { placeId: p.placeId!, importance: 'high' }] }))))}
     {message ? <Text accessibilityRole="alert" style={{ ...t.small, color: color.mute }}>{message}</Text> : null}

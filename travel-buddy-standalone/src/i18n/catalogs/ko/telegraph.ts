@@ -933,7 +933,6 @@ export const telegraph: Translation<typeof en> = {
   deleteForEveryone: '모든 사람에게서 삭제',
   deleteMessageEveryoneConversationDisappears: '이 대화의 모든 사람에게서 이 메시지를 삭제할까요? 다른 사람의 화면에서도 사라지고, 메시지가 삭제됐다는 표시가 남아요.',
   messageActions2: '메시지 작업',
-  savedToYourIdeas: '‘{title}’ 항목을 내 아이디어에 저장했어요.',
   showTranslation: '번역 보기',
   showOriginal: '원문 보기',
   requestingTranslation: '번역을 요청하는 중…',
@@ -1425,4 +1424,7 @@ export const telegraph: Translation<typeof en> = {
   someoneAskedForHelp: '누군가 도움을 요청했어요',
   goingBehindFaces: { other: '참석' },
   quotedStatus: '‘{status}’',
+  recordingGone: '이 기기에서 이 녹음을 더 이상 열 수 없어요. 다시 녹음해 주세요.',
+  recordingGoneUnconfirmed: '이 기기에서 이 녹음을 더 이상 열 수 없고, 앞서 보낸 것이 전송됐는지 확인하지 못했어요. 채팅에 없으면 다시 녹음해 주세요.',
+  openVoiceToDiscard: '버리려면 그 채팅에서 ‘음성’을 여세요.',
 };

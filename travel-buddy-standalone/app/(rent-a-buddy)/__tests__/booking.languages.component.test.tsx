@@ -42,7 +42,7 @@ const load = () => ({
   ...require('../../../src/i18n/index.ts') as typeof import('../../../src/i18n/index.ts'),
 });
 const buddy = {
-  id: 'buddy-77', userId: 'user-77', displayName: 'Mai', city: 'Da Nang', country: 'Vietnam', categories: ['city'], languages: ['English'], verified: true,
+  id: 'buddy-77', userId: 'user-77', displayName: 'Mai', city: 'Da Nang', country: 'Vietnam', categories: ['city', 'nightlife'], languages: ['English'], verified: true,
   averageRating: 4.8, reviewCount: 18, hourlyRateUsd: 22.5, status: 'active',
 };
 const lost = { ok: false, error: 'Network request failed', transportFailed: true } as const;

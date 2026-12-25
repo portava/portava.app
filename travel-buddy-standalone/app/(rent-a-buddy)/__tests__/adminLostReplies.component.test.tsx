@@ -451,6 +451,20 @@ describe('fee rules', () => {
     expect(net.mock.calls.filter(([, init]) => init?.method === 'PATCH').map(([, init]) => JSON.parse(init.body).updates[0].platformFeeBasisPoints)).toEqual([1250, 1250]);
     expect(alerts().at(-1)).toMatch(/show what is saved now/);
   });
+  it.each([['12.5', '1.25'], ['12,5', '1,25']])('a rate of %s and a traveler fee of %s, typed key by key, are saved as amounts', async (percent, fee) => {
+    reply = () => 'lost';
+    mockTable.mockReturnValue({ data: [rule], error: null });
+    await render(<FeeRules />); await settle();
+    for (const [stored, typed] of [['10', percent], ['0', fee]] as const) {
+      let shown: string = stored;
+      await fireEvent.changeText(screen.getByDisplayValue(shown), (shown = typed[0]!));
+      for (const key of typed.slice(1)) await fireEvent.changeText(screen.getByDisplayValue(shown), (shown += key));
+    }
+    await press(screen.getByText('Save Fee Rules'));
+    expect(net.mock.calls.filter(([, init]) => init?.method === 'PATCH').map(([, init]) => JSON.parse(init.body).updates[0])).toEqual([
+      expect.objectContaining({ platformFeeBasisPoints: 1250, travelerServiceFeeUsd: 1.25 }),
+    ]);
+  });
 });
 
 it('package queue: packages stay after a failed refresh, and a decision without an answer reads the queue again', async () => {

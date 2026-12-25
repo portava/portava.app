@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Button, Linking, Text, View } from 'react-native';
+import { AppState, Linking, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import * as Location from 'expo-location';
 import { approachAction, type ApproachGrant, type BuddyBooking } from '../../services/rentABuddy.ts';
 import { space, type as typography } from '../../theme/tokens.ts'; import { isTemporaryFailure } from '../../lib/refreshFailure.ts';
 import { elapsedMs, moment, surelyElapsedMs, timeLeftMs, type Moment, type TimeGrant } from '../../lib/liveShareTime.ts';
-import { useAccountKey } from '../../hooks/useAccountKey.ts'; import { errorCopy } from '../../lib/errorCopy.ts'; import { meetingPlaceText } from '../../lib/rentBuddyPublicZones.ts'; import { formatTime, formatDistance, tr } from '../../i18n/index.ts';
+import { useAccountKey } from '../../hooks/useAccountKey.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
+import { clockTime } from '../../lib/dateTime/dayTime.ts';
+import { SmallButton } from '../ui/SmallButton.tsx'; import { meetingPlaceText } from '../../lib/rentBuddyPublicZones.ts'; import { formatDistance, tr } from '../../i18n/index.ts';
 
 const UNAVAILABLE = tr('buddyBooking.approachSharingUnavailableUseAgreed'), DECLINED = tr('buddyBooking.locationPermissionDeclinedUseAgreed');
 
@@ -244,11 +246,11 @@ function Approach({ booking }: { booking: BuddyBooking }) {
       )}
       {error !== '' && !(stopPending && error === UNAVAILABLE) && <Text>{error}</Text>}
       {!receiver && (!grant?.grant || grant.state === 'new_device') && (
-        <Button title={tr('buddyBooking.offerLocationSharing')} disabled={busy || stopping} onPress={() => void change('offer')} />
+        <SmallButton label={tr('buddyBooking.offerLocationSharing')} disabled={busy || stopping} onPress={() => void change('offer')} />
       )}
       {receiver && grant?.state === 'offered' && (
-        <Button
-          title={tr('buddyBooking.viewBuddysApproachDevice')}
+        <SmallButton
+          label={tr('buddyBooking.viewBuddysApproachDevice')}
           disabled={busy || stopping}
           onPress={() => void change('accept')}
         />
@@ -259,16 +261,16 @@ function Approach({ booking }: { booking: BuddyBooking }) {
         grant &&
         ['current', 'stale', 'awaiting_position'].includes(grant.state) &&
         !streaming && (
-          <Button title={tr('buddyBooking.shareWhileScreenOpen')} disabled={busy || stopping} onPress={() => void stream()} />
+          <SmallButton label={tr('buddyBooking.shareWhileScreenOpen')} disabled={busy || stopping} onPress={() => void stream()} />
         )}
       {visible && (
         <>
           <Text>
-            {tr('buddyBooking.lastUpdatedAccuracy', { time: formatTime(grant!.measuredAt!, { hour: 'numeric', minute: '2-digit', second: '2-digit' }), distance: formatDistance(Math.round(grant!.accuracy!), 'm') })
+            {tr('buddyBooking.lastUpdatedAccuracy', { time: clockTime(grant!.measuredAt!), distance: formatDistance(Math.round(grant!.accuracy!), 'm') })
 }
           </Text>
-          <Button
-            title={tr('buddyBooking.openCurrentPositionMaps')}
+          <SmallButton
+            label={tr('buddyBooking.openCurrentPositionMaps')}
             onPress={() =>
               void Linking.openURL(`https://maps.apple.com/?ll=${grant!.latitude},${grant!.longitude}`)
             }
@@ -276,17 +278,17 @@ function Approach({ booking }: { booking: BuddyBooking }) {
         </>
       )}
       {!visible && grant?.measuredAt && (
-        <Text>{tr('buddyBooking.lastUpdateUseMeetingPoint', { time: formatTime(grant.measuredAt, { hour: 'numeric', minute: '2-digit', second: '2-digit' }) })}</Text>
+        <Text>{tr('buddyBooking.lastUpdateUseMeetingPoint', { time: clockTime(grant.measuredAt) })}</Text>
       )}
       {stopPending && !stopping && (
         <Text>{stopPending.refused ? tr('buddyBooking.portavaDidNotAcceptStopSharingMay') : tr('buddyBooking.portavaDidNotAnswerSharingMayStill')}</Text>
       )}
       {stopPending && (
-        <Button title={tr('buddyBooking.retryStoppingTheGrant')} disabled={stopping} onPress={() => void change('stop', stopPending.grant)} />
+        <SmallButton label={tr('buddyBooking.retryStoppingTheGrant')} disabled={stopping} onPress={() => void change('stop', stopPending.grant)} />
       )}
       {grant?.grant && (
-        <Button
-          title={tr('buddyBooking.stopApproachSharing')}
+        <SmallButton
+          label={tr('buddyBooking.stopApproachSharing')}
           disabled={stopping}
           onPress={() => {
             watch.current?.remove();

@@ -933,7 +933,6 @@ export const telegraph: Translation<typeof en> = {
   deleteForEveryone: 'Supprimer pour tout le monde',
   deleteMessageEveryoneConversationDisappears: 'Supprimer ce message pour tous les membres de cette discussion ? Il disparaîtra aussi de leurs écrans, et ils verront qu’un message a été supprimé.',
   messageActions2: 'Actions sur le message',
-  savedToYourIdeas: '« {title} » est enregistré dans vos idées.',
   showTranslation: 'Afficher la traduction',
   showOriginal: 'Afficher l’original',
   requestingTranslation: 'Demande de traduction…',
@@ -1425,4 +1424,7 @@ export const telegraph: Translation<typeof en> = {
   someoneAskedForHelp: 'Quelqu’un a demandé de l’aide',
   goingBehindFaces: { one: 'participe', other: 'participent' },
   quotedStatus: '« {status} »',
+  recordingGone: 'Cet enregistrement ne peut plus être ouvert sur cet appareil. Veuillez le refaire.',
+  recordingGoneUnconfirmed: 'Cet enregistrement ne peut plus être ouvert sur cet appareil, et nous n’avons pas pu confirmer un envoi précédent. S’il n’est pas dans la discussion, veuillez le refaire.',
+  openVoiceToDiscard: 'Ouvrez Vocal dans cette discussion pour l’abandonner.',
 };

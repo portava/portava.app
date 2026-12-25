@@ -28,7 +28,7 @@
  *
  * Kept free of imports, so that the server's test can run it.
  */
-import { formatDate, formatTime, formatStoredClock } from '../i18n/format.ts'; import { tr } from '../i18n/index.ts'; export interface SafetyListBooking {
+import { formatDate, formatTime } from '../i18n/format.ts'; import { showClock } from '../lib/meetupTime.ts'; import { tr } from '../i18n/index.ts'; export interface SafetyListBooking {
   id: string;
   status: string;
   bookingDate: string;
@@ -128,9 +128,9 @@ export const hasBegun = (b: NamedBooking): boolean => b.kind !== null && ['runni
 /** A booking that is shown or chosen. `kind` null: it has no place in the rule. */
 export interface NamedBooking { booking: SafetyListBooking; kind: SafetyBookingKind | null }
 
-/** "with Ana on 10 October 2026", and with an hour "with Ana on 10 October 2026 at 14:00" */
+/** "with Ana on 10 October 2026", and with an hour "with Ana on 10 October 2026 at 2:00 PM" */
 export function whoAndWhen(booking: SafetyListBooking, hour?: string | null): string {
-  const name = booking.travelerName || tr('buddy.somebodyWhoseNameWeCouldNotLoad'), day = dayOf(booking.bookingDate); return hour ? tr('buddy.withPersonOnDayAt', { name, day, time: formatStoredClock(hour.slice(0, 5)) }) : tr('buddy.withPersonOnDay', { name, day });
+  const name = booking.travelerName || tr('buddy.somebodyWhoseNameWeCouldNotLoad'), day = dayOf(booking.bookingDate); return hour ? tr('buddy.withPersonOnDayAt', { name, day, time: showClock(hour.slice(0, 5), 'numeric') }) : tr('buddy.withPersonOnDay', { name, day });
 }
 export function dayOf(date: string): string {
   const day = new Date(`${date}T12:00:00`);

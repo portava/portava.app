@@ -933,7 +933,6 @@ export const telegraph: Translation<typeof en> = {
   deleteForEveryone: 'Excluir para todos',
   deleteMessageEveryoneConversationDisappears: 'Excluir esta mensagem para todos nesta conversa? Ela some também da tela das outras pessoas, que vão ver que uma mensagem foi excluída.',
   messageActions2: 'Ações da mensagem',
-  savedToYourIdeas: '“{title}” foi salvo nas suas ideias.',
   showTranslation: 'Mostrar tradução',
   showOriginal: 'Mostrar original',
   requestingTranslation: 'Pedindo tradução…',
@@ -1425,4 +1424,7 @@ export const telegraph: Translation<typeof en> = {
   someoneAskedForHelp: 'Alguém pediu ajuda',
   goingBehindFaces: { one: 'vai', other: 'vão' },
   quotedStatus: '“{status}”',
+  recordingGone: 'Não é mais possível abrir esta gravação neste aparelho. Grave de novo.',
+  recordingGoneUnconfirmed: 'Não é mais possível abrir esta gravação neste aparelho, e não foi possível confirmar uma tentativa anterior de envio. Se ela não estiver na conversa, grave de novo.',
+  openVoiceToDiscard: 'Abra “Voz” naquela conversa para descartá-la.',
 };

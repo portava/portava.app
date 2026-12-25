@@ -26,7 +26,8 @@ import { useCrewSharing } from './useCrewSharing.ts';
 import type { CrewMemberCard as CrewMemberCardType } from './tripCrewLocation.ts';
 import { usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey.ts';
 import { crewPresenceBuckets } from './presence.ts';
-import { TripNearbyCard } from './TripNearbyCard.tsx'; import { formatTime, tr } from '../../../i18n/index.ts'; import { commaList } from '../../../lib/inLine.ts';
+import { TripNearbyCard } from './TripNearbyCard.tsx';
+import { clockTime } from '../../../lib/dateTime/dayTime.ts'; import { tr } from '../../../i18n/index.ts'; import { commaList } from '../../../lib/inLine.ts';
 
 interface Props {
   tripId: string;
@@ -175,7 +176,7 @@ function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { sto
   const stopButton = <Pressable accessibilityRole="button" disabled={stopping} style={s.shareBtn} onPress={() => { void sharing.stop(); }}>
     <Text style={s.shareBtnText}>{stopping ? tr('tripLive.stopping') : tr('tripLive.stopSharing')}</Text>
   </Pressable>;
-  const until = notMember?.until && formatTime(notMember.until, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+  const until = notMember?.until && clockTime(notMember.until);
   // Everybody may stop their own share. An older server lets only members do it, and does not say whether it still runs;
   // a removal normally stops it. Nothing about who sees what: somebody removed can be invited again while the share runs.
   const stopControls = notMember ? (<>
@@ -195,7 +196,7 @@ function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { sto
             <Text style={s.controlLabel}>{tr('tripLive.temporaryLocationSharing')}</Text>
             {alone ? <Text style={s.controlSub}>{tr('tripLive.nobodyChoseTripAnyMoreSoNobody')}</Text> : paused ? <Text style={s.controlSub}>{tr('tripLive.nobodySeesShareNowIfTurnSharing', { paused: PAUSED, names: commaList(names ?? []) || tr('tripLive.theCrewMembersChose') })}</Text>
               : <Text style={s.controlSub}>{tr('tripLive.audience', { names: commaList(names ?? []) || tr('tripLive.selectedCrewMembers') })}</Text>}
-            <Text style={s.controlSub}>{tr('tripLive.endsAt', { time: formatTime(share.expiresAt, { hour: 'numeric', minute: '2-digit', second: '2-digit' }) })}</Text>
+            <Text style={s.controlSub}>{tr('tripLive.endsAt', { time: clockTime(share.expiresAt) })}</Text>
             {paused === null && <Text style={s.controlSub}>{tr('tripLive.couldNotCheckWhetherLocationSharing')}</Text>}
             {sharing.ghostSure && !paused && <Text style={s.controlSub}>{tr('tripLive.ghostModeHidesShareUntilTurnOff')}</Text>}
           </View>
@@ -274,7 +275,7 @@ function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { sto
       </View>
 
       {/* Density map — blocked members excluded so their location can't be inferred from dot counts */}
-      {visibleMembers.length > 0 && <DensityMap members={visibleMembers} />}
+      {visibleMembers.length > 0 && !notMember && <DensityMap members={visibleMembers} />}
 
       {/* Members list */}
       <View style={s.listCard}>
@@ -301,12 +302,12 @@ function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { sto
               <Text style={s.emptySub}>{tr('tripLive.inviteFriendsTripSeeTheirApproximate')}</Text>
             </View>
           ) : (
-            <View>{error ? <Text style={s.controlSub} accessibilityLiveRegion="polite">{error}</Text> : null}{arrivalsUnknown ? <Text style={s.controlSub} accessibilityLiveRegion="polite">{tr('tripLive.couldNotCheckWhoHasArrivedSomebody')}</Text> : null}
+            <View>{notMember ? <Text style={s.controlSub}>{tr('tripLive.joinToSeeAreas')}</Text> : null}{error ? <Text style={s.controlSub} accessibilityLiveRegion="polite">{error}</Text> : null}{arrivalsUnknown ? <Text style={s.controlSub} accessibilityLiveRegion="polite">{tr('tripLive.couldNotCheckWhoHasArrivedSomebody')}</Text> : null}
               {members.map((m) => (
                 <CrewMemberCard
                   key={m.userId}
                   member={m}
-                  isBlockedByViewer={isBlockedMember(m.userId)}
+                  isBlockedByViewer={isBlockedMember(m.userId)} afterJoining={!!notMember}
                 />
               ))}
             </View>

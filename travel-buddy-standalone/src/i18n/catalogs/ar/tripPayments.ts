@@ -524,7 +524,7 @@ export const tripPayments: Translation<typeof en> = {
   transportRulesUnavailable: 'قواعد التنقّل غير متاحة',
   weCouldntReadHowTripGetsAround: 'تعذّرت علينا قراءة طريقة التنقّل في هذه الرحلة.',
   transportRules: 'قواعد التنقّل',
-  transportRulesCantReadSetDeployment: 'لا يمكن هنا بعد قراءة قواعد التنقّل أو تحديدها، لذا يُتحقق من التنقّل بين الخطط بكل الوسائل.',
+  transportRulesCantReadSetDeployment: 'لا يمكن تحديد قواعد التنقّل بعد. يُتحقَّق من الطريق بين كل خطتين لجميع وسائل النقل.',
   howTripGetsAround: 'طريقة التنقّل في هذه الرحلة',
   everyModeIsAllowed: 'كل الوسائل مسموح بها.',
   notUsed: 'غير مستخدمة: {modes}.',
@@ -770,4 +770,8 @@ export const tripPayments: Translation<typeof en> = {
   theServerGaveNoUsableAnswer: 'لم يقدّم الخادم ردًا صالحًا.',
   nothingWasSentNotSignedIn: 'لم يُرسَل شيء (لم يتم تسجيل الدخول).',
   couldNotSaveSettings: 'تعذّر حفظ الإعدادات.',
+  enterAmountsAsNumbers: 'يُرجى إدخال المبالغ كأرقام، مثل {example} أو {other}.',
+  addDatesToSeeEstimate: 'يُرجى إضافة تواريخ إلى هذه الرحلة لعرض تقدير لتكلفتها.',
+  checkDatesLastBeforeFirst: 'يُرجى التحقق من تواريخ هذه الرحلة. اليوم الأخير يسبق اليوم الأول.',
+  aTravelerInList: 'مسافر',
 };

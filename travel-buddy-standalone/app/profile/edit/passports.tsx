@@ -17,6 +17,7 @@ import {
   TextInput,
   View,
 } from 'react-native'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
+import { notDone } from '../../../src/lib/notDone';
 import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { useFocusEffect } from 'expo-router';
 import { Plus, X, ShieldCheck } from 'lucide-react-native';
@@ -246,7 +247,7 @@ const cs = StyleSheet.create({
   },
   searchRow: { paddingHorizontal: space.lg, paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: PP.borderLight },
   searchInput: {
-    ...t.body, color: PP.ink,
+    ...t.body, lineHeight: undefined, color: PP.ink,
     backgroundColor: PP.paperDeep,
     borderWidth: 1, borderColor: PP.border,
     borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: space.md,
@@ -654,7 +655,7 @@ export default function PassportManagerScreen() {
           text: tr('common.delete'),
           style: 'destructive',
           onPress: async () => {
-            await deletePassport(passport.id);
+            if (!(await deletePassport(passport.id))) notDone('delete this passport');
             await load();
           },
         },

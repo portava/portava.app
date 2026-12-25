@@ -29,15 +29,15 @@ const plain = (text: string) => text.replace(/[\u2066-\u2069\u200e\u200f]/g, '')
 const TEXTS = {
   vi: {
     says: 'Bây giờ là lúc thích hợp.', // the server's own sentence, already in the language of the request
-    decision: 'Đi ngay', grounding: 'Dựa trên: nhiều nguồn xác nhận · gần đây · độ phủ vừa',
-    claim: /: đông \(nhiều nguồn xác nhận, gần đây\)$/, wait: /: 10–20 phút \(nhiều nguồn xác nhận, gần đây\)$/,
+    decision: 'Đi ngay', busy: 'Đông',
+    wait: '10–20 phút',
     pulse: 'đông 60% · vắng 40% trên 3 địa điểm', going: 'Tôi sẽ đi', asExpected: 'Đúng như mong đợi', thanks: 'Cảm ơn bạn — đã ghi nhận.',
     failed: 'Không thể tải quy luật thường thấy của địa điểm này. Đây không phải là câu trả lời trống, mà là không đọc được dữ liệu.',
   },
   ar: {
     says: 'الوقت مناسب الآن.',
-    decision: 'الذهاب الآن', grounding: 'استنادًا إلى: أكّدته عدة مصادر · حديث · التغطية: متوسطة',
-    claim: /: مزدحم \(أكّدته عدة مصادر، حديث\)$/, wait: /: 10–20 دقيقة \(أكّدته عدة مصادر، حديث\)$/,
+    decision: 'الذهاب الآن', busy: 'مزدحم',
+    wait: '10–20 دقيقة',
     pulse: 'مزدحم 60% · هادئ 40% — في 3 أماكن', going: 'سأذهب', asExpected: 'كما هو متوقع', thanks: 'شكرًا — تم التسجيل.',
     failed: 'تعذّر تحميل النمط المعتاد لهذا المكان. هذه ليست إجابة فارغة، بل تعذّرت قراءتها.',
   },
@@ -45,7 +45,7 @@ const TEXTS = {
 
 describe.each(['vi', 'ar'] as const)('the live answers of a place in %s', (locale) => {
   const app = inLanguage(locale, load);
-  const T = TEXTS[locale];
+  const T = TEXTS[locale], words = (require(`../../../i18n/catalogs/${locale}/intel.ts`) as { intel: Record<string, string> }).intel;
   let writes: { path: string; body: unknown }[];
   const realFetch = global.fetch;
 
@@ -77,11 +77,12 @@ describe.each(['vi', 'ar'] as const)('the live answers of a place in %s', (local
     const { PlaceLivePanel, render, screen, fireEvent, waitFor, englishOnScreen } = app();
     await render(<PlaceLivePanel placeId={PLACE} neighborhood="Hải Châu" />);
     expect(shownText(await screen.findByTestId('place-decision-word'))).toBe(T.decision);
-    expect(plain(shownText(screen.getByTestId('place-decision-grounding')))).toBe(T.grounding);
+    const rests = [words.truthCorroborated, words.freshnessRecent, words.coverageSeveral].join(' · '); // what both the advice and each report rest on
+    expect(plain(shownText(screen.getByTestId('place-decision-grounding')))).toBe(String(words.basedOn).replace('{what}', rests));
     expect(plain(shownText(await screen.findByTestId('place-pulse-levels')))).toBe(T.pulse);
     const lines = screen.getByTestId('place-live-state').queryAll((node) => node.type === 'Text').map((node) => plain(shownText(node)));
-    expect(lines.filter((line) => T.claim.test(line))).toHaveLength(1);
-    expect(lines.filter((line) => T.wait.test(line))).toHaveLength(1);
+    expect(lines).toContain(`${words.crowd}: ${T.busy} (${rests})`);
+    expect(lines).toContain(`${words.queue}: ${T.wait} (${rests})`);
     // What could not be read says so, with its own words for what is missing.
     expect(plain(shownText(screen.getByTestId('place-typical-failed').queryAll((node) => node.type === 'Text')[0]!))).toBe(T.failed);
     expect(englishOnScreen('intel')).toEqual([]);
@@ -99,7 +100,7 @@ describe.each(['vi', 'ar'] as const)('the live answers of a place in %s', (local
 });
 
 describe.each([
-  ['en', ['Tue 10:00 — crowd level usually packed (provisional confidence)', 'Mon 19:00 — queue wait usually 10–20 min']],
+  ['en', ['Tue 10:00 — Crowd usually packed (provisional confidence)', 'Mon 19:00 — Queue usually 10–20 min']],
   ['vi', ['Thứ 3 10:00 — thường chật kín (độ chắc chắn: tạm thời)', 'Thứ 2 19:00 — thường 10–20 phút']],
   ['ar', ['الثلاثاء 10:00 ص — عادةً مكتظ (مستوى التأكد: مبدئي)', 'الاثنين 07:00 م — عادةً 10–20 دقيقة']],
 ] as const)('a usual pattern in %s', (locale, expected) => {
@@ -110,7 +111,7 @@ describe.each([
       { claim_family: 'queue.wait', pattern_kind: 'weekly', time_band: 'hour_03', dow: 2, value: { minMinutes: 10, maxMinutes: 20 }, band: '' },
       { claim_family: 'crowd.level', pattern_kind: 'weekly', time_band: 'hour_18', dow: 2, value: { level: 'packed' }, band: 'provisional' },
     ], new Date('2026-12-15T12:30:00Z')); // a Tuesday
-    // The name of what is measured ("mức độ đông: ") is a word of the language file `codes`, not checked here.
+    // The name of what is measured ("Mức độ đông: ") is a word of its own, not checked here.
     expect(lines.map((line) => plain(line).replace(/— [^:]+: /, '— '))).toEqual(expected);
   });
 });

@@ -1,7 +1,8 @@
 import React, { useCallback, useState } from "react";
-import { Button, View } from "react-native";
+import { View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
-import { recapsForPost } from "../../services/roamOutings.ts"; import { formatDate, tr } from '../../i18n/index.ts';
+import { recapsForPost } from "../../services/roamOutings.ts";
+import { SmallButton } from "../../components/ui/SmallButton.tsx"; import { formatDate, tr } from '../../i18n/index.ts';
 
 export function PostRoamOutings({ id, own }: { id: string; own: boolean }) {
   const [outings, setOutings] = useState<
@@ -26,8 +27,8 @@ export function PostRoamOutings({ id, own }: { id: string; own: boolean }) {
   return (
     <View>
       {own && (
-        <Button
-          title={tr('gems.publishLivePlanFromPost')}
+        <SmallButton
+          label={tr('gems.publishLivePlanFromPost')}
           onPress={() =>
             router.push({
               pathname: "/roam/live-plans",
@@ -37,9 +38,9 @@ export function PostRoamOutings({ id, own }: { id: string; own: boolean }) {
         />
       )}
       {outings.map((o) => (
-        <Button
+        <SmallButton
           key={o.id}
-          title={tr('gems.outingRecap', { activity: o.activity, date: formatDate(o.startsAt) })}
+          label={tr('gems.outingRecap', { activity: o.activity, date: formatDate(o.startsAt) })}
           onPress={() => router.push(("/roam/recap/" + o.id) as any)}
         />
       ))}

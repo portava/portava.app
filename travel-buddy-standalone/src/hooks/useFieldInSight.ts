@@ -1,8 +1,13 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { createContext, useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { Keyboard, Platform, TextInput, type HostInstance, type ScrollView } from 'react-native';
 
 /** Between the text field and the keyboard, or the top edge of the list. */
 const GAP = 12;
+/**
+ * Moves the list of a form until something that has just opened in it, like the wheel of a time, is in sight.
+ * Null outside such a list.
+ */
+export const BringInSight = createContext<((it: HostInstance) => void) | null>(null);
 /** React Native has this method; the types of this version leave it out. */
 type WithInside = { getInnerViewRef(): HostInstance | null };
 /**
@@ -40,6 +45,18 @@ export function useFieldInSight(list: RefObject<ScrollView | null>, alone: boole
     })), () => {});
   }, [list, sheetTop]);
 
+  const bring = useCallback((it: HostInstance) => {
+    const box = list.current?.getNativeScrollRef(), inside = (list.current as unknown as WithInside | null)?.getInnerViewRef();
+    if (!box || !inside) return;
+    // The keyboard of a field above may still be there, and a list that makes the room itself reaches behind it.
+    const keyboard = Keyboard.isVisible() ? Keyboard.metrics()?.screenY : undefined;
+    it.measureLayout(inside, (_x, y, _w, height) => where(box, (top, tall) => where(inside, (start) => {
+      const end = Math.min(top + tall, keyboard === undefined ? Infinity : keyboard - sheetTop);
+      const by = Math.min(start + y + height + GAP - end, start + y - GAP - top);
+      if (by > 1) list.current?.scrollTo({ y: top - start + by, animated: true });
+    })), () => {});
+  }, [list, sheetTop]);
+
   useEffect(() => {
     if (Platform.OS === 'ios') {
       const shown = Keyboard.addListener('keyboardDidShow', ({ endCoordinates }) => show(endCoordinates.screenY, 0));
@@ -59,5 +76,5 @@ export function useFieldInSight(list: RefObject<ScrollView | null>, alone: boole
     const keyboard = Platform.OS === 'ios' && grown > 0 && Keyboard.isVisible() ? Keyboard.metrics()?.screenY : 0;
     if (keyboard) show(keyboard, grown);
   }, [show]);
-  return { room, onHeight };
+  return { room, onHeight, bring };
 }

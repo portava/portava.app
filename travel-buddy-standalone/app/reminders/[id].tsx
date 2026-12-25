@@ -14,7 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Trash2, CheckCircle2, RotateCcw, Clock, MapPin, Plane, CalendarClock, Bookmark, Sparkles,
 } from 'lucide-react-native'; import { ArrowLeft } from '../../src/components/icons/directional';
-import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView.tsx';
+import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView.tsx'; import { sayReminderHasNoAlert } from '../../src/lib/reminderWithoutAlert.ts';
 import { DatePickerField } from '../../src/components/DateTimePickerField.tsx';
 import { lookupSavedPlaceKind } from '../../src/services/savedPlaces.ts';
 import { usePrivateFocusEffect } from '../../src/hooks/usePrivateSurfaceKey.ts';
@@ -114,7 +114,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
       setReminder(result);
       setEditing(false);
       if (result.status === 'upcoming' && !result.notificationId) {
-        Alert.alert(tr('ui.reminderSavedWithoutAlert'), tr('ui.checkNotificationPermissionsChooseFuture'));
+        await sayReminderHasNoAlert(current);
       }
     } catch {
       if (current()) Alert.alert(tr('ui.couldNotUpdateReminder'), tr('ui.checkReminderTryAgain'));
@@ -326,7 +326,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
               )}
             </Pressable>
 
-            <Text style={styles.disclaimer}>{tr('ui.deviceLocalReminderNotSyncedAccount')}</Text>
+            <Text style={styles.disclaimer}>{tr('ui.reminderKeptOnThisPhoneOnly')}</Text>
           </>
         )}
       </KeyboardSafeView>
@@ -363,7 +363,7 @@ const styles = StyleSheet.create({
   noteText: { ...t.body, color: color.mute, marginTop: space.xs },
   label: { ...t.bodyStrong, color: color.ink, fontWeight: '700', marginTop: space.md },
   input: {
-    ...t.body, color: color.ink, backgroundColor: color.paperRaised,
+    ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, backgroundColor: color.paperRaised,
     borderRadius: radius.md, borderWidth: 1, borderColor: color.haze,
     paddingHorizontal: space.md, paddingVertical: space.sm + 2,
   },

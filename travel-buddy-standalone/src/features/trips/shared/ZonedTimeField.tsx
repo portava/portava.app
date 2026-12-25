@@ -75,7 +75,7 @@ export function ZonedTimeField({ label, zone, zoneNote = '', value, onChange, te
 const s = StyleSheet.create({
   detail: { ...t.stamp, color: color.mute, marginTop: space.xs },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.xs, marginTop: space.xs },
-  input: { ...t.small, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.sm, paddingVertical: space.xs },
+  input: { ...t.small, lineHeight: undefined, minHeight: 44, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.sm, paddingVertical: space.xs },
   date: { minWidth: 112 },
   time: { minWidth: 64 },
   closed: { opacity: 0.5 },

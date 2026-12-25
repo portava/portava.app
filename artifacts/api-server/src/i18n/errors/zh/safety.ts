@@ -115,4 +115,6 @@ export const safety: Sentences = {
   "reason_detail is required for profile reports": "举报个人资料时需要 reason_detail",
   "No active subgroup by that id on this trip (TRIP_SUBGROUP_NOT_FOUND)": "这次旅行中没有该 ID 对应的有效分组（TRIP_SUBGROUP_NOT_FOUND）",
   "You are not a current member of that subgroup (TRIP_SUBGROUP_NOT_MEMBER)": "你不是该分组的现有成员（TRIP_SUBGROUP_NOT_MEMBER）",
+  "That photo is someone else's upload": "那张照片是其他人上传的",
+  "Attach one of your own": "请附上你自己的照片",
 };

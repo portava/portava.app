@@ -201,3 +201,51 @@ export function notifyFriendRequested(
     actionUrl: "/follow-requests",
   });
 }
+
+/** A friend request was accepted, by its recipient or because both had asked: tell the person who asked first. */
+export function notifyFriendAccepted(
+  sc: SupabaseClient | null,
+  a: { actorId: string; requesterId: string; requestId: string },
+): Promise<boolean> {
+  return deliverSocialNotification(sc, {
+    recipientId: a.requesterId, actorId: a.actorId, eventType: "trip_crew.friend_accepted",
+    sourceType: "friend_request", sourceId: a.requestId, params: { userId: a.actorId },
+  });
+}
+
+/** Someone was invited to a circle, or invited anew. It is accepted or declined on the notifications page. */
+export function notifyCircleInvited(
+  sc: SupabaseClient | null,
+  a: { actorId: string; recipientId: string; inviteId: string },
+): Promise<boolean> {
+  return deliverSocialNotification(sc, {
+    recipientId: a.recipientId, actorId: a.actorId, eventType: "trip_crew.circle_invite",
+    sourceType: "circle_invite", sourceId: a.inviteId, params: {},
+  });
+}
+
+/** People were invited to a meetup. Answers how many were told. */
+export async function notifyMeetupInvited(
+  sc: SupabaseClient | null,
+  a: { actorId: string; recipientIds: readonly string[]; meetupId: string; title: string },
+): Promise<number> {
+  let told = 0;
+  for (const recipientId of a.recipientIds) {
+    if (await deliverSocialNotification(sc, {
+      recipientId, actorId: a.actorId, eventType: "trip_crew.meetup_invite",
+      sourceType: "meetup_invite", sourceId: a.meetupId, params: { meetupId: a.meetupId, ...(socialPreview(a.title) ? { meetupTitle: socialPreview(a.title)! } : {}) }, // without a title the notice says "New meetup invitation"
+    })) told += 1;
+  }
+  return told;
+}
+
+/** An invitation to a trip was accepted: tell the person who runs the trip. */
+export function notifyTripInviteAccepted(
+  sc: SupabaseClient | null,
+  a: { actorId: string; hostId: string; tripId: string },
+): Promise<boolean> {
+  return deliverSocialNotification(sc, {
+    recipientId: a.hostId, actorId: a.actorId, eventType: "trip.invite_accepted",
+    sourceType: "trip_invite_accepted", sourceId: `${a.tripId}:${a.actorId}`, params: { tripId: a.tripId },
+  });
+}

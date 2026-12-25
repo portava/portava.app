@@ -25,7 +25,7 @@ describe.each(['vi', 'ar', 'ko', 'zh', 'es', 'pt', 'fr', 'ja', 'th'] as const)('
     ...require('../../map/LayoverOnMap.tsx') as typeof import('../../map/LayoverOnMap.tsx'),
     ...require('../../map/tripLayoverPoints.ts') as typeof import('../../map/tripLayoverPoints.ts'),
     ...require('../../../../components/layover/LayoverJourneyCard.tsx') as typeof import('../../../../components/layover/LayoverJourneyCard.tsx'),
-    ...require('../../../../i18n/index.ts') as typeof import('../../../../i18n/index.ts'),
+    ...require('../../../../i18n/index.ts') as typeof import('../../../../i18n/index.ts'), ...require('../../../../lib/meetupTime.ts') as typeof import('../../../../lib/meetupTime.ts'),
     startsLeftToRight: (require('../../../../i18n/core.ts') as typeof import('../../../../i18n/core.ts')).startsLeftToRight,
   }));
   let clock: jest.SpyInstance;
@@ -35,14 +35,14 @@ describe.each(['vi', 'ar', 'ko', 'zh', 'es', 'pt', 'fr', 'ja', 'th'] as const)('
   const shown = () => { const { screen, withoutMarks } = app(); return withoutMarks(JSON.stringify(screen.toJSON())); };
 
   it('the flights of the trip', async () => {
-    const { TripFlightsList, render, fireEvent, screen, englishOnScreen, formatStoredClock } = app(), hint = { es: 'AAAA-MM-DD HH:MM', pt: 'AAAA-MM-DD HH:MM', fr: 'AAAA-MM-JJ HH:MM' }[locale as string] ?? 'YYYY-MM-DD HH:MM';
+    const { TripFlightsList, render, fireEvent, screen, englishOnScreen, showClock } = app(), hint = { es: 'AAAA-MM-DD HH:MM', pt: 'AAAA-MM-DD HH:MM', fr: 'AAAA-MM-JJ HH:MM' }[locale as string] ?? 'YYYY-MM-DD HH:MM';
     const segments = [flight('a', 'BA286'), unknown];
     await render(<TripFlightsList tripId="t1" currentUserId="me" legs={[leg]} load={jest.fn(async () => ({ state: 'ok' as const, data: { segments } }))} zoneOf={jest.fn(async () => 'Europe/London')} />);
     await fireEvent.press(screen.getByTestId('trip-flights-toggle'));
     await screen.findByTestId('trip-flight-planned-a');
     await fireEvent.press(screen.getByTestId('trip-flight-edit-a'));
     expect(englishOnScreen('layover')).toEqual([]);
-    for (const part of ['BA286', 'LHR', 'FCO', formatStoredClock('17:20'), formatStoredClock('16:50')]) expect(shown()).toContain(part);
+    for (const part of ['BA286', 'LHR', 'FCO', showClock('17:20', 'numeric'), showClock('16:50', 'numeric')]) expect(shown()).toContain(part);
     expect(screen.getAllByPlaceholderText(hint)).toHaveLength(2);
     await fireEvent.press(screen.getByTestId('trip-flight-times-save-a')); // nothing was changed
     expect(screen.getByTestId('trip-flight-times-problem-a').props.children).not.toBe('');
@@ -64,12 +64,12 @@ describe.each(['vi', 'ar', 'ko', 'zh', 'es', 'pt', 'fr', 'ja', 'th'] as const)('
   });
 
   it('the running layover, with a flight that moved', async () => {
-    const { TripRunningLayover, render, englishOnScreen, formatStoredClock } = app();
+    const { TripRunningLayover, render, englishOnScreen, showClock } = app();
     const running = { sessionId: 's1', status: 'active', state: 'RETURN_SOON', iata: 'LHR', city: 'London', arrivalTime: '2027-06-02T10:05:00Z', departureTime: '2027-06-02T16:20:00Z', timezone: 'Europe/London',
       connectionKey: null, placement, handedOver: true, arrivalFlight: flight('in', 'BA286', { status: 'diverted' }), departureFlight: flight('out', 'BA560') };
     await render(<TripRunningLayover part="now" layovers={{ read: { state: 'ok', data: { connections: [], degraded: false, degradedReasons: [], running: [running] } }, stale: false, refresh: async () => {}, retry: async () => {} }} />);
     expect(englishOnScreen('layover')).toEqual([]);
-    for (const part of ['BA286', 'BA560', 'London', 'Hue', formatStoredClock('16:50'), formatStoredClock('17:20')]) expect(shown()).toContain(part);
+    for (const part of ['BA286', 'BA560', 'London', 'Hue', showClock('16:50', 'numeric'), showClock('17:20', 'numeric')]) expect(shown()).toContain(part);
   });
 
   it('the trip around the layover, with other flights that fit', async () => {

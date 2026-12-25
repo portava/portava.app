@@ -27,8 +27,8 @@ jest.mock('expo-notifications', () => ({
   },
   deleteNotificationChannelAsync: async (id: string) => { mockPhone.channels.delete(id); },
 }));
-// NOTE: intentional stub — the upload module as this phone has it installed.
-jest.mock('expo-modules-core', () => ({ requireOptionalNativeModule: (name: string) => (name === 'PortavaBackgroundUpload' ? mockPhone.uploadModule : null) }));
+// NOTE: intentional stub — the native modules of this phone: the notifications, and the upload module as it has it installed.
+jest.mock('expo-modules-core', () => ({ requireOptionalNativeModule: (name: string) => (name === 'PortavaBackgroundUpload' ? mockPhone.uploadModule : name === 'ExpoNotificationPermissionsModule' ? {} : null) }));
 
 const CALLS = 'incoming_calls_v2';
 const LAYOVER = 'layover_return';
@@ -38,8 +38,8 @@ const names = () => Object.fromEntries([...mockPhone.channels].map(([id, { name 
 /** One start of the app, with what the root layout does. */
 async function start(locale: 'en' | 'vi' | 'ar', os: 'android' | 'ios' = 'android') {
   jest.resetModules();
-  // NOTE: intentional stub — safeNotifications.ts reads only these two.
-  jest.doMock('react-native', () => ({ Platform: { OS: os }, NativeModules: { ExpoNotifications: {} } }));
+  // NOTE: intentional stub — safeNotifications.ts reads only the system.
+  jest.doMock('react-native', () => ({ Platform: { OS: os } }));
   const { setActiveLocale } = require('../../i18n/core.ts') as typeof import('../../i18n/core.ts');
   setActiveLocale(locale, { en: null, vi, ar }[locale] as Catalog | null);
   await (require('../callNotificationChannel.ts') as typeof import('../callNotificationChannel.ts')).registerCallNotificationChannel();

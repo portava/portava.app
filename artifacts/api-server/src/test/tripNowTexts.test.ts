@@ -13,11 +13,11 @@ import app from "../app.js";
 import { SERVER_LOCALES, type ServerLocale } from "../i18n/index.js";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
-import { impactText, memoryCandidatesForReader, tripNowText } from "../domain/trips/services/tripNowTexts.js";
+import { boredForReader, impactText, memoryCandidatesForReader, opportunitiesForReader, tripNowText } from "../domain/trips/services/tripNowTexts.js";
 import { freedomReadingFor } from "../domain/trips/projections/TripFreedomProjection.js";
 import { OPPORTUNITY_READING } from "../domain/trips/projections/TripOpportunityProjection.js";
-import { PULSE_READING } from "../domain/trips/projections/TripPulseProjection.js";
-import { keptSentences } from "./helpers/keptSentences.js";
+import { PULSE_READING } from "../domain/trips/projections/TripPulseProjection.js"; import { CHANGE_KINDS, previewImpact, type ImpactState } from "../domain/trips/services/TripImpactPreview.js";
+import { keptSentences } from "./helpers/keptSentences.js"; import { storedSentences } from "../i18n/stored.js";
 import { base, makeClient } from "./tripHealthProjection.test.js";
 
 type Row = Record<string, any>;
@@ -38,7 +38,7 @@ describe("the texts of a running trip", () => {
     [`${dir}/projections/TripTodayProjection.ts`, ["push:0"], /^7: 7$|read|check_on_member|^[a-z_]+$/],
     // What bounds a window is not shown to anybody.
     ["src/domain/temporal/TemporalFreedomEngine.ts", ["detail"], /^7 is fixed$|^7 has no |^no requiredArrivalAt|^no origin, |^travel term /],
-    [`${dir}/services/TripReplan.ts`, ["detail", "summary"], /^status 7$/],
+    [`${dir}/services/TripReplan.ts`, ["detail", "summary", "replanRationale"], /^status 7$/],
     [`${dir}/services/TripMeetingPoint.ts`, ["explanation"], /^7$/],
     ["src/server/trips/readRoutes/tripProjections.ts", ["readings", "candidatesReading", "tripNowText:1"], /^nothing: no commitment|^discovery is suppressed under 7/],
     [`${dir}/projections/TripPostTripProjections.ts`, ["planTitle"], /^7$/],
@@ -93,6 +93,31 @@ describe("the texts of a running trip", () => {
     assert.equal(impactText("zh", `move commitment transport ${UUID}; 0 reservation(s), 1 transport segment(s), 2 participant(s); 3 commitment conflict(s)`), "移动固定安排（交通）；0 个预订，1 段交通，2 位参加者；与固定安排冲突 3 处");
     assert.equal(impactText("en", english), english);
     assert.equal(impactText("ko", "Let's move the museum to Friday"), "Let's move the museum to Friday");
+  });
+
+  it("of what a change touches have words in every language, whichever sentences previewImpact writes", () => {
+    const at = (hhmm: string) => `2026-03-14T${hhmm}:00.000Z`, people = (n: number) => Array.from({ length: n }, (_, i) => `p${i}`), TITLE = 'Tea. The plan is already confirmed. "Citadel';
+    const booking = (id: string, participantIds: string[]) => ({ id, title: null, type: "event", status: "confirmed", startsAt: null, endsAt: null, cancellationDeadlineAt: null, costMinor: null, currency: null, planId: "a", participantIds });
+    const ride = (id: string) => ({ id, mode: "taxi", state: "planned", plannedDepartureAt: null, plannedArrivalAt: null, servesId: "a", partySize: null, costMinor: null, currency: null });
+    const state = (n: number, title: string | null): ImpactState => ({
+      plans: [{ id: "a", title, status: "confirmed", startsAt: at("10:00"), endsAt: at("11:00"), dayDate: "2026-03-14", participantIds: people(n), planScope: "ALL_CREW", confirmed: n > 1 }],
+      reservations: people(n).map((id) => booking(`b${id}`, people(n))), reservationsIncomplete: n === 2, transport: people(n).map((id) => ride(`r${id}`)), crewIds: people(n), timezone: "UTC",
+      commitments: people(n).map((id) => ({ id: `c${id}`, type: "transport", startsAt: null, requiredArrivalAt: at("23:30"), flexibility: null, participantIds: [] })), safeReturnActiveFor: people(n),
+    });
+    const lost: string[] = [], seen = new Set<string>();
+    for (const n of [0, 1, 2, 5]) for (const title of [TITLE, null]) for (const kind of CHANGE_KINDS) for (const startsAt of [at("12:00"), at("23:15")]) {
+      const { summary, crewSummary } = previewImpact({ kind, targetId: kind === "add_plan" ? null : kind === "move_commitment" ? "cp0" : "a", title: kind === "add_plan" ? title : null, startsAt, endsAt: null }, state(n, title), 0);
+      assert.equal(impactText("en", summary), summary);
+      for (const english of [summary, crewSummary]) for (const locale of OTHERS) {
+        seen.add(english);
+        const own = impactText(locale, english);
+        if ((title !== null && english.includes(TITLE) && !own.includes(TITLE)) || leftEnglish(locale, own.replace(TITLE, ""))) lost.push(`${locale}: ${english} -> ${own}`);
+      }
+    }
+    assert.ok([/ moves "Tea/, / cancels a plan/, / removes "Tea/, / adds a plan/, / a fixed time\. /, / 1 booking, 1 ride and 1 person\./, / 5 people\./, / with 1 fixed time\./, /nothing that is fixed/, /check it first/, /check them first/, /Careful: /, /1 person on it/, /5 people on it/, /late at night/]
+      .every((sentence) => [...seen].some((english) => sentence.test(english))), [...seen].join("\n"));
+    assert.deepEqual(lost, []);
+    assert.equal(impactText("ko", "This moves the museum. It clashes with nothing that is fixed."), "This moves the museum. It clashes with nothing that is fixed.", "somebody's own words");
   });
 
   it("of a finished trip keep names, and the English draft that a memory is recognized by", () => {
@@ -172,6 +197,10 @@ describe("the routes of a running trip", () => {
     saidTwice(texts(english), texts(korean));
     // The app decides by these.
     for (const field of ["attention", "nowState"]) assert.deepEqual([korean[field].mode, korean[field].phase], [english[field].mode, english[field].phase]);
+    // And it reads the kind, the names and the numbers of a note out of the English beside it. An English answer has none.
+    const beside = (answer: any) => [answer.nowState.reasonEn, answer.attention.suppression.detailEn, ...answer.healthReasons.map((one: any) => one.detailEn), ...answer.unresolvedActions.map((one: any) => one.detailEn)];
+    assert.deepEqual(beside(korean), texts(english));
+    assert.ok(beside(english).every((text) => text === undefined));
   });
 
   it("free time, the pulse and the timeline", async () => {
@@ -187,6 +216,7 @@ describe("the routes of a running trip", () => {
     const english = await ask("en", "replan", { day: shifted(1) }), korean = await ask("ko", "replan", { day: shifted(1) });
     const texts = (answer: any) => [answer.diff.summary, ...answer.diff.entries.map((one: any) => one.detail)];
     saidTwice(texts(english), texts(korean));
+    assert.deepEqual(korean.diff.entries.map((one: any) => one.detailEn), english.diff.entries.map((one: any) => one.detail));
     assert.deepEqual(korean.diff.proposals, english.diff.proposals);
     assert.equal(korean.reviewToken, english.reviewToken);
     const change = { kind: "cancel_plan", targetId: WALK };
@@ -196,9 +226,40 @@ describe("the routes of a running trip", () => {
     assert.deepEqual(own.safetyImplications, preview.safetyImplications);
   });
 
+  it("an idea for free time keeps the English of its lines, line by line", () => {
+    const one = { id: "x", explanation: ["45 min of an ideal 90", "serves 2 open goal(s)"] };
+    const [opportunity] = opportunitiesForReader("ko", null, { reading: "", windows: [{ executable: [one] }] }).windows[0]!.executable as any[];
+    const bored = { timezone: null, candidates: { executable: [one] }, readings: { window: "", candidates: "" } };
+    const [now] = boredForReader("ko", bored).candidates!.executable as any[];
+    for (const idea of [opportunity, now]) { assert.deepEqual(idea.explanationEn, one.explanation); saidTwice(idea.explanationEn, idea.explanation); }
+    assert.equal((boredForReader("en", bored).candidates!.executable as any[])[0].explanationEn, undefined);
+  });
+
   it("the meeting point", async () => {
     install();
     const texts = (answer: any) => answer.meetingPoint.explanation;
     saidTwice(texts(await ask("en", "meeting-point", {})), texts(await ask("ko", "meeting-point", {})));
+  });
+});
+
+describe("a long text that somebody wrote in place of ours", () => {
+  // Whoever makes a proposal sends its summary along, and every reader's language is looked for in it.
+  const long = (start: string, more: string) => start + more.repeat(3_000);
+  const texts = [
+    long("This moves a plan. It clashes with ", "a. "), long('This moves "', '" '), long('This moves "a". ', "It clashes with 2 fixed times. "),
+    `${long('This moves "', '" ')}. It clashes with 1 fixed time.`,
+  ];
+  it("comes back as it is, and at once: the server does nothing else in the meantime", () => {
+    for (const text of texts) {
+      const start = performance.now();
+      assert.equal(impactText("vi", text), text);
+      for (const namespace of ["tripNow", "route", "layover", "buddyMoney"]) assert.equal(storedSentences("vi", namespace, text), text, namespace);
+      assert.ok(performance.now() - start < 1_500, `${text.slice(0, 40)}: ${performance.now() - start} ms`);
+    }
+  });
+  it("the longest summary of our own is still translated", () => {
+    const english = `This moves "${"Museum. ".repeat(24)}". It clashes with 1 fixed time.`;
+    assert.ok(english.length > 200);
+    assert.notEqual(impactText("vi", english), english);
   });
 });

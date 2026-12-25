@@ -1377,6 +1377,15 @@ TEMPLATES.push(offAppCaseTemplate); TEMPLATE_MAP.set(offAppCaseTemplate.eventTyp
 const memberLeftTemplate = tpl({ eventType: 'trip.member_left', category: 'trips', defaultPriority: 'normal', defaultChannels: ['in_app', 'push'], title: ({ actor }, l) => tr(l, 'notifications.tripMemberLeftTitle', { actor: who(actor, l) }), body: (_, l) => tr(l, 'notifications.tripMemberLeftBody'), actionUrl: ({ tripId }) => tripId ? `/trip/${tripId}` : '/notifications' });
 TEMPLATES.push(memberLeftTemplate); TEMPLATE_MAP.set(memberLeftTemplate.eventType, memberLeftTemplate);
 
+// What the Rent a Buddy pages promise to tell a person (services/notifications/buddyNotices.ts). Appended to preserve all existing template indexes.
+for (const template of [
+  tpl({ eventType: 'rent_buddy.waitlist_match', category: 'rent_buddy', defaultPriority: 'normal', defaultChannels: ['in_app', 'push'], title: ({ city }, l) => tr(l, 'bookings.waitlistMatchTitle', { city: cityOr(l, city) }), body: (_, l) => tr(l, 'bookings.waitlistMatchBody'), actionUrl: ({ buddyId }) => buddyId ? `/(rent-a-buddy)/buddy/${buddyId}` : '/(rent-a-buddy)/search' }),
+  tpl({ eventType: 'rent_buddy.waitlist_city_open', category: 'rent_buddy', defaultPriority: 'normal', defaultChannels: ['in_app', 'push'], title: ({ city }, l) => tr(l, 'bookings.waitlistOpenTitle', { city: cityOr(l, city) }), body: (_, l) => tr(l, 'bookings.waitlistOpenBody'), actionUrl: ({ city }) => city ? `/(rent-a-buddy)/search?city=${encodeURIComponent(city)}` : '/(rent-a-buddy)/search' }),
+  tpl({ eventType: 'rent_buddy.offer_received', category: 'rent_buddy', defaultPriority: 'important', defaultChannels: ['in_app', 'push'], title: (_, l) => tr(l, 'bookings.offerReceivedTitle'), body: ({ city }, l) => tr(l, city ? 'bookings.offerReceivedBodyIn' : 'bookings.offerReceivedBody', { city }), actionUrl: ({ requestId }) => requestId ? `/(rent-a-buddy)/offers?requestId=${encodeURIComponent(requestId)}` : '/(rent-a-buddy)/my-bookings' }),
+  tpl({ eventType: 'rent_buddy.application_approved', category: 'rent_buddy', defaultPriority: 'important', defaultChannels: ['in_app', 'push'], title: (_, l) => tr(l, 'bookings.applicationApprovedTitle'), body: (_, l) => tr(l, 'bookings.applicationApprovedBody'), actionUrl: () => '/(rent-a-buddy)/buddy-dashboard' }),
+  tpl({ eventType: 'rent_buddy.application_rejected', category: 'rent_buddy', defaultPriority: 'important', defaultChannels: ['in_app', 'push'], title: (_, l) => tr(l, 'bookings.applicationRejectedTitle'), body: (_, l) => tr(l, 'bookings.applicationRejectedBody'), actionUrl: () => '/(rent-a-buddy)/buddy-dashboard' }),
+]) { TEMPLATES.push(template); TEMPLATE_MAP.set(template.eventType, template); }
+
 // The five personal notices of Compass (compass/CompassNoticeProducer.ts). They count people and never name one. Appended to preserve all existing template indexes.
 for (const notice of [
   tpl({ eventType: 'compass.notice.new_recommendation', category: 'compass', defaultPriority: 'normal', defaultChannels: ['in_app', 'push'],

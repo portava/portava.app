@@ -88,7 +88,6 @@ export const meetups: Translation<typeof en> = {
   createInvite: { one: 'Criar e convidar {count}', other: 'Criar e convidar {count}' },
   createMeetup: 'Criar encontro informal',
   approximateAreaOnlyExactMeetupPoint: 'Só a área aproximada. O ponto de encontro exato é combinado depois da reserva.',
-  openfreemapContributors: '© Colaboradores do OpenFreeMap',
   weCouldntLoadWhoCanInvite: 'Não foi possível carregar quem você pode convidar.',
   theInvitesWereNotSentPleaseTry: 'Os convites não foram enviados. Tente novamente.',
   nobodyElseTripYet: 'Ainda não há mais ninguém nesta viagem.',
@@ -197,7 +196,6 @@ export const meetups: Translation<typeof en> = {
   added: 'Adicionado ✓',
   addToCalendar: 'Adicionar ao calendário',
   viewTrip: 'Ver viagem ›',
-  addedCalendarTime: 'Adicionado ao seu calendário (horário de {calendarZone})',
   addedToYourCalendar: 'Adicionado ao seu calendário',
   calendarAccessRequired: 'É preciso acesso ao calendário',
   portavaNeedsCalendarPermissionAddMeetup: 'O Portava precisa de permissão para acessar o calendário e adicionar este encontro informal. Abra as Configurações do aparelho e ative o acesso ao Calendário para o Portava.',
@@ -242,4 +240,5 @@ export const meetups: Translation<typeof en> = {
   descriptionNone: 'Descrição: nenhuma',
   timeNone: 'Horário: nenhum',
   ageLimitNone: 'Limite de idade: nenhum',
+  detailsChangedAfterAgreed: 'Os detalhes do encontro mudaram depois que você aceitou.',
 };

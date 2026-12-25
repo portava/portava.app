@@ -21,7 +21,7 @@ import { getStampOverlayOptions } from '../services/postcards.ts';
 import type { StampOverlayOption } from '../lib/stampOverlay.ts';
 import { ProceduralStamp } from './StampOverlayBadge.tsx';
 import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
-import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx'; import { errorCopy } from '../lib/errorCopy.ts'; import { codeText, countryName, placeWithCountry, tr } from '../i18n/index.ts'; import { foundIn } from '../lib/foundIn.ts'; import { otherNamesOf } from '../lib/typedNames.ts';
+import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx'; import { errorCopy } from '../lib/errorCopy.ts'; import { TryAgain } from './ui/TryAgain.tsx'; import { codeText, countryName, placeWithCountry, tr } from '../i18n/index.ts'; import { foundIn } from '../lib/foundIn.ts'; import { otherNamesOf } from '../lib/typedNames.ts';
 
 interface Props {
   visible: boolean;
@@ -36,6 +36,7 @@ export function StampPickerSheet({ visible, onClose, onSelect, city, country }: 
   const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [suggested, setSuggested] = useState<StampOverlayOption[]>([]);
   const [earned, setEarned] = useState<StampOverlayOption[]>([]);
   const [query, setQuery] = useState('');
@@ -58,7 +59,7 @@ export function StampPickerSheet({ visible, onClose, onSelect, city, country }: 
       setEarned(Array.isArray(res.data.earned) ? res.data.earned : []);
     })();
     return () => { cancelled = true; };
-  }, [visible, city, country]);
+  }, [visible, city, country, attempt]);
 
   const q = query.trim();
   const matches = (o: StampOverlayOption) =>
@@ -105,6 +106,7 @@ export function StampPickerSheet({ visible, onClose, onSelect, city, country }: 
           {loadError && !loading && (
             <View style={sp.stateWrap}>
               <Text style={sp.stateText}>{loadError}</Text>
+              <TryAgain onPress={() => setAttempt((n) => n + 1)} />
             </View>
           )}
 
@@ -191,7 +193,7 @@ const sp = StyleSheet.create({
     borderWidth: 1, borderColor: color.haze, borderRadius: radius.md,
     paddingHorizontal: space.md, height: 42,
   },
-  searchInput: { ...t.body, color: color.ink, flex: 1, minWidth: 0, paddingVertical: 0 },
+  searchInput: { ...t.body, lineHeight: undefined, minHeight: 22, color: color.ink, flex: 1, minWidth: 0, paddingVertical: 0 },
   stateWrap: { alignItems: 'center', gap: space.sm, paddingVertical: space.xxl, paddingHorizontal: space.xl },
   stateText: { ...t.small, color: color.mute, textAlign: 'center' },
   list: { paddingHorizontal: space.lg },

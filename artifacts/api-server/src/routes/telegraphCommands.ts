@@ -108,11 +108,20 @@ export function parseIntent(text: string): TelegraphIntent {
   if (has("plan") && (has("day") || has("today") || has("tonight"))) return "plan_day";
   if (has("conflict") || has("overlap") || has("clash") || has("fix schedule")) return "fix_schedule_conflict";
   if (has("free time") || has("fill") || has("gap") || has("empty")) return "fill_free_time";
-  if (has("nightlife") || has("bar") || has("club") || has("night out")) return "find_nightlife";
+  if (has("nightlife") || word("bars?") || word("(?:night)?club(?:s|bing)?") || has("night out")) return "find_nightlife";
   if (word("food") || word("eat") || word("eating") || has("restaurant") || has("lunch") || has("dinner") || has("breakfast")) return "find_food";
   if (has("missing") || has("what else") || has("what am i")) return "what_is_missing";
   if (has("add") && has("plan")) return "add_to_plan";
   return intentInOtherLanguages(text);
+}
+
+/** "Add sushi with Aya to my plan" → "sushi with Aya"; nothing is left of "Add to plan". */
+export function planTitleFrom(text: string): string {
+  const rest = (planTitleInOtherLanguages(text) ?? text).trim()
+    .replace(/^(please\s+)?add\b\s*/i, "")
+    .replace(/\s*\b(in)?to\s+(my\s+|our\s+|the\s+)?(trip\s+)?plan\b[.!]?$/i, "")
+    .trim().slice(0, 80);
+  return rest.charAt(0).toUpperCase() + rest.slice(1);
 }
 
 function buildResponse(
@@ -199,14 +208,14 @@ function buildResponse(
 
   const templates: Record<TelegraphIntent, { summary: string; suggestions: TelegraphCommandResponse["suggestions"]; actions: ProposedAction[] }> = {
     plan_day: {
-      summary: `Here's a suggested plan for today${destination ? ` in ${destination}` : ""}. Tap any action to add it to your trip or create a meetup.`,
+      summary: `Here's a suggested plan for today${destination ? ` in ${destination}` : ""}. Tap one to add it to your trip, or create a meetup.`,
       suggestions: [
         { title: "Morning beach or market visit", reason: "Best time for beach or local market before the crowd", category: "beach", estimatedTime: "2–3 hours", priceLevel: "$" },
         { title: "Lunch at a local favourite", reason: "Midday fuel with local flavour", category: "food", estimatedTime: "1 hour", priceLevel: "$$" },
         { title: "Evening activity or nightlife", reason: "Wind down the day with the city's evening scene", category: "nightlife", estimatedTime: "2–4 hours", priceLevel: "$$" },
       ],
       actions: [
-        { id: `${commandId}_a1`, label: "Add morning to plan", kind: "add_to_plan", params: { title: "Morning beach visit" }, requires_confirmation: true },
+        { id: `${commandId}_a1`, label: "Add morning to plan", kind: "add_to_plan", params: { title: "Morning beach visit", category: "activity" }, requires_confirmation: true },
         { id: `${commandId}_a2`, label: "Create a meetup for this", kind: "create_meetup", params: { title: "Day plan meetup" }, requires_confirmation: true },
       ],
     },
@@ -226,7 +235,7 @@ function buildResponse(
       ],
     },
     find_nightlife: {
-      summary: `Nightlife picks${destination ? ` for ${destination}` : ""}. Confirm before adding to your plan.`,
+      summary: `Nightlife picks${destination ? ` for ${destination}` : ""}. Tap one to add it to your plan.`,
       suggestions: [
         { title: "Rooftop bar with views", reason: "Popular evening spot with great atmosphere", category: "nightlife", estimatedTime: "2–3 hours", priceLevel: "$$" },
         { title: "Live music venue", reason: "Local bands, authentic night out", category: "nightlife", estimatedTime: "3–4 hours", priceLevel: "$$" },
@@ -238,14 +247,14 @@ function buildResponse(
       ],
     },
     create_meetup_draft: {
-      summary: "I've drafted a meetup. Review the details and confirm to create it — nothing will be saved until you confirm.",
+      summary: "Here is a meetup to start from. Nothing is saved until you create it.",
       suggestions: [],
       actions: [
         { id: `${commandId}_a1`, label: "Create meetup", kind: "create_meetup", params: { title: "Trip meetup" }, requires_confirmation: true },
       ],
     },
     fill_free_time: {
-      summary: `Suggestions to fill your free windows${destination ? ` in ${destination}` : ""}. Confirm to add any to your plan.`,
+      summary: `Suggestions to fill your free windows${destination ? ` in ${destination}` : ""}. Tap one to add it to your plan.`,
       suggestions: [
         { title: "Hidden gem nearby", reason: "Off-the-beaten-path spot during your free window", category: "activity", estimatedTime: "1–2 hours", priceLevel: "$" },
         { title: "Local experience", reason: "Something unique to the destination", category: "culture", estimatedTime: "1.5 hours", priceLevel: "$$" },
@@ -255,28 +264,28 @@ function buildResponse(
       ],
     },
     fix_schedule_conflict: {
-      summary: "I found a time conflict in your plan. Here's how to resolve it — confirm before any changes are made.",
+      summary: "If two things in your plan overlap, move one of them, or let the group decide.",
       suggestions: [],
       actions: [
-        { id: `${commandId}_a1`, label: "Reschedule conflicting item", kind: "add_to_plan", params: { action: "reschedule" }, requires_confirmation: true },
+        { id: `${commandId}_a1`, label: "Look at the plan", kind: "add_to_plan", params: { action: "reschedule" }, requires_confirmation: true },
         { id: `${commandId}_a2`, label: "Create a poll to decide", kind: "open_poll", params: { context: "conflict_resolution" }, requires_confirmation: true },
       ],
     },
     what_is_missing: {
-      summary: "Based on your plan, here's what Telegraph suggests adding to make it complete.",
+      summary: "These are easy to forget. Tap one if it is not in your plan yet.",
       suggestions: [
-        { title: "Airport transfer or transport plan", reason: "No transport item found in your plan", category: "transport", estimatedTime: "variable", priceLevel: "$" },
-        { title: "Accommodation check-in reminder", reason: "No accommodation entry found", category: "accommodation", estimatedTime: "30 min", priceLevel: "$$$$" },
+        { title: "Airport transfer or transport plan", reason: "How you get from the airport to where you stay", category: "transport", estimatedTime: "variable", priceLevel: "$" },
+        { title: "Accommodation check-in reminder", reason: "When you can get into your room, and where", category: "accommodation", estimatedTime: "30 min", priceLevel: "$$$$" },
       ],
       actions: [
-        { id: `${commandId}_a1`, label: "Add missing items", kind: "add_to_plan", params: { category: "transport" }, requires_confirmation: true },
+        { id: `${commandId}_a1`, label: "Add transport", kind: "add_to_plan", params: { category: "transport" }, requires_confirmation: true },
       ],
     },
     add_to_plan: {
-      summary: "Tap confirm to add the suggested item to your trip plan.",
+      summary: "Fill in the details and save it to your trip plan.",
       suggestions: [],
       actions: [
-        { id: `${commandId}_a1`, label: "Confirm add to plan", kind: "add_to_plan", params: { title: userText.slice(0, 80) }, requires_confirmation: true },
+        { id: `${commandId}_a1`, label: "Add to plan", kind: "add_to_plan", params: { title: planTitleFrom(userText) }, requires_confirmation: true },
       ],
     },
     unknown: {
@@ -355,7 +364,9 @@ router.post("/telegraph/commands", async (req, res) => {
   }
 
   const commandId = genId();
-  const intent = parseIntent(text);
+  // "Find dinner … before my X meetup" comes with the meetup it is about: food is asked for, not another meetup.
+  const parsedIntent = parseIntent(text);
+  const intent = meetupId && parsedIntent === "create_meetup_draft" ? "find_food" : parsedIntent;
   const meetupContext = meetupId ? { meetupId, meetupTime, meetupLocation } : undefined;
 
   // Fetch real nearby venues from OSM when the intent is food-related and a location is known.
@@ -652,4 +663,4 @@ router.post("/telegraph/commands/discovery-card", async (req, res) => {
 export default router;
 
 import { requestLocale } from "../i18n/index.js";
-import { commandForReader, commandParams, commandText, intentInOtherLanguages } from "../lib/telegraphCommandTexts.js"; import { askedInMoreLanguages, hasEnglishWord, intentInMoreLanguages } from "../lib/telegraphCommandWordsMore.js";
+import { commandForReader, commandParams, commandText, intentInOtherLanguages } from "../lib/telegraphCommandTexts.js"; import { askedInMoreLanguages, hasEnglishWord, intentInMoreLanguages } from "../lib/telegraphCommandWordsMore.js"; import { planTitleInOtherLanguages } from "../lib/telegraphPlanTitle.js";

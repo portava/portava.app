@@ -8,7 +8,7 @@ import type { PlaceDay, PlaceDayFeedItem } from '../../../src/types/placeLiving.
 import { ContentMedia } from '../../../src/components/ui/ContentMedia.tsx';
 import { color, radius, space, type as t, typography } from '../../../src/theme/tokens.ts';
 import { useFeatureFlags } from '../../../src/context/FeatureFlagsContext.tsx';
-import { createPlaceDayRecap } from '../../../src/services/placeRecaps.ts'; import { formatStoredDay, formatTime, tr } from '../../../src/i18n/index.ts';
+import { createPlaceDayRecap } from '../../../src/services/placeRecaps.ts'; import { formatISODay } from '../../../src/lib/dateTime/formatters.ts'; import { formatTime, tr } from '../../../src/i18n/index.ts';
 
 function shiftDate(value: string, days: number): string {
   const date = new Date(`${value}T12:00:00Z`);
@@ -53,7 +53,7 @@ export default function PlaceDayScreen() {
       <Stack.Screen options={{ title: day?.placeName ?? tr('discovery.placeDay'), headerShown: true }} />
       <View style={styles.dateBar}>
         <Pressable accessibilityRole="button" accessibilityLabel={tr('discovery.previousDay')} testID="place-day-previous" disabled={!navigation.previousDate} onPress={() => navigation.previousDate && setSelectedDate(navigation.previousDate)}><ChevronLeft color={navigation.previousDate ? color.deep : color.haze} /></Pressable>
-        <View style={styles.dateTitle}><CalendarDays size={16} color={color.deep} /><Text style={styles.dateText}>{formatStoredDay(activeDate)}</Text></View>
+        <View style={styles.dateTitle}><CalendarDays size={16} color={color.deep} /><Text style={styles.dateText}>{formatISODay(activeDate, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</Text></View>
         <Pressable accessibilityRole="button" accessibilityLabel={tr('discovery.nextDay')} testID="place-day-next" disabled={!navigation.nextDate} onPress={() => navigation.nextDate && setSelectedDate(navigation.nextDate)}><ChevronRight color={navigation.nextDate ? color.deep : color.haze} /></Pressable>
       </View>
       {day === undefined ? <View style={styles.center}><ActivityIndicator color={color.signal} /></View> : loadError === 'day' ? (

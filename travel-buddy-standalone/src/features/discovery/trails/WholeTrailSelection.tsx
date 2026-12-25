@@ -4,7 +4,8 @@ import { z } from 'zod';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
 import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts';
 import { useInputAccountEpoch } from '../../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
-import { ds } from '../shared/discoveryStyles.ts'; import { formatDateTime, inOrder, tr, formatMinorUnits } from '../../../i18n/index.ts';
+import { ds } from '../shared/discoveryStyles.ts'; import { inOrder, tr, formatMinorUnits } from '../../../i18n/index.ts';
+import { dayTime } from '../../../lib/dateTime/dayTime.ts';
 
 const id = z.string().uuid();
 const reviewsSchema = z.object({
@@ -76,7 +77,7 @@ function SessionReviews({ trailId }: { trailId: string; }) {
   return <View>
     {reviews.map(choice => <View key={choice.version}>
       <Text style={ds.body}>{inOrder(...choice.stops.map(s => s.name))}</Text>
-      <Text style={ds.detail}>{choice.surface === 'pulse' ? tr('gems.pulseReturnBy', { dateTime: formatDateTime(choice.deadline * 1000) }) : tr('gems.tripsPlanReturnBy', { dateTime: formatDateTime(choice.deadline * 1000) })}</Text>
+      <Text style={ds.detail}>{choice.surface === 'pulse' ? tr('gems.pulseReturnBy', { dateTime: dayTime(choice.deadline * 1000) }) : tr('gems.tripsPlanReturnBy', { dateTime: dayTime(choice.deadline * 1000) })}</Text>
       <Text style={ds.detail}>{tr('gems.partyApprovedShare', { count: choice.party, share: approvedShare(choice) })}</Text>
       <Pressable style={ds.button} accessibilityRole="button" disabled={loading} onPress={() => void select(choice)}>
         <Text style={ds.buttonText}>{tr('gems.checkWholeTrailTrips')}</Text>

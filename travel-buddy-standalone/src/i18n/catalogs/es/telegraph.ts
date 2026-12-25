@@ -933,7 +933,6 @@ export const telegraph: Translation<typeof en> = {
   deleteForEveryone: 'Eliminar para todos',
   deleteMessageEveryoneConversationDisappears: '¿Eliminar este mensaje para todas las personas de esta conversación? También desaparece de sus pantallas, y verán que se eliminó un mensaje.',
   messageActions2: 'Acciones del mensaje',
-  savedToYourIdeas: '“{title}” se guardó en tus ideas.',
   showTranslation: 'Mostrar traducción',
   showOriginal: 'Mostrar original',
   requestingTranslation: 'Pidiendo traducción…',
@@ -1425,4 +1424,7 @@ export const telegraph: Translation<typeof en> = {
   someoneAskedForHelp: 'Alguien pidió ayuda',
   goingBehindFaces: { one: 'va', other: 'van' },
   quotedStatus: '“{status}”',
+  recordingGone: 'Esta grabación ya no se puede abrir en este dispositivo. Grábala de nuevo.',
+  recordingGoneUnconfirmed: 'Esta grabación ya no se puede abrir en este dispositivo, y no pudimos confirmar un intento anterior. Si no está en el chat, grábala de nuevo.',
+  openVoiceToDiscard: 'Abre Voz en ese chat para descartarla.',
 };

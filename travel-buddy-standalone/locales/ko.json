@@ -9,6 +9,7 @@
     "NSLocationAlwaysUsageDescription": "Portava는 백그라운드에서도 내 위치를 사용해 경로 진행 상황을 추적하고, 체크인을 실행하고, 장소를 떠난 뒤 게시물을 자동으로 올려요.",
     "NSCameraUsageDescription": "Portava는 영상 통화를 하고 게시물과 여권에 사진을 추가할 때 카메라를 사용해요.",
     "NSPhotoLibraryUsageDescription": "Portava는 여행 사진과 프로필 사진을 올릴 수 있도록 사진 보관함에 접근해요.",
+    "NSPhotoLibraryAddUsageDescription": "Portava는 사진이나 동영상을 저장하기로 선택하면 사진 보관함에 추가해요.",
     "NSMicrophoneUsageDescription": "Portava는 음성 통화와 영상 통화, 동영상 게시물, 그리고 마이크 버튼을 누르고 있는 동안 기기에서 처리하는 받아쓰기에 마이크를 사용해요.",
     "NSSpeechRecognitionUsageDescription": "Portava는 마이크 버튼을 누르고 있는 동안 이 기기에서 말을 텍스트로 바꿔요. 음성은 서버로 전송되거나 저장되지 않아요.",
     "NSMotionUsageDescription": "Portava는 장소가 얼마나 붐비는지 알기 위해 이 기기에서 대략적인 움직임을 읽어요. 읽은 값은 휴대폰에서 단계로 묶이고, 원본 움직임 데이터는 휴대폰 밖으로 나가지 않아요.",

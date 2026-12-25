@@ -115,4 +115,6 @@ export const safety: Sentences = {
   "reason_detail is required for profile reports": "التفاصيل مطلوبة عند الإبلاغ عن ملف شخصي",
   "No active subgroup by that id on this trip (TRIP_SUBGROUP_NOT_FOUND)": "لا توجد مجموعة فرعية نشطة كهذه في هذه الرحلة",
   "You are not a current member of that subgroup (TRIP_SUBGROUP_NOT_MEMBER)": "لست عضوًا حاليًا في تلك المجموعة الفرعية",
+  "That photo is someone else's upload": "هذه الصورة رفعها شخص آخر",
+  "Attach one of your own": "يُرجى إرفاق صورة رفعتها بنفسك",
 };

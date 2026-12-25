@@ -43,7 +43,8 @@ import {
   type MapObjectKind,
   type PrivacyClass,
 } from '../../../types/mapObjects.ts';
-import type { ToggleableEntityType } from '../../../types/mapTypes.ts'; import { formatStoredDay, tr, inOrder, codeText, placeWithCountry } from '../../../i18n/index.ts';
+import type { ToggleableEntityType } from '../../../types/mapTypes.ts';
+import { shownDigits } from '../../../lib/planTime.ts'; import { formatStoredDay, tr, inOrder, codeText, placeWithCountry } from '../../../i18n/index.ts';
 
 // ── The place_intel cache identity (§28, §33) ───────────────────────────
 //
@@ -543,7 +544,7 @@ export function projectEventLocal(ev: any, now: number = Date.now()): MapObject 
     kind: 'event',
     geometry: point(Number(lat), Number(lng)),
     title: ev.title ?? tr('map.event'),
-    subtitle: joinParts([ev.locationName, ev.startsAt ? formatStoredDay(String(ev.startsAt).slice(0, 10)) : null], ' · '),
+    subtitle: joinParts([ev.locationName, formatStoredDay(shownDigits('moment', ev.startsAt, ev.timezone)?.slice(0, 10) ?? '')], ' · '),
     expiresAt: ev.endsAt ? String(ev.endsAt) : undefined,
     privacyClass: 'place_level',
     renderingPriority: active
@@ -561,6 +562,7 @@ export function projectEventLocal(ev: any, now: number = Date.now()): MapObject 
     payload: {
       locationName: ev.locationName ?? null,
       startsAt: ev.startsAt ?? null,
+      timezone: ev.timezone ?? null,
       coverUrl: ev.coverUrl ?? null,
       visibility: ev.visibility ?? null,
       hasStarted: active,

@@ -8,10 +8,11 @@
  */
 import { fmtClock } from '../components/layover/layoverFormat.ts';
 import { appLocale, tr } from '../i18n/index.ts';
-import { cancelScheduledNotification, getPermissionsAsync, getScheduledNotifications, scheduleLocalNotificationAt, type ScheduledNotification } from './safeNotifications.ts';
+import { eventWhen } from './eventDateTime.ts'; import { keepEventAlert } from './eventReminderAlerts.ts';
+import { ALERT_ACCOUNT, cancelScheduledNotification, getPermissionsAsync, getScheduledNotifications, scheduleLocalNotificationAt, type ScheduledNotification } from './safeNotifications.ts';
 
-/** `reminderId` is empty for a loose alert that was found on the phone: only the server knows which reminder it is. */
-type EventAlert = { of: 'event'; eventId: string; reminderId: string; at: string; title: string; place: string };
+/** `reminderId` is empty for a loose alert that was found on the phone: only the server knows which reminder it is. Nor does it tell the start. */
+export type EventAlert = { of: 'event'; eventId: string; reminderId: string; at: string; title: string; place: string; startsAt?: string | null; timezone?: string | null };
 type LayoverAlert = { of: 'layover'; sessionId: string; at: string; airport: string; hardReturnTime: string; timezone: string | null };
 type OwnAlert = EventAlert | LayoverAlert;
 /** Which alert, without its words. */
@@ -20,13 +21,20 @@ type Which = Pick<EventAlert, 'of' | 'eventId' | 'reminderId'> | Pick<LayoverAle
 export const alertNameOf = (a: Which): string => (a.of === 'event' ? `event-reminder:${a.eventId}:${a.reminderId}` : `layover-reminder:${a.sessionId}`);
 const pageOf = (a: Which): string => (a.of === 'event' ? `/event/${a.eventId}` : `/layover/${a.sessionId}`);
 
+/** It names the start when it knows it: "starting soon" is not so a day before. */
+function startWords({ startsAt, timezone, place }: EventAlert): string {
+  if (!startsAt) return place ? tr('system.eventStartsSoonAt', { place }) : tr('system.eventStartsSoon');
+  const when = eventWhen(startsAt, timezone);
+  return place ? tr('system.eventStartsWhenAt', { when, place }) : tr('system.eventStartsWhen', { when });
+}
+
 /** What to hand to scheduleLocalNotificationAt, in the language of this run. */
 export function alertContent(a: OwnAlert): { identifier: string; title: string; body: string; data: Record<string, string> } {
   const url = pageOf(a);
   return {
     identifier: alertNameOf(a),
     ...(a.of === 'event'
-      ? { title: a.title, body: a.place ? tr('system.eventStartsSoonAt', { place: a.place }) : tr('system.eventStartsSoon') }
+      ? { title: a.title, body: startWords(a) }
       : { title: tr('system.headBackTime', { airport: a.airport }), body: tr('system.headBackTimeBody', { time: fmtClock(a.hardReturnTime, a.timezone) }) }),
     data: { actionUrl: url, url, madeOf: JSON.stringify({ ...a, language: appLocale() }) },
   };
@@ -68,7 +76,10 @@ export async function claimEventAlerts(eventId: string, reminders: Omit<EventAle
   const alerts = reminders.filter(({ at }) => Date.parse(at) > Date.now()).map((a): EventAlert => ({ of: 'event', eventId, ...a }));
   const loose = await looseFor(`/event/${eventId}`);
   if (loose.length === 0 || alerts.length === 0 || (await getPermissionsAsync()).granted !== true) return;
-  for (const a of alerts) if (!await scheduleLocalNotificationAt(new Date(a.at), alertContent(a))) return;
+  for (const a of alerts) {
+    const set = a.startsAt ? keepEventAlert(a.reminderId, new Date(a.at), alertContent(a), a.startsAt) : scheduleLocalNotificationAt(new Date(a.at), alertContent(a));
+    if (!await set) return;
+  }
   await cancelAll(loose);
 }
 
@@ -79,6 +90,8 @@ export async function renewAlerts(): Promise<void> {
     const made = madeOf(held) ?? readLoose(held);
     if (!made || made.language === appLocale()) continue;
     // Under the name it has: there may be two loose alerts for an event, and only the server knows whether both count.
-    await scheduleLocalNotificationAt(new Date(made.at), { ...alertContent(made), identifier: held.identifier });
+    // And for whom it was: at the start nobody is signed in yet, and the end of that login takes it back.
+    const words = alertContent(made), owner = held.data[ALERT_ACCOUNT];
+    await scheduleLocalNotificationAt(new Date(made.at), { ...words, data: { ...words.data, ...(owner ? { [ALERT_ACCOUNT]: owner } : {}) }, identifier: held.identifier });
   }
 }

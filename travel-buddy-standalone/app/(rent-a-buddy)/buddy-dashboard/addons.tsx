@@ -12,9 +12,11 @@ import {
 } from '../../../src/components/primitives';
 import { KeyboardSafeView } from '../../../src/components/ui/KeyboardSafeView';
 import { color, space, radius, type as t, avatar } from '../../../src/theme/tokens';
+import { AmountInput } from '../../../src/components/ui/AmountInput';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyAddon } from '../../../src/services/rentABuddy';
-import { bookingErrorCopy, changeNotice, findLate, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors'; import { formatUsd, numberNeeded, tr } from '../../../src/i18n/index.ts'; import { trx } from '../../../src/i18n/rich.ts'; import { AmountInput } from '../../../src/components/ui/AmountInput'; import { addonStored, addonText } from '../../../src/lib/addonTexts';
+import { bookingErrorCopy, changeNotice, findLate, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors';
+import { dollarsText } from '../../../src/lib/currencyDigits.ts'; import { formatUsd, numberNeeded, tr } from '../../../src/i18n/index.ts'; import { trx } from '../../../src/i18n/rich.ts'; import { addonStored, addonText } from '../../../src/lib/addonTexts';
 
 const PRESET_ADDONS: Array<{ title: string; description: string; defaultPrice: number }> = [
   { title: 'Extra Hour', description: 'Extend the booking by one additional hour', defaultPrice: 25 }, // i18n-ignore: stored in English, addonText() shows it
@@ -121,8 +123,7 @@ function EditSheet({
             value={form.priceUsd}
             onChange={(priceUsd) => update({ priceUsd })}
             placeholder={tr('buddyHost.forExample', { value: 20 })}
-            placeholderTextColor={color.mute}
-            keyboardType="numeric"
+            placeholderTextColor={color.mute} keyboardType="decimal-pad"
           />
           {form.priceUsd === null ? <Text accessibilityLiveRegion="polite" style={sh.problem}>{numberNeeded(tr('buddyHost.priceUsd'), 2)}</Text> : null}
           {/* Active */}
@@ -161,7 +162,7 @@ function AddonCard({ addon, onEdit, onDelete }: { addon: BuddyAddon; onEdit: () 
           <Text style={ac.title}>{addonText(addon.title)}</Text>
           {addon.description ? <Text style={ac.desc}>{addonText(addon.description)}</Text> : null}
         </View>
-        <Text style={ac.price}>{formatUsd(addon.priceUsd)}</Text>
+        <Text style={ac.price}>{dollarsText(addon.priceUsd)}</Text>
       </View>
       <View style={ac.footer}>
         <View style={[ac.status, { backgroundColor: addon.isActive ? '#E6F4ED' : color.haze }]}>
@@ -360,7 +361,7 @@ const fi = StyleSheet.create({
   input: {
     borderWidth: 1.5, borderColor: color.haze, borderRadius: radius.md,
     paddingHorizontal: space.md, paddingVertical: space.md,
-    ...t.body, color: color.ink, backgroundColor: color.paperRaised,
+    ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, backgroundColor: color.paperRaised,
   },
   multi: { height: 80, textAlignVertical: 'top' },
 });

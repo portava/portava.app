@@ -16,6 +16,7 @@ import {
 } from "react-native";
 import { useSession } from "../../context/SessionContext.tsx"; import { errorCopy } from "../../lib/errorCopy.ts";
 import { uuid } from "expo-modules-core";
+import { MinutesInput, WhenInput } from "../trips/shared/PlainInputs.tsx";
 import {
   actOnOuting,
   createOuting,
@@ -31,7 +32,8 @@ import {
   space,
   typography,
   type as typeStyle,
-} from "../../theme/tokens.ts"; import { formatDateTime, latinDigits, ltrText, plainNumber, tr } from '../../i18n/index.ts'; import { ltrInput } from '../../i18n/direction.ts'; import { roamWord } from '../roam/roamWords.ts';
+} from "../../theme/tokens.ts";
+import { dayTime } from "../../lib/dateTime/dayTime.ts"; import { ltrText, plainNumber, tr } from '../../i18n/index.ts';
 
 export function Button({
   label,
@@ -108,12 +110,12 @@ export function Input({
   label,
   value,
   set,
-  number = false, moment = false,
+  number = false,
 }: {
   label: string;
   value: string;
   set: (v: string) => void;
-  number?: boolean; /** A date typed as "2027-01-20T14:00-05:00", in every language from left to right. */ moment?: boolean;
+  number?: boolean;
 }) {
   return (
     <View>
@@ -121,10 +123,10 @@ export function Input({
       <TextInput
         accessibilityLabel={label}
         value={value}
-        onChangeText={moment ? (v) => set(latinDigits(v)) : set}
+        onChangeText={set}
         autoCapitalize="none"
         keyboardType={number ? "number-pad" : "default"}
-        style={[s.input, moment && ltrInput()]}
+        style={s.input}
       />
     </View>
   );
@@ -147,7 +149,7 @@ const dateLabels = {
   decisionUntil: tr('gems.hostDecisionsClose'),
   meetUntil: tr('gems.meetingDeadline'),
 };
-const display = (time: string | number) => formatDateTime(time);
+const display = (time: string | number) => dayTime(time);
 
 const scheduleDraft = z.object({
   form: z.object({
@@ -247,8 +249,8 @@ export function Schedule({
         return [k, Number.isFinite(time) ? new Date(time).toISOString() : ""];
       }),
     ) as Record<keyof typeof dateLabels, string>;
-    const holdSeconds = Number(plainNumber(form.holdSeconds, 0)),
-      reconfirmSeconds = Number(plainNumber(form.reconfirmSeconds, 0));
+    const holdSeconds = Number(form.holdSeconds),
+      reconfirmSeconds = Number(form.reconfirmSeconds);
     if (
       !form.meeting.trim() ||
       [capacity, holdSeconds, reconfirmSeconds].some(
@@ -262,7 +264,7 @@ export function Schedule({
       Date.parse(times.endsAt) <= Date.now()
     ) {
       setError(
-        tr('gems.enterMeetingPositiveGuestCapacityHold'),
+        tr('gems.fillInMeetingPointPlacesMinutesTimes'),
       );
       return;
     }
@@ -291,15 +293,13 @@ export function Schedule({
         set={(capacity) => setForm({ ...form, capacity })}
         number
       />
-      <Input
-        label={tr('gems.waitlistOfferHoldSeconds')}
-        number
+      <MinutesInput
+        label={tr('gems.minutesFreedPlaceHeld')}
         value={form.holdSeconds}
         set={(holdSeconds) => setForm({ ...form, holdSeconds })}
       />
-      <Input
-        label={tr('gems.changedMeetingHoldSeconds')}
-        number
+      <MinutesInput
+        label={tr('gems.minutesGuestsHaveToConfirm')}
         value={form.reconfirmSeconds}
         set={(reconfirmSeconds) => setForm({ ...form, reconfirmSeconds })}
       />
@@ -335,16 +335,13 @@ export function Schedule({
           }
         />
       ))}
-      <Text style={s.body}>
-        {tr('gems.useDateTimeUtcOffsetExample2027')
-}
-      </Text>
       {(Object.keys(dateLabels) as Array<keyof typeof dateLabels>).map((k) => (
-        <Input
+        <WhenInput
           key={k}
           label={dateLabels[k]}
           value={form[k]}
-          set={(v) => setForm({ ...form, [k]: v })} moment
+          set={(v) => setForm((now) => ({ ...now, [k]: v }))}
+          testID={`outing-${k}`}
         />
       ))}
       {!!error && <Text accessibilityLiveRegion="polite">{error}</Text>}
@@ -410,10 +407,11 @@ function HostMeetingControls({
       {mode === "move" ? (
         <>
           <Input label={tr('gems.newMeetingPoint')} value={meeting} set={setMeeting} />
-          <Input
-            label={tr('gems.meetingDeadlineUtcOffset')}
+          <WhenInput
+            label={tr('gems.meetByLabel')}
             value={until}
-            set={setUntil} moment
+            set={setUntil}
+            testID="outing-move-until"
           />
           <Text style={s.body}>
             {tr('gems.approvedGuestsWillNeedReconfirmChecked')
@@ -453,6 +451,136 @@ function HostMeetingControls({
   );
 }
 
+/** Until when a party can answer: an offer of places ends early when the outing's own times do. */
+const partyDeadline = ({ mine, ...row }: RoamOuting) =>
+  mine?.state === "held" && mine.checkpoint === row.checkpoint
+    ? Math.min(
+        Date.parse(mine.deadline),
+        Date.parse(row.decisionUntil),
+        Date.parse(row.meetUntil),
+        Date.parse(row.endsAt),
+      )
+    : Date.parse(mine?.deadline ?? "");
+
+/** What a guest can do at an outing: ask for places, answer a changed meeting or an offer, check in, withdraw. */
+export function GuestSteps({
+  row,
+  submit,
+  busy,
+  allowNewRequest = true,
+  withdraw = true,
+}: {
+  row: RoamOuting;
+  submit: (row: RoamOuting, cmd: SeatCommand) => void;
+  busy: boolean;
+  allowNewRequest?: boolean;
+  /** Off where the page shows its own way to withdraw. */
+  withdraw?: boolean;
+}) {
+  "use no memo"; const [size, setSize] = useState("1");
+  const qty = Number(plainNumber(size, 0)),
+    valid = Number.isSafeInteger(qty) && qty > 0 && qty <= row.capacity,
+    mine = row.mine;
+  const current =
+    mine && !["expired", "withdrawn", "ended", "closed"].includes(mine.state);
+  const responseDeadline = partyDeadline(row);
+  const apply = (label: string, cmd: SeatCommand, disabled = false) => (
+    <Button
+      label={label}
+      disabled={busy || disabled}
+      run={() => submit(row, cmd)}
+    />
+  );
+  return (
+    <>
+      {current &&
+        mine.state === "approved" &&
+        !mine.heldUntil &&
+        row.started &&
+        Date.now() < Date.parse(row.meetUntil) &&
+        apply(tr('gems.checkInParty'), {
+          action: "checkin",
+          requestId: mine.requestId,
+        })}
+      {row.active && !row.host && (
+        <>
+          {row.canRequest &&
+            ((allowNewRequest && !current) || mine?.state === "pending") && (
+              <Input label={tr('gems.partySize')} number value={size} set={setSize} />
+            )}
+          {row.canRequest &&
+            allowNewRequest &&
+            !current &&
+            apply(
+              qty <= row.remaining
+                ? tr('gems.requestPlaces')
+                : row.waitlistEnabled
+                  ? tr('gems.joinWaitlist')
+                  : tr('gems.fullForThisParty'),
+              {
+                action: qty <= row.remaining ? "request" : "waitlist",
+                party: qty,
+              },
+              !valid || (qty > row.remaining && !row.waitlistEnabled),
+            )}
+          {current &&
+            mine.state !== "checked_in" &&
+            mine.checkpoint !== row.checkpoint && (
+              <DeadlineButton
+                label={tr('gems.acceptChangedMeeting')}
+                closedLabel={tr('gems.meetingConfirmationExpired')}
+                until={responseDeadline}
+                busy={busy}
+                run={() =>
+                  submit(row, {
+                    action: "accept_move",
+                    requestId: mine.requestId,
+                  })
+                }
+              />
+            )}
+          {current &&
+            mine.checkpoint === row.checkpoint &&
+            mine.state === "pending" &&
+            row.canRequest &&
+            apply(
+              tr('gems.changePendingPartySize'),
+              {
+                action: "resize",
+                party: qty,
+                expectedParty: mine.party,
+                requestId: mine.requestId,
+              },
+              !valid || qty === mine.party,
+            )}
+          {current &&
+            mine.checkpoint === row.checkpoint &&
+            mine.state === "held" && (
+              <DeadlineButton
+                label={tr('gems.takeOfferFor', { count: mine.party })}
+                closedLabel={tr('gems.seatHoldExpired')}
+                until={responseDeadline}
+                busy={busy}
+                run={() =>
+                  submit(row, {
+                    action: "take_offer",
+                    party: mine.party,
+                    requestId: mine.requestId,
+                  })
+                }
+              />
+            )}
+          {withdraw && current &&
+            apply(tr('gems.withdrawParty'), {
+              action: "withdraw",
+              requestId: mine.requestId,
+            })}
+        </>
+      )}
+    </>
+  );
+}
+
 export function Outing({
   allowNewRequest = true,
   row,
@@ -464,21 +592,8 @@ export function Outing({
   submit: (row: RoamOuting, cmd: SeatCommand) => void;
   busy: boolean;
 }) {
-  "use no memo"; const [size, setSize] = useState("1");
-  const qty = Number(plainNumber(size, 0)),
-    valid = Number.isSafeInteger(qty) && qty > 0 && qty <= row.capacity,
-    mine = row.mine;
-  const current =
-    mine && !["expired", "withdrawn", "ended", "closed"].includes(mine.state);
-  const responseDeadline =
-    mine?.state === "held" && mine.checkpoint === row.checkpoint
-      ? Math.min(
-          Date.parse(mine.deadline),
-          Date.parse(row.decisionUntil),
-          Date.parse(row.meetUntil),
-          Date.parse(row.endsAt),
-        )
-      : Date.parse(mine?.deadline ?? "");
+  "use no memo"; const mine = row.mine;
+  const responseDeadline = partyDeadline(row);
   const apply = (label: string, cmd: SeatCommand, disabled = false) => (
     <Button
       label={label}
@@ -497,10 +612,9 @@ export function Outing({
         {display(row.startsAt)} – {display(row.endsAt)}
       </Text>
       <Text style={s.body}>
-        {row.active ? tr('gems.ofGuestPlacesAvailableMeetingRevision', { remaining: row.remaining, capacity: row.capacity, checkpoint: row.checkpoint }) : tr('gems.outingEndedMeetingRevision', { checkpoint: row.checkpoint })
-
-
-}
+        {row.active
+          ? tr('gems.ofGuestPlacesAvailable', { remaining: row.remaining, capacity: row.capacity })
+          : tr('gems.outingEnded')}
       </Text>
       {row.active && (
         <Text style={s.body}>
@@ -570,15 +684,6 @@ export function Outing({
           )}
         </View>
       )}
-      {current &&
-        mine.state === "approved" &&
-        !mine.heldUntil &&
-        row.started &&
-        Date.now() < Date.parse(row.meetUntil) &&
-        apply(tr('gems.checkInParty'), {
-          action: "checkin",
-          requestId: mine.requestId,
-        })}
       {row.active &&
         row.cohosts?.map((id) => (
           <View key={id}>
@@ -602,85 +707,11 @@ export function Outing({
 }
         </Text>
       )}
-      {row.active && !row.host && (
-        <>
-          {row.canRequest &&
-            ((allowNewRequest && !current) || mine?.state === "pending") && (
-              <Input label={tr('gems.partySize')} number value={size} set={setSize} />
-            )}
-          {row.canRequest &&
-            allowNewRequest &&
-            !current &&
-            apply(
-              qty <= row.remaining
-                ? tr('gems.requestPlaces')
-                : row.waitlistEnabled
-                  ? tr('gems.joinWaitlist')
-                  : tr('gems.fullForThisParty'),
-              {
-                action: qty <= row.remaining ? "request" : "waitlist",
-                party: qty,
-              },
-              !valid || (qty > row.remaining && !row.waitlistEnabled),
-            )}
-          {current &&
-            mine.state !== "checked_in" &&
-            mine.checkpoint !== row.checkpoint && (
-              <DeadlineButton
-                label={tr('gems.acceptChangedMeeting')}
-                closedLabel={tr('gems.meetingConfirmationExpired')}
-                until={responseDeadline}
-                busy={busy}
-                run={() =>
-                  submit(row, {
-                    action: "accept_move",
-                    requestId: mine.requestId,
-                  })
-                }
-              />
-            )}
-          {current &&
-            mine.checkpoint === row.checkpoint &&
-            mine.state === "pending" &&
-            row.canRequest &&
-            apply(
-              tr('gems.changePendingPartySize'),
-              {
-                action: "resize",
-                party: qty,
-                expectedParty: mine.party,
-                requestId: mine.requestId,
-              },
-              !valid || qty === mine.party,
-            )}
-          {current &&
-            mine.checkpoint === row.checkpoint &&
-            mine.state === "held" && (
-              <DeadlineButton
-                label={tr('gems.takeOfferFor', { count: mine.party })}
-                closedLabel={tr('gems.seatHoldExpired')}
-                until={responseDeadline}
-                busy={busy}
-                run={() =>
-                  submit(row, {
-                    action: "take_offer",
-                    party: mine.party,
-                    requestId: mine.requestId,
-                  })
-                }
-              />
-            )}
-          {current &&
-            apply(tr('gems.withdrawParty'), {
-              action: "withdraw",
-              requestId: mine.requestId,
-            })}
-        </>
-      )}
+      <GuestSteps row={row} submit={submit} busy={busy} allowNewRequest={allowNewRequest} />
       {row.queue?.map((q) => (
         <View key={q.requestId}>
           <Text style={s.body}>
-            {q.bookerHandle ? tr('gems.guests', { handle: "@" + q.bookerHandle, count: q.party, state: roamWord(q.state) }) : tr('gems.requestGuests', { requestId: q.requestId.slice(0, 8), count: q.party, state: roamWord(q.state) })
+            {q.bookerHandle ? tr('gems.guests', { handle: "@" + q.bookerHandle, count: q.party, state: partyState(q) }) : tr('gems.travelerGuests', { count: q.party, state: partyState(q) })
 
 
 }

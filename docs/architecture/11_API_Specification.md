@@ -202,12 +202,12 @@ Four corollaries, each with a live example:
 Twenty modules use them (PR #469's own count; 15 more bypassed them). The current
 failure-vs-emptiness gap is what callers then do with
 `null`: most answer `200` with an empty collection —
-`rentABuddyMarketplace.ts:418,523,636,670,1143,1950`, `sharedMoments.ts:287`, `placeDays.ts:94`,
+`rentABuddyMarketplace.ts:419,523,636,670,1143,1950`, `sharedMoments.ts:287`, `placeDays.ts:94`,
 `searchCandidates.ts:448,585,686,755,856,942,1057,1157,1489,1556,1654,1836`. That is **privacy-safe
 and diagnostically silent**: the viewer, the client and the operator all see "nothing here".
 
 Two sites already model the answer this campaign wants. `sharedMoments.ts:122,146` refuse with
-`forbidden` rather than serving an empty success. `places.ts:495` returns
+`forbidden` rather than serving an empty success. `places.ts:496` returns
 `{ places: [], powered_by: "google", reason: "rate_limited" }` — an empty list carrying a
 **named refusal**, so a client reading only `places` is unaffected while a client that looks can
 tell why.
@@ -266,7 +266,7 @@ the new fail-closed wording, so a revert to the fail-open text trips it.
 ## Response shape conventions
 
 **camelCase, produced by hand-written formatters.** There is no serializer layer and no mapping
-table; each router formats its own rows. `formatEvent` (`routes/events.ts:4432-4484`) is the
+table; each router formats its own rows. `formatEvent` (`routes/events.ts:4433-4487`) is the
 reference: `startsAt`, `goingCount`, `maxAttendees` — **not** `start_time`, `attendee_count`,
 `max_capacity`. Guessing the snake_case form cost a shipped bug: the mobile mapper read
 `start_time`, got `new Date('').getTime()` → `NaN` on every event, and the Pulse header rendered
@@ -280,7 +280,7 @@ participants, `safetyNotes` to the host (`events.ts:3753-3787`). A new response 
 the row directly instead of calling the formatter silently drops those redactions.
 
 Four files leak snake_case: `adminRankingConfig.ts:220,316` (`old_value`, `old_enabled`),
-`compass.ts:2037,2083,2921` and `places.ts:460,495` (`powered_by`) — the compass ones because a
+`compass.ts:2041,2083,2921` and `places.ts:461,495` (`powered_by`) — the compass ones because a
 DB row is spread into the response as a fallback.
 
 **There is no uniform list envelope.** Each router names its own collection key — `places`,

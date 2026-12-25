@@ -274,7 +274,7 @@ router.post(
     if (!guard.ok) {
       sendThreadWriteRefusal(res, guard);
       return;
-    } if (mediaRefsOf(validated.envelope).some((ref) => namesAnotherPersonsFile(ref, user.id))) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } // the rule of POST /threads/:threadId/media; after the guard, so a non-member learns nothing about a file
+    } if (mediaRefsOf(validated.envelope).some((ref) => namesAnotherPersonsFile(ref, user.id))) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } if (recordingsIn(validated.envelope).length > 0) { sendError(res, "invalid_payload", ONLY_AS_VOICE_MESSAGE); return; } // the rule of POST /threads/:threadId/media; after the guard, so a non-member learns nothing about a file
     const earlier = await look(); const /* a timed location: which others of the sender still run here */ beside = async (id: string) => { const others = window.share ? await otherRunningShares(client, { threadId, senderId: user.id, exceptId: id, nowMs }, (err) => log.warn({ err, threadId }, "other running shares not read")) : []; return others?.length === 0 ? {} : { otherShares: others }; }; if (earlier.kind === "found") { /* the server can have stopped between the message and its notices. A notice is a notification of its own, never joined with another one, so whoever has one for this message is not told again, nor is somebody who joined after it */ if (validated.envelope.kind === "ANNOUNCEMENT" && !earlier.row.deleted_at && nowMs - Date.parse(earlier.row.created_at) < 30 * 60_000) void notifyRepeatedMessage(getServiceClient() ?? client, { threadId, senderId: user.id, messageId: earlier.row.id, msgType: earlier.row.msg_type, subtype: earlier.row.subtype ?? null, nowMs, postedAt: earlier.row.created_at }, { log }); res.status(200).json({ ...storedTypedAnswer(earlier.row, sent, clientId), ...(earlier.row.deleted_at ? {} : await beside(earlier.row.id)) }); return; } if (earlier.kind === "refused") { log.warn({ err: earlier.err, threadId, code: earlier.code }, "repeated typed message not answered"); sendError(res, earlier.code, earlier.message, { reason: earlier.reason }); return; } // the app repeats a message whose answer was lost under the same clientId; it gets the first one, without a second push, event or notice
     // §13.1 — the ONE writer this route and the command bus share.
     const written = await writeThreadEnvelope(client, {
@@ -458,5 +458,6 @@ function mediaRefsOf(envelope: { kind: string; payload?: unknown }): Array<strin
 }
 
 import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";
+import { ONLY_AS_VOICE_MESSAGE, recordingsIn } from "../services/telegraph/voiceRecordings.js";
 import { requestLocale } from "../i18n/index.js";
 import { noticeRowsForReader } from "../services/telegraph/noticeTexts.js";

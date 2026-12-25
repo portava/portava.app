@@ -41,21 +41,21 @@ jest.mock('../../src/components/AvailabilityGrid', () => ({
 }));
 const mockMeetup = jest.fn();
 // NOTE: intentionally exhaustive — the sheet belongs to another area; what counts is the title it is given.
-jest.mock('../../src/components/MeetupCreationSheet', () => ({ MeetupCreationSheet: (props: { initialTitle: string }) => { mockMeetup(props.initialTitle); return null; } }));
+jest.mock('../../src/components/MeetupCreationSheet', () => ({ MeetupCreationSheet: (props: { initialTitle: string; initialDate: string }) => { mockMeetup(props.initialTitle, props.initialDate); return null; } }));
 
 const person = (id: string, name: string | null) => ({ id, handle: id, name, avatarUrl: null, followsYou: true, youFollow: true });
 const WORDS = {
   en: {
     following: 'Following 2', back: 'Follows you back', menu: 'More options for Linh', free: '2 free now', availability: 'Circle Availability', limit: 'Circle Age Limit',
-    enable: 'Enable age restriction', min: 'e.g. 18', max: 'e.g. 35', save: 'Save', meetup: 'Meetup — 2026-08-01', trip: 'this trip', event: 'this event',
+    enable: 'Enable age restriction', min: 'e.g. 18', max: 'e.g. 35', save: 'Save', meetup: 'Meetup', trip: 'this trip', event: 'this event',
   },
   vi: {
     following: 'Đang theo dõi 2', back: 'Cũng theo dõi bạn', menu: 'Tùy chọn khác cho Linh', free: '2 người đang rảnh', availability: 'Lịch rảnh của vòng kết nối', limit: 'Giới hạn độ tuổi của vòng kết nối',
-    enable: 'Bật giới hạn độ tuổi', min: 'VD: 18', max: 'VD: 35', save: 'Lưu', meetup: 'Buổi gặp mặt — 1 thg 8, 2026', trip: 'chuyến đi này', event: 'sự kiện này',
+    enable: 'Bật giới hạn độ tuổi', min: 'VD: 18', max: 'VD: 35', save: 'Lưu', meetup: 'Buổi gặp mặt', trip: 'chuyến đi này', event: 'sự kiện này',
   },
   ar: {
     following: 'من أتابعهم 2', back: 'يتابعك أيضًا', menu: 'خيارات أخرى بشأن \u2068Linh\u2069', free: 'شخصان متاحان الآن', availability: 'التوفّر في الدائرة', limit: 'حد العمر في الدائرة',
-    enable: 'تفعيل قيد العمر', min: 'مثال: 18', max: 'مثال: 35', save: 'حفظ', meetup: 'لقاء — 1 أغسطس 2026', trip: 'هذه الرحلة', event: 'هذه الفعالية',
+    enable: 'تفعيل قيد العمر', min: 'مثال: 18', max: 'مثال: 35', save: 'حفظ', meetup: 'لقاء', trip: 'هذه الرحلة', event: 'هذه الفعالية',
   },
 } as const;
 
@@ -124,12 +124,12 @@ describe.each(['en', 'vi', 'ar'] as const)('the Circle in %s', (locale) => {
     await waitFor(() => expect(sent.mock.calls).toEqual([['PUT', '/api/circle-age-settings', { ageLimitEnabled: true, minAge: 18, maxAge: 35 }]]));
   });
 
-  it('gives a new meetup a title in the words of its maker, without the marks that hold values in Arabic', async () => {
+  it('gives a new meetup a title in the words of its maker, and the day that was chosen as it is stored', async () => {
     const { Circle, render, screen, fireEvent } = app();
     await render(<Circle />);
     await fireEvent.press(await screen.findByText(words.availability));
     await fireEvent.press(screen.getByTestId('plan'));
-    expect(mockMeetup).toHaveBeenLastCalledWith(words.meetup);
+    expect(mockMeetup).toHaveBeenLastCalledWith(words.meetup, '2026-08-01');
   });
 
   it('names the trip or the event when an alert did not go through', () => {

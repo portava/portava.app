@@ -694,7 +694,7 @@ const s = StyleSheet.create({
     borderRadius: radius.sm,
     paddingHorizontal: 6,
     paddingVertical: 4,
-    ...t.small,
+    ...t.small, lineHeight: undefined, minHeight: 28,
     color: color.ink,
     fontSize: 11,
     backgroundColor: color.paperRaised,

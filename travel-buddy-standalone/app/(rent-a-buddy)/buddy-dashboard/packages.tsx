@@ -13,9 +13,13 @@ import {
 import { Stamp } from '../../../src/components/ui';
 import { KeyboardSafeView } from '../../../src/components/ui/KeyboardSafeView';
 import { color, space, radius, type as t, avatar } from '../../../src/theme/tokens';
+import { buddyServiceName } from '../../../src/lib/buddyServices.ts';
+import { formatSpan, numberNeeded, tr } from '../../../src/i18n/index.ts';
+import { AmountInput } from '../../../src/components/ui/AmountInput';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyPackage, BuddyCategory } from '../../../src/services/rentABuddy';
-import { bookingErrorCopy, changeNotice, findLate, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors'; import { codeText, formatSpan, formatUsd, numberNeeded, tr } from '../../../src/i18n/index.ts'; import { AmountInput } from '../../../src/components/ui/AmountInput';
+import { bookingErrorCopy, changeNotice, findLate, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors';
+import { dollarsText } from '../../../src/lib/currencyDigits.ts';
 
 const CATEGORIES: { value: string; label: string }[] = [
   { value: 'arrival', label: tr('buddyHost.arrivalSupport') },
@@ -56,11 +60,14 @@ type PricedForm = PackageForm & { priceUsd: number }; function emptyForm(): Pack
 
 function EditSheet({
   pkg,
+  approvedAs,
   busy,
   onClose,
   onSave,
 }: {
   pkg: PackageForm;
+  /** The service our team approved it for, or null. */
+  approvedAs: string | null;
   /** What is happening to the last save, or null. */
   busy: string | null;
   onClose: () => void;
@@ -107,6 +114,9 @@ function EditSheet({
               ))}
             </View>
           </ScrollView>
+          {approvedAs && form.category !== approvedAs ? (
+            <Text style={[pc.desc, { marginTop: -space.sm, marginBottom: space.lg }]}>{tr('buddyHost.ourTeamChecksChangedServiceAgain')}</Text>
+          ) : null}
 
           {/* Duration + Price */}
           <View style={{ flexDirection: 'row', gap: space.sm, marginBottom: space.lg }}>
@@ -129,8 +139,7 @@ function EditSheet({
                 value={form.priceUsd}
                 onChange={(priceUsd) => update({ priceUsd })}
                 placeholder={tr('buddyHost.forExample', { value: 60 })}
-                placeholderTextColor={color.mute}
-                keyboardType="numeric"
+                placeholderTextColor={color.mute} keyboardType="decimal-pad"
               />{form.priceUsd === null ? <Text accessibilityLiveRegion="polite" style={sh.problem}>{numberNeeded(tr('buddyHost.priceUsd'), 2)}</Text> : null}
             </View>
           </View>
@@ -211,20 +220,23 @@ function PackageCard({
   onEdit: () => void;
   onDelete: () => void;
 }) {
+  const shown = pkg.isActive && pkg.adminReviewStatus !== 'pending' && pkg.adminReviewStatus !== 'disabled';
   return (
     <TravelCard style={{ padding: space.lg }}>
       <View style={pc.row}>
         <View style={{ flex: 1 }}>
           <Text style={pc.title}>{pkg.title}</Text>
-          <Text style={pc.meta}>{tr('buddyHost.upToPax', { category: codeText(pkg.category), span: formatSpan(pkg.durationH, 'hour'), count: pkg.maxGroup })}</Text>
+          <Text style={pc.meta}>{tr('buddyHost.upToPax', { category: buddyServiceName(pkg.category), span: formatSpan(pkg.durationH, 'hour'), count: pkg.maxGroup })}</Text>
         </View>
-        <Text style={pc.price}>{formatUsd(pkg.priceUsd)}</Text>
+        <Text style={pc.price}>{dollarsText(pkg.priceUsd)}</Text>
       </View>
       {pkg.description ? <Text style={pc.desc} numberOfLines={2}>{pkg.description}</Text> : null}
+      {pkg.adminReviewStatus === 'pending' ? <Text style={pc.desc}>{tr('buddyHost.ourTeamChecksPackageFirst')}</Text> : null}
+      {pkg.adminReviewStatus === 'disabled' ? <Text style={pc.desc}>{tr('buddyHost.ourTeamTookPackageDown')}</Text> : null}
       <View style={pc.footer}>
-        <View style={[pc.status, { backgroundColor: pkg.isActive ? '#E6F4ED' : color.haze }]}>
-          <Text style={[pc.statusText, { color: pkg.isActive ? color.success : color.mute }]}>
-            {pkg.isActive ? tr('buddyHost.active2') : tr('buddyHost.inactive')}
+        <View style={[pc.status, { backgroundColor: shown ? '#E6F4ED' : color.haze }]}>
+          <Text style={[pc.statusText, { color: shown ? color.success : color.mute }]}>
+            {pkg.adminReviewStatus === 'pending' ? tr('buddyHost.packageUnderReview') : pkg.adminReviewStatus === 'disabled' ? tr('buddyHost.packageTakenDown') : pkg.isActive ? tr('buddyHost.active2') : tr('buddyHost.inactive')}
           </Text>
         </View>
         <View style={{ flexDirection: 'row', gap: space.md }}>
@@ -279,7 +291,8 @@ export default function BuddyPackages() {
       if (editing.pkg) {
         const res = await rentABuddy.updatePackage(editing.pkg.id, payload);
         if (!res.ok) { Alert.alert(...changeNotice(res, tr('common.error'), undefined, REPEAT_IS_SAFE)); return; }
-        setPackages((prev) => prev.map((p) => p.id === editing.pkg!.id ? { ...p, ...payload } : p));
+        const review = res.data.adminReviewStatus ? { adminReviewStatus: res.data.adminReviewStatus } : {};
+        setPackages((prev) => prev.map((p) => p.id === editing.pkg!.id ? { ...p, ...payload, ...review } : p));
       } else {
         const res = await rentABuddy.createPackage(payload as any);
         if (noReply(res)) {
@@ -371,7 +384,8 @@ export default function BuddyPackages() {
       />}
 
       {editing && (
-        <EditSheet pkg={editing.form} busy={busy} onClose={() => setEditing(null)} onSave={(form) => { void handleSave(form); }} />
+        <EditSheet pkg={editing.form} approvedAs={editing.pkg?.adminReviewStatus === 'approved' ? editing.pkg.category : null}
+          busy={busy} onClose={() => setEditing(null)} onSave={(form) => { void handleSave(form); }} />
       )}
     </View>
   );
@@ -421,7 +435,7 @@ const fi = StyleSheet.create({
   input: {
     borderWidth: 1.5, borderColor: color.haze, borderRadius: radius.md,
     paddingHorizontal: space.md, paddingVertical: space.md,
-    ...t.body, color: color.ink, backgroundColor: color.paperRaised,
+    ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, backgroundColor: color.paperRaised,
   },
   multi: { height: 90, textAlignVertical: 'top' },
 });

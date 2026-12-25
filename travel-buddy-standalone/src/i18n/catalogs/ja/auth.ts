@@ -189,7 +189,6 @@ export const auth: Translation<typeof en> = {
   or: 'または',
   yourName: '名前',
   yourEmailAddress: 'メールアドレス',
-  emailOrUsername: 'メールアドレスまたはユーザー名',
   email: 'メールアドレス',
   password: 'パスワード',
   hidePassword: 'パスワードを隠す',
@@ -243,4 +242,7 @@ export const auth: Translation<typeof en> = {
   showPasswordConfirmation: '確認用パスワードを表示',
   yourPasswordNotChangedPleaseTryAgain: 'パスワードは変更されていません。もう一度お試しください。',
   nameLabel: '名前',
+  enterEmailNotUsername: 'ユーザー名ではなく、メールアドレスを入力してください。',
+  accountPermanentlyDeleted: 'アカウントは完全に削除されました',
+  accountCannotBeRecovered: 'もう復元できません。ログイン情報は最後に削除されるため、時間がかかることがあります。何もする必要はありません。',
 };

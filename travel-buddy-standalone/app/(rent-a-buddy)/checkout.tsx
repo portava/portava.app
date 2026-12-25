@@ -1,5 +1,5 @@
-import {ProductTerms} from "../../src/components/rentabuddy/ProductTerms"; import { BuddyPageHeader } from '../../src/components/rentabuddy/BuddyPageHeader'; import { ltrInput } from "../../src/i18n/direction";
-import { appointmentCivilTime } from '../../src/lib/rentBuddyAppointmentTime';
+import {ProductTerms} from "../../src/components/rentabuddy/ProductTerms"; import { BuddyPageHeader } from '../../src/components/rentabuddy/BuddyPageHeader';
+import { appointmentCivilTime, appointmentWords } from '../../src/lib/rentBuddyAppointmentTime'; import { ltrInput } from "../../src/i18n/direction";
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, ScrollView, Pressable, StyleSheet, TextInput,
@@ -9,7 +9,7 @@ import { makeIdempotencyKey } from '../../src/services/intelCapture';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
   Shield, CheckCircle, Info, ChevronDown, ChevronUp,
-  AlertTriangle, MapPin, CalendarCheck, Calendar, Clock,
+  AlertTriangle, MapPin, CalendarCheck, Calendar, Clock, Users,
 } from 'lucide-react-native'; import { ChevronRight } from '../../src/components/icons/directional';
 import { color, space, radius, type as t, shadow, layout, avatar } from '../../src/theme/tokens';
 import { TravelLoadingState, TravelErrorState } from '../../src/components/primitives';
@@ -30,7 +30,13 @@ import { GlobalTimePicker } from '../../src/components/selectors/GlobalTimePicke
 import { DurationPicker, type DurationOption } from '../../src/components/selectors/DurationPicker';
 import {
   fromISODate, fromHHmm, formatDisplayDate, formatDisplayTime, toISODate,
-} from '../../src/lib/dateTime/formatters'; import { formatDateTime, formatSpan, formatUsd, formatWithCode, formatStoredDay, formatStoredClock, formatStoredInstant, formatUtc, formatDistance, codeText, isolate, placeWithCountry, plainNumber, tr } from '../../src/i18n/index.ts'; import { trx } from '../../src/i18n/rich.ts'; import { useLocalEmergencyNumbers } from '../../src/components/rentabuddy/localEmergencyNumbers.ts'; import { letterOf } from '../../src/lib/signNames.ts';
+} from '../../src/lib/dateTime/formatters'; import { formatDateTime, formatSpan, formatWithCode, formatDistance, isolate, placeWithCountry, plainNumber, tr } from '../../src/i18n/index.ts'; import { trx } from '../../src/i18n/rich.ts'; import { useLocalEmergencyNumbers } from '../../src/components/rentabuddy/localEmergencyNumbers.ts'; import { letterOf } from '../../src/lib/signNames.ts';
+import { SmallButton } from '../../src/components/ui/SmallButton.tsx'; import { dotted } from '../../src/lib/inLine.ts';
+import { dayTime } from '../../src/lib/dateTime/dayTime.ts';
+import { zoneWords } from '../../src/lib/meetupTime.ts'; import { dollarsText } from '../../src/lib/currencyDigits.ts';
+import { useCriterionNames } from '../../src/hooks/useCriterionNames.ts';
+import { EmptyState } from '../../src/components/ui/EmptyState.tsx';
+import { useSession } from '../../src/context/SessionContext';
 
 type AsyncStorageStub = { setItem(k: string, v: string): Promise<void>; getItem(k: string): Promise<string | null> };
 const getStorage = (): AsyncStorageStub | null => {
@@ -99,7 +105,7 @@ function layoverBookingWindowCopy(startsAt?: string, endsBy?: string, timezone?:
   if (!startsAt || !endsBy || !timezone) return unknown;
   try {
     const options: Intl.DateTimeFormatOptions = { timeZone: timezone, month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' };
-    return tr('buddyBooking.airportLocalTimeStartAfterFinishBefore', { timezone, dateTime: formatDateTime(startsAt, options), dateTime2: formatDateTime(endsBy, options) });
+    return tr('buddyBooking.airportLocalTimeStartAfterFinishBefore', { timezone: zoneWords(timezone), dateTime: formatDateTime(startsAt, options), dateTime2: formatDateTime(endsBy, options) });
   } catch { return unknown; }
 }
 
@@ -162,6 +168,7 @@ export default function RentABuddyCheckout() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const pendingKeys=useRef(new Map<string,string>());
+  const criterion = useCriterionNames();
   const [offers, setOffers] = useState<{options: AppointmentOption[]; acceptSafety: boolean} | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const once = useOneAtATime(), sent = useSentCheck(), filed = sent.state?.is === 'sent', forget = sent.clear; // `sent`: a request without a key got no reply
@@ -176,6 +183,7 @@ export default function RentABuddyCheckout() {
   const [showTimePicker, setShowTimePicker] = useState(false);
   const [blockedRanges, setBlockedRanges] = useState<BuddyBlockedRange[]>([]);
   const [groupSize, setGroupSize] = useState(Number(params.exactParty) || 1);
+  const { userId } = useSession();
   const [zoneIndex, setZoneIndex] = useState<number | null>(null);
   const [customZone, setCustomZone] = useState(params.publicPlace ?? '');
   const [notes, setNotes] = useState('');
@@ -237,8 +245,11 @@ export default function RentABuddyCheckout() {
       setSelectedPackage(pkg);
       setDuration(pkg.durationH * 3600);
       setCategory(pkg.category as BuddyCategory);
+    } else if (!params.exactService && !params.layoverSessionId && !params.replacesId) {
+      const offered = CATEGORIES.filter(c => res.data.buddy?.categories?.includes(c.key)); // the page starts on 'city'
+      if (offered.length > 0) setCategory(chosen => chosen !== 'city' || offered.some(c => c.key === 'city') ? chosen : offered[0].key);
     }
-  }, [buddyId, params.packageId, params.replacesId, params.expectedQuote, params.expectedGeneration]);
+  }, [buddyId, params.packageId, params.replacesId, params.expectedQuote, params.expectedGeneration, params.exactService, params.layoverSessionId]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -414,6 +425,15 @@ export default function RentABuddyCheckout() {
     await submitBooking(false);
   };
 
+  // The server refuses this at the very end; say it before anything is filled in.
+  if (!loading && !error && buddy && userId && buddy.userId === userId) return (
+    <View style={styles.page}>
+      <BuddyPageHeader title={tr('buddyBooking.bookABuddy')} />
+      <EmptyState icon={Users} title={tr('buddyBooking.thisIsYourOwnProfile')} description={tr('buddyBooking.youCannotBookYourself')}
+        primaryAction={{ label: tr('buddyBooking.openYourBuddyDashboard'), onPress: () => router.replace('/(rent-a-buddy)/buddy-dashboard' as any) }} />
+    </View>
+  );
+
   if (loading || error || !buddy) return (
     <View style={styles.page}>
       <BuddyPageHeader title={tr('buddyBooking.bookABuddy')} />
@@ -496,7 +516,7 @@ export default function RentABuddyCheckout() {
                 style={[styles.pkgOption, !selectedPackage && styles.pkgOptionActive]}
                 onPress={() => { setSelectedPackage(null); }}
               >
-                <Text style={[styles.pkgOptionText, !selectedPackage && styles.pkgOptionTextActive]}>{hourlyRate == null ? tr('buddyBooking.hourlyPriceUnavailable') : tr('buddyBooking.hourlyRateHr', { usd: formatUsd(hourlyRate) })}</Text>
+                <Text style={[styles.pkgOptionText, !selectedPackage && styles.pkgOptionTextActive]}>{hourlyRate == null ? tr('buddyBooking.hourlyPriceUnavailable') : tr('buddyBooking.hourlyRateHr', { usd: dollarsText(hourlyRate) })}</Text>
               </Pressable>
               {packages.map(pkg => (
                 <Pressable
@@ -505,7 +525,7 @@ export default function RentABuddyCheckout() {
                   onPress={() => { setSelectedPackage(pkg); setDuration(pkg.durationH * 3600); setCategory(pkg.category as BuddyCategory); }}
                 >
                   <Text style={[styles.pkgOptionText, selectedPackage?.id === pkg.id && styles.pkgOptionTextActive]}>
-                    {isolate(pkg.title)} · {formatUsd(pkg.priceUsd)} · {formatSpan(pkg.durationH, 'hour')}
+                    {isolate(pkg.title)} · {dollarsText(pkg.priceUsd)} · {formatSpan(pkg.durationH, 'hour')}
                   </Text>
                 </Pressable>
               ))}
@@ -517,7 +537,8 @@ export default function RentABuddyCheckout() {
         {!params.layoverSessionId && !selectedPackage && (
           <Section title={tr('buddyBooking.typeOfExperience')}>
             <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingVertical: space.xs }}>
-              {CATEGORIES.map(c => (
+              {/* What this Buddy offers, and a wish of one's own; a Buddy without a list leaves the choice open. */}
+              {CATEGORIES.filter(c => !buddy.categories?.length || buddy.categories.includes(c.key) || c.key === 'other' || c.key === category).map(c => (
                 <Pressable
                   key={c.key}
                   style={[styles.catChip, category === c.key && styles.catChipActive]}
@@ -533,7 +554,7 @@ export default function RentABuddyCheckout() {
         {params.previousOuting && <ProductTerms title={tr('buddyBooking.previouslyAcceptedOuting')} value={params.previousOuting}/>}
         {params.gapPreview && <ProductTerms value={params.gapPreview} title={tr('buddyBooking.outingAndFirmReturn')} />}
         {params.marketOfferId && <Section title={tr('buddyBooking.marketplaceProposal')}>
-          {!!params.marketStartsAt && <Text>{tr('buddyBooking.proposedStart', { marketStartsAt: formatStoredInstant(params.marketStartsAt) })}</Text>}
+          {!!params.marketStartsAt && <Text>{tr('buddyBooking.proposedStart', { marketStartsAt: dayTime(params.marketStartsAt) })}</Text>}
           {!!params.marketMessage && <Text>{params.marketMessage}</Text>}
           {!!params.marketServices && <ProductTerms value={params.marketServices} title={tr('buddyBooking.includedServices')} />}
           {!!params.marketAddons && <ProductTerms value={params.marketAddons} title={tr('buddyBooking.offeredAddOns')} />}
@@ -689,9 +710,9 @@ export default function RentABuddyCheckout() {
                 onChangeText={label=>setMilestones(rows=>rows.map((r,n)=>i===n?{...r,label}:r))} />
               <TextInput style={styles.input} accessibilityLabel={tr('buddyBooking.milestonePriceInUsd', { i: i+1 })} placeholder={tr('buddyBooking.usd')} keyboardType="decimal-pad" value={m.price}
                 onChangeText={price=>setMilestones(rows=>rows.map((r,n)=>i===n?{...r,price}:r))} />
-              <Pressable accessibilityRole="button" onPress={()=>setMilestones(rows=>rows.filter((_,n)=>n!==i))}><Text>{tr('buddyBooking.removeMilestone', { i: i+1 })}</Text></Pressable>
+              <SmallButton label={tr('buddyBooking.removeMilestone', { i: i+1 })} onPress={()=>setMilestones(rows=>rows.filter((_,n)=>n!==i))}/>
             </View>)}
-            {milestones.length<32 && <Pressable accessibilityRole="button" onPress={()=>setMilestones(rows=>[...rows,{label:'',price:''}])}><Text>{tr('buddyBooking.addAPricedMilestone')}</Text></Pressable>}
+            {milestones.length<32 && <SmallButton label={tr('buddyBooking.addAPricedMilestone')} onPress={()=>setMilestones(rows=>[...rows,{label:'',price:''}])}/>}
           </>}
         </Section>}
         <Section title={tr('buddyBooking.bookingTotal')}>
@@ -794,15 +815,15 @@ export default function RentABuddyCheckout() {
           <Text style={styles.headerTitle}>{tr('buddyBooking.reviewAppointmentOffer')}</Text>
           {(offers?.options ?? []).map(option => (
             <View key={option.termsDigest} style={{ paddingVertical: space.md, gap: space.sm }}>
-              <Text style={styles.inputLabel}>{tr('buddyBooking.at', { meetingPlace: meetingPlaceText(option.meetingPlace), storedDay: formatStoredDay(date), storedClock: formatStoredClock(time), timeZone })}</Text>
-              <Text>{option.startsAt ? formatUtc(option.startsAt) : null}</Text>
+              <Text style={styles.inputLabel}>{dotted(meetingPlaceText(option.meetingPlace), appointmentWords({ date, time }, timeZone))}</Text>
+              <Text>{option.startsAt ? tr('buddyBooking.onThisPhonesClock', { dateTime: dayTime(option.startsAt) }) : null}</Text>
               <Text>{tr('buddyBooking.travelers', { span: formatSpan(durationH, 'hour', 'long'), count: groupSize, withCode: totalUsd == null ? tr('buddyBooking.usd') : formatWithCode(totalUsd.toFixed(2), 'USD') })}</Text>
               {settlementTerms && <Text>{tr('buddyBooking.designatedTipFor', { displayName: buddy.displayName || tr('buddyBooking.yourBuddy'), withCode: formatWithCode((settlementTerms.tipMinor/100).toFixed(2), 'USD') })}</Text>}
               {settlementTerms?.milestones.map(m=><Text key={m.id}>{isolate(m.label)} · {formatWithCode((m.amountMinor/100).toFixed(2), 'USD')}</Text>)}
-              <Text>{option.requireEta ? tr('buddyBooking.serviceRadiusVerifiedArrivalRequired', { distance: formatDistance(option.radiusM, 'm') }) : tr('buddyBooking.serviceRadius', { distance: formatDistance(option.radiusM, 'm') })}</Text>
+              <Text>{option.requireEta ? tr('buddyBooking.serviceRadiusVerifiedArrivalRequired', { distance: formatDistance(option.radiusM / 1000, 'km') }) : tr('buddyBooking.serviceRadius', { distance: formatDistance(option.radiusM / 1000, 'km') })}</Text>
               {option.budgetMinor !== null && <Text>{tr('buddyBooking.budget', { withCode: formatWithCode((option.budgetMinor/100).toFixed(2), 'USD') })}</Text>}
-              {Object.entries(option.required).map(([key,level]) => <Text key={key}>{tr('buddyBooking.required5', { key: codeText(key), level })}</Text>)}
-              {Object.entries(option.preferred).map(([key,level]) => <Text key={key}>{tr('buddyBooking.preferred5', { key: codeText(key), level })}</Text>)}
+              {Object.entries(option.required).map(([key,level]) => <Text key={key}>{tr('buddyBooking.required5', { key: criterion.wish(key, level) })}</Text>)}
+              {Object.entries(option.preferred).map(([key,level]) => <Text key={key}>{tr('buddyBooking.preferred5', { key: criterion.wish(key, level) })}</Text>)}
               <Pressable accessibilityRole="button" style={styles.pkgOption} disabled={submitting}
                 onPress={() => void once(() => submitBooking(offers!.acceptSafety,option))}>
                 <Text style={styles.pkgOptionText}>{tr('buddyBooking.requestThisOffer')}</Text>
@@ -880,7 +901,7 @@ const styles = StyleSheet.create({
     backgroundColor: color.paperRaised, borderRadius: radius.md,
     borderWidth: 1, borderColor: color.haze,
     paddingHorizontal: space.md, paddingVertical: space.sm,
-    ...t.body, color: color.ink,
+    ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink,
   },
   notesInput: { height: 80, textAlignVertical: 'top' },
   inputTrigger: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 44 },

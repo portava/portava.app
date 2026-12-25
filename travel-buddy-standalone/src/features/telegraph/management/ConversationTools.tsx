@@ -10,7 +10,8 @@ import { useInputAssistance } from '../../../platform/input-assistance/hooks/use
 import { formConversationGroup, forwardThreadMessage, getMyThreads, getThreadControls, moderateThreadMember, updateMessageContentCapability, updateThreadControls, type CarryForwardSelection, type MessageContentCapability, type MsgResult, type ThreadControlState, type ThreadSummary } from '../../../services/messaging.ts';
 import { useTelegraphPalette } from '../theme/telegraphTheme.ts';
 
-import { CarryForwardPicker } from './CarryForwardPicker.tsx'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { formatDateTime, latinDigits, tr } from '../../../i18n/index.ts'; import { commaList } from '../../../lib/inLine.ts';
+import { CarryForwardPicker } from './CarryForwardPicker.tsx'; import { errorCopy } from '../../../lib/errorCopy.ts';
+import { dayTime } from '../../../lib/dateTime/dayTime.ts'; import { latinDigits, tr } from '../../../i18n/index.ts'; import { commaList } from '../../../lib/inLine.ts';
 
 export type ConversationToolMode = 'add' | 'forward' | 'manage' | 'permission';
 export interface ConversationToolsProps { threadId: string; messageId?: string; mode: ConversationToolMode }
@@ -154,7 +155,7 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
         {CAPABILITIES.map(([capability, label, detail]) => <View key={capability}><Text style={[s.body, secondary]}>{detail}</Text>{button(label, () => void run((owner) => updateMessageContentCapability(threadId, messageId ?? '', capability, owner), () => setNotice(tr('telegraph.saved2', { label }))), !messageId)}</View>)}
       </>}
       {!loading && mode === 'manage' && controls && <>
-        {controls.mutedUntil && <Text style={[s.body, text]}>{controls.mutedUntil === 'indefinite' ? tr('telegraph.youMutedUntilHostLiftsMute') : tr('telegraph.youAreMutedUntil', { dateTime: formatDateTime(controls.mutedUntil) })}</Text>}
+        {controls.mutedUntil && <Text style={[s.body, text]}>{controls.mutedUntil === 'indefinite' ? tr('telegraph.youMutedUntilHostLiftsMute') : tr('telegraph.youAreMutedUntil', { dateTime: dayTime(controls.mutedUntil) })}</Text>}
         <Text style={[s.body, secondary]}>{controls.isHost ? tr('telegraph.hostControlsApplyEverySendingMethod') : tr('telegraph.onlyHostsCanChangeTheseSettings')}</Text>
         {(['postingPolicy', 'mediaPolicy', 'linkPolicy'] as const).map((key, index) => <View key={key} style={s.row}><Text style={[s.body, text]}>{HOSTS_ONLY[index]}</Text><Switch accessibilityLabel={HOSTS_ONLY[index]} disabled={!controls.isHost || busy} value={controls.controls[key] === 'hosts_only'} onValueChange={(value) => setControls({ ...controls, controls: { ...controls.controls, [key]: value ? 'hosts_only' : 'everyone' } })} /></View>)}
         <Text style={[s.body, text]}>{tr('telegraph.secondsBetweenMessages03600')}</Text>

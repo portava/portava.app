@@ -171,7 +171,7 @@ export interface DisplayMediaImageProps {
   fallback?: React.ReactNode;
   /** Background colour for the fallback / skeleton. Defaults to color.haze. */
   fallbackBg?: string;
-  /** Short text shown in the fallback when no custom fallback node is provided. */
+  /** Short text shown in the fallback when no custom fallback node is provided. Below 64 points of width the icon stands alone. */
   fallbackLabel?: string;
   /** Icon rendered in the fallback when no custom fallback node is provided. */
   fallbackIcon?: React.ReactNode;
@@ -320,7 +320,7 @@ function ScopedMediaImage({
   const renderedFallback = fallback ?? (
     <MediaFallback
       icon={fallbackIcon}
-      label={fallbackLabel}
+      label={fallbackLabel ?? (Number(width) > 0 && Number(width) < 64 ? '' : undefined)}
       bg={fallbackBg}
       style={StyleSheet.absoluteFill}
     />

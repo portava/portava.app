@@ -73,6 +73,8 @@ export interface EventSummary {
   locationLng: number | null;
   startsAt: string | null;
   endsAt: string | null;
+  /** The zone of the event's place. Missing from an older server, null when the place has no coordinates. */
+  timezone?: string | null;
   coverUrl: string | null;
   coverMediaType: 'image' | 'video' | null;
   /** Who last set the cover image — used by the priority guard to prevent AI images from overwriting user uploads. */
@@ -870,6 +872,10 @@ export async function createEventReminder(
   }); return created.ok ? { ok: true, data: created.data ? normalizeEventReminder(created.data) : undefined } : { ok: false, message: created.message }; // the 201 is the raw row too
 }
 
+export async function updateEventReminder(eventId: string, reminderId: string, remindAt: string): Promise<ApiResult<unknown>> {
+  return apiCall(`/api/events/${eventId}/reminders/${reminderId}`, { method: 'PATCH', body: JSON.stringify({ remindAt }) });
+}
+
 export async function deleteEventReminder(
   eventId: string,
   reminderId: string,
@@ -916,6 +922,7 @@ export interface EventInvite {
     id: string;
     title: string;
     startsAt?: string;
+    timezone?: string | null;
     locationName?: string;
     city?: string;
   };

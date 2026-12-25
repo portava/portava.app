@@ -33,7 +33,7 @@ import { avatar, color, space, radius, type as t } from '../../theme/tokens.ts';
 import type { GemsFeedItem } from '../../hooks/useGemsFeed.ts';
 import { PlaceQuickActions } from '../PlaceQuickActions.tsx';
 import { StampButton } from '../stamps/StampButton.tsx';
-import { GemStateBadge } from '../gems/GemStateBadge.tsx'; import { countSublabel, isKnownFalse } from '../../lib/unreadCount.ts'; import { codeText, ltrText, placeWithCountry, tr } from '../../i18n/index.ts'; import { OWN_NAMES } from '../../lib/location/shownPlace.ts';
+import { GemStateBadge } from '../gems/GemStateBadge.tsx'; import { countSublabel, isKnownFalse } from '../../lib/unreadCount.ts'; import { codeText, ltrText, placeWithCountry, tr } from '../../i18n/index.ts'; import { OWN_NAMES } from '../../lib/location/shownPlace.ts'; const FOLLOWED = { Following: { text: tr('common.following'), label: 'gems.unfollow' }, Requested: { text: tr('gems.requested'), label: 'gems.requestedToFollow' }, Friends: { text: tr('common.friends'), label: 'gems.friendsNamed' } } as const;
 
 // ── Helper: place type display label ─────────────────────────────────────────
 
@@ -65,9 +65,10 @@ function placeTypeLabel(raw: string | null | undefined): string {
 export interface GemsItemOverlayProps {
   item: GemsFeedItem;
   onViewPlace?: (item: GemsFeedItem) => void;
-  onAddToTrip?: (item: GemsFeedItem) => void;
-  onDirections?: (item: GemsFeedItem) => void;
   onFollowCreator?: (creatorId: string) => void;
+  /** What a follow from here made of it: shown in place of "Follow". */
+  followedAs?: 'Following' | 'Requested' | 'Friends';
+  onViewCreator?: (item: GemsFeedItem) => void;
   /** Omit to disable comment action for non-post-backed items (e.g. gems). */
   onComment?: (item: GemsFeedItem) => void;
   onSave?: (item: GemsFeedItem) => void;
@@ -87,9 +88,9 @@ export interface GemsItemOverlayProps {
 export function GemsItemOverlay({
   item,
   onViewPlace,
-  onAddToTrip,
-  onDirections,
   onFollowCreator,
+  followedAs,
+  onViewCreator,
   onComment,
   onSave,
   onShare,
@@ -262,6 +263,8 @@ export function GemsItemOverlay({
             failed to resolve (both displayName and username come back empty),
             so attribution is never silently blank. */}
         <View style={styles.creatorRow}>
+          <Pressable style={styles.creatorOpen} accessibilityRole="button" disabled={!item.creator.username || !onViewCreator} onPress={() => onViewCreator?.(item)}
+            accessibilityLabel={item.creator.displayName || item.creator.username ? tr('gems.openTheProfileOf', { name: item.creator.displayName || item.creator.username }) : tr('gems.openTheProfileOfTraveler')}>
           <Avatar
             uri={item.creator.avatarUrl}
             name={item.creator.displayName || item.creator.username}
@@ -280,14 +283,16 @@ export function GemsItemOverlay({
               </Text>
             ) : null}
           </View>
+          </Pressable>
 
           {isKnownFalse(item.viewerState.isFollowingCreator) && ( /* an unread follow state (null, §47) asserts nothing */
             <Pressable
               style={({ pressed }) => [styles.followBtn, pressed && styles.chipPressed]}
               onPress={() => onFollowCreator?.(item.creator.id)}
-              accessibilityLabel={tr('gems.follow2', { displayName: item.creator.displayName })}
+              accessibilityRole="button" disabled={followedAs === 'Requested' || followedAs === 'Friends'}
+              accessibilityLabel={followedAs ? tr(FOLLOWED[followedAs].label, { name: item.creator.displayName }) : tr('gems.follow2', { displayName: item.creator.displayName })}
             >
-              <Text style={styles.followBtnText}>{tr('common.follow')}</Text>
+              <Text style={styles.followBtnText}>{followedAs ? FOLLOWED[followedAs].text : tr('common.follow')}</Text>
             </Pressable>
           )}
         </View>
@@ -494,6 +499,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: space.sm,
   },
+  creatorOpen: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm },
   // Sizing/shape come from <Avatar size>; this is the contrast ring only.
   avatarRing: {
     borderWidth: 1.5,

@@ -174,17 +174,17 @@ export function PassportQrSheet({
                 </View>
               ) : null}
 
-              {/* Follow / Connect — what a scanner is offered (§25) */}
-              <View style={s.previewActions}>
-                <Pressable style={[s.previewBtn, s.followBtn]} onPress={onFollow} accessibilityRole="button" accessibilityLabel={tr('common.follow')}>
+              {/* Follow / Connect — what a scanner is offered (§25). Not on one's own passport: there they led nowhere. */}
+              {onFollow || onConnect ? <View style={s.previewActions}>
+                {onFollow ? <Pressable style={[s.previewBtn, s.followBtn]} onPress={onFollow} accessibilityRole="button" accessibilityLabel={tr('common.follow')}>
                   <UserPlus size={icon.s16} color={color.paper} />
                   <Text style={s.followText}>{tr('common.follow')}</Text>
-                </Pressable>
-                <Pressable style={[s.previewBtn, s.connectBtn]} onPress={onConnect} accessibilityRole="button" accessibilityLabel={tr('passport.connect')}>
+                </Pressable> : null}
+                {onConnect ? <Pressable style={[s.previewBtn, s.connectBtn]} onPress={onConnect} accessibilityRole="button" accessibilityLabel={tr('passport.connect')}>
                   <Sparkles size={icon.s16} color={color.deep} />
                   <Text style={s.connectText}>{tr('passport.connect')}</Text>
-                </Pressable>
-              </View>
+                </Pressable> : null}
+              </View> : null}
             </View>
 
             {/* Four share options */}
@@ -212,7 +212,7 @@ export function PassportQrSheet({
                 </Text>
               </View>
             ) : (
-              <BumpPanel state={bump} onStart={startBump} onConfirm={confirmBump} onCancel={cancelBump} />
+              <BumpPanel state={bump} payload={payload} onStart={startBump} onConfirm={confirmBump} onCancel={cancelBump} />
             )}
           </ScrollView>
 
@@ -264,11 +264,13 @@ function OptionButton({
 
 function BumpPanel({
   state,
+  payload,
   onStart,
   onConfirm,
   onCancel,
 }: {
   state: BumpState;
+  payload: string;
   onStart: () => void;
   onConfirm: () => void;
   onCancel: () => void;
@@ -282,9 +284,10 @@ function BumpPanel({
       </Text>
 
       {state === 'confirmed' ? (
-        <View style={s.bumpDone} accessibilityLabel={tr('passport.passportShared')}>
-          <Check size={icon.s20} color={color.success} />
-          <Text style={s.bumpDoneText}>{tr('passport.passportShared')}</Text>
+        // No phone hands anything over by itself: the other person opens the passport by scanning the code. So it never says "shared".
+        <View style={s.qrPanel}>
+          {payload ? <PassportQrCode value={payload} size={200} /> : null}
+          <Text style={s.bumpConfirmPrompt}>{tr('passport.bumpLetScan')}</Text>
         </View>
       ) : state === 'awaiting' ? (
         <>
@@ -440,8 +443,6 @@ const s = StyleSheet.create({
   bumpConfirmText: { ...t.bodyStrong, color: color.paper, fontSize: 14, flexShrink: 1 },
   bumpCancelBtn: { paddingVertical: space.sm, paddingHorizontal: space.lg },
   bumpCancelText: { ...t.bodyStrong, color: color.mute, fontSize: 14 },
-  bumpDone: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.sm },
-  bumpDoneText: { ...t.bodyStrong, color: color.success, fontSize: 15 },
 
   // Offscreen share-card capture target
   offscreen: { position: 'absolute', start: -10000, top: -10000, opacity: 0 },

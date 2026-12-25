@@ -26,20 +26,15 @@ import { listGems, type HiddenGem } from '../../src/services/hiddenGems';
 import { listEvents, type EventListItem } from '../../src/services/events';
 import { getPulseData, type PulsePost } from '../../src/services/pulse';
 import { color, space, radius, type as t, aspect, avatar } from '../../src/theme/tokens';
+import { eventDay } from '../../src/lib/eventDateTime';
 import { usePlainBottomInset } from '../../src/hooks/useBottomInset';
 import { CityConfidenceBadge } from '../../src/components/compass/CityConfidenceBadge';
 import { TripFsqPlacesSection } from '../../src/components/trip/TripFsqPlacesSection';
 import { toFsqCityKey } from '../../src/utils/fsqCityKey';
-import { parseDestinationParams, type DestinationTarget } from '../../src/components/search/searchRoute.ts'; import { countryName, formatDate, tr } from '../../src/i18n/index.ts';
+import { parseDestinationParams, type DestinationTarget } from '../../src/components/search/searchRoute.ts'; import { countryName, tr } from '../../src/i18n/index.ts'; import { dotted } from '../../src/lib/inLine.ts';
 
 type SectionState<T> = { status: 'loading' | 'ready' | 'error'; items: T[] };
 
-function fmtEventDate(iso: string | null): string {
-  if (!iso) return '';
-  try {
-    return formatDate(iso, { weekday: 'short', month: 'short', day: 'numeric' });
-  } catch { return ''; }
-}
 
 export default function Destination() {
   const scope = usePrivateSurfaceKey();
@@ -130,7 +125,9 @@ function DestinationForViewer({ target }: { target: DestinationTarget }) {
     gems.items.length === 0 && events.items.length === 0 && posts.items.length === 0 &&
     gems.status !== 'error' && events.status !== 'error' && posts.status !== 'error';
 
-  const SectionError = ({ onRetry }: { onRetry: () => void }) => (
+  // Called, not used as an element: a component made in here is a new one on every
+  // update, and a touch at that moment is lost.
+  const sectionError = (onRetry: () => void) => (
     <Pressable style={s.sectionError} onPress={onRetry} accessibilityRole="button">
       <Text style={s.sectionErrorText}>{tr('discovery.couldntLoadTapRetry')}</Text>
     </Pressable>
@@ -168,7 +165,7 @@ function DestinationForViewer({ target }: { target: DestinationTarget }) {
         {gems.status === 'error' ? (
           <View style={s.section}>
             <Text style={s.sectionTitle}>{tr('discovery.hiddenGems2')}</Text>
-            <SectionError onRetry={loadGems} />
+            {sectionError(loadGems)}
           </View>
         ) : gems.status === 'loading' ? (
           <View style={s.section}>
@@ -205,7 +202,7 @@ function DestinationForViewer({ target }: { target: DestinationTarget }) {
         {events.status === 'error' ? (
           <View style={s.section}>
             <Text style={s.sectionTitle}>{tr('discovery.events')}</Text>
-            <SectionError onRetry={loadEvents} />
+            {sectionError(loadEvents)}
           </View>
         ) : events.status === 'loading' ? (
           <View style={s.section}>
@@ -233,7 +230,7 @@ function DestinationForViewer({ target }: { target: DestinationTarget }) {
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={s.eventTitle} numberOfLines={1}>{ev.title}</Text>
                   <Text style={s.eventMeta} numberOfLines={1}>
-                    {[fmtEventDate(ev.startsAt), ev.locationName].filter(Boolean).join(' · ')}
+                    {dotted(eventDay(ev.startsAt, ev.timezone), ev.locationName)}
                   </Text>
                 </View>
               </Pressable>
@@ -245,7 +242,7 @@ function DestinationForViewer({ target }: { target: DestinationTarget }) {
         {posts.status === 'error' ? (
           <View style={s.section}>
             <Text style={s.sectionTitle}>{tr('discovery.fromTravelers')}</Text>
-            <SectionError onRetry={loadPosts} />
+            {sectionError(loadPosts)}
           </View>
         ) : posts.status === 'loading' ? (
           <View style={s.section}>

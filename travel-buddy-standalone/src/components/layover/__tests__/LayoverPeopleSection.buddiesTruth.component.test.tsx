@@ -74,7 +74,7 @@ describe('LayoverPeopleSection — the buddy list is an answer, or it says why n
     }));
     const gate = screen.getByTestId('layover-buddies-gate');
     expect(gate).toBeTruthy();
-    expect(screen.getByText(/not enough time to leave the airport/i)).toBeTruthy();
+    expect(screen.getByText(/^Leaving the airport is not on for this layover/)).toBeTruthy();
   });
 
   it('3. a traveller already due back is told that is why — not that nobody is here', async () => {

@@ -17,10 +17,14 @@
  *   emergency phrase    traveller only, while in_progress            (POST /safety/emergency-phrase)
  *   check-in            either party, from acceptance through the session
  *   suggest / respond   before the session starts                    (POST /suggest, /respond-change-request)
+ *   report a no-show    either party, accepted but never started, once the agreed time has come (POST /no-show);
+ *                       after the start the dispute sheet has the same reason
  *
  * The server stays the authority: every control still posts to a route that
- * re-checks party and status. Kept import-free so it runs under node:test.
+ * re-checks party and status. It imports only plain helpers, so it runs under node:test.
  */
+import { formatISODay } from '../lib/dateTime/formatters.ts';
+import { showClock } from '../lib/meetupTime.ts';
 
 export type BookingParty = 'traveler' | 'buddy';
 
@@ -75,13 +79,14 @@ export interface LifecycleActions {
   emergencyPhrase: boolean;
   suggestChange: boolean;
   respondToChange: boolean;
+  reportNoShow: boolean;
 }
 
 export function lifecycleActions(status: string, party: BookingParty | null): LifecycleActions {
   if (!party) {
     return {
       start: false, complete: false, confirmCompletion: false, checkIn: false,
-      emergencyPhrase: false, suggestChange: false, respondToChange: false,
+      emergencyPhrase: false, suggestChange: false, respondToChange: false, reportNoShow: false,
     };
   }
   const isBuddy = party === 'buddy';
@@ -94,7 +99,16 @@ export function lifecycleActions(status: string, party: BookingParty | null): Li
     emergencyPhrase: isTraveler && status === 'in_progress',
     suggestChange: BEFORE_START.has(status),
     respondToChange: BEFORE_START.has(status),
+    reportNoShow: ACCEPTED.has(status),
   };
+}
+
+/** Whether the agreed time has come: the server's instant where it is known, else the booking's day and hour here. No hour agreed: the end of that day. */
+export function bookingTimeCame(
+  booking: { startsAt?: string | null; bookingDate: string; startTime: string | null }, now: number = Date.now(),
+): boolean {
+  const at = Date.parse(booking.startsAt || `${booking.bookingDate}T${booking.startTime || '23:59'}`);
+  return Number.isFinite(at) && at <= now;
 }
 
 // ── Suggested changes ─────────────────────────────────────────────────────────
@@ -105,26 +119,25 @@ export interface ChangeRequestLike {
   proposedValue: Record<string, unknown>;
 }
 
-const FIELD_LABEL: Record<string, { label: string; key: string; shown?: (stored: string) => string }> = {
-  date: { label: tr('buddy.date'), key: 'date', shown: formatStoredDay },
-  start_time: { label: tr('buddy.startTime'), key: 'start_time', shown: formatStoredClock },
-  duration_h: { label: tr('buddy.duration'), key: 'duration_h', shown: (hours) => formatSpan(hours, 'hour') },
-  service: { label: tr('buddy.service'), key: 'service_id' },
-  price_usd: { label: tr('buddy.price'), key: 'price_usd', shown: formatAmount },
+const FIELD_LABEL: Record<string, { label: string; key: string; words: (value: string) => string }> = {
+  date: { label: tr('buddy.date'), key: 'date', words: (v) => formatISODay(v, { weekday: 'short', month: 'short', day: 'numeric' }) },
+  start_time: { label: tr('buddy.startTime'), key: 'start_time', words: (v) => showClock(v, 'numeric') },
+  duration_h: { label: tr('buddy.duration'), key: 'duration_h', words: (v) => formatSpan(v, 'hour') },
+  price_usd: { label: tr('buddy.price'), key: 'price_usd', words: (v) => formatUsd(v) },
 };
 
-function fmt(v: unknown, shown: (stored: string) => string = String): string {
-  if (v === undefined || v === null || v === '') return tr('buddy.notSet');
-  return shown(String(v));
-}
-
-/** "Start time: 10:00 → 14:00" — a suggestion in plain words. */
+/** "Start time: 10:00 AM → 2:00 PM" — a suggestion in plain words. */
 export function describeChangeRequest(cr: ChangeRequestLike): string {
+  if (cr.changeField === 'service') return tr('buddy.serviceAnotherPackage'); // the server names it by its id only
   const f = FIELD_LABEL[cr.changeField];
   if (!f) {
     return labelled(bookingStatusLabel(cr.changeField), inOrder(JSON.stringify(cr.currentValue ?? {}), JSON.stringify(cr.proposedValue ?? {})));
   }
-  return labelled(f.label, inOrder(fmt(cr.currentValue?.[f.key], f.shown), fmt(cr.proposedValue?.[f.key], f.shown)));
+  const [from, to] = [cr.currentValue, cr.proposedValue].map((side) => {
+    const v = side?.[f.key];
+    return v === undefined || v === null || v === '' ? tr('buddy.notSet') : f.words(String(v));
+  });
+  return labelled(f.label, inOrder(from, to));
 }
 
-import { codeText, formatAmount, formatSpan, formatStoredClock, formatStoredDay, inOrder, tr, labelled } from '../i18n/index.ts';
+import { codeText, formatSpan, formatUsd, inOrder, tr, labelled } from '../i18n/index.ts';

@@ -247,7 +247,6 @@ export const memories: Sentences = {
   "The trip's membership could not be checked just now, so this audience cannot be confirmed": "지금은 여행 멤버를 확인하지 못해서 이 공개 대상을 확정할 수 없어요",
   "A custom audience with nobody on the list shares this Memory with no one": "목록에 아무도 없는 맞춤 공개 대상으로는 이 추억이 누구에게도 공유되지 않아요",
   "Add at least one person, or choose another audience": "한 명 이상 추가하거나 다른 공개 대상을 선택해 주세요",
-  "This Memory is set to “Don't resurface”, so it is not sent to the AI": "이 추억은 ‘다시 떠올리지 않기’로 설정되어 있어서 AI에 보내지 않아요",
   "This Memory is set to “Don't include in recaps”, so it is not sent to the AI": "이 추억은 ‘돌아보기에 포함하지 않기’로 설정되어 있어서 AI에 보내지 않아요",
   "This Memory is set to “Keep private forever”, so it is not sent to the AI": "이 추억은 ‘영원히 비공개로 유지’로 설정되어 있어서 AI에 보내지 않아요",
   "This Memory is set to “Don't use for personalization”, so it is not sent to the AI": "이 추억은 ‘맞춤 추천에 사용하지 않기’로 설정되어 있어서 AI에 보내지 않아요",
@@ -266,4 +265,5 @@ export const memories: Sentences = {
   "a split must leave at least one item on the source": "나눌 때는 원래 추억에 항목이 하나 이상 남아 있어야 해요",
   "CREATE_HIGHLIGHT payload violates the Highlight invariants": "CREATE_HIGHLIGHT의 내용이 하이라이트 규칙에 맞지 않아요",
   "highlights.expires_at cannot hold a PERMANENT Highlight on this database (2975 not applied)": "이 데이터베이스의 highlights.expires_at에는 PERMANENT 하이라이트를 저장할 수 없어요(2975 미적용)",
+  "This Memory is set to “Do not bring this up again”, so it is not sent to the AI": "이 추억은 ‘다시 꺼내 보여 주지 않기’로 설정되어 있어서 AI에 보내지 않아요",
 };

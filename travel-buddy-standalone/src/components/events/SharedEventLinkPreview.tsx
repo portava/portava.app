@@ -17,7 +17,8 @@ import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-nati
 import { CalendarClock, MapPin, Link } from 'lucide-react-native';
 import { previewSharedEvent, type EventSummary } from '../../services/events.ts';
 import { CachedImage } from '../CachedImage.tsx';
-import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { errorCopy } from '../../lib/errorCopy.ts'; import { formatDate, formatTime, tr, placeComma } from '../../i18n/index.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
+import { eventWhen } from '../../lib/eventDateTime.ts'; import { tr, placeComma } from '../../i18n/index.ts';
 
 interface Props {
   token: string;
@@ -31,13 +32,6 @@ type State =
 
 /** The preview route's 404 answers: the link or its event is over — retrying cannot help. */
 const ENDED = 'not_found';
-
-function dateLine(iso: string | null): string {
-  if (!iso) return tr('events.dateToBeAnnounced');
-  const d = new Date(iso);
-  return formatDate(d, { weekday: 'short', month: 'short', day: 'numeric' })
-    + ' · ' + formatTime(d, { hour: '2-digit', minute: '2-digit' });
-}
 
 export function SharedEventLinkPreview({ token }: Props) {
   const [state, setState] = useState<State>({ status: 'loading' });
@@ -84,7 +78,7 @@ export function SharedEventLinkPreview({ token }: Props) {
       <View style={s.body}>
         <View style={s.badge}><Link size={11} color={color.deep} /><Text style={s.badgeText}>{tr('events.sharedWithYou')}</Text></View>
         <Text style={s.title}>{ev.title}</Text>
-        <View style={s.meta}><CalendarClock size={13} color={color.mute} /><Text style={s.metaText}>{dateLine(ev.startsAt)}</Text></View>
+        <View style={s.meta}><CalendarClock size={13} color={color.mute} /><Text style={s.metaText}>{ev.startsAt ? eventWhen(ev.startsAt, ev.timezone) : tr('events.dateToBeAnnounced')}</Text></View>
         {place ? <View style={s.meta}><MapPin size={13} color={color.mute} /><Text style={s.metaText} numberOfLines={1}>{place}</Text></View> : null}
         {ev.hostHandle || ev.hostName ? <Text style={s.host}>{tr('events.hostedBy', { hostName: ev.hostName ?? `@${ev.hostHandle}` })}</Text> : null}
         {ev.description ? <Text style={s.desc} numberOfLines={4}>{ev.description}</Text> : null}

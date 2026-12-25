@@ -134,7 +134,7 @@ export interface FeedTripItem {
 export interface FeedCircleItem { id: string; type: 'circle'; name: string; }
 export interface FeedEventItem {
   id: string; type: 'event'; name: string;
-  location: string | null; startAt: string | null; endAt: string | null;
+  location: string | null; startAt: string | null; endAt: string | null; timezone?: string | null;
 }
 export type FeedItem =
   | FeedPostItem | FeedUserItem | FeedPlaceItem
@@ -173,6 +173,15 @@ function hashtagPath(target: HashtagTarget) {
 
 export async function getHashtag(target: HashtagTarget) {
   return apiGet<HashtagMeta>(hashtagPath(target));
+}
+
+export interface FollowedHashtag { id: string; slug: string; name: string; usageCount: number }
+
+/** The hashtags I follow, the last one followed first. A tag that no longer exists comes without its row and is left out. */
+export async function getFollowedHashtags(): Promise<{ ok: boolean; data?: FollowedHashtag[]; error?: string }> {
+  const res = await apiGet<{ follows: Array<{ hashtag: FollowedHashtag | null }> }>('/api/me/hashtag-follows');
+  if (!res.ok || !Array.isArray(res.data?.follows)) return { ok: false, error: res.error };
+  return { ok: true, data: res.data.follows.flatMap((row) => (row?.hashtag?.slug ? [row.hashtag] : [])) };
 }
 
 export async function followHashtag(target: HashtagTarget) {

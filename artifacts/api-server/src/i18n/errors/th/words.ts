@@ -62,7 +62,7 @@ export const words: Words = {
   },
   /** What the owner set for a Memory, with the quotation marks the sentence has. */
   memorySettings: {
-    "“Don't resurface”": "“ไม่ต้องนำกลับมาแสดง”", "“Don't include in recaps”": "“ไม่ใส่ในสรุปการเดินทาง”", "“Keep private forever”": "“เก็บเป็นส่วนตัวตลอดไป”",
+    "“Do not bring this up again”": "“ไม่ต้องนำกลับมาแสดงอีก”", "“Don't include in recaps”": "“ไม่ใส่ในสรุปการเดินทาง”", "“Keep private forever”": "“เก็บเป็นส่วนตัวตลอดไป”",
     "“Don't use for personalization”": "“ไม่ใช้ปรับให้เหมาะกับฉัน”",
   },
   zones: { "{zone} time": "เวลาของ {zone}", "the time of a place whose time zone we do not know": "เวลาของสถานที่ที่เราไม่ทราบเขตเวลา" },

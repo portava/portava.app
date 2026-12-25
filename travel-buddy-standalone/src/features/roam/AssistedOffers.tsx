@@ -5,6 +5,7 @@ import { VenueChoice } from "./PublicHosting.tsx"; import { errorCopy } from "..
 import React, { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { uuid } from "expo-modules-core";
+import { MinutesInput, WhenInput } from "../trips/shared/PlainInputs.tsx";
 import {
   DeadlineButton,
   Button,
@@ -17,7 +18,8 @@ import {
   type AssistanceLane,
   type AssistanceGrant,
   type RoamOuting,
-} from "../../services/roamOutings.ts"; import { formatDateTime, plainNumber, tr } from '../../i18n/index.ts'; import { commaList } from '../../lib/commaList.ts'; import { roamWord } from './roamWords.ts';
+} from "../../services/roamOutings.ts";
+import { dayTime } from "../../lib/dateTime/dayTime.ts"; import { tr } from '../../i18n/index.ts'; import { commaList } from '../../lib/commaList.ts'; import { roamWord } from './roamWords.ts';
 
 function useAction() {
   const lock = useRef(false),
@@ -161,7 +163,7 @@ function ViewerOffers() {
       {cards.map((c) => (
         <View key={c.token}>
           <Text>
-            {tr('gems.partyOfRevisionExpires', { meeting: c.meeting, count: c.party, checkpoint: c.checkpoint, dateTime: formatDateTime(c.expires) })
+            {tr('gems.partyOfOfferEnds', { meeting: c.meeting, count: c.party, dateTime: dayTime(c.expires) })
 }
           </Text>
           <DeadlineButton
@@ -209,10 +211,10 @@ const fields = {
   cutoff: tr('gems.checkInCutoff'),
   publicClose: tr('gems.finalPublicRequestCutoff'),
   marginUntil: tr('gems.protectWalkUpSeatUntil'),
-  pendingSeconds: tr('gems.pendingApplicationLifetimeSeconds'),
-  delaySeconds: tr('gems.minimumHostDelaySeconds'),
-  entrySeconds: tr('gems.minimumEntryTimeSeconds'),
-  offerSeconds: tr('gems.offerLifetimeSeconds'),
+  pendingSeconds: tr('gems.minutesApplicationMayWait'),
+  delaySeconds: tr('gems.minutesBeforeApplicationCanBeApproved'),
+  entrySeconds: tr('gems.minutesGuestNeedsToArrive'),
+  offerSeconds: tr('gems.minutesOfferStaysOpen'),
 };
 export function HostAssistance({ row }: { row: RoamOuting }) {
   const { run, busy, message } = useAction(),
@@ -245,10 +247,10 @@ export function HostAssistance({ row }: { row: RoamOuting }) {
       ...scope,
       lane,
       action: "grant",
-      pendingSeconds: Number(plainNumber(form.pendingSeconds, 0)),
-      delaySeconds: Number(plainNumber(form.delaySeconds, 0)),
-      entrySeconds: Number(plainNumber(form.entrySeconds, 0)),
-      offerSeconds: Number(plainNumber(form.offerSeconds, 0)),
+      pendingSeconds: Number(form.pendingSeconds),
+      delaySeconds: Number(form.delaySeconds),
+      entrySeconds: Number(form.entrySeconds),
+      offerSeconds: Number(form.offerSeconds),
     };
     const fingerprint = JSON.stringify(body);
     if (intent.current.fingerprint !== fingerprint)
@@ -282,14 +284,18 @@ export function HostAssistance({ row }: { row: RoamOuting }) {
             ))}
           {lane && (
             <>
-              <Text>{tr('gems.enterEachDateTimeUtcOffset')}</Text>
               {(Object.keys(form) as (keyof typeof emptyWindow)[]).map((k) => (
-                <Input
+                k.endsWith("Seconds") ? <MinutesInput
                   key={k}
                   label={fields[k]}
                   value={form[k]}
                   set={(v) => setForm((old) => ({ ...old, [k]: v }))}
-                  number={k.endsWith("Seconds")} moment={!k.endsWith("Seconds")}
+                /> : <WhenInput
+                  key={k}
+                  label={fields[k]}
+                  value={form[k]}
+                  set={(v) => setForm((old) => ({ ...old, [k]: v }))}
+                  testID={`window-${k}`}
                 />
               ))}
               <Button
@@ -302,7 +308,7 @@ export function HostAssistance({ row }: { row: RoamOuting }) {
           {grants.map((g) => (
             <View key={g.id}>
               <Text>
-                {tr('gems.hostReleaseCutoff', { label: label(g.lane).charAt(0).toUpperCase() + label(g.lane).slice(1), dateTime: formatDateTime(g.releaseAt), dateTime2: formatDateTime(g.cutoff) })
+                {tr('gems.hostReleaseCutoff', { label: label(g.lane).charAt(0).toUpperCase() + label(g.lane).slice(1), dateTime: dayTime(g.releaseAt), dateTime2: dayTime(g.cutoff) })
 
 }
               </Text>

@@ -26,7 +26,7 @@ import { MemoryNarrativeDraft } from '../../src/features/memories/MemoryNarrativ
 import { WritingAssistControl } from '../../src/platform/input-assistance/compass/WritingAssistControl.tsx';
 import { AI_WRITING_FIELD_IDS } from '../../src/platform/input-assistance/compass/compassFields.ts';
 import { GlobalPlacePicker } from '../../src/components/selectors/GlobalPlacePicker';
-import { placeToLocationFields } from '../../src/lib/location/locationPayload'; import { errorCopy } from '../../src/lib/errorCopy.ts';
+import { placeToLocationFields } from '../../src/lib/location/locationPayload'; import { errorCopy } from '../../src/lib/errorCopy.ts'; import { formatISODay } from '../../src/lib/dateTime/formatters.ts'; import { typedInstant } from '../../src/lib/planTime.ts'; import { TryAgain } from '../../src/components/ui/TryAgain.tsx';
 import type { Place } from '../../src/lib/location/placeTypes'; import { MemoryTypePicker } from '../../src/features/memories/canonical/MemoryTypePicker.tsx'; import { isMemoryType, memoryPlaceLine, occurrenceNameOfPick, shownPlace, type MemoryType } from '../../src/features/memories/canonical/memoryCanonical.ts'; import { latinDigits, tr } from '../../src/i18n/index.ts'; // H40/H71; on this line so no cited line moves
 
 // ── Visibility options ────────────────────────────────────────────────────────
@@ -72,6 +72,27 @@ type MemoryTimeDraft = {
 
 const memoryTimeSchema = z.string().datetime({ offset: true });
 
+/** "18:30" is a whole time too: the seconds are nothing a person has to type. */
+const withSeconds = (time: string) => (/^\d{2}:\d{2}$/.test(time) ? `${time}:00` : time);
+
+/** The time as it is saved, for reading: "Mon, Mar 2, 2026 at 19:00 (UTC+00:00)". */
+function savedTimeText(original: string): string {
+  const draft = memoryTimeDraft(original);
+  if (!draft.date) return original;
+  const day = formatISODay(draft.date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+  return tr('memories.savedMoment', { day, time: draft.time.slice(0, 5), clock: `UTC${draft.offset === 'Z' ? '' : draft.offset}` });
+}
+
+/** What this phone's clock is ahead of UTC at the day and time typed, "+09:00"; null until both are whole. */
+function phoneOffset(draft: MemoryTimeDraft): string | null {
+  const wall = `${draft.date}T${withSeconds(draft.time).slice(0, 8)}`;
+  if (!memoryTimeSchema.safeParse(`${wall}Z`).success) return null;
+  const instant = typedInstant(wall, null);
+  if (instant === null) return null;
+  const minutes = Math.round((Date.parse(`${wall}Z`) - instant) / 60_000), size = Math.abs(minutes);
+  return `${minutes < 0 ? '-' : '+'}${String(Math.floor(size / 60)).padStart(2, '0')}:${String(size % 60).padStart(2, '0')}`;
+}
+
 function memoryTimeDraft(original: string | null | undefined): MemoryTimeDraft {
   const parts = original?.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2}(?:\.\d+)?)(Z|[+-]\d{2}:?\d{2})$/);
   return { original: original ?? null, date: parts?.[1] ?? '', time: parts?.[2] ?? '',
@@ -82,9 +103,9 @@ function memoryTimeValue(draft: MemoryTimeDraft, bound: 'start' | 'end'):
   { ok: true; value: string | null | undefined } | { ok: false; message: string } {
   if (!draft.touched) return { ok: true, value: undefined };
   if (draft.cleared) return { ok: true, value: null };
-  const value = `${draft.date}T${draft.time}${draft.offset}`;
+  const time = withSeconds(draft.time), value = `${draft.date}T${time}${draft.offset}`;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.date)
-    || !/^\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(draft.time)
+    || !/^\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(time)
     || !/^(Z|[+-]\d{2}:?\d{2})$/.test(draft.offset)
     || !memoryTimeSchema.safeParse(value).success || !Number.isFinite(Date.parse(value))) {
     return { ok: false, message: tr('memories.enterCompleteDateYyyyMmDdTime', { bound: boundWord(bound) }) };
@@ -112,23 +133,28 @@ function MemoryTimeInputs({ bound, value, onChange, disabled }: {
   bound: 'start' | 'end'; value: MemoryTimeDraft; onChange: (next: MemoryTimeDraft) => void; disabled: boolean;
 }) {
   const label = bound === 'start' ? tr('memories.start') : tr('memories.end');
+  const phone = phoneOffset(value);
   return (
     <View style={s.section}>
       <Text style={s.sectionLabel}>{tr('memories.dateAndTime', { label })}</Text>
       {(value.cleared || (!value.original && !value.touched)) && <Text style={s.timeHelp}>{tr('memories.notSet', { label })}</Text>}
-      {value.original !== null && <Text style={s.timeHelp}>{tr('memories.saved2', { bound: boundWord(bound), original: value.original })}</Text>}
+      {value.original !== null && <Text style={s.timeHelp}>{tr('memories.saved2', { bound: boundWord(bound), original: savedTimeText(value.original) })}</Text>}
       <Text style={s.timeHelp}>{tr('memories.dateYyyyMmDd')}</Text>
       <TextInput testID={`memory-${bound}-date`} accessibilityLabel={tr('memories.dateYyyyMmDd2', { label })}
-        style={[s.input, ltrInput()]} value={value.date} placeholder={tr('time.dateHint')} editable={!disabled} autoCorrect={false} autoCapitalize="none"
+        style={[s.input, ltrInput()]} value={value.date} placeholder="2026-03-02" editable={!disabled} autoCorrect={false} autoCapitalize="none"
         onChangeText={date => onChange({ ...value, date: latinDigits(date), touched: true, cleared: false })} />
       <Text style={s.timeHelp}>{tr('memories.time24HourHhMmSsFractional')}</Text>
       <TextInput testID={`memory-${bound}-time`} accessibilityLabel={tr('memories.timeHhMmSs', { label })}
-        style={[s.input, ltrInput()]} value={value.time} placeholder="HH:mm:ss" editable={!disabled} autoCorrect={false} autoCapitalize="none"
+        style={[s.input, ltrInput()]} value={value.time} placeholder="18:30" editable={!disabled} autoCorrect={false} autoCapitalize="none"
         onChangeText={time => onChange({ ...value, time: latinDigits(time), touched: true, cleared: false })} />
       <Text style={s.timeHelp}>{tr('memories.utcOffsetZMeansUtcExample05')}</Text>
       <TextInput testID={`memory-${bound}-offset`} accessibilityLabel={tr('memories.utcOffset', { label })}
-        style={[s.input, ltrInput()]} value={value.offset} placeholder={tr('memories.zOrHhMm')} editable={!disabled} autoCorrect={false} autoCapitalize="none"
+        style={[s.input, ltrInput()]} value={value.offset} placeholder="+09:00" editable={!disabled} autoCorrect={false} autoCapitalize="none"
         onChangeText={offset => onChange({ ...value, offset: latinDigits(offset), touched: true, cleared: false })} />
+      {phone !== null && phone !== value.offset && <Pressable accessibilityRole="button" disabled={disabled} testID={`memory-${bound}-phone-clock`}
+        onPress={() => onChange({ ...value, offset: phone, touched: true, cleared: false })}>
+        <Text style={s.backLinkText}>{tr('memories.useThisPhonesClock', { clock: `UTC${phone}` })}</Text>
+      </Pressable>}
       <Pressable accessibilityRole="button" accessibilityLabel={tr('memories.clear', { bound: boundWord(bound) })} disabled={disabled}
         onPress={() => onChange({ ...value, date: '', time: '', offset: '', touched: true, cleared: true })}>
         <Text style={s.backLinkText}>{tr('memories.clear', { bound: boundWord(bound) })}</Text>
@@ -168,6 +194,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState('');
+  const [attempt, setAttempt] = useState(0);
   const [saveError, setSaveError] = useState('');
 
   const [title, setTitle] = useState('');
@@ -232,7 +259,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
       originalHadLocation.current = initialPlace !== null;
     })();
     return () => { controller.abort(); subscription.unsubscribe(); };
-  }, [id, ownerId, isTargetCurrent]);
+  }, [id, ownerId, isTargetCurrent, attempt]);
 
   // ── Save ────────────────────────────────────────────────────────────────────
 
@@ -318,6 +345,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
     return (
       <View style={[s.centered, { paddingTop: insets.top }]}>
         <Text style={s.errorText}>{loadError}</Text>
+        <TryAgain onPress={() => setAttempt((n) => n + 1)} />
         <Pressable onPress={() => router.back()} style={s.backLink}>
           <Text style={s.backLinkText}>{tr('common.goBack')}</Text>
         </Pressable>
@@ -512,7 +540,7 @@ const s = StyleSheet.create({
     borderColor: color.haze,
     borderRadius: radius.md,
     padding: space.md,
-    ...(t.body as object),
+    ...(t.body as object), lineHeight: undefined, minHeight: 44,
     color: color.ink,
     backgroundColor: color.paperRaised,
   },

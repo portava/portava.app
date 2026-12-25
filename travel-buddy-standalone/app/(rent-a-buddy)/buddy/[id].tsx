@@ -7,11 +7,12 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import {
   Star, Shield, CheckCircle, Globe, Clock,
   Bookmark, Flag, ChevronDown, ChevronUp, MapPin,
-} from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
+} from 'lucide-react-native'; import { ArrowLeft, ChevronRight } from '../../../src/components/icons/directional';
 import { StampButton } from '../../../src/components/stamps/StampButton';
 import { color, space, radius, type as t, shadow, layout, avatar } from '../../../src/theme/tokens';
 import { TravelLoadingState, TravelErrorState, TravelCard } from '../../../src/components/primitives';
 import { Stamp } from '../../../src/components/ui';
+import { buddyServiceName } from '../../../src/lib/buddyServices.ts';
 import {
   getBuddyProfile, saveBuddy, unsaveBuddy, getBuddyReviews, getBuddyBlockedDates,
   type BuddyProfile as BuddyProfileType,
@@ -23,10 +24,12 @@ import { bookingErrorCopy, changeNotice, noReply, REPEAT_IS_SAFE } from '../../.
 import { ReportSheet } from '../../../src/components/ReportSheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStickyBarInset } from '../../../src/hooks/useBottomInset';
+import { useSession } from '../../../src/context/SessionContext';
 import { UserOverflowMenu } from '../../../src/components/interaction/UserOverflowMenu';
 import { MeetupAreaPreview } from '../../../src/components/location/MeetupAreaPreview';
 import { formatAwayRange, upcomingAwayRanges } from '../../../src/lib/awayDates';
-import { formatISODay } from '../../../src/lib/dateTime/formatters'; import { codeText, formatDate, formatDecimal, formatSpan, formatStoredClock, formatUsd, placeWithCountry, tr, ltrText } from '../../../src/i18n/index.ts'; import { addonText } from '../../../src/lib/addonTexts'; import { letterOf } from '../../../src/lib/signNames.ts';
+import { formatISODay } from '../../../src/lib/dateTime/formatters';
+import { dollarsText } from '../../../src/lib/currencyDigits.ts'; import { codeText, formatDate, formatDecimal, formatSpan, formatStoredClock, formatUsd, placeWithCountry, tr, ltrText } from '../../../src/i18n/index.ts'; import { addonText } from '../../../src/lib/addonTexts'; import { letterOf } from '../../../src/lib/signNames.ts';
 
 function ReviewSection({ buddyId, initialReviews, total, avgRating }: {
   buddyId: string;
@@ -87,12 +90,6 @@ function ReviewSection({ buddyId, initialReviews, total, avgRating }: {
   );
 }
 
-const CATEGORY_LABELS: Record<string, string> = {
-  city: tr('buddy.city'), nightlife: tr('buddyHost.nightlife'), language: tr('buddy.language'), shopping: tr('buddyHost.shopping'),
-  arrival: tr('buddy.arrival'), content: tr('buddy.content'), adventure: tr('buddy.groupAdventures'), culture: tr('buddy.culture'),
-  food: tr('buddy.food'), nature: tr('buddy.nature'), wellness: tr('buddyHost.wellness'), other: tr('buddy.custom'),
-};
-
 function StarRow({ rating, size = 14 }: { rating: number; size?: number }) {
   return (
     <View style={{ flexDirection: 'row', gap: 2 }}>
@@ -114,7 +111,7 @@ function PackageCard({ pkg, onBook }: { pkg: BuddyPackage; onBook: () => void })
             <Text style={styles.pkgMeta}>{tr('buddy.upToPeople', { span: formatSpan(pkg.durationH, 'hour'), count: pkg.maxGroup })}</Text>
           </View>
           <View style={styles.pkgPrice}>
-            <Text style={styles.pkgPriceText}>{formatUsd(pkg.priceUsd)}</Text>
+            <Text style={styles.pkgPriceText}>{dollarsText(pkg.priceUsd)}</Text>
           </View>
           {expanded ? <ChevronUp size={16} color={color.mute} /> : <ChevronDown size={16} color={color.mute} />}
         </View>
@@ -132,6 +129,7 @@ function PackageCard({ pkg, onBook }: { pkg: BuddyPackage; onBook: () => void })
 export default function BuddyProfileScreen() {
   'use no memo'; const insets = useSafeAreaInsets();
   const { inset: barInset, onBarLayout } = useStickyBarInset();
+  const { userId } = useSession();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [data, setData] = useState<{
     buddy: BuddyProfileType | null;
@@ -202,6 +200,7 @@ export default function BuddyProfileScreen() {
   );
 
   const buddy = data.buddy;
+  const mine = !!userId && buddy.userId === userId;
   const avgRating = buddy.averageRating ?? 0;
   const upcomingAway = upcomingAwayRanges(blockedRanges);
 
@@ -233,6 +232,8 @@ export default function BuddyProfileScreen() {
               initialCount={0}
               initialIsStamped={false}
               iconSize={18}
+              tone="onDark"
+              style={styles.navBtn}
             />
             <Pressable
               accessibilityRole="button"
@@ -242,11 +243,14 @@ export default function BuddyProfileScreen() {
             >
               <Bookmark size={18} color={saved ? color.signal : color.onInk} fill={saved ? color.signal : 'none'} />
             </Pressable>
-            <UserOverflowMenu
-              userId={buddy.userId}
-              displayName={buddy.displayName ?? tr('buddy.localBuddy')}
-              onBlockSuccess={leaveAfterBlock}
-            />
+            <View style={styles.navBtn}>
+              <UserOverflowMenu
+                userId={buddy.userId}
+                displayName={buddy.displayName ?? tr('buddy.localBuddy')}
+                onBlockSuccess={leaveAfterBlock}
+                iconColor={color.onInk}
+              />
+            </View>
           </View>
 
           {/* Hero info */}
@@ -255,7 +259,7 @@ export default function BuddyProfileScreen() {
             <Text style={styles.heroCity}>{placeWithCountry(buddy.city, buddy.country)}</Text>
             <View style={styles.heroTags}>
               {buddy.categories.map(cat => (
-                <Stamp key={cat} label={CATEGORY_LABELS[cat] ?? codeText(cat)} tone="onInk" rotate={0} />
+                <Stamp key={cat} label={buddyServiceName(cat)} tone="onInk" rotate={0} />
               ))}
             </View>
           </View>
@@ -364,10 +368,11 @@ export default function BuddyProfileScreen() {
           </View>
         )}
 
-        <Pressable accessibilityRole="button" style={styles.section} onPress={() => router.push({
+        <Pressable accessibilityRole="button" style={[styles.section, styles.linkRow]} onPress={() => router.push({
           pathname: '/(rent-a-buddy)/appointments' as any, params: { market: buddy.city, buddyId: buddy.id },
         })}>
-          <Text style={styles.sectionTitle}>{tr('buddy.compareAppointmentTimesBuddy')}</Text>
+          <Text style={[styles.sectionTitle, { flex: 1 }]}>{tr('buddy.compareAppointmentTimesBuddy')}</Text>
+          <ChevronRight size={18} color={color.mute} />
         </Pressable>
 
         {/* Availability calendar */}
@@ -455,7 +460,7 @@ export default function BuddyProfileScreen() {
                   <Text style={styles.addonTitle}>{addonText(addon.title)}</Text>
                   {addon.description && <Text style={styles.addonDesc}>{addonText(addon.description)}</Text>}
                 </View>
-                <Text style={styles.addonPrice}>{ltrText(`+${formatUsd(addon.priceUsd)}`)}</Text>
+                <Text style={styles.addonPrice}>{ltrText(`+${dollarsText(addon.priceUsd)}`)}</Text>
               </View>
             ))}
           </View>
@@ -496,14 +501,15 @@ export default function BuddyProfileScreen() {
         <View style={{ flex: 1 }}>
           <Text style={styles.priceLabel}>{tr('buddy.startingFrom')}</Text>
           <Text style={styles.priceValue}>
-            {buddy.hourlyRateUsd != null ? tr('buddy.pricePerHour', { price: formatUsd(buddy.hourlyRateUsd) }) : tr('buddy.priceOnRequest')}
+            {buddy.hourlyRateUsd != null ? tr('buddy.pricePerHour', { price: dollarsText(buddy.hourlyRateUsd) }) : tr('buddy.priceOnRequest')}
           </Text>
         </View>
         <Pressable
           style={({ pressed }) => [styles.bookBtn, pressed && { opacity: layout.pressedOpacity }]}
-          onPress={() => router.push({ pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: buddy.id } })}
+          accessibilityRole="button"
+          onPress={() => router.push(mine ? '/(rent-a-buddy)/buddy-dashboard' as any : { pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: buddy.id } })}
         >
-          <Text style={styles.bookBtnText}>{tr('buddy.bookNow')}</Text>
+          <Text style={styles.bookBtnText}>{mine ? tr('buddy.yourDashboard') : tr('buddy.bookNow')}</Text>
         </Pressable>
       </View>
     </View>
@@ -535,6 +541,7 @@ const HERO_HEIGHT = 300; const styles = StyleSheet.create({
   section: { paddingHorizontal: space.lg, marginTop: space.lg },
   sectionRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.sm },
   sectionTitle: { ...t.bodyStrong, color: color.ink },
+  linkRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 44 },
   tagWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   langTag: { backgroundColor: '#EAF2F5', borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 4 },
   langTagText: { ...t.small, fontWeight: '600', color: color.deep },

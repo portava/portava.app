@@ -1,7 +1,7 @@
 import { InterruptedRoamActions } from "../../../src/features/roam/InterruptedRoamActions.tsx";
 import { GroupRecapMedia } from "../../../src/features/roam/GroupRecapMedia.tsx";
 import React, { useCallback, useRef, useState } from "react";
-import { Button, ScrollView, Text } from "react-native";
+import { ScrollView, Text } from "react-native";
 import {
   router,
   Stack,
@@ -15,7 +15,8 @@ import {
   ownedRoamSources,
   readRoamRecap,
   type PublicationSource,
-} from "../../../src/services/roamOutings.ts"; import { tr } from '../../../src/i18n/index.ts'; import { audienceWord, mediaWord } from '../../../src/features/roam/roamWords.ts';
+} from "../../../src/services/roamOutings.ts";
+import { SmallButton } from "../../../src/components/ui/SmallButton.tsx"; import { tr } from '../../../src/i18n/index.ts'; import { audienceWord, mediaWord } from '../../../src/features/roam/roamWords.ts';
 export default function Recap() {
   const { id } = useLocalSearchParams<{ id: string }>(),
     { userId } = useSession();
@@ -85,9 +86,9 @@ function Content({ id, viewer }: { id: string; viewer: string }) {
         <GroupRecapMedia id={id} viewer={viewer} canAttach={view.canAttach} />
       )}
       {view?.items.map((x) => (
-        <Button
+        <SmallButton
           key={x.id}
-          title={tr('gems.open', { kind: mediaWord(x.kind), audience: audienceWord(x.audience) })}
+          label={tr('gems.open', { kind: mediaWord(x.kind), audience: audienceWord(x.audience) })}
           onPress={() =>
             void run(async () => {
               const fresh = await readRoamRecap(id);
@@ -105,8 +106,8 @@ function Content({ id, viewer }: { id: string; viewer: string }) {
         />
       ))}
       {view?.canAttach && (
-        <Button
-          title={tr('gems.chooseMyMediaContribute')}
+        <SmallButton
+          label={tr('gems.chooseMyMediaContribute')}
           onPress={() =>
             void run(async () => {
               const r = await ownedRoamSources();
@@ -116,17 +117,17 @@ function Content({ id, viewer }: { id: string; viewer: string }) {
         />
       )}
       {view?.canAttach && view.publicAllowed && (
-        <Button
-          title={sharing ? tr('gems.audiencePublic') : tr('gems.audienceOutingGroup')}
+        <SmallButton
+          label={sharing ? tr('gems.audiencePublic') : tr('gems.audienceOutingGroup')}
           onPress={() => setSharing(!sharing)}
         />
       )}
       {view?.canAttach &&
         sources.flatMap((s) =>
           s.assets.map((a) => (
-            <Button
+            <SmallButton
               key={a.id}
-              title={tr(sharing ? 'gems.attachFromPublicRecap' : 'gems.attachFromGroupRecap', { kind: mediaWord(a.kind), title: s.title || s.place })}
+              label={tr(sharing ? 'gems.attachFromPublicRecap' : 'gems.attachFromGroupRecap', { kind: mediaWord(a.kind), title: s.title || s.place })}
               onPress={() =>
                 void run(async () => {
                   const signature = JSON.stringify([a.id, sharing]);

@@ -1,5 +1,5 @@
 import React, { useCallback, useRef, useState } from "react";
-import { ScrollView, Text, View } from "react-native";
+import { ScrollView, Text, View, Alert } from "react-native";
 import { mediaReturnHeader } from "../../src/components/ui/RouteBackButton.tsx";
 import { Stack, useFocusEffect } from "expo-router";
 import { useSession } from "../../src/context/SessionContext";
@@ -176,7 +176,16 @@ function Directory() {
                 <Button
                   label={tr('gems.stopPublishingRemoveSubscriptions')}
                   disabled={busy}
-                  run={() => void change(group, "disable")}
+                  run={() =>
+                    Alert.alert(
+                      tr('gems.stopPublishingName', { name: group.name }),
+                      tr('gems.stopPublishingBody'),
+                      [
+                        { text: tr('gems.keepItPublished'), style: "cancel" },
+                        { text: tr('gems.stopPublishing'), style: "destructive", onPress: () => void change(group, "disable") },
+                      ],
+                    )
+                  }
                 />
               )}
             </View>

@@ -1,9 +1,11 @@
+import { meetingChanged } from "../../lib/meetingChanged.ts";
 import React, { useCallback, useState } from "react";
 import { Text, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { useSession } from "../../context/SessionContext.tsx";
 import { useFeatureFlags } from "../../context/FeatureFlagsContext.tsx";
-import { compassRoamOutings } from "../../services/roamOutings.ts"; import { formatDateTime, tr } from '../../i18n/index.ts';
+import { compassRoamOutings } from "../../services/roamOutings.ts";
+import { dayTime } from "../../lib/dateTime/dayTime.ts"; import { joinSentences, tr } from '../../i18n/index.ts';
 export function CompassRoamOutings() {
   const { userId } = useSession();
   const { isEnabled } = useFeatureFlags();
@@ -42,9 +44,9 @@ function Current() {
     <View>
       {rows.map((r) => (
         <Text key={r.id}>
-          {r.state === "checked_in" ? tr('compass.checkedRevisionCurrentMeetingRevision', { meeting: r.meeting, dateTime: formatDateTime(r.startsAt), acceptedCheckpoint: r.acceptedCheckpoint, checkpoint: r.checkpoint }) : tr('compass.approvedRevisionCurrentMeetingRevision', { meeting: r.meeting, dateTime: formatDateTime(r.startsAt), acceptedCheckpoint: r.acceptedCheckpoint, checkpoint: r.checkpoint })
-
-}
+          {joinSentences(
+            tr(r.state === "checked_in" ? 'compass.outingCheckedIn' : 'compass.outingApproved', { meeting: r.meeting, dateTime: dayTime(r.startsAt) }),
+            meetingChanged(r.checkpoint, r.acceptedCheckpoint))}
         </Text>
       ))}
     </View>

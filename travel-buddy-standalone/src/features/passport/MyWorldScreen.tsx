@@ -36,6 +36,7 @@ import {
 import { ArrowLeft, ChevronRight } from '../../components/icons/directional.tsx';
 
 import { color, space, radius, type as t, avatar, icon } from '../../theme/tokens.ts';
+import { countWord } from '../../lib/countWord.ts';
 import {
   usePassportWorld,
   type PassportWorld,
@@ -66,11 +67,11 @@ function isVerified(level: string): boolean {
 
 // ── Stat tile ──────────────────────────────────────────────────────────────────
 
-function StatTile({ value, label }: { value: number; label: string }) {
+function StatTile({ value, id, label }: { value: number; id: string; label: string }) {
   return (
     <View style={s.statTile}>
       <Text style={s.statValue}>{value}</Text>
-      <Text style={s.statLabel}>{label}</Text>
+      <Text style={s.statLabel}>{countWord(value, id, label)}</Text>
     </View>
   );
 }
@@ -329,10 +330,10 @@ export default function MyWorldScreen({ worldOverride }: MyWorldScreenProps = {}
           <>
             {/* World stats */}
             <View style={s.statsRow}>
-              <StatTile value={world.totalCountries} label={trText('map.countries2')} />
-              <StatTile value={world.totalCities} label={trText('map.cities2')} />
-              <StatTile value={world.totalTrips} label={trText('map.trips2')} />
-              <StatTile value={world.totalStamps} label={trText('map.stamps3')} />
+              <StatTile value={world.totalCountries} id="Countries" label={trText('map.countries2')} />
+              <StatTile value={world.totalCities} id="Cities" label={trText('map.cities2')} />
+              <StatTile value={world.totalTrips} id="Trips" label={trText('map.trips2')} />
+              <StatTile value={world.totalStamps} id="Stamps" label={trText('map.stamps3')} />
             </View>
 
             {/* Deep-link to the main Map (never embedded here) */}

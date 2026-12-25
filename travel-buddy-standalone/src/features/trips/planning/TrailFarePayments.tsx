@@ -5,7 +5,8 @@ import {Button} from '../../eventMenu/controls.tsx';
 import {usePrivateSurfaceKey} from '../../../hooks/usePrivateSurfaceKey.ts';
 import {moneyText} from '../../eventMenu/api.ts';
 import {captureMessagingOwnerRequest} from '../../../services/messagingOwnerRequest.ts';
-import {fetchOwnedApi, requestNotSent} from '../../../services/ownedApiRequest.ts'; import { formatDateTime, tr, joinSentences } from '../../../i18n/index.ts'; import { shownCode } from '../../../lib/shownCode.ts'; import {inOrder} from '../../../i18n/index.ts'; import {dotted} from '../../../lib/inLine.ts';
+import {fetchOwnedApi, requestNotSent} from '../../../services/ownedApiRequest.ts'; import { tr, joinSentences } from '../../../i18n/index.ts'; import { shownCode } from '../../../lib/shownCode.ts'; import {inOrder} from '../../../i18n/index.ts'; import {dotted} from '../../../lib/inLine.ts';
+import { dayTime } from '../../../lib/dateTime/dayTime.ts';
 
 const id = z.string().uuid();
 const n = z.number().int().nonnegative().safe();
@@ -59,7 +60,7 @@ const offer = z.object({kind:z.string().optional(),line:n,provider:z.string(),am
 const review = history.extend({request:id,version:id,quote:id,revision:n,generation:n,offers:z.array(offer)});
 type Head = Pick<z.infer<typeof review>,'request'|'version'|'quote'|'revision'|'generation'>;
 type Result = {next?:Cursor|null;instructions:z.infer<typeof instruction>[];offers:z.infer<typeof offer>[]};
-const time = (seconds:number) => formatDateTime(seconds*1000);
+const time = (seconds:number) => dayTime(seconds*1000);
 const money = moneyText;
 
 /** `open`: read them at once, for a screen that shows nothing else. */
@@ -160,7 +161,7 @@ export function TrailFarePayments({base,head,names,recoveryOnly=false,open=false
       {row.capture_pending && <Text>{tr('tripPayments.thisPaymentStartedOutcomeNotConfirmed')}</Text>}
       {row.capture_pending && row.cancel_requested && <Text>{tr('tripPayments.aCancellationRequestedNotConfirmedYet')}</Text>}
       <Text>{tr('tripPayments.collectedOrPotentiallyOutstanding', { money: money(row.processorExposure,row.currency) })}</Text>
-      {row.state==='reconciling' && row.last_verified && <Text>{tr('tripPayments.lastVerifiedCollectedRefunded', { dateTime: formatDateTime(row.last_verified.at), money: money(row.last_verified.captured,row.currency), money2: money(row.last_verified.refunded,row.currency) })
+      {row.state==='reconciling' && row.last_verified && <Text>{tr('tripPayments.lastVerifiedCollectedRefunded', { dateTime: dayTime(row.last_verified.at), money: money(row.last_verified.captured,row.currency), money2: money(row.last_verified.refunded,row.currency) })
 }</Text>}
       {row.captured!==undefined && <Text>{tr('tripPayments.collectedRefunded', { money: money(row.captured,row.currency), money2: money(row.refunded??0,row.currency) })}</Text>}
       {row.withdrawn && row.state!=='withdrawn' && <Text>{tr('tripPayments.permissionWithdrawn')}</Text>}

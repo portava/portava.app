@@ -21,7 +21,8 @@
  * current reading", which is still not "quiet". An opportunity refused
  * `live_intelligence_unavailable` is "can't check", not "nothing here".
  */
-import { liveRequest, type LiveCall } from './liveApi.ts'; import { formatClock, formatDate, tr } from '../../i18n/index.ts'; import { bandWord, claimName, formatClaimValue, valueWord } from '../../lib/intel/display.ts';
+import { claimTypeLabel, formatClaimValue, bandWord, valueWord } from '../../lib/intel/display.ts';
+import { liveRequest, type LiveCall } from './liveApi.ts'; import { formatClock, formatDate, labelled, tr } from '../../i18n/index.ts'; import { dotted } from '../../lib/inLine.ts';
 
 type Failure = Exclude<LiveCall<unknown>, { kind: 'ok' }>;
 export type Read<T> = { state: 'ok'; value: T } | { state: 'off' } | { state: 'failed'; call: Failure };
@@ -92,6 +93,17 @@ export const DECISION_REASON_WORDS: Record<string, string> = {
   live_reachable_compatible: tr('intel.liveReachableFit'),
 };
 
+const CLASS_WORDS: Record<string, string> = {
+  observed: tr('intel.truthObserved'), corroborated: tr('intel.truthCorroborated'), inferred: tr('intel.truthInferred'), predicted: tr('intel.truthPredicted'), conflicting: tr('intel.truthConflicting'), stale: tr('intel.truthStale'),
+};
+const FRESH_WORDS: Record<string, string> = { live: tr('intel.freshnessLive'), recent: tr('intel.freshnessRecent'), aging: tr('intel.freshnessAging'), stale: tr('intel.freshnessStale'), historical: tr('intel.freshnessHistorical') };
+const COVERAGE_WORDS: Record<string, string> = { few: tr('intel.coverageFew'), several: tr('intel.coverageSeveral'), many: tr('intel.coverageMany') };
+/** What a reading rests on, in words; null when nothing is known about it. */
+export function truthWords(truth: Pick<Truth, 'truthClass' | 'freshness'> & { coverage?: string } | null | undefined): string | null {
+  if (!truth) return null;
+  return dotted(CLASS_WORDS[truth.truthClass], FRESH_WORDS[truth.freshness], COVERAGE_WORDS[truth.coverage ?? '']) || null;
+}
+
 /** The line shown when the decision could not look at live intelligence — never a bare WAIT. */
 export function decisionCaveat(d: CompassDecisionView): string | null {
   if (!d.liveIntelligenceReadable || d.reasons.includes('live_intelligence_unavailable')) {
@@ -144,16 +156,22 @@ export function scalarOf(value: unknown): string | null {
   }
   return null;
 }
+/** "Crowd: Busy": the names and words the place card uses, and otherwise the value itself. */
+export function claimLine(claimType: string, value: unknown): string { return labelled(claimTypeLabel(claimType), claimValue(claimType, value)); }
+function claimValue(claimType: string, value: unknown): string {
+  const said = formatClaimValue(claimType, value);
+  return said !== '—' ? said : otherValue(claimType, value);
+}
 /** "Tue 18:00 — usually busy" lines, nearest to now first, at most `max`. */
 export function typicalLines(patterns: TypicalPattern[], now: Date = new Date(), max = 4): string[] {
   const nowKey = now.getUTCDay() * 24 + now.getUTCHours();
   const hourOf = (band: string) => { const m = /(\d{1,2})/.exec(band); return m ? Number(m[1]) : 0; };
   return patterns
-    .map((p) => ({ p, inHours: (p.dow * 24 + hourOf(p.time_band) - nowKey + 168) % 168, value: claimValueWord(p.claim_family, p.value) }))
+    .map((p) => ({ p, inHours: (p.dow * 24 + hourOf(p.time_band) - nowKey + 168) % 168, value: scalarOf(p.value) === null ? null : claimValue(p.claim_family, p.value).toLowerCase() }))
     .filter((x) => x.value !== null)
     .sort((a, b) => a.inHours - b.inHours)
     .slice(0, max)
-    .map(({ p, inHours, value }) => { const at = hourFrom(now, inHours); const line = { dayName: isWeekday(p.dow) ? formatDate(at, { weekday: 'short' }) : '?', clock: formatClock(at), claim: claimName(p.claim_family), value: value ?? '' }; return p.band ? tr('intel.usuallyConfidence', { ...line, band: bandWord(p.band) }) : tr('intel.usually', line); });
+    .map(({ p, inHours, value }) => { const at = hourFrom(now, inHours); const line = { dayName: isWeekday(p.dow) ? formatDate(at, { weekday: 'short' }) : '?', clock: formatClock(at), claim: claimTypeLabel(p.claim_family), value: value ?? '' }; return p.band ? tr('intel.usuallyConfidence', { ...line, band: bandWord(p.band) }) : tr('intel.usually', line); });
 }
 
 // ── SEN-F07 ──────────────────────────────────────────────────────────────────
@@ -243,10 +261,10 @@ export const SESSION_REFUSAL_WORDS: Record<string, string> = {
 /** A pattern names its weekday and hour in UTC. This is the next such hour as a moment, to be read on the phone's clock. */
 const hourFrom = (now: Date, inHours: number): Date => new Date((Math.floor(now.getTime() / 3_600_000) + inHours) * 3_600_000);
 
-/** What a claim says, the way it stands inside a line: "busy", "10–20 min". Null when it holds nothing to show. */
-export function claimValueWord(claimType: string, value: unknown): string | null {
+/** What formatClaimValue() has no words of its own for: the minutes of another wait than a queue, or a code. */
+function otherValue(claimType: string, value: unknown): string {
   const scalar = scalarOf(value);
-  if (scalar === null || typeof (value as { minMinutes?: unknown }).minMinutes !== 'number') return scalar && valueWord(claimType, scalar);
-  const wait = formatClaimValue('queue.wait', value);
-  return wait.charAt(0).toLowerCase() + wait.slice(1);
+  if (scalar === null) return '—';
+  const minutes = typeof (value as { minMinutes?: unknown }).minMinutes === 'number';
+  return minutes ? formatClaimValue('queue.wait', value) : valueWord(claimType, scalar);
 }

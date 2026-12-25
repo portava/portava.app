@@ -186,7 +186,6 @@ export const auth = {
   or: 'OR',
   yourName: 'Your name',
   yourEmailAddress: 'Your email address',
-  emailOrUsername: 'Email or username',
   email: 'Email',
   password: 'Password',
   hidePassword: 'Hide password',
@@ -240,4 +239,7 @@ export const auth = {
   showPasswordConfirmation: 'Show password confirmation',
   yourPasswordNotChangedPleaseTryAgain: 'Your password was not changed. Please try again.',
   nameLabel: 'Name',
+  enterEmailNotUsername: 'Enter your email address, not your username.',
+  accountPermanentlyDeleted: 'Your account was permanently deleted',
+  accountCannotBeRecovered: 'It can no longer be recovered. Your sign-in is removed last, and that can take a while. You do not have to do anything.',
 } as const;

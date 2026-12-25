@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'; import { showAlert } from '../src/lib/showAlert.ts';
 import { View, Text, Image, Pressable, StyleSheet, ActivityIndicator, RefreshControl, TextInput } from 'react-native'; import { FormScrollView } from '../src/components/ui/FormScrollView.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
+import { useReadAfterLeaving } from '../src/hooks/useRefreshOnReturn.ts';
 import { MessageCircle, CalendarClock, ChevronDown, ChevronUp, Compass, Shield, UserPlus } from 'lucide-react-native';
 import { localDateKey } from '../src/utils/localDate';
 import { AppHeader } from '../src/components/ui/AppHeader';
 import { getMyFollowing, getMyFollowers, type FollowUser } from '../src/services/follows';
-import { useNotificationScope, type NotificationScope } from '../src/hooks/useNotificationScope.ts';
+import { useNotificationScope, type NotificationScope } from '../src/hooks/useNotificationScope.ts'; import { useUnderShareSheet } from '../src/hooks/useUnderShareSheet.ts';
 import { useTripGuestList } from '../src/features/trips/shared/useTripGuestList.ts';
 import { openCircleChat } from '../src/services/messaging';
 import {
@@ -17,7 +18,7 @@ import { AvailabilityGrid } from '../src/components/AvailabilityGrid';
 import { BestDaysBanner } from '../src/components/BestDaysBanner';
 import { MeetupCreationSheet } from '../src/components/MeetupCreationSheet';
 import { useSession } from '../src/context/SessionContext';
-import { color, space, radius, type as t, shadow, icon, avatar, dot } from '../src/theme/tokens';
+import { color, space, radius, type as t, shadow, icon, avatar } from '../src/theme/tokens';
 import { HighlightRing } from '../src/components/HighlightRing';
 import { HighlightViewer } from '../src/components/HighlightViewer';
 import { useHighlightRingState } from '../src/hooks/useHighlightRingState';
@@ -26,7 +27,7 @@ import { UserNameButton } from '../src/components/interaction/UserNameButton';
 import { UserOverflowMenu } from '../src/components/interaction/UserOverflowMenu'; import { MenuFocusList, MenuFocusHost } from '../src/components/interaction/MenuFocusScope.tsx';
 import { useBlockedIds } from '../src/context/BlockedIdsContext';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
-import { usePlainBottomInset } from '../src/hooks/useBottomInset'; import { MyCircleMembersPanel } from '../src/components/circle/MyCircleMembersPanel'; import { JoinedCirclesPanel } from '../src/components/circle/JoinedCirclesPanel'; import { errorCopy } from '../src/lib/errorCopy.ts'; import { formatStoredDay, lowerLimit, numberProblem, parseTypedInteger, tr, withoutMarks } from '../src/i18n/index.ts'; import { trx } from '../src/i18n/rich.ts';
+import { usePlainBottomInset } from '../src/hooks/useBottomInset'; import { MyCircleMembersPanel } from '../src/components/circle/MyCircleMembersPanel'; import { JoinedCirclesPanel } from '../src/components/circle/JoinedCirclesPanel'; import { errorCopy } from '../src/lib/errorCopy.ts'; import { lowerLimit, numberProblem, parseTypedInteger, tr, withoutMarks } from '../src/i18n/index.ts'; import { trx } from '../src/i18n/rich.ts';
 
 
 function CircleUserRow({
@@ -130,10 +131,11 @@ export default function Circle() {
   'use no memo'; const { userId, isAuthed, configured, sessionRevision } = useSession();
   const { tripId } = useLocalSearchParams<{ tripId?: string }>();
   const scope = useNotificationScope(JSON.stringify([userId, tripId, isAuthed, configured]));
-  if (!scope.isCurrent() || scope.owner?.ownerId !== userId || !configured || !isAuthed) {
+  const shown = useUnderShareSheet(scope.isCurrent() && scope.owner?.ownerId === userId && configured && isAuthed ? scope : null);
+  if (!shown) {
     return <AppHeader variant="detail" title={tr('circle.circle')} onBack={router.back} />;
   }
-  return <CircleSession key={JSON.stringify([userId, sessionRevision, tripId])} scope={scope} tripId={tripId} />;
+  return <CircleSession key={JSON.stringify([userId, sessionRevision, tripId])} scope={shown} tripId={tripId} />;
 }
 
 type CircleProps = { scope: NotificationScope; tripId?: string };
@@ -194,13 +196,15 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
     setLoading(false);
   }, [scope, guests.reload]);
 
-  useEffect(() => {
+  const readAvailability = useCallback(() => {
     if (live && userId) {
       getCircleAvailability(userId).then((res) => {
         if (res.ok && res.data) setAvMembers(res.data.members);
       });
     }
   }, [live, userId]);
+  useEffect(readAvailability, [readAvailability]);
+  useReadAfterLeaving(readAvailability); // one's own days are changed on another page
 
   useEffect(() => { load(); }, [load]);
 
@@ -316,20 +320,6 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
           </View>
         ) : null}
 
-        {userId ? (
-          <Pressable
-            style={styles.chatBtn}
-            onPress={handleOpenCircleChat}
-            disabled={chatLoading}
-          >
-            <View style={{ position: 'relative' }}>
-              <MessageCircle size={15} color={color.onInk} />
-              <View style={styles.unreadDot} />
-            </View>
-            <Text style={styles.chatBtnText}>{tr('circle.circleChat')}</Text>
-          </Pressable>
-        ) : null}
-
         <View style={styles.tabBar}>
           <Pressable ref={tab === 'circle' ? selectedTab : undefined} testID="circle-tab-circle" style={[styles.tab, tab === 'circle' && styles.tabActive]} onPress={() => setTab('circle')}>
             <Text style={[styles.tabText, tab === 'circle' && styles.tabTextActive]}>
@@ -345,6 +335,7 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
 
         {tab === 'circle' && userId && (
           <Pressable
+            accessibilityRole="button"
             style={[styles.chatBanner, chatLoading && { opacity: 0.6 }]}
             onPress={handleOpenCircleChat}
             disabled={chatLoading}
@@ -549,7 +540,7 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
       {meetupDate && userId && (
         <MeetupCreationSheet
           circleOwnerId={userId}
-          initialTitle={withoutMarks(tr('circle.meetup', { meetupDate: formatStoredDay(meetupDate) }))}
+          initialTitle={tr('meetups.meetup')} initialDate={meetupDate}
           onDismiss={() => setMeetupDate(null)}
           onCreated={(_, closed) => { if (!closed) setMeetupDate(null); }} // closed: another sheet may be open now
         />
@@ -559,9 +550,6 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
 }
 
 const styles = StyleSheet.create({
-  chatBtn: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginHorizontal: space.lg, marginTop: space.md, paddingVertical: space.sm + 2, paddingHorizontal: space.lg, borderRadius: radius.pill, backgroundColor: color.signal },
-  chatBtnText: { ...t.bodyStrong, color: color.onInk, fontSize: 14, flexShrink: 1 },
-  unreadDot: { position: 'absolute', top: -3, end: -3, width: dot.s7, height: dot.s7, borderRadius: dot.s7 / 2, backgroundColor: color.onInk },
   tabBar: { flexDirection: 'row', gap: space.sm, margin: space.lg, marginBottom: 0, padding: 4, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.pill },
   tab: { flex: 1, paddingHorizontal: space.xs, paddingVertical: space.sm, borderRadius: radius.pill, alignItems: 'center' },
   tabActive: { backgroundColor: color.ink },
@@ -619,7 +607,7 @@ const styles = StyleSheet.create({
   ageHint: { ...t.small, color: color.mute, fontSize: 11 },
   ageRangeRow: { flexDirection: 'row', alignItems: 'flex-end', gap: space.sm },
   ageRangeField: { flex: 1, gap: 4 },
-  ageInput: { ...t.body, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 8, backgroundColor: color.paper, textAlign: 'center' },
+  ageInput: { ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 8, backgroundColor: color.paper, textAlign: 'center' },
   ageDash: { ...t.bodyStrong, color: color.mute, marginBottom: 8 },
   ageSaveBtn: { backgroundColor: color.signal, borderRadius: radius.md, paddingVertical: space.sm + 2, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
   ageSaveBtnText: { ...t.bodyStrong, color: color.onInk, fontSize: 13 },

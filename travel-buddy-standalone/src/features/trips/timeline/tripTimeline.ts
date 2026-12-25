@@ -10,7 +10,8 @@
  * timeline that could not be read is not a clean one, and the card says so.
  */
 import { isConfigured, apiBase, bearerToken } from '../shared/auth.ts';
-import { acceptProjection, type TripProjectionEnvelope } from '../../../services/tripProjectionEnvelope.ts'; import { codeText, tr } from '../../../i18n/index.ts'; import { noAnswerText } from '../shared/tripWords.ts';
+import { conflictWords, noAnswerText } from '../shared/tripWords.ts';
+import { acceptProjection, type TripProjectionEnvelope } from '../../../services/tripProjectionEnvelope.ts'; import { codeText, tr } from '../../../i18n/index.ts';
 
 export interface TimelineConflict {
   /** OVERLAP | ... — the §7.3 kind, in the server's vocabulary. */
@@ -86,10 +87,5 @@ export function conflictedDays(t: TripTimelineRead): ConflictedDay[] {
 
 /** One sentence per conflict kind, in words a traveller can act on. */
 export function conflictKindLabel(kind: string): string {
-  switch (kind) {
-    case 'PLAN_OVERLAP': return tr('itinerary.twoPlansOverlapTime');
-    case 'OVERLAP': return tr('itinerary.theNextDeadlineFallsBeforeFreeLeave');
-    case 'NO_TIME_TO_TRAVEL': return tr('itinerary.notEnoughTimeTravelBetweenThem');
-    default: return codeText(kind.toLowerCase());
-  }
+  return conflictWords(kind) ?? codeText(kind.toLowerCase());
 }

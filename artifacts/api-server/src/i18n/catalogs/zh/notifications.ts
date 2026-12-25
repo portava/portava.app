@@ -407,4 +407,9 @@ export const notifications: Translation<typeof en> = {
   layoverFlightGoneBodyTimeUnknown: "你的中转仍按该航班计算。请打开中转，检查你的计划。",
   yourCity: "你所在的城市",
   aPlaceFirst: "有个地方",
+  alertWithoutSenderBody: "打开应用查看是谁发来的消息。",
+  returningTitle: "关于你的新账号",
+  returningStarted: "我们发现你之前的一个账号已被封禁。这个账号以较低的信任分开始。一切顺利时，信任分会提高。如果这是误判，你可以提出申诉。",
+  returningLimited: "我们的团队正在核查你的新账号。在此之前，你不能主办活动、发送消息，也不能加入私密计划或附近的计划。如果耗时过长，你可以提出申诉。",
+  returningCleared: "我们的团队已核查你的账号，一切正常。你可以使用 Portava 的全部功能。",
 };

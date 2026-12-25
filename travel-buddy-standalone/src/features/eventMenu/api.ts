@@ -85,7 +85,7 @@ function decimals(currency: string) {
 }
 export function minorAmount(text: string, currency: string) {
   const digits = decimals(currency);
-  const m = /^(\d{1,16})(?:\.(\d+))?$/.exec(plainNumber(text, digits));
+  const m = /^(\d{1,16})(?:[.,](\d+))?$/.exec(plainNumber(text, digits)); // a keypad has one of the two, by its region
   if (!m || (m[2]?.length ?? 0) > digits) throw new Error(tr('events.enterValidBudgetSelectedCurrency'));
   const amount = Number(m[1] + (m[2] ?? '').padEnd(digits, '0'));
   if (!Number.isSafeInteger(amount)) throw new Error(tr('events.theBudgetTooLarge'));

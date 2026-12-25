@@ -44,8 +44,8 @@ import * as ExpoLocation from 'expo-location';
 import { requestLocationForUserAction, USER_PRESS_MAP_CONTEXT } from '../../lib/location/locationRequestDoor.ts'; // the one location door (census-layover L164, §70)
 import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
 import { usePlaceSearch } from '../../hooks/usePlaceSearch.ts';
-import { selectSearchRows } from '../../lib/location/searchSourceMerge.ts'; import { shownPlace, shownPlaceName } from '../../lib/location/shownPlace.ts';
-import { useRecentPlaces } from '../../hooks/useRecentPlaces.ts';
+import { selectSearchRows } from '../../lib/location/searchSourceMerge.ts';
+import { useRecentPlaces } from '../../hooks/useRecentPlaces.ts'; import { useKeyboardAway } from '../../hooks/useKeyboardAway.ts'; import { shownPlace, shownPlaceName } from '../../lib/location/shownPlace.ts';
 import { usePopularCities } from '../../hooks/usePopularCities.ts';
 import { resolveCanonicalPlace } from '../../lib/location/resolveCanonical.ts';
 import type { Place } from '../../lib/location/placeTypes.ts';
@@ -167,7 +167,7 @@ export function GlobalPlacePicker({
     resolvingRef.current = null;
   }, []);
 
-  useLayoutEffect(() => {
+  const shown = useKeyboardAway(visible); useLayoutEffect(() => {
     generationRef.current += 1;
     openRef.current = visible;
     setResolvingId(null);
@@ -356,7 +356,7 @@ export function GlobalPlacePicker({
         const details = await fetchGooglePlaceDetails(rawId);
         if (!isCurrentSelection(intent)) return;
         if (details) {
-          enriched = { ...place, lat: details.lat, lng: details.lng, formattedAddress: details.formattedAddress };
+          enriched = { ...place, lat: details.lat, lng: details.lng, timezone: details.timezone ?? place.timezone, formattedAddress: details.formattedAddress };
         }
       }
       const resolved = await resolveCanonicalPlace(enriched);
@@ -610,7 +610,7 @@ export function GlobalPlacePicker({
   }, [select]);
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={dismiss} statusBarTranslucent>
+    <Modal visible={shown} transparent animationType="slide" onRequestClose={dismiss} statusBarTranslucent>
       {/* Keyboard handling: the sheet is bottom-anchored, so the KAV must lift
           it above the keyboard or the results FlatList gets covered.
           iOS: 'padding' insets the overlay by the keyboard height.
@@ -884,7 +884,7 @@ const s = StyleSheet.create({
     borderWidth: 1, borderColor: color.haze,
     paddingHorizontal: space.md, height: 44,
   },
-  input: { flex: 1, minWidth: 0, ...t.body, color: color.ink },
+  input: { flex: 1, minWidth: 0, ...t.body, lineHeight: undefined, minHeight: 22, color: color.ink },
   gpsMsg: { ...t.small, color: color.mute, paddingHorizontal: space.xl, paddingBottom: space.sm },
   list: { flex: 1 },
   sectionRow: {

@@ -14,8 +14,8 @@ export const tripInfo: Translation<typeof en> = {
   beforeTrip: "Avant le voyage",
   afterTrip: "Après le voyage",
   tripDay: "Jour {number}",
-  theDestination: "la destination",
   madeItTo: "Avez-vous pu y aller : « {plan} » ?",
   madeItToThatPlan: "Avez-vous pu faire ce qui était prévu ?",
   fromSuggestion: "D’après une suggestion : {why}",
+  fromIdeas: "Ajouté à partir des idées pour votre temps libre.",
 };

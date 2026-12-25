@@ -88,7 +88,6 @@ export const meetups: Translation<typeof en> = {
   createInvite: { other: '创建并邀请 {count} 人' },
   createMeetup: '创建聚会',
   approximateAreaOnlyExactMeetupPoint: '仅显示大致区域，具体见面地点在预约后商定。',
-  openfreemapContributors: '© OpenFreeMap 贡献者',
   weCouldntLoadWhoCanInvite: '无法加载你可以邀请的人。',
   theInvitesWereNotSentPleaseTry: '邀请未发出。请重试。',
   nobodyElseTripYet: '这次旅行还没有其他人。',
@@ -197,7 +196,6 @@ export const meetups: Translation<typeof en> = {
   added: '已添加 ✓',
   addToCalendar: '添加到日历',
   viewTrip: '查看旅行 ›',
-  addedCalendarTime: '已添加到你的日历（{calendarZone} 时间）',
   addedToYourCalendar: '已添加到你的日历',
   calendarAccessRequired: '需要日历访问权限',
   portavaNeedsCalendarPermissionAddMeetup: 'Portava 需要日历权限才能添加这个聚会。请打开设备的“设置”，允许 Portava 访问日历。',
@@ -242,4 +240,5 @@ export const meetups: Translation<typeof en> = {
   descriptionNone: '描述：无',
   timeNone: '时间：无',
   ageLimitNone: '年龄限制：无',
+  detailsChangedAfterAgreed: '你同意之后，集合安排有变动。',
 };

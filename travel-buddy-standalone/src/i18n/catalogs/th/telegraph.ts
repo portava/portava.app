@@ -933,7 +933,6 @@ export const telegraph: Translation<typeof en> = {
   deleteForEveryone: 'ลบสำหรับทุกคน',
   deleteMessageEveryoneConversationDisappears: 'ลบข้อความนี้สำหรับทุกคนในการสนทนานี้ไหม ข้อความจะหายไปจากหน้าจอของคนอื่นด้วย และทุกคนจะเห็นว่ามีข้อความถูกลบ',
   messageActions2: 'ตัวเลือกข้อความ',
-  savedToYourIdeas: 'บันทึก “{title}” ลงในไอเดียของคุณแล้ว',
   showTranslation: 'แสดงคำแปล',
   showOriginal: 'แสดงต้นฉบับ',
   requestingTranslation: 'กำลังขอคำแปล…',
@@ -1425,4 +1424,7 @@ export const telegraph: Translation<typeof en> = {
   someoneAskedForHelp: 'มีคนขอความช่วยเหลือ',
   goingBehindFaces: { other: 'จะไป' },
   quotedStatus: '“{status}”',
+  recordingGone: 'เปิดเสียงที่บันทึกนี้ในอุปกรณ์นี้ไม่ได้อีกแล้ว โปรดบันทึกใหม่อีกครั้ง',
+  recordingGoneUnconfirmed: 'เปิดเสียงที่บันทึกนี้ในอุปกรณ์นี้ไม่ได้อีกแล้ว และเราไม่สามารถยืนยันได้ว่าครั้งก่อนส่งไปแล้วหรือไม่ หากไม่มีอยู่ในแชท โปรดบันทึกใหม่อีกครั้ง',
+  openVoiceToDiscard: 'เปิด “เสียง” ในแชทนั้นเพื่อทิ้ง',
 };

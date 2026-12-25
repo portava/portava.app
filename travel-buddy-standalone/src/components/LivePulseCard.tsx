@@ -13,6 +13,7 @@ import {
   StyleSheet,
   ActivityIndicator, Alert,
 } from 'react-native';
+import { notDone } from '../lib/notDone.ts';
 import { router } from 'expo-router';
 import { Users, X } from 'lucide-react-native';
 import { color, space, type as t } from '../theme/tokens.ts';
@@ -204,16 +205,19 @@ async function handleAction(
       const res = await saveEvent(item.item_id).catch(() => null);
       if (!current()) return;
       if (res?.ok) onOutcome?.('save');
+      else notDone('save this event', res?.message);
       onDone?.();
       break;
     }
-    case 'unsave_event':
+    case 'unsave_event': {
       // No outcome: rank_events has no "unsave" value, and downgrading an
       // already-recorded save is not something the outcome route supports.
-      await unsaveEvent(item.item_id).catch(() => null);
+      const res = await unsaveEvent(item.item_id).catch(() => null);
       if (!current()) return;
+      if (!res?.ok) notDone('remove this event from your saves', res?.message);
       onDone?.();
       break;
+    }
 
     // ── Gem / Compass actions ─────────────────────────────────────────────────
     case 'save_gem': {

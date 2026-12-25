@@ -13,7 +13,7 @@
 import {
   clockNote, knownInstant, offsetIn, shownDigits, storedInstant, typedInstant, typedZone, wallOf, type HourZone, type PlanTimeKind, type PlanWhen,
 } from './planTime.ts';
-import { meetupWallTime, meetupWallUtc, usableZone } from './meetupTime.ts'; import { formatDateTime } from '../i18n/format.ts'; import { tr, sentenceGap } from '../i18n/index.ts';
+import { meetupWallTime, meetupWallUtc, usableZone, zoneWords } from './meetupTime.ts'; import { formatDateTime } from '../i18n/format.ts'; import { tr, sentenceGap } from '../i18n/index.ts';
 
 const HOUR = 3_600_000;
 /** The text the server can compare with a stored time (readTimeText in its PlanItemTime.ts). */
@@ -168,7 +168,7 @@ export function hourZone(wall: string, clocks: Clocks): HourZone {
   const known = [...clocks].filter((zone): zone is string => zone !== null);
   if (known.length === 0) return clocks.size ? UNKNOWN : UNPLACED;
   if (!clocks.has(null) && new Set(known.map((zone) => typedInstant(wall, zone))).size === 1) return { zone: known[0] };
-  const named = [...known.map((zone) => tr('buddyBooking.time', { pop: zone.split('/').pop()!.replace(/_/g, ' ') })), ...(clocks.has(null) ? [tr('buddyBooking.timeOfUnknownPlace')] : [])]; // i18n-ignore: the name of a place, taken from its time zone
+  const named = [...known.map((zone) => zoneWords(zone)), ...(clocks.has(null) ? [tr('buddyBooking.timeOfUnknownPlace')] : [])];
   return { zone: null, either: tr('buddyBooking.or', { named: named.slice(0, -1).join(tr('buddyBooking.comma')), named2: named[named.length - 1] }) };
 }
 

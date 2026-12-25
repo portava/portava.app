@@ -238,5 +238,5 @@ const s = StyleSheet.create({
   pair: { flexDirection: 'row', gap: space.sm },
   field: { flex: 1 },
   label: { ...t.stamp, color: color.mute },
-  input: { ...t.small, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, minHeight: 44, paddingHorizontal: space.sm, paddingVertical: space.xs, marginTop: 2 },
+  input: { ...t.small, lineHeight: undefined, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, minHeight: 44, paddingHorizontal: space.sm, paddingVertical: space.xs, marginTop: 2 },
 });

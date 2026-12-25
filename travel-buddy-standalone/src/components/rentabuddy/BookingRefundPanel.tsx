@@ -10,22 +10,30 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
 import { listBookingPayments, refundBookingPayment, refundIsAnswered, type AdminBookingPayment } from '../../services/rentABuddyAdmin.ts';
-import { closeOpenRefund, keepOpenRefund, readOpenRefund, type OpenRefund } from '../../services/openRefund.ts'; import { staffErrorCopy } from '../../lib/errorCopy.ts'; import { codeLabel, formatDateTime, latinDigits, tr, currencyDecimals, formatMinorUnits, sentenceGap } from '../../i18n/index.ts';
+import { closeOpenRefund, keepOpenRefund, readOpenRefund, type OpenRefund } from '../../services/openRefund.ts'; import { staffErrorCopy } from '../../lib/errorCopy.ts'; import { codeLabel, tr, formatMinorUnits, joinSentences, sentenceGap } from '../../i18n/index.ts';
+import { typedToMinor } from '../../lib/currencyDigits.ts'; import { commaList } from '../../lib/inLine.ts';
+import { dayTime } from '../../lib/dateTime/dayTime.ts';
 
 // The server counts in the smallest unit of the currency, and VND has none below the dong.
 const money = (minor: number, currency: string) => formatMinorUnits(minor, currency);
 
-/** What was typed, in minor units, with a point or a comma before the decimals and nothing between thousands. Null where it is no amount of this currency. */
-export function toMinor(text: string, currency: string): number | null {
-  const digits = currencyDecimals(currency), m = /^(\d{1,9})(?:[.,\u066b](\d+))?$/.exec(latinDigits(text).trim());
-  if (!m || (m[2]?.length ?? 0) > digits) return null;
-  const minor = Number(m[1] + (m[2] ?? '').padEnd(digits, '0'));
-  return minor > 0 ? minor : null;
-}
+/** What was typed, in minor units. Null where it is no amount of this currency, or nothing: a refund of nothing is none. */
+export const toMinor = (text: string, currency: string): number | null => typedToMinor(text, currency) || null;
 
 /** The server names a brand only for a card. */
 const methodOf = (p: AdminBookingPayment) => (!p.method ? tr('buddyBooking.paymentMethodNotKnown') : p.method.brand ? tr('buddyBooking.cardOf', { brand: codeLabel(p.method.brand) }) : codeLabel(p.method.kind));
-const whenOf = (p: AdminBookingPayment) => (p.paidAt ? tr('buddyBooking.paid', { dateTime: formatDateTime(p.paidAt) }) : tr('buddyBooking.startedTimePaymentNotKnown', { dateTime: formatDateTime(p.startedAt) }));
+const whenOf = (p: AdminBookingPayment) => (p.paidAt ? tr('buddyBooking.paid', { dateTime: dayTime(p.paidAt) }) : tr('buddyBooking.startedTimePaymentNotKnown', { dateTime: dayTime(p.startedAt) }));
+/** What was repaid another way, by what is known of it. */
+const outsideOf = (p: AdminBookingPayment) => {
+  const sure = p.confirmedOutsideMinor ?? 0, twice = p.perhapsTwiceMinor ?? 0, entered = p.paidOutsideMinor - sure - twice;
+  return commaList([sure > 0 && tr('buddyBooking.amountConfirmed', { money: money(sure, p.currency) }), entered > 0 && tr('buddyBooking.amountEnteredNotConfirmed', { money: money(entered, p.currency) }),
+    twice > 0 && tr('buddyBooking.amountPerhapsTwice', { money: money(twice, p.currency) })].filter((part): part is string => !!part));
+};
+/** What is open after a refund failed: owed, had whole or had in part. The traveller can have its money by bank transfer, and then it is not owed. */
+const openAfter = (f: AdminBookingPayment['failedRefunds'][number]) => {
+  const has = f.alreadyHasMinor ?? 0;
+  return has <= 0 ? 'owed' : has >= f.amountMinor ? 'whole' : 'part';
+};
 const newKey = () => `refund-${globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`}`;
 
 export function BookingRefundPanel({ bookingId }: { bookingId: string }) {
@@ -86,9 +94,11 @@ export function BookingRefundPanel({ bookingId }: { bookingId: string }) {
   };
   const confirm = () => {
     if (!payment || minor === null) return;
-    const warning = failures.map((f) => (f.refundedElsewhereSinceMinor > 0 ? `${sentenceGap()}${tr('buddyBooking.aRefundFailedBeforeMayStillOwed', { money: money(f.amountMinor, f.currency), money2: money(f.refundedElsewhereSinceMinor, f.currency) })}` : `${sentenceGap()}${tr('buddyBooking.aRefundFailedBeforeMayStillOwed2', { money: money(f.amountMinor, f.currency) })}`)).join('');
-    const asked = { paymentId: payment.paymentId, amountMinor: minor, currency: payment.currency, seenRemainingMinor: payment.remainingMinor, seenFailedRefundIds: failures.map((f) => f.refundId), requestKey: newKey() };
-    Alert.alert(tr('buddyBooking.refundThisPayment'), tr('buddyBooking.ofThePaymentOf', { money: money(minor, payment.currency), money2: money(payment.amountMinor, payment.currency), methodOf: methodOf(payment), whenOf: whenOf(payment), warning }), [
+    const warning = failures.map((f) => `${sentenceGap()}${failedBeforeWords(f, f.currency)}`).join('');
+    // The server asks for this figure back, so that nobody refunds this without knowing it (`already_has_money`).
+    const has = payment.alreadyHasMinor ?? 0, onTop = has > 0 ? `${sentenceGap()}${tr('buddyBooking.refundComesOnTop', { money: money(has, payment.currency) })}` : '';
+    const asked = { paymentId: payment.paymentId, amountMinor: minor, currency: payment.currency, seenRemainingMinor: payment.remainingMinor, seenFailedRefundIds: failures.map((f) => f.refundId), alreadyHasMinor: payment.alreadyHasMinor, requestKey: newKey() };
+    Alert.alert(tr('buddyBooking.refundThisPayment'), tr('buddyBooking.ofThePaymentOf', { money: money(minor, payment.currency), money2: money(payment.amountMinor, payment.currency), methodOf: methodOf(payment), whenOf: whenOf(payment), warning: `${warning}${onTop}` }), [
       { text: tr('common.cancel'), style: 'cancel' }, { text: tr('buddyBooking.refund'), style: 'destructive', onPress: () => { void send(asked, false); } },
     ]);
   };
@@ -107,8 +117,8 @@ export function BookingRefundPanel({ bookingId }: { bookingId: string }) {
             <Text style={s.amount}>{money(p.amountMinor, p.currency)} · {methodOf(p)}</Text>
             <Text style={s.small}>{whenOf(p)}</Text>
             <Text style={s.small}>{p.refundNotReportedMinor > 0 ? tr('buddyBooking.refundedNotBookedYet', { money: money(p.refundedMinor, p.currency), money2: money(p.refundNotReportedMinor, p.currency) }) : tr('buddyBooking.refunded', { money: money(p.refundedMinor, p.currency) })}</Text>
-            {p.paidOutsideMinor > 0 && <Text style={s.small}>{tr('buddyBooking.repaidAnotherWayConfirmedEnteredBut', { money: money(p.confirmedOutsideMinor ?? 0, p.currency), money2: money(p.paidOutsideMinor - (p.confirmedOutsideMinor ?? 0), p.currency) })}</Text>}
-            {p.failedRefunds.map((f) => <Text key={f.refundId} style={s.error}>{f.refundedElsewhereSinceMinor > 0 ? tr('buddyBooking.aRefundFailedMayStillOwedRefunded', { money: money(f.amountMinor, p.currency), money2: money(f.refundedElsewhereSinceMinor, p.currency) }) : tr('buddyBooking.aRefundFailedMayStillOwed', { money: money(f.amountMinor, p.currency) })}</Text>)}
+            {p.paidOutsideMinor > 0 && <Text style={s.small}>{tr('buddyBooking.repaidAnotherWay', { parts: outsideOf(p) })}</Text>}
+            {p.failedRefunds.map((f) => <Text key={f.refundId} style={s.error}>{joinSentences(failedWords(f, p.currency), f.refundedElsewhereSinceMinor > 0 && tr('buddyBooking.refundedOnAnotherPaymentSince', { money: money(f.refundedElsewhereSinceMinor, p.currency) }))}</Text>)}
             <Text style={s.small}>{p.refundUnderWay ? p.inPayout ? tr('buddyBooking.canStillRefundedRefundUnderWayPayout', { money: money(p.remainingMinor, p.currency), money2: money(p.underWayMinor, p.currency) }) : tr('buddyBooking.canStillRefundedRefundUnderWay', { money: money(p.remainingMinor, p.currency), money2: money(p.underWayMinor, p.currency) }) : p.inPayout ? tr('buddyBooking.canStillRefundedPayoutBuddy', { money: money(p.remainingMinor, p.currency) }) : tr('buddyBooking.canStillBeRefunded', { money: money(p.remainingMinor, p.currency) })}</Text>
           </Pressable>
         );
@@ -146,7 +156,20 @@ const s = StyleSheet.create({
   amount: { ...t.bodyStrong, color: color.ink },
   small: { ...t.small, color: color.mute },
   error: { ...t.small, color: '#EF4444' },
-  input: { backgroundColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.md, paddingVertical: 8, ...t.body, color: color.ink },
+  input: { backgroundColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.md, paddingVertical: 8, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink },
   button: { backgroundColor: color.ink, borderRadius: radius.md, padding: space.md, alignItems: 'center' },
   buttonText: { ...t.bodyStrong, color: color.onInk },
 });
+
+/** openAfter() as a sentence, for the payment it belongs to. */
+function failedWords(f: AdminBookingPayment['failedRefunds'][number], currency: string): string {
+  const is = openAfter(f), said = { money: money(f.amountMinor, currency) };
+  return is === 'owed' ? tr('buddyBooking.aRefundFailedMayStillOwed', said) : is === 'whole' ? tr('buddyBooking.refundFailedTravellerHasIt', said) : tr('buddyBooking.refundFailedTravellerHasPart', { ...said, has: money(f.alreadyHasMinor ?? 0, currency) });
+}
+/** And in the question before another refund, with what was refunded on another payment since. */
+function failedBeforeWords(f: AdminBookingPayment['failedRefunds'][number], currency: string): string {
+  const is = openAfter(f), since = f.refundedElsewhereSinceMinor > 0, said = { money: money(f.amountMinor, currency), money2: money(f.refundedElsewhereSinceMinor, currency), has: money(f.alreadyHasMinor ?? 0, currency) };
+  if (is === 'owed') return since ? tr('buddyBooking.aRefundFailedBeforeMayStillOwed', said) : tr('buddyBooking.aRefundFailedBeforeMayStillOwed2', said);
+  if (is === 'whole') return since ? tr('buddyBooking.refundFailedBeforeTravellerHasItRefunded', said) : tr('buddyBooking.refundFailedBeforeTravellerHasIt', said);
+  return since ? tr('buddyBooking.refundFailedBeforeTravellerHasPartRefunded', said) : tr('buddyBooking.refundFailedBeforeTravellerHasPart', said);
+}
