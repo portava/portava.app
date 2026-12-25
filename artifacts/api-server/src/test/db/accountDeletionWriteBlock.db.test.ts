@@ -6,7 +6,8 @@
  *   from the claim on    a message, a post, a photo and a note are refused, also after an attempt
  *                        that failed, while reading and everybody else go on
  *   what stays open      a call for help, a Safe Return and a report are served, and afterwards
- *                        nothing of that names the person
+ *                        nothing of that names the person; so are leaving a shared map, switching
+ *                        location sharing off and blocking somebody, also after an attempt that failed
  *   what came in late    is gone afterwards, or stops the attempt before the identity, and the next
  *                        one finishes
  *   the start            not in the first minute, only once, and an account that was still active is
@@ -36,6 +37,7 @@ import router from '../../routes/index.js';
 import { createMediaGenerationRouter } from '../../routes/mediaGeneration.js';
 import { executeAccountDeletion, type DeletionOutcome } from '../../services/accountDeletion/AccountDeletionService.js';
 import { _setClosingWaitForTest } from '../../services/accountDeletion/accountClosing.js';
+import { _setRulingsForTest, rulingsToday } from '../../services/accountDeletion/approvedRulings.js'; import { APPROVALS } from '../../lib/deletion/approvals.js';
 import { noticeAudienceAllowed } from '../../services/notifications/noticeAudience.js';
 import { NotificationService } from '../../services/notifications/NotificationService.js';
 import { interruptionHarness, nth, type Fault, type Row } from '../helpers/accountDeletionInterruption.js';
@@ -76,6 +78,9 @@ describe('an account that is being deleted for good', { skip: PRESSED_SKIP_REASO
     const text = await reply.text(); let json: any = null; try { json = JSON.parse(text); } catch { /* no JSON */ }
     return { status: reply.status, body: json, said: [reply.status, json?.reason, json?.message] };
   }
+  /** Every table that holds this id anywhere in a row, with the number of rows. */
+  const named = async (id: string) => Object.fromEntries((await all(`SELECT * FROM (SELECT c.oid::regclass::text AS name, (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %s t WHERE t::text LIKE %L', c.oid::regclass, '%${id}%'), false, true, '')))[1]::text::int AS n
+    FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE c.relkind IN ('r','p') AND n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg\\_%') found WHERE n>0`)).map(({ name, n }) => [name, n]));
   /** Somebody who asked for the deletion an hour ago, a friend, and the chat between them. */
   async function people() {
     const s = await h.requested(), friend = await db.seedUser('friend-of-the-owner'), chat = randomUUID(), token = Object.keys(db.tokens).find(key => db.tokens[key] === s.user)!;
@@ -161,6 +166,56 @@ describe('an account that is being deleted for good', { skip: PRESSED_SKIP_REASO
     assert.deepEqual([await count(`messages WHERE thread_id='${s.chat}' AND sender_id IS NULL`), await count(`safe_return_sessions WHERE id='${home}'`), await count(`reports WHERE reporter_id='${s.user}'`), await count(`rent_buddy_safety_events WHERE actor_user_id='${s.user}'`)], [0, 0, 0, 0]);
   });
 
+  /** A trip of the friend with both of them on it, and a map on which each shows where they are. */
+  async function sharedMap(s: People) {
+    const trip = randomUUID(), map = randomUUID();
+    await db.setFlag('locate_friends_enabled', true);
+    await db.exec(`INSERT INTO trips(id,title,destination_city,owner_id) VALUES('${trip}','SYNTHETIC','SYNTHETIC','${s.friend.id}');
+      INSERT INTO trip_members(trip_id,user_id,role,status) VALUES('${trip}','${s.friend.id}','owner','accepted'),('${trip}','${s.user}','member','accepted') ON CONFLICT(trip_id,user_id) DO NOTHING;
+      INSERT INTO locate_friends_sessions(id,group_scope_kind,group_scope_id,created_by,expires_at) VALUES('${map}','trip','${trip}','${s.friend.id}',now()+interval '2 hours')`);
+    for (const person of [s.user, s.friend.id]) await db.exec(`INSERT INTO locate_friends_members(session_id,user_id,consent_source) VALUES('${map}','${person}','group_join');
+      INSERT INTO locate_friends_positions(session_id,user_id,rung,precision,proximity_bucket,observed_at,expires_at) VALUES('${map}','${person}','network_location','approximate','near',now(),now()+interval '30 minutes');
+      INSERT INTO locate_friends_audit(event,session_id,actor_id) VALUES('position_written','${map}','${person}')`);
+    return { trip, map };
+  }
+
+  it('after an attempt that failed they can still leave a shared map, switch sharing off and block somebody, and nothing beside it', async () => {
+    const s = await people(), { map } = await sharedMap(s), sharing = '/me/location-preferences', shown = async () => {
+      const seen = await call(s.friend.token, 'GET', `/locate-friends/sessions/${map}`);
+      return [seen.body.status, JSON.stringify(seen.body.members).includes(s.user)];
+    };
+    const preferences = async () => (await all(`SELECT sharing_paused,location_mode FROM location_preferences WHERE user_id='${s.user}'`))[0];
+    await db.exec(`INSERT INTO location_preferences(user_id,sharing_paused,location_mode) VALUES('${s.user}',false,'nearby') ON CONFLICT(user_id) DO UPDATE SET sharing_paused=false,location_mode='nearby'`);
+    assert.equal((await erase(s, undefined, { mode: 'refused', at: nth('rpc/erase_memory_for_user') })).ok, false);
+    assert.deepEqual(await shown(), ['ok', true], 'the friend still sees where they are');
+    assert.deepEqual([(await call(s.token, 'DELETE', `/locate-friends/sessions/${map}/membership`)).status, await shown(), await count(`locate_friends_positions WHERE session_id='${map}' AND user_id='${s.user}'`)], [200, ['ok', false], 0]);
+    assert.deepEqual([(await call(s.token, 'PATCH', sharing, { sharingPaused: true })).status, (await call(s.token, 'PATCH', sharing, { locationMode: 'off' })).status, await preferences()], [200, 200, { sharing_paused: true, location_mode: 'off' }]);
+    for (const other of [{ sharingPaused: false }, { locationMode: 'nearby' }, { locationMode: 'off', sharingPaused: false }, { sharingPaused: true, trustedCircleShare: true }]) assert.deepEqual((await call(s.token, 'PATCH', sharing, other)).said, REFUSED, JSON.stringify(other));
+    assert.deepEqual(await preferences(), { sharing_paused: true, location_mode: 'off' });
+    const block = `blocks WHERE blocker_id='${s.user}' AND blocked_id='${s.friend.id}'`;
+    assert.deepEqual([(await call(s.token, 'POST', `/users/${s.friend.id}/block`)).status, await count(block), (await call(s.token, 'DELETE', `/users/${s.friend.id}/block`)).said, await count(block)], [200, 1, REFUSED, 1]);
+    finished(await erase(s)); await gone(s); assert.equal(await count(block), 0);
+  });
+
+  // No key and no step takes these, only what the owner decided for single tables, and that was carried out before.
+  it('what an open request writes after the approved rulings were carried out is gone as well', async () => {
+    const s = await people(), { trip, map } = await sharedMap(s), restore = _setRulingsForTest({ ...rulingsToday(), approvals: APPROVALS }); let written: unknown[] = [];
+    const theirs = async () => [await count(`telegraph_outbox WHERE actor_id='${s.user}'`), await count(`trip_events WHERE trip_id='${trip}' AND (actor_user_id='${s.user}' OR payload_json::text LIKE '%${s.user}%')`), await count(`trip_command_receipts WHERE actor_user_id='${s.user}'`), await count(`locate_friends_audit WHERE actor_id='${s.user}'`)];
+    const flags = ['telegraph_message_kernel_enabled', 'trip_kernel_enabled', 'trip_operational_projections_enabled'], set = async (on: boolean) => { for (const flag of flags) await db.setFlag(flag, on); }; await set(true);
+    try {
+      finished(await erase(s, { before: 'DELETE messages', nth: 2, run: async () => {
+        assert.deepEqual(await theirs(), [0, 0, 0, 0], 'the rulings were carried out');
+        const help = await call(s.token, 'POST', `/threads/${s.chat}/coordination`, { kind: 'COORDINATION', payload: { state: 'NEED_HELP' } }), rescue = await call(s.token, 'POST', `/trips/${trip}/rescue`, { problem: 'stranded' });
+        // This one was let in before, and writes its line only now.
+        await db.exec(`INSERT INTO locate_friends_audit(event,session_id,actor_id) VALUES('member_left','${map}','${s.user}')`);
+        written = [help.status, rescue.status, rescue.body.declared?.ok, await theirs()];
+      } }));
+    } finally { restore(); await set(false); }
+    assert.deepEqual(written, [201, 201, true, [1, 1, 1, 1]]);
+    await gone(s); assert.deepEqual(await theirs(), [0, 0, 0, 0]); assert.deepEqual(await named(s.user), {}, 'and no other table names them');
+    assert.equal(await count(`locate_friends_audit WHERE session_id='${map}' AND actor_id='${s.friend.id}'`), 1, 'the friend keeps theirs');
+  });
+
   it('what came in while it ran is gone afterwards, and nothing of anybody else', async () => {
     const s = await people(), words = `SYNTHETIC late ${s.user}`;
     const rows = (by: string, of: string) => `INSERT INTO messages(thread_id,sender_id,body) VALUES('${s.chat}','${by}','${words} ${of}');
@@ -243,10 +298,7 @@ describe('an account that is being deleted for good', { skip: PRESSED_SKIP_REASO
 
   it('a job that takes somebody who is gone for an active account leaves nothing that names them', async () => {
     const s = await people(); finished(await erase(s)); await gone(s);
-    // Every table that holds their id anywhere in a row, with the number of rows.
-    const named = async () => Object.fromEntries((await all(`SELECT * FROM (SELECT c.oid::regclass::text AS name, (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %s t WHERE t::text LIKE %L', c.oid::regclass, '%${s.user}%'), false, true, '')))[1]::text::int AS n
-      FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE c.relkind IN ('r','p') AND n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg\\_%') found WHERE n>0`)).map(({ name, n }) => [name, n]));
-    const before = await named();
+    const before = await named(s.user);
     // A missing profile reads as an active account, because a new sign-up has none yet. So these ask, and hear yes.
     const account = await resolveAccountRestriction(db.client, s.user); assert.deepEqual([account.state === 'ok' && account.accountStatus, account.state === 'ok' && account.noProfile], ['active', true]);
     assert.equal(await noticeAudienceAllowed(db.client, { userId: s.user, category: 'telegraph' }, {}), true);
@@ -254,7 +306,7 @@ describe('an account that is being deleted for good', { skip: PRESSED_SKIP_REASO
     const notice = await notify(s.user), other = await notify((await db.seedUser('write-block-notice')).id);
     assert.deepEqual([notice.row, notice.refusal, !!other.row], [null, 'insert_failed', true], 'the database refuses it, and takes the same one for somebody who is there');
     await assert.rejects(createMemory(db.client, s.user, { scope: 'long_term', content: 'SYNTHETIC likes trains', source: 'inferred' }), /Could not commit Compass memory/);
-    assert.deepEqual(await named(), before);
+    assert.deepEqual(await named(s.user), before);
   });
 
   it('opening the chat of their circle creates nothing that would stop the deletion', async () => {

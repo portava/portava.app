@@ -51,7 +51,7 @@ export const ACCOUNT_DELETION_STARTED_MESSAGE = "This account is being deleted, 
 export const ERASURE_CLAIMED_STATUSES: readonly string[] = Object.freeze(["executing", "failed"]);
 
 export interface ErasureOpenRoute {
-  readonly method: "POST" | "DELETE";
+  readonly method: "POST" | "PATCH" | "DELETE";
   /** The full path as mounted (`/api/...`). A part like `:id` stands for exactly one part. */
   readonly path: string;
   readonly why: string;
@@ -85,6 +85,10 @@ export const ERASURE_OPEN_ROUTES: readonly ErasureOpenRoute[] = Object.freeze(([
   { method: "POST", path: "/api/circle/pause-all", why: "hides one's position from every circle" },
   { method: "POST", path: "/api/circle/contexts/:type/:id/pause", why: "hides one's position from one circle" },
   { method: "POST", path: "/api/circle/pause-on-session-end", why: "the app sends it when it is closed, so that nobody seems to be there" },
+  { method: "DELETE", path: "/api/locate-friends/sessions/:id/membership", why: "leaves a shared map, and the last position there goes at once. The line about the leaving is taken by the deletion" },
+  { method: "PATCH", path: "/api/me/location-preferences", why: "switches sharing off, and nothing else that this address takes",
+    only: (body) => onlySwitchesSharingOff(body) },
+  { method: "POST", path: "/api/users/:userId/block", why: "keeps somebody away who follows or troubles the person; the block goes with the account" },
 
   // A call for help is never refused. A message goes with the messages of the account, a notice with the
   // notices about it. A record for the safety team stays, without the name once the account is gone.
@@ -95,7 +99,7 @@ export const ERASURE_OPEN_ROUTES: readonly ErasureOpenRoute[] = Object.freeze(([
     only: (body) => body?.kind === "SAFETY" },
   { method: "POST", path: "/api/telegraph/commands", why: "the same call for help, sent as a command, and no other command",
     only: (body) => body?.type === "SET_COORDINATION_STATUS" && body.params?.state === "NEED_HELP" },
-  { method: "POST", path: "/api/trips/:tripId/rescue", why: "what to do when one is stranded or in an emergency, and telling the crew. The history of the trip keeps the id, as for everything done there before" },
+  { method: "POST", path: "/api/trips/:tripId/rescue", why: "what to do when one is stranded or in an emergency, and telling the crew. The deletion takes the name out of the history of the trip" },
   { method: "POST", path: "/api/airport/sessions/:id/checkpoints", why: "being back at the airport in time, and no other report. The timer of a layover ends only with it, and a refusal would raise a false alarm. The report goes with the layover",
     only: (body) => body?.type === "AIRPORT_REENTRY" },
   { method: "POST", path: "/api/airport/sessions/:id/return-now", why: "going back to the airport in time, and telling the crew" },
@@ -136,6 +140,13 @@ export const HELP_UNLESS_STARTED: readonly string[] = Object.freeze([
 ]);
 
 const READS: ReadonlySet<string> = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/** Paused, or off altogether. With any other field, or one that switches something on, it is a new setting. */
+function onlySwitchesSharingOff(body: any): boolean {
+  if (body === null || typeof body !== "object" || Array.isArray(body)) return false;
+  const sent = Object.entries(body);
+  return sent.length > 0 && sent.every(([field, value]) => (field === "sharingPaused" && value === true) || (field === "locationMode" && value === "off"));
+}
 
 const patternOf = (path: string) => new RegExp(`^${path.split("/").map((part) => (part.startsWith(":") ? "[^/]+" : part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))).join("/")}$`);
 const PATTERNS = ERASURE_OPEN_ROUTES.map((route) => ({ route, pattern: patternOf(route.path) }));

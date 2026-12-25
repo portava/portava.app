@@ -22,7 +22,7 @@ import { _setTestServiceClient } from '../lib/supabase.js';
 import { generationWebhookHandler } from '../routes/mediaGenerationWebhook.js';
 import { executeAccountDeletion } from '../services/accountDeletion/AccountDeletionService.js';
 import { GENERATED_DRAFT_MADE } from '../services/accountDeletion/erasureHolds.js';
-import { assertNoGeneratedMedia, eraseGeneratedMedia, PROVIDER_KEEPS_MS } from '../services/accountDeletion/generatedMedia.js';
+import { assertNoGeneratedMedia, eraseGeneratedMedia, PROVIDER_KEEPS_MS, PROVIDER_MAKES_MS } from '../services/accountDeletion/generatedMedia.js';
 import { GENERATED_COPY_LEFT } from '../services/accountDeletion/receiptEvidence.js';
 import type { PressedDb } from './db/pressedLayoverDb.js';
 import { lit, makeBridge, type BridgeEngine, type BridgeFault } from './db/postgrestSqlBridge.js';
@@ -233,8 +233,18 @@ describe('pictures and videos an AI provider made, when their owner is deleted',
     assert.deepEqual([outcome(last), await left(me), asks(mine.request)], [{ went: 1, marked: marks, why: null }, [0, 0, 0], reached * 2], 'it was asked once more before the draft went');
     if (marks) assert.deepEqual(last.calls.slice(-4), ['mark', `DELETE ${ROWS}`, `GET ${ROWS}`, `GET ${ROWS}`], 'the mark comes first, and then the row goes');
   });
+  it('a provider that says for a week that it is still making a draft holds it no longer, and it never goes without the mark', async () => {
+    const me = randomUUID(), sent = Date.now() - PROVIDER_MAKES_MS + 2 * MINUTE, mine = await draft(me, { stored: true, copied: true, submission_started_at: new Date(sent).toISOString() }), busy = () => json({}, 409);
+    says.set(mine.request, [busy, busy, busy, busy]);
+    assert.deepEqual(outcome(await attempt(me)), { went: null, marked: 0, why: 'The AI provider is still making one of these drafts, and deletes nothing before it is done. Start the next attempt later.' }); assert.deepEqual(await left(me, mine), [1, 0, 1], 'its file here is gone');
+    await set(mine, `submission_started_at=submission_started_at-interval '2 minutes'`);
+    const kept = await attempt(me, { unmarked: true }); assert.match(kept.why!, /could not be written on the receipt\. The record of the draft was kept/); assert.deepEqual([kept.went, await left(me, mine)], [null, [1, 0, 1]], 'no mark, so it stays');
+    const last = await attempt(me); assert.deepEqual([outcome(last), await left(me), asks(mine.request)], [{ went: 1, marked: 1, why: null }, [0, 0, 0], 3]);
+    assert.deepEqual(last.calls.slice(-4), ['mark', `DELETE ${ROWS}`, `GET ${ROWS}`, `GET ${ROWS}`], 'the mark comes first, and then the row goes');
+    assert.equal(PROVIDER_MAKES_MS, 7 * 86400000, 'the app gives a draft up after the same time (lib/media/generation/worker.ts)');
+  });
   it('a provider that says yes the second time leaves no mark, however old the draft is', async () => {
-    for (const sent of [ago(MINUTE), ago(PROVIDER_KEEPS_MS + HOUR)]) {
+    for (const sent of [ago(MINUTE), ago(PROVIDER_KEEPS_MS + HOUR), ago(PROVIDER_MAKES_MS - HOUR)]) {
       const me = randomUUID(), mine = await draft(me, { stored: true, copied: true, submission_started_at: sent }); says.set(mine.request, [() => json({}, 409)]);
       const first = await attempt(me); assert.deepEqual([first.went, first.marked, first.why], [null, 0, 'The AI provider is still making one of these drafts, and deletes nothing before it is done. Start the next attempt later.'], 'as long as it makes the picture it has nothing to delete, also after a day');
       assert.deepEqual([outcome(await attempt(me)), await left(me, mine), asks(mine.request)], [done(1), [0, 0, 0], 2]);

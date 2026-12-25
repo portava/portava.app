@@ -246,6 +246,8 @@ describe("what stays open", () => {
     "/api/threads/:threadId/typed-messages": { open: [{ kind: "SAFETY" }], closed: [undefined, {}, { kind: "TEXT" }, { kind: "safety" }] },
     "/api/telegraph/commands": { open: [{ type: "SET_COORDINATION_STATUS", params: { state: "NEED_HELP" } }], closed: [undefined, {}, { type: "SET_COORDINATION_STATUS" }, { type: "SET_COORDINATION_STATUS", params: { state: "ARRIVED" } }, { type: "SEND", params: { state: "NEED_HELP" } }] },
     "/api/airport/sessions/:id/checkpoints": { open: [{ type: "AIRPORT_REENTRY", operationId: "x" }], closed: [undefined, {}, { type: "airport_reentry" }, { type: "SECURITY_CLEARED" }] },
+    "/api/me/location-preferences": { open: [{ sharingPaused: true }, { locationMode: "off" }, { sharingPaused: true, locationMode: "off" }], closed: [undefined, null, {}, [], "off", { sharingPaused: false }, { sharingPaused: "true" }, { locationMode: "nearby" }, { sharingPaused: false, locationMode: "off" }, { sharingPaused: true, locationMode: "nearby" },
+      { sharingPaused: true, trustedCircleShare: true }, { locationMode: "off", discoveryVisibility: "everyone" }, { sharingPaused: true, hotelBlurEnabled: true }, { discoveryVisibility: "nobody" }, { trustedCircleShare: false }] },
     "/api/reports": { open: [undefined, {}, { context_type: null }], closed: [{ context_type: "thread" }, { context_type: "" }] },
   };
 

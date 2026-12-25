@@ -13,8 +13,9 @@
 --
 -- `blocked`            a retired scheduler object (4365 or 4366) is present, the
 --                      worker's own gate says no, removing an identity would not
---                      remove its profile, or the key from a trip to its owner does
---                      anything but empty the owner. Do not run a deletion.
+--                      remove its profile, the key from a trip to its owner does
+--                      anything but empty the owner, or the app's public key can still
+--                      write a table past the server (4399). Do not run a deletion.
 -- `review_receipts`    the schema is right, and at least one receipt needs a person.
 --                      Open each in GET /admin/deletion-requests/:id/reconciliation.
 --                      A finished one with a mark counts until somebody closes it
@@ -61,6 +62,14 @@ WITH retired AS (
     -- goes as well, and its own records refuse that once everything else is erased.
     (SELECT count(*) FILTER (WHERE confdeltype='n' AND convalidated)=1 AND count(*)=1 FROM pg_constraint WHERE contype='f' AND conrelid=to_regclass('public.trips') AND conkey=ARRAY[
       (SELECT attnum FROM pg_attribute WHERE attrelid=to_regclass('public.trips') AND attname='owner_id' AND NOT attisdropped)]) AS trip_stays
+), written_directly AS (
+  -- An account that is being deleted is refused by the server only. A table that the app's public key can write is written
+  -- past it. 4399 closes them all but `site_waitlist`, which belongs to the launch page and names no account. Rights are
+  -- counted, whatever a policy would say. A database without these two roles has none.
+  SELECT count(DISTINCT c.oid) AS n FROM pg_class c JOIN pg_roles r ON r.rolname IN ('anon','authenticated')
+  WHERE c.relnamespace='public'::regnamespace AND c.relkind IN ('r','p','v','m','f') AND c.relname<>'site_waitlist'
+    AND (has_table_privilege(r.oid,c.oid,'INSERT,UPDATE,DELETE,TRUNCATE') OR has_any_column_privilege(r.oid,c.oid,'INSERT,UPDATE'))
+    AND NOT EXISTS(SELECT 1 FROM pg_depend d WHERE d.classid='pg_class'::regclass AND d.objid=c.oid AND d.deptype='e')
 ), receipt AS (
   -- Columns newer than 2133 are read through jsonb, so an older target still answers.
   SELECT r.status, r.user_id, to_jsonb(r) AS j FROM public.user_deletion_requests r
@@ -161,13 +170,14 @@ WITH retired AS (
   SELECT 'media_records' AS kind, renamed AS n FROM media_record WHERE renamed>0 UNION ALL SELECT 'post_media_rows', renamed FROM post_file WHERE renamed>0
 )
 SELECT jsonb_build_object(
-  'verdict', CASE WHEN EXISTS(SELECT 1 FROM retired) OR NOT (SELECT ready AND profile_follows AND trip_stays FROM protocol) THEN 'blocked'
+  'verdict', CASE WHEN EXISTS(SELECT 1 FROM retired) OR NOT (SELECT ready AND profile_follows AND trip_stays FROM protocol) OR (SELECT n FROM written_directly)>0 THEN 'blocked'
     WHEN EXISTS(SELECT 1 FROM classed WHERE needs IS NOT NULL) OR EXISTS(SELECT 1 FROM unread WHERE n>0)
       OR (SELECT n FROM buddy_hold)>0 OR EXISTS(SELECT 1 FROM foreign_file) OR EXISTS(SELECT 1 FROM renamed_file) THEN 'review_receipts' ELSE 'clear' END,
   'retired_objects', (SELECT COALESCE(jsonb_agg(object ORDER BY object),'[]') FROM retired),
   'worker_gate_ready', (SELECT ready FROM protocol),
   'profile_goes_with_its_identity', (SELECT profile_follows FROM protocol),
   'trip_stays_without_its_owner', (SELECT trip_stays FROM protocol),
+  'tables_the_app_key_can_write', (SELECT n FROM written_directly),
   'receipts', (SELECT count(*) FROM receipt),
   'identity_copies_never_confirmed', CASE WHEN to_regclass('public.identity_copies_unconfirmed') IS NULL THEN 0
     ELSE (xpath('/row/n/text()',query_to_xml('SELECT count(*) AS n FROM public.identity_copies_unconfirmed',false,true,'')))[1]::text::bigint END,

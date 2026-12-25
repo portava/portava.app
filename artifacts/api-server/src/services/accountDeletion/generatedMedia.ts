@@ -7,7 +7,7 @@
  *
  * A provider that never confirms does not hold the deletion for good. Every request told it
  * to delete by itself. Once that time is over a draft goes without a yes, and the receipt
- * says so.
+ * says so. One that says for a week that it is still at work holds it no longer either.
  *
  * Each draft is taken away from the generation worker with the worker's own lease, and
  * given back if it cannot go yet. Nothing that leaves this file says which draft it was. */
@@ -26,6 +26,9 @@ const PAGE = 200;
  * (Hf-Expires-After). How long a request may wait for its turn there is published nowhere.
  * A day is meant to cover the waiting, the making and those three hours. */
 export const PROVIDER_KEEPS_MS = 24 * 60 * 60 * 1000;
+/** A provider that says it is still at work has nothing to delete yet, so its word counts for
+ * longer. The app gives a draft up after seven days (worker.ts), and so does the deletion. */
+export const PROVIDER_MAKES_MS = 7 * 24 * 60 * 60 * 1000;
 /** After this no other draft is started: one request of an administrator lasts only so long. */
 const STARTS_FOR_MS = 45_000;
 
@@ -146,14 +149,15 @@ async function bucketMissing(sc: any): Promise<boolean> {
  * worker sets it for a draft it gives up, too.
  *
  * Without a yes the draft stays until the provider has deleted by itself, and then goes with
- * a mark. A request that the provider does not know needs none: it has no copy to doubt. */
+ * a mark. A request that the provider does not know needs none: it has no copy to doubt.
+ * One that it is still making stays for a week, and then goes with a mark as well. */
 async function settleProviderCopy({ provider_receipt: receipt, provider_cleaned, submission_started_at, created_at }: GenerationJob, { provider, silent }: Attempt): Promise<Outcome> {
   if (receipt ? provider_cleaned : !submission_started_at) return 'erased';
-  const until = Date.parse(submission_started_at ?? created_at) + PROVIDER_KEEPS_MS, early = Date.now() < until;
+  const sent = Date.parse(submission_started_at ?? created_at), until = sent + PROVIDER_KEEPS_MS, early = Date.now() < until;
   // One that stays in any case does not wait for a provider that has just been silent.
   const stop = !receipt ? 'lost' : early && silent ? 'silent' : await askToDelete(provider, receipt);
   if (!stop) return 'erased';
-  if (stop === 'running') return { stop };
+  if (stop === 'running' && Date.now() < sent + PROVIDER_MAKES_MS) return { stop };
   return early ? { stop, until } : stop === 'unknown' ? 'erased' : 'unconfirmed';
 }
 /** What keeps a draft, by the provider's answer. Any other answer is a refusal. */

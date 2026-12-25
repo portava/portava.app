@@ -5371,7 +5371,7 @@
         "artifacts/api-server/src/test/db/fixtures/bookingCaptureOutcomeRollbackProposal.sql": "e166a943b6560cb713cb0d3ce30805ca3d78a39c",
         "artifacts/api-server/src/test/db/bookingCaptureRehearsal.db.test.ts": "53a5e18d9ad5192b08a0d784f97a340cd57ad47b",
         "artifacts/api-server/src/test/db/accountDeletionInterruption.db.test.ts": "eea0a62b53a9d1dc3a00f4832283b8be5377aa20",
-        "artifacts/api-server/src/test/db/accountDeletionTargetCheck.db.test.ts": "719bbb387354ccea5fb40986972fe5ce8b519f00",
+        "artifacts/api-server/src/test/db/accountDeletionTargetCheck.db.test.ts": "af90a3ade02072e0417244bf2ef6a8e0d8b349cf",
         "artifacts/api-server/src/test/db/bookingOwnerBuddy.db.test.ts": "bf99b2d8291f730667b67f3c2f45e360959a3c56",
         "artifacts/api-server/src/test/db/bookingOwnerBuddyApiProcess.ts": "b4ec951bf63a3a9d050c3fbf963ed8d54af6f8ef",
         "artifacts/api-server/src/test/db/bookingOwnerBuddyWorld.ts": "25ba3be0eb15e64f5cdd5a37081a0170042da40f",
@@ -5685,9 +5685,9 @@
         "artifacts/api-server/src/test/db/privatePlanIsItsCreators.db.test.ts": "ceec13356694e324f6351a3aa57031a44b7ed114",
         "travel-buddy-standalone/src/lib/privatePlan.ts": "a951c3bbe4b8e4b60e3ceb9b5a3d10c271513427",
         "artifacts/api-server/src/test/db/rabAppointmentOverlap.db.test.ts": "f886c9552bd40149f7f8f36391b9865950dc7036",
-        "artifacts/api-server/src/test/db/accountDeletionWriteBlock.db.test.ts": "3fa69c785d8aae41ba4aaed02eb28cbf2bd70e85",
+        "artifacts/api-server/src/test/db/accountDeletionWriteBlock.db.test.ts": "97c115cc3ee5a6832447fe988671205fc4bb90e0",
         "artifacts/api-server/src/test/db/accountDeletionLeftoverFiles.db.test.ts": "9a3fc9cf401ffd4d8de0ac9ce5295b1a6a42a4da",
-        "artifacts/api-server/src/test/db/accountDeletionGeneratedMedia.db.test.ts": "3779108b2a4e89c4c9501cd81adf845c1c6bdba1",
+        "artifacts/api-server/src/test/db/accountDeletionGeneratedMedia.db.test.ts": "0a4c06915e6ff6fd1b07b1485ff864083ac17fe7",
         "artifacts/api-server/src/migrations/4416_rab_appointment_overlap.sql": "351a008bb3ce28929205a682c0b08d3510509ba8",
         "db/rollback/2026-12-24-4416-rab-appointment-overlap-rollback.sql": "19b0843d8c538876fde1f89dded0b555f63da161",
         "artifacts/api-server/src/migrations/4418_event_manager_erasure.sql": "33ff8fdacf4834f68b5ef8add9a4fc4893f114d4",
@@ -5877,7 +5877,8 @@
       "review20261224Numbered": "Both prepared changes of the trip plans and the guest decisions got their numbers (4416, 4417, 4418), and so did the changes of the account deletion (4419 to 4421), whose tests lie in a counted folder. Only the place of the files, their heads and the paths in their tests changed; no statement did. Installed nowhere. No grade moves.",
       "review20261224Rulings": "The tests of the account deletion import withoutRulings.ts, so they keep testing the deletion without the approved steps. The tests of 4405, 4416 and 4418 begin from the state before their file. Test setup only: no trip code and no statement of a migration changed. Installed nowhere. No grade moves.",
       "review20261224Comments": "A comment in the test of the approved deletion steps was brought up to date. No statement changed and no grade moves.",
-      "review20261224JoinedOrganizerWhoLeft": "What Pulse ranks leaves out an event without an organizer, as every other place that offers events does. The trips it ranks are chosen as before and no grade moves."
+      "review20261224JoinedOrganizerWhoLeft": "What Pulse ranks leaves out an event without an organizer, as every other place that offers events does. The trips it ranks are chosen as before and no grade moves.",
+      "review20261224DeletionLateLook": "Three database suites of the account deletion gained cases: a person whose deletion has started can still leave a shared map, switch location sharing off and block somebody; what a call for help or a rescue writes into the trip's history after the approved steps ran is cleared in the last look; a film that the provider still makes after a week goes with a mark; and the check of a target database is blocked while the app's own key can write a table. No trip route, rule or screen changed, and no grade moves."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",

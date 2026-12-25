@@ -12,7 +12,7 @@
  * installed, and no deletion starts until that one says yes too. Nor does one start while
  * an approved table with steps still says in `needs` what has to be built first.
  *
- * AccountDeletionService.ts calls this in three places:
+ * AccountDeletionService.ts calls this in three places, and `late` in eraseLateRecords:
  *
  *    import { approvedRulingsReady, carryOutApprovedRulings, rowsIn, rulingStopped } from './approvedRulings.js';
  *
@@ -58,8 +58,8 @@ export function _setRulingsForTest(instead: Rulings): () => void {
   return () => { today = before; };
 }
 
-/** `first`: right after the claim, only what is marked so. `last`: just before the identity goes, everything. */
-export type Moment = 'first' | 'last';
+/** `first`: right after the claim, only what is marked so. `last`: just before the identity goes, everything. `late`: STILL_WRITTEN again. */
+export type Moment = 'first' | 'last' | 'late';
 
 /** One call changes this many rows, so that it ends well within the time a request has. */
 export const ROWS_AT_ONCE = 1_000;
@@ -151,7 +151,7 @@ export async function approvedRulingsReady(sc: any, given: Rulings = today): Pro
 export async function carryOutApprovedRulings(sc: any, userId: string, { request, token }: { request: string; token: string }, moment: Moment, given: Rulings = today): Promise<Record<string, number>> {
   const { work, problems } = approvedWork(given), touched: Record<string, number> = {};
   if (problems.length > 0) throw new Error(`${APPROVALS_UNFIT}:${problems.join('; ')}`);
-  const now = moment === 'first' ? work.filter(({ first }) => first) : work;
+  const now = moment === 'last' ? work : work.filter(({ first, table }) => (moment === 'first' ? first : STILL_WRITTEN.includes(table)));
   try {
     for (const proposal of now) touched[proposal.table] = await carryOut(sc, userId, { request, token }, proposal);
   } finally { if (now.length > 0) logger.info({ moment, touched, tables: now.length }, 'account deletion: approved rulings'); }
@@ -173,6 +173,12 @@ async function carryOut(sc: any, userId: string, { request, token }: { request: 
   }
   throw stopped(MORE_ROWS);
 }
+/** Where a request that stays open after the claim (lib/accountErasureGate.ts) can write the id
+ * of the person after the last moment, and nothing but a ruling takes it away: a call for help
+ * in a chat and the notice about it, a trip in an emergency, leaving a shared map. */
+export const STILL_WRITTEN: readonly string[] = ['telegraph_outbox', 'notification_dispatch_pending', 'trip_events', 'trip_command_receipts', 'locate_friends_audit'];
+/** The table that such an error names. */
+export const stoppedAt = (error: any): string => { const [code, table] = String(error?.message).split(':'); return code === RULING_STOPPED && table ? table : 'what was approved for single tables'; };
 export const rowsIn = (touched: Readonly<Record<string, number>>): number => Object.values(touched).reduce((sum, rows) => sum + rows, 0);
 
 /** The words for an administrator. They name the table, and never quote the database: its

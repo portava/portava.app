@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { APPROVALS, type Approval } from '../lib/deletion/approvals.js';
 import { FATES, groupDigest, PROPOSAL_GROUPS, stepsDigest, TABLE_PROPOSALS, type Fate, type RulingStep, type TableProposal } from '../lib/deletion/proposals/index.js';
-import { APPROVALS_UNFIT, approvedRulingsReady, approvedWork, carryOutApprovedRulings, MOST_CALLS, ROWS_AT_ONCE, rowsIn, RULING_STOPPED, rulingStopped, type Rulings } from '../services/accountDeletion/approvedRulings.js';
+import { APPROVALS_UNFIT, approvedRulingsReady, approvedWork, carryOutApprovedRulings, MOST_CALLS, ROWS_AT_ONCE, rowsIn, RULING_STOPPED, rulingStopped, STILL_WRITTEN, stoppedAt, type Rulings } from '../services/accountDeletion/approvedRulings.js';
 
 const USER = 'dddddddd-0000-4000-8000-000000000001', CLAIM = { request: 'aaaaaaaa-0000-4000-8000-000000000001', token: 'bbbbbbbb-0000-4000-8000-000000000001' };
 const gone: RulingStep = { act: 'delete', column: 'user_id' }, unnamed: RulingStep = { act: 'clear', column: 'user_id' };
@@ -251,6 +251,15 @@ describe('approved rulings of an account deletion', () => {
     assert.deepEqual(await whole(db, given), { ready: true, early: { link: 2, note: 1 }, touched: { late: 1, link: 0, trip: 1, note: 0 } }); assert.deepEqual(db.rows, { late: 0, link: 0, note: 0, trip: 0, open: 9 });
     const broken = database({ link: 1, note: 1 }, ({ args }) => (args.p_table === 'link' ? { data: null, error: { message: 'Synthetic refusal' } } : undefined));
     await assert.rejects(carryOutApprovedRulings(broken.sc, USER, CLAIM, 'first', given), new RegExp(`^Error: ${RULING_STOPPED}:link:`)); assert.deepEqual(broken.rows, { link: 1, note: 1 }, 'the one after it was not begun');
+  });
+
+  it('does once more only what an open request can still write, and each of those tables has a yes', async () => {
+    const [chat, map] = STILL_WRITTEN as [string, ...string[]], proposals = [first(proposal('early', 'g', 'remove', gone)), proposal(chat, 'g', 'remove', gone), proposal('late', 'g', 'remove', gone), proposal(map!, 'no yes', 'remove', gone)];
+    const db = database({ early: 1, [chat]: 2, late: 1, [map!]: 1 });
+    assert.deepEqual(await carryOutApprovedRulings(db.sc, USER, CLAIM, 'late', { proposals, approvals: [yes('g', proposals)] }), { [chat]: 2 }); assert.deepEqual(db.named(), [chat]);
+    const { work } = approvedWork(); assert.deepEqual(STILL_WRITTEN.filter(table => !work.some(one => one.table === table)), [], 'without a yes nothing would take what is written there');
+    const failed = await carryOutApprovedRulings(database({}, () => ({ data: null, error: { message: 'refused' } })).sc, USER, CLAIM, 'late').then(() => null, (error: Error) => error);
+    assert.ok(STILL_WRITTEN.includes(stoppedAt(failed))); assert.deepEqual([undefined, new Error('fetch failed'), new Error(`${APPROVALS_UNFIT}:trips: x`)].map(stoppedAt), Array(3).fill('what was approved for single tables'));
   });
 
   it('marks everything in the real list that hangs on records the deletion removes in between', () => {

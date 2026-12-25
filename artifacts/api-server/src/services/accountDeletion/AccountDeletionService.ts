@@ -1,5 +1,5 @@
 import { eraseAccountMediaEvents } from './mediaEvents.js';
-import { eraseAccountComposerUploads } from './composerUploads.js'; import { approvedRulingsReady, carryOutApprovedRulings, rowsIn, rulingStopped } from './approvedRulings.js';
+import { eraseAccountComposerUploads } from './composerUploads.js'; import { approvedRulingsReady, carryOutApprovedRulings, rowsIn, rulingStopped, stoppedAt } from './approvedRulings.js';
 /**
  * AccountDeletionService
  *
@@ -1657,14 +1657,14 @@ async function executeAccountDeletionSteps(
   if (!await step(steps, "confirm_identity_provider_erasure", () => settleVendorCopies(sc, userId, vendorJournal!))) return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
   // A request that was let in just before the claim may have finished since. Most of what it saved goes
   // with the identity. What would stay for good, or would keep the identity from going, is removed again.
-  if (!await step(steps, "erase_late_records", () => eraseLateRecords(sc, userId))) return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
+  if (!await step(steps, "erase_late_records", () => eraseLateRecords(sc, userId, { request: deletionRequestId!, token: executionToken! }))) return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
   if (!await eraseUnnamedFiles(sc, userId, receipt!, steps, warnings, deletedCounts)) return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; // the last one before the fence: what arrived until now is found too
   // Fence the sole Auth dispatch before it can erase the profile FK. A lost
   // acknowledgement leaves this receipt executing; neither a clock nor retry
   // may authorize another Auth write.
   const prepared = await step(steps, "prepare_auth_deletion", async () => {
     await refuseHeldAccount(sc, userId);
-    await eraseLateRecords(sc, userId); await assertAccountMediaEmpty(sc, userId); await assertNoGeneratedMedia(sc, userId); // all once more: what runs between the look above and this takes time. The database refuses to remove the identity while a media record is there, and a generated draft would stay for good
+    await eraseLateRecords(sc, userId, { request: deletionRequestId!, token: executionToken! }); await assertAccountMediaEmpty(sc, userId); await assertNoGeneratedMedia(sc, userId); // all once more: what runs between the look above and this takes time. The database refuses to remove the identity while a media record is there, and a generated draft would stay for good
     const result = must(heldOrReply(await sc.rpc('prepare_account_auth_deletion', {
       p_actor: opts.actorId, p_request: deletionRequestId, p_token: executionToken,
       p_generation: opts.generation, p_deleted: remainingDeletionCounts(deletedCounts), p_tombstoned: remainingDeletionCounts(tombstonedCounts),
@@ -2094,11 +2094,12 @@ const lastingRemovals = (sc: any, userId: string) => ({
  * of them before it says which are left.
  * The last two are repeated for another reason: with such a row the database refuses to remove the identity,
  * and by then the one dispatch is recorded and is never sent again. */
-async function eraseLateRecords(sc: any, userId: string): Promise<void> {
+async function eraseLateRecords(sc: any, userId: string, claim: { request: string; token: string }): Promise<void> {
   const removals: Record<string, () => PromiseLike<{ error?: any }>> = lastingRemovals(sc, userId), left: string[] = [];
   for (const name of Object.keys(LASTING_REMOVALS)) {
     try { must(await removals[name]!(), name); } catch { left.push(name); }
-  }
+  } // and the rulings again for what an open request can have written since, last, because a message leaves a line in one of them
+  try { await carryOutApprovedRulings(sc, userId, claim, 'late'); } catch (error) { left.push(stoppedAt(error)); }
   if (left.length > 0) throw new Error(`${LASTING_RECORDS}:${left.join(",")}`);
   await deleteSourcelessContributions(sc, userId, true);
   await releaseDefaultCollection(sc, userId);

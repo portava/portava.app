@@ -200,6 +200,13 @@ describe('generated pictures and videos in an account deletion', { skip: PRESSED
     await worker.run('settings', [SETTINGS]).result; give(worker);
     assert.equal(ok(await replay(s)), 1); await assertGone(s);
   });
+  it('a film that the provider is still making after a week goes, and the receipt says so', async () => {
+    const s = await subject(), film = await draft(s.user, 6, { kind: 'video', stored: true, copied: true, submission_started_at: new Date(Date.now() - (7 * 24 - 1) * HOUR) });
+    for (const _ of [1, 2]) providers.fail('generation.remove', film.request, 'running');
+    await assertStopped(s, await alone(s), /still making one of these drafts/); assert.deepEqual((await rows(s.user)).map(row => row.id), [film.id]);
+    await later(s, '1 hour'); const last = await alone(s); assert.deepEqual([last.ok, last.warnings, asked(film).length], [true, [GENERATED_COPY_LEFT], 2]);
+    await assertGone(s, MARKED); assert.ok((await report(s)).reasons.includes('generated-copy-unconfirmed'));
+  });
   it('a request whose answer was lost is waited for a whole day and never sent again, and then the receipt says what nobody could ask', async () => {
     const s = await subject(), lost = await unanswered(s, 1), never: Stop = { call: 'generation.other', at: 'before', then: 'die' }, why = /for a draft was lost.* After .* GMT an attempt goes on even if the AI provider has confirmed nothing/;
     await assertStopped(s, await alone(s, never), why); assert.deepEqual((await rows(s.user)).map(row => row.id), [lost.id]);

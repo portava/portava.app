@@ -66,6 +66,16 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
       const lax = check(world); assert.deepEqual([lax.verdict, lax.worker_gate_ready], ['blocked', false], world);
     }
   });
+  it('is blocked while the app itself could write a table past the server, whichever right that is', () => {
+    const right = (world: string) => { const { verdict, tables_the_app_key_can_write: n } = check(world); return [verdict, n]; };
+    assert.deepEqual(right(''), ['clear', 0], '4399 is installed here');
+    // What the app had before 4399: every right on every table, and a policy for each row.
+    const [verdict, open] = right('GRANT ALL ON ALL TABLES IN SCHEMA public TO anon, authenticated;'); assert.equal(verdict, 'blocked'); assert.ok(open > 400, String(open));
+    for (const world of ['GRANT INSERT ON public.posts TO authenticated;', 'GRANT DELETE ON public.messages TO anon;', 'GRANT UPDATE (handle) ON public.profiles TO authenticated;', 'GRANT TRUNCATE ON public.trips TO authenticated;', 'GRANT INSERT ON public.posts TO PUBLIC;']) assert.deepEqual(right(world), ['blocked', 1], world);
+    assert.deepEqual(right('GRANT SELECT ON ALL TABLES IN SCHEMA public TO anon, authenticated;'), ['clear', 0], 'reading writes nothing');
+    assert.deepEqual(right('CREATE TABLE IF NOT EXISTS public.site_waitlist(email text); GRANT INSERT ON public.site_waitlist TO anon;'), ['clear', 0], 'the list of the launch page stays open, as 4399 leaves it');
+    assert.deepEqual(right('ALTER ROLE anon RENAME TO synthetic_a; ALTER ROLE authenticated RENAME TO synthetic_b;'), ['clear', 0], 'a database without the two roles is answered as well');
+  });
   it('is blocked by the rollback of 4402, which takes its receipt along and keeps a reference, and clear once it is back', () => {
     const file = '4402_account_deletion_owner_rules.sql', body = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/^(BEGIN|COMMIT);$/gm, '');
     const up = body(`../../migrations/${file}`), down = body('../../../../../db/rollback/2026-12-19-4402-account-deletion-owner-rules-rollback.sql');

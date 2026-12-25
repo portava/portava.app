@@ -35,7 +35,7 @@ The yes is to groups, exactly as they stand in [proposals.md](proposals.md) that
    | `4421_account_table_doors.sql` | Lets exactly these steps through where a table refuses every change | Changes no row |
 
 3. **Done** with the join into the release, after `claude/rc-erasure-files-and-writes` and the four numbers: the lines of [service-lines.patch](service-lines.patch) are in the deletion service. The patch was made on the join of this branch with `151d244`.
-   - **In the service:** the question before the claim, the two moments, the records that stop holding a deletion, the words for an administrator, and new version numbers for the rules and the worker. No line that others cite moves.
+   - **In the service:** the question before the claim, the two moments, a last look at the five tables where a request that stays open can still write the person's id (`STILL_WRITTEN` in [approvedRulings.ts](../../../artifacts/api-server/src/services/accountDeletion/approvedRulings.ts)), the records that stop holding a deletion, the words for an administrator, and new version numbers for the rules and the worker. No line that others cite moves.
    - **In the proposals:** "needed first" goes where the other branch has built what was missing.
    - **In the tests:** the older tests of the deletion import `src/test/helpers/withoutRulings.ts`. Their stand-ins for the database know nothing of the approved steps, and some of them expect rows that now go earlier.
    - **The order matters.** With the lines and without the four files no deletion starts. That is on purpose.
