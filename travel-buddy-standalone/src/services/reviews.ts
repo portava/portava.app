@@ -35,7 +35,7 @@ export interface Review {
   body: string | null;
   tags: string[];
   anonymous: boolean;
-  createdAt: string;
+  createdAt: string; /** An address for each photo, for this reader only (components/ReviewPhotos.tsx). Absent on an older server. */ photos?: string[];
   reviewer: ReviewAuthor | null;
 }
 
@@ -137,7 +137,7 @@ export interface MyReviewResult {
   reviewId: string | null;
   rating?: number;
   body?: string | null;
-  tags?: string[];
+  tags?: string[]; /** As they are stored, to be sent back with an edit. Absent on an older server. */ photos?: string[];
   anonymous?: boolean;
 }
 
