@@ -385,6 +385,26 @@ describe("the owner moves the meeting point", () => {
     await save(wide, { lat: POINT.lat + 0.0027 }); // three hundred meters, and the new circle is small again
     assert.deepEqual(points(wide), [null, null, "point-1"]);
   });
+  it("a save without a place, and the 0, 0 of older apps, leave the place and the arrivals", async () => {
+    for (const none of [{ lat: undefined, lng: undefined }, { lat: 0, lng: 0 }]) {
+      const store = lunch();
+      assert.equal((await save(store, { ...none, checkInRadiusM: 250 })).status, 201);
+      const [kept] = store.tables.plan_geofences!;
+      assert.deepEqual([kept!.lat, kept!.lng, kept!.check_in_radius_m, points(store)], [POINT.lat, POINT.lng, 250, ["point-1", "point-1", "point-1"]]);
+    }
+    for (const over of [{ plan_geofences: [] }, { plan_geofences: [{ ...POINT, lat: 0, lng: 0 }] }]) {
+      const { status, body } = await save(lunch(over), { lat: undefined, lng: undefined });
+      assert.deepEqual([status, body.message], [400, "Choose the meeting place first."]);
+    }
+  });
+  it("the host sees the name of their own place before it is revealed, and hears when the place itself is lost", async () => {
+    const mine = async (over: object) => { const store = lunch({ plan_geofences: [{ ...POINT, exact_visibility: "exact_private_host_reveal", host_revealed: false, location_name: "Noodle bar", ...over }] });
+      _setTestClient(store.client, true); _setTestServiceClient(store.client);
+      return (await (await fetch(`${base}/trips/${TRIP}/geofence`, { headers: { authorization: "Bearer owner" } })).json() as any).geofence; };
+    const whole = await mine({});
+    assert.deepEqual([whole.locationName, whole.locationLabel, whole.exactLocationRevealed, whole.placeMissing], ["Noodle bar", "Noodle bar", false, undefined]);
+    assert.equal((await mine({ lat: 0, lng: 0 })).placeMissing, true);
+  });
   it("when the arrivals cannot be taken off it, the point stays where it is", async () => {
     const store = lunch(); store.fails = (q) => q.table === "plan_checkins" && q.op === "update";
     const { status, body } = await save(store, FAR);

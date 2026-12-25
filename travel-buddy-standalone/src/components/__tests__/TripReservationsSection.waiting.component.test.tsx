@@ -43,6 +43,9 @@ it('offers the waiting ones for a decision, with what was read of them', async (
   expect(screen.getByText('Bookings to confirm')).toBeTruthy();
   expect(screen.queryByTestId('confirmation-text-input')).toBeNull();
   expect(screen.getByDisplayValue('Hotel a')).toBeTruthy();
+  // Each time has a row of its own: beside each other the hour could not be read.
+  expect(screen.getAllByLabelText('Starts')[0].props.value).toBe('2027-03-01 15:00');
+  expect(screen.getAllByLabelText('Ends')).toHaveLength(2);
   await fireEvent.press(screen.getAllByText('Confirm')[0]!);
   await waitFor(() => expect(confirmReservation).toHaveBeenCalledWith('trip-1', 'a', false, expect.objectContaining({ version: 3, title: 'Hotel a' })));
   expect(screen.getByText('Added')).toBeTruthy();

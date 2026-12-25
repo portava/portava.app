@@ -302,3 +302,14 @@ it('a gap page without a usable trip says so', async () => {
   await render(<Tools />);
   expect(await screen.findByText(/^You have no trip yet that this can fill\./)).toBeTruthy();
 });
+it('starts afresh when a link opens another part of the page', async () => {
+  mockParams = { mode: 'radar' };
+  call.mockResolvedValue(ok({ market: 'Fixture', services: ['culture'], prefs: null }));
+  await render(<Tools />);
+  await screen.findByText('Fixture');
+  // The answer of the part before is no list, and this part goes through one: the app crashed.
+  mockParams = { mode: 'gaps' };
+  call.mockReturnValue(new Promise(() => {}));
+  await screen.rerender(<Tools />);
+  expect(screen.queryByText('Fixture')).toBeNull();
+});

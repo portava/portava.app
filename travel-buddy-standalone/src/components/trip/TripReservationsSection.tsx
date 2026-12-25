@@ -65,13 +65,13 @@ const RESERVATION_TYPES = [
 
 type ReservationType = (typeof RESERVATION_TYPES)[number];
 
-function TypeIcon({ type, size = 16 }: { type: string; size?: number }) {
+function TypeIcon({ type, size = 16, on }: { type: string; size?: number; on?: string }) {
   switch (type as ReservationType) {
-    case 'flight':    return <Plane    size={size} color={color.deep}   />;
-    case 'stay':      return <BedDouble size={size} color={color.deep}  />;
-    case 'activity':  return <Star     size={size} color={color.warn}   />;
-    case 'transport': return <Car      size={size} color={color.mute}   />;
-    default:          return <Tag      size={size} color={color.faint}  />;
+    case 'flight':    return <Plane    size={size} color={on ?? color.deep}   />;
+    case 'stay':      return <BedDouble size={size} color={on ?? color.deep}  />;
+    case 'activity':  return <Star     size={size} color={on ?? color.warn}   />;
+    case 'transport': return <Car      size={size} color={on ?? color.mute}   />;
+    default:          return <Tag      size={size} color={on ?? color.faint}  />;
   }
 }
 
@@ -184,7 +184,7 @@ function ReviewRow({
               style={[s.typeChip, row.type === tp && s.typeChipActive]}
               onPress={() => onChange(row.id, { type: tp })}
             >
-              <TypeIcon type={tp} size={12} />
+              <TypeIcon type={tp} size={12} on={row.type === tp ? color.onInk : undefined} />
               <Text style={[s.typeChipText, row.type === tp && s.typeChipTextActive]}>
                 {tp.charAt(0).toUpperCase() + tp.slice(1)}
               </Text>
@@ -198,20 +198,26 @@ function ReviewRow({
         style={s.reviewInput}
         value={row.title}
         onChangeText={(v) => onChange(row.id, { title: v })}
-        placeholder="Title" maxLength={300}
+        placeholder="Title" accessibilityLabel="Title" maxLength={300}
         placeholderTextColor={color.faint}
       />
 
-      {/* Times */}
-      <View style={{ flexDirection: 'row', gap: space.sm, marginBottom: space.sm }}>
+      {/* Times, one under the other: beside each other the hour was cut off */}
+      <View style={s.timeRow}>
+        <Text style={s.timeLabel}>Starts</Text>
         <TextInput
+          accessibilityLabel="Starts"
           style={[s.reviewInput, { flex: 1, marginBottom: 0 }]}
           value={row.startsAt}
           onChangeText={(v) => onChange(row.id, { startsAt: v })}
           placeholder="Start (e.g. 2026-08-01 10:00)"
           placeholderTextColor={color.faint}
         />
+      </View>
+      <View style={s.timeRow}>
+        <Text style={s.timeLabel}>Ends</Text>
         <TextInput
+          accessibilityLabel="Ends"
           style={[s.reviewInput, { flex: 1, marginBottom: 0 }]}
           value={row.endsAt}
           onChangeText={(v) => onChange(row.id, { endsAt: v })}
@@ -457,7 +463,7 @@ export function ImportSheet({
                 <View style={sh.allDoneBox}>
                   <Check size={22} color={color.success} />
                   <Text style={sh.allDoneText}>All done! Your reservations have been processed.</Text>
-                  <Pressable style={sh.submitBtn} onPress={onDismiss}>
+                  <Pressable accessibilityRole="button" style={[sh.submitBtn, { alignSelf: 'stretch' }]} onPress={onDismiss}>
                     <Text style={sh.submitText}>Close</Text>
                   </Pressable>
                 </View>
@@ -700,6 +706,8 @@ const s = StyleSheet.create({
     color: color.ink,
     marginBottom: space.sm,
   },
+  timeRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.sm },
+  timeLabel: { ...t.small, color: color.mute, width: 44 },
   typeChip: {
     flexDirection: 'row',
     alignItems: 'center',

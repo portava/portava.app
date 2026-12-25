@@ -194,7 +194,12 @@ function values(f: Row, keys: Record<string, string>, numbers: string[], arrays:
     ]),
   );
 }
+/** A link can change the part of the page that is shown: each starts with nothing of the one before. */
 export default function MarketplaceTools() {
+  const { mode, booking, trip, window, recovery } = useLocalSearchParams<Record<string, string>>();
+  return <Tools key={[mode, booking, trip, window, recovery].join('|')} />;
+}
+function Tools() {
   const {
     mode: raw,
     booking,

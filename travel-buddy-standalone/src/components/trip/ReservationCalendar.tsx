@@ -35,7 +35,7 @@ function Review({trip,reservation}:Props) {
       if(!response.ok){const no=response.status===400?await response.json().catch(()=>null):null;throw new Error(no&&no.message!==no.error?no.message:'');}
       const data=details.parse(await response.json());
       if(owner.isCurrent()){setValue(data);tell(body?'Calendar review saved.':query && !data.places.length?'No place found with that name.':'');}
-    } catch(e) {if(owner.isCurrent()){setValue(null);setFrom(null);setTo(null);tell(errorCopy(body && e, 'Read the current reservation before reviewing it again.'));}}
+    } catch(e) {if(owner.isCurrent()){setValue(null);setFrom(null);setTo(null);tell(body?errorCopy(e, 'This review may not be saved. Open it again to see what is stored.'):'Portava could not read this reservation. Try again.');}}
     finally {if(owner.isCurrent())setBusy(false);}
   }
   return <View style={s.block}>
