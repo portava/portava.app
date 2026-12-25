@@ -40,7 +40,7 @@ import {
   summarizeCertification,
   type PostureTone,
 } from './layoverReturnFacts.ts';
-import { fmtClock, fmtDur, travelModeWords } from './layoverFormat.ts'; import { LayoverCheckpointControl, checkpointCapability, reportFor, type KeptReport } from './LayoverCheckpointControl.tsx'; import { LayoverCrewAbortToggle } from './LayoverCrewAbortToggle.tsx'; // census-layover L144; same line, so no cited line moves
+import { airportHourWords, fmtClock, fmtDur, returnStateWords, travelModeWords } from './layoverFormat.ts'; import { LayoverCheckpointControl, checkpointCapability, reportFor, type KeptReport } from './LayoverCheckpointControl.tsx'; import { LayoverCrewAbortToggle } from './LayoverCrewAbortToggle.tsx'; // census-layover L144; same line, so no cited line moves
 
 interface Props {
   overview: LayoverOverview;
@@ -106,7 +106,7 @@ export function LayoverSafeReturnCard({ overview, nowMs, canAbort, abort: contro
       <View style={styles.headRow}>
         <Plane size={16} color={tone} />
         <Text style={[styles.state, { color: tone }]} testID="safe-return-state">
-          {(posture?.returnState ?? 'NORMAL').replace(/_/g, ' ')}
+          {returnStateWords(posture?.returnState ?? 'NORMAL')}
         </Text>
       </View>
       <Text style={styles.title} testID="safe-return-title">{headline.title}</Text>
@@ -121,7 +121,7 @@ export function LayoverSafeReturnCard({ overview, nowMs, canAbort, abort: contro
           </Text>
         </View>
         <Text style={styles.deadlineTime} testID="safe-return-hard-time">
-          {deadline.hardReturnLocal ?? fmtClock(deadline.hardReturnTime, tz)}
+          {deadline.hardReturnLocal ? airportHourWords(deadline.hardReturnLocal) : fmtClock(deadline.hardReturnTime, tz)}
         </Text>
         {posture ? (
           <Text style={styles.deadlineSub} testID="safe-return-minutes-left">

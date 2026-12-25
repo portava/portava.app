@@ -65,7 +65,7 @@ import { LayoverEndSheet } from '../../src/components/layover/LayoverEndSheet'; 
 import { useSafeReturnAbort } from '../../src/components/layover/useSafeReturnAbort';
 import { LayoverCompassCard } from '../../src/components/layover/LayoverCompassCard';
 import { LayoverFlightChangeCard } from '../../src/components/layover/LayoverFlightChangeCard';
-import { fmtClock } from '../../src/components/layover/layoverFormat'; import { cancelReturnAlerts, describeReturnAlerts, setReturnAlertsBy, type ReturnAlertStatus } from '../../src/components/layover/layoverReturnAlerts'; // census L41/L18/L99/L272 — the lead's 2026-10-06 delivery ruling (on this line so no line below moves)
+import { airportHourWords, fmtClock } from '../../src/components/layover/layoverFormat'; import { dayTime } from '../../src/lib/dateTime/dayTime.ts'; import { cancelReturnAlerts, describeReturnAlerts, setReturnAlertsBy, type ReturnAlertStatus } from '../../src/components/layover/layoverReturnAlerts'; // census L41/L18/L99/L272 — the lead's 2026-10-06 delivery ruling (on this line so no line below moves)
 import {
   cacheCertifiedDeadline,
   cachedDeadlineAsBundle,
@@ -751,7 +751,7 @@ export default function LayoverDashboardScreen() {
               {cachedTruth.standing === 'live' ? 'Be back by' : 'Last certified return time'}
             </Text>
             <Text style={styles.cachedDeadlineTime} testID="layover-cached-deadline-time">
-              {cachedTruth.hardReturnLocal ?? cachedTruth.hardReturnTime}
+              {cachedTruth.hardReturnLocal ? airportHourWords(cachedTruth.hardReturnLocal) : `${dayTime(cachedTruth.hardReturnTime)} on this phone's clock`}
             </Text>
             {cachedTruth.stalenessNotice ? (
               <Text style={styles.cachedDeadlineStale} testID="layover-cached-deadline-staleness">

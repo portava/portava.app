@@ -3,21 +3,36 @@
  */
 import { color } from '../../theme/tokens.ts';
 import type { LayoverTier } from '../../services/layover.ts';
+import { showClock } from '../../lib/meetupTime.ts';
 
-/** Format an instant as HH:MM in the airport's timezone (falls back to UTC slice). */
+/** An instant on the airport's clock, written the phone's way: "5:20 PM" or "17:20" (falls back to UTC). */
 export function fmtClock(iso: string | Date | null | undefined, tz?: string | null): string {
   if (!iso) return '—';
   const d = typeof iso === 'string' ? new Date(iso) : iso;
   if (Number.isNaN(d.getTime())) return '—';
   try {
     return new Intl.DateTimeFormat(undefined, {
-      hour: '2-digit',
+      hour: 'numeric',
       minute: '2-digit',
       timeZone: tz ?? undefined,
     }).format(d);
   } catch {
     return `${d.toISOString().slice(11, 16)} UTC`;
   }
+}
+
+/** An hour at the airport as the server sends it ("17:20"), written like every other hour on this phone. */
+export function airportHourWords(clock: string): string {
+  return /^\d{1,2}:\d{2}$/.test(clock) ? showClock(clock, 'numeric') : clock;
+}
+
+const RETURN_STATE_WORDS: Record<string, string> = {
+  NORMAL: 'On track', RETURN_SOON: 'Head back soon', RETURN_NOW: 'Head back now', CONNECTION_AT_RISK: 'Connection at risk',
+};
+
+/** The state of the way back, in words. One that this app does not know yet is shown without its underscores. */
+export function returnStateWords(state: string): string {
+  return Object.hasOwn(RETURN_STATE_WORDS, state) ? RETURN_STATE_WORDS[state] : state.replaceAll('_', ' ').toLowerCase();
 }
 
 /** How one gets there, in words: the server says "transit" on one route and "TRANSIT" on another. */

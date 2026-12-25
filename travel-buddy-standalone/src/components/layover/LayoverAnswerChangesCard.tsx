@@ -33,7 +33,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { History } from 'lucide-react-native';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
-import { fmtClock, fmtDur } from './layoverFormat.ts';
+import { fmtClock, fmtDur, returnStateWords } from './layoverFormat.ts';
 import { describeVerdict } from './layoverVerdictFacts.ts';
 import { describeReasonCode } from '../../lib/layoverReasonCodes.ts';
 import { readAnswerSeen, rememberAnswerSeen } from '../../lib/layoverAnswerMemory.ts';
@@ -42,24 +42,13 @@ import { getLayoverAnswerChanges, type LayoverAnswerChange, type LayoverAnswerCh
 const SNAPSHOT_ID = /^snap:[0-9a-f]{32}$/;
 const STORED_STATES = new Set(['recorded', 'already_recorded']);
 
-const RETURN_STATE_WORDS: Record<string, string> = {
-  NORMAL: 'on track',
-  RETURN_SOON: 'head back soon',
-  RETURN_NOW: 'head back now',
-  CONNECTION_AT_RISK: 'connection at risk',
-};
-
-function own<T>(table: Record<string, T>, key: unknown): T | undefined {
-  return typeof key === 'string' && Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined;
-}
-
 /** One change, in a traveller's words. Every value printed is the server's. */
 export function changeSentence(c: LayoverAnswerChange, timezone: string | null): string {
   switch (c.field) {
     case 'verdict':
       return `Portava's answer changed: ${describeVerdict(c.next).label} (was ${describeVerdict(c.previous).label}).`;
     case 'returnState':
-      return `Return status: ${own(RETURN_STATE_WORDS, c.next) ?? String(c.next)} (was ${own(RETURN_STATE_WORDS, c.previous) ?? String(c.previous)}).`;
+      return `Return status: ${returnStateWords(String(c.next)).toLowerCase()} (was ${returnStateWords(String(c.previous)).toLowerCase()}).`;
     case 'hardReturnTime': {
       const moved = typeof c.minutesMoved === 'number' && c.minutesMoved !== 0
         ? ` — ${Math.abs(c.minutesMoved)} min ${c.minutesMoved < 0 ? 'earlier' : 'later'}`

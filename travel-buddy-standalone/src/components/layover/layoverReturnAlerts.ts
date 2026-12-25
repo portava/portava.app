@@ -48,7 +48,7 @@
  *     end of the layover — can cancel what an earlier mount scheduled;
  *   - a schedule the device refused is `unavailable`, never "on".
  */
-import AsyncStorage from '@react-native-async-storage/async-storage'; import type { LayoverOverview, LayoverOverviewRead } from '../../services/layover.ts';
+import AsyncStorage from '@react-native-async-storage/async-storage'; import type { LayoverOverview, LayoverOverviewRead } from '../../services/layover.ts'; import { airportHourWords } from './layoverFormat.ts';
 import {
   cancelScheduledNotification,
   getPermissionsAsync,
@@ -204,7 +204,8 @@ export function planReturnAlerts(input: {
   // a notification on a traveller's phone that no certified record produced.
   if (!Number.isFinite(deadlineMs)) return plan;
   const where = input.airportCode ? input.airportCode : 'the airport';
-  const by = input.hardReturnLocal ? ` by ${input.hardReturnLocal}` : '';
+  const hour = input.hardReturnLocal && airportHourWords(input.hardReturnLocal);
+  const by = hour ? ` by ${hour}` : '';
   const soonMs = deadlineMs - RETURN_SOON_LEAD_MIN * 60_000;
   if (soonMs > input.nowMs) {
     plan.alerts.push({
@@ -221,7 +222,7 @@ export function planReturnAlerts(input: {
       loudness: alertLoudness('RETURN_NOW', input.policy),
       at: new Date(deadlineMs).toISOString(),
       title: `Head back to ${where} now`,
-      body: `It is your return time${by ? ` (${input.hardReturnLocal})` : ''}. Go to the airport now to make your flight.`,
+      body: `It is your return time${hour ? ` (${hour})` : ''}. Go to the airport now to make your flight.`,
     });
   }
   return plan;

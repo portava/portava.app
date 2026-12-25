@@ -431,7 +431,7 @@ describe('the page cannot be loaded and shows the return time it kept', () => {
     await view.unmount();
     reads.mockResolvedValue(offline);
     await open();
-    expect(screen.getByTestId('layover-cached-deadline-time').props.children).toBe('15:35');
+    expect(screen.getByTestId('layover-cached-deadline-time').props.children).toMatch(/^3:35.PM$/);
     expect(words(screen.toJSON()).slice(0, 3)).toEqual([EARLIER, 'The return time below is still from before that.', 'Use the new time']);
   });
 

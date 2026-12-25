@@ -9,7 +9,7 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { BadgeCheck, Moon, Plane } from 'lucide-react-native';
 import { color, space, radius, type as t, dot} from '../../theme/tokens.ts';
-import { fmtClock, fmtDur, remainingMin, tierDotColor } from './layoverFormat.ts';
+import { airportHourWords, fmtClock, fmtDur, remainingMin, tierDotColor } from './layoverFormat.ts';
 import type {
   LayoverLocalTimes, LayoverSession, LayoverWindow, PublicAirport,
 } from '../../services/layover.ts';
@@ -90,9 +90,9 @@ export function LayoverHero({ airport, session, window: win, localTimes, nowMs }
           <View style={[styles.hardMarker, { left: `${hardPct}%` }]} />
         </View>
         <View style={styles.timelineLabels}>
-          <Text style={styles.tlText}>↓ {localTimes.arrivalLocal}</Text>
+          <Text style={styles.tlText}>↓ {airportHourWords(localTimes.arrivalLocal)}</Text>
           <Text style={[styles.tlText, { color: color.signal }]}>return {fmtClock(win.hardReturnTime, tz)}</Text>
-          <Text style={styles.tlText}>{localTimes.departureLocal} <Plane size={10} color={color.onInkMute} /></Text>
+          <Text style={styles.tlText}>{airportHourWords(localTimes.departureLocal)} <Plane size={10} color={color.onInkMute} /></Text>
         </View>
       </View>
     </View>

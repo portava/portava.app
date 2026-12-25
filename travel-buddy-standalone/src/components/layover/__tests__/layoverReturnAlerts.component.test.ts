@@ -58,7 +58,7 @@ describe('planReturnAlerts — the two §15 instants, from the certified deadlin
     expect(p.alerts[0]!.at).toBe(new Date(Date.parse(DEADLINE) - RETURN_SOON_LEAD_MIN * MIN).toISOString());
     expect(p.alerts[1]!.at).toBe(DEADLINE);
     expect(p.alerts[1]!.title).toBe('Head back to TPE now');
-    expect(p.alerts[0]!.body).toContain('by 21:00');
+    expect(p.alerts[0]!.body).toMatch(/by 9:00.PM/);
   });
 
   it('an instant already past is not planned', () => {
