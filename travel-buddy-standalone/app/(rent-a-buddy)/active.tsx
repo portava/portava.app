@@ -93,14 +93,14 @@ function ContactPickerModal({
   );
 }
 
-function AddTimeModal({ visible, onClose, onAdd }: { visible: boolean; onClose: () => void; onAdd: (h: number) => void }) {
+function AddTimeModal({ visible, other, onClose, onAdd }: { visible: boolean; other: string; onClose: () => void; onAdd: (h: number) => void }) {
   const [hours, setHours] = useState(1);
   return (
     <Modal visible={visible} transparent animationType="slide">
       <View style={modal.overlay}>
         <View style={modal.sheet}>
           <Text style={modal.title}>Add time</Text>
-          <Text style={modal.sub}>Extend your session with your Buddy. Rate: same as booked.</Text>
+          <Text style={modal.sub}>Extend your session with your {other}. Rate: same as booked.</Text>
           <View style={modal.stepper}>
             <Pressable accessibilityRole="button" accessibilityLabel="One hour less" style={modal.stepBtn} onPress={() => setHours(h => Math.max(1, h - 1))}>
               <Text style={modal.stepBtnText}>−</Text>
@@ -124,13 +124,13 @@ function AddTimeModal({ visible, onClose, onAdd }: { visible: boolean; onClose: 
   );
 }
 
-function EndModal({ visible, onClose, onEnd }: { visible: boolean; onClose: () => void; onEnd: () => void }) {
+function EndModal({ visible, other, onClose, onEnd }: { visible: boolean; other: string; onClose: () => void; onEnd: () => void }) {
   return (
     <Modal visible={visible} transparent animationType="slide">
       <View style={modal.overlay}>
         <View style={modal.sheet}>
           <Text style={modal.title}>End session?</Text>
-          <Text style={modal.sub}>Are you sure you want to end your meetup with your Buddy? Make sure any cash balance has been settled.</Text>
+          <Text style={modal.sub}>Are you sure you want to end your meetup with your {other}? Make sure any cash balance has been settled.</Text>
           <View style={modal.actions}>
             <Pressable style={modal.cancelBtn} onPress={onClose}>
               <Text style={modal.cancelBtnText}>Keep going</Text>
@@ -305,6 +305,10 @@ export default function RentABuddyActive() {
 
   // The server's start counts, not the moment this page was opened. A page opened before the start, or after the end, runs no clock.
   const running = booking?.status === 'in_progress', from = Date.parse(booking?.startedAt ?? ''), to = running ? now : Date.parse(booking?.completedAt ?? '');
+  // Both sides come here: the traveller from the booking, the Buddy from "Safety" above the chat.
+  const forBuddy = booking?.viewerIsTraveler === false, other = forBuddy ? 'traveller' : 'Buddy';
+  // The server's rules: a session that is over takes no more time and has no end to set; a reviewed offer keeps its length.
+  const open = !booking || ['confirmed', 'scheduled', 'in_progress'].includes(booking.status), canAddTime = open && !booking?.quoteVersion;
   const elapsed = Number.isFinite(from) && Number.isFinite(to) ? Math.max(0, Math.floor((to - from) / 1000)) : null;
   const totalDurationS = ((booking?.durationH ?? 0) + addedH) * 3600;
   // As on the booking page: what the server says is due, and only until one of the two has confirmed it.
@@ -321,7 +325,9 @@ export default function RentABuddyActive() {
     const account = currentAccountKey(), res = await completeBooking(booking.id);
     setEnding(false); if (loginEnded(account)) return;
     if (res.ok) {
-      router.replace({ pathname: '/(rent-a-buddy)/review' as any, params: { bookingId: booking.id } });
+      // A Buddy's "end" waits for the traveller's confirmation, and a review is open only after it: the booking says so.
+      if (forBuddy) router.replace({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: booking.id } });
+      else router.replace({ pathname: '/(rent-a-buddy)/review' as any, params: { bookingId: booking.id } });
       return;
     }
     const g = describeGateRefusal(res.error, res.gate);
@@ -461,10 +467,10 @@ export default function RentABuddyActive() {
         {/* Buddy card */}
         <View style={styles.buddyCard}>
           <View style={styles.buddyAvatar}>
-            <Text style={styles.buddyInitial}>B</Text>
+            <Text style={styles.buddyInitial}>{forBuddy ? 'T' : 'B'}</Text>
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.buddyName}>Your Buddy</Text>
+            <Text style={styles.buddyName}>Your {other}</Text>
             <Text style={styles.buddyCity}>{booking?.city ?? '—'}</Text>
           </View>
         </View>
@@ -492,7 +498,7 @@ export default function RentABuddyActive() {
             <AlertTriangle size={16} color={color.warn} />
             <View style={{ flex: 1 }}>
               <Text style={styles.cashTitle}>Cash balance: ${cashBalance.toFixed(2)}</Text>
-              <Text style={styles.cashSub}>Pay your Buddy in cash at the end of the session. Never pay upfront.</Text>
+              <Text style={styles.cashSub}>{forBuddy ? 'Your traveller pays you in cash at the end of the session. Never ask for it upfront.' : 'Pay your Buddy in cash at the end of the session. Never pay upfront.'}</Text>
             </View>
           </View>
         )}
@@ -579,7 +585,7 @@ export default function RentABuddyActive() {
                 <Text style={[styles.reportText, { color: color.deep }]}>All good</Text>
               </Pressable>
             </View>
-            <Pressable
+            {!forBuddy && <Pressable
               style={[styles.reportBtn, { borderTopWidth: 1, borderTopColor: color.haze }]}
               onPress={handlePhrase}
               testID="active-emergency-phrase"
@@ -587,7 +593,7 @@ export default function RentABuddyActive() {
             >
               <Shield size={13} color={color.deep} />
               <Text style={[styles.reportText, { color: color.deep }]}>I need to check my passport</Text>
-            </Pressable>
+            </Pressable>}
             <Pressable
               style={[styles.reportBtn, { borderTopWidth: 1, borderTopColor: color.haze }]}
               onPress={() => {
@@ -622,15 +628,15 @@ export default function RentABuddyActive() {
       </ScrollView>
 
       {/* Bottom actions */}
-      <View style={[styles.bottomBar, { paddingBottom: insets.bottom + space.sm }]} onLayout={onBarLayout}>
-        <Pressable
+      {open && <View style={[styles.bottomBar, { paddingBottom: insets.bottom + space.sm }]} onLayout={onBarLayout}>
+        {canAddTime && <Pressable
           style={({ pressed }) => [styles.addTimeBtn, (pressed || !!stale) && { opacity: layout.pressedOpacity }]}
           disabled={!!stale} accessibilityState={{ disabled: !!stale }}
           onPress={() => setAddTimeVisible(true)}
         >
           <Plus size={16} color={color.ink} />
           <Text style={styles.addTimeBtnText}>Add time</Text>
-        </Pressable>
+        </Pressable>}
         <Pressable
           style={({ pressed }) => [styles.endBtn, pressed && { opacity: layout.pressedOpacity }]}
           onPress={() => setEndVisible(true)}
@@ -638,15 +644,15 @@ export default function RentABuddyActive() {
           {ending ? <ActivityIndicator color={color.onInk} size="small" /> : <X size={16} color={color.onInk} />}
           <Text style={styles.endBtnText}>End session</Text>
         </Pressable>
-      </View>
+      </View>}
 
-      <AddTimeModal visible={addTimeVisible} onClose={() => setAddTimeVisible(false)} onAdd={h => void once(async () => {
+      <AddTimeModal visible={addTimeVisible} other={other} onClose={() => setAddTimeVisible(false)} onAdd={h => void once(async () => {
         const account = currentAccountKey(), res = await addExtraTime(bookingId, h); if (loginEnded(account)) return;
         if (res.ok) setAddedH(a => a + h);
         else if (noReply(res)) { setStale('checking'); Alert.alert('No reply yet', 'The time may have been added. Check this booking before you try again.'); await load(); }
         else Alert.alert('Error', bookingErrorCopy(res.error, 'Could not add time'));
       })} />
-      <EndModal visible={endVisible} onClose={() => setEndVisible(false)} onEnd={() => { void handleEnd(); }} />
+      <EndModal visible={endVisible} other={other} onClose={() => setEndVisible(false)} onEnd={() => { void handleEnd(); }} />
       <EmergencyPhraseModal
         prompt={phrasePrompt}
         options={phraseOptions}

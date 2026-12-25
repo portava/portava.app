@@ -194,6 +194,28 @@ describe('E6 what the page says about the session', () => {
     expect(queryByText('Verified')).toBeNull();
   });
 
+  it('speaks to a Buddy as the Buddy, and sends them to the booking after the end', async () => {
+    const view = await open({ startedAt: ago(60), cashBalanceUsd: 12.5, viewerIsTraveler: false });
+    view.getByText('Your traveller');
+    view.getByText('Your traveller pays you in cash at the end of the session. Never ask for it upfront.');
+    expect(view.queryByText('Your Buddy')).toBeNull();
+    expect(view.queryByTestId('active-emergency-phrase')).toBeNull(); // the server takes it from the traveller alone
+    mockComplete.mockResolvedValue({ ok: true, data: { ok: true } });
+    await pressEnd(view.getAllByText as never);
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith({ pathname: '/(rent-a-buddy)/booking/[id]', params: { id: 'bk-1' } }));
+  });
+
+  it('offers no more time for a reviewed offer, and neither time nor an end once the session is over', async () => {
+    const agreed = await open({ startedAt: ago(60), quoteVersion: 1 });
+    agreed.getByText('End session');
+    expect(agreed.queryByText('Add time')).toBeNull();
+    await agreed.unmount();
+    const over = await open({ status: 'completed', startedAt: ago(9000), completedAt: ago(5400) });
+    expect(over.queryByText('Add time')).toBeNull();
+    expect(over.queryByText('End session')).toBeNull();
+    over.getByText('I feel unsafe');
+  });
+
   it('without a booking it shows no session, and help stays there', async () => {
     mockParams = {};
     const { getByText, getAllByText, queryByText } = await render(<RentABuddyActive />);
