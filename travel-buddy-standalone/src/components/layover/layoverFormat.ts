@@ -20,6 +20,14 @@ export function fmtClock(iso: string | Date | null | undefined, tz?: string | nu
   }
 }
 
+/** How one gets there, in words: the server says "transit" on one route and "TRANSIT" on another. */
+export function travelModeWords(mode: string | null | undefined): string {
+  const code = (mode ?? '').toLowerCase().replaceAll('_', ' ').trim();
+  if (code === '' || code === 'unknown') return 'Travel';
+  if (code === 'transit') return 'Public transport';
+  return code.charAt(0).toUpperCase() + code.slice(1);
+}
+
 /** "135" → "2h 15m", "45" → "45m". Lives in the pure `layoverDuration.ts` (see there); re-exported so no caller changes. */
 export { fmtDur } from './layoverDuration.ts';
 

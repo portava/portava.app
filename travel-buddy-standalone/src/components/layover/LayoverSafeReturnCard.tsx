@@ -40,7 +40,7 @@ import {
   summarizeCertification,
   type PostureTone,
 } from './layoverReturnFacts.ts';
-import { fmtClock, fmtDur } from './layoverFormat.ts'; import { LayoverCheckpointControl, checkpointCapability, reportFor, type KeptReport } from './LayoverCheckpointControl.tsx'; import { LayoverCrewAbortToggle } from './LayoverCrewAbortToggle.tsx'; // census-layover L144; same line, so no cited line moves
+import { fmtClock, fmtDur, travelModeWords } from './layoverFormat.ts'; import { LayoverCheckpointControl, checkpointCapability, reportFor, type KeptReport } from './LayoverCheckpointControl.tsx'; import { LayoverCrewAbortToggle } from './LayoverCrewAbortToggle.tsx'; // census-layover L144; same line, so no cited line moves
 
 interface Props {
   overview: LayoverOverview;
@@ -217,7 +217,7 @@ export function LayoverSafeReturnCard({ overview, nowMs, canAbort, abort: contro
           <Text style={styles.contractSub}>
             Includes a {contract.bufferMinutes} min return buffer.
           </Text>
-          {/* Route responses retain their own server expiry beside the deadline. */}{contract.route ? <LayoverAbortRouteSummary route={contract.route} nowMs={nowMs} /> :
+          {/* Route responses retain their own server expiry beside the deadline. */}{contract.route ? <LayoverAbortRouteSummary route={contract.route} timezone={contract.airport.timezone} nowMs={nowMs} /> :
           <Text style={styles.contractSub} testID="contract-route-unavailable">
             No route guidance available here — use your own maps app.
           </Text>}
@@ -331,13 +331,13 @@ function LayoverReturnRouteAction({ sessionId, controller }: { sessionId: string
   </Pressable>;
 }
 
-function LayoverAbortRouteSummary({ route, nowMs }: { route: AbortReturnRoute; nowMs: number }) {
+function LayoverAbortRouteSummary({ route, timezone, nowMs }: { route: AbortReturnRoute; timezone: string | null; nowMs: number }) {
   const expired = !Number.isFinite(Date.parse(route.expiresAt)) || Date.parse(route.expiresAt) <= nowMs;
   return <View testID="contract-measured-route">
     <Text style={styles.contractSub}>{route.mode === 'walk' ? 'Walk' : 'Drive'}: {route.minutes} min estimated; allow {route.conservativeMinutes} min.</Text>
     {expired ? <Text testID="contract-route-expired" style={styles.stale}>Last route estimate has expired. Check current conditions before relying on it.</Text> : null}
     {!route.canMeetDeadline ? <Text testID="contract-route-late" style={styles.stale}>This route is estimated to reach the airport after your required return time. Head back now and contact the airline.</Text> : null}
-    {route.conveyances.map((leg, i) => <Text key={i} style={styles.contractSub}>{i + 1}. {leg.mode}: {leg.minutes} min{leg.endsAt ? ` · ${leg.endsAt}` : ''}</Text>)}
+    {route.conveyances.map((leg, i) => <Text key={i} style={styles.contractSub}>{i + 1}. {travelModeWords(leg.mode)}: {leg.minutes} min{leg.endsAt ? ` · there at ${fmtClock(leg.endsAt, timezone)}` : ''}</Text>)}
   </View>;
 }
 

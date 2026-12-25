@@ -493,7 +493,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                   </Pressable>
                 )}
                 <Text style={s.controlsLabel}>Event state</Text>
-                <Text style={s.stateCurrent}>Current: <Text style={{ fontWeight: '700' }}>{event.state}</Text></Text>
+                <Text style={s.stateCurrent}>Current: <Text style={{ fontWeight: '700' }}>{event.state.charAt(0).toUpperCase() + event.state.slice(1)}</Text></Text>
 
                 <View style={s.stateButtons}>
                   {event.state === 'draft' && (
