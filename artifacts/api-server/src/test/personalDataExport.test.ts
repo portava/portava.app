@@ -65,6 +65,7 @@ const MIGRATED: Readonly<Record<string, string>> = {
   telegraph_outcome_feedback: "4017_telegraph_outcome_feedback.sql",
   trail_reports: "2910_discovery_trails.sql",
   rab_intro_contact_reports: "4229_rab_pilot_outcomes.sql",
+  rab_cash_reports: "4211_rab_segment_settlement.sql",
 };
 for (const [table, file] of Object.entries(MIGRATED)) {
   const sql = readFileSync(join(migrationsDir, file), "utf8").replace(/--.*$/gm, "");
@@ -175,7 +176,7 @@ before(async () => {
   app.use("/api", exportRouter);
   app.use("/api", moderationRouter);
   app.use("/api", reviewsRouter);
-  for (const router of ["trails", "rentABuddy"] as const) app.use("/api", (await import(`../routes/${router}.js`)).default);
+  for (const router of ["trails", "rentABuddy", "rentABuddySpec"] as const) app.use("/api", (await import(`../routes/${router}.js`)).default);
   app.use("/api/rent-a-buddy/products", (await import("../routes/rentBuddyProducts.js")).default);
   server = createServer(app);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -512,6 +513,44 @@ describe("X11 — a safety report is in the export of the person who filed it", 
     assert.equal(JSON.stringify(bob.data).includes("let me leave"), false);
   });
 
+  it("no-shows and disputes on a Rent-a-Buddy booking are there, and no other safety record is", async () => {
+    const store = buddyWorld();
+    const status = (to: string) => Object.assign(store.rent_buddy_bookings[0], { status: to });
+    _setTestClient(makeWritableClient(store), true as any);
+    status("confirmed");
+    await press("alice-token", `/rent-a-buddy/bookings/${BOOKING}/no-show`, { note: "I waited for an hour" }); // the app's button
+    status("confirmed");
+    await press("alice-token", `/rent-a-buddy/bookings/${BOOKING}/safety/checkin`, { checkinType: "no_show", response: "Still nobody here" });
+    await press("alice-token", `/rent-a-buddy/bookings/${BOOKING}/report-no-show`, { notes: "He did not come" });
+    status("in_progress");
+    await press("alice-token", `/rent-a-buddy/bookings/${BOOKING}/dispute`, { reason: "harassment" });
+    status("in_progress");
+    await press("bob-token", `/rent-a-buddy/bookings/${BOOKING}/dispute`, { reason: "policy_violation" });
+    // What a person said while they felt unsafe stands in the same two tables. It is not a no-show, and the file says that it is not in it.
+    store.rent_buddy_safety_checkins.push({ id: "k1", user_id: ALICE, booking_id: BOOKING, checkin_type: "uncomfortable", response: "I want to leave", created_at: "2026-12-01T00:00:00Z" });
+    for (const event_type of ["feel_unsafe", "end_early"]) store.rent_buddy_safety_events.push({ id: event_type, actor_user_id: ALICE, booking_id: BOOKING, event_type, metadata: { details: "I want to leave" }, created_at: "2026-12-01T00:00:00Z" });
+    for (const r of store.rent_buddy_safety_events) r.admin_notes = "staff wrote this";
+
+    const f = (await get()).body;
+    assert.deepEqual(f.data.noShowsReported.map((r: Row) => [r.booking_id, r.checkin_type, r.response]).sort(), [[BOOKING, "could_not_find", "I waited for an hour"], [BOOKING, "no_show", "Still nobody here"]]);
+    assert.deepEqual(f.data.noShowAlertsFiled.map((r: Row) => [r.booking_id, r.event_status, (r.metadata as Row).notes]), [[BOOKING, "open", "He did not come"]]);
+    assert.deepEqual(f.data.disputesRaised.map((r: Row) => [r.booking_id, r.reason, r.status]), [[BOOKING, "harassment", "open"]]);
+    for (const withheld of ["I want to leave", "feel_unsafe", "end_early", "uncomfortable", "staff wrote this", "policy_violation"]) assert.equal(JSON.stringify(f.data).includes(withheld), false, withheld);
+    assert.ok(f.notIncluded.some((n: string) => /safety alerts/.test(n) && /disputes that the other person/.test(n)), "and the file says so");
+
+    const bob = (await get("bob-token")).body;
+    assert.deepEqual([bob.data.noShowsReported, bob.data.noShowAlertsFiled], [[], []]);
+    assert.deepEqual(bob.data.disputesRaised.map((r: Row) => r.reason), ["policy_violation"]);
+    for (const hers of ["waited for an hour", "Still nobody here", "did not come", "harassment"]) assert.equal(JSON.stringify(bob.data).includes(hers), false, hers);
+  });
+
+  it("the cash amounts a person reported are there, every version, and not the other person's", async () => {
+    const cash = (actor: string, revision: number, amount_minor: number) => ({ booking_id: BOOKING, transfer_id: "t1", actor, revision, amount_minor, currency: "USD", direction: "to_buddy", created_at: `2026-12-0${revision}T00:00:00Z` });
+    const f = await buildPersonalDataExport(makeClient({ ...seed(), rab_cash_reports: [cash(ALICE, 2, 4000), cash(BOB, 1, 9900), cash(ALICE, 1, 3000)] }), ALICE);
+    assert.deepEqual(f.data.cashAmountsReported.map((r) => [r.revision, r.amount_minor, r.currency, r.direction]), [[1, 3000, "USD", "to_buddy"], [2, 4000, "USD", "to_buddy"]]);
+    assert.equal(JSON.stringify(f.data).includes("9900"), false);
+  });
+
   it("a report of unwanted contact after a Buddy introduction is there", async () => {
     const store = buddyWorld();
     _setTestClient(makeWritableClient(store), true as any);
@@ -553,7 +592,7 @@ describe("X9 — the registry names only baseline or explicitly migrated tables"
     it(`${s.key}: ${s.table}`, () => {
       const cols = tables.get(s.table);
       assert.ok(cols, `${s.table} is not in the production baseline`);
-      const named = [...s.owners, ...s.orderBy, ...(s.columns ?? []), ...(s.omit ?? []), ...(s.people ?? []), ...(s.via ? [s.via.column] : [])];
+      const named = [...s.owners, ...s.orderBy, ...(s.columns ?? []), ...(s.omit ?? []), ...(s.people ?? []), ...(s.via ? [s.via.column] : []), ...(s.only ? [s.only.column] : [])];
       for (const c of named) assert.ok(cols!.has(c), `${s.table}.${c} is not in the production baseline`);
       assert.ok(s.owners.length > 0 || s.via, "a section is read by an owner column or through a parent");
       if (s.via) {
@@ -592,13 +631,19 @@ describe("X12 — no report a person filed is missing without a word", () => {
     rent_buddy_support_reports: ["reporter_id", "admin_notes", "template_id", "updated_at"],
     rab_intro_contact_reports: ["reporter"],
     trail_reports: ["reported_by", "resolution"],
+    rent_buddy_disputes: ["raised_by"],
+    rent_buddy_safety_checkins: ["user_id"],
+    rent_buddy_safety_events: ["actor_user_id", "target_user_id", "event_type", "admin_notes"],
+    rab_cash_reports: ["actor"],
   };
+  /** These hold reports beside other things, or name the reporter with a general word, so the scan below cannot find them. */
+  const NOT_FOUND_BY_NAME = ["rent_buddy_safety_checkins", "rent_buddy_safety_events", "rab_cash_reports"];
   /** Tables that name a reporter and hold no report that the person filed. */
   const NOT_A_REPORT_THEY_FILED: Readonly<Record<string, string>> = {
     rent_buddy_policy_flags: "raised by the text scan, not by the person",
     reviews: "someone else's review; the report itself is in `reports`",
   };
-  const REPORTER = /^(?:reporter|reported_by|reporter_id|reporter_user_id)$/;
+  const REPORTER = /^(?:reporter|reported_by|reporter_id|reporter_user_id|raised_by)$/;
 
   /** Every table that names a reporter: the baseline's, and those a later migration creates. */
   function reporterTables(): string[] {
@@ -606,7 +651,7 @@ describe("X12 — no report a person filed is missing without a word", () => {
     for (const [table, cols] of tables) if ([...cols].some((c) => REPORTER.test(c))) found.add(table);
     for (const f of readdirSync(migrationsDir).filter((n) => n.endsWith(".sql"))) {
       for (const m of readFileSync(join(migrationsDir, f), "utf8").matchAll(/^\s*CREATE TABLE(?: IF NOT EXISTS)?\s+(?:public\.)?([a-z0-9_]+)\s*\(([\s\S]*?)^\s*\);/gim)) {
-        if (/(?:^|,)\s*(?:reporter|reported_by|reporter_id|reporter_user_id)\s+uuid/im.test(m[2])) found.add(m[1]);
+        if (/(?:^|,)\s*(?:reporter|reported_by|reporter_id|reporter_user_id|raised_by)\s+uuid/im.test(m[2])) found.add(m[1]);
       }
     }
     return [...found].sort();
@@ -616,7 +661,7 @@ describe("X12 — no report a person filed is missing without a word", () => {
     const exported = new Set(EXPORT_SECTIONS.map((s) => s.table));
     const found = reporterTables();
     assert.ok(found.includes("moderation_reports") && found.includes("trail_reports"), `the scan reads the baseline and the migrations: ${found}`);
-    assert.deepEqual(found, [...Object.keys(WITHHELD), ...Object.keys(NOT_A_REPORT_THEY_FILED)].sort());
+    assert.deepEqual(found, [...Object.keys(WITHHELD), ...Object.keys(NOT_A_REPORT_THEY_FILED)].filter((t) => !NOT_FOUND_BY_NAME.includes(t)).sort());
     for (const table of Object.keys(WITHHELD)) assert.ok(exported.has(table), `${table} is not exported`);
     assert.equal(NOT_INCLUDED.some((n) => /reports you filed/i.test(n)), false, "the file does not deny a report it holds");
   });
@@ -626,10 +671,11 @@ describe("X12 — no report a person filed is missing without a word", () => {
       const cols = [...tables.get(table)!];
       const section = EXPORT_SECTIONS.find((s) => s.table === table)!;
       const key = section.orderBy.at(-1)!; // the column that tells two rows apart
-      const row = (owner: string, id: string) => ({ ...Object.fromEntries(cols.map((c) => [c, `${id}:${c}`])), [key]: id, [section.owners[0]]: owner });
-      const store = { ...seed(), [table]: [row(ALICE, "hers"), row(BOB, "his")] };
+      const row = (owner: string, id: string) => ({ ...Object.fromEntries(cols.map((c) => [c, `${id}:${c}`])), [key]: id, [section.owners[0]]: owner, ...(section.only ? { [section.only.column]: section.only.values[0] } : {}) });
+      const another = section.only ? [{ ...row(ALICE, "other"), [section.only.column]: "something else" }] : [];
+      const store = { ...seed(), [table]: [row(ALICE, "hers"), row(BOB, "his"), ...another] };
       const f = await buildPersonalDataExport(makeClient(store), ALICE);
-      const expected = Object.fromEntries(cols.filter((c) => !withheld.includes(c)).map((c) => [c, c === key ? "hers" : `hers:${c}`]));
+      const expected = Object.fromEntries(cols.filter((c) => !withheld.includes(c)).map((c) => [c, c === key ? "hers" : c === section.only?.column ? section.only.values[0] : `hers:${c}`]));
       assert.deepEqual(f.data[section.key], [expected]);
       for (const c of withheld) assert.ok(cols.includes(c), `${table}.${c} does not exist`);
     });
@@ -654,7 +700,7 @@ describe("X13 — a table that production does not have yet does not cost a pers
     for (const s of EXPORT_SECTIONS) {
       if (s.awaitsMigration) { assert.equal(MIGRATED[s.table], s.awaitsMigration, `${s.key} names the migration that creates its table`); continue; }
       assert.ok(production[s.table], `production has no ${s.table}: the whole export would fail there. Mark ${s.key} with awaitsMigration.`);
-      for (const c of [...s.owners, ...s.orderBy, ...(s.columns ?? [])]) assert.ok(production[s.table].includes(c), `production has no ${s.table}.${c}`);
+      for (const c of [...s.owners, ...s.orderBy, ...(s.columns ?? []), ...(s.only ? [s.only.column] : [])]) assert.ok(production[s.table].includes(c), `production has no ${s.table}.${c}`);
     }
   });
 

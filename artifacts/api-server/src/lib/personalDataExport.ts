@@ -45,6 +45,8 @@ export interface ExportSection {
   readonly owners: readonly string[];
   /** Read through a parent section instead: rows whose `column` is one of the parent's ids. */
   readonly via?: { readonly section: string; readonly column: string };
+  /** Only the rows whose `column` is one of `values`, for a table that holds other things of the person's as well. */
+  readonly only?: { readonly column: string; readonly values: readonly string[] };
   /** Columns that order the person's rows uniquely, so paging neither skips nor repeats a row. */
   readonly orderBy: readonly string[];
   /** Explicit columns, for a table that also carries what is not the person's (staff notes). Default: every column. */
@@ -131,6 +133,15 @@ const SECTIONS: ExportSection[] = [
   // a refund request in the traveller's name (services/payments/bookingPayments/refundRequests.ts).
   // Oldest first, not by the random id: test/db/rentBuddySafetyExitParity.db.test.ts compares this file.
   { key: "buddyBookingReportsFiled", label: "Reports and refund requests you filed about a Rent-a-Buddy booking; one that begins with \"Added by Portava\" was opened for you when a booking was cancelled", table: "rent_buddy_support_reports", owners: ["reporter_id"], orderBy: ["created_at", "id"], columns: ["id", "booking_id", "category", "details", "status", "created_at", "resolved_at"], omitWhy: "what support wrote about it is left out, and " + STAFF },
+  // No-shows stand beside what a person said while they felt unsafe: `only` lets nothing else through. The app
+  // files a no-show as a safety check-in; POST /report-no-show files it as a safety event, whose `metadata` its
+  // actor may read (toPartySafetyEvent, routes/rentABuddySpec.ts) and whose `admin_notes` nobody on the booking may.
+  { key: "noShowsReported", label: "No-shows you reported on a Rent-a-Buddy booking, with your note in `response`", table: "rent_buddy_safety_checkins", owners: ["user_id"], only: { column: "checkin_type", values: ["could_not_find", "no_show"] }, orderBy: ["created_at", "id"], columns: ["id", "booking_id", "checkin_type", "response", "created_at"] },
+  { key: "noShowAlertsFiled", label: "More no-shows you reported on a Rent-a-Buddy booking, from other versions of the app, with your note in `metadata`", table: "rent_buddy_safety_events", owners: ["actor_user_id"], only: { column: "event_type", values: ["no_show"] }, orderBy: ["created_at", "id"], columns: ["id", "booking_id", "event_status", "metadata", "created_at"], omitWhy: "whom it was attributed to and what the safety team wrote about it are left out" },
+  // Never the other person's: its reason can be an allegation (partyDisputeReason, routes/rentABuddy.ts).
+  // `resolution_note` is written for both people to read.
+  { key: "disputesRaised", label: "Disputes raised in your name on a Rent-a-Buddy booking; a no-show you reported becomes one when it is not settled in time", table: "rent_buddy_disputes", owners: ["raised_by"], orderBy: ["created_at", "id"], columns: ["id", "booking_id", "reason", "status", "resolution_note", "resolved_at", "created_at"] },
+  { key: "cashAmountsReported", label: "Cash amounts you reported on a Rent-a-Buddy booking, every version of them, in the smallest unit of the currency (cents)", table: "rab_cash_reports", owners: ["actor"], orderBy: ["created_at", "booking_id", "transfer_id", "revision"], columns: ["booking_id", "transfer_id", "revision", "amount_minor", "currency", "direction", "created_at"], omitWhy: "what the other person on the booking reported is not your data to take", awaitsMigration: "4211_rab_segment_settlement.sql" },
   { key: "introductionReportsFiled", label: "Reports of unwanted contact you filed after a Rent-a-Buddy introduction", table: "rab_intro_contact_reports", owners: ["reporter"], orderBy: ["intro"], columns: ["intro", "recorded_at"], awaitsMigration: "4229_rab_pilot_outcomes.sql" },
   { key: "trailReportsFiled", label: "Reports you filed about a Trail", table: "trail_reports", owners: ["reported_by"], orderBy: ["id"], columns: ["id", "trail_id", "content_trail_id", "reason", "created_at"], omitWhy: "what was decided about the Trail is left out; the app does not tell that to anyone who reports one" },
   { key: "appeals", label: "Your appeals", table: "appeals", owners: ["appellant_id"], orderBy: ["id"], columns: ["id", "target_type", "target_id", "reason", "evidence_url", "state", "resolution_note", "created_at", "updated_at"], omitWhy: STAFF },
@@ -143,7 +154,7 @@ export const NOT_INCLUDED: readonly string[] = Object.freeze([
   "Messages. Your conversations are not in this file yet, and neither are the chats of your Rent-a-Buddy bookings; ask for them through the privacy contact in the privacy policy.",
   "Photo and video files. Posts, stories, highlights and postcards list their media by link; the files themselves are not inside this download. A photo you sent with a report is listed the same way, by its web address or its storage name: the first in the report's `image_url`, later ones on lines of its `details` that begin with \"Photo: \".",
   "What Compass has learned about you. Download that from Compass memory in the app; it is a separate export.",
-  "Location history, safety check-ins, Rent-a-Buddy bookings and payments, with the no-shows, disputes and cash amounts reported on them, Trail requests, offers and fares, Roam plans and applications, trip invites, your notifications, and any other record not listed in `sections`. Ask for them through the privacy contact in the privacy policy.",
+  "Location history, safety check-ins and safety alerts other than a no-show you reported, Rent-a-Buddy bookings and payments, disputes that the other person on a booking raised, Trail requests, offers and fares, Roam plans and applications, trip invites, your notifications, and any other record not listed in `sections`. Ask for them through the privacy contact in the privacy policy.",
   "Technical receipts that stop a story from being shared twice. They hold an upload's name, a fingerprint of the request and the story's id, and are deleted with your account.",
   "Other people's data, staff notes, and who on the Portava team handled a report or appeal.",
 ]);
@@ -205,6 +216,7 @@ async function readAll(
   const rows: Row[] = [];
   for (let from = 0; from < MAX_ROWS_PER_SECTION; from += PAGE_SIZE) {
     let q = filter(sc.from(s.table).select(select));
+    if (s.only) q = q.in(s.only.column, [...s.only.values]);
     for (const c of s.orderBy) q = q.order(c, { ascending: true });
     const { data, error } = await q.range(from, from + PAGE_SIZE - 1);
     if (error && s.awaitsMigration && isNotThereYet(error)) return { rows: [], truncated: false, notRead: true };
