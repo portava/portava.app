@@ -514,6 +514,10 @@ describe("CompassNotificationEngine", () => {
     assert.equal(isQuietHours("08:00", "20:00", 21 * 60), false);
   });
 
+  it("isQuietHours: the same time twice → the whole day, as for a push", () => {
+    for (const now of [0, 12 * 60, 22 * 60 - 1, 22 * 60, 23 * 60 + 59]) assert.equal(isQuietHours("22:00", "22:00", now), true, String(now));
+  });
+
   it("isQuietHours: invalid format → false (no crash)", () => {
     assert.equal(isQuietHours("invalid", "07:00", 120), false);
   });

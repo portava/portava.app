@@ -81,6 +81,9 @@ test('quiet hours: past midnight, within a day, switched off, in the saved zone 
   assert.deepEqual(['14:59', '15:00', '17:00', '23:59', '00:00', '05:00'].map((utc) => quiet(night, utc)), [false, true, true, true, false, false]);
   const noon = { ...night, quietStart: '12:00', quietEnd: '14:00' };
   assert.deepEqual(['04:59', '05:00', '06:59', '07:00'].map((utc) => quiet(noon, utc)), [false, true, true, false]);
+  // The same time twice is the whole day, as for a push (NotificationPreferenceService.isQuietHour).
+  const always = { ...night, quietStart: '22:00', quietEnd: '22:00:00' };
+  assert.deepEqual(['14:59', '15:00', '15:01', '03:00'].map((utc) => quiet(always, utc)), [true, true, true, true]);
   assert.equal(quiet({ ...night, quietHoursEnabled: false }, '17:00'), false);
   assert.equal(quiet(null, '17:00'), false);
   const here = { ...night, timezone: null };

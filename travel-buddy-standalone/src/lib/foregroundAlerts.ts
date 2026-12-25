@@ -37,12 +37,12 @@ export function mustBeHeard(notice: Pick<StreamNotice, 'priority' | 'metadata'>)
   return notice.priority === 'urgent' || asksForHelp(notice);
 }
 
-/** Is it one of this person's quiet hours now? They follow the saved time zone, or else the clock of the phone. */
+/** Is it one of this person's quiet hours now? They follow the saved time zone, or else the clock of the phone. The same time twice is the whole day, as for the server's pushes. */
 export function isQuietNow(prefs: { quietHoursEnabled: boolean; quietStart: string; quietEnd: string; timezone?: string | null } | null | undefined, now = new Date()): boolean {
   if (!prefs?.quietHoursEnabled) return false;
   const clock = new Intl.DateTimeFormat('en-GB', { timeZone: prefs.timezone ?? undefined, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
   const [start, end] = [prefs.quietStart.slice(0, 5), prefs.quietEnd.slice(0, 5)];
-  return start <= end ? clock >= start && clock < end : clock >= start || clock < end;
+  return start < end ? clock >= start && clock < end : clock >= start || clock < end;
 }
 
 /** Only an ordinary message: a call, a request or anything urgent is still announced. */
