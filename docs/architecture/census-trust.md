@@ -5945,3 +5945,11 @@ No row, total, scope-coverage floor or citation threshold is promoted by this re
 ### November 9 release evidence
 
 Request decisions respect current trip expiry and authorization. Shared media checks the author’s restrictions and original permissions. A recording receipt binds the exact stored upload to one publication and is separate from identity verification, proof of presence, or reputation scoring. Native replay/role checks provide engineering evidence for that limited boundary.
+
+### 2026-12-24 a lower start after a ban, and an objection that also lifts the limit
+
+The owner decided that somebody who was banned and signs up again begins with a lower trust score (`docs/qualification/returning-after-ban/README.md`). It is switched off with `ban_return_enabled`, and its migration 4422 is installed nowhere. While it is off, no score, event or limit comes from it.
+
+One part works at once. TRV2-10 (b) above says that an upheld objection adds a small positive and reverses nothing. Since this change it also lifts the limit that the dismissed event had brought, by its source event, and the score is worked out again (`undoDismissedEvent` in `services/trust/returningStart.ts`). The rest of the question stays with the owner: what a revoked verification does to its award, and how long evidence about an erased person is kept. So TRV2-10 stays CV.
+
+Rows: none move. Headline unchanged: 90 / 15 / 1 / 2 of 108.

@@ -54,6 +54,8 @@ import type { LedgerEntry, LedgerPostResult, LedgerPosting, LedgerRefusal, Payme
 
 export const PLATFORM_PARTY_LABEL = "portava";
 export const LEDGER_SCOPE = "rab_payments";
+/** The scope of what is booked of a Trail fare. */
+const FARE_SCOPE = "trail_fare";
 export const ATTRIBUTION_VERSION = "rab-payments/2026-10-05/v1";
 
 const EXTERNAL_REF = /^[a-z][a-z0-9]{1,15}_[A-Za-z0-9_-]{4,200}$/;
@@ -140,11 +142,28 @@ export function paymentLedgerAdapterWith(sc: any, deps: LedgerAdapterDeps, optio
       : { ok: false, reason: "rejected", detail: `payment_account_ensure: ${r.reason}` };
   };
 
+  /** The payer's account that the capture of this fare is booked on (its beneficiary), or null when no capture is booked. */
+  const accountOfFare = async (posting: LedgerPosting): Promise<string | LedgerRefusal | null> => {
+    const unread: LedgerRefusal = { ok: false, reason: "ledger_unavailable", detail: "payment_transactions could not be read" };
+    try {
+      const { data, error } = await sc.from("payment_transactions").select("beneficiary_account_id")
+        .eq("scope", FARE_SCOPE).eq("kind", KIND.capture).eq("cause_kind", "booking").eq("cause_id", posting.subjectId)
+        .eq("currency", posting.currency).order("occurred_at", { ascending: true }).limit(1);
+      if (error || !Array.isArray(data)) return unread;
+      return data.length ? String(data[0].beneficiary_account_id) : null;
+    } catch {
+      return unread;
+    }
+  };
+
   const accountFor = async (e: LedgerEntry, posting: LedgerPosting): Promise<string | LedgerRefusal> => {
     switch (e.account) {
-      case "user_receivable":
-        return posting.fare ? ensure({kind:"user",profileId:posting.fare.payer},"user_receivable",posting.currency)
-          : {ok:false,reason:"rejected",detail:"Missing fare payer"};
+      case "user_receivable": {
+        if (!posting.fare) return { ok: false, reason: "rejected", detail: "Missing fare payer" };
+        const account = await ensure({ kind: "user", profileId: posting.fare.payer }, "user_receivable", posting.currency);
+        // A fare can be refunded after its payer's profile is gone, and the account that it was paid from is still there. A loss is refused as before: Finance decides about that one.
+        return typeof account === "string" || account.reason !== "rejected" || posting.kind === "chargeback" ? account : (await accountOfFare(posting)) ?? account;
+      }
       case "processor_clearing":
         return ensure({ kind: "processor", label: posting.processor }, "processor_clearing", posting.currency);
       case "platform_revenue":
@@ -182,7 +201,7 @@ export function paymentLedgerAdapterWith(sc: any, deps: LedgerAdapterDeps, optio
 
     const isPayout = posting.bookingId === null;
     return { ok: true, input: {
-      scope: posting.fare ? "trail_fare" : scope,
+      scope: posting.fare ? FARE_SCOPE : scope,
       idempotencyKey: posting.key,
       kind: KIND[posting.kind],
       currency: posting.currency,

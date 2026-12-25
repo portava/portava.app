@@ -1214,7 +1214,7 @@ router.patch("/admin/users/:userId/moderation-action", async (req, res) => {
     return;
   }
   const { action_type, reason, expires_at, target_ref_id } = parsed.data;
-  const link = await checkActionReportLink(sc, (req.body as any)?.report_id, userId, adminUserId); if (!link.ok) { sendError(res, link.code, link.message); return; } const linkColumn = await reportLinkColumnId(sc, link.metadata); // TV-4a: the moderation report this action answers, if any — checked before the audit row
+  const link = await checkActionReportLink(sc, (req.body as any)?.report_id, userId, adminUserId); if (!link.ok) { sendError(res, link.code, link.message); return; } const said = action_type === "permanent_ban" ? withBanOffence(req.body, link.metadata) : { ok: true as const, metadata: link.metadata }; if (!said.ok) { sendError(res, "invalid_payload", said.message); return; } const linkColumn = await reportLinkColumnId(sc, link.metadata); // TV-4a: the moderation report this action answers, if any — checked before the audit row
   const now = new Date().toISOString();
 
   // ── AUDIT LOG: write a moderation_actions row for EVERY action ──────────
@@ -1225,7 +1225,7 @@ router.patch("/admin/users/:userId/moderation-action", async (req, res) => {
       action_type,
       reason:       reason ?? null,
       performed_by: adminUserId,
-      created_at:   now, ...(link.metadata ? { metadata: link.metadata } : {}), ...(linkColumn ? { report_id: linkColumn } : {}),
+      created_at:   now, ...(said.metadata ? { metadata: said.metadata } : {}), ...(linkColumn ? { report_id: linkColumn } : {}),
     })
     .select("id, target_user_id, action_type, reason, performed_by, created_at")
     .single();
@@ -1778,8 +1778,8 @@ router.post("/admin/users/:userId/ban", async (req, res) => {
   const reason: string | null = (req.body as any)?.reason ?? null;
   const now = new Date();
 
-  const link = await checkActionReportLink(sc, (req.body as any)?.report_id, userId, adminUserId); if (!link.ok) { sendError(res, link.code, link.message); return; } // audit first (fail-closed), once the report it cites is checked
-  const auditR = await logModerationAction(sc, userId, adminUserId, "permanent_ban", reason, link.metadata);
+  const link = await checkActionReportLink(sc, (req.body as any)?.report_id, userId, adminUserId); if (!link.ok) { sendError(res, link.code, link.message); return; } const said = withBanOffence(req.body, link.metadata); if (!said.ok) { sendError(res, "invalid_payload", said.message); return; } // audit first (fail-closed), once the report it cites is checked
+  const auditR = await logModerationAction(sc, userId, adminUserId, "permanent_ban", reason, said.metadata);
   if (!auditR.ok) { sendError(res, "db_error", `Audit write failed: ${auditR.error}`, { exposeDetail: true }); return; }
 
   // The ban IS the user_account_states row (lib/accountModeration.ts) — the one authoritative
@@ -3846,3 +3846,4 @@ export default router;
 
 // lib/hotPathCache.ts: every flag write above ends this instance's remembered flag rows (other instances: within 15s). At the foot so no cited line moves.
 import { invalidateFeatureFlagCache } from "../lib/hotPathCache.js";
+import { withBanOffence } from "../lib/banOffence.js"; // at the foot: this file is cited by line

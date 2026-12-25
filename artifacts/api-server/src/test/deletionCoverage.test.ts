@@ -129,11 +129,11 @@ describe("deletion coverage — the guard bites", () => {
     //         whose actor and session ids a profiles trigger scrubs atomically with the account tombstone.
     //     Both PROPOSED by the lane that wrote them (docs/ops/layover-165-remediation-progress.md L205, L259);
     //     the lead confirms each or moves it, like airport_curated_facts.
-    assert.equal(RETAINED_WITH_REASON.length, 11,
+    assert.equal(RETAINED_WITH_REASON.length, 12, // 4422 ban_return_signs: decided by the owner on 2026-12-25
       "once retentions are decided, update this expectation deliberately");
     assert.deepEqual(
       RETAINED_WITH_REASON.map((r) => r.table).sort(),
-      ["airport_curated_facts", "creator_rule_versions", "intel_state_snapshot_versions", "layover_events", "layover_route_dispatches",
+      ["airport_curated_facts", "ban_return_signs", "creator_rule_versions", "intel_state_snapshot_versions", "layover_events", "layover_route_dispatches",
        "layover_service_write_audit", "payment_webhook_events",
        "rent_buddy_booking_payments", "rent_buddy_monthly_payouts", "rent_buddy_payment_recipients", "rent_buddy_payment_refunds"],
     );
