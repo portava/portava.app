@@ -1047,10 +1047,10 @@ export async function mediaAccessDeadline(
         .limit(50);
       if (hErr) return Date.now();
       const h = ((hs as any[]) ?? []).filter((r) => r.deleted_at == null && r.archived_at == null).sort(longestLivedFirst)[0]; // a deleted or archived highlight publishes nothing; of several, 3e may open the last one that ends
-      if (!h || h.owner_id !== story.owner_id) return Date.now();
-      if (!h.expires_at) return null;
-      const hAt = new Date(h.expires_at).getTime();
-      return Number.isFinite(hAt) ? hAt : Date.now();
+      const hAt = h?.expires_at ? new Date(h.expires_at).getTime() : null;
+      if (h && h.owner_id === story.owner_id) return hAt === null || Number.isFinite(hAt) ? hAt : Date.now();
+      if (story.state === "saved") return Date.now();
+      // Over or deleted, and no highlight has the file: the story's own end, below.
     }
     if (!story.expires_at) return null;
     const at = new Date(story.expires_at).getTime();
