@@ -18,7 +18,7 @@ import {
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, MapPin, Plane, CalendarClock, Bookmark, Sparkles } from 'lucide-react-native';
-import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView.tsx';
+import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView.tsx'; import { sayReminderHasNoAlert } from '../../src/lib/reminderWithoutAlert.ts';
 import { DatePickerField } from '../../src/components/DateTimePickerField.tsx';
 import { ReminderSession } from '../../src/components/ReminderSession.tsx';
 import { useSession } from '../../src/context/SessionContext';
@@ -182,7 +182,8 @@ function OpenedScreen({ current }: { current: () => boolean }) {
       });
       if (!current()) return;
       if (!saved.notificationId) {
-        Alert.alert('Reminder saved without an alert', 'Check notification permissions and choose a future time.');
+        await sayReminderHasNoAlert(current); // it stays above the list this page goes back to
+        if (!current()) return;
       }
       router.back();
     } catch {

@@ -14,7 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowLeft, Trash2, CheckCircle2, RotateCcw, Clock, MapPin, Plane, CalendarClock, Bookmark, Sparkles,
 } from 'lucide-react-native';
-import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView.tsx';
+import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView.tsx'; import { sayReminderHasNoAlert } from '../../src/lib/reminderWithoutAlert.ts';
 import { DatePickerField } from '../../src/components/DateTimePickerField.tsx';
 import { lookupSavedPlaceKind } from '../../src/services/savedPlaces.ts';
 import { usePrivateFocusEffect } from '../../src/hooks/usePrivateSurfaceKey.ts';
@@ -114,7 +114,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
       setReminder(result);
       setEditing(false);
       if (result.status === 'upcoming' && !result.notificationId) {
-        Alert.alert('Reminder saved without an alert', 'Check notification permissions and choose a future time.');
+        await sayReminderHasNoAlert(current);
       }
     } catch {
       if (current()) Alert.alert('Could not update reminder', 'Check the reminder and try again.');
