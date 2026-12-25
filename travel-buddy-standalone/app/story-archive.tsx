@@ -44,7 +44,7 @@ import {
   getStoryArchive,
   getRecoverableStories,
   recoverStory,
-  repostStory,
+  repostStory, deleteStoryLine,
   archiveRowRetentionLabel,
   recoveryRowLabel,
   type ArchivedStory,
@@ -137,7 +137,7 @@ export default function StoryArchiveScreen() {
   function handleDelete(story: ArchivedStory) {
     Alert.alert(
       'Delete this story?',
-      'It leaves your archive now. You can restore it from Recently deleted for a limited time, after which it is permanently deleted.',
+      deleteStoryLine(story),
       [
         { text: 'Cancel', style: 'cancel' },
         {

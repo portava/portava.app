@@ -570,7 +570,7 @@ export type HighlightViewRefusal =
   | "blocks_unreadable"   // the two-way blocks read failed — withheld
   | "blocked"             // a block in either direction
   | "invisible"           // canViewHighlight: inactive, or visibility not met
-  | "membership_unreadable" | "projection_unreadable"
+  | "membership_unreadable" | "projection_unreadable" | "owner_unreadable" | "owner_inactive" // the last two: decideHighlightOpens, at the tail
   | "withheld";           // a §10/§11 owner decision refuses public_projection
 
 export type HighlightViewVerdict =
@@ -3258,16 +3258,14 @@ router.get("/highlights/:id", asyncHandler(async (req: Request, res: Response) =
   if (read.error) { unavailable(); return; }
   if (!read.data) { sendError(res, "not_found", "Highlight unavailable"); return; }
   const row = read.data as any;
-  const access = await decideHighlightRecordAccess(sc, auth.user.id, row, req.log, true);
+  // The file behind this highlight asks the same question (lib/mediaAccess.ts, 3e): the
+  // record's own gate, then the account of its owner. A question that could not be
+  // answered is not "there is no such highlight", so the two answers stay apart.
+  const access = await decideHighlightOpens(sc, auth.user.id, row, req.log, true);
   if (!access.ok) {
-    if (["unreadable", "blocks_unreadable", "membership_unreadable", "projection_unreadable"].includes(access.reason)) unavailable();
+    if (["unreadable", "blocks_unreadable", "membership_unreadable", "projection_unreadable", "owner_unreadable"].includes(access.reason)) unavailable();
     else sendError(res, "not_found", "Highlight unavailable");
     return;
-  }
-  const restriction = await resolveAccountRestriction(sc, row.owner_id);
-  if (restriction.state !== "ok") { unavailable(); return; }
-  if (restriction.accountStatus !== "active" || restriction.restriction.kind !== "none") {
-    sendError(res, "not_found", "Highlight unavailable"); return;
   }
   const [profile, views, likes, viewed, liked, policies] = await Promise.all([
     sc.from("profiles").select("id,handle,name,avatar_url").eq("id", row.owner_id).maybeSingle(),
@@ -3306,4 +3304,28 @@ async function repliesInExistingChat(sc: SupabaseClient, viewerId: string, owner
     log.error({ err }, "highlight reply: the permissions could not be read; the refusal stands");
     return false;
   }
+}
+
+/**
+ * May this person open the highlight itself: its page, and the photo or video
+ * behind it (lib/mediaAccess.ts, 3e)?
+ *
+ * The record's own gate first. Then the account of its owner: what somebody
+ * published who is now banned, suspended, deactivated or on the way out is not
+ * opened, and neither is it when that cannot be read.
+ */
+export async function decideHighlightOpens(
+  sc: SupabaseClient, viewerId: string, record: HighlightRecord,
+  log?: { error: (obj: unknown, msg: string) => void }, strictReads = false,
+): Promise<HighlightViewVerdict> {
+  const access = await decideHighlightRecordAccess(sc, viewerId, record, log, strictReads);
+  if (!access.ok) return access;
+  const refused = (reason: "owner_unreadable" | "owner_inactive"): HighlightViewVerdict =>
+    ({ ok: false, code: "not_found", message: "Highlight not found", reason });
+  const owner = await resolveAccountRestriction(sc, record.owner_id);
+  if (owner.state !== "ok") {
+    log?.error({ err: owner.reason, highlightId: record.id }, "highlights: the owner's account could not be read — the highlight stays closed");
+    return refused("owner_unreadable");
+  }
+  return owner.accountStatus === "active" && owner.restriction.kind === "none" ? access : refused("owner_inactive");
 }
