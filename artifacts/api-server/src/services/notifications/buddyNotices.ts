@@ -15,7 +15,8 @@
  */
 import { NotificationService } from "./NotificationService.js";
 import { NotificationRouter } from "./NotificationRouter.js";
-import { buddyPaymentReadiness } from "../payments/bookingPayments/recipientReadiness.js";
+import { readBuddyPaymentReadiness } from "../payments/bookingPayments/recipientReadiness.js";
+import { buddyRecipientReader } from "../payments/bookingPayments/supabaseStore.js";
 import { isExcluded, readBlockExclusions } from "../../lib/exclusionSet.js";
 import { escapeLikePattern } from "../../lib/postgrestFilter.js";
 import { logger as rootLogger } from "../../lib/logger.js";
@@ -50,7 +51,7 @@ export async function tellBuddyPerson(sc: any, userId: string, notice: BuddyNoti
  * are told when that Buddy switches "available now" on, which asks for the setup first.
  */
 export async function notifyWaitlistedTravelers(sc: any, buddy: ComingBuddy, now: number = Date.now()): Promise<number> {
-  if (!sc || (await buddyPaymentReadiness(sc, buddy.user_id)).state !== "ready") return 0;
+  if (!sc || (await readBuddyPaymentReadiness(buddyRecipientReader(sc), buddy.user_id)).state !== "ready") return 0;
   const offered = (buddy.categories ?? []).filter((category) => /^[a-z_]+$/.test(category));
   return tellWaiting(sc, buddy.city, now, "waitlist_match", { buddyId: buddy.id }, {
     offered: offered.join(","), buddyUser: buddy.user_id,
