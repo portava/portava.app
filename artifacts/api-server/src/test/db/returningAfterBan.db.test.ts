@@ -32,7 +32,7 @@ type Offence = keyof typeof START_SCORE;
 describe('PROPOSED: a banned person signs up again', { skip: !HAVE_DB }, () => {
   const { owner, server, witness, operator, open, close, unchanged, changing, rowsOf, catalog } = tableRulingsWorld([]);
   let bridge: Bridge, http: Server, url: string, pristine: string[];
-  const locks = new Map<string, string>(), tokens: Record<string, string> = {};
+  const locks = new Map<string, string>(), tokens: Record<string, string> = {}; let noLock = false;
   const one = async (sql: string, values: unknown[] = []): Promise<Json | undefined> => (await witness.query(sql, values)).rows[0];
   const all = async (sql: string, values: unknown[] = []): Promise<Json[]> => (await witness.query(sql, values)).rows;
 
@@ -53,14 +53,14 @@ describe('PROPOSED: a banned person signs up again', { skip: !HAVE_DB }, () => {
         } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
       },
     }, { url: 'https://returning.invalid', tokens: () => tokens });
-    bridge.client.auth.admin.updateUserById = async (id: string, change: { ban_duration: string }) => { locks.set(id, change.ban_duration); return { data: {}, error: null }; };
+    bridge.client.auth.admin.updateUserById = async (id: string, change: { ban_duration: string }) => { if (noLock) return { data: null, error: { message: 'synthetic outage' } }; locks.set(id, change.ban_duration); return { data: {}, error: null }; };
     _setTestClient(bridge.client, true); _setTestServiceClient(bridge.client); tokens.admin = operator; process.env.BAN_RETURN_KEY = KEY;
     const app = express(); app.use(express.json()); app.use((req: any, _res, next) => { req.log = { info() {}, warn() {}, error() {} }; next(); }); app.use('/api', adminRouter, returningRouter);
     http = await new Promise(up => { const s = app.listen(0, '127.0.0.1', () => up(s)); }); url = `http://127.0.0.1:${(http.address() as AddressInfo).port}/api`;
   });
   after(async () => { http?.close(); http?.closeAllConnections(); _setTestClient(null, false); _setTestServiceClient(null); delete process.env.BAN_RETURN_KEY; await close(); });
   beforeEach(async () => {
-    bridge.faults.length = 0;
+    bridge.faults.length = 0; noLock = false;
     await owner.query("INSERT INTO public.feature_flags(flag,enabled) VALUES('trust_engine_enabled',true) ON CONFLICT(flag) DO UPDATE SET enabled=true");
     await switched(true); await sweep(); // nobody of an earlier test is left over
   });
@@ -103,6 +103,8 @@ describe('PROPOSED: a banned person signs up again', { skip: !HAVE_DB }, () => {
   const limitsOf = async (id: string) => (await all('SELECT restriction_type FROM public.trust_restrictions WHERE user_id=$1 AND lifted_at IS NULL ORDER BY 1', [id])).map(row => row.restriction_type);
   const heldOf = async (id: string) => (await all('SELECT state FROM public.user_account_states WHERE user_id=$1 AND (expires_at IS NULL OR expires_at>now()) ORDER BY 1', [id])).map(row => row.state);
   const noticesOf = (id: string) => all('SELECT body, action_url FROM public.notifications WHERE user_id=$1 ORDER BY created_at', [id]);
+  /** What the audit log says about them, and which line another one takes back. */
+  const saidOf = async (id: string) => { const lines = await all('SELECT id, action_type, metadata FROM public.moderation_actions WHERE target_user_id=$1 ORDER BY created_at, action_type', [id]); return lines.map(line => [line.action_type, lines.find(other => other.id === line.metadata?.voids_action_id)?.action_type ?? null]); };
   const decide = (id: string, decision: string) => matchOf(id).then(match => call('POST', `/admin/returning-accounts/${match!.id}/decide`, { decision, reason: 'Synthetic' }));
 
   // ── What is installed ─────────────────────────────────────────────────────
@@ -268,6 +270,23 @@ describe('PROPOSED: a banned person signs up again', { skip: !HAVE_DB }, () => {
     bridge.faults.push(({ method, target }) => (target === 'trust_events' && method === 'POST' ? { status: 503, body: { code: '57014', message: 'synthetic outage' } } : null));
     assert.equal((await decide(id, 'let_in')).status, 500); assert.deepEqual([await heldOf(id), (await matchOf(id))!.state, (await matchOf(id))!.decided_by], [['suspended'], 'open', null]);
     bridge.faults.length = 0; assert.equal((await decide(id, 'let_in')).status, 200); assert.deepEqual([await heldOf(id), await scoreOf(id)], [[], 10]);
+    assert.deepEqual(await saidOf(id), [['temporary_suspension', null], ['returning_let_in', null], ['returning_let_in_not_applied', 'returning_let_in'], ['returning_let_in', null]], 'the audit log says which one did not work');
+  });
+  it('says so in the audit log when a ban was not set, and not when only the end of a decision failed', async () => {
+    const { id } = await back('violence', 'phone'); await sweep(); const outage = { status: 503, body: { code: '57014', message: 'synthetic outage' } };
+    bridge.faults.push(({ method, target }) => (target === 'user_account_states' && method === 'POST' ? outage : null));
+    assert.equal((await decide(id, 'keep_out')).status, 500); assert.deepEqual([await heldOf(id), (await limitsOf(id)).length, await saidOf(id)], [[], 4, [['permanent_ban', null], ['permanent_ban_not_applied', 'permanent_ban']]]);
+    bridge.faults.length = 0; bridge.faults.push(({ method, target, body }) => (target === 'ban_return_matches' && method === 'PATCH' && JSON.stringify(body).includes('kept_out') ? outage : null));
+    assert.equal((await decide(id, 'keep_out')).status, 500); assert.deepEqual([await heldOf(id), (await saidOf(id)).at(-1), (await matchOf(id))!.state], [['banned'], ['permanent_ban', null], 'open'], 'the ban is in force');
+    bridge.faults.length = 0; assert.equal((await decide(id, 'keep_out')).status, 200); assert.equal((await matchOf(id))!.state, 'kept_out');
+  });
+  it('leaves no limit behind when the team bans them again', async () => {
+    const { id } = await back('sexual', 'phone'); await sweep(); assert.equal((await limitsOf(id)).length, 4); assert.equal((await decide(id, 'keep_out')).status, 200);
+    assert.deepEqual([await heldOf(id), await limitsOf(id)], [['banned'], []]); await call('POST', `/admin/users/${id}/restore`, {}); assert.deepEqual([await heldOf(id), await limitsOf(id)], [[], []]);
+  });
+  it('closes the account although its sign-in cannot be locked', async () => {
+    noLock = true; const { id } = await back('violence'); await sweep(); assert.deepEqual([(await matchOf(id))!.state, await heldOf(id), locks.get(id)], ['open', ['suspended'], undefined]);
+    assert.equal((await decide(id, 'keep_out')).status, 200); assert.deepEqual(await heldOf(id), ['banned', 'suspended']);
   });
   it('is one start when two servers look at the same moment', async () => {
     for (let at = 0; at < 5; at++) {

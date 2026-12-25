@@ -17,7 +17,7 @@
 import { createHmac } from 'node:crypto';
 import { logger as rootLogger } from '../../lib/logger.js';
 import { readFlagState } from '../../lib/featureFlags.js';
-import { applyAccountRestriction, revokeAccountRestrictions } from '../../lib/accountModeration.js';
+import { applyAccountRestriction, recordModerationNotApplied, revokeAccountRestrictions } from '../../lib/accountModeration.js';
 import { type BanOffence, isBanOffence } from '../../lib/banOffence.js';
 import { logModerationAction } from '../../lib/moderationAudit.js';
 import { NotificationService } from '../notifications/NotificationService.js';
@@ -87,6 +87,8 @@ const lowStart = (sc: any, match: ReturnMatch) => beginLow(sc, { userId: match.u
 const HOLDS = ['banned', 'suspended'];
 const holdsInForce = async (sc: any, userId: string): Promise<any[]> =>
   must<any[]>(await sc.from('user_account_states').select('state, reason, expires_at').eq('user_id', userId).in('state', HOLDS), 'the holds').filter(row => row.expires_at === null || Date.parse(row.expires_at) > Date.now());
+/** The server refuses the account all the same. Only what the app reads directly stays open until its sign-in runs out. */
+const lockFailed = (matchId: string, err?: string) => logger.error({ err, matchId }, 'a returning account is closed, and its sign-in could not be locked');
 /** Closes the account until the team has decided. Somebody else's hold is left as it is: it closes the account as well. */
 async function closeMeanwhile(sc: any, match: ReturnMatch): Promise<void> {
   if ((await holdsInForce(sc, match.user_id)).length > 0) return;
@@ -97,6 +99,7 @@ async function closeMeanwhile(sc: any, match: ReturnMatch): Promise<void> {
   }
   const held = await applyAccountRestriction(sc, { userId: match.user_id, kind: 'suspended', reason: RETURNING, expiresAt: null, actorId: null });
   if (!held.ok) throw new Error(`the hold was not set: ${held.error}`);
+  if (held.sessionLock === 'failed') lockFailed(match.id, held.sessionLockError);
 }
 /** Something else than this holds the account as well, so only the team can say what happens. */
 export class HeldForMore extends Error {}
@@ -126,7 +129,8 @@ export type Decision = (typeof DECISIONS)[number];
 export type DecisionResult = { ok: true; match: ReturnMatch } | { ok: false; why: 'not_open' | 'held_for_more' | 'failed'; error?: string };
 /** `let_in`: with the low score. `not_them`: an ordinary new account. `keep_out`: banned again, for the same offence.
  * Whoever decides takes the match first, so that two people cannot decide differently. It stays open until everything is
- * done. After a failure it is free again at once, and after a server that stopped halfway in two minutes. */
+ * done. After a failure it is free again at once, and after a server that stopped halfway in two minutes. The audit log is
+ * written first and only grows, so a decision that was not carried out gets a second line that says so. */
 export async function decideMatch(sc: any, id: string, decision: Decision, by: string, reason: string | null): Promise<DecisionResult> {
   const state: MatchState = decision === 'keep_out' ? 'kept_out' : decision;
   const now = Date.now(), taken = await sc.from('ban_return_matches').update({ decided_by: by, decided_at: new Date(now).toISOString() }).eq('id', id).eq('state', 'open').neq('user_id', by)
@@ -139,24 +143,31 @@ export async function decideMatch(sc: any, id: string, decision: Decision, by: s
     if (done.length === 0) throw new Error('somebody else has decided meanwhile');
     return { ok: true as const, match: { ...match, ...start } };
   };
+  const action = decision === 'keep_out' ? 'permanent_ban' : `returning_${decision}`; let onlySaid: { auditId: string | null } | null = null;
   try {
-    const audit = await logModerationAction(sc, match.user_id, by, decision === 'keep_out' ? 'permanent_ban' : `returning_${decision}`, reason, { returning_match: id, ...(decision === 'keep_out' && { offence: match.offence }) });
+    const audit = await logModerationAction(sc, match.user_id, by, action, reason, { returning_match: id, ...(decision === 'keep_out' && { offence: match.offence }) });
     if (!audit.ok) throw new Error(`the decision was not recorded: ${audit.error}`);
+    onlySaid = { auditId: audit.id ?? null };
     if (decision === 'keep_out') {
       const banned = await applyAccountRestriction(sc, { userId: match.user_id, kind: 'banned', reason: reason ?? RETURNING, expiresAt: null, actorId: by });
       if (!banned.ok) throw new Error(`the ban was not set: ${banned.error}`);
+      onlySaid = null; if (banned.sessionLock === 'failed') lockFailed(id, banned.sessionLockError);
+      // They were for the time until now. If the ban is lifted one day, nothing else may be left over.
+      if (match.hold === 'limited') await liftLimits(sc, match.user_id, by);
       return await finish();
     }
     // The score comes first: nobody gets in without it.
     const eventId = decision === 'let_in' ? await lowStart(sc, match) : null;
     if (!eventId) await takeBackLowStart(sc, { userId: match.user_id, matchId: id, by });
-    await letGo(sc, match, by);
+    await letGo(sc, match, by); onlySaid = null;
     const decided = await finish({ start_score: eventId ? START_SCORE[match.offence] : null, trust_event_id: eventId });
     if (eventId) await tell(sc, match.user_id, id, 'started', eventId);
     else if (match.hold !== 'none') await tell(sc, match.user_id, id, 'cleared');
     return decided;
   } catch (err) {
     await sc.from('ban_return_matches').update({ decided_by: null, decided_at: null }).eq('id', id).eq('state', 'open').eq('decided_by', by);
+    const voided = onlySaid ? await recordModerationNotApplied(sc, { userId: match.user_id, actorId: by, actionType: action, auditId: onlySaid.auditId, error: (err as Error).message }) : null;
+    if (voided && !voided.ok) logger.error({ err: voided.error, matchId: id, decision }, 'the audit log reads as if a decision about a returning account had been carried out');
     if (err instanceof HeldForMore) return { ok: false, why: 'held_for_more' };
     logger.error({ err, matchId: id, decision }, 'a decision about a returning account was not carried out');
     return { ok: false, why: 'failed', error: (err as Error).message };
