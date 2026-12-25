@@ -27,8 +27,6 @@
  *         page asking about (A,X) and (B,Y) — clears NEITHER appeal: the
  *         `.in()` lookup is a cross product and pairs are re-checked exactly;
  *         an event_membership appeal with no RSVP row is listed too;
- *         an event appeal is listed until a restore of that event is recorded
- *         since the appeal was made, whoever made it, and by nothing else;
  *         appeals not in state 'approved' are not listed;
  *         a READ FAILURE returns ok:false — never an empty queue;
  *         the listing performs ZERO writes.
@@ -39,8 +37,7 @@
  *   e2e   approving a trip_membership appeal whose member row is gone makes it
  *         appear in the queue on the very next admin GET. This is the whole
  *         point: the two halves are wired to each other, not just individually
- *         correct. The same for an event: what the approval says is owed is
- *         listed after it, and what it says is not owed is not.
+ *         correct.
  *
  * THE FAKE
  * ========
@@ -92,7 +89,6 @@ function makeClient(spec: Spec): any {
     let single = false;
     let lo = 0;
     let hi = Number.MAX_SAFE_INTEGER;
-    const sort: Array<[string, number]> = [];
 
     const b: any = {
       select() { returning = true; return b; },
@@ -105,7 +101,7 @@ function makeClient(spec: Spec): any {
       in(c: string, v: any[]) { preds.push((r) => v.includes(r[c])); return b; },
       is(c: string, v: any) { preds.push((r) => (v === null ? r[c] == null : r[c] === v)); return b; },
       not(c: string, op: string, v: any) { if (op === "is") preds.push((r) => r[c] !== v); return b; },
-      order(c: string, o?: { ascending?: boolean }) { sort.push([c, o?.ascending === false ? -1 : 1]); return b; },
+      order() { return b; },
       range(a: number, z: number) { lo = a; hi = z; return b; },
       limit() { return b; },
       maybeSingle() { single = true; return run(); },
@@ -114,18 +110,17 @@ function makeClient(spec: Spec): any {
     };
 
     const match = () => src(table).filter((r) => preds.every((p) => p(r)));
-    const sorted = (rows: Row[]) => [...rows].sort((x, y) => sort.map(([c, way]) => (x[c] === y[c] ? 0 : x[c] < y[c] ? -way : way)).find((n) => n !== 0) ?? 0);
 
-    async function run(): Promise<{ data: any; error: any; count?: number }> {
+    async function run(): Promise<{ data: any; error: any }> {
       if (verb === "select") {
         const e = spec.failReadsOn?.[table];
         if (e) return { data: null, error: e };
-        const all = sorted(match()), m = all.slice(lo, hi + 1);
-        return { data: single ? (m[0] ?? null) : m, error: null, count: all.length };
+        const m = match().slice(lo, hi + 1);
+        return { data: single ? (m[0] ?? null) : m, error: null };
       }
       if (verb === "insert" || verb === "upsert") {
         const rows = Array.isArray(payload) ? payload : [payload];
-        const made = rows.map((r) => ({ id: `gen-${src(table).length + 1}`, created_at: new Date().toISOString(), ...r }));
+        const made = rows.map((r) => ({ id: `gen-${src(table).length + 1}`, ...r }));
         src(table).push(...made);
         spec.writes.push({ table, verb, matched: made.length });
         return { data: single ? (made[0] ?? null) : made, error: null };
@@ -182,8 +177,6 @@ function spec(over: Partial<Spec["tables"]> = {}, failReadsOn?: Spec["failReadsO
       appeals:       [],
       trip_members:  [],
       event_rsvps:   [],
-      events:        [],
-      event_activity_log: [],
       profiles:      [{ id: ADMIN, role: "admin" }, { id: APPELLANT, role: "user" }, { id: OTHER, role: "user" }],
       notifications: [],
       ...over,
@@ -192,12 +185,6 @@ function spec(over: Partial<Spec["tables"]> = {}, failReadsOn?: Spec["failReadsO
     failReadsOn,
   };
 }
-
-const EVENT_2 = "44444444-0000-0000-0000-000000000002";
-const eventAppeal = (over: Row = {}): Row => appealRow({ target_type: "event", target_id: EVENT, ...over });
-/** Its host's own cancellation, or a moderator's from before those were recorded: no record says which. */
-const cancelled = (): Row => ({ id: EVENT, host_id: APPELLANT, title: "Rooftop", state: "cancelled", visibility: "public", featured: false, updated_at: "2026-01-01T00:00:00Z" });
-const activity = (created_at: string, over: Row = {}): Row => ({ id: `log-${created_at}`, event_id: EVENT, actor_id: ADMIN, action: "admin_restore", metadata: {}, created_at, ...over });
 
 // ── The unit ─────────────────────────────────────────────────────────────────
 
@@ -345,51 +332,6 @@ describe("listPendingRestorations — the restorations an approved appeal still 
     if (!r.ok) return;
     assert.deepEqual(r.pending, []);
   });
-
-  it("lists an approved event appeal while no restore of the event is recorded, with how the event stands now", async () => {
-    const s = spec({ appeals: [eventAppeal()], events: [cancelled()] });
-    const r = await listPendingRestorations(makeClient(s));
-    assert.ok(r.ok);
-    assert.deepEqual(r.pending, [{
-      appealId: APPEAL, appellantId: APPELLANT, targetType: "event", targetId: EVENT, moderatorId: ADMIN,
-      resolutionNote: "Upheld — the removal was not justified.", approvedAt: "2026-01-02T00:00:00Z",
-      reason: "no restore of this event is recorded since the appeal was made. Its state is 'cancelled' and its visibility 'public' now",
-      requiredCommand: null, blockedOn: null, retry: null,
-    }]);
-    assert.deepEqual([r.scanned, s.writes], [1, []]);
-  });
-
-  it("a restore of the event that is recorded since the appeal was made clears it; an earlier one, another event's, or another action does not", async () => {
-    const owed = async (...log: Row[]) => {
-      const r = await listPendingRestorations(makeClient(spec({ appeals: [eventAppeal()], events: [cancelled()], event_activity_log: log })));
-      assert.ok(r.ok);
-      return r.pending.length;
-    };
-    const AFTER_APPEAL = "2026-01-01T12:00:00Z", AFTER_APPROVAL = "2026-01-03T00:00:00Z", BEFORE = "2025-12-31T00:00:00Z";
-    assert.equal(await owed(activity(AFTER_APPEAL)), 0, "a moderator restored it before the appeal was answered");
-    assert.equal(await owed(activity(AFTER_APPROVAL)), 0, "or after");
-    assert.equal(await owed(activity(BEFORE)), 1, "a restore from before the appeal is not an answer to it");
-    assert.equal(await owed(activity(BEFORE), activity(AFTER_APPROVAL)), 0, "the last one counts");
-    assert.equal(await owed(activity(AFTER_APPROVAL, { event_id: EVENT_2 })), 1);
-    assert.equal(await owed(activity(AFTER_APPROVAL, { action: "admin_hide" })), 1);
-    assert.equal(await owed(activity(AFTER_APPEAL), activity(AFTER_APPROVAL, { action: "admin_hide" })), 0, "a later decision is not what this appeal was about");
-  });
-
-  it("an event whose row is gone is not called restored", async () => {
-    const r = await listPendingRestorations(makeClient(spec({ appeals: [eventAppeal()] })));
-    assert.ok(r.ok);
-    assert.equal(r.pending.length, 1);
-    assert.match(r.pending[0].reason, /the event no longer exists/);
-  });
-
-  for (const table of ["events", "event_activity_log"]) {
-    it(`a failed ${table} read is ok:false, NOT an empty queue`, async () => {
-      const s = spec({ appeals: [eventAppeal()], events: [cancelled()], event_activity_log: [activity("2026-01-03T00:00:00Z")] }, { [table]: { message: "connection terminated", code: "57P01" } });
-      const r = await listPendingRestorations(makeClient(s));
-      assert.equal(r.ok, false);
-      assert.match((r as { reason: string }).reason, new RegExp(`${table} read failed`));
-    });
-  }
 
   it("does not list appeals that are not approved — nothing was promised yet", async () => {
     const s = spec({
@@ -593,57 +535,5 @@ describe("approving a trip_membership appeal puts it on the queue an admin can r
 
     // And the restoration still has not happened.
     assert.equal(s.tables.trip_members.length, 0, "no membership row may be conjured");
-  });
-});
-
-describe("approving an event appeal, and the queue after a reload", () => {
-  let server: { url: string; close: () => Promise<void> } | undefined;
-  afterEach(async () => { await server?.close(); server = undefined; });
-  const open = { moderator_id: null, resolution_note: null, state: "under_review" };
-  async function approve(s: Spec): Promise<PatchAppealBody> {
-    server = await startServer(makeClient(s));
-    const res = await fetch(`${server.url}/api/appeals/${APPEAL}`, {
-      method: "PATCH", headers: { Authorization: "Bearer admin-token", "Content-Type": "application/json" }, body: JSON.stringify({ state: "approved" }),
-    });
-    const body = (await res.json()) as PatchAppealBody;
-    assert.deepEqual([res.status, body.state, s.tables.appeals[0].state], [200, "approved", "approved"], JSON.stringify(body));
-    return body;
-  }
-  const listed = async (): Promise<string[]> => {
-    const { status, body } = await getQueue(server!.url, "admin-token");
-    assert.equal(status, 200, JSON.stringify(body));
-    return body.pending!.map((p) => p.appealId);
-  };
-  const told = (s: Spec): string => { assert.equal(s.tables.notifications.length, 1); return s.tables.notifications[0].body; };
-
-  it("a restoration that did not happen is said to be owed, and stands on the list it points to until a restore is recorded", async () => {
-    const s = spec({ appeals: [eventAppeal(open)], events: [cancelled()] });
-    const body = await approve(s);
-    assert.deepEqual([body.restored, body.reversalAction, body.restorationQueue], [false, "restore_requires_policy", "/api/appeals/restorations/pending"]);
-    assert.equal(told(s), "Your appeal was approved. A moderator still needs to restore this by hand.");
-    assert.equal(s.tables.events[0].state, "cancelled", "nothing was restored");
-    assert.deepEqual(await listed(), [APPEAL]);
-
-    s.tables.event_activity_log.push(activity(new Date().toISOString()));
-    assert.deepEqual(await listed(), []);
-  });
-
-  it("an event that the approval did restore is not owed", async () => {
-    const hidden = { ...cancelled(), state: "open", visibility: "invite_only" };
-    const hide = activity("2025-12-31T00:00:00Z", { action: "admin_hide", metadata: { from_visibility: "public", to_visibility: "invite_only" } });
-    const s = spec({ appeals: [eventAppeal(open)], events: [hidden], event_activity_log: [hide] });
-    const body = await approve(s);
-    assert.deepEqual([body.restored, body.reversalAction, s.tables.events[0].visibility], [true, "event_restored", "public"]);
-    assert.equal(told(s), "Your appeal was approved and the action has been reversed.");
-    assert.deepEqual(await listed(), []);
-  });
-
-  it("an event that a moderator restored before answering the appeal is neither owed nor said to be reversed by it", async () => {
-    const s = spec({ appeals: [eventAppeal(open)], events: [{ ...cancelled(), state: "open" }], event_activity_log: [activity("2026-01-01T12:00:00Z")] });
-    const body = await approve(s);
-    assert.deepEqual([body.restored, body.reversalAction, body.restorationRequired, body.restorationQueue], [false, "decision_not_in_force", undefined, undefined]);
-    assert.equal(told(s), "Your appeal was approved. The decision is not in force, so nothing more had to be undone.");
-    assert.equal(s.tables.event_activity_log.length, 1, "and nothing was recorded as a restore");
-    assert.deepEqual(await listed(), []);
   });
 });

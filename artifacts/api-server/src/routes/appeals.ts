@@ -265,7 +265,7 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
   // Fetch current appeal
   const { data: appeal, error: fetchErr } = await sc
     .from("appeals")
-    .select("id, appellant_id, target_type, target_id, state, resolution_note, created_at")
+    .select("id, appellant_id, target_type, target_id, state, resolution_note")
     .eq("id", id)
     .maybeSingle();
 
@@ -307,7 +307,7 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
       appellant_id:    (appeal as any).appellant_id,
       target_type:     (appeal as any).target_type,
       target_id:       (appeal as any).target_id,
-      resolution_note: resolutionNote ?? null, moderator_id: adminId, created_at: (appeal as any).created_at,
+      resolution_note: resolutionNote ?? null, moderator_id: adminId,
     });
 
     req.log.info({ appealId: id, reversal }, "appeal reversal");

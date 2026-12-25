@@ -15,7 +15,7 @@ export interface Appeal {
   appellant_id: string;
   target_type: string;
   target_id: string;
-  resolution_note: string | null; /** The approving moderator: recorded as the actor of a lift (trust_restrictions.lifted_by). */ moderator_id?: string | null; /** When the appeal was made: a restore recorded since then answers an event appeal (classifyEventRestoration). */ created_at?: string | null;
+  resolution_note: string | null; /** The approving moderator: recorded as the actor of a lift (trust_restrictions.lifted_by). */ moderator_id?: string | null;
 }
 
 /** The reversal ran and did what `action` says it did, which can be nothing (NOTHING_TAKEN_BACK, foot). */
@@ -429,7 +429,7 @@ async function reverseDecision( // resolveAppeal, at the foot, says when there w
       // "event_restored" for an event the appellant does not host.
       if (r.outcome === "not_found") return matchedNothing(appeal, "event restore");
       // No recorded moderation to reverse (the host cancelled it, or nothing moderated it), or a hide that never recorded the visibility it found (never guessed, never widened): a person must look.
-      if (r.outcome === "refused") { const since = await restoredSinceTheAppeal(sc, appeal); if (since) return since; return deferRestoration(appeal, r.message); }
+      if (r.outcome === "refused") { const settled = await eventRestorationNotOwed(sc, appeal); if (settled) return settled; return deferRestoration(appeal, r.message); }
       return r.stateKept ? { ok: true, action: "event_visibility_restored_state_kept", stateKept: r.stateKept } : { ok: true, action: "event_restored" }; // a KEPT state is not a full restore: the hide was reversed, the event's state was not (lib/eventModerationClaim.ts, foot; wave 5)
     }
 
@@ -712,6 +712,7 @@ function placeEnded(status: string | null | undefined): RestorationOwed {
 export const NOTHING_TAKEN_BACK: Readonly<Partial<Record<string, string>>> = {
   account_warning_acknowledged: "The approval does not remove the warning by itself: a moderator has to do that by hand.",
   trip_membership_already_present: "You are on the trip, so there was nothing to restore.",
+  event_not_withheld: "No decision of a moderator is holding your event back, so there was nothing to restore.",
   decision_not_in_force: "The decision is not in force, so nothing more had to be undone.", // true as well when an earlier attempt of this approval undid it
 };
 const NOT_IN_FORCE: ReversalApplied = { ok: true, action: "decision_not_in_force" };
@@ -741,48 +742,23 @@ export async function resolveAppeal(sc: any, appeal: Appeal): Promise<ReversalRe
   return inForce || !result.ok || (result as ReversalApplied).replayed ? result : NOT_IN_FORCE;
 }
 
-// ── event: owed until a restore is recorded ──────────────────────────────────
+// ── event: owed while something withholds it ─────────────────────────────────
 
 /** Every kind of appeal that can end `approved` with the restoration still owed: each deferRestoration above is of one of these. */
 export const RESTORATION_OWED_TARGET_TYPES = [...MEMBERSHIP_RESTORE_TARGET_TYPES, "event"] as const;
 
 /**
- * Is the restoration of a moderated event still owed? Every restore of an event, by a moderator or by an approved appeal,
- * leaves an `admin_restore` row in event_activity_log, and one that cannot leave it is undone (lib/eventModerationClaim.ts).
- * So it is owed until a restore is recorded since the appeal was made. The event's own state cannot say it: a cancellation
- * by its host looks like a moderator's, and a decision made after the approval is not what this appeal was about. An
- * approval from before those records is owed too, because nothing shows that it restored anything.
+ * The reversal of an event found nothing it may reverse. That is a debt only while something still withholds the event.
+ * Null: it is owed, and the refusal stands. The same judgement builds the operator's list, so the two cannot disagree.
  */
-export function classifyEventRestoration(
-  event: { state?: unknown; visibility?: unknown } | null | undefined, restoredAt: string | undefined, appealedAt: string | null | undefined,
-): RestorationClassification {
-  if (Date.parse(restoredAt ?? "") > Date.parse(appealedAt ?? "")) return { owed: false };
-  return {
-    owed: true, requiredCommand: null, blockedOn: null,
-    reason: event == null ? "the event no longer exists, and its history went with it: nothing shows that it was restored"
-      : `no restore of this event is recorded since the appeal was made. Its state is '${String(event.state)}' and its visibility '${String(event.visibility)}' now`,
-  };
+async function eventRestorationNotOwed(sc: any, appeal: Appeal): Promise<ReversalResult | null> {
+  const read = await readEventRecords(sc, [appeal.target_id]);
+  if (!read.ok) return { ok: false, action: "noop", reason: `event restore failed: ${read.reason}` };
+  const verdict = classifyEventRestoration(read.records.get(appeal.target_id) ?? { event: null, activity: [] }, appeal.id);
+  if (verdict.owed) return null;
+  if (verdict.by === "nobody_holds_it") return { ok: true, action: "event_not_withheld" };
+  // This appeal restored it before, and its approval was not stored then.
+  return verdict.stateKept ? { ok: true, action: "event_visibility_restored_state_kept", stateKept: verdict.stateKept, replayed: true } : { ok: true, action: "event_restored", restored: true, replayed: true };
 }
 
-/** When each of these events was last restored, from its event_activity_log rows. An event without one is not in the answer. */
-export async function readLastEventRestores(sc: any, eventIds: string[]): Promise<{ ok: true; at: Map<string, string> } | { ok: false; reason: string }> {
-  const rows = await readEveryRow((from, to, count) => sc
-    .from("event_activity_log")
-    .select("id, event_id, created_at", { count })
-    .in("event_id", eventIds)
-    .eq("action", "admin_restore")
-    .order("created_at", { ascending: true })
-    .order("id", { ascending: true })
-    .range(from, to));
-  if (rows.error || !rows.data) return { ok: false, reason: `event_activity_log read failed: ${rows.error?.message ?? "no rows answered"}` };
-  return { ok: true, at: new Map(rows.data.map((r): [string, string] => [String(r.event_id), String(r.created_at)])) }; // oldest first: the last one stays
-}
-
-/** An event that this approval found nothing to reverse on, because a moderator restored it after the appeal was made. Null: it is owed. */
-async function restoredSinceTheAppeal(sc: any, appeal: Appeal): Promise<ReversalApplied | ReversalNoop | null> {
-  const restores = await readLastEventRestores(sc, [appeal.target_id]);
-  if (!restores.ok) return { ok: false, action: "noop", reason: restores.reason };
-  return classifyEventRestoration(null, restores.at.get(appeal.target_id), appeal.created_at).owed ? null : NOT_IN_FORCE;
-}
-
-import { readEveryRow } from "../../lib/moderationCounts.js";
+import { classifyEventRestoration, readEventRecords } from "./eventRestoration.js";

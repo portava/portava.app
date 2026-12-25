@@ -331,7 +331,8 @@ describe('an approval that restored nothing', () => {
   it.each([
     ['account_warning', 'account_warning_acknowledged', false, 'Approved. The warning itself was not taken back. That has to be done by hand.'],
     ['trip_membership', 'trip_membership_already_present', false, 'Approved. The person is on the trip, so there was nothing to restore.'],
-    ['event', 'decision_not_in_force', false, 'Approved. The decision is not in force, so nothing more had to be undone.'],
+    ['post', 'decision_not_in_force', false, 'Approved. The decision is not in force, so nothing more had to be undone.'],
+    ['event', 'event_not_withheld', false, 'Approved. No decision of a moderator is holding the event back, so there was nothing to restore.'],
     ['event', 'event_visibility_restored_state_kept', true, 'Approved. The event is visible again. Its status was not changed.'],
     ['post', 'something_new', true, 'Approved. What this restored is not known here. Check it before you call it done.'],
     ['post', 'something_new', false, 'Approved. What this restored is not known here. Check it before you call it done.'],

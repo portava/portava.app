@@ -26,6 +26,7 @@ const WHAT_WAS_DONE: Readonly<Record<string, string>> = {
   no_show_cleared: 'The no-show was taken back.',
   trust_restriction_lifted: 'The restriction was lifted.',
   account_warning_acknowledged: WARNING_STAYS,
+  event_not_withheld: 'No decision of a moderator is holding the event back, so there was nothing to restore.',
   decision_not_in_force: 'The decision is not in force, so nothing more had to be undone.',
 };
 const PLACE: Readonly<Record<string, string>> = { trip_membership: 'the place on the trip', event_membership: 'the place at the event', event: 'the event' };

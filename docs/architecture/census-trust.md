@@ -5282,7 +5282,7 @@ resolveAppeal.ts are line-neutral; new code is appended at the files' ends.
 - The appeal goes through the same reversal
   (`artifacts/api-server/src/services/appeals/resolveAppeal.ts:425#const r = await reverseModeratedEventOnAppeal(sc,`).
   With no recorded moderation to reverse, the restoration is deferred to a person
-  (`artifacts/api-server/src/services/appeals/resolveAppeal.ts:432#return deferRestoration(appeal, r.message);`).
+  (`artifacts/api-server/src/services/appeals/resolveAppeal.ts:432#return deferRestoration(appeal, r.message);`, and since 2026-12-25 only while something withholds the event).
   The reversal is recorded as `admin_restore` with `via: "appeal"`, and it is undone if that record cannot be written.
 - A change to `cancelled` pushes "Event cancelled" to the going and maybe attendees, as the host's does, only after
   the change and both audit rows stand (`artifacts/api-server/src/lib/eventModerationClaim.ts:174#if (changes.state === "cancelled") notifyAttendeesOfModeratedCancel(sc, req, ev);`).
@@ -5954,16 +5954,19 @@ Request decisions respect current trip expiry and authorization. Shared media ch
 action has been reversed" to the person whenever the reversal was not deferred. That was untrue of a warning, which no
 approval takes back, of a member who was never gone, and of a post, highlight, memory, review, trust event, no-show or
 trip whose decision was not in force: an UPDATE matches such a row as well. The row is read first now
-(`artifacts/api-server/src/services/appeals/resolveAppeal.ts:734#export async function resolveAppeal(`). These approvals answer `restored: false`, owe nothing, and have a
+(`artifacts/api-server/src/services/appeals/resolveAppeal.ts:735#export async function resolveAppeal(`). These approvals answer `restored: false`, owe nothing, and have a
 sentence of their own (`artifacts/api-server/src/services/appeals/resolveAppeal.ts:712#export const NOTHING_TAKEN_BACK`). What a reversal writes is unchanged.
 
 **An owed event was on no list.** The restoration of an event that is deferred to a person (above) is now in
-GET /api/appeals/restorations/pending. It stays there until an `admin_restore` row is recorded since the appeal was made
-(`artifacts/api-server/src/services/appeals/resolveAppeal.ts:756#export function classifyEventRestoration(`), by a moderator or by an appeal. An event that a moderator restored
-before the approval is not owed, and the approval does not claim it.
+GET /api/appeals/restorations/pending. The approval and the list ask one judgement
+(`artifacts/api-server/src/services/appeals/eventRestoration.ts:77#export function classifyEventRestoration(`), which reads the event as the approval left it. It is owed while a
+hide, cancel or remove from before the approval stands without a later restore, or while nothing on record explains why
+the event is hidden, cancelled or archived. A restore settles it whenever it is made. An event that no moderator holds
+back is no longer deferred: the approval answers `event_not_withheld` and tells the person that there was nothing to restore.
 
 Tests: `artifacts/api-server/src/test/appealRestoreDeferredNotice.test.ts` (what is told) and
-`artifacts/api-server/src/test/appealRestorePendingQueue.test.ts` (what is owed). 25 mutants, all killed.
+`artifacts/api-server/src/test/appealEventRestorationOwed.test.ts` (what is owed). Every defect put back turned one red.
 
 - NOT-GRADED: artifacts/api-server/src/test/appealRestoreDeferredNotice.test.ts — this correction's own test; no Trust row rests on it.
-- NOT-GRADED: artifacts/api-server/src/test/appealRestorePendingQueue.test.ts — this correction's own test; no Trust row rests on it.
+- NOT-GRADED: artifacts/api-server/src/test/appealEventRestorationOwed.test.ts — this correction's own test; no Trust row rests on it.
+- NOT-GRADED: artifacts/api-server/src/services/appeals/eventRestoration.ts — what an approved event appeal still owes; no Trust row rests on it.
