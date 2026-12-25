@@ -23,7 +23,7 @@ import { getServiceClient } from "../lib/supabase.js";
 import { isUuid } from "../lib/followDecisions.js";
 import { recordTrustEvent } from "../services/trust/TrustEventService.js";
 import { nameVisibilitySet } from "../lib/publicIdentity.js"; import { fetchBlockedSet } from "../lib/blocks.js"; import { mayOpenGem } from "../services/hiddenGems/HiddenGemPrivacyGuard.js"; import { gemIdAsStored } from "../services/hiddenGems/gemDoor.js";
-import { invalidateDiscoveryCacheForOsmId } from "../lib/discoveryPersistentCache.js";
+import { invalidateDiscoveryCacheForOsmId } from "../lib/discoveryPersistentCache.js"; import { storedMediaRef } from "../lib/storedMediaRef.js"; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js"; import { ownReviewPhotos, reviewPhotoAddresses } from "../lib/reviewPhotos.js";
 import { evictOsmPlaceFromL1Cache } from "./discovery.js";
 
 import { isAdmin, requireAdmin } from "../lib/requireAdmin.js"; import { refusedOwnGeneralReview } from "../lib/adminOwnCases.js";
@@ -166,7 +166,7 @@ router.get("/reviews/my-review", asyncHandler(async (req, res) => {
 
   const { data, error } = await sc
     .from("reviews")
-    .select("id, rating, body, tags, visibility")
+    .select("id, rating, body, tags, visibility, photos")
     .eq("entity_type", entityType)
     .eq("entity_id", entityId)
     .eq("reviewer_id", auth.user.id)
@@ -189,7 +189,7 @@ router.get("/reviews/my-review", asyncHandler(async (req, res) => {
     reviewId:  (data as any).id,
     rating:    (data as any).rating,
     body:      (data as any).body ?? null,
-    tags:      (data as any).tags ?? [],
+    tags:      (data as any).tags ?? [], photos: ownReviewPhotos((data as any).photos, auth.user.id), // as stored, so that an edit can send back what stays
     anonymous: (data as any).visibility === "anonymous",
   });
 }));
@@ -203,7 +203,7 @@ const CreateReviewSchema = z.object({
   body:        z.string().max(2000).optional(),
   tags:        z.array(z.string().max(64)).max(10).optional().default([]),
   anonymous:   z.boolean().optional().default(false),
-  photos:      z.array(z.string().url()).max(3).optional().default([]),
+  photos:      z.array(storedMediaRef).max(3).optional().default([]), // what POST /media/upload answers is a bare post-media/<path>: z.url() refused it, and the whole review with it
 });
 
 router.post("/reviews", asyncHandler(async (req, res) => {
@@ -216,7 +216,7 @@ router.post("/reviews", asyncHandler(async (req, res) => {
     return;
   }
 
-  const { entityType, entityId, rating, body, tags, anonymous, photos } = parsed.data;
+  const { entityType, entityId, rating, body, tags, anonymous, photos } = parsed.data; if (photos.some((photo) => namesAnotherPersonsFile(photo, auth.user.id))) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; }
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
   if (entityType === 'place' && !await requireVisiblePlace(sc, entityId, auth.user.id, res)) return;
@@ -301,7 +301,7 @@ router.get("/trips/:id/reviews", asyncHandler(async (req, res) => {
 
   const { data: reviews, error } = await sc
     .from("reviews")
-    .select("id, rating, body, tags, visibility, created_at, reviewer_id") // census-trust wave 5: no `profiles!reviewer_id(...)` embed — reviews.reviewer_id keys auth.users, not profiles (PGRST200); see readReviewerProfiles
+    .select("id, rating, body, tags, photos, visibility, created_at, reviewer_id") // census-trust wave 5: no `profiles!reviewer_id(...)` embed — reviews.reviewer_id keys auth.users, not profiles (PGRST200); see readReviewerProfiles
     .eq("entity_type", "trip")
     .eq("entity_id", id)
     .eq("state", "published")
@@ -338,7 +338,7 @@ router.get("/trips/:id/reviews", asyncHandler(async (req, res) => {
       id:         r.id,
       rating:     r.rating,
       body:       r.body ?? null,
-      tags:       r.tags ?? [],
+      tags:       r.tags ?? [], photos: reviewPhotoAddresses(r, auth.user.id),
       anonymous:  r.visibility === "anonymous",
       createdAt:  r.created_at,
       reviewer:   r.visibility === "anonymous" ? null : {
@@ -379,7 +379,7 @@ router.get("/places/:id/reviews", asyncHandler(async (req, res) => {
 
   const { data: reviews, error } = await sc
     .from("reviews")
-    .select("id, rating, body, tags, visibility, created_at, reviewer_id") // census-trust wave 5: no `profiles!reviewer_id(...)` embed — reviews.reviewer_id keys auth.users, not profiles (PGRST200); see readReviewerProfiles
+    .select("id, rating, body, tags, photos, visibility, created_at, reviewer_id") // census-trust wave 5: no `profiles!reviewer_id(...)` embed — reviews.reviewer_id keys auth.users, not profiles (PGRST200); see readReviewerProfiles
     .eq("entity_type", "place")
     .eq("entity_id", id)
     .eq("state", "published")
@@ -415,7 +415,7 @@ router.get("/places/:id/reviews", asyncHandler(async (req, res) => {
       id:         r.id,
       rating:     r.rating,
       body:       r.body ?? null,
-      tags:       r.tags ?? [],
+      tags:       r.tags ?? [], photos: reviewPhotoAddresses(r, viewerId),
       anonymous:  r.visibility === "anonymous",
       createdAt:  r.created_at,
       reviewer:   r.visibility === "anonymous" ? null : {
@@ -478,7 +478,7 @@ router.get("/users/:id/reviews", asyncHandler(async (req, res) => {
   const [tripReviewsRes, eventReviewsRes] = await Promise.all([
     // All trip reviews for aggregate
     tripIds.length > 0
-      ? sc.from("reviews").select("id, rating, body, tags, visibility, entity_type, entity_id, created_at, reviewer_id") // census-trust wave 5: no profiles embed (reviews.reviewer_id keys auth.users); the page's reviewers are read below
+      ? sc.from("reviews").select("id, rating, body, tags, photos, visibility, entity_type, entity_id, created_at, reviewer_id") // census-trust wave 5: no profiles embed (reviews.reviewer_id keys auth.users); the page's reviewers are read below
           .or(tripOrParts.join(","))
           .eq("state", "published")
           .order("created_at", { ascending: false })
@@ -531,7 +531,7 @@ router.get("/users/:id/reviews", asyncHandler(async (req, res) => {
       id:         r.id,
       rating:     r.rating,
       body:       r.body ?? null,
-      tags:       r.tags ?? [],
+      tags:       r.tags ?? [], photos: reviewPhotoAddresses(r, auth.user.id),
       entityType: r.entity_type as string,
       entityId:   r.entity_id as string,
       anonymous:  r.visibility === "anonymous",
@@ -547,7 +547,7 @@ router.get("/users/:id/reviews", asyncHandler(async (req, res) => {
       id:         r.id,
       rating:     r.rating,
       body:       r.body ?? null,
-      tags:       [] as string[],
+      tags:       [] as string[], photos: [] as string[], // event_reviews has none
       entityType: "event",
       entityId:   r.event_id as string,
       anonymous:  r.anonymous ?? false,
@@ -577,7 +577,7 @@ const UpdateReviewSchema = z.object({
   body:      z.string().max(2000).optional().nullable(),
   tags:      z.array(z.string().max(64)).max(10).optional(),
   anonymous: z.boolean().optional(),
-  photos:    z.array(z.string().url()).max(3).optional(),
+  photos:    z.array(storedMediaRef).max(3).optional(),
 });
 
 router.patch("/reviews/:id", asyncHandler(async (req, res) => {
@@ -600,7 +600,7 @@ router.patch("/reviews/:id", asyncHandler(async (req, res) => {
   // Also fetch entity fields so we can invalidate the discovery cache if needed.
   const { data: existing, error: fetchError } = await sc
     .from("reviews")
-    .select("id, reviewer_id, state, entity_type, entity_id")
+    .select("id, reviewer_id, state, entity_type, entity_id, photos")
     .eq("id", id)
     .maybeSingle();
 
@@ -616,7 +616,7 @@ router.patch("/reviews/:id", asyncHandler(async (req, res) => {
 
   if (existing.entity_type === 'place' && !await requireVisiblePlace(sc, existing.entity_id, auth.user.id, res)) return;
 
-  const { rating, body, tags, anonymous, photos } = parsed.data;
+  const { rating, body, tags, anonymous, photos } = parsed.data; const there = new Set<string>((existing as any).photos ?? []); if (photos?.some((photo) => !there.has(photo) && namesAnotherPersonsFile(photo, auth.user.id))) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } // what the review already shows is not a new claim
 
   const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
   if (rating    !== undefined) patch.rating     = rating;

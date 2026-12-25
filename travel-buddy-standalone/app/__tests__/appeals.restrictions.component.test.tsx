@@ -10,6 +10,7 @@
  *  R2 a FAILED load says so — it is never shown as "no restrictions".
  *  R3 "Appeal this restriction" files an appeal whose target is that restriction.
  *  R4 an explicit empty list shows no restriction section at all.
+ *  R5 an appeal is called submitted only when the server took it; a refused link says why, and nothing typed is lost.
  *
  * Run: pnpm --dir travel-buddy-standalone exec jest --runTestsByPath app/__tests__/appeals.restrictions.component.test.tsx
  */
@@ -175,5 +176,27 @@ describe('Appeals screen — the person\'s Trust restrictions (OD-TRUST-4)', () 
     const ui = await render(<AppealsScreen />);
     await waitFor(() => expect(ui.getByText('No appeals yet')).toBeTruthy());
     expect(ui.queryByText('Your restrictions')).toBeNull();
+  });
+
+  // The first sentence is the server's own (artifacts/api-server/src/routes/appeals.ts).
+  it.each([
+    ['the server refuses the link', 400, { error: 'invalid_payload', message: 'The evidence link must be a full web address, beginning with https.' }, 'The evidence link must be a full web address, beginning with https.'],
+    ['the answer names no appeal', 200, {}, 'We could not confirm this. Check your connection, then look before you try again.'],
+  ])('R5 when %s, the appeal is not called submitted', async (_what, status, body, words) => {
+    const originalFetch = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      await originalFetch(url, init);
+      return init?.method === 'POST' ? toResponse({ status, body }) : originalFetch(url, init);
+    });
+    const ui = await render(<AppealsScreen />);
+    await waitFor(() => expect(ui.getByText(HOSTING)).toBeTruthy());
+    await act(async () => { await fireEvent.press(ui.getAllByText('Appeal this restriction')[0]); });
+    const why = ui.getByPlaceholderText(/^Explain why you believe/), link = ui.getByPlaceholderText('https://…');
+    await act(async () => { await fireEvent.changeText(why, 'This restriction was applied in error.'); await fireEvent.changeText(link, 'example.com/album'); });
+    await act(async () => { await fireEvent.press(ui.getByText('Submit Appeal')); });
+    await waitFor(() => expect(alertSpy).toHaveBeenCalledWith('Error', words));
+    expect(posted[0]).toMatchObject({ evidenceUrl: 'example.com/album' });
+    expect(alertSpy).not.toHaveBeenCalledWith('Appeal submitted', expect.anything());
+    expect(ui.getByPlaceholderText('https://…').props.value).toBe('example.com/album');
   });
 });

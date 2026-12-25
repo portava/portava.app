@@ -4812,7 +4812,7 @@ appellant-facing doors (`POST /api/appeals`, `GET /api/appeals/me`, `GET /api/ap
 restoration queue never embedded and were not affected. No Trust row rests on the admin list, so none moves.
 
 **What changed, with no migration.** The page of appeals is read with no embed
-(`artifacts/api-server/src/routes/appeals.ts:205#.select("id, appellant_id, target_type, target_id, reason, evidence_url, state, moderator_id, resolution_note, created_at, updated_at")`). Then ONE
+(`artifacts/api-server/src/routes/appeals.ts:205#.select("id, appellant_id, target_type, target_id, reason, evidence_url, state, moderator_id, resolution_note, created_at, updated_at"`). Then ONE
 batched `.in("id", ids)` read of `public.profiles` finds that page's appellants
 (`artifacts/api-server/src/routes/appeals.ts:216#const appellants = await readAppellantProfiles(sc, (data as any[]) ?? []);`,
 helper `artifacts/api-server/src/routes/appeals.ts:696#async function readAppellantProfiles(`). The appellant object is
@@ -5945,3 +5945,25 @@ No row, total, scope-coverage floor or citation threshold is promoted by this re
 ### November 9 release evidence
 
 Request decisions respect current trip expiry and authorization. Shared media checks the author’s restrictions and original permissions. A recording receipt binds the exact stored upload to one publication and is separate from identity verification, proof of presence, or reputation scoring. Native replay/role checks provide engineering evidence for that limited boundary.
+
+### Correction (2026-12-25) — an approval says what it took back, and an owed event is listed
+
+*No migration and no switch. **NO ROW MOVES.***
+
+**An approval claimed a reversal that did not happen.** PATCH /api/appeals/:id answered `restored: true` and wrote "the
+action has been reversed" to the person whenever the reversal was not deferred. That was untrue of a warning, which no
+approval takes back, of a member who was never gone, and of a post, highlight, memory, review, trust event, no-show or
+trip whose decision was not in force: an UPDATE matches such a row as well. The row is read first now
+(`artifacts/api-server/src/services/appeals/resolveAppeal.ts:734#export async function resolveAppeal(`). These approvals answer `restored: false`, owe nothing, and have a
+sentence of their own (`artifacts/api-server/src/services/appeals/resolveAppeal.ts:712#export const NOTHING_TAKEN_BACK`). What a reversal writes is unchanged.
+
+**An owed event was on no list.** The restoration of an event that is deferred to a person (above) is now in
+GET /api/appeals/restorations/pending. It stays there until an `admin_restore` row is recorded since the appeal was made
+(`artifacts/api-server/src/services/appeals/resolveAppeal.ts:756#export function classifyEventRestoration(`), by a moderator or by an appeal. An event that a moderator restored
+before the approval is not owed, and the approval does not claim it.
+
+Tests: `artifacts/api-server/src/test/appealRestoreDeferredNotice.test.ts` (what is told) and
+`artifacts/api-server/src/test/appealRestorePendingQueue.test.ts` (what is owed). 25 mutants, all killed.
+
+- NOT-GRADED: artifacts/api-server/src/test/appealRestoreDeferredNotice.test.ts — this correction's own test; no Trust row rests on it.
+- NOT-GRADED: artifacts/api-server/src/test/appealRestorePendingQueue.test.ts — this correction's own test; no Trust row rests on it.

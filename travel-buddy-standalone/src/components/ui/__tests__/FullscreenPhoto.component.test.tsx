@@ -18,6 +18,7 @@ const subject = (uri = FIRST) => <FullscreenPhoto uri={uri} photos={[FIRST, SECO
 it('loads the original only on opening, contains the whole image, and closes', async () => {
   await render(subject());
   expect(mockImages).not.toHaveBeenCalled();
+  expect(screen.getByTestId('fullscreen-photo-mark')).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('View photo full screen'));
   expect(mockImages.mock.lastCall[0]).toMatchObject({ uri: FIRST, resizeMode: 'contain' });
   expect(screen.getByText('1 of 2')).toBeTruthy();

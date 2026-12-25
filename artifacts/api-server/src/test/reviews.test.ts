@@ -68,9 +68,12 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
     let _orderAsc = true;
     let _single = false;
     let _maybeSingle = false;
+    let _cols: string[] | null = null;
+    /** As PostgREST answers: only the columns that were asked for. */
+    const asked = (row: Row | undefined) => row && _cols ? Object.fromEntries(_cols.map((c) => [c, row[c]])) : (row ?? null);
 
     const obj: any = {
-      select()         { return obj; },
+      select(cols?: string) { if (typeof cols === "string" && /^[\w, ]+$/.test(cols)) _cols = cols.split(",").map((c) => c.trim()); return obj; },
       insert(data: Row | Row[]) { _insert = data; return obj; },
       update(patch: Row) { _update = patch; return obj; },
       delete()         { _delete = true; return obj; },
@@ -176,8 +179,8 @@ function makeFakeClient(tables: Record<string, FakeTable> = {}) {
       }
       if (_rangeFrom !== null && _rangeTo !== null) rows = rows.slice(_rangeFrom, _rangeTo + 1);
       else if (_limitN !== null) rows = rows.slice(0, _limitN);
-      if (_single)      return { data: rows[0] ?? null, error: null };
-      if (_maybeSingle) return { data: rows[0] ?? null, error: null };
+      if (_single)      return { data: asked(rows[0]), error: null };
+      if (_maybeSingle) return { data: asked(rows[0]), error: null };
       return { data: rows, error: null };
     }
 
@@ -952,6 +955,37 @@ describe("photos round-trip", () => {
       "https://cdn.example.com/review/photo1.jpg",
       "https://cdn.example.com/review/photo2.jpg",
     ]);
+  });
+
+  // What POST /media/upload answers, and the review screen sends on.
+  const MINE = `post-media/${REVIEWER_ID}/1790000000000.jpg`, THEIRS = `post-media/${OTHER_ID}/1790000000000.jpg`;
+  const reviewWith = (photos: string[]) => ({
+    id: REVIEW_ID, reviewer_id: REVIEWER_ID, entity_type: "trip", entity_id: TRIP_ID, rating: 3, body: null, tags: [], photos, visibility: "public", state: "published",
+  });
+
+  it("a review with an uploaded photo is stored with it, new and edited", async () => {
+    server = await startServer(completedTripTables());
+    const created = await fetchPost(server.url, "/api/reviews", "reviewer-token", { entityType: "trip", entityId: TRIP_ID, rating: 5, photos: [MINE] });
+    assert.deepEqual([created.status, created.body.photos], [201, [MINE]], JSON.stringify(created.body));
+    await server.close();
+    server = await startServer(completedTripTables([reviewWith([])]));
+    const edited = await fetchPatch(server.url, `/api/reviews/${REVIEW_ID}`, "reviewer-token", { photos: [MINE] });
+    assert.deepEqual([edited.status, edited.body.photos], [200, [MINE]], JSON.stringify(edited.body));
+  });
+
+  it("another person's photo is refused, new and edited, but one that is there already stays", async () => {
+    server = await startServer(completedTripTables());
+    const created = await fetchPost(server.url, "/api/reviews", "reviewer-token", { entityType: "trip", entityId: TRIP_ID, rating: 5, photos: [MINE, THEIRS] });
+    assert.deepEqual([created.status, created.body.error], [400, "invalid_payload"]);
+    await server.close();
+    const tables = completedTripTables([reviewWith([MINE])]);
+    server = await startServer(tables);
+    const edited = await fetchPatch(server.url, `/api/reviews/${REVIEW_ID}`, "reviewer-token", { photos: [THEIRS] });
+    assert.deepEqual([edited.status, edited.body.error, tables["reviews"]!.rows[0]!["photos"]], [400, "invalid_payload", [MINE]]);
+    await server.close();
+    server = await startServer(completedTripTables([reviewWith([THEIRS])]));
+    const kept = await fetchPatch(server.url, `/api/reviews/${REVIEW_ID}`, "reviewer-token", { rating: 4, photos: [THEIRS, MINE] });
+    assert.deepEqual([kept.status, kept.body.photos], [200, [THEIRS, MINE]], JSON.stringify(kept.body));
   });
 
   it("POST /api/reviews with no photos returns an empty photos array", async () => {

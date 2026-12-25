@@ -282,9 +282,9 @@ describe('Airports (LAY-F16)', () => {
 });
 
 describe('Testing console hub', () => {
-  it('lists the five screens and names the API-only surfaces', async () => {
+  it('lists its screens and names the API-only surfaces', async () => {
     await render(<AdminConsoleScreen />);
-    for (const id of ['hidden-gems', 'local-guides', 'live-scopes', 'user-stamps', 'airports']) {
+    for (const id of ['hidden-gems', 'local-guides', 'live-scopes', 'user-stamps', 'airports', 'appeals']) {
       expect(screen.getByTestId(`console-${id}`)).toBeTruthy();
     }
     expect(screen.getByTestId('console-api-only')).toBeTruthy();

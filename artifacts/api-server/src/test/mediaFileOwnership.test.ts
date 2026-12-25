@@ -10,7 +10,8 @@
  *     existing record keeps its owner and its moderation status;
  *   - sharing: the public share image shows only a file that belongs to the
  *     event or trip;
- *   - a generated image belongs to the trip, event or place it was made for.
+ *   - a generated image belongs to the trip, event or place it was made for;
+ *   - a photo of a review opens for those who may read the review, by an address that does not name its author.
  *
  * Each rule has its other half here: the uses that must keep working (the
  * caller's own files in every address form, a trip's or event's own generated
@@ -35,6 +36,7 @@ import { appStorageUrlInfo } from "../lib/mediaUrl.js";
 import { isOwnStoredFile, namesAnotherPersonsFile } from "../lib/mediaPathOwnership.js";
 import { resolveOwnPostMedia } from "../services/memory/memoryFromOwnMedia.js";
 import { ownedFilesWorld, type OwnedFilesWorld } from "./helpers/ownedFilesWorld.js";
+import { installMediaDeliveryFixture } from "./helpers/mediaDeliveryFixture.js";
 
 const ME     = "a1000000-0000-4000-a000-000000000001";
 const OTHER  = "a1000000-0000-4000-a000-000000000002";
@@ -543,7 +545,7 @@ before(async () => {
     req.log = { info() {}, debug() {}, warn: line, error: line };
     next();
   });
-  for (const name of ["profile", "trips", "trips-expansion", "highlights", "passportStamps", "hiddenGems", "memories", "admin", "events", "og", "collections", "rentABuddy", "rentABuddySpec", "messaging", "telegraphVoice", "telegraphKinds", "adminMedia", "roamOutings"]) {
+  for (const name of ["profile", "trips", "trips-expansion", "highlights", "passportStamps", "hiddenGems", "memories", "admin", "events", "og", "collections", "rentABuddy", "rentABuddySpec", "messaging", "telegraphVoice", "telegraphKinds", "adminMedia", "roamOutings", "reviews", "mediaFile"]) {
     app.use("/api", (await import(`../routes/${name}.js`)).default);
   }
   server = app.listen(0, "127.0.0.1");
@@ -1207,5 +1209,151 @@ describe("sharing: the public share image shows only a file of the event or trip
     w.tables.media_asset_lifecycle_events = [{ id: randomUUID(), media_asset_id: asset, event_type: "restoration_activated", details: { reservationId: reservation, bucket: "post-media", destinationPath: path, version: 3, objects: [{ path }] } }];
     assert.deepEqual(await share("trip", trip(restored).id), { shown: true, read: [restored] });
     assert.deepEqual(await share("trip", trip(restored, { owner_id: ME }).id), hidden);
+  });
+});
+
+// ═══ The photos of a review ═════════════════════════════════════════════════
+
+describe("reading: the photos of a review", () => {
+  const TRIP = randomUUID(), PLACE = randomUUID(), REVIEW = randomUUID();
+  const PHOTO = `post-media/${OTHER}/1790000000001.jpg`, SECOND = `post-media/${OTHER}/1790000000002.jpg`;
+  let read: string[] = [];
+  let restore: () => void;
+  before(() => { restore = installMediaDeliveryFixture((file) => { read.push(`${file.bucket}/${file.path}${file.options ? ` at ${file.options.transform.width}` : ""}`); }); });
+  after(() => restore());
+
+  /** One review by OTHER, with these photos. */
+  function review(row: Record<string, unknown> = {}) {
+    read = [];
+    w.tables.reviews = [{
+      id: REVIEW, reviewer_id: OTHER, entity_type: "trip", entity_id: TRIP, rating: 5, body: "Lovely", tags: [], photos: [PHOTO, SECOND],
+      visibility: "public", state: "published", created_at: "2026-12-24T00:00:00Z", ...row,
+    }];
+    w.tables.trips = [{ id: TRIP, owner_id: ME }];
+    w.tables.places = [{ id: PLACE, moderation_status: "visible", merged_into_place_id: null }];
+  }
+  const LISTS = { trip: `/trips/${TRIP}/reviews`, place: `/places/${PLACE}/reviews`, profile: `/users/${ME}/reviews` };
+  const photosIn = async (path: string, token = "viewer") => { const r = await call("GET", path, undefined, token); assert.equal(r.status, 200, JSON.stringify(r.body)); return r.body.reviews.map((x: any) => x.photos); };
+  const at = (n: number, who = VIEWER) => `/api/media/file/review-photos/${REVIEW}/${n}?viewer=${who}`;
+  async function load(address: string, token = "viewer"): Promise<number> {
+    const r = await fetch(base.replace(/\/api$/, "") + address, { headers: { authorization: `Bearer ${token}` } });
+    const text = await r.text();
+    if (r.status === 200) assert.equal(text, "media-fixture-bytes");
+    assert.ok(!(text + JSON.stringify([...r.headers])).includes(OTHER), "the answer does not name the author");
+    return r.status;
+  }
+
+  for (const [list, about] of [["trip", {}], ["place", { entity_type: "place", entity_id: PLACE }], ["profile", {}]] as const) {
+    it(`everybody who reads the ${list} list gets them, and they open, in the size that is asked for`, async () => {
+      review(about);
+      const [photos] = await photosIn(LISTS[list]);
+      assert.deepEqual(photos, [at(0), at(1)]);
+      assert.deepEqual([await load(photos[0]), await load(`${photos[1]}&width=320`), read], [200, 200, [PHOTO, `${SECOND} at 320`]]);
+    });
+  }
+
+  it("an anonymous review has them too, and nothing in the list or the address tells who wrote it", async () => {
+    for (const [list, about] of [["trip", {}], ["place", { entity_type: "place", entity_id: PLACE }]] as const) {
+      review({ visibility: "anonymous", ...about });
+      const { body } = await call("GET", LISTS[list], undefined, "viewer");
+      assert.deepEqual([body.reviews[0].anonymous, body.reviews[0].photos], [true, [at(0), at(1)]]);
+      assert.ok(!JSON.stringify(body).includes(OTHER), JSON.stringify(body));
+      assert.equal(await load(at(0)), 200);
+    }
+  });
+
+  it("the file's own address stays closed to a reader, who could otherwise try whose it is", async () => {
+    review({ visibility: "anonymous" });
+    assert.deepEqual([await load(at(0)), await opens(VIEWER, PHOTO)], [200, false]);
+    assert.equal(await load(`/api/media/file/${PHOTO.replace(OTHER, encodeURIComponent(OTHER))}?viewer=${VIEWER}`), 403);
+    const signed = await call("POST", "/media/sign", { urls: [PHOTO] }, "viewer");
+    assert.deepEqual(signed.body.signed, { [PHOTO]: null });
+    assert.deepEqual(read, [PHOTO], "read once, for the review");
+  });
+
+  it("somebody who is not signed in reads the review without them", async () => {
+    review({ entity_type: "place", entity_id: PLACE });
+    const r = await fetch(`${base}${LISTS.place}`);
+    const body: any = await r.json();
+    assert.deepEqual([r.status, body.reviews[0].body, body.reviews[0].photos], [200, "Lovely", []]);
+    assert.equal(await load(at(0), "nobody"), 401);
+  });
+
+  it("an address opens only for the person it was given to", async () => {
+    review();
+    assert.deepEqual([await load(at(0), "me"), await load(at(0, ME), "me")], [403, 200]);
+  });
+
+  it("only what the author uploaded is offered or opened", async () => {
+    review({ photos: ["https://tracker.example.com/1.jpg", `post-media/${ME}/1.jpg`, `post-media/${OTHER}/../${ME}/1.jpg`, `profile-media/avatars/${OTHER}/1.jpg`, "javascript:alert(1)", null, PHOTO] });
+    assert.deepEqual(await photosIn(LISTS.trip), [[at(6)]]);
+    for (const n of [0, 1, 2, 3, 4, 5, 7]) assert.equal(await load(at(n)), 404, String(n));
+    assert.deepEqual(read, []);
+  });
+
+  it("they close with the review: hidden, removed, or of a kind that no list shows", async () => {
+    for (const row of [{ state: "hidden" }, { state: "removed" }, { entity_type: "rent_buddy_booking" }]) {
+      review(row);
+      assert.deepEqual([await load(at(0)), read], [404, []], JSON.stringify(row));
+    }
+    w.tables.reviews = [];
+    assert.equal(await load(at(0)), 404);
+  });
+
+  it("they close with the place: withheld, or a hidden place that is not the reader's to see", async () => {
+    review({ entity_type: "place", entity_id: PLACE });
+    w.tables.places![0]!.moderation_status = "withheld";
+    assert.deepEqual([await load(at(0)), read], [404, []]);
+    review({ entity_type: "place", entity_id: PLACE });
+    w.tables.places = [];
+    w.tables.hidden_gems = [{ id: PLACE, submitted_by: ME, visibility: "private", moderation_status: "approved", status: "active", canonical_place_id: null }];
+    assert.deepEqual([await load(at(0)), read], [404, []]);
+    assert.equal(await load(at(0, ME), "me"), 200, "the person whose place it is");
+  });
+
+  it("they close for a block in either direction, and with the author's account", async () => {
+    for (const block of [{ blocker_id: VIEWER, blocked_id: OTHER }, { blocker_id: OTHER, blocked_id: VIEWER }]) {
+      review();
+      w.tables.blocks = [block];
+      assert.deepEqual([await photosIn(LISTS.trip), await load(at(0)), read], [[], 403, []], JSON.stringify(block));
+    }
+    w.tables.blocks = [];
+    w.tables.profiles!.find((p) => p.id === OTHER)!.account_status = "deactivated";
+    assert.deepEqual([await load(at(0)), read], [404, []]);
+  });
+
+  it("they stay closed to a reader whose own account may not see files", async () => {
+    review();
+    w.withoutMedia.add(VIEWER);
+    assert.deepEqual([await load(at(0)), await load(at(0, ME), "me"), read], [403, 200, [PHOTO]]);
+  });
+
+  it("they close when the file was taken down", async () => {
+    review();
+    w.tables.media_assets = [{ id: randomUUID(), storage_bucket: "post-media", storage_path: PHOTO.slice("post-media/".length), owner_user_id: OTHER, moderation_status: "rejected", deleted_at: null }];
+    assert.deepEqual([await load(at(0)), await load(at(1)), read], [403, 200, [SECOND]]);
+  });
+
+  it("what cannot be read closes them too, and is said to be temporary", async () => {
+    for (const table of ["reviews", `profiles ${OTHER}`]) {
+      review();
+      w.readErrors[table] = { code: "57014", message: "timeout" };
+      assert.deepEqual([await load(at(0)), read], [503, []], table);
+      delete w.readErrors[table];
+    }
+    review({ entity_type: "place", entity_id: PLACE });
+    w.readErrors.places = { code: "57014", message: "timeout" };
+    assert.deepEqual([await load(at(0)), read], [503, []], "places");
+    delete w.readErrors.places;
+    review();
+    w.readErrors.blocks = { code: "57014", message: "timeout" };
+    assert.deepEqual([await load(at(0)), read], [403, []], "blocks");
+  });
+
+  it("the author gets the stored photos to edit, as before they were sent", async () => {
+    review({ photos: [PHOTO, "https://tracker.example.com/1.jpg", SECOND] });
+    const mine = await call("GET", `/reviews/my-review?entityType=trip&entityId=${TRIP}`, undefined, "other");
+    assert.deepEqual(mine.body.photos, [PHOTO, SECOND]);
+    assert.equal(await opens(OTHER, PHOTO), true);
   });
 });

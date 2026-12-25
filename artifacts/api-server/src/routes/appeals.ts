@@ -3,7 +3,7 @@
  *
  * POST   /api/appeals              — user submits an appeal
  * GET    /api/appeals/me           — user's own appeal history (paginated)
- * GET    /api/appeals              — admin: full queue with state filter
+ * GET    /api/appeals              — admin: full queue with state filter; GET /api/appeals/:id/evidence opens a photo (foot of file)
  * PATCH  /api/appeals/:id          — admin: update state (approved/denied) + resolution_note
  *
  * On PATCH approved: calls resolveAppeal() to run the reversal action and sends
@@ -16,8 +16,8 @@ import { asyncHandler } from "../lib/asyncHandler.js";
 import { z } from "zod";
 import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
-import { isUuid } from "../lib/followDecisions.js";
-import { resolveAppeal, isDeferred } from "../services/appeals/resolveAppeal.js";
+import { isUuid } from "../lib/followDecisions.js"; import { isStoredMediaRef } from "../lib/storedMediaRef.js"; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js"; import { evidenceOf, isWebLink, openAppealPhoto } from "../lib/appealEvidence.js"; import { accessReason, logAdminAccess } from "../lib/adminAudit.js";
+import { resolveAppeal, isDeferred, NOTHING_TAKEN_BACK } from "../services/appeals/resolveAppeal.js";
 import { listPendingRestorations } from "../services/appeals/pendingRestorations.js";
 
 import { requireAdmin } from "../lib/requireAdmin.js"; import { refusedOwnGeneralReview, refusedOwnHostingRestriction } from "../lib/adminOwnCases.js";
@@ -53,7 +53,7 @@ const CreateAppealSchema = z.object({
   ]),
   targetId:    z.string().uuid(),
   reason:      z.string().min(10).max(3000),
-  evidenceUrl: z.string().url().optional(),
+  evidenceUrl: z.string().refine((v) => isStoredMediaRef(v) || isWebLink(v), "The evidence link must be a full web address, beginning with https.").optional(), // what POST /media/upload answers is a bare post-media/<path>: z.url() refused it, and the whole appeal with it
 });
 
 router.post("/appeals", asyncHandler(async (req, res) => {
@@ -66,7 +66,7 @@ router.post("/appeals", asyncHandler(async (req, res) => {
     return;
   }
 
-  const { targetType, targetId, reason, evidenceUrl } = parsed.data;
+  const { targetType, targetId, reason, evidenceUrl } = parsed.data; if (namesAnotherPersonsFile(evidenceUrl, auth.user.id)) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; }
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; } if (targetType === "trust_restriction" && !await requireOwnActiveRestriction(sc, auth.user.id, targetId, req, res)) return; // foot of file
 
@@ -202,8 +202,8 @@ router.get("/appeals", asyncHandler(async (req, res) => {
 
   let q = sc
     .from("appeals")
-    .select("id, appellant_id, target_type, target_id, reason, evidence_url, state, moderator_id, resolution_note, created_at, updated_at") // census-trust wave 5: no `profiles!appellant_id(...)` embed — appeals.appellant_id keys auth.users, not profiles (PGRST200); see readAppellantProfiles
-    .order("created_at", { ascending: true });
+    .select("id, appellant_id, target_type, target_id, reason, evidence_url, state, moderator_id, resolution_note, created_at, updated_at", { count: "exact" }) // census-trust wave 5: no `profiles!appellant_id(...)` embed — appeals.appellant_id keys auth.users, not profiles (PGRST200); see readAppellantProfiles
+    .order("created_at", { ascending: true }).order("id", { ascending: true });
 
   if (stateFilter && VALID_STATES.includes(stateFilter)) {
     q = q.eq("state", stateFilter);
@@ -211,7 +211,7 @@ router.get("/appeals", asyncHandler(async (req, res) => {
 
   q = q.range(offset, offset + limit - 1);
 
-  const { data, error } = await q;
+  const { data, error, count } = await q;
   if (error) { req.log.error({ err: error }, "admin get appeals"); sendError(res, "db_error", error.message); return; }
   const appellants = await readAppellantProfiles(sc, (data as any[]) ?? []); if (!appellants) { req.log.error("admin get appeals: appellant profiles unreadable"); sendError(res, "db_error", "Appellant profiles could not be read"); return; } // census-trust wave 5: step two, one batched profiles read
   res.json({
@@ -226,14 +226,14 @@ router.get("/appeals", asyncHandler(async (req, res) => {
       targetType:     a.target_type,
       targetId:       a.target_id,
       reason:         a.reason,
-      evidenceUrl:    a.evidence_url ?? null,
+      evidence:       evidenceOf(a.evidence_url), // a link, or that there is a photo: the photo itself is asked for by itself
       state:          a.state,
       moderatorId:    a.moderator_id ?? null,
       resolutionNote: a.resolution_note ?? null,
       createdAt:      a.created_at,
       updatedAt:      a.updated_at,
     })),
-    page,
+    page, total: count ?? null,
     limit,
   });
 }));
@@ -265,12 +265,12 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
   // Fetch current appeal
   const { data: appeal, error: fetchErr } = await sc
     .from("appeals")
-    .select("id, appellant_id, target_type, target_id, state, resolution_note")
+    .select("id, appellant_id, target_type, target_id, state, resolution_note, created_at")
     .eq("id", id)
     .maybeSingle();
 
   if (fetchErr || !appeal) { sendError(res, "not_found", "Appeal not found"); return; }
-  if ((appeal as any).target_type === "review" && await refusedOwnGeneralReview(req, res, sc, adminId, (appeal as any).target_id)) return; if ((appeal as any).target_type === "trust_restriction" && await refusedOwnHostingRestriction(req, res, sc, adminId, (appeal as any).target_id)) return;
+  if (await refusedOwnAppeal(req, res, sc, adminId, appeal)) return;
 
   const current = (appeal as any).state as string;
 
@@ -307,7 +307,7 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
       appellant_id:    (appeal as any).appellant_id,
       target_type:     (appeal as any).target_type,
       target_id:       (appeal as any).target_id,
-      resolution_note: resolutionNote ?? null, moderator_id: adminId,
+      resolution_note: resolutionNote ?? null, moderator_id: adminId, created_at: (appeal as any).created_at,
     });
 
     req.log.info({ appealId: id, reversal }, "appeal reversal");
@@ -384,7 +384,7 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
   // not enter it. The only thing that changes is that a failure to notify is now
   // observed, logged at ERROR, and reported to the moderator in `notified`, so
   // "the appellant was told" stops being an assumption.
-  let notified: boolean | undefined = undefined;
+  let notified: boolean | undefined = undefined; const nothingTakenBack = reversal?.ok ? NOTHING_TAKEN_BACK[reversal.action] : undefined; const restored = !restorationDeferred && nothingTakenBack === undefined; // an upheld appeal is not a reversal: some approvals take nothing back, and neither the person nor the administrator is told that they did
 
   if (state === "approved") {
     // Notify appellant
@@ -401,7 +401,7 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
       // removal had not actually been undone.
       body:              restorationDeferred
         ? `Your appeal was approved.${resolutionNote ? ` ${resolutionNote}` : ""} ${pendingOf(reversal)?.appellantMessage ?? (reversal as { appellantMessage?: string }).appellantMessage ?? RESTORATION_PENDING_SENTENCE}`
-        : (resolutionNote
+        : nothingTakenBack ? `Your appeal was approved.${resolutionNote ? ` ${resolutionNote}` : ""} ${nothingTakenBack}` : (resolutionNote
             ? `Your appeal was approved. ${resolutionNote}${reversal!.action === "event_visibility_restored_state_kept" ? " Your event is visible again. Its status was not changed." : ""}`
             : (reversal!.action === "event_visibility_restored_state_kept" ? "Your appeal was approved and your event is visible again. Its status was not changed." : "Your appeal was approved and the action has been reversed.")), // a KEPT state (wave 5): the hide was reversed, the event's own state stands, so it is not "the action has been reversed"
       action_url:        "/appeals",
@@ -412,7 +412,7 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
         reversalAction: reversal!.action, ...((reversal as any).stateKept ? { stateKept: (reversal as any).stateKept } : {}),
         // Explicit, so an audit reader never has to infer restoration from the
         // appeal reaching 'approved'.
-        restored:       !restorationDeferred,
+        restored,
         ...(restorationDeferred ? { restorationPending: (reversal as any).reason, restorationPendingCode: pendingOf(reversal)?.code ?? null } : {}),
       },
     });
@@ -423,7 +423,7 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
         "appeal APPROVED but the appellant was NOT notified — " +
           (restorationDeferred
             ? "they have not been told the restoration is still outstanding"
-            : "they have not been told the action was reversed"),
+            : "they have not been told what came of it"),
       );
     }
   }
@@ -465,8 +465,8 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
       ? {
           reversalAction: reversal.action,
           // The admin who approved must see, in the response to their own
-          // request, that the restoration is still owed.
-          restored:       !restorationDeferred,
+          // request, that the restoration is still owed. `restored: false` without restorationRequired owes nothing (reversalAction says why).
+          restored,
           ...(restorationDeferred
             ? {
                 restorationRequired: (reversal as any).reason,
@@ -716,3 +716,29 @@ async function readAppellantProfiles(
     return null;
   }
 }
+
+/** An administrator does not decide an appeal about a booking or a restriction of their own, and does not open its evidence. True after it answered. */
+async function refusedOwnAppeal(req: any, res: any, sc: any, adminId: string, appeal: any): Promise<boolean> {
+  if (appeal.target_type === "review") return refusedOwnGeneralReview(req, res, sc, adminId, appeal.target_id);
+  return appeal.target_type === "trust_restriction" && refusedOwnHostingRestriction(req, res, sc, adminId, appeal.target_id);
+}
+
+/**
+ * GET /api/appeals/:id/evidence — admin-only: the photo that came with one appeal, with an address that lives for a
+ * minute (lib/appealEvidence.ts). Every look is noted. A web link needs no door: the queue names it.
+ */
+router.get("/appeals/:id/evidence", asyncHandler(async (req, res) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  const { userId: adminId, sc } = admin, { id } = req.params;
+  if (!isUuid(id)) { sendError(res, "invalid_payload", "Invalid appeal id"); return; }
+  res.set("Cache-Control", "private, no-store");
+  const { data: appeal, error } = await sc.from("appeals").select("id, appellant_id, target_type, target_id, evidence_url").eq("id", id).maybeSingle();
+  if (error) { req.log.error({ err: error }, "admin get appeal evidence"); sendError(res, "degraded_unavailable", "This appeal could not be read right now. Please try again."); return; }
+  if (!appeal) { sendError(res, "not_found", "Appeal not found"); return; }
+  if (await refusedOwnAppeal(req, res, sc, adminId, appeal)) return;
+  const photo = await openAppealPhoto(sc, appeal);
+  if (!photo) { sendError(res, "not_found", "This appeal has no photo"); return; }
+  await logAdminAccess(sc, adminId, "profile", appeal.appellant_id, "expand", [accessReason(req), `photo of appeal ${appeal.id}`].filter(Boolean).join(" | "));
+  res.json({ photo });
+}));
