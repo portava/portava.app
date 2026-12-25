@@ -245,6 +245,14 @@ describe("L-D — only gains, only above the floor, in the decided order", () =>
 });
 
 describe("L-E — what a list may name, for this viewer", () => {
+  it("L-E0. one's own place offers nothing to hide, because it is never left out", async () => {
+    const own = SEED(); own["discovery_places"]!.find((row: any) => row.id === pid(3))!.submitted_by = USER;
+    assert.deepEqual([...(await eligibleListPlaces(makeDb(own), USER, [`db/${pid(1)}`, `db/${pid(3)}`]))!.values()].map((place) => place.own), [false, true]);
+    withDb(own);
+    const cards = (await get("places", "lisbon")).body.items.filter((i: any) => [pid(1), pid(3)].includes(i.placeId.slice(3)));
+    assert.deepEqual(Object.fromEntries(cards.map((i: any) => [i.placeId.slice(3), "feedback" in i])), { [pid(1)]: true, [pid(3)]: false }, "one's own place offers nothing to hide");
+  });
+
   it("L-E1. a pending place, a blocked author, an author not in good standing and a place in a protected zone are not named", async () => {
     const s = SEED();
     s["protected_zones"] = [{ id: "z1", category: "shelter", action: "suppress", shape: "circle", center_lat: 38.80, center_lng: -9.20, radius_meters: 200, active: true }];

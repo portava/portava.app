@@ -493,7 +493,7 @@ export async function fetchCompassPreferences(session?: MessagingOwnerRequest): 
 
 export async function patchCompassPreferences(
   patch: CompassPreferencesPatch, session?: MessagingOwnerRequest,
-): Promise<{ ok: boolean; data?: CompassPreferences; error?: string }> {
+): Promise<{ ok: boolean; data?: CompassPreferences; /** Hidden or muted before this request; missing from an older server. */ already?: { hidden_categories?: string[]; muted_hashtags?: string[] }; error?: string }> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   try {
     const r = session ? await fetchOwnedApi('/api/compass/me/preferences', { owner: session, method: 'PATCH', body: patch }) : await authedFetch('/api/compass/me/preferences', {
@@ -502,7 +502,7 @@ export async function patchCompassPreferences(
     });
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
     const body = await r.json();
-    if (session?.isCurrent()) await clearCachedFeed(session.ownerId).catch(() => {}); return { ok: true, data: body.preferences }; // picks kept on the phone were made for the old choices
+    if (session?.isCurrent()) await clearCachedFeed(session.ownerId).catch(() => {}); return { ok: true, data: body.preferences, already: body.already }; // picks kept on the phone were made for the old choices
   } catch {
     return { ok: false, error: 'network_error' };
   }

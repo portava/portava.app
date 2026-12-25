@@ -148,7 +148,7 @@ export interface LiveForYouCandidate {
    * a `join` into the canonical event surface (spec §2), where the event's OWN
    * eligibility/capacity gate runs. The Wall never re-implements that gate.
    */
-  action?: WallAction; /** What its card offers to hide. Only for what the choices can leave out: a gem and an event. */ feedback?: CardFeedback;
+  action?: WallAction; /** What its card offers to hide. Only for what the choices can leave out: a gem and an event of somebody else. */ feedback?: CardFeedback;
 }
 
 export interface BuildLiveForYouOptions {
@@ -403,7 +403,7 @@ export async function buildGemLiveCandidates(
       out.push({
         subjectId: placeId,
         liveObjectType: "hidden_gem",
-        subject, feedback: taggedFeedback(row.category, row.vibe_tags),
+        subject, ...(row.submitted_by && row.submitted_by === opts.asked?.viewerId ? {} : { feedback: taggedFeedback(row.category, row.vibe_tags) }),
         resolved: {
           id: `gem-${row.id}`,
           label: subject.name ? `${subject.name} · ${phrase}` : phrase,
@@ -763,7 +763,7 @@ export async function buildEventStateLiveCandidates(
       out.push({
         subjectId: place.placeId,
         liveObjectType: "event_state",
-        subject: place, feedback: taggedFeedback((best.ev as any).category, (best.ev as any).tags),
+        subject: place, ...((best.ev as any).host_id === viewerId ? {} : { feedback: taggedFeedback((best.ev as any).category, (best.ev as any).tags) }),
         resolved: {
           id: `event-${best.ev.id}`,
           label,

@@ -474,7 +474,7 @@ export async function readLocatedRun(sc: any, destination: string, states: reado
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const placeKey = (placeId: string) => placeId.replace(/^db\//, "").toLowerCase();
 
-interface EligiblePlace { id: string; category: string | null; place_type: string | null }
+interface EligiblePlace { id: string; category: string | null; place_type: string | null; /** Added by the viewer: the choices never leave it out, so its card offers nothing to hide. */ own: boolean }
 
 /**
  * What a list may name, for THIS viewer: an active community place whose
@@ -507,7 +507,7 @@ export async function eligibleListPlaces(sc: any, viewerId: string, placeIds: re
       // check:doc-citations), and moving code down the file breaks citations
       // that a branch other than this one owns.
       if (!zoneAllowsPosition(String(r["id"]), String(r["name"] ?? r["id"]), r["lat"], r["lng"], zones)) continue;
-      out.set(String(r["id"]).toLowerCase(), { id: String(r["id"]), category: (r["category"] as string | null) ?? null, place_type: (r["place_type"] as string | null) ?? null });
+      out.set(String(r["id"]).toLowerCase(), { id: String(r["id"]), category: (r["category"] as string | null) ?? null, place_type: (r["place_type"] as string | null) ?? null, own: r["submitted_by"] === viewerId });
     }
     return out;
   } catch {
@@ -527,7 +527,7 @@ const listItem = (eligible: ReadonlyMap<string, EligiblePlace>) => (row: Located
   const reason = trendReasonFor(state);
   if (!reason) return null;
   const t = v2Trend(row, state, reason, []);
-  const place = eligible.get(placeKey(row.place_id)); return { placeId: row.place_id, state, reason: t.reason, ...(t.lifecycle ? { lifecycle: t.lifecycle } : {}), ...(place ? { feedback: taggedFeedback(place.category ?? place.place_type, []) } : {}) };
+  const place = eligible.get(placeKey(row.place_id)); return { placeId: row.place_id, state, reason: t.reason, ...(t.lifecycle ? { lifecycle: t.lifecycle } : {}), ...(place && !place.own ? { feedback: taggedFeedback(place.category ?? place.place_type, []) } : {}) };
 };
 
 /**

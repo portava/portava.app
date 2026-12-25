@@ -155,6 +155,25 @@ it('asked for by name after it was hidden: shown there, not in the older answer;
   expect(save.mock.calls.every(([body]) => body.list_changes.hidden_categories.add)).toBe(true);
 });
 
+it('hidden in an earlier run of the app: Undo brings the card back and leaves that choice alone', async () => {
+  const both = { ok: true, already: { hidden_categories: ['bar'] } };
+  let answer = (_: unknown) => {};
+  for (const late of [false, true]) {
+    save.mockReset().mockResolvedValue({ ok: true });
+    if (late) save.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; })); else save.mockResolvedValueOnce(both);
+    const { unmount } = await open();
+    await ask([{ type: 'place_cards', places: [BAR, CAFE] }]);
+    await choose('Da Mario', 'Hide this category (bar)');
+    await waitFor(() => expect(drawn()).toEqual(['place cafe']));
+    await undo(); // also when it is pressed before the save has answered
+    if (late) await act(async () => { answer(both); });
+    await waitFor(() => expect(drawn()).toEqual(['place bar', 'place cafe']));
+    await act(async () => { await hideChoice('topic', 'after'); });
+    expect(save.mock.calls.map(([body]) => body.list_changes)).toEqual([{ hidden_categories: { add: ['bar'] } }, { muted_hashtags: { add: ['after'] } }]);
+    await unmount();
+  }
+});
+
 it('hidden again, but not saved: only that tap is taken back', async () => {
   await open();
   await act(async () => { await hideChoice('category', 'bar'); });

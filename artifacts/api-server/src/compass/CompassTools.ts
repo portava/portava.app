@@ -1063,7 +1063,7 @@ async function toolSearchPlaces(
   const liveWire = live.status.reason === "flag_off" ? {} : { liveSearch: live.status, ...(liveKept.length > 0 ? { liveListings: liveKept } : {}) };
   return safeHeld.kept.length > 0 || liveKept.length > 0
     ? { candidates: safeHeld.kept.slice(0, limit), ranked: ranking !== null, attention: wire, safetyAttention: safetyWire, ...liveWire }
-    : { candidates: [], catalogEmpty: rows.length === 0 && !attention.suppressed && !safety.suppressed && !withheldTotal, attention: wire, safetyAttention: safetyWire, ...liveWire, info: withheldTotal > 0 ? `No candidates offered: ${withheldDetail}` : "No matching places found in the catalog." };
+    : { candidates: [], catalogEmpty: rows.length === 0 && !(data ?? []).length && !attention.suppressed && !safety.suppressed && !withheldTotal, attention: wire, safetyAttention: safetyWire, ...liveWire, info: withheldTotal > 0 ? `No candidates offered: ${withheldDetail}` : (data ?? []).length > rows.length ? leftOutInfo(choices, args) : "No matching places found in the catalog." };
 }
 
 async function toolSearchEvents(
@@ -1102,7 +1102,7 @@ async function toolSearchEvents(
   if (error) return { candidates: [], info: "Event search unavailable right now." };
 
   const hidden = hiddenUserIds(profile), choices = await choicesForSearch(sc, userId, args);
-  const visible = await onlySuggestable(sc, userId, (await keepRecommendations(sc, userId, (data ?? []) as any[], recommendedEvent, { choices }))
+  const chosen = await keepRecommendations(sc, userId, (data ?? []) as any[], recommendedEvent, { choices }), visible = await onlySuggestable(sc, userId, chosen
     .filter((e) => !hidden.has(e.host_id as string)), (e) => ({ type: "event", personId: e.host_id }));
 
   // Phase 7 — rank through the single candidate-ranking authority
@@ -1151,7 +1151,7 @@ async function toolSearchEvents(
   const liveWire = live.status.reason === "flag_off" ? {} : { liveSearch: live.status, ...(liveKept.length > 0 ? { liveListings: liveKept } : {}) };
   return safeHeld.kept.length > 0 || liveKept.length > 0
     ? { candidates: safeHeld.kept.slice(0, limit), ranked: ranking !== null, attention: wire, safetyAttention: safetyWire, ...liveWire }
-    : { candidates: [], attention: wire, safetyAttention: safetyWire, ...liveWire, info: withheldTotal > 0 ? `No candidates offered: ${withheldDetail}` : "No matching upcoming public events found." };
+    : { candidates: [], attention: wire, safetyAttention: safetyWire, ...liveWire, info: withheldTotal > 0 ? `No candidates offered: ${withheldDetail}` : chosen.length === 0 && (data ?? []).length > 0 ? leftOutInfo(choices, args) : "No matching upcoming public events found." };
 }
 
 async function toolGetPlaceDetails(sc: SupabaseClient, args: Record<string, unknown>): Promise<unknown> {
@@ -2567,7 +2567,7 @@ function namesSafeReturn(fields: unknown): boolean {
 const SAFE_RETURN_IN_PROPOSAL_INFO = "Nothing was proposed. The whole crew reads a proposal, so it must not mention Safe Return, whoever it is about. Propose it again without that; the user can tell the crew themselves if they want to.";
 
 // Declared below so that no cited line above moves; ESM hoists imports.
-import { travelStylesInUse, type CompassChoices } from "../lib/compassChoices.js";
+import { CLOSED_CHOICES, travelStylesInUse, type CompassChoices } from "../lib/compassChoices.js";
 import { choicesForRecommendations, choicesWhenNamed, keepRecommendations, placeSubmitters, recommendedEvent, type Recommended } from "../lib/recommendationChoices.js";
 import { timezoneForCoords } from "../lib/inputAssistance/geoResolver.js";
 function placeAsChosen(p: any): Recommended {
@@ -2577,7 +2577,14 @@ function placeAsChosen(p: any): Recommended {
 /** What somebody hid from suggestions still comes when they ask for it by name, as in a typed search. */
 async function choicesForSearch(sc: SupabaseClient, userId: string, args: Record<string, unknown>) {
   const choices = await choicesForRecommendations(sc, userId);
-  return args["askedByName"] === true ? choicesWhenNamed(choices, [args["query"], args["category"]]) : choices;
+  return args["askedByName"] === true && choices !== CLOSED_CHOICES ? choicesWhenNamed(choices, [args["query"], args["category"]]) : choices;
+}
+
+/** There was something, and the choices of this person leave all of it out: the answer must not say that nothing exists. */
+function leftOutInfo(choices: CompassChoices, args: Record<string, unknown>): string {
+  if (choices === CLOSED_CHOICES) return "There are matches, but the traveler's own Compass settings could not be read just now, so none of them may be suggested. Say so, and that they can ask again in a moment.";
+  return "There are matches, but the traveler's own choices in Compass Preferences leave them out of suggestions. Say so; do not say that nothing exists."
+    + (args["askedByName"] === true ? "" : " If their latest message itself names this kind or topic, search again with askedByName true.");
 }
 
 async function onlyPublicMeetups(sc: SupabaseClient, userId: string): Promise<boolean> {
