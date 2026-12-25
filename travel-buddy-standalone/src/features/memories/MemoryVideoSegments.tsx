@@ -4,7 +4,7 @@ import { Video, ResizeMode, type AVPlaybackStatus } from 'expo-av';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from 'expo-router';
 import { useSession } from '../../context/SessionContext.tsx';
-import { supabase } from '../../lib/supabase.ts';
+import { supabase } from '../../lib/supabase.ts'; import { typedNumber } from '../../lib/typedNumber.ts';
 import { color, radius, space, type as typography } from '../../theme/tokens.ts';
 import {
   createMemoryVideoSegment, deleteMemoryVideoSegment, listMemoryVideoSegments, newVideoSegmentOperationId,
@@ -30,8 +30,9 @@ const messages: Record<VideoSegmentFailureKind, string> = {
 };
 
 function milliseconds(value: string): number | null {
-  if (!/^\d+(?:\.\d{1,3})?$/.test(value.trim())) return null;
-  const amount = Math.round(Number(value.trim()) * 1000);
+  const typed = typedNumber(value, 3);
+  if (typed === null) return null;
+  const amount = Math.round(typed * 1000);
   return Number.isSafeInteger(amount) && amount <= 2147483647 ? amount : null;
 }
 
@@ -562,6 +563,6 @@ const styles = StyleSheet.create({
   label: { ...typography.bodyStrong, color: color.ink },
   segment: { gap: space.xs, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: color.haze },
   form: { gap: space.sm, marginTop: space.sm },
-  input: { minHeight: 44, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, padding: space.md, color: color.ink, ...typography.body },
+  input: { minHeight: 44, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, padding: space.md, color: color.ink, ...typography.body, lineHeight: undefined },
 });
 import { isLoadablePlaybackUri } from '../../services/playbackUri.ts'; // 2026-10-24 video playback: the one playback rule

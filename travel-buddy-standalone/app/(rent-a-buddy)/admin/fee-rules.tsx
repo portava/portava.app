@@ -8,7 +8,7 @@ import { ArrowLeft, Save, DollarSign, Percent } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import { TravelButton, TravelLoadingState, TravelErrorState } from '../../../src/components/primitives';
 import { supabase } from '../../../src/lib/supabase';
-import { adminPatch } from '../../../src/services/adminApi'; import { answerWithin, READ_ANSWER_MS } from '../../../src/lib/answerWithin';
+import { adminPatch } from '../../../src/services/adminApi'; import { typedNumber } from '../../../src/lib/typedNumber.ts'; import { answerWithin, READ_ANSWER_MS } from '../../../src/lib/answerWithin';
 
 
 /**
@@ -82,6 +82,7 @@ function RuleEditor({ rule, onChange }: { rule: FeeRule; onChange: (r: FeeRule) 
   // The text the operator is typing, kept separately from the stored rate so a
   // partially-typed "10." is not round-tripped through a number.
   const [percentText, setPercentText] = useState(String(rule.platform_fee_basis_points / 100));
+  const [feeText, setFeeText] = useState(String(rule.traveler_service_fee_usd));
   const offFlat = rule.platform_fee_basis_points !== FLAT_COMMISSION_BASIS_POINTS;
   return (
     <View style={ed.wrap}>
@@ -97,11 +98,11 @@ function RuleEditor({ rule, onChange }: { rule: FeeRule; onChange: (r: FeeRule) 
               value={percentText}
               onChangeText={(v) => {
                 setPercentText(v);
-                const n = Number(v);
+                const n = typedNumber(v);
                 // An unparseable entry leaves the stored rate alone. Coercing
                 // it to 0 — which `Number(v) || 0` did — turns a half-typed
                 // keystroke into a 0 % commission the operator never chose.
-                if (v.trim() === '' || !Number.isFinite(n) || n < 0 || n > 100) return;
+                if (n === null || n > 100) return;
                 onChange({ ...rule, platform_fee_basis_points: Math.round(n * 100) });
               }}
             />
@@ -116,8 +117,12 @@ function RuleEditor({ rule, onChange }: { rule: FeeRule; onChange: (r: FeeRule) 
             <TextInput
               style={ed.input}
               keyboardType="decimal-pad"
-              value={String(rule.traveler_service_fee_usd)}
-              onChangeText={(v) => onChange({ ...rule, traveler_service_fee_usd: Number(v) || 0 })}
+              value={feeText}
+              onChangeText={(v) => {
+                setFeeText(v);
+                const usd = typedNumber(v); // as beside it: what is no amount leaves the stored fee alone
+                if (usd !== null) onChange({ ...rule, traveler_service_fee_usd: usd });
+              }}
             />
           </View>
         </View>
@@ -240,6 +245,6 @@ const ed = StyleSheet.create({
   field: { flex: 1 },
   fieldLabel: { ...t.small, color: color.mute, marginBottom: space.sm },
   inputRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: color.haze, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, gap: space.sm },
-  input: { ...t.body, color: color.ink, flex: 1, paddingVertical: space.md },
+  input: { ...t.body, lineHeight: undefined, minHeight: 46, color: color.ink, flex: 1, paddingVertical: space.md },
   example: { ...t.small, color: color.mute, fontStyle: 'italic', marginTop: space.sm },
 });

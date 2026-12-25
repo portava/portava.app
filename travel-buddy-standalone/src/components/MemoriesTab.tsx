@@ -1229,7 +1229,7 @@ const cm = StyleSheet.create({
   title: { ...t.heading, color: color.ink, fontSize: 18 },
   body: { padding: space.lg, paddingBottom: 48 },
   label: { ...t.small, color: color.mute, fontWeight: '600', marginBottom: 6, marginTop: space.md },
-  input: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md, ...t.body, color: color.ink, backgroundColor: color.paperRaised },
+  input: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, backgroundColor: color.paperRaised },
   multiline: { height: 96, textAlignVertical: 'top' },
   row: { flexDirection: 'row', marginTop: space.sm },
   chips: { gap: space.sm, paddingBottom: space.xs },

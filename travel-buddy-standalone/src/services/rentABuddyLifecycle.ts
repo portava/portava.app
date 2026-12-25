@@ -17,10 +17,14 @@
  *   emergency phrase    traveller only, while in_progress            (POST /safety/emergency-phrase)
  *   check-in            either party, from acceptance through the session
  *   suggest / respond   before the session starts                    (POST /suggest, /respond-change-request)
+ *   report a no-show    either party, accepted but never started, once the agreed time has come (POST /no-show);
+ *                       after the start the dispute sheet has the same reason
  *
  * The server stays the authority: every control still posts to a route that
- * re-checks party and status. Kept import-free so it runs under node:test.
+ * re-checks party and status. It imports only plain helpers, so it runs under node:test.
  */
+import { formatISODay } from '../lib/dateTime/formatters.ts';
+import { showClock } from '../lib/meetupTime.ts';
 
 export type BookingParty = 'traveler' | 'buddy';
 
@@ -75,13 +79,14 @@ export interface LifecycleActions {
   emergencyPhrase: boolean;
   suggestChange: boolean;
   respondToChange: boolean;
+  reportNoShow: boolean;
 }
 
 export function lifecycleActions(status: string, party: BookingParty | null): LifecycleActions {
   if (!party) {
     return {
       start: false, complete: false, confirmCompletion: false, checkIn: false,
-      emergencyPhrase: false, suggestChange: false, respondToChange: false,
+      emergencyPhrase: false, suggestChange: false, respondToChange: false, reportNoShow: false,
     };
   }
   const isBuddy = party === 'buddy';
@@ -94,7 +99,16 @@ export function lifecycleActions(status: string, party: BookingParty | null): Li
     emergencyPhrase: isTraveler && status === 'in_progress',
     suggestChange: BEFORE_START.has(status),
     respondToChange: BEFORE_START.has(status),
+    reportNoShow: ACCEPTED.has(status),
   };
+}
+
+/** Whether the agreed time has come: the server's instant where it is known, else the booking's day and hour here. No hour agreed: the end of that day. */
+export function bookingTimeCame(
+  booking: { startsAt?: string | null; bookingDate: string; startTime: string | null }, now: number = Date.now(),
+): boolean {
+  const at = Date.parse(booking.startsAt || `${booking.bookingDate}T${booking.startTime || '23:59'}`);
+  return Number.isFinite(at) && at <= now;
 }
 
 // ── Suggested changes ─────────────────────────────────────────────────────────
@@ -105,24 +119,23 @@ export interface ChangeRequestLike {
   proposedValue: Record<string, unknown>;
 }
 
-const FIELD_LABEL: Record<string, { label: string; key: string; suffix?: string }> = {
-  date: { label: 'Date', key: 'date' },
-  start_time: { label: 'Start time', key: 'start_time' },
-  duration_h: { label: 'Duration', key: 'duration_h', suffix: 'h' },
-  service: { label: 'Service', key: 'service_id' },
-  price_usd: { label: 'Price', key: 'price_usd' },
+const FIELD_LABEL: Record<string, { label: string; key: string; words: (value: string) => string }> = {
+  date: { label: 'Date', key: 'date', words: (v) => formatISODay(v, 'en-US', { weekday: 'short', month: 'short', day: 'numeric' }) },
+  start_time: { label: 'Start time', key: 'start_time', words: (v) => showClock(v, 'numeric') },
+  duration_h: { label: 'Duration', key: 'duration_h', words: (v) => `${v}h` },
+  price_usd: { label: 'Price', key: 'price_usd', words: (v) => `$${v}` },
 };
 
-function fmt(v: unknown, suffix?: string): string {
-  if (v === undefined || v === null || v === '') return '(not set)';
-  return `${String(v)}${suffix ?? ''}`;
-}
-
-/** "Start time: 10:00 → 14:00" — a suggestion in plain words. */
+/** "Start time: 10:00 AM → 2:00 PM" — a suggestion in plain words. */
 export function describeChangeRequest(cr: ChangeRequestLike): string {
+  if (cr.changeField === 'service') return 'Service: another package'; // the server names it by its id only
   const f = FIELD_LABEL[cr.changeField];
   if (!f) {
     return `${bookingStatusLabel(cr.changeField)}: ${JSON.stringify(cr.currentValue ?? {})} → ${JSON.stringify(cr.proposedValue ?? {})}`;
   }
-  return `${f.label}: ${fmt(cr.currentValue?.[f.key], f.suffix)} → ${fmt(cr.proposedValue?.[f.key], f.suffix)}`;
+  const [from, to] = [cr.currentValue, cr.proposedValue].map((side) => {
+    const v = side?.[f.key];
+    return v === undefined || v === null || v === '' ? '(not set)' : f.words(String(v));
+  });
+  return `${f.label}: ${from} → ${to}`;
 }

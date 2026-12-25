@@ -15,7 +15,7 @@
  */
 import { partsInZone } from '../platform/input-assistance/paste/itineraryTimes.ts';
 import { localDateKey } from '../utils/localDate.ts';
-import { meetupMoment, meetupWallDate, meetupWallTime, meetupWallUtc, showMeetupDay, showMeetupTime, usableZone } from './meetupTime.ts';
+import { meetupMoment, meetupWallDate, meetupWallTime, meetupWallUtc, showMeetupDay, showMeetupTime, usableZone, zoneWords } from './meetupTime.ts';
 
 export type PlanTimeKind = 'moment' | 'written' | 'day' | 'unsettled';
 
@@ -87,21 +87,19 @@ export function knownInstant(kind: PlanTimeKind, value: string | null | undefine
   return kind === 'written' && wall && known ? instantIn(known, wall) : null;
 }
 
-/** Whose clock a shown moment is on, when that is not plainly the phone's own: "Asia/Tokyo time". Null: nothing to say. */
+/** Whose clock a shown moment is on, when that is not plainly the phone's own: "Tokyo time". Null: nothing to say. */
 export function clockNote(kind: PlanTimeKind, value: string | null | undefined, zone: string | null | undefined): string | null {
   const at = kind === 'moment' ? storedInstant(value) : null;
   if (at === null) return null;
   const known = usableZone(zone);
   if (!known) return "your phone's time";
-  return clockAt(at, known) === clockAt(at, null) ? null : `${zoneName(known)} time`;
+  return clockAt(at, known) === clockAt(at, null) ? null : zoneWords(known);
 }
-
-const zoneName = (zone: string) => zone.replace(/_/g, ' ');
 
 /** In which zone a typed hour of a moment is read. */
 export function typedZone(zone: string | null | undefined): string {
   const known = usableZone(zone);
-  return known ? zoneName(known) : "your phone's time zone";
+  return known ? zoneWords(known) : "your phone's time zone";
 }
 
 /** The instant of a typed hour, in the zone in which it was shown. */

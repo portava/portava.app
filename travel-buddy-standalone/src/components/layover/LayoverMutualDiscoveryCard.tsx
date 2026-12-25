@@ -129,7 +129,7 @@ const styles = StyleSheet.create({
   bodyStrong: { ...t.small, color: color.ink, fontWeight: '600' },
   sub: { ...t.small, color: color.mute, fontSize: 12 },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  input: { flex: 1, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingVertical: space.sm, paddingHorizontal: space.md, minHeight: 40, color: color.ink, ...t.small },
+  input: { flex: 1, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingVertical: space.sm, paddingHorizontal: space.md, minHeight: 40, color: color.ink, ...t.small, lineHeight: undefined },
   primaryBtn: { backgroundColor: color.deep, borderRadius: radius.pill, paddingVertical: space.sm, paddingHorizontal: space.lg, minHeight: 36, alignItems: 'center', justifyContent: 'center' },
   primaryBtnText: { ...t.small, color: color.onInk, fontWeight: '700' },
   secondaryBtn: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.pill, paddingVertical: space.sm, paddingHorizontal: space.md, minHeight: 36, alignItems: 'center', justifyContent: 'center' },

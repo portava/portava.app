@@ -7,6 +7,7 @@
 import React from 'react';
 import { Alert } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { router } from 'expo-router';
 import EarningsLedger from '../buddy-dashboard/earnings-ledger';
 import Earnings from '../buddy-dashboard/earnings';
 import BuddyHome from '../buddy-dashboard/index';
@@ -62,6 +63,28 @@ beforeEach(() => {
 afterEach(() => { jest.restoreAllMocks(); });
 
 describe('the Buddy ledger', () => {
+  it('is reached from the earnings page', async () => {
+    on('getDashboardEarnings').mockResolvedValue(ok({ totalUsd: 36, thisMonthUsd: 36, completedBookings: 1, breakdown: [] }));
+    on('listMyBuddyBookings').mockResolvedValue(ok({ bookings: [] }));
+    await render(<Earnings />);
+    await fireEvent.press(await screen.findByText('All transactions'));
+    expect(jest.mocked(router.push).mock.calls).toEqual([['/(rent-a-buddy)/buddy-dashboard/earnings-ledger']]);
+  });
+
+  it('opens the booking behind a line, there and on the earnings page', async () => {
+    on('getEarningsSummary').mockResolvedValue(summary());
+    on('getEarningsLedger').mockResolvedValue(page(1, entry(1, 36)));
+    await render(<EarningsLedger />);
+    await fireEvent.press(await screen.findByRole('button', { name: /booking 1/ }));
+    on('getDashboardEarnings').mockResolvedValue(ok({ totalUsd: 36, thisMonthUsd: 36, completedBookings: 1, breakdown: [] }));
+    on('listMyBuddyBookings').mockResolvedValue(ok({ bookings: [
+      { id: 'b2', bookingDate: '2026-12-30', category: 'Food', durationH: 2, city: 'Tokyo', totalUsd: 40, status: 'scheduled', paymentMode: 'cash' },
+    ] }));
+    await render(<Earnings />);
+    await fireEvent.press((await screen.findAllByRole('button', { name: /Food · 2h · Tokyo/ }))[0]!);
+    expect(jest.mocked(router.push).mock.calls.slice(-2).map(([to]) => (to as unknown as { params: object }).params)).toEqual([{ id: 'b1' }, { id: 'b2' }]);
+  });
+
   it('shows a credited amount, a shortfall and an estimate for what each is', async () => {
     on('getEarningsSummary').mockResolvedValue(summary({ awaitingPayoutUsd: -8 }));
     on('getEarningsLedger').mockResolvedValue(page(3, entry(1, 36), entry(2, -8), entry(3, 18, { isEstimated: true, warning: undefined })));
@@ -206,7 +229,7 @@ describe('the service receipt', () => {
   const statement = (over: object = {}) => ok({ statement: { state: 'cash_reports_open', dueMinor: 2400, cardNetMinor: 0, currentCardNetMinor: 2640, cashNetMinor: 0, currency: 'USD', currentPaymentState: 'current', ...over }, transfers: [] });
   const cash = { amountMinor: 1200, currency: 'USD', direction: 'to_buddy', revision: 1 };
   beforeEach(() => { on('getReviewRight').mockResolvedValue(ok({ eligible: false, reviews: [] })); });
-  const enter = async () => fireEvent.changeText(await screen.findByLabelText('Amount in minor units'), '1200');
+  const enter = async () => fireEvent.changeText(await screen.findByLabelText('Amount'), '12.00');
 
   it('two taps send one cash report', async () => {
     on('readSegmentSettlement').mockResolvedValue(statement());
@@ -217,6 +240,18 @@ describe('the service receipt', () => {
     await twice(screen.getByText('Save my cash report'));
     expect(on('reportSegmentCash').mock.calls).toEqual([['b1', 'b1', cash]]);
     await act(async () => reply.resolve(ok({})));
+  });
+
+  it('cash paid back is reported as paid back', async () => {
+    on('readSegmentSettlement').mockResolvedValue(statement());
+    on('reportSegmentCash').mockResolvedValue(ok({}));
+    await render(<ServiceReceiptPanel bookingId="b1" />);
+    await enter();
+    expect(screen.getByRole('button', { name: 'Paid to the Buddy', selected: true })).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Paid back to the traveler' }));
+    expect(screen.getByRole('button', { name: 'Paid back to the traveler', selected: true })).toBeTruthy();
+    await fireEvent.press(screen.getByText('Save my cash report'));
+    expect(on('reportSegmentCash').mock.calls).toEqual([['b1', 'b1', { ...cash, direction: 'to_traveler' }]]);
   });
 
   it('two taps file one appeal', async () => {
@@ -246,20 +281,21 @@ describe('the service receipt', () => {
     on('readSegmentSettlement').mockResolvedValueOnce(statement({ currentCardNetMinor: 4400, currentPaymentState: 'refund_pending' }))
       .mockResolvedValueOnce(statement({ state: 'decision_required', currentCardNetMinor: 0, currentPaymentState: 'returned_by_issuer' })).mockResolvedValueOnce(lost);
     await render(<ServiceReceiptPanel bookingId="b1" />);
-    expect(await screen.findByText('Current card balance · 4400 USD minor units')).toBeTruthy();
+    expect(await screen.findByText(/^Current card balance · USD.44\.00$/)).toBeTruthy();
     expect(screen.getByText('Current payment status · refund pending')).toBeTruthy();
     await fireEvent.press(screen.getByText('Refresh settlement'));
-    expect(await screen.findByText('Current card balance · 0 USD minor units')).toBeTruthy();
+    expect(await screen.findByText(/^Current card balance · USD.0\.00$/)).toBeTruthy();
     expect(screen.getByText('Current payment status · returned by issuer')).toBeTruthy();
     await fireEvent.press(screen.getByText('Refresh settlement'));
-    expect(await screen.findByText('Retry service receipts')).toBeTruthy();
+    expect(await screen.findByText('Try again')).toBeTruthy();
+    expect(screen.getByRole('alert')).toBeTruthy();
     expect(screen.queryByText(/Current card balance/)).toBeNull();
   });
 
   it('another account on the same booking screen does not keep the receipt', async () => {
     on('readSegmentSettlement').mockResolvedValueOnce(statement()).mockResolvedValue({ ok: false, error: 'forbidden' });
     await render(<ServiceReceiptPanel bookingId="b1" />);
-    await screen.findByText('Current card balance · 2640 USD minor units');
+    await screen.findByText(/^Current card balance · USD.26\.40$/);
     await become(ben);
     expect(screen.queryByText(/Current card balance/)).toBeNull();
   });

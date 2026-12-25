@@ -37,6 +37,7 @@ import { randomUUID } from "node:crypto";
 import { CANCELLED_STATUSES } from "../../services/payments/bookingPayments/cancelledBookingPayment.ts";
 import { HAVE_DB } from "./localDb.ts";
 import { paidChangeWorld, type World } from "./paidChangeWorld.ts";
+import { besideTheDrafts } from "./paymentDrafts.ts";
 
 type Worker = Awaited<ReturnType<World["worker"]>>;
 type Buddy = Awaited<ReturnType<World["buddyBooking"]>>;
@@ -448,7 +449,7 @@ describe("cancelling a Buddy booking ends its payment", { skip: !HAVE_DB }, () =
     // 450 more attempts that the processor has never heard of, all of them before the real one.
     const columns = (await w.all<{ c: string }>("SELECT column_name AS c FROM information_schema.columns WHERE table_schema='public' AND table_name='rent_buddy_booking_payments' AND is_generated='NEVER' ORDER BY ordinal_position")).map((r) => r.c);
     const own: Record<string, string> = { id: "('00000000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid", attempt_no: "n+1", idempotency_key: "'stuck-'||n", intent_ref: "'nowhere-'||n", state: "'failed'" };
-    await w.db.query(`INSERT INTO public.rent_buddy_booking_payments(${columns.join()}) SELECT ${columns.map((c) => own[c] ?? `p.${c}`).join()} FROM public.rent_buddy_booking_payments p, generate_series(1,450) n WHERE p.booking_id=$1`, [stuck.booking]);
+    await besideTheDrafts(w.db, () => w.db.query(`INSERT INTO public.rent_buddy_booking_payments(${columns.join()}) SELECT ${columns.map((c) => own[c] ?? `p.${c}`).join()} FROM public.rent_buddy_booking_payments p, generate_series(1,450) n WHERE p.booking_id=$1`, [stuck.booking]));
     let sweeps = 0;
     while (await atProcessor(b) !== "canceled" && sweeps < 5) { sweeps++; await sweep(sweeps % 2 ? worker : other); }
     assert.deepEqual([await atProcessor(b), sweeps], ["canceled", 1]);

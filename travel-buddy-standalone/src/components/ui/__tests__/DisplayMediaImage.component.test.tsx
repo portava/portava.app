@@ -178,6 +178,13 @@ describe('DisplayMediaImage', () => {
     expect(findExpoImages(tr.root).length).toBe(0);
   });
 
+  it('leaves the sentence out where it would be cut off, unless one is asked for', () => {
+    const text = (width: number, label?: string) => textContent(create(<DisplayMediaImage uri={null} width={width} height={width} fallbackLabel={label} />).root);
+    expect(text(46)).not.toContain('Image unavailable');
+    expect(text(46, 'Gone')).toContain('Gone');
+    expect(text(120)).toContain('Image unavailable');
+  });
+
   it('renders fallback label when uri is empty string', () => {
     const tr = create(
       <DisplayMediaImage uri="" width={100} height={100} fallbackLabel="Empty" />,

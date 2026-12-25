@@ -125,8 +125,9 @@ export function useGemsFeed(opts: UseGemsFeedOptions): UseGemsFeedResult {
       setErrorKind(null);
       setManual(false);
     } else if (abortRef.current || !cursor) return;
-    // Near me requires coordinates
-    if (opts.areaMode === 'near_me' && (opts.userLat == null || opts.userLng == null)) {
+    // Each area needs its place: the server refuses it without one
+    if (opts.areaMode === 'near_me' && (opts.userLat == null || opts.userLng == null)
+      || opts.areaMode === 'this_city' && !opts.city || opts.areaMode === 'my_trip' && !opts.tripId) {
       if (reset) {
         setItems([]);
         setLoading(false);

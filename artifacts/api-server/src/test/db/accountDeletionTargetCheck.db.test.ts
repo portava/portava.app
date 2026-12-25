@@ -144,6 +144,22 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
     for (const [gone, says] of [['trail_fare_open_case(uuid)', /4411 needs the 4395 in which an operator can close a case/], ['trail_fare_return_owed(uuid)', /4411 needs the 4395 in which an operator can record money that was sent back by hand/], ['refuse_deletion_while_held()', /4411 needs 4395 and 4403/]] as const) {
       const refused = psql(`BEGIN; DROP FUNCTION public.${gone} CASCADE; ${down}${up} ROLLBACK;`); assert.notEqual(refused.status, 0, gone); assert.match(refused.stderr, says); }
   });
+  // Only the former rollback of 4403 leads here. The guard of 4411 is the one that is left, and the question of 4403 that it asks as well is gone.
+  it('lets no claim and no last step through while 4403 is undone and 4411 is still there, and both once 4403 is back', () => {
+    const base = readFileSync(new URL('../../migrations/4403_account_deletion_open_ends.sql', import.meta.url), 'utf8').replace(/^(BEGIN|COMMIT);$/gm, ''), off = legacyRollback4403();
+    const lease = "now()+interval '1 hour'", on = (name: string) => `(SELECT count(*) FROM pg_trigger WHERE tgenabled='O' AND tgrelid='public.user_deletion_requests'::regclass AND tgfoid=to_regprocedure('public.${name}()'))`;
+    const guards = (held: number) => `DO $$ BEGIN IF ${on('refuse_deletion_while_held')}<>${held} OR ${on('refuse_deletion_while_operator_needed')}<>2 THEN RAISE EXCEPTION 'synthetic: other guards than expected'; END IF; END $$;`;
+    // Nobody here has a payment. So nothing but the missing question can stop them.
+    for (const [when, request, step] of [
+      ['the claim', row('pending'), `UPDATE user_deletion_requests SET status='executing',execution_token=gen_random_uuid(),execution_started_at=now(),execution_lease_expires_at=${lease} WHERE status='pending'`],
+      ['the last step', row('executing', claimed(lease)), "UPDATE user_deletion_requests SET execution_subject_id=user_id,failure_code='auth_delete_dispatched' WHERE status='executing'"],
+    ] as const) {
+      const attempt = (world: string) => psql(`BEGIN; ${request} ${world} ${step} RETURNING 'went through'; ROLLBACK;`);
+      for (const [told, world] of [['with both', guards(2)], ['with 4403 back', `${off}${base}${guards(2)}`]] as const) { const done = attempt(world); assert.equal(done.status, 0, `${when} ${told}: ${done.stderr}`); assert.equal(done.stdout.match(/went through/g)?.length, 1, `${when} ${told}`); }
+      const refused = attempt(`${off}${guards(0)}`); assert.notEqual(refused.status, 0, `${when} without 4403`); assert.doesNotMatch(refused.stdout, /went through/);
+      assert.match(refused.stderr, /function public\.account_trail_payment_open\(uuid\) does not exist[^]*refuse_deletion_while_operator_needed\(\)/, `${when} without 4403`);
+    }
+  });
   it('refuses preflight and rollback of 4395 when 4403 was removed before 4411', () => {
     const body = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
       .replace(/^(BEGIN(?: TRANSACTION READ ONLY)?|COMMIT|ROLLBACK);$/gm, '');

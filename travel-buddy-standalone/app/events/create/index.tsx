@@ -16,6 +16,7 @@
  *                       published (a draft has no event id to invite against)
  *   9. Preview       — summary + Publish / Save as draft
  */
+import { codeWords } from '../../../src/lib/codeWords.ts';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { WritingAssistControl } from '../../../src/platform/input-assistance/compass/WritingAssistControl.tsx';
 import { AI_WRITING_FIELD_IDS } from '../../../src/platform/input-assistance/compass/compassFields.ts';
@@ -42,11 +43,11 @@ import { listMyTrips, type TripRow } from '../../../src/services/trips';
 import { searchUsers, type TravelerSearchResult } from '../../../src/services/follows';
 import { uploadMedia, validateMedia } from '../../../src/services/media';
 import { formatEventLocation } from '../../../src/lib/location/formatEventLocation';
-import { resolvePickedPlace } from '../../../src/lib/location/applyPickedPlace'; import { showClock } from '../../../src/lib/meetupTime.ts';
+import { resolvePickedPlace } from '../../../src/lib/location/applyPickedPlace'; import { showClock, zoneWords } from '../../../src/lib/meetupTime.ts';
 import { GlobalCalendarPicker } from '../../../src/components/selectors/GlobalCalendarPicker';
 import { GlobalTimePicker } from '../../../src/components/selectors/GlobalTimePicker';
 import {
-  composeLocalDate, splitIso, defaultEndFor, validateEventTimes,
+  composeLocalDate, splitIso, defaultEndFor, endDayFor, eventWhen, validateEventTimes,
 } from '../../../src/lib/eventDateTime';
 import { GlobalPlacePicker } from '../../../src/components/selectors/GlobalPlacePicker';
 import { GEO_FIELD_IDS } from '../../../src/platform/input-assistance/geographic/geoFields.ts';
@@ -79,8 +80,9 @@ function formatTimeLabel(timeStr: string): string {
   return composeLocalDate('2000-01-01', timeStr) ? showClock(timeStr) : timeStr;
 }
 
-function todayLocalDateStr(): string {
-  return splitIso(new Date().toISOString()).dateStr;
+/** Today, where the event is. */
+function todayLocalDateStr(zone: string | null): string {
+  return splitIso(new Date().toISOString(), zone).dateStr;
 }
 
 type Step = 'basics' | 'datetime' | 'location' | 'capacity' | 'age_trust' | 'privacy' | 'tickets' | 'invite' | 'preview';
@@ -167,14 +169,12 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
 
   // ── Step 2: Date/Time ───────────────────────────────────────────────────────
   // Date and time are collected separately (shared calendar + clock pickers,
-  // no manual text entry) and composed into local-timezone Date instants.
+  // no manual text entry): the hour on the clock of the event's place.
   const [startDateStr, setStartDateStr] = useState('');
   const [startTime, setStartTime]       = useState('');
   const [endDateStr, setEndDateStr]     = useState('');
   const [endTime, setEndTime]           = useState('');
   const [dtPicker, setDtPicker] = useState<null | 'startDate' | 'startTime' | 'endDate' | 'endTime'>(null);
-  const startDate = composeLocalDate(startDateStr, startTime);
-  const endDate   = composeLocalDate(endDateStr, endTime);
 
   // ── Step 3: Location ────────────────────────────────────────────────────────
   const [locationName, setLocationName] = useState(preLocation ?? '');
@@ -185,7 +185,10 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
   // Destination timezone (from the selected place, e.g. Asia/Manila for
   // Cebu) — falls back to the device timezone only until a location has
   // been picked in Step 3, so Step 2's date/time display isn't misleading.
-  const [locationTimezone, setLocationTimezone] = useState<string | null>(null); const outcomeServed = useRef({ location: false, title: false }); // §45 G320: which Input fields served this event
+  const [locationTimezone, setLocationTimezone] = useState<string | null>(null);
+  const startDate = composeLocalDate(startDateStr, startTime, locationTimezone);
+  const endDate   = composeLocalDate(endDateStr, endTime, locationTimezone);
+  const outcomeServed = useRef({ location: false, title: false }); // §45 G320: which Input fields served this event
 
   // §20/§55 — as the event is titled, surface likely-existing Events/Places so
   // the user can confirm the intended entity instead of creating a duplicate, plus
@@ -292,11 +295,11 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     if (d.category) setCategory(d.category);
     if (d.vibe) setVibe(d.vibe);
     if (d.startsAt) {
-      const p = splitIso(d.startsAt);
+      const p = splitIso(d.startsAt, d.timezone);
       setStartDateStr(p.dateStr); setStartTime(p.timeStr);
     }
     if (d.endsAt) {
-      const p = splitIso(d.endsAt);
+      const p = splitIso(d.endsAt, d.timezone);
       setEndDateStr(p.dateStr); setEndTime(p.timeStr);
     }
     if (d.locationName) setLocationName(d.locationName);
@@ -569,6 +572,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
       const err = validateEventTimes(
         { dateStr: startDateStr, timeStr: startTime },
         { dateStr: endDateStr, timeStr: endTime },
+      locationTimezone,
       );
       if (err) { setError(err.message); return; }
     } if (step === 'privacy' && !canChoose(visibility)) { setError(CHOOSE_AGAIN); return; }
@@ -622,6 +626,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     const dtErr = validateEventTimes(
       { dateStr: startDateStr, timeStr: startTime },
       { dateStr: endDateStr, timeStr: endTime },
+      locationTimezone,
     );
     if (dtErr) { setError(`Date & Time: ${dtErr.message}`); return; }
 
@@ -877,7 +882,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                               scheduleSave();
                             }}
                           >
-                            <Text style={styles.compassChipText}>{s.category}</Text>
+                            <Text style={styles.compassChipText}>{codeWords(s.category)}</Text>
                           </Pressable>
                           <Pressable
                             hitSlop={6}
@@ -994,9 +999,9 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                 <View style={styles.infoBox}>
                   <Clock size={14} color={color.mute} />
                   <Text style={styles.infoText}>
-                    {startDate.toLocaleString(undefined, { weekday: 'long', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                    {endDate ? ` – ${endDate.toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}` : ''}
-                    {` · ${locationTimezone || Intl.DateTimeFormat().resolvedOptions().timeZone}`}
+                    {eventWhen(startDate.toISOString(), locationTimezone, false)}
+                    {endDate ? ` – ${eventWhen(endDate.toISOString(), locationTimezone, false)}` : ''}
+                    {` · ${zoneWords(locationTimezone || Intl.DateTimeFormat().resolvedOptions().timeZone)}`}
                     {!locationTimezone ? ' (device time — pick a location in Step 3 for local time)' : ''}
                   </Text>
                 </View>
@@ -1007,7 +1012,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                 visible={dtPicker === 'startDate'}
                 title="Start date"
                 value={startDateStr || null}
-                minDate={todayLocalDateStr()}
+                minDate={todayLocalDateStr(locationTimezone)}
                 onConfirm={(v) => {
                   if (v) setStartDateStr(v);
                   setDtPicker(null);
@@ -1027,14 +1032,14 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                 visible={dtPicker === 'endDate'}
                 title="End date"
                 value={endDateStr || startDateStr || null}
-                minDate={startDateStr || todayLocalDateStr()}
+                minDate={startDateStr || todayLocalDateStr(locationTimezone)}
                 onConfirm={(v) => {
                   if (v) {
                     setEndDateStr(v);
                     // Default the end time to start + 2h so an equal start/end
                     // pair can never be produced by defaults.
                     if (!endTime && startDateStr && startTime) {
-                      const def = defaultEndFor(startDateStr, startTime);
+                      const def = defaultEndFor(startDateStr, startTime, locationTimezone);
                       setEndTime(def.timeStr);
                       if (def.dateStr > v) setEndDateStr(def.dateStr);
                     }
@@ -1047,23 +1052,13 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               <GlobalTimePicker
                 visible={dtPicker === 'endTime'}
                 title="End time"
-                value={endTime || (startDateStr && startTime ? defaultEndFor(startDateStr, startTime).timeStr : '20:00')}
+                value={endTime || (startDateStr && startTime ? defaultEndFor(startDateStr, startTime, locationTimezone).timeStr : '20:00')}
                 onChange={(v) => {
                   if (!v) return;
                   setEndTime(v);
                   // If no end date chosen yet, default to the start date —
                   // rolling to the next day for overnight events.
-                  if (!endDateStr && startDateStr) {
-                    const cand = composeLocalDate(startDateStr, v);
-                    const s = composeLocalDate(startDateStr, startTime || '00:00');
-                    if (cand && s && cand.getTime() <= s.getTime()) {
-                      const next = new Date(s); next.setDate(next.getDate() + 1);
-                      const pad = (n: number) => String(n).padStart(2, '0');
-                      setEndDateStr(`${next.getFullYear()}-${pad(next.getMonth() + 1)}-${pad(next.getDate())}`);
-                    } else {
-                      setEndDateStr(startDateStr);
-                    }
-                  }
+                  if (!endDateStr && startDateStr) setEndDateStr(endDayFor(startDateStr, startTime, v, locationTimezone));
                   scheduleSave();
                 }}
                 onClose={() => setDtPicker(null)}
@@ -1500,7 +1495,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                     const picked = invitedIds.has(u.id);
                     return (
                       <View key={u.id} style={styles.inviteRow}>
-                        <Avatar uri={u.avatarUrl ?? ''} size={36} />
+                        <Avatar uri={u.avatarUrl ?? ''} user={u} size={36} />
                         <View style={{ flex: 1 }}>
                           <Text style={styles.inviteName} numberOfLines={1}>
                             {u.displayName ?? u.username ?? ''}
@@ -1556,9 +1551,9 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   <CalendarClock size={13} color={color.mute} />
                   <Text style={styles.reviewMeta}>
                     {startDate
-                      ? startDate.toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+                      ? eventWhen(startDate.toISOString(), locationTimezone)
                       : 'Date TBD'}
-                    {endDate ? ` – ${endDate.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}` : ''}
+                    {endDate ? ` – ${eventWhen(endDate.toISOString(), locationTimezone, false)}` : ''}
                   </Text>
                 </View>
 
@@ -1690,7 +1685,7 @@ const styles = StyleSheet.create({
   stepLabel:         { ...t.small, color: color.mute, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
   body:              { padding: space.lg, gap: space.sm, paddingBottom: space.xxl },
   label:             { ...t.small, color: color.mute, fontWeight: '700', marginTop: space.sm },
-  input:             { backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, paddingVertical: 10, ...t.body, color: color.ink },
+  input:             { backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, paddingVertical: 10, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink },
   textarea:          { height: 100 },
   locationRow:       { flexDirection: 'row', alignItems: 'center', gap: 8 },
   locationText:      { flex: 1, ...t.body, color: color.ink },

@@ -5949,8 +5949,8 @@ disables a feature (a CONFIG item for Chelsi). Excluded: log levels, ports,
 intervals/TTLs, batch sizes, rate limits, test/CI/golden-file harness vars
 (`W146_*`, `P16_*`, `P33_*`, `P85_*`, `CENSUS_*`, `GUARD_*`, `*_LOCAL_DB_URL`,
 `STATE_MACHINE_*`, `PROJECTION_*`, `UNCHECKED_READS_*`, `LAYOVER_CUTOVER_*`,
-`FLAG_SCHEMA_*`, `SEED_*`, `*_GOLDEN*`, `ALLOW_TEST_MEDIA_SEED`,
-`ALLOW_REMOTE_VERIFY`, `WALL_BENCH_DIAG`, `DEBUG_ROUTE_ERRORS`).
+`FLAG_SCHEMA_*`, `SEED_*`, `*_GOLDEN*`,
+`WALL_BENCH_DIAG`, `DEBUG_ROUTE_ERRORS`).
 
 Boot-time contract: `artifacts/api-server/src/lib/envValidation.ts:9-14` —
 `REQUIRED_KEYS` is `PORT`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`,

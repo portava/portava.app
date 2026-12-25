@@ -19,7 +19,10 @@ import type {
   TimeBandRenderClass,
   TimeConfidenceBand,
   TimelineBand,
+  TimelineBandItem,
 } from '../types/mediaTimeline.ts';
+import { claimTypeLabel, formatClaimValue } from '../../../lib/intel/display.ts';
+import { CONFLICT_LABEL } from '../../../lib/intel/conflict.ts';
 import { OBSERVATION_COLOR, isForecastClass } from './stateColors.ts';
 
 /**
@@ -85,11 +88,20 @@ export function confidenceChipLabel(
  * "No current read" (§46.2 — cached / typical / predicted data is never dressed
  * up as a live now).
  */
+/** "Crowd: Busy", in the words of the place card; the name alone when the value cannot be said. */
+export function itemWords(item: TimelineBandItem | undefined): string | null {
+  if (!item?.claimType) return item?.label?.trim() || null;
+  const name = claimTypeLabel(item.claimType), said = formatClaimValue(item.claimType, item.value);
+  return said === '—' ? name : `${name}: ${said}`;
+}
+
 export function nowStateLabel(now: TimelineBand): string {
   const live = now.live && now.items.some((it) => it.live);
-  if (!live) return 'No current read';
-  const labelled = now.items.find((it) => it.live && (it.label ?? '').trim().length > 0);
-  return labelled?.label?.trim() || 'Live now';
+  if (!live) {
+    const weak = now.items.find((it) => it.notLive && itemWords(it) !== null);
+    return weak ? `${itemWords(weak)} · ${weak.notLive === 'disputed' ? CONFLICT_LABEL : 'Emerging'}` : 'No current read';
+  }
+  return itemWords(now.items.find((it) => it.live && itemWords(it) !== null)) ?? 'Live now';
 }
 
 /** True when the Now band should render its live treatment (never fabricated). */

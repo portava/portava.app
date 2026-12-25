@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, router } from 'expo-router';
-import { usePrivateFocusEffect } from '../../src/hooks/usePrivateSurfaceKey';
+import { usePrivateFocusEffect } from '../../src/hooks/usePrivateSurfaceKey'; import { useUnderShareSheet } from '../../src/hooks/useUnderShareSheet';
 import { readCompassPlace } from '../../src/services/compass';
 import {
   Compass, Sparkles, MapPin, Coffee, Moon, Activity,
@@ -52,6 +52,7 @@ import {
   getCachedSortForCategory,
   hasCachedSortForCategory,
 } from '../../src/components/discovery/discoveryFilterStorage';
+import { SmallButton } from '../../src/components/ui/SmallButton.tsx';
 
 /** Returns the value only when it is a real, finite number — otherwise null. */
 function finiteOrNull(v: number | null | undefined): number | null {
@@ -856,9 +857,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
           {compassStatus === 'loading' ? 'Checking place…' : 'Place unavailable'}
         </Text>
         {compassStatus === 'unavailable' && compassRequest &&
-          <Pressable accessibilityRole="button" onPress={() => setCompassRequest({ ...compassRequest })}>
-            <Text>Try again</Text>
-          </Pressable>}
+          <SmallButton label="Try again" onPress={() => setCompassRequest({ ...compassRequest })} />}
         <Pressable accessibilityRole="button" accessibilityLabel="Dismiss place" onPress={closePlace} hitSlop={10}>
           <X size={20} color={color.ink} />
         </Pressable>
@@ -1114,8 +1113,9 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
 
           {/* Map view is the map: the banner and the strips below float over it (nothing pads a map the way
               listTopInset pads the list), so on a signed-in phone ~290pt of opaque cards covered the map and
-              its controls. They stay in list view. */}
-          {viewMode !== 'map' && (<>
+              its controls. They stay in list view, while the filters are closed: open filters and these together left
+              the list a strip of 70pt. */}
+          {viewMode !== 'map' && !filtersExpanded && (<>
           {/* ── Featured by Portava entry point ── */}
           <Pressable
             style={styles.featuredBanner}
@@ -1189,7 +1189,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
 
       {/* Layover Mode floats on the map only, and not while the place detail sheet is open. In the list it is one of the DiscoveryExploreLinks. */}
       {viewMode === 'map' && !detailVisible && (
-        <Pressable testID="discovery-layover-entry" style={[styles.layoverFab, { bottom: bottomInset }]}
+        <Pressable testID="discovery-layover-entry" accessibilityRole="button" style={[styles.layoverFab, { bottom: bottomInset }]}
           onLayout={(event) => setLayoverEntryHeight(event.nativeEvent.layout.height)}
           onPress={() => setLayoverOpen(true)}>
           <Plane size={16} color="#fff" />
@@ -1676,10 +1676,10 @@ const styles = StyleSheet.create({
 });
 
 export default function DiscoveryHub() {
-  'use no memo'; const audienceEpoch = useInputAccountEpoch();
+  'use no memo'; const audienceEpoch = useInputAccountEpoch(), viewer = useUnderShareSheet(currentDiscoveryScope().viewer);
   return (
     <ScreenErrorBoundary>
-      <DiscoveryHubScreen key={currentDiscoveryScope().viewer} audienceEpoch={audienceEpoch} />
+      <DiscoveryHubScreen key={viewer} audienceEpoch={audienceEpoch} />
     </ScreenErrorBoundary>
   );
 }

@@ -199,13 +199,14 @@ describe("buildUiBlocks validation", () => {
         name: "search_events",
         arguments: {},
         result: {
-          candidates: [{ id: EVENT_A, title: "Beach Meetup", city: "Cebu" }],
+          candidates: [{ id: EVENT_A, title: "Beach Meetup", city: "Cebu", timezone: "Asia/Manila" }],
         },
       },
     ];
     const blocks = await buildUiBlocks(null, null, log);
     assert.equal(blocks.length, 1);
     assert.equal(blocks[0].type, "event_cards");
+    assert.equal((blocks[0] as any).events[0].timezone, "Asia/Manila"); // the card says the hour on that clock
   });
 
   it("validates comparison rows against candidates and hydrates labels", async () => {

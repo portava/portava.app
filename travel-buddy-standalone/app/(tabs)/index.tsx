@@ -7,7 +7,7 @@ import { AppHeader } from '../../src/components/ui/AppHeader';
 import { NotificationBell } from '../../src/components/NotificationBell';
 import { FitsCard, FlexibleStrip } from '../../src/components/PulseFits';
 import { ExploreTodaySection } from '../../src/components/ExploreTodaySection';
-import { useCityPulse } from '../../src/hooks/useCityPulse';
+import { useCityPulse } from '../../src/hooks/useCityPulse'; import { useUnderShareSheet } from '../../src/hooks/useUnderShareSheet';
 import { useRentABuddyFlag } from '../../src/hooks/useRentABuddyFlag';
 import { getLaunchStatus, type BuddyCategory } from '../../src/services/rentABuddy';
 import { fetchPreferences } from '../../src/services/intelligence';
@@ -89,7 +89,7 @@ function Pulse() {
   const {
     buckets, events, status, refresh: refreshCity, loading: cityLoading,
     error: cityError, sessionId: cityPulseSessionId,
-  } = useCityPulse({ currentCitySlug: activeCitySlug, cityName: activeCity ?? undefined, paused: !focused, interests });
+  } = useUnderShareSheet(useCityPulse({ currentCitySlug: activeCitySlug, cityName: activeCity ?? undefined, paused: !focused, interests }));
 
   const livePulse = useLivePulse({
     paused: !focused,

@@ -66,7 +66,7 @@ describe('LayoverCrewSection — a closed meet gate is a refusal, not an empty c
     jest.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(200, GATE_CLOSED));
     await render(<LayoverCrewSection sessionId="sess-1" timezone="Asia/Taipei" />);
     await waitFor(() =>
-      expect(screen.getByText(/does not leave room to go and meet a crew/)).toBeTruthy(),
+      expect(screen.getByText(/^Going into the city is not on for your layover right now/)).toBeTruthy(),
     );
     expect(screen.queryByText(/No crews here yet/)).toBeNull();
   });
@@ -75,7 +75,7 @@ describe('LayoverCrewSection — a closed meet gate is a refusal, not an empty c
     jest.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(200, EMPTY_CITY));
     await render(<LayoverCrewSection sessionId="sess-1" timezone="Asia/Taipei" />);
     await waitFor(() => expect(screen.getByText('No crews here yet. Start one.')).toBeTruthy());
-    expect(screen.queryByText(/does not leave room to go and meet a crew/)).toBeNull();
+    expect(screen.queryByText(/^Going into the city is not on for your layover right now/)).toBeNull();
   });
 
   it('3. CONTROL: an offered crew is still listed with its meeting point', async () => {
@@ -83,6 +83,6 @@ describe('LayoverCrewSection — a closed meet gate is a refusal, not an empty c
     await render(<LayoverCrewSection sessionId="sess-1" timezone="Asia/Taipei" />);
     await waitFor(() => expect(screen.getByText('Ramen in the old town')).toBeTruthy());
     expect(screen.getByText('Terminal 2 food court')).toBeTruthy();
-    expect(screen.queryByText(/does not leave room to go and meet a crew/)).toBeNull();
+    expect(screen.queryByText(/^Going into the city is not on for your layover right now/)).toBeNull();
   });
 });

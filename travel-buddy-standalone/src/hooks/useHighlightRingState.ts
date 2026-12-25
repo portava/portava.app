@@ -16,7 +16,7 @@
  */
 import { useState, useEffect, useRef, useSyncExternalStore } from 'react';
 import { fetchUserHighlights, type Highlight } from '../services/highlights.ts';
-import { viewedHighlightIds, markViewed, initViewedIds } from '../services/highlightViewedStorage.ts'; import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts';
+import { viewedHighlightIds, markViewed, initViewedIds } from '../services/highlightViewedStorage.ts'; import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts'; import { useUnderShareSheet } from './useUnderShareSheet.ts';
 
 export { viewedHighlightIds, markViewed };
 
@@ -192,5 +192,5 @@ export function useHighlightRingState(userId: string | null, refreshKey = 0): Hi
 
   // Checked while rendering, so a recycled row or a revoked viewer never gets a
   // frame of the previous answer while the effect above reads again.
-  return held.userId === userId && held.epoch === epoch ? held.state : null;
+  return useUnderShareSheet(held.userId === userId && held.epoch === epoch ? held.state : null);
 }

@@ -1076,7 +1076,7 @@ async function toolSearchEvents(
   const cutoff = new Date(Date.now() - 2 * 3600_000).toISOString();
   let q: any = sc
     .from("events")
-    .select("id, title, description, city, country, starts_at, category, host_id, state, visibility, price_type, tags")
+    .select("id, title, description, city, country, starts_at, category, host_id, state, visibility, price_type, tags, location_lat, location_lng")
     .eq("visibility", "public").not("host_id", "is", null) // without a host an event is offered to nobody new
     // `event_state` is an ENUM: draft | open | full | waitlist | started |
     // completed | cancelled | archived. `deleted` and `banned` are NOT labels,
@@ -1124,6 +1124,7 @@ async function toolSearchEvents(
       city:        e.city ?? null,
       country:     e.country ?? null,
       startsAt:    e.starts_at ?? null,
+      timezone:    timezoneForCoords(e.location_lat, e.location_lng), // the hour of an event is said on the clock of its place
       priceType:   e.price_type === "free" ? "free" : null,
       category:    e.category ?? null,
       // Phase 8 — events are host-entered (community) data read live from the DB.
@@ -2266,7 +2267,7 @@ async function toolGroupRecommendation(
     const cutoff = new Date(Date.now() - 2 * 3600_000).toISOString();
     let q: any = sc
       .from("events")
-      .select("id, title, description, city, country, starts_at, category, host_id, state, visibility, price_type, max_attendees, going_count, age_min, verified_only, tags")
+      .select("id, title, description, city, country, starts_at, category, host_id, state, visibility, price_type, max_attendees, going_count, age_min, verified_only, tags, location_lat, location_lng")
       .eq("visibility", "public").not("host_id", "is", null) // without a host an event is offered to nobody new
       // Same dead-literal repair as toolSearchEvents above: `deleted` / `banned`
       // are not `event_state` labels, so this read failed 22P02 and the group
@@ -2306,6 +2307,7 @@ async function toolGroupRecommendation(
         description: e.description ? wrapUgc(String(e.description).slice(0, 300)) : null,
         city:        e.city ?? null,
         startsAt:    e.starts_at ?? null,
+        timezone:    timezoneForCoords(e.location_lat, e.location_lng),
       priceType:   e.price_type === "free" ? "free" : null,
         category:    e.category ?? null,
         confidence:  makeConfidence("community_reported"),
@@ -2567,6 +2569,7 @@ const SAFE_RETURN_IN_PROPOSAL_INFO = "Nothing was proposed. The whole crew reads
 // Declared below so that no cited line above moves; ESM hoists imports.
 import { travelStylesInUse, type CompassChoices } from "../lib/compassChoices.js";
 import { choicesForRecommendations, choicesWhenNamed, keepRecommendations, placeSubmitters, recommendedEvent, type Recommended } from "../lib/recommendationChoices.js";
+import { timezoneForCoords } from "../lib/inputAssistance/geoResolver.js";
 function placeAsChosen(p: any): Recommended {
   return { kind: "place", labels: [p.category, p.primary_category], title: p.name };
 }

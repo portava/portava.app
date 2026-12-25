@@ -11,6 +11,7 @@ import {
   OPERATIONAL_PHASES, isOperationalPhase, phasePresentation, phaseView, phaseSuppresses,
 } from '../tripPhase.ts';
 import type { TripToday } from '../tripToday.ts';
+import { showClock } from '../../../../lib/meetupTime.ts';
 
 const base = (over: Partial<TripToday> = {}): TripToday => ({
   projectionSchemaVersion: 1, generatedAt: '2026-09-13T12:00:00.000Z', sourceTripVersion: 9, freshness: 'live',
@@ -39,10 +40,11 @@ describe('§3.2 — the vocabulary is the server\'s', () => {
       assert.equal(isOperationalPhase(notAPhase), false, String(notAPhase));
     }
   });
-  it('every phase carries §3.2\'s second column and a lead order', () => {
+  it('every phase has a name, a reason in plain words and a lead order', () => {
     for (const p of OPERATIONAL_PHASES) {
       const pres = phasePresentation(p)!;
-      assert.ok(pres.focus.length > 20, p);
+      assert.ok(pres.label.length > 3 && pres.why.length > 15, p);
+      assert.doesNotMatch(`${pres.label} ${pres.why} ${pres.suppressionReason}`, /§|_|suppress|surface|ETA/, p);
       assert.ok(pres.lead.length > 0, p);
       assert.equal(new Set(pres.lead).size, pres.lead.length, `${p} leads with a duplicate`);
       for (const k of pres.suppress) assert.ok(!pres.lead.includes(k), `${p} both leads with and suppresses ${k}`);
@@ -83,7 +85,7 @@ describe('§3.2 — REST and DISRUPTED withhold, and say so', () => {
     assert.deepEqual(keys(t), ['health', 'actions'].filter((k) => k !== 'health' || t.healthReasons.length > 0 || t.health !== 'HEALTHY'));
     const v = phaseView(t);
     assert.deepEqual(v.withheld.map((w) => w.key).sort(), ['opportunities', 'windows']);
-    for (const w of v.withheld) assert.match(w.reason, /low-value interruptions/);
+    assert.deepEqual(v.withheld.map((w) => w.reason).sort(), ['Free time is hidden while you rest.', 'Ideas are hidden while you rest.']);
     assert.equal(phaseSuppresses(t, 'opportunities'), true);
     assert.equal(phaseSuppresses(t, 'crew'), false, 'resting does not hide the crew');
   });
@@ -91,7 +93,7 @@ describe('§3.2 — REST and DISRUPTED withhold, and say so', () => {
     const t = base({ nowState: { phase: 'DISRUPTED', reason: 'r', primaryFocus: null }, health: 'CRITICAL', healthReasons: [{ code: 'X', level: 'critical', subjectIds: [], detail: 'flight cancelled' }] });
     assert.deepEqual(keys(t), ['health', 'actions', 'commitment']);
     assert.equal(phaseView(t).withheld[0]?.key, 'opportunities');
-    assert.match(phaseView(t).withheld[0]!.reason, /Recovery first|recovery first/);
+    assert.equal(phaseView(t).withheld[0]!.reason, 'Ideas are hidden until this is solved.');
   });
   it('a suppressed section with NOTHING in it is not reported as withheld — there was nothing to withhold', () => {
     const t = base({ nowState: { phase: 'REST', reason: 'r', primaryFocus: null }, opportunities: { status: 'ok', items: [] }, freeWindows: [] });
@@ -131,9 +133,17 @@ describe('§3.2 — the sections are the projection, never invented', () => {
     const t = base({ nowState: { phase: 'NIGHTLIFE', reason: 'r', primaryFocus: null }, crewSummary: { ...base().crewSummary, featureEnabled: false } });
     assert.ok(!keys(t).includes('crew'));
   });
-  it('the server\'s own primaryFocus wins over this client\'s copy of the column', () => {
-    const v = phaseView(base({ nowState: { phase: 'FREE_TIME', reason: 'r', primaryFocus: 'the server said this' } }));
-    assert.equal(v.focus, 'the server said this');
-    assert.equal(phaseView(base()).focus, phasePresentation('FREE_TIME')!.focus, 'and the column stands in when it did not');
+  it('the server\'s note on what the phase is for is a rule for the app, not a text for the traveler', () => {
+    const v = phaseView(base({ nowState: { phase: 'FREE_TIME', reason: 'r', primaryFocus: 'Suppress low-value interruptions and avoid aggressive recommendation churn.' } }));
+    assert.doesNotMatch(JSON.stringify(v), /low-value|churn/);
+  });
+  it('times are on the trip\'s clock, and the day is named when it is another one', () => {
+    const now = Date.parse('2026-09-13T12:30:00Z');
+    const t = base({ timezone: 'Asia/Tokyo', nowState: { phase: 'ACTIVE_PLAN', reason: 'r', primaryFocus: null } });
+    const detail = (x: TripToday, key: string) => phaseView(x, now).sections.find((y) => y.key === key)?.detail;
+    // 16:00Z is 01:00 of the next day in Tokyo.
+    assert.equal(detail({ ...t, nextCommitment: { ...t.nextCommitment!, type: 'lodging', arriveBy: '2026-09-13T16:00:00Z', mustLeaveBy: '2026-09-13T14:20:00Z' } }, 'commitment'),
+      `Check in where you stay, be there by Mon 14 Sep, ${showClock('01:00', 'numeric')}. Leave by ${showClock('23:20', 'numeric')}.`);
+    assert.equal(detail(base({ timezone: 'Asia/Tokyo' }), 'windows'), `5 h, until Mon 14 Sep, ${showClock('02:30', 'numeric')} (estimate)`);
   });
 });

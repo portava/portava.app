@@ -1,8 +1,13 @@
 /**
  * Verify seeded demo events appear in discovery endpoints.
  * Creates a temporary auth user if needed, signs in, and calls /api/events/*.
+ *
+ * Runs only against this machine: a local Supabase stack and an API server
+ * connected to it, at API_BASE (default http://localhost:80/api). The first
+ * import refuses everything else with exit code 2.
  */
 
+import "../lib/localTargetGuard.mjs";
 import { createClient } from "@supabase/supabase-js";
 
 const url = process.env.SUPABASE_URL;

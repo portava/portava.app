@@ -145,7 +145,7 @@ describe('Compass composer', () => {
     }) as typeof fetch);
     try {
       await render(<AiChat />);
-      const field = screen.getByPlaceholderText('Ask about Cebu, your saves, or a plan…');
+      const field = screen.getByPlaceholderText('Ask about a place or a plan…');
       await fireEvent.changeText(field, 'Where should I walk?');
       await fireEvent.press(screen.getByLabelText('Send message'));
       expect(await screen.findByText('Start near the river.')).toBeTruthy();
@@ -339,7 +339,7 @@ describe('Passport to Compass through the real screen, projection and question c
     await act(async () => { finish(); });
     expect(screen.queryByText('Walk by the river.')).toBeNull();
     expect(screen.queryByText('Make a plan from Passport')).toBeNull();
-    const field = screen.getByPlaceholderText('Ask about Cebu, your saves, or a plan…');
+    const field = screen.getByPlaceholderText('Ask about a place or a plan…');
     await fireEvent.changeText(field, 'Where can I have lunch?');
     await fireEvent.press(screen.getByLabelText('Send message'));
     await screen.findByText('Walk by the river.');

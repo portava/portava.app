@@ -87,6 +87,8 @@ export interface UiEvent {
   city: string | null;
   country: string | null;
   startsAt: string | null;
+  /** The zone of the event's place: its hour is said on that clock. */
+  timezone: string | null;
   category: string | null;
   description: string | null;
   /** Phase 8 — confidence label for this event's data. */
@@ -178,6 +180,7 @@ export function collectToolCandidates(toolLog: ToolExecution[]): ToolCandidateIn
       city: e.city ?? null,
       country: e.country ?? null,
       startsAt: e.startsAt ?? e.starts_at ?? null,
+      timezone: typeof e.timezone === "string" ? e.timezone : null,
       category: e.category ?? null,
       description: e.description ? unwrapUgc(e.description) : null,
       confidence: pickConfidence(e.confidence), feedback: { category: e.category ?? null, hashtags: [] },

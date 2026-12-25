@@ -7,6 +7,7 @@ import {
   listOutings,
   type RoamOuting,
 } from "../../../services/roamOutings.ts";
+import { dayTime } from "../../../lib/dateTime/dayTime.ts";
 
 jest.mock("../../roam/InterruptedRoamActions.tsx", () => ({
   ...jest.requireActual("../../roam/InterruptedRoamActions.tsx"),
@@ -234,7 +235,7 @@ it("says places are held after a withdrawal and offers no check-in until the hol
     .mockResolvedValueOnce({ outings: [{ ...started, mine: { ...mine, heldUntil: stop.meetUntil } }] })
     .mockResolvedValue({ outings: [{ ...started, mine }] });
   await open();
-  const held = `Someone withdrew. Places are held until ${new Date(stop.meetUntil).toLocaleString()}. Everyone in the group has to approve again before then, or the places are released.`;
+  const held = `Someone withdrew. Places are held until ${dayTime(stop.meetUntil)}. Everyone in the group has to approve again before then, or the places are released.`;
   expect(screen.getByText(held)).toBeTruthy();
   expect(screen.getByText("Not confirmed for 2")).toBeTruthy();
   expect(screen.queryByText("Approved for 2")).toBeNull();

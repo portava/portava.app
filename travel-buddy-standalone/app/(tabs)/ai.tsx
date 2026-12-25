@@ -1,10 +1,10 @@
 import React, { useState, useRef, useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import {
   View, Text, TextInput, Pressable, StyleSheet,
-  ActivityIndicator, ScrollView, RefreshControl,
+  ActivityIndicator, Platform, ScrollView, RefreshControl,
 } from 'react-native';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
-import { useNavBarScrollHandler, NavBarFiller } from '../../src/hooks/useNavBarCollapse';
+import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse'; import { useBottomInset, useKeyboardVisible } from '../../src/hooks/useBottomInset.ts'; import { useIsDesktop } from '../../src/hooks/useBreakpoint.ts';
 import { Sparkles, Send, Plane, MessageCircle, Map, PlusCircle, Wand2 } from 'lucide-react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
@@ -109,6 +109,9 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
   React.useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const scroll = useRef<ScrollView>(null);
   const navScrollHandler = useNavBarScrollHandler();
+  // The row for the question stands above the floating tab bar (the shared room for lists, without their 20 points of air).
+  // With the keyboard open that room must go: an iPhone counts it into the room for the keyboard (`offset`), so nothing jumps.
+  const underBar = useBottomInset() - 20, barRoom = useIsDesktop() ? 0 : underBar, typing = useKeyboardVisible();
 
   // Auto-follow the newest text while a reply streams. Pauses when the user
   // scrolls up mid-stream; resumes once they return near the bottom.
@@ -365,7 +368,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
   }
 
   return (
-    <KeyboardSafeScrollView style={{ backgroundColor: color.paper }}>
+    <KeyboardSafeScrollView style={{ backgroundColor: color.paper }} offset={-barRoom}>
       <AppHeader
         variant="detail"
         title="AI Buddy"
@@ -465,7 +468,6 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
             />
           );
         })}
-        <NavBarFiller />
       </ScrollView>
 
       {/* Phase 7 (§56): compass-prompt assistance above the input bar.
@@ -542,7 +544,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
         </Pressable>
         <TextInput
           style={styles.input}
-          placeholder="Ask about Cebu, your saves, or a plan…"
+          placeholder="Ask about a place or a plan…"
           placeholderTextColor={color.faint}
           value={input}
           onChangeText={setInput}
@@ -551,15 +553,17 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
           editable={!loading}
         />
         <Pressable
-          style={[styles.sendBtn, loading && styles.sendBtnDisabled]}
+          style={[styles.sendBtn, (loading || !input.trim()) && styles.sendBtnDisabled]}
           onPress={() => send()}
           accessibilityLabel="Send message"
           accessibilityRole="button"
-          disabled={loading}
+          accessibilityState={{ disabled: loading || !input.trim() }}
+          disabled={loading || !input.trim()}
         >
           <Send size={18} color={color.onInk} />
         </Pressable>
       </View>
+      {Platform.OS === 'ios' || !typing ? <View testID="tab-bar-room" style={{ height: barRoom }} /> : null}
 
       <LayoverModeSheet
         visible={layoverOpen}
@@ -734,7 +738,7 @@ const styles = StyleSheet.create({
   aiOptInBtn:    { flexDirection: 'row', alignSelf: 'flex-start', alignItems: 'center', gap: 5, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
   aiOptInText:   { ...t.small, fontWeight: '700', color: color.signal },
   inputBar:      { flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.md, borderTopWidth: 1, borderTopColor: color.haze, backgroundColor: color.paper },
-  input:         { flex: 1, ...t.body, color: color.ink, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.pill, paddingHorizontal: space.lg, paddingVertical: space.md },
+  input:         { flex: 1, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.pill, paddingHorizontal: space.lg, paddingVertical: space.md },
   sendBtn:       { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, backgroundColor: color.signal, alignItems: 'center', justifyContent: 'center' },
   sendBtnDisabled: { opacity: 0.45 },
   layoverBtn:    { width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2, backgroundColor: '#1565C0', alignItems: 'center', justifyContent: 'center' },

@@ -62,7 +62,7 @@ function AreaLocationRow() {
     return () => { mounted.current = false; subscription.remove(); };
   }, []);
   if (Platform.OS === 'web' || !access || access === 'granted') return null;
-  if (access === 'unavailable') return <FieldHint>Location is unavailable on this device. Portava can’t determine your area.</FieldHint>;
+  if (access === 'unavailable') return <FieldHint inRow>Location is unavailable on this device. Portava can’t determine your area.</FieldHint>;
   const press = async () => {
     setSettingsError(false);
     if (access === 'settings') {
@@ -76,7 +76,7 @@ function AreaLocationRow() {
     <SettingsRow title={access === 'settings' ? 'Open location settings' : 'Allow location while using Portava'}
       subtitle="Area sensing needs foreground location to identify your approximate area."
       onPress={() => { void press(); }} testID="sensing-location-access" />
-    {settingsError && <FieldHint tone="error">Open your device settings to change Portava’s location access.</FieldHint>}
+    {settingsError && <FieldHint inRow tone="error">Open your device settings to change Portava’s location access.</FieldHint>}
   </>;
 }
 
@@ -137,10 +137,10 @@ function SensingConsentSectionForOwner() {
       subtitle="Three separate choices. Each is off until you turn it on, and you can turn any of them off here at any time. None of them is part of your general app permissions."
     >
       {read === undefined ? (
-        <FieldHint>Loading…</FieldHint>
+        <FieldHint inRow>Loading…</FieldHint>
       ) : !state ? (
         <>
-          <FieldHint tone="error">Couldn’t load these settings, so they can’t be changed right now. Your choices haven’t been changed.</FieldHint>
+          <FieldHint inRow tone="error">Couldn’t load these settings, so they can’t be changed right now. Your choices haven’t been changed.</FieldHint>
           <SettingsRow title="Try again" onPress={() => setAttempt((n) => n + 1)} chevron={false} testID="sensing-consent-retry" />
         </>
       ) : (
@@ -162,10 +162,10 @@ function SensingConsentSectionForOwner() {
         })
       )}
       {state && !state.available ? (
-        <FieldHint>Area sensing isn’t available yet, so these can’t be turned on. Anything already on can still be turned off.</FieldHint>
+        <FieldHint inRow>Area sensing isn’t available yet, so these can’t be turned on. Anything already on can still be turned off.</FieldHint>
       ) : null}
-      {state?.localWithdrawalPending?.length ? <FieldHint tone="error">A withdrawal is waiting to be saved. The affected sensing stays paused on this phone. Turn the setting off again to retry.</FieldHint> : null}
-      {writeFailed ? <FieldHint tone="error">{writeFailed}</FieldHint> : null}
+      {state?.localWithdrawalPending?.length ? <FieldHint inRow tone="error">A withdrawal is waiting to be saved. The affected sensing stays paused on this phone. Turn the setting off again to retry.</FieldHint> : null}
+      {writeFailed ? <FieldHint inRow tone="error">{writeFailed}</FieldHint> : null}
       {state?.available && state.consents.capture.effective && <AreaLocationRow />}
       <SensingErasureControl />
     </SettingsSection>

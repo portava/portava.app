@@ -39,6 +39,7 @@
  * collapses with the recommendations, the map and the people — the certified
  * posture decides whether exploration is the default answer, not this card.
  */
+import { gemLayoverWords } from '../../lib/gemWords.ts';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Gem, RefreshCw } from 'lucide-react-native';
@@ -139,7 +140,7 @@ export function LayoverDiscoveryCard({ availableMinutes, city, refreshKey = 0 }:
             {/* The SERVER's figure for this gem, stated. Never compared with
                 `availableMinutes` here — see the header. */}
             {gem.minimumLayoverMinutes != null ? (
-              <Text style={styles.meta}>needs {gem.minimumLayoverMinutes} min</Text>
+              <Text style={styles.meta}>needs {gemLayoverWords(gem.minimumLayoverMinutes)}</Text>
             ) : (
               <Text style={styles.meta}>no minimum logged</Text>
             )}

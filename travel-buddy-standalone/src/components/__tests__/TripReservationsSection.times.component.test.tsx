@@ -52,7 +52,7 @@ it('shows a written hour, an instant, a date and an hour whose text is gone', as
   await render(<TripReservationsSection tripId="t1" zone={HANOI} />);
   await screen.findByText('Written');
   const shown = screen.getAllByText(/^May 1/).map((n) => [n.props.children].flat(3).filter((c) => typeof c === 'string').join(''));
-  expect(shown).toEqual(['May 10, 03:00 PM', `May 10, 08:15 AM${phone === HANOI ? '' : ' · Asia/Ho Chi Minh time'}`, 'May 11', 'May 10, 04:05 PM']);
+  expect(shown).toEqual(['May 10, 03:00 PM', `May 10, 08:15 AM${phone === HANOI ? '' : ' · Ho Chi Minh time'}`, 'May 11', 'May 10, 04:05 PM']);
 });
 
 async function review(row: unknown, edit?: (input: ReturnType<typeof screen.getByPlaceholderText>) => void) {
@@ -74,7 +74,7 @@ it('confirms an untouched time exactly as it is stored, so the plan still knows 
 
 it('reads a changed start in the zone of the trip, not of the phone', async () => {
   await review(reservation('Flight', '2031-05-10T15:00:00+00:00', '2031-05-10T15:00'), (i) => {
-    expect(screen.getByText(/A start you change is read in Asia\/Ho Chi Minh\./)).toBeTruthy();
+    expect(screen.getByText(/A start you change is read in Ho Chi Minh time\./)).toBeTruthy();
     fireEvent.changeText(i, '2031-05-10 16:00');
   });
   expect(mockConfirm.mock.calls[0][3]).toMatchObject({ startsAt: '2031-05-10T09:00:00.000Z' });
@@ -84,7 +84,7 @@ it('says in which zone a start is read that is moved into another stage, and rea
   mockConfirm.mockResolvedValueOnce(false); // the form stays open
   const tripZones = { base: HANOI, stages: [{ zone: 'Asia/Tokyo', from: Date.parse('2031-05-12T00:00:00Z'), to: null }] };
   await review(reservation('Flight', '2031-05-10T15:00:00+00:00', '2031-05-10T15:00', { type: 'activity', timeZone: HANOI, tripZones }), (i) => fireEvent.changeText(i, '2031-05-13 18:00'));
-  expect(screen.getByText(/A start you change is read in Asia\/Tokyo\./)).toBeTruthy();
+  expect(screen.getByText(/A start you change is read in Tokyo time\./)).toBeTruthy();
   expect(mockConfirm.mock.calls[0][3]).toMatchObject({ startsAt: '2031-05-13T09:00:00.000Z' });
 });
 
@@ -114,7 +114,7 @@ it('keeps a changed arrival as it is written beside an exact departure, and says
   await review(reservation('Flight', '2031-05-14T01:00:00+00:00', null, {
     endsAt: '2031-05-14T20:00:00+00:00', extraction: { startsAt: '2031-05-14T10:00+09:00', endsAt: '2031-05-14T20:00' }, timeZone: 'Asia/Tokyo', tripZones,
   }), () => fireEvent.changeText(screen.getByPlaceholderText('End'), '2031-05-14 18:30'));
-  expect(screen.getByText('The start is in Asia/Tokyo. The end is kept as it is written.')).toBeTruthy();
+  expect(screen.getByText('The start is in Tokyo time. The end is kept as it is written.')).toBeTruthy();
   expect(mockConfirm.mock.calls[0][3]).toMatchObject({ startsAt: '2031-05-14T01:00:00.000Z', endsAt: '2031-05-14T18:30:00.000Z', written: ['endsAt'] });
 });
 
@@ -124,7 +124,7 @@ it('reads a changed arrival of an exact flight in the zone it is shown in, and c
   await review(reservation('Flight', '2031-05-10T03:00:00+00:00', null, {
     endsAt: '2031-05-10T09:00:00+00:00', extraction: { startsAt: '2031-05-10T10:00+07:00', endsAt: '2031-05-10T18:00+09:00' }, timeZone: HANOI, tripZones,
   }), () => { expect(screen.getByPlaceholderText('End').props.value).toBe('2031-05-10 16:00'); fireEvent.changeText(screen.getByPlaceholderText('End'), '2031-05-10 16:30'); });
-  expect(screen.getByText('Times are in Asia/Ho Chi Minh.')).toBeTruthy();
+  expect(screen.getByText('Times are in Ho Chi Minh time.')).toBeTruthy();
   const sent = mockConfirm.mock.calls[0][3];
   expect(sent).toMatchObject({ startsAt: '2031-05-10T03:00:00.000Z', endsAt: '2031-05-10T09:30:00.000Z', exact: ['endsAt'] });
   expect(sent).not.toHaveProperty('written');
@@ -178,9 +178,9 @@ it('shows and reads a booking in the zone the plan has it in, which need not be 
   mockList.mockResolvedValue([booking]);
   await render(<TripReservationsSection tripId="t1" zone={null} />);
   await screen.findByText('Hotel');
-  expect(screen.getByText(phone === 'Asia/Tokyo' ? /May 10, 03:15 PM/ : /May 10, 03:15 PM.*Asia\/Tokyo time/)).toBeTruthy();
+  expect(screen.getByText(phone === 'Asia/Tokyo' ? /May 10, 03:15 PM/ : /May 10, 03:15 PM.*Tokyo time/)).toBeTruthy();
   const start = await review({ ...booking, status: 'pending_confirm' }, (i) => {
-    expect(screen.getByText('Times are in Asia/Tokyo.')).toBeTruthy();
+    expect(screen.getByText('Times are in Tokyo time.')).toBeTruthy();
     expect(i.props.value).toBe('2031-05-10 15:15');
     fireEvent.changeText(i, '2031-05-10 18:00');
   });

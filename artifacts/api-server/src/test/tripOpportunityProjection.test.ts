@@ -303,6 +303,7 @@ describe("routes, Compass, Today and the map", () => {
     const a = await call("POST", `opportunities/${encodeURIComponent(id)}/accept`, {});
     assert.equal(a.status, 201, JSON.stringify(a.body)); assert.equal(a.body.ok, true); assert.equal(a.body.experienceId, id);
     const sent = JSON.stringify(calls[0].args);
+    assert.match(sent, /"notes":"Added from the ideas for your free time\."/, "the crew reads this note on the plan");
     assert.match(sent, /"type":"ADD_PLAN"/); assert.match(sent, /"source_type":"opportunity"/); assert.match(sent, new RegExp(`opportunity:accept:${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
     assert.deepEqual(readTripMetric("opportunity_accepted_total").map((s) => s.count), [1]);
     const again = await call("POST", `opportunities/${encodeURIComponent(id)}/accept`, {});

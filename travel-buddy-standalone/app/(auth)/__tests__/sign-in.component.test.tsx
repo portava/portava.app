@@ -604,6 +604,17 @@ describe('Accessible authentication feedback', () => {
     expect(screen.getByRole('alert').props.children).toBe('Invalid login credentials');
   });
 
+  it('asks for the email address, and says so when a username is typed', async () => {
+    api.signIn.mockClear();
+    await render(<SignIn />);
+    expect(screen.getByPlaceholderText('Your email address')).toBeTruthy();
+    await enter();
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'lab_traveler');
+    await fireEvent.press(action('Sign In'));
+    expect(screen.getByRole('alert').props.children).toBe('Enter your email address, not your username.');
+    expect(api.signIn).not.toHaveBeenCalled();
+  });
+
   it('announces each identical rejection and each repeated validation error only once on iOS', async () => {
     const say = speech();
     await render(<SignIn />);

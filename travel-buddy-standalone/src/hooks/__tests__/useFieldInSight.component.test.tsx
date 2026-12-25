@@ -8,6 +8,7 @@ import { DeviceEventEmitter, Keyboard, Platform, StyleSheet, TextInput, type Scr
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { FormScrollView } from '../../components/ui/FormScrollView.tsx';
 import { KeyboardSafeView } from '../../components/ui/KeyboardSafeView.tsx';
+import { BringInSight } from '../useFieldInSight.ts';
 
 const KEYBOARD = 546, own = Platform.OS, keyboard = { screenX: 0, screenY: KEYBOARD, width: 402, height: 328 };
 interface Places { field: [top: number, height: number]; scrolled?: number; list?: [top: number, height: number]; elsewhere?: true }
@@ -61,6 +62,35 @@ describe('an iPhone', () => {
     places = { field: [300, 700] }; moved = [];
     await fireEvent(screen.getByTestId('list'), 'contentSizeChange', 402, 944);
     expect(moved).toEqual([]);
+  });
+});
+
+describe('something that opens in the form', () => {
+  it.each<[string, Places, number[]]>([
+    ['below the edge of the list comes up until its end is in sight', { field: [600, 260], list: [100, 700] }, [100 + 600 + 260 + 12 - (100 + 700)]],
+    ['in sight stays where it is', { field: [300, 260], list: [100, 700] }, []],
+    ['taller than the list shows its beginning', { field: [300, 900], list: [100, 700] }, [300 + 100 - 12 - 100]],
+  ])('%s', async (_what, at, to) => {
+    let bring: ((it: never) => void) | null = null;
+    const Opened = () => { bring = React.useContext(BringInSight); return null; };
+    await draw(ref => <FormScrollView ref={ref} testID="list"><Opened /></FormScrollView>, at);
+    bring!({ measureLayout: (_in: unknown, done: (x: number, y: number, w: number, h: number) => void) => done(16, places.field[0], 370, places.field[1]) } as never);
+    expect(moved).toEqual(to.map(y => y + (places.scrolled ?? 0)));
+  });
+  it('comes up above the keyboard, which is still there when somebody has just written in a field above', async () => {
+    jest.spyOn(Keyboard, 'isVisible').mockReturnValue(true);
+    jest.spyOn(Keyboard, 'metrics').mockReturnValue(keyboard as never);
+    let bring: ((it: never) => void) | null = null;
+    const Opened = () => { bring = React.useContext(BringInSight); return null; };
+    await draw(ref => <FormScrollView ref={ref} testID="list" automaticallyAdjustKeyboardInsets><Opened /></FormScrollView>, { field: [400, 260], list: [0, 874] });
+    bring!({ measureLayout: (_in: unknown, done: (x: number, y: number, w: number, h: number) => void) => done(16, 400, 370, 260) } as never);
+    expect(moved).toEqual([400 + 260 + 12 - KEYBOARD]);
+  });
+  it('outside such a list nothing is asked to move', async () => {
+    let bring: unknown = 'not asked';
+    const Opened = () => { bring = React.useContext(BringInSight); return null; };
+    await render(<Opened />);
+    expect(bring).toBeNull();
   });
 });
 

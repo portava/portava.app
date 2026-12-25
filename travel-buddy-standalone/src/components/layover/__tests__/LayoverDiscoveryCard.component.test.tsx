@@ -116,7 +116,7 @@ test('2. a served gem is rendered, with the SERVER\'s own minimum and no derived
 
   await waitFor(() => expect(screen.getByTestId('layover-discovery-card')).toBeTruthy());
   expect(screen.getByText('Soi 38 night market')).toBeTruthy();
-  expect(screen.getByText(/180 min/)).toBeTruthy();
+  expect(screen.getByText(/needs 3 h/)).toBeTruthy();
   // The card must not restate the gem as "fits" / "doesn't fit": the server
   // already filtered on `minLayoverMinutes` and a second verdict here would be
   // a second feasibility answer.

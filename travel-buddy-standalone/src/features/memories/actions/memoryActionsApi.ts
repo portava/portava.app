@@ -160,7 +160,7 @@ async function getJson<T extends object>(path: string, pick: (b: Body) => T | nu
       return { ok: false, kind, message: typeof message === 'string' && message ? message : FALLBACK[kind], reason: typeof reason === 'string' ? reason : null };
     }
     const picked = json === null || typeof json !== 'object' ? null : pick(json as Body);
-    if (picked === null) return { ok: false, kind: 'db_error', message: 'The server answered in a shape this app does not understand.', reason: null };
+    if (picked === null) return { ok: false, kind: 'db_error', message: 'The answer could not be read. Please try again.', reason: null };
     return { ok: true, ...picked };
   } catch (e) {
     const m = (e instanceof Error ? e.message : String(e)).toLowerCase();

@@ -17,7 +17,7 @@ export const ds = StyleSheet.create({
   warn: { ...t.small, color: color.warn },
   input: {
     marginHorizontal: space.lg, marginTop: space.md, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm,
-    backgroundColor: color.paperRaised, paddingHorizontal: space.md, paddingVertical: space.sm, ...t.small, color: color.ink, minHeight: 44,
+    backgroundColor: color.paperRaised, paddingHorizontal: space.md, paddingVertical: space.sm, ...t.small, lineHeight: undefined, color: color.ink, minHeight: 44,
   },
   button: { marginHorizontal: space.lg, marginTop: space.md, paddingVertical: space.md, borderRadius: radius.pill, backgroundColor: color.ink, alignItems: 'center', minHeight: 44 },
   buttonText: { color: color.onInk, fontWeight: '700' },

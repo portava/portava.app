@@ -266,27 +266,28 @@ describe("the free time that the daily brief names", () => {
   const lunch = item("Lunch", 5, "12:00", "13:00"), dinner = item("Dinner", 5, "18:00", "19:00");
 
   it("begins after the layover and not after a lunch in it", () => {
-    assert.deepEqual(free(ANA, 5, [layover(ANA), lunch]), ["Free evening 16:00-22:00"]);
+    assert.deepEqual(free(ANA, 5, [layover(ANA), lunch]), ["Free after your last plan 16:00-22:00"]);
     for (const plans of [[layover(ANA), lunch, dinner], [dinner, lunch, layover(ANA)]]) assert.deepEqual(free(ANA, 5, plans), ["Free window 16:00-18:00", "Free evening 19:00-22:00"]);
     assert.deepEqual(free(ANA, 5, [layover(ANA, 5, "10:30", "21:00"), lunch]), ["Free before first activity 09:00-10:30"], "one hour before ten is no free evening");
   });
   it("a layover through the night holds the breakfast of the next morning as well", () => {
     const night = layover(ANA, 4, "21:00", "21:30", { ends_at: at(5, "11:00") });
     const breakfast = item("Breakfast", 5, "08:00", "09:00");
-    assert.deepEqual(free(ANA, 5, [night, breakfast]), ["Free evening 11:00-22:00"]);
-    assert.deepEqual(free(ANA, 5, [night]), ["Free evening 11:00-22:00"]);
+    assert.deepEqual(free(ANA, 5, [night, breakfast]), ["Free after your last plan 11:00-22:00"]);
+    assert.deepEqual(free(ANA, 5, [night]), ["Free after your last plan 11:00-22:00"]);
     assert.deepEqual(free(ANA, 5, [{ ...night, ends_at: at(5, "08:30") }]), ["All day open 09:00-22:00"], "over before the day of the brief begins");
     assert.deepEqual(free(ANA, 4, [night]), ["Free before first activity 09:00-21:00"]);
   });
   it("is not taken by one that is over, or that is somebody else's", () => {
     for (const over of [{ status: "done" }, { status: "skipped" }, { creator_id: CY }, { creator_id: null }]) {
-      assert.deepEqual(free(ANA, 5, [layover(ANA, 5, "06:00", "16:00", over), lunch]), ["Free evening 13:00-22:00"], JSON.stringify(over));
+      assert.deepEqual(free(ANA, 5, [layover(ANA, 5, "06:00", "16:00", over), lunch]), ["Free window 09:00-12:00", "Free after your last plan 13:00-22:00"], JSON.stringify(over));
     }
   });
-  it("is what it was around every other plan, a stay of several days included: that one holds nothing", () => {
+  it("is not taken by a stay of several days, which holds only the hour in which it begins; every other plan holds its time", () => {
     const checkIn = item("Hotel", 5, "15:00", "16:00", { category: "accommodation", ends_at: at(8, "11:00") });
-    assert.deepEqual(free(BOB, 5, [checkIn, item("Dinner", 5, "19:00", "20:00")]), ["Free before first activity 09:00-15:00", "Free evening 20:00-22:00"]);
-    assert.deepEqual(free(BOB, 5, [item("Conference", 5, "09:00", "17:00"), lunch]), ["Free evening 13:00-22:00"]);
+    assert.deepEqual(free(BOB, 5, [checkIn, item("Dinner", 5, "19:00", "20:00")]), ["Free before first activity 09:00-15:00", "Free window 16:00-19:00", "Free evening 20:00-22:00"]);
+    assert.deepEqual(free(BOB, 5, [checkIn]), ["Free before first activity 09:00-15:00", "Free after your last plan 16:00-22:00"]);
+    assert.deepEqual(free(BOB, 5, [item("Conference", 5, "09:00", "17:00"), lunch]), ["Free evening 17:00-22:00"], "it goes on behind lunch");
     assert.deepEqual(free(BOB, 6, [checkIn]), ["All day open 09:00-22:00"]);
   });
 });

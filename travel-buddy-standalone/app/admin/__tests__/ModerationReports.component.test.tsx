@@ -560,3 +560,73 @@ it('rejects an unreadable capture before rendering or acting on a partial report
   expect(screen.queryByTestId('modq-row-' + R1)).toBeNull();
   expect(posts()).toHaveLength(0);
 });
+
+// NOTE: intentional stub — the shared one leaves out whether a picture may stay on the device, and that a screen reader finds it.
+jest.mock('expo-image', () => ({ Image: (props: object) => jest.requireActual('react').createElement(jest.requireActual('react-native').View, props) }));
+describe('the photos of a report', () => {
+  const URL = (n: number) => `https://storage.test/${n}.jpg?token=t`;
+  const photoCalls = () => calls.filter((c) => c.url.endsWith(`/api/admin/moderation/reports/${R1}/photos`));
+  /** The queue with one report that has `count` photos; `answer` is what the photo door says. */
+  async function show(count: number | undefined, answer: () => Reply | Promise<Reply>) {
+    responder = (c) => (c.url.endsWith('/photos') ? answer() : { status: 200, body: { reports: [row(R1, count === undefined ? {} : { photos: count })], total: 1, page: 1 } });
+    await render(<ModerationReportsScreen />);
+    await screen.findByTestId(`modq-row-${R1}`);
+  }
+  const press = (name: string) => act(async () => { fireEvent.press(screen.getByRole('button', { name })); });
+  const pictures = () => screen.queryAllByRole('image').map((p) => p.props.accessibilityLabel);
+
+  it('are asked for only when the moderator wants to see them, and go again', async () => {
+    await show(2, () => ({ status: 200, body: { photos: [{ state: 'ok', url: URL(1) }, { state: 'ok', url: URL(2) }] } }));
+    expect([photoCalls().length, pictures()]).toEqual([0, []]);
+    await press('Show 2 photos of this report');
+    expect([photoCalls().length, pictures()]).toEqual([1, ['Photo 1 of 2 of this report', 'Photo 2 of 2 of this report']]);
+    expect(screen.getByTestId('report-photo-0').props.source).toBe(URL(1));
+    expect(screen.getByTestId('report-photo-0').props.cachePolicy).toBe('none'); // a private photo does not stay on the device
+    await press('Hide 2 photos');
+    expect(pictures()).toEqual([]);
+  });
+
+  it('one that is gone, unreadable or not the reporter\u2019s says so', async () => {
+    await show(3, () => ({ status: 200, body: { photos: [{ state: 'gone' }, { state: 'unavailable' }, { state: 'not_opened' }] } }));
+    await press('Show 3 photos of this report');
+    for (const words of [/no longer exists/, /could not be read right now/, /not a photo the reporter uploaded/]) expect(screen.getByText(words)).toBeTruthy();
+    expect(pictures()).toEqual([]);
+  });
+
+  it.each([
+    ['the server refuses', () => ({ status: 503, body: { error: 'degraded_unavailable' } })],
+    ['the answer is not understood', () => ({ status: 200, body: { photos: [{ state: 'ok', url: 'javascript:alert(1)' }] } })],
+  ])('when %s, the moderator reads it and can try again', async (_what, answer) => {
+    let first = true;
+    await show(1, () => { const now = first; first = false; return now ? answer() : { status: 200, body: { photos: [{ state: 'ok', url: URL(1) }] } }; });
+    await press('Show photo of this report');
+    expect([screen.getByRole('alert').props.children, pictures()]).toEqual(['The photos could not be loaded. Try again.', []]);
+    await press('Show photo of this report');
+    expect([screen.queryByRole('alert'), pictures()]).toEqual([null, ['Photo of this report']]);
+  });
+
+  it('an address that has run out is told, and asked for anew', async () => {
+    await show(1, () => ({ status: 200, body: { photos: [{ state: 'ok', url: URL(photoCalls().length) }] } }));
+    await press('Show photo of this report');
+    await act(async () => { fireEvent(screen.getByTestId('report-photo-0'), 'error', { nativeEvent: { error: '400' } }); });
+    expect([pictures(), screen.getByRole('alert').props.children]).toEqual([[], 'The photos could not be loaded. Try again.']);
+    await press('Show photo of this report');
+    expect([photoCalls().length, pictures()]).toEqual([2, ['Photo of this report']]);
+  });
+
+  it('two quick presses ask once, and the button says that it is busy', async () => {
+    let answer: (r: Reply) => void = () => {};
+    await show(1, () => new Promise<Reply>((resolve) => { answer = resolve; }));
+    const button = () => screen.getByRole('button', { name: 'Show photo of this report' });
+    await act(async () => { const twice = button(); fireEvent.press(twice); fireEvent.press(twice); });
+    expect(photoCalls()).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Show photo of this report', busy: true, disabled: true })).toBeTruthy();
+    await act(async () => { answer({ status: 200, body: { photos: [{ state: 'ok', url: URL(1) }] } }); });
+    expect(pictures()).toEqual(['Photo of this report']);
+  });
+
+  it.each([['has none', 0], ['comes from an older server', undefined]])('a report that %s shows no button', async (_what, count) => {
+    await show(count, () => ({ status: 200, body: { photos: [] } }));
+    expect(screen.queryByTestId(`report-photos-${R1}`)).toBeNull();
+  });
+});

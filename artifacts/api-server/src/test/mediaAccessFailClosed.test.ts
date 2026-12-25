@@ -570,6 +570,15 @@ const SIGNING_SITES: ReadonlySet<string> = new Set([
   "lib/media/vendors/imageUnderstandingPixels.ts",
   "lib/media/visualIndex/canonicalImageAcquisition.ts",
   "lib/media/generation/service.ts",
+  // The photos of a report, for moderators; the address IS put in the response.
+  // GET /admin/moderation/reports/:id/photos asks requireAdmin first, then that
+  // the report does not concern that administrator (unknown is refused too). It
+  // signs for 60s only what the reporter uploaded, by the owner in the path, and
+  // writes down every look. When the reporter's account is gone, only the
+  // reference in the report's own column is signed. adminModerationReportReview
+  // .test.ts asks for a stranger's file, an outside address and a barred
+  // administrator.
+  "lib/reportPhotos.ts",
 ]);
 
 describe("no un-guarded signing site has appeared", () => {

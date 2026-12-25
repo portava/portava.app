@@ -1777,6 +1777,13 @@ describe("Location privacy — show_exact_location gate", () => {
       `Expected null locationLng for non-attendee, got: ${JSON.stringify(body.locationLng)}`);
   });
 
+  it("the zone of the place is said to everybody, also where the point is withheld", async () => {
+    for (const viewer of [ID.user1, ID.host1]) {
+      const { body } = await req(port, "GET", `/api/events/${ID.ev1}`, null, viewer);
+      assert.equal(body.timezone, "Europe/Paris");
+    }
+  });
+
   it("host always sees exact coordinates", async () => {
     const { status, body } = await req(port, "GET", `/api/events/${ID.ev1}`, null, ID.host1);
     assert.equal(status, 200);

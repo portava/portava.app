@@ -384,7 +384,7 @@ const s = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
-    ...t.body,
+    ...t.body, lineHeight: undefined, minHeight: 30,
     color: color.ink,
     paddingVertical: 4,
   },
@@ -451,7 +451,7 @@ const s = StyleSheet.create({
     borderRadius: radius.sm,
     paddingHorizontal: space.md,
     paddingVertical: space.sm,
-    ...t.body,
+    ...t.body, lineHeight: undefined, minHeight: 44,
     color: color.ink,
   },
   modalActions: { flexDirection: 'row', gap: space.sm, justifyContent: 'flex-end' },

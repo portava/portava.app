@@ -43,7 +43,7 @@ interface CircleMember extends FriendUser {
 }
 
 function Avatar({ user, size = 38 }: { user: FriendUser; size?: number }) {
-  return <SharedAvatar uri={user.avatarUrl} name={user.name ?? user.handle} size={size} />;
+  return <SharedAvatar uri={user.avatarUrl} name={user.name || user.handle} size={size} />;
 }
 
 const EMPTY_MEMBERS: CircleMember[] = [];
@@ -419,7 +419,7 @@ const s = StyleSheet.create({
     paddingVertical: 8,
     marginBottom: space.md,
   },
-  searchInput: { flex: 1, ...t.body, color: color.ink, padding: 0 },
+  searchInput: { flex: 1, ...t.body, lineHeight: undefined, minHeight: 22, color: color.ink, padding: 0 },
 
   center: { paddingVertical: space.xxl, alignItems: 'center', gap: space.md },
   loadingText: { ...t.small, color: color.mute },

@@ -18,6 +18,7 @@
  *
  * What was hidden from a card is taken out before this (lib/compassShownBlocks.ts).
  */
+import { codeWords } from '../../lib/codeWords.ts';
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, View, Text, Pressable, Modal, StyleSheet, Image, Linking } from 'react-native';
 import { directionsUrl } from '../../lib/maps.ts';
@@ -377,7 +378,7 @@ function PlaceBlockCard({ place, onAddToPlan }: {
             </View>
           </CardHead>
           <View style={s.metaRow}>
-            {place.category ? <Text style={s.metaChip}>{place.category}</Text> : null}
+            {place.category ? <Text style={s.metaChip}>{codeWords(place.category)}</Text> : null}
             <ConfidencePill confidence={place.confidence} testID={`compass-confidence-${place.id}`} />
             {place.openNow != null ? (
               <Text style={[s.confidencePill, place.openNow
@@ -500,7 +501,7 @@ function EventBlockCard({ event }: { event: CompassUiEvent }) {
             <ConfidencePill confidence={event.confidence} testID={`compass-confidence-${event.id}`} />
             <View style={s.inlineMeta}>
               <CalendarClock size={10} color={color.mute} />
-              <Text style={s.metaText}>{formatCompassEventChip(event.startsAt)}</Text>
+              <Text style={s.metaText}>{formatCompassEventChip(event.startsAt, null, event.timezone)}</Text>
             </View>
             {event.city ? (
               <View style={s.inlineMeta}>
@@ -860,7 +861,7 @@ const s = StyleSheet.create({
   stackedMenu:  { position: 'absolute', top: 0, right: 0 },
   tableHead:    { borderTopWidth: 0, backgroundColor: color.haze + '55' },
   tableHeadCell:{ ...t.stamp, fontSize: 9, fontWeight: '700', color: color.mute, textTransform: 'uppercase', letterSpacing: 0.4 },
-  tableLabelCell:{ flex: 1.2, paddingRight: space.xs },
+  tableLabelCell:{ flex: 1.2, paddingRight: space.md },
   tableCell:    { flex: 1, paddingRight: space.xs },
   tableLabelText:{ ...t.small, fontSize: 11, fontWeight: '700', color: color.ink },
   tableCellText:{ ...t.small, fontSize: 11, color: color.mute },

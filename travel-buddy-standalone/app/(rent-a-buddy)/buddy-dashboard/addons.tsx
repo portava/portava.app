@@ -12,9 +12,11 @@ import {
 } from '../../../src/components/primitives';
 import { KeyboardSafeView } from '../../../src/components/ui/KeyboardSafeView';
 import { color, space, radius, type as t, avatar } from '../../../src/theme/tokens';
+import { PriceInput } from '../../../src/components/rentabuddy/PriceInput.tsx';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyAddon } from '../../../src/services/rentABuddy';
 import { bookingErrorCopy, changeNotice, findLate, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors';
+import { dollarsText } from '../../../src/lib/currencyDigits.ts';
 
 const PRESET_ADDONS: Array<{ title: string; description: string; defaultPrice: number }> = [
   { title: 'Extra Hour', description: 'Extend the booking by one additional hour', defaultPrice: 25 },
@@ -116,13 +118,12 @@ function EditSheet({
 
           {/* Price */}
           <Text style={sh.fieldLabel}>Price (USD)</Text>
-          <TextInput
+          <PriceInput
             style={[fi.input, { marginBottom: space.lg }]}
-            value={form.priceUsd > 0 ? String(form.priceUsd) : ''}
-            onChangeText={(v) => update({ priceUsd: parseFloat(v) || 0 })}
+            usd={form.priceUsd}
+            onChange={(priceUsd) => update({ priceUsd })}
             placeholder="e.g. 20"
             placeholderTextColor={color.mute}
-            keyboardType="numeric"
           />
 
           {/* Active */}
@@ -161,7 +162,7 @@ function AddonCard({ addon, onEdit, onDelete }: { addon: BuddyAddon; onEdit: () 
           <Text style={ac.title}>{addon.title}</Text>
           {addon.description ? <Text style={ac.desc}>{addon.description}</Text> : null}
         </View>
-        <Text style={ac.price}>${addon.priceUsd}</Text>
+        <Text style={ac.price}>{dollarsText(addon.priceUsd)}</Text>
       </View>
       <View style={ac.footer}>
         <View style={[ac.status, { backgroundColor: addon.isActive ? '#E6F4ED' : color.haze }]}>
@@ -360,7 +361,7 @@ const fi = StyleSheet.create({
   input: {
     borderWidth: 1.5, borderColor: color.haze, borderRadius: radius.md,
     paddingHorizontal: space.md, paddingVertical: space.md,
-    ...t.body, color: color.ink, backgroundColor: color.paperRaised,
+    ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, backgroundColor: color.paperRaised,
   },
   multi: { height: 80, textAlignVertical: 'top' },
 });

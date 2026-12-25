@@ -14,11 +14,11 @@
  * message with a way back, never a crash or a blank.
  */
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { View, Text, ScrollView, StyleSheet, ActivityIndicator } from 'react-native';
 import { useLocalSearchParams, router, useFocusEffect } from 'expo-router';
 import { MapPin } from 'lucide-react-native';
-import { AppHeader } from '../../src/components/ui/AppHeader';
+import { AppHeader } from '../../src/components/ui/AppHeader'; import { TryAgain } from '../../src/components/ui/TryAgain.tsx';
 import { CachedImage } from '../../src/components/CachedImage';
 import { AvatarImage } from '../../src/components/ui/DisplayMediaImage.tsx';
 import { MediaStampOverlay } from '../../src/components/StampOverlayBadge';
@@ -86,41 +86,41 @@ export default function PostcardViewer() {
   const [post, setPost] = useState<PostRow | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const reads = useRef(0); // only the newest answer counts, and none after leaving
 
-  useFocusEffect(
-    useCallback(() => {
-      if (!id) {
-        setLoading(false);
-        setError('Postcard not found.');
-        return;
-      }
-      let cancelled = false;
-      setLoading(true);
-      setError(null);
-      getPostById(id)
-        .then((result) => {
-          if (cancelled) return;
-          if (result.ok && result.data) {
-            setPost(result.data);
-          } else {
-            setError(
-              result.errorKind === 'not_found'
-                ? 'Postcard not found.'
-                : 'Could not load this postcard.',
-            );
-          }
-        })
-        .catch(() => {
-          if (!cancelled) setError('Could not load this postcard.');
-        })
-        .finally(() => {
-          if (!cancelled) setLoading(false);
-        });
-      return () => {
-        cancelled = true;
-      };
-    }, [id]),
-  );
+  const load = useCallback(() => {
+    const read = ++reads.current;
+    if (!id) {
+      setLoading(false);
+      setError('Postcard not found.');
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    getPostById(id)
+      .then((result) => {
+        if (read !== reads.current) return;
+        if (result.ok && result.data) {
+          setPost(result.data);
+        } else {
+          setError(
+            result.errorKind === 'not_found'
+              ? 'Postcard not found.'
+              : 'Could not load this postcard.',
+          );
+        }
+      })
+      .catch(() => {
+        if (read === reads.current) setError('Could not load this postcard.');
+      })
+      .finally(() => {
+        if (read === reads.current) setLoading(false);
+      });
+    return () => {
+      reads.current += 1;
+    };
+  }, [id]);
+  useFocusEffect(load);
 
   const readyMedia = (post?.media ?? []).filter((m) => m.processing_status !== 'failed');
   const place = post ? placeLabelOf(post) : null;
@@ -139,6 +139,7 @@ export default function PostcardViewer() {
           <Text style={s.errorText} testID="postcard-error">
             {error ?? 'Could not load this postcard.'}
           </Text>
+          {error === 'Postcard not found.' ? null : <TryAgain onPress={() => { load(); }} />}
         </View>
       ) : (
         <ScrollView keyboardShouldPersistTaps="handled"

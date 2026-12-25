@@ -238,7 +238,7 @@ const s = StyleSheet.create({
   // Neutralise SmartInput's default bordered/padded input chrome so the steer
   // pill (steerBar) stays the single visible frame.
   steerInput: {
-    ...t.body,
+    ...t.body, lineHeight: undefined, minHeight: 44,
     color: color.ink,
     backgroundColor: 'transparent',
     borderWidth: 0,

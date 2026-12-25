@@ -109,7 +109,7 @@ export default function BecomeGuideScreen() {
       <DarkPage style={styles.root} edges={['top']}>
         {header}
         <View style={styles.center} testID={`guide-apply-${outcome}`}>
-          <Ionicons name={done.icon as any} size={48} color="#4C8BF5" />
+          <Ionicons accessible={false} name={done.icon as any} size={48} color="#4C8BF5" />
           <Text style={styles.doneTitle}>{done.title}</Text>
           <Text style={[styles.body, { textAlign: 'center' }]}>{done.body}</Text>
           {outcome === 'active' ? (

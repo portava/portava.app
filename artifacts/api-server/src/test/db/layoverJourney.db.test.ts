@@ -439,9 +439,9 @@ describe("TR425: a layover nested in one part of a trip", { skip: PRESSED_SKIP_R
     const trip = await newTrip(ana, "Sydney the long way");
     const stages = [await newStage(ana, trip, 1, sanFrancisco, "America/Los_Angeles"), await newStage(ana, trip, 2, london), await newStage(ana, trip, 3, singapore, "Asia/Singapore"), await newStage(ana, trip, 4, sydney, "Australia/Sydney")];
     const legs = [await newLeg(ana, trip, stages[0]!, stages[1]!), await newLeg(ana, trip, stages[1]!, stages[2]!), await newLeg(ana, trip, stages[2]!, stages[3]!)];
-    // Twenty-three hours in London, begun two hours ago: whatever the hour is now, a midnight lies inside.
-    const [lhrFrom, lhrTo] = [t0 - 2 * H, t0 + 21 * H];
-    const [sinFrom, sinTo] = [lhrTo + 13 * H, lhrTo + 13 * H + 23.5 * H];
+    const overMidnight = (zone: string, from: number, hours: number) => { while (dayIn(zone, from) === dayIn(zone, from + hours * H)) from -= H; return [from, from + hours * H] as const; };
+    const [lhrFrom, lhrTo] = overMidnight("Europe/London", t0 - 2 * H, 23); // Begun two hours ago; or earlier, just after a midnight, when the next one is more than 23 hours away.
+    const [sinFrom, sinTo] = overMidnight("Asia/Singapore", lhrTo + 13 * H, 23.5);
     const hops = [
       await fly(ana, trip, { no: 286, from: "SFO", to: "LHR", departs: lhrFrom - 10 * H, lands: lhrFrom }),
       await fly(ana, trip, { no: 11, from: "LHR", to: "SIN", departs: lhrTo, lands: sinFrom }),

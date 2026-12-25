@@ -16,6 +16,7 @@ import {
 } from '../../../src/services/rentABuddy';
 import { describeSafetyBooking, hasBegun, pickSafetyBooking, rankSafetyBookings, whyNotEnded, type NamedBooking as Named, type SafetyChoice } from '../../../src/services/rentABuddySafetyBooking'; import { changeNotice } from '../../../src/services/rentABuddyBookingErrors'; import { answerWithin, READ_ANSWER_MS } from '../../../src/lib/answerWithin';
 import { alertChanged, alertCount, alertStarted, useEmergencyAlerts } from '../../../src/components/rentabuddy/emergencyAlerts'; import { ANOTHER, DANGER, EmergencyStrip, NOT_SURE, askAfterEarlier, askOther, callForHelp, fromAnswer, loginEnded, sendAlert, waitingAlerts } from '../../../src/components/rentabuddy/SafetyAlertPanel'; import { currentAccountKey } from '../../../src/services/observedOwnerSnapshot';
+import { showClock } from '../../../src/lib/meetupTime.ts';
 
 const REPORT_AGAIN = 'Portava did not answer, so your report may or may not have arrived. If you send it again, our safety team may see it twice. That does no harm.';
 
@@ -25,7 +26,7 @@ const FROM_HERE = 'Emergency button pressed from Safety Tools.';
 /** How long a booking that was read is taken for the booking of now, and how often it is read while the screen is in front. */
 const BOOKING_RECENT_MS = 2 * 60_000, READ_AGAIN_MS = 60_000;
 const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}.`; const openBooking = (b: Named) => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: b.booking.id } });
-const choice = (b: Named) => `${sentence(describeSafetyBooking(b))}${b.booking.startTime ? ` Booked for ${b.booking.startTime.slice(0, 5)}.` : ''}`;
+const choice = (b: Named) => `${sentence(describeSafetyBooking(b))}${b.booking.startTime ? ` Booked for ${showClock(b.booking.startTime, 'numeric')}.` : ''}`;
 type Found = SafetyChoice<BuddyBooking>;
 /** Nothing is asked only about this one: the rule is certain, and the session took place. */
 const sure = (b: Found) => b.certain && hasBegun(b);

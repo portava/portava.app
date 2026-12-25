@@ -14,6 +14,10 @@ INSERT INTO public.rab_finance_operators (user_id, granted_by) VALUES ('<user id
 ```
 
 3. Stripe has to send the API these events from the Buddies' accounts, or a refund that fails later is not noticed: `refund.created`, `refund.updated`, `refund.failed`, `charge.refunded` and `charge.refund.updated`. `application_fee.refunded` comes from the platform's own account.
+4. [The traveller has it twice](#the-traveller-has-it-twice) needs more than that, and it is not ready: leave that section out until all of this is there.
+   - The six drafts for booking payments in `src/test/db/fixtures`. They have no migration numbers yet and are installed nowhere. They go in after the migrations above, together or not at all, and in this order: `bookingMaterialChangeProposal.sql`, `bookingCaptureOutcomeProposal.sql`, `rabDuplicateDecisionsProposal.sql`, `rabChangeFinanceProposal.sql`, `bookingSupplementaryCaptureProposal.sql`, `bookingMaterialChangeFinanceLinkProposal.sql`. The third and the fourth are Finance's. Each has a rollback beside it, and the rollbacks run in the opposite order.
+   - API servers that read the bank transfers which Finance confirmed (`transfers` in `deps.ts`). Start them before the drafts go in, or keep payouts off in between: an older server plans payouts that the database then refuses, and the Buddy's other bookings wait with them.
+   - Commands to confirm a bank transfer, to take a confirmation back, to settle a refund that was made after all, and to open a refund again. There are none yet.
 
 An operator also needs an administrator's sign-in. Set `revoked_at` to take the permission away. Past decisions stay.
 
@@ -96,10 +100,12 @@ A wrong figure is put right with a new refund, and not here:
 
 ### The traveller has it twice
 
+This needs the drafts, the servers and the commands under point 4 of [Before the first use](#before-the-first-use).
+
 A refund can fail, be paid by bank transfer, and then go through at Stripe after all. Finance then records how much of it the traveller has twice. That much counts as given back already: a later refund sends only what is missing beside it. Three things can follow:
 
 - **`failed_refund_had_twice`**: the refund failed again after that. The traveller has the money once now, by the transfer. `repeat-refund` and support's own request for it answer `refund_had_twice`, and nothing is sent. Give the refund up, with the listed amount as `--paid-outside`. With less it is refused as `had_twice`, and `hadMinor` names that amount: without it nothing would say any more that the traveller has the money, and a later refund would send it again. If the money came back since, give the refund up with that amount all the same, and then open it again. If the transfer turns out to belong to another refund, confirm it there first. This refund can be given up with 0 after that.
-- **`already_has_money`**: support asked for another amount on the same payment while such a refund waits. Nothing was recorded or sent. `refundIds` names the refunds, `hadMinor` is what the traveller already has, and `leftMinor` is what can still be refunded. If the traveller should get the new amount as well, send the request again with `alreadyHasMinor` set to the figure of `hadMinor`. Otherwise give the refund up as above.
+- **`already_has_money`**: support asked for another amount on the same payment while such a refund waits. Nothing was recorded or sent. `refundIds` names the refunds, `hadMinor` is what the traveller already has, and `leftMinor` is what can still be refunded. If the traveller should get the new amount as well, refund it once more in the app: the refund screen shows the figure with the payment, names it in its question, and sends it along. A request that is made another way states it as `alreadyHasMinor`. Otherwise give the refund up as above.
 - **`full_refund_incomplete`**: a refund of everything was sent smaller, because the traveller had a part twice, and that part is gone since. The traveller returned it, or the transfer counts for another refund. The charge is kept out of payouts until support makes a new refund for the listed amount, under a new request.
 
 When a confirmed transfer is taken back, the answer has a list `countsFor`. It names each earlier refund for which that transfer counts again, `amountMinor` as its part of what the traveller has twice there, `settledBy`, the decision on record, and `failed`, whether that refund has failed again since. Find out why the transfer was taken back:

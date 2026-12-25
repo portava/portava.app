@@ -437,7 +437,7 @@ describe('Add to Calendar', () => {
     expect(mockZone.mock.calls[0][0]).toMatchObject({ tripId: 't1', startsAt: held.startsAt });
     expect(mockAddToCalendar.mock.calls).toEqual([[expect.objectContaining({ id: 'm1' }), 'Asia/Ho_Chi_Minh', expect.any(Function)]]);
     expect(alert).not.toHaveBeenCalled();
-    expect(screen.getByText('Added to your calendar (Asia/Ho Chi Minh time)')).toBeTruthy();
+    expect(screen.getByText('Added to your calendar (Ho Chi Minh time)')).toBeTruthy();
   });
 
   it("when it is not known, says before adding that this phone's zone is used", async () => {
