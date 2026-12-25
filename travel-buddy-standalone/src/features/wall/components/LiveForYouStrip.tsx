@@ -188,7 +188,7 @@ const s = StyleSheet.create({
   },
   cardBody: { flexGrow: 1, padding: space.md, gap: space.xs },
   menu: { position: 'absolute', top: 0, right: 0 },
-  besideMenu: { paddingRight: 28 }, // the menu stands in this corner
+  besideMenu: { paddingRight: space.xxl }, // the menu stands in this corner
   // §36 contrast. `signal` (#FF4D2E) is 3.31:1 on the card's white ground and
   // `signalDim` only 4.26:1 — neither clears WCAG AA (4.5:1) for 11px text, and
   // t.stamp is far below the large-text threshold. This is the ONE word on the
