@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import { X } from 'lucide-react-native';
 import { color, space, radius, type as t, icon, dot} from '../theme/tokens.ts';
-import { reportWrongPlace } from '../services/posts.ts';
+import { reportWrongPlace } from '../services/posts.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 // ── Reason options ─────────────────────────────────────────────────────────────
 
@@ -79,7 +79,7 @@ export function PostWrongPlaceSheet({
       onReported?.();
       setTimeout(handleClose, 2000);
     } else {
-      setErrorMsg(result.message ?? 'Could not submit report. Please try again.');
+      setErrorMsg(errorCopy(result.message, 'Could not submit report. Please try again.'));
     }
   }
 
@@ -91,7 +91,7 @@ export function PostWrongPlaceSheet({
       onRequestClose={handleClose}
       testID="post-wrong-place-modal"
     >
-      <Pressable style={s.backdrop} onPress={handleClose} />
+      <Pressable accessible={false} style={s.backdrop} onPress={handleClose} />
       <View style={s.sheet}>
         <View style={s.handle} />
 

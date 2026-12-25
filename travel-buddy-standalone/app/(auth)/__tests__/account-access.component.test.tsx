@@ -3,13 +3,13 @@ import { Linking } from 'react-native';
 import { render, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import AccountAccessScreen from '../account-access.tsx';
+import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
 
 let mockAuthed = false;
-const mockSignOut = jest.fn();
+// As the provider does: nobody is looking any more. What it does besides is covered by account-access.sdk.
+const mockSignOut = jest.fn(async () => { setDiscoveryViewerFromSession(null); });
 // NOTE: the session boundary is controlled without opening a native Supabase subscription.
-jest.mock('../../../src/context/SessionContext', () => ({ useSession: () => ({ isAuthed: mockAuthed }) }));
-// NOTE: this screen only uses signOut; the auth transport must remain synthetic.
-jest.mock('../../../src/lib/supabase', () => ({ supabase: { auth: { signOut: (...args: unknown[]) => mockSignOut(...args) } } }));
+jest.mock('../../../src/context/SessionContext', () => ({ useSession: () => ({ isAuthed: mockAuthed, signOut: mockSignOut }) }));
 jest.mock('expo-router', () => ({ ...jest.requireActual('expo-router'), router: { push: jest.fn(), replace: jest.fn(), back: jest.fn() } }));
 // NOTE: layout/native inset behavior is outside the public account-access flow being exercised.
 jest.mock('../../../src/components/settings/SettingsUI', () => {
@@ -21,7 +21,7 @@ jest.mock('../../../src/components/settings/SettingsUI', () => {
   };
 });
 const oldUrl = process.env.EXPO_PUBLIC_ACCOUNT_APPEAL_URL;
-beforeEach(() => { mockAuthed = false; jest.clearAllMocks(); delete process.env.EXPO_PUBLIC_ACCOUNT_APPEAL_URL; });
+beforeEach(() => { mockAuthed = false; setDiscoveryViewerFromSession('first'); jest.clearAllMocks(); delete process.env.EXPO_PUBLIC_ACCOUNT_APPEAL_URL; });
 afterEach(() => { jest.restoreAllMocks(); if (oldUrl === undefined) delete process.env.EXPO_PUBLIC_ACCOUNT_APPEAL_URL; else process.env.EXPO_PUBLIC_ACCOUNT_APPEAL_URL = oldUrl; });
 
 it('is usable without login and honestly states that an unconfigured channel is unavailable', async () => {
@@ -48,34 +48,39 @@ it('reports contact-launch failures and permits retry', async () => {
 });
 it('keeps local sign-out failures visible and navigates only after success', async () => {
   mockAuthed = true;
-  mockSignOut.mockResolvedValueOnce({ error: new Error('unavailable') }).mockResolvedValueOnce({ error: null });
+  mockSignOut.mockRejectedValueOnce(new Error('unavailable'));
   await render(<AccountAccessScreen />);
   fireEvent.press(screen.getByText('Sign out of this device'));
   await waitFor(() => expect(screen.getByText(/Could not sign out/)).toBeTruthy());
   expect(router.replace).not.toHaveBeenCalled();
   fireEvent.press(screen.getByText('Sign out of this device'));
   await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/(auth)/sign-in'));
-  expect(mockSignOut).toHaveBeenCalledWith({ scope: 'local' });
+});
+it('stays when somebody else is signed in on this phone by then', async () => {
+  mockAuthed = true;
+  mockSignOut.mockImplementationOnce(async () => { setDiscoveryViewerFromSession('second'); });
+  await render(<AccountAccessScreen />);
+  fireEvent.press(screen.getByText('Sign out of this device'));
+  await waitFor(() => expect(mockSignOut).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(screen.getByText('Sign out of this device')).toBeTruthy());
+  expect(router.replace).not.toHaveBeenCalled();
 });
 // D38-1, review N61: the sign-out removes the push registration first. When the sign-out itself then fails, the person
 // is still signed in, so the screen asks for the registration to be made again; after a sign-out that worked it does not.
-it('asks for the push registration again after a sign-out that failed or threw, and not after one that worked', async () => {
+it('asks for the push registration again after a sign-out that failed, and not after one that worked', async () => {
   const { onPushRegistrationRequested } = require('../../../src/services/pushTokenService') as typeof import('../../../src/services/pushTokenService');
   let asked = 0;
   const stop = onPushRegistrationRequested(() => { asked += 1; });
   try {
     mockAuthed = true;
-    mockSignOut.mockResolvedValueOnce({ error: new Error('unavailable') }).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ error: null });
+    mockSignOut.mockRejectedValueOnce(new Error('unavailable'));
     await render(<AccountAccessScreen />);
     fireEvent.press(screen.getByText('Sign out of this device'));
     await waitFor(() => expect(asked).toBe(1));
     await waitFor(() => expect(screen.getByText('Sign out of this device')).toBeTruthy());
     fireEvent.press(screen.getByText('Sign out of this device'));
-    await waitFor(() => expect(asked).toBe(2));
-    await waitFor(() => expect(screen.getByText('Sign out of this device')).toBeTruthy());
-    fireEvent.press(screen.getByText('Sign out of this device'));
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/(auth)/sign-in'));
-    expect(asked).toBe(2);
+    expect(asked).toBe(1);
   } finally { stop(); }
 });
 
@@ -85,7 +90,6 @@ jest.mock('../../../src/features/trips/crew/ownShares.ts', () => ({ mayLogOut: (
 it('asks about a running location share first, and signs out only on a yes', async () => {
   mockAuthed = true;
   mockMayLogOut.mockResolvedValueOnce(false);
-  mockSignOut.mockResolvedValue({ error: null });
   await render(<AccountAccessScreen />);
   fireEvent.press(screen.getByText('Sign out of this device'));
   await waitFor(() => expect(mockMayLogOut).toHaveBeenCalledTimes(1));
@@ -94,19 +98,4 @@ it('asks about a running location share first, and signs out only on a yes', asy
   expect(router.replace).not.toHaveBeenCalled();
   fireEvent.press(screen.getByText('Sign out of this device'));
   await waitFor(() => expect(mockSignOut).toHaveBeenCalledTimes(1));
-});
-it('leaves the push registration of this phone alone until the question is answered with yes', async () => {
-  const push = require('../../../src/services/pushTokenService') as typeof import('../../../src/services/pushTokenService');
-  const remove = jest.spyOn(push, 'unregisterPushDeviceOnSignOut').mockResolvedValue('removed');
-  mockAuthed = true;
-  mockMayLogOut.mockResolvedValueOnce(false);
-  mockSignOut.mockResolvedValue({ error: null });
-  await render(<AccountAccessScreen />);
-  fireEvent.press(screen.getByText('Sign out of this device'));
-  await waitFor(() => expect(mockMayLogOut).toHaveBeenCalledTimes(1));
-  await waitFor(() => expect(screen.getByText('Sign out of this device')).toBeTruthy());
-  expect(remove).not.toHaveBeenCalled();
-  fireEvent.press(screen.getByText('Sign out of this device'));
-  await waitFor(() => expect(mockSignOut).toHaveBeenCalledTimes(1));
-  expect(remove.mock.invocationCallOrder[0]).toBeLessThan(mockSignOut.mock.invocationCallOrder[0]);
 });

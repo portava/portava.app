@@ -7,7 +7,7 @@ import {
   ActivityIndicator, useWindowDimensions,
   Keyboard,
 } from 'react-native';
-import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
+import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { PostEngagementBar } from '../../src/components/PostEngagementBar.tsx';
 import { SaveButton } from '../../src/components/SaveButton.tsx';
 import { PostSharePreview, postShareTarget } from '../../src/components/PostReferenceCard.tsx';
@@ -437,7 +437,7 @@ export function PostDetailContent({ id, onClose, ...playback }: { id: string; on
       />
       {deletePending && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{...t.body, color:color.ink, padding:space.md}}>Deleting post…</Text>}
       <KeyboardSafeScrollView>
-        <ScrollView
+        <FormScrollView
           ref={scrollRef}
           contentContainerStyle={{ padding: space.lg, gap: space.lg }}
           keyboardShouldPersistTaps="handled"
@@ -487,7 +487,7 @@ export function PostDetailContent({ id, onClose, ...playback }: { id: string; on
             </View>
           )}
           {!onClose && <NavBarFiller />}
-        </ScrollView>
+        </FormScrollView>
       </KeyboardSafeScrollView>
 
       {post && (

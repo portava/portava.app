@@ -7,7 +7,7 @@ import { resolveCaptionSource, readCaptionTrack, readCaptionDraft, CaptionReques
 import { TimedCaptionOverlay, type CaptionPlaybackStatus } from './TimedCaptionOverlay.tsx';
 import { CaptionAuthoringSheet } from './CaptionAuthoringSheet.tsx';
 import { CaptionAsrSheet } from './CaptionAsrSheet.tsx';
-import { CaptionTranslationSheet } from './CaptionTranslationSheet.tsx';
+import { CaptionTranslationSheet } from './CaptionTranslationSheet.tsx'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 export function MediaCaptionControls({ source, status, active = true, onSourceChanged }: { source: string; status: CaptionPlaybackStatus | null; active?: boolean; onSourceChanged?: () => void }) {
   const { isEnabled } = useFeatureFlags();
@@ -53,7 +53,7 @@ function CaptionSession({ source, status, onSourceChanged }: { source: string; s
     }).catch((error) => {
       if (!abort.signal.aborted) {
         setSourceFailed(true);
-        setSourceMessage(error instanceof CaptionRequestError ? error.message : 'Captions unavailable. Try again.');
+        setSourceMessage(error instanceof CaptionRequestError ? errorCopy(error, 'Captions unavailable. Try again.') : 'Captions unavailable. Try again.');
       }
     }).finally(() => { if (!abort.signal.aborted) setResolving(false); });
     return () => abort.abort();
@@ -73,7 +73,7 @@ function CaptionSession({ source, status, onSourceChanged }: { source: string; s
       setExpiresAt(Date.now() + 10_000);
       setMessage(value.cues.length ? '' : 'No timed captions yet.');
     }).catch((error) => {
-      if (!abort.signal.aborted) { setTrack(null); setTrackFailed(true); setMessage(error instanceof CaptionRequestError ? error.message : 'Captions unavailable. Try again.'); }
+      if (!abort.signal.aborted) { setTrack(null); setTrackFailed(true); setMessage(error instanceof CaptionRequestError ? errorCopy(error, 'Captions unavailable. Try again.') : 'Captions unavailable. Try again.'); }
     }).finally(() => { if (!abort.signal.aborted) setBusy(false); });
     return () => abort.abort();
   }, [descriptor, shown, editing, refresh, language, reviewingDraft]);

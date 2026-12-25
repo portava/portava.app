@@ -11,8 +11,8 @@
 import React, { useState } from 'react';
 import {
   View, Text, TextInput, Pressable, StyleSheet,
-  ScrollView, Switch, ActivityIndicator, Image, Alert,
-} from 'react-native';
+  Switch, ActivityIndicator, Image, Alert,
+} from 'react-native'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { X, ChevronRight, ChevronLeft, CalendarClock, MapPin, Settings2, Eye, Clock, Camera, ImageIcon, Video as VideoIcon, RefreshCw } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { MediaSourceSheet } from './ui/MediaSourceSheet.tsx';
@@ -30,7 +30,7 @@ import { formatEventLocation } from '../lib/location/formatEventLocation.ts';
 import { resolvePickedPlace } from '../lib/location/applyPickedPlace.ts';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import { isTicketLinkRefusal, ticketLinkForSave } from '../lib/ticketLink.ts';
-import { changedFields } from '../lib/eventEditDiff.ts';
+import { changedFields } from '../lib/eventEditDiff.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
 interface Props {
   onDismiss: () => void;
   onCreated: (ev: EventSummary) => void;
@@ -210,7 +210,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
       const uploadMsg =
         uploadResult.errorKind === 'rate_limited' ? 'Too many uploads — please wait a moment and try again.' :
         uploadResult.errorKind === 'invalid_payload' ? "This file couldn't be read — try a different photo." :
-        (uploadResult.message ?? 'Upload failed. Try again.');
+        errorCopy(uploadResult.message, 'Upload failed. Try again.');
       setUploadError(uploadMsg);
       return;
     }
@@ -368,7 +368,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
       const res = await updateEvent(initialEvent.id, updateInput);
       setSaving(false);
       if (!res.ok || !res.data) {
-        setError(res.message ?? 'Failed to save event'); if (isTicketLinkRefusal(res.message)) setStep('settings'); // shown at the link field
+        setError(errorCopy(res.message, 'Failed to save event', UNCONFIRMED_CHANGE)); if (isTicketLinkRefusal(res.message)) setStep('settings'); // shown at the link field
         return;
       }
       if (res.data.id !== initialEvent.id ||
@@ -391,7 +391,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
       const res = await updateEvent(draftEventId, updateInput);
       setSaving(false);
       if (!res.ok || !res.data) {
-        setError(res.message ?? 'Failed to create event'); if (isTicketLinkRefusal(res.message)) setStep('settings');
+        setError(errorCopy(res.message, 'Failed to create event', UNCONFIRMED_CHANGE)); if (isTicketLinkRefusal(res.message)) setStep('settings');
         return;
       }
       onCreated(res.data);
@@ -403,7 +403,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
     const res = await createEvent(createInput);
     setSaving(false);
     if (!res.ok || !res.data) {
-      setError(res.message ?? 'Failed to create event'); if (isTicketLinkRefusal(res.message)) setStep('settings');
+      setError(errorCopy(res.message, 'Failed to create event', UNCONFIRMED_CHANGE)); if (isTicketLinkRefusal(res.message)) setStep('settings');
       return;
     }
     onCreated(res.data);
@@ -432,7 +432,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
 
           <Text style={s.stepLabel}>{STEP_LABELS[step]}</Text>
 
-          <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
+          <FormScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
 
             {/* ── Step: Basics ── */}
             {step === 'basics' && (
@@ -895,7 +895,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
             )}
 
             {error && !isTicketLinkRefusal(error) ? <Text style={s.errorText}>{error}</Text> : null}
-          </ScrollView>
+          </FormScrollView>
 
           {/* Navigation */}
           <View style={s.nav}>

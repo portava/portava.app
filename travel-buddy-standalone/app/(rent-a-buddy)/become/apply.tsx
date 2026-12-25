@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, ScrollView, TextInput, Pressable, StyleSheet,
   Alert, Switch, ActivityIndicator,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
@@ -99,7 +99,7 @@ function Field({
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder ?? ''}
-        placeholderTextColor={color.haze}
+        placeholderTextColor={color.mute}
         multiline={multiline}
         keyboardType={keyboardType}
         autoCapitalize="none"
@@ -472,6 +472,7 @@ export default function ApplyToBeBuddy() {
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: color.paper }}>
         <ActivityIndicator size="large" color={color.signal} />
         <Text style={{ marginTop: space.md, color: color.mute, fontSize: 14 }}>Checking your profile…</Text>
+        <TravelButton label="Back" variant="ghost" onPress={() => router.back()} />
       </View>
     );
   }
@@ -494,7 +495,7 @@ export default function ApplyToBeBuddy() {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper }}>
         <View style={[hdr.wrap, { paddingTop: insets.top + space.sm }]}>
-          <Pressable onPress={() => router.back()} style={hdr.back} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={hdr.back} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
             <ArrowLeft size={20} color={color.ink} />
           </Pressable>
           <View style={{ flex: 1, alignItems: 'center' }}>
@@ -595,7 +596,7 @@ export default function ApplyToBeBuddy() {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper }}>
         <View style={[hdr.wrap, { paddingTop: insets.top + space.sm }]}>
-          <Pressable onPress={() => router.back()} style={hdr.back} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={hdr.back} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
             <ArrowLeft size={20} color={color.ink} />
           </Pressable>
           <View style={{ flex: 1, alignItems: 'center' }}>
@@ -684,7 +685,7 @@ export default function ApplyToBeBuddy() {
     <KeyboardSafeScrollView style={{ backgroundColor: color.paper }}>
       {/* Header */}
       <View style={[hdr.wrap, { paddingTop: insets.top + space.sm }]}>
-        <Pressable
+        <Pressable accessibilityRole="button" accessibilityLabel="Back"
           onPress={() => step === 1 ? router.back() : setStep((s) => s - 1)}
           style={hdr.back}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
@@ -694,7 +695,7 @@ export default function ApplyToBeBuddy() {
         <ProgressBar step={step} />
       </View>
 
-      <ScrollView
+      <FormScrollView
         contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: insets.bottom + 120 }}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
@@ -738,10 +739,10 @@ export default function ApplyToBeBuddy() {
                       setLanguages(next);
                     }}
                     placeholder="Language"
-                    placeholderTextColor={color.haze}
+                    placeholderTextColor={color.mute}
                   />
                   {languages.length > 1 && (
-                    <Pressable
+                    <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${languages[i] || 'this language'}`}
                       onPress={() => setLanguages((prev) => prev.filter((_, j) => j !== i))}
                       hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                       style={{ marginLeft: space.sm }}
@@ -810,7 +811,7 @@ export default function ApplyToBeBuddy() {
               value={bio}
               onChangeText={setBio}
               placeholder="I've lived in Bangkok for 10 years and love showing travellers the hidden side of the city — street food, temples off the tourist trail, and local markets most guides miss..."
-              placeholderTextColor={color.haze}
+              placeholderTextColor={color.mute}
               multiline
               maxLength={600}
             />
@@ -878,7 +879,7 @@ export default function ApplyToBeBuddy() {
                     {DAYS.map((d) => {
                       const on = availability[d]?.[block] ?? false;
                       return (
-                        <Pressable
+                        <Pressable accessibilityRole="checkbox" accessibilityLabel={`${d}, ${block}`} accessibilityState={{ checked: on }}
                           key={d}
                           style={[avail.cell, on && avail.cellOn]}
                           onPress={() => toggleSlot(d, block)}
@@ -910,10 +911,10 @@ export default function ApplyToBeBuddy() {
                     setZones(next);
                   }}
                   placeholder={`Zone ${i + 1}`}
-                  placeholderTextColor={color.haze}
+                  placeholderTextColor={color.mute}
                 />
                 {zones.length > 1 && (
-                  <Pressable
+                  <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${zones[i] || `zone ${i + 1}`}`}
                     onPress={() => setZones((prev) => prev.filter((_, j) => j !== i))}
                     hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                   >
@@ -983,7 +984,7 @@ export default function ApplyToBeBuddy() {
             </TravelCard>
           </View>
         )}
-      </ScrollView>
+      </FormScrollView>
 
       {/* Bottom nav */}
       <View style={[nav.wrap, { paddingBottom: insets.bottom + space.md }]}>
@@ -1048,7 +1049,7 @@ const sh = StyleSheet.create({
 
 const fl = StyleSheet.create({
   label: { ...t.bodyStrong, color: color.ink, fontSize: 13 },
-  opt: { ...t.small, color: color.haze },
+  opt: { ...t.small, color: color.mute },
 });
 
 const fi = StyleSheet.create({
@@ -1115,11 +1116,11 @@ const photos = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center', gap: 6,
     backgroundColor: color.paperRaised,
   },
-  slotText: { ...t.small, color: color.haze },
+  slotText: { ...t.small, color: color.mute },
 });
 
 const hint = StyleSheet.create({
-  text: { ...t.small, color: color.haze, lineHeight: 17 },
+  text: { ...t.small, color: color.mute, lineHeight: 17 },
 });
 
 const toggle = StyleSheet.create({
@@ -1139,7 +1140,7 @@ const nav = StyleSheet.create({
     borderTopWidth: 1, borderTopColor: color.haze,
     backgroundColor: color.paper, gap: space.sm,
   },
-  hint: { ...t.small, color: color.haze, textAlign: 'center' },
+  hint: { ...t.small, color: color.mute, textAlign: 'center' },
 });
 
 const done = StyleSheet.create({

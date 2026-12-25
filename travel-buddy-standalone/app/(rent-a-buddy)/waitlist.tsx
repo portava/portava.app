@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
-  View, Text, ScrollView, Pressable, StyleSheet, TextInput, Alert,
-} from 'react-native';
+  View, Text, Pressable, StyleSheet, TextInput, Alert,
+} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft, Bell, MapPin, CheckCircle, Calendar, Clock } from 'lucide-react-native';
 import { GlobalPlacePicker } from '../../src/components/selectors/GlobalPlacePicker';
@@ -72,7 +72,7 @@ export default function RentABuddyWaitlist() {
     return (
       <View style={[styles.page, styles.confirmedPage]}>
         <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-          <Pressable style={styles.backBtn} onPress={() => router.push('/(rent-a-buddy)/' as any)}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} onPress={() => router.push('/(rent-a-buddy)/' as any)}>
             <ArrowLeft size={20} color={color.ink} />
           </Pressable>
           <Text style={styles.headerTitle}>Waitlist</Text>
@@ -115,13 +115,13 @@ export default function RentABuddyWaitlist() {
   return (
     <View style={styles.page}>
       <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-        <Pressable style={styles.backBtn} onPress={() => router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/' as any)}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} onPress={() => router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/' as any)}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
         <Text style={styles.headerTitle}>Join Waitlist</Text>
       </View>
 
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.intro}>
           <Bell size={24} color={color.signal} />
           <Text style={styles.introTitle}>No Buddies available yet</Text>
@@ -136,7 +136,7 @@ export default function RentABuddyWaitlist() {
           <View style={styles.inputRow}>
             <MapPin size={14} color={color.mute} />
             <Pressable style={{ flex: 1 }} onPress={() => setCityPickerOpen(true)}>
-              <Text style={[styles.input, !city && { color: color.haze }]} numberOfLines={1}>
+              <Text style={[styles.input, !city && { color: color.mute }]} numberOfLines={1}>
                 {city || 'Which city are you visiting?'}
               </Text>
             </Pressable>
@@ -179,7 +179,7 @@ export default function RentABuddyWaitlist() {
           <View style={styles.dateTimeRow}>
             <Pressable style={[styles.inputRow, styles.dateInput]} onPress={() => setShowDatePicker(true)}>
               <Calendar size={14} color={desiredDate ? color.ink : color.mute} />
-              <Text style={[styles.input, !desiredDate && { color: color.haze }]} numberOfLines={1}>
+              <Text style={[styles.input, !desiredDate && { color: color.mute }]} numberOfLines={1}>
                 {desiredDate
                   ? (() => { const d = fromISODate(desiredDate); return d ? formatDisplayDate(d) : desiredDate; })()
                   : 'Select date'}
@@ -187,7 +187,7 @@ export default function RentABuddyWaitlist() {
             </Pressable>
             <Pressable style={[styles.inputRow, styles.timeInput]} onPress={() => setShowTimePicker(true)}>
               <Clock size={14} color={desiredTime ? color.ink : color.mute} />
-              <Text style={[styles.input, !desiredTime && { color: color.haze }]} numberOfLines={1}>
+              <Text style={[styles.input, !desiredTime && { color: color.mute }]} numberOfLines={1}>
                 {desiredTime
                   ? (() => { const d = fromHHmm(desiredTime); return d ? formatDisplayTime(d) : desiredTime; })()
                   : 'Time'}
@@ -236,18 +236,18 @@ export default function RentABuddyWaitlist() {
             value={notes}
             onChangeText={setNotes}
             placeholder="Any specific needs or details for your Buddy search…"
-            placeholderTextColor={color.haze}
+            placeholderTextColor={color.mute}
             multiline
             numberOfLines={3}
           />
         </View>
 
         <View style={{ height: 120 + insets.bottom }} />
-      </ScrollView>
+      </FormScrollView>
 
       {/* Submit */}
       <View style={[styles.stickyBottom, { paddingBottom: insets.bottom + space.md }]}>
-        <Bell size={16} color={color.onInk} />
+        <Bell size={16} color={color.mute} />
         <Pressable
           style={({ pressed }) => [
             styles.submitBtn,
@@ -257,7 +257,7 @@ export default function RentABuddyWaitlist() {
           onPress={handleSubmit}
           disabled={!canSubmit}
         >
-          <Text style={styles.submitBtnText}>
+          <Text style={[styles.submitBtnText, !canSubmit && { color: color.mute }]}>
             {submitting ? 'Joining…' : 'Notify me when a Buddy is matched'}
           </Text>
         </Pressable>

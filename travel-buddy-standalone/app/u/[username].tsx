@@ -5,7 +5,7 @@ import {
 } from 'react-native';
 import PassportDocumentScreen from '../passport/[username]';
 import { Redirect, useLocalSearchParams, useFocusEffect, router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView';
 import {
   ArrowLeft, Users, UserCheck, UserPlus, UserMinus, Clock,
   MessageCircle, X, MoreVertical, ShieldAlert,
@@ -93,7 +93,7 @@ function FriendButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
     setBusy(true);
     try {
       const res = await action();
-      if (!res?.ok) Alert.alert('Could not update friendship', res?.message ?? 'Please try again.');
+      if (!res?.ok) Alert.alert('Could not update friendship', errorCopy(res?.message, 'Please try again.'));
       else if ((res.data as any)?.autoAccepted) Alert.alert("You're now friends", 'They had already sent you a request, so you are now connected.');
     } catch { Alert.alert('Could not update friendship', 'Please try again.'); }
     finally { setBusy(false); }
@@ -234,7 +234,7 @@ function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
         </Pressable>
 
         <Modal visible={showComposer} transparent animationType="slide">
-          <View style={st.modalOverlay}>
+          <KeyboardSafeView style={st.modalOverlay} contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end' }} scrollViewProps={{ bounces: false }}>
             <View style={st.modalCard}>
               <View style={st.modalHeader}>
                 <Text style={st.modalTitle}>Send a message request</Text>
@@ -264,7 +264,7 @@ function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
                     setSent(true);
                     setShowComposer(false);
                   } else {
-                    Alert.alert('Error', res.message ?? 'Could not send request');
+                    Alert.alert('Error', errorCopy(res.message, 'Could not send request'));
                   }
                 }}
               >
@@ -273,7 +273,7 @@ function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
                 </Text>
               </Pressable>
             </View>
-          </View>
+          </KeyboardSafeView>
         </Modal>
       </>
     );
@@ -611,7 +611,7 @@ function PublicPassportScreenNative() {
     if (res.ok) {
       setRequestSent(true);
     } else {
-      Alert.alert('Could not send request', res.message ?? 'Please try again.');
+      Alert.alert('Could not send request', errorCopy(res.message, 'Please try again.'));
     }
   }, [previewProfile?.id, privateProfileId, social?.id, followRequestBusy, requestSent, friendRequestPending]);
 

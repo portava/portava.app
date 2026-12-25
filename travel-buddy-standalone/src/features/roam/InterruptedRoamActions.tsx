@@ -12,8 +12,8 @@ import {
   retryRoamSubmission,
   resolveRoamAction,
 } from "../../services/roamOutings.ts";
-import { partyState } from "./HoldNotice.tsx";
-import { WithdrawableRoam, type OwnRequest } from "./WithdrawableRoam.tsx";
+import { partyState } from "./HoldNotice.tsx"; import { receiptMessage } from "./receiptWords.ts";
+import { WithdrawableRoam, type OwnRequest } from "./WithdrawableRoam.tsx"; import { errorCopy } from "../../lib/errorCopy.ts";
 /** `own` is the viewer's request on the outing this screen shows, if any. */
 export function InterruptedRoamActions({ own }: { own?: OwnRequest | null }) {
   const { userId } = useSession();
@@ -63,7 +63,7 @@ function Recovery({ viewer }: { viewer: string }) {
       const result =
         receipt.outcome === "closed_without_effect"
           ? "The interrupted action had no effect."
-          : `Recorded result: ${receipt.outcome}.`;
+          : receiptMessage[receipt.outcome] ?? "The result was recorded.";
       if (!current) {
         if (alive.current)
           setMessage(`${result} This outing is no longer open to you.`);
@@ -104,10 +104,10 @@ function Recovery({ viewer }: { viewer: string }) {
               setBusy(true);
               void retryRoamSubmission(viewer, s)
                 .then((r) => {
-                  if (alive.current) setMessage(r.outcome);
+                  if (alive.current) setMessage(receiptMessage[r.outcome] ?? "It was sent and recorded.");
                 })
                 .catch((e) => {
-                  if (alive.current) setMessage(String(e.message));
+                  if (alive.current) setMessage(errorCopy(e, "The result is still unavailable. Try again when connected."));
                 })
                 .finally(() => {
                   if (alive.current) setBusy(false);

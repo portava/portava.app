@@ -161,7 +161,7 @@ function Query({ access, intent = { kind: 'mine' }, search = searchMemoriesApi, 
       )}
 
       {!busy && page && (
-        <ScrollView contentContainerStyle={s.list} testID="memory-search-results">
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.list} testID="memory-search-results">
           <Text style={s.meta} testID="memory-search-meta">
             {partial ? `${page.hits.length} shown` : `${page.deterministicMatchCount} matched`}
             {page.semanticRerankApplied ? ' · reordered by your words' : ''}

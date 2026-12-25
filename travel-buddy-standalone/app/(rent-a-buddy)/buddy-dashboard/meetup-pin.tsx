@@ -102,18 +102,18 @@ export default function BuddyMeetupPin() {
     setDraftLabel(null);
   }
 
-  if (loading) return <TravelLoadingState label="Loading your meetup spot…" />;
-  if (loadError) return <TravelErrorState sub={loadError} onRetry={() => { void load(); }} />;
-
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
-        <Pressable onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <ArrowLeft size={20} color={color.onInk} />
         </Pressable>
         <Text style={s.headerTitle}>Meetup spot</Text>
       </View>
 
+      {loading ? <TravelLoadingState label="Loading your meetup spot…" />
+        : loadError ? <View style={{ paddingTop: space.lg }}><TravelErrorState sub={loadError} onRetry={() => { void load(); }} /></View>
+        : <>
       <ScrollView
         contentContainerStyle={{ padding: space.lg, paddingBottom: insets.bottom + 120 }}
         showsVerticalScrollIndicator={false}
@@ -164,7 +164,7 @@ export default function BuddyMeetupPin() {
               )}
             </View>
             {hasDraftPin && (
-              <Pressable onPress={clearDraft} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Remove the pin" onPress={clearDraft} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
                 <Trash2 size={18} color={color.mute} />
               </Pressable>
             )}
@@ -196,7 +196,7 @@ export default function BuddyMeetupPin() {
         initialLng={draftLng ?? undefined}
         onConfirm={handlePicked}
         onCancel={() => setPickerOpen(false)}
-      />
+      /></>}
     </View>
   );
 }

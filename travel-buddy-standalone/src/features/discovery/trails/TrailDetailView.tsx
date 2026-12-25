@@ -25,7 +25,7 @@ import {
 import { moduleLabel, hrefForItem, SOURCE_LABEL, REPORT_REASON_LABEL, lifecycleNote, reviewNote, isUnderReview } from './trailModel.ts';
 import { useDiscoveryTrailOpen } from '../../../hooks/useDiscoveryTrailOpen.ts';
 import { KeyboardSafeView } from '../../../components/ui/KeyboardSafeView.tsx';
-import { TrailContributionForm } from './TrailContributionForm.tsx';
+import { TrailContributionForm } from './TrailContributionForm.tsx'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 export interface TrailDetailDeps {
   loadTrail?: typeof getTrail;
@@ -99,7 +99,7 @@ function TrailDetailContent({
   if (detail.state !== 'ok') {
     return (
       <View testID="trail-unavailable">
-        <Text style={ds.notice}>{detail.state === 'off' ? "Trails aren't available yet." : `This Trail couldn't be loaded — ${detail.detail}.`}</Text>
+        <Text style={ds.notice}>{detail.state === 'off' ? "Trails aren't available yet." : `This Trail couldn't be loaded. ${errorCopy(detail.detail, '')}`.trim()}</Text>
         {detail.state === 'unavailable' ? (
           <Pressable onPress={() => { void run(); }} accessibilityRole="button" testID="trail-retry">
             <Text style={[ds.link, { textAlign: 'center' }]}>Try again</Text>
@@ -224,7 +224,7 @@ function TrailDetailContent({
       {modules === undefined ? <ActivityIndicator color={color.signal} testID="trail-modules-loading" /> : modules.state !== 'ok' ? (
         <View>
         <Text style={ds.notice} testID="trail-modules-unavailable">
-          {modules.state === 'off' ? "This Trail's sections aren't available yet." : `This Trail's places and posts couldn't be loaded — ${modules.detail}.`}
+          {modules.state === 'off' ? "This Trail's sections aren't available yet." : `This Trail's places and posts couldn't be loaded. ${errorCopy(modules.detail, '')}`.trim()}
         </Text>
         {modules.state === 'unavailable' ? <Pressable accessibilityRole="button" testID="trail-modules-retry" onPress={() => { void run(); }}><Text style={ds.link}>Try again</Text></Pressable> : null}
         </View>

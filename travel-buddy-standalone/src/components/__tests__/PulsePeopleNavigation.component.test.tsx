@@ -1,9 +1,11 @@
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { CircleCompassSuggestions } from '../CircleCompassSuggestions.tsx';
 import { PeopleYouMayKnow } from '../PeopleYouMayKnow.tsx';
 import { getCompassSuggestions } from '../../services/circle.ts';
+import { space } from '../../theme/tokens.ts';
 import { followUser, getFollowStatus, getSuggestedTravelers } from '../../services/follows.ts';
 
 let mockViewer = 'me';
@@ -52,6 +54,7 @@ it('opens the suggested profile and clears it on a failed refresh until an expli
   await view.rerender(<PeopleYouMayKnow refreshKey={1} />);
   const retry = await screen.findByText('People suggestions unavailable · Retry');
   expect(screen.queryByText('Cebu Traveler')).toBeNull();
+  expect(StyleSheet.flatten(retry.props.style)).toMatchObject({ marginHorizontal: space.lg }); // the page's margin, as the title has
   await fireEvent.press(retry);
   await screen.findByText('Cebu Traveler');
 });

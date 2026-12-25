@@ -20,7 +20,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView';
 import { useSession } from '../../src/context/SessionContext';
-import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
+import { useRequireAdmin } from '../../src/hooks/useRequireAdmin'; import { staffErrorCopy } from '../../src/lib/errorCopy';
 import {
   buildPromoteBody,
   listLiveScopes,
@@ -68,7 +68,7 @@ export default function AdminLiveScopesScreen() {
   const load = useCallback(async () => {
     setData({ state: 'loading' });
     const r = await listLiveScopes(includeInactive);
-    setData(r.ok ? { state: 'ready', rows: r.data } : { state: 'error', message: r.error });
+    setData(r.ok ? { state: 'ready', rows: r.data } : { state: 'error', message: staffErrorCopy(r.error, 'The scopes could not be loaded.') });
   }, [includeInactive]);
 
   useEffect(() => {
@@ -89,7 +89,7 @@ export default function AdminLiveScopesScreen() {
     setSubmitting(true);
     const r = await promoteLiveScope(built.body);
     setSubmitting(false);
-    if (!r.ok) { setFormError(r.error); return; }
+    if (!r.ok) { setFormError(staffErrorCopy(r.error, 'The scope was not saved.')); return; }
     setNotice(`${r.data.scopeKey}: ${r.data.action.replace(/_/g, ' ')} until ${new Date(r.data.expiresAt).toLocaleDateString()}.`);
     void load();
   }, [zoneId, claimType, horizon, reasoning, assessment, load]);
@@ -101,7 +101,7 @@ export default function AdminLiveScopesScreen() {
     setRowError((e) => ({ ...e, [scope.scope_key]: '' }));
     const r = await withdrawLiveScope(scope.zone_id, scope.claim_type, reason);
     setBusyKey(null);
-    if (!r.ok) { setRowError((e) => ({ ...e, [scope.scope_key]: r.error })); return; }
+    if (!r.ok) { setRowError((e) => ({ ...e, [scope.scope_key]: staffErrorCopy(r.error, 'The scope was not withdrawn.') })); return; }
     setNotice(`${r.data.scopeKey}: ${r.data.action.replace(/_/g, ' ')}.`);
     void load();
   }, [withdrawReason, load]);

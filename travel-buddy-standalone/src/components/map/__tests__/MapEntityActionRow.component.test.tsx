@@ -177,6 +177,7 @@ function makePlaceEntity(overrides: Partial<MapEntity> = {}): MapEntity {
     lat: 10,
     lng: 20,
     payload: { id: 'p1', name: 'Museu do Azulejo', city: 'Lisbon' },
+    detailRoute: '/place/p1',
     actionCapabilities: ['save', 'share', 'directions'],
     ...overrides,
   };

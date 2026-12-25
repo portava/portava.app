@@ -51,7 +51,10 @@ function bookingStatus(item: Entry, reread: () => void) {
 
 export default function Calendar() {
   const { userId } = useSession();
-  return userId ? <Saved key={userId} viewer={userId} /> : <Text>Sign in to see saved outings.</Text>;
+  return userId ? <Saved key={userId} viewer={userId} /> : <View style={{ padding: 20 }}>
+    <Stack.Screen options={{ title: "Roam calendar", headerShown: true }} />
+    <Text>Sign in to see saved outings.</Text>
+  </View>;
 }
 
 function Saved({ viewer }: { viewer: string }) {

@@ -47,7 +47,7 @@ export function PerspectiveMosaic({ media, groups, onOpen }: PerspectiveMosaicPr
   return (
     <View style={styles.wrap}>
       {groups && groups.length > 0 ? (
-        <ScrollView
+        <ScrollView keyboardShouldPersistTaps="handled"
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.chips}

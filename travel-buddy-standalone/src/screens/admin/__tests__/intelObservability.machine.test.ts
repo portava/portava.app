@@ -52,7 +52,7 @@ const payload = {
 test('applyObservabilityLoadResult: a failed fetch surfaces the error, not an empty dashboard', () => {
   const r = applyObservabilityLoadResult({ ok: false, error: 'HTTP 500' });
   assert.equal(r.report, null);
-  assert.equal(r.error, 'HTTP 500');
+  assert.equal(r.error, 'Failed to load intel observability');
 });
 
 test('applyObservabilityLoadResult: a failed fetch without a message gets a fallback', () => {

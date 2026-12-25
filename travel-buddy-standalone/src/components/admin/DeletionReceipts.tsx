@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
 import { closeDeletionReceipt, listDeletionReceipts, markText, type DeletionReceipt } from '../../services/adminDeletionReceipts.ts';
 import type { MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
-import { AdminButton, AdminError, adminStyles as a } from './AdminConsoleParts.tsx';
+import { AdminButton, AdminError, adminStyles as a } from './AdminConsoleParts.tsx'; import { staffErrorCopy } from '../../lib/errorCopy.ts';
 
 type Load = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; rows: DeletionReceipt[]; more: boolean };
 
@@ -43,8 +43,8 @@ export function DeletionReceipts({ owner, version }: { owner: MessagingOwnerRequ
         // It may be closed: read the list again before anybody says that it is not.
         const reading = round.current + 1;
         await load();
-        if (round.current === reading && owner.isCurrent()) setUnconfirmed(`Deletion receipt ${receipt.id}: ${result.error}`);
-      } else setFailed({ id: receipt.id, message: result.error });
+        if (round.current === reading && owner.isCurrent()) setUnconfirmed(`Deletion receipt ${receipt.id}: ${staffErrorCopy(result.error, 'the server gave no reason.')}`);
+      } else setFailed({ id: receipt.id, message: staffErrorCopy(result.error, 'The receipt was not closed.') });
     } finally {
       closing.current = false;
       setBusy(false);
@@ -53,7 +53,7 @@ export function DeletionReceipts({ owner, version }: { owner: MessagingOwnerRequ
 
   if (data.state === 'loading') return null;
   const notice = unconfirmed && <Text style={a.formError} accessibilityRole="alert">Outcome unconfirmed. {unconfirmed}</Text>;
-  if (data.state === 'error') return <>{notice}<AdminError message={`Couldn't load the finished deletions to check: ${data.message}`} onRetry={() => void load()} testID="receipts-error" /></>;
+  if (data.state === 'error') return <>{notice}<AdminError message={`Couldn't load the finished deletions to check. ${staffErrorCopy(data.message, '')}`.trim()} onRetry={() => void load()} testID="receipts-error" /></>;
   if (data.rows.length === 0 && !data.more) return notice;
   return (
     <View testID="deletion-receipts">

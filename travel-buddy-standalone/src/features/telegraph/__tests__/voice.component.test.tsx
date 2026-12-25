@@ -20,6 +20,7 @@
  * SHOWN RED before commit, each reverted — counts at the bottom of this file.
  */
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { render, screen, fireEvent, act } from '@testing-library/react-native';
 
 // NOTE: intentional stub — TESTING.md Rule 6. Only the `Modal` key is
@@ -242,6 +243,14 @@ describe('VoiceMessagePlayer — §6.3s three affordances over a PRIVATE bucket'
     expect(sound.calls).toContain('pause');
   });
 
+  it('the wave has a width of its own: the bubble is as wide as its content, and `flex: 1` would leave it none', async () => {
+    await render(<VoiceMessagePlayer url={URL_REF} durationSeconds={10} />);
+    // Node lays nothing out, so the property that gives it room is what is checked.
+    const wave = StyleSheet.flatten(screen.getByTestId('telegraph-voice-wave').props.style);
+    expect(wave.width).toBeGreaterThanOrEqual(100);
+    expect(wave.flex).toBeUndefined();
+  });
+
   it('SEEKS to the tapped position', async () => {
     const sound = fakeSound();
     await render(
@@ -445,7 +454,7 @@ describe('VoiceRecorderSheet — the ceiling is the RECORDERs, and the send is a
 
   it('a failed SEND keeps the recording in review rather than throwing it away', async () => {
     const rec = fakeRecorder();
-    const send = jest.fn(async () => ({ ok: false as const, error: 'degraded_unavailable', message: 'migration 2989' }));
+    const send = jest.fn(async () => ({ ok: false as const, error: 'degraded_unavailable', message: 'Voice messages are paused right now.' }));
     await render(
       <VoiceRecorderSheet
         visible
@@ -462,7 +471,7 @@ describe('VoiceRecorderSheet — the ceiling is the RECORDERs, and the send is a
     await act(async () => { fireEvent.press(screen.getByTestId('telegraph-voice-stop')); });
     await act(async () => { fireEvent.press(screen.getByTestId('telegraph-voice-send')); });
     // The server's own sentence is shown, and the Send button is still there.
-    expect(screen.getByTestId('telegraph-voice-recorder-error')).toHaveTextContent(/2989/);
+    expect(screen.getByTestId('telegraph-voice-recorder-error')).toHaveTextContent(/Voice messages are paused right now/);
     expect(screen.getByTestId('telegraph-voice-send')).toBeTruthy();
   });
 

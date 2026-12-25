@@ -2,10 +2,10 @@ import React, { useCallback, useRef, useState } from "react";
 import { Button, Image, Text, View } from "react-native";
 import { Video, ResizeMode } from "expo-av";
 import { useFocusEffect } from "expo-router";
-import { launchImageLibraryAsync } from "expo-image-picker";
+import { launchImageLibraryAsync } from "expo-image-picker"; import { phonePicker } from "../../lib/media/phonePicker.ts";
 import { uuid } from "expo-modules-core";
 import { uploadMedia } from "../../services/media.ts";
-import { pendingRoamOwner } from "../../services/roamRecovery.ts";
+import { pendingRoamOwner } from "../../services/roamRecovery.ts"; import { errorCopy } from "../../lib/errorCopy.ts";
 import {
   attachGroupUpload,
   groupRecap,
@@ -75,7 +75,7 @@ export function GroupRecapMedia({
       await work(current);
     } catch (e) {
       if (current())
-        setMessage(e instanceof Error ? e.message : "Group media unavailable.");
+        setMessage(errorCopy(e, "Group media unavailable."));
     } finally {
       locked.current = false;
       setBusy(false);
@@ -148,9 +148,9 @@ export function GroupRecapMedia({
           onPress={() =>
             void run(async (current) => {
               const owner = pendingRoamOwner(viewer);
-              const pick = await launchImageLibraryAsync({
+              const pick = await phonePicker(launchImageLibraryAsync({
                 mediaTypes: ["images", "videos"],
-              });
+              }));
               if (!current() || pick.canceled || !pick.assets[0]) return;
               const a = pick.assets[0],
                 result = await uploadMedia(

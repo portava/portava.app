@@ -81,7 +81,7 @@ function isNetworkError(e: unknown): boolean {
  */
 export async function searchMemories(q: MemorySearchQuery, access: MemoryDetailAccess): Promise<MemorySearchResult> {
   if (!isSupabaseConfigured || !apiBase()) {
-    return { state: 'unavailable', detail: 'Backend not configured' };
+    return { state: 'unavailable', detail: 'This version of the app has no connection to Portava.' };
   }
   const unavailable = { state: 'unavailable', detail: 'Could not verify these results. Please try again.' } as const;
   try {

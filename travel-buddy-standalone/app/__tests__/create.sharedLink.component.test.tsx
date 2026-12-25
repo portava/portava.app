@@ -40,3 +40,18 @@ it.each([{ value: '../../private' }, { value: ['11111111-1111-4111-8111-11111111
   await render(<Create />);
   expect(mockComposer).toHaveBeenCalledWith(expect.objectContaining({ initialText: '' }));
 });
+
+it('leaves the page once, and leaves nothing any more when the page has already gone', async () => {
+  const first = await render(<Create />);
+  const { onClose } = mockComposer.mock.lastCall![0] as { onClose: () => void };
+  onClose(); onClose();
+  expect(router.back).toHaveBeenCalledTimes(1);
+  await first.unmount(); jest.mocked(router.back).mockClear();
+
+  // The login ended while the page was open: the sign-in page stands there now, and only then the form says "close".
+  const second = await render(<Create />);
+  const late = mockComposer.mock.lastCall![0] as { onClose: () => void; onSuccess: () => void };
+  await second.unmount();
+  late.onClose(); late.onSuccess();
+  expect(router.back).not.toHaveBeenCalled();
+});

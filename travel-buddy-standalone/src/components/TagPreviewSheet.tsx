@@ -229,7 +229,7 @@ export function TagPreviewSheet({ visible, type, id, label, onClose, onNavigate 
           setHashtagData(res.data);
           setFollowing(res.data.isFollowing);
         } else {
-          setError(res.error ?? 'Could not load hashtag');
+          setError(errorCopy(res.error, 'Could not load hashtag'));
         }
       });
     } else if (type === 'user') {
@@ -240,7 +240,7 @@ export function TagPreviewSheet({ visible, type, id, label, onClose, onNavigate 
           setUserData(res.data);
           setFollowing(res.data.isFollowing ?? false);
         } else {
-          setError(res.error ?? 'Could not load user');
+          setError(errorCopy(res.error, 'Could not load user'));
         }
       });
     }
@@ -362,7 +362,7 @@ export function TagPreviewSheet({ visible, type, id, label, onClose, onNavigate 
       animationType="slide"
       onRequestClose={onClose}
     >
-      <Pressable style={s.backdrop} onPress={onClose} />
+      <Pressable accessible={false} style={s.backdrop} onPress={onClose} />
       <View style={[s.sheet, { paddingBottom: Math.max(insets.bottom, 20) }]}>
         <View style={s.grab} />
         <View style={s.header}>

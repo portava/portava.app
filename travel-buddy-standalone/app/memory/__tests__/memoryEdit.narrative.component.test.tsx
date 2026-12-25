@@ -191,7 +191,7 @@ describe('Memory owner editor — deterministic draft adoption', () => {
     await openEditor(); await preview(); await fireEvent.press(screen.getByText('Use draft'));
     saveReply = async () => { throw new TypeError('Offline'); };
     await fireEvent.press(screen.getByTestId('memory-edit-save-btn'));
-    await screen.findByText('Offline');
+    await screen.findByText('Your changes could not be confirmed. Check your connection and try again.');
     const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 120000);
     try {
       saveReply = async () => reply({ memory: memory() });

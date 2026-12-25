@@ -8,7 +8,7 @@ import type { MessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { fetchOwnedApi } from './ownedApiRequest.ts';
 import { currentDiscoveryScope, isCurrentDiscoveryRequest, isCurrentDiscoveryScope } from './discoveryViewerScope.ts';
 import { supabase } from '../lib/supabase.ts';
-import { freshToken as freshApiToken } from './apiToken.ts'; import { gemSubmissionKey, type GemSubmissionKeys } from '../lib/gems/submissionKey.ts';
+import { freshToken } from './apiToken.ts'; import { requestDeadline } from '../lib/requestDeadline.ts'; import { READ_ANSWER_MS } from '../lib/answerWithin.ts'; import { gemSubmissionKey, type GemSubmissionKeys } from '../lib/gems/submissionKey.ts';
 import { normalizeGuideProfile, normalizeGemVisitOutcomes, type GemVisitOutcomes } from './hiddenGemsMappers.ts';
 import type {
   GemState,
@@ -111,14 +111,14 @@ export interface GemVisitResult {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-async function freshToken(): Promise<string | null> {
-  return freshApiToken();
+/** A read without an answer ends as an error, so that its page can offer to try again. A change goes on waiting: it may have been made. */
+async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+  if ((options.method ?? 'GET') !== 'GET') return ask<T>(path, options);
+  const limit = requestDeadline(READ_ANSWER_MS);
+  try { return await limit.wait(() => ask<T>(path, { ...options, signal: limit.signal })); } finally { limit.dispose(); }
 }
 
-async function apiFetch<T>(
-  path: string,
-  options: RequestInit = {},
-): Promise<T> {
+async function ask<T>(path: string, options: RequestInit): Promise<T> {
   const scope = currentDiscoveryScope();
   const token = await freshToken();
   if (!isCurrentDiscoveryRequest(scope, token)) throw new Error('Gem access changed. Please refresh.');

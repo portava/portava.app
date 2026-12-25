@@ -279,13 +279,13 @@ function PeekStrip({
       {/* Drag handle bar — visual affordance for the gesture */}
       <View style={cs.handleBar} />
 
-      {/* Label row — tapping when collapsed → medium */}
+      {/* Label row — tapping when collapsed → medium.
+          Not one element for VoiceOver: the button inside it would be out of reach, and
+          that button does the same. */}
       <Pressable
+        accessible={false}
         style={cs.peekRow}
         onPress={isAtCollapsed ? () => onMoveToDetent('medium') : undefined}
-        accessibilityRole="button"
-        accessibilityLabel={isAtCollapsed ? 'Expand map card' : undefined}
-        accessibilityHint={isAtCollapsed ? 'Double-tap to expand' : undefined}
       >
         {cfg ? (
           <View style={[cs.peekBadge, { backgroundColor: cfg.color + '22' }]}>
@@ -1318,7 +1318,7 @@ export const MapCarousel = forwardRef<MapCarouselRef, MapCarouselProps>(
         return <EmptyCard onFiltersPress={onFiltersPress} />;
       }
       return (
-        <AnimatedFlatList
+        <AnimatedFlatList keyboardShouldPersistTaps="handled"
           ref={flatListRef}
           data={entities}
           keyExtractor={(item) => item.id}

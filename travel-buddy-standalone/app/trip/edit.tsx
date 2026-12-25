@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'; import { showAlert } from '../../src/lib/showAlert.ts';
 import {
   View, Text, TextInput, Pressable, ActivityIndicator,
-  ScrollView, StyleSheet, Image, Switch,
-} from 'react-native';
+  StyleSheet, Image, Switch,
+} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 import { useMediaPicker } from '../../src/hooks/useMediaPicker.ts';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
@@ -22,7 +22,7 @@ import { formatDisplayDate, fromISODate } from '../../src/lib/dateTime/formatter
 import type { Place } from '../../src/lib/location/placeTypes';
 import { resolveCanonicalPlace } from '../../src/lib/location/resolveCanonical'; import { tripDestinationGeoForEdit } from '../../src/lib/tripDestinationGeo.ts';
 // Global Input Intelligence — Phase 2 (Geographic Core).
-import { registerGeographicFields, GEO_FIELD_IDS } from '../../src/platform/input-assistance/geographic/geoFields.ts';
+import { registerGeographicFields, GEO_FIELD_IDS } from '../../src/platform/input-assistance/geographic/geoFields.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../src/lib/errorCopy.ts';
 import {
   hydrateTripDestination,
   prepareTripDestinationForSave,
@@ -194,7 +194,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
         const uploadMsg =
           upload.errorKind === 'rate_limited' ? 'Too many uploads — please wait a moment and try again.' :
           upload.errorKind === 'invalid_payload' ? "This file couldn't be read — try a different photo." :
-          (upload.message ?? 'Could not upload cover. Please try again.');
+          errorCopy(upload.message, 'Could not upload cover. Please try again.');
         showAlert('Upload failed', uploadMsg);
         return;
       }
@@ -288,7 +288,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
         router.replace(`/trip/${encodeURIComponent(id)}` as any);
       }
     } catch (e: any) {
-      setError(e?.message ?? 'Something went wrong.');
+      setError(errorCopy(e, 'Something went wrong.', UNCONFIRMED_CHANGE));
     } finally {
       setBusy(false);
       saveLock.current = false;
@@ -347,7 +347,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
   return (
     <KeyboardSafeScrollView style={{ backgroundColor: color.paper }}>
       <AppHeader variant="detail" title="Edit trip" onBack={leaveEditor} />
-      <ScrollView
+      <FormScrollView
         contentContainerStyle={{ padding: space.lg, gap: space.lg }}
         keyboardShouldPersistTaps="handled"
       >
@@ -572,7 +572,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
             ? <ActivityIndicator color={color.onInk} />
             : <Text style={styles.saveBtnText}>Save changes</Text>}
         </Pressable>
-      </ScrollView>
+      </FormScrollView>
 
       <GlobalCalendarPicker
         mode="range"

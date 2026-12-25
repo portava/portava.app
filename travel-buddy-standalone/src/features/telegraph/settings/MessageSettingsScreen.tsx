@@ -43,7 +43,7 @@ import {
   SettingsScreen, SettingsSection, SettingsRow, SettingsDivider,
 } from '../../../components/settings/SettingsUI.tsx';
 import { PP } from '../../../theme/passportTokens.ts';
-import { space, type as t, icon } from '../../../theme/tokens.ts';
+import { space, type as t, icon } from '../../../theme/tokens.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../../lib/errorCopy.ts';
 
 type Privacy = MessageSettings['message_privacy'];
 
@@ -85,7 +85,7 @@ export function MessageSettingsScreen() {
     // `ok` with no data is an unconfigured build answering nothing — still not
     // the person's settings, so it is an error here, not an empty form.
     if (r.ok && r.data) setSettings(r.data);
-    else { setSettings(null); setLoadError(r.message ?? 'We could not load your message settings.'); }
+    else { setSettings(null); setLoadError(errorCopy(r.message, 'We could not load your message settings.')); }
     setLoading(false);
   }, []);
 
@@ -102,7 +102,7 @@ export function MessageSettingsScreen() {
     if (r.ok && r.data) setSettings(r.data);
     else {
       setSettings(previous);
-      setSaveError(r.message ?? 'That change was not saved. Your previous setting is still in place.');
+      setSaveError(errorCopy(r.message, 'That change was not saved. Your previous setting is still in place.', UNCONFIRMED_CHANGE));
     }
     setSaving(false);
     lock.current = false;

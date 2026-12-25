@@ -254,12 +254,13 @@ jest.mock('../../../src/components/PlanPickerController', () => ({
 // detailVisible=true without fireEvent.press (avoiding the React 19 + RNTL
 // press-budget constraint that limits reliable presses to one per file).
 let capturedOnSelectPlace: ((place: DiscoveryPlace) => void) | null = null;
+let capturedOpenPlaceId: string | null | undefined;
 
 // NOTE: also exports FilterStrip and SORT_LABELS, both imported by discovery.tsx
 // for the filter panel — omitting them crashes the filters panel.
 jest.mock('../../../src/components/discovery/DiscoveryCategoryTab', () => ({
-  DiscoveryCategoryTab: (props: { onSelectPlace?: (p: DiscoveryPlace) => void; listHeaderComponent?: React.ReactElement | null }) => {
-    capturedOnSelectPlace = props.onSelectPlace ?? null;
+  DiscoveryCategoryTab: (props: { onSelectPlace?: (p: DiscoveryPlace) => void; openPlaceId?: string | null; listHeaderComponent?: React.ReactElement | null }) => {
+    capturedOnSelectPlace = props.onSelectPlace ?? null; capturedOpenPlaceId = props.openPlaceId;
     return props.listHeaderComponent ?? null;
   },
   FilterStrip: () => null,
@@ -460,6 +461,13 @@ describe('DiscoveryHub — back-nav closes place detail sheet (web guard)', () =
     expect(view.queryByTestId('place-detail-sheet')).toBeNull();
     expect(dom.backCalls()).toBe(1);
     expect(dom.index()).toBe(0); // synthetic entry popped, back at the baseline
+  });
+
+  it('tells the list which place the sheet shows, and when it is closed', async () => {
+    await openSheet();
+    expect(capturedOpenPlaceId).toBe(FAKE_PLACE.id);
+    await act(async () => { capturedSheetOnClose!(); });
+    expect(capturedOpenPlaceId).toBeNull();
   });
 
   it('a second Back after the sheet has closed is not ours to absorb', async () => {

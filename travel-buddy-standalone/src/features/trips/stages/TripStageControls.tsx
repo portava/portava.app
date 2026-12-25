@@ -33,7 +33,7 @@ import { ZonedTimeField } from '../shared/ZonedTimeField.tsx';
 import { typedTimeOf, instantInZone, dateWords, usableZone, EMPTY_TYPED_TIME, type TypedTime } from '../shared/tripLocalTime.ts';
 import { stageBoundsDraft } from '../planning/structureDetailDrafts.ts';
 import { nextArrow, stageBoundsCommand, type Bounds, type StageArrow } from './tripStagePayloads.ts';
-import { setStageBounds, moveStage, stageControlKey, type StageChangeResult } from './tripStageEntries.ts'; import { readPlan, shiftedHours, type ReadRows } from './shiftedHours.ts';
+import { setStageBounds, moveStage, stageControlKey, type StageChangeResult } from './tripStageEntries.ts'; import { readPlan, shiftedHours, type ReadRows } from './shiftedHours.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 type Stage = TripStructure['stages'][number];
 
@@ -120,7 +120,7 @@ export function TripStageControls({ tripId, refreshKey = 0, onChanged, load = fe
           <CalendarRange size={14} color={color.mute} />
           <View style={{ flex: 1 }}>
             <Text style={s.title}>Stage dates and progress</Text>
-            <Text style={[s.detail, { color: color.signalStrong }]}>Couldn&apos;t read this trip&apos;s stages — {read.detail}. That isn&apos;t the same as it having none.</Text>
+            <Text style={[s.detail, { color: color.signalStrong }]}>Couldn&apos;t read this trip&apos;s stages. That isn&apos;t the same as it having none. {errorCopy(read.detail, '')}</Text>
             <Pressable onPress={() => void reread(true)} style={s.button} testID="stage-controls-reread" accessibilityRole="button" accessibilityLabel="Read this trip's stages again">
               <Text style={s.buttonText}>Try again</Text>
             </Pressable>
@@ -211,7 +211,7 @@ export function TripStageControls({ tripId, refreshKey = 0, onChanged, load = fe
                 <Text style={[s.detail, { color: color.signalStrong }]} testID={`stage-control-refused-${st.id}`}>Not changed — {res.detail}</Text>
               ) : res?.state === 'unavailable' ? (
                 <View testID={`stage-control-unavailable-${st.id}`}>
-                  <Text style={[s.detail, { color: color.signalStrong }]}>Couldn&apos;t reach the trip — {res.detail}. Nothing was changed.</Text>
+                  <Text style={[s.detail, { color: color.signalStrong }]}>Couldn&apos;t reach the trip. Nothing was changed. {errorCopy(res.detail, '')}</Text>
                   <Pressable onPress={() => void send(st, a!.sent, a!.key)} style={s.button} testID={`stage-control-retry-${st.id}`} accessibilityRole="button" accessibilityLabel={`Try that change to stage ${stageName(st)} again`}>
                     <Text style={s.buttonText}>Try again</Text>
                   </Pressable>

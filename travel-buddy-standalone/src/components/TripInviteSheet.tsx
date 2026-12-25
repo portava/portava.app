@@ -205,7 +205,7 @@ export function TripInviteSheet({ tripId, visible, onDismiss, onInviteSent }: Pr
   return (
     <Modal visible={visible && scope.enabled} animationType="slide" transparent onRequestClose={onDismiss}>
       <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}>
-      <Pressable style={StyleSheet.absoluteFill} onPress={onDismiss} />
+      <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={onDismiss} />
       <View style={s.sheet}>
         <View style={s.handle} />
 

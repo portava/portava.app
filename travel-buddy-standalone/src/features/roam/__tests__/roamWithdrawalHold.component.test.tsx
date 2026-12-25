@@ -353,7 +353,7 @@ describe("Outing page", () => {
       const check = screen.getByRole("button", { name: "Check interrupted request · lake" });
       await act(async () => { fireEvent.press(check); fireEvent.press(check); });
       expect(count(resolve)).toBe(1);
-      expect(screen.getByText("Lake. Recorded result: withdrawn. Your party of 2 is withdrawn.")).toBeTruthy();
+      expect(screen.getByText("Lake. The withdrawal was recorded. Your party of 2 is withdrawn.")).toBeTruthy();
       expect(screen.queryByText(lost)).toBeNull();
       expect(screen.queryByText(withdraw)).toBeNull();
     });

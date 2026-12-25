@@ -670,7 +670,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
                   );
                 }
                 return (
-                  <FlatList
+                  <FlatList keyboardShouldPersistTaps="handled"
                     data={filteredThreads}
                     keyExtractor={(th) => th.id}
                     style={s.list}

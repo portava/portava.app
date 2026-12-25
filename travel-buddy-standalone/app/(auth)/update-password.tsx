@@ -8,8 +8,8 @@ import {
   Pressable,
   ActivityIndicator,
   StyleSheet,
-  ScrollView,
 } from 'react-native';
+import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { router } from 'expo-router';
 import { useAuthAnnouncement } from '../../src/hooks/useAuthAnnouncement.ts';
 import { Lock, Eye, EyeOff, CheckCircle } from 'lucide-react-native';
@@ -123,12 +123,12 @@ function PasswordForm({ state }: { state: ReturnType<typeof recoverySnapshot> })
   }
 
   return (
-    <ScrollView
+    <FormScrollView
       contentContainerStyle={[
         styles.root,
         { paddingTop: insets.top + space.xxl, paddingBottom: insets.bottom + space.xl },
       ]}
-      keyboardShouldPersistTaps="handled"
+      keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
     >
       <Text style={styles.title}>Set a new password</Text>
       <Text style={styles.subtitle}>
@@ -212,7 +212,7 @@ function PasswordForm({ state }: { state: ReturnType<typeof recoverySnapshot> })
       >
         <Text style={styles.cancelText}>Back to sign in</Text>
       </Pressable>
-    </ScrollView>
+    </FormScrollView>
   );
 }
 

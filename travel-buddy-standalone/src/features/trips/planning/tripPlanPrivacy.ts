@@ -49,7 +49,7 @@
  * choice that is still on its way cannot replace a later one. A server that
  * looked at this says so (`ordered`); an older one ignores the field.
  */
-import { readTripJson, sendTripWrite, TripPlanReadError, type ApiRead } from '../shared/tripApi.ts'; import type { TripPlanResult } from './tripPlan.ts'; import { answerWithin } from '../../../lib/answerWithin.ts';
+import { readTripJson, sendTripWrite, TripPlanReadError, type ApiRead } from '../shared/tripApi.ts'; import type { TripPlanResult } from './tripPlan.ts'; import { answerWithin } from '../../../lib/answerWithin.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 /** §6.3's six, in 2770's order — the server's TRIP_PLAN_PRIVACY_SCOPES, character for character. */
 export const TRIP_PLAN_PRIVACY_SCOPES = ['private', 'selected_participants', 'crew', 'friends_nearby', 'trip', 'public'] as const;
@@ -140,8 +140,8 @@ export async function setPlanItemPrivacyScope(tripId: string, itemId: string, sc
     return { state: 'saved', scope: readPrivacyScope(w.data), ...readUpdatedAt(w.data), ...(field(w.data, 'expectedUpdatedAtChecked') === true ? { ordered: true as const } : {}) };
   }
   // Without a request nothing can have changed, so there is nothing to look for either.
-  if (w.state === 'unavailable' && 'sent' in w) return { state: 'refused', status: 0, reason: 'NOT_SENT', detail: `nothing was sent (${w.detail}).` };
-  return w;
+  if (w.state === 'unavailable' && 'sent' in w) return { state: 'refused', status: 0, reason: 'NOT_SENT', detail: w.detail === 'not signed in' ? 'nothing was sent (not signed in).' : 'nothing was sent.' };
+  return { ...w, detail: errorCopy(w.detail, w.state === 'refused' ? 'The trip did not accept it.' : 'The server gave no usable answer.', 'No reply received.') };
 }
 
 /** How long the scope write may take. A request can stay open without an answer, and nothing else ends it. */

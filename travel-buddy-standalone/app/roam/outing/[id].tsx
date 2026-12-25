@@ -15,7 +15,10 @@ export default function OutingDetail() {
   const { userId } = useSession();
   return typeof id === 'string' && userId
     ? <Detail key={userId + id} id={id} viewer={userId} />
-    : <Text>Sign in to view this outing.</Text>;
+    : <ScrollView contentContainerStyle={{ padding: 20 }}>
+        <Stack.Screen options={{ title: 'Outing details', headerShown: true }} />
+        <Text>Sign in to view this outing.</Text>
+      </ScrollView>;
 }
 
 // The viewer's own request, while there is still something to withdraw.

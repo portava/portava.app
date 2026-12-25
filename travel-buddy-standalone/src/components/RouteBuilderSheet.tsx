@@ -10,7 +10,7 @@ import React, { useState, useCallback } from 'react';
 import {
   View, Text, Modal, ScrollView, Pressable, TextInput,
   StyleSheet, ActivityIndicator, AccessibilityInfo, Platform,
-} from 'react-native';
+} from 'react-native'; import { ClockRoom } from './ui/ClockRoom.tsx';
 import { X, Route, Trash2, MapPin, ChevronRight, Plus } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, space, radius, type as t, icon } from '../theme/tokens.ts';
@@ -18,7 +18,7 @@ import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import { createRoutePlan, isStopNotInPlan, type CandidateStopInput, type RouteStyle, type FullRoutePlan } from '../services/routePlan.ts';
 import { showAlert } from '../lib/showAlert.ts';
 import { fetchTripPlan } from '../features/trips/planning/tripPlan.ts';
-import { GlobalPlacePicker } from './selectors/GlobalPlacePicker.tsx';
+import { GlobalPlacePicker } from './selectors/GlobalPlacePicker.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
 import type { Place } from '../lib/location/placeTypes.ts';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -255,11 +255,11 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
       }
     } catch (e: unknown) {
       if (isStopNotInPlan(e)) {
-        showAlert('Route not created', (e as Error).message);
+        showAlert('Route not created', errorCopy(e, 'A stop is no longer in the plan. Check the stops and try again.'));
         void dropStopsNotInPlan();
         return;
       }
-      showAlert('Error', e instanceof Error ? e.message : 'Failed to create route. Please try again.');
+      showAlert('Error', errorCopy(e, 'Failed to create route. Please try again.', UNCONFIRMED_CHANGE));
     } finally {
       setGenerating(false);
     }
@@ -267,7 +267,7 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
 
   return (
     <>
-      <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+      <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
         <KeyboardSafeScrollView offset={insets.top} style={styles.root}>
           <View style={styles.header}>
             <View style={styles.headerLeft}>
@@ -323,7 +323,7 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
             ) : null}
 
             <Text style={styles.sectionLabel}>Route style</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.styleRow}>
+            <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.styleRow}>
               {STYLE_OPTIONS.map((opt) => (
                 <Pressable
                   key={opt.value} accessibilityRole="radio" accessibilityLabel={opt.label} accessibilityState={{ checked: routeStyle === opt.value }}

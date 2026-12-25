@@ -26,7 +26,7 @@ import { uploadMedia } from '../../../services/media.ts';
 import { createPost } from '../../../services/posts.ts';
 import { KeyboardSafeScrollView } from '../../../components/ui/KeyboardSafeView.tsx';
 import { LensStateView } from '../components/LensStateView.tsx';
-import { MediaContributionSheet } from '../components/MediaContributionSheet.tsx'; import { useFeatureFlags } from '../../../context/FeatureFlagsContext.tsx'; import { NEIGHBORHOOD_ONLY_MODE_FLAG } from '../../../services/media/mediaPrivacy.ts'; import { PERSPECTIVE_VANTAGE_FLAG } from '../state/mediaContribution.ts';
+import { MediaContributionSheet } from '../components/MediaContributionSheet.tsx'; import { useFeatureFlags } from '../../../context/FeatureFlagsContext.tsx'; import { NEIGHBORHOOD_ONLY_MODE_FLAG } from '../../../services/media/mediaPrivacy.ts'; import { PERSPECTIVE_VANTAGE_FLAG } from '../state/mediaContribution.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 import {
   INITIAL_CONTRIBUTION_DRAFT,
   contributionBlocker,
@@ -89,7 +89,7 @@ export function MediaContributionScreen({ placeId, deviceGps = null, pickMedia, 
       setPhase({ kind: 'saving', uploadedUrl, mediaType });
       const res = await createPost(toCreatePostInput(draft, place, { url: uploadedUrl, mediaType }, deviceGps));
       if (!res.ok || !res.data) {
-        setPhase({ kind: 'failed', step: 'save', message: res.message ?? 'Could not save your perspective.', uploadedUrl, mediaType });
+        setPhase({ kind: 'failed', step: 'save', message: errorCopy(res.message, 'Could not save your perspective.'), uploadedUrl, mediaType });
         return;
       }
       const status = res.data.postStatus ?? 'published';
@@ -107,7 +107,7 @@ export function MediaContributionScreen({ placeId, deviceGps = null, pickMedia, 
     setPhase({ kind: 'uploading' });
     const up = await uploadMedia(draft.media, { surface: 'postcard' });
     if (!up.ok || !up.url) {
-      setPhase({ kind: 'failed', step: 'upload', message: up.message ?? 'Could not upload.', uploadedUrl: null, mediaType: null });
+      setPhase({ kind: 'failed', step: 'upload', message: errorCopy(up.message, 'Could not upload.'), uploadedUrl: null, mediaType: null });
       return;
     }
     const mediaType = up.mediaType === 'video' ? 'video' : up.mediaType === 'image' ? 'image' : null;

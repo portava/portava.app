@@ -342,7 +342,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
           </Text>
           <Pressable style={g.actionBtn} onPress={goToSettings}>
             <Text style={g.actionText}>Open settings</Text>
-          </Pressable>
+          </Pressable>{/* the server takes a call for help whatever the sharing is set to, and sends no place with it */}<CheckInActions helpOnly contextType={contextType} contextId={contextId} onNeedHelp={onNeedHelp} isHost={isHostParam} onHostAlerted={() => { void load(true); }} hostAlert={hostAlert} />
         </View>
       </View>
     );
@@ -481,7 +481,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
 
       <View style={g.sectionHeader}>
         <Text style={g.sectionTitle}>Who's sharing</Text>
-        <Pressable onPress={goToSettings} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Settings" onPress={goToSettings} hitSlop={8}>
           <Settings size={16} color={color.mute} />
         </Pressable>
       </View>
@@ -490,7 +490,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
 
   return (
     <View style={g.screen}>
-      <FlatList
+      <FlatList keyboardShouldPersistTaps="handled"
         data={otherMembers}
         keyExtractor={(m) => m.userId}
         renderItem={({ item }) => <CircleMemberRow member={item} />}

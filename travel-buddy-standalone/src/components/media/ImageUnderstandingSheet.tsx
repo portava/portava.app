@@ -3,7 +3,7 @@ import { AppState, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWind
 import { DisplayMediaImage } from '../ui/DisplayMediaImage.tsx';
 import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
-import { getImageUnderstandingStatus, requestImageUnderstanding, revokeImageUnderstanding, readImageUnderstanding, type ImageUnderstandingStatus } from '../../services/media/imageUnderstanding.ts';
+import { getImageUnderstandingStatus, requestImageUnderstanding, revokeImageUnderstanding, readImageUnderstanding, type ImageUnderstandingStatus } from '../../services/media/imageUnderstanding.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 export interface UnderstandingMedia { id: string; media_type: 'image' | 'video'; url: string; thumbnail_url?: string | null }
 interface Props { media: UnderstandingMedia[]; onClose(): void }
@@ -73,7 +73,7 @@ function SelectedMedia({ media }: { media: UnderstandingMedia }) {
         }
       }
     } catch (error) {
-      if (valid()) { setStatus(null); setMessage(error instanceof Error ? error.message : 'Could not confirm the action. Refresh to check its status.'); }
+      if (valid()) { setStatus(null); setMessage(errorCopy(error, 'Could not confirm the action. Refresh to check its status.')); }
     } finally { if (pending.current === controller) { pending.current = null; if (mounted.current) setBusy(false); } }
   }
 

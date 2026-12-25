@@ -52,7 +52,7 @@ import { tellSentAnyway } from '../kinds/otherShares.ts';
 import { showAlert } from '../../../lib/showAlert.ts';
 import { newClientEventId } from '../../../services/clientEventId.ts';
 import { currentAccountKey, onObservedLoginChange } from '../../../services/observedOwnerSnapshot.ts';
-import { applyPlaybackAudioMode } from '../../../services/audio/playbackAudioMode.ts';
+import { applyPlaybackAudioMode } from '../../../services/audio/playbackAudioMode.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 /** The slice of `expo-av`'s `Audio.Recording` this sheet uses. */
 export interface VoiceRecorderHandle {
@@ -379,7 +379,7 @@ export function VoiceRecorderSheet({
         const uploaded = await upload(localUri, 'audio/mp4', turn.upload.signal);
         if (stopped()) return;
         if (currentAccountKey() !== account) { if (open()) setPhase('review'); return; }
-        if (!uploaded.ok) { notSent('Voice message not sent', uploaded.message ?? 'The recording could not be uploaded.'); return; }
+        if (!uploaded.ok) { notSent('Voice message not sent', errorCopy(uploaded.message, 'The recording could not be uploaded.')); return; }
         attempt.payload = {
           url: uploaded.data.url,
           durationSeconds: seconds,
@@ -401,7 +401,7 @@ export function VoiceRecorderSheet({
           onUnconfirmed?.();
           return;
         }
-        notSent('Voice message not sent', sent.message ?? 'The voice message could not be sent.');
+        notSent('Voice message not sent', errorCopy(sent.message, 'The voice message could not be sent.'));
         // Nothing of it is on the server: the next try is a new one. One that is kept stays the same, so that it is forgotten when it is sent or discarded.
         if (open() && keptRecording(threadId) !== attempt) attemptRef.current = null;
         return;

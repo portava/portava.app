@@ -4645,9 +4645,9 @@ function sendOpenRefusal(res: Response, pair: 'rejected' | 'unknown' | 'departed
   sendError(res, pair === 'rejected' ? 'db_error' : 'degraded_unavailable', 'Could not confirm this conversation');
 }
 
-/** The database answered that 4329's marker column is absent (its rollback drops it). Any other failure stays a failure. */
+/** 4329's marker column is absent (its rollback drops it): the database says so, or our own check of the ledger, which names no column. Any other failure stays a failure. */
 function tripExitMarkerMissing(err: any): boolean {
-  return ['42703', 'PGRST204'].includes(String(err?.code ?? '')) && String(err?.message ?? '').includes('trip_access_ended_at');
+  return err?.code === 'SCHEMA_MISSING' || (['42703', 'PGRST204'].includes(String(err?.code ?? '')) && String(err?.message ?? '').includes('trip_access_ended_at'));
 }
 
 /** Leaving a chat on a database without the marker: only an open interval can be closed, so an earlier exit keeps its time. */

@@ -13,7 +13,7 @@
  * send button is disabled until there is something to send.
  */
 import React from 'react';
-import { View, Text, TextInput, Pressable, ScrollView, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, TextInput, Pressable, StyleSheet, ActivityIndicator } from 'react-native'; import { FormScrollView } from '../../../components/ui/FormScrollView.tsx';
 import { color, radius, space } from '../../../theme/tokens.ts';
 import { CachedImage } from '../../../components/CachedImage.tsx';
 import {
@@ -47,7 +47,7 @@ export function MediaContributionSheet({
   busy, neighborhoodOffered = false, vantageOffered = false,
 }: MediaContributionSheetProps) {
   return (
-    <ScrollView contentContainerStyle={styles.content} testID="media-contribution-sheet" keyboardShouldPersistTaps="handled">
+    <FormScrollView contentContainerStyle={styles.content} testID="media-contribution-sheet" keyboardShouldPersistTaps="handled">
       <Text style={styles.title}>Add your view of {placeName}</Text>
       <Text style={styles.sub}>A current photo or clip becomes a perspective of this place. Location data inside the file is removed on upload.</Text>
 
@@ -138,7 +138,7 @@ export function MediaContributionSheet({
       >
         {busy ? <ActivityIndicator color={color.ink} /> : <Text style={styles.submitText}>Share this perspective</Text>}
       </Pressable>
-    </ScrollView>
+    </FormScrollView>
   );
 }
 

@@ -17,7 +17,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Trophy, MapPin, RefreshCw } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow } from '../src/theme/tokens';
-import { getFeaturedHub, type FeaturedGroup, type FeaturedPost } from '../src/services/featured';
+import { getFeaturedHub, type FeaturedGroup, type FeaturedPost } from '../src/services/featured'; import { errorCopy } from '../src/lib/errorCopy';
 
 // ── Category icon map ─────────────────────────────────────────────────────────
 
@@ -217,7 +217,7 @@ export default function FeaturedHubScreen() {
       setWinners(result.data.thisWeeksWinners);
       setIsFallback(result.data.isFallback === true);
     } else {
-      setError(result.message ?? 'Could not load featured posts');
+      setError(errorCopy(result.message, 'Could not load featured posts'));
     }
 
     if (isRefresh) setRefreshing(false);

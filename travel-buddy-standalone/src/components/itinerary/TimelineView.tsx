@@ -770,7 +770,7 @@ const dl = StyleSheet.create({
 });
 
 const tv = StyleSheet.create({
-  wrap:       { gap: 0 },
+  wrap:       { gap: 0, paddingHorizontal: space.lg },
   empty:      { paddingVertical: 24, alignItems: 'center' },
   emptyTitle: { ...t.small, color: color.faint },
   filterHint: { ...t.small, color: '#8B6914', backgroundColor: '#FFF3CD', borderRadius: radius.sm, paddingHorizontal: 10, paddingVertical: 6, marginBottom: 8 },

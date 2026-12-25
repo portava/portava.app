@@ -13,7 +13,7 @@ import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerSco
  * stays above the keyboard.
  */
 import React from 'react';
-import { Platform, KeyboardAvoidingView } from 'react-native';
+import { Platform } from 'react-native'; import { KeyboardRoom } from '../ui/KeyboardSafeView.tsx';
 import TestRenderer, { act } from 'react-test-renderer';
 import { SaveToCollectionSheet } from '../SaveToCollectionSheet.tsx';
 import { render, screen, fireEvent } from '@testing-library/react-native';
@@ -42,7 +42,7 @@ it('wraps the sheet body in a KeyboardAvoidingView', async () => {
       />,
     );
   });
-  const kavs = tr.root.findAllByType(KeyboardAvoidingView);
+  const kavs = tr.root.findAllByType(KeyboardRoom);
   expect(kavs.length).toBe(1);
   expect(kavs[0].props.behavior).toBe(expectedBehavior);
   await act(async () => { tr.unmount(); });

@@ -1,14 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Text, View } from "react-native";
 import { useMediaSurfaceActivity } from "../../hooks/useMediaSurfaceActivity.ts";
-import { watchRoamRecovery } from "../../services/roamRecovery.ts";
+import { watchRoamRecovery } from "../../services/roamRecovery.ts"; import { errorCopy } from "../../lib/errorCopy.ts";
 import {
   RoamResultUnknown,
   actOnOuting,
   myRoamWithdrawals,
   tripPartyAction,
   type RoamWithdrawal,
-} from "../../services/roamOutings.ts";
+} from "../../services/roamOutings.ts"; import { receiptMessage } from "./receiptWords.ts";
 
 const outcomes: Record<string, string> = {
   withdrawn: "Your request was withdrawn.",
@@ -101,7 +101,7 @@ export function WithdrawableRoam({ own }: { own?: OwnRequest | null }) {
           { action: "withdraw", requestId: item.id },
         );
         outcome =
-          outcomes[receipt.outcome] ?? `Recorded result: ${receipt.outcome}.`;
+          outcomes[receipt.outcome] ?? receiptMessage[receipt.outcome] ?? "The result was recorded.";
       }
       if (alive.current) setMessage(outcome);
     } catch (err) {
@@ -109,7 +109,7 @@ export function WithdrawableRoam({ own }: { own?: OwnRequest | null }) {
       if (err instanceof RoamResultUnknown) setUnsure(item);
       else
         setMessage(
-          err instanceof Error ? err.message : "Check again before retrying.",
+          errorCopy(err, "Check again before retrying."),
         );
     } finally {
       if (alive.current) await load();

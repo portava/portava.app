@@ -93,7 +93,7 @@ describe('TRIP-F21 TripFreeTimeCard', () => {
     });
     const { findByTestId, getByTestId } = await render(<TripFreeTimeCard tripId={TRIP} />);
     fireEvent.press(await findByTestId('trip-bored'));
-    expect((await findByTestId('trip-bored-failed')).props.children).toMatch(/^Couldn't load what you could do now — TRIP_PROJECTION_UNAVAILABLE/);
+    expect((await findByTestId('trip-bored-failed')).props.children).toBe("Couldn't load what you could do now. This is not an empty answer; it could not be read.");
     ok = true;
     fireEvent.press(getByTestId('trip-bored'));
     await findByTestId('trip-bored-answer');

@@ -2,14 +2,14 @@
  * Auth service — thin wrapper over supabase-js auth. UI calls these, never
  * supabase.auth directly, so the implementation can be swapped or mocked.
  */
-import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
+import { supabase, isSupabaseConfigured, endRequestsOf } from '../lib/supabase.ts';
 import { duringLogin } from '../lib/signInPersistence.ts';
 import { isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { captureMessagingOwnerRequest, messagingOwnerToken, messagingSessionIdentity, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { freshToken as freshApiToken, isCurrentSessionToken } from './apiToken.ts';
 import { diagnosticError, diagnosticUserId } from '../lib/sentryPrivacy.ts';
 import { getSentry } from '../lib/sentry.ts';
-import { timeoutSignal } from '../lib/timeoutSignal.ts';
+import { timeoutSignal } from '../lib/timeoutSignal.ts'; import { answerWithin } from '../lib/answerWithin.ts';
 
 /**
  * Report a silent ensureProfile failure to Sentry. Observability only — never
@@ -272,9 +272,9 @@ export async function signIn(email: string, password: string, rememberMe = true)
   return { userId, error: null };
 }
 
-export async function signOut(): Promise<void> {
+export async function signOut(reach?: 'everywhere'): Promise<void> {
   if (!isSupabaseConfigured) return;
-  await endSession(); // offline, supabase.auth.signOut() alone keeps the saved session
+  await endSession(reach === 'everywhere' ? 'global' : 'local'); // offline, supabase.auth.signOut() alone keeps the saved session
 }
 
 export async function getSessionUserId(): Promise<string | null> {
@@ -347,35 +347,44 @@ export async function lookupUsernameByEmail(email: string): Promise<{ handle?: s
 }
 
 const SIGN_OUT_LIMIT_MS = 8_000;
-type SessionStore = { getItem(key: string): Promise<string | null>; removeItem(key: string): Promise<void> };
+/**
+ * The client's own parts: it has no public way to forget one login, and no other, without asking the server. The test
+ * signOut.sdk turns red when a later version no longer has them.
+ */
+type ClientParts = { storage: { getItem(key: string): Promise<string | null> }; storageKey: string; _removeSession(): Promise<void> };
 
 /** Which login a saved session belongs to; the same before and after a token refresh. Null when nothing is saved. */
-async function savedLogin(store: SessionStore, key: string): Promise<string | null> {
-  const raw = await store.getItem(key).catch(() => null);
-  if (!raw) return null;
+function loginIn(saved: string | null): string | null {
+  if (!saved) return null;
   try {
-    const session = JSON.parse(raw);
+    const session = JSON.parse(saved);
     const known = messagingSessionIdentity(session);
     return known ? `${known.ownerId}:${known.sessionId}` : `${session?.user?.id}`;
   } catch { return 'unreadable'; }
 }
 
 /**
- * End the session on the server and on this phone. auth-js 2.108.2 returns before it removes the saved session when
- * the server cannot be reached, so the account opened again at the next start (D38-2). There is no public way to
- * forget a session without asking the server, hence the client's own storage and key. The server keeps its side of
- * an offline sign-out until that session expires.
+ * End this login on the server and on this phone, and no other: not the person's other devices (but `global` ends those too), not a newer login here.
+ * supabase.auth.signOut() cannot do that. It waits for the client's lock and then ends whichever login is saved; after
+ * a stalled request that is the next person's. And it keeps the login when the server cannot be reached. So the server
+ * is asked with the token of this login, until the limit. Not reached, it keeps its side until that session expires.
  */
-async function endSession(): Promise<void> {
-  const { storage, storageKey } = supabase.auth as unknown as { storage?: SessionStore; storageKey?: string };
-  const login = storage && storageKey ? await savedLogin(storage, storageKey) : null;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<'late'>((resolve) => { timer = setTimeout(() => resolve('late'), SIGN_OUT_LIMIT_MS); });
-  const ended = await Promise.race([supabase.auth.signOut().catch((error: unknown) => ({ error })), late]);
-  clearTimeout(timer);
-  if (ended !== 'late' && !ended?.error) return;
-  if (!storage || !storageKey || login === null || await savedLogin(storage, storageKey) !== login) return; // never a newer login
-  await storage.removeItem(storageKey).catch(() => {});
-  // With nothing saved this asks no server; it clears the helper keys and tells subscribers. A late attempt still holds the lock.
-  if (ended !== 'late' && await savedLogin(storage, storageKey) === null) await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+async function endSession(scope: 'local' | 'global'): Promise<void> {
+  const client = supabase.auth as unknown as ClientParts;
+  const read = () => client.storage.getItem(client.storageKey).catch(() => null);
+  let leaving = await read();
+  const login = loginIn(leaving);
+  await answerWithin(SIGN_OUT_LIMIT_MS, async (limit) => {
+    await supabase.auth.getSession(); // renews a login that has run out
+    if (limit.aborted) return; // finding none, the next line would renew whichever login is saved by then
+    const token = await freshApiToken();
+    const saved = await read();
+    if (!token || loginIn(saved) !== login) return;
+    leaving = saved;
+    await supabase.auth.admin.signOut(token, scope);
+  }, undefined).catch(() => {});
+  endRequestsOf(leaving); // this one too, and whatever still holds the lock for this login
+  const now = loginIn(await read());
+  if (now && now !== login) return; // never a newer login
+  await client._removeSession().catch(() => {}); // with the helper keys, and tells subscribers
 }

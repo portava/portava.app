@@ -106,7 +106,7 @@ export function MapFilterSheet({
       statusBarTranslucent
     >
       {/* Backdrop */}
-      <Pressable style={s.backdrop} onPress={onClose} />
+      <Pressable accessible={false} style={s.backdrop} onPress={onClose} />
 
       <View style={s.sheet} pointerEvents="box-none">
         {/* Handle */}
@@ -115,7 +115,7 @@ export function MapFilterSheet({
         {/* Header */}
         <View style={s.header}>
           <Text style={s.title}>Map Layers</Text>
-          <Pressable onPress={onClose} hitSlop={8} style={s.closeBtn}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={8} style={s.closeBtn}>
             <X size={18} color={color.mute} />
           </Pressable>
         </View>

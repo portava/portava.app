@@ -96,7 +96,7 @@ export default function AdminReviews() {
     >
       <StaleNote show={stale} onRetry={() => { void load(true); }} />
       {state ?? (
-        <FlatList
+        <FlatList keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
           data={rows}
           keyExtractor={(r) => r.id}
           contentContainerStyle={c.list}

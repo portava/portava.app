@@ -162,3 +162,9 @@ it('retires the list without re-reading the shared store for a replacement accou
   expect(screen.queryByText(/Tokyo trip/)).toBeNull();
   expect(mockLoadReminders).toHaveBeenCalledTimes(1);
 });
+
+it('has a back button that VoiceOver and TalkBack can name', async () => {
+  mockSessionValue = { isAuthed: true, configured: true, userId: 'user-1' };
+  await act(async () => { render(<RemindersScreen />); });
+  expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
+});

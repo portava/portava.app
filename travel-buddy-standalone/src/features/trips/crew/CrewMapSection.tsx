@@ -128,7 +128,7 @@ function VisibilitySelector({ value, onChange, paused }: {
   return (
     <View style={vs.wrap}>
       <Text style={vs.label}>Default visibility</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={vs.row}>
+      <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={vs.row}>
         {VISIBILITY_OPTIONS.map((opt) => (
           <Pressable
             accessibilityRole="button"

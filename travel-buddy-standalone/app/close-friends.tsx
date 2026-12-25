@@ -17,7 +17,7 @@ import {
 } from '../src/services/stories';
 import { searchUsers } from '../src/services/follows';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../src/hooks/useNavBarCollapse';
+import { NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { errorCopy } from '../src/lib/errorCopy.ts';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -61,7 +61,7 @@ export default function CloseFriendsScreen() {
       setAddInput('');
       await load();
     } else {
-      Alert.alert('Could not add', res.message ?? 'User not found or you must follow them first.');
+      Alert.alert('Could not add', errorCopy(res.message, 'Check that you follow this person, then try again.'));
     }
   }
 
@@ -149,7 +149,7 @@ export default function CloseFriendsScreen() {
           <Text style={s.emptySub}>Add a traveler by their @username above to build your Trusted Crew.</Text>
         </View>
       ) : (
-        <FlatList
+        <FlatList keyboardShouldPersistTaps="handled"
           data={friends}
           keyExtractor={(item) => item.userId}
           renderItem={({ item }) => (

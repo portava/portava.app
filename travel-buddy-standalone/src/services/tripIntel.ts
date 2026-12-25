@@ -9,7 +9,7 @@
  */
 import { isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
-import { fetchOwnedApi } from './ownedApiRequest.ts'; import { isMachineString } from '../lib/errorCopy.ts'; import type { BookingTimes } from '../lib/bookingTime.ts';
+import { fetchOwnedApi } from './ownedApiRequest.ts'; import { isMachineString, errorCopy } from '../lib/errorCopy.ts'; import type { BookingTimes } from '../lib/bookingTime.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -442,7 +442,7 @@ export async function confirmReservation(
     const no = await res.json().catch(() => null) as { error?: unknown; message?: unknown; reason?: unknown } | null;
     if (typeof no?.error !== 'string' || !CONFIRM_REFUSALS.has(no.error) || typeof no.message !== 'string') return false;
     if (no.message === no.error || isMachineString(no.message) || (no.error === 'invalid_payload' && no.reason)) return false; // with a reason: the command's own words
-    return no.message;
+    return errorCopy(no.message);
   } catch {
     return false;
   }

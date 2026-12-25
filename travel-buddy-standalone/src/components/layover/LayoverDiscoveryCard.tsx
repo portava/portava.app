@@ -43,7 +43,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Gem, RefreshCw } from 'lucide-react-native';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
-import { getLayoverDiscovery, type LayoverDiscoveryRead } from '../../services/layover.ts';
+import { getLayoverDiscovery, type LayoverDiscoveryRead } from '../../services/layover.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 interface Props {
   /**
@@ -98,7 +98,7 @@ export function LayoverDiscoveryCard({ availableMinutes, city, refreshKey = 0 }:
         <Header />
         {/* The server's sentence, quoted. Not a sentence written here about
             what might have gone wrong. */}
-        <Text style={styles.errorText}>{read.message}</Text>
+        <Text style={styles.errorText}>{errorCopy(read.message, 'This could not be loaded right now.')}</Text>
         {read.retryable ? (
           <Pressable
             accessibilityRole="button"

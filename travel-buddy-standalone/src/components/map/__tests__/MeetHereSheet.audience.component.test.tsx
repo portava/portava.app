@@ -152,14 +152,14 @@ describe('what the person is told', () => {
   });
 
   it('the map keeps the sheet mounted: the next target starts clean, with its own audience', async () => {
-    mockCreate.mockResolvedValue({ ok: false, data: null, message: 'Refused' });
+    mockCreate.mockResolvedValue({ ok: false, data: null, message: 'You cannot meet here.' });
     const view = await render(<MeetHereSheet target={null} tripId="t1" onClose={jest.fn()} />);
     await view.rerender(<MeetHereSheet target={PIN} tripId="t1" onClose={jest.fn()} />);
     await act(async () => { fireEvent.changeText(screen.getByLabelText('Meeting title'), 'Swim'); });
     await create();
-    expect(screen.getByText('Refused')).toBeTruthy();
+    expect(screen.getByText('You cannot meet here.')).toBeTruthy();
     await view.rerender(<MeetHereSheet target={tripPin('t1')} tripId="t1" onClose={jest.fn()} />);
-    expect(screen.queryByText('Refused')).toBeNull();
+    expect(screen.queryByText('You cannot meet here.')).toBeNull();
     expect(screen.getByLabelText('Meeting title').props.value).toBe('');
     expect(selected('Trip crew')).toBe(true);
   });

@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Modal, View, Text, TextInput, Pressable, ScrollView, StyleSheet } from 'react-native';
-import { saveCaptionTrack, deleteCaptionTrack, publishCaptionDraft, type CaptionSource, type CaptionTrackResult } from '../../services/media/captions.ts';
+import { Modal, View, Text, TextInput, Pressable, StyleSheet } from 'react-native'; import { FormScrollView } from '../ui/FormScrollView.tsx';
+import { saveCaptionTrack, deleteCaptionTrack, publishCaptionDraft, type CaptionSource, type CaptionTrackResult } from '../../services/media/captions.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 export function CaptionAuthoringSheet({ source, initialVtt, initialLanguage = 'und', draftId, onClose, onSaved }: {
   source: CaptionSource;
@@ -32,7 +32,7 @@ export function CaptionAuthoringSheet({ source, initialVtt, initialLanguage = 'u
       const result = deleting ? await deleteCaptionTrack(source, controller.signal) : draftId ? await publishCaptionDraft(source, draftId, vtt, consent, controller.signal) : await saveCaptionTrack(source, vtt, consent, language, controller.signal);
       if (mounted.current) onSaved(result);
     } catch (error) {
-      if (mounted.current) setMessage(error instanceof Error ? error.message : 'Captions could not be saved.');
+      if (mounted.current) setMessage(errorCopy(error, 'Captions could not be saved.'));
     } finally {
       if (action.current === controller) action.current = null;
       pending.current = false;
@@ -41,7 +41,7 @@ export function CaptionAuthoringSheet({ source, initialVtt, initialLanguage = 'u
   }
 
   return <Modal visible animationType="slide" onRequestClose={onClose}>
-    <ScrollView contentContainerStyle={styles.sheet} keyboardShouldPersistTaps="handled">
+    <FormScrollView contentContainerStyle={styles.sheet} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
       <Text accessibilityRole="header" style={styles.title}>Timed captions</Text>
       {draftId ? <Text style={styles.copy}>AI transcription — review every cue before publishing. Language and speech accuracy are not guaranteed.</Text> : null}
       <Text style={styles.copy}>Type or paste WebVTT for this video. Captions share the video's audience. No audio is sent to a transcription provider.</Text>
@@ -55,7 +55,7 @@ export function CaptionAuthoringSheet({ source, initialVtt, initialLanguage = 'u
       <Pressable accessibilityRole="button" accessibilityLabel="Save timed captions" accessibilityState={{ disabled: !consent || busy, busy }} disabled={!consent || busy} onPress={() => void submit(false)} style={styles.button}><Text style={styles.buttonText}>{busy ? 'Saving…' : 'Save timed captions'}</Text></Pressable>
       {initialVtt !== null && !draftId ? <Pressable accessibilityRole="button" accessibilityLabel={confirmDelete ? 'Confirm delete captions' : 'Delete captions'} accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => confirmDelete ? void submit(true) : setConfirmDelete(true)} style={styles.button}><Text style={styles.buttonText}>{confirmDelete ? 'Confirm delete captions' : 'Delete all caption tracks'}</Text></Pressable> : null}
       <Pressable accessibilityRole="button" accessibilityLabel="Close caption editor" onPress={onClose} style={styles.button}><Text style={styles.buttonText}>Close</Text></Pressable>
-    </ScrollView>
+    </FormScrollView>
   </Modal>;
 }
 

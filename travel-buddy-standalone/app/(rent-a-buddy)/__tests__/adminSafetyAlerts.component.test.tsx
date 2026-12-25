@@ -356,7 +356,7 @@ describe('the hub card', () => {
     const ui = await render(<AdminHub />);
     await ui.findByText(sub, {}, wait);
     expect(mockGet.mock.calls).toEqual([[`${EVENTS}/count`]]);
-    expect(ui.getAllByRole('button').map((b) => b.props.accessibilityLabel).filter(Boolean)[0]).toBe(`Safety alerts. ${sub}`);
+    expect(ui.getAllByRole('button').map((b) => b.props.accessibilityLabel).filter((label) => label && label !== 'Back')[0]).toBe(`Safety alerts. ${sub}`);
     await fireEvent.press(ui.getByText('Safety alerts'));
     expect(mockPush).toHaveBeenCalledWith('/(rent-a-buddy)/admin/safety-alerts');
   });

@@ -46,7 +46,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, ActivityIndicator, Pressable, StyleSheet } from 'react-native';
 import { Radio, CloudOff, EyeOff } from 'lucide-react-native';
 
-import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
+import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 import {
   fetchTripPresence, freshnessLabel, setMyPresence, clearMyPresence, commandWasApplied,
   type PresenceRead, type PresenceEntry, type PresenceState,
@@ -172,8 +172,8 @@ export function TripCrewPresenceCard({
         // 'refused' and 'unavailable' stay apart: one means the kernel said no,
         // the other that it may never have been asked.
         setWriteNote(r.kind === 'refused'
-          ? `Not recorded: ${r.reason}`
-          : `We couldn't tell whether that was recorded (${r.detail}).`);
+          ? `Not recorded. ${errorCopy(r.detail, "The trip didn't accept it.")}`
+          : `We couldn't tell whether that was recorded. ${errorCopy(r.detail, 'Check it before you try again.')}`);
       } else if (!commandWasApplied(r)) {
         // The STALE_OBSERVATION case. A success that changed nothing.
         setWriteNote('A newer update already covers this, so nothing changed.');
