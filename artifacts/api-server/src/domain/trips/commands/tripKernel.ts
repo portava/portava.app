@@ -909,7 +909,7 @@ export function sendKernelRejection(
     case "TRIP_KERNEL_UNAVAILABLE":
     default:
       log?.error({ reason: r.reason, detail: r.detail }, "trip kernel unavailable");
-      res.status(500).json({ error: "db_error", message: "Trip kernel unavailable", reason: "TRIP_KERNEL_UNAVAILABLE" });
+      res.status(500).json({ error: "db_error", message: "This could not be saved. Please try again.", reason: "TRIP_KERNEL_UNAVAILABLE" });
       return;
   }
 }

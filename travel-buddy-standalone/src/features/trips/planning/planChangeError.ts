@@ -1,3 +1,5 @@
+import { errorCopy } from '../../../lib/errorCopy.ts';
+
 /** A change of the plan that the server did not make. It keeps the server's own words for the person, when it sent any. */
 export class PlanChangeError extends Error {
   readonly status: number;
@@ -11,7 +13,7 @@ export class PlanChangeError extends Error {
   }
 }
 
-/** What to tell the person: the server's words as they are, or the given ones when it sent none or was not reached. */
+/** What to tell the person: the server's words when they are written for people, else the given ones, as when it sent none or was not reached. */
 export function planChangeWords(e: unknown, otherwise: string): string {
-  return e instanceof PlanChangeError && e.sentence !== null ? e.sentence : otherwise;
+  return e instanceof PlanChangeError && e.sentence !== null ? errorCopy(e.sentence, otherwise) : otherwise;
 }

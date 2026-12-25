@@ -16,6 +16,9 @@ import type { CameraRef } from '@maplibre/maplibre-react-native';
 import FullScreenMapScreen from '../index.tsx';
 import { point, type MapObject } from '../../../src/types/mapObjects.ts';
 import { mapObjectsToEntities } from '../../../src/types/mapTypes.ts';
+import { gemObject } from '../../../src/__fixtures__/mapEntities.ts';
+import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
+import { _resetHiddenChoices, hideChoice } from '../../../src/services/hiddenChoices.ts';
 
 const mockParams: { current: Record<string, string> } = { current: {} };
 const mockLayers: { current: Record<string, boolean> } = { current: {} };
@@ -117,8 +120,20 @@ jest.mock('../../../src/components/map/LayersSheet', () => ({
   LayersSheet: () => null,
   loadLayerPreferences: async () => mockLayers.current,
 }));
-// NOTE: intentional stub — bar not under test here.
-jest.mock('../../../src/components/map/AskCompassBar', () => ({ AskCompassBar: () => null }));
+// NOTE: intentional stub — the bar draws nothing here, and hands over what a search found.
+jest.mock('../../../src/components/map/AskCompassBar', () => {
+  const bar: { found?: (results: unknown, query: string) => void } = {};
+  return { __bar: bar, AskCompassBar: ({ onResults }: { onResults: typeof bar.found }) => { bar.found = onResults; return null; } };
+});
+jest.mock('../../../src/context/FeatureFlagsContext', () => ({
+  ...jest.requireActual('../../../src/context/FeatureFlagsContext'),
+  useFeatureFlags: () => ({ isEnabled: (flag: string) => flag === 'map_search_enabled', flags: { map_search_enabled: true }, loading: false, error: null, refresh: () => {} }),
+}));
+jest.mock('../../../src/services/compass', () => ({ ...jest.requireActual('../../../src/services/compass'), patchCompassPreferences: async () => ({ ok: true }) }));
+jest.mock('../../../src/services/messagingOwnerRequest', () => ({
+  ...jest.requireActual('../../../src/services/messagingOwnerRequest'), captureMessagingOwnerRequest: () => ({ ownerId: 'me', sessionId: 's', isCurrent: () => true }),
+}));
+jest.mock('../../../src/services/mapCompassCommands', () => ({ ...jest.requireActual('../../../src/services/mapCompassCommands'), flyToCompassQuery: async () => {} }));
 // NOTE: intentional stub — sheet not under test here.
 jest.mock('../../../src/components/map/LivePlaceSheet', () => ({ LivePlaceSheet: () => null }));
 // NOTE: intentional stub — sheet not under test here.
@@ -247,6 +262,37 @@ describe('the full-screen map leaves the camera where the person put it', () => 
     mockCamera.easeTo.mockClear();
     await settle(14.7, 121.1, true);
     await settle(14.8, 121.2, true);
+    expect(sentTo()).toEqual([]);
+  });
+});
+
+// What is hidden from a card makes a new list of the same search. Only a new search may move the map.
+describe('a kind of place is hidden among the results of a search', () => {
+  const search = async () => {
+    const found = mapObjectsToEntities([
+      { ...gemObject({ id: 'near', category: 'nightlife' }), geometry: point(14.62, 120.99) },
+      { ...gemObject({ id: 'far', category: 'viewpoint' }), geometry: point(14.9, 121.3) },
+    ]);
+    const { __bar } = jest.requireMock('../../../src/components/map/AskCompassBar') as { __bar: { found: (results: unknown, query: string) => void } };
+    await act(async () => { __bar.found(found, 'bars'); });
+    expect(sentTo().at(-1)).toEqual([120.99, 14.62]);
+  };
+  const hide = async () => { mockCamera.easeTo.mockClear(); await act(async () => { await hideChoice('category', 'viewpoint'); }); };
+  beforeEach(() => { setDiscoveryViewerFromSession('me'); _resetHiddenChoices(); });
+
+  it('the map stays where a hand put it, and another search moves it again', async () => {
+    await open(); await search();
+    await settle(14.7, 121.1, true); await settle(14.8, 121.2, true);
+    await hide();
+    expect(sentTo()).toEqual([]);
+    await search();
+  });
+
+  it('after "centre on me" the map stays with the person', async () => {
+    await open(); await search();
+    await fireEvent.press(screen.getByLabelText('Recenter map'));
+    await settle(ME.lat, ME.lng, false);
+    await hide();
     expect(sentTo()).toEqual([]);
   });
 });
