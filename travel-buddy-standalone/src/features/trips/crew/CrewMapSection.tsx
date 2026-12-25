@@ -275,7 +275,7 @@ function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { sto
       </View>
 
       {/* Density map — blocked members excluded so their location can't be inferred from dot counts */}
-      {visibleMembers.length > 0 && <DensityMap members={visibleMembers} />}
+      {visibleMembers.length > 0 && !notMember && <DensityMap members={visibleMembers} />}
 
       {/* Members list */}
       <View style={s.listCard}>
@@ -302,12 +302,12 @@ function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { sto
               <Text style={s.emptySub}>Invite friends to your trip to see their approximate location here.</Text>
             </View>
           ) : (
-            <View>{error ? <Text style={s.controlSub} accessibilityLiveRegion="polite">{error}</Text> : null}{arrivalsUnknown ? <Text style={s.controlSub} accessibilityLiveRegion="polite">Could not check who has arrived. Somebody may be there already.</Text> : null}
+            <View>{notMember ? <Text style={s.controlSub}>Join the trip to see the areas that they share.</Text> : null}{error ? <Text style={s.controlSub} accessibilityLiveRegion="polite">{error}</Text> : null}{arrivalsUnknown ? <Text style={s.controlSub} accessibilityLiveRegion="polite">Could not check who has arrived. Somebody may be there already.</Text> : null}
               {members.map((m) => (
                 <CrewMemberCard
                   key={m.userId}
                   member={m}
-                  isBlockedByViewer={isBlockedMember(m.userId)}
+                  isBlockedByViewer={isBlockedMember(m.userId)} afterJoining={!!notMember}
                 />
               ))}
             </View>

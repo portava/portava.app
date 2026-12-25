@@ -43,6 +43,20 @@ function card(over: Partial<Card> = {}): Card {
   };
 }
 
+it('somebody who is only invited reads why they see nothing, not that this person hides', async () => {
+  const hidden = card({ statusLabel: 'location_hidden', areaLabel: null, liveShareActive: false, updatedAt: null });
+  const view = await render(<CrewMemberCard member={hidden} afterJoining />);
+  expect(screen.getByText('After you join')).toBeTruthy();
+  expect(screen.getByLabelText('Mai, After you join')).toBeTruthy();
+  expect(screen.queryByText('Location hidden')).toBeNull();
+  await view.rerender(<CrewMemberCard member={hidden} />);
+  expect(screen.getByText('Location hidden')).toBeTruthy(); // Ghost Mode, seen by a member
+  await view.rerender(<CrewMemberCard member={hidden} afterJoining isBlockedByViewer />);
+  expect(screen.getByText('Location hidden')).toBeTruthy(); // joining changes nothing about a block
+  await view.rerender(<CrewMemberCard member={card({ statusLabel: 'city_only', liveShareActive: false })} afterJoining />);
+  expect(screen.getByText('City only')).toBeTruthy(); // an older server still answers with areas
+});
+
 describe('CrewMemberCard says what the server said about the position', () => {
   it('a live share over a LIVE position: "Live sharing", the live dot, and the presence line with its age', async () => {
     await render(<CrewMemberCard member={card({ freshnessClass: 'LIVE', observedAt: ago(2 * 60_000) })} />);

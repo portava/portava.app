@@ -116,6 +116,23 @@ afterEach(() => { global.fetch = realFetch; jest.useRealTimers(); disposeObserve
 const mate = { userId: 'mate', name: 'Mate', handle: 'mate', avatarUrl: null, statusLabel: 'not_shared', areaLabel: null, planCheckInStatus: null,
   safeReturnActive: false, liveShareActive: false, liveShareExpiresAt: null, ghostMode: false, updatedAt: null, canReceiveLiveShare: true };
 
+it('somebody who is only invited sees who is coming and that the areas come with joining; a member reads nothing of it', async () => {
+  mates = [{ ...mate, statusLabel: 'location_hidden' }]; sharing.delete('me');
+  const view = await open();
+  expect(screen.getByText('Location hidden')).toBeTruthy(); // control: Ghost Mode of the other person
+  expect(screen.getByText('Approximate area')).toBeTruthy();
+  expect(screen.queryByText(/^Join the trip/)).toBeNull();
+  await view.unmount();
+  reply('not_member');
+  await open();
+  expect(screen.getByText('Mate')).toBeTruthy();
+  expect(screen.getByText('After you join')).toBeTruthy();
+  expect(screen.getByText('Join the trip to see the areas that they share.')).toBeTruthy();
+  expect(screen.getByText('Location sharing is for people who have joined this trip.')).toBeTruthy();
+  expect(screen.queryByText('Location hidden')).toBeNull();
+  expect(screen.queryByText('Approximate area')).toBeNull(); // an empty map would say that nobody is anywhere
+});
+
 /** The section as it is after a Discovery request without a token. */
 async function anonymous() {
   const view = await render(<CrewMapSection tripId="trip" />);
