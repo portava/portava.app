@@ -3,7 +3,7 @@
  *
  * POST   /api/appeals              — user submits an appeal
  * GET    /api/appeals/me           — user's own appeal history (paginated)
- * GET    /api/appeals              — admin: full queue with state filter; GET /api/appeals/:id/evidence opens a photo (foot of file)
+ * GET    /api/appeals              — admin: full queue with state filter; GET /api/appeals/:id/evidence and /photos open photos (foot of file)
  * PATCH  /api/appeals/:id          — admin: update state (approved/denied) + resolution_note
  *
  * On PATCH approved: calls resolveAppeal() to run the reversal action and sends
@@ -16,7 +16,7 @@ import { asyncHandler } from "../lib/asyncHandler.js";
 import { z } from "zod";
 import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
-import { isUuid } from "../lib/followDecisions.js"; import { isStoredMediaRef } from "../lib/storedMediaRef.js"; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js"; import { evidenceOf, isWebLink, openAppealPhoto } from "../lib/appealEvidence.js"; import { accessReason, logAdminAccess } from "../lib/adminAudit.js";
+import { isUuid } from "../lib/followDecisions.js"; import { isStoredMediaRef } from "../lib/storedMediaRef.js"; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js"; import { evidenceOf, isWebLink, openAppealedPhotos, openAppealPhoto } from "../lib/appealEvidence.js"; import { readAppealSubjects } from "../lib/appealSubject.js"; import { accessReason, logAdminAccess } from "../lib/adminAudit.js";
 import { resolveAppeal, isDeferred } from "../services/appeals/resolveAppeal.js";
 import { listPendingRestorations } from "../services/appeals/pendingRestorations.js";
 
@@ -175,8 +175,8 @@ router.get("/appeals/restorations/pending", asyncHandler(async (req, res) => {
     return;
   }
 
-  res.json({
-    pending: result.pending,
+  const rows = result.pending.map((p) => ({ id: p.appealId, appellant_id: p.appellantId, target_type: p.targetType, target_id: p.targetId })), people = await readAppellantProfiles(sc, rows); if (!people) { sendError(res, "db_error", "Appellant profiles could not be read"); return; } const subjects = await readAppealSubjects(req, res, sc, admin.userId, rows); if (!subjects) return; res.json({
+    pending: result.pending.map((p) => ({ ...p, appellant: { handle: people.get(p.appellantId)?.handle ?? null, displayName: people.get(p.appellantId)?.display_name ?? null }, about: subjects.get(p.appealId)!.about })),
     page,
     limit,
     // `scanned` larger than `pending.length` is the honest statement that the
@@ -213,7 +213,7 @@ router.get("/appeals", asyncHandler(async (req, res) => {
 
   const { data, error, count } = await q;
   if (error) { req.log.error({ err: error }, "admin get appeals"); sendError(res, "db_error", error.message); return; }
-  const appellants = await readAppellantProfiles(sc, (data as any[]) ?? []); if (!appellants) { req.log.error("admin get appeals: appellant profiles unreadable"); sendError(res, "db_error", "Appellant profiles could not be read"); return; } // census-trust wave 5: step two, one batched profiles read
+  const appellants = await readAppellantProfiles(sc, (data as any[]) ?? []); if (!appellants) { req.log.error("admin get appeals: appellant profiles unreadable"); sendError(res, "db_error", "Appellant profiles could not be read"); return; } const subjects = await readAppealSubjects(req, res, sc, admin.userId, (data as any[]) ?? []); if (!subjects) return; // census-trust wave 5: step two, one batched profiles read
   res.json({
     appeals: ((data as any[]) ?? []).map((a: any) => ({
       id:             a.id,
@@ -223,7 +223,7 @@ router.get("/appeals", asyncHandler(async (req, res) => {
         displayName: appellants.get(a.appellant_id)?.display_name ?? null,
         avatarUrl:   appellants.get(a.appellant_id)?.avatar_url ?? null,
       },
-      targetType:     a.target_type,
+      targetType:     a.target_type, ...subjects.get(a.id)!, own: a.appellant_id === admin.userId, // about: what it is about; closed: why this administrator does not decide it
       targetId:       a.target_id,
       reason:         a.reason,
       evidence:       evidenceOf(a.evidence_url), // a link, or that there is a photo: the photo itself is asked for by itself
@@ -269,7 +269,7 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
     .eq("id", id)
     .maybeSingle();
 
-  if (fetchErr || !appeal) { sendError(res, "not_found", "Appeal not found"); return; }
+  if (fetchErr) { req.log.error({ err: fetchErr }, "patch appeal: read"); sendError(res, "degraded_unavailable", "This appeal could not be read right now, so nothing was changed. Please try again."); return; } if (!appeal) { sendError(res, "not_found", "Appeal not found"); return; }
   if (await refusedOwnAppeal(req, res, sc, adminId, appeal)) return;
 
   const current = (appeal as any).state as string;
@@ -359,11 +359,11 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
       resolution_note: resolutionNote ?? (appeal as any).resolution_note ?? null,
       updated_at:      now,
     })
-    .eq("id", id)
+    .eq("id", id).eq("state", current) // two administrators at once: the second one changes nothing
     .select("id, state, resolution_note, updated_at")
-    .single();
+    .maybeSingle();
 
-  if (updateErr) { req.log.error({ err: updateErr }, "patch appeal"); sendError(res, "db_error", updateErr.message); return; }
+  if (updateErr) { req.log.error({ err: updateErr }, "patch appeal"); sendError(res, "db_error", updateErr.message); return; } if (!updated) { decidedMeanwhile(req, res, id, reversal); return; }
 
   // ── Notify on approval (reversal already succeeded above) ─────────────────
 
@@ -742,3 +742,31 @@ router.get("/appeals/:id/evidence", asyncHandler(async (req, res) => {
   await logAdminAccess(sc, adminId, "profile", appeal.appellant_id, "expand", [accessReason(req), `photo of appeal ${appeal.id}`].filter(Boolean).join(" | "));
   res.json({ photo });
 }));
+
+/**
+ * GET /api/appeals/:id/photos — admin-only: the pictures of what the appeal is about, such as a review that was hidden,
+ * which opens for nobody else. The rules are those of the door above.
+ */
+router.get("/appeals/:id/photos", asyncHandler(async (req, res) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  const { userId: adminId, sc } = admin, { id } = req.params;
+  if (!isUuid(id)) { sendError(res, "invalid_payload", "Invalid appeal id"); return; }
+  res.set("Cache-Control", "private, no-store");
+  const { data: appeal, error } = await sc.from("appeals").select("id, appellant_id, target_type, target_id").eq("id", id).maybeSingle();
+  if (error) { req.log.error({ err: error }, "admin get appealed photos"); sendError(res, "degraded_unavailable", "This appeal could not be read right now. Please try again."); return; }
+  if (!appeal) { sendError(res, "not_found", "Appeal not found"); return; }
+  if (await refusedOwnAppeal(req, res, sc, adminId, appeal)) return;
+  const photos = await openAppealedPhotos(sc, appeal);
+  if (!photos) { sendError(res, "degraded_unavailable", "The photos could not be read right now. Please try again."); return; }
+  if (photos.length > 0) await logAdminAccess(sc, adminId, "profile", appeal.appellant_id, "expand", [accessReason(req), `photos of what appeal ${appeal.id} is about`].filter(Boolean).join(" | "));
+  res.json({ photos });
+}));
+
+/** Another administrator was faster. After an approval, what it gives back may be back already, whatever they decided. */
+function decidedMeanwhile(req: any, res: any, appealId: string, reversal: { ok: boolean; action: string } | null): void {
+  if (reversal) req.log.error({ appealId, action: reversal.action }, "appeal: another administrator decided it while an approval was carried out — what was reversed stays reversed and has to be looked at");
+  sendError(res, "conflict", reversal
+    ? "Another administrator decided this appeal at the same moment. What your approval gives back may be back already. Look at it before you go on."
+    : "Another administrator changed this appeal at the same moment. Nothing of yours was saved. Reload the list.");
+}

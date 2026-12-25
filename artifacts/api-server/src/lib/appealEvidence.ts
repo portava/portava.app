@@ -7,6 +7,7 @@
  */
 import { postMediaStorageRef } from "./media/postMediaModerationHold.js";
 import { openReportPhotos, type ReportPhoto } from "./reportPhotos.js";
+import { picturesOf, type AppealRow } from "./appealSubject.js";
 
 export type AppealEvidence =
   | { kind: "none" }
@@ -33,4 +34,11 @@ export async function openAppealPhoto(sc: any, appeal: { appellant_id: string; e
   if (evidenceOf(appeal.evidence_url).kind !== "photo") return null;
   const [photo] = await openReportPhotos(sc, { reporter_id: appeal.appellant_id, image_url: appeal.evidence_url });
   return photo ?? null;
+}
+
+const MOST = 10;
+/** The pictures of what the appeal is about (lib/appealSubject.ts), also of something that is hidden now. Only files of the person who appeals. Null when they could not be read. */
+export async function openAppealedPhotos(sc: any, appeal: AppealRow): Promise<ReportPhoto[] | null> {
+  const refs = await picturesOf(sc, appeal);
+  return refs && (await Promise.all(refs.slice(0, MOST).map((image_url) => openReportPhotos(sc, { reporter_id: appeal.appellant_id, image_url })))).flat();
 }

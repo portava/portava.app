@@ -44,7 +44,7 @@ const GONE  = "c3c3c3c3-0000-4000-a000-0000000000c3"; // account state varied pe
 const NOROW = "d4d4d4d4-0000-4000-a000-0000000000d4"; // no profile row at all
 const TOKEN = "tok-admin";
 
-const APPEAL_KEYS = ["appellant", "appellantId", "createdAt", "evidence", "id", "moderatorId", "reason", "resolutionNote", "state", "targetId", "targetType", "updatedAt"];
+const APPEAL_KEYS = ["about", "appellant", "appellantId", "closed", "createdAt", "evidence", "id", "moderatorId", "own", "reason", "resolutionNote", "state", "targetId", "targetType", "updatedAt"];
 
 function profile(id: string, handle: string, extra: Record<string, unknown> = {}) {
   return {
@@ -145,7 +145,7 @@ describe("schema-strict: GET /api/appeals reads appeals, then one batch of appel
     assert.deepEqual(r.body.appeals[0], {
       id: "ap-1", appellantId: ALICE,
       appellant: { handle: "alice", displayName: "alice display", avatarUrl: "https://cdn.invalid/alice.png" },
-      targetType: "post", targetId: "t-ap-1", reason: "reason ap-1", evidence: { kind: "none" }, state: "submitted",
+      targetType: "post", about: { state: "not_found" }, closed: null, own: false, targetId: "t-ap-1", reason: "reason ap-1", evidence: { kind: "none" }, state: "submitted",
       moderatorId: null, resolutionNote: null, createdAt: "2026-09-01T00:00:00.000Z", updatedAt: "2026-09-01T00:00:00.000Z",
     });
     assert.equal(r.body.appeals[1].appellant.handle, "bob");

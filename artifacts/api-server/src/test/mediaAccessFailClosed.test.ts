@@ -637,10 +637,13 @@ describe("no un-guarded signing site has appeared", () => {
     const read = (file: string) => fs.readFileSync(path.join(SRC, file), "utf8");
     const using = (word: RegExp, except: string) => walk(SRC).map((file) => path.relative(SRC, file).split(path.sep).join("/")).filter((file) => file !== except && word.test(read(file))).sort();
     assert.deepEqual(using(/\bopenReportPhotos\(/, "lib/reportPhotos.ts"), ["lib/appealEvidence.ts", "routes/admin.ts"]);
-    assert.deepEqual(using(/\bopenAppealPhoto\(/, "lib/appealEvidence.ts"), ["routes/appeals.ts"]);
-    const appeals = read("routes/appeals.ts"), door = appeals.slice(appeals.indexOf('router.get("/appeals/:id/evidence"'));
-    const order = ["await requireAdmin(req, res)", "await refusedOwnAppeal(", "await openAppealPhoto(", "await logAdminAccess("].map((step) => door.indexOf(step));
-    assert.ok(order.every((at, i) => at > (order[i - 1] ?? 0)), `asked in this order: ${order}`);
+    const appeals = read("routes/appeals.ts");
+    for (const [path, opens] of [["evidence", "openAppealPhoto"], ["photos", "openAppealedPhotos"]] as const) {
+      assert.deepEqual(using(new RegExp(`\\b${opens}\\(`), "lib/appealEvidence.ts"), ["routes/appeals.ts"]);
+      const door = appeals.slice(appeals.indexOf(`router.get("/appeals/:id/${path}"`)).split("\n}));")[0]!;
+      const order = ["await requireAdmin(req, res)", "await refusedOwnAppeal(", `await ${opens}(`, "await logAdminAccess("].map((step) => door.indexOf(step));
+      assert.ok(order.every((at, i) => at > (order[i - 1] ?? 0)), `${path}: asked in this order: ${order}`);
+    }
 
     assert.deepEqual(using(/\bdeliverPrivateMedia\(/, "lib/media/privateMediaDelivery.ts"), ["routes/mediaFile.ts"]);
     assert.deepEqual(read("routes/mediaFile.ts").match(/\bauthorize:.*?\}/g), ["authorize: authorizeReviewPhoto }"]);

@@ -10,13 +10,16 @@ import type { ReportPhoto } from '../../services/reportsAdmin.ts';
 
 export interface PrivatePhotosProps {
   id: string;
-  count: number;
+  /** Null: only opening them tells how many there are. */
+  count: number | null;
   /** What they came with. */
-  of: 'report' | 'appeal';
+  of: 'report' | 'appeal' | 'appealed';
+  /** What it is called, where that is not `of`: the review or post that an appeal is about. */
+  noun?: string;
   load: (id: string, context: OwnedApiContext) => Promise<ReportPhoto[]>;
 }
 
-const SENDER = { report: 'reporter', appeal: 'appellant' } as const;
+const SENDER = { report: 'reporter', appeal: 'appellant', appealed: 'appellant' } as const;
 const notShown = (state: Exclude<ReportPhoto['state'], 'ok'>, of: PrivatePhotosProps['of']): string => ({
   gone: 'This photo no longer exists.',
   unavailable: 'This photo could not be read right now. Try again.',
@@ -24,13 +27,13 @@ const notShown = (state: Exclude<ReportPhoto['state'], 'ok'>, of: PrivatePhotosP
 })[state];
 const FAILED = 'The photos could not be loaded. Try again.';
 
-export function PrivatePhotos({ id, count, of, load: read }: PrivatePhotosProps) {
+export function PrivatePhotos({ id, count, of, noun = of, load: read }: PrivatePhotosProps) {
   const [photos, setPhotos] = useState<ReportPhoto[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const running = useRef<AbortController | null>(null);
   useEffect(() => () => running.current?.abort(), []);
-  if (count < 1) return null;
+  if (count !== null && count < 1) return null;
 
   const load = async () => {
     if (running.current) return;
@@ -44,18 +47,19 @@ export function PrivatePhotos({ id, count, of, load: read }: PrivatePhotosProps)
     setPhotos(loaded);
     setFailed(!loaded);
   };
-  const what = count === 1 ? 'photo' : `${count} photos`;
+  const what = count === 1 ? 'photo' : count === null ? 'photos' : `${count} photos`;
 
   return (
     <View style={s.box}>
       {photos?.map((photo, i) => {
-        const name = photos.length === 1 ? `Photo of this ${of}` : `Photo ${i + 1} of ${photos.length} of this ${of}`;
+        const name = photos.length === 1 ? `Photo of this ${noun}` : `Photo ${i + 1} of ${photos.length} of this ${noun}`;
         return photo.state === 'ok'
           // The server signed this address for this look, so it is not hydrated, and it must not stay on the device.
           ? <Image key={photo.url} testID={`${of}-photo-${i}`} source={photo.url} style={s.picture} contentFit="contain" cachePolicy="none"
               accessible accessibilityRole="image" accessibilityLabel={name} onError={() => { setPhotos(null); setFailed(true); }} />
           : <Text key={i} style={s.note}>{notShown(photo.state, of)}</Text>;
       })}
+      {photos?.length === 0 ? <Text style={s.note}>There is no photo to show.</Text> : null}
       {failed ? <Text style={s.note} accessibilityRole="alert">{FAILED}</Text> : null}
       <Pressable
         style={s.button}
@@ -63,7 +67,7 @@ export function PrivatePhotos({ id, count, of, load: read }: PrivatePhotosProps)
         onPress={() => { if (photos) setPhotos(null); else void load(); }}
         accessibilityRole="button"
         aria-busy={busy}
-        accessibilityLabel={photos ? `Hide ${what}` : `Show ${what} of this ${of}`}
+        accessibilityLabel={photos ? `Hide ${what}` : `Show ${what} of this ${noun}`}
         testID={`${of}-photos-${id}`}
       >
         {busy ? <ActivityIndicator size="small" color="#1D4ED8" /> : <Text style={s.buttonText}>{photos ? `Hide ${what}` : `Show ${what}`}</Text>}
