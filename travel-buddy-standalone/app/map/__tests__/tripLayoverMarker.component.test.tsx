@@ -61,7 +61,7 @@ jest.mock('@maplibre/maplibre-react-native', () => {
   const R = jest.requireActual('react'); const RN = jest.requireActual('react-native');
   return {
     Map: ({ children }: { children?: React.ReactNode }) => <RN.View testID="map">{children}</RN.View>,
-    Camera: R.forwardRef((_p: unknown, ref: React.Ref<unknown>) => { R.useImperativeHandle(ref, () => ({ easeTo: mockKnobs.easeTo, setCamera: jest.fn(), fitBounds: mockKnobs.easeTo })); return null; }),
+    Camera: R.forwardRef((_p: unknown, ref: React.Ref<unknown>) => { R.useImperativeHandle(ref, (): Partial<import('@maplibre/maplibre-react-native').CameraRef> => ({ easeTo: mockKnobs.easeTo, fitBounds: mockKnobs.easeTo })); return null; }),
     Marker: ({ lngLat, offset, children }: { lngLat: [number, number]; offset?: [number, number]; children?: React.ReactNode }) => <RN.View testID={`at:${lngLat.join(',')}${offset ? ` and ${offset[1]} px below` : ''}`}>{children}</RN.View>,
     GeoJSONSource: () => null, Layer: () => null,
   };
