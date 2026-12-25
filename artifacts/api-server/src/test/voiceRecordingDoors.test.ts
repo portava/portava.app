@@ -28,6 +28,7 @@ import healthRouter from "../routes/health.js";
 import messagingRouter from "../routes/messaging.js";
 import telegraphKindsRouter from "../routes/telegraphKinds.js";
 import telegraphVoiceRouter from "../routes/telegraphVoice.js";
+import { awaitLoggerTransportReady } from "./helpers/loggerTransportReady.js";
 import { ownedFilesWorld, type OwnedFilesWorld } from "./helpers/ownedFilesWorld.js";
 
 const ME = "a1000000-0000-4000-a000-000000000001", OTHER = "a1000000-0000-4000-a000-000000000002", THREAD = "a1000000-0000-4000-a000-00000000000a";
@@ -56,6 +57,7 @@ const spellings = (bare: string): Record<string, string> => ({
 let w: OwnedFilesWorld, server: http.Server, base = "";
 
 before(async () => {
+  await awaitLoggerTransportReady(); // before a clock is replaced below: the logger starts by the real one
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => { (req as any).log = { error() {}, warn() {}, info() {}, debug() {} }; next(); });
