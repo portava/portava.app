@@ -176,7 +176,7 @@ router.get("/appeals/restorations/pending", asyncHandler(async (req, res) => {
   }
 
   const rows = result.pending.map((p) => ({ id: p.appealId, appellant_id: p.appellantId, target_type: p.targetType, target_id: p.targetId })), people = await readAppellantProfiles(sc, rows); if (!people) { sendError(res, "db_error", "Appellant profiles could not be read"); return; } const subjects = await readAppealSubjects(req, res, sc, admin.userId, rows); if (!subjects) return; res.json({
-    pending: result.pending.map((p) => ({ ...p, appellant: { handle: people.get(p.appellantId)?.handle ?? null, displayName: people.get(p.appellantId)?.display_name ?? null }, about: subjects.get(p.appealId)!.about })),
+    pending: result.pending.map((p) => ({ ...p, appellant: { handle: people.get(p.appellantId)?.handle ?? null, displayName: people.get(p.appellantId)?.display_name ?? null }, ...subjects.get(p.appealId)! })),
     page,
     limit,
     // `scanned` larger than `pending.length` is the honest statement that the
@@ -223,7 +223,7 @@ router.get("/appeals", asyncHandler(async (req, res) => {
         displayName: appellants.get(a.appellant_id)?.display_name ?? null,
         avatarUrl:   appellants.get(a.appellant_id)?.avatar_url ?? null,
       },
-      targetType:     a.target_type, ...subjects.get(a.id)!, own: a.appellant_id === admin.userId, // about: what it is about; closed: why this administrator does not decide it
+      targetType:     a.target_type, ...subjects.get(a.id)!, // about: what it is about; closed: why this administrator does not decide it
       targetId:       a.target_id,
       reason:         a.reason,
       evidence:       evidenceOf(a.evidence_url), // a link, or that there is a photo: the photo itself is asked for by itself
@@ -588,7 +588,7 @@ router.post("/appeals/:id/restoration/retry", asyncHandler(async (req, res) => {
   if (fetchErr) { req.log.error({ err: fetchErr }, "restoration retry: appeal read"); sendError(res, "db_error", fetchErr.message); return; }
   if (!appeal) { sendError(res, "not_found", "Appeal not found"); return; }
 
-  const a = appeal as { id: string; appellant_id: string; target_type: string; target_id: string; state: string; resolution_note: string | null };
+  if (await refusedOwnAppeal(req, res, sc, adminId, appeal)) return; const a = appeal as { id: string; appellant_id: string; target_type: string; target_id: string; state: string; resolution_note: string | null };
   if (a.target_type !== "trip_membership") {
     sendError(res, "invalid_payload", "Only an upheld trip_membership appeal has a restoration this path can retry");
     return;
@@ -717,10 +717,16 @@ async function readAppellantProfiles(
   }
 }
 
-/** An administrator does not decide an appeal about a booking or a restriction of their own, and does not open its evidence. True after it answered. */
+/**
+ * No step of an appeal is for an administrator whose own it is (owner, 2026-12-25: "Block own appeals"), or whose booking or
+ * hosting restriction it is about: not the decision, not what it still owes, and not its photos. True after it answered.
+ */
 async function refusedOwnAppeal(req: any, res: any, sc: any, adminId: string, appeal: any): Promise<boolean> {
-  if (appeal.target_type === "review") return refusedOwnGeneralReview(req, res, sc, adminId, appeal.target_id);
-  return appeal.target_type === "trust_restriction" && refusedOwnHostingRestriction(req, res, sc, adminId, appeal.target_id);
+  if (appeal.target_type === "review" && await refusedOwnGeneralReview(req, res, sc, adminId, appeal.target_id)) return true;
+  if (appeal.target_type === "trust_restriction" && await refusedOwnHostingRestriction(req, res, sc, adminId, appeal.target_id)) return true;
+  if (appeal.appellant_id !== adminId) return false;
+  res.status(403).json({ error: "own_appeal", message: "This is an appeal of your own. Another administrator has to decide it. Nothing was changed." });
+  return true;
 }
 
 /**

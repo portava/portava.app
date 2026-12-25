@@ -3,7 +3,7 @@
  *
  * An appeal is taken under review first, and then approved or denied. An approval gives back what was taken away. Where
  * that is not possible yet, it stands under "Still to restore". The server decides who may do what (routes/appeals.ts):
- * nobody decides an appeal about a booking or a hosting restriction of their own.
+ * nobody decides an appeal of their own, or one about a booking or a hosting restriction of their own.
  */
 import React, { useState } from 'react';
 import { Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
@@ -42,9 +42,11 @@ const GIVES_BACK: Record<string, string> = {
   account_warning: 'Nothing else happens by itself. A warning has to be taken back by hand.',
 };
 const CLOSED: Record<string, string> = {
+  own_appeal: 'This is an appeal of your own. Another administrator has to decide it.',
   own_booking: 'This is about a booking of your own. Another administrator has to decide it.',
   own_buddy_profile: 'This is about your own Buddy profile. Another administrator has to decide it.',
 };
+const closedBecause = (why: string) => CLOSED[why] ?? 'Another administrator has to decide this appeal.';
 
 export default function AdminAppealsScreen() {
   return <ReportQueueGate queue={Appeals} />;
@@ -137,10 +139,9 @@ function AppealQueue({ operator, view, show }: Shown & { view: AppealFilter }) {
 
 function Decision({ appeal, mine, busy, take, ask }: { appeal: QueuedAppeal; mine: string; busy: boolean; take: () => void; ask: (to: 'approved' | 'denied') => void }) {
   if (appeal.status !== 'submitted' && appeal.status !== 'under_review') return null;
-  if (appeal.closed) return <Text style={a.formError}>{CLOSED[appeal.closed] ?? 'Another administrator has to decide this appeal.'}</Text>;
+  if (appeal.closed) return <Text style={a.formError}>{closedBecause(appeal.closed)}</Text>;
   return (
     <View>
-      {appeal.own ? <Text style={a.formError}>This is an appeal of your own.</Text> : null}
       {appeal.status === 'under_review' && appeal.moderatorId && appeal.moderatorId !== mine ? <Text style={a.meta}>Another administrator has taken it.</Text> : null}
       <View style={a.row}>
         {appeal.status === 'submitted'
@@ -171,7 +172,7 @@ function OwedQueue({ operator, show }: Shown) {
             <Text style={a.meta}>{who(row)}{row.approvedAt ? ` · approved on ${new Date(row.approvedAt).toLocaleDateString()}` : ''}</Text>
             <AppealSubject id={row.id} targetType={row.targetType} about={row.about} />
             <Text style={a.meta}>{row.reason}</Text>
-            {row.retry
+            {row.closed ? <Text style={a.formError}>{closedBecause(row.closed)}</Text> : row.retry
               ? <View style={a.row}><AdminButton label="Try to restore again" tone="primary" disabled={actioningId !== null} testID={`owed-retry-${row.id}`}
                   onPress={() => { void decide(row, async (context) => { await retryRestoration(row.id, context); return { removed: true }; }); }} /></View>
               : <Text style={a.meta}>Nothing here can restore it. It has to be settled with the person.</Text>}

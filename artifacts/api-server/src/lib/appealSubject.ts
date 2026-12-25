@@ -29,7 +29,7 @@ export type AppealSubject =
   | { state: "closed" };
 
 /** Why this administrator does not decide it. The same rules as refusedOwnAppeal in routes/appeals.ts, told beforehand. */
-export type AppealClosed = "own_booking" | "own_buddy_profile" | null;
+export type AppealClosed = "own_booking" | "own_buddy_profile" | "own_appeal" | null;
 export interface AppealView { about: AppealSubject; closed: AppealClosed }
 
 // Keep each projection visible to the production schema scanner.
@@ -87,15 +87,15 @@ export async function readAppealSubjects(req: any, res: any, sc: any, adminId: s
   if (!own) return null;
 
   const viewOf = ({ appellant_id, target_type: kind, target_id }: AppealRow): AppealView => {
-    const rows = found.get(kind);
-    if (!rows) return { about: { state: rows === null ? "unavailable" : "unsupported" }, closed: null };
+    const rows = found.get(kind), ownAppeal = appellant_id === adminId ? "own_appeal" as const : null;
+    if (!rows) return { about: { state: rows === null ? "unavailable" : "unsupported" }, closed: ownAppeal };
     const row = rows.get(target_id);
-    if (!row) return { about: { state: "not_found" }, closed: null };
+    if (!row) return { about: { state: "not_found" }, closed: ownAppeal };
     if (kind === "review" && row.entity_type === "rent_buddy_booking" && own.has(row.entity_id)) return { about: { state: "closed" }, closed: "own_booking" };
     const { owner, subject } = shapeOf(kind, row);
     return {
       about: owner !== null && owner !== appellant_id ? { state: "not_theirs" } : subject,
-      closed: kind === "trust_restriction" && row.restriction_type === "hosting" && row.user_id === adminId ? "own_buddy_profile" : null,
+      closed: kind === "trust_restriction" && row.restriction_type === "hosting" && row.user_id === adminId ? "own_buddy_profile" : ownAppeal,
     };
   };
   return new Map(appeals.map((appeal) => [appeal.id, viewOf(appeal)]));

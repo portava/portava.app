@@ -107,7 +107,7 @@ describe("the queue says what an appeal is about", () => {
     tables[table] = [{ id: TARGET, ...row }];
     install();
     const [first] = (await queue()).body.appeals;
-    assert.deepEqual([first.about, first.closed, first.own], [about, null, false]);
+    assert.deepEqual([first.about, first.closed], [about, null]);
     tables[table] = [];
     install();
     assert.deepEqual((await queue()).body.appeals[0].about, { state: "not_found" });
@@ -224,11 +224,49 @@ describe("what is not for this administrator", () => {
     assert.equal((await decide("approved", COLLEAGUE)).status, 200);
     assert.deepEqual([tables.appeals![0]!.state, tables.reviews![0]!.state], ["approved", "published"]);
   });
-  it("their own hosting restriction is marked, and so is every appeal of their own", async () => {
+  // Owner, 2026-12-25: "Block own appeals".
+  for (const [kind, table, row] of [
+    ["post", "posts", { author_id: ADMIN, deleted_at: "2026-12-20T00:00:00Z" }], ["review", "reviews", { reviewer_id: ADMIN, entity_type: "trip", state: "hidden", photos: [photo(ADMIN, 1)] }],
+    ["trust_restriction", "trust_restrictions", { user_id: ADMIN, restriction_type: "messaging", lifted_at: null }], ["account_warning", null, null],
+  ] as const) it(`an appeal of their own, here about a ${kind}: listed as closed to them, and no step of it is theirs`, async () => {
+    tables.appeals = [appeal(1, { appellant_id: ADMIN, target_type: kind, evidence_url: photo(ADMIN, 2) })];
+    if (table) tables[table] = [{ id: TARGET, ...row }];
+    install();
+    const before = structuredClone(tables);
+    assert.deepEqual((await queue()).body.appeals.map((a: any) => a.closed), ["own_appeal"]);
+    for (const [from, to] of [["submitted", "under_review"], ["under_review", "approved"], ["under_review", "denied"]] as const) {
+      tables.appeals![0]!.state = from;
+      const { status, body } = await decide(to);
+      assert.deepEqual([status, body.error, tables.appeals![0]!.state], [403, "own_appeal", from], to);
+      assert.match(body.message, /Another administrator has to decide it/);
+    }
+    for (const door of ["photos", "evidence"]) assert.equal((await call("GET", `/appeals/${appealId(1)}/${door}`)).body.error, "own_appeal", door);
+    assert.deepEqual([tables, signed], [before, []], "nothing was changed, told, opened or noted");
+  });
+  it("a colleague decides it", async () => {
+    tables.appeals = [appeal(1, { appellant_id: ADMIN })];
+    tables.reviews = [review({ reviewer_id: ADMIN })];
+    install();
+    assert.equal((await queue(COLLEAGUE)).body.appeals[0].closed, null);
+    assert.equal((await decide("approved", COLLEAGUE)).status, 200);
+    assert.deepEqual([tables.appeals![0]!.state, tables.appeals![0]!.moderator_id, tables.reviews![0]!.state], ["approved", COLLEAGUE, "published"]);
+  });
+  it("what an upheld appeal of their own still owes is restored by a colleague too", async () => {
+    tables.appeals = [appeal(1, { appellant_id: ADMIN, target_type: "trip_membership", state: "approved" })];
+    tables.trips = [{ id: TARGET, owner_id: BOB, title: "Vietnam", status: "planning" }];
+    tables.trip_members = [];
+    install();
+    const closed = async (as: string) => (await call("GET", "/appeals/restorations/pending", as)).body.pending.map((p: any) => p.closed);
+    assert.deepEqual([await closed(ADMIN), await closed(COLLEAGUE)], [["own_appeal"], [null]]);
+    const retry = (as: string) => call("POST", `/appeals/${appealId(1)}/restoration/retry`, as);
+    assert.equal((await retry(ADMIN)).body.error, "own_appeal");
+    assert.notEqual((await retry(COLLEAGUE)).body.error, "own_appeal");
+  });
+  it("their own hosting restriction keeps the words it had", async () => {
     tables.appeals = [appeal(1, { appellant_id: ADMIN, target_type: "trust_restriction" }), appeal(2, { appellant_id: ADMIN, target_type: "trust_restriction", target_id: OTHER })];
     tables.trust_restrictions = [{ id: TARGET, user_id: ADMIN, restriction_type: "hosting", lifted_at: null }, { id: OTHER, user_id: ADMIN, restriction_type: "messaging", lifted_at: null }];
     install();
-    assert.deepEqual((await queue()).body.appeals.map((a: any) => [a.closed, a.own]), [["own_buddy_profile", true], [null, true]]);
+    assert.deepEqual((await queue()).body.appeals.map((a: any) => a.closed), ["own_buddy_profile", "own_appeal"]);
   });
 });
 

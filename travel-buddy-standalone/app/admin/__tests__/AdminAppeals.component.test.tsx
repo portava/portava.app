@@ -41,7 +41,7 @@ import AdminAppealsScreen from '../appeals';
 const A1 = '11111111-1111-4111-8111-111111111111', LINK = 'https://example.com/album?id=1', PHOTO = 'https://storage.test/1.jpg?token=t';
 const appeal = (over: object = {}) => ({
   id: A1, appellantId: 'u-1', appellant: { handle: 'bob', displayName: 'Bob', avatarUrl: null }, targetType: 'account_warning', targetId: 'w-1',
-  reason: 'It was not me.', evidence: { kind: 'none' }, state: 'submitted', about: { state: 'unsupported' }, closed: null, own: false, moderatorId: null, resolutionNote: null, createdAt: '2026-12-24T10:00:00Z', updatedAt: '2026-12-24T10:00:00Z', ...over,
+  reason: 'It was not me.', evidence: { kind: 'none' }, state: 'submitted', about: { state: 'unsupported' }, closed: null, moderatorId: null, resolutionNote: null, createdAt: '2026-12-24T10:00:00Z', updatedAt: '2026-12-24T10:00:00Z', ...over,
 });
 type Reply = { status: number; body: unknown };
 let calls: string[] = [];
@@ -285,7 +285,7 @@ describe('the decision', () => {
   });
 
   it.each([
-    ['about a booking of their own', { closed: 'own_booking' }, /booking of your own\. Another administrator/], ['about their own Buddy profile', { closed: 'own_buddy_profile' }, /own Buddy profile\. Another administrator/],
+    ['of their own', { closed: 'own_appeal' }, /appeal of your own\. Another administrator/], ['that a newer server closes for another reason', { closed: 'something_new' }, /^Another administrator has to decide this appeal\./], ['about a booking of their own', { closed: 'own_booking' }, /booking of your own\. Another administrator/], ['about their own Buddy profile', { closed: 'own_buddy_profile' }, /own Buddy profile\. Another administrator/],
   ])('is not offered for an appeal %s', async (_what, over, words) => {
     await show({ ...taken, ...over });
     expect([screen.queryByText(words) !== null, button('Approve…'), button('Deny…')]).toEqual([true, false, false]);
@@ -296,9 +296,14 @@ describe('the decision', () => {
     expect([button('Take under review'), button('Approve…'), button('Deny…')]).toEqual([false, false, false]);
   });
 
-  it('says when the appeal is their own, and when a colleague has taken it', async () => {
-    await show({ ...taken, own: true, moderatorId: 'admin-two' });
-    for (const words of ['This is an appeal of your own.', 'Another administrator has taken it.']) expect(screen.getByText(words)).toBeTruthy();
+  it('is not even begun for an appeal of their own', async () => {
+    await show({ closed: 'own_appeal' });
+    expect([button('Take under review'), screen.queryByText(/appeal of your own/) !== null]).toEqual([false, true]);
+  });
+
+  it('says when a colleague has taken it', async () => {
+    await show({ ...taken, moderatorId: 'admin-two' });
+    expect(screen.getByText('Another administrator has taken it.')).toBeTruthy();
   });
 });
 
@@ -335,6 +340,13 @@ describe('what upheld appeals still owe', () => {
     await open();
     expect(await screen.findByText(/has to be settled with the person/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Try to restore again' })).toBeNull();
+  });
+
+  it('one of their own is left to a colleague', async () => {
+    list = [owed({ closed: 'own_appeal' })];
+    await open();
+    expect(await screen.findByText(/appeal of your own\. Another administrator/)).toBeTruthy();
+    expect(screen.queryAllByRole('button', { name: 'Try to restore again' }).length).toBe(0);
   });
 
   it('a list that cannot be read is no empty list', async () => {

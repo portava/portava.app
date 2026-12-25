@@ -259,12 +259,18 @@ describe("lifting a hosting restriction, which closes the Buddy profile to booki
   });
   it("is open to a colleague, for somebody else, and for a restriction of another kind", async () => {
     for (const [n, attempt] of [() => lift(COLLEAGUE, HOSTING, ME), () => lift(ME, THEIRS, STRANGER), () => lift(ME, MESSAGING, ME),
-      () => decide(COLLEAGUE, HOSTING, ME, "approved"), () => decide(ME, THEIRS, STRANGER, "approved"), () => decide(ME, MESSAGING, ME, "approved")].entries()) {
+      () => decide(COLLEAGUE, HOSTING, ME, "approved"), () => decide(ME, THEIRS, STRANGER, "approved"), () => decide(COLLEAGUE, MESSAGING, ME, "approved")].entries()) {
       done = [];
       const r = await attempt();
       assert.deepEqual([r.status, done.includes("update trust_restrictions")], [200, true], `try ${n}: ${r.message}`);
     }
   });
+});
+
+it("an appeal of their own is never theirs to decide, also about a restriction of another kind (owner, 2026-12-25)", async () => {
+  tables["appeals"] = [{ id: APPEAL, appellant_id: ME, target_type: "trust_restriction", target_id: MESSAGING, state: "under_review", resolution_note: null }];
+  const r = await send(ME, "PATCH", `/appeals/${APPEAL}`, { state: "approved" });
+  assert.deepEqual([r.status, r.error, done], [403, "own_appeal", []]);
 });
 
 describe("beta access", () => {

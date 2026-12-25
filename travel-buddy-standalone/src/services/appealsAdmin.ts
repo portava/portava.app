@@ -22,7 +22,7 @@ export type AppealAbout = z.infer<typeof about>;
 const appellant = z.object({ handle: z.string().nullable(), displayName: z.string().nullable() });
 const queued = z.object({
   id: z.string().min(1), targetType: z.string(), targetId: z.string(), reason: z.string(), state: z.enum(APPEAL_STATES),
-  appellant, about, closed: z.string().nullish(), own: z.boolean().optional(), moderatorId: z.string().nullish(),
+  appellant, about, closed: z.string().nullish(), moderatorId: z.string().nullish(),
   evidence, resolutionNote: z.string().nullable(), createdAt: z.string(),
 }).transform(({ state, ...appeal }) => ({ ...appeal, status: state }));
 const queuePage = z.object({ page: z.number().int().positive(), total: z.number().int().nonnegative(), appeals: z.array(queued) });
@@ -79,7 +79,7 @@ export async function decideAppeal(id: string, state: AppealDecision, note: stri
   return receipt.data;
 }
 
-const owed = z.object({ appealId: z.string().min(1), targetType: z.string(), appellant, about, approvedAt: z.string().nullable(), reason: z.string(), retry: z.object({ path: z.string() }).nullable() })
+const owed = z.object({ appealId: z.string().min(1), targetType: z.string(), appellant, about, closed: z.string().nullish(), approvedAt: z.string().nullable(), reason: z.string(), retry: z.object({ path: z.string() }).nullable() })
   .transform(({ appealId, retry, ...rest }) => ({ ...rest, id: appealId, status: 'owed', retry: retry !== null }));
 export type OwedRestoration = z.infer<typeof owed>;
 const OWED_PAGE = 200, OWED_PAGES = 10;
