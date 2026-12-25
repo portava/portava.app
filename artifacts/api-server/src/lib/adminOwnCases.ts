@@ -285,13 +285,24 @@ export async function refusedOwnAmong(req: any, res: any, sc: any, adminId: stri
 }
 
 /**
- * For lifting a restriction, directly or by an appeal: true when it is the administrator's own and keeps them from hosting,
- * which is what closes their Buddy profile to bookings (owner, 2026-12-23). The row says whose it is, not the request.
+ * For an appeal about a restriction: true when it is the administrator's own and keeps them from hosting, which is what
+ * closes their Buddy profile to bookings (owner, 2026-12-23). The row says whose it is, not the request.
  */
 export async function refusedOwnHostingRestriction(req: any, res: any, sc: any, adminId: string, restrictionId: string): Promise<boolean> {
   const { data, error } = await readRestrictionSubject(sc, restrictionId);
   if (error) return undecided(req, res, adminId, "trust_restrictions", error, "a restriction of your own");
   return data?.restriction_type === "hosting" && refusedOwnAccount(res, adminId, data.user_id);
+}
+
+const OWN_RESTRICTION = { error: "own_restriction", message: "This is a restriction of your own. Another administrator has to lift it. Nothing was changed." };
+/** For lifting a restriction directly: true after it answered, because it is the administrator's own, of whatever kind (owner, 2026-12-25). */
+export async function refusedOwnRestriction(req: any, res: any, sc: any, adminId: string, restrictionId: string): Promise<boolean> {
+  const { data, error } = await readRestrictionSubject(sc, restrictionId);
+  if (error) return undecided(req, res, adminId, "trust_restrictions", error, "a restriction of your own");
+  if (!data || bareId(data.user_id) !== bareId(adminId)) return false;
+  if (data.restriction_type === "hosting") return refusedOwnAccount(res, adminId, data.user_id);
+  res.status(403).json(OWN_RESTRICTION);
+  return true;
 }
 
 /** For changing somebody's beta access, by the id of the row: true when it is the administrator's own. */

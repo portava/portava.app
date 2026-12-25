@@ -257,8 +257,19 @@ describe("lifting a hosting restriction, which closes the Buddy profile to booki
       assert.match(r.message, /Nothing was changed/);
     }
   });
+  // Owner, 2026-12-25: "Block that too", about lifting their own restrictions directly.
+  for (const kind of ["messaging", "private_plan_access", "location_plan_join"]) it(`is refused for their own of the kind ${kind} too, also under another name`, async () => {
+    Object.assign(tables["trust_restrictions"]!.find((r) => r.id === MESSAGING)!, { restriction_type: kind });
+    const before = structuredClone(tables["trust_restrictions"]);
+    for (const [n, attempt] of [() => lift(ME, MESSAGING, ME), () => lift(ME, MESSAGING.toUpperCase(), ME.toUpperCase()), () => lift(ME, MESSAGING, STRANGER)].entries()) {
+      const r = await attempt();
+      assert.deepEqual([r.status, r.error, done], [403, "own_restriction", []], `try ${n}`);
+      assert.match(r.message, /Another administrator has to lift it/);
+    }
+    assert.deepEqual(tables["trust_restrictions"], before);
+  });
   it("is open to a colleague, for somebody else, and for a restriction of another kind", async () => {
-    for (const [n, attempt] of [() => lift(COLLEAGUE, HOSTING, ME), () => lift(ME, THEIRS, STRANGER), () => lift(ME, MESSAGING, ME),
+    for (const [n, attempt] of [() => lift(COLLEAGUE, HOSTING, ME), () => lift(ME, THEIRS, STRANGER), () => lift(COLLEAGUE, MESSAGING, ME),
       () => decide(COLLEAGUE, HOSTING, ME, "approved"), () => decide(ME, THEIRS, STRANGER, "approved"), () => decide(COLLEAGUE, MESSAGING, ME, "approved")].entries()) {
       done = [];
       const r = await attempt();

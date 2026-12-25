@@ -391,6 +391,8 @@ function TrustRecord({userId,context}:{userId:string;context:Required<OwnedApiCo
         {/* ── Active restrictions ── */}
         <View style={s.section}>
           <Text style={s.sectionTitle}>Restrictions ({activeRestrictions.length})</Text>
+          {activeRestrictions.length > 0 && context.owner.ownerId === userId /* the server refuses it too */
+            ? <Text style={s.emptyText}>{activeRestrictions.length === 1 ? 'This is a restriction' : 'These are restrictions'} of your own. Another administrator has to lift {activeRestrictions.length === 1 ? 'it' : 'them'}.</Text> : null}
           {activeRestrictions.length === 0 ? (
             <Text style={s.emptyText}>None active</Text>
           ) : (
@@ -403,9 +405,9 @@ function TrustRecord({userId,context}:{userId:string;context:Required<OwnedApiCo
                     <Text style={s.restrictExpiry}>expires {new Date(r.expires_at).toLocaleDateString()}</Text>
                   )}
                 </View>
-                <TouchableOpacity style={s.liftBtn} onPress={()=>onLiftRestriction(r)}>
+                {context.owner.ownerId !== userId ? <TouchableOpacity style={s.liftBtn} onPress={()=>onLiftRestriction(r)}>
                   <Text style={s.liftBtnText}>Lift</Text>
-                </TouchableOpacity>
+                </TouchableOpacity> : null}
               </View>
             ))
           )}
