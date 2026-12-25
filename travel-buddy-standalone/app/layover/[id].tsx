@@ -854,7 +854,7 @@ export default function LayoverDashboardScreen() {
             position is the only thing that changes. */}
         {returnCardFirst && returnCard}{returnCardFirst ? <LayoverPinnedTerminalCard terminalInfo={overview.airport?.terminalInfo ?? null} airportCode={overview.airport?.iataCode ?? null} /> : null}{/* §15 L143 / §13 L120: in the return posture the curated terminal/gate context is PINNED under the return card (null when the airport has no checked topology — the card says so) */}
 
-        <LayoverHero airport={airport} session={session} window={win} localTimes={localTimes} nowMs={nowMs} />
+        <LayoverHero airport={airport} session={session} window={win} localTimes={localTimes} nowMs={nowMs} verdict={advice?.verdict} />
         {/* §24 L265 — a reminder that no longer matches the certified deadline,
             said out loud. Below the material threshold the server answers
             `keep` and nothing renders, which is the suppression half of the
