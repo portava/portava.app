@@ -8,7 +8,7 @@
  * Run with: pnpm test:component
  */
 import React from 'react';
-import { render, waitFor } from '@testing-library/react-native';
+import { act, render, waitFor } from '@testing-library/react-native';
 
 import { TripTimelineConflictsCard } from '../TripTimelineConflictsCard.tsx';
 import type { TimelineRead, TripTimelineRead } from '../tripTimeline.ts';
@@ -40,6 +40,27 @@ describe('TripTimelineConflictsCard', () => {
     expect(getByText('Louvre / Lunch')).toBeTruthy();
     expect(getByText('Open one of them in the plan below to change its time.')).toBeTruthy();
     expect(queryByText(/AT_RISK|derived/)).toBeNull(); // the server's note to a developer
+  });
+  it('names both sides of an overnight overlap, using only titles visible in this timeline', async () => {
+    const data = timeline();
+    data.days[0]!.conflictIds = ['a'];
+    data.days[1]!.conflictIds = ['b'];
+    data.conflicts = [{ kind: 'PLAN_OVERLAP', planIds: ['a', 'b'] }, { kind: 'PLAN_OVERLAP', planIds: ['b', 'withheld'] }];
+    const ui = await render(<TripTimelineConflictsCard tripId={TRIP_ID} load={loader({ state: 'ok', timeline: data })} />);
+    await ui.findByTestId('trip-conflicts-card');
+    expect(ui.getByText('Arrive / Louvre')).toBeTruthy();
+    expect(ui.getByText('Louvre / Arrive')).toBeTruthy();
+    expect(ui.queryByText(/withheld|Lunch/)).toBeNull();
+  });
+  it('ignores a late answer from the previous trip', async () => {
+    let finish!: (read: TimelineRead) => void;
+    const load = (id: string): Promise<TimelineRead> => id === TRIP_ID
+      ? new Promise(done => { finish = done; }) : Promise.resolve({ state: 'off' });
+    const ui = await render(<TripTimelineConflictsCard tripId={TRIP_ID} load={load} />);
+    await ui.rerender(<TripTimelineConflictsCard tripId="second" load={load} />);
+    await waitFor(() => expect(ui.toJSON()).toBeNull());
+    await act(async () => { finish({ state: 'ok', timeline: timeline() }); });
+    expect(ui.toJSON()).toBeNull();
   });
   it('a measured, clean timeline renders nothing', async () => {
     const { toJSON, queryByTestId } = await render(

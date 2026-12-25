@@ -15,6 +15,7 @@ import { buildTripPulseProjection } from "../domain/trips/projections/TripPulseP
 import { buildTripRouteChainProjection } from "../domain/trips/projections/TripRouteChainProjection.js";
 import { buildTripTelegraphProjection } from "../domain/trips/projections/TripTelegraphProjection.js";
 import { buildTripTodayProjection } from "../domain/trips/projections/TripTodayProjection.js";
+import { previewImpact } from "../domain/trips/services/TripImpactPreview.js";
 import { loadImpactState } from "../domain/trips/services/TripImpactState.js";
 import { computeReadiness } from "../domain/trips/services/tripReadiness.js";
 import { meetingPointExpiryMs } from "../lib/mapProducers/meetingPointProducer.js";
@@ -115,6 +116,17 @@ describe("readers that decide by the moment", () => {
     assert.equal((await read("flight")).reservations[0]!.endsAt, null);
     const exact = { starts_at: at("05:00"), ends_at: at("06:00"), extraction: { startsAt: "2026-09-13T12:00+07:00", endsAt: "2026-09-13T14:00+08:00" } };
     assert.equal((await read("flight", exact)).reservations[0]!.endsAt, at("06:00"), "CONTROL: an offset is an exact time");
+  });
+
+  it("the preview follows a festival past local midnight, but leaves a hotel guest free to go out", async () => {
+    // In Bangkok this slot starts on the 14th, though both timestamps still say the 13th in UTC.
+    const add = { kind: "add_plan", targetId: null, startsAt: at("18:00"), endsAt: at("19:00") } as const;
+    const span = { starts_at: at("22:00"), ends_at: "2026-09-15T10:00:00.000Z" };
+    const loaded = await loadImpactState(client([item(1, span), item(2, { ...span, category: "accommodation" })]), TRIP, { viewerId: OWNER });
+    assert.ok(loaded.ok);
+    const conflicts = previewImpact(add, loaded.state, NOW.getTime()).commitmentConflicts;
+    assert.deepEqual(conflicts.map(c => c.planIds), [[id(1), "proposed"]]);
+    assert.match(conflicts[0]!.detail, /2026-09-14/);
   });
 
   it("a meeting point is shown until it is over on every clock, each trip on its own", async () => {

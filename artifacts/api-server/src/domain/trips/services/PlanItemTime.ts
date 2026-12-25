@@ -615,14 +615,21 @@ export function comparable(a: TimedRow, b: TimedRow): [Span, Span] | null {
 /** Nobody is on the way for this long. What may be a journey and lasts so long is a hired car or a pass. */
 const NO_JOURNEY_FROM = 2 * DAY;
 
+/** Guests can go out during a stay, and a long rental or pass travels with them. */
+export function onlyOnFirstDay({ category, plan_time: time }: TimedRow & { category?: unknown }): boolean {
+  if (category === "accommodation") return true;
+  if (!time?.journey) return false;
+  const from = exactly(time.start), to = exactly(time.end);
+  return from === null || to === null || to - from >= NO_JOURNEY_FROM;
+}
+
 /**
  * The days on which it can be in the way of another item: the one it is shown on, and those it runs into. A stay is
  * so only on its first: people sleep there and go out by day. So is a hired car, or a pass for some days: people have it
  * with them on their other plans. At most a month, whatever end somebody typed.
  */
 export function daysInTheWay({ category, plan_time: t }: TimedRow & { category?: unknown }, first: string): string[] {
-  const from = exactly(t?.start ?? null), to = exactly(t?.end ?? null);
-  const carried = category === "accommodation" || (t?.journey === true && (from === null || to === null || to - from >= NO_JOURNEY_FROM));
+  const carried = onlyOnFirstDay({ category, plan_time: t });
   const last = carried || !t?.shownEnd ? first : t.shownEnd.slice(0, 10);
   const days = [first];
   for (let ms = Date.parse(`${first}T00:00:00Z`) + DAY; ms <= Date.parse(`${last}T00:00:00Z`) && days.length < 31; ms += DAY) days.push(digits(ms).slice(0, 10));

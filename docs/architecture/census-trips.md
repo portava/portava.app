@@ -4861,10 +4861,10 @@ route writes goes through the kernel as a command that already exists
   On Today as `riskTriggers` (`domain/trips/projections/TripTodayProjection.ts:535#riskTriggers,`),
   reading 2782's segments under the same gate for the party-size row.
 - **§9.4 the impact preview, §15.3 the booking side effects** —
-  `domain/trips/services/TripImpactPreview.ts:140#previewImpact` over a typed
+  `domain/trips/services/TripImpactPreview.ts:143#previewImpact` over a typed
   `ProposedChange` (five kinds, `domain/trips/services/TripImpactPreview.ts:22#CHANGE_KINDS`):
   affected reservations, transport and participants; commitment conflicts
-  through the freedom engine's overlap detection and the approach window;
+  through the freedom engine, including earlier starts that still occupy the proposed slot and the approach window;
   cancellation costs; safety / return implications; and the five §15.3
   fields on `bookingSideEffects` — booking at risk, cancellation deadline,
   potential cost, affected participants, required user confirmation — with
@@ -6223,8 +6223,8 @@ is `app/trip/[id].tsx`. No server change, no migration.
 - **§7.3 conflicts on screen** (`travel-buddy-standalone/src/features/trips/timeline/TripTimelineConflictsCard.tsx:24#export function TripTimelineConflictsCard(`):
   the timeline projection's `conflicts` and `days[].conflictIds`, read for
   that one thing and rendered above the plan as the days that carry a
-  conflict, the plans in each and the §7.3 kind in words
-  (`travel-buddy-standalone/src/features/trips/timeline/tripTimeline.ts:75#export function conflictedDays(`).
+  conflict, both visible plans even across midnight, and the §7.3 kind in words
+  (`travel-buddy-standalone/src/features/trips/timeline/tripTimeline.ts:81#export function conflictedDays(`).
   A measured, clean timeline renders nothing — the one silence that is
   right — and an unreadable one says it is not a clean one.
 - **§20.3 asked** (`travel-buddy-standalone/src/features/trips/closeout/TripCloseoutCard.tsx:32#export function TripCloseoutCard(`):
@@ -7394,7 +7394,7 @@ and still gets the one about the airport.
 
 | id | was | now | why |
 |---|---|---|---|
-| TR5 | W | **C** | All seven typed projections exist AND each has a consumer that is neither its own serving route nor a test: Compass → `artifacts/api-server/src/compass/CompassTools.ts:50#buildTripCompassProjection`; Map → the client at `travel-buddy-standalone/src/features/trips/map/tripMapProjection.ts:67#map-projection`; Discovery → `artifacts/api-server/src/lib/discoveryTripProjectionConsumer.ts`; Safety → `artifacts/api-server/src/domain/trips/services/TripImpactState.ts:96#projectTripSafety`; Passport and Memory → `artifacts/api-server/src/domain/trips/services/TripCloseoutService.ts:28#buildTripMemoryProjection` and `artifacts/api-server/src/routes/tripPostTrip.ts:32#buildTripPassportProjection`; Telegraph → `artifacts/api-server/src/services/telegraphChatSuggestions.ts:22#buildTripTelegraphProjection`, built here. |
+| TR5 | W | **C** | All seven typed projections exist AND each has a consumer that is neither its own serving route nor a test: Compass → `artifacts/api-server/src/compass/CompassTools.ts:50#buildTripCompassProjection`; Map → the client at `travel-buddy-standalone/src/features/trips/map/tripMapProjection.ts:67#map-projection`; Discovery → `artifacts/api-server/src/lib/discoveryTripProjectionConsumer.ts`; Safety → `artifacts/api-server/src/domain/trips/services/TripImpactState.ts:98#projectTripSafety`; Passport and Memory → `artifacts/api-server/src/domain/trips/services/TripCloseoutService.ts:28#buildTripMemoryProjection` and `artifacts/api-server/src/routes/tripPostTrip.ts:32#buildTripPassportProjection`; Telegraph → `artifacts/api-server/src/services/telegraphChatSuggestions.ts:22#buildTripTelegraphProjection`, built here. |
 
 **Rows looked at that did not move.** TR319 stays W: §17.2 is now consulted by one
 more surface, and it is still gated (below). TR358–TR363 stay C.
