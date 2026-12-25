@@ -329,7 +329,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
           Verified locals who help you navigate, explore, and experience your destination — safely.
         </Text>
 
-        <Pressable accessibilityRole="button" style={{paddingVertical:space.sm}} onPress={()=>router.push('/(rent-a-buddy)/marketplace-tools?mode=gaps' as any)}><Text>Book into a Trips gap</Text></Pressable>
+        <Pressable accessibilityRole="button" style={{paddingVertical:space.sm}} onPress={()=>router.push('/(rent-a-buddy)/marketplace-tools?mode=gaps' as any)}><Text>A Buddy for free time on a trip</Text></Pressable>
         <Pressable accessibilityRole="button" style={{paddingVertical:space.sm}} onPress={()=>router.push('/(rent-a-buddy)/marketplace-tools?mode=introductions' as any)}><Text>Review next-city introductions</Text></Pressable>
         <View style={styles.searchBox}>
           <Search size={16} color={color.mute} />

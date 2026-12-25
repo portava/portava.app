@@ -958,7 +958,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
             {event.category ? (
               <View style={styles.metaRow}>
                 <Star size={14} color={color.mute} />
-                <Text style={styles.meta}>{event.category}</Text>
+                <Text style={styles.meta}>{event.category.charAt(0).toUpperCase() + event.category.slice(1).replace(/_/g, ' ')}</Text>
               </View>
             ) : null}
 

@@ -258,7 +258,7 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
           <View style={styles.footMeta}>
             <Users size={11} color={color.mute} />
             <Text style={styles.footMetaText}>
-              {event.goingCount} going{event.maxAttendees ? `/${event.maxAttendees}` : ''}
+              {event.maxAttendees ? `${event.goingCount}/${event.maxAttendees}` : event.goingCount} going
               {event.waitlistCount > 0 ? ` · ${event.waitlistCount} waiting` : ''}
             </Text>
           </View>

@@ -143,7 +143,7 @@ export function EventCard({
           <View style={styles.footMeta}>
             <Users size={11} color={color.mute} />
             <Text style={styles.footMetaText}>
-              {goingCount} going{maxAttendees ? `/${maxAttendees}` : ''}
+              {maxAttendees ? `${goingCount}/${maxAttendees}` : goingCount} going
             </Text>
           </View>
           <View style={{ flex: 1 }} />

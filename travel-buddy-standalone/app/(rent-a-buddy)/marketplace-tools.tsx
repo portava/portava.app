@@ -118,7 +118,7 @@ const titles: Record<string, string> = {
   insights: 'Private provider insights',
   staffing: 'Demand and staffing',
   moderation: 'Studio moderation',
-  gaps: 'Book a Buddy into a Trips gap',
+  gaps: 'A Buddy for free time on a trip',
   introductions: 'Next-city introductions',
   feedback: 'Outing feedback',
   trials: 'Pilot outcomes',
@@ -610,6 +610,7 @@ function Tools() {
       )}
       {mode === 'gaps' && (
         <>
+          {!recovery && !trip && <Text>Choose a trip to see the free time between its plans.</Text>}
           {!recovery &&
             (data ?? []).map((t: Row) =>
               action(t.title, async () => {
@@ -626,8 +627,8 @@ function Tools() {
           {trip && (
             <Text>
               {windows.length
-                ? trip.title + ' · available windows before your next commitment'
-                : 'No eligible pilot window for this trip.'}
+                ? trip.title + ' · free time before your next plan'
+                : 'This trip has no free time that a Buddy can fill.'}
             </Text>
           )}
           {windows.map((w) =>
