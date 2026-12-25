@@ -78,7 +78,7 @@ import {
   type LocateFriendsLiveState,
   type LocateFriendsSync,
   type LocateFriendsTransport,
-} from '../../services/locateFriends.ts'; import { tr } from '../../i18n/index.ts'; import { commaList } from '../../features/map/commaList.ts';
+} from '../../services/locateFriends.ts'; import { tr, labelled } from '../../i18n/index.ts'; import { commaList } from '../../features/map/commaList.ts';
 
 const CHROME = '#0B1017';
 const CHROME_RAISED = '#131A24';
@@ -484,7 +484,7 @@ function MemberRow({
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${name}: ${display.text}`}
+      accessibilityLabel={labelled(name, display.text)}
     >
       {body}
     </Pressable>

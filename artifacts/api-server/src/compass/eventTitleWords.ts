@@ -1,8 +1,8 @@
 /**
- * What the title of a new event says it is about, in Vietnamese and Arabic: the words beside the English ones in
+ * What the title of a new event says it is about, in the app's other languages: the words beside the English ones in
  * routes/compass.ts CATEGORY_KEYWORDS, by the same categories. A title can mix languages, so all of them are looked for.
  */
-import { withoutVowelMarks } from "./answerWords.js";
+import { withoutVowelMarks } from "./answerWords.js"; import { simplified } from "./answerWordsEastAsia.js"; import { CHINESE, KOREAN } from "./eventTitleWordsEastAsia.js";
 
 const VIETNAMESE: Record<string, string> = {
   "Hiking": "leo núi|đi bộ đường dài|đi rừng|cắm trại|thác|núi",
@@ -39,14 +39,14 @@ const ARABIC: Record<string, string> = {
 const vi = (words: string) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${words})(?![\\p{L}\\p{N}])`, "giu");
 // Arabic glues "and", "in", "for" and "the" to the front of a word.
 const ar = (words: string) => new RegExp(`(?<!\\p{L})[وف]?[بلك]?(?:ال|ل)?(?:${words})(?!\\p{L})`, "gu");
-const patterns = new Map(Object.keys(VIETNAMESE).map((category) => [category, [vi(VIETNAMESE[category]!), ar(ARABIC[category]!)]]));
+const patterns = new Map(Object.keys(VIETNAMESE).map((category) => [category, [vi(VIETNAMESE[category]!), ar(ARABIC[category]!), new RegExp(KOREAN[category]!, "gu"), new RegExp(CHINESE[category]!, "giu")]]));
 
 /**
  * How much of the title is about `category`: the length of its words, as the English ones are counted. `english` are
  * the beginnings of words. Inside a word they mean nothing here: "Trung" has "run" in it.
  */
 export function eventTitleScore(title: string, category: string, english: readonly string[]): number {
-  const text = withoutVowelMarks(title).toLowerCase();
+  const text = simplified(withoutVowelMarks(title)).toLowerCase();
   const own = (patterns.get(category) ?? []).flatMap((pattern) => [...text.matchAll(pattern)].map((found) => found[0]));
   const known = english.filter((word) => new RegExp(`(?<![\\p{L}\\p{N}])${word}`, "u").test(text));
   return [...own, ...known].reduce((sum, word) => sum + word.length, 0);

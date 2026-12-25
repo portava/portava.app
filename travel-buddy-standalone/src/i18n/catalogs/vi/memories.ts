@@ -796,4 +796,5 @@ export const memories: Translation<typeof en> = {
   yourInvitationsCouldNotLoadedRight: 'Hiện không thể tải lời mời của bạn. Vui lòng thử lại.',
   yourInvitationsCouldNotLoaded: 'Không thể tải lời mời của bạn.',
   theSuggestionsCouldNotLoaded: 'Không thể tải các gợi ý.',
+  someone: 'Ai đó',
 };

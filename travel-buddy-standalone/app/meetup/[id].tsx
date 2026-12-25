@@ -36,7 +36,7 @@ import {
 } from '../../src/lib/meetupEditForm.ts';
 import { meetupWallTime, showClock, showMeetupDay, showMeetupDayTime } from '../../src/lib/meetupTime.ts';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../../src/hooks/useNavBarCollapse'; import { errorCopy } from '../../src/lib/errorCopy.ts'; import { codeText, tr } from '../../src/i18n/index.ts'; import { dotted } from '../../src/lib/inLine.ts'; import { ageLimitRule, ageLimitText } from '../../src/lib/meetupAge.ts'; import { shownName } from '../../src/lib/location/shownPlace.ts';
+import { NavBarFiller } from '../../src/hooks/useNavBarCollapse'; import { errorCopy } from '../../src/lib/errorCopy.ts'; import { codeText, tr, sentenceGap } from '../../src/i18n/index.ts'; import { dotted } from '../../src/lib/inLine.ts'; import { ageLimitRule, ageLimitText } from '../../src/lib/meetupAge.ts'; import { shownName } from '../../src/lib/location/shownPlace.ts';
 
 const TODAY_START = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; })();
 
@@ -456,7 +456,7 @@ export default function MeetupScreen() {
     if (zone) return addToCalendar(m, zone, here);
 
     setCalendarActioning(false);
-    const now = again ? `${tr('meetups.thisMeetupNow', { showMeetupDayTime: showMeetupDayTime(m.startsAt) })} ` : '';
+    const now = again ? `${tr('meetups.thisMeetupNow', { showMeetupDayTime: showMeetupDayTime(m.startsAt) })}${sentenceGap()}` : '';
     showAlert(tr('meetups.timeZoneNotKnown'), tr('meetups.weDontKnowTimeZoneMeetupEntry', { now, phoneZone: phoneZone() }), [
       { text: tr('common.cancel'), style: 'cancel' },
       { text: tr('meetups.addAnyway'), onPress: () => { void (stillHolds(m, here) ? addToCalendar(m, null, here) : prepareCalendarEntry(here, true)); } },

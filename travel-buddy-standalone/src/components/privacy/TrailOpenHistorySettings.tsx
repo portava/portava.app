@@ -5,7 +5,7 @@ import { SettingsDivider, SettingsRow, SettingsSection, ToggleRow } from '../set
 export function TrailOpenHistorySettings() {
   const { preference, busy, error, update } = useTrailHistory();
   useEffect(() => { void update('get'); },[update]);
-  return <SettingsSection title={tr('gems.trailOpenHistory')} subtitle={tr('gems.ifTurnRumaziRemembersWhichTrailsOpen')}>
+  return <SettingsSection title={tr('gems.trailOpenHistory')} subtitle={tr('gems.ifTurnPortavaRemembersWhichTrailsOpen')}>
     {preference ? <>
       <ToggleRow title={tr('gems.rememberTrailsIOpen')} value={preference.enabled}
         disabled={busy || (!preference.available && !preference.enabled)}

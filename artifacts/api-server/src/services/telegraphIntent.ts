@@ -229,7 +229,7 @@ const PATTERNS: Array<{
  * or null if no strong signal is found.
  */
 export function detectIntent(body: string): IntentResult | null {
-  if (!body || body.trim().length < 6) return null;
+  if (!body || body.trim().length < (/[\p{Script=Han}\p{Script=Hangul}]/u.test(body) ? 4 : 6)) return null; // "今晚吃什么" is a whole question
 
   let best: IntentResult | null = null;
 

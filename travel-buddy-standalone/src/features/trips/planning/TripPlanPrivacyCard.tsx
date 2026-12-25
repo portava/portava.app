@@ -35,7 +35,7 @@ import { freshToken, isCurrentSessionToken } from '../../../services/apiToken.ts
 import {
   readOwnPlanScopes, setPlanItemPrivacyScope, isOvertaken, SCOPE_WRITE_LIMIT_MS, OFFERED_PRIVACY_SCOPES, PRIVACY_SCOPE_LABEL,
   type OwnPlanItem, type ScopeWrite, type SharedPlanRead, type TripPlanPrivacyScope,
-} from './tripPlanPrivacy.ts'; import { tr } from '../../../i18n/index.ts';
+} from './tripPlanPrivacy.ts'; import { tr, labelled, sentenceGap } from '../../../i18n/index.ts';
 
 interface Props {
   tripId: string;
@@ -243,7 +243,7 @@ function ViewerPlanPrivacy({ view, tripId, currentUserId, loadPlans, load = read
           <Text style={s.title}>{tr('tripPayments.whoCanSeePlans')}</Text>
           {unconfirmed ? (
             <Text accessibilityRole="alert" style={[s.detail, { color: color.signalStrong }]}>
-              {settling && !lastLost ? tr('tripPayments.weCouldNotConfirmEarlierChange') : tr('tripPayments.weCouldNotConfirmChange')} {settling
+              {settling && !lastLost ? tr('tripPayments.weCouldNotConfirmEarlierChange') : tr('tripPayments.weCouldNotConfirmChange')}{sentenceGap()}{settling
                 ? (checkPlanned ? tr('tripPayments.itMayStillTakeEffectWeChecking') : tr('tripPayments.itMayStillTakeEffect'))
                 : read?.state === 'ok'
                 ? tr('tripPayments.theCurrentSettingsShownBelow')
@@ -293,7 +293,7 @@ function ViewerPlanPrivacy({ view, tripId, currentUserId, loadPlans, load = read
                         style={[s.button, on && s.buttonOn, pending && { opacity: 0.5 }]}
                         testID={`plan-privacy-set-${item.id}-${scope}`}
                         accessibilityRole="button"
-                        accessibilityLabel={`${item.title || tr('tripPayments.untitledPlan')}: ${PRIVACY_SCOPE_LABEL[scope]}`}
+                        accessibilityLabel={labelled(item.title || tr('tripPayments.untitledPlan'), PRIVACY_SCOPE_LABEL[scope])}
                         accessibilityState={{ selected: on, disabled: pending }}
                       >
                         <Text style={[s.buttonText, on && s.buttonTextOn]}>{PRIVACY_SCOPE_LABEL[scope]}</Text>

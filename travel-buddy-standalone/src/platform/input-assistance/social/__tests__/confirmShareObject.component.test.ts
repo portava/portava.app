@@ -15,7 +15,7 @@ jest.mock('../../../../lib/supabase.ts', () => require('../../../../services/__t
 let mockToken = '';
 jest.mock('../../../../services/apiToken.ts', () => ({ ...jest.requireActual('../../../../services/apiToken.ts'), freshToken: async () => mockToken }));
 
-import { confirmShareObject } from '../confirmShareObject.ts';
+import { confirmShareObject, sharedObjectName } from '../confirmShareObject.ts';
 import { newShareAttempts, type ShareAttempts } from '../../../../features/telegraph/sharing/shareAttempts.ts';
 
 const EVENT = { objectType: 'EVENT' as const, objectId: 'ev-lantern' };
@@ -189,4 +189,8 @@ it('a share that was unsent meanwhile is not called shared, and the next one is 
   expect(said()).toHaveLength(2);
   expect(bodies[1]!.clientId).toBe(bodies[0]!.clientId);
   expect(bodies[2]!.clientId).not.toBe(bodies[0]!.clientId);
+});
+
+it('asks about the event by its own name, without the prefix of any language', () => {
+  expect(['Share Event: Dinner 7:30', '이벤트 공유: Dinner 7:30', '分享活动：Dinner 7:30'].map(sharedObjectName)).toEqual(['Dinner 7:30', 'Dinner 7:30', 'Dinner 7:30']);
 });

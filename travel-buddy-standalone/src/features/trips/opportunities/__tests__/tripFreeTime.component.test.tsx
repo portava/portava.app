@@ -65,7 +65,7 @@ describe('TRIP-F21 TripFreeTimeCard', () => {
     serve(base({ [`POST /opportunities/${encodeURIComponent(EXP.id)}/accept`]: { status: 503, body: { ok: false, reason: 'TRIP_KERNEL_UNAVAILABLE', detail: null } } }));
     const { findByTestId, getByTestId } = await render(<TripFreeTimeCard tripId={TRIP} />);
     fireEvent.press(await findByTestId(`trip-window-option-${EXP.id}-add`));
-    await waitFor(() => expect(getByTestId(`trip-window-option-${EXP.id}-result`).props.children).toMatch(/^Not added: plan changes are written only through the trip kernel/));
+    await waitFor(() => expect(getByTestId(`trip-window-option-${EXP.id}-result`).props.children).toMatch(/^Not added: the trip feature that changes plans is off/));
   });
 
   it('a projection §19.1 refuses (another schema) is a failure, never a free day', async () => {
@@ -305,7 +305,7 @@ describe('TRIP-F21 TripReplanCard', () => {
     const { findByTestId, getByTestId } = await render(<TripReplanCard tripId={TRIP} />);
     fireEvent.press(await findByTestId('trip-replan'));
     fireEvent.press(await findByTestId('trip-replan-propose'));
-    await waitFor(() => expect(getByTestId('trip-replan-sent').props.children).toBe('No proposals were created: trip_kernel_enabled is false.'));
+    await waitFor(() => expect(getByTestId('trip-replan-sent').props.children).toBe('No proposals were created: the trip feature they need is off.'));
   });
 
   it('changeOf: cancel and add map to §9.4 kinds; keep is no change', () => {

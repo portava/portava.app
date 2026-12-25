@@ -171,7 +171,7 @@ export const stories: Translation<typeof en> = {
   anyoneCanSeeStory: 'يمكن لأي شخص رؤية هذه القصة',
   mutualFollowsOnly: 'من تتبادل المتابعة معهم فقط',
   closeFriends: 'الأصدقاء المقرّبون',
-  onlyTrustedCrewList: 'قائمة طاقمك الموثوق فقط',
+  onlyTrustedCrewList: 'قائمة أصدقائك المقرّبين فقط',
   tripCrew: 'طاقم الرحلة',
   membersLinkedTrip: 'أعضاء الرحلة المرتبطة',
   circle: 'الدائرة',

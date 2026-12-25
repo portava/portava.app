@@ -7,7 +7,7 @@
  * certain to refuse, which a person meets as an error instead of learning it
  * from the menu.
  */
-import type { Message, MsgResult } from '../../../services/messaging.ts'; import { SIGN_IN_UNCHECKED } from '../../../services/signInMissing.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { tr } from '../../../i18n/index.ts';
+import type { Message, MsgResult } from '../../../services/messaging.ts'; import { SIGN_IN_UNCHECKED } from '../../../services/signInMissing.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { tr, withStop, joinSentences } from '../../../i18n/index.ts';
 
 type EditableShape = Pick<Message, 'body' | 'deleted' | 'msgType' | 'subtype'> &
   Partial<Pick<Message, 'mediaUrl' | 'ciphertext' | 'clientId' | 'deliveryStatus'>>;
@@ -65,7 +65,7 @@ export function editErrorCopy(code: string | undefined, message: string | undefi
  */
 export function blockFailedCopy(error: string | undefined): string {
   const base = tr('telegraph.nothingChangedTheyCanStillMessagePlease');
-  const said = errorCopy(error, '').replace(/[^.!?؟]$/, '$&.'); return !said ? base : said === tr('ui.blockNotConfirmedCheckBlockedAccounts') ? said : `${said} ${base}`;
+  const said = withStop(errorCopy(error, '')); return !said ? base : said === tr('ui.blockNotConfirmedCheckBlockedAccounts') ? said : joinSentences(said, base);
 }
 
 /**

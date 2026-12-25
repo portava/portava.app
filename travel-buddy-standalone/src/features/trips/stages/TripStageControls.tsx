@@ -33,7 +33,7 @@ import { ZonedTimeField } from '../shared/ZonedTimeField.tsx';
 import { typedTimeOf, instantInZone, dateWords, usableZone, EMPTY_TYPED_TIME, type TypedTime } from '../shared/tripLocalTime.ts';
 import { stageBoundsDraft } from '../planning/structureDetailDrafts.ts';
 import { nextArrow, stageBoundsCommand, type Bounds, type StageArrow } from './tripStagePayloads.ts';
-import { setStageBounds, moveStage, stageControlKey, type StageChangeResult } from './tripStageEntries.ts'; import { readPlan, shiftedHours, type ReadRows } from './shiftedHours.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { formatStoredClock, formatStoredInstant, joinDateTime, tr } from '../../../i18n/index.ts'; import { dotted } from '../../../lib/inLine.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts';
+import { setStageBounds, moveStage, stageControlKey, type StageChangeResult } from './tripStageEntries.ts'; import { readPlan, shiftedHours, type ReadRows } from './shiftedHours.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { formatStoredClock, formatStoredInstant, joinDateTime, tr, sentenceGap } from '../../../i18n/index.ts'; import { dotted } from '../../../lib/inLine.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts';
 
 type Stage = TripStructure['stages'][number];
 
@@ -186,8 +186,8 @@ export function TripStageControls({ tripId, refreshKey = 0, onChanged, load = fe
 
               {isEditing ? (
                 <View testID={`stage-control-form-${st.id}`}>
-                  <ZonedTimeField label={tr('tripLive.starts')} zone={st.timezone} zoneNote={` ${tr('tripPayments.theStages')}`} value={starts} onChange={setStarts} testID={`stage-control-starts-${st.id}`} />
-                  <ZonedTimeField label={tr('tripLive.ends')} zone={st.timezone} zoneNote={` ${tr('tripPayments.theStages')}`} value={ends} onChange={setEnds} testID={`stage-control-ends-${st.id}`} />
+                  <ZonedTimeField label={tr('tripLive.starts')} zone={st.timezone} zoneNote={`${sentenceGap()}${tr('tripPayments.theStages')}`} value={starts} onChange={setStarts} testID={`stage-control-starts-${st.id}`} />
+                  <ZonedTimeField label={tr('tripLive.ends')} zone={st.timezone} zoneNote={`${sentenceGap()}${tr('tripPayments.theStages')}`} value={ends} onChange={setEnds} testID={`stage-control-ends-${st.id}`} />
                   {draft && draft.where === 'group' ? <Text style={[s.detail, { color: color.signalStrong }]} testID={`stage-control-problem-${st.id}`}>{draft.problem}</Text> : null}
                   <Pressable
                     disabled={!canSave || busy}
@@ -205,7 +205,7 @@ export function TripStageControls({ tripId, refreshKey = 0, onChanged, load = fe
               {res?.state === 'recorded' ? (
                 <View style={s.inline} testID={`stage-control-recorded-${st.id}`}>
                   <CheckCircle2 size={12} color={color.success} />
-                  <Text style={[s.detail, { color: color.success, marginTop: 0 }]}>{DONE_LABEL[a!.sent.kind]}{res.duplicate ? ` ${tr('tripLive.alreadyWas')}` : ''}</Text>
+                  <Text style={[s.detail, { color: color.success, marginTop: 0 }]}>{DONE_LABEL[a!.sent.kind]}{res.duplicate ? `${sentenceGap()}${tr('tripLive.alreadyWas')}` : ''}</Text>
                 </View>
               ) : res?.state === 'refused' ? (
                 <Text style={[s.detail, { color: color.signalStrong }]} testID={`stage-control-refused-${st.id}`}>{tr('tripLive.notChanged', { detail: res.detail })}</Text>

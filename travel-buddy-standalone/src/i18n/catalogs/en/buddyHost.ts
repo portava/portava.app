@@ -74,7 +74,6 @@ export const buddyHost = {
   signAgainReopenBookingCheckLocation: 'Sign in again and reopen this booking to check location sharing.',
   safeReturnRequired: 'Safe Return required',
   startSafeReturnSessionLiveSharingEnabled: 'Start a Safe Return session with live sharing enabled first.',
-  yourContact: 'Your contact',
   sharingConfirmed: 'Sharing confirmed',
   contactNotNotified: 'Contact not notified',
   checkYourShares: 'Check your shares',

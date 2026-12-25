@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Modal, ScrollView, Text, Pressable, StyleSheet } from 'react-native';
-import { getCaptionAsrStatus, requestCaptionAsr, revokeCaptionAsr, type CaptionSource, type CaptionAsrStatus } from '../../services/media/captions.ts'; import { errorCopy } from '../../lib/errorCopy.ts'; import { codeText, tr } from '../../i18n/index.ts';
+import { getCaptionAsrStatus, requestCaptionAsr, revokeCaptionAsr, type CaptionSource, type CaptionAsrStatus } from '../../services/media/captions.ts'; import { errorCopy } from '../../lib/errorCopy.ts'; import { codeText, tr, fullStop } from '../../i18n/index.ts';
 
 export function CaptionAsrSheet({ source, onClose, onRevoked }: { source: CaptionSource; onClose: () => void; onRevoked: () => void }) {
   const [status, setStatus] = useState<CaptionAsrStatus | null>(null);
@@ -92,7 +92,7 @@ export function CaptionAsrSheet({ source, onClose, onRevoked }: { source: Captio
         setLanguage(languages[(languages.indexOf(language) + 1) % languages.length]);
         setConsent(false);
       }} style={styles.button}><Text style={styles.buttonText}>{tr('media.language', { language: language || tr('media.detectLanguage') })}</Text></Pressable>
-      <Pressable accessibilityRole="checkbox" accessibilityLabel={permissionLabel} accessibilityState={{ checked: consent, disabled: busy || !status?.enabled }} disabled={busy || !status?.enabled} onPress={() => setConsent(!consent)} style={styles.button}><Text style={styles.buttonText}>{consent ? '☑' : '☐'} {permissionLabel}.</Text></Pressable>
+      <Pressable accessibilityRole="checkbox" accessibilityLabel={permissionLabel} accessibilityState={{ checked: consent, disabled: busy || !status?.enabled }} disabled={busy || !status?.enabled} onPress={() => setConsent(!consent)} style={styles.button}><Text style={styles.buttonText}>{consent ? '☑' : '☐'} {permissionLabel}{fullStop()}</Text></Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel={requestLabel} accessibilityState={{ disabled: !canRequest, busy }} disabled={!canRequest} onPress={() => void submit(false)} style={styles.button}><Text style={styles.buttonText}>{requestLabel}</Text></Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel={confirmRevoke ? tr('media.confirmStopTranscriptionDeleteDrafts') : tr('media.stopTranscriptionDeleteDrafts')} accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => confirmRevoke ? void submit(true) : setConfirmRevoke(true)} style={styles.button}><Text style={styles.buttonText}>{confirmRevoke ? tr('media.confirmStopDeleteDrafts') : tr('media.stopTranscriptionDeleteDrafts')}</Text></Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel={tr('media.closeTranscriptionRequest')} onPress={onClose} style={styles.button}><Text style={styles.buttonText}>{tr('common.close')}</Text></Pressable>

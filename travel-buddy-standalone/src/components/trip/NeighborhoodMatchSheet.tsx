@@ -31,7 +31,7 @@ import {
 } from '../../services/neighborhoods.ts';
 import { useTripSavedPlaces } from '../../hooks/useTripSavedPlaces.ts';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { loadViewMode, saveViewMode } from './locationCheckViewModeStorage.ts'; import { codeText, formatDistance, formatPercent, parseTypedCoordinate, tr } from '../../i18n/index.ts'; import { trx } from '../../i18n/rich.ts'; import { ltrInput, sliderInverted } from '../../i18n/direction.ts';
+import { loadViewMode, saveViewMode } from './locationCheckViewModeStorage.ts'; import { codeText, formatDistance, formatPercent, parseTypedCoordinate, tr, sentenceGap, labelled } from '../../i18n/index.ts'; import { trx } from '../../i18n/rich.ts'; import { ltrInput, sliderInverted } from '../../i18n/direction.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -155,7 +155,7 @@ function AreaCard({
       {/* Day / Night description */}
       {Object.entries(area.dayNight).map(([period, desc]) => (
         <Text key={period} style={styles.dayNightLine}>
-          <Text style={styles.dayNightPeriod}>{period === 'day' ? tr('itinerary.day') : tr('itinerary.night')}: </Text>
+          <Text style={styles.dayNightPeriod}>{labelled(period === 'day' ? tr('itinerary.day') : tr('itinerary.night'), '')}</Text>
           {desc}
         </Text>
       ))}
@@ -340,7 +340,7 @@ export function LocationCheckSheet({
             <Text style={styles.verdictLabel}>
               {trx('itinerary.nearestArea', { text: <Text style={styles.verdictValue}>
                 {verdict.areaFit.areaName}
-                {verdict.areaFit.matchScore != null ? ` ${tr('itinerary.match', { matchScore: Math.round(verdict.areaFit.matchScore * 100) })}` : ''}
+                {verdict.areaFit.matchScore != null ? `${sentenceGap()}${tr('itinerary.match', { matchScore: Math.round(verdict.areaFit.matchScore * 100) })}` : ''}
               </Text> })
 }
             </Text>

@@ -63,17 +63,27 @@ const meta = (html: string, name: string) => new RegExp(`<meta (?:property|name)
 
 describe("the language of a visitor", () => {
   it("is the first one of the browser's list that the pages come in", async () => {
-    const chosen = async (header?: string) => /<html lang="(\w+)" dir="(\w+)">/.exec((await get("/", header)).html)?.slice(1).join(" ");
+    const chosen = async (header?: string) => /<html lang="([\w-]+)" dir="(\w+)">/.exec((await get("/", header)).html)?.slice(1).join(" ");
     assert.equal(await chosen("vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7"), "vi ltr");
     assert.equal(await chosen("en-US,en;q=0.9,vi;q=0.8"), "en ltr");
     assert.equal(await chosen("fr-FR,en;q=0.5,ar;q=0.9"), "ar rtl");
     assert.equal(await chosen("fr-FR,vi;q=0"), "en ltr");
     assert.equal(await chosen(undefined), "en ltr");
+    assert.equal(await chosen("ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7"), "ko ltr");
+  });
+
+  it("is Simplified Chinese for those who read it, and the next one of the list for a reader of Traditional Chinese", async () => {
+    const chosen = async (header: string) => /<html lang="([\w-]+)"/.exec((await get("/", header)).html)?.[1];
+    // The tag says which signs are meant: with a bare "zh" some browsers draw the Traditional ones.
+    for (const header of ["zh-CN,zh;q=0.9,en;q=0.8", "zh", "zh-Hans-HK,en;q=0.5", "zh-SG,vi;q=0.9"]) assert.equal(await chosen(header), "zh-Hans", header);
+    for (const header of ["zh-TW,zh;q=0.9,vi;q=0.8", "zh-HK,vi;q=0.8,zh;q=0.7", "zh-Hant-TW,vi;q=0.8"]) assert.equal(await chosen(header), "vi", header);
+    assert.equal(await chosen("zh-TW,zh;q=0.9"), "en");
+    assert.equal(await chosen("zh-TW,zh-CN;q=0.9,en;q=0.8"), "zh-Hans");
   });
 
   it("changes every text of the page to install the app, and says so to a cache", async () => {
     const english = (await get("/", "en")).html;
-    for (const language of ["vi", "ar"]) {
+    for (const language of ["vi", "ar", "ko", "zh"]) {
       const { html, vary } = await get("/", language);
       assert.equal(vary, "Accept-Language");
       assert.doesNotMatch(html, /\{\{|_PLACEHOLDER/);
@@ -95,6 +105,8 @@ describe("the language of a visitor", () => {
     assert.deepEqual(await shown("en"), ["Linh · Portava Passport", "3 trips · 11 stamps on Portava.", "Linh · Portava Passport"]);
     assert.deepEqual(await shown("vi"), ["Linh · Hộ chiếu Portava", "3 chuyến đi · 11 con dấu trên Portava.", "Linh · Hộ chiếu Portava"]);
     const title = "\u2068Linh\u2069 · جواز سفر \u2068Portava\u2069";
+    assert.deepEqual(await shown("ko"), ["Linh · Portava 여권", "Portava에서 여행 3번 · 스탬프 11개", "Linh · Portava 여권"]);
+    assert.deepEqual(await shown("zh"), ["Linh · Portava 护照", "Portava 上的 3 次旅行 · 11 枚印章。", "Linh · Portava 护照"]);
     assert.deepEqual(await shown("ar"), [title, "\u20683 رحلات · 11 ختمًا\u2069 على \u2068Portava\u2069.", title]);
   });
 
@@ -126,12 +138,13 @@ describe("the language of a visitor", () => {
     stamp = { label: "Night Owl", city: "Da Nang" };
     const page = async (language: string) => {
       const { html } = await get(`/u/linh?stamp=${STAMP}`, language, { "x-behind-cors": "yes" });
-      return [/<html lang="(\w+)" dir="(\w+)">/.exec(html)!.slice(1).join(" "), /class="kicker">([^<]*)</.exec(html)?.[1], /class="btn" href="[^"]*">([^<]*)</.exec(html)?.[1], meta(html, "og:image")!.split("og-image.png").pop(), meta(html, "twitter:image") === meta(html, "og:image")];
+      return [/<html lang="([\w-]+)" dir="(\w+)">/.exec(html)!.slice(1).join(" "), /class="kicker">([^<]*)</.exec(html)?.[1], /class="btn" href="[^"]*">([^<]*)</.exec(html)?.[1], meta(html, "og:image")!.split("og-image.png").pop(), meta(html, "twitter:image") === meta(html, "og:image")];
     };
     assert.deepEqual(await page("en"), ["en ltr", "TRAVEL BUDDY · PASSPORT", "Open in Portava", `?stamp=${STAMP}`, true]);
     assert.deepEqual(await page("vi"), ["vi ltr", "PORTAVA · HỘ CHIẾU", "Mở trong Portava", `?stamp=${STAMP}&amp;lang=vi`, true]);
     assert.deepEqual(await page("ar"), ["ar rtl", "PORTAVA · جواز السفر", "الفتح في \u2068Portava\u2069", `?stamp=${STAMP}&amp;lang=ar`, true]);
-    assert.deepEqual(asked.filter((request) => request.startsWith("preview")), ["preview en", "preview vi", "preview ar"]);
+    assert.deepEqual(await page("zh-CN"), ["zh-Hans ltr", "PORTAVA · 护照", "在 Portava 中打开", `?stamp=${STAMP}&amp;lang=zh`, true]);
+    assert.deepEqual(asked.filter((request) => request.startsWith("preview")), ["preview en", "preview vi", "preview ar", "preview zh"]);
     // What stood there before must stay: a cache would else give one site's answer to another.
     assert.equal((await get("/u/linh", "vi", { "x-behind-cors": "yes" })).vary, "Origin, Accept-Language");
   });

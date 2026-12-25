@@ -14,7 +14,7 @@ import { amountText, displayAmount, minorAmount, moneyText } from '../../eventMe
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
 import { fetchOwnedApi, requestNotSent } from '../../../services/ownedApiRequest.ts';
 import { usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey.ts';
-import { useScreenFocused } from '../../../hooks/useScreenFocused.ts'; import { formatList, formatSpan, formatStoredClock, latinDigits, inOrder, tr } from '../../../i18n/index.ts'; import { shownCode } from '../../../lib/shownCode.ts'; import { commaList, dotted, fromTo } from '../../../lib/inLine.ts';
+import { useScreenFocused } from '../../../hooks/useScreenFocused.ts'; import { formatList, formatSpan, formatStoredClock, latinDigits, inOrder, tr, sentenceGap, joinSentences } from '../../../i18n/index.ts'; import { shownCode } from '../../../lib/shownCode.ts'; import { commaList, dotted, fromTo } from '../../../lib/inLine.ts';
 
 const id = z.string().uuid();
 const integer = z.number().int().nonnegative().safe();
@@ -49,24 +49,24 @@ const detail = z.object({
 type Review = z.infer<typeof detail>;
 // The hold is the card processor's and ends apart from the permission.
 const holdAfterWithdrawal = {
-  released: ` ${tr('tripPayments.theHoldFundsReleased')}`,
-  releasing: ` ${tr('tripPayments.theHoldFundsNotConfirmedReleasedYet')}`,
-  unknown: ` ${tr('tripPayments.weCouldNotCheckWhetherFundsStill')}`,
+  released: `${sentenceGap()}${tr('tripPayments.theHoldFundsReleased')}`,
+  releasing: `${sentenceGap()}${tr('tripPayments.theHoldFundsNotConfirmedReleasedYet')}`,
+  unknown: `${sentenceGap()}${tr('tripPayments.weCouldNotCheckWhetherFundsStill')}`,
 };
 const PAYMENT_ENDED = tr('tripPayments.yourPaymentTheseFaresHasEndedCannot');
 const SHARE_ENDED = tr('tripPayments.somebodyElsesPaymentFaresHasEndedSo');
 const faresOf = (lines: number[]) => formatList(lines.map(line => tr('tripPayments.fareNumber', { line: line+1 })));
 /** What is said about fares that nobody can pay any more, the viewer's own and those that somebody else let go. */
-const endedFares = (mine: number[], shared: number[], noneLeft: boolean) => [
+const endedFares = (mine: number[], shared: number[], noneLeft: boolean) => joinSentences(
   mine.length ? tr('tripPayments.yourPaymentHasEndedCannotStartedAgain', { fares: faresOf(mine) }) : '',
   shared.length ? tr('tripPayments.somebodyElsesPaymentHasEndedSoThey', { count: shared.length, fares: faresOf(shared) }) : '',
-  noneLeft ? tr('tripPayments.payingReviewTakesNewFares') : tr('tripPayments.youCanStillApprovePayOtherFares')].filter(Boolean).join(' ');
+  noneLeft ? tr('tripPayments.payingReviewTakesNewFares') : tr('tripPayments.youCanStillApprovePayOtherFares'));
 const capital = (said: string) => said[0]!.toUpperCase()+said.slice(1);
 /** What is said about fares that can be approved and held, and are not charged yet. None of them is called paid. */
-const waitingFares = (others: number[], pending: number[], taken: number[]) => [
+const waitingFares = (others: number[], pending: number[], taken: number[]) => joinSentences(
   others.length ? tr('tripPayments.heldWaitingOthersNobodyChargedBefore2', { fares: capital(faresOf(others)) }) : '',
   pending.length ? tr('tripPayments.waitsEarlierPaymentSameActivityYours', { fares: capital(faresOf(pending)) }) : '',
-  taken.length ? tr('tripPayments.anEarlierPaymentSameActivityWentThrough', { fares: capital(faresOf(taken)) }) : ''].filter(Boolean).join(' ');
+  taken.length ? tr('tripPayments.anEarlierPaymentSameActivityWentThrough', { fares: capital(faresOf(taken)) }) : '');
 const PAYMENT_PENDING = tr('tripPayments.aPaymentStartedReviewHasNoConfirmed');
 const PAYMENT_PAUSED = tr('tripPayments.somebodyElsesPaymentFareShareAlready');
 const releasedHold = z.enum(['released','releasing','unknown']).optional().catch('unknown');

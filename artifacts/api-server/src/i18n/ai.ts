@@ -2,13 +2,13 @@ import type { ServerLocale } from "./locale.js";
 
 const LANGUAGE: Record<Exclude<ServerLocale, "en">, string> = {
   vi: "Vietnamese",
-  ar: "Modern Standard Arabic, with Arabic punctuation and the digits 0-9",
+  ar: "Modern Standard Arabic, with Arabic punctuation and the digits 0-9", ko: "Korean, in the polite 해요 style (해요체) throughout", zh: "Simplified Chinese as written in mainland China, with full-width Chinese punctuation, addressing the person as 你",
 };
 
 /** The app's own names for its features, so the assistant calls them what the person sees on the screen. */
 const FEATURE_NAMES: Record<Exclude<ServerLocale, "en">, string> = {
   vi: "Compass = La bàn, Passport = Hộ chiếu, Stamps = con dấu, Trips = chuyến đi, Circles = Vòng kết nối, Telegraph = Telegraph, Pulse = Nhịp sống, Discovery = Khám phá, Hidden Gems = viên ngọc ẩn, Rent a Buddy = Thuê bạn đồng hành, Safe Return = Về an toàn, Trust Score = điểm tin cậy",
-  ar: "Compass = البوصلة, Passport = جواز السفر, Stamps = أختام, Trips = رحلات, Circles = الدوائر, Telegraph = تلغراف, Pulse = النبض, Discovery = استكشاف, Hidden Gems = جواهر خفية, Rent a Buddy = استأجر رفيقًا, Safe Return = العودة الآمنة, Trust Score = درجة الثقة",
+  ar: "Compass = البوصلة, Passport = جواز السفر, Stamps = أختام, Trips = رحلات, Circles = الدوائر, Telegraph = تلغراف, Pulse = النبض, Discovery = استكشاف, Hidden Gems = جواهر خفية, Rent a Buddy = استأجر رفيقًا, Safe Return = العودة الآمنة, Trust Score = درجة الثقة", ko: "Compass = 나침반, Passport = 여권, Stamps = 스탬프, Trips = 여행, Circles = 서클, Telegraph = Telegraph, Pulse = 소식, Discovery = 둘러보기, Hidden Gems = 숨은 명소, Rent a Buddy = 버디 예약, Safe Return = 안전 귀가, Trust Score = 신뢰 점수", zh: "Compass = 指南针, Passport = 护照, Stamps = 印章, Trips = 旅行, Circles = 圈子, Telegraph = Telegraph, Pulse = 动态, Discovery = 发现, Hidden Gems = 隐藏宝地, Rent a Buddy = 预约旅伴, Safe Return = 平安返回, Trust Score = 信任分",
 };
 
 /**

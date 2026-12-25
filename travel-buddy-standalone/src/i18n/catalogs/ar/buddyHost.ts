@@ -77,7 +77,6 @@ export const buddyHost: Translation<typeof en> = {
   signAgainReopenBookingCheckLocation: 'يُرجى تسجيل الدخول مجددًا وإعادة فتح هذا الحجز للتحقق من مشاركة الموقع.',
   safeReturnRequired: 'يلزم تفعيل العودة الآمنة',
   startSafeReturnSessionLiveSharingEnabled: 'يُرجى أولًا بدء جلسة العودة الآمنة مع تفعيل المشاركة المباشرة.',
-  yourContact: 'جهة اتصالك',
   sharingConfirmed: 'تم تأكيد المشاركة',
   contactNotNotified: 'لم يتم إشعار جهة الاتصال',
   checkYourShares: 'التحقق من مشاركات موقعك',

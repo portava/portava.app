@@ -10,7 +10,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
 import { listBookingPayments, refundBookingPayment, refundIsAnswered, type AdminBookingPayment } from '../../services/rentABuddyAdmin.ts';
-import { closeOpenRefund, keepOpenRefund, readOpenRefund, type OpenRefund } from '../../services/openRefund.ts'; import { staffErrorCopy } from '../../lib/errorCopy.ts'; import { codeLabel, formatDateTime, latinDigits, tr, currencyDecimals, formatMinorUnits } from '../../i18n/index.ts';
+import { closeOpenRefund, keepOpenRefund, readOpenRefund, type OpenRefund } from '../../services/openRefund.ts'; import { staffErrorCopy } from '../../lib/errorCopy.ts'; import { codeLabel, formatDateTime, latinDigits, tr, currencyDecimals, formatMinorUnits, sentenceGap } from '../../i18n/index.ts';
 
 // The server counts in the smallest unit of the currency, and VND has none below the dong.
 const money = (minor: number, currency: string) => formatMinorUnits(minor, currency);
@@ -86,7 +86,7 @@ export function BookingRefundPanel({ bookingId }: { bookingId: string }) {
   };
   const confirm = () => {
     if (!payment || minor === null) return;
-    const warning = failures.map((f) => (f.refundedElsewhereSinceMinor > 0 ? ` ${tr('buddyBooking.aRefundFailedBeforeMayStillOwed', { money: money(f.amountMinor, f.currency), money2: money(f.refundedElsewhereSinceMinor, f.currency) })}` : ` ${tr('buddyBooking.aRefundFailedBeforeMayStillOwed2', { money: money(f.amountMinor, f.currency) })}`)).join('');
+    const warning = failures.map((f) => (f.refundedElsewhereSinceMinor > 0 ? `${sentenceGap()}${tr('buddyBooking.aRefundFailedBeforeMayStillOwed', { money: money(f.amountMinor, f.currency), money2: money(f.refundedElsewhereSinceMinor, f.currency) })}` : `${sentenceGap()}${tr('buddyBooking.aRefundFailedBeforeMayStillOwed2', { money: money(f.amountMinor, f.currency) })}`)).join('');
     const asked = { paymentId: payment.paymentId, amountMinor: minor, currency: payment.currency, seenRemainingMinor: payment.remainingMinor, seenFailedRefundIds: failures.map((f) => f.refundId), requestKey: newKey() };
     Alert.alert(tr('buddyBooking.refundThisPayment'), tr('buddyBooking.ofThePaymentOf', { money: money(minor, payment.currency), money2: money(payment.amountMinor, payment.currency), methodOf: methodOf(payment), whenOf: whenOf(payment), warning }), [
       { text: tr('common.cancel'), style: 'cancel' }, { text: tr('buddyBooking.refund'), style: 'destructive', onPress: () => { void send(asked, false); } },

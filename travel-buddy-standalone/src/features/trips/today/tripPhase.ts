@@ -40,7 +40,7 @@
  * surface may appear at all, and it wins. The withholding is reported with the
  * server's own reason, never silently.
  */
-import { clockThere, commitmentLine, type TodayCurrentPlan, type TripToday } from './tripToday.ts'; import { formatSpan, tr } from '../../../i18n/index.ts'; import { shownCode, shownCodeLabel } from '../../../lib/shownCode.ts'; import { commaList, dotted } from '../../../lib/inLine.ts';
+import { clockThere, commitmentLine, type TodayCurrentPlan, type TripToday } from './tripToday.ts'; import { appLocale, formatSpan, tr } from '../../../i18n/index.ts'; import { shownCode, shownCodeLabel } from '../../../lib/shownCode.ts'; import { commaList, dotted } from '../../../lib/inLine.ts';
 
 /** §3.2's eight, exactly as `domain/trips/services/TripOperationalPhase.ts` emits them. */
 export const OPERATIONAL_PHASES = [
@@ -198,7 +198,7 @@ export function phaseView(t: TripToday, zone?: string | null): PhaseView {
   const withheld = [...suppressed.entries()]
     .filter(([k]) => section(k, t) !== null)
     .map(([key, reason]) => ({ key, reason }));
-  return { phase, focus: t.nowState.primaryFocus ?? pres.focus, sections, withheld };
+  return { phase, focus: (appLocale() === 'en' ? t.nowState.primaryFocus : null) ?? pres.focus, sections, withheld }; // the server writes it in English
 }
 
 /** Is this section suppressed by the phase? The card asks before rendering anything below the block. */

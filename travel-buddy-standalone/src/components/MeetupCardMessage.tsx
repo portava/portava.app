@@ -324,7 +324,7 @@ export function MeetupCard({ payload, mine }: { payload: MeetupCardPayload; mine
         >
           <CreatorAvatar creator={creator} />
           <Text style={mc.creatorText} numberOfLines={1}>
-            {tr('telegraph.plannedAMeetup', { displayName: creator?.displayName ?? tr('common.someone') })}
+            {creator?.displayName ? tr('telegraph.plannedAMeetup', { displayName: creator.displayName }) : tr('telegraph.someonePlannedAMeetup')}
           </Text>
         </Pressable>
       ) : null}

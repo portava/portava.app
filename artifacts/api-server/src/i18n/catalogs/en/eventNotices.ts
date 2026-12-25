@@ -33,4 +33,7 @@ export const eventNotices = {
   spotWithdrawnTitle: "Spot no longer available",
   spotWithdrawnBody: "The host reduced the number of spots. You keep your place on the waitlist.",
   spotWithdrawnBodyLong: "The host reduced the number of spots, so the spot offered to you was withdrawn. You keep your place on the waitlist.",
+
+  /** What a person agrees to before past events shape the suggestions (lib/masterRanking/publish.ts). A change of its meaning needs a new version there. */
+  historyConsent: "Use categories from my confirmed attendance at past public events to personalize event suggestions on this surface until the selected expiry. I can withdraw this permission at any time.",
 } as const;

@@ -23,7 +23,7 @@ it('the closed release does zero browsing work, while Privacy Settings still let
   request.mockResolvedValue({ ...initial, available:false });
   const view = await render(tree()); expect(request).not.toHaveBeenCalled();
   await view.rerender(tree(true)); await waitFor(()=>expect(current.preference?.available).toBe(false));
-  expect(view.getByText(/If you turn this on, Rumazi remembers/)).toBeTruthy();
+  expect(view.getByText(/If you turn this on, Portava remembers/)).toBeTruthy();
   expect(view.getByTestId('trail-history-switch').props.disabled).toBe(true);
   await act(async()=>{await current.update('clear');});
   expect(request.mock.calls.at(-1)?.slice(0,2)).toEqual(['A','clear']);

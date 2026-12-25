@@ -13,7 +13,7 @@ beforeEach(()=>noteDiscoveryViewer('u:fixture'));
 import React from 'react';
 import { render, waitFor, fireEvent } from '@testing-library/react-native';
 
-import { TripOfflineCard } from '../TripOfflineCard.tsx';
+import { TripOfflineCard } from '../TripOfflineCard.tsx'; import { speaking } from '../../../../i18n/testing/speaking.ts';
 import type { StoredBundle, QueuedEntry, ReplayResult, SignedBundle } from '../tripOffline.ts';
 
 const TRIP_ID = 'trip-offline-test';
@@ -285,5 +285,18 @@ describe('a copy for which it could not be checked what was shared', () => {
     const unchecked = await card({ reservations: 'not checked' });
     expect((await unchecked.findByTestId('trip-offline-headline')).props.children).toBe('Offline copy is not complete');
     expect(unchecked.queryByTestId('trip-offline-more')).toBeNull();
+  });
+  it('says in the language of the reader what is not in it: the words of the server are signed with the copy, in English', async () => {
+    const copy = signed({ notCarried: { selectedRoute: 'the route chain could not be read (X): down', moreReservations: 'There are more.', plans: words } });
+    copy.bundle.contents.certifiedContext = { ...copy.bundle.contents.certifiedContext, freeWindows: null, windowsReading: 'the windows could not be read (X): down' };
+    await speaking('ko', async () => {
+      const view = await render(<TripOfflineCard tripId={TRIP_ID} now={() => NOW} {...seams({ stored: { signed: copy, storedAt: new Date(NOW).toISOString() } })} />);
+      const said = [];
+      for (const part of ['route', 'windows', 'more', 'incomplete']) said.push((await view.findByTestId(`trip-offline-${part}`)).props.children);
+      expect(said).toEqual([
+        '오프라인 경로 없음: 경로를 읽지 못했어요.', '오프라인으로 볼 빈 시간 없음: 빈 시간을 읽지 못했어요.', '이 여행에는 회원님에게 표시되지 않는 예약이 더 있어요.',
+        "완전하지 않아요: 공유받은 계획을 모두 확인하지 못해서 빠진 계획이 있거나 ‘비공개 계획’으로만 보일 수 있어요. 온라인일 때 새로고침해 주세요.",
+      ]);
+    });
   });
 });

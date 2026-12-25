@@ -44,7 +44,7 @@ export const compassFactor: Translation<typeof en> = {
   intent_high_energy: "الحيوية",
   intent_explore: "الاستكشاف",
   kind_go_now: "اذهب الآن",
-  kind_switch_now: "بدّل الآن",
-  kind_return_window: "وقت العودة",
-  kind_opening_window: "وقت الافتتاح",
+  kind_switch_now: "الانتقال إلى هنا الآن",
+  kind_return_window: "وقت مناسب للعودة إلى هذا المكان",
+  kind_opening_window: "فرصة مناسبة قريبًا",
 };

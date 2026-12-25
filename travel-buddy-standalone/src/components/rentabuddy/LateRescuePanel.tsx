@@ -10,7 +10,7 @@ import {
   type LateRescue,
 } from '../../services/rentABuddy.ts'; import { ltrInput } from '../../i18n/direction.ts';
 import { appointmentCivilTime } from '../../lib/rentBuddyAppointmentTime.ts'; import { noReply } from '../../services/rentABuddyBookingErrors.ts'; import { isTemporaryFailure } from '../../lib/refreshFailure.ts'; import { useAccountKey } from '../../hooks/useAccountKey.ts';
-import { color, space, type as typography } from '../../theme/tokens.ts'; import { buddyPaymentSettled } from '../../lib/buddyCancelledPayment.ts'; import { formatDateTime, formatSpan, formatWithCode, latinDigits, tr } from '../../i18n/index.ts';
+import { color, space, type as typography } from '../../theme/tokens.ts'; import { buddyPaymentSettled } from '../../lib/buddyCancelledPayment.ts'; import { formatDateTime, formatSpan, formatWithCode, latinDigits, tr, sentenceGap } from '../../i18n/index.ts';
 
 function Button({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
   return (
@@ -449,7 +449,7 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
             {state.outcome === 'closed'
               ? tr('buddyBooking.thisUnstartedAppointmentClosed')
               : tr('buddyBooking.aReplacementWasConfirmed')}
-            {state.financeState && !(state.financeState === 'released' && paymentOpen) ? ' ' + settlement[state.financeState] : ''}
+            {state.financeState && !(state.financeState === 'released' && paymentOpen) ? sentenceGap() + settlement[state.financeState] : ''}
           </Text>
           {state.cashReported && state.financeState !== 'cash_review' && (
             <Text>{tr('buddyBooking.theReportedCashPaymentUnderReviewSeparately')}</Text>

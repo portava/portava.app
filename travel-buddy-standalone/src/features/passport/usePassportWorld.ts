@@ -24,7 +24,7 @@ import {
   type PassportWorldTrip,
   type PassportWorldPlace,
   type PassportWorldMemory,
-} from '../../services/passportStamps.ts'; import { countryName, tr as trText } from '../../i18n/index.ts';
+} from '../../services/passportStamps.ts'; import { appLocale, countryName, tr as trText } from '../../i18n/index.ts';
 
 /** §26 level 4 — one Trip inside a city, as the server grouped it. */
 export type WorldTrip = PassportWorldTrip;
@@ -165,7 +165,7 @@ export function buildWorld(
   // Named countries first (alphabetical); the unmapped bucket sinks to the end.
   countries.sort((a, b) => {
     if (a.isNamed !== b.isNamed) return a.isNamed ? -1 : 1;
-    return countryName(a.country).localeCompare(countryName(b.country)); // the order of the names on screen
+    return countryName(a.country).localeCompare(countryName(b.country), appLocale() === 'en' ? undefined : appLocale()); // the order of the names on screen
   });
 
   const namedCount = countries.filter((c) => c.isNamed).length;

@@ -33,4 +33,5 @@ export const eventNotices: Translation<typeof en> = {
   spotWithdrawnTitle: "Chỗ không còn nữa",
   spotWithdrawnBody: "Người tổ chức đã giảm số chỗ. Bạn vẫn giữ vị trí trong danh sách chờ.",
   spotWithdrawnBodyLong: "Người tổ chức đã giảm số chỗ nên chỗ dành cho bạn đã bị thu hồi. Bạn vẫn giữ vị trí trong danh sách chờ.",
+  historyConsent: "Dùng thể loại của những sự kiện công khai trước đây mà tôi được xác nhận đã tham gia để cá nhân hóa gợi ý sự kiện ở mục này cho đến thời hạn đã chọn. Tôi có thể rút lại quyền này bất cứ lúc nào.",
 };

@@ -11,7 +11,7 @@ import { savedHashtagTarget } from '../src/services/hashtag';
 import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey.ts';
 import {
   View, Text, ScrollView, FlatList, StyleSheet,
-  ActivityIndicator, Pressable, Animated, TextInput, Modal,
+  ActivityIndicator, Pressable, Animated, TextInput, Modal, Keyboard,
 } from 'react-native';
 import { CachedImage } from '../src/components/CachedImage';
 import { EmptyState } from '../src/components/ui/EmptyState';
@@ -355,8 +355,9 @@ function CreateCollectionModal({
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable accessible={false} style={s.modalBackdrop} onPress={onClose} />
+      <View style={s.modalBackdrop} />
       <KeyboardSafeView contentContainerStyle={s.modalContainer}>
+      <BesideTheBox onClose={onClose} />
       <View style={s.modalBox}>
         <View style={s.modalHeader}>
           <Text style={s.modalTitle}>{tr('posts.newCollection')}</Text>
@@ -405,6 +406,14 @@ function CreateCollectionModal({
   );
 }
 
+/**
+ * What a tap beside the box meets: the list that holds the box fills the screen, so nothing behind it can be tapped.
+ * With the keyboard open the first tap only puts that away, or a name half typed would be gone.
+ */
+function BesideTheBox({ onClose }: { onClose: () => void }) {
+  return <Pressable accessible={false} testID="beside-the-box" style={StyleSheet.absoluteFill} onPress={() => { if (Keyboard.isVisible()) Keyboard.dismiss(); else onClose(); }} />;
+}
+
 // ── Rename collection modal ───────────────────────────────────────────────────
 interface RenameCollectionModalProps {
   collection: Collection;
@@ -436,8 +445,9 @@ function RenameCollectionModal({ collection, onClose, onRenamed }: RenameCollect
 
   return (
     <Modal visible={!!collection} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable accessible={false} style={s.modalBackdrop} onPress={onClose} />
+      <View style={s.modalBackdrop} />
       <KeyboardSafeView contentContainerStyle={s.modalContainer}>
+      <BesideTheBox onClose={onClose} />
       <View style={s.modalBox}>
         <View style={s.modalHeader}>
           <Text style={s.modalTitle}>{tr('posts.renameCollection')}</Text>

@@ -389,6 +389,15 @@ test('known anonymous selection preserves raw fallback and callbacks without aut
   expect(recentPosts()).toHaveLength(0);
 });
 
+test('a city of the app typed in Korean leaves by its stored name', async () => {
+  mockOwner = null;
+  setDiscoveryViewerFromSession(null);
+  selectionTransport();
+  const { props } = await directPicker({ onSelect: jest.fn() });
+  await chooseManual('다낭');
+  expect(props.onSelect).toHaveBeenCalledWith(expect.objectContaining({ name: 'Da Nang', city: 'Da Nang', source: 'manual' }));
+});
+
 test.each(['reopen', 'owner'])('old finally cannot unlock the successor selection after %s', async boundary => {
   const old = deferred();
   const next = deferred();

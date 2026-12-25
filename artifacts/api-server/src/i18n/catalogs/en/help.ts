@@ -1,16 +1,12 @@
 /** Asking for help and Safe Return (routes/circle.ts, routes/safeReturn.ts, services/safeReturn). They say exactly who was told and who was not. */
 export const help = {
-  // The answer to a request for help from a circle, one per outcome. The wording is provisional: the owner has not seen it.
+  // The answer to a request for help from a circle, one per outcome. Never that the circle sees it: only the host is told. The wording is provisional: the owner has not seen it.
   stored: "We're alerting your host. Only the host is notified, not the rest of your circle. Stay safe.",
   self: "You are the host here, so no host alert was sent. Open Safe Return or contact someone you trust directly.",
   no_host: "No host is linked here, so no host alert was sent. Open Safe Return or contact someone you trust directly.",
-  nobody: "Your request for help is saved and your circle can see it, but we could not alert your host. Please contact them directly.",
-  uncertain: "Your request for help is saved and your circle can see it, but we could not confirm whether your host was alerted. Please contact them directly.",
-  unreachable: "Your request for help is saved and your circle can see it, but your host can't receive alerts right now. Please contact them directly.",
-  // The same three for somebody whose request no circle sees
-  nobodyAlone: "Your request for help is saved, but we could not alert your host. Please contact them directly.",
-  uncertainAlone: "Your request for help is saved, but we could not confirm whether your host was alerted. Please contact them directly.",
-  unreachableAlone: "Your request for help is saved, but your host can't receive alerts right now. Please contact them directly.",
+  nobody: "Your request for help is saved, but we could not alert your host. Please contact them directly.",
+  uncertain: "Your request for help is saved, but we could not confirm whether your host was alerted. Please contact them directly.",
+  unreachable: "Your request for help is saved, but your host can't receive alerts right now. Please contact them directly.",
   // Safe Return
   contactsNotSaved: "Your timer is saved. Monitoring has not started. We could not save your trusted contacts. They will not be alerted — please add them again.",
   alertsUncertain: "We could not confirm that everyone was alerted. Please contact someone directly if you can.",

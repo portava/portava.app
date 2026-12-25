@@ -22,6 +22,6 @@ export function formatLocationLabel(
   if (!c) return n;
   const alreadyIncludesCity =
     n.toLowerCase() === c.toLowerCase() ||
-    n.toLowerCase().split(',').map((s) => s.trim()).includes(c.toLowerCase());
+    n.toLowerCase().split(/[,،，、]/).map((s) => s.trim()).includes(c.toLowerCase());
   return alreadyIncludesCity ? n : `${n}${separator}${c}`;
 }

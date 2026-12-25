@@ -24,9 +24,9 @@ import { View, Text, TextInput, Pressable, StyleSheet } from 'react-native';
 import { color, space, radius, type as t } from '../../../theme/tokens.ts';
 import { ZonedTimeField } from '../shared/ZonedTimeField.tsx';
 import { CONFIDENCE_STEPS } from './tripStructureDetails.ts';
-import { stageBoundsDraft, commitmentDetailsDraft, type StageBoundsValue, type CommitmentDetailsValue } from './structureDetailDrafts.ts'; import { tr } from '../../../i18n/index.ts';
+import { stageBoundsDraft, commitmentDetailsDraft, type StageBoundsValue, type CommitmentDetailsValue } from './structureDetailDrafts.ts'; import { tr, sentenceGap } from '../../../i18n/index.ts';
 
-const ZONE_NOTE: Record<string, string> = { stage: ` ${tr('tripPayments.theStages')}`, city: ` ${tr('tripPayments.theCitys')}`, trip: ` ${tr('tripPayments.theTrips')}`, device: ` ${tr('tripPayments.thisPhones')}` };
+const ZONE_NOTE: Record<string, string> = { stage: `${sentenceGap()}${tr('tripPayments.theStages')}`, city: `${sentenceGap()}${tr('tripPayments.theCitys')}`, trip: `${sentenceGap()}${tr('tripPayments.theTrips')}`, device: `${sentenceGap()}${tr('tripPayments.thisPhones')}` };
 
 export function StageBoundsFields({ value, onChange, zone, zoneFrom }: {
   value: StageBoundsValue; onChange: (v: StageBoundsValue) => void; zone: string | null; zoneFrom: string | null;

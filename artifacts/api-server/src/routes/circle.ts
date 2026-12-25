@@ -1052,7 +1052,7 @@ router.get("/circle/contexts/:type/:id/my-presence", async (req, res) => {
   const shaped = shapePresence(snippet, effectivePresence, visibilityMode, isStale, { type, id }, requestLocale(req));
   // Override: viewer always has full access to their own row
   shaped.canMessage = false;
-  shaped.canViewProfile = true;
+  shaped.canViewProfile = true; if (effectivePresence?.status) shaped.status = effectivePresence.status as string; // their own call for help too, which others never read
 
   res.status(200).json(shaped);
 });
@@ -1754,9 +1754,9 @@ router.post("/circle/contexts/:type/:id/need-help", async (req, res) => {
       // notified".
       //
       // The presence row (needs_help = true) IS written and checked before the
-      // response, so the circle can still SEE the state; what vanished silently
-      // was the push to the host. That failure is now stated at ERROR, which is
-      // what this file's own logCircleFanoutFailure exists for.
+      // response, but no other member ever reads the call there (statusForOthers):
+      // the alert to the host is all there is. Its failure is now stated at ERROR,
+      // which is what this file's own logCircleFanoutFailure exists for.
       let hostId: string | null = null;
       if (type === "trip") {
         const { data: trip, error: tripErr } = await needHelpWithin(stepEnds, sc
@@ -1808,7 +1808,7 @@ router.post("/circle/contexts/:type/:id/need-help", async (req, res) => {
   // IMPORTANT: response MUST NOT expose needs_help bool, GPS, or emergency details.
   res.status(200).json({
     acknowledged: hostAlert === "stored", hostAlerted: hostAlert === "stored", reason: NEED_HELP_REASON[hostAlert],
-    message: await needHelpMessage(sc, hostAlert, user.id, type as ContextType, id, requestLocale(req)), // TM-create: the block above alerts the HOST only
+    message: tr(requestLocale(req), `help.${hostAlert}`), // TM-create: the block above alerts the HOST only
   });
 });
 
@@ -2400,15 +2400,7 @@ function needHelpFailure(err: unknown): NeedHelpHostAlert {
   // Not confirmed, or still being stored when the time limit ran out: the host may hold the alert.
   return e?.unconfirmed || e?.stillTrying ? "uncertain" : "nobody";
 }
-/**
- * One sentence per outcome (i18n/catalogs/en/help.ts), for a client that shows `message`. It never contradicts `reason`.
- * Whoever is across a block with the host can still ask for help, but no circle sees it: then it is not said that the
- * circle can see it. Nor when that cannot be read in a second.
- */
-async function needHelpMessage(sc: any, outcome: NeedHelpHostAlert, userId: string, type: ContextType, id: string, locale: ServerLocale): Promise<string> {
-  if (outcome === "stored" || outcome === "self" || outcome === "no_host") return tr(locale, `help.${outcome}`);
-  const inIt = await needHelpWithin(needHelpDeadline(1_000), isAcceptedMember(sc, userId, type, id)).catch(() => false);
-  return tr(locale, inIt ? `help.${outcome}` : `help.${outcome}Alone`);
-}
+// The sentence for each outcome is `help.<outcome>` (i18n/catalogs/en/help.ts), for a client that shows `message`. It never
+// contradicts `reason`, and never says that the circle sees the call: only the host is told.
 
-import { requestLocale, tr, type ServerLocale } from "../i18n/index.js";
+import { requestLocale, tr } from "../i18n/index.js";

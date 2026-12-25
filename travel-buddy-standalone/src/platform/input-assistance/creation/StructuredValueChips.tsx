@@ -9,7 +9,7 @@ import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { CalendarClock } from 'lucide-react-native';
 import { color, space, radius, type as t, icon as iconToken } from '../../../theme/tokens.ts';
-import type { StructuredValueChip } from './structuredValues.ts';
+import type { StructuredValueChip } from './structuredValues.ts'; import { labelled } from '../../../i18n/index.ts';
 
 export interface StructuredValueChipsProps {
   chips: StructuredValueChip[];
@@ -27,7 +27,7 @@ export function StructuredValueChips({ chips, onApply, testID }: StructuredValue
           onPress={() => onApply(c)}
           style={styles.chip}
           accessibilityRole="button"
-          accessibilityLabel={c.subtitle ? `${c.subtitle}: ${c.label}` : c.label}
+          accessibilityLabel={c.subtitle ? labelled(c.subtitle, c.label) : c.label}
           testID={`structured-value-${c.value.kind}`}
         >
           <CalendarClock size={iconToken.s14} color={color.deep} />

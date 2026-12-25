@@ -3,13 +3,13 @@
  *
  * The sentence is written once, by the model, for the person who reads and edits it in the app, and it stays the way it
  * was written. Two things still depend on its words: the marks where something private was cut out, which are ours, and
- * the ranker, which holds the words against English tags of places and would no longer hear what a Vietnamese or an
- * Arabic reader likes.
+ * the ranker, which holds the words against English tags of places and would no longer hear what a reader of
+ * another language likes.
  */
 import { writeInLanguage } from "../i18n/ai.js";
 import { placeType } from "../i18n/catalogs/en/placeType.js";
 import { SERVER_LOCALES, SOURCE_LOCALE, tr, type MessageKey, type ServerLocale } from "../i18n/index.js";
-import { withoutVowelMarks } from "./answerWords.js";
+import { withoutVowelMarks } from "./answerWords.js"; import { simplified } from "./answerWordsEastAsia.js"; import { KOREAN_AND_CHINESE_ALSO, KOREAN_WORD_END } from "./compassMemoryWordsEastAsia.js";
 
 /** What the request to the model ends with: nothing for an English reader, whose request stays as it was. */
 export const rememberedIn = (locale: ServerLocale = SOURCE_LOCALE): string => {
@@ -46,9 +46,9 @@ const ALSO: Record<Language, Record<string, string>> = {
   ar: {
     "مقاهي": "coffee cafe", "مقاهٍ": "coffee cafe", "متاحف": "museum", "شواطئ": "beach", "مطاعم": "restaurant food", "أسواق": "market", "حدائق": "park garden", "معابد": "temple", "معارض": "gallery", "جزر": "island",
     "طعام الشارع": "street food", "أكل الشارع": "street food", "مأكولات بحرية": "seafood", "نباتي": "vegetarian", "نباتية": "vegetarian", "الطبيعة": "nature", "السهر": "nightlife", "حياة ليلية": "nightlife", "هادئ": "quiet", "هادئة": "quiet",
-  },
+  }, ...KOREAN_AND_CHINESE_ALSO,
 };
-const spelled = (locale: Language, text: string): string => (locale === "ar" ? withoutVowelMarks(text) : text).normalize("NFC").toLowerCase();
+const spelled = (locale: Language, text: string): string => (locale === "ar" ? withoutVowelMarks(text) : locale === "zh" ? simplified(text) : text).normalize("NFC").toLowerCase();
 
 let dictionary: Array<{ locale: Language; found: RegExp; english: Map<string, string[]> }> | undefined;
 
@@ -61,13 +61,13 @@ function dictionaries() {
       english.set(own, [...(english.get(own) ?? []), ...key.split("_")]);
     }
     for (const [also, meant] of Object.entries(ALSO[locale])) english.set(spelled(locale, also), meant.split(" "));
-    const words = [...english.keys()].sort((a, b) => b.length - a.length).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
-    // \b only knows ASCII letters; Arabic writes "and", "the" and "in" onto the word that follows.
-    return { locale, english, found: new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${locale === "ar" ? "[وفبلك]?(?:ال)?" : ""}(${words})(?![\\p{L}\\p{M}\\p{N}])`, "gu") };
+    const words = [...english.keys()].filter((word) => locale !== "zh" || word.length > 1).sort((a, b) => b.length - a.length).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+    // \b only knows ASCII letters; Arabic writes "and", "the" and "in" onto the word that follows, Korean its particles behind it, and Chinese has no spaces.
+    return { locale, english, found: locale === "zh" ? new RegExp(`(${words})`, "gu") : locale === "ko" ? new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(${words})${KOREAN_WORD_END}`, "gu") : new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${locale === "ar" ? "[وفبلك]?(?:ال)?" : ""}(${words})(?![\\p{L}\\p{M}\\p{N}])`, "gu") };
   });
 }
 
-/** The English words of the places and pastimes that a Vietnamese or an Arabic sentence names: "thích quán bar" gives "bar". */
+/** The English words of the places and pastimes that a sentence in another language names: "thích quán bar" gives "bar". */
 export function preferenceWords(text: string): string[] {
   if (!/[^\u0000-\u007F]/.test(text)) return [];
   return dictionaries().flatMap(({ locale, found, english }) => [...spelled(locale, text).matchAll(found)].flatMap(([, word]) => english.get(word!) ?? []));

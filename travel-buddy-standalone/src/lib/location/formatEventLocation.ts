@@ -23,7 +23,7 @@ export function formatEventLocation(
   const cityName = (city ?? '').trim();
   if (!venue) return cityName;
   if (!cityName) return venue;
-  const tokens = venue.split(',').map((tok) => tok.trim().toLowerCase());
+  const tokens = venue.split(/[,،，、]/).map((tok) => tok.trim().toLowerCase());
   if (tokens.includes(cityName.toLowerCase())) return venue;
   return `${venue}, ${cityName}`;
 }

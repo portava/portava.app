@@ -18,7 +18,7 @@
 jest.mock('../../lib/supabase', () => ({ supabase: {}, isSupabaseConfigured: true }));
 
 import assert from 'node:assert/strict';
-import { _setTestSupabase, _resetTestSupabase } from '../apiToken.ts';
+import { _setTestSupabase, _resetTestSupabase } from '../apiToken.ts'; import { speaking } from '../../i18n/testing/speaking.ts';
 import {
   TAG_PERMISSION_OPTIONS, ASK_ME_FIRST_OPTION, tagPermissionOptions, fetchPendingTags, approvePendingTag,
   declinePendingTag, withoutPendingTag, pendingTagLine, type PendingTag,
@@ -91,5 +91,12 @@ describe('A — Ask me first', () => {
     assert.deepEqual(withoutPendingTag(tags, 'b').map((t) => t.id), ['a', 'c']);
     assert.equal(pendingTagLine(T('a')), '@ana tagged you in a post');
     assert.equal(pendingTagLine(T('a', { taggerHandle: null, sourceType: 'message' })), 'Someone tagged you in a message');
+  });
+
+  it('a tagger nobody can name gets a sentence of their own, where a language puts an ending behind every name', async () => {
+    await speaking('ko', () => {
+      assert.equal(pendingTagLine(T('a')), '@ana님이 게시물에 회원님을 태그했어요');
+      for (const sourceType of ['post', 'comment', 'message'] as const) assert.match(pendingTagLine(T('a', { taggerHandle: null, sourceType })), /^누군가 .*태그했어요$/);
+    });
   });
 });

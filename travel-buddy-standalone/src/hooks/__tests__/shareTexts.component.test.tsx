@@ -58,8 +58,8 @@ it.each([
   ['ar', null, { city: null, country: null }, 'ختم جواز السفر: Night Owl', 'حصلت للتو على ختم جواز السفر «Night Owl»! 🌍'],
   ['vi', 'linh', { city: null, country: null }, 'Con dấu hộ chiếu: Night Owl', '@linh vừa nhận được con dấu hộ chiếu “Night Owl”! 🌍'],
   // Nothing is known of it but that it is a stamp.
-  ['en', null, { city: null, country: null, definition: null }, 'Passport Stamp: Stamp', 'I just earned the "a stamp" passport stamp! 🌍'],
-  ['vi', null, { city: null, country: null, definition: null }, 'Con dấu hộ chiếu', 'Mình vừa nhận được con dấu hộ chiếu “một con dấu”! 🌍'],
+  ['en', null, { city: null, country: null, definition: null }, 'Passport Stamp: Stamp', 'I just earned a passport stamp! 🌍'],
+  ['vi', null, { city: null, country: null, definition: null }, 'Con dấu hộ chiếu', 'Mình vừa nhận được một con dấu hộ chiếu! 🌍'],
 ] as const)('a stamp (%s, by %s, %j)', async (locale, username, over, title, text) => {
   const { result } = await renderHook(() => useStampShare(stamp(over as Partial<PassportStampNew>), username));
   await speaking(locale, () => act(() => result.current.share()));

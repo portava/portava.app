@@ -29,7 +29,7 @@ import { color, radius, space, type as t } from '../../../theme/tokens.ts';
 import { getMemoryTags, respondToMemoryTag, type MemoryParticipant } from '../../../services/memorySocial.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../../lib/errorCopy.ts'; import { codeText, tr } from '../../../i18n/index.ts';
 
 function displayName(p: MemoryParticipant): string {
-  return p.name || (p.handle ? `@${p.handle}` : tr('common.someone'));
+  return p.name || (p.handle ? `@${p.handle}` : tr('memories.someone'));
 }
 
 function statusLabel(status: string | null): string {

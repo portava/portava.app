@@ -694,4 +694,5 @@ export const events: Translation<typeof en> = {
   maxAttendeesField: 'الحد الأقصى للمشاركين',
   minimumTrustScoreField: 'الحد الأدنى لدرجة الثقة',
   yourTripsCouldNotLoadedTapTry: 'تعذّر تحميل رحلاتك. اضغط لإعادة المحاولة.',
+  someoneInvitedYou: 'دعاك شخص ما إلى فعالية',
 };

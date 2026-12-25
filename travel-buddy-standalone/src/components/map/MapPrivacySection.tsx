@@ -4,7 +4,7 @@ import { useFocusEffect, router } from 'expo-router';
 import { SettingsSection, SettingsRow, FieldHint, ToggleRow } from '../settings/SettingsUI.tsx';
 import { useInputAccountEpoch } from '../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../../services/discoveryViewerScope.ts';
-import { readProtectedPlaces, readMapRouteConsent, removeProtectedPlace, setMapRouteConsent, type ProtectedPlace, type RouteFlowConsent, type ProtectedCategory } from '../../services/mapPrivacy.ts'; import { tr } from '../../i18n/index.ts';
+import { readProtectedPlaces, readMapRouteConsent, removeProtectedPlace, setMapRouteConsent, type ProtectedPlace, type RouteFlowConsent, type ProtectedCategory } from '../../services/mapPrivacy.ts'; import { tr, joinSentences } from '../../i18n/index.ts';
 export function MapPrivacySection() { const epoch = useInputAccountEpoch(); return <Controls key={epoch} />; }
 function Controls() {
   const owner = React.useRef(currentDiscoveryScope()).current;
@@ -40,7 +40,7 @@ function Controls() {
         </React.Fragment>;
       })}
     </SettingsSection>
-    <SettingsSection title={words?.title ?? tr('map.routeContributions')} subtitle={words ? [words.what, words.who, words.retention, words.off].join(' ') : tr('map.routeContributionsUnavailableUntilDisclosure')}>
+    <SettingsSection title={words?.title ?? tr('map.routeContributions')} subtitle={words ? joinSentences(words.what, words.who, words.retention, words.off) : tr('map.routeContributionsUnavailableUntilDisclosure')}>
       {consent ? <ToggleRow title={tr('map.contributeAreaRouteTrends')} value={consent.granted} disabled={busy || consent.withdrawalPending === true || (!consent.granted && (!consent.available || !words))} onValueChange={value => { if (!value) setConsent(previous => previous ? { ...previous, granted: false, current: false, withdrawalPending: true } : previous); void change(() => setMapRouteConsent(value, value ? words?.version : undefined)); }} switchTestID="map-route-flow-consent" /> : null}
       {consent?.withdrawalPending ? <SettingsRow title={tr('map.retryRouteWithdrawal')} disabled={busy} onPress={() => { void change(() => setMapRouteConsent(false)); }} /> : null}
       {failure ? <><FieldHint tone="error">{failure}</FieldHint><SettingsRow title={tr('map.retryLoadingMapPrivacy')} onPress={() => setAttempt(value => value + 1)} /></> : null}

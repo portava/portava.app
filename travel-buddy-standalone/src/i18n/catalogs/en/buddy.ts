@@ -196,7 +196,7 @@ export const buddy = {
   browseByType: 'BROWSE BY TYPE',
   whatKindBuddyDoNeed: 'What kind of Buddy do you need?',
   communityCompanionshipOnly: 'Community Companionship Only',
-  rentBuddyLocalGuideTravelCompanionship: 'Rent a Buddy is a local guide and travel companionship service. It is {text} a dating, escort, adult-service, romantic, or sexual-service platform. All meetups begin at public locations. Both parties are responsible for their own safety and local law compliance.\n\nIn a genuine emergency, contact local services immediately (112 / 911 / 999).',
+  rentBuddyLocalGuideTravelCompanionship: 'Rent a Buddy is a local guide and travel companionship service. It is {text} a dating, escort, adult-service, romantic, or sexual-service platform. All meetups begin at public locations. Both parties are responsible for their own safety and local law compliance.\n\nIn a genuine emergency, contact local services immediately ({numbers}).',
   not: 'not',
   shareYourCity: 'Share your city',
   earnMoneyHelpingTravelersExperience: 'Earn money helping travelers experience your destination authentically.',
@@ -291,7 +291,6 @@ export const buddy = {
   history: 'History',
   removeSavedBuddy: 'Remove saved Buddy?',
   removeFromSavedList: 'Remove {displayName} from your saved list?',
-  thisBuddy: 'this Buddy',
   couldNotRemove: 'Could not remove',
   loadingSavedBuddies: 'Loading saved Buddies…',
   couldntLoadSavedBuddies: "Couldn't load saved Buddies",
@@ -386,4 +385,5 @@ export const buddy = {
   yourBuddyNoticeCouldNotConfirmedTime: 'Your Buddy notice could not be confirmed in time.',
   yourBookedBuddyCouldNotNotified: 'Your booked Buddy could not be notified.',
   buddyProfile: 'Buddy profile',
+  removeThisBuddyFromSavedList: 'Remove this Buddy from your saved list?',
 } as const;

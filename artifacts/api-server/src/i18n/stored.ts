@@ -10,7 +10,7 @@
  * comes back as it is.
  */
 import { en } from "./catalogs/en/index.js";
-import { SOURCE_LOCALE, tr, type MessageKey, type MessageParams, type PluralEntry, type ServerLocale } from "./index.js";
+import { SOURCE_LOCALE, tr, type MessageKey, type MessageParams, type PluralEntry, type ServerLocale } from "./index.js"; import { sentences } from "./format.js";
 
 interface Shape { key: MessageKey; pattern: RegExp; names: string[]; count: number | undefined }
 
@@ -90,7 +90,7 @@ export function storedSentences(
     return null;
   };
   const whole = cut(0);
-  if (whole) return whole.join(" ");
+  if (whole) return sentences(locale, whole);
   const parts: string[] = [];
   for (let from = 0; from < english.length;) {
     const later = ends.filter((to) => to > from);
@@ -98,5 +98,5 @@ export function storedSentences(
     parts.push(message(from, to) ?? english.slice(from, to));
     from = to + 1;
   }
-  return parts.join(" ");
+  return sentences(locale, parts);
 }

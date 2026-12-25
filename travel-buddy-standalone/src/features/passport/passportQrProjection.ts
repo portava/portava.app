@@ -23,7 +23,7 @@
  *
  * Only first name is ever exposed — never the full or family name.
  */
-import { makeDeepLink, makeWebFallback } from '../../services/passportShareUtils.ts';
+import { makeDeepLink, makeWebFallback } from '../../services/passportShareUtils.ts'; import { beginsWithSign } from '../../lib/signNames.ts';
 
 /** Superset input — real callers pass a full profile/identity; extra keys are dropped. */
 export interface QrProjectionInput {
@@ -68,7 +68,7 @@ function firstNameOf(input: QrProjectionInput): string | null {
   if (typeof input.firstName === 'string' && input.firstName.trim().length > 0) {
     return input.firstName.trim().split(/\s+/)[0];
   }
-  if (typeof input.name === 'string' && input.name.trim().length > 0) {
+  if (typeof input.name === 'string' && input.name.trim().length > 0 && !beginsWithSign(input.name)) { // 김민준, 王小明: the family comes first there, and nothing parts it from the rest
     return input.name.trim().split(/\s+/)[0];
   }
   return null;

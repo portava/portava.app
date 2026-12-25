@@ -1,0 +1,33 @@
+import type { trend as en } from "../en/trend.js";
+import type { Translation } from "../../index.js";
+
+export const trend: Translation<typeof en> = {
+  emerging: "这一带的新面孔，正开始受到关注。",
+  emergingTrips: "这一带的新面孔，正被多位互不相识的人加入旅行。",
+  emergingTripsIn: "{area} 的新面孔，正被多位互不相识的人加入旅行。",
+  emergingSaves: "这一带的新面孔，正被多位互不相识的人收藏。",
+  emergingSavesIn: "{area} 的新面孔，正被多位互不相识的人收藏。",
+  emergingGroups: "正在多个互不相关的群体中兴起。",
+  emergingGroupsIn: "正在 {area} 多个互不相关的群体中兴起。",
+  trending: "最近几天在当地热度上升。",
+  trendingTrips: "最近几天经常被加入旅行。",
+  trendingTripsIn: "最近几天经常被加入 {area} 的旅行。",
+  trendingSaves: "最近几天的收藏比平时多。",
+  trendingSavesIn: "最近几天在 {area} 的收藏比平时多。",
+  trendingGroups: "最近几天在互不相关的多个群体中热度上升。",
+  trendingGroupsIn: "最近几天在 {area} 互不相关的多个群体中热度上升。",
+  establishedTrips: "一直不断被加入旅行，不只是这一周。",
+  establishedTripsIn: "一直不断被加入 {area} 的旅行，不只是这一周。",
+  establishedSaves: "一直不断被收藏，不只是这一周。",
+  establishedSavesIn: "在 {area} 一直不断被收藏，不只是这一周。",
+  established: "这里一直很热闹，不只是这一周。",
+  establishedIn: "在 {area} 一直很热闹，不只是这一周。",
+  cooling: "比近期冷清一些。",
+  coolingIn: "在 {area} 比近期冷清一些。",
+  rediscoveredTrips: "沉寂一段时间后，又开始被加入旅行。",
+  rediscoveredTripsIn: "沉寂一段时间后，又开始被加入 {area} 的旅行。",
+  rediscoveredSaves: "沉寂一段时间后，又开始被收藏。",
+  rediscoveredSavesIn: "沉寂一段时间后，在 {area} 又开始被收藏。",
+  rediscovered: "沉寂一段时间后，又开始受到关注。",
+  rediscoveredIn: "沉寂一段时间后，在 {area} 又开始受到关注。",
+};

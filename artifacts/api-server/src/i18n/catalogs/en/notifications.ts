@@ -210,7 +210,7 @@ export const notifications = {
   postSharedBody: '"{preview}" was shared',
   highlightViewedTitle: "Your highlight was viewed",
   highlightViewedBody: { one: "{count} view on your highlight", other: "{count} views on your highlight" },
-  highlightViewedBodyUnknown: "Someone views on your highlight",
+  highlightViewedBodyUnknown: "Someone viewed your highlight",
   highlightReplyTitle: "{actor} replied to your highlight",
   highlightReplyBody: "New reply on your highlight",
   // {who} is an @handle, with its sign.

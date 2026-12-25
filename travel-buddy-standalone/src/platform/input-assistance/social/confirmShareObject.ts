@@ -17,7 +17,7 @@ const DEFAULT_DEPS: ConfirmShareDeps = { alert: showAlert, send: sendSharedRefer
 
 /** The chip label without its "Share Event: " prefix, which the server writes in the sender's language — what the sender is asked about. */
 export function sharedObjectName(label: string): string {
-  return label.replace(/^[^:]*:\s*/, '').trim() || tr('posts.thisEvent');
+  return label.replace(/^[^:：]*[:：]\s*/, '').trim() || tr('posts.thisEvent');
 }
 
 /** `attempts` lives as long as the open chat. */

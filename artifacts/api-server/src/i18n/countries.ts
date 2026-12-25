@@ -21,5 +21,5 @@ export function countryForReader(locale: ServerLocale, english: string): string 
 /** "Bangkok, Thailand", or a place without a country. Only the last part is looked at, and only behind a comma. */
 export const placeWithCountry = (locale: ServerLocale, place: string): string => place.replace(/, ([^,]+)$/, (end, last: string) => {
   const own = countryForReader(locale, last);
-  return own === last ? end : `${locale === "ar" ? "،" : ","} ${own}`;
+  return own === last ? end : locale === "zh" ? `，${own}` : `${locale === "ar" ? "،" : ","} ${own}`;
 });

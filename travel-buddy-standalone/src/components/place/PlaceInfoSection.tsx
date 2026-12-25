@@ -22,7 +22,7 @@
 import React, { useState } from 'react';
 import { View, Text, Pressable, StyleSheet, Linking } from 'react-native';
 import { Phone, Globe, MapPin, Clock, Tag, ChevronDown, ChevronUp, AlertCircle } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { ltrText, tr } from '../../i18n/index.ts'; import { chipWord } from '../../features/discovery/placeWords.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { ltrText, tr, labelled } from '../../i18n/index.ts'; import { chipWord } from '../../features/discovery/placeWords.ts';
 import type { CanonicalPlace, NormalizedOpeningHours } from '../../types/canonicalPlace.ts'; import { formatStoredClock, inWeekOrder, weekdayName } from '../../i18n/index.ts';
 
 // ── Day labels ────────────────────────────────────────────────────────────────
@@ -60,7 +60,7 @@ function HoursDisplay({ hours }: { hours: NormalizedOpeningHours }) {
         <Clock size={13} color={color.deep} />
         <Text style={[pi.infoText, pi.infoLink]}>
           {todayEntry
-            ? `${weekdayName(today)}: ${formatStoredClock(todayEntry.open)} – ${formatStoredClock(todayEntry.close)}`
+            ? labelled(weekdayName(today), `${formatStoredClock(todayEntry.open)} – ${formatStoredClock(todayEntry.close)}`)
             : tr('discovery.hoursNotAvailable')}
         </Text>
         {expanded

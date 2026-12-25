@@ -58,6 +58,6 @@ export const bookings = {
 
   // To administrators
   offAppTitle: "A Buddy to review",
-  offAppBody: { other: "{count} messages of a Buddy ask to pay or talk outside the app. Please decide in Safety Flags." },
-  offAppBodySeveral: "Several messages of a Buddy ask to pay or talk outside the app. Please decide in Safety Flags.",
+  offAppBody: { other: "{count} messages of a Buddy ask to pay or talk outside the app. Please decide in Policy Flags." },
+  offAppBodySeveral: "Several messages of a Buddy ask to pay or talk outside the app. Please decide in Policy Flags.",
 } as const;

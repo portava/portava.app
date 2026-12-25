@@ -22,7 +22,7 @@ import React from 'react';
 import { View, Text, ScrollView, Pressable, StyleSheet, Linking } from 'react-native';
 import { MapPin, Star, Phone, Globe, Clock } from 'lucide-react-native'; import { ExternalLink } from '../icons/directional.tsx';
 import { DisplayMediaImage, MediaFallback } from '../ui/DisplayMediaImage.tsx';
-import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { ltrText, tr } from '../../i18n/index.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { ltrText, tr, sentenceGap } from '../../i18n/index.ts';
 import type { CanonicalPlace, PlaceStatus, NormalizedOpeningHours, PriceLevel } from '../../types/canonicalPlace.ts';
 import { getPlaceCategoryFallback } from '../../utils/placeCategoryFallback.ts';
 import { resolveHeaderImage } from '../../lib/visuals/resolveHeaderImage.ts';
@@ -269,8 +269,8 @@ export function PlaceCard({ place }: PlaceCardProps) {
             <Star size={14} color="#F59E0B" fill="#F59E0B" />
             <Text style={pc.ratingLabel}>
               {hasBothRatings
-                ? `${tr('discovery.rating', { ratingProvider: place.ratingProvider ?? tr('discovery.provider') })} `
-                : `${tr('discovery.rating2')} `}
+                ? `${tr('discovery.rating', { ratingProvider: place.ratingProvider ?? tr('discovery.provider') })}${sentenceGap()}`
+                : `${tr('discovery.rating2')}${sentenceGap()}`}
               <Text style={pc.ratingValue}>{formatDecimal(place.rating.toFixed(1))}</Text>
               {place.reviewCount != null && (
                 <Text style={pc.ratingCount}> ({formatNumber(place.reviewCount)})</Text>
@@ -282,7 +282,7 @@ export function PlaceCard({ place }: PlaceCardProps) {
           <View style={pc.ratingRow}>
             <Star size={14} color={color.signal} fill={color.signal} />
             <Text style={pc.ratingLabel}>
-              {`${tr('discovery.travelerScore')} `}
+              {`${tr('discovery.travelerScore')}${sentenceGap()}`}
               <Text style={pc.ratingValue}>{formatDecimal(place.travelerScore.toFixed(1))}</Text>
             </Text>
           </View>

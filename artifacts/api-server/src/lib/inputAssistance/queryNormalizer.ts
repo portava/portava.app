@@ -87,7 +87,7 @@ export const NATIVE_CITY_NAMES: Record<string, string> = {
   '台北': 'taipei',
   '河内': 'hanoi',
   '岘港': 'da nang',
-  '马尼拉': 'manila',
+  '马尼拉': 'manila', '胡志明': 'ho chi minh', '河內': 'hanoi', '峴港': 'da nang', '会安': 'hoi an', '會安': 'hoi an', '芽庄': 'nha trang', '芽莊': 'nha trang', '大叻': 'da lat', '富国岛': 'phu quoc', '富國島': 'phu quoc',
   '吉隆坡': 'kuala lumpur',
   // ── Japanese ──────────────────────────────────────────────────────────────
   'とうきょう': 'tokyo',
@@ -97,7 +97,7 @@ export const NATIVE_CITY_NAMES: Record<string, string> = {
   '京都': 'kyoto',
   // ── Korean ────────────────────────────────────────────────────────────────
   '서울': 'seoul',
-  '부산': 'busan',
+  '부산': 'busan', '하노이': 'hanoi', '다낭': 'da nang', '호이안': 'hoi an', '호찌민': 'ho chi minh', '호치민': 'ho chi minh', '호찌민시': 'ho chi minh', '호치민시': 'ho chi minh', '사이공': 'ho chi minh', '나트랑': 'nha trang', '냐짱': 'nha trang', '달랏': 'da lat', '푸꾸옥': 'phu quoc', '방콕': 'bangkok', '도쿄': 'tokyo',
   // ── Arabic ────────────────────────────────────────────────────────────────
   'دبي': 'dubai',
   'أبوظبي': 'abu dhabi',

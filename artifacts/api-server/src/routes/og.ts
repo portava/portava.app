@@ -38,7 +38,7 @@
  * Supported types: "profile", "event", "trip"
  */
 
-import { Router } from "express"; import { visitorLocale, tr, type MessageKey, type ServerLocale } from "../i18n/index.js"; import { isRtlLocale } from "../i18n/locale.js";
+import { Router } from "express"; import { visitorLocale, tr, type MessageKey, type ServerLocale } from "../i18n/index.js"; import { htmlLanguage, isRtlLocale } from "../i18n/locale.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { resolveProfileVisibility, extractBearerToken } from "../lib/profileVisibility.js";
 import { asyncHandler } from "../lib/asyncHandler.js"; import { optionalUserFromToken, rethrowAccountGateRefusal } from "../lib/http.js"; // one line: cited by line
@@ -181,7 +181,7 @@ function buildOgHtml(opts: {
   }
 
   return `<!DOCTYPE html>
-<html lang="${opts.locale}" dir="${isRtlLocale(opts.locale) ? "rtl" : "ltr"}">
+<html lang="${htmlLanguage(opts.locale)}" dir="${isRtlLocale(opts.locale) ? "rtl" : "ltr"}">
 <head>
   <meta charset="utf-8" />
   <title>${escXml(title)}</title>

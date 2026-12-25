@@ -1,7 +1,7 @@
 # Translating the app
 
-The app comes in English (the source), Vietnamese and Arabic. Its own words live in language files; nothing a person
-reads is written into the code.
+The app comes in English (the source), Vietnamese, Arabic, Korean and Simplified Chinese. Its own words live in language
+files; nothing a person reads is written into the code.
 
 | What | Where |
 |---|---|
@@ -13,12 +13,14 @@ reads is written into the code.
 | What goes along when the app restarts itself | `src/i18n/ownRestart.ts` |
 | Choosing it | `app/settings/language.tsx`, carried out by `changeLanguage.ts` |
 | Permission questions of iOS | `locales/<language>.json`, named in `app.json` |
+| The web pages of the app's own server | `server/words.js` |
+| The upload notice of Android | `UploadWords.kt` in `modules/portava-background-upload` |
 | What the server writes: notifications, errors | `artifacts/api-server/src/i18n/`, built the same way |
 
 ## Add a text
 
 1. Put it into the English file of its area, with a key that says what it is: `deleteTitle: 'Delete this trip?'`.
-2. Put a Vietnamese and an Arabic text under the same key. A missing one shows English and fails the check below.
+2. Put a text of every other language under the same key. A missing one shows English and fails the check below.
 3. Use it: `tr('trips.deleteTitle')`. A key that does not exist is a compile error.
 
 Write whole sentences. A sentence that is put together from pieces cannot be translated, because the pieces stand in
@@ -27,11 +29,16 @@ another order elsewhere.
 - **A value in a sentence:** `invited: '{name} invited you'` and `tr('trips.invited', { name })`. Translations may
   move `{name}`, never rename it.
 - **A number of things:** `photos: { one: '{count} photo', other: '{count} photos' }` and
-  `tr('trips.photos', { count })`. Vietnamese needs only `other`; Arabic needs `zero`, `one`, `two`, `few`, `many` and
-  `other`. Never add an "s" in the code.
+  `tr('trips.photos', { count })`. Vietnamese, Korean and Chinese need only `other`; Arabic needs `zero`, `one`, `two`,
+  `few`, `many` and `other`. Never add an "s" in the code.
 - **A link or bold words inside a sentence:** `trx('auth.agree', { terms: <Text onPress={open}>{tr('auth.terms')}</Text> })`.
 - **Dates, times, numbers, prices, lists:** `formatDate`, `formatTime`, `formatNumber`, `formatMoney`, `formatList`.
   They follow the phone's region and its 12/24-hour setting.
+- **Finished sentences that the code puts one behind the other:** `joinSentences(first, second)`, and `withStop(text)` for
+  one that may lack its full stop. Chinese writes "。" and no space, so never write `' '`, `'. '` or `': '` between two
+  texts; `src/i18n/sentences.ts` also has `labelled(name, value)`, `inBrackets(remark)` and `titleThen(title, text)`.
+- **A person whose name is not known:** a text of its own ("Someone invited you"), not a word in the place of `{name}`:
+  Korean puts an ending behind every name.
 - **Values that are stored or sent** (interests, reasons, statuses): store and compare the value, show its words. For
   a list that the code knows, give each value a key, as `OPTION_LABELS` in `app/settings/index.tsx` does. For values
   that the server may add to, use `codeText(value)` or `codeLabel(value)`, and put the words into the `codes` file.
@@ -51,6 +58,21 @@ one language.
 
 Styles need no care for the letters of a language: `typography.ts` adjusts letter spacing, line height and fonts of
 every `StyleSheet.create`.
+
+## Texts that people type
+
+- **A value the server compares** (a city, a country, a language, the kind of a Buddy) goes out by its stored name:
+  `src/lib/typedNames.ts` turns "Đà Nẵng", "دا نانغ", "다낭시" and "岘港" into "Da Nang". `otherNamesOf()` has further names
+  for searching in a list. Names that a phone gives for a position are treated the same way.
+- **A list typed into one field** has the comma of the keyboard: split at `/[,،、，]/`.
+- **Numbers:** `parseTypedNumber` and its neighbours read every keyboard's digits and signs.
+- **Search words** ("tonight", "food"): `src/lib/intentWords.ts`, and `intentWordsEastAsia.ts` for Korean and Chinese,
+  where a word is found anywhere in the text.
+- **Korean and Chinese** put a whole syllable or word into one sign, and names have no spaces and begin with the family.
+  So a field that waits for three letters counts them with `lettersTyped()`, a name without a picture shows `signOf(name)`,
+  and nobody's first word is taken for the first name (`src/lib/signNames.ts`). A sentence may have no space at all.
+- **Keys in a browser:** while a word is put together from several keys, Enter and the arrows belong to the keyboard's own
+  list. `onSubmitEditing` knows that; code that listens to keys itself checks `isComposing`, as `SmartInput.tsx` does.
 
 ## Screens that run from right to left
 
@@ -85,6 +107,12 @@ What people post is translated by another part of the app, for whoever asks for 
 
 The choice in Settings, else the first language on the phone's own list that the app comes in, else English. `index.ts`
 runs `boot.ts` before any other module, so that every text is right from the first one on. Keep that order.
+
+`zh` is Simplified Chinese: `zh`, `zh-CN`, `zh-SG` and everything with `Hans` match it. Traditional Chinese (`Hant`, or
+Taiwan, Hong Kong and Macau without a script) is another written language, which the app does not have. Such a phone gets the
+next language of its list, else English, and its owner can still choose 简体中文 in Settings. A browser puts a bare `zh` behind
+`zh-TW` by itself; that one does not count either. The rule is `localeOf()` in `src/i18n/locales.ts`. `server/words.js`,
+`UploadWords.kt` and the API server have it once more, each in its own language, with tests of their own.
 
 Another language needs a restart, because the phone reads the direction of the layout only while it starts the app. The
 app restarts itself once at most: the attempt is remembered, and a run in the background is never restarted. In a
@@ -123,12 +151,23 @@ start.
 
 The compiler and the tests name most of what is missing.
 
-1. `src/i18n/locales.ts`: its code, its own name, direction, regional format, and `review: 'machine'`.
+1. `src/i18n/locales.ts`: its code, its own name, direction, regional format, and `review: 'machine'`. When it is written in
+   more than one way, `localeOf()` says which tags mean it.
 2. `src/i18n/plural.ts`: its plural rule. The forms also go into `PLURAL_FORMS` in `scripts/check-translations.mjs`.
-3. `src/i18n/catalogs/<code>/`: every file of the English folder; then its line in `src/i18n/loadCatalog.ts`.
-4. `locales/<code>.json`: the permission questions. In `app.json` add it to `locales` and to `supportedLocales` of
-   `expo-localization`. Both reach phones only with a new build.
-5. `artifacts/api-server/src/i18n/`: the code in `locale.ts` and its catalogs.
+3. `src/i18n/catalogs/<code>/`: every file of the English folder; then its line in `src/i18n/loadCatalog.ts` and in
+   `src/i18n/testing/speaking.ts`. `countries.ts` can be made with `Intl.DisplayNames` (short names).
+4. The few words and rules in code: the first weekday, the words of a list and the way of writing large numbers in
+   `format.ts`, line height in `typography.ts`, the letters no sentence of the language is without and "Please try again."
+   in `errorText.ts`. `commaList()` and `clauses()` when it has a comma of its own.
+5. What people type: `typedNames.ts` and `intentWords.ts`, see above.
+6. `server/words.js` and `UploadWords.kt`, with their tests.
+7. `locales/<name>.json`: the permission questions. In `app.json` add it to `locales` and to both lists of
+   `supportedLocales` of `expo-localization`. The names are those of the platforms, and
+   `src/lib/__tests__/appConfigLanguages.test.ts` holds them to it: an iPhone wants `zh-Hans`. Android's list goes into two
+   files that spell a region differently, and `zh-CN` breaks the build, so it has the language alone;
+   `plugins/withAndroidChineseResources.js` keeps the words of the libraries that lie in `values-zh-rCN`. All of this
+   reaches phones only with a new build.
+8. `artifacts/api-server/src/i18n/`: the code in `locale.ts` and its catalogs.
 
 ## When a native speaker has checked a language
 

@@ -158,10 +158,10 @@ after(() => { server?.close(); });
 // in this file ARE the shape check. Same annotation as
 // src/test/tripPresenceRoute.test.ts:110.
 async function get(
-  token = "owner-token",
+  token = "owner-token", language = "en",
 ): Promise<{ status: number; body: any }> {
   const res = await fetch(`http://127.0.0.1:${port}/api/trips/${TRIP_ID}/decisions`, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${token}`, "Accept-Language": language },
   });
   return { status: res.status, body: await res.json().catch(() => null) };
 }
@@ -673,5 +673,20 @@ describe("the plans that depend on a decision", () => {
     assert.deepEqual([await counts("Asia/Bangkok", before), await counts("Asia/Bangkok", within)], [false, true]);
     assert.deepEqual([await counts(null, before), await counts(null, within)], [true, true], "in an unknown zone it may be on that day");
     assert.equal(await counts(null, "2026-11-04T15:00:00+00:00"), false, "CONTROL: on no clock");
+  });
+});
+
+describe("§9.3 — why a change was proposed, in the reader's language", () => {
+  it("translates what the replan wrote, which is stored in English, and leaves what a member wrote", async () => {
+    const ours = { rationale: "PLAN_OVERLAP: plan items overlap by 30 min on 2026-03-14; moved to the first free slot that clears it", impact_summary: 'move plan "Museum"; changes a confirmed plan; 1 reservation(s), 0 transport segment(s), 2 participant(s); no commitment conflict' };
+    install({ trip_goals: [], trip_decision_tasks: [dtask({ id: "t1" })], trip_risks: [], trip_proposals: [
+      prop({ id: "p1", payload_json: { decision_task_id: "t1", ...ours } }), prop({ id: "p2", payload_json: { decision_task_id: "t1", rationale: "The museum is closed on Mondays" } }),
+    ] });
+    const told = async (language: string) => Object.fromEntries((await get("owner-token", language)).body.proposals.map((p: any) => [p.id, [p.rationale, p.impactSummary]]));
+    assert.deepEqual((await told("en")).p1, [ours.rationale, ours.impact_summary]);
+    assert.deepEqual(await told("ko"), {
+      p1: ["3월 14일에 계획이 30분 겹쳐요. 겹치지 않는 가장 빠른 빈 시간으로 옮겼어요", "‘Museum’ 계획 옮기기; 확정된 계획이 바뀌어요; 예약 1건, 이동 구간 0개, 참가자 2명; 정해진 일정과 겹치지 않아요"],
+      p2: ["The museum is closed on Mondays", null],
+    });
   });
 });

@@ -285,7 +285,7 @@ for (const action of ['save', 'delete', 'draft publish', 'ASR revoke']) {
   it(`immediately invalidates the parent playback descriptor after successful ${action}`, async () => {
     await render(<InvalidationHarness />);
     if (action === 'ASR revoke') {
-      await fireEvent.press(await screen.findByLabelText('Manage local transcription'));
+      await fireEvent.press(await screen.findByLabelText('Manage transcription'));
       await screen.findByText(/unavailable until its model/);
       await fireEvent.press(screen.getByLabelText('Stop transcription and delete drafts'));
       await fireEvent.press(screen.getByLabelText('Confirm stop transcription and delete drafts'));

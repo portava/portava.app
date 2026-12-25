@@ -1,13 +1,13 @@
 import { showAlert } from '../../../lib/showAlert.ts';
 import { deleteMessage } from '../../../services/messaging.ts';
 import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts';
-import type { RunningShare, SendableKind } from './kindsApi.ts'; import { formatTime, tr } from '../../../i18n/index.ts';
+import type { RunningShare, SendableKind } from './kindsApi.ts'; import { formatTime, tr, sentenceGap } from '../../../i18n/index.ts';
 
 const clock = (at: number) => formatTime(at, { hour: '2-digit', minute: '2-digit' });
-/** One of our sentences about when a timed location ends, with a space before it; empty for everything else. */
+/** One of our sentences about when a timed location ends, with the space that belongs before it; empty for everything else. */
 export function untilWhen(payload: unknown, sentence: 'telegraph.itRunsUntil' | 'telegraph.itEndsBy' | 'telegraph.ifDidEnds' | 'telegraph.yourLocationMaySharedChatNowUntil'): string {
   const end = Date.parse(String((payload as { expiresAt?: unknown } | null)?.expiresAt));
-  return Number.isNaN(end) ? '' : ` ${tr(sentence, { clock: clock(end) })}`;
+  return Number.isNaN(end) ? '' : `${sentenceGap()}${tr(sentence, { clock: clock(end) })}`;
 }
 
 /**

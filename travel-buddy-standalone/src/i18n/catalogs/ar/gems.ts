@@ -615,7 +615,7 @@ export const gems: Translation<typeof en> = {
   back: '→ رجوع',
   closeAddAGem: 'إغلاق «إضافة جوهرة خفية»',
   trailOpenHistory: 'سجل فتح الدروب',
-  ifTurnRumaziRemembersWhichTrailsOpen: 'عند تفعيل هذا الخيار، يتذكر Rumazi الدروب التي تفتحها لمدة تصل إلى 30 يومًا لتحسين التوصيات المقدَّمة لك. يمكنك إيقاف هذا السجل مؤقتًا أو مسحه من إعدادات الخصوصية.',
+  ifTurnPortavaRemembersWhichTrailsOpen: 'عند تفعيل هذا الخيار، يتذكر Portava الدروب التي تفتحها لمدة تصل إلى 30 يومًا لتحسين التوصيات المقدَّمة لك. يمكنك إيقاف هذا السجل مؤقتًا أو مسحه من إعدادات الخصوصية.',
   rememberTrailsIOpen: 'تذكُّر الدروب التي أفتحها',
   collectionIsCurrentlyOff: 'جمع هذه البيانات متوقف حاليًا.',
   clearTrailHistory: 'مسح سجل الدروب',

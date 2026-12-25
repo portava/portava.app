@@ -1,7 +1,7 @@
-import { appLocale, NO_CONNECTION, tr } from '../../../i18n/index.ts';
+import { appLocale, LETTERS_OF_ITS_OWN, NO_CONNECTION, tr } from '../../../i18n/index.ts';
 
 /** Letters that no sentence of ours in that language is without. */
-const OWN_LETTERS: Partial<Record<ReturnType<typeof appLocale>, RegExp>> = { vi: /[\u00c0-\u1ef9]/, ar: /[\u0600-\u06ff]/ };
+const OWN_LETTERS: Partial<Record<ReturnType<typeof appLocale>, RegExp>> = LETTERS_OF_ITS_OWN;
 
 /**
  * What a failed request may tell the person. Our own errors carry their words in the person's language. The phone's

@@ -44,7 +44,7 @@ import {
   getMyFriends, getTripInvitableUsers, getCircleInvitableUsers, type FriendUser,
 } from '../services/friends.ts';
 import { notInvitedNotice } from '../lib/meetupInvites.ts'; import { showClock } from '../lib/meetupTime.ts'; import { toHHmm } from '../lib/dateTime/formatters.ts';
-import { color, space, radius, type as t, icon } from '../theme/tokens.ts'; import { errorCopy } from '../lib/errorCopy.ts'; import { formatTime, ltrText, lowerLimit, numberProblem, parseTypedInteger, tr, formatDate } from '../i18n/index.ts'; import { clauses, commaList } from '../lib/inLine.ts';
+import { color, space, radius, type as t, icon } from '../theme/tokens.ts'; import { errorCopy } from '../lib/errorCopy.ts'; import { formatTime, ltrText, lowerLimit, numberProblem, parseTypedInteger, tr, formatDate, sentenceGap, joinSentences } from '../i18n/index.ts'; import { clauses, commaList } from '../lib/inLine.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -388,14 +388,14 @@ export function MeetupCreationSheet({
       const those = (unknown: boolean) => clauses(validSlots.filter((_, i) => !slotResults[i].ok && (slotResults[i].reason === NO_ANSWER) === unknown).map(slotText));
       const refused = those(false), unsure = those(true);
       if (refused || unsure) {
-        const times = [refused && tr('meetups.theseTimesCouldNotSaved', { refused }), unsure && tr('meetups.weDontKnowWhetherTheseTimesWere', { unsure })].filter(Boolean).join(' ');
+        const times = joinSentences(refused && tr('meetups.theseTimesCouldNotSaved', { refused }), unsure && tr('meetups.weDontKnowWhetherTheseTimesWere', { unsure }));
         heading = notInvited ? tr('meetups.notEverythingWasSaved') : refused ? tr('meetups.notEveryTimeSaved') : tr('meetups.checkTheTimes');
         told = tr('meetups.openMeetupCheckTimes', { notInvited: notInvited ?? tr('meetups.yourMeetupWasCreated'), times });
       }
     }
     const closed = !open.current;
     if (closed && currentAccountKey() !== account) return;
-    if (closed) showAlert(tr('meetups.theMeetupWasCreated'), tr('meetups.youClosedWhileBeingCreatedButExists', { trimmed, told: told && ` ${told}` }));
+    if (closed) showAlert(tr('meetups.theMeetupWasCreated'), tr('meetups.youClosedWhileBeingCreatedButExists', { trimmed, told: told && `${sentenceGap()}${told}` }));
     else if (told) showAlert(heading, told); // one alert, so that a second does not cover the first
 
     // `saving` stays on: the button must not work again while the screen takes this sheet away.

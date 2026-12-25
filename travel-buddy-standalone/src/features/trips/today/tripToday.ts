@@ -36,7 +36,7 @@ import { acceptProjection, type TripProjectionEnvelope } from '../../../services
  * catch a mistake, so the list now comes from the one place that matches
  * `domain/trips/services/TripOperationalPhase.ts`.
  */
-import type { OperationalPhase } from './tripPhase.ts'; import { codeText, formatClock, formatSpan, tr, inOrder } from '../../../i18n/index.ts'; import { shownCode, shownCodeLabel } from '../../../lib/shownCode.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts'; import { usableZone } from '../shared/tripLocalTime.ts'; import { clauses, commaList, dotted } from '../../../lib/inLine.ts';
+import type { OperationalPhase } from './tripPhase.ts'; import { codeText, formatClock, formatSpan, tr, inOrder, titleThen } from '../../../i18n/index.ts'; import { shownCode, shownCodeLabel } from '../../../lib/shownCode.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts'; import { usableZone } from '../shared/tripLocalTime.ts'; import { clauses, commaList, dotted } from '../../../lib/inLine.ts';
 export type { OperationalPhase };
 export type PriorityMode = 'NORMAL' | 'AT_RISK_MODE' | 'SAFETY_EVENT';
 export type HealthLevel = 'HEALTHY' | 'ATTENTION' | 'AT_RISK' | 'CRITICAL';
@@ -175,7 +175,7 @@ export function todayAnswers(t: TripToday, zone?: string | null): TodayAnswer[] 
 export function attentionBanner(t: TripToday): { title: string; detail: string } | null {
   if (t.attention.mode === 'NORMAL') return null;
   const title = t.attention.mode === 'SAFETY_EVENT' ? tr('tripLive.safetyFirst') : tr('tripLive.thisTripNeedsAttention');
-  const detail = `${inOrder(...t.attention.priority.map(codeText))}${t.attention.suppression.detail ? `. ${t.attention.suppression.detail}` : ''}`;
+  const detail = t.attention.suppression.detail ? titleThen(inOrder(...t.attention.priority.map(codeText)), t.attention.suppression.detail) : inOrder(...t.attention.priority.map(codeText));
   return { title, detail };
 }
 

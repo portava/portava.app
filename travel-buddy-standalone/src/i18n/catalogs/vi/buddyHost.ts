@@ -77,7 +77,6 @@ export const buddyHost: Translation<typeof en> = {
   signAgainReopenBookingCheckLocation: 'Hãy đăng nhập lại rồi mở lại lượt đặt này để kiểm tra việc chia sẻ vị trí.',
   safeReturnRequired: 'Cần bật Về an toàn',
   startSafeReturnSessionLiveSharingEnabled: 'Trước tiên, hãy bắt đầu một phiên Về an toàn có bật chia sẻ trực tiếp.',
-  yourContact: 'Người liên hệ của bạn',
   sharingConfirmed: 'Đã xác nhận chia sẻ',
   contactNotNotified: 'Người liên hệ chưa được thông báo',
   checkYourShares: 'Kiểm tra các lượt chia sẻ của bạn',

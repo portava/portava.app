@@ -31,7 +31,7 @@ import {
   type LocalSufficiencyFacts,
   type LocalDictionaryPolicy,
 } from '../localDictionary.ts'; import { setActiveLocale } from '../../../../i18n/core.ts'; import { rowTitle } from '../../components/suggestionBadges.ts';
-import { ar } from '../../../../i18n/catalogs/ar/index.ts'; import { vi } from '../../../../i18n/catalogs/vi/index.ts';
+import { ar } from '../../../../i18n/catalogs/ar/index.ts'; import { vi } from '../../../../i18n/catalogs/vi/index.ts'; import { ko } from '../../../../i18n/catalogs/ko/index.ts'; import { zh } from '../../../../i18n/catalogs/zh/index.ts';
 
 // The registry's real shape for `language` (policyRegistry.ts, after the parity raise).
 const GRANTED: LocalSufficiencyFacts = {
@@ -142,6 +142,8 @@ test('a word typed in the language of the app finds the stored one, which is wha
   const cases = [
     { locale: 'vi', catalog: vi, language: ['tiếng việt', 'Tieng Viet'], shown: 'Tiếng Việt', country: 'nhật' },
     { locale: 'ar', catalog: ar, language: ['الفيتنامية', 'فيتنام'], shown: 'الفيتنامية', country: 'يابان' },
+    { locale: 'ko', catalog: ko, language: ['베트남어', '베트', '베트남어'.normalize('NFD'), '월남어'], shown: '베트남어', country: '일본' },
+    { locale: 'zh', catalog: zh, language: ['越南语', '越南', '越南文'], shown: '越南语', country: '日本' },
   ] as const;
   try {
     for (const { locale, catalog, language, shown, country } of cases) {
@@ -155,6 +157,12 @@ test('a word typed in the language of the app finds the stored one, which is wha
       assert.deepEqual(sufficientLocalRows(LANGUAGE, { ...GRANTED, localSufficient: false }, language[0]), []);
       assert.equal(offlineLocalRows(COUNTRY, country, [])[0]?.label, 'Japan');
     }
+    // The word that comes to mind first is not always the one the list shows ("普通话", "오스트레일리아").
+    setActiveLocale('zh', zh);
+    for (const typed of ['中文', '汉语', '普通话']) assert.equal(sufficientLocalRows(LANGUAGE, GRANTED, typed)[0]?.label, 'Mandarin', typed);
+    setActiveLocale('ko', ko);
+    assert.equal(sufficientLocalRows(LANGUAGE, GRANTED, '중국어')[0]?.label, 'Mandarin');
+    assert.equal(offlineLocalRows(COUNTRY, '호주', [])[0]?.label, 'Australia');
   } finally { setActiveLocale('en', null); }
   assert.deepEqual(sufficientLocalRows(LANGUAGE, GRANTED, 'tieng viet'), [], 'the English app asks the server, as before');
 });

@@ -149,8 +149,8 @@ function InviteCard({ invite, onDone, isCurrent }: { invite: TripInvite; onDone:
             style={styles.inviterAvatar}
           />
           <Text style={styles.inviterLabel} numberOfLines={1}>
-            {trx('trips.invitedYou', { name: (
-              <Text style={styles.inviterName}>{isolate(invite.inviter?.name ?? trText('common.someone'))}</Text>) })}
+            {!invite.inviter?.name ? trText('trips.someoneInvitedYou') : trx('trips.invitedYou', { name: (
+              <Text style={styles.inviterName}>{isolate(invite.inviter.name)}</Text>) })}
           </Text>
         </Pressable>
         <Text style={styles.inviteTitle} numberOfLines={1}>{invite.tripTitle}</Text>

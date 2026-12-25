@@ -34,10 +34,10 @@ const BACK: Record<BuddyMoneyBack, string> = {
 export const buddyCancelledPaymentText = (value: unknown, moneyBack?: unknown): string | undefined => {
   if (typeof value !== 'string' || !Object.hasOwn(TEXT, value)) return undefined;
   const text = TEXT[value as BuddyCancelledPayment];
-  return (value === 'captured' || value === 'captured_and_pending') && typeof moneyBack === 'string' && Object.hasOwn(BACK, moneyBack) ? `${text} ${BACK[moneyBack as BuddyMoneyBack]}` : text;
+  return (value === 'captured' || value === 'captured_and_pending') && typeof moneyBack === 'string' && Object.hasOwn(BACK, moneyBack) ? joinSentences(text, BACK[moneyBack as BuddyMoneyBack]) : text;
 };
 
 /** The provider confirmed it, or there is nothing: no money is held and none can be taken any more. */
 export const buddyPaymentSettled = (value: unknown): boolean => value === 'none' || value === 'ended' || value === 'returned';
 
-import { tr } from '../i18n/index.ts';
+import { tr, joinSentences } from '../i18n/index.ts';

@@ -238,4 +238,5 @@ export const meetups: Translation<typeof en> = {
   youSaidMaybe: 'ردّك: ربما',
   approximateMeetupAreaPinned: 'تم تثبيت منطقة لقاء تقريبية',
   thisBuddyHasPinnedRoughMeetupArea: 'ثبّت هذا الرفيق منطقة لقاء تقريبية (وليست نقطة دقيقة أبدًا). يُرجى فتح Portava على هاتفك لعرضها على الخريطة.',
+  someoneInvitedYou: 'دعاك شخص ما إلى لقاء',
 };

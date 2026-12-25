@@ -14,7 +14,7 @@
  * what the SHARER is told, so a contact who was not notified is never presented
  * as one who was.
  */
-import { errorCopy } from './errorCopy.ts'; import { formatAgo, tr } from '../i18n/index.ts';
+import { errorCopy } from './errorCopy.ts'; import { formatAgo, tr, withStop } from '../i18n/index.ts';
 export interface RecipientShareData {
   shareId: string;
   status: 'active' | 'stopped' | 'expired';
@@ -52,7 +52,7 @@ export function classifyRecipientResponse(status: number | null, body: unknown):
   }
   if (status === 404) { if (b.newerShareUnknown === true && !b.newerShareId) return { kind: 'error', message: NEWER_UNKNOWN_COPY };
     if (typeof b.newerShareId === 'string' && UUID.test(b.newerShareId)) return { kind: 'ended', message: tr('safety.aNewerLiveShareOpen'), newerShareId: b.newerShareId }; const m = errorCopy(serverMessage, tr('safety.thisLiveShareNoLongerAvailable'));
-    return { kind: 'ended', message: m.endsWith('.') ? m : `${m}.` };
+    return { kind: 'ended', message: withStop(m) };
   }
   if (status === 403) {
     return { kind: 'forbidden', message: tr('safety.thisLiveShareWasntShared') };
@@ -85,16 +85,16 @@ export const LIVE_SHARE_NOT_STARTED = [tr('safety.sharingDidNotStart'), tr('safe
 
 export function liveShareNoticeCopy(
   res: { recipientNotified?: boolean | null; recipientNoticeReason?: string; replayed?: boolean },
-  contactName: string,
+  contactName: string | null | undefined, // a contact need not have one
 ): string | null {
-  if (res.recipientNotified === null) return tr('safety.yourExistingShareActiveWeCouldntConfirm', { contactName });
+  if (res.recipientNotified === null) return contactName ? tr('safety.yourExistingShareActiveWeCouldntConfirm', { contactName }) : tr('safety.contactNoticeNotConfirmed');
   // A replay is the share from before, with its own end: never announce a new hour.
-  if (res.replayed && res.recipientNotified) return tr('safety.yourExistingShareActiveNotifiedSeeBelow', { contactName });
+  if (res.replayed && res.recipientNotified) return contactName ? tr('safety.yourExistingShareActiveNotifiedSeeBelow', { contactName }) : tr('safety.contactAlreadyNotified');
   if (res.recipientNotified !== false) return null;
   if (res.recipientNoticeReason === 'recipient_not_on_portava') {
-    return tr('safety.isntPortavaSoTheyWerentNotifiedApp', { contactName });
+    return contactName ? tr('safety.isntPortavaSoTheyWerentNotifiedApp', { contactName }) : tr('safety.contactNotOnPortava');
   }
   // Blocked, suppressed by a privacy setting, or the notice failed: the sharer
   // is told only that the contact was not notified. A block is never disclosed.
-  return tr('safety.sharingStartedButWasntNotifiedAppLink', { contactName });
+  return contactName ? tr('safety.sharingStartedButWasntNotifiedAppLink', { contactName }) : tr('safety.contactNotNotifiedShareStarted');
 }

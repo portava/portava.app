@@ -199,7 +199,7 @@ export const buddy: Translation<typeof en> = {
   browseByType: 'التصفّح حسب النوع',
   whatKindBuddyDoNeed: 'ما نوع الرفيق الذي تحتاج إليه؟',
   communityCompanionshipOnly: 'مرافقة مجتمعية فقط',
-  rentBuddyLocalGuideTravelCompanionship: '«استأجر رفيقًا» خدمة إرشاد محلي ومرافقة للمسافرين. وهي {text} منصة للمواعدة أو خدمات الإسكورت أو خدمات البالغين أو العلاقات العاطفية أو الخدمات الجنسية. تبدأ جميع اللقاءات في أماكن عامة. ويتحمل كل طرف مسؤولية سلامته وامتثاله للقوانين المحلية.\n\nفي حالات الطوارئ الفعلية، يُرجى الاتصال فورًا بخدمات الطوارئ المحلية (112 / 911 / 999).',
+  rentBuddyLocalGuideTravelCompanionship: '«استأجر رفيقًا» خدمة إرشاد محلي ومرافقة للمسافرين. وهي {text} منصة للمواعدة أو خدمات الإسكورت أو خدمات البالغين أو العلاقات العاطفية أو الخدمات الجنسية. تبدأ جميع اللقاءات في أماكن عامة. ويتحمل كل طرف مسؤولية سلامته وامتثاله للقوانين المحلية.\n\nفي حالات الطوارئ الفعلية، يُرجى الاتصال فورًا بخدمات الطوارئ المحلية ({numbers}).',
   not: 'ليست',
   shareYourCity: 'شارك مدينتك',
   earnMoneyHelpingTravelersExperience: 'اكسب المال من مساعدة المسافرين على عيش تجربة أصيلة في وجهتك.',
@@ -294,7 +294,6 @@ export const buddy: Translation<typeof en> = {
   history: 'السجل',
   removeSavedBuddy: 'إزالة الرفيق المحفوظ؟',
   removeFromSavedList: 'هل تريد إزالة {displayName} من قائمتك المحفوظة؟',
-  thisBuddy: 'هذا الرفيق',
   couldNotRemove: 'تعذّرت الإزالة',
   loadingSavedBuddies: 'جارٍ تحميل الرفقاء المحفوظين…',
   couldntLoadSavedBuddies: 'تعذّر تحميل الرفقاء المحفوظين',
@@ -389,4 +388,5 @@ export const buddy: Translation<typeof en> = {
   yourBuddyNoticeCouldNotConfirmedTime: 'تعذّر تأكيد الإشعار المُرسَل إلى رفيقك في الوقت المناسب.',
   yourBookedBuddyCouldNotNotified: 'تعذّر إشعار الرفيق الذي حجزته.',
   buddyProfile: 'ملف الرفيق',
+  removeThisBuddyFromSavedList: 'هل تريد إزالة هذا الرفيق من قائمتك المحفوظة؟',
 };

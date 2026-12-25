@@ -238,4 +238,5 @@ export const meetups: Translation<typeof en> = {
   youSaidMaybe: 'bạn đã trả lời “Có thể”',
   approximateMeetupAreaPinned: 'Đã ghim khu vực gặp mặt gần đúng',
   thisBuddyHasPinnedRoughMeetupArea: 'Bạn đồng hành này đã ghim một khu vực gặp mặt gần đúng (không bao giờ là một điểm chính xác). Hãy mở Portava trên điện thoại để xem trên bản đồ.',
+  someoneInvitedYou: 'Có người đã mời bạn đến một buổi gặp mặt',
 };

@@ -4886,7 +4886,7 @@ function buildBuddyReasonText(
   }
   if (reasonCode === "language_match") {
     const langs = (buddyData.languages as string[] | undefined) ?? [];
-    return langs.length > 0 ? tr(locale, "compass.speaks", { languages: formatList(locale, langs.slice(0, 2), " & ") }) : tr(locale, "compass.languageMatch");
+    return langs.length > 0 ? tr(locale, "compass.speaks", { languages: formatList(locale, langs.slice(0, 2).map((language) => languageInside(locale, language)), " & ") }) : tr(locale, "compass.languageMatch");
   }
   return tr(locale, "compass.verifiedBuddy");
 }
@@ -5368,5 +5368,5 @@ const eventWord = (category: string): string => category.toLowerCase().split(" "
 /** English keeps the wording of its own list; others get the name their language uses inside a sentence. */
 const languageName = (locale: ServerLocale, code: string, english: string): string =>
   locale === "en" ? english : (new Intl.DisplayNames([locale], { type: "language" }).of(code) ?? english).replace(/^./u, (first) => first.toLocaleLowerCase(locale));
-import { passportForReader } from "../services/passport/passportTexts.js"; import { eventTitleScore } from "../compass/eventTitleWords.js";
+import { passportForReader } from "../services/passport/passportTexts.js"; import { eventTitleScore } from "../compass/eventTitleWords.js"; import { languageInside } from "../i18n/languages.js";
 import { compassMemoryForReader } from "../compass/compassMemoryLanguages.js";

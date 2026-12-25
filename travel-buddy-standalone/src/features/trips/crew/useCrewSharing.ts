@@ -10,7 +10,7 @@ import {
   type CrewPreferences, type ActiveLiveShare,
 } from './tripCrewLocation.ts';
 import * as sharing from './sharingRecord.ts';
-import type { Change, SharingRecord } from './sharingRecord.ts'; import { tr } from '../../../i18n/index.ts';
+import type { Change, SharingRecord } from './sharingRecord.ts'; import { tr, joinSentences } from '../../../i18n/index.ts';
 
 type Owner = Pick<MessagingOwnerRequest, 'ownerId' | 'isCurrent' | 'invalidate'>;
 
@@ -82,7 +82,7 @@ function settingsWarnings(record: SharingRecord): string[] {
       ...(late ? [more ? tr('tripLive.itMayStillArriveSoMayVisible') : tr('tripLive.itMayStillArrive')] : more ? [tr('tripLive.youMayBeVisible')] : []), ...(record.prefsOld && !more ? [SETTINGS_OLD] : [])];
   }
   if (more) return [tr('tripLive.savingMayAlreadyVisible')];
-  return [...(record.settingsNotice ? [[tr('tripLive.yourLastChangeNotInEffect'), record.prefs && !record.prefsOld && tr('tripLive.theSettingsBelowCurrent')].filter(Boolean).join(' ')] : []),
+  return [...(record.settingsNotice ? [joinSentences(tr('tripLive.yourLastChangeNotInEffect'), record.prefs && !record.prefsOld && tr('tripLive.theSettingsBelowCurrent'))] : []),
     ...(record.prefsOld ? [SETTINGS_OLD] : [])];
 }
 

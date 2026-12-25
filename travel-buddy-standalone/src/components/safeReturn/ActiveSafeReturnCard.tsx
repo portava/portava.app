@@ -414,9 +414,9 @@ function ActiveCard({ session, compact = false, deadlineLocked = false, onConfir
         Alert.alert(tr('safety.sharingUnconfirmed'), tr('safety.checkLocationSharesBeforeTryingAgain'));
         return;
       }
-      const notice = liveShareNoticeCopy(result, contact.contactName ?? tr('safety.yourContact'));
+      const notice = liveShareNoticeCopy(result, contact.contactName);
       if (notice) Alert.alert(result.replayed ? tr('safety.sharingConfirmed') : tr('safety.contactNotNotified'), notice);
-      else Alert.alert(tr('safety.sharingStarted'), tr('safety.yourApproximateAreaNowVisible1Hour', { contactName: contact.contactName ?? tr('safety.yourContact2') }));
+      else Alert.alert(tr('safety.sharingStarted'), contact.contactName ? tr('safety.yourApproximateAreaNowVisible1Hour', { contactName: contact.contactName }) : tr('safety.contactAreaVisible1Hour'));
     }
 
     if (eligible.length === 1) return send(eligible[0]!);
@@ -599,13 +599,13 @@ function SafeReturnModal({ session, countdown, statusLabel, statusColor, loading
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={confirmationLabel ?? tr('safety.imSafe')}
+            accessibilityLabel={confirmationLabel ?? SAFE}
             accessibilityState={{ busy: Boolean(loading) }}
             style={styles.modalPrimaryBtn} onPress={onConfirmSafe} disabled={loading}>
             {loading ? <ActivityIndicator color="#fff" /> : (
               <>
                 <CheckCircle size={18} color="#fff" />
-                <Text style={styles.modalPrimaryBtnText}>{confirmationLabel ?? tr('safety.imSafe')}</Text>
+                <Text style={styles.modalPrimaryBtnText}>{confirmationLabel ?? SAFE}</Text>
               </>
             )}
           </Pressable>

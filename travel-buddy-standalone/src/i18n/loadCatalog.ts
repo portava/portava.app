@@ -12,6 +12,8 @@ export function loadCatalog(locale: AppLocale): Catalog | null {
       case 'en': return null; // part of core.ts
       case 'vi': return (require('./catalogs/vi/index.ts') as typeof import('./catalogs/vi/index.ts')).vi;
       case 'ar': return (require('./catalogs/ar/index.ts') as typeof import('./catalogs/ar/index.ts')).ar;
+      case 'ko': return (require('./catalogs/ko/index.ts') as typeof import('./catalogs/ko/index.ts')).ko;
+      case 'zh': return (require('./catalogs/zh/index.ts') as typeof import('./catalogs/zh/index.ts')).zh;
     }
   } catch {
     return null;

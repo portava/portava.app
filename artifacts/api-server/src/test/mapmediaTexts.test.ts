@@ -12,7 +12,7 @@ import express, { type Router } from "express";
 import { SOURCE_LOCALE, tr, type ServerLocale } from "../i18n/index.js";
 import { storedText } from "../i18n/stored.js";
 import { CLAIM_TYPES, LEGACY_CLAIM_TYPES } from "../lib/intelContracts.js";
-import { _setTestClient } from "../lib/http.js";
+import { _setTestClient } from "../lib/http.js"; import { _resetRateLimit } from "../lib/rateLimit.js"; import { finder } from "../lib/searchWords.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import { _clearPromotedScopeCache } from "../lib/liveClaimRead.js";
 import { claimWords } from "../lib/claimTexts.js";
@@ -128,13 +128,14 @@ const plain = (answer: unknown): Answer => JSON.parse(JSON.stringify(answer, (ke
 
 /** The answer in each language. `names`: what people and places are called in it. */
 async function inEveryLanguage(ask: (locale: ServerLocale) => unknown, names: string[] = []): Promise<Record<ServerLocale, Answer>> {
-  const answers = { en: plain(await ask("en")), vi: plain(await ask("vi")), ar: plain(await ask("ar")) };
-  assert.deepEqual(plain(await ask("en")), answers.en, "an English reader got something of the reader before");
+  const said = async (locale: ServerLocale) => { _resetRateLimit(); return plain(await ask(locale)); }; // one person asks in every language
+  const answers = { en: await said("en"), vi: await said("vi"), ar: await said("ar"), ko: await said("ko"), zh: await said("zh") };
+  assert.deepEqual(await said("en"), answers.en, "an English reader got something of the reader before");
   const own = leaves(answers.en);
   const ofOurs = (value: unknown) => [...names].sort((a, b) => b.length - a.length).reduce((text, name) => text.split(name).join(" "), String(value ?? ""));
   const words = new Set(own.filter(([, field]) => SHOWN.has(field)).flatMap(([, , value]) => ofOurs(value).toLowerCase().match(/[a-z]{4,}/g) ?? []));
   assert.ok(words.size > 0, "the English answer has no text of ours in it, so this proves nothing");
-  for (const locale of ["vi", "ar"] as const) {
+  for (const locale of ["vi", "ar", "ko", "zh"] as const) {
     const theirs = leaves(answers[locale]);
     assert.deepEqual(theirs.map(([path]) => path), own.map(([path]) => path), `${locale}: the answer has another shape`);
     const wrong = theirs.filter(([, field, value], i) => {
@@ -232,7 +233,7 @@ describe("the map", () => {
   it("finds a gem by the reader's own word for it, with and without marks, and for English readers as before", async () => {
     const found = async (locale: ServerLocale, q: string) =>
       (await app.ask(`/map/search?lat=16.06&lng=108.22&radiusKm=20&types=gem,event&q=${encodeURIComponent(q)}`)(locale)).results.map((one: Row) => one.id);
-    for (const [locale, words] of [["en", ["food", "hẻm"]], ["vi", ["food", "ẩm thực", "am thuc", "đồ ăn", "hem den", "đà nẵng"]], ["ar", ["food", "طعام", "الأكل", "دا نانغ"]]] as const) {
+    for (const [locale, words] of [["en", ["food", "hẻm"]], ["vi", ["food", "ẩm thực", "am thuc", "đồ ăn", "hem den", "đà nẵng"]], ["ar", ["food", "طعام", "الأكل", "دا نانغ"]], ["ko", ["food", "음식", "맛집", "다낭", "hem den"]], ["zh", ["food", "美食", "小吃", "岘港", "峴港"]]] as const) {
       for (const word of words) assert.deepEqual(await found(locale, word), [id(11)], `${locale}: ${word}`);
     }
     for (const word of ["ẩm thực", "hem den", "طعام", "đà nẵng"]) assert.deepEqual(await found("en", word), [], `English readers: ${word}`);
@@ -425,6 +426,13 @@ describe("photos and videos", () => {
     assert.deepEqual(bands(time.vi), [["Trước đó"], ["Hiện tại", "mức độ đông"], ["Thường thấy", "Tình hình thường thấy · mức độ đông"], ["Có thể tiếp theo", "Dự đoán của Portava · thời gian xếp hàng"]]);
   });
 
+  it("finds a word in a sentence where particles are written onto it, or where no spaces are", () => {
+    const has = (locale: ServerLocale, typed: string, text: string) => finder(locale, typed)(text);
+    assert.deepEqual([has("ko", "커피", "다낭에서 커피를 마셨어요"), has("ko", "숨은명소", "현지인이 아는 숨은 명소"), has("ko", "호치민", "호찌민 맛집"), has("ko", "호치민", "sài gòn về đêm"), has("ko", "섬", "섬 투어")], [true, true, true, true, true]);
+    assert.deepEqual(["bar", "beach"].map((category) => finder("ko", "바")("", category)), [true, false], "one syllable is a word, not the beginning of another");
+    assert.deepEqual([has("zh", "咖啡", "这家咖啡馆很安静"), has("zh", "西贡", "胡志明市的夜晚"), has("zh", "岘港", "峴港海灘"), has("zh", "咖啡", "这家茶馆很安静")], [true, true, true, false]);
+  });
+
   it("finds perspectives by the reader's words, for a category and for a city", async () => {
     await inEveryLanguage(app.ask("/media/search?category=food"), NAMES);
     const found = async (locale: ServerLocale, query: string) =>
@@ -434,8 +442,9 @@ describe("photos and videos", () => {
       ["vi", "q=food", [102, 103, 105]], ["vi", "q=phở", [102]], ["vi", "q=pho", [102, 103]], ["vi", "q=duong pho", [103]], ["vi", "q=ẩm thực đường phở", []], ["vi", "q=đồ ăn", [102, 105]], ["vi", "q=do an", [102, 105]], ["vi", "q=bãi biển", [106]], ["vi", "q=hà nội", [106]],
       ["vi", "city=Hà Nội", [106]], ["vi", "city=ha noi", [106]], ["vi", "city=Đà Nẵng", [101, 102, 103, 105]],
       ["ar", "q=شاطئ", [106]], ["ar", "q=الشاطئ", [106]], ["ar", "q=الحياة الليلية", [101]], ["ar", "city=هانوي", [106]], ["ar", "city=باريس", []],
+      ["ko", "q=해변", [106]], ["ko", "q=바닷가", [106]], ["ko", "q=나이트라이프", [101]], ["ko", "city=하노이", [106]], ["ko", "city=파리", []], ["zh", "q=海滩", [106]], ["zh", "q=海灘", [106]], ["zh", "q=夜生活", [101]], ["zh", "city=河内", [106]], ["zh", "city=河內", [106]], ["zh", "city=巴黎", []],
     ];
-    for (const [locale, query, wanted] of cases) assert.deepEqual(await found(locale, query), wanted, `${locale}: ${query}`);
+    for (const [locale, query, wanted] of cases) { _resetRateLimit(); assert.deepEqual(await found(locale, query), wanted, `${locale}: ${query}`); }
   });
 
   it("offers what can be done in the reader's language, with names that nobody gave in it too", async () => {

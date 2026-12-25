@@ -331,7 +331,7 @@ function ConversationSafetyBar({
   const who = data.raisedBy ? senderLabel?.(data.raisedBy) ?? null : null, mine = viewerId !== null && data.raisedBy === viewerId;
   const title =
     data.mode === 'SAFETY_EVENT'
-      ? mine ? tr('telegraph.youAskedForHelp') : tr('telegraph.askedForHelp', { who: who ?? tr('common.someone') })
+      ? mine ? tr('telegraph.youAskedForHelp') : who ? tr('telegraph.askedForHelp', { who }) : tr('telegraph.someoneAskedForHelp')
       : mine ? tr('telegraph.safetyHeadsUpFromYou') : who
         ? tr('telegraph.safetyHeadsUpFrom', { who })
         : tr('telegraph.safetyHeadsUp');

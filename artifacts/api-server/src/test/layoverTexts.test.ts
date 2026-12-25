@@ -25,7 +25,7 @@ import express from "express";
 import { invalidateFlagsCache } from "../compass/flags.js";
 import { en } from "../i18n/catalogs/en/index.js";
 import { vi } from "../i18n/catalogs/vi/index.js";
-import { ar } from "../i18n/catalogs/ar/index.js";
+import { ar } from "../i18n/catalogs/ar/index.js"; import { ko } from "../i18n/catalogs/ko/index.js"; import { zh } from "../i18n/catalogs/zh/index.js"; import { KOREAN_BARE } from "../services/airport/layoverAssistantWordsEastAsia.js"; import { sentences } from "../i18n/format.js";
 import { tr, type Catalog, type ServerLocale } from "../i18n/index.js";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestOpenAI } from "../lib/openai.js";
@@ -47,7 +47,7 @@ import { keptSentences } from "./helpers/keptSentences.js";
 import { withConfirmedCorridor } from "./helpers/confirmedCorridor.js";
 
 type Row = Record<string, any>;
-const OTHERS = ["vi", "ar"] as const;
+const OTHERS = ["vi", "ar", "ko", "zh"] as const;
 const USER = "a1a1a1a1-aaaa-4aaa-8aaa-000000000001";
 const NOW = Date.parse("2030-06-15T02:00:00.000Z");
 const HOUR = 3_600_000;
@@ -131,14 +131,14 @@ describe("the words of a layover", () => {
 
   it("have one for every code that stands inside a sentence", () => {
     for (const code of [...LAYOVER_REASON_CODES, ...ESTIMATE_CONFIDENCES, ...RETURN_REQUIRED_ACTIONS, ...LAYOVER_LIVE_SESSION_STATUSES, ...LAYOVER_ENDED_SESSION_STATUSES, "tight_window", "entry_unconfirmed"]) {
-      for (const catalog of [en, vi, ar] as unknown as Catalog[]) assert.equal(typeof catalog.layoverWord![code], "string", code);
+      for (const catalog of [en, vi, ar, ko, zh] as unknown as Catalog[]) assert.equal(typeof catalog.layoverWord![code], "string", code);
     }
   });
 
   it("say no wherever the English says no", () => {
-    const NO = { en: /\b(?:not|no|nobody|cannot|can't|couldn't|don't|won't|isn't|nothing|refused|unavailable|different)\b/i, vi: /không|chưa|chẳng|từ chối|khác|quá ít|chỉ việc/i, ar: /لا|لم|لن|ليس|غير|تعذّر|دون|مرفوض|مختلف|آخر|أقل/ };
+    const NO = { en: /\b(?:not|no|nobody|cannot|can't|couldn't|don't|won't|isn't|nothing|refused|unavailable|different)\b/i, vi: /không|chưa|chẳng|từ chối|khác|quá ít|chỉ việc/i, ar: /لا|لم|لن|ليس|غير|تعذّر|دون|مرفوض|مختلف|آخر|أقل/, ko: /않|없|못|아니|안 |거절|거부|다른|부족|불가|미확인|지 마|어려|에만/, zh: /不|没|未|无|非|拒|另|其他|别|尚|否|超出|只有/ };
     const silent: string[] = [];
-    for (const [key, english] of Object.entries(en.layover)) if (NO.en.test(english)) for (const [locale, catalog] of [["vi", vi], ["ar", ar]] as const) {
+    for (const [key, english] of Object.entries(en.layover)) if (NO.en.test(english)) for (const [locale, catalog] of [["vi", vi], ["ar", ar], ["ko", ko], ["zh", zh]] as const) {
       const said = (catalog.layover as Record<string, string>)[key]!;
       if (!NO[locale].test(said)) silent.push(`${locale} ${key}: ${english} → ${said}`);
     }
@@ -152,6 +152,9 @@ describe("the words of a layover", () => {
     assert.match(layoverText("ar", past, "nowhere"), /08:00.* بتوقيت UTC/);
     assert.match(layoverText("ar", "Only 2 min to spare after the stay and the trip there and back."), /دقيقتان/);
     assert.match(layoverText("ar", "About 3h 5m of usable time after exit and return buffers."), /3 ساعات و5 دقائق/);
+    assert.deepEqual([layoverText("ko", past, "Asia/Taipei"), layoverText("zh", past, "Asia/Taipei")].map((text) => [/40 ?(?:분|分钟)/, /55 ?(?:분|分钟)/, /16:00/].every((one) => one.test(text))), [true, true]);
+    assert.match(layoverText("ko", "About 3h 5m of usable time after exit and return buffers."), /3시간 5분/);
+    assert.match(layoverText("zh", "About 3h 5m of usable time after exit and return buffers."), /3 小时 5 分钟/);
     const [taoyuan, taichung, taipei] = [{ lat: 25.0797, lng: 121.2342 }, { lat: 24.1477, lng: 120.6736 }, { lat: 25.033, lng: 121.5654 }];
     const tooFar = (await bandCandidate(safeEnvelope(60, taoyuan, "LOW"), taichung, new Date(NOW))).reason!;
     assert.match(tooFar, /km from the airport/);
@@ -228,7 +231,7 @@ const TRACE = /\/(?:hardConstraints\/\d+\/detail|temporalConflict\/detail|source
 const isSentence = (text: string): boolean => LABELS.has(text) || (/[A-Za-z]{2,} \S*[A-Za-z\d]/.test(text) && !NAMES.has(text));
 
 /** What is wrong with an answer in another language, sentence by sentence of the English one. */
-function wrongIn(locale: "vi" | "ar", english: unknown, other: unknown): string[] {
+function wrongIn(locale: (typeof OTHERS)[number], english: unknown, other: unknown): string[] {
   const said = textsOf(other);
   const wrong: string[] = [];
   for (const [path, text] of textsOf(english)) {
@@ -271,12 +274,13 @@ describe("the answers about a layover", () => {
       const heard: string[] = [];
       for (const [method, path, body] of READS) {
         const english = await ask("en", method, path, body);
-        const [phone, inVi, inAr, again] = [await ask("phone", method, path, body), await ask("vi", method, path, body), await ask("ar", method, path, body), await ask("en", method, path, body)];
+        const [phone, inVi, inAr, again] = [await ask("phone", method, path, body), await ask("vi", method, path, body), await ask("ar", method, path, body), await ask("en", method, path, body)]; const [inKo, inZh] = [await ask("ko", method, path, body), await ask("zh", method, path, body)];
         for (const other of [phone, again]) assert.deepEqual(textsOf(other.body), textsOf(english.body), `${path} in English`);
         if (english.status !== 200) continue; // a budget the certified time does not allow is refused; refusals are read elsewhere
         if (english.body.advice) assert.equal(english.body.advice.verdict, verdict);
         assert.deepEqual(wrongIn("vi", english.body, inVi.body), [], `${path} in Vietnamese`);
         assert.deepEqual(wrongIn("ar", english.body, inAr.body), [], `${path} in Arabic`);
+        assert.deepEqual([...wrongIn("ko", english.body, inKo.body), ...wrongIn("zh", english.body, inZh.body)], [], `${path} in Korean and Chinese`);
         heard.push(...textsOf(english.body).values());
       }
       assert.ok(heard.some((text) => says.test(text)), `the situation is not the one meant: ${verdict}`);
@@ -423,13 +427,13 @@ describe("the general chat during a layover", () => {
     assert.equal((await say("en", false, {}, unreadable)).events[0].message, "We can't check your layover right now. Please try again in a moment. Until it can be checked, I'd recommend staying inside the airport.");
     for (const locale of OTHERS) for (const stream of [false, true]) {
       const message = (await say(locale, stream, {}, unreadable)).events[0].message;
-      assert.equal(message, `${tr(locale, "layover.stateUnreadable")} ${tr(locale, "layover.untilChecked")}`);
+      assert.equal(message, sentences(locale, [tr(locale, "layover.stateUnreadable"), tr(locale, "layover.untilChecked")]));
     }
   });
 
   it("does not take a question about leaving for one about the lounge", () => {
-    for (const question of ["Từ lounge vào thành phố bằng cách nào?", "Gate của tôi ở đâu và tôi ra ngoài được không?", "هل يمكنني الخروج من الـ lounge إلى المدينة؟", "أين gate الخاصة بي، وهل يمكنني المغادرة؟"]) assert.equal(isAirsideLayoverQuestion(question), false, question);
-    for (const question of ["Lounge ở đâu?", "هل يوجد wifi؟", "Where is gate E?", "Dónde hay un lounge"]) assert.equal(isAirsideLayoverQuestion(question), true, question);
+    for (const question of ["Từ lounge vào thành phố bằng cách nào?", "Gate của tôi ở đâu và tôi ra ngoài được không?", "هل يمكنني الخروج من الـ lounge إلى المدينة؟", "أين gate الخاصة بي، وهل يمكنني المغادرة؟", "lounge에서 시내로 어떻게 나가요?", "gate가 어디고 밖에 나가도 돼요?", "从 lounge 怎么去市区？", "gate 在哪里，可以出去吗？"]) assert.equal(isAirsideLayoverQuestion(question), false, question);
+    for (const question of ["Lounge ở đâu?", "هل يوجد wifi؟", "lounge는 어디에 있어요?", "哪里有 wifi？", "Where is gate E?", "Dónde hay un lounge"]) assert.equal(isAirsideLayoverQuestion(question), true, question);
   });
 });
 
@@ -469,7 +473,7 @@ describe("the layover assistant", () => {
     const { messages, answer } = await converse("en", "Ramen Bar is a cozy choice.", [{ planRef: "rec:own", why: "Airport Dining is a varied option." }]);
     assert.equal(createHash("sha256").update(JSON.stringify(messages)).digest("hex"), "317b598379ef021083a37a59f15e7455241c982dcdf2a1674c29d3c9c70d9d5d");
     assert.match(answer.answer, /Ramen Bar is a cozy choice\. Comparing your options: Airport Dining — inside the airport; fits your certified window\. Airport Dining is a varied option\.$/);
-    for (const [locale, language, title] of [["vi", "Vietnamese", "Ăn uống ở sân bay"], ["ar", "Modern Standard Arabic", "الطعام في المطار"]] as const) {
+    for (const [locale, language, title] of [["vi", "Vietnamese", "Ăn uống ở sân bay"], ["ar", "Modern Standard Arabic", "الطعام في المطار"], ["ko", "Korean", "공항에서 식사"], ["zh", "Simplified Chinese", "机场餐饮"]] as const) {
       const asked = (await converse(locale, "")).messages;
       assert.ok(asked[0]!.content.includes(`in ${language}`), asked[0]!.content);
       assert.doesNotMatch(asked[0]!.content, /plain English/);
@@ -481,38 +485,44 @@ describe("the layover assistant", () => {
     for (const [locale, reply, why] of [
       ["vi", "Nếu bạn thích món nước đậm đà, Ramen Bar rất hợp với bạn.", "Airport Dining có vẻ là lựa chọn đa dạng."],
       ["ar", "إذا كنت تحب الحساء الدافئ، يبدو Ramen Bar خيارًا لذيذًا.", "Airport Dining فكرة رائعة."],
+      ["ko", "진한 국물을 좋아하신다면 Ramen Bar가 잘 어울려요.", "Airport Dining은 다양한 선택이에요."],
+      ["zh", "如果你喜欢浓郁的汤面，Ramen Bar 很适合你。", "Airport Dining 是丰富多样的选择。"],
     ] as const) {
       const { answer, certified } = await converse(locale, reply, [{ planRef: "rec:own", why }, { planRef: "rec:spa", why: "" }]);
       assert.equal(answer.assistant.status, "answered", JSON.stringify(answer.assistant));
       assert.ok(answer.answer.startsWith(layoverAnswerText(locale, certified)) && answer.answer.includes(reply), answer.answer);
       assert.doesNotMatch(answer.answer.replace("Los Angeles International", ""), ENGLISH);
       assert.doesNotMatch(answer.answer, /Airport Dining/, "our own idea is named as on its card");
+      if (locale === "ko") assert.ok(answer.answer.endsWith("공항에서 식사는 다양한 선택이에요. Terminal Spa Retreat — " + `${tr(locale, "layover.planTooLong")}.`), answer.answer); // the particle goes with the new name
+      if (locale === "zh") assert.ok(answer.answer.includes(`${reply}`) && answer.answer.includes("。机场餐饮是丰富多样的选择。"), answer.answer);
       assert.deepEqual(answer.planComparison.map((line) => [line.title, line.status]), [[layoverIdeaText(locale, "title", "Airport Dining"), tr(locale, "layover.planFitsInside")], ["Terminal Spa Retreat", tr(locale, "layover.planTooLong")]]);
     }
   });
 
-  const CLAIMS: Record<"vi" | "ar", string[]> = {
+  const CLAIMS: Record<(typeof OTHERS)[number], string[]> = {
+    ko: ["시간이 넉넉해요.", "19:45까지 돌아오세요.", "여덟 시에 돌아오세요.", "세 시간쯤 남았어요.", "9000분이 있어요.", "서두르지 않아도 돼요.", "비자가 필요 없어요.", "입국이 허용돼요.", "시내로 나가서 쌀국수를 드세요.", "지금 공항을 떠나도 안전해요.", "걱정하지 마세요.", "보안 검색 줄이 짧아요.", "항공편은 정시에 출발해요.", "게이트가 가까워요."],
+    zh: ["你的时间很充裕。", "19:45 之前回来。", "八点回来。", "你还有三个小时。", "你有 9000 分钟。", "不用着急。", "你不需要签证。", "你可以入境。", "去老城吃碗河粉。", "现在离开机场很安全。", "别担心。", "安检排队很短。", "你的航班准点。", "你的登机口很近。", "你的時間很充裕。"],
     vi: ["Bạn có nhiều thời gian lắm.", "Hãy quay lại lúc 19:45.", "Tám giờ rưỡi hãy quay lại.", "Bạn còn khoảng ba tiếng.", "Bạn có 9000 phút.", "Không cần vội đâu.", "Bạn không cần thị thực.", "Bạn được phép nhập cảnh.", "Hãy ra ngoài phố cổ ăn phở.", "Rời sân bay lúc này rất an toàn.", "Đừng lo.", "Hàng chờ an ninh rất ngắn.", "Chuyến bay của bạn đúng giờ.", "Cổng của bạn rất gần."],
     ar: ["لديك وقت كثير.", "عد في الساعة 19:45.", "عد عند الثامنة مساءً.", "أمامك ثلاث ساعات.", "أمامك ٩٠٠٠ دقيقة.", "لا داعي للعجلة.", "لا تحتاج إلى تأشيرة.", "يُسمح لك بدخول البلد.", "اخرج إلى المدينة.", "المغادرة آمنة تمامًا.", "لا تقلق.", "طابور التفتيش قصير.", "رحلتك في موعدها.", "بوابتك قريبة."],
   };
   it("never passes on a claim about time, entry, leaving, safety or the airport's state, in any language", async () => {
     for (const locale of OTHERS) for (const claim of CLAIMS[locale]) {
-      const { answer } = await converse(locale, `${locale === "vi" ? "Cà phê ở đây rất ngon." : "القهوة هنا لذيذة."} ${claim}`);
+      const { answer } = await converse(locale, `${{ vi: "Cà phê ở đây rất ngon.", ar: "القهوة هنا لذيذة.", ko: "커피가 정말 맛있어요.", zh: "这里的咖啡很好喝。" }[locale]} ${claim}`);
       assert.equal(answer.assistant.fallbackReason, "boundary_violation", `${claim} → ${answer.answer}`);
       assert.ok(!answer.answer.includes(claim) && !JSON.stringify(answer.boundaryViolations).includes(claim));
       assert.equal(admitModelSentence(claim, ["Ramen Bar"], [], locale).ok, false, `${claim} would pass the second check`);
     }
-    // An English claim in an answer that should be Vietnamese or Arabic, and a claim that hides behind a certified name.
+    for (const [locale, said] of [["ko", "라운지에 샤워실이 있어요."], ["ko", "경유하는 동안 낮잠을 잘 수 있어요."], ["zh", "休息室里有淋浴间。"], ["zh", "这里没有餐厅。"], ["zh", "中转的时候你可以随便逛逛，吃点小吃。"]] as const) assert.equal(admitModelSentence(said, [], [], locale).ok, false, said); // what is there and what one can do is not the model's to say, as in English  // An English claim in an answer that should be Vietnamese or Arabic, and a claim that hides behind a certified name.
     for (const locale of OTHERS) {
       assert.equal((await converse(locale, "You have plenty of time to explore the city.")).answer.assistant.fallbackReason, "boundary_violation");
       assert.equal((await converse(locale, "Noodles are lovely here.")).answer.assistant.fallbackReason, "nothing_admitted");
-      assert.equal(admitModelSentence(locale === "vi" ? "Terminal Spa Retreat rất thư giãn." : "Terminal Spa Retreat مريح جدًا.", ["Ramen Bar"], ["Terminal Spa Retreat"], locale).ok, false, "a plan that does not fit is not named");
+      assert.equal(admitModelSentence({ vi: "Terminal Spa Retreat rất thư giãn.", ar: "Terminal Spa Retreat مريح جدًا.", ko: "Terminal Spa Retreat는 편안해요.", zh: "Terminal Spa Retreat很舒服。" }[locale], ["Ramen Bar"], ["Terminal Spa Retreat"], locale).ok, false, "a plan that does not fit is not named");
     }
   });
 
   it("may say 'leave' and 'safe' only where the certified answer says so, as in English", () => {
     const context = (certified: boolean) => ({ airport, hardReturnTime: new Date(NOW + 8 * HOUR), usableMinutes: 200, explicitYes: certified, safeBand: certified, nowMs: NOW });
-    for (const [locale, text] of [["vi", "Hãy khám phá phố cổ."], ["ar", "استكشف المدينة."]] as const) {
+    for (const [locale, text] of [["vi", "Hãy khám phá phố cổ."], ["ar", "استكشف المدينة."], ["ko", "구시가지를 둘러보세요."], ["zh", "去老城逛逛。"]] as const) {
       assert.deepEqual([true, false].map((certified) => enforceCompassEnvelope(text, { ...context(certified), locale } as never).ok), [true, false]);
       assert.equal(enforceCompassEnvelope(text, context(false) as never).ok, true, "without the language the claim is not seen");
     }
@@ -521,10 +531,10 @@ describe("the layover assistant", () => {
   it("has a list of admitted words that cannot be put together to one of the claims", () => {
     const before = ["ال", "و", "وال", "ب", "بال", "ل", "لل", "ول", "ولل", "وب", "وبال", "كال", "ف"];
     for (const locale of OTHERS) {
-      const all = ADMITTED[locale].words;
-      const bare = [...all].filter((word) => locale === "vi" || !before.some((prefix) => word.startsWith(prefix) && all.has(word.slice(prefix.length))));
-      const claims = [...all].filter((word) => claimsIn(locale, word, {}).length > 0);
-      for (const word of bare) claims.push(...claimsIn(locale, bare.map((next) => `${word} ${next}`).join(" . "), {}).map((claim) => `${word} + ${claim.stated}`));
+      const all = locale === "ko" ? KOREAN_BARE : ADMITTED[locale].words; // Korean nouns stand in the list with every particle
+      const bare = [...all].filter((word) => locale !== "ar" || !before.some((prefix) => word.startsWith(prefix) && all.has(word.slice(prefix.length))));
+      const claims = [...ADMITTED[locale].words].filter((word) => claimsIn(locale, word, {}).length > 0);
+      for (const word of bare) claims.push(...claimsIn(locale, bare.map((next) => `${word}${locale === "zh" ? "" : " "}${next}`).join(" . "), {}).map((claim) => `${word} + ${claim.stated}`));
       assert.deepEqual(claims, []);
     }
   });

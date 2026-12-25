@@ -197,7 +197,7 @@ const listSuggestions: RequestHandler<{threadId: string}> = async (req, res) => 
     messageText = data.body.slice(0, 200);
   }
 
-  if (messageText && messageText.trim().length >= 6 && !isStructuredEnvelopeBody(messageText)) {
+  if (messageText && messageText.trim().length >= 4 && !isStructuredEnvelopeBody(messageText)) {
     const intent = detectIntent(messageText);
     if (intent) {
       const verdict = await resolvePrivacyVerdict(client, user.id, threadId);

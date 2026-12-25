@@ -346,7 +346,7 @@ export const buddyBooking = {
   yourBuddyReviewsOfferFirstReturnBooking: 'Your Buddy reviews the offer first. Return to this booking to confirm the appointment after they accept.',
   yourRequestSentBuddyReviewBookingConfirmed: 'Your request is sent to the Buddy for review. Booking is confirmed only after they accept.',
   communityCompanionshipOnly: 'Community Companionship Only',
-  rentBuddyLocalGuideTravelCompanionship: 'Rent a Buddy is a local guide and travel companionship service only. It is {text} a dating, escort, adult-service, romantic, or sexual-service platform. All meetups begin at public locations. In an emergency, call local services immediately (112 / 911 / 999).',
+  rentBuddyLocalGuideTravelCompanionship: 'Rent a Buddy is a local guide and travel companionship service only. It is {text} a dating, escort, adult-service, romantic, or sexual-service platform. All meetups begin at public locations. In an emergency, call local services immediately ({numbers}).',
   not: 'not',
   iConfirmBookingCulturalSocialPractical: 'I confirm this booking is for cultural, social, or practical travel support only. This platform does not facilitate dating or adult services.',
   ageRequirementNotMet: 'Age requirement not met',

@@ -115,8 +115,8 @@ export default function EventInvitesScreen() {
                   <View style={styles.inviterRow}>
                     <Avatar uri={invite.inviter.avatarUrl ?? ''} size={28} />
                     <Text style={styles.inviterText}>
-                      {trx('events.invitedEvent', { displayName: <Text style={styles.inviterName}>
-                        {invite.inviter.displayName ?? invite.inviter.handle ?? tr('common.someone')}
+                      {!(invite.inviter.displayName ?? invite.inviter.handle) ? tr('events.someoneInvitedYou') : trx('events.invitedEvent', { displayName: <Text style={styles.inviterName}>
+                        {invite.inviter.displayName ?? invite.inviter.handle}
                       </Text> })
 }
                     </Text>

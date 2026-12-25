@@ -679,4 +679,7 @@ export const codes: Translation<typeof en> = {
   engine_version_changed: 'phiên bản bộ tính toán đã thay đổi',
   record_shape_changed: 'định dạng bản ghi đã thay đổi',
   inputs_unusable: 'không dùng được dữ liệu đầu vào',
+  dates_not_set: 'chưa có ngày đi',
+  invalid_dates: 'ngày đi không hợp lệ',
+  no_baseline_data: 'chưa có dữ liệu giá cho điểm đến này',
 };

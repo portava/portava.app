@@ -52,3 +52,14 @@ export function timelineDayForReader<T extends { iso: string; dateLabel: string;
     dateLabel: Number.isNaN(at) ? day.dateLabel : formatDate(locale, at, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }),
   };
 }
+
+/** "Did you make it to Hoi An?" (TripCloseout.ts). The answer to it is stored with the English question. */
+export const closeoutQuestion = (locale: ServerLocale, english: string): string => storedText(locale, "tripInfo", english, (_name, plan) => {
+  const slot = keyOf.get(plan);
+  return slot ? tr(locale, slot) : plan;
+});
+
+export function closeoutForReader<T extends { questions: { question: string }[] }>(locale: ServerLocale, closeout: T): T {
+  if (locale === SOURCE_LOCALE) return closeout;
+  return { ...closeout, questions: closeout.questions.map((one) => ({ ...one, question: closeoutQuestion(locale, one.question) })) };
+}

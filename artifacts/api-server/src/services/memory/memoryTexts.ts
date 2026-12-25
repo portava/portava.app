@@ -45,7 +45,7 @@ export function narrativeForReader(locale: ServerLocale, narrative: MemoryNarrat
   };
   const segments = narrative.segments.map((segment, at) => {
     const fact = factOf(at)!;
-    return { ...segment, text: clause(fact.kind, fact.text, at), after: locale === "ar" && segment.after === ", " ? "، " : segment.after };
+    return { ...segment, text: clause(fact.kind, fact.text, at), after: locale === "zh" ? { ", ": "，", ". ": "。", ".": "。" }[segment.after] ?? segment.after : locale === "ar" && segment.after === ", " ? "، " : segment.after };
   });
   return {
     ...narrative, facts, segments,

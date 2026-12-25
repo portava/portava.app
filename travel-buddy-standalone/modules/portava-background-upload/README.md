@@ -28,7 +28,7 @@ The earlier fixture covered four JVM destination/file policy tests and five Andr
 
 The sixth instrumentation test sends both a previous job’s notification action and a legacy untagged action after binding a new job. The original action must record cancellation only for its original job. The new transfer must finish. All six pass on Android 36 emulators; against the service from before the per-job Cancel change, this sixth test fails. The local process-restart replay models notification delivery and cannot certify Android behavior.
 
-Three JVM tests cover the words, the plural forms and the choice of the language. The seventh instrumentation test reads the posted notification and the channel name in Vietnamese, then changes the language to Arabic.
+Four JVM tests cover the words, the plural forms and the choice of the language. The seventh instrumentation test reads the posted notification and the channel name in Vietnamese, then changes the language to Arabic.
 
 `.github/workflows/android-upload-device.yml` builds the complete Expo app (prebuild, Expo Gradle plugin, C++ and Rust), launches it, and then runs `tests/device/DeviceHarness.tsx` as a test entry in the same native app. That drives the production JavaScript transport through this bridge to a Supabase Storage server started inside the job: multi-part upload with exact stored bytes, refusal of another origin, Cancel from JavaScript, session replacement, a real tap on the notification's Cancel, and completion after Home. `prepare-harness-build.sh` edits only the CI checkout (entry file and a one-run `localhost` certificate). It uses no hosted project or repository secret.
 

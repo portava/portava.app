@@ -1,6 +1,6 @@
 /**
  * A code that nobody translated is shown in English, and nobody notices. So the lists are read where the server keeps
- * them, and every code in them needs words of its own in Vietnamese and in Arabic.
+ * them, and every code in them needs words of its own in every language.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -35,7 +35,7 @@ const STRUCTURE: TripStructure = {
   legs: legTypes.map((legType, n) => ({ id: `l${n}`, fromStageId: 's0', toStageId: 's1', legType, startsAt: null, endsAt: null, sourceRef: null })),
 };
 
-describe.each(['vi', 'ar'] as const)('the codes of a trip in %s', (locale) => {
+describe.each(['vi', 'ar', 'ko', 'zh'] as const)('the codes of a trip in %s', (locale) => {
   const app = inLanguage(locale, () => ({
     ...require('../../disruption/tripRescue.ts') as typeof import('../../disruption/tripRescue.ts'),
     ...require('../../lifecycle/tripLifecycle.ts') as typeof import('../../lifecycle/tripLifecycle.ts'),

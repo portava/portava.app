@@ -1,6 +1,7 @@
 /**
  * Numbers a person types. The keypad of a Vietnamese phone has a comma for the decimals ("12,5") and an Arabic
- * keyboard its own digits ("١٢٫٥"): parseFloat reads the first as 12 and the second as nothing.
+ * keyboard its own digits ("١٢٫٥"): parseFloat reads the first as 12 and the second as nothing. Nor can it read the wide
+ * signs of a Chinese keyboard ("１２．５").
  */
 import { appLocale, intlLocale, phoneLocaleTag, tr } from './core.ts';
 import { LOCALES } from './locales.ts';
@@ -8,9 +9,9 @@ import { LOCALES } from './locales.ts';
 // Marks that change only the direction. They come along when a number is copied out of right-to-left text.
 const DIRECTION_MARKS = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 
-/** For codes, phone numbers and typed dates: the same text with the digits 0-9. */
+/** For codes, phone numbers and typed dates: the same text with the digits 0-9, and "19:00" for the wide signs of a Chinese keyboard, "１９：００". */
 export function latinDigits(text: string): string {
-  return text.replace(DIRECTION_MARKS, '').replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (digit) => String(digit.charCodeAt(0) & 0xf));
+  return text.replace(DIRECTION_MARKS, '').replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (digit) => String(digit.charCodeAt(0) & 0xf)).replace(/[\uff01-\uff5e]/g, (wide) => String.fromCharCode(wide.charCodeAt(0) - 0xfee0)).replace(/\u3000/g, ' ');
 }
 
 const signs = new Map<string, string>();
@@ -64,7 +65,7 @@ function whole(text: string): string | null {
  * must agree: with the app in English on a German phone, "1.250" dinars may be either.
  */
 export function typedNumberText(typed: string, decimals: number): string | null {
-  const text = latinDigits(typed).trim().replace(/\u060c/g, ',').replace(/[\s\u00a0\u202f]+/g, ' ').replace(/^\u2212/, '-').replace(/[’`]/g, "'");
+  const text = latinDigits(typed).trim().replace(/\u060c/g, ',').replace(/\u3002/g, '.').replace(/[\s\u00a0\u202f]+/g, ' ').replace(/^\u2212/, '-').replace(/[’`]/g, "'");
   const [, minus, body] = /^([+-]?) ?([\d.,\u066b\u066c' ]*\d[.,\u066b]?)$/.exec(text) ?? [];
   if (body === undefined) return null;
   const last = body.search(/[.,\u066b][^.,\u066b]*$/);

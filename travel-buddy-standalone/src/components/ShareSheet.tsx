@@ -483,13 +483,13 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
             const confirm = () => {
               if (!mounted.current || !isCurrentDiscoveryScope(scope)) return;
               if (result.memoryId) {
-                Alert.alert(tr('posts.isSaved'), tr('posts.addedToYourMemory'), [
+                Alert.alert(tr('posts.savedThere'), tr('posts.addedToYourMemory'), [
                   { text: tr('common.done'), style: 'cancel' },
                   { text: tr('posts.openMemory'), onPress: () => {
                     if (mounted.current && isCurrentDiscoveryScope(scope)) router.push(`/memory/${result.memoryId}` as never);
                   } },
                 ]);
-              } else showAlert(tr('posts.isSaved'), added);
+              } else showAlert(tr('posts.savedThere'), added);
             };
             if (Platform.OS === 'ios') nativeSharePending.current = confirm;
             handleClose();

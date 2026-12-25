@@ -793,4 +793,5 @@ export const memories = {
   yourInvitationsCouldNotLoadedRight: 'Your invitations could not be loaded right now. Please try again.',
   yourInvitationsCouldNotLoaded: 'Your invitations could not be loaded.',
   theSuggestionsCouldNotLoaded: 'The suggestions could not be loaded.',
+  someone: 'Someone',
 } as const;

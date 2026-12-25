@@ -49,12 +49,12 @@ export function groundVenueTerms<A extends { label: string }>(message: string, p
       // somewhere else on the turn cannot authorize this sentence or its subject.
       if (kinds.length === 1 && kinds[0] === "price" && words.free.test(readable(language, part))) {
         const matching = venues.filter(name => part.toLocaleLowerCase().includes(name.toLocaleLowerCase()));
-        if (matching.length) return matching.map(name => tr(remarkLanguage(language, locale, part), "compassChecks.freeAdmission", { name })).join(" ");
+        if (matching.length) return matching.map(name => tr(remarkLanguage(language, locale, part), "compassChecks.freeAdmission", { name })).join(remarkLanguage(language, locale, part) === "zh" ? "" : " ");
       }
       return kinds.map(kind => {
         violations.add(kind === "hours" ? "unverified_venue_hours" : "unverified_admission_price");
         return tr(remarkLanguage(language, locale, part), kind === "hours" ? "compassChecks.unknownHours" : "compassChecks.unknownPrice");
-      }).join(" ");
+      }).join(remarkLanguage(language, locale, part) === "zh" ? "" : " ");
     }).join(""));
   }
   const result = safeText(message);
@@ -92,7 +92,7 @@ export class CompassVenueStream {
     const header = /^\s*\{\s*"message"\s*:\s*"/.exec(this.raw);
     if (!header) return;
     const content = /^(?:[^"\\]|\\.)*/.exec(this.raw.slice(header[0].length))![0];
-    const boundary = [...content.matchAll(this.locale === "en" ? /[.!?]\s+(?=[A-Z])/g : /[.!?؟]\s+(?=[\p{Lu}\p{Script=Arabic}])/gu)].at(-1);
+    const boundary = [...content.matchAll(this.locale === "en" ? /[.!?]\s+(?=[A-Z])/g : /(?:[.!?؟]\s+|[。！？][”’）]?\s*)(?=[\p{Lu}\p{Script=Arabic}\p{Script=Hangul}\p{Script=Han}])/gu)].at(-1);
     if (!boundary) return;
     const end = boundary.index! + boundary[0].length;
     const position = header[0].length + end;
@@ -121,15 +121,15 @@ export class CompassVenueStream {
   }
 }
 
-import { remarkLanguage, VENUE_WORDS, withoutVowelMarks, type VenueWords } from "./answerWords.js";
+import { remarkLanguage, VENUE_WORDS, withoutVowelMarks, type VenueWords } from "./answerWords.js"; import { simplified } from "./answerWordsEastAsia.js";
 import { tr, type ServerLocale } from "../i18n/index.js";
 
 /** English words are looked for in the text as it is. */
-const readable = (language: ServerLocale, text: string): string => (language === "en" ? text : withoutVowelMarks(text));
+const readable = (language: ServerLocale, text: string): string => (language === "en" ? text : language === "zh" ? simplified(text) : withoutVowelMarks(text));
 
 /** Where a line is cut into the parts that are judged one by one. An English reader's answer is cut as it always was. */
 const ENGLISH_PARTS = /((?<=[.!?;])\s+(?=[\p{Lu}\d])|(?<=;)\s+)/u;
-const PARTS = /((?<=[.!?;؟؛])\s+(?=[\p{Lu}\d\p{Script=Arabic}])|(?<=[;؛])\s+)/u;
+const PARTS = /((?<=[.!?;؟؛])\s+(?=[\p{Lu}\d\p{Script=Arabic}\p{Script=Hangul}\p{Script=Han}])|(?<=[;؛])\s+|(?<=[。！？；][”’）]?)\s*(?![”’）\s]|$))/u; // Chinese has no space behind its full stop
 
 const ENGLISH: VenueWords = {
   hours: HOURS, clock: CLOCK, money: MONEY, price: PRICE, notVenue: NON_VENUE, free: FREE, budget: BUDGET,

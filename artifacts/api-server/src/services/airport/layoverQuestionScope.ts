@@ -97,7 +97,7 @@ const SECOND_CLAUSE = /[,;:]|[?.!]\s*\S|\S\s*[¿¡]|\b(?:and|also|then|plus|or|b
  * list above is a vocabulary too: "pero", "ma", "mais", "aber", "ed", "u" were
  * never in it. LARGER RESIDUAL, stated (V-L6g G2): the leaving vocabulary
  * (LEAVING_HINT) and the facility vocabulary (AIRSIDE_FACILITY) are ENGLISH-
- * ONLY (leaving words of the app's Vietnamese and Arabic: foot of this file), so a one-clause leaving question in another language that borrows an
+ * ONLY (leaving words of the app's other languages: foot of this file), so a one-clause leaving question in another language that borrows an
  * English facility word ("Desde el lounge puedo salir a la ciudad", "Vom Gate
  * aus in die Stadt fahren"), or an English leaving paraphrase outside
  * LEAVING_HINT ("Can I reach the old quarter from the lounge"), reads as
@@ -239,15 +239,19 @@ export function certifiedLayoverAnswerWithFacts(s: CertifiedTextSnapshot & Airpo
   return facts ? `${certifiedLayoverAnswerText(s)}\n\n${facts}` : certifiedLayoverAnswerText(s);
 }
 
-// ── Vietnamese and Arabic, which the app speaks beside English ───────────────
+// ── The other languages of the app ───────────────────────────────────────────
 //
 // A question in them borrows English facility words ("Từ lounge vào thành phố bằng cách nào"), and none of the lists
 // above knew the leaving half of it. Like those lists, these fail towards the refusal.
 
 const LEAVING_VI = /(?<![\p{L}\p{N}])(?:rời|ra ngoài|ra khỏi|bên ngoài|ngoài sân bay|thành phố|trung tâm|phố|khách sạn(?! quá cảnh)|tham quan|khám phá|ghé thăm|đi (?:dạo|chơi|bộ|đến|tới|ra|vào)|vào (?:trong|phố|nội thành)|taxi|tàu|xe|bảo tàng|chùa|đền|nhà thờ|bãi biển|chợ|công viên|thị thực|nhập cảnh|hải quan|gần đây|(?:gần|quanh) sân bay)(?![\p{L}\p{N}])/iu;
 const LEAVING_AR = new RegExp(plainText("ar", "مغادر|غادر|خروج|اخرج|نخرج|خارج|المدينة|وسط|زيارة|ازور|نزور|استكشف|استكشاف|جولة|تجول|تأشيرة|الجوازات|الجمارك|سيارة|تاكسي|قطار|حافلة|مترو|متحف|كنيسة|معبد|مسجد|شاطئ|سوق(?! الحرة)|حديقة|فندق(?! (?:ال)?ترانزيت)|قريب|الذهاب|اذهب|نذهب|المشي"), "u");
-const SECOND_CLAUSE_ELSEWHERE = /[،؛]|؟\s*\S|(?<![\p{L}\p{N}])(?:và|rồi|nhưng|hoặc|sau đó|trước khi|sau khi)(?![\p{L}\p{N}])|(?<!\p{L})(?:ثم|أو|لكن|ولكن|بعد|قبل|و(?:هل|أين|كيف|متى))(?!\p{L})/iu;
+const SECOND_CLAUSE_ELSEWHERE = /[،؛]|؟\s*\S|(?<![\p{L}\p{N}])(?:và|rồi|nhưng|hoặc|sau đó|trước khi|sau khi)(?![\p{L}\p{N}])|(?<!\p{L})(?:ثم|أو|لكن|ولكن|بعد|قبل|و(?:هل|أين|كيف|متى))(?!\p{L})|[，；：。、]\s*\S|？\s*\S|그리고|그런데|그러고|다음에|아니면|또는|(?:하|가|먹|쉬|보|놀|타)고(?= )|(?<!\p{L})(?:전에|후에|뒤에)(?!\p{L})|기 전에|(?:은|한|간|온|쉰|본|탄) (?:후|뒤|다음)에|然后|接着|还有|或者|还是|以及|而且|但是|不过|之前|之后|以后|先|再|顺便|(?:并|和)(?=能|可以|怎么|去|出)/iu;
 
 function mentionsLeavingElsewhere(text: string): boolean {
-  return LEAVING_VI.test(text.normalize("NFC")) || LEAVING_AR.test(plainText("ar", text));
+  return LEAVING_VI.test(text.normalize("NFC")) || LEAVING_AR.test(plainText("ar", text)) || LEAVING_KO.test(text.normalize("NFC")) || LEAVING_ZH.test(text.normalize("NFC"));
 }
+
+// Any part of the text counts: Korean writes endings onto a word and Chinese has no spaces between words.
+const LEAVING_KO = /나가|나갈|나갔|나와도|나올 수|떠나|떠날|벗어나|(?<!그|이 )밖|외출|시내|도심|도시(?!락)|중심가|구시가|올드 ?타운|비자|사증|입국|출국 심사|세관|이민국|관광|투어|탐방|탐험|둘러보|구경|방문|산책|걸어|택시|그랩|버스|지하철|메트로|기차|전철|열차|박물관|미술관|사원|성당|교회|해변|바닷가|시장|공원|호텔(?! ?라운지)|근처|주변|가까운|(?:으로|로|에) (?:가|갈|갔다)|다녀오|다녀올|갔다 ?(?:오|올)/u;
+const LEAVING_ZH = /离开|離開|出去|出来|出機場|出机场|机场外|機場外|外面|外出|市区|市區|市中心|城里|城裡|城市|进城|進城|老城|古城|古街|步行街|逛|签证|簽證|入境|海关|海關|边检|观光|觀光|游览|遊覽|参观|參觀|探索|旅游|景点|景點|打车|出租车|計程車|网约车|公交|巴士|地铁|地鐵|捷運|火车|火車|轻轨|散步|走路|步行|博物馆|博物館|美术馆|寺|庙|廟|教堂|海滩|海灘|沙滩|市场|市場|夜市|公园|公園|(?<!中转|过境|轉機|转机)酒店|附近|周边|周邊|去(?!哪|登机|洗手|厕|休息|贵宾)/u;

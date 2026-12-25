@@ -16,10 +16,10 @@ beforeEach(() => {
 it('never auto-consents or enqueues and sends the original revision only after explicit consent', async () => {
   await render(<CaptionAsrSheet source={source} onClose={jest.fn()} onRevoked={jest.fn()} />);
   await screen.findByText('Transcription: not requested');
-  await fireEvent.press(screen.getByLabelText('Request local caption draft'));
+  await fireEvent.press(screen.getByLabelText("Request caption draft on Portava's own server"));
   expect(captions.requestCaptionAsr).not.toHaveBeenCalled();
-  await fireEvent.press(screen.getByLabelText("I have permission to transcribe this video's audio locally"));
-  await fireEvent.press(screen.getByLabelText('Request local caption draft'));
+  await fireEvent.press(screen.getByLabelText("I have permission to transcribe this video's audio on Portava's own server"));
+  await fireEvent.press(screen.getByLabelText("Request caption draft on Portava's own server"));
   expect(captions.requestCaptionAsr).toHaveBeenCalledWith(source, '', true, available.consentEpoch, expect.anything(), undefined);
   await screen.findByText(/Transcription: pending.*Review the generated draft/);
   expect(screen.getByRole('checkbox').props.accessibilityState.checked).toBe(false);
@@ -32,7 +32,7 @@ it('language changes reset consent and select only the advertised language list'
   await fireEvent.press(screen.getByLabelText('Transcription language: Detect language'));
   expect(screen.getByRole('checkbox').props.accessibilityState.checked).toBe(false);
   await fireEvent.press(screen.getByRole('checkbox'));
-  await fireEvent.press(screen.getByLabelText('Request local caption draft'));
+  await fireEvent.press(screen.getByLabelText("Request caption draft on Portava's own server"));
   expect(captions.requestCaptionAsr).toHaveBeenCalledWith(source, 'en', true, available.consentEpoch, expect.anything(), undefined);
 });
 
@@ -43,7 +43,7 @@ it('OFF/unavailable runtime refuses requests but permits confirmed revocation an
   await render(<CaptionAsrSheet source={source} onClose={jest.fn()} onRevoked={revoked} />);
   await screen.findByText(/unavailable until its model/);
   await fireEvent.press(screen.getByRole('checkbox'));
-  await fireEvent.press(screen.getByLabelText('Request local caption draft'));
+  await fireEvent.press(screen.getByLabelText("Request caption draft on Portava's own server"));
   expect(captions.requestCaptionAsr).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByLabelText('Stop transcription and delete drafts'));
   expect(captions.revokeCaptionAsr).not.toHaveBeenCalled();
@@ -58,7 +58,7 @@ it('does not silently rebase an editor onto a newer caption revision', async () 
   await render(<CaptionAsrSheet source={source} onClose={jest.fn()} onRevoked={jest.fn()} />);
   await screen.findByText(/The video or captions changed/);
   await fireEvent.press(screen.getByRole('checkbox'));
-  await fireEvent.press(screen.getByLabelText('Request local caption draft'));
+  await fireEvent.press(screen.getByLabelText("Request caption draft on Portava's own server"));
   expect(captions.requestCaptionAsr).not.toHaveBeenCalled();
 });
 
@@ -72,14 +72,14 @@ it('clears consent after revoke and cannot re-request until a fresh status suppl
   await fireEvent.press(screen.getByLabelText('Confirm stop transcription and delete drafts'));
   await screen.findByText(/Consent revoked/);
   expect(screen.getByRole('checkbox').props.accessibilityState.checked).toBe(false);
-  expect(screen.getByLabelText('Request local caption draft').props.accessibilityState.disabled).toBe(true);
+  expect(screen.getByLabelText("Request caption draft on Portava's own server").props.accessibilityState.disabled).toBe(true);
   await waitFor(() => expect(captions.getCaptionAsrStatus).toHaveBeenCalledTimes(2));
   const refreshed = { ...available, consentEpoch: 'b'.repeat(64) };
   await act(async () => refresh(refreshed));
-  await fireEvent.press(screen.getByLabelText('Request local caption draft'));
+  await fireEvent.press(screen.getByLabelText("Request caption draft on Portava's own server"));
   expect(captions.requestCaptionAsr).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByRole('checkbox'));
-  await fireEvent.press(screen.getByLabelText('Request local caption draft'));
+  await fireEvent.press(screen.getByLabelText("Request caption draft on Portava's own server"));
   expect(captions.requestCaptionAsr).toHaveBeenCalledWith(source, '', true, refreshed.consentEpoch, expect.anything(), undefined);
 });
 
@@ -88,11 +88,11 @@ it('a rejected stale request clears permission and cannot auto-retry with an old
   await render(<CaptionAsrSheet source={source} onClose={jest.fn()} onRevoked={jest.fn()} />);
   await screen.findByText('Transcription: not requested');
   await fireEvent.press(screen.getByRole('checkbox'));
-  await fireEvent.press(screen.getByLabelText('Request local caption draft'));
+  await fireEvent.press(screen.getByLabelText("Request caption draft on Portava's own server"));
   await screen.findByText(/Consent changed/);
   expect(screen.getByRole('checkbox').props.accessibilityState.checked).toBe(false);
   await fireEvent.press(screen.getByRole('checkbox'));
-  await fireEvent.press(screen.getByLabelText('Request local caption draft'));
+  await fireEvent.press(screen.getByLabelText("Request caption draft on Portava's own server"));
   expect(captions.requestCaptionAsr).toHaveBeenCalledTimes(1);
 });
 
@@ -107,7 +107,7 @@ it('a late initial status cannot overwrite the fresh post-revocation epoch', asy
   await waitFor(() => expect(captions.getCaptionAsrStatus).toHaveBeenCalledTimes(2));
   await act(async () => initial(available));
   await fireEvent.press(screen.getByRole('checkbox'));
-  await fireEvent.press(screen.getByLabelText('Request local caption draft'));
+  await fireEvent.press(screen.getByLabelText("Request caption draft on Portava's own server"));
   expect(captions.requestCaptionAsr).toHaveBeenCalledWith(source, '', true, refreshed.consentEpoch, expect.anything(), undefined);
 });
 
@@ -119,7 +119,7 @@ it('failed status refresh after withdrawal never reuses the pre-revoke epoch', a
   await fireEvent.press(screen.getByLabelText('Confirm stop transcription and delete drafts'));
   await screen.findByText(/Reopen to refresh consent status/);
   await fireEvent.press(screen.getByRole('checkbox'));
-  await fireEvent.press(screen.getByLabelText('Request local caption draft'));
+  await fireEvent.press(screen.getByLabelText("Request caption draft on Portava's own server"));
   expect(captions.requestCaptionAsr).not.toHaveBeenCalled();
 });
 
@@ -129,8 +129,8 @@ it('deduplicates in-flight taps and ignores request completion after unmount', a
   const mounted = await render(<CaptionAsrSheet source={source} onClose={jest.fn()} onRevoked={jest.fn()} />);
   await screen.findByText('Transcription: not requested');
   await fireEvent.press(screen.getByRole('checkbox'));
-  await fireEvent.press(screen.getByLabelText('Request local caption draft'));
-  await fireEvent.press(screen.getByLabelText('Request local caption draft'));
+  await fireEvent.press(screen.getByLabelText("Request caption draft on Portava's own server"));
+  await fireEvent.press(screen.getByLabelText("Request caption draft on Portava's own server"));
   await waitFor(() => expect(captions.requestCaptionAsr).toHaveBeenCalledTimes(1));
   await mounted.unmount();
   expect(jest.mocked(captions.requestCaptionAsr).mock.calls[0][4]?.aborted).toBe(true);
@@ -143,7 +143,7 @@ it('does not carry consent or a late request response to another source generati
   const mounted = await render(<CaptionAsrSheet source={source} onClose={jest.fn()} onRevoked={jest.fn()} />);
   await screen.findByText('Transcription: not requested');
   await fireEvent.press(screen.getByRole('checkbox'));
-  await fireEvent.press(screen.getByLabelText('Request local caption draft'));
+  await fireEvent.press(screen.getByLabelText("Request caption draft on Portava's own server"));
   jest.mocked(captions.getCaptionAsrStatus).mockResolvedValue({ ...available, sourceVersion: 3 });
   await mounted.rerender(<CaptionAsrSheet source={{ ...source, version: 3 }} onClose={jest.fn()} onRevoked={jest.fn()} />);
   expect(jest.mocked(captions.requestCaptionAsr).mock.calls[0][4]?.aborted).toBe(true);
@@ -152,7 +152,7 @@ it('does not carry consent or a late request response to another source generati
   await act(async () => resolve({ ...available, state: 'pending' }));
   expect(screen.queryByText(/Review the generated draft before publishing/)).toBeNull();
   expect(screen.queryByText(/The video or captions changed/)).toBeNull();
-  await fireEvent.press(screen.getByLabelText('Request local caption draft'));
+  await fireEvent.press(screen.getByLabelText("Request caption draft on Portava's own server"));
   expect(captions.requestCaptionAsr).toHaveBeenCalledTimes(1);
 });
 

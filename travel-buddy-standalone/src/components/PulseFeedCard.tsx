@@ -48,7 +48,7 @@ import { PostWrongPlaceSheet } from './PostWrongPlaceSheet.tsx';
 import { useStamp } from '../hooks/useStamp.ts';
 import { useDoubleTapToStamp } from '../hooks/useDoubleTapToStamp.ts';
 import { PostCardStampBurst, type PostCardStampBurstHandle } from './stamps/PostCardStampBurst.tsx';
-import { canonicalUrl } from '../constants/canonicalUrl.ts'; import { withLink } from '../lib/shareLink.ts'; import { codeText, tr, withoutMarks } from '../i18n/index.ts'; import { OWN_NAMES } from '../lib/location/shownPlace.ts';
+import { canonicalUrl } from '../constants/canonicalUrl.ts'; import { withLink } from '../lib/shareLink.ts'; import { codeText, tr, withoutMarks, placeComma } from '../i18n/index.ts'; import { OWN_NAMES } from '../lib/location/shownPlace.ts';
 import { useMediaSurfaceActivity } from '../hooks/useMediaSurfaceActivity.ts';
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
@@ -932,7 +932,7 @@ function PlaceRecommendationCard({ item }: { item: PulseFeedItem }) {
         <View style={s.locationRow}>
           <MapPin size={11} color={color.mute} />
           <Text style={s.lineText} numberOfLines={1}>
-            {[item.neighborhood, item.city].filter(Boolean).join(', ')}
+            {[item.neighborhood, item.city].filter(Boolean).join(placeComma())}
           </Text>
         </View>
       ) : null}

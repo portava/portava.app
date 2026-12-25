@@ -563,7 +563,7 @@ export const passport: Translation<typeof en> = {
   poleSolo: 'بمفرده',
   poleLow: 'منخفضة',
   poleHigh: 'عالية',
-  stateHome: 'في المنزل',
+  stateHome: 'لا رحلة حاليًا',
   stateTraveling: 'مسافر',
   stateExploring: 'يستكشف',
   stateOpenToPlans: 'مستعد للانضمام',

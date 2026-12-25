@@ -16,7 +16,7 @@
  *   Stage 3 — both fail → coordinate-only stub Place. Never throws, never
  *             returns null — callers always receive a complete Place object.
  */
-import type { Place } from '../lib/location/placeTypes.ts';
+import type { Place } from '../lib/location/placeTypes.ts'; import { cityOfAnotherScript } from '../lib/searchCityName.ts'; import { COUNTRY_DICTIONARY } from '../platform/input-assistance/data/countries.ts';
 
 /** Minimal shape of one expo-location reverse-geocode address result. */
 export interface ExpoGeocodeAddress {
@@ -64,9 +64,9 @@ export function coordinateStubPlace(lat: number, lng: number): Place {
 
 /** Stage 2: map one expo geocoder address to a full Place. */
 export function expoAddressToPlace(r: ExpoGeocodeAddress, lat: number, lng: number): Place {
-  const city = r.city ?? r.subregion ?? r.region ?? null;
-  const district = r.district ?? (r.subregion !== city ? r.subregion ?? null : null);
-  const country = r.country ?? null;
+  const named = r.city ?? r.subregion ?? r.region ?? null, city = named && cityOfAnotherScript(named);
+  const district = r.district ?? (r.subregion !== named ? r.subregion ?? null : null);
+  const country = COUNTRY_DICTIONARY.find(({ code }) => code === r.isoCountryCode?.toUpperCase())?.label ?? r.country ?? null; // the phone says "베트남", and countries are stored by their English names
   const countryCode = r.isoCountryCode ?? null;
   const addressLine = [r.name, r.street].filter(Boolean).join(' ') || null;
   const displayName = [city, country].filter(Boolean).join(', ') || `${lat.toFixed(4)}, ${lng.toFixed(4)}`;

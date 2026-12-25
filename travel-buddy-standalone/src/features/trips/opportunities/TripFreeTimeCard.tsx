@@ -26,7 +26,7 @@ import {
   fetchFreedomWindows, fetchTripOpportunities, fetchBored, acceptOpportunity, writeLine,
   tripClock, tripZoneNote, heldBackLine,
   type TripRead, type FreedomView, type OpportunitiesView, type BoredView, type TripExperience,
-} from './tripFreeTime.ts'; import { formatSpan, tr } from '../../../i18n/index.ts'; import { dotted, fromTo } from '../../../lib/inLine.ts';
+} from './tripFreeTime.ts'; import { formatSpan, tr, sentenceGap } from '../../../i18n/index.ts'; import { dotted, fromTo } from '../../../lib/inLine.ts';
 
 export function TripFreeTimeCard({ tripId }: { tripId: string }) {
   const [pilot,setPilot]=useState<Record<string,string>>({});
@@ -109,7 +109,7 @@ export function TripFreeTimeCard({ tripId }: { tripId: string }) {
               return (
                 <View key={w.id} style={s.window} testID={`trip-window-${w.id}`}>
                   {pilot[w.id]&&<Pressable accessibilityRole="button" onPress={()=>router.push(pilot[w.id]==='gap'?{pathname:'/(rent-a-buddy)/marketplace-tools',params:{mode:'gaps',trip:tripId,window:w.id}} as any:'/(rent-a-buddy)/search' as any)}><Text style={s.action}>{pilot[w.id]==='gap'?tr('tripLive.planBuddyOutingFirmReturn'):tr('tripLive.browseBuddies')}</Text></Pressable>}
-                  <Text style={s.optTitle}>{dotted(fromTo(hhmm(w.beginsAt), hhmm(w.endsAt), '–'), `${formatSpan(w.durationMinutes, 'minute', 'short')}${w.certified ? '' : ` ${tr('tripLive.estimate')}`}`)}</Text>
+                  <Text style={s.optTitle}>{dotted(fromTo(hhmm(w.beginsAt), hhmm(w.endsAt), '–'), `${formatSpan(w.durationMinutes, 'minute', 'short')}${w.certified ? '' : `${sentenceGap()}${tr('tripLive.estimate')}`}`)}</Text>
                   {w.requiredDestination ? <Text style={s.meta}>{tr('tripLive.thenNextCommitment', { hhmm: hhmm(w.requiredDestination.arriveBy) })}</Text> : null}
                   {opps?.state === 'ok' && opps.value.suppressed ? null : p ? p.executable.slice(0, 2).map(option('window')) : null}
                 </View>

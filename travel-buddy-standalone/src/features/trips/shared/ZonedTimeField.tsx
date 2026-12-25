@@ -14,7 +14,7 @@ import React from 'react';
 import { View, Text, TextInput, Pressable, StyleSheet } from 'react-native';
 
 import { color, space, radius, type as t } from '../../../theme/tokens.ts';
-import { readTypedTime, typedTimeProblem, offsetWords, dateWords, type TypedTime } from './tripLocalTime.ts'; import { formatStoredClock, joinDateTime, latinDigits, tr } from '../../../i18n/index.ts'; import { ltrInput } from '../../../i18n/direction.ts';
+import { readTypedTime, typedTimeProblem, offsetWords, dateWords, type TypedTime } from './tripLocalTime.ts'; import { formatStoredClock, joinDateTime, latinDigits, tr, inBrackets } from '../../../i18n/index.ts'; import { ltrInput } from '../../../i18n/direction.ts';
 
 interface Props {
   label: string;
@@ -51,7 +51,7 @@ export function ZonedTimeField({ label, zone, zoneNote = '', value, onChange, te
         ) : null}
       </View>
       {r.kind === 'ok' ? (
-        <Text style={s.detail} testID={`${testID}-reads`}>{joinDateTime(dateWords(value.date.trim()), `${clock} (${offsetWords(r.iso)})`)}</Text>
+        <Text style={s.detail} testID={`${testID}-reads`}>{joinDateTime(dateWords(value.date.trim()), `${clock}${inBrackets(offsetWords(r.iso))}`)}</Text>
       ) : problem ? (
         <Text style={[s.detail, { color: color.signalStrong }]} testID={`${testID}-problem`}>{problem}</Text>
       ) : null}
@@ -63,7 +63,7 @@ export function ZonedTimeField({ label, zone, zoneNote = '', value, onChange, te
               testID={`${testID}-pick-${which}`} accessibilityRole="button"
               accessibilityLabel={which === 'earlier' ? tr('itinerary.theFirst', { storedClock: clock, offsetWords: offsetWords(r.earlier) }) : tr('itinerary.theSecond', { storedClock: clock, offsetWords: offsetWords(r.later) })}
             >
-              <Text style={s.chipText}>{which === 'earlier' ? tr('itinerary.first') : tr('itinerary.second')} ({offsetWords(which === 'earlier' ? r.earlier : r.later)})</Text>
+              <Text style={s.chipText}>{which === 'earlier' ? tr('itinerary.first') : tr('itinerary.second')}{inBrackets(offsetWords(which === 'earlier' ? r.earlier : r.later))}</Text>
             </Pressable>
           ))}
         </View>

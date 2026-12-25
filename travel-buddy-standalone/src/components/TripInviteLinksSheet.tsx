@@ -20,7 +20,7 @@ import {
   getInviteLinks, revokeInviteLink,
   type InviteLinkUsage, type InviteLinkJoiner,
 } from '../services/trips.ts';
-import { color, space, radius, type as t } from '../theme/tokens.ts'; import { formatDate as dateText, isRTL, tr } from '../i18n/index.ts';
+import { color, space, radius, type as t } from '../theme/tokens.ts'; import { appLocale, formatDate as dateText, isRTL, tr } from '../i18n/index.ts';
 
 interface Props {
   tripId: string;
@@ -144,7 +144,7 @@ function LinkRow({ link, onRevoke, onPressJoiner, revoking }: LinkRowProps) {
           <View style={s.joinersLabelWrap}>
             {visible.map((j, i) => (
               <React.Fragment key={j.id}>
-                {i > 0 && <Text style={s.joinersLabel}>{isRTL() ? '، ' : ', '}</Text>}
+                {i > 0 && <Text style={s.joinersLabel}>{isRTL() ? '، ' : appLocale() === 'zh' ? '、' : ', '}</Text>}
                 <Pressable
                   onPress={j.handle ? () => onPressJoiner(j) : undefined}
                   disabled={!j.handle}

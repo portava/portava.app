@@ -337,7 +337,7 @@ function LayoverAbortRouteSummary({ route, nowMs }: { route: AbortReturnRoute; n
     <Text style={styles.contractSub}>{route.mode === 'walk' ? tr('layover.walkEstimatedAllow', { span: formatSpan(route.minutes, 'minute', 'short'), span2: formatSpan(route.conservativeMinutes, 'minute', 'short') }) : tr('layover.driveEstimatedAllow', { span: formatSpan(route.minutes, 'minute', 'short'), span2: formatSpan(route.conservativeMinutes, 'minute', 'short') })}</Text>
     {expired ? <Text testID="contract-route-expired" style={styles.stale}>{tr('layover.lastRouteEstimateHasExpiredCheckCurrent')}</Text> : null}
     {!route.canMeetDeadline ? <Text testID="contract-route-late" style={styles.stale}>{tr('layover.thisRouteEstimatedReachAirportAfter')}</Text> : null}
-    {route.conveyances.map((leg, i) => <Text key={i} style={styles.contractSub}>{i + 1}. {modeWord(leg.mode)}: {formatSpan(leg.minutes, 'minute', 'short')}{leg.endsAt ? ` · ${isolate(leg.endsAt)}` : ''}</Text>)}
+    {route.conveyances.map((leg, i) => <Text key={i} style={styles.contractSub}>{i + 1}. {labelled(modeWord(leg.mode), formatSpan(leg.minutes, 'minute', 'short'))}{leg.endsAt ? ` · ${isolate(leg.endsAt)}` : ''}</Text>)}
   </View>;
 }
 
@@ -367,4 +367,4 @@ function LayoverReturnProduct({sessionId,initial}:{sessionId:string;initial:Layo
   </View>;
 }
 
-import { LayoverBuddyAbortToggle, BuddyAbortNotice } from './LayoverBuddyAbortToggle.tsx'; import { endedStatusWord, modeWord, returnStateLabel } from './layoverWords.ts'; import { formatSpan, formatStoredClock, isolate, tr } from '../../i18n/index.ts';
+import { LayoverBuddyAbortToggle, BuddyAbortNotice } from './LayoverBuddyAbortToggle.tsx'; import { endedStatusWord, modeWord, returnStateLabel } from './layoverWords.ts'; import { formatSpan, formatStoredClock, isolate, tr, labelled } from '../../i18n/index.ts';

@@ -641,4 +641,9 @@ export const tripLive: Translation<typeof en> = {
   mapCouldNotBeDownloaded: 'تعذّر تنزيل الخريطة.',
   couldNotSaveGeofenceSettings: 'تعذّر حفظ إعدادات نطاق تسجيل الوصول',
   couldNotRevealLocation: 'تعذّر الكشف عن الموقع',
+  routeNotInCopy: 'تعذّرت قراءة المسار',
+  windowsNotInCopy: 'تعذّرت قراءة وقت الفراغ',
+  plansNotChecked: 'تعذّر التحقق من كل ما شُورك معك، لذلك قد تنقص خطة أو تظهر باسم «خطة خاصة» فقط',
+  bookingsNotChecked: 'تعذّر التحقق من حجوزات الآخرين، لذلك قد ينقص عنوان',
+  moreBookingsNotShown: 'في هذه الرحلة حجوزات أخرى لا تظهر لك.',
 };

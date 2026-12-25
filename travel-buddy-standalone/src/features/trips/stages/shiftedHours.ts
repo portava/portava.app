@@ -6,7 +6,7 @@
  */
 import { fetchTripPlan } from '../planning/tripPlan.ts';
 import { oneMoment, type TripZones } from '../../../lib/bookingTime.ts';
-import { planDay, planTimeKind, shownDigits, type PlanTimes } from '../../../lib/planTime.ts'; import { tr } from '../../../i18n/index.ts'; import { commaList } from '../../../lib/inLine.ts';
+import { planDay, planTimeKind, shownDigits, type PlanTimes } from '../../../lib/planTime.ts'; import { tr, joinSentences } from '../../../i18n/index.ts'; import { commaList } from '../../../lib/inLine.ts';
 
 export type PlanRow = PlanTimes & { id: string; title: string; category?: string | null };
 /** `tripZones`: null when the server could not read them, absent from an older one. */
@@ -46,9 +46,9 @@ export function shiftedHours(before: ReadRows | null, after: ReadRows | null, da
   const moved = same.filter(({ i, old }) => shown(old) !== shown(i)).map(({ i }) => i);
   const rest = same.filter(({ i }) => !moved.includes(i)).map(({ i, old }) => ({ i, is: lost(old, i, before, after) }));
   const unsure = rest.filter(({ is }) => is === 'yes').map(({ i }) => i);
-  return [
+  return joinSentences(
     moved.length > 0 && tr('tripLive.hoursTheseDaysPleaseCheck', { names: names(moved) }),
     unsure.length > 0 && tr('tripLive.itNoLongerCertainWhichTimeZone', { names: names(unsure) }),
     rest.some(({ is }) => is === 'maybe') && tr('tripLive.pleaseCheckHoursPlanMayNoLonger'),
-  ].filter(Boolean).join(' ') || null;
+  ) || null;
 }

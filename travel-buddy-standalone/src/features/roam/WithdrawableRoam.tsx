@@ -8,7 +8,7 @@ import {
   myRoamWithdrawals,
   tripPartyAction,
   type RoamWithdrawal,
-} from "../../services/roamOutings.ts"; import { receiptMessage } from "./receiptWords.ts"; import { formatDateTime, tr } from '../../i18n/index.ts';
+} from "../../services/roamOutings.ts"; import { receiptMessage } from "./receiptWords.ts"; import { formatDateTime, tr, joinSentences } from '../../i18n/index.ts';
 
 const outcomes: Record<string, string> = {
   withdrawn: tr('gems.yourRequestWasWithdrawn'),
@@ -157,7 +157,7 @@ export function WithdrawableRoam({ own }: { own?: OwnRequest | null }) {
       {hidden.map(button)}
       {shown.size > 0 && (
         <Text>
-          {[...[...shown].map((kind) => effects[kind]), tr('gems.thisDoesNotConfirmRefundCancelledPayment')].join(" ")
+          {joinSentences(...[...shown].map((kind) => effects[kind]), tr('gems.thisDoesNotConfirmRefundCancelledPayment'))
 }
         </Text>
       )}

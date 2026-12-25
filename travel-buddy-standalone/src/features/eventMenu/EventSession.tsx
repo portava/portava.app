@@ -21,7 +21,7 @@ import {
   type Origin,
   type Scope,
 } from './api.ts';
-import { Button, Field, ui } from './controls.tsx'; import { errorCopy } from '../../lib/errorCopy.ts'; import { codeText, isRTL, plainNumber, tr } from '../../i18n/index.ts'; import { toStore } from '../../lib/tripEventWords.ts';
+import { Button, Field, ui } from './controls.tsx'; import { errorCopy } from '../../lib/errorCopy.ts'; import { codeText, isRTL, plainNumber, tr, sentenceGap, appLocale } from '../../i18n/index.ts'; import { toStore } from '../../lib/tripEventWords.ts';
 
 type Props = { scope: Scope; zone?: string | null; onPublished: () => void };
 const categories =
@@ -145,7 +145,7 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
       if (tripId && shareAccess && (!required.length || required.length>32))
         throw new Error(tr('events.enter132RequirementsTurnOffGroup'));
       const selected = interests
-        .split(/[,،]/)
+        .split(/[,،、，]/)
         .map((s) => toStore(s.toLowerCase(), null, categories, codeText))
         .filter(Boolean);
       if (selected.some((s) => !categories.includes(s)))
@@ -221,7 +221,7 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
           <ZonedTimeField
             label={tr('events.start')}
             zone={zone}
-            zoneNote={` ${tripZone ? tr('events.tripTimeNote') : tr('events.phoneTimeNote')}`}
+            zoneNote={`${sentenceGap()}${tripZone ? tr('events.tripTimeNote') : tr('events.phoneTimeNote')}`}
             value={start}
             onChange={setStart}
             testID="event-menu-start"
@@ -230,7 +230,7 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
           <ZonedTimeField
             label={tr('events.returnBy')}
             zone={zone}
-            zoneNote={` ${tripZone ? tr('events.tripTimeNote') : tr('events.phoneTimeNote')}`}
+            zoneNote={`${sentenceGap()}${tripZone ? tr('events.tripTimeNote') : tr('events.phoneTimeNote')}`}
             value={end}
             onChange={setEnd}
             testID="event-menu-end"
@@ -269,4 +269,4 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
 }
 
 /** Interests as a list in the reader's language, the way the field takes them. */
-const written = (codes: string[]) => codes.map(codeText).join(isRTL() ? '، ' : ', ');
+const written = (codes: string[]) => codes.map(codeText).join(isRTL() ? '، ' : appLocale() === 'zh' ? '、' : ', ');

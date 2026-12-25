@@ -12,4 +12,4 @@ function joined(parts: readonly (string | null | undefined | false)[], sign: str
 export const factsLine = (...facts: readonly (string | null | undefined | false)[]): string => joined(facts, ' · ');
 
 /** Things behind a label: "SIM card, night market". Inside a sentence formatList() says "a, b and c". */
-export const commaList = (items: readonly string[]): string => joined(items, appLocale() === 'ar' ? '، ' : ', ');
+export const commaList = (items: readonly string[]): string => joined(items, appLocale() === 'ar' ? '، ' : appLocale() === 'zh' ? '、' : ', ');

@@ -418,7 +418,7 @@ export const SmartInput = forwardRef<TextInput, SmartInputProps>(function SmartI
   const handleKeyPress = useCallback(
     (e: NativeSyntheticEvent<TextInputKeyPressEventData>) => {
       onKeyPress?.(e);
-      if (!overlayVisible || suggestions.length === 0) return;
+      if (!overlayVisible || suggestions.length === 0 || composing(e.nativeEvent)) return;
       const key = e.nativeEvent.key;
       if (key === 'ArrowDown') {
         setActiveIndex((i) => (i + 1) % suggestions.length);
@@ -554,3 +554,13 @@ const styles = StyleSheet.create({
     marginTop: space.xs,
   },
 });
+
+/**
+ * While a Korean, Chinese or Japanese word is put together out of several keys, Enter, Escape and the arrows belong to the
+ * keyboard's own list of words, and must not choose or close our suggestions. Only a browser says so, in the ways that
+ * react-native-web looks for before it submits a field.
+ */
+function composing(event: object): boolean {
+  const { isComposing, keyCode } = event as { isComposing?: boolean; keyCode?: number };
+  return isComposing === true || keyCode === 229;
+}

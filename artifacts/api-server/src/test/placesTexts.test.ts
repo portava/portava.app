@@ -110,11 +110,11 @@ const flags = (...on: string[]) => on.map((flag) => ({ flag, enabled: true }));
 const people = [LINH, MAI].map((person) => ({ id: person, account_status: "active", handle: person === LINH ? "linh" : "mai" }));
 
 const ENGLISH = /\b(the|you|your|you're|is|are|was|not|and|with|has|have|this|that|area|event|checked|shared|location|circle|host|could|please|ago|now|of|city|center|place|moment|day|unknown|saved|limited|strong|good)\b/i;
-/** A sentence for a Vietnamese or Arabic reader: none of our English words, and in Arabic no Latin letters but names. */
-function isIn(locale: "vi" | "ar", text: string, names: string[] = []): void {
+/** A sentence for a reader of another language: none of our English words, and no Latin letters but names where they are not the letters of that language. */
+function isIn(locale: "vi" | "ar" | "ko" | "zh", text: string, names: string[] = []): void {
   const own = names.reduce((left, name) => left.replaceAll(name, ""), text);
-  assert.doesNotMatch(own, locale === "ar" ? /[A-Za-z]/ : ENGLISH, `${locale}: ${text}`);
-  assert.match(own, locale === "ar" ? /\p{Script=Arabic}/u : /\p{L}/u, `${locale}: ${text}`);
+  assert.doesNotMatch(own, locale !== "vi" ? /[A-Za-z]/ : ENGLISH, `${locale}: ${text}`);
+  assert.match(own, { vi: /\p{L}/u, ar: /\p{Script=Arabic}/u, ko: /\p{Script=Hangul}/u, zh: /\p{Script=Han}/u }[locale], `${locale}: ${text}`);
 }
 
 describe("an event", () => {
@@ -130,13 +130,13 @@ describe("an event", () => {
     // An event that was still open when the page was, and has no seat left now.
     const { state } = event;
     Object.assign(event, { state: "open", max_attendees: 0 });
-    for (const locale of ["vi", "ar"] as const) isIn(locale, await said(locale, "/join", {}));
+    for (const locale of ["vi", "ar", "ko", "zh"] as const) isIn(locale, await said(locale, "/join", {}));
     assert.equal(await said("en", "/join", {}), FULL);
     Object.assign(event, { state, max_attendees: null });
     assert.equal(await said("en", "/waitlist", {}), "Already on waitlist");
-    for (const locale of ["vi", "ar"] as const) isIn(locale, await said(locale, "/waitlist", {}));
+    for (const locale of ["vi", "ar", "ko", "zh"] as const) isIn(locale, await said(locale, "/waitlist", {}));
     for (const report of ["/report", `/report-user/${MAI}`]) {
-      for (const locale of ["vi", "ar"] as const) isIn(locale, await said(locale, report, { reason: "spam and more" }));
+      for (const locale of ["vi", "ar", "ko", "zh"] as const) isIn(locale, await said(locale, report, { reason: "spam and more" }));
       assert.equal(await said("en", report, { reason: "spam and more" }), "Report submitted");
     }
   });
@@ -190,7 +190,7 @@ describe("the meeting point of a trip", () => {
     ] as const) {
       const ask = await area("geofence", world(over));
       const said = async (language: string) => (await ask(language, `${geofence}/check-in`, at)).body.message;
-      for (const locale of ["vi", "ar"] as const) isIn(locale, await said(locale), ["check-in"]);
+      for (const locale of ["vi", "ar", "ko", "zh"] as const) isIn(locale, await said(locale), ["check-in"]);
       assert.equal(await said("en"), english);
     }
   });
@@ -205,7 +205,7 @@ describe("the meeting point of a trip", () => {
     assert.deepEqual(await labels("en"), Object.values(states));
     const none = await area("geofence", { ...world(), plan_geofences: [] });
     assert.equal((await none("en", `${geofence}/attendance`, undefined, MAI)).body.message, "No geofence configured");
-    for (const locale of ["vi", "ar"] as const) isIn(locale, (await none(locale, `${geofence}/attendance`, undefined, MAI)).body.message, ["check-in"]);
+    for (const locale of ["vi", "ar", "ko", "zh"] as const) isIn(locale, (await none(locale, `${geofence}/attendance`, undefined, MAI)).body.message, ["check-in"]);
   });
 });
 
@@ -221,7 +221,7 @@ describe("a circle", () => {
   it("answers a request for help with exactly what happened, in the reader's language", async () => {
     const { NEED_HELP_CONFIRM, NEED_HELP_REASON } = await import("../routes/circle.js");
     NEED_HELP_CONFIRM.waitMs = 1;
-    const seen = " and your circle can see it", blocked = { blocks: [{ blocker_id: MAI, blocked_id: LINH }] };
+    const blocked = { blocks: [{ blocker_id: MAI, blocked_id: LINH }] };
     const hostUnread = (op: Op) => op.table === "trips";
     const notStored = (op: Op) => op.table === "notifications" && op.kind !== "select";
     const notConfirmed = (op: Op) => op.table === "notifications";
@@ -229,11 +229,11 @@ describe("a circle", () => {
       ["stored", {}, undefined, "We're alerting your host. Only the host is notified, not the rest of your circle. Stay safe."],
       ["self", { trips: [{ id: TRIP, owner_id: LINH }] }, undefined, "You are the host here, so no host alert was sent. Open Safe Return or contact someone you trust directly."],
       ["no_host", { trips: [{ id: TRIP, owner_id: null }] }, undefined, "No host is linked here, so no host alert was sent. Open Safe Return or contact someone you trust directly."],
-      ["nobody", {}, notStored, `Your request for help is saved${seen}, but we could not alert your host. Please contact them directly.`],
+      ["nobody", {}, notStored, `Your request for help is saved, but we could not alert your host. Please contact them directly.`],
       ["nobody", {}, hostUnread, "Your request for help is saved, but we could not alert your host. Please contact them directly."],
-      ["uncertain", {}, notConfirmed, `Your request for help is saved${seen}, but we could not confirm whether your host was alerted. Please contact them directly.`],
+      ["uncertain", {}, notConfirmed, `Your request for help is saved, but we could not confirm whether your host was alerted. Please contact them directly.`],
       ["uncertain", blocked, notConfirmed, "Your request for help is saved, but we could not confirm whether your host was alerted. Please contact them directly."],
-      ["unreachable", { notification_devices: [] }, undefined, `Your request for help is saved${seen}, but your host can't receive alerts right now. Please contact them directly.`],
+      ["unreachable", { notification_devices: [] }, undefined, `Your request for help is saved, but your host can't receive alerts right now. Please contact them directly.`],
       ["unreachable", { notification_devices: [], ...blocked }, undefined, "Your request for help is saved, but your host can't receive alerts right now. Please contact them directly."],
     ];
     const said = new Map<string, Set<string>>([["vi", new Set()], ["ar", new Set()], ["en", new Set()]]);
@@ -247,7 +247,7 @@ describe("a circle", () => {
         said.get(language)!.add(body.message);
       }
     }
-    for (const [language, sentences] of said) assert.equal(sentences.size, cases.length, `${language}: each outcome has a sentence of its own`);
+    for (const [language, sentences] of said) assert.equal(sentences.size, new Set(cases.map(([outcome]) => outcome)).size, `${language}: each outcome has a sentence of its own`);
   });
 
   it("says how fresh a sign of life is, one's own and that of others", async () => {
@@ -409,7 +409,7 @@ describe("where to stay in a city", () => {
     for (const text of [arabic.thresholdNote, arabic.areaFit.areaName, arabic.nearestSavedPlaces[0].name]) isIn("ar", text);
     const unread = (op: Op) => op.table === "trip_saved_places";
     assert.equal((await check("en", {}, unread)).info, "Some places of your trip could not be read, so this answer is not complete.");
-    for (const locale of ["vi", "ar"] as const) isIn(locale, (await check(locale, {}, unread)).info);
+    for (const locale of ["vi", "ar", "ko", "zh"] as const) isIn(locale, (await check(locale, {}, unread)).info);
   });
 
   it("says when nothing is known about a city", async () => {
@@ -418,7 +418,7 @@ describe("where to stay in a city", () => {
     const ask = await area("neighborhoods", world({ neighborhood_areas: [] }));
     for (const said of [async (language: string) => (await ask(language, LIST)).body, async (language: string) => (await ask(language, MATCH, {})).body]) {
       assert.deepEqual(await said("en"), { areas: [], reason: "no_data", message: "No neighborhood data could be derived from OpenStreetMap for this city yet — try again later." });
-      for (const locale of ["vi", "ar"] as const) isIn(locale, (await said(locale)).message, ["OpenStreetMap"]);
+      for (const locale of ["vi", "ar", "ko", "zh"] as const) isIn(locale, (await said(locale)).message, ["OpenStreetMap"]);
     }
     answerOverpass(null);
   });
@@ -459,7 +459,7 @@ describe("a recap of a day at a place", () => {
     assert.deepEqual(await read("en"), [...suggested(english), ["The day begins", "x"]]);
     const again = async (language: string) => (await ask(language, `/place-recaps/${RECAP}/regenerate`, {})).body.label;
     assert.equal(await again("en"), "New draft created; published history was not changed.");
-    for (const locale of ["vi", "ar"] as const) isIn(locale, await again(locale));
+    for (const locale of ["vi", "ar", "ko", "zh"] as const) isIn(locale, await again(locale));
   });
 });
 
@@ -536,7 +536,8 @@ describe("a memory that Portava suggests", () => {
 
 describe("the page of a place", () => {
   const SUMMARY = "Travelers praise the coffee. Some say it can be busy at noon.";
-  const IN: Record<string, string> = { vi: "Du khách khen cà phê ở đây. Một số người nói buổi trưa có thể đông.", ar: "يشيد المسافرون بالقهوة. ويقول بعضهم إن المكان قد يكون مزدحمًا ظهرًا." };
+  const IN: Record<string, string> = { vi: "Du khách khen cà phê ở đây. Một số người nói buổi trưa có thể đông.", ar: "يشيد المسافرون بالقهوة. ويقول بعضهم إن المكان قد يكون مزدحمًا ظهرًا.",
+    ko: "여행자들이 커피를 칭찬해요. 점심에는 붐빌 수 있다고 해요.", zh: "旅行者称赞这里的咖啡。有人说中午可能会很忙。" };
   const NOTE = "AI-generated summary based on community posts and official information. May not reflect current conditions.";
   const RAIN = "Rainy weather expected throughout — pack rain gear and plan indoor activities.", SUN = "Sunny skies throughout with highs around 33°C — great conditions for outdoor activities.";
   const TODAY = new Date().toISOString().slice(0, 10);
@@ -565,7 +566,7 @@ describe("the page of a place", () => {
     _setTestOpenAI({ chat: { completions: { create: async (request: Row) => {
       asked.push(request);
       const system = JSON.stringify(request.messages);
-      return { choices: [{ message: { content: await answer(system.includes("Vietnamese") ? "vi" : system.includes("Arabic") ? "ar" : "en") } }] };
+      return { choices: [{ message: { content: await answer(system.includes("Vietnamese") ? "vi" : system.includes("Arabic") ? "ar" : system.includes("Korean") ? "ko" : system.includes("Simplified Chinese") ? "zh" : "en") } }] };
     } } } } as never);
     return asked;
   }
@@ -634,6 +635,16 @@ describe("the page of a place", () => {
       assert.equal((await summaryInLanguage("vi", PLACE, summary, memoryDb(tables) as never)).text, IN.vi, `${name}: later it is tried again`);
       assert.equal(now.length, 1);
     }
+  });
+
+  it("tells a translation into Korean or Chinese from English with a word or a name in it", async () => {
+    const { summaryInLanguage } = await import("../lib/places/placeAiSummary.js");
+    const said = async (locale: ServerLocale, answer: string) => { model(() => answer); const { tables, summary } = world(); return (await summaryInLanguage(locale, PLACE, summary, memoryDb(tables) as never)).text; };
+    for (const locale of ["ko", "zh"] as const) assert.equal(await said(locale, IN[locale]!), IN[locale]);
+    const named = "旅行者称赞 Cafe Cong 的 cà phê sữa đá。中午可能很忙。";
+    assert.equal(await said("zh", named), named, "names in Latin letters do not make it English");
+    assert.deepEqual([await said("ko", "Travelers praise the 커피 at Cafe Cong. Some say it can be busy at noon."), await said("zh", "Travelers praise the 咖啡 at Cafe Cong. Some say it can be busy at noon.")], [SUMMARY, SUMMARY]);
+    assert.equal(await said("zh", "旅行者称赞这里的咖啡。有人说中午可能"), SUMMARY, "broken off");
   });
 
   it("asks nobody while the stored translations cannot be read, and only once when nothing can be stored", async () => {
@@ -710,9 +721,9 @@ describe("sentences of this area that are stored in English and found again by t
       // The page of a place asks for the weather of one day, so no sentence there names some of the days.
       const sentences = keptSentences(file, fields).filter((text) => !text.startsWith("Rain forecast on 7"));
       assert.ok(sentences.length > 0, `nothing found in ${file}`);
-      for (const text of sentences) for (const locale of ["vi", "ar"] as const) if (storedText(locale, namespace, text) === text) lost.push(`${locale} ${file}: ${text}`);
+      for (const text of sentences) for (const locale of ["vi", "ar", "ko", "zh"] as const) if (storedText(locale, namespace, text) === text) lost.push(`${locale} ${file}: ${text}`);
     }
-    for (const life of keptSentences("src/lib/neighborhoodMatch.ts", ["day", "night"])) for (const locale of ["vi", "ar"] as const) {
+    for (const life of keptSentences("src/lib/neighborhoodMatch.ts", ["day", "night"])) for (const locale of ["vi", "ar", "ko", "zh"] as const) {
       const key = `area.life_${life}` as Parameters<typeof tr>[1];
       if (tr(locale as ServerLocale, key) === key) lost.push(`${locale}: ${life}`);
     }

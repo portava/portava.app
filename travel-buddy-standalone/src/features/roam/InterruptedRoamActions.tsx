@@ -13,7 +13,7 @@ import {
   resolveRoamAction,
 } from "../../services/roamOutings.ts";
 import { partyState } from "./HoldNotice.tsx"; import { receiptMessage } from "./receiptWords.ts";
-import { WithdrawableRoam, type OwnRequest } from "./WithdrawableRoam.tsx"; import { errorCopy } from "../../lib/errorCopy.ts"; import { formatStoredInstant, tr } from '../../i18n/index.ts'; import { audienceWord } from './roamWords.ts';
+import { WithdrawableRoam, type OwnRequest } from "./WithdrawableRoam.tsx"; import { errorCopy } from "../../lib/errorCopy.ts"; import { formatStoredInstant, tr, joinSentences } from '../../i18n/index.ts'; import { audienceWord } from './roamWords.ts';
 /** `own` is the viewer's request on the outing this screen shows, if any. */
 export function InterruptedRoamActions({ own }: { own?: OwnRequest | null }) {
   const { userId } = useSession();
@@ -66,7 +66,7 @@ function Recovery({ viewer }: { viewer: string }) {
           : receiptMessage[receipt.outcome] ?? tr('gems.recordedResult');
       if (!current) {
         if (alive.current)
-          setMessage(`${result} ${tr('gems.thisOutingNoLongerOpen')}`);
+          setMessage(joinSentences(result, tr('gems.thisOutingNoLongerOpen')));
         return;
       }
       const state = current.mine

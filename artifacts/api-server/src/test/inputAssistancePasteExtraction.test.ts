@@ -924,17 +924,17 @@ const allProviderCalls = () => [...geocodeCalls.map((u) => `fetch:${u}`), ...pro
 
 const LOCALISED_BOOKINGS: Record<string, string> = {
   vi: "Khách sạn: Majestic Saigon\nKhách: Nguyễn Văn Bímật\nMã đặt phòng: 7781234\nNhận phòng: 12/10\nThẻ Visa đuôi 4242",
-  ja: "ホテル：マジェスティック\n宿泊者：山田太郎\n予約番号：７７８１２３４\nチェックイン：10月12日",
+  ja: "ホテル：マジェスティック\n宿泊者：山田太郎\n予約番号：７７８１２３４\nチェックイン：10月12日", ko: "호텔: 마제스틱 사이공\n예약자: 김민지\n예약 번호: 7781234\n체크인: 10월 12일\n카드 끝자리 4242", zh: "酒店名称：西贡大酒店\n入住人：王小明\n订单号：７７８１２３４\n入住：10月12日\n信用卡尾号 4242",
   th: "โรงแรม: Majestic\nผู้เข้าพัก: สมชาย ใจดี\nหมายเลขการจอง: 7781234",
   de: "Hotel: Majestic Saigon\nGast: Jane Doe\nBuchungsnummer: 7781234\nAnreise: 12.10.2026\nVisa endet auf 4242",
   es: "Hotel: Majestic Saigon\nHuésped: Jane Doe\nNúmero de reserva: 7781234\nTarjeta terminada en 4242",
   en: HOTEL_PASTE,
 };
 const LOCALISED_PROPERTY: Record<string, string> = {
-  vi: "Majestic Saigon", ja: "マジェスティック", th: "Majestic", de: "Majestic Saigon", es: "Majestic Saigon", en: "Sala Danang Beach Hotel",
+  vi: "Majestic Saigon", ja: "マジェスティック", ko: "마제스틱 사이공", zh: "西贡大酒店", th: "Majestic", de: "Majestic Saigon", es: "Majestic Saigon", en: "Sala Danang Beach Hotel",
 };
 /** Personal values the localised fixtures carry; none may ever be read, echoed or logged. */
-const LOCAL_PERSONAL = ["Nguyễn Văn Bímật", "Bímật", "山田太郎", "สมชาย", "Jane Doe", "7781234", "７７８１２３４", "4242", GUEST, CONF];
+const LOCAL_PERSONAL = ["Nguyễn Văn Bímật", "Bímật", "山田太郎", "김민지", "王小明", "สมชาย", "Jane Doe", "7781234", "７７８１２３４", "4242", GUEST, CONF];
 function localLeaks(v: unknown): string[] {
   const s = JSON.stringify(v);
   return LOCAL_PERSONAL.filter((x) => s.includes(x));
@@ -970,7 +970,7 @@ describe("PR-D2-7c (1): no paste path reaches a third-party provider", () => {
   it("every paste shape, every paste context, through the real route: zero provider requests", async () => {
     const statuses: string[] = [];
     for (const [context, text] of PROVIDER_BATTERY) {
-      const r = await extract({ context, text });
+      _resetRateLimit(); const r = await extract({ context, text });
       assert.equal(r.status, 200, `${context} ${JSON.stringify(text).slice(0, 40)}`);
       const body = (await r.json()) as any;
       for (const i of body.items) statuses.push(`${i.source}:${i.status}`);
@@ -1140,7 +1140,7 @@ describe("PR-D2-7c (4): localised booking and label sets (VERIFY-D2e F1–F4, F6
   it("F1/F3: a NAME label, any launch language, is dropped from an ordinary list", () => {
     for (const bad of [
       "Khách: Nguyễn Văn Bímật", "Họ tên: Nguyễn Văn Bímật", "宿泊者：山田太郎", "氏名: 山田太郎", "ผู้เข้าพัก: สมชาย ใจดี", "ชื่อ-นามสกุล: สมชาย ใจดี",
-      "Gast: Jane Doe", "Karteninhaber: Jane Doe", "Huésped: Jane Doe", "Titular: Jane Doe",
+      "예약자: 김민지", "예약자 김민지", "투숙객 이름: 김민지", "성명: 김민지", "姓名：王小明", "入住人 王小明", "联系人：王小明", "聯絡人姓名：王小明", "여행자: 김민지", "신청인 : 김민지", "대표 투숙객: 김민지", "出行人：王小明", "同行人：王小明", "旅客信息：王小明", "Gast: Jane Doe", "Karteninhaber: Jane Doe", "Huésped: Jane Doe", "Titular: Jane Doe",
       "Host: Jane Doe", "Name: Jane Doe", "Traveler: Jane Doe", "Cardholder: Jane Doe", "Passenger: Jane Doe",
     ]) {
       assert.equal(isNameLabel(bad), true, bad);
@@ -1150,12 +1150,12 @@ describe("PR-D2-7c (4): localised booking and label sets (VERIFY-D2e F1–F4, F6
     }
     // A name label on its own line drops the line that follows it — the name.
     assert.deepEqual(classifyPaste("Guest:\nJane Doe\nHoi An").items.map((i) => i.query), ["Hoi An"]);
-    // A property label is not a name label.
-    for (const ok of ["Khách sạn: Rex", "ชื่อโรงแรม: Majestic", "Name der Unterkunft: Majestic", "Hostel: Mad Monkey"]) assert.equal(isNameLabel(ok), false, ok);
+    for (const [paste, property] of [["酒店：会安河滨酒店 入住人 王小明", "会安河滨酒店"], ["호텔: 라 시에스타 예약자 김민지", "라 시에스타"], ["您已成功预约美溪酒店\n王小明先生，您好", null]] as const) assert.deepEqual(classifyPaste(paste).items.map((i) => i.query), [property]); // A property label is not a name label.
+    for (const ok of ["호텔 이름: 마제스틱", "숙소: 다낭 스테이", "酒店名称：西贡大酒店", "住宿：会安民宿", "Khách sạn: Rex", "ชื่อโรงแรม: Majestic", "Name der Unterkunft: Majestic", "Hostel: Mad Monkey"]) assert.equal(isNameLabel(ok), false, ok);
   });
 
   it("F1/F2: a card tail by brand word or 'ending' word, any launch language", () => {
-    for (const bad of ["Visa x4242", "Visa 4242", "Thẻ Visa đuôi 4242", "Visa endet auf 4242", "Tarjeta terminada en 4242", "カード 末尾 4242", "บัตร ลงท้ายด้วย 4242", "Mastercard •••• 4242"]) {
+    for (const bad of ["Visa x4242", "Visa 4242", "Thẻ Visa đuôi 4242", "Visa endet auf 4242", "Tarjeta terminada en 4242", "カード 末尾 4242", "카드 끝자리 4242", "信用卡尾号 4242", "연락처 010-1234-5678", "手机：13800138000", "010.1234.5678", "138.0013.8000", "银联卡 4242", "บัตร ลงท้ายด้วย 4242", "Mastercard •••• 4242"]) {
       assert.equal(dropBeforeLookup(bad), true, bad);
     }
   });

@@ -5,7 +5,7 @@
 import { getActiveSession, type SafeReturnSession } from '../../services/safeReturn.ts';
 import { captureMessagingLogin } from '../../services/messagingOwnerRequest.ts';
 import { tellTimerAnswer } from './timerAnswers.ts';
-import { ARRIVED, layoverRule, SAFE, withKnownLayover } from './timerLayover.ts'; import { formatTime, tr } from '../../i18n/index.ts';
+import { ARRIVED, layoverRule, SAFE, withKnownLayover } from './timerLayover.ts'; import { formatTime, tr, joinSentences } from '../../i18n/index.ts';
 
 export type TimerNow = { state: 'closed' } | { state: 'open'; session: SafeReturnSession } | { state: 'unknown'; session: SafeReturnSession };
 
@@ -56,16 +56,16 @@ export function refusalWords(action: 'safe' | 'extend', now: TimerNow, reason: s
     : tr('safety.toCloseOpenLayoverReportBackAirport', { safe: SAFE });
   switch (reason) {
     case 'layover_deadline_cannot_extend':
-      return [tr('safety.timerNotExtended'), `${tr('safety.timerOfLayoverCannotExtended')} ${close} ${ALERTS}`];
+      return [tr('safety.timerNotExtended'), joinSentences(tr('safety.timerOfLayoverCannotExtended'), close, ALERTS)];
     case 'record_airport_arrival_on_layover':
-      return [tr('safety.timerNotClosed'), `${tr('safety.timerOfYourLayover')} ${close} ${ALERTS}`];
+      return [tr('safety.timerNotClosed'), joinSentences(tr('safety.timerOfYourLayover'), close, ALERTS)];
     case 'layover_ended':
-      return [tr('safety.timerNotClosed'), `${tr('safety.layoverEndedPressToClose', { safe: SAFE })} ${ALERTS}`];
+      return [tr('safety.timerNotClosed'), joinSentences(tr('safety.layoverEndedPressToClose', { safe: SAFE }), ALERTS)];
     case 'arrival_saved_timer_open':
-      return [tr('safety.timerNotClosed'), `${tr('safety.arrivalSavedTimerStillOpen', { button: rule === 'live' ? ARRIVED : SAFE })} ${ALERTS}`];
+      return [tr('safety.timerNotClosed'), joinSentences(tr('safety.arrivalSavedTimerStillOpen', { button: rule === 'live' ? ARRIVED : SAFE }), ALERTS)];
     case 'layover_unavailable': case 'airport_presence_unavailable': case 'layover_safe_return_unavailable':
       return [action === 'extend' ? tr('safety.timerNotExtended') : tr('safety.timerNotClosed'),
-        `${tr('safety.couldNotCheckLayoverNothingChanged')} ${ALERTS}`];
+        joinSentences(tr('safety.couldNotCheckLayoverNothingChanged'), ALERTS)];
     default:
       if (action === 'extend' && now.state === 'open' && pressed.status === 'missed' && now.session.status === 'active' && now.session.timerEndAt) {
         return [tr('safety.timerRunningAgain'), tr('safety.thisTimerRunningAgainCheck', { time: formatTime(now.session.timerEndAt, { hour: 'numeric', minute: '2-digit' }) })];

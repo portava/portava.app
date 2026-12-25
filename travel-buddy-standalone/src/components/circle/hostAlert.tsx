@@ -11,7 +11,7 @@ import { AccessibilityInfo, AppState, Platform, Pressable, ScrollView, StyleShee
 import { ANONYMOUS_VIEWER, onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts';
 import { currentAccountKey, onObservedLoginChange } from '../../services/observedOwnerSnapshot.ts';
 import { color, radius, type as t } from '../../theme/tokens.ts';
-import type { NeedHelpFailureCopy } from './needHelpCopy.ts'; import { tr } from '../../i18n/index.ts';
+import type { NeedHelpFailureCopy } from './needHelpCopy.ts'; import { tr, titleThen } from '../../i18n/index.ts';
 
 /** `again` sends the alert once more, where that can help. */
 type Failure = NeedHelpFailureCopy & { again?: () => void };
@@ -40,7 +40,7 @@ export function useHostAlert(isCovered: () => boolean) {
     if (account === undefined || account === ANONYMOUS_VIEWER) return false;
     setFailure({ ...next, account });
     if (covered.current() || AppState.currentState === 'background') return false;
-    if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(`${next.title}. ${next.body}`);
+    if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(titleThen(next.title, next.body));
     return true;
   }, []);
   const clearFailure = useCallback(() => setFailure(null), []);

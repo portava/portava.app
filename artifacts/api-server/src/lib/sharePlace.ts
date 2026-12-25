@@ -16,5 +16,5 @@ function countryOf(locale: ServerLocale, stored: string): string {
 export function sharePlace(locale: ServerLocale, country: string | null | undefined, ...before: Array<string | null | undefined>): string {
   const own = (country ?? "").trim();
   const parts = [...before.map((part) => (part ?? "").trim()), own && countryOf(locale, own)].filter(Boolean);
-  return isRtlLocale(locale) && parts.length > 1 ? `\u200F${parts.map((part) => isolate(locale, part)).join("، ")}` : parts.join(", ");
+  return isRtlLocale(locale) && parts.length > 1 ? `\u200F${parts.map((part) => isolate(locale, part)).join("، ")}` : parts.join(locale === "zh" ? "，" : ", ");
 }

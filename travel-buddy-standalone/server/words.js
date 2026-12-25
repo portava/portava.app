@@ -103,6 +103,72 @@ const WORDS = {
     notFound: "هذه الصفحة غير موجودة",
     serverError: "حدث خطأ ما",
   },
+  ko: {
+    installOnPhone: "휴대폰에 Portava 앱 설치하기",
+    installTestFlight: "Apple의 무료 앱 TestFlight를 설치하세요.",
+    testFlightInStore: "App Store에서 TestFlight 보기",
+    openInvite: "Portava 초대를 여세요.",
+    tapInstall: "TestFlight에서 ‘설치’를 누른 다음 Portava를 열고 로그인하세요.",
+    needsIos: "iOS 15.1 이상이 필요해요.",
+    onComputer: "컴퓨터에서 보고 있나요?",
+    scan: "휴대폰 카메라로 이 코드를 스캔하면 휴대폰에서 이 페이지가 열려요.",
+    qrAlt: "휴대폰에서 이 페이지를 여는 QR 코드",
+    notExpoGo: "Portava는 Expo Go에서 실행되지 않아요. 위에서 Portava 앱을 설치해 주세요.",
+    privacyPolicy: "개인정보 처리방침",
+    openInTestFlight: "TestFlight에서 Portava 초대 열기",
+    getOnAppStore: "App Store에서 Portava 받기",
+    installIphoneBuild: "iPhone용 Portava 설치하기",
+    iosPending: "iPhone용 초대 링크가 아직 열리지 않았어요. 초대를 받았다면 TestFlight에서 보낸 이메일에 링크가 있어요.",
+    getOnGooglePlay: "Google Play에서 Portava 받기",
+    installAndroidBuild: "Android용 Portava 설치하기",
+    androidPending: "Android용 Portava는 아직 설치할 수 없어요.",
+    passportTitle: "{app} 여권",
+    passportDescription: "여행, 스탬프, 엽서가 담긴 여행자의 여권이에요.",
+    stampTitle: "‘{stamp}’ 스탬프 · {app}",
+    stampDescription: "{name}님이 {app} 여권의 ‘{stamp}’ 스탬프를 받았어요.",
+    stampDescriptionIn: "{name}님이 {place}에서 {app} 여권의 ‘{stamp}’ 스탬프를 받았어요.",
+    profileTitle: "{name} · {app} 여권",
+    trips: { other: "여행 {count}번" },
+    stamps: { other: "스탬프 {count}개" },
+    onApp: "{app}에서 {stats}",
+    kicker: "PORTAVA · 여권",
+    openInApp: "{app}에서 열기",
+    notFound: "페이지를 찾을 수 없어요",
+    serverError: "문제가 발생했어요",
+  },
+  zh: {
+    installOnPhone: "在手机上安装 Portava 应用",
+    installTestFlight: "安装 Apple 的免费应用 TestFlight。",
+    testFlightInStore: "在 App Store 查看 TestFlight",
+    openInvite: "打开你的 Portava 邀请。",
+    tapInstall: "在 TestFlight 中点按“安装”，然后打开 Portava 并登录。",
+    needsIos: "需要 iOS 15.1 或更高版本。",
+    onComputer: "正在使用电脑？",
+    scan: "用手机相机扫描此码，即可在手机上打开这个页面。",
+    qrAlt: "在手机上打开这个页面的二维码",
+    notExpoGo: "Portava 无法在 Expo Go 中运行。请从上方安装 Portava 应用。",
+    privacyPolicy: "隐私政策",
+    openInTestFlight: "在 TestFlight 中打开 Portava 邀请",
+    getOnAppStore: "在 App Store 下载 Portava",
+    installIphoneBuild: "安装 iPhone 版 Portava",
+    iosPending: "iPhone 邀请链接尚未开放。如果你已受邀，链接在 TestFlight 发给你的邮件里。",
+    getOnGooglePlay: "在 Google Play 下载 Portava",
+    installAndroidBuild: "安装 Android 版 Portava",
+    androidPending: "Android 版 Portava 暂时还不能安装。",
+    passportTitle: "{app} 护照",
+    passportDescription: "一位旅行者的护照，收录旅行、印章和明信片。",
+    stampTitle: "“{stamp}”印章 · {app}",
+    stampDescription: "{name} 在 {app} 上获得了护照印章“{stamp}”。",
+    stampDescriptionIn: "{name} 在 {place} 获得了 {app} 护照印章“{stamp}”。",
+    profileTitle: "{name} · {app} 护照",
+    trips: { other: "{count} 次旅行" },
+    stamps: { other: "{count} 枚印章" },
+    onApp: "{app} 上的 {stats}。",
+    kicker: "PORTAVA · 护照",
+    openInApp: "在 {app} 中打开",
+    notFound: "找不到这个页面",
+    serverError: "出了点问题",
+  },
 };
 const RTL = new Set(["ar"]);
 
@@ -111,10 +177,24 @@ function visitorLanguage(req) {
   const wanted = String(req.headers["accept-language"] || "").split(",").map((part) => {
     const [tag, ...options] = part.split(";");
     const q = options.map((option) => /^\s*q=([\d.]+)\s*$/.exec(option)?.[1]).find(Boolean);
-    return { language: tag.trim().toLowerCase().split(/[-_]/)[0], q: q === undefined ? 1 : Number(q) };
-  }).filter(({ language, q }) => Object.hasOwn(WORDS, language) && q > 0);
-  return wanted.sort((a, b) => b.q - a.q)[0]?.language ?? "en";
+    return { tag: tag.trim().toLowerCase(), q: q === undefined ? 1 : Number(q) };
+  }).filter(({ q }) => q > 0);
+  wanted.sort((a, b) => b.q - a.q);
+  const known = wanted.find(({ tag }, i) => Object.hasOwn(WORDS, languageOf(tag)) && !(tag === "zh" && wanted.slice(0, i).some((one) => languageOf(one.tag) === "zh-hant")));
+  return known ? languageOf(known.tag) : "en";
 }
+
+/**
+ * "vi-vn" is vi. zh is Simplified Chinese here; Traditional Chinese ("zh-Hant", "zh-TW") is written another way and comes in
+ * no language of ours, nor does the bare "zh" that a browser puts behind it. As localeOf() in src/i18n/locales.ts.
+ */
+function languageOf(tag) {
+  const [language, ...parts] = tag.split(/[-_]/);
+  return language === "zh" && !parts.includes("hans") && parts.some((part) => /^(hant|tw|hk|mo)$/.test(part)) ? "zh-hant" : language;
+}
+
+/** For the page itself: Chinese and Japanese share signs that each of them draws in its own way. */
+const pageLanguage = (language) => (language === "zh" ? "zh-Hans" : language);
 
 /** In Arabic, two invisible marks keep a value, or what a person has written, in its own direction. */
 const isolate = (language, value) => (RTL.has(language) ? `\u2068${value}\u2069` : String(value));
@@ -127,4 +207,4 @@ function say(language, key, values = {}) {
     typeof values[name] === "number" ? String(values[name]) : isolate(language, values[name]));
 }
 
-module.exports = { WORDS, visitorLanguage, say, isolate, direction: (language) => (RTL.has(language) ? "rtl" : "ltr") };
+module.exports = { WORDS, visitorLanguage, pageLanguage, say, isolate, direction: (language) => (RTL.has(language) ? "rtl" : "ltr") };

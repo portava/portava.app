@@ -68,7 +68,7 @@ import {
   contributionsFromCredentials,
   hasContributionSignal,
   type ContributionProjection,
-} from '../../services/passportContributions.ts'; import { formatDecimal, ltrText, tr } from '../../i18n/index.ts'; import { inARow } from '../../lib/inARow.ts';
+} from '../../services/passportContributions.ts'; import { formatDecimal, ltrText, tr, titleThen, labelled } from '../../i18n/index.ts'; import { inARow } from '../../lib/inARow.ts';
 
 // ── Icon helpers ─────────────────────────────────────────────────────────────
 
@@ -152,7 +152,7 @@ function DomainRow({ row }: { row: TrustDomainRow }) {
       <View
         style={s.domainRow}
         accessibilityLabel={
-          note ? `${row.domain}: ${row.standing}. ${note}` : `${row.domain}: ${row.standing}`
+          note ? titleThen(labelled(row.domain, row.standing), note) : labelled(row.domain, row.standing)
         }
       >
         <Glyph size={icon.s16} color={row.applicable ? color.deep : color.faint} />

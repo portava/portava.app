@@ -37,7 +37,7 @@ import {
   type TravelerPassport,
 } from '../../../src/services/entryRequirements.ts';
 import { PP } from '../../../src/theme/passportTokens.ts';
-import { color, space, radius, type as t, avatar } from '../../../src/theme/tokens.ts'; import { appLocale, countryName, formatDate, tr } from '../../../src/i18n/index.ts'; import { trx } from '../../../src/i18n/rich.ts'; import { LATIN_LETTER_FOLD, stripCombiningMarks } from '../../../src/lib/latinLetterFold.ts';
+import { color, space, radius, type as t, avatar } from '../../../src/theme/tokens.ts'; import { appLocale, countryName, formatDate, tr } from '../../../src/i18n/index.ts'; import { trx } from '../../../src/i18n/rich.ts'; import { otherNamesOf } from '../../../src/lib/typedNames.ts'; import { LATIN_LETTER_FOLD, stripCombiningMarks } from '../../../src/lib/latinLetterFold.ts';
 
 // ── Country data ─────────────────────────────────────────────────────────────
 
@@ -172,7 +172,7 @@ function CountrySelectorModal({ visible, onSelect, onClose }: CountrySelectorPro
   const inOrder = countriesInOrder();
   const filtered = query.trim()
     ? inOrder.filter((c) =>
-          [countryName(c.name), c.name].some((name) => searchable(name).includes(searchable(query))) ||
+          [countryName(c.name), c.name, ...otherNamesOf(c.name)].some((name) => searchable(name).includes(searchable(query))) ||
           c.code.toLowerCase() === query.toLowerCase(),
       )
     : inOrder;

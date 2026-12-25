@@ -32,7 +32,6 @@ export const system: Translation<typeof en> = {
   sharePassport: 'إليك جواز سفر Portava الخاص بـ {handle}! ✈️',
   shareStampTitle: 'ختم جواز السفر: {stamp}',
   shareStampTitleNoName: 'ختم جواز السفر',
-  shareStampNoName: 'ختم',
   shareMyStamp: 'حصلت للتو على ختم جواز السفر «{stamp}»! 🌍',
   shareMyStampIn: 'حصلت للتو على ختم جواز السفر «{stamp}» في {place}! 🌍',
   shareStampOf: 'ختم جديد في جواز سفر {handle}: «{stamp}»! 🌍',
@@ -48,4 +47,6 @@ export const system: Translation<typeof en> = {
   shareSnapshotNote: 'هذه هي الأماكن الظاهرة وقت التصدير. يجب التحقق من التوفر والحجوزات من جديد.',
   shareSourceUpdated: 'آخر تحديث للمصدر: {date}',
   shareOnlyTripPeople: 'لا يمكن فتحه إلا للمشاركين في هذه الرحلة.',
+  shareStampOfNoName: 'ختم جديد في جواز سفر {handle}! 🌍',
+  shareMyStampNoName: 'حصلت للتو على ختم جديد في جواز السفر! 🌍',
 };

@@ -31,7 +31,7 @@ import {
   setSensingConsent,
   type SensingConsentRead,
   type SensingConsentState,
-} from '../../services/sensingConsent.ts'; import { tr } from '../../i18n/index.ts';
+} from '../../services/sensingConsent.ts'; import { tr, joinSentences } from '../../i18n/index.ts';
 
 function subtitleFor(scope: SensingConsentScope, state: SensingConsentState): string {
   const c = state.consents[scope];
@@ -42,7 +42,7 @@ function subtitleFor(scope: SensingConsentScope, state: SensingConsentState): st
       ? c.effective ? tr('intel.statusOn') : tr('intel.onButNotEffectUntilSettingsAbove')
       : tr('intel.onUnderOlderWordsTurnOffAgain')
     : tr('intel.statusOff');
-  return [status, words.what, words.where, words.who, words.needs, words.off].filter(Boolean).join(' ');
+  return joinSentences(status, words.what, words.where, words.who, words.needs, words.off);
 }
 
 function AreaLocationRow() {

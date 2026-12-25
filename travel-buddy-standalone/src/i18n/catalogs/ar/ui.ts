@@ -618,4 +618,7 @@ export const ui: Translation<typeof en> = {
   theEventCouldNotPostponedPleaseTry: 'تعذّر تأجيل الفعالية. يُرجى إعادة المحاولة.',
   theEventCouldNotArchivedPleaseTry: 'تعذّرت أرشفة الفعالية. يُرجى إعادة المحاولة.',
   rsvpsCouldNotOpenedClosedPleaseTry: 'تعذّر فتح تأكيد الحضور أو إغلاقه. يُرجى إعادة المحاولة.',
+  someoneTaggedYouInComment: 'أشار إليك شخص ما في تعليق',
+  someoneTaggedYouInMessage: 'أشار إليك شخص ما في رسالة',
+  someoneTaggedYouInPost: 'أشار إليك شخص ما في منشور',
 };

@@ -38,7 +38,7 @@ import { ThreadPickerSheet } from '../../src/components/ThreadPickerSheet';
 import { StampButton } from '../../src/components/stamps/StampButton';
 import * as Sentry from '@sentry/react-native';
 import { useAuthAnnouncement } from '../../src/hooks/useAuthAnnouncement.ts';
-import { icon } from '../../src/theme/tokens'; import { errorCopy } from '../../src/lib/errorCopy.ts'; import { codeText, formatDistance, formatSpan, isolate, placeWithCountry, tr } from '../../src/i18n/index.ts'; import { commaList } from '../../src/lib/commaList.ts'; import { priceRangeText } from '../../src/lib/gems/priceRangeText.ts';
+import { icon } from '../../src/theme/tokens'; import { errorCopy } from '../../src/lib/errorCopy.ts'; import { codeText, formatDistance, formatSpan, isolate, placeWithCountry, tr, joinSentences, placeComma } from '../../src/i18n/index.ts'; import { commaList } from '../../src/lib/commaList.ts'; import { priceRangeText } from '../../src/lib/gems/priceRangeText.ts';
 
 // ── Privacy section ────────────────────────────────────────────────────────────
 
@@ -132,7 +132,7 @@ function CheckinModal({
                 <Ionicons name="checkmark-circle" size={56} color="#4CAF7D" style={styles.modalIcon} />
                 <Text style={styles.modalSuccessTitle}>{tr('gems.visitVerified')}</Text>
                 <Text style={styles.modalDesc}>
-                  {[result!.distanceM != null ? tr('gems.visitDistance', { distance: formatDistance(result!.distanceM, 'm') }) : tr('gems.visitNearby'), result!.verificationUpgraded && tr('gems.nowCommunityVerified')].filter(Boolean).join(' ')
+                  {joinSentences(result!.distanceM != null ? tr('gems.visitDistance', { distance: formatDistance(result!.distanceM, 'm') }) : tr('gems.visitNearby'), result!.verificationUpgraded && tr('gems.nowCommunityVerified'))
 }
                 </Text>
               </>
@@ -426,7 +426,7 @@ function GemDetailForViewer() {
           <View style={styles.locationRow}>
             <Ionicons name="location-outline" size={16} color="#8A9BB5" />
             <Text style={styles.locationText}>
-              {placeWithCountry([gem.neighborhood, gem.city].filter(Boolean).join(', '), gem.country)}
+              {placeWithCountry([gem.neighborhood, gem.city].filter(Boolean).join(placeComma()), gem.country)}
             </Text>
           </View>
 
@@ -447,7 +447,7 @@ function GemDetailForViewer() {
             lat={gem.lat}
             lng={gem.lng}
             coordsPrecision={gem.coordsPrecision}
-            locationLabel={placeWithCountry([gem.neighborhood, gem.city].filter(Boolean).join(', '), gem.country) || null}
+            locationLabel={placeWithCountry([gem.neighborhood, gem.city].filter(Boolean).join(placeComma()), gem.country) || null}
           />
         </View>
 

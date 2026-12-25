@@ -16,13 +16,13 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Info, Zap, Car, Phone } from 'lucide-react-native';
 import { getTripEssentials, type TripEssentialsItem, type CountryEssentials } from '../../services/countryEssentials.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { countryName, tr } from '../../i18n/index.ts'; import { trx } from '../../i18n/rich.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { countryName, tr } from '../../i18n/index.ts'; import { trx } from '../../i18n/rich.ts'; import { commaList } from '../../lib/inLine.ts';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
 function plugHint(plugTypes: string[]): string {
   if (!plugTypes.length) return '';
-  const list = plugTypes.join(', ');
+  const list = commaList(plugTypes);
   // Simple adapter hint: if any non-universal type is present, recommend an adapter.
   return tr('itinerary.typeBringUniversalAdapter', { list });
 }

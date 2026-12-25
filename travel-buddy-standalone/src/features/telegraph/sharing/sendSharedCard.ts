@@ -5,7 +5,7 @@ import { fetchConversationProjection } from '../conversation/conversationProject
 import { shareObjectIntoThread } from './shareApi.ts';
 import type { ShareRef } from './shareApi.ts';
 import { newShareAttempts, type ShareAttempts } from './shareAttempts.ts';
-import { READ_ANSWER_MS, answerWithin } from '../../../lib/answerWithin.ts'; import { CARD_REFUSED, CARD_REFUSED_MESSAGE, CARD_REFUSED_TITLE, tellRefusalMyself } from '../outbox/refusedCard.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { tr } from '../../../i18n/index.ts';
+import { READ_ANSWER_MS, answerWithin } from '../../../lib/answerWithin.ts'; import { CARD_REFUSED, CARD_REFUSED_MESSAGE, CARD_REFUSED_TITLE, tellRefusalMyself } from '../outbox/refusedCard.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { tr, withStop } from '../../../i18n/index.ts';
 
 export type SharedCardSend =
   | { state: 'sent'; /** The first try had arrived, so nothing new was sent now: these words say it, for tellAlreadyThere. */ earlier?: string }
@@ -39,7 +39,7 @@ function waitingCard(result: MsgResult<unknown>, chatOpen: boolean): SharedCardS
  */
 function refusedByServer(result: MsgResult<unknown>): SharedCardSend | null {
   const why = (result.refused || result.errorKind === 'forbidden') ? errorCopy(result.message, '') : null;
-  return why ? { state: 'refused', title: tr('telegraph.couldNotSend'), message: tr('telegraph.itStaysChatMessageNotSent', { why: why.replace(/[^.!?؟]$/, '$&.') }) } : null;
+  return why ? { state: 'refused', title: tr('telegraph.couldNotSend'), message: tr('telegraph.itStaysChatMessageNotSent', { why: withStop(why) }) } : null;
 }
 
 /** What the caller already knows wins; otherwise the server is asked. Null: no answer, so do not send. `sayWhy` gets the words for it. */

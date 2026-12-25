@@ -533,7 +533,8 @@ export const trips: Translation<typeof en> = {
   authErrorNoSession: 'لم يتم تسجيل الدخول. يُرجى تسجيل الدخول مجددًا.',
   thisDeviceOnly: 'على هذا الجهاز فقط',
   kernelUnavailable: 'خدمة الرحلات غير متاحة',
-  invitationNotAccepted: 'لم يتم قبول الدعوة',
-  invitationNotDeclined: 'لم يتم رفض الدعوة',
+  invitationNotAccepted: 'تعذّر قبول الدعوة',
+  invitationNotDeclined: 'تعذّر رفض الدعوة',
   recapNotLoaded: 'تعذّر تحميل ملخص هذه الرحلة.',
+  someoneInvitedYou: 'دعاك شخص ما',
 };

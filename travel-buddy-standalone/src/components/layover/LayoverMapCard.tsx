@@ -334,7 +334,7 @@ export function LayoverMapCard(props: Props | LayoverMapCardCachedProps) { retur
           card only sizes them. */}
       {routedMap !== undefined ? <LayoverRoutedMapPanel data={routedMap} currentSnapshotId={currentSnapshotId} selectedRecommendationIds={stops.flatMap(s => s.recommendationId ? [s.recommendationId] : [])} timezone={airport.timezone} nowMs={nowMs ?? Date.now()} budgetActive={budgetSim.activeBudget !== null} /> : envelope && env.draw ? (
         <View style={styles.envelope} testID="layover-map-safe-envelope">
-          <Text style={styles.sheetLabel} testID={`layover-map-envelope-label-${env.tone}`}>{env.label}</Text>{env.note ? <Text style={styles.envelopeCaveat} testID="layover-map-envelope-not-a-clearance">{env.note}{env.reasons.map((r) => ` ${r.sentence.charAt(0).toUpperCase()}${r.sentence.slice(1)}.`).join('')}</Text> : null}
+          <Text style={styles.sheetLabel} testID={`layover-map-envelope-label-${env.tone}`}>{env.label}</Text>{env.note ? <Text style={styles.envelopeCaveat} testID="layover-map-envelope-not-a-clearance">{env.note}{env.reasons.map((r) => `${sentenceGap()}${r.sentence.charAt(0).toUpperCase()}${r.sentence.slice(1)}${fullStop()}`).join('')}</Text> : null}
           <View style={styles.envelopeRow}>
             <View style={styles.envelopePlot}>
               <View
@@ -608,7 +608,7 @@ function crewWho(c: CrewmateShare): string {
 //
 // What the cached plan does not carry, and so is not drawn: stop coordinates (no stop pins offline),
 // stop ids (no per-pin bands), the gate's status and cautions, and the confidence haircut's minutes.
-import type { CachedLayoverPlan } from '../../lib/layoverPlanCache.ts'; import { bandWord, levelWord, returnStateLabel } from './layoverWords.ts'; import { LayoverRoutedMapPanel } from './LayoverRoutedMapPanel.tsx'; import { routedMapState, type RoutedMapData } from '../../lib/layoverRoutedMap.ts'; import { LayoverRoutedMapLayer } from './LayoverRoutedMapLayer.tsx'; import { LayoverAirportLayout } from './LayoverAirportLayout.tsx'; import { LayoverGoogleRouteMap } from './LayoverGoogleRouteMap'; import { formatAgo, formatDistance, formatSpan, formatStoredClock, tr, withoutMarks } from '../../i18n/index.ts';
+import type { CachedLayoverPlan } from '../../lib/layoverPlanCache.ts'; import { bandWord, levelWord, returnStateLabel } from './layoverWords.ts'; import { LayoverRoutedMapPanel } from './LayoverRoutedMapPanel.tsx'; import { routedMapState, type RoutedMapData } from '../../lib/layoverRoutedMap.ts'; import { LayoverRoutedMapLayer } from './LayoverRoutedMapLayer.tsx'; import { LayoverAirportLayout } from './LayoverAirportLayout.tsx'; import { LayoverGoogleRouteMap } from './LayoverGoogleRouteMap'; import { formatAgo, formatDistance, formatSpan, formatStoredClock, tr, withoutMarks, sentenceGap, fullStop } from '../../i18n/index.ts';
 
 export interface LayoverMapCardCachedProps {
   /** The record `readCachedPlan` returned. Its instants are the server's, verbatim. */

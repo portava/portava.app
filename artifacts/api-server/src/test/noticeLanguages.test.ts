@@ -11,7 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeFakeClient, type FakeClient } from "./telegraphCertificationHarness.js";
 import { en } from "../i18n/catalogs/en/index.js";
-import { vi } from "../i18n/catalogs/vi/index.js";
+import { vi } from "../i18n/catalogs/vi/index.js"; import { ko } from "../i18n/catalogs/ko/index.js"; import { zh } from "../i18n/catalogs/zh/index.js";
 import { ar } from "../i18n/catalogs/ar/index.js";
 import { SERVER_LOCALES, tr, type Catalog, type MessageKey, type PluralEntry, type ServerLocale } from "../i18n/index.js";
 import { REDACTION_MARKS } from "../compass/CompassNotificationEngine.js";
@@ -24,7 +24,7 @@ import { opportunityEventFor, type ActionUniverseDiff } from "../services/airpor
 import { changesOf } from "../services/airport/LayoverOpportunityNotifier.js";
 import { RETURN_ESCALATION_LADDER } from "../services/airport/LayoverReturnEscalation.js";
 import { databaseNoticeIn } from "../services/notifications/databaseNotices.js";
-import { LANGUAGE_WAIT_MS } from "../services/notifications/noticeLanguage.js";
+import { LANGUAGE_WAIT_MS, noticeDate, noticeList } from "../services/notifications/noticeLanguage.js";
 import { NotificationDigestService } from "../services/notifications/NotificationDigestService.js";
 import { NotificationService } from "../services/notifications/NotificationService.js";
 import { TEMPLATES } from "../services/notifications/NotificationTemplateService.js";
@@ -98,6 +98,16 @@ describe("one event, three readers", () => {
     assert.deepEqual(stored(db), HELP);
     assert.deepEqual(received(), byPhone(HELP));
     assert.equal(languageReads(db), 1, "one read for everybody");
+  });
+
+  it("a call for help reaches a Korean and a Chinese reader in their languages, a list and a time in them written as there", async () => {
+    const db = world({ profiles: [reads("en", ALICE, "alice"), reads("ko", CHI, "chi"), reads("zh", DALIA, "dalia"), reads("zh-TW", BEN, "ben")] });
+    provider();
+    await notifySafetySignal(db as never, help);
+    await until(() => phones.length === 3);
+    assert.deepEqual(stored(db), { [BEN]: HELP[BEN], [CHI]: ["안전 경보", "@alice님이 도움을 요청했어요"], [DALIA]: ["安全警报", "@alice 请求帮助"] });
+    const moment = (locale: ServerLocale) => noticeDate(locale, "2031-05-10T17:05:00Z", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC" });
+    assert.deepEqual([moment("ko"), moment("zh"), noticeList("ko", ["쌀국수", "Bún chả"]), noticeList("zh", ["河粉", "Bún chả"])], ["5월 10일 17:05", "5月10日 17:05", "쌀국수, Bún chả", "河粉、Bún chả"]);
   });
 
   it("one push to a whole crew is split by language, and a phone two of them share gets it once", async () => {
@@ -346,9 +356,9 @@ const words = (text: string) => text.replace(/\{\w+\}/g, " ").replace(/Portava/g
 const NOTICES = new Set(["notifications", "safety", "bookings", "eventNotices", "tripNotices", "nudges"]);
 
 describe("the catalogs", () => {
-  it("every English text exists in Vietnamese and Arabic, with the same placeholders and every plural form", () => {
+  it("every English text exists in every other language, with the same placeholders and every plural form", () => {
     const wrong: string[] = [];
-    for (const [language, catalog, plurals] of [["vi", vi, ["other"]], ["ar", ar, ["zero", "one", "two", "few", "many", "other"]]] as const) {
+    for (const [language, catalog, plurals] of [["vi", vi, ["other"]], ["ar", ar, ["zero", "one", "two", "few", "many", "other"]], ["ko", ko, ["other"]], ["zh", zh, ["other"]]] as const) {
       for (const [namespace, entries] of Object.entries(en as Catalog).filter(([name]) => NOTICES.has(name))) {
         const translated = (catalog as Catalog)[namespace] ?? {};
         for (const key of Object.keys(translated)) if (!(key in entries!)) wrong.push(`${language} ${namespace}.${key}: not in English`);
@@ -364,7 +374,7 @@ describe("the catalogs", () => {
             // "One day" and "two days" are words in Arabic, and with nothing to count a sentence can leave out the rest.
             for (const name of wanted) if (!has.has(name) && form !== "zero" && !(name === "count" && ["one", "two"].includes(form))) wrong.push(`${at} ${form}: without {${name}}`);
             if (words(text) && words(text) === words(forms(english).at(-1)![1])) wrong.push(`${at} ${form}: still English: ${text}`);
-            if (language === "ar" && /[A-Za-z]{2,}/.test(words(text))) wrong.push(`${at} ${form}: Latin words: ${text}`);
+            if (language !== "vi" && (language === "ar" ? /[A-Za-z]{2,}/ : /[A-Za-z]{4,}/).test(words(text).replace(/Policy Flags|Telegraph/g, ""))) wrong.push(`${at} ${form}: Latin words: ${text}`);
           }
         }
       }
@@ -428,7 +438,7 @@ describe("databaseNotices", () => {
       for (const text of [eventType, tr("en", title), tr("en", body)]) assert.ok(written.includes(`'${text}'`), `${file} writes ${text}`);
       const english = notice(eventType, tr("en", title), tr("en", body));
       assert.deepEqual(databaseNoticeIn("en", english), english);
-      for (const l of ["vi", "ar"] as const) assert.deepEqual(databaseNoticeIn(l, english), notice(eventType, tr(l, title), tr(l, body)));
+      for (const l of ["vi", "ar", "ko", "zh"] as const) assert.deepEqual(databaseNoticeIn(l, english), notice(eventType, tr(l, title), tr(l, body)));
     }
   });
 

@@ -21,7 +21,7 @@ const runtimeAssets = [
   ["../../tools/media-vision/worker.py", "runtime/media-vision/worker.py"],
   ["../../tools/media-vision/model-manifest.json", "runtime/media-vision/model-manifest.json"],
   ["../../tools/media-visual-index/clip_worker.py", "runtime/media-visual-index/clip_worker.py"],
-  ["scripts/translation-runtime.py", "runtime/translation-runtime.py"], ...["PortavaPreview-Regular.ttf", "PortavaPreview-Bold.ttf", "PortavaPreviewArabic-Regular.ttf", "PortavaPreviewArabic-Bold.ttf", "OFL.txt"].map(name => ["assets/preview-fonts/" + name, "preview-fonts/" + name]),
+  ["scripts/translation-runtime.py", "runtime/translation-runtime.py"], ...["PortavaPreview-Regular.ttf", "PortavaPreview-Bold.ttf", "PortavaPreviewArabic-Regular.ttf", "PortavaPreviewArabic-Bold.ttf", "PortavaPreviewKorean-Regular.ttf", "PortavaPreviewChinese-Regular.ttf", "OFL.txt"].map(name => ["assets/preview-fonts/" + name, "preview-fonts/" + name]),
 ];
 
 const relocateVisionAsset = {

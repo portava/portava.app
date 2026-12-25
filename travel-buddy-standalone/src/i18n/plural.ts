@@ -8,7 +8,7 @@ export type PluralForm = 'zero' | 'one' | 'two' | 'few' | 'many' | 'other';
  */
 const RULES: Record<AppLocale, { forms: readonly PluralForm[]; pick: (n: number) => PluralForm }> = {
   en: { forms: ['one', 'other'], pick: (n) => (n === 1 ? 'one' : 'other') },
-  vi: { forms: ['other'], pick: () => 'other' },
+  vi: { forms: ['other'], pick: () => 'other' }, ko: { forms: ['other'], pick: () => 'other' }, zh: { forms: ['other'], pick: () => 'other' },
   ar: {
     forms: ['zero', 'one', 'two', 'few', 'many', 'other'],
     pick: (n) => {

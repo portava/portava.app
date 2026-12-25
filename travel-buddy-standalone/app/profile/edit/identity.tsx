@@ -357,7 +357,7 @@ export default function IdentityScreen() {
               style={[st.usernameInput, ltrInput(), isRTL() && { textAlign: 'left' }]} // next to its @
               value={form.username}
               onChangeText={handleUsernameChange}
-              placeholder={tr('profile.username2')}
+              placeholder={tr('profile.username2')} keyboardType="ascii-capable" // as in app/(auth)/onboarding.tsx
               maxLength={USERNAME_MAX_LENGTH}
               autoCapitalize="none"
               autoCorrect={false}

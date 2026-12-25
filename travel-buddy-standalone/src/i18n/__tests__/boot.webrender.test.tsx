@@ -23,8 +23,8 @@ async function openPage(choice: string | null) {
   const rootTag = document.body.appendChild(document.createElement('div'));
   await act(async () => { AppRegistry.runApplication('main', { rootTag }); });
   const { style } = rootTag.querySelector<HTMLElement>('[data-testid="box"]')!;
-  const { lang, dir } = document.documentElement;
-  return { lang, dir, room: { left: style.paddingLeft, right: style.paddingRight }, navigation: I18nManager.getConstants().isRTL ? 'rtl' : 'ltr' };
+  const { lang, dir, style: { wordBreak } } = document.documentElement; document.documentElement.removeAttribute('style');
+  return { lang, dir, ...(wordBreak && { wordBreak }), room: { left: style.paddingLeft, right: style.paddingRight }, navigation: I18nManager.getConstants().isRTL ? 'rtl' : 'ltr' };
 }
 
 const fetchBefore = globalThis.fetch;
@@ -33,6 +33,13 @@ afterEach(() => { globalThis.fetch = fetchBefore; document.body.innerHTML = ''; 
 it('tells the page, the styles and the navigation which way the language runs', async () => {
   expect(await openPage('ar')).toEqual({ lang: 'ar', dir: 'rtl', room: { left: '', right: '12px' }, navigation: 'rtl' });
   expect(await openPage('vi')).toEqual({ lang: 'vi', dir: 'ltr', room: { left: '12px', right: '' }, navigation: 'ltr' });
+});
+
+it('says Simplified Chinese by its script, whose signs some browsers would else draw the Traditional way, and lets Korean lines end between words', async () => {
+  expect(await openPage('zh')).toMatchObject({ lang: 'zh-Hans', dir: 'ltr' });
+  expect(await openPage('ko')).toMatchObject({ lang: 'ko', dir: 'ltr', wordBreak: 'keep-all' });
+  jest.spyOn(navigator, 'languages', 'get').mockReturnValue(['zh-TW', 'zh', 'vi']);
+  expect(await openPage(null)).toMatchObject({ lang: 'vi' });
 });
 
 it('takes the language of the browser when none was chosen, and when the browser keeps nothing', async () => {

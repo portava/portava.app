@@ -12,7 +12,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { areaAgeCopy, classifyRecipientResponse, liveShareNoticeCopy } from '../liveShareRecipient.ts';
+import { areaAgeCopy, classifyRecipientResponse, liveShareNoticeCopy } from '../liveShareRecipient.ts'; import { speaking } from '../../i18n/testing/speaking.ts';
 
 const share = {
   shareId: 's1', status: 'active', sharingUserName: 'Ana', approximateArea: 'Lisbon, Portugal',
@@ -84,6 +84,15 @@ describe('liveShareNoticeCopy — what the sharer is told', () => {
       assert.match(copy, /Ana wasn't notified/);
       assert.doesNotMatch(copy, /block/i);
     }
+  });
+  it('a contact without a name is told of in sentences of their own: Korean puts 님 behind a name', async () => {
+    const answers = [{ recipientNotified: null }, { recipientNotified: true, replayed: true }, { recipientNotified: false, recipientNoticeReason: 'recipient_not_on_portava' }, { recipientNotified: false }];
+    const said = (name: string | null) => answers.map((answer) => liveShareNoticeCopy(answer, name) ?? '');
+    assert.deepEqual(said(null), said('Ana').map((copy) => copy.replace(/^Ana/, 'Your contact').replace(/Ana/, 'your contact')));
+    await speaking('ko', () => {
+      assert.ok(said('Ana').every((copy) => copy.includes('Ana님')));
+      assert.ok(said(null).every((copy) => copy !== '' && !copy.includes('님')), said(null).join('\n'));
+    });
   });
 });
 

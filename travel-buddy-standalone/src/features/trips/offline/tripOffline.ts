@@ -28,7 +28,7 @@
  * on its own authority.
  */
 import {currentDiscoveryScope, isCurrentDiscoveryScope, viewerKeyForToken, type DiscoveryScope} from '../../../services/discoveryViewerScope.ts';
-import { isConfigured, apiBase, bearerToken } from '../shared/auth.ts'; import { formatStoredInstant, tr } from '../../../i18n/index.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts';
+import { isConfigured, apiBase, bearerToken } from '../shared/auth.ts'; import { appLocale, formatStoredInstant, tr } from '../../../i18n/index.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts';
 
 /* ── types, the server's ────────────────────────────────────────────────── */
 
@@ -391,4 +391,9 @@ export async function forgetTripCopy(tripId:string):Promise<void> {
 }
 
 /** Why this copy does not hold the whole plan, in the server's words; null when it does. */
-export const plansUnread = (b: Pick<TripOfflineBundle, 'notCarried'>): string | null => b.notCarried?.plans ?? b.notCarried?.reservations ?? null;
+export const plansUnread = (b: Pick<TripOfflineBundle, 'notCarried'>): string | null => (b.notCarried?.plans ? copyNote(b.notCarried.plans, tr('tripLive.plansNotChecked')) : b.notCarried?.reservations ? copyNote(b.notCarried.reservations, tr('tripLive.bookingsNotChecked')) : null);
+
+/** Why something is not in the copy. The server signs its English words together with the copy; another language has its own. */
+export function copyNote(signed: string, own: string): string {
+  return appLocale() === 'en' ? signed : own;
+}

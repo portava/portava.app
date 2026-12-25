@@ -19,7 +19,7 @@ import type { LiveForYouItem } from '../types/liveForYou.ts';
 import type { WallProjection } from '../types/wallProjection.ts';
 import { truthQualifierLabel } from '../types/wallProjection.ts';
 import { CONFLICT_LABEL, normalizeConflictState } from '../../../lib/intel/conflict.ts';
-import { useWallActionOptions } from './WallActionContext.tsx'; import { tr } from '../../../i18n/index.ts';
+import { useWallActionOptions } from './WallActionContext.tsx'; import { tr, sentenceGap, fullStop } from '../../../i18n/index.ts';
 
 const MAX_ITEMS = 4;
 
@@ -116,7 +116,7 @@ export function LiveForYouStrip({
             // discover that the card is sponsored by exploring past it. It is
             // spoken FIRST, before the state word, for the same reason it is
             // rendered first: it changes how "Live now" should be heard.
-            accessibilityLabel={tr('trips.of', { value: item.promotionLabel ? `${item.promotionLabel}. ` : '', label: item.label, stateLabel: stateLabel(item), idx: idx + 1, count: bounded.length }
+            accessibilityLabel={tr('trips.of', { value: item.promotionLabel ? `${item.promotionLabel}${fullStop()}${sentenceGap()}` : '', label: item.label, stateLabel: stateLabel(item), idx: idx + 1, count: bounded.length }
 
 )}
             accessibilityHint={tr('trips.opensThisLiveItem')}

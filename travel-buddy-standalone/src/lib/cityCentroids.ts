@@ -663,7 +663,7 @@ const _regionLowerIndex = new Map<string, [number, number]>(
  */
 function splitCityTokens(raw: string): string[] {
   const tokens = raw
-    .split(/[/,(]/)
+    .split(/[/,،，、(（]/)
     .map((t) => t.trim())
     .filter((t) => t.length > 0);
   return tokens.length > 0 ? tokens : [raw];

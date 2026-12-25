@@ -17,7 +17,7 @@ import { Download, RefreshCw, CloudOff } from 'lucide-react-native';
 
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts'; import { TripOfflineTiles, type TripTileSeams } from './TripOfflineTiles.tsx'; // census-trips TR340
 import {
-  fetchOfflineBundle, storeBundle, loadStoredBundle, loadQueue, replayQueue, revalidateOperation, bundleStaleness, plansUnread, resolveOfflineConflict, enqueueOperation,
+  fetchOfflineBundle, storeBundle, loadStoredBundle, loadQueue, replayQueue, revalidateOperation, bundleStaleness, copyNote, plansUnread, resolveOfflineConflict, enqueueOperation,
   type StoredBundle, type QueuedEntry, type ReplayResult,
 } from './tripOffline.ts'; import { codeText, formatStoredDay, formatStoredInstant, tr } from '../../../i18n/index.ts'; import { shownCode } from '../../../lib/shownCode.ts'; import { dotted } from '../../../lib/inLine.ts';
 
@@ -133,17 +133,17 @@ function OfflineTrip({
             <Text style={s.detail} testID="trip-offline-route">
               {c.selectedRoute
                 ? (c.selectedRoute.unplaced.length > 0 ? tr('tripLive.routeStopSHopSTravelTimes', { count: c.selectedRoute.stops.length, count2: c.selectedRoute.hops.length, count3: c.selectedRoute.unplaced.length }) : tr('tripLive.routeStopSHopSTravelTimes2', { count: c.selectedRoute.stops.length, count2: c.selectedRoute.hops.length }))
-                : tr('tripLive.noRouteOffline', { selectedRoute: stored.signed.bundle.notCarried?.selectedRoute ?? tr('tripLive.notCarried') })}
+                : tr('tripLive.noRouteOffline', { selectedRoute: stored.signed.bundle.notCarried?.selectedRoute ? copyNote(stored.signed.bundle.notCarried.selectedRoute, tr('tripLive.routeNotInCopy')) : tr('tripLive.notCarried') })}
             </Text>
           ) : null}
           {stored && c ? (
             <Text style={s.detail} testID="trip-offline-windows">
               {c.certifiedContext.freeWindows
                 ? tr('tripLive.freeWindowsReadVersionCertified', { count: c.certifiedContext.freeWindows.length, sourceTripVersion: c.certifiedContext.sourceTripVersion, count2: c.certifiedContext.freeWindows.filter((w) => w.certified).length })
-                : tr('tripLive.noFreeWindowsOffline', { windowsReading: c.certifiedContext.windowsReading })}
+                : tr('tripLive.noFreeWindowsOffline', { windowsReading: copyNote(c.certifiedContext.windowsReading, tr('tripLive.windowsNotInCopy')) })}
             </Text>
           ) : null}
-          {stored?.signed.bundle.notCarried?.moreReservations ? <Text style={s.detail} testID="trip-offline-more">{stored.signed.bundle.notCarried.moreReservations}</Text> : null}{stored && plansUnread(stored.signed.bundle) ? <Text style={[s.detail, { color: color.warn }]} testID="trip-offline-incomplete">{tr('tripLive.notCompleteRefreshWhileOnline', { plansUnread: plansUnread(stored.signed.bundle) ?? '' })}</Text> : null}{staleness?.stale ? <Text style={[s.detail, { color: color.warn }]} testID="trip-offline-stale">{staleness.detail}</Text> : null}{tileOwner ? <TripOfflineTiles tripId={tileOwner} stored={stored} destination={destination} {...tiles} /> : null}{/* census-trips TR340 */}
+          {stored?.signed.bundle.notCarried?.moreReservations ? <Text style={s.detail} testID="trip-offline-more">{copyNote(stored.signed.bundle.notCarried.moreReservations, tr('tripLive.moreBookingsNotShown'))}</Text> : null}{stored && plansUnread(stored.signed.bundle) ? <Text style={[s.detail, { color: color.warn }]} testID="trip-offline-incomplete">{tr('tripLive.notCompleteRefreshWhileOnline', { plansUnread: plansUnread(stored.signed.bundle) ?? '' })}</Text> : null}{staleness?.stale ? <Text style={[s.detail, { color: color.warn }]} testID="trip-offline-stale">{staleness.detail}</Text> : null}{tileOwner ? <TripOfflineTiles tripId={tileOwner} stored={stored} destination={destination} {...tiles} /> : null}{/* census-trips TR340 */}
         </View>
       </View>
 

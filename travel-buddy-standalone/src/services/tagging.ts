@@ -303,9 +303,9 @@ export function withoutPendingTag(tags: readonly PendingTag[], tagId: string): P
 
 /** "@ana tagged you in a post" — the tagger by handle, never a guessed name. */
 export function pendingTagLine(t: PendingTag): string {
-  const who = t.taggerHandle ? `@${t.taggerHandle}` : tr('common.someone');
-  if (t.sourceType === 'comment') return tr('ui.taggedYouInComment', { who });
-  return t.sourceType === 'message' ? tr('ui.taggedYouInMessage', { who }) : tr('ui.taggedYouInPost', { who });
+  const who = t.taggerHandle ? `@${t.taggerHandle}` : null;
+  if (t.sourceType === 'comment') return who ? tr('ui.taggedYouInComment', { who }) : tr('ui.someoneTaggedYouInComment');
+  return t.sourceType === 'message' ? (who ? tr('ui.taggedYouInMessage', { who }) : tr('ui.someoneTaggedYouInMessage')) : who ? tr('ui.taggedYouInPost', { who }) : tr('ui.someoneTaggedYouInPost');
 }
 
 

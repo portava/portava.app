@@ -48,7 +48,7 @@ export function CompactStatsRow({
     { n: cities,    label: tr('ui.cities'),     onPress: () => onCellPress?.('Cities') }, // i18n-ignore: the name of the cell
     { n: postcards, label: tr('ui.postcards'),  onPress: () => onCellPress?.('Postcards') }, // i18n-ignore: the name of the cell
     { n: followers, label: tr('common.followers'),  onPress: onFollowersPress ?? (() => onCellPress?.('Followers')) }, // i18n-ignore: the name of the cell
-    { n: following, label: tr('common.following'),  onPress: onFollowingPress ?? (() => onCellPress?.('Following')) }, // i18n-ignore: the name of the cell
+    { n: following, label: tr('passport.followingLabel'),  onPress: onFollowingPress ?? (() => onCellPress?.('Following')) }, // i18n-ignore: the name of the cell
   ];
 
   return (

@@ -10,22 +10,22 @@
  */
 import { tr, type ServerLocale } from "../../i18n/index.js";
 import { writeInLanguage } from "../../i18n/ai.js";
-import { AI_NARRATIVE_MAX_CHARS, AI_NARRATIVE_MAX_WORDS, type AiNarrativeCheck, type AiNarrativeRejection, type NarrativeAiFacts } from "./memoryNarrative.js";
+import { KOREAN_PARTICLES, lengthInWords, withoutParticle } from "./memoryNarrativeKorean.js"; import { AI_NARRATIVE_MAX_CHARS, AI_NARRATIVE_MAX_WORDS, type AiNarrativeCheck, type AiNarrativeRejection, type NarrativeAiFacts } from "./memoryNarrative.js";
 
 type Language = Exclude<ServerLocale, "en">;
 
 /** Words that join facts and state none themselves: no person, place, time, amount, feeling, activity or negation. */
 const JOINING: Record<Language, readonly string[]> = {
   vi: ["một", "kỷ niệm", "của", "bạn", "ở", "tại", "từ", "vào", "ngày", "với", "cùng", "và", "có", "này", "là", "về", "trong"],
-  ar: ["ذكرى", "الذكرى", "هذه", "في", "من", "مع", "و", "بتاريخ", "يوم", "عن", "هي", "إلى"],
+  ar: ["ذكرى", "الذكرى", "هذه", "في", "من", "مع", "و", "بتاريخ", "يوم", "عن", "هي", "إلى"], ko: ["추억", "함께", "함께한", "담은", "있는", "날", "및", "그리고", ...KOREAN_PARTICLES], zh: ["这", "这是", "这段", "一段", "段", "回忆", "的", "在", "于", "和", "与", "及", "一起", "是", "有", "里", "中", "关于", "来自"],
 };
 
-const WORD = /[\p{L}\p{M}\p{Nd}]+/gu;
+const WORD = /\p{Script=Han}|(?:(?!\p{Script=Han})[\p{L}\p{M}\p{Nd}])+/gu;
 const plain = (text: string): string => text.normalize("NFC").replace(/[\u2066-\u2069\u200E\u200F]/g, "").trim();
-const wordsOf = (text: string): string[] => (plain(text).match(WORD) ?? []).map((word) => word.toLowerCase());
+const wordsOf = (text: string): string[] => (plain(text).match(WORD) ?? []).map((word) => word.toLowerCase()); // a Chinese character is a word of its own: there are no spaces to cut at
 
 /** Letters, marks, digits 0-9, spaces and ordinary punctuation. Emoji, symbols, links and handles are refused with everything else. */
-const ALLOWED = /^[\p{L}\p{M}0-9\s.,;:!?()\-–—…'’"“”«»،؛؟]*$/u;
+const ALLOWED = /^[\p{L}\p{M}0-9\s.,;:!?()\-–—…'‘’"“”«»،؛؟，。、；：！？（）·]*$/u;
 const QUOTED = /[“"«]([^“”"«»]*)[”"»]/gu;
 const ownerForm = (text: string): string => plain(text).replace(/’/g, "'").replace(/[.!?…]+$/u, "").trim();
 
@@ -67,22 +67,22 @@ export function checkNarrativeIn(locale: Language, raw: string, facts: WordedFac
   const refuse = (reason: AiNarrativeRejection, detail: string): AiNarrativeCheck => ({ ok: false, reason, detail });
   const text = plain(String(raw ?? "")).replace(/^[“"«]([^“”"«»]*)[”"»]$/u, "$1").trim();
   if (!text) return refuse("empty_output", "blank");
-  if (text.length > AI_NARRATIVE_MAX_CHARS || wordsOf(text).length > AI_NARRATIVE_MAX_WORDS) return refuse("too_long", `${text.length} chars`);
+  if (text.length > AI_NARRATIVE_MAX_CHARS || lengthInWords(text) > AI_NARRATIVE_MAX_WORDS) return refuse("too_long", `${text.length} chars`);
   if (!ALLOWED.test(text)) return refuse("unsupported_fact", "symbol");
   // Words in quotation marks are said to be the owner's, so they have to be the whole title or the whole caption.
   const own = [facts.title, facts.caption].filter((one): one is string => one !== null).map(ownerForm);
-  for (const [, quoted] of text.matchAll(QUOTED)) if (!own.includes(ownerForm(quoted!))) return refuse("altered_owner_text", `quoted: ${quoted}`);
-  const unquoted = text.replace(QUOTED, " ");
+  const quotes = locale === "ko" || locale === "zh" ? /[“"«‘]([^“”"«»‘’]*)[”"»’]/gu : QUOTED; /* where ’ is no apostrophe */ for (const [, quoted] of text.matchAll(quotes)) if (!own.includes(ownerForm(quoted!))) return refuse("altered_owner_text", `quoted: ${quoted}`);
+  const unquoted = text.replace(quotes, " ");
   if (/["“”«»]/u.test(unquoted)) return refuse("altered_owner_text", "unmatched quotation mark");
   const joining = new Set(JOINING[locale].flatMap(wordsOf));
   const known = new Set([...joining, ...Object.values(facts).flatMap((fact: string | null) => (fact === null ? [] : wordsOf(fact)))]);
-  // Arabic writes "and" onto the word that follows it: "وصورتان".
-  const words = wordsOf(unquoted).flatMap((word) => (locale === "ar" && !known.has(word) && word.startsWith("و") ? ["و", word.slice(1)] : [word]));
+  // Arabic writes "and" onto the word that follows it: "وصورتان". Korean writes its particles behind a word: "다낭에서".
+  const words = wordsOf(unquoted).flatMap((word) => (locale === "ar" && !known.has(word) && word.startsWith("و") ? ["و", word.slice(1)] : locale === "ko" ? withoutParticle(word, known) : [word]));
   const covered = new Set<number>();
-  for (const phrase of [facts.title, facts.caption]) cover(words, covered, phrase);
+  for (const phrase of [facts.title, facts.caption, ...(locale === "zh" ? JOINING.zh : [])]) cover(words, covered, phrase);
   // Twice "4 photos" reads as more photos than there are.
   for (const phrase of [facts.date, facts.photos, facts.people]) if (cover(words, covered, phrase) > 1) return refuse("unsupported_fact", `repeated: ${phrase}`);
-  for (const phrase of [facts.place, ...(facts.place?.split(/[,،] /) ?? [])]) cover(words, covered, phrase);
-  const foreign = words.find((word, at) => !covered.has(at) && !joining.has(word));
+  for (const phrase of [facts.place, ...(facts.place?.split(/[,،] |，/) ?? [])]) cover(words, covered, phrase);
+  const foreign = words.find((word, at) => !covered.has(at) && (locale === "zh" || !joining.has(word))); // a Chinese joining word counts only as a whole: "回" alone is another word
   return foreign === undefined ? { ok: true, summary: text } : refuse("unsupported_fact", `word: ${foreign}`);
 }

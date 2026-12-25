@@ -81,9 +81,9 @@ const OF_A_DEVELOPER: readonly RegExp[] = [
 
 const plain = (value: string) => value.trim().replace(/\.$/, '');
 
-/** A bare code, a status, an error class, a missing answer, or a library's own words. */
+/** A bare code, a status, an error class, a missing answer, or a library's own words. A sentence in Chinese has no spaces, and one in Korean may be one word. */
 function isBare(text: string): boolean {
-  return !/\s/.test(text) || HTTP_STATUS_TEXTS.has(text.toLowerCase()) || CLASS_NAME.test(text) || NO_ANSWER.test(text)
+  return (!/\s/.test(text) && !/[\u3041-\ud7a3]/.test(text)) || HTTP_STATUS_TEXTS.has(text.toLowerCase()) || CLASS_NAME.test(text) || NO_ANSWER.test(text)
     || /^(?:http|api|status) \d{3}$/i.test(text) || OF_A_LIBRARY.some((shape) => shape.test(text));
 }
 
@@ -97,8 +97,8 @@ export function isMachineString(value: string): boolean {
 function withoutAnswer(said: string): string {
   if (NAMES_CONNECTION.test(said)) return said;
   const kept = said.replace(TRY_AGAIN_AT_END, '$1').trim();
-  if (kept !== said.trim()) return `${kept}${kept ? ' ' : ''}${tr('common.checkConnectionTryAgain')}`;
-  return kept ? `${kept}${/[.!?…؟]$/.test(kept) ? '' : '.'} ${tr('common.checkYourConnection')}` : tr('common.checkYourConnection'); // i18n-ignore: whole sentences, one behind the other
+  if (kept !== said.trim()) return joinSentences(kept, tr('common.checkConnectionTryAgain'));
+  return joinSentences(withStop(kept), tr('common.checkYourConnection'));
 }
 
 const textOf = (value: unknown): string => {
@@ -132,7 +132,7 @@ export function staffErrorCopy(value: unknown, fallback?: string, unanswered?: s
   return judged(text, isBare) ? errorCopy(value, fallback, unanswered) : text;
 }
 
-import { appLocale, errorText, inEnglish, NAMES_CONNECTION, tr, TRY_AGAIN_AT_END } from '../i18n/index.ts';
+import { appLocale, errorText, inEnglish, NAMES_CONNECTION, tr, TRY_AGAIN_AT_END, joinSentences, withStop } from '../i18n/index.ts';
 
 /** `test` over the text as the English file writes it. */
 const judged = (value: string, test: (text: string) => boolean): boolean => inEnglish(value).every((text) => test(plain(text)));

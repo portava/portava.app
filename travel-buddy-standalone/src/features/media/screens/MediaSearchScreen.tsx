@@ -40,7 +40,7 @@ import {
   type MediaSearchScope,
 } from '../state/mediaFilterStore.ts';
 import { PerspectiveMosaic } from '../components/PerspectiveMosaic.tsx';
-import { LensStateView } from '../components/LensStateView.tsx'; import { isRTL, tr } from '../../../i18n/index.ts';
+import { LensStateView } from '../components/LensStateView.tsx'; import { appLocale, isRTL, tr } from '../../../i18n/index.ts';
 
 export interface MediaSearchScreenProps {
   /** 'me' ⇒ Search my world (§30). 'trip' requires `tripId`. */
@@ -349,7 +349,7 @@ export function MediaSearchScreen({
           ))}
           {results.unsupported.length > 0 ? (
             <Text style={styles.unsupported} testID="media-search-unsupported">
-              {tr('discovery.searchCantYet', { unsupported: results.unsupported.join(isRTL() ? '؛ ' : '; ') })}
+              {tr('discovery.searchCantYet', { unsupported: results.unsupported.join(isRTL() ? '؛ ' : appLocale() === 'zh' ? '；' : '; ') })}
             </Text>
           ) : null}
         </ScrollView>

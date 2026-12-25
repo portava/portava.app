@@ -88,7 +88,7 @@ export default function OfferCreate() {
     try {
       const offer = {
         ...(request?.gap?{proposedStart:route.start,proposedEnd:route.end,gapPlan:{finishArea:request.gap.shared.finishArea,expensesMinor:Math.round(Number(plainNumber(route.expenses, 2))*100),fallback:route.fallback,
-          stops:[...[...route.required.split('\n')].filter(Boolean).map(v=>({v,required:true})),...route.optional.split('\n').filter(Boolean).map(v=>({v,required:false}))].map(({v,required})=>{const i=v.lastIndexOf('|');return {area:i<0?'':v.slice(0,i).trim(),minutes:Number(plainNumber(v.slice(i+1), 0)),required};})}}:{}),
+          stops:[...[...route.required.split('\n')].filter(Boolean).map(v=>({v,required:true})),...route.optional.split('\n').filter(Boolean).map(v=>({v,required:false}))].map(({v,required})=>{const i=Math.max(v.lastIndexOf('|'),v.lastIndexOf('｜'));return {area:i<0?'':v.slice(0,i).trim(),minutes:Number(plainNumber(v.slice(i+1), 0)),required};})}}:{}),
         proposedPriceUsd: price,
         depositAmountUsd: paymentMode === 'deposit_plus_cash' ? deposit! : undefined,
         cashBalanceDue: paymentMode === 'deposit_plus_cash'
@@ -96,7 +96,7 @@ export default function OfferCreate() {
           : 0,
         meetupLocation: meetupLocation.trim() || undefined,
         message: message.trim() || undefined,
-        includedServices: includedServices.trim() ? includedServices.split(/[,،]/).map((sv) => sv.trim()) : [],
+        includedServices: includedServices.trim() ? includedServices.split(/[,،、，]/).map((sv) => sv.trim()) : [],
         paymentMode,
         expiresInHours:request?.gap?Math.min(expiresInHours,(Date.parse(route.start)-Date.now()-60000)/3600000):expiresInHours,
       }, at = Date.now(), result = await submitOffer(requestId, offer);

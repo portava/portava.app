@@ -10,7 +10,7 @@
  * a notification to the appellant.
  */
 
-import { insertInAppNotice } from "../services/notifications/insertInAppNotice.js"; import { noticeLocale, ownWords } from "../services/notifications/noticeLanguage.js"; import { tr, type MessageKey } from "../i18n/index.js";
+import { insertInAppNotice } from "../services/notifications/insertInAppNotice.js"; import { sentences } from "../i18n/format.js"; import { noticeLocale, ownWords } from "../services/notifications/noticeLanguage.js"; import { tr, type MessageKey } from "../i18n/index.js";
 import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { z } from "zod";
@@ -400,9 +400,9 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
       // be reassured by a personal note was the one who never learned the
       // removal had not actually been undone.
       body:              restorationDeferred
-        ? `${approved}${note ? ` ${note}` : ""} ${tr(l, pendingOf(reversal) ? "notifications.appealPendingCrewFull" : (reversal as { appellantMessageKey?: MessageKey }).appellantMessageKey ?? RESTORATION_PENDING_SENTENCE)}`
+        ? sentences(l, [approved, ...(note ? [note] : []), tr(l, pendingOf(reversal) ? "notifications.appealPendingCrewFull" : (reversal as { appellantMessageKey?: MessageKey }).appellantMessageKey ?? RESTORATION_PENDING_SENTENCE)])
         : (note
-            ? `${approved} ${note}${reversal!.action === "event_visibility_restored_state_kept" ? ` ${tr(l, "notifications.appealEventVisible")}` : ""}`
+            ? sentences(l, [approved, note, ...(reversal!.action === "event_visibility_restored_state_kept" ? [tr(l, "notifications.appealEventVisible")] : [])])
             : tr(l, reversal!.action === "event_visibility_restored_state_kept" ? "notifications.appealApprovedBodyVisible" : "notifications.appealApprovedBodyReversed")), // a KEPT state (wave 5): the hide was reversed, the event's own state stands, so it is not "the action has been reversed"
       action_url:        "/appeals",
       metadata: {

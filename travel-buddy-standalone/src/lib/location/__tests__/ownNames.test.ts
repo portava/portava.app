@@ -12,7 +12,7 @@ import { OWN_NAMES, shownName } from '../shownPlace.ts';
 const sydney = { kind: 'coordinate', lat: -33.868, lng: 151.209 } as const;
 
 test('a checkpoint is sent in English from every phone, and each reader sees their own compass letters', async () => {
-  for (const locale of ['en', 'vi', 'ar'] as const) {
+  for (const locale of ['en', 'vi', 'ar', 'ko', 'zh'] as const) {
     assert.equal(await speaking(locale, () => savedTargetName(sydney)), 'Near 33.87°S, 151.21°E', locale);
     assert.equal(await speaking(locale, () => savedTargetName(null)), 'This spot', locale);
   }
@@ -20,6 +20,7 @@ test('a checkpoint is sent in English from every phone, and each reader sees the
   assert.equal(seen(), 'Near 33.87°S, 151.21°E');
   assert.equal(await speaking('vi', seen), 'Gần 33.87°N, 151.21°Đ'); // N: nam, south
   assert.equal(await speaking('ar', seen), 'بالقرب من 33.87° جنوبًا، 151.21° شرقًا');
+  assert.deepEqual([await speaking('ko', seen), await speaking('zh', seen)], ['남위 33.87°, 동경 151.21° 부근', '南纬 33.87°，东经 151.21° 附近']);
   for (const [name, vi] of [['Near 1.00°N, 2.00°E', 'Gần 1.00°B, 2.00°Đ'], ['Near 1.00°N, 2.00°W', 'Gần 1.00°B, 2.00°T'], ['Near 1.00°S, 2.00°W', 'Gần 1.00°N, 2.00°T']] as const)
     assert.equal(withoutMarks(await speaking('vi', () => shownName(name))), vi);
 });
@@ -37,7 +38,7 @@ test('every such name has words in every language, and what somebody wrote stays
   assert.equal(await speaking('ar', () => shownName(video)), 'فيديو');
   for (const name of Object.values(others)) {
     assert.equal(shownName(name), name);
-    for (const locale of ['vi', 'ar'] as const) assert.notEqual(await speaking(locale, () => shownName(name)), name, `${locale}: ${name}`);
+    for (const locale of ['vi', 'ar', 'ko', 'zh'] as const) assert.notEqual(await speaking(locale, () => shownName(name)), name, `${locale}: ${name}`);
   }
   for (const own of ['Dinner by the river', 'Near the bridge', 'dropped pin', '', null, undefined, 'constructor'])
     assert.equal(await speaking('vi', () => shownName(own)), own);

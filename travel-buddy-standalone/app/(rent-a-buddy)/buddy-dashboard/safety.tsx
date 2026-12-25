@@ -15,7 +15,7 @@ import {
   type AlertAbout, type BuddyBooking, bookingErrorCopy
 } from '../../../src/services/rentABuddy';
 import { describeSafetyBooking, hasBegun, pickSafetyBooking, rankSafetyBookings, whyNotEnded, type NamedBooking as Named, type SafetyChoice } from '../../../src/services/rentABuddySafetyBooking'; import { changeNotice } from '../../../src/services/rentABuddyBookingErrors'; import { answerWithin, READ_ANSWER_MS } from '../../../src/lib/answerWithin';
-import { alertChanged, alertCount, alertStarted, useEmergencyAlerts } from '../../../src/components/rentabuddy/emergencyAlerts'; import { ANOTHER, DANGER, EmergencyStrip, NOT_SURE, askAfterEarlier, askOther, callForHelp, fromAnswer, loginEnded, sendAlert, waitingAlerts } from '../../../src/components/rentabuddy/SafetyAlertPanel'; import { currentAccountKey } from '../../../src/services/observedOwnerSnapshot'; import { formatStoredClock, tr } from '../../../src/i18n/index.ts';
+import { alertChanged, alertCount, alertStarted, useEmergencyAlerts } from '../../../src/components/rentabuddy/emergencyAlerts'; import { ANOTHER, DANGER, EmergencyStrip, NOT_SURE, askAfterEarlier, askOther, callForHelp, fromAnswer, loginEnded, sendAlert, waitingAlerts } from '../../../src/components/rentabuddy/SafetyAlertPanel'; import { currentAccountKey } from '../../../src/services/observedOwnerSnapshot'; import { formatStoredClock, tr, fullStop, joinSentences, sentenceGap } from '../../../src/i18n/index.ts';
 
 const REPORT_AGAIN = tr('buddyHost.portavaDidNotAnswerSoReportMay2');
 
@@ -24,8 +24,8 @@ const EMERGENCY_LOOK_UP_MS = 1_500;
 const FROM_HERE = 'Emergency button pressed from Safety Tools.'; // i18n-ignore: the safety team reads it
 /** How long a booking that was read is taken for the booking of now, and how often it is read while the screen is in front. */
 const BOOKING_RECENT_MS = 2 * 60_000, READ_AGAIN_MS = 60_000;
-const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}.`; const openBooking = (b: Named) => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: b.booking.id } });
-const choice = (b: Named) => `${sentence(describeSafetyBooking(b))}${b.booking.startTime ? ` ${tr('buddyHost.bookedFor', { storedClock: formatStoredClock(b.booking.startTime.slice(0, 5)) })}` : ''}`;
+const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}${fullStop()}`; const openBooking = (b: Named) => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: b.booking.id } });
+const choice = (b: Named) => `${sentence(describeSafetyBooking(b))}${b.booking.startTime ? `${sentenceGap()}${tr('buddyHost.bookedFor', { storedClock: formatStoredClock(b.booking.startTime.slice(0, 5)) })}` : ''}`;
 type Found = SafetyChoice<BuddyBooking>;
 /** Nothing is asked only about this one: the rule is certain, and the session took place. */
 const sure = (b: Found) => b.certain && hasBegun(b);
@@ -33,7 +33,7 @@ const sure = (b: Found) => b.certain && hasBegun(b);
 type Choosing = { title: string; about: string; confirm: string; list: Named[]; go: (chosen: Named) => void };
 /** The same choice in dialogs, one booking after the other, for when the screen with the sheet is gone. */
 function chooseInDialogs(c: Choosing, [b, ...rest]: Named[] = c.list): void {
-  Alert.alert(c.title, `${c.about} ${sentence(describeSafetyBooking(b!))}`, [
+  Alert.alert(c.title, joinSentences(c.about, sentence(describeSafetyBooking(b!))), [
     { text: tr('common.cancel'), style: 'cancel' }, ...(rest.length ? [{ text: tr('buddyHost.anotherOne'), onPress: () => chooseInDialogs(c, rest) }] : []), { text: c.confirm, onPress: () => c.go(b!) },
   ]);
 }
@@ -286,7 +286,7 @@ export default function BuddySafetyTools() {
   async function endNow(found: Named, reason: string, detail: string): Promise<void> {
     if (!hasBegun(found)) { // nothing to end: it is cancelled on its own page
       const { title, text, cancel } = whyNotEnded(found.booking.status);
-      Alert.alert(title, `${sentence(describeSafetyBooking(found))} ${cancel ? tr('buddyHost.youCanCancelPage') : text} ${DANGER}`, [
+      Alert.alert(title, joinSentences(sentence(describeSafetyBooking(found)), cancel ? tr('buddyHost.youCanCancelPage') : text, DANGER), [
         { text: tr('common.notNow'), style: 'cancel' },
         ...(others(found).some(hasBegun) ? [{ text: tr('buddyHost.endAnotherOne'), onPress: () => chooseAnother({ title: tr('buddyHost.whichSessionDoWantEnd'), about: tr('buddyHost.nothingHasBeenEndedYet'), confirm: tr('buddyHost.endThisSession'), list: others(found).filter(hasBegun), go: (which) => { void during(tr('buddyHost.endingTheBooking'), () => endNow(which, reason, detail)); } }) }] : []),
         { text: tr('buddyHost.openTheBooking'), onPress: () => openBooking(found) },
@@ -301,7 +301,7 @@ export default function BuddySafetyTools() {
         [{ text: tr('common.ok'), onPress: leave }],
       );
     } else if (res.error === 'invalid_transition') { const read = (await readActive()) !== undefined; if (loginEnded(account)) return; const { title, text, cancel } = whyNotEnded(read ? lastRead.current?.bookings.find((b) => b.id === found.booking.id)?.status ?? '' : undefined); // refused: read again, and say what is true
-      Alert.alert(title, `${text} ${DANGER}`, [{ text: tr('common.ok') }, ...(cancel ? [{ text: tr('buddyHost.openTheBooking'), onPress: () => openBooking(found) }] : []), callForHelp]);
+      Alert.alert(title, joinSentences(text, DANGER), [{ text: tr('common.ok') }, ...(cancel ? [{ text: tr('buddyHost.openTheBooking'), onPress: () => openBooking(found) }] : []), callForHelp]);
     } else if (res.error === 'report_not_stored' || res.error === 'exit_report_unconfirmed') { Alert.alert(res.error === 'exit_report_unconfirmed' ? tr('buddyHost.bookingEndedReportUnconfirmed') : tr('buddyHost.bookingEndedReportNotSent'), bookingErrorCopy(res.error), [{ text: tr('common.notNow'), style: 'cancel', onPress: leave }, { text: tr('buddyHost.sendItAgain'), onPress: () => { void during(tr('buddyHost.endingTheBooking'), () => endNow(found, reason, detail)); } }]); } else {
       Alert.alert(...changeNotice(res, tr('buddyHost.couldNotEndBooking'), tr('common.pleaseTryAgain'), tr('buddyHost.portavaDidNotAnswerSoBookingMay', { danger: DANGER })));
     }
@@ -378,7 +378,7 @@ export default function BuddySafetyTools() {
   const bookingId = idOf(bookingNow()), sending = useEmergencyAlerts(bookingId).some((a) => a.state === 'sending');
   /** An alert names no booking of a later time by itself: that traveller has not met the person yet. */
   const nameable = <T extends Found | null | undefined>(b: T): T | null => (b?.kind === 'next' ? null : b);
-  const notMet = (b: Found | null | undefined) => (b?.kind === 'next' ? ` ${sentence(describeSafetyBooking(b))}` : '');
+  const notMet = (b: Found | null | undefined) => (b?.kind === 'next' ? `${sentenceGap()}${sentence(describeSafetyBooking(b))}` : '');
 
   /** What the person can choose when an alert is not certain: the bookings the server named as plausible, and those this phone has read by now. */
   function toChoose(about: AlertAbout | undefined, named: Found | undefined): Named[] {
@@ -412,7 +412,7 @@ export default function BuddySafetyTools() {
     alertChanged(alert.id, { bookingId: named?.booking.id, text: tr('buddyHost.sendingAlertOurSafetyTeam') });
     // Without a booking the server looks for the session itself, and stores the alert with it or without.
     await sendAlert(alert, () => (named ? feelUnsafe(named.booking.id, FROM_HERE, true) : feelUnsafe(null, FROM_HERE)), {
-      otherwise: named ? tr('buddyHost.itNames', { safetyBooking: describeSafetyBooking(named), value: found === undefined ? ` ${tr('buddyHost.weCouldNotCheckBookingsJustNow')}` : named.certain ? '' : ` ${NOT_SURE}` }) : (found === undefined ? tr('buddyHost.itNamesButNoBookingBecauseWe3') : tr('buddyHost.itNamesButNoBookingBecauseWe4')),
+      otherwise: named ? tr('buddyHost.itNames', { safetyBooking: describeSafetyBooking(named), value: found === undefined ? `${sentenceGap()}${tr('buddyHost.weCouldNotCheckBookingsJustNow')}` : named.certain ? '' : `${sentenceGap()}${NOT_SURE}` }) : (found === undefined ? tr('buddyHost.itNamesButNoBookingBecauseWe3') : tr('buddyHost.itNamesButNoBookingBecauseWe4')),
       after: (about) => (about.bookingId === null ? notMet(bookingNow()) : ''),
       another: (about) => { const list = toChoose(about, named); return list.length ? [{ text: ANOTHER, onPress: () => chooseForAlert(list) }] : []; }, // decided now that the answer is here
     });
@@ -422,7 +422,7 @@ export default function BuddySafetyTools() {
     const now = bookingNow(), asked = alertCount(), name = nameable(now); // read now: what is drawn may be older
     Alert.alert(
       tr('buddyHost.emergency'),
-      tr('buddyHost.ifImmediateDangerCallLocalEmergency', { value: (now === undefined || (now?.kind === 'running' && now.certain) ? '' : name ? `${tr('buddyHost.anAlertWouldName', { safetyBooking: describeSafetyBooking(name) })}${name.certain ? '' : ` ${NOT_SURE}`}\n\n`
+      tr('buddyHost.ifImmediateDangerCallLocalEmergency', { value: (now === undefined || (now?.kind === 'running' && now.certain) ? '' : name ? `${tr('buddyHost.anAlertWouldName', { safetyBooking: describeSafetyBooking(name) })}${name.certain ? '' : `${sentenceGap()}${NOT_SURE}`}\n\n`
           : `${tr('buddyHost.weFoundNoSessionHere')}${notMet(now)}\n\n`), askAfterEarlier: askAfterEarlier(idOf(now)) }
 
 ),

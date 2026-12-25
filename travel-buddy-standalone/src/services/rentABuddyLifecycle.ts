@@ -122,9 +122,9 @@ function fmt(v: unknown, shown: (stored: string) => string = String): string {
 export function describeChangeRequest(cr: ChangeRequestLike): string {
   const f = FIELD_LABEL[cr.changeField];
   if (!f) {
-    return `${bookingStatusLabel(cr.changeField)}: ${inOrder(JSON.stringify(cr.currentValue ?? {}), JSON.stringify(cr.proposedValue ?? {}))}`;
+    return labelled(bookingStatusLabel(cr.changeField), inOrder(JSON.stringify(cr.currentValue ?? {}), JSON.stringify(cr.proposedValue ?? {})));
   }
-  return `${f.label}: ${inOrder(fmt(cr.currentValue?.[f.key], f.shown), fmt(cr.proposedValue?.[f.key], f.shown))}`;
+  return labelled(f.label, inOrder(fmt(cr.currentValue?.[f.key], f.shown), fmt(cr.proposedValue?.[f.key], f.shown)));
 }
 
-import { codeText, formatAmount, formatSpan, formatStoredClock, formatStoredDay, inOrder, tr } from '../i18n/index.ts';
+import { codeText, formatAmount, formatSpan, formatStoredClock, formatStoredDay, inOrder, tr, labelled } from '../i18n/index.ts';

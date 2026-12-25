@@ -401,7 +401,7 @@ export const tripPayments: Translation<typeof en> = {
   attendanceDeclined: 'تم رفض الحضور',
   attendanceApprovalWithdrawn: 'تم سحب الموافقة على الحضور',
   attendanceAwaitingApproval: 'الحضور بانتظار الموافقة',
-  approveReplacementAttendance: 'الموافقة على الحضور البديل',
+  approveReplacementAttendance: 'الموافقة على الحضور وفق النسخة البديلة',
   withdrawAttendanceApproval: 'سحب الموافقة على الحضور',
   approveMyAttendance: 'الموافقة على حضوري',
   declineAttendance: 'رفض الحضور',

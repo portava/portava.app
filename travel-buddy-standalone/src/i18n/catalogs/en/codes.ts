@@ -677,4 +677,7 @@ export const codes = {
   engine_version_changed: 'engine version changed',
   record_shape_changed: 'record shape changed',
   inputs_unusable: 'inputs unusable',
+  dates_not_set: 'dates not set',
+  invalid_dates: 'invalid dates',
+  no_baseline_data: 'no baseline data',
 } as const;

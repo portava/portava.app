@@ -782,7 +782,7 @@ function tripsCardAdopters(): TokenAdopter[] {
     card(rsc, /<TripRescueEntry\b/, [TRIP], [
       err(rsc, 'rescue.headline', rscCard, '<Text style={[s.title, { color: color.signalStrong }]}>Need help right now?</Text>'),
       faint(rsc, 'rescue.step.who', rscCard, 'who: { ...t.stamp, color: color.mute },',
-        [[rsc, '<View style={s.plan} testID="trip-rescue-plan">'], [rsc, '<Text style={s.who}>({rescueWord(st.who)})</Text>']]),
+        [[rsc, '<View style={s.plan} testID="trip-rescue-plan">'], [rsc, '<Text style={s.who}>{inBrackets(rescueWord(st.who))}</Text>']]),
     ]),
     card(ztf, /<ZonedTimeField\b/, [ev, sdf, wtr, stg], [...zoned(stg, zonedInStages), ...zoned(sdf, zonedInFields), ...zoned(ev, zonedInEvent), ...zoned(wtr, zonedInTrail)]),
     card(cmc, /<CrewMemberCard\b/, [cms], [

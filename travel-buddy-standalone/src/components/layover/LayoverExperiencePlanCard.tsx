@@ -5,7 +5,7 @@ import { getExperiencePlan, changeExperiencePlan, experienceRequestId, experienc
 import { fmtClock } from './layoverFormat.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { prepareExperienceOffline } from '../../lib/layoverExperienceCache.ts';
-import { LayoverExperienceGeometry } from './LayoverExperienceGeometry.tsx'; import { errorCopy } from '../../lib/errorCopy.ts'; import { tr } from '../../i18n/index.ts';
+import { LayoverExperienceGeometry } from './LayoverExperienceGeometry.tsx'; import { errorCopy } from '../../lib/errorCopy.ts'; import { tr, joinSentences } from '../../i18n/index.ts';
 
 export interface ExperienceStartReadiness { ok: boolean; reason?: string }
 interface Props {
@@ -50,7 +50,7 @@ function SessionExperiencePlanCard({ sessionId, stops, timezone, canStart, refre
         if (!mounted.current) return;
         offlineMessage = saved.ok ? saved.reason : tr('layover.theUpdatedTimetableCouldNotSavedOffline');
       }
-      request.current = null; setPlan(result.plan); setUsable(true); setMessage(operation === 'start' ? [tr('layover.experienceStartedKeepReturnDeadline'), offlineMessage].filter(Boolean).join(' ') : tr('layover.reviewCheckedTimetableBeforeStarting')); onChanged();
+      request.current = null; setPlan(result.plan); setUsable(true); setMessage(operation === 'start' ? joinSentences(tr('layover.experienceStartedKeepReturnDeadline'), offlineMessage) : tr('layover.reviewCheckedTimetableBeforeStarting')); onChanged();
     } catch { if (mounted.current) setMessage(tr('layover.couldNotConfirmResultRetrySameAction')); }
     finally { busyRef.current = false; if (mounted.current) setBusy(false); }
   };

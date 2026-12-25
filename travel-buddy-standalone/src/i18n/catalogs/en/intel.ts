@@ -607,4 +607,16 @@ export const intel = {
   couldntLoadNotEmptyAnswer: "Couldn't load {what}. This is not an empty answer; it could not be read.",
   yourVerificationStatusCouldNotLoaded: 'Your verification status could not be loaded. Please try again.',
   aboutTheTrustScore: 'About the trust score',
+  // What a reading of a place says, inside a line: who is there, whether something is left, how a route runs
+  mixLocal: 'local',
+  mixTraveler: 'traveler',
+  mixExpat: 'expat',
+  mixMixed: 'mixed',
+  stockAvailable: 'available',
+  stockLimited: 'limited',
+  stockSoldOut: 'sold out',
+  routeNormal: 'normal',
+  routeDelayed: 'delayed',
+  routeDisrupted: 'disrupted',
+  routeClosed: 'closed',
 } as const;

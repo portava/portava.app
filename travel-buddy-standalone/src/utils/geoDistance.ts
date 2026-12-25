@@ -41,5 +41,5 @@ export function travelTimeLabel(distKm: number): string {
     return `${tr('time.walk', { span: formatSpan(walkMin, 'minute', 'short') })} · ${tr('time.drive', { span: formatSpan(driveMin, 'minute', 'short') })}`;
   }
   const driveMin = Math.max(1, Math.round(distKm * 2));
-  return `~${tr('time.drive', { span: formatSpan(driveMin, 'minute', 'short') })}`;
+  return tr('time.aboutDrive', { span: formatSpan(driveMin, 'minute', 'short') });
 }

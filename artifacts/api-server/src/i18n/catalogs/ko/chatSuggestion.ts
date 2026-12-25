@@ -1,0 +1,31 @@
+import type { chatSuggestion as en } from "../en/chatSuggestion.js";
+import type { Translation } from "../../index.js";
+
+export const chatSuggestion: Translation<typeof en> = {
+  food: "{place}에서 맛집 찾기",
+  foodWhy: "Telegraph가 대화에서 먹거리 계획을 발견했어요.",
+  nightlife: "{place} 근처 나이트라이프 추천",
+  nightlifeWhy: "밤에 놀러 나갈 계획이 있는 것 같아 Telegraph가 제안해요.",
+  beach: "{place} 근처의 최고의 해변",
+  beachWhy: "Telegraph가 채팅에서 해변 계획을 발견했어요.",
+  attraction: "{place}에서 즐길 거리",
+  attractionWhy: "할 거리를 찾고 있는 것 같아 Telegraph가 제안해요.",
+  transport: "{place}에서 이동하기",
+  transportWhy: "Telegraph가 채팅에서 교통편 질문을 발견했어요.",
+  meetup: "모임 잡기",
+  meetupWhy: "Telegraph가 대화에서 모임 계획을 발견했어요.",
+  timePoll: "시간 투표 시작하기",
+  timePollWhy: "Telegraph가 가능한 시간을 이야기하는 대화를 발견했어요. 모두에게 가장 좋은 시간을 찾아보세요.",
+  addToPlan: "여행 계획에 아이디어 추가하기",
+  addToPlanWhy: "일정에 저장하고 싶은 것이 있는 것 같아 Telegraph가 제안해요.",
+  ideas: "{place}에서 할 만한 활동",
+  ideasWhy: "Telegraph가 대화에서 여행 계획을 발견했어요.",
+  makeItMeetup: "모임으로 만들기",
+  makeItMeetupWhy: "시간을 정하고 여행 크루를 초대하세요.",
+  timePollFirst: "먼저 시간 투표 시작하기",
+  timePollFirstWhy: "언제가 좋을지 모르겠다면, 모두가 가장 좋은 시간에 투표하게 해 보세요.",
+  yourDestination: "여행지",
+  evening: "저녁",
+  fallbackTitle: "Telegraph의 제안",
+  pollQuestion: "모두 언제가 괜찮아요? ({title})",
+};

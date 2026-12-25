@@ -65,7 +65,7 @@ import {
   StructuredValueChips,
   eventFormPatch,
   type StructuredValueChip,
-} from '../../../src/platform/input-assistance'; import { codeText, countryName, formatDate, formatDecimal, formatDateTime, formatTime, ltrText, asTyped, placeWithCountry, withoutMarks, tr as trText } from '../../../src/i18n/index.ts'; import { agesText, categoryToShow, categoryToStore, countryToStore, nameList, placeToShow } from '../../../src/lib/tripEventWords.ts'; import { ageAndTrustProblem, capacityProblem, eventLimits } from '../../../src/lib/eventLimits.ts';
+} from '../../../src/platform/input-assistance'; import { codeText, countryName, formatDate, formatDecimal, formatDateTime, formatTime, ltrText, asTyped, placeWithCountry, withoutMarks, tr as trText, sentenceGap } from '../../../src/i18n/index.ts'; import { agesText, categoryToShow, categoryToStore, countryToStore, nameList, placeToShow } from '../../../src/lib/tripEventWords.ts'; import { ageAndTrustProblem, capacityProblem, eventLimits } from '../../../src/lib/eventLimits.ts'; import { lettersTyped } from '../../../src/lib/signNames.ts';
 
 // ── Date/time display helpers ─────────────────────────────────────────────────
 
@@ -269,7 +269,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
   // ── Compass category hints — debounced on title change ───────────────────────
   useEffect(() => {
     if (compassSuggestTimer.current) clearTimeout(compassSuggestTimer.current);
-    if (title.trim().length < 3) { setCompassSuggestions([]); return; }
+    if (lettersTyped(title) < 3) { setCompassSuggestions([]); return; }
     compassSuggestTimer.current = setTimeout(() => {
       postCompassCreateSuggestions({ type: 'event', titleDraft: title.trim() })
         .then((res) => {
@@ -997,7 +997,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                     {formatDateTime(startDate, { weekday: 'long', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                     {endDate ? ` – ${formatDateTime(endDate, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}` : ''}
                     {` · ${locationTimezone || Intl.DateTimeFormat().resolvedOptions().timeZone}`}
-                    {!locationTimezone ? ` ${trText('events.deviceTimePickLocationStep3Local')}` : ''}
+                    {!locationTimezone ? `${sentenceGap()}${trText('events.deviceTimePickLocationStep3Local')}` : ''}
                   </Text>
                 </View>
               )}

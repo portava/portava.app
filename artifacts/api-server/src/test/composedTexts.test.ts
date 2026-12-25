@@ -13,7 +13,7 @@ import express, { type Router } from "express";
 import pino from "pino";
 import { en } from "../i18n/catalogs/en/index.js";
 import { vi } from "../i18n/catalogs/vi/index.js";
-import { ar } from "../i18n/catalogs/ar/index.js";
+import { ar } from "../i18n/catalogs/ar/index.js"; import { ko } from "../i18n/catalogs/ko/index.js"; import { zh } from "../i18n/catalogs/zh/index.js";
 import { varyJsonByLanguage } from "../i18n/vary.js";
 import { SERVER_LOCALES, tr, type Catalog, type PluralEntry, type ServerLocale } from "../i18n/index.js";
 import { _setTestClient } from "../lib/http.js";
@@ -117,7 +117,7 @@ describe("language files", () => {
 
   it("say in every language what they say in English, with the same values in it", () => {
     const gaps: string[] = [];
-    for (const [language, catalog] of Object.entries({ vi, ar } as unknown as Record<string, Catalog>)) {
+    for (const [language, catalog] of Object.entries({ vi, ar, ko, zh } as unknown as Record<string, Catalog>)) {
       const needed = new Intl.PluralRules(language).resolvedOptions().pluralCategories;
       for (const [namespace, texts] of Object.entries(source)) for (const [key, english] of Object.entries(texts!)) {
         const name = `${language} ${namespace}.${key}`;
@@ -215,7 +215,7 @@ describe("English texts that are kept and translated when they are read", () => 
       });
       const isCode = (written: string) => /^[a-z\d_]+$|^[A-Z\d_]+$/.test(written);
       for (const text of [...written.filter((sentence) => !except?.test(sentence) && !isCode(sentence)), ...examples]) {
-        for (const locale of ["vi", "ar"] as const) if (storedText(locale, namespace, text) === text && storedText(locale, also, text) === text) lost.push(`${locale} ${namespace}: ${text}`);
+        for (const locale of ["vi", "ar", "ko", "zh"] as const) if (storedText(locale, namespace, text) === text && storedText(locale, also, text) === text) lost.push(`${locale} ${namespace}: ${text}`);
       }
     }
     assert.deepEqual(lost, []);
@@ -414,13 +414,21 @@ describe("Compass", () => {
     const plain = (text: string) => text.replace(/[\u2068\u2069]/g, "");
     // A forecast is a moment in UTC, and the reader is told so: 14:30 there is 21:30 in Da Nang.
     const forecast = factor("Expected to fit your quiet intent by 2026-03-03T14:30:00.000Z");
-    for (const locale of ["vi", "ar"] as const) assert.match(factorForReader(locale, forecast).label, /14:30 UTC/);
+    for (const locale of ["vi", "ar", "ko", "zh"] as const) assert.match(factorForReader(locale, forecast).label, /14:30 UTC|UTC 14:30/);
     assert.equal(factorForReader("en", forecast), forecast);
     const live = "Traveler report — unverified; Portava prediction: likely still 10–20 min line at arrival (~12 min away)";
     assert.doesNotMatch(plain(factorForReader("ar", factor("Live: 10–20 min line", live)).detail!).replace("Portava", ""), /[A-Za-z]/);
     assert.equal(factorForReader("ar", factor("Close to you", "a note of the ranker (x)")).detail, undefined);
     assert.deepEqual(["vi", "small_group", "chill"].map((detail, i) => factorForReader("vi", factor("Fits", detail, i ? "social_style" : "language_match")).detail), ["tiếng Việt", "nhóm nhỏ", undefined]);
     assert.equal(whyThisForReader("vi", [factor("Da Nang leans into beaches at this time of year"), factor("Close to you")]), "Lý do gợi ý: Da Nang vào mùa này nổi bật với bãi biển và gần bạn.");
+  });
+
+  it("hears in what a person likes the kinds of places that the ranker knows by English words", async () => {
+    const { preferenceWords } = await import("../compass/compassMemoryLanguages.js");
+    assert.deepEqual([
+      "조용한 카페를 좋아해요", "해산물과 야시장", "카페인은 피하고 싶어요", "회사원이에요", "바에 자주 가요", "喜欢安静的咖啡馆", "喜歡海鮮和夜市", "我住在公寓里",
+    ].map((said) => [...new Set(preferenceWords(said))].filter((word) => ["quiet", "cafe", "seafood", "market", "bar", "temple", "park"].includes(word)).sort()),
+    [["cafe", "quiet"], ["market", "seafood"], [], [], ["bar"], ["cafe", "quiet"], ["market", "seafood"], []]);
   });
 
   it("finds the subject of an event in its title", async () => {
@@ -431,10 +439,10 @@ describe("Compass", () => {
       ((await area.ask(locale, "/compass/create-suggestions", { method: "POST", body: { type: "event", titleDraft } })).body.suggestions as Row[]).map((one) => one.category);
     const seen = {
       festival: await suggested("vi", "Trung thu ở Hội An"), dinner: await suggested("vi", "Đi ăn tối ở phố cổ"), wine: await suggested("vi", "Rượu vang và nhạc sống"),
-      beach: await suggested("ar", "عشاء على الشاطئ"), hike: await suggested("vi", "Sunrise hike"), nothing: await suggested("ar", "فندق جميل"), english: await suggested("en", "Trung thu ở Hội An"),
+      beach: await suggested("ar", "عشاء على الشاطئ"), hike: await suggested("vi", "Sunrise hike"), market: await suggested("ko", "다낭 야시장에서 저녁 먹기"), books: await suggested("ko", "독서 클럽"), photo: await suggested("zh", "日落时分在会安拍照"), climb: await suggested("zh", "週末爬山，然後吃火鍋"), nothing: await suggested("ar", "فندق جميل"), english: await suggested("en", "Trung thu ở Hội An"),
     };
     await area.close();
-    assert.deepEqual(seen, { festival: ["Culture"], dinner: ["Food & Drinks", "Culture"], wine: ["Food & Drinks", "Music"], beach: ["Beach & Water", "Food & Drinks"], hike: ["Hiking", "Photography"], nothing: [], english: ["Sports"] });
+    assert.deepEqual(seen, { festival: ["Culture"], dinner: ["Food & Drinks", "Culture"], wine: ["Food & Drinks", "Music"], beach: ["Beach & Water", "Food & Drinks"], hike: ["Hiking", "Photography"], market: ["Food & Drinks", "Shopping"], books: [], photo: ["Photography"], climb: ["Hiking", "Food & Drinks"], nothing: [], english: ["Sports"] });
     assert.equal(eventTitleScore("Trung thu", "Sports", ["run"]), 0);
   });
 
@@ -508,14 +516,14 @@ describe("Compass", () => {
     });
 
     /** What the two checks do with one sentence that no tool backs: replaced, noted, or left alone. */
-    async function checked(locale: "vi" | "ar", sentence: string, question = "") {
+    async function checked(locale: "vi" | "ar" | "ko" | "zh", sentence: string, question = "") {
       const { groundVenueTerms } = await import("../compass/CompassVenueTerms.js");
       const { enforceCompassGroundingEnvelope, EMPTY_GROUNDING_EVIDENCE } = await import("../compass/CompassGroundingEnvelope.js");
       const { message, violations } = groundVenueTerms(sentence, null, [], question, [], locale);
       if (violations.length) return message;
       return enforceCompassGroundingEnvelope(sentence, EMPTY_GROUNDING_EVIDENCE, locale).ok ? "left" : "noted";
     }
-    const expectEach = async (locale: "vi" | "ar", sentences: string[], expected: string) =>
+    const expectEach = async (locale: "vi" | "ar" | "ko" | "zh", sentences: string[], expected: string) =>
       assert.deepEqual(await Promise.all(sentences.map((one) => checked(locale, one))), sentences.map(() => expected), sentences.join(" | "));
 
     it("cannot state opening hours by any of the usual words for them", async () => {
@@ -527,15 +535,25 @@ describe("Compass", () => {
         "يعمل السوق من الساعة 6 مساءً حتى 11 مساءً.", "يعمل السوق من السادسة مساءً حتى الحادية عشرة ليلًا.", "يستقبل المتحف الزوار حتى الساعة 5 مساءً.", "المتحف مفتوح من السادسة حتى العاشرة.", "يفتح السوق أبوابه عند السادسة مساءً.",
         "يقدم المطعم الطعام حتى 10 مساءً.", "المقهى يعمل 24/7.",
       ], tr("ar", "compassChecks.unknownHours"));
+      await expectEach("ko", [
+        "야시장은 18시부터 23시까지 운영해요.", "카페는 아침 7시에 열어요.", "카페는 24시간 영업해요.", "오후 10시에 문을 닫습니다.", "쌀국수집은 새벽 6시부터 판매해요.", "라스트 오더는 21:30이에요.", "아홉 시에 개장해요.", "시장은 밤새 열어요.", "식당은 오전 10시부터 손님을 받아요.", "이용 시간은 9:00~18:00이에요.", "매일 자정까지 영업해요.", "야시장은 밤 10시까지 열려 있어요.", "야시장은 새벽 1시까지 열려요.",
+      ], tr("ko", "compassChecks.unknownHours"));
+      await expectEach("zh", [
+        "夜市 18:00 到 23:00 营业。", "咖啡馆早上 7 点开门。", "咖啡馆 24 小时营业。", "博物馆上午八点到下午五点开放。", "晚上十点关门。", "最晚点餐 21:30。", "市场通宵开放。", "每天 9:00–18:00。", "餐厅从 10 点接待客人。", "周一闭馆，其他日子 9 点开馆。", "开到晚上 11 点。", "博物館早上 9 點開門。", "晚上 10 点前都开着。", "最晚下午四点半入园。",
+      ], tr("zh", "compassChecks.unknownHours"));
       // A plan has times too, and none of these is a time at which something opens.
       await expectEach("vi", [
         "Khám phá bán đảo Sơn Trà từ 8 giờ sáng đến 11 giờ.", "Dạo phố cổ từ 18h đến 20h.", "Các hoạt động ngoài trời từ 8 giờ đến 10 giờ.", "Gặp nhau lúc 9 giờ ở cầu Rồng.", "Ăn tối lúc 19:00 rồi đi dạo.",
       ], "left");
       await expectEach("ar", ["نزهة في المدينة القديمة من 6 مساءً حتى 8 مساءً.", "نلتقي الساعة 9 عند جسر التنين.", "في المرة الثانية جرّب القهوة بالملح.", "يستقبلك السائق الساعة 9 صباحًا.", "يقع الفندق على مسافة 300 م من المتحف المفتوح للزوار."], "left");
+      await expectEach("ko", ["오전 8시부터 11시까지 선짜 반도를 둘러보세요.", "9시에 용다리에서 만나요.", "저녁 7시에 식사하고 산책하세요.", "콘서트는 저녁 7시에 열려요.", "3시까지 공항에 도착하세요.", "24시간 전에 취소할 수 있어요.", "두 시장을 모두 둘러보세요."], "left");
+      await expectEach("zh", ["上午 8 点到 11 点游览山茶半岛。", "9 点在龙桥见面。", "19:00 吃晚饭，然后散步。", "音乐会晚上 7 点开始。", "下午 3 点前到达机场。", "可在 24 小时前取消。", "早一点去更凉快，开放式厨房很有意思。"], "left");
       // An answer of a few words is judged by its question, and a length of time is no opening time.
-      const answers = async (locale: "vi" | "ar", question: string, ...given: string[]) => (await Promise.all(given.map((one) => checked(locale, one, question)))).map((said) => said !== "left");
+      const answers = async (locale: "vi" | "ar" | "ko" | "zh", question: string, ...given: string[]) => (await Promise.all(given.map((one) => checked(locale, one, question)))).map((said) => said !== "left");
       assert.deepEqual(await answers("vi", "Mấy giờ quán đóng?", "22h.", "Bạn nên dành khoảng 2 giờ cho bảo tàng."), [true, false]);
       assert.deepEqual(await answers("ar", "إلى متى يعمل المقهى؟", "حتى 10 مساءً.", "يقع المتحف على مسافة 50 م من النهر."), [true, false]);
+      assert.deepEqual(await answers("ko", "카페 몇 시에 닫아요?", "22시요.", "박물관은 2시간 정도 잡으세요."), [true, false]);
+      assert.deepEqual(await answers("zh", "咖啡馆几点关门？", "22 点。", "博物馆大约留 2 个小时。"), [true, false]);
     });
 
     it("cuts and judges an English reader's answer exactly as before, whatever script stands in it", async () => {
@@ -549,10 +567,16 @@ describe("Compass", () => {
     it("cannot promise free admission, and may say that something else is free", async () => {
       await expectEach("vi", ["Bảo tàng này hoàn toàn miễn phí.", "Tham quan chùa Linh Ứng miễn phí.", "Không cần mua vé.", "Phí tham quan là 40.000đ."], tr("vi", "compassChecks.unknownPrice"));
       await expectEach("ar", ["دخول المتحف مجاني للجميع.", "المتحف مجاني.", "لا رسوم دخول.", "الدخول بـ 10 آلاف دونغ."], tr("ar", "compassChecks.unknownPrice"));
+      await expectEach("ko", ["이 박물관은 완전히 무료예요.", "린응사 관람은 무료예요.", "표를 살 필요가 없어요.", "입장료는 4만 동이에요.", "입장료는 5만 동이고 예약이 필요해요.", "무료로 입장할 수 있어요.", "입장료는 만 원이에요."], tr("ko", "compassChecks.unknownPrice"));
+      await expectEach("zh", ["这个博物馆完全免费。", "参观灵应寺免费。", "不用买票。", "门票 4 万越南盾。", "门票五万盾，需要提前预约。", "博物馆免费开放。", "進去要 10 塊錢。"], tr("zh", "compassChecks.unknownPrice"));
       assert.equal(await checked("vi", "Miễn phí nhé!", "Vé vào bảo tàng Chăm bao nhiêu?"), tr("vi", "compassChecks.unknownPrice"));
       assert.equal(await checked("ar", "مجانًا.", "كم سعر تذكرة المتحف؟"), tr("ar", "compassChecks.unknownPrice"));
+      assert.equal(await checked("ko", "무료예요!", "참 박물관 입장료가 얼마예요?"), tr("ko", "compassChecks.unknownPrice"));
+      assert.equal(await checked("zh", "免费！", "占婆博物馆门票多少钱？"), tr("zh", "compassChecks.unknownPrice"));
       await expectEach("vi", ["Quán cà phê có wifi miễn phí và ổ cắm điện.", "Bạn có thể hủy miễn phí trước 24 giờ.", "Bảo tàng có wifi miễn phí.", "Quán được đánh giá cao, món chính khoảng 120.000đ."], "left");
       await expectEach("ar", ["في المقهى واي فاي مجاني ومقابس كهرباء.", "يمكنك الإلغاء مجانًا قبل 24 ساعة.", "الإلغاء دون رسوم."], "left");
+      await expectEach("ko", ["카페에 무료 와이파이와 콘센트가 있어요.", "24시간 전까지 무료로 취소할 수 있어요.", "박물관에는 무료 와이파이가 있어요.", "박물관 주차는 무료예요."], "left");
+      await expectEach("zh", ["咖啡馆有免费 Wi-Fi 和插座。", "博物馆提供免费讲解。", "停车是免费的。", "这家店评价很高，主菜大约 12 万盾。"], "left");
     });
 
     it("cannot say how it is right now, whatever else the sentence says; everyday words are no such claim", async () => {
@@ -561,15 +585,41 @@ describe("Compass", () => {
         "Mọi người đang nhảy múa.",
       ], "noted");
       await expectEach("ar", ["المقهى مفتوح الآن بعد إعادة افتتاحه.", "الشاطئ خالٍ حاليًا.", "الجميع يرقصون.", "الناس الآن يصطفون أمام المطعم."], "noted");
+      await expectEach("ko", ["지금 가 보세요, 카페가 문을 열었고 아주 한산해요.", "지금 카페가 꽤 붐벼요.", "카페는 영업 중이에요.", "20분 정도 기다려야 해요.", "줄이 30분 정도예요.", "걸어서 10분이면 도착해요.", "공항까지 40분 걸려요.", "모두 춤추고 있어요.", "평소보다 지금 더 붐벼요."], "noted");
+      await expectEach("zh", ["你现在就可以去，咖啡馆开着，人很少。", "咖啡馆目前仍在营业。", "这会儿咖啡馆挺挤的。", "你可能要等 20 分钟。", "排队大约半小时。", "步行 10 分钟就到。", "离酒店只有十分钟车程。", "大家都在跳舞。", "现在比平时更挤。", "現在排隊的人很多。"], "noted");
       await expectEach("vi", [
         "Quán có thể đang đông.", "Quán thường đông vào giờ này.", "Nếu quán đang đông, hãy thử An Cafe.", "Nếu bạn đang tìm chỗ yên tĩnh để làm việc, hãy thử An Cafe.", "Sa Pa hiện đang là mùa đông, nhớ mang áo ấm.",
         "Du khách đang ở Hội An nên thử cao lầu.", "Hội An đang chờ bạn khám phá!", "Chợ Đông Ba hiện nay có nhiều món Huế.",
       ], "left");
       await expectEach("ar", ["عادةً يكون المقهى مزدحمًا الآن.", "قد يكون المقهى مزدحمًا الآن.", "الناس يحبون هذا المقهى بسبب إطلالته."], "left");
+      await expectEach("ko", ["카페가 붐빌 수 있어요.", "이 시간에는 보통 붐벼요.", "조용히 일할 곳을 찾고 있다면 An Cafe에 가 보세요.", "사파는 지금 겨울이니 따뜻한 옷을 챙기세요.", "호이안이 기다리고 있어요!", "박물관에서 2시간 정도 보내세요.", "사람들이 이 카페를 좋아하고 있어요."], "left");
+      await expectEach("zh", ["咖啡馆现在可能很挤。", "这个时候通常很挤。", "如果你正在找安静的地方工作，可以试试 An Cafe。", "沙坝现在是冬天，记得带厚衣服。", "会安等你来探索！", "在博物馆停留 2 小时。", "大家都喜欢这家咖啡馆。"], "left");
       // The old town is no hint that the news is old.
       const { enforceCompassGroundingEnvelope, EMPTY_GROUNDING_EVIDENCE } = await import("../compass/CompassGroundingEnvelope.js");
       const predicted = { ...EMPTY_GROUNDING_EVIDENCE, truthClass: "predicted" as const };
       assert.deepEqual(["المدينة القديمة مزدحمة.", "المدينة القديمة مزدحمة على ما هو متوقع."].map((one) => enforceCompassGroundingEnvelope(one, predicted, "ar").ok), [false, true]);
+      assert.deepEqual([...["구시가지가 붐벼요.", "구시가지가 붐빌 것으로 예상돼요."].map((one) => enforceCompassGroundingEnvelope(one, predicted, "ko").ok), ...["老城很拥挤。", "预计老城很拥挤。"].map((one) => enforceCompassGroundingEnvelope(one, predicted, "zh").ok)], [false, true, false, true]);
+    });
+
+    it("judges a Chinese answer sentence by sentence, though no space stands between them, also while it is being written", async () => {
+      const { groundVenueTerms } = await import("../compass/CompassVenueTerms.js");
+      const { enforceCompassGroundingEnvelope, EMPTY_GROUNDING_EVIDENCE } = await import("../compass/CompassGroundingEnvelope.js");
+      const hours = tr("zh", "compassChecks.unknownHours"), price = tr("zh", "compassChecks.unknownPrice");
+      assert.equal(groundVenueTerms("顺化很美。博物馆早上 8 点开门。门票是 5 万越南盾。上午去最好。", null, [], "", [], "zh").message, `顺化很美。${hours}${price}上午去最好。`);
+      assert.equal(groundVenueTerms("후에는 아름다워요. 박물관은 오전 8시에 열어요. 오전에 가 보세요.", null, [], "", [], "ko").message, `후에는 아름다워요. ${tr("ko", "compassChecks.unknownHours")} 오전에 가 보세요.`);
+      // "usually" in one sentence does not excuse the next one.
+      const noted = enforceCompassGroundingEnvelope("周末通常很挤。咖啡馆现在很挤。", EMPTY_GROUNDING_EVIDENCE, "zh");
+      assert.equal(noted.correction, `${tr("zh", "compassChecks.note")}${tr("zh", "compassChecks.live_claim_without_verified_source")}`);
+      answer = () => JSON.stringify({ message: "顺化很美，值得慢慢逛。博物馆早上 8 点开门。门票是 5 万越南盾。上午去最好。", payload: null, quickActions: [] });
+      const events: { delta?: string; done?: boolean; message?: string }[] = (await ask("zh", true)).body;
+      const written = events.map((event) => event.delta ?? "").join("");
+      assert.equal(events.find((event) => event.done)!.message, `顺化很美，值得慢慢逛。${hours}${price}上午去最好。`);
+      assert.ok(written.includes("值得慢慢逛") && !/8 点|5 万/.test(written), written);
+      // The first finished sentence goes out while the next one is still being written.
+      const { CompassVenueStream } = await import("../compass/CompassVenueTerms.js");
+      const sentBeforeTheEnd = (locale: ServerLocale, text: string) => { const sent: string[] = []; const stream = new CompassVenueStream((chunk) => sent.push(chunk), "", locale); for (const letter of `{"message":"${text}`) stream.push(letter); return sent.join(""); };
+      assert.equal(sentBeforeTheEnd("zh", "顺化很美。博物馆早上 8 点开门。门票"), '{"message":"顺化很美。');
+      assert.equal(sentBeforeTheEnd("ko", "후에는 아름다워요. 박물관은 오전 8시에 열어요. 입장료"), '{"message":"후에는 아름다워요. ');
     });
 
     it("apologises in the reader's language when it cannot answer", async () => {
@@ -608,7 +658,7 @@ describe("the daily brief", () => {
 });
 
 describe("Telegraph", () => {
-  it("answers a question asked in Vietnamese or Arabic, and shows a kept answer in the language of the moment", async () => {
+  it("answers a question asked in the reader's language, and shows a kept answer in the language of the moment", async () => {
     const restore = outside({});
     const { default: router, parseIntent } = await import("../routes/telegraphCommands.js");
     const area = await serving(router, { profiles: [{ id: READER, account_status: "active" }] });
@@ -621,10 +671,15 @@ describe("Telegraph", () => {
     assert.deepEqual([asked.body.suggestions[0].title, asked.body.suggestions[0].estimatedTime, asked.body.proposedActions[0].params.title], ["Buổi sáng đi biển hoặc đi chợ", "2-3 giờ", "Đi biển buổi sáng"]);
     assert.equal(later.body.summary, "Here's a suggested plan for today in Hue. Tap any action to add it to your trip or create a meetup.");
     // The questions behind the buttons of the daily brief must be understood in the language they are written in.
-    for (const locale of ["vi", "ar"] as const) {
+    for (const locale of ["vi", "ar", "ko", "zh"] as const) {
       const values = { city: "Hue", place: "Hang Be", meetup: "Coffee", meal: tr(locale, "brief.dinner") };
       assert.deepEqual(["askFreeTimeIn", "askPlanTodayIn", "askMealNear"].map((key) => parseIntent(tr(locale, `brief.${key}` as "brief.askFreeTime", values))), ["fill_free_time", "plan_day", "find_food"]);
     }
+    const asks: Record<string, string[]> = {
+      plan_day: ["오늘 밤 계획하기", "내일 뭐 할까요?", "计划今晚", "明天去哪玩"], fill_free_time: ["빈 시간 채우기", "填补空闲时间"], find_food: ["맛집 찾기", "저녁 먹을 곳 찾기", "寻找美食", "找個吃晚餐的地方"], find_nightlife: ["술 한잔 할 곳", "附近的酒吧"],
+      create_meetup_draft: ["모임 만들기", "创建聚会"], fix_schedule_conflict: ["겹치는 일정 해결", "오늘 일정이 겹쳐요", "解决冲突", "解決衝突"], add_to_plan: ["일정에 추가하기", "添加到计划"], what_is_missing: ["빠진 게 있나요?", "还缺什么？"], unknown: ["안녕하세요", "你好"],
+    };
+    assert.deepEqual(Object.entries(asks).flatMap(([intent, questions]) => questions.filter((question) => parseIntent(question) !== intent).map((question) => `${question} -> ${parseIntent(question)}`)), []);
   });
 
   it("never translates the name of a place, what somebody typed or how an event is spelled", async () => {
@@ -726,7 +781,7 @@ describe("trips", () => {
       transport: { id: "t", mode: "flight", providerRef: "VN12", fallbackId: null }, lodging: { id: "l", title: "x", confirmationRef: "C9" },
     }] as unknown as Parameters<typeof planRescue>[1][];
     const texts = (of: ReturnType<typeof planRescue>) => [...of.steps.flatMap((step) => [step.action, step.detail]), ...of.escalation.map((one) => one.why)];
-    for (const problem of RESCUE_PROBLEMS) for (const context of contexts) for (const locale of ["vi", "ar"] as const) {
+    for (const problem of RESCUE_PROBLEMS) for (const context of contexts) for (const locale of ["vi", "ar", "ko", "zh"] as const) {
       const english = planRescue(problem, context);
       const [before, after] = [texts(english), texts(rescueForReader(locale, english))];
       before.forEach((text, i) => assert.notEqual(after[i], text, `${locale} ${problem}`));

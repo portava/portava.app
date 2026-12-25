@@ -511,7 +511,7 @@ run_check "check:no-money-in-ranking" pnpm run check:no-money-in-ranking
 # of the app. The routes keep writing English; src/i18n/errors holds the same sentences
 # translated, looked up by the English text. This follows each failure answer back to
 # the sentences it can carry and fails when one has no translation (it would reach a
-# Vietnamese or Arabic screen in English), when one would be answered with another
+# screen in another language in English), when one would be answered with another
 # sentence's translation, and when a translation is left over. Its baseline of
 # sentences that stay English can only get shorter.
 run_check "check:error-translations" pnpm run check:error-translations

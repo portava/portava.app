@@ -10,7 +10,7 @@ import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { MapPin, Clock, ThumbsUp } from 'lucide-react-native';
 import { CachedImage } from '../CachedImage.tsx';
 import { useEntityHeaderImage } from '../../hooks/useEntityHeaderImage.ts';
-import { color, space, radius, shadow, typography, layout } from '../../theme/tokens.ts'; import { codeText, formatDecimal, isRTL, tr } from '../../i18n/index.ts';
+import { color, space, radius, shadow, typography, layout } from '../../theme/tokens.ts'; import { codeText, formatDecimal, isRTL, tr, placeComma } from '../../i18n/index.ts';
 
 export interface PlaceCardProps {
   id: string;
@@ -54,7 +54,7 @@ export function PlaceCard({
       style={({ pressed }) => [styles.card, pressed && { opacity: layout.pressedOpacity }]}
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={[name, codeText(category), ...(subtitle ? [subtitle] : [])].join(isRTL() ? '، ' : ', ')} accessibilityActions={primaryAction && [{ name: 'button', label: primaryAction.label }]} onAccessibilityAction={() => primaryAction?.onPress()}
+      accessibilityLabel={[name, codeText(category), ...(subtitle ? [subtitle] : [])].join(isRTL() ? '، ' : placeComma())} accessibilityActions={primaryAction && [{ name: 'button', label: primaryAction.label }]} onAccessibilityAction={() => primaryAction?.onPress()}
     >
       {/* Cover image — always shown; falls through to bundled fallback asset */}
       {resolvedImageUrl && !imgFailed ? (

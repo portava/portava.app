@@ -1192,7 +1192,7 @@ function buildStampOgSvg(card: StampOgCardData, look: PictureLook): string {
        <text x="${cx}" y="${cy + 60}" text-anchor="middle" font-family="${look.font("Poppins, sans-serif")}" font-size="150" font-weight="bold" fill="${paper}">${escapeXml(label.slice(0, 1).toUpperCase() || "S")}</text>`;
 
   const F = look.font("Poppins, sans-serif"); const { at, gap, start } = look; const say = (key: MessageKey, params?: MessageParams) => escapeXml(look.say(key, params));
-  const TX = at(560); /* right-column text x; the left column in Arabic */ const labelSize = look.locale === SOURCE_LOCALE ? (label.length > 18 ? 52 : 66) : Math.min(66, Math.floor(1000 / label.length)); // our names of stamps are longer in other languages
+  const TX = at(560); /* right-column text x; the left column in Arabic */ const labelSize = look.locale === SOURCE_LOCALE ? (label.length > 18 ? 52 : 66) : Math.min(66, Math.floor((look.locale === "ko" || look.locale === "zh" ? 560 : 1000) / label.length)); // our names of stamps are longer in other languages
 
   return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">
   <defs>

@@ -67,7 +67,7 @@ async function serve(kind: "memory" | "passport", req: any, res: any): Promise<v
     return;
   }
   const sourceTripVersion = await readTripVersion(ctx.sc, ctx.tripId);
-  const projection = kind === "memory" ? buildTripMemoryProjection(read.inputs) : buildTripPassportProjection(read.inputs);
+  const projection = kind === "memory" ? memoryCandidatesForReader(requestLocale(req), buildTripMemoryProjection(read.inputs)) : buildTripPassportProjection(read.inputs);
   res.json({ ...liveEnvelope(sourceTripVersion), ...projection });
 }
 
@@ -114,8 +114,9 @@ router.post("/trips/:tripId/closeout/answers", asyncHandler(async (req, res) => 
     res.status(status).json({ ok: false, error: status === 403 ? "forbidden" : status === 503 ? "degraded_unavailable" : "invalid_payload", reason: result.reason, detail: result.detail });
     return;
   }
-  res.status(201).json({ ok: true, tripId: ctx.tripId, planId: String(plan.id), answer: parsed.data.answer, question, outcome: result.result, kernel: { version: result.version, eventId: result.eventId, duplicate: result.duplicate } });
+  res.status(201).json({ ok: true, tripId: ctx.tripId, planId: String(plan.id), answer: parsed.data.answer, question: question && closeoutQuestion(requestLocale(req), question), outcome: result.result, kernel: { version: result.version, eventId: result.eventId, duplicate: result.duplicate } });
 }));
 
 export default router;
 import { tripCorrelationId } from "../domain/trips/commands/tripKernel.js"; // census-trips hotfix 2026-10-24; at the foot so no cited line moves
+import { closeoutQuestion } from "../domain/trips/services/planTexts.js"; import { memoryCandidatesForReader } from "../domain/trips/services/tripNowTexts.js"; import { requestLocale } from "../i18n/index.js";

@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import {
   OPERATIONAL_PHASES, isOperationalPhase, phasePresentation, phaseView, phaseSuppresses,
 } from '../tripPhase.ts';
-import type { TripToday } from '../tripToday.ts';
+import type { TripToday } from '../tripToday.ts'; import { speaking } from '../../../../i18n/testing/speaking.ts';
 
 const base = (over: Partial<TripToday> = {}): TripToday => ({
   projectionSchemaVersion: 1, generatedAt: '2026-09-13T12:00:00.000Z', sourceTripVersion: 9, freshness: 'live',
@@ -135,5 +135,9 @@ describe('§3.2 — the sections are the projection, never invented', () => {
     const v = phaseView(base({ nowState: { phase: 'FREE_TIME', reason: 'r', primaryFocus: 'the server said this' } }));
     assert.equal(v.focus, 'the server said this');
     assert.equal(phaseView(base()).focus, phasePresentation('FREE_TIME')!.focus, 'and the column stands in when it did not');
+  });
+  it('the primaryFocus of the server is English: a reader of another language gets the column, which has their words', async () => {
+    const v = await speaking('ko', () => phaseView(base({ nowState: { phase: 'FREE_TIME', reason: 'r', primaryFocus: 'the server said this' } })));
+    assert.equal(v.focus, phasePresentation('FREE_TIME')!.focus);
   });
 });

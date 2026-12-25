@@ -4,7 +4,7 @@
  * Collects the English sentences a failure answer can carry (lib/failureSentences.ts follows them back from the
  * places that send them, lib/sqlSentences.ts reads those the database functions answer), puts each through the server's own matcher (src/i18n/errors/translate.ts) and fails when
  *
- *   - a sentence written for a person has no translation. Add it to src/i18n/errors/vi/ and ar/, in the file of its
+ *   - a sentence written for a person has no translation. Add it to every folder of src/i18n/errors/, in the file of its
  *     area, with `{name}` for each value. The baseline lists the few that are allowed to stay English; it may only
  *     get shorter.
  *   - a sentence would be answered with another sentence's translation, its own words taken for a value.
@@ -26,7 +26,7 @@ import { fileURLToPath } from "node:url";
 import type { PluralEntry } from "../i18n/index.js";
 import { SERVER_LOCALES, SOURCE_LOCALE } from "../i18n/locale.js";
 import { ar } from "../i18n/errors/ar/index.js";
-import { words as arabicWords } from "../i18n/errors/ar/words.js";
+import { words as arabicWords } from "../i18n/errors/ar/words.js"; import { ko } from "../i18n/errors/ko/index.js"; import { words as koreanWords } from "../i18n/errors/ko/words.js"; import { zh } from "../i18n/errors/zh/index.js"; import { words as chineseWords } from "../i18n/errors/zh/words.js";
 import { vi } from "../i18n/errors/vi/index.js";
 import { libraries } from "../i18n/errors/vi/libraries.js";
 import { words as vietnameseWords } from "../i18n/errors/vi/words.js"; import { extractSqlSentences } from "./lib/sqlSentences.js";
@@ -191,11 +191,11 @@ function repeated(language: string): string[] {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const languages: Record<string, Sentences> = { vi, ar };
+  const languages: Record<string, Sentences> = { vi, ar, ko, zh };
   const missing = SERVER_LOCALES.filter((locale) => locale !== SOURCE_LOCALE && !(locale in languages));
   const { sentences: sent, files, senders, untraced } = extractFailureSentences(path.resolve(here, "..")), sentences = [...sent, ...extractSqlSentences(path.resolve(here, "../migrations"))];
   const { sentences: baseline, notes, untraced: allowed } = JSON.parse(readFileSync(BASELINE, "utf8")) as { sentences: string[]; notes: string[]; untraced: Record<string, number> };
-  const { problems, judged } = judge(sentences, languages, baseline, libraries, { vi: vietnameseWords, ar: arabicWords }, notes);
+  const { problems, judged } = judge(sentences, languages, baseline, libraries, { vi: vietnameseWords, ar: arabicWords, ko: koreanWords, zh: chineseWords }, notes);
   problems.push(...judgeUntraced(untraced, allowed));
   for (const locale of missing) problems.push(`${locale} has no folder in src/i18n/errors`);
   for (const language of Object.keys(languages)) problems.push(...repeated(language));

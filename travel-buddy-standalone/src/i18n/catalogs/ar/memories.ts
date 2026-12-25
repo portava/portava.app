@@ -796,4 +796,5 @@ export const memories: Translation<typeof en> = {
   yourInvitationsCouldNotLoadedRight: 'تعذّر تحميل دعواتك الآن. يُرجى إعادة المحاولة.',
   yourInvitationsCouldNotLoaded: 'تعذّر تحميل دعواتك.',
   theSuggestionsCouldNotLoaded: 'تعذّر تحميل الاقتراحات.',
+  someone: 'شخص ما',
 };

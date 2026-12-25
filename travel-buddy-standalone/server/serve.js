@@ -12,7 +12,7 @@
 
 const http = require("http");
 const fs = require("fs");
-const path = require("path"); const { visitorLanguage, say, direction, isolate } = require("./words.js");
+const path = require("path"); const { visitorLanguage, pageLanguage, say, direction, isolate } = require("./words.js");
 
 const STATIC_ROOT = path.resolve(__dirname, "..", "static-build");
 const TEMPLATE_PATH = path.resolve(__dirname, "templates", "landing-page.html");
@@ -77,7 +77,7 @@ function serveLandingPage(req, res, landingPageTemplate, appName) {
   const html = landingPageTemplate.replace(/\{\{(\w+)\}\}/g, (_, key) => escapeHtml(say(language, key))) // words first: what a visitor sends is never read as one
     .replace(/BASE_URL_PLACEHOLDER/g, () => escapeHtml(baseUrl)).replace(/ASSET_PREFIX_PLACEHOLDER/g, () => escapeHtml(assetPrefix))
     .replace(/(IOS|ANDROID)_INSTALL_PLACEHOLDER/g, (_, os) => installBlock(os === "IOS" ? "ios" : "android", language)) // Expo Go cannot run this SDK 54 app: the native build is the install path (installBlock, at the foot)
-    .replace(/APP_NAME_PLACEHOLDER/g, () => escapeHtml(appName)).replace(/LANGUAGE_PLACEHOLDER/g, language).replace(/DIRECTION_PLACEHOLDER/g, direction(language));
+    .replace(/APP_NAME_PLACEHOLDER/g, () => escapeHtml(appName)).replace(/LANGUAGE_PLACEHOLDER/g, pageLanguage(language)).replace(/DIRECTION_PLACEHOLDER/g, direction(language));
 
   res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache", vary: varyByLanguage(res) });
   res.end(html);
@@ -211,7 +211,7 @@ async function serveProfileSharePage(req, res, username, appName, stampId) {
   const safeDesc = escapeHtml(description);
 
   const html = `<!DOCTYPE html>
-<html lang="${language}" dir="${direction(language)}">
+<html lang="${pageLanguage(language)}" dir="${direction(language)}">
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
@@ -232,7 +232,7 @@ async function serveProfileSharePage(req, res, username, appName, stampId) {
 <style>
   body{margin:0;font-family:Georgia,serif;background:#0E1B31;color:#F5EFE0;display:flex;min-height:100vh;align-items:center;justify-content:center}
   .card{max-width:420px;margin:24px;padding:40px 32px;border:2px solid #C9A227;background:#152642;text-align:center}
-  .kicker{letter-spacing:6px;font-size:12px;color:#C9A227;margin-bottom:6px}[dir=rtl] .kicker{letter-spacing:0}
+  .kicker{letter-spacing:6px;font-size:12px;color:#C9A227;margin-bottom:6px}[dir=rtl] .kicker,:lang(ko) .kicker,:lang(zh) .kicker{letter-spacing:0}:lang(ko){word-break:keep-all}
   h1{font-size:26px;margin:10px 0 6px}h1,p{unicode-bidi:plaintext}
   p{opacity:.8;font-size:15px;line-height:1.5}
   a.btn{display:inline-block;margin-top:18px;padding:12px 28px;background:#C9A227;color:#152642;text-decoration:none;font-weight:bold}

@@ -529,8 +529,9 @@ export const trips = {
   inviteLinksUnread: "This trip's invite links could not be read{http} — refusing to report it as empty",
   authErrorNoSession: 'Auth error: No authenticated session',
   thisDeviceOnly: 'this device only',
-  kernelUnavailable: 'kernel unavailable',
+  kernelUnavailable: 'trip service unavailable',
   invitationNotAccepted: 'Invitation not accepted',
   invitationNotDeclined: 'Invitation not declined',
   recapNotLoaded: 'The recap of this trip could not be loaded.',
+  someoneInvitedYou: 'Someone invited you',
 } as const;

@@ -508,7 +508,7 @@ describe("the texts of chats and of Rent a Buddy", () => {
     for (const [namespace, file, fields, except] of sources) {
       const sentences = keptSentences(file, fields).filter((text) => !/^[a-z\d_]+$/.test(text) && !except?.test(text));
       assert.ok(sentences.length > 0, `nothing found in ${file}`);
-      for (const text of sentences) for (const language of ["vi", "ar"] as const) if (storedText(language, namespace, text) === text) lost.push(`${language} ${namespace}: ${text} (${file})`);
+      for (const text of sentences) for (const language of ["vi", "ar", "ko", "zh"] as const) if (storedText(language, namespace, text) === text) lost.push(`${language} ${namespace}: ${text} (${file})`);
     }
     assert.deepEqual(lost, []);
   });

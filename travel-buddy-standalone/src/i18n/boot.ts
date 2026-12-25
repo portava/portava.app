@@ -26,8 +26,8 @@ function carryOut({ remember, setDirection, restart }: LanguagePlan): void {
 
 /** What the phone does by itself. react-native-web knows nothing of the html element's direction. */
 function setPageDirection(): void {
-  document.documentElement.lang = appLocale();
-  document.documentElement.dir = isRTL() ? 'rtl' : 'ltr';
+  document.documentElement.lang = appLocale() === 'zh' ? 'zh-Hans' : appLocale(); // Chinese and Japanese share signs that each of them draws in its own way
+  document.documentElement.dir = isRTL() ? 'rtl' : 'ltr'; if (appLocale() === 'ko') document.documentElement.style.wordBreak = 'keep-all'; // Korean has spaces, but a browser also ends a line in the middle of a word
   if (!isRTL()) return;
   // Asked by the headers of the navigation; in a browser the answer is always "left to right".
   Object.assign(I18nManager, { isRTL: true, getConstants: () => ({ isRTL: true, doLeftAndRightSwapInRTL: false }) });

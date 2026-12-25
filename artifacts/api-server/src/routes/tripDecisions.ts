@@ -75,7 +75,7 @@ import { Router } from "express";
 
 import { requireUser, requireTripMember, sendError } from "../lib/http.js"; import { goalsVisibleTo, TRIP_GOAL_VISIBILITY_COLUMNS } from "../domain/trips/policies/tripGoalVisibility.js";
 import { getServiceClient } from "../lib/supabase.js";
-import { logger } from "../lib/logger.js"; import { withPlanTimes } from "../server/trips/planItemTimes.js"; import { canBegin } from "../domain/trips/services/PlanItemTime.js";
+import { logger } from "../lib/logger.js"; import { requestLocale } from "../i18n/index.js"; import { proposalForReader } from "../domain/trips/services/tripNowTexts.js"; import { withPlanTimes } from "../server/trips/planItemTimes.js"; import { canBegin } from "../domain/trips/services/PlanItemTime.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { readAllByIdKeyset } from "../lib/keysetRead.js";
 import {
@@ -323,7 +323,7 @@ router.get("/trips/:tripId/decisions", asyncHandler(async (req, res) => {
       // or WHAT it costs without parsing the payload themselves and guessing
       // the key. `payload` still carries the type-specific change, minus the
       // three contract fields lifted out of it.
-      const c = contracts.get(p.id as string)!;
+      const c = proposalForReader(requestLocale(req), contracts.get(p.id as string)!);
       return {
       id: c.id, type: c.type, status: c.status,
       decisionRule: c.decisionRule, proposedBy: c.proposedBy,

@@ -78,7 +78,7 @@ import { offlineSurfaceAllowed } from '../contexts/policyFallback.ts';
 import { inputPolicyVersion } from '../contexts/inputContexts.ts';
 import { isCacheablePrivacyClass } from './suggestionCache.ts';
 import { foldForMatch } from './queryNormalization.ts';
-import { capSuggestions } from './suggestionRanking.ts'; import { appLocale, codeText, countryName, tr } from '../../../i18n/index.ts';
+import { capSuggestions } from './suggestionRanking.ts'; import { appLocale, codeText, countryName, tr } from '../../../i18n/index.ts'; import { otherNamesOf } from '../../../lib/typedNames.ts';
 
 /** The policy facts this module needs. A subset, so tests need no registry. */
 export interface LocalDictionaryPolicy {
@@ -229,7 +229,7 @@ const RANK_NONE = 99;
 function rankEntry(entry: LocalDictionaryEntry, q: string, entityType?: EntityType): number {
   const label = foldForMatch(entry.label); const own = plain(inReadersWords(entry.label, entityType)); // the same as `label` in English
   if (label === q) return RANK_EXACT_LABEL;
-  const aliases = [...(entry.aliases ?? []).map(foldForMatch), own];
+  const aliases = [...(entry.aliases ?? []).map(foldForMatch), own, ...(appLocale() === 'en' ? [] : otherNamesOf(entry.label).map(plain))];
   if (aliases.some((a) => a === q)) return RANK_EXACT_ALIAS;
   if (label.startsWith(q)) return RANK_PREFIX_LABEL;
   if (aliases.some((a) => a.startsWith(q))) return RANK_PREFIX_ALIAS;
@@ -537,7 +537,7 @@ const plain = (text: string): string => foldForMatch(text).replace(/[\u0640\u064
 function hitsInReadersWords({ list, entityType }: { list: readonly LocalDictionaryEntry[]; entityType: EntityType }, typed: string) {
   if (appLocale() === 'en') return [];
   const wanted = plain(typed);
-  return list.map(({ label }, at) => ({ label, tier: serverMatchTier(plain(inReadersWords(label, entityType)), wanted), at }))
+  return list.map(({ label }, at) => ({ label, tier: Math.max(...[inReadersWords(label, entityType), ...otherNamesOf(label)].map((name) => serverMatchTier(plain(name), wanted))), at }))
     .filter(({ tier }) => tier > 0)
     .sort((a, b) => b.tier - a.tier || a.at - b.at);
 }

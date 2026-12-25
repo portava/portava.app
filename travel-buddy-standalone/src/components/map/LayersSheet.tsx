@@ -72,7 +72,7 @@ import {
   type LegendGlyph,
   type MapLayerId,
   type ToggleableLayerId,
-} from '../../features/map/layers/layerModel.ts'; import { tr } from '../../i18n/index.ts';
+} from '../../features/map/layers/layerModel.ts'; import { tr, labelled } from '../../i18n/index.ts';
 
 // ── Dark-mode-first palette (§4) ──────────────────────────────────────────────
 //
@@ -233,7 +233,7 @@ function TriStateControl({
             hitSlop={4}
             accessibilityRole="radio"
             accessibilityState={{ selected: active }}
-            accessibilityLabel={`${label}: ${seg.label}`}
+            accessibilityLabel={labelled(label, seg.label)}
             style={[
               s.segment,
               active && { backgroundColor: seg.value === 'off' ? dark.raisedAlt : accent },

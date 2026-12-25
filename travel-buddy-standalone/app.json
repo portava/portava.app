@@ -6,7 +6,7 @@
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "travelbuddy",
-    "userInterfaceStyle": "automatic", "locales": { "vi": "./locales/vi.json", "ar": "./locales/ar.json" },
+    "userInterfaceStyle": "automatic", "locales": { "vi": "./locales/vi.json", "ar": "./locales/ar.json", "ko": "./locales/ko.json", "zh-Hans": "./locales/zh-Hans.json" },
     "newArchEnabled": true,
     "splash": {
       "image": "./assets/images/splash.png",
@@ -128,7 +128,7 @@
         }
       ],
       "expo-font",
-      "expo-web-browser", ["expo-localization", { "supportedLocales": ["en", "vi", "ar"], "allowDynamicLocaleChangesAndroid": true }],
+      "expo-web-browser", ["expo-localization", { "supportedLocales": { "ios": ["en", "vi", "ar", "ko", "zh-Hans"], "android": ["en", "vi", "ar", "ko", "zh"] }, "allowDynamicLocaleChangesAndroid": true }], "./plugins/withAndroidChineseResources",
       [
         "expo-calendar",
         {

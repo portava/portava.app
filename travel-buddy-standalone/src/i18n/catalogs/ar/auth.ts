@@ -242,4 +242,5 @@ export const auth: Translation<typeof en> = {
   hidePasswordConfirmation: 'إخفاء تأكيد كلمة المرور',
   showPasswordConfirmation: 'إظهار تأكيد كلمة المرور',
   yourPasswordNotChangedPleaseTryAgain: 'لم يتم تغيير كلمة المرور. يُرجى إعادة المحاولة.',
+  nameLabel: 'الاسم',
 };

@@ -56,6 +56,6 @@ export const bookings: Translation<typeof en> = {
   changeDeclinedBody: "Thay đổi bạn đề xuất cho lượt đặt không được chấp nhận.",
 
   offAppTitle: "Có một bạn đồng hành cần xem xét",
-  offAppBody: { other: "{count} tin nhắn của một bạn đồng hành đề nghị thanh toán hoặc trao đổi ngoài ứng dụng. Vui lòng quyết định trong mục Cờ an toàn." },
-  offAppBodySeveral: "Nhiều tin nhắn của một bạn đồng hành đề nghị thanh toán hoặc trao đổi ngoài ứng dụng. Vui lòng quyết định trong mục Cờ an toàn.",
+  offAppBody: { other: "{count} tin nhắn của một bạn đồng hành đề nghị thanh toán hoặc trao đổi ngoài ứng dụng. Vui lòng quyết định trong mục “Policy Flags”." },
+  offAppBodySeveral: "Nhiều tin nhắn của một bạn đồng hành đề nghị thanh toán hoặc trao đổi ngoài ứng dụng. Vui lòng quyết định trong mục “Policy Flags”.",
 };

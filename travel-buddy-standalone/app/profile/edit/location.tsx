@@ -36,7 +36,7 @@ import {
 import { FindYourCircleConsentSheet } from '../../../src/components/FindYourCircleConsentSheet';
 import { engagesInvisibleMode, INVISIBLE_MODE_NOTICE, INVISIBLE_MODE_SAVING, PAUSE_SHARING_SUBTITLE, PAUSE_UNKNOWN } from '../../../src/features/telegraph/presence/invisibleMode'; import { changeLocationPrivacy } from '../../../src/services/changeLocationPrivacy.ts';
 import { useSession } from '../../../src/context/SessionContext'; import { CrewSharesInView } from '../../../src/features/trips/crew/CrewSharesInView';
-import { ScreenErrorBoundary } from '@/components/ScreenErrorBoundary'; import { tr } from '../../../src/i18n/index.ts';
+import { ScreenErrorBoundary } from '@/components/ScreenErrorBoundary'; import { tr, labelled } from '../../../src/i18n/index.ts';
 
 // ── Location constants (verbatim from settings/location.tsx) ────────────────
 
@@ -164,7 +164,7 @@ function OptionSheet({
               style={sx.sheetRow}
               onPress={() => onSelect(opt.key)}
               accessibilityRole="radio"
-              accessibilityLabel={`${opt.label}: ${opt.desc}`}
+              accessibilityLabel={labelled(opt.label, opt.desc)}
               accessibilityState={{ checked: opt.selected }}
             >
               <View style={{ flex: 1, gap: 2 }}>
@@ -199,7 +199,7 @@ function DefaultPicker({
             onPress={() => onChange(opt.value)}
             disabled={disabled}
             accessibilityRole="radio"
-            accessibilityLabel={`${opt.label}: ${opt.sub}`}
+            accessibilityLabel={labelled(opt.label, opt.sub)}
             accessibilityState={{ checked: active }}
           >
             <View style={[sx.radio, active && sx.radioChecked]} />

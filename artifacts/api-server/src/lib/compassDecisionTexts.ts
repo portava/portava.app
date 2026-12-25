@@ -5,7 +5,7 @@
  * read it there. Another reader gets the same messages put together again from the decision itself: which reading, how
  * it came about, how old it is, and every reason that has a sentence. None is left out and none is made milder.
  */
-import { withUnit } from "../i18n/format.js";
+import { sentences, withUnit } from "../i18n/format.js";
 import { SOURCE_LOCALE, tr, type MessageKey, type ServerLocale } from "../i18n/index.js";
 import { trName } from "../i18n/names.js";
 import type { CompassDecisionResult, DecisionReason } from "./compassDecision.js";
@@ -36,7 +36,7 @@ export function composeDecision(locale: ServerLocale, { decision, reasons, candi
     parts.push(tr(locale, "placeDecision.mayHaveChanged", { min: withUnit(locale, Math.abs(interception.marginMinutes), "minute") }));
   }
   for (const [reason, message] of SAID) if (reasons.includes(reason)) parts.push(tr(locale, message));
-  return parts.join(" ");
+  return sentences(locale, parts);
 }
 
 export const decisionSummary = (locale: ServerLocale, result: Said): string => (locale === SOURCE_LOCALE ? result.summary : composeDecision(locale, result));

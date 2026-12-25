@@ -897,4 +897,5 @@ export const posts = {
   chooseTheHour: 'Choose the hour',
   thisPostCouldNotLoaded: 'This post could not be loaded.',
   weWillTellWhenPlaceFree: 'We will tell you when a place is free.',
+  savedThere: 'Saved',
 } as const;

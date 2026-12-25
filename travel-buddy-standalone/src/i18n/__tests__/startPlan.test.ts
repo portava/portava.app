@@ -60,9 +60,9 @@ class Phone {
 
 const PHONES: [string[], AppLocale][] = [
   [['en-US'], 'en'], [['vi-VN', 'en-VN'], 'vi'], [['ar-EG'], 'ar'], [['fr-FR', 'ar-MA'], 'ar'],
-  [['he-IL'], 'en'], [['fa-IR', 'vi-VN'], 'vi'], [[], 'en'],
+  [['he-IL'], 'en'], [['fa-IR', 'vi-VN'], 'vi'], [[], 'en'], [['ko-KR', 'ar-EG'], 'ko'], [['zh-Hans-CN'], 'zh'], [['zh-Hant-TW', 'ar-EG'], 'ar'],
 ];
-const CHOICES: LanguageChoice[] = ['phone', 'en', 'vi', 'ar'];
+const CHOICES: LanguageChoice[] = ['phone', 'en', 'vi', 'ar', 'ko', 'zh'];
 
 describe('a start', () => {
   it('takes the stored choice, then the languages of the phone, then English', () => {
@@ -212,6 +212,7 @@ describe('the regional format', () => {
     assert.equal(tagFor('ar', ['en-GB', 'ar-EG', 'ar-SA']), 'ar-EG');
     assert.equal(tagFor('vi', ['en-GB']), 'en-GB');
     assert.equal(tagFor('vi', []), null);
+    assert.equal(tagFor('zh', ['zh-Hant-HK', 'en-HK', 'zh-Hans-CN']), 'zh-Hans-CN');
   });
 });
 

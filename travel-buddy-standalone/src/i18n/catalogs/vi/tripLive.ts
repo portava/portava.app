@@ -641,4 +641,9 @@ export const tripLive: Translation<typeof en> = {
   mapCouldNotBeDownloaded: 'Không thể tải bản đồ xuống.',
   couldNotSaveGeofenceSettings: 'Không thể lưu cài đặt vùng check-in',
   couldNotRevealLocation: 'Không thể tiết lộ vị trí',
+  routeNotInCopy: 'không đọc được tuyến đường',
+  windowsNotInCopy: 'không đọc được thời gian rảnh',
+  plansNotChecked: 'không kiểm tra được hết những gì đã chia sẻ với bạn, nên có thể thiếu một kế hoạch hoặc kế hoạch chỉ hiện là “Kế hoạch riêng tư”',
+  bookingsNotChecked: 'không kiểm tra được đặt chỗ của những người khác, nên có thể thiếu một địa chỉ',
+  moreBookingsNotShown: 'Chuyến đi này còn những đặt chỗ khác không hiển thị cho bạn.',
 };

@@ -68,7 +68,7 @@ import { stampName } from "./stampName.js";
 import { trailStatus } from "./trailStatus.js";
 import { trend } from "./trend.js";
 import { tripInfo } from "./tripInfo.js";
-import { tripNotices } from "./tripNotices.js";
+import { tripNotices } from "./tripNotices.js"; import { tripNow } from "./tripNow.js"; import { tripWord } from "./tripWord.js";
 import { trust } from "./trust.js";
 import { untitled } from "./untitled.js";
 import { wall } from "./wall.js";
@@ -84,6 +84,6 @@ export const en = {
   media, memoryAction, memoryClaim, memorySuggestion, memoryText, nextStep, notifications, nudges,
   passport, people, placeDecision, placeType, planFinding, pulse, readiness, refundRequest, remembers,
   report, rescue, route, safety, searchWords, sense, sharePages, sharedCard, stampAbout,
-  stampName, trailStatus, trend, tripInfo, tripNotices, trust, untitled, wall,
+  stampName, trailStatus, trend, tripInfo, tripNotices, tripNow, tripWord, trust, untitled, wall,
   weather, yearbook,
 } as const;

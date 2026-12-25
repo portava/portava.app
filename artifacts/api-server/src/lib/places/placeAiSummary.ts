@@ -287,11 +287,11 @@ type Translated = Exclude<ServerLocale, "en">;
 const TRANSLATED_ENTITY = "place_summary";
 
 /** The letters only this language has. Names of places alone do not make up a third of the words. */
-const OWN_LETTERS: Record<Translated, RegExp> = { vi: /[\u00C0-\u024F\u1E00-\u1EFF]/, ar: /\p{Script=Arabic}/u };
+const OWN_LETTERS: Record<Translated, RegExp> = { vi: /[\u00C0-\u024F\u1E00-\u1EFF]/, ar: /\p{Script=Arabic}/u, ko: /\p{Script=Hangul}/u, zh: /\p{Script=Han}/u };
 
-/** A model asked for Vietnamese or Arabic sometimes answers in English all the same. */
+/** A model asked for another language sometimes answers in English all the same. Chinese has no spaces, so there every character is a word. */
 function isWrittenIn(locale: Translated, text: string): boolean {
-  const words = text.split(/\s+/);
+  const words = locale === "zh" ? text.match(/\p{Script=Han}|[^\s\p{Script=Han}]+/gu) ?? [] : text.split(/\s+/);
   return words.filter((word) => OWN_LETTERS[locale].test(word)).length * 3 >= words.length;
 }
 

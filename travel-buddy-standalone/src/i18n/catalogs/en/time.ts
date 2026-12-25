@@ -51,4 +51,5 @@ export const time = {
   hourAhead: { one: 'in {count} h', other: 'in {count} h' },
   dayAhead: { one: 'in {count} d', other: 'in {count} d' },
   minuteAwayLong: { one: '{count} minute away', other: '{count} minutes away' },
+  aboutDrive: '~{span} drive',
 } as const;

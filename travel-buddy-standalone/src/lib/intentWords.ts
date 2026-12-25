@@ -1,11 +1,11 @@
 /**
- * The Vietnamese and Arabic words that mean the same as the English ones in compassIntent.ts. A search is read in every
+ * The words of other languages that mean the same as the English ones in compassIntent.ts: here Vietnamese and Arabic, in intentWordsEastAsia.ts Korean and Chinese. A search is read in every
  * language, whatever the language of the app: people type the words that come to them first.
  *
  * Many people type Vietnamese without its marks. Some of the bare words are other words then ("an" is in "Hội An", "do an"
  * is English), so only what stays clear without marks is listed that way, behind the bar.
  */
-import type { SearchIntent } from './compassIntent.ts';
+import type { SearchIntent } from './compassIntent.ts'; import { EAST_ASIAN_CITIES, EAST_ASIAN_SAFE, EAST_ASIAN_WORDS } from './intentWordsEastAsia.ts';
 
 type Field = 'timeSignal' | 'category' | 'social';
 const WORDS: readonly [Field, string, vietnamese: string, arabic: string][] = [
@@ -41,7 +41,7 @@ const CITIES: Readonly<Record<string, string>> = {
 /** One space between words and at both ends; in Arabic without vowel marks and with one way to write a letter. */
 const plain = (text: string): string => ` ${text.normalize('NFC').toLowerCase()
   .replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
-  .replace(/[\s.,;:!?()"'“”«»،؛؟/|–—-]+/g, ' ').trim()} `;
+  .replace(/[\s.,;:!?()"'“”«»،؛؟、。，；：！？（）‘’/|–—-]+/g, ' ').trim()} `;
 /** Arabic writes "and", "in", "for" and "the" onto the word. */
 const BEFORE = '(?:و|ف)?(?:ب|ل|ك)?(?:ال|ل)?';
 const pattern = (list: string): RegExp => new RegExp(` (?:${list.split(/[,|]/).map((one) => {
@@ -49,9 +49,9 @@ const pattern = (list: string): RegExp => new RegExp(` (?:${list.split(/[,|]/).m
   return /[\u0621-\u064A]/.test(words) ? words.split(' ').map((word) => BEFORE + word.replace(/^ال/, '')).join(' ') : words;
 }).join('|')}) `);
 
-const SIGNALS = WORDS.map(([field, value, ...lists]) => ({ field, value, words: pattern(lists.join(',')) }));
+const SIGNALS = [...WORDS.map(([field, value, ...lists]) => ({ field, value, words: pattern(lists.join(',')) })), ...EAST_ASIAN_WORDS.map(([field, value, words]) => ({ field, value, words }))];
 const SAFETY = pattern(SAFE.join(','));
-const PLACES = Object.entries(CITIES).map(([city, names]) => ({ city, words: pattern(names) }));
+const PLACES = [...Object.entries(CITIES).map(([city, names]) => ({ city, words: pattern(names) })), ...Object.entries(EAST_ASIAN_CITIES).map(([city, words]) => ({ city, words }))];
 
 /** Adds what the English words of a search left open. */
 export function readOtherLanguages(query: string, intent: SearchIntent): void {
@@ -59,7 +59,7 @@ export function readOtherLanguages(query: string, intent: SearchIntent): void {
   for (const { field, value, words } of SIGNALS) {
     if (intent[field] === undefined && words.test(text)) Object.assign(intent, { [field]: value });
   }
-  if (!intent.safetyBoost && SAFETY.test(text)) intent.safetyBoost = true;
+  if (!intent.safetyBoost && (SAFETY.test(text) || EAST_ASIAN_SAFE.test(text))) intent.safetyBoost = true;
   const place = intent.locationHint ? undefined : PLACES.find(({ words }) => words.test(text));
   if (place) intent.locationHint = place.city;
 }

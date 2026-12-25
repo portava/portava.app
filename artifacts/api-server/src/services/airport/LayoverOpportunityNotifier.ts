@@ -21,7 +21,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../lib/logger.js";
 import { NotificationService } from "../notifications/NotificationService.js";
-import { NotificationRouter } from "../notifications/NotificationRouter.js"; import { SOURCE_LOCALE, tr, type MessageKey, type ServerLocale } from "../../i18n/index.js"; import { MATERIALITY, type ActionUniverseDiff } from "./LayoverEventReplanner.js"; import { layoverCodesText, layoverText } from "./layoverTexts.js";
+import { NotificationRouter } from "../notifications/NotificationRouter.js"; import { SOURCE_LOCALE, tr, type MessageKey, type ServerLocale } from "../../i18n/index.js"; import { semicolon } from "../../i18n/format.js"; import { MATERIALITY, type ActionUniverseDiff } from "./LayoverEventReplanner.js"; import { layoverCodesText, layoverText } from "./layoverTexts.js";
 import type { ReplanPublication } from "./LayoverReplanService.js"; import { returnEscalationRung, returnRequiredAction, returnActionIsEssential, returnWarningEventType, returnWarningSourceId, RETURN_ESCALATION_LADDER, type ReturnActionChange, type ReturnRequiredAction } from "./LayoverReturnEscalation.js"; import type { NotificationPriority } from "../notifications/NotificationTemplateService.js";
 
 const logger = rootLogger.child({ service: "LayoverOpportunityNotifier" });
@@ -41,7 +41,7 @@ export function layoverOpportunityPayload(sessionId: string, publication: Replan
   if (!publication.opportunity || !publication.notify.notify) return null;
   // The replanner says `high`; the notification vocabulary's word for it is `important`.
   const priority = publication.notify.priority === "high" ? "important" : "normal";
-  const why = whyIn(locale, publication.opportunity.why, publication.diff).slice(0, 3).join(locale === "ar" ? "؛ " : "; ");
+  const why = whyIn(locale, publication.opportunity.why, publication.diff).slice(0, 3).join(semicolon(locale));
   return {
     title: tr(locale, priority === "important" ? "nudges.layoverChangedTitle" : "nudges.layoverMovedTitle"),
     body: why.length > 0 ? why : layoverText(locale, publication.notify.reason),

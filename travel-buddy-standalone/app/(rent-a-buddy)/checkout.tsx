@@ -30,7 +30,7 @@ import { GlobalTimePicker } from '../../src/components/selectors/GlobalTimePicke
 import { DurationPicker, type DurationOption } from '../../src/components/selectors/DurationPicker';
 import {
   fromISODate, fromHHmm, formatDisplayDate, formatDisplayTime, toISODate,
-} from '../../src/lib/dateTime/formatters'; import { formatDateTime, formatSpan, formatUsd, formatWithCode, formatStoredDay, formatStoredClock, formatStoredInstant, formatUtc, formatDistance, codeText, isolate, placeWithCountry, plainNumber, tr } from '../../src/i18n/index.ts'; import { trx } from '../../src/i18n/rich.ts';
+} from '../../src/lib/dateTime/formatters'; import { formatDateTime, formatSpan, formatUsd, formatWithCode, formatStoredDay, formatStoredClock, formatStoredInstant, formatUtc, formatDistance, codeText, isolate, placeWithCountry, plainNumber, tr } from '../../src/i18n/index.ts'; import { trx } from '../../src/i18n/rich.ts'; import { useLocalEmergencyNumbers } from '../../src/components/rentabuddy/localEmergencyNumbers.ts';
 
 type AsyncStorageStub = { setItem(k: string, v: string): Promise<void>; getItem(k: string): Promise<string | null> };
 const getStorage = (): AsyncStorageStub | null => {
@@ -156,7 +156,7 @@ export default function RentABuddyCheckout() {
   const [tip, setTip] = useState('');
   const [milestones, setMilestones] = useState<{label:string; price:string}[]>([]);
   const [priorOffer, setPriorOffer] = useState<BuddyBooking | null>(null);
-  const [buddy, setBuddy] = useState<BuddyProfile | null>(null);
+  const [buddy, setBuddy] = useState<BuddyProfile | null>(null); const emergency = useLocalEmergencyNumbers(buddy?.country);
   const [selectedPackage, setSelectedPackage] = useState<BuddyPackage | null>(null);
   const [packages, setPackages] = useState<BuddyPackage[]>([]);
   const [loading, setLoading] = useState(true);
@@ -726,10 +726,10 @@ export default function RentABuddyCheckout() {
             <Text style={styles.legalTitle}>{tr('buddyBooking.communityCompanionshipOnly')}</Text>
           </View>
           <Text style={styles.legalBody}>
-            {trx('buddyBooking.rentBuddyLocalGuideTravelCompanionship', { text: <Text style={{ fontWeight: '700' }}>{tr('buddyBooking.not')}</Text> })
+            {trx('buddyBooking.rentBuddyLocalGuideTravelCompanionship', { text: <Text style={{ fontWeight: '700' }}>{tr('buddyBooking.not')}</Text>, numbers: emergency.numbers })
 
 
-}
+}{emergency.confirm ? `\n${emergency.confirm}` : ''}
           </Text>
         </View>
 

@@ -22,7 +22,7 @@ import { fetchTripEntryRequirements } from '../../services/entryRequirements.ts'
 import { getTripEssentials, type TripEssentialsItem, type CountryEssentials } from '../../services/countryEssentials.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { PP, PP_LABEL } from '../../theme/passportTokens.ts';
-import { fromISODate } from '../../lib/dateTime/formatters.ts'; import { tr as trText } from '../../i18n/index.ts';
+import { fromISODate } from '../../lib/dateTime/formatters.ts'; import { tr as trText } from '../../i18n/index.ts'; import { commaList } from '../../lib/inLine.ts';
 
 // ── Inline StatusChip logic (mirrors TripEntrySection) ─────────────────────────
 
@@ -143,7 +143,7 @@ function TripCard({ info }: { info: TripInfo }) {
             <View style={s.essItem}>
               <Zap size={12} color={color.mute} />
               <Text style={s.essText}>
-                {trText('passport.type', { plugTypes: e.plugTypes.slice(0, 2).join(', ') })}
+                {trText('passport.type', { plugTypes: commaList(e.plugTypes.slice(0, 2)) })}
               </Text>
             </View>
           ) : null}

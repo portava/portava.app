@@ -15,7 +15,7 @@ import { mayHaveArrived, noReply } from '../../services/rentABuddyBookingErrors.
 import { currentAccountKey } from '../../services/observedOwnerSnapshot.ts';
 import {
   alertChanged, alertCount, alertStarted, alertTime, alertToShow, dismissAlert, knownAlerts, maybeEarlierBooking, useEmergencyAlerts, whoIsThere, type EmergencyAlert,
-} from './emergencyAlerts.ts'; import { tr } from '../../i18n/index.ts';
+} from './emergencyAlerts.ts'; import { tr, sentenceGap, joinSentences } from '../../i18n/index.ts';
 
 export const DANGER = tr('buddyHost.ifDangerCallLocalEmergencyServicesNow');
 export const NO_PROMISE = tr('buddyHost.weCannotSayWhenTheyWillRead');
@@ -36,9 +36,9 @@ export function askAfterEarlier(bookingId: string | null | undefined): string {
       : earlier(sent) ? tr('buddyHost.youSentAlertDoWantSendOne', { alertTime: alertTime(sent.at), earlier: EARLIER })
       : tr('buddyHost.ourSafetyTeamAlreadyHasAlertDo', { alertTime: alertTime(sent.at) });
   }
-  return (sent && !earlier(sent) ? `${tr('buddyHost.ourSafetyTeamAlreadyHasAlertOf', { alertTime: alertTime(sent.at) })} ` : '') + {
+  return (sent && !earlier(sent) ? `${tr('buddyHost.ourSafetyTeamAlreadyHasAlertOf', { alertTime: alertTime(sent.at) })}${sentenceGap()}` : '') + {
     sending: tr('buddyHost.yourAlertWayPortavaHasNotAnswered', { alertTime: alertTime(open.at), twice: TWICE }),
-    unknown: tr('buddyHost.yourLastAlertMayHaveArrivedSent', { alertTime: alertTime(open.at), value: earlier(open) ? `${EARLIER} ` : '', twice: TWICE }),
+    unknown: tr('buddyHost.yourLastAlertMayHaveArrivedSent', { alertTime: alertTime(open.at), value: earlier(open) ? `${EARLIER}${sentenceGap()}` : '', twice: TWICE }),
     failed: tr('buddyHost.yourAlertDidNotReachOurSafety', { alertTime: alertTime(open.at) }),
     sent: '',
   }[open.state];
@@ -51,8 +51,8 @@ export const fromAnswer = (b: AlertBooking): NamedBooking =>
 export function aboutText(about: AlertAbout, chosen = false): string {
   const others = about.others.map((b) => describeSafetyBooking(fromAnswer(b))), more = others.length - 3, listed = (key: 'buddyHost.bookingAndBooking' | 'buddyHost.bookingOrBooking') => others.slice(0, 3).reduceRight((rest, first) => tr(key, { first, rest }));
   // A person chose the booking. The other meetings of that moment are said beside it.
-  if (about.certain && about.bookingId !== null) return tr('buddyHost.itNames', { safetyBooking: describeSafetyBooking(fromAnswer(about)), value: others.length ? (more > 0 ? ` ${tr('buddyHost.thereAlsoMore', { others: listed('buddyHost.bookingAndBooking'), count: more })}` : ` ${tr('buddyHost.thereIsAlso', { others: listed('buddyHost.bookingAndBooking') })}`) : '' });
-  const maybe = others.length ? (about.bookingId ? more > 0 ? ` ${tr('buddyHost.itMayAlsoAboutMore', { others: listed('buddyHost.bookingOrBooking'), count: more })}` : ` ${tr('buddyHost.itMayAlsoAbout', { others: listed('buddyHost.bookingOrBooking') })}` : more > 0 ? ` ${tr('buddyHost.itMayAboutMore', { others: listed('buddyHost.bookingOrBooking'), count: more })}` : ` ${tr('buddyHost.itMayBeAbout', { others: listed('buddyHost.bookingOrBooking') })}`) : '';
+  if (about.certain && about.bookingId !== null) return tr('buddyHost.itNames', { safetyBooking: describeSafetyBooking(fromAnswer(about)), value: others.length ? (more > 0 ? `${sentenceGap()}${tr('buddyHost.thereAlsoMore', { others: listed('buddyHost.bookingAndBooking'), count: more })}` : `${sentenceGap()}${tr('buddyHost.thereIsAlso', { others: listed('buddyHost.bookingAndBooking') })}`) : '' });
+  const maybe = others.length ? (about.bookingId ? more > 0 ? `${sentenceGap()}${tr('buddyHost.itMayAlsoAboutMore', { others: listed('buddyHost.bookingOrBooking'), count: more })}` : `${sentenceGap()}${tr('buddyHost.itMayAlsoAbout', { others: listed('buddyHost.bookingOrBooking') })}` : more > 0 ? `${sentenceGap()}${tr('buddyHost.itMayAboutMore', { others: listed('buddyHost.bookingOrBooking'), count: more })}` : `${sentenceGap()}${tr('buddyHost.itMayBeAbout', { others: listed('buddyHost.bookingOrBooking') })}`) : '';
   if (about.bookingId !== null) return tr('buddyHost.itNames2', { safetyBooking: describeSafetyBooking(fromAnswer(about)), notSure: NOT_SURE, maybe });
   if (about.unread) return chosen ? tr('buddyHost.itNamesButNotYetBookingChose') : tr('buddyHost.itNamesButNoBookingBecauseWe');
   return tr('buddyHost.itNamesButNoBookingBecauseWe2', { maybe });
@@ -76,8 +76,8 @@ export interface Told { said: string; another: Button[] }
 /** Sends an alert that was started, and says what became of it: on screen at once, and in the strip for as long as it is open. Null: nothing was said of it to this person. */
 export async function sendAlert(alert: EmergencyAlert, send: () => ReturnType<typeof feelUnsafe>, { chosen, otherwise, after, another = anotherOf }: Sent): Promise<Told | null> {
   const ended = (state: EmergencyAlert['state'], title: string, said: string, then = DANGER, extra: Button[] = []): Told => {
-    alertChanged(alert.id, { state, text: `${said} ${then}` });
-    Alert.alert(title, `${said} ${then}`, [{ text: tr('common.ok') }, ...extra, callForHelp]);
+    alertChanged(alert.id, { state, text: joinSentences(said, then) });
+    Alert.alert(title, joinSentences(said, then), [{ text: tr('common.ok') }, ...extra, callForHelp]);
     return { said, another: extra };
   };
   if (currentAccountKey() !== alert.account) {
@@ -90,7 +90,7 @@ export async function sendAlert(alert: EmergencyAlert, send: () => ReturnType<ty
   if (res.ok) {
     const about = res.data?.about;
     if (about) alertChanged(alert.id, { bookingId: about.bookingId ?? undefined });
-    const arrived = tr('buddyHost.ourSafetyTeamHasAlert'), told = ended('sent', tr('buddyHost.safetyTeamNotified'), `${arrived} ${about ? `${aboutText(about, chosen)}${after?.(about) ?? ''}` : otherwise}`, `${NO_PROMISE} ${DANGER}`, another(about));
+    const arrived = tr('buddyHost.ourSafetyTeamHasAlert'), told = ended('sent', tr('buddyHost.safetyTeamNotified'), joinSentences(arrived, about ? `${aboutText(about, chosen)}${after?.(about) ?? ''}` : otherwise), joinSentences(NO_PROMISE, DANGER), another(about));
     return about?.others.length ? told : { said: arrived, another: [] };
   }
   if (noReply(res)) return ended('unknown', tr('buddyHost.noReplyYet'), tr('buddyHost.portavaDidNotAnswerSoOurSafety'));
@@ -117,7 +117,7 @@ export function alertAbout(bookingId: string | null, offer?: Offer): Promise<Tol
   alertChanged(alert.id, { bookingId: bookingId ?? undefined });
   return sendAlert(alert, () => feelUnsafe(bookingId), {
     chosen: bookingId !== null, otherwise: bookingId ? tr('buddyHost.itNamesThisBooking') : tr('buddyHost.itNamesButNoBooking'),
-    after: (about) => { const more = about.others.length ? offer?.(about) : null; return more ? ` ${more.text}` : ''; },
+    after: (about) => { const more = about.others.length ? offer?.(about) : null; return more ? `${sentenceGap()}${more.text}` : ''; },
     another: (about) => { const more = about && !about.others.length ? offer?.(about) : null; return more ? [more.button] : anotherOf(about); },
   });
 }
@@ -143,7 +143,7 @@ export function EmergencyStrip({ bookingId, always = false }: { bookingId: strin
   const known = useEmergencyAlerts(bookingId), opened = React.useRef(alertCount()).current, shown = alertToShow(known);
   const text = !shown || (shown.state === 'sent' && shown.id > opened) ? null
     : shown.state === 'sending' || (shown.state !== 'sent' && shown.id > opened) ? shown.text
-    : shown.state !== 'sent' ? tr('buddyHost.yourAlertOf', { alertTime: alertTime(shown.at), text: shown.text, value: maybeEarlierBooking(shown, bookingId) ? ` ${EARLIER}` : '' })
+    : shown.state !== 'sent' ? tr('buddyHost.yourAlertOf', { alertTime: alertTime(shown.at), text: shown.text, value: maybeEarlierBooking(shown, bookingId) ? `${sentenceGap()}${EARLIER}` : '' })
     : maybeEarlierBooking(shown, bookingId) ? tr('buddyHost.youSentAlertOurSafetyTeamGot', { alertTime: alertTime(shown.at), earlier: EARLIER }) : tr('buddyHost.ourSafetyTeamGotAlert', { alertTime: alertTime(shown.at) });
   if (!text && !always) return null;
   return (

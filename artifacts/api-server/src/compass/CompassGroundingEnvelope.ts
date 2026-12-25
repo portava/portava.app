@@ -345,7 +345,7 @@ const CROWD_PROGRESSIVE =
 /** Split into sentences so a hedge on one sentence does not excuse another. */
 function sentencesOf(answer: string, locale: ServerLocale): string[] {
   return answer
-    .split(locale === "en" ? /(?<=[.!?\n])\s+/ : /(?<=[.!?؟\n])\s+/)
+    .split(locale === "en" ? /(?<=[.!?\n])\s+/ : /(?<=[.!?؟\n])\s+|(?<=[。！？][”’）]?)\s*(?![”’）])/)
     .map((s) => s.trim())
     .filter(Boolean);
 }
@@ -506,7 +506,7 @@ export function enforceCompassGroundingEnvelope(
     : "no source class in any tool result";
 
   for (const [language, words] of checkedIn(locale)) for (const s of sentencesOf(answer, locale)) {
-    const plain = language === "en" ? s : withoutVowelMarks(s); if (words.hedge.test(plain)) continue; const before = violations.length;
+    const plain = language === "en" ? s : language === "zh" ? simplified(s) : withoutVowelMarks(s); if (words.hedge.test(plain)) continue; const before = violations.length;
 
     // CCL-12 — `evidence` is the band THIS SENTENCE may be checked against,
     // not the turn's pooled one. A sentence that names subjects is checked
@@ -578,12 +578,12 @@ export function enforceCompassGroundingEnvelope(
   ];
   const seen = new Set(violations.map((v) => v.kind));
   const parts = kinds.filter((k) => seen.has(k)).map((k) => tr(noteLanguage, NOTE_FOR[k]));
-  const correction = `${tr(noteLanguage, "compassChecks.note")} ${parts.join(" ")}`;
+  const correction = sentences(noteLanguage, [tr(noteLanguage, "compassChecks.note"), ...parts]);
   const text = answer.trim().length > 0 ? `${answer.trimEnd()}\n\n${correction}` : correction;
   return { ok: false, text, correction, violations };
 }
 
-import { CLAIM_WORDS, remarkLanguage, withoutVowelMarks, type ClaimWords } from "./answerWords.js";
+import { CLAIM_WORDS, remarkLanguage, withoutVowelMarks, type ClaimWords } from "./answerWords.js"; import { simplified } from "./answerWordsEastAsia.js"; import { sentences } from "../i18n/format.js";
 import { tr, type MessageKey, type ServerLocale } from "../i18n/index.js";
 
 const ENGLISH: ClaimWords = {

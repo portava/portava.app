@@ -60,7 +60,7 @@ import {
   withScales,
   type MapIntentKind,
   type TemporaryIntent,
-} from '../../features/map/intent/intentModel.ts'; import { sliderInverted } from '../../i18n/direction.ts'; import { tr } from '../../i18n/index.ts';
+} from '../../features/map/intent/intentModel.ts'; import { sliderInverted } from '../../i18n/direction.ts'; import { tr, labelled } from '../../i18n/index.ts';
 
 // ── Dark map-chrome palette (§4) ──────────────────────────────────────────────
 
@@ -350,7 +350,7 @@ function ScaleControl({
         minimumTrackTintColor={color.signal}
         maximumTrackTintColor={TRACK_INACTIVE}
         thumbTintColor={ON_DARK}
-        accessibilityLabel={`${title}: ${valueLabel}`}
+        accessibilityLabel={labelled(title, valueLabel)}
       />
       <View style={s.controlEnds}>
         <Text style={s.endLabel}>{minLabel}</Text>

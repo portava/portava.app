@@ -88,7 +88,7 @@ export function buildSubmitPayload(form: WizardFormState): GemSubmitPayload | nu
   }
 
   const tags = form.vibeTags
-    .split(/[,،]/)
+    .split(/[,،、，]/)
     .map((t) => t.trim())
     .filter(Boolean);
 

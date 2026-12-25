@@ -23,7 +23,7 @@ const VISIBILITY_LABEL: Record<string, string> = {
 // Re-exported for existing importers — implementation lives in the pure
 // mappers module so hooks can use it without pulling in component code.
 export { toLegacyStamp as toLegacy } from '../../services/passportStampMappers.ts';
-import { toLegacyStamp as toLegacy } from '../../services/passportStampMappers.ts'; import { formatDate, placeWithCountry, tr } from '../../i18n/index.ts';
+import { toLegacyStamp as toLegacy } from '../../services/passportStampMappers.ts'; import { formatDate, placeWithCountry, tr, placeComma } from '../../i18n/index.ts';
 
 interface Props {
   stamp: PassportStampNew;
@@ -73,7 +73,7 @@ export function StampCard({ stamp, isOwner, onPress }: Props) {
 
       {(stamp.neighborhood || stamp.city || stamp.country) && (
         <Text style={styles.location} numberOfLines={1}>
-          {placeWithCountry([stamp.neighborhood, stamp.city].filter(Boolean).join(', '), stamp.country)}
+          {placeWithCountry([stamp.neighborhood, stamp.city].filter(Boolean).join(placeComma()), stamp.country)}
         </Text>
       )}
 

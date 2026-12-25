@@ -1,5 +1,5 @@
 /**
- * "Ask Telegraph" in the reader's language: which command a Vietnamese or Arabic question means, and its answer.
+ * "Ask Telegraph" in the reader's language: which command a question in it means, and its answer.
  *
  * The answer is built and kept in English (routes/telegraphCommands.ts) and translated when it is sent, so its own
  * sentences are found by their English text (i18n/stored.ts). Names of real venues, ids and codes stay as they are.
@@ -7,11 +7,11 @@
 import { clockText, withUnit } from "../i18n/format.js";
 import { SOURCE_LOCALE, tr, type ServerLocale } from "../i18n/index.js";
 import { storedText } from "../i18n/stored.js";
-import { placeWord } from "./placeWords.js";
+import { placeWord } from "./placeWords.js"; import { simplified } from "../compass/answerWordsEastAsia.js"; import { KOREAN_AND_CHINESE } from "./telegraphCommandWordsEastAsia.js";
 import type { TelegraphIntent } from "../routes/telegraphCommands.js";
 
 const says = (words: string) => new RegExp(`(?<![\\p{L}\\p{M}])(?:${words})(?![\\p{L}\\p{M}])`, "u");
-/** Arabic writes "and", "the" and "for" onto the word, so a part of it is enough. */
+/** Arabic writes "and", "the" and "for" onto the word, Korean its endings, and Chinese has no spaces, so a part of it is enough. */
 const contains = (words: string) => new RegExp(words, "u");
 
 /** The questions the app offers, and close ways to ask them. The first that fits wins. */
@@ -34,12 +34,12 @@ const QUESTIONS: [TelegraphIntent, RegExp, RegExp?][] = [
   ["plan_day", contains("ماذا [نأ]فعل|أين نذهب|رتب"), contains("اليوم|الليلة|يومي|غد")],
   ["create_meetup_draft", says("hẹn mọi người|rủ mọi người|hẹn cả nhóm")],
   ["add_to_plan", says("thêm"), says("kế hoạch|lịch trình")],
-  ["add_to_plan", contains("أضف|إضافة"), contains("خطة|الخطة|خطتي|خطتنا")],
+  ["add_to_plan", contains("أضف|إضافة"), contains("خطة|الخطة|خطتي|خطتنا")], ...KOREAN_AND_CHINESE.map(([intent, first, second]): [TelegraphIntent, RegExp, RegExp?] => second === undefined ? [intent, contains(first)] : [intent, contains(first), contains(second)]),
 ];
 
 /** For a question the English words did not explain. */
 export function intentInOtherLanguages(text: string): TelegraphIntent {
-  const question = text.normalize("NFC").toLocaleLowerCase("vi").replace(/[\u064B-\u0652]/g, "");
+  const question = simplified(text.normalize("NFC")).toLocaleLowerCase("vi").replace(/[\u064B-\u0652]/g, "");
   return QUESTIONS.find(([, first, second]) => first.test(question) && (!second || second.test(question)))?.[0] ?? "unknown";
 }
 

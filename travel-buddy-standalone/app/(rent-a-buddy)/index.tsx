@@ -24,7 +24,7 @@ import { afterWindowReturns } from '../../src/hooks/androidWindowReturn.ts';
 import { useIsOnScreen } from '../../src/hooks/useIsOnScreen.ts';
 import { holdAnnouncements, holdForWindowReturn } from '../../src/components/interaction/menuAnnouncements.ts';
 import { moveAccessibilityFocusTo } from '../../src/platform/input-assistance/components/a11yFocus.ts';
-import type { Place } from '../../src/lib/location/placeTypes'; import { tr } from '../../src/i18n/index.ts'; import { trx } from '../../src/i18n/rich.ts';
+import type { Place } from '../../src/lib/location/placeTypes'; import { tr } from '../../src/i18n/index.ts'; import { trx } from '../../src/i18n/rich.ts'; import { lettersTyped } from '../../src/lib/signNames.ts'; import { useLocalEmergencyNumbers } from '../../src/components/rentabuddy/localEmergencyNumbers.ts';
 
 const CATEGORIES = [
   { key: 'city', label: tr('buddy.cityExplorer'), icon: MapPin, desc: tr('buddy.navigateLikeALocal') },
@@ -92,7 +92,7 @@ function CityAvailabilityBanner({
   info: LaunchStatusResponse | null;
   loading: boolean;
 }) {
-  if (city.trim().length <= 2) return null;
+  if (lettersTyped(city) <= 2) return null;
   if (loading) return (
     <View style={bannerStyles.loading}>
       <ActivityIndicator size="small" color={color.signal} />
@@ -193,7 +193,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
   const insets = useSafeAreaInsets();
   const [city, setCity] = useState('');
   const [cityCoords, setCityCoords] = useState<{ lat: number; lng: number } | null>(null);
-  const [cityPickerOpen, setCityPickerOpen] = useState(false);
+  const [cityPickerOpen, setCityPickerOpen] = useState(false); const [country, setCountry] = useState<string | null>(null), emergency = useLocalEmergencyNumbers(country);
   const [topBuddies, setTopBuddies] = useState<BuddyProfile[]>([]);
   const [loadingTop, setLoadingTop] = useState(false);
   const [topUnread, setTopUnread] = useState(false);
@@ -242,7 +242,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
 
   // Launch-status (debounced) — drives both the city banner and suggestedCity.
   useEffect(() => {
-    if (city.trim().length <= 2) {
+    if (lettersTyped(city) <= 2) {
       setLaunchInfo(null);
       setSuggestedCity(null);
       setSuggestedCityBuddies([]);
@@ -282,7 +282,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
   }, [launchInfo?.suggestedCity, availableNow.length, availableNowCity, city]);
 
   useEffect(() => {
-    if (city.trim().length > 2) {
+    if (lettersTyped(city) > 2) {
       const timer = setTimeout(() => loadTopBuddies(city), 600);
       return () => clearTimeout(timer);
     } else {
@@ -363,7 +363,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
         visible={cityPickerOpen}
         onClose={() => setCityPickerOpen(false)}
         onSelect={(place: Place) => {
-          setCity(place.city ?? place.name);
+          setCity(place.city ?? place.name); setCountry(place.countryCode ?? place.country);
           setCityCoords(place.lat != null && place.lng != null ? { lat: place.lat, lng: place.lng } : null);
         }}
         mode="city"
@@ -476,7 +476,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
       </Pressable>
 
       {/* Top Buddies in City */}
-      {city.trim().length > 2 && (
+      {lettersTyped(city) > 2 && (
         <>
           <TravelSectionHeader
             kicker={tr('buddy.topRated')}
@@ -544,10 +544,10 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
           <Text style={styles.disclaimerTitle}>{tr('buddy.communityCompanionshipOnly')}</Text>
         </View>
         <Text style={styles.disclaimerText}>
-          {trx('buddy.rentBuddyLocalGuideTravelCompanionship', { text: <Text style={{ fontWeight: '700' }}>{tr('buddy.not')}</Text> })
+          {trx('buddy.rentBuddyLocalGuideTravelCompanionship', { text: <Text style={{ fontWeight: '700' }}>{tr('buddy.not')}</Text>, numbers: emergency.numbers })
 
 
-}
+}{emergency.confirm ? `\n${emergency.confirm}` : ''}
         </Text>
       </View>
 

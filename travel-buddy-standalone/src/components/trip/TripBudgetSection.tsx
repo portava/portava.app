@@ -29,7 +29,7 @@ import {
   type SandboxResultAvailable,
   type ManualBudget,
   type ManualBudgetRead,
-} from '../../services/tripIntel.ts'; import { formatDate, formatMoney, formatSpan, plainNumber, parseTypedNumber, asTyped, currencyDecimals, numberProblem, tr } from '../../i18n/index.ts'; import { shownCode } from '../../lib/shownCode.ts'; import { fromTo } from '../../lib/inLine.ts';
+} from '../../services/tripIntel.ts'; import { formatDate, formatMoney, formatSpan, plainNumber, parseTypedNumber, asTyped, currencyDecimals, numberProblem, tr } from '../../i18n/index.ts'; import { shownCode, shownCodeLabel } from '../../lib/shownCode.ts'; import { fromTo } from '../../lib/inLine.ts';
 
 // ---------------------------------------------------------------------------
 // Props
@@ -792,7 +792,7 @@ function BudgetContent({ tripId, isOwnerOrCohost, isOwner, estimate, converted }
         /* Unavailable state — show reason honestly */
         <View style={styles.unavailableBox}>
           <Text style={styles.unavailableText}>
-            {estimate.reason ?? tr('tripPayments.noCostEstimateAvailableDestinationYet')}
+            {estimate.reason ? shownCodeLabel(estimate.reason) : tr('tripPayments.noCostEstimateAvailableDestinationYet')}
           </Text>
         </View>
       )}

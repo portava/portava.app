@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { X, Check } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
-import type { VisualStyle } from '../../hooks/useVisualGeneration.ts'; import { tr } from '../../i18n/index.ts';
+import type { VisualStyle } from '../../hooks/useVisualGeneration.ts'; import { tr, titleThen } from '../../i18n/index.ts';
 
 // ── Style catalogue (IDs only — no server-side instruction text) ──────────────
 
@@ -80,7 +80,7 @@ export function StylePickerSheet({ visible, currentStyle, onSelect, onClose }: P
                 onPress={() => { onSelect(style.id); onClose(); }}
                 accessibilityRole="button"
                 accessibilityState={{ selected: active }}
-                accessibilityLabel={`${style.label}. ${style.desc}`}
+                accessibilityLabel={titleThen(style.label, style.desc)}
               >
                 <Text style={s.emoji}>{style.emoji}</Text>
                 <View style={s.rowBody}>

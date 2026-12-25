@@ -29,7 +29,7 @@ import {
   SaveBar, ChipGrid, useUnsavedGuard, type SaveState,
 } from '../../../src/components/settings/SettingsUI';
 import { TrailOpenHistorySettings } from '../../../src/components/privacy/TrailOpenHistorySettings';
-import { ContributorViewOptInToggle } from '../../../src/features/media/components/ContributorViewOptInToggle'; import { errorCopy } from '../../../src/lib/errorCopy'; import { tr } from '../../../src/i18n/index.ts';
+import { ContributorViewOptInToggle } from '../../../src/features/media/components/ContributorViewOptInToggle'; import { errorCopy } from '../../../src/lib/errorCopy'; import { tr, labelled } from '../../../src/i18n/index.ts';
 
 /**
  * The five Passport visibility preferences, saved as one batch. Held as a
@@ -317,7 +317,7 @@ export default function PrivacyVisibilityScreen() {
                 subtitle={opt.sub}
                 onPress={() => handleChange('profile_visibility', opt.value)}
                 accessibilityRole="radio"
-                accessibilityLabel={`${opt.label}: ${opt.sub}`}
+                accessibilityLabel={labelled(opt.label, opt.sub)}
                 accessibilityState={{ checked }}
                 right={
                   <View style={[st.radio, checked && st.radioChecked]} />

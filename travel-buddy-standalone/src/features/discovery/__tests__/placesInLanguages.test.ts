@@ -17,6 +17,8 @@ it('shows the country in the language of the reader and leaves every other part 
   const shown = () => ['Đà Nẵng, Vietnam', 'Vietnam', 'Bến Thành Market', 'Savannah, GA, USA'].map(shownPlace);
   assert.deepEqual(shown(), ['Đà Nẵng, Vietnam', 'Vietnam', 'Bến Thành Market', 'Savannah, GA, USA']);
   assert.deepEqual(await speaking('vi', shown), ['Đà Nẵng, Việt Nam', 'Việt Nam', 'Bến Thành Market', 'Savannah, GA, Hoa Kỳ']);
+  assert.deepEqual((await speaking('ko', shown)).slice(0, 3), ['Đà Nẵng, 베트남', '베트남', 'Bến Thành Market']);
+  assert.deepEqual((await speaking('zh', shown)).slice(0, 3), ['Đà Nẵng，越南', '越南', 'Bến Thành Market']);
   assert.deepEqual((await speaking('ar', shown)).slice(0, 3), ['Đà Nẵng, فيتنام', 'فيتنام', 'Bến Thành Market']);
 });
 

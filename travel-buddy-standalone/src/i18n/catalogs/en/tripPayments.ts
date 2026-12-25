@@ -521,7 +521,7 @@ export const tripPayments = {
   transportRulesUnavailable: 'Transport rules unavailable',
   weCouldntReadHowTripGetsAround: "We couldn't read how this trip gets around.",
   transportRules: 'Transport rules',
-  transportRulesCantReadSetDeployment: "Transport rules can't be read or set on this deployment yet, so travel between plans is checked by every mode.",
+  transportRulesCantReadSetDeployment: "Transport rules can't be read or set here yet, so travel between plans is checked by every mode.",
   howTripGetsAround: 'How this trip gets around',
   everyModeIsAllowed: 'Every mode is allowed.',
   notUsed: 'Not used: {modes}.',

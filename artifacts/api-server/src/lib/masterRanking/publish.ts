@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto'; import { requestLocale, tr } from '../../i18n/index.js';
 import { reviewedVenueHours } from '../../domain/trips/services/ReviewedVenueHours.js';
 import { trailMovement } from './trailMovement.js';
 import { z } from 'zod';
@@ -296,5 +296,5 @@ export const readSurfaceConsent = asyncHandler(async (req: Request,res: Response
   if (!db) { sendError(res,'server_not_configured','Consent storage unavailable'); return; }
   const {data,error}=await db.rpc('event_menu_consent_editor',{p_viewer:auth.user.id,p_surface:surface.data});
   if (error || !data) { sendError(res,'degraded_unavailable','Could not read consent'); return; }
-  res.set('Cache-Control','private, no-store').json({ surface:surface.data, grant:data.grant, historyEnabled:data.historyEnabled, disclosure:historyDisclosure, nextCommand:randomUUID() });
+  res.set('Cache-Control','private, no-store').json({ surface:surface.data, grant:data.grant, historyEnabled:data.historyEnabled, disclosure:{ ...historyDisclosure, text: tr(requestLocale(req), "eventNotices.historyConsent") }, nextCommand:randomUUID() });
 });

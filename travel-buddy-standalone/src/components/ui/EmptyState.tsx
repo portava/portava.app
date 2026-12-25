@@ -5,7 +5,7 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import type { LucideIcon } from 'lucide-react-native';
-import { color, space, radius, typography, layout, avatar } from '../../theme/tokens.ts';
+import { color, space, radius, typography, layout, avatar } from '../../theme/tokens.ts'; import { titleThen } from '../../i18n/index.ts';
 
 interface EmptyStateProps {
   /** Lucide icon component (outline style preferred). */
@@ -20,7 +20,7 @@ interface EmptyStateProps {
 
 export function EmptyState({ icon: Icon, title, description, primaryAction }: EmptyStateProps) {
   return (
-    <View style={styles.container} accessibilityRole="none" accessibilityLabel={`${title}${description ? `. ${description}` : ''}`}>
+    <View style={styles.container} accessibilityRole="none" accessibilityLabel={description ? titleThen(title, description) : title}>
       <View style={styles.iconWrap}>
         <Icon size={36} color={color.faint} strokeWidth={1.5} />
       </View>

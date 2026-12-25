@@ -26,7 +26,7 @@ import { getStory, getStoriesFeed, getMyStories, type StoryFeedUser } from '../s
 import { StoryViewer } from '../src/components/StoryViewer.tsx';
 import { StoryComposer } from '../src/components/StoryComposer.tsx';
 import { AvatarImage } from '../src/components/ui/DisplayMediaImage.tsx';
-import { primaryIdentityText } from '../src/lib/displayIdentity.ts'; import { errorCopy } from '../src/lib/errorCopy.ts'; import { tr } from '../src/i18n/index.ts';
+import { primaryIdentityText } from '../src/lib/displayIdentity.ts'; import { errorCopy } from '../src/lib/errorCopy.ts'; import { tr, joinSentences } from '../src/i18n/index.ts';
 
 type State =
   | { kind: 'loading' }
@@ -134,7 +134,7 @@ function StoriesForViewer() {
                 <View style={s.rowText}>
                   <Text style={s.strong}>{tr('stories.yourStory')}</Text>
                   <Text style={s.caption}>
-                    {state.mineError ? `${state.mineError} ${tr('stories.tapToRetry')}` : (state.mine && state.mine.stories.length > 0
+                    {state.mineError ? joinSentences(state.mineError, tr('stories.tapToRetry')) : (state.mine && state.mine.stories.length > 0
                       ? tr('stories.liveTapViewReactViewersSaveHighlight', { count: state.mine.stories.length })
                       : tr('stories.tapPostStory'))}
                   </Text>

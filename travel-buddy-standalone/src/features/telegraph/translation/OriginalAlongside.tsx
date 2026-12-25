@@ -11,14 +11,14 @@ import {
   ORIGINAL_ALONGSIDE_LABEL,
   type OriginalAlongsideInput,
   type OriginalAlongsideView,
-} from './originalAlongside.ts';
+} from './originalAlongside.ts'; import { labelled } from '../../../i18n/index.ts';
 
 export function OriginalAlongside({ item, view }: { item: OriginalAlongsideInput; view: OriginalAlongsideView }) {
   const styles = useTelegraphStyles(makeStyles);
   const text = originalAlongsideText(item, view);
   if (text === null) return null;
   return (
-    <View style={styles.wrap} accessibilityLabel={`${ORIGINAL_ALONGSIDE_LABEL}: ${text}`}>
+    <View style={styles.wrap} accessibilityLabel={labelled(ORIGINAL_ALONGSIDE_LABEL, text)}>
       <Text style={styles.label}>{ORIGINAL_ALONGSIDE_LABEL}</Text>
       <Text style={styles.original} selectable>{text}</Text>
     </View>

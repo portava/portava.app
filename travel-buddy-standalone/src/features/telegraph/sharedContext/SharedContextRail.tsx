@@ -42,7 +42,7 @@ import type {
   SharedContextItem,
   SharedContextResponse,
   TelegraphSharedContextProjection,
-} from './types.ts'; import { codeLabel, tr } from '../../../i18n/index.ts';
+} from './types.ts'; import { codeLabel, tr, titleThen } from '../../../i18n/index.ts'; import { commaList } from '../../../lib/inLine.ts';
 
 export interface SharedContextRailProps {
   threadId: string;
@@ -292,7 +292,7 @@ function eventAttendanceLabel(item: SharedContextItem): string | null {
     !person || typeof person.userId !== 'string' || !person.userId.trim() ||
     typeof person.label !== 'string' || !person.label.trim())) return tr('telegraph.attendanceUnavailable');
   if (attendance.length === 0) return tr('telegraph.noVisibleGoingMembersFromConversation');
-  return tr('telegraph.goingFromThisConversation', { attendance: attendance.map((person) => person.label).join(', ') });
+  return tr('telegraph.goingFromThisConversation', { attendance: commaList(attendance.map((person) => person.label)) });
 }
 
 function RailCard({
@@ -314,7 +314,7 @@ function RailCard({
     <Pressable
       accessibilityState={{ expanded: Boolean(expanded) }}
       accessibilityRole="button"
-      accessibilityLabel={`${tr('telegraph.objectNamed', { type: bandWord, title: item.title })}${attendance ? `. ${attendance}` : ''}`}
+      accessibilityLabel={attendance ? titleThen(tr('telegraph.objectNamed', { type: bandWord, title: item.title }), attendance) : tr('telegraph.objectNamed', { type: bandWord, title: item.title })}
       onPress={onPress}
       style={[styles.card, expanded ? styles.cardExpanded : null]}
       testID={`telegraph-rail-card-${item.objectId}`}

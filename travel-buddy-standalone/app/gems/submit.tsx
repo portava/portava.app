@@ -37,7 +37,7 @@ import {
 import { GEO_FIELD_IDS } from '../../src/platform/input-assistance/geographic/geoFields.ts';
 import { SmartInput } from '../../src/platform/input-assistance/components/SmartInput.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../src/lib/errorCopy.ts';
 import type { ApproximateAreaPick } from '../../src/platform/input-assistance/geographic/geoSuggestions.ts';
-import type { InputSuggestion } from '../../src/platform/input-assistance/types/inputSuggestion.ts'; import { countryName, formatSpan, placeWithCountry, tr } from '../../src/i18n/index.ts'; import { priceRangeText } from '../../src/lib/gems/priceRangeText.ts'; import { storedCountry } from '../../src/lib/typedNames.ts';
+import type { InputSuggestion } from '../../src/platform/input-assistance/types/inputSuggestion.ts'; import { countryName, formatSpan, placeWithCountry, tr, titleThen, placeComma } from '../../src/i18n/index.ts'; import { priceRangeText } from '../../src/lib/gems/priceRangeText.ts'; import { storedCountry } from '../../src/lib/typedNames.ts';
 
 /**
  * G136 — "Use approximate area": the Gem is placed by its city, never a point.
@@ -550,7 +550,7 @@ function PrivacyStep({ form, update }: { form: FormState; update: (k: keyof Form
       {SENSITIVITY_OPTIONS.map((opt) => (
         <TouchableOpacity
           accessibilityRole="button"
-          accessibilityLabel={`${opt.label}. ${opt.desc}`} accessibilityState={{ selected: Boolean(form.sensitivityLevel === opt.key) }}
+          accessibilityLabel={titleThen(opt.label, opt.desc)} accessibilityState={{ selected: Boolean(form.sensitivityLevel === opt.key) }}
           key={opt.key}
           style={[styles.privacyOption, form.sensitivityLevel === opt.key && styles.privacyOptionActive]}
           onPress={() => update('sensitivityLevel', opt.key)}
@@ -602,7 +602,7 @@ function ReviewStep({ form }: { form: FormState }) {
       <View style={styles.reviewCard}>
         <ReviewRow label={tr('common.name')}        value={form.name} />
         <ReviewRow label={tr('gems.category2')}    value={CATEGORIES.find((c) => c.key === form.category)?.label ?? form.category} />
-        <ReviewRow label={tr('gems.city2')}        value={placeWithCountry([form.neighborhood, form.city].filter(Boolean).join(', '), form.country)} />
+        <ReviewRow label={tr('gems.city2')}        value={placeWithCountry([form.neighborhood, form.city].filter(Boolean).join(placeComma()), form.country)} />
         {!hasCoords && form.gpsLabel && <ReviewRow label={tr('gems.locationDetected')} value={form.gpsLabel} />}
         {form.description    && <ReviewRow label={tr('common.description')}  value={form.description} />}
         {form.bestTimeToGo   && <ReviewRow label={tr('gems.bestTime')}    value={form.bestTimeToGo} />}

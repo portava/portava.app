@@ -691,4 +691,5 @@ export const events = {
   maxAttendeesField: 'Max attendees',
   minimumTrustScoreField: 'Minimum trust score',
   yourTripsCouldNotLoadedTapTry: 'Your trips could not be loaded. Tap to try again.',
+  someoneInvitedYou: 'Someone invited you to an event',
 } as const;

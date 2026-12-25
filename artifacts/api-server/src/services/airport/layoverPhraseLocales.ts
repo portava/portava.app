@@ -4,7 +4,7 @@ export const STOP_PHRASE_LOCALES: Readonly<Record<string, { take_me_to_stop: str
   ja: { take_me_to_stop: '{STOP}までお願いします。', where_is_stop: '{STOP}はどこですか？' },
   th: { take_me_to_stop: 'กรุณาพาฉันไปที่ {STOP}', where_is_stop: '{STOP} อยู่ที่ไหน' },
   vi: { take_me_to_stop: 'Làm ơn đưa tôi đến {STOP}.', where_is_stop: '{STOP} ở đâu?' },
-  ko: { take_me_to_stop: '{STOP}까지 가 주세요.', where_is_stop: '{STOP}은 어디에 있나요?' },
+  ko: { take_me_to_stop: '{STOP}까지 가 주세요.', where_is_stop: '{STOP} 어디에 있나요?' },
   'zh-Hans': { take_me_to_stop: '请带我去{STOP}。', where_is_stop: '{STOP}在哪里？' },
   'zh-Hant': { take_me_to_stop: '請帶我去{STOP}。', where_is_stop: '{STOP}在哪裡？' },
   es: { take_me_to_stop: 'Por favor, lléveme a {STOP}.', where_is_stop: '¿Dónde está {STOP}?' },

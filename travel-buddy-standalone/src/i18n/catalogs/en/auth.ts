@@ -239,4 +239,5 @@ export const auth = {
   hidePasswordConfirmation: 'Hide password confirmation',
   showPasswordConfirmation: 'Show password confirmation',
   yourPasswordNotChangedPleaseTryAgain: 'Your password was not changed. Please try again.',
+  nameLabel: 'Name',
 } as const;

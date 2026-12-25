@@ -75,7 +75,7 @@ describe('TRIP-F19 TripRegroupCard', () => {
     });
     const { findByTestId, getByTestId } = await render(<TripRegroupCard tripId={TRIP} />);
     fireEvent.press(await findByTestId(`trip-checkpoint-${CP}-en_route`));
-    await waitFor(() => expect(getByTestId('trip-regroup-note').props.children).toMatch(/^Not written: regroups are recorded only through the trip kernel/));
+    await waitFor(() => expect(getByTestId('trip-regroup-note').props.children).toMatch(/^Not written: the trip feature that records regroups is off/));
     fireEvent.press(getByTestId(`trip-checkpoint-${CP}-en_route`));
     await waitFor(() => expect(calls.filter((c) => c.method === 'POST').length).toBe(2));
     const [a, b] = calls.filter((c) => c.method === 'POST');

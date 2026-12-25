@@ -79,7 +79,7 @@ import { computeReplan, computeMeetingPoint } from "../../../domain/trips/servic
 import { planRescue, RESCUE_PROBLEMS, type RescueProblem } from "../../../domain/trips/services/TripRescue.js";
 import { getCrewMap, CrewMapUnavailableError } from "../../../domain/trips/services/TripCrewLocationService.js";
 import { executeTripCommand } from "../../../domain/trips/commands/tripKernel.js";
-import { incrementTripMetric } from "../../../domain/trips/services/tripMetrics.js"; import { rescueForReader, timelineDayForReader } from "../../../domain/trips/services/planTexts.js"; import { requestLocale } from "../../../i18n/index.js";
+import { incrementTripMetric } from "../../../domain/trips/services/tripMetrics.js"; import { closeoutForReader, rescueForReader, timelineDayForReader } from "../../../domain/trips/services/planTexts.js"; import { boredForReader, impactForReader, meetingPointForReader, opportunitiesForReader, readingForReader, replanForReader, simulationForReader, todayForReader, tripNowText } from "../../../domain/trips/services/tripNowTexts.js"; import { requestLocale } from "../../../i18n/index.js";
 import { createHash, randomUUID } from "node:crypto";
 import { recordNotificationActed } from "../../../domain/trips/policies/tripPush.js";
 import { verifyTripReplay } from "../../../domain/trips/replay/tripReplayVerify.js";
@@ -226,7 +226,7 @@ router.get("/trips/:tripId/timeline", asyncHandler(async (req, res) => {
     stageZoneReading,
     conflicts,
     atRiskPlanIds,
-    atRiskReading: "§3.3 AT_RISK is derived, not stored: a plan item in a temporal conflict. No IN_PROGRESS / MOVED state exists (TR46).",
+    atRiskReading: tripNowText(requestLocale(req), "§3.3 AT_RISK is derived, not stored: a plan item in a temporal conflict. No IN_PROGRESS / MOVED state exists (TR46)."),
   });
 }));
 
@@ -247,7 +247,7 @@ router.get("/trips/:tripId/freedom-windows", asyncHandler(async (req, res) => {
 
   const built = await buildTripFreedomProjection(sc, tripId, { viewerId: user.id });
   if (!built.ok) { refuseBuild(res, built); return; }
-  res.json(built.projection);
+  res.json(readingForReader(requestLocale(req), built.projection));
 }));
 
 // §14.2 / §25 (census-trips §62, TR437): the trip's route chain, projected from
@@ -320,7 +320,7 @@ router.get("/trips/:tripId/today", asyncHandler(async (req, res) => {
 
   const built = await buildTripTodayProjection(sc, tripId, user.id);
   if (!built.ok) { refuseBuild(res, built); return; }
-  res.json(built.projection);
+  res.json(todayForReader(requestLocale(req), built.projection));
 }));
 
 // ── GET /trips/:tripId/pulse — §16 Trip Pulse ────────────────────────────────
@@ -340,7 +340,7 @@ router.get("/trips/:tripId/pulse", asyncHandler(async (req, res) => {
 
   const built = await buildTripPulseProjection(sc, tripId, user.id);
   if (!built.ok) { refuseBuild(res, built); return; }
-  res.json(built.projection);
+  res.json(readingForReader(requestLocale(req), built.projection));
 }));
 
 // ── GET /trips/:tripId/bored — §11.3 "I am bored" (census-trips TR197) ───────
@@ -386,7 +386,7 @@ router.get("/trips/:tripId/bored", asyncHandler(async (req, res) => {
         : `${view.executable.length} executable, ${view.uncertain.length} uncertain, ${view.notExecutable.length} not executable — compiled for the window containing now (§13)`;
     }
   }
-  res.json({
+  res.json(boredForReader(requestLocale(req), {
     tripId, now: now.toISOString(), timezone: freedom.projection.tripBounds?.timezone ?? null,
     window: window ? { id: window.id, beginsAt: window.beginsAt, endsAt: window.endsAt, durationMinutes: window.durationMinutes, minutesLeft: Math.max(0, Math.round((Date.parse(window.endsAt) - nowMs) / 60_000)), position: window.position, requiredDestination: window.requiredDestination, certified: window.certified, confidence: window.confidence } : null,
     nextWindow: next ? { id: next.id, beginsAt: next.beginsAt, endsAt: next.endsAt, durationMinutes: next.durationMinutes } : null,
@@ -397,7 +397,7 @@ router.get("/trips/:tripId/bored", asyncHandler(async (req, res) => {
       touched: "nothing: no commitment, plan or reservation was changed (§11.3)",
     },
     sourceTripVersion: freedom.projection.sourceTripVersion,
-  });
+  }));
 }));
 
 // ── GET /trips/:tripId/opportunities — §13 the experience compiler's portfolio per open window, and the §13.3 event
@@ -417,7 +417,7 @@ router.get("/trips/:tripId/opportunities", asyncHandler(async (req, res) => {
 
   const built = await buildTripOpportunityProjection(sc, tripId, user.id);
   if (!built.ok) { refuseBuild(res, built); return; }
-  res.json(built.projection);
+  res.json(opportunitiesForReader(requestLocale(req), built.tripTimezone, built.projection));
 }));
 
 // ── POST /trips/:tripId/opportunities/:experienceId/accept — §13.3 accepted: ADD_PLAN through the kernel
@@ -498,7 +498,7 @@ router.post("/trips/:tripId/proposals/preview", asyncHandler(async (req, res) =>
   const loaded = await loadImpactState(ctx.sc, ctx.tripId, { viewerId: ctx.userId });
   if (!loaded.ok) { refuseBuild(res, loaded as any); return; }
   const preview = previewImpact({ ...change, proposedBy: ctx.userId }, loaded.state, Date.now());
-  res.json({ tripId: ctx.tripId, sourceTripVersion: loaded.sourceTripVersion, unread: loaded.unread, preview });
+  res.json({ tripId: ctx.tripId, sourceTripVersion: loaded.sourceTripVersion, unread: loaded.unread, preview: impactForReader(requestLocale(req), preview) });
 }));
 
 // §12.1 simulatePlan: judge one change against the schedule it implies. Reads, never writes.
@@ -511,7 +511,7 @@ router.post("/trips/:tripId/simulate", asyncHandler(async (req, res) => {
   const freedom = await buildTripFreedomProjection(ctx.sc, ctx.tripId, { viewerId: ctx.userId });
   if (!freedom.ok) { refuseBuild(res, freedom as any); return; }
   const verdict = simulateChange({ ...change, proposedBy: ctx.userId }, loaded.state, freedom.projection.windows, Date.now());
-  res.json({ tripId: ctx.tripId, sourceTripVersion: loaded.sourceTripVersion, unread: loaded.unread, simulation: verdict });
+  res.json({ tripId: ctx.tripId, sourceTripVersion: loaded.sourceTripVersion, unread: loaded.unread, simulation: simulationForReader(requestLocale(req), verdict) });
 }));
 
 // §11.3 "Replan today": a candidate diff; shared mutations become proposals
@@ -589,7 +589,7 @@ router.post("/trips/:tripId/replan", asyncHandler(async (req, res) => {
       }
     }
   }
-  res.json({ tripId: ctx.tripId, timezone: r.timezone, sourceTripVersion: r.sourceTripVersion, reviewToken, unread: r.unread, diff, proposals: { created, skipped: proposalsSkipped } });
+  res.json({ tripId: ctx.tripId, timezone: r.timezone, sourceTripVersion: r.sourceTripVersion, reviewToken, unread: r.unread, diff: replanForReader(requestLocale(req), r.timezone, diff), proposals: { created, skipped: proposalsSkipped } });
 }));
 
 // §14.3: the smart meeting point. Positions come through the crew map (every §10 rule first); candidates are the crew's saved ideas and the day's plans with a public point.
@@ -605,7 +605,7 @@ router.post("/trips/:tripId/meeting-point", asyncHandler(async (req, res) => {
     candidateIds: Array.isArray(body.candidateIds) ? body.candidateIds.filter((x: unknown) => typeof x === "string") : undefined,
   });
   if (!r.ok) { refuseBuild(res, r as any); return; }
-  res.json({ tripId: ctx.tripId, sourceTripVersion: r.sourceTripVersion, unread: r.unread, meetingPoint: r.result, candidatesConsidered: r.candidatesConsidered });
+  res.json({ tripId: ctx.tripId, sourceTripVersion: r.sourceTripVersion, unread: r.unread, meetingPoint: meetingPointForReader(requestLocale(req), r.result), candidatesConsidered: r.candidatesConsidered });
 }));
 
 // §17.3: the rescue entry point. Declares the disruption through the kernel (§17.2's switch) when the kernel is on; returns the plan either way.
@@ -753,7 +753,7 @@ router.get("/trips/:tripId/closeout", asyncHandler(async (req, res) => {
   if (tripErr) { sendTripRefusal(res, "degraded_unavailable", "TRIP_PROJECTION_UNAVAILABLE", "The trip could not be read"); return; }
   if (!trip) { sendError(res, "not_found", "Trip not found"); return; }
   const report = await runTripCloseout(sc, tripId, { timezone: (trip as any).timezone ?? null, dryRun: true, viewerUserId: user.id });
-  res.json({ tripId, tripStatus: (trip as any).status ?? null, ...report });
+  res.json({ tripId, tripStatus: (trip as any).status ?? null, ...closeoutForReader(requestLocale(req), report) });
 }));
 
 // ── GET /trips/:tripId/map — §19.2's path for the §14.1 projection ───────────

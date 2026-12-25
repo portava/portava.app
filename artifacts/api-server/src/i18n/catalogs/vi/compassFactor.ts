@@ -44,7 +44,7 @@ export const compassFactor: Translation<typeof en> = {
   intent_high_energy: "sôi động",
   intent_explore: "khám phá",
   kind_go_now: "đi ngay",
-  kind_switch_now: "đổi ngay",
-  kind_return_window: "lúc quay về",
-  kind_opening_window: "lúc mở cửa",
+  kind_switch_now: "chuyển sang đây ngay",
+  kind_return_window: "nên quay lại nơi này",
+  kind_opening_window: "sắp đến lúc nên đi",
 };

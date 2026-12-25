@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';
 import { ar } from '../catalogs/ar/index.ts';
-import { vi } from '../catalogs/vi/index.ts';
+import { vi } from '../catalogs/vi/index.ts'; import { ko } from '../catalogs/ko/index.ts'; import { zh } from '../catalogs/zh/index.ts';
 import { setActiveLocale, type Catalog } from '../core.ts';
 import * as f from '../format.ts';
 import { formatDate, formatList, formatMoney, formatNumber, formatTime, intlLocale, monthName, setPhoneClock, setPhoneFirstWeekday, weekdayName } from '../format.ts';
@@ -10,8 +10,8 @@ const plain = (text: string) => text.replace(/[\u202f\u00a0]/g, ' ').replace(/[\
 const day = new Date(2026, 11, 24, 18, 5);
 const full: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'short', day: 'numeric' };
 /** The app in this language, on a phone with this region. */
-const inLanguage = (locale: 'en' | 'vi' | 'ar', phone: string | null = null) =>
-  setActiveLocale(locale, { en: null, vi: vi as Catalog, ar: ar as Catalog }[locale], phone);
+const inLanguage = (locale: 'en' | 'vi' | 'ar' | 'ko' | 'zh', phone: string | null = null) =>
+  setActiveLocale(locale, { en: null, vi: vi as Catalog, ar: ar as Catalog, ko: ko as Catalog, zh: zh as Catalog }[locale], phone);
 
 const zone = process.env.TZ;
 afterEach(() => {
@@ -189,7 +189,7 @@ describe('on the engine of the phone', () => {
 
 describe('what cannot be read', () => {
   it('is never "Invalid Date", in any language', () => {
-    for (const locale of ['en', 'vi', 'ar'] as const) {
+    for (const locale of ['en', 'vi', 'ar', 'ko', 'zh'] as const) {
       inLanguage(locale);
       for (const bad of ['', 'soon', '2026-13-45T99:00', NaN, new Date(NaN)]) {
         assert.deepEqual([formatDate(bad, full), formatTime(bad), f.formatDateTime(bad), f.formatHour(bad), f.formatClock(bad), f.formatDayFirst(bad, { year: 'numeric' })], ['', '', '', '', '', ''], `${locale} ${String(bad)}`);
@@ -303,5 +303,53 @@ describe('calendars', () => {
     assert.deepEqual([f.pickerLocale('time'), f.pickerLocale('date')], ['en_GB', 'en_GB']);
     inLanguage('ar', 'ar-SA');
     assert.deepEqual([f.pickerLocale('time'), f.pickerLocale('date')], ['ar_GB@calendar=gregorian;numbers=latn', 'ar@calendar=gregorian;numbers=latn']);
+  });
+});
+
+describe('Korean and Chinese', () => {
+  const range = (from: string, to: string, parts: Intl.DateTimeFormatOptions = full) => plain(f.formatDateRange(`${from}T00:00Z`, `${to}T00:00Z`, { ...parts, timeZone: 'UTC' }));
+
+  it('write a range of days once, also where the day has the same number as its month', () => {
+    const ranges = () => [range('2026-06-06', '2026-06-09'), range('2026-06-22', '2026-06-26'), range('2026-06-06', '2026-06-09', { month: 'short', day: 'numeric' }), range('2026-12-30', '2027-01-02'), range('2026-06-22', '2026-07-04')];
+    inLanguage('ko');
+    assert.deepEqual(ranges(), ['2026년 6월 6–9일', '2026년 6월 22–26일', '6월 6–9일', '2026년 12월 30일 – 2027년 1월 2일', '2026년 6월 22일 – 7월 4일']);
+    inLanguage('zh');
+    assert.deepEqual(ranges(), ['2026年6月6–9日', '2026年6月22–26日', '6月6–9日', '2026年12月30日 – 2027年1月2日', '2026年6月22日 – 7月4日']);
+  });
+
+  it('write hours, days and calendars their own way', () => {
+    const eight = new Date(2026, 0, 1, 20), half = new Date(2026, 0, 1, 20, 30);
+    const shown = () => [f.formatHour(eight), f.formatHour(half), f.uses24HourClock(), f.monthTitle(2026, 11), formatDate(day, { weekday: 'short', month: 'short', day: 'numeric' }), f.formatStoredDay('2026-08-01'), f.weekdayOrder().map((one) => f.weekdayColumn(one)).join('')].map((x) => (typeof x === 'string' ? plain(x) : x));
+    inLanguage('ko', 'ko-KR');
+    assert.deepEqual(shown(), ['오후 8시', '오후 8:30', false, '2026년 12월', '12월 24일 (목)', '2026년 8월 1일', '일월화수목금토']);
+    inLanguage('zh', 'zh-Hans-CN');
+    assert.deepEqual(shown(), ['20:00', '20:30', true, '2026年12月', '12月24日周四', '2026年8月1日', '一二三四五六日']);
+    setPhoneClock(false);
+    assert.deepEqual([f.formatHour(eight), f.formatHour(half)].map(plain), ['下午8时', '下午8:30']);
+  });
+
+  it('count large numbers in ten thousands and hundred millions', () => {
+    const shown = () => [f.formatCompact('1.2', 'K'), f.formatCompact('9.9', 'k'), f.formatCompact('10', 'K'), f.formatCompact('12.5', 'K'), f.formatCompact('999', 'K'), f.formatCompact('1.2', 'M'), f.formatCompact('24', 'M'), f.formatCompact('150', 'M'), f.formatCompact('1.2', 'B')];
+    inLanguage('ko');
+    assert.deepEqual(shown(), ['1.2천', '9.9천', '1만', '1.3만', '99.9만', '120만', '2400만', '1.5억', '12억']);
+    inLanguage('zh');
+    assert.deepEqual(shown(), ['1.2千', '9.9千', '1万', '1.3万', '99.9万', '120万', '2400万', '1.5亿', '12亿']);
+  });
+
+  it('join a list, in Chinese with room beside Latin names only', () => {
+    inLanguage('ko');
+    assert.deepEqual([['민준', '서연'], ['Ana', 'Ben', 'Chi']].map(formatList), ['민준 및 서연', 'Ana, Ben 및 Chi']);
+    inLanguage('zh');
+    assert.deepEqual([['小明', '小红'], ['Ana', 'Ben', 'Chi'], ['小明', 'Ben'], ['Đà Nẵng', '河内']].map(formatList), ['小明和小红', 'Ana、Ben 和 Chi', '小明和 Ben', 'Đà Nẵng 和河内']);
+  });
+
+  it('have one form for every number, as the Unicode tables have it', () => {
+    for (const locale of ['ko', 'zh'] as const) {
+      inLanguage(locale);
+      const table = new Intl.RelativeTimeFormat(locale, { numeric: 'always' }), closed = (text: string) => text.replace(/ /g, '');
+      for (const unit of ['second', 'minute', 'hour', 'day', 'week'] as const) for (const n of [0, 1, 2, 21, 100]) assert.equal(closed(f.formatAgo(n, unit)), closed(table.format(-n, unit)).replace('秒钟', '秒'), `${locale} ${n} ${unit}`);
+      assert.match(plain(formatMoney(12.5, 'USD')), /^US\$12\.50$/);
+      assert.match(plain(formatMoney(150000, 'VND')), /^₫150,000$/);
+    }
   });
 });

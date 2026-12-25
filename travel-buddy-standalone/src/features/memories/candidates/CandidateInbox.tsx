@@ -24,7 +24,7 @@ import { listMyTrips, type TripRow } from '../../../services/trips.ts'; import {
 import {
   listMemoryCandidates, detectMemoryCandidates, confirmMemoryCandidate, rejectMemoryCandidate,
   type MemoryCandidate, type CandidatesFailure,
-} from './memoryCandidatesApi.ts'; import { formatDate, formatTime, joinDateTime, placeWithCountry, tr as trText } from '../../../i18n/index.ts';
+} from './memoryCandidatesApi.ts'; import { formatDate, formatTime, joinDateTime, placeWithCountry, tr as trText, joinSentences } from '../../../i18n/index.ts';
 
 type State =
   | { s: 'loading' }
@@ -98,7 +98,7 @@ export function CandidateInbox({ access }: { access: MemoryDetailAccess }) {
     setTrips({ s: 'closed' });
     const fresh = r.report.candidates.filter((c) => c.created).length;
     const undated = r.report.capturesWithoutTime;
-    setFound([fresh === 0 ? trText('memories.noNewSuggestionsFromThatTrip') : trText('memories.newSuggestionsFromThatTrip', { count: fresh }), undated > 0 && trText('memories.photosHaveNoCaptureTimeCouldNot', { count: undated })].filter(Boolean).join(' '));
+    setFound(joinSentences(fresh === 0 ? trText('memories.noNewSuggestionsFromThatTrip') : trText('memories.newSuggestionsFromThatTrip', { count: fresh }), undated > 0 && trText('memories.photosHaveNoCaptureTimeCouldNot', { count: undated })));
     await load();
   }, [load, access, retire]);
 

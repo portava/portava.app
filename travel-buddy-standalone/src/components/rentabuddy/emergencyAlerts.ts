@@ -5,7 +5,7 @@
  */
 import { useSyncExternalStore } from 'react';
 import { ANONYMOUS_VIEWER, onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts';
-import { currentAccountKey, onObservedLoginChange } from '../../services/observedOwnerSnapshot.ts'; import { formatDate, formatTime } from '../../i18n/index.ts';
+import { currentAccountKey, onObservedLoginChange } from '../../services/observedOwnerSnapshot.ts'; import { formatDate, formatTime, joinDateTime } from '../../i18n/index.ts';
 
 export interface EmergencyAlert {
   id: number;
@@ -94,7 +94,7 @@ export function useEmergencyAlerts(bookingId: string | null | undefined): Emerge
 /** "14:05", and the day too when it was another one. */
 export function alertTime(at: number): string {
   const then = new Date(at), time = formatTime(then, { hour: '2-digit', minute: '2-digit' });
-  return then.toDateString() === new Date().toDateString() ? time : `${formatDate(then)}, ${time}`;
+  return then.toDateString() === new Date().toDateString() ? time : joinDateTime(formatDate(then), time);
 }
 
 /**

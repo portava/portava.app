@@ -718,7 +718,7 @@ export const posts: Translation<typeof en> = {
   hiddenFromThisFeed: 'تم الإخفاء من هذا الموجز',
   couldntSavePreferenceMayAppearAgain: 'تعذّر حفظ هذا التفضيل. قد يظهر المحتوى مجددًا بعد إعادة فتح التطبيق.',
   notInterested: 'لا يهمّني',
-  buddyOnTheMove: 'رفيق في تنقّل',
+  buddyOnTheMove: 'رفيق متاح الآن',
   buddyAround: 'رفيق في الجوار',
   happening: 'يحدث الآن',
   tripSignal: 'إشارة رحلة',
@@ -900,4 +900,5 @@ export const posts: Translation<typeof en> = {
   chooseTheHour: 'اختيار الساعة',
   thisPostCouldNotLoaded: 'تعذّر تحميل هذا المنشور.',
   weWillTellWhenPlaceFree: 'سنُعلمك عند توفّر مكان.',
+  savedThere: 'تم الحفظ',
 };

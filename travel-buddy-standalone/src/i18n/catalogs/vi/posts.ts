@@ -718,7 +718,7 @@ export const posts: Translation<typeof en> = {
   hiddenFromThisFeed: 'Đã ẩn khỏi bảng tin này',
   couldntSavePreferenceMayAppearAgain: 'Không thể lưu lựa chọn này. Nội dung có thể xuất hiện lại sau khi bạn mở lại ứng dụng.',
   notInterested: 'Không quan tâm',
-  buddyOnTheMove: 'Bạn đồng hành đang di chuyển',
+  buddyOnTheMove: 'Bạn đồng hành đang rảnh',
   buddyAround: 'Bạn đồng hành ở quanh đây',
   happening: 'Đang diễn ra',
   tripSignal: 'Tín hiệu chuyến đi',
@@ -900,4 +900,5 @@ export const posts: Translation<typeof en> = {
   chooseTheHour: 'Chọn giờ',
   thisPostCouldNotLoaded: 'Không thể tải bài viết này.',
   weWillTellWhenPlaceFree: 'Chúng tôi sẽ báo cho bạn khi có chỗ trống.',
+  savedThere: 'Đã lưu',
 };

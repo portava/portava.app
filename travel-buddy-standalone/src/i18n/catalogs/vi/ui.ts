@@ -618,4 +618,7 @@ export const ui: Translation<typeof en> = {
   theEventCouldNotPostponedPleaseTry: 'Không thể hoãn sự kiện. Vui lòng thử lại.',
   theEventCouldNotArchivedPleaseTry: 'Không thể lưu trữ sự kiện. Vui lòng thử lại.',
   rsvpsCouldNotOpenedClosedPleaseTry: 'Không thể mở hoặc đóng xác nhận tham gia. Vui lòng thử lại.',
+  someoneTaggedYouInComment: 'Có người đã gắn thẻ bạn trong một bình luận',
+  someoneTaggedYouInMessage: 'Có người đã gắn thẻ bạn trong một tin nhắn',
+  someoneTaggedYouInPost: 'Có người đã gắn thẻ bạn trong một bài viết',
 };

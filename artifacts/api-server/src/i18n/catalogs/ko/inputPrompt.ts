@@ -1,0 +1,31 @@
+import type { inputPrompt as en } from "../en/inputPrompt.js";
+import type { Translation } from "../../index.js";
+
+export const inputPrompt: Translation<typeof en> = {
+  label_right_now: "지금 당장",
+  ask_right_now: "지금 뭐 하면 좋을까요?",
+  label_tonight: "오늘 밤",
+  ask_tonight: "오늘 밤에 뭐 하면 좋을까요?",
+  label_meet: "사람 만나기",
+  ask_meet: "주변 사람들을 만나고 싶어요. 지금 근처에 누가 있고, 어울리기 좋은 곳은 어디인가요?",
+  label_build_day: "오늘 하루 짜기",
+  ask_build_day: "오늘 남은 시간의 계획을 짜 주세요.",
+  label_surprise: "깜짝 추천",
+  ask_surprise: "제가 생각하지 못했을 만한 것을 추천해 주세요.",
+  label_my_trip: "내 여행",
+  ask_my_trip: "지금 제 여행은 어떤 상태인가요? 다음에는 무엇을 하면 좋을까요?",
+  label_eat_nearby: "근처에서 먹기",
+  ask_eat_nearby: "근처 어디에서 먹으면 좋을까요?",
+  label_after_this: "이다음에",
+  ask_after_this: "이다음에 어디로 가면 좋을까요?",
+  label_hidden_gem: "숨은 명소",
+  ask_hidden_gem: "숨은 명소를 찾아 주세요.",
+  label_tonightIn: "오늘 밤 {city}",
+  ask_tonightIn: "오늘 밤 {city}에서 어디로 가면 좋을까요?",
+  label_eatIn: "{city} 맛집",
+  ask_eatIn: "{city}에서 어디에서 먹으면 좋을까요?",
+  label_nextOnTrip: "내 여행의 다음 일정",
+  ask_nextOnTrip: "제 여행에서 다음으로 무엇을 계획하면 좋을까요?",
+  label_again: "{city} 여행 한 번 더",
+  ask_again: "{city} 여행을 한 번 더 계획해 주세요",
+};

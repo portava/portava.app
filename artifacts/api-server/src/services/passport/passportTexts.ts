@@ -6,7 +6,7 @@
  * where an answer carries only that; everything else is found by its English text (i18n/stored.ts).
  */
 import { inFields } from "../../i18n/fields.js";
-import { formatDate, formatList, semicolon } from "../../i18n/format.js";
+import { comma, formatDate, formatList, semicolon } from "../../i18n/format.js";
 import { isLanguageName, languageForReader, languageInside } from "../../i18n/languages.js";
 import { SOURCE_LOCALE, tr, type ServerLocale } from "../../i18n/index.js";
 import { trName } from "../../i18n/names.js";
@@ -83,7 +83,7 @@ function yearbookText(locale: ServerLocale, english: string): string {
     if (name === "people") {
       const more = /, \+(\d+) more not listed$/.exec(value);
       const people = (more ? value.slice(0, more.index) : value).split(", ").map((person) => (person === NAMELESS ? tr(locale, "yearbook.fellowTraveller") : person));
-      return more ? tr(locale, "yearbook.andOthers", { people: people.join(locale === "ar" ? "، " : ", "), count: Number(more[1]) }) : formatList(locale, people);
+      return more ? tr(locale, "yearbook.andOthers", { people: people.join(comma(locale)), count: Number(more[1]) }) : formatList(locale, people);
     }
     return value;
   });

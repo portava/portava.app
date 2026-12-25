@@ -265,7 +265,7 @@ function CrewLocationCard({ sessionId, timezone, refreshKey = 0, onRead, only, a
               </Pressable>
             ))}
           </View>
-          <Text style={styles.note}>{`${endsText(read, minutes, timezone)}${read.endsOnAirportReturn ? ` ${tr('layover.itAlsoEndsWhenYouReportBack')}` : ''}`}</Text>
+          <Text style={styles.note}>{`${endsText(read, minutes, timezone)}${read.endsOnAirportReturn ? `${sentenceGap()}${tr('layover.itAlsoEndsWhenYouReportBack')}` : ''}`}</Text>
           <View style={styles.actions}>
             <Pressable accessibilityRole="button" accessibilityLabel={tr('common.cancel')} onPress={reset} style={styles.secondaryBtn}>
               <Text style={styles.secondaryText}>{tr('common.cancel')}</Text>
@@ -338,7 +338,7 @@ export default LayoverCrewLocationCard;
 // Drawn only when the live read FAILED: what the last answered read said about each crewmate's share — a label and a
 // proximity bucket, never a position — for as long as that share's own end has not passed. An expired share is not
 // drawn (readCachedCrewProximity drops it), and the "as of" instant is always shown: this is a memory, not a reading.
-import { cacheCrewProximity, cachedShareEndMs, readCachedCrewProximity, withoutOverShares, type CachedCrewProximity } from '../../lib/layoverPlanCache.ts'; import { formatSpan, tr } from '../../i18n/index.ts';
+import { cacheCrewProximity, cachedShareEndMs, readCachedCrewProximity, withoutOverShares, type CachedCrewProximity } from '../../lib/layoverPlanCache.ts'; import { formatSpan, tr, sentenceGap } from '../../i18n/index.ts';
 
 export function LayoverCrewProximityOffline({ sessionId, timezone, now = Date.now, onlyLiveShares = false }: { sessionId: string; timezone: string | null; now?: () => number; /** Cold start with no answered read yet: draw only a memory that still holds a running share, never an empty one. */ onlyLiveShares?: boolean }) {
   const [cached, setCached] = useState<CachedCrewProximity | null>(null);

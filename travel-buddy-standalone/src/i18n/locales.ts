@@ -4,7 +4,7 @@
  * To add one: add it here, add src/i18n/catalogs/<code>/, add its loader in loadCatalog.ts, its plural rule in plural.ts,
  * its words in UploadWords.kt (Android's upload notice), and its permission texts in /locales. `pnpm check:translations` names what is missing.
  */
-export type AppLocale = 'en' | 'vi' | 'ar';
+export type AppLocale = 'en' | 'vi' | 'ar' | 'ko' | 'zh';
 
 export interface LocaleInfo {
   code: AppLocale;
@@ -26,6 +26,7 @@ export const LOCALES: Record<AppLocale, LocaleInfo> = {
   en: { code: 'en', nativeName: 'English', direction: 'ltr', defaultTag: 'en-US', review: 'source' },
   vi: { code: 'vi', nativeName: 'Tiếng Việt', direction: 'ltr', defaultTag: 'vi-VN', review: 'machine' },
   ar: { code: 'ar', nativeName: 'العربية', direction: 'rtl', defaultTag: 'ar', review: 'machine' },
+  ko: { code: 'ko', nativeName: '한국어', direction: 'ltr', defaultTag: 'ko-KR', review: 'machine' }, zh: { code: 'zh', nativeName: '简体中文', direction: 'ltr', defaultTag: 'zh-CN', review: 'machine' }, // zh is Simplified Chinese
 };
 
 export const APP_LOCALES = Object.keys(LOCALES) as AppLocale[];
@@ -34,11 +35,23 @@ export function isAppLocale(value: unknown): value is AppLocale {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(LOCALES, value);
 }
 
-/** The first language on the phone's own list that the app comes in: "vi-VN" matches "vi". English when none does. */
+/** The first language on the phone's own list that the app comes in: "vi-VN" matches "vi", but see localeOf(). English when none does. */
 export function matchLocale(tags: readonly (string | null | undefined)[]): AppLocale {
-  for (const tag of tags) {
-    const language = tag?.toLowerCase().split(/[-_]/)[0];
-    if (isAppLocale(language)) return language;
+  for (const [i, tag] of tags.entries()) {
+    const language = localeOf(tag);
+    if (language && !(tag === 'zh' && tags.slice(0, i).some((one) => /^zh[-_]/i.test(one ?? '') && !localeOf(one)))) return language; // browsers add a bare "zh" behind "zh-TW" by themselves
   }
   return SOURCE_LOCALE;
+}
+
+/**
+ * The language of the app that a tag of a phone or a browser stands for: "vi-VN" is vi. Chinese is the one that is written
+ * in two ways: zh is Simplified Chinese, and whoever has Traditional Chinese ("zh-Hant-TW", "zh-HK") reads another script.
+ * They get the next language of their list, and can choose 简体中文 in Settings. The same rule stands in server/words.js,
+ * in UploadWords.kt and in the API server.
+ */
+export function localeOf(tag: string | null | undefined): AppLocale | null {
+  const [language, ...parts] = (tag ?? '').toLowerCase().split(/[-_]/);
+  if (language === 'zh' && !parts.includes('hans') && parts.some((part) => /^(hant|tw|hk|mo)$/.test(part))) return null;
+  return isAppLocale(language) ? language : null;
 }

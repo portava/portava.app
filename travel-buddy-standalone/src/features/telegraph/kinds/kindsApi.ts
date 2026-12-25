@@ -10,7 +10,7 @@
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
 import { captureMessagingLogin, captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts'; import { mayHaveRun } from '../../../services/mayHaveRun.ts'; import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts'; import { typedAttempt, type TypedAttempt } from './typedAttempts.ts';
 import { fetchOwnedApi, requestNotSent } from '../../../services/ownedApiRequest.ts'; import { signInMissing } from '../../../services/signInMissing.ts';
-import { telegraphIndexHeaders } from '../negotiation/clientCapabilities.ts'; import { tr } from '../../../i18n/index.ts'; import { failureWords } from '../lib/failureWords.ts';
+import { telegraphIndexHeaders } from '../negotiation/clientCapabilities.ts'; import { tr, sentenceGap } from '../../../i18n/index.ts'; import { failureWords } from '../lib/failureWords.ts';
 
 export const DRAWER_TABS = ['MEDIA', 'PLACES', 'PORTAVA', 'VOICE', 'GIFS', 'LINKS', 'FILES'] as const;
 export type DrawerTab = (typeof DRAWER_TABS)[number];
@@ -252,7 +252,7 @@ export async function sendSafety(path: string, threadId: string, payload: unknow
         continue;
       }
       if (mayHaveRun(res.status, receipt?.error)) return uncertain;
-      if (!res.ok) return {ok:false, error:String(receipt?.error ?? res.status), message:tr('telegraph.wasNotSent', { said, value: typeof receipt?.message === 'string' ? ` ${receipt.message}` : '' })};
+      if (!res.ok) return {ok:false, error:String(receipt?.error ?? res.status), message:tr('telegraph.wasNotSent', { said, value: typeof receipt?.message === 'string' ? `${sentenceGap()}${receipt.message}` : '' })};
       if (typeof receipt?.id !== 'string' || !receipt.id.trim() || receipt.msgType !== kind.toLowerCase() ||
           receipt.kind !== kind || receipt.threadId !== threadId || receipt.senderId !== owner.ownerId ||
           receipt.subtype !== subtype || !owner.isCurrent()) return uncertain;

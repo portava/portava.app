@@ -171,7 +171,7 @@ export const stories: Translation<typeof en> = {
   anyoneCanSeeStory: 'Bất kỳ ai cũng có thể xem tin này',
   mutualFollowsOnly: 'Chỉ những người theo dõi lẫn nhau',
   closeFriends: 'Bạn thân',
-  onlyTrustedCrewList: 'Chỉ danh sách Nhóm tin cậy của bạn',
+  onlyTrustedCrewList: 'Chỉ danh sách Bạn thân của bạn',
   tripCrew: 'Nhóm chuyến đi',
   membersLinkedTrip: 'Thành viên của chuyến đi được liên kết',
   circle: 'Vòng kết nối',

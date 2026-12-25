@@ -24,7 +24,7 @@ export function AmountInput({ value, onChange, zero = '', decimals = 2, ...input
       {...input}
       value={shown}
       onChangeText={(text) => {
-        const kept = text.replace(/[^\d\u0660-\u0669\u06f0-\u06f9.,\u066b\u066c]/g, '');
+        const kept = text.replace(/[^\d\u0660-\u0669\u06f0-\u06f9\uff10-\uff19.,\u066b\u066c\uff0c\uff0e\u3002]/g, '');
         setTyped(kept);
         onChange(parseTypedNumber(kept, decimals));
       }}

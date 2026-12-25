@@ -15,10 +15,10 @@ jest.mock('../../ui/VerifiedStamp.tsx', () => ({ ...jest.requireActual('../../ui
 
 afterEach(() => { jest.restoreAllMocks(); jest.clearAllMocks(); });
 
-async function mount(canMessage = false) {
+async function mount(canMessage = false, status: string | null = 'active') {
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   await render(<CircleMemberRow member={{
-    userId: 'b', username: 'bea', displayName: 'Bea', avatarUrl: null, status: 'active',
+    userId: 'b', username: 'bea', displayName: 'Bea', avatarUrl: null, status,
     statusLabel: null, visibilityMode: 'city_only', freshnessLabel: 'now', lastUpdatedAt: null,
     approximateLabel: null, venueLabel: null, publicLat: null, publicLng: null, isStale: false,
     canMessage, canViewProfile: true, safetyActionsAllowed: true, presenceAbsent: false,
@@ -79,4 +79,13 @@ it('a report or a block that somebody else answers after signing in sends nothin
   await press(1, 'Spam');
   expect(reportContent).toHaveBeenCalledTimes(1);
   setDiscoveryViewerFromSession(null);
+});
+
+it('somebody without a status is in the list, and is not called available', async () => {
+  await mount();
+  expect(screen.getByText('Available')).toBeTruthy();
+  await screen.unmount();
+  await mount(false, null);
+  expect(screen.getByText('Bea')).toBeTruthy();
+  expect(screen.queryByText('Available')).toBeNull();
 });

@@ -10,7 +10,7 @@
  */
 import { en } from "./catalogs/en/index.js";
 import { vi } from "./catalogs/vi/index.js";
-import { ar } from "./catalogs/ar/index.js";
+import { ar } from "./catalogs/ar/index.js"; import { ko } from "./catalogs/ko/index.js"; import { zh } from "./catalogs/zh/index.js";
 import { SOURCE_LOCALE, isRtlLocale, type ServerLocale } from "./locale.js";
 
 export { localeForUser, localesForUsers, requestLocale, supportedLocale, visitorLocale, SERVER_LOCALES, SOURCE_LOCALE, type ServerLocale } from "./locale.js";
@@ -25,7 +25,7 @@ type Namespace = keyof EnglishCatalog & string;
 export type MessageKey = { [N in Namespace]: `${N}.${keyof EnglishCatalog[N] & string}` }[Namespace];
 export type MessageParams = Record<string, string | number | null | undefined>;
 
-const catalogs: Record<ServerLocale, Catalog> = { en, vi, ar };
+const catalogs: Record<ServerLocale, Catalog> = { en, vi, ar, ko, zh };
 const pluralRules = new Map<ServerLocale, Intl.PluralRules>();
 
 export function pluralForm(locale: ServerLocale, count: number): Intl.LDMLPluralRule {
@@ -48,10 +48,21 @@ export function render(catalogByLocale: Record<ServerLocale, Catalog>, locale: S
   const template = typeof entry === "string"
     ? entry
     : entry[pluralForm(translated === undefined ? SOURCE_LOCALE : locale, Number(params.count))] ?? entry.other;
-  return template.replace(/\{(\w+)\}/g, (whole, name: string) => {
+  return (locale === "zh" ? closedUp(template, (name) => params[name]) : template).replace(/\{(\w+)\}/g, (whole, name: string) => {
     const value = params[name];
     return value === undefined || value === null ? whole : typeof value === "number" ? String(value) : isolate(locale, value);
   });
 }
 
 export const tr = (locale: ServerLocale, key: MessageKey, params?: MessageParams): string => render(catalogs, locale, key, params);
+
+/**
+ * Chinese sets a space between its characters and Latin letters or digits, so the texts have one beside each value:
+ * "在 {place} 附近". A value that is Chinese itself stands without: "在会安附近", but "在 Hội An 附近".
+ */
+export function closedUp(template: string, valueOf: (name: string) => unknown): string {
+  const edge = (name: string, at: RegExp) => { const value = valueOf(name); return typeof value === "string" && at.test(value); };
+  return template
+    .replace(/(?<=\p{Script=Han}) \{(\w+)\}/gu, (whole, name: string) => (edge(name, /^\p{Script=Han}/u) ? `{${name}}` : whole))
+    .replace(/\{(\w+)\} (?=\p{Script=Han})/gu, (whole, name: string) => (edge(name, /\p{Script=Han}$/u) ? `{${name}}` : whole));
+}

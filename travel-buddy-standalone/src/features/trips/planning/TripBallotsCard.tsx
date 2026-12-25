@@ -20,7 +20,7 @@ import { fetchTripDecisions, myVoteLabel, type DecisionRead } from './tripDecisi
 import {
   castBallot, decideProposal, ballotKey, openBallots, canOfferDecision, proposalTitle, tallyLine, BALLOTS,
   type Ballot, type BallotResult, type BoardProposal,
-} from './tripBallots.ts'; import { TripProposalComposer } from './TripProposalComposer.tsx'; import type { createProposal } from './tripProposals.ts'; import { tr } from '../../../i18n/index.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts'; // census-trips TR154: proposals are made here, beside the votes
+} from './tripBallots.ts'; import { TripProposalComposer } from './TripProposalComposer.tsx'; import type { createProposal } from './tripProposals.ts'; import { tr, sentenceGap } from '../../../i18n/index.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts'; // census-trips TR154: proposals are made here, beside the votes
 
 interface Props {
   tripId: string;
@@ -147,7 +147,7 @@ export function TripBallotsCard({ tripId, isOwner, load = fetchTripDecisions, ca
                 <View style={s.inline} testID={`ballot-recorded-${p.id}`}>
                   <CheckCircle2 size={12} color={color.success} />
                   <Text style={[s.detail, { color: color.success, marginTop: 0 }]}>
-                    {o!.intent.kind === 'accept' ? tr('tripPayments.accepted') : o!.intent.kind === 'reject' ? tr('tripPayments.rejected') : tr('tripPayments.voteRecorded')}{res.duplicate ? ` ${tr('tripPayments.alreadyWas')}` : ''}
+                    {o!.intent.kind === 'accept' ? tr('tripPayments.accepted') : o!.intent.kind === 'reject' ? tr('tripPayments.rejected') : tr('tripPayments.voteRecorded')}{res.duplicate ? `${sentenceGap()}${tr('tripPayments.alreadyWas')}` : ''}
                   </Text>
                 </View>
               ) : res?.state === 'refused' ? (

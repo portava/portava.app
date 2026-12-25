@@ -17,7 +17,7 @@ import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-nati
 import { CalendarClock, MapPin, Link } from 'lucide-react-native';
 import { previewSharedEvent, type EventSummary } from '../../services/events.ts';
 import { CachedImage } from '../CachedImage.tsx';
-import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { errorCopy } from '../../lib/errorCopy.ts'; import { formatDate, formatTime, tr } from '../../i18n/index.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { errorCopy } from '../../lib/errorCopy.ts'; import { formatDate, formatTime, tr, placeComma } from '../../i18n/index.ts';
 
 interface Props {
   token: string;
@@ -77,7 +77,7 @@ export function SharedEventLinkPreview({ token }: Props) {
   }
 
   const ev = state.event;
-  const place = [ev.locationName, ev.city].filter(Boolean).join(', ');
+  const place = [ev.locationName, ev.city].filter(Boolean).join(placeComma());
   return (
     <View style={s.card} testID="shared-event-preview">
       {ev.coverUrl ? <CachedImage source={{ uri: ev.coverUrl }} style={s.cover} accessibilityLabel={ev.title} /> : null}

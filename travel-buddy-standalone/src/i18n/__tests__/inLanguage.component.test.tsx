@@ -1,10 +1,10 @@
 import React from 'react';
 import { inLanguage } from '../testing/inLanguage.ts';
 
-const TRY_AGAIN = { vi: 'Thử lại', ar: 'إعادة المحاولة' };
+const TRY_AGAIN = { vi: 'Thử lại', ar: 'إعادة المحاولة', ko: '다시 시도', zh: '重试' };
 
-// Both languages in one file: parts that load only when they are first used must belong to the run of their own describe.
-describe.each(['vi', 'ar'] as const)('a screen in %s', (locale) => {
+// Several languages in one file: parts that load only when they are first used must belong to the run of their own describe.
+describe.each(['vi', 'ar', 'ko', 'zh'] as const)('a screen in %s', (locale) => {
   const app = inLanguage(locale, () => ({
     ...require('../../components/ui/ErrorState.tsx') as typeof import('../../components/ui/ErrorState.tsx'),
     ...require('../index.ts') as typeof import('../index.ts'),

@@ -57,9 +57,21 @@ describe('errorCopy', () => {
       assert.equal(errorCopy(s, FALLBACK), `${FALLBACK}. Check your connection.`);
       assert.equal(await speaking('vi', () => errorCopy(s, 'Không thể tải.')), 'Không thể tải. Hãy kiểm tra kết nối.');
       assert.equal(await speaking('ar', () => errorCopy(s, 'تعذّر التحميل')), 'تعذّر التحميل. يُرجى التحقق من الاتصال.');
+      assert.equal(await speaking('ko', () => errorCopy(s, '불러오지 못했어요.')), '불러오지 못했어요. 인터넷 연결을 확인해 주세요.');
+      for (const said of ['无法加载。', '无法加载']) assert.equal(await speaking('zh', () => errorCopy(s, said)), '无法加载。请检查网络连接。');
+      for (const [locale, named] of [['ko', '저장하려면 인터넷 연결이 필요해요.'], ['zh', '需要网络连接才能保存。']] as const) assert.equal(await speaking(locale, () => errorCopy(s, named)), named, 'it names the connection already');
+      assert.equal(await speaking('zh', () => errorCopy(s, '没有听清楚，请重试。')), '没有听清楚，请检查网络连接，然后重试。');
     }
     const ours = 'Bạn không thể nhắn tin cho người này.';
     assert.equal(await speaking('vi', () => errorCopy(ours, FALLBACK)), ours);
+  });
+
+  it('takes a sentence without a space for a sentence where the language writes it so, and a code still for a code', async () => {
+    for (const [locale, said] of [['zh', '这位旅伴当天没有空。'], ['ko', '취소됐어요.']] as const) {
+      assert.equal(await speaking(locale, () => errorCopy(said, FALLBACK)), said);
+      assert.equal(await speaking(locale, () => errorCopy(new Error(said), FALLBACK)), said);
+      assert.equal(await speaking(locale, () => errorCopy('feature_disabled', FALLBACK)), FALLBACK);
+    }
   });
 
   it('uses generic copy when the caller gives no fallback', () => {

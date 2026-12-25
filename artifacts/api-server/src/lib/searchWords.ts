@@ -2,10 +2,10 @@
  * Finding something by the words a person types.
  *
  * Posts and places carry our English codes ("nightlife") and often the English name of a city ("Hanoi"). English
- * readers keep the plain comparison the searches always had. A Vietnamese or Arabic reader also finds things by their
+ * readers keep the plain comparison the searches always had. A reader of another language also finds things by their
  * own words for those, and by a name written with or without its marks: "Đà Nẵng", "da nang".
  */
-import { withoutVowelMarks } from "../compass/answerWords.js";
+import { withoutVowelMarks } from "../compass/answerWords.js"; import { simplified } from "../compass/answerWordsEastAsia.js"; import { KOREAN_WORD_END } from "../compass/compassMemoryWordsEastAsia.js";
 import { SOURCE_LOCALE, tr, type MessageKey, type ServerLocale } from "../i18n/index.js";
 import { trName } from "../i18n/names.js";
 import { strokeFold } from "./canonicalLocations.js";
@@ -14,8 +14,8 @@ import { placeWord } from "./placeWords.js";
 
 const withoutMarks = (text: string): string => strokeFold(text).normalize("NFD").replace(LATIN_MARKS_RE, "").normalize("NFC");
 
-/** One spelling for what may be written in several: marks, capitals, dots, and in Arabic أ for ا, ة for ه, ى for ي and "the". */
-const fold = (text: string): string => withoutVowelMarks(withoutMarks(text)).toLowerCase()
+/** One spelling for what may be written in several: marks, capitals, dots, in Arabic أ for ا, ة for ه, ى for ي and "the", and Traditional Chinese characters. */
+const fold = (text: string): string => simplified(withoutVowelMarks(withoutMarks(text))).toLowerCase()
   .replace(/[\p{P}\s]+/gu, " ").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/(?<!\p{L})ال(?=\p{L}{2})/gu, "").trim();
 
 /** The letters of a word and, apart from them, its marks: "hoá" and "hóa" are one word, "phở" and "phố" are two. */
@@ -28,13 +28,13 @@ const sameWord = (a: Word, b: Word): boolean => a.letters === b.letters && (a.ma
 
 /**
  * Looks for typed words in a text. Whole words only: without its marks "phở" is "pho", and a photo is no soup. Arabic
- * writes "in" and "and" onto a word, so there any part of the text is enough.
+ * writes "in" and "and" onto a word, Korean its particles, and Chinese has no spaces, so there any part of the text is enough.
  */
 function lookFor(typed: string): (text: string) => boolean {
   if (/\p{Script=Arabic}/u.test(typed)) {
     const wanted = fold(typed);
     return (text) => fold(text).includes(wanted);
-  }
+  } if (/[\p{Script=Hangul}\p{Script=Han}]/u.test(typed)) return partOf(typed);
   const wanted = wordsOf(typed);
   return (text) => {
     const words = wanted.length > 0 ? wordsOf(text) : [];
@@ -47,19 +47,19 @@ const CITIES: readonly MessageKey[] = [
   "searchWords.city_hanoi", "searchWords.city_da_nang", "searchWords.city_hoi_an", "searchWords.city_ho_chi_minh",
 ];
 
-/** The city somebody typed, by its English and its Vietnamese names: people write both in posts. Empty for any other word. */
-function cityNames(locale: ServerLocale, typed: string): { english: string[]; vietnamese: string[] } {
-  const names = (language: ServerLocale, key: MessageKey) => tr(language, key).split(", ");
+/** The city somebody typed, by its English and its Vietnamese names and those of the reader's language: people write all of them in posts. Empty for any other word. */
+function cityNames(locale: ServerLocale, typed: string): { english: string[]; vietnamese: string[]; own: string[] } {
+  const names = (language: ServerLocale, key: MessageKey) => tr(language, key).split(/, |[、，]/);
   const wanted = fold(typed);
   const city = CITIES.find((key) => [...names(SOURCE_LOCALE, key), ...names("vi", key), ...names(locale, key)].some((name) => fold(name) === wanted));
-  return city ? { english: names(SOURCE_LOCALE, city), vietnamese: names("vi", city) } : { english: [], vietnamese: [] };
+  return city ? { english: names(SOURCE_LOCALE, city), vietnamese: names("vi", city), own: names(locale, city) } : { english: [], vietnamese: [], own: [] };
 }
 
 /** `typed` and the texts it is looked for in are in small letters. `category` is the code of the thing, if it has one. */
 export function finder(locale: ServerLocale | undefined, typed: string): (text: string, category?: string | null) => boolean {
   if (!locale || locale === SOURCE_LOCALE) return (text) => text.includes(typed);
-  const { english, vietnamese } = cityNames(locale, typed);
-  const finds = [typed, ...english, ...vietnamese].map(lookFor);
+  const { english, vietnamese, own } = cityNames(locale, typed);
+  const finds = [typed, ...english, ...vietnamese, ...own].map(lookFor);
   const categories = new Map<string, boolean>();
   const isCategory = (code: string): boolean => {
     let known = categories.get(code);
@@ -77,11 +77,22 @@ export function finder(locale: ServerLocale | undefined, typed: string): (text: 
  */
 export function typedCity(locale: ServerLocale | undefined, typed: string | null): { spellings: (string | null)[]; isSame: (city: string | null) => boolean } {
   if (!typed || !locale || locale === SOURCE_LOCALE) return { spellings: [typed], isSame: () => false };
-  const { english, vietnamese } = cityNames(locale, typed);
+  const { english, vietnamese, own } = cityNames(locale, typed);
   const ways = [typed, ...(english.length > 0 ? [english[0]!, vietnamese[0]!] : [withoutMarks(typed)])];
-  const known = new Set([typed, ...english, ...vietnamese].map(fold));
+  const known = new Set([typed, ...english, ...vietnamese, ...own].map(fold));
   return {
     spellings: ways.filter((one, i) => ways.findIndex((other) => other.toLowerCase() === one.toLowerCase()) === i),
     isSame: (city) => city !== null && known.has(fold(city)),
   };
+}
+
+/**
+ * Korean and Chinese words anywhere in the text, however it is spaced: "숨은명소" is "숨은 명소". A single Korean syllable is
+ * a piece of too many words ("바" is a bar, "바다" the sea), so it counts only as a word, with or without a particle.
+ */
+function partOf(typed: string): (text: string) => boolean {
+  const wanted = fold(typed).replaceAll(" ", "");
+  if (!wanted) return () => false;
+  if (/^\p{Script=Hangul}$/u.test(wanted)) { const word = new RegExp(`(?<![\\p{L}\\p{N}])${wanted}${KOREAN_WORD_END}`, "u"); return (text) => word.test(fold(text)); }
+  return (text) => fold(text).replaceAll(" ", "").includes(wanted);
 }

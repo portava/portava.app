@@ -44,7 +44,7 @@ import {
   isGeographic,
   type MapCameraFrame,
   type MapSearchResult,
-} from '../../features/map/search/mapSearchModel.ts'; import { tr } from '../../i18n/index.ts';
+} from '../../features/map/search/mapSearchModel.ts'; import { tr, joinSentences } from '../../i18n/index.ts';
 
 /** How long after the last keystroke a query is issued. */
 const DEBOUNCE_MS = 300;
@@ -124,7 +124,7 @@ function noticeFor(
     savedFailed ? NOTICE_SAVED_REFUSED : savedPartial ? NOTICE_SAVED_PARTIAL : null,
   ].filter((p): p is string => p !== null);
   if (parts.length === 0) return null;
-  return { text: parts.join(' '), nothingServed: allRefusedEverything };
+  return { text: joinSentences(...parts), nothingServed: allRefusedEverything };
 }
 
 export interface MapSearchSheetProps {

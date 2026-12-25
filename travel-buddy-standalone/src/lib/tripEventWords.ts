@@ -1,6 +1,6 @@
 /** Words that several trip and event screens and services share. */
 import { appLocale, codeLabel, countryName, formatList, isolate, placeWithCountry, tr } from '../i18n/index.ts';
-import { COUNTRY_DICTIONARY } from '../platform/input-assistance/data/countries.ts';
+import { COUNTRY_DICTIONARY } from '../platform/input-assistance/data/countries.ts'; import { storedCountry } from './typedNames.ts';
 
 /**
  * The event categories that the app and the server name themselves: the filter of the Events tab and the ideas for a new
@@ -32,9 +32,9 @@ export function toStore(typed: string, stored: string | null | undefined, known:
 }
 /** `stored` is the category that the event has now. */
 export const categoryToStore = (typed: string, stored?: string | null): string => toStore(typed, stored, [...CATEGORY_WORDS.keys()], categoryToShow);
-/** The counterpart of countryName(). */
+/** The counterpart of countryName(), which also knows other names: "호주" for what the app writes 오스트레일리아. */
 export const countryToStore = (typed: string, stored?: string | null): string =>
-  toStore(typed, stored, COUNTRY_DICTIONARY.map((country) => country.label), countryName);
+  (appLocale() === 'en' ? typed.trim() : storedCountry(toStore(typed, stored, COUNTRY_DICTIONARY.map((country) => country.label), countryName)));
 
 /** Names inside a sentence. English keeps its plain list. */
 export const nameList = (names: readonly string[]): string => (appLocale() === 'en' ? names.join(', ') : formatList(names.map(isolate)));

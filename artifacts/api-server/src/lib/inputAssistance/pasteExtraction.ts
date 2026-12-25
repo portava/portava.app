@@ -775,7 +775,7 @@ const STEM = (alts: string): string => `(?<![\\p{L}\\p{N}])(?:${alts})`;
 const rx = (src: string, flags = 'iu'): RegExp => new RegExp(src.normalize('NFKC'), flags);
 
 const FLIGHT_SIGNALS: readonly RegExp[] = [
-  rx(`${W('flights?|passengers?|boarding|departure|departs|arrival|arrives|gate|e-?ticket|ticket number|itinerary receipt|baggage|seat|flug|abflug|vuelo|embarque|chuyến bay')}|搭乗|フライト|便名|เที่ยวบิน|ขึ้นเครื่อง`),
+  rx(`${W('flights?|passengers?|boarding|departure|departs|arrival|arrives|gate|e-?ticket|ticket number|itinerary receipt|baggage|seat|flug|abflug|vuelo|embarque|chuyến bay')}|搭乗|フライト|便名|เที่ยวบิน|ขึ้นเครื่อง|항공편|탑승|편명|航班|登机|登機`),
   /\b(?:pnr|booking reference|record locator)\b/i,
   /\b[A-Z][A-Z0-9]\s?\d{2,4}\b/, // a flight number: "VN 123", "QR1083"
   /\b[A-Z]{3}\s*(?:→|->|–|—|-|to)\s*[A-Z]{3}\b/, // an airport pair: "SGN → HAN"
@@ -787,13 +787,13 @@ const FLIGHT_SIGNALS: readonly RegExp[] = [
 const HOTEL_SIGNALS: readonly RegExp[] = [
   rx(W('(?:booking|reservation)\\s+(?:confirm(?:ed|ation)|number|no|id|reference)|confirmation\\s+(?:number|no|code)') + '|confirmation\\s*#'),
   // check-in / arrival
-  rx(`${W('check[\\s-]?in|anreise|llegada|nhận phòng')}|チェックイン|เช็[คก]อิน`),
+  rx(`${W('check[\\s-]?in|anreise|llegada|nhận phòng')}|チェックイン|เช็[คก]อิน|체크인|입실|入住`),
   // check-out / departure — "check out the old town" is ordinary English, so this is never a keyword (F6)
-  rx(`${W('check[\\s-]?out|abreise|salida|trả phòng')}|チェックアウト|เช็[คก]เอา[ทต]์`),
+  rx(`${W('check[\\s-]?out|abreise|salida|trả phòng')}|チェックアウト|เช็[คก]เอา[ทต]์|체크아웃|퇴실|退房|离店|離店`),
   // guests, room type, nights — counted, never alone (F6: "dinner for 2 guests" is an itinerary)
-  rx(`${W('guests|guest name|guest(?=\\s*[:#])|\\d+\\s*guests?|room type|\\d+\\s*nights?|gäste|gast(?=\\s*[:#])|zimmer(?:typ|kategorie|art)|\\d+\\s*nächte|übernachtung(?:en)?|hu[eé]sped(?:es)?|tipo de habitaci[oó]n|\\d+\\s*noches?|khách(?= *[:#])|loại phòng|số đêm|\\d+\\s*đêm')}|宿泊者|ゲスト|客室|部屋タイプ|\\d+泊|ผู้เข้าพัก|ประเภทห้อง|\\d+\\s*คืน`),
+  rx(`${W('guests|guest name|guest(?=\\s*[:#])|\\d+\\s*guests?|room type|\\d+\\s*nights?|gäste|gast(?=\\s*[:#])|zimmer(?:typ|kategorie|art)|\\d+\\s*nächte|übernachtung(?:en)?|hu[eé]sped(?:es)?|tipo de habitaci[oó]n|\\d+\\s*noches?|khách(?= *[:#])|loại phòng|số đêm|\\d+\\s*đêm')}|宿泊者|ゲスト|客室|部屋タイプ|\\d+泊|ผู้เข้าพัก|ประเภทห้อง|\\d+\\s*คืน|투숙객|객실|\\d+\\s*박|房型|客房|(?<!第\\s?\\d?)\\d+\\s*晚`),
   // PR-D2-7c (F6): words that alone are an ordinary itinerary — they only ever count beside another signal
-  rx(`${W('itinerar(?:y|ies)|confirmed|bestätigt|confirmad[oa]|đã xác nhận')}|旅程|行程表|กำหนดการเดินทาง`),
+  rx(`${W('itinerar(?:y|ies)|confirmed|bestätigt|confirmad[oa]|đã xác nhận')}|旅程|行程表|กำหนดการเดินทาง|일정표|예약 ?확정|行程单|行程單|已确认|已確認`),
 ];
 
 const LABEL_SEP = '\\s*[:\\-–]\\s*';
@@ -801,13 +801,13 @@ const LABEL_SEP = '\\s*[:\\-–]\\s*';
 const PROPERTY_LABEL = rx(`^(?:${[
   'hotel(?:\\s*name)?', 'property(?:\\s+name)?', 'accommodation', 'hostel', 'resort', 'stay(?:ing)?\\s+at', 'lodging', 'guest\\s?house',
   'tên khách sạn', 'khách sạn', 'chỗ ở', 'nơi lưu trú', 'cơ sở lưu trú',
-  'ホテル名?', '宿泊施設名?', '施設名', '宿泊先',
+  'ホテル名?', '宿泊施設名?', '施設名', '宿泊先', '(?:호텔|숙소|숙박 ?시설|리조트)(?: ?(?:명|이름))?', '(?:酒店|宾馆|賓館|旅馆|旅館|民宿|飯店|住宿)(?:名称|名稱|名字|名)?',
   'ชื่อโรงแรม', 'โรงแรม', 'ชื่อที่พัก', 'ที่พัก',
   '(?:name\\s+der\\s+)?unterkunft',
   'nombre del (?:hotel|alojamiento)', 'alojamiento', 'establecimiento', 'propiedad',
 ].join('|')})${LABEL_SEP}(.+)$`);
 /** The property's address label, any launch language. Its value must hold a digit (F4). */
-const ADDRESS_LABEL = rx(`^(?:(?:hotel|property)\\s+)?(?:address|địa chỉ|住所|所在地|ที่อยู่|adresse|anschrift|direcci[oó]n)${LABEL_SEP}(.+)$`);
+const ADDRESS_LABEL = rx(`^(?:(?:hotel|property)\\s+)?(?:address|địa chỉ|住所|所在地|ที่อยู่|주소|地址|adresse|anschrift|direcci[oó]n)${LABEL_SEP}(.+)$`);
 
 /** How many DISTINCT signal patterns appear anywhere in the paste. */
 function signalCount(lines: readonly string[], signals: readonly RegExp[]): number {
@@ -922,23 +922,23 @@ const LONG_DIGIT_RUN = /(?<![\d.,])\d(?:[ -]?\d){5,}(?!\d)/;
 const CARD_GROUPS = /(?<!\d)\d{4}(?:[ .-]?\d{4}){3}(?!\d)/;
 const CARD_TAIL = rx([
   `${W('end(?:ing|s)(?:\\s+(?:in|with))?|endet auf|endend (?:auf|mit)|(?:que )?termina(?:da)? en|đuôi|kết thúc bằng')}\\s*[:#]?\\s*\\d{4}(?!\\d)`,
-  '(?:末尾|下4桁|ลงท้ายด้วย)\\s*[:#]?\\s*\\d{4}(?!\\d)',
+  '(?:末尾|下4桁|ลงท้ายด้วย|끝자리|끝 ?번호|뒷자리|尾号为?|尾號為?)\\s*[:#]?\\s*\\d{4}(?!\\d)',
   '(?:[x*•]{4}[ -]?){1,3}\\d{4}(?!\\d)',
   // PR-D2-7c (F1/F2): a card-brand word within 20 characters of a group of four digits ("Visa x4242", "Thẻ Visa đuôi 4242")
-  `(?:${W('visa|master\\s?card|amex|american express|discover|jcb|diners|unionpay|maestro|cards?|karte|kreditkarte|tarjeta|thẻ')}|カード|บัตร)[^\\n\\d]{0,20}?(?<!\\d)\\d{4}(?!\\d)`,
+  `(?:${W('visa|master\\s?card|amex|american express|discover|jcb|diners|unionpay|maestro|cards?|karte|kreditkarte|tarjeta|thẻ')}|カード|บัตร|카드|信用卡|银行卡|銀行卡|储蓄卡|借记卡|银联卡?|卡号|卡號)[^\\n\\d]{0,20}?(?<!\\d)\\d{4}(?!\\d)`,
 ].join('|'));
 const PHONE = rx([
   String.raw`(?:\+|\b00)\d{1,3}[ .-]?(?:\(\d{1,4}\)[ .-]?)?\d(?:[ .()-]?\d){5,}`,
   String.raw`\(\d{2,4}\)\s*\d{3}[ .-]?\d{3,4}\b`,
   String.raw`\b0\d{1,3}[ .-]\d{3}[ .-]\d{3,4}\b`,
   String.raw`\b\d{2,4}[ -]\d{3}[ -]\d{3,4}\b`,
-  String.raw`(?<![\d.])\d{3}\.\d{3}\.\d{4}(?![\d.])`, // PR-D2-7c (F2): a dotted local number, "555.123.4567"
-  `(?:${W('tel|phone|mobile|telefon|tel[eé]fono|m[oó]vil|handy|điện thoại|sđt|đt')}|電話|携帯|โทร)\\s*[:.]?\\s*\\+?\\d`,
+  String.raw`(?<![\d.])\d{3}\.\d{3,4}\.\d{4}(?![\d.])`, // PR-D2-7c (F2): a dotted local number, "555.123.4567"
+  `(?:${W('tel|phone|mobile|telefon|tel[eé]fono|m[oó]vil|handy|điện thoại|sđt|đt')}|電話|携帯|โทร|전화(?:번호)?|휴대폰|휴대전화|핸드폰|연락처|电话|手机|手機)\\s*[:.]?\\s*\\+?\\d`,
 ].join('|'));
 /** "Ref: AB12345", "Reservation ID: 7781-234", "予約番号：AB12345" — a label, then an upper-case code with three or more digits. */
 const LABEL_REFERENCE = /^\p{L}[\p{L}\p{N} .'#/-]{0,30}?\s*[:#]\s*(?=(?:[A-Z\d -]*\d){3})[A-Z\d][A-Z\d -]{3,}$/u;
 /** PR-D2-7c (F3): a reference label whose colon is optional ("Record locator ABC123", "PNR QXZTPB"). */
-const REFERENCE_LABEL = rx(`^(?:record\\s+locator|locator|pnr|ref(?:erence)?(?:\\s+(?:no|number|code))?|conf(?:irmation)?(?:\\s+(?:no|number|code))?|booking\\s+(?:ref(?:erence)?|code|id|no|number)|localizador|buchungsnummer|reservierungsnummer|mã đặt(?: phòng| chỗ)?|予約番号|確認番号|หมายเลขการจอง|รหัสการจอง)\\.?\\s*[:#]?\\s*(\\S.*)$`);
+const REFERENCE_LABEL = rx(`^(?:record\\s+locator|locator|pnr|ref(?:erence)?(?:\\s+(?:no|number|code))?|conf(?:irmation)?(?:\\s+(?:no|number|code))?|booking\\s+(?:ref(?:erence)?|code|id|no|number)|localizador|buchungsnummer|reservierungsnummer|mã đặt(?: phòng| chỗ)?|予約番号|確認番号|หมายเลขการจอง|รหัสการจอง|예약 ?(?:번호|코드)|확인 ?(?:번호|코드)|(?:预订|预定|預訂|订单|訂單|确认|確認)(?:编号|編號|确认号|号码|号|號|码|碼))\\.?\\s*[:#]?\\s*(\\S.*)$`);
 /** An upper-case code: digits, or five or more capitals. Case-sensitive on purpose. */
 const REFERENCE_CODE = /^[A-Z0-9][A-Z0-9 -]{3,}$/;
 /** PR-D2-7c (F3): a bare booking code on its own ("X7K9P2") — capitals and at least one digit. Case-sensitive. */
@@ -955,16 +955,16 @@ const NAME_LABEL = rx(`^(?:(?:${[
   // a compound person label; never the property's own ("Name der Unterkunft", "Nombre del hotel")
   'names?\\s+(?:of|des|der|del|de\\s+la|du)\\s+(?!(?:the\\s+)?(?:unterkunft|hotels?|h[oô]tel|property|propiedad|accommodation|alojamiento|establecimiento|lodging|resort|hostel)(?![\\p{L}\\p{N}]))\\p{L}+', 'nombre\\s+(?:del?|de\\s+la)\\s+(?!(?:the\\s+)?(?:unterkunft|hotels?|h[oô]tel|property|propiedad|accommodation|alojamiento|establecimiento|lodging|resort|hostel)(?![\\p{L}\\p{N}]))\\p{L}+', 'nom\\s+du\\s+(?!(?:the\\s+)?(?:unterkunft|hotels?|h[oô]tel|property|propiedad|accommodation|alojamiento|establecimiento|lodging|resort|hostel)(?![\\p{L}\\p{N}]))\\p{L}+',
   'tên\\s+(?:của\\s+)?khách(?:\\s+hàng)?', 'ten(?:\\s+khach(?:\\s+hang)?)?', 'ho(?:\\s+va)?\\s+ten', 'khach(?:\\s+hang)?', 'nguoi\\s+dat(?:\\s+phong)?', 'chu\\s+the', 'hanh\\s+khach',
-  'dob', 'd\\.o\\.b\\.?', 'date\\s+of\\s+birth', 'birth\\s*date', 'geburtsdatum', 'fecha\\s+de\\s+nacimiento', 'ngày\\s+sinh', 'ngay\\s+sinh', '生年月日', 'วันเกิด',
+  'dob', 'd\\.o\\.b\\.?', 'date\\s+of\\s+birth', 'birth\\s*date', 'geburtsdatum', 'fecha\\s+de\\s+nacimiento', 'ngày\\s+sinh', 'ngay\\s+sinh', '生年月日', 'วันเกิด', '생년월일', '생일', '出生日期', '生日',
   '(?:full\\s+|first\\s+|last\\s+|guest\\s+|travell?er\\s+|passenger\\s+|contact\\s+|customer\\s+)?names?', 'surname',
   '(?:lead\\s+|main\\s+|primary\\s+)?guests?', 'host', 'travell?ers?', 'passengers?', 'card\\s?holder', 'contact', 'client', 'customer',
   'booked\\s+by', 'booker', 'reserved\\s+for', 'attn', 'attention',
   'tên(?: khách(?: hàng)?)?', 'họ(?: và)? tên', 'khách(?: hàng)?', 'người đặt(?: phòng)?', 'chủ thẻ', 'hành khách',
-  '氏名', '名前', 'お名前', '宿泊者(?:名|氏名)?', '予約者(?:名|氏名)?', 'ゲスト名?', '代表者(?:名|氏名)?', '搭乗者名?', 'カード名義人?',
+  '氏名', '名前', 'お名前', '宿泊者(?:名|氏名)?', '予約者(?:名|氏名)?', 'ゲスト名?', '代表者(?:名|氏名)?', '搭乗者名?', 'カード名義人?', '성명', '성함', '이름', '(?:대표 ?)?(?:투숙객|투숙자|숙박자|예약자|예매자|주문자|구매자|신청인|신청자|이용자|여행자|여행객|방문자|참가자|탑승객|탑승자|승객|고객|대표자|담당자|보호자|동행인|동행자|호스트|받는 ?(?:사람|분))(?: ?(?:명|이름|성명|성함|정보))?', '성', '손님', '연락처', '카드 ?(?:소유자|명의자|명의)(?:명)?', '姓名', '名字', '姓', '(?:入住人|入住客人|出行人|同行人|下单人|下單人|申请人|申請人|收件人|报名人|住客|客人|宾客|賓客|旅客|乘客|乘机人|乘機人|预订人|预定人|預訂人|订房人|订票人|联系人|聯絡人|聯繫人|持卡人|房客|顾客|顧客|客户|客戶|房东|房東)(?:的)?(?:姓名|名字|名|信息|資訊)?',
   'ชื่อ(?:\\s*-?\\s*นามสกุล)?', 'ชื่อผู้เข้าพัก', 'ผู้เข้าพัก', 'ชื่อผู้จอง', 'ผู้จอง', 'แขก', 'ผู้โดยสาร', 'ชื่อลูกค้า', 'ลูกค้า',
   '(?:vor|nach)name', 'gast(?:name)?', 'gäste', 'reisender?', 'passagier(?:e)?', 'karteninhaber(?:in)?', 'gastgeber(?:in)?', 'kunde', 'ansprechpartner(?:in)?', 'gebucht\\s+von',
   'nombre(?:\\s+completo)?', 'apellidos?', 'hu[eé]sped(?:es)?', 'titular', 'viajer[oa]s?', 'pasajer[oa]s?', 'anfitri[oó]n', 'cliente', 'reservado\\s+por',
-].join('|')})(?:\\s*[:#]|\\s+[–—-]\\s)|(?:氏名|お名前|名前|宿泊者(?:名|氏名)?|予約者(?:名|氏名)?|代表者(?:名|氏名)?|搭乗者名?|カード名義人?|ゲスト名|生年月日|ชื่อผู้เข้าพัก|ผู้เข้าพัก|ชื่อผู้จอง|วันเกิด)\\s+\\S)`);
+].join('|')})(?:\\s*[:#]|\\s+[–—-]\\s)|(?:氏名|お名前|名前|宿泊者(?:名|氏名)?|予約者(?:名|氏名)?|代表者(?:名|氏名)?|搭乗者名?|カード名義人?|ゲスト名|生年月日|(?:예약자|투숙객|투숙자|숙박자|탑승객|탑승자)(?:명| 이름| 성명)?|성명|생년월일|姓名|(?:入住人|预订人|預訂人|乘机人|乘機人|持卡人|联系人|聯絡人)(?:姓名)?|出生日期|ชื่อผู้เข้าพัก|ผู้เข้าพัก|ชื่อผู้จอง|วันเกิด)\\s+\\S)`);
 /**
  * V-D2f F-B: a name label INSIDE a line ("Hotel: Majestic Saigon Name: Jane Doe").
  * The line is dropped before lookup; beside a property label it makes the line a
@@ -972,7 +972,7 @@ const NAME_LABEL = rx(`^(?:(?:${[
  */
 const INNER_NAME_LABEL = rx([
   `(?<!(?:hotel|hostel|resort|villa|homestay|motel|inn|lodge|lodging|apartments?|property|accommodation|guest\\s?house|b&b|bnb|ryokan|camp(?:site|ground)?)\\s*)${W('names?|guests?|guest\\s+name|gast(?:name)?|gäste|hu[eé]sped(?:es)?|nombre|khách|khach|tên|card\\s?holder|passengers?|travell?ers?|dob|date\\s+of\\s+birth')}\\s*[:#]`,
-  '(?<!(?:ホテル|施設))(?:宿泊者|氏名|予約者|ゲスト名?|生年月日)\\s*[:#]', '(?:ผู้เข้าพัก|ชื่อผู้จอง)\\s*[:#]',
+  '(?<!(?:ホテル|施設))(?:宿泊者|氏名|予約者|ゲスト名?|生年月日)\\s*[:#]', '(?:ผู้เข้าพัก|ชื่อผู้จอง)\\s*[:#]', '(?<!(?:호텔|숙소|시설|리조트) ?)(?:투숙객|투숙자|숙박자|예약자|탑승객|탑승자|성명|성함|이름|생년월일)(?: ?(?:명|이름|성명))?\\s*[:#]', '(?<!(?:酒店|宾馆|賓館|旅馆|旅館|民宿|飯店|住宿))(?:姓名|名字|入住人|住客|预订人|預訂人|乘客|旅客|乘机人|联系人|聯絡人|持卡人|出生日期)(?:姓名)?\\s*[:#]', '\\s(?:투숙객|투숙자|예약자|탑승객|탑승자|入住人|入住客人|预订人|預訂人|联系人|聯絡人|出行人)\\s+\\S',
 ].join('|'));
 /** V-D2f F-D: a labelled value that is only a date ("DOB: 12/05/1990") is never a place. */
 const LABELLED_DATE = /^\p{L}[\p{L} .'/-]{0,30}?\s*[:#]\s*\d{1,4}[./-]\d{1,2}[./-]\d{1,4}\.?$/u;
@@ -986,7 +986,7 @@ const BOOKING_KEYWORD = rx([
   STEM('buchung|reservierung|bestätigung'), W('gebucht|reserviert'),
   W('reservaci[oó]n|localizador|confirmaci[oó]n|(?:número|n[.º°o]) de reserva|(?:tu|su) reserva|reserva (?:confirmada|n[.º°o]|número|#)'),
   W('đặt phòng|đặt chỗ|mã đặt(?: phòng| chỗ)?|nhận phòng'),
-  '予約|確認番号|チェックイン',
+  '予約|確認番号|チェックイン', '예약(?! ?자)|체크인|확인 ?번호', '(?:预订|预定|預訂|预约|預約)(?!人)|订单已?确认|訂單已?確認|订单(?:号|编号)|訂單(?:號|編號)|确认(?:号|码)|確認(?:號|碼)|办理入住|入住(?=\\s*[:\\-–]|[^\\n]{0,8}\\d)',
   'การจอง|จองห้อง|เช็[คก]อิน|หมายเลขยืนยัน',
 ].join('|'));
 /** PR-D2-7b (b) / PR-D2-7c (F4, F7): where a labelled value ends. */
@@ -994,7 +994,7 @@ const VALUE_STOP = rx([
   '\\s[—–]\\s', '\\s-\\s', '[,;(]', '\\s\\|\\s', '\\s/|/\\s', '\\s[·•]\\s',
   W('for|guests?|confirmation|paid|card|e-?mail|visa|mastercard|amex|booking|reservation'),
   W('mr|mrs|ms|miss|mx|dr|herr|frau|sr|sra|srta') + '\\.?(?=\\s)',
-  `${W('names?|gast|gäste|hu[eé]sped(?:es)?|nombre|khách|tên')}\\s*[:#]`, '(?:宿泊者|氏名|予約者|ゲスト|ผู้เข้าพัก|ชื่อ)\\s*[:#]',
+  `${W('names?|gast|gäste|hu[eé]sped(?:es)?|nombre|khách|tên')}\\s*[:#]`, '(?:宿泊者|氏名|予約者|ゲスト|ผู้เข้าพัก|ชื่อ|투숙객|예약자|성명|성함|이름|姓名|名字|入住人|住客|预订人|預訂人)\\s*[:#]', '\\s(?:투숙객|투숙자|예약자|탑승객|탑승자|성명|성함|姓名|入住人|入住客人|预订人|預訂人|联系人|聯絡人|出行人)(?=\\s|$)',
 ].join('|'));
 
 /** PR-D2-7c (F3): a reference label, colon optional, followed by an upper-case code. */

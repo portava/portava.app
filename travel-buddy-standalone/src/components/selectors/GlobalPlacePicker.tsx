@@ -67,7 +67,7 @@ import type { InputSessionContext, InputSuggestion } from '../../platform/input-
 import type { CanonicalPlaceBinding } from '../../platform/input-assistance/geographic/canonicalBinding.ts';
 import { useInputAccountEpoch } from '../../platform/input-assistance/hooks/useInputAccountEpoch.ts'; import { PasteReviewSheet } from '../../platform/input-assistance/paste/PasteReviewSheet.tsx';
 import { ANONYMOUS_VIEWER, currentDiscoveryScope, isCurrentDiscoveryScope, type DiscoveryScope } from '../../services/discoveryViewerScope.ts';
-import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts'; import { appLocale, tr } from '../../i18n/index.ts'; import { trx } from '../../i18n/rich.ts';
+import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts'; import { appLocale, tr } from '../../i18n/index.ts'; import { trx } from '../../i18n/rich.ts'; import { cityOfAnotherScript } from '../../lib/searchCityName.ts';
 
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -449,7 +449,7 @@ export function GlobalPlacePicker({
   // Custom entry — still normalized: it flows through the same canonical
   // resolution as every other selection (no raw-text-only saves).
   function commitFreeText() {
-    const q = query.trim();
+    const q = cityOfAnotherScript(query.trim()); // the server knows 다낭 and 岘港 as "Da Nang"
     if (!q) return;
     const place: Place = {
       id: `manual-${q.toLowerCase().replace(/\s+/g, '-')}`,

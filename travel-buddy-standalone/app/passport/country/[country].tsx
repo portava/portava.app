@@ -26,13 +26,13 @@ import { PassportScrollView } from '../../../src/components/passport/PassportScr
 import { StampGrid } from '../../../src/components/stamps/StampGrid.tsx';
 import { StampDetailModal } from '../../../src/components/stamps/StampDetailModal.tsx';
 import { getCountryEssentials, type CountryEssentials } from '../../../src/services/countryEssentials.ts';
-import { color, space, radius, type as t, avatar } from '../../../src/theme/tokens.ts'; import { errorCopy } from '../../../src/lib/errorCopy.ts'; import { countryName, tr } from '../../../src/i18n/index.ts'; import { trx } from '../../../src/i18n/rich.ts';
+import { color, space, radius, type as t, avatar } from '../../../src/theme/tokens.ts'; import { errorCopy } from '../../../src/lib/errorCopy.ts'; import { countryName, tr } from '../../../src/i18n/index.ts'; import { trx } from '../../../src/i18n/rich.ts'; import { commaList } from '../../../src/lib/inLine.ts';
 
 // ── Country essentials card ────────────────────────────────────────────────────
 
 function plugHint(plugTypes: string[]): string {
   if (!plugTypes.length) return '';
-  return tr('passport.typeBringUniversalAdapter', { plugTypes: plugTypes.join(', ') });
+  return tr('passport.typeBringUniversalAdapter', { plugTypes: commaList(plugTypes) });
 }
 
 function driveLabel(side: string | null): string {

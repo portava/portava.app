@@ -14,7 +14,7 @@ import { color, space } from '../../../theme/tokens.ts';
 import { ds } from '../shared/discoveryStyles.ts';
 import { listTrails, listMyTrails, type Trail } from './trailsApi.ts';
 import { lifecycleNote, reviewNote, isUnderReview } from './trailModel.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
-import type { ApiRead } from '../shared/discoveryApi.ts'; import { useFeatureFlags } from '../../../context/FeatureFlagsContext.tsx'; import { tr } from '../../../i18n/index.ts';
+import type { ApiRead } from '../shared/discoveryApi.ts'; import { useFeatureFlags } from '../../../context/FeatureFlagsContext.tsx'; import { tr, joinSentences } from '../../../i18n/index.ts';
 
 interface Props {
   initialDestination?: string | null;
@@ -106,7 +106,7 @@ export function TrailsBrowser({ initialDestination = null, onOpen, onCreate, onR
         </View>
       ) : read.data.length === 0 ? (
         <Text style={ds.notice} testID="trails-empty">
-          {[tr(q.trim() || destination.trim() ? 'gems.noTrailsMatch' : 'gems.noTrailsYet'), creationOn && tr('gems.youCanStartOne')].filter(Boolean).join(' ')}
+          {joinSentences(tr(q.trim() || destination.trim() ? 'gems.noTrailsMatch' : 'gems.noTrailsYet'), creationOn && tr('gems.youCanStartOne'))}
         </Text>
       ) : (
         <View style={ds.card}>

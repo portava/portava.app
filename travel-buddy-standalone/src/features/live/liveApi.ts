@@ -90,6 +90,6 @@ export function failureLine(call: Exclude<LiveCall<unknown>, { kind: 'ok' }>, wh
   if (call.kind === 'off') {
     return call.reason === 'feature_disabled' ? tr('intel.thisIsntSwitchedBuild', { what }) : tr('intel.signInToSee', { what });
   }
-  const detail = errorCopy(call.kind === 'refused' ? call.detail : call.detail.replace(/^\w+ — /, ''), '').replace(/\.$/, ''); // the code stays with the call, for whoever compares it
+  const detail = errorCopy(call.kind === 'refused' ? call.detail : call.detail.replace(/^\w+ — /, ''), '').replace(/[.。]$/, ''); // the code stays with the call, for whoever compares it
   return call.kind === 'refused' ? (detail ? tr('intel.theServerRefusedWhy', { what, detail }) : tr('intel.theServerRefused', { what })) : detail ? tr('intel.couldntLoadNotEmptyAnswerCouldNot', { what, detail }) : tr('intel.couldntLoadNotEmptyAnswer', { what });
 }

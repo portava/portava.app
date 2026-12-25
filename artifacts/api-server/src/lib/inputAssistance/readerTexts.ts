@@ -56,7 +56,7 @@ function valueLabel(locale: ServerLocale, value: Value, english: string): string
     const minutes = Number(value.minutes);
     const [hours, rest] = [Math.floor(minutes / 60), minutes % 60];
     const parts = [hours ? withUnit(locale, hours, 'hour') : null, rest || !hours ? withUnit(locale, rest, 'minute') : null].filter((part) => part !== null);
-    return new Intl.ListFormat(intlTag(locale), { type: 'unit', style: 'narrow' }).format(parts);
+    return locale === 'zh' ? parts.join(' ') : new Intl.ListFormat(intlTag(locale), { type: 'unit', style: 'narrow' }).format(parts);
   }
   if (value.kind !== 'event_time') return english;
   const day = value.date ? formatDate(locale, String(value.date), { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }) : null;

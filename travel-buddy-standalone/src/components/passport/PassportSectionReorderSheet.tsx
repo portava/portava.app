@@ -23,7 +23,7 @@ import {
 } from './passportSections.ts';
 import { PP } from '../../theme/passportTokens.ts';
 import { space, radius, type as t } from '../../theme/tokens.ts';
-import { PassportReorderRowIndex } from './PassportReorderRowIndex.tsx'; import { errorCopy } from '../../lib/errorCopy.ts'; import { tr } from '../../i18n/index.ts';
+import { PassportReorderRowIndex } from './PassportReorderRowIndex.tsx'; import { errorCopy } from '../../lib/errorCopy.ts'; import { tr, sentenceGap } from '../../i18n/index.ts';
 
 const ROW_HEIGHT = 56;
 
@@ -180,7 +180,7 @@ function SectionEditor({ visible, initialOrder, initialHidden, onClose, onSaved,
               >
                 <PassportReorderRowIndex index={index} />
                 <Text style={[rs.rowLabel, isHidden && rs.rowLabelHidden]}>
-                  {SECTION_LABELS[key]}{isHidden ? ` ${tr('passport.hidden')}` : ''}
+                  {SECTION_LABELS[key]}{isHidden ? `${sentenceGap()}${tr('passport.hidden')}` : ''}
                 </Text>
                 <PassportSectionControls
                   section={key}

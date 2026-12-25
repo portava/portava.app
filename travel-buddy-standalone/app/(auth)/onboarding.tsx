@@ -271,7 +271,7 @@ function SignedInOnboarding() {
                   style={[styles.input, ltrInput()]}
                   value={handle}
                   onChangeText={(v) => setHandle(sanitizeUsername(v))}
-                  placeholder={tr('auth.yourHandleExample')}
+                  placeholder={tr('auth.yourHandleExample')} keyboardType="ascii-capable" // what a Korean or Chinese keyboard writes is no letter of a username
                   placeholderTextColor={color.faint}
                   autoCapitalize="none"
                   autoCorrect={false}

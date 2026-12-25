@@ -7,14 +7,14 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { before, describe, it } from 'node:test';
-import { fileURLToPath } from 'node:url';
-import { APP_LOCALES, SOURCE_LOCALE } from '../../i18n/locales.ts';
+import { fileURLToPath } from 'node:url'; import { createRequire } from 'node:module';
+import { APP_LOCALES, localeOf, SOURCE_LOCALE } from '../../i18n/locales.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const translated = APP_LOCALES.filter((locale) => locale !== SOURCE_LOCALE);
 
 interface Resolved {
-  locales?: Record<string, string>;
+  locales?: Record<string, string>; plugins: (string | [string, { supportedLocales?: { android: string[] } }])[];
   _internal: { modResults: {
     ios: { infoPlist: Record<string, unknown> };
     android: { manifest: { manifest: { application: { $: Record<string, string>; activity: { $: Record<string, string> }[] }[] } }; strings: unknown };
@@ -33,18 +33,37 @@ before(() => {
 
 describe('the languages in the native projects', () => {
   it("are the app's own, so that the phone offers them in its settings", () => {
-    assert.deepEqual([...plist.CFBundleLocalizations as string[]].sort(), [...APP_LOCALES].sort());
+    const onIphone = plist.CFBundleLocalizations as string[];
+    assert.deepEqual(onIphone.map(localeOf).sort(), [...APP_LOCALES].sort());
+    assert.ok(onIphone.includes('zh-Hans'), 'an iPhone knows Chinese by its script only: there is no zh.lproj');
     const [application] = config._internal.modResults.android.manifest.manifest.application;
     assert.equal(application.$['android:localeConfig'], '@xml/locales_config');
     // Without these Android would throw the screen away when a language is changed; boot.ts takes care of it.
     assert.deepEqual(['locale', 'layoutDirection'].filter((name) => !application.activity[0].$['android:configChanges'].split('|').includes(name)), []);
   });
 
+  it('are named for Gradle without a region: it wants "zh-rCN", which expo-localization takes for no language, and "zh-CN" ends the build', () => {
+    const [, options] = config.plugins.find((plugin): plugin is [string, { supportedLocales?: { android: string[] } }] => plugin[0] === 'expo-localization')!;
+    assert.deepEqual([...options.supportedLocales!.android].sort(), [...APP_LOCALES].sort());
+    assert.throws(() => new Intl.Locale('zh-rCN'));
+  });
+
+  it('keep the Chinese words of the Android libraries, whose folders are called values-zh-rCN', () => {
+    const { keepChineseResources } = createRequire(import.meta.url)('../../../plugins/withAndroidChineseResources.js') as { keepChineseResources: (gradle: string) => string };
+    assert.ok(config.plugins.includes('./plugins/withAndroidChineseResources'));
+    const once = keepChineseResources(execFileSync('tar', ['-xOzf', join(ROOT, 'node_modules/expo/template.tgz'), 'package/android/app/build.gradle'], { encoding: 'utf8' }));
+    assert.match(once, /defaultConfig \{\n\s+resourceConfigurations \+= \["zh-rCN"\]\n\s+applicationId/);
+    assert.equal(keepChineseResources(once), once, 'a second prebuild adds nothing');
+    assert.throws(() => keepChineseResources('android { }'), /no defaultConfig/);
+  });
+
   it('have a translation of every permission question, also of those that a plugin adds', () => {
     const questions = Object.keys(plist).filter((key) => key.endsWith('UsageDescription')).sort();
     assert.ok(questions.length >= 13, `only ${questions.length} questions were found`);
-    assert.deepEqual(Object.keys(config.locales ?? {}).sort(), [...translated].sort());
-    for (const locale of translated) {
+    const files = Object.keys(config.locales ?? {});
+    assert.deepEqual(files.map(localeOf).sort(), [...translated].sort());
+    assert.deepEqual([...files, SOURCE_LOCALE].sort(), [...plist.CFBundleLocalizations as string[]].sort(), 'the names an iPhone knows');
+    for (const locale of files) {
       const { ios: texts } = JSON.parse(readFileSync(join(ROOT, config.locales![locale]), 'utf8')) as { ios: Record<string, string> };
       assert.deepEqual(Object.keys(texts).sort(), questions, locale);
       for (const [key, text] of Object.entries(texts)) {

@@ -65,7 +65,7 @@ function FollowingList({userId,title}: {userId?: string;title?: string}) {
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <AppHeader variant="detail" title={title ? tr('circle.sFollowing', { title }) : tr('common.following')} onBack={router.back} />
+      <AppHeader variant="detail" title={title ? tr('circle.sFollowing', { title }) : tr('passport.followingLabel')} onBack={router.back} />
       {loading ? (
         <View style={s.center}>
           <ActivityIndicator color={color.signal} />

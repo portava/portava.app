@@ -694,4 +694,5 @@ export const events: Translation<typeof en> = {
   maxAttendeesField: 'Số người tham dự tối đa',
   minimumTrustScoreField: 'Điểm tin cậy tối thiểu',
   yourTripsCouldNotLoadedTapTry: 'Không thể tải các chuyến đi của bạn. Chạm để thử lại.',
+  someoneInvitedYou: 'Có người đã mời bạn tham gia một sự kiện',
 };

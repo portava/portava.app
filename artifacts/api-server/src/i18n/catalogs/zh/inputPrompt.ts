@@ -1,0 +1,31 @@
+import type { inputPrompt as en } from "../en/inputPrompt.js";
+import type { Translation } from "../../index.js";
+
+export const inputPrompt: Translation<typeof en> = {
+  label_right_now: "现在",
+  ask_right_now: "我现在该做什么？",
+  label_tonight: "今晚",
+  ask_tonight: "我今晚该做什么？",
+  label_meet: "认识新朋友",
+  ask_meet: "帮我认识附近的人：现在周围有谁，哪里适合社交？",
+  label_build_day: "安排我的一天",
+  ask_build_day: "请帮我安排今天剩下的时间。",
+  label_surprise: "给我惊喜",
+  ask_surprise: "推荐一些我自己想不到的，给我一个惊喜。",
+  label_my_trip: "我的旅行",
+  ask_my_trip: "我的旅行现在进展如何，下一步该做什么？",
+  label_eat_nearby: "附近吃什么",
+  ask_eat_nearby: "附近哪里适合吃饭？",
+  label_after_this: "这之后",
+  ask_after_this: "这之后我们该去哪里？",
+  label_hidden_gem: "隐藏宝地",
+  ask_hidden_gem: "找一个隐藏宝地。",
+  label_tonightIn: "今晚在 {city}",
+  ask_tonightIn: "今晚在 {city} 该去哪里？",
+  label_eatIn: "在 {city} 吃什么",
+  ask_eatIn: "在 {city} 哪里适合吃饭？",
+  label_nextOnTrip: "我旅行的下一步",
+  ask_nextOnTrip: "我的旅行接下来该计划什么？",
+  label_again: "再去一次 {city}",
+  ask_again: "再计划一次 {city} 之旅",
+};

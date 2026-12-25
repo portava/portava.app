@@ -615,4 +615,7 @@ export const ui = {
   theEventCouldNotPostponedPleaseTry: 'The event could not be postponed. Please try again.',
   theEventCouldNotArchivedPleaseTry: 'The event could not be archived. Please try again.',
   rsvpsCouldNotOpenedClosedPleaseTry: 'RSVPs could not be opened or closed. Please try again.',
+  someoneTaggedYouInComment: 'Someone tagged you in a comment',
+  someoneTaggedYouInMessage: 'Someone tagged you in a message',
+  someoneTaggedYouInPost: 'Someone tagged you in a post',
 } as const;

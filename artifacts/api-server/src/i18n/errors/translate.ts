@@ -3,7 +3,7 @@
  *
  *   translateFailure("vi", "Trip not found. Please try again.")
  *
- * The routes keep writing English; vi/ and ar/ hold the same sentences translated. A text of several sentences is
+ * The routes keep writing English; a folder per language holds the same sentences translated. A text of several sentences is
  * translated one by one. What is not in the tables stays English as a whole: half a translation is worse than none.
  *
  * A value stands in a key as `{name}`, and its name says what can stand there:
@@ -16,11 +16,11 @@
  *   {type}, {code} …             the rest: a code, a file type, a moment. Carried over as it is, within one sentence
  * What does not fit makes it another sentence. check:error-translations holds the names to these rules.
  */
-import { isolate, pluralForm, type PluralEntry } from "../index.js"; import { utcMoment } from "../format.js";
-import { isRtlLocale, SOURCE_LOCALE, type ServerLocale } from "../locale.js";
+import { closedUp, isolate, pluralForm, type PluralEntry } from "../index.js"; import { utcMoment } from "../format.js";
+import { SOURCE_LOCALE, type ServerLocale } from "../locale.js";
 import { ar } from "./ar/index.js";
-import { words as arabicWords } from "./ar/words.js";
-import { formatList } from "../format.js";
+import { words as arabicWords } from "./ar/words.js"; import { ko } from "./ko/index.js"; import { words as koreanWords } from "./ko/words.js"; import { zh } from "./zh/index.js"; import { words as chineseWords } from "./zh/words.js";
+import { formatList, semicolon, sentences as behindOneAnother } from "../format.js";
 import { vi } from "./vi/index.js";
 import { words as vietnameseWords } from "./vi/words.js";
 
@@ -90,7 +90,7 @@ export function valuesIn({ pieces }: Pick<Pattern, "pieces">, text: string): str
 /** `own`: values that are already in the reader's language, so they need no marks around them. */
 function write(locale: ServerLocale, entry: string | PluralEntry, values: ReadonlyMap<string, string>, own = NONE): string {
   const template = typeof entry === "string" ? entry : entry[pluralForm(locale, Number(values.get("count")))] ?? entry.other;
-  return template.replace(PLACEHOLDER, (hole, name: string) => {
+  return (locale === "zh" ? closedUp(template, (name) => own.get(name) ?? values.get(name)) : template).replace(PLACEHOLDER, (hole, name: string) => {
     if (own.has(name)) return own.get(name)!;
     const value = values.get(name);
     return value === undefined ? hole : /^\d+$/.test(value) ? value : isolate(locale, TIMESTAMP.test(value) ? utcMoment(locale, value) : value);
@@ -128,13 +128,13 @@ function inWords(words: Table, locale: ServerLocale, value: string): string | nu
 /** One entry of the table, with the final full stop the English has. */
 function one(table: Table, locale: ServerLocale, english: string, depth: number): string | null {
   const text = withoutStop(english);
-  const stop = text === english ? "" : ".";
+  const stop = text === english ? "" : locale === "zh" ? "。" : ".";
   const known = table.whole.get(text);
-  if (known !== undefined) return withoutStop(write(locale, known, NONE)) + stop;
+  if (known !== undefined) return withoutStop(write(locale, known, NONE)).replace(/。$/, "") + stop;
   for (const { pieces, names, entry } of table.patterns) {
     const values = valuesIn({ pieces }, text);
     const own = values && ownWords(table, locale, names, values, depth);
-    if (own) return withoutStop(write(locale, entry, new Map(names.map((name, i) => [name, values[i]!])), own)) + stop;
+    if (own) return withoutStop(write(locale, entry, new Map(names.map((name, i) => [name, values[i]!])), own)).replace(/。$/, "") + stop;
   }
   return null;
 }
@@ -151,7 +151,7 @@ function inSentences(table: Table, locale: ServerLocale, english: string, depth:
   for (let from = parts.length - 1; from >= 0; from -= 1) {
     for (let to = parts.length; to > from && rest[from] === null; to -= 1) {
       const run = rest[to] === null ? null : one(table, locale, parts.slice(from, to).join(" "), from === 0 && to === parts.length ? depth : MOST_NESTED);
-      if (run !== null) rest[from] = rest[to] ? `${run} ${rest[to]}` : run;
+      if (run !== null) rest[from] = rest[to] ? behindOneAnother(locale, [run, rest[to]!]) : run;
     }
   }
   return rest[0]!;
@@ -161,7 +161,7 @@ function inSentences(table: Table, locale: ServerLocale, english: string, depth:
 function behindField(table: Table, locale: ServerLocale, english: string): string | null {
   const field = /^[A-Za-z_][\w.[\]]{0,60}(?=: )/.exec(english)?.[0];
   const said = field ? inSentences(table, locale, english.slice(field.length + 2), MOST_NESTED) : null;
-  return said === null ? null : `${isolate(locale, field!)}: ${said}`;
+  return said === null ? null : `${isolate(locale, field!)}${locale === "zh" ? "：" : ": "}${said}`;
 }
 
 /** `depth`: how many refusals this one stands in. */
@@ -171,10 +171,10 @@ export function translateWith(table: Table, locale: ServerLocale, english: strin
   const said = inSentences(table, locale, english, depth) ?? behindField(table, locale, english);
   if (said !== null || !english.includes("; ")) return said;
   const checks = english.split("; ").map((part) => inSentences(table, locale, part, MOST_NESTED) ?? behindField(table, locale, part));
-  return checks.includes(null) ? null : checks.join(isRtlLocale(locale) ? "؛ " : "; ");
+  return checks.includes(null) ? null : checks.join(semicolon(locale));
 }
 
-const SOURCES: Record<Exclude<ServerLocale, "en">, { sentences: Sentences; words: Words }> = { vi: { sentences: vi, words: vietnameseWords }, ar: { sentences: ar, words: arabicWords } };
+const SOURCES: Record<Exclude<ServerLocale, "en">, { sentences: Sentences; words: Words }> = { vi: { sentences: vi, words: vietnameseWords }, ar: { sentences: ar, words: arabicWords }, ko: { sentences: ko, words: koreanWords }, zh: { sentences: zh, words: chineseWords } };
 const tables = new Map<ServerLocale, Table>();
 
 /** The text in `locale`, or null when it has to stay English. */

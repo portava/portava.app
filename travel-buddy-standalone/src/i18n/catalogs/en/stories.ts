@@ -175,7 +175,7 @@ export const stories = {
   anyoneCanSeeStory: 'Anyone can see this story',
   mutualFollowsOnly: 'Mutual follows only',
   closeFriends: 'Close Friends',
-  onlyTrustedCrewList: 'Only your Trusted Crew list',
+  onlyTrustedCrewList: 'Only your Close Friends list',
   tripCrew: 'Trip Crew',
   membersLinkedTrip: 'Members of the linked trip',
   circle: 'Circle',

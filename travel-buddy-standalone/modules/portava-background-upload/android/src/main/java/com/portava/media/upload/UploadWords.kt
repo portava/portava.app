@@ -21,6 +21,13 @@ internal enum class UploadWords(val channel: String, val title: String, val canc
       count % 100 in 3..10 -> "$count عمليات رفع جارية"
       else -> "$count عملية رفع جارية"
     }
+  },
+  KO("사진과 동영상 업로드", "사진과 동영상 올리는 중", "취소") {
+    override fun transfers(count: Int) = "${count}건 올리는 중"
+  },
+  /** Simplified Chinese. */
+  ZH("上传照片和视频", "正在上传照片和视频", "取消") {
+    override fun transfers(count: Int) = "正在进行 $count 项上传"
   };
 
   abstract fun transfers(count: Int): String
@@ -28,6 +35,12 @@ internal enum class UploadWords(val channel: String, val title: String, val canc
   companion object {
     /** The first of these languages that the app comes in: "vi-VN" is VI. English when none is. */
     fun of(tags: List<String>): UploadWords =
-      tags.firstNotNullOfOrNull { tag -> entries.find { it.name.equals(tag.split('-', '_')[0], ignoreCase = true) } } ?: EN
+      tags.firstNotNullOfOrNull { tag -> entries.find { it.name.equals(tag.split('-', '_')[0], ignoreCase = true) && !(it == ZH && isTraditional(tag)) } } ?: EN
+
+    /** "zh-Hant-TW", "zh-HK": Traditional Chinese is written another way and is none of our languages. As localeOf() in src/i18n/locales.ts. */
+    private fun isTraditional(tag: String): Boolean {
+      val parts = tag.lowercase().split('-', '_')
+      return "hans" !in parts && parts.any { it in setOf("hant", "tw", "hk", "mo") }
+    }
   }
 }

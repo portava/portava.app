@@ -8,6 +8,8 @@ class UploadWordsTest {
     assertEquals(listOf("Media uploads", "Uploading media", "3 transfers in progress", "Cancel"), notice("en"))
     assertEquals(listOf("Tải ảnh và video lên", "Đang tải ảnh và video lên", "Đang có 3 lượt tải lên", "Hủy"), notice("vi"))
     assertEquals(listOf("رفع الوسائط", "جارٍ رفع الوسائط", "3 عمليات رفع جارية", "إلغاء"), notice("ar"))
+    assertEquals(listOf("사진과 동영상 업로드", "사진과 동영상 올리는 중", "3건 올리는 중", "취소"), notice("ko"))
+    assertEquals(listOf("上传照片和视频", "正在上传照片和视频", "正在进行 3 项上传", "取消"), notice("zh"))
   }
   @Test fun theNumberOfTransfersPicksThePluralFormOfTheLanguage() {
     fun texts(words: UploadWords, vararg counts: Int) = counts.map { words.transfers(it) }
@@ -23,5 +25,10 @@ class UploadWordsTest {
     assertEquals(UploadWords.AR, UploadWords.of(listOf("ar_EG", "en-US")))
     assertEquals(UploadWords.EN, UploadWords.of(listOf("fr-FR", "", "video")))
     assertEquals(UploadWords.EN, UploadWords.of(emptyList()))
+  }
+  @Test fun chineseIsSimplifiedAndTraditionalIsAnotherLanguage() {
+    listOf("zh", "zh-CN", "zh-Hans-CN", "zh-SG", "zh_Hans_HK").forEach { assertEquals(it, UploadWords.ZH, UploadWords.of(listOf(it, "vi-VN"))) }
+    listOf("zh-Hant-TW", "zh-TW", "zh-HK", "zh_MO", "zh-Hant").forEach { assertEquals(it, UploadWords.VI, UploadWords.of(listOf(it, "vi-VN"))) }
+    assertEquals(UploadWords.KO, UploadWords.of(listOf("ko-KR", "en-US")))
   }
 }

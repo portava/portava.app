@@ -1,0 +1,31 @@
+import type { chatSuggestion as en } from "../en/chatSuggestion.js";
+import type { Translation } from "../../index.js";
+
+export const chatSuggestion: Translation<typeof en> = {
+  food: "在 {place} 找美食",
+  foodWhy: "Telegraph 发现你们在聊吃什么。",
+  nightlife: "{place} 附近的夜生活去处",
+  nightlifeWhy: "Telegraph 发现你在计划晚上出去玩。",
+  beach: "{place} 附近最好的海滩",
+  beachWhy: "Telegraph 发现你们在聊去海滩的计划。",
+  attraction: "在 {place} 可以做的事",
+  attractionWhy: "Telegraph 发现你在找活动。",
+  transport: "在 {place} 的出行方式",
+  transportWhy: "Telegraph 在聊天中发现了一个交通问题。",
+  meetup: "安排一次聚会",
+  meetupWhy: "Telegraph 发现你们在计划聚会。",
+  timePoll: "发起时间投票",
+  timePollWhy: "Telegraph 发现你们在讨论什么时候有空。找出最适合大家的时间。",
+  addToPlan: "把想法添加到旅行计划",
+  addToPlanWhy: "Telegraph 发现你可能想把一些内容保存到行程中。",
+  ideas: "{place} 的活动灵感",
+  ideasWhy: "Telegraph 发现你们在计划旅行。",
+  makeItMeetup: "变成一次聚会",
+  makeItMeetupWhy: "定下时间，邀请你的旅行小队。",
+  timePollFirst: "先发起时间投票",
+  timePollFirstWhy: "还没定时间？让大家投票选出最合适的时间。",
+  yourDestination: "你的目的地",
+  evening: "晚上",
+  fallbackTitle: "Telegraph 建议",
+  pollQuestion: "大家什么时候方便？（{title}）",
+};

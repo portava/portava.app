@@ -44,7 +44,7 @@ import {
 } from '../../services/compass.ts';
 import { confirmedFollowStatus, followUser } from '../../services/follows.ts';
 import { reportContent } from '../../services/reports.ts'; import { forThisAccount } from '../../services/forThisAccount.ts';
-import { blockUser } from '../../services/blocks.ts'; import { codeText, tr } from '../../i18n/index.ts';
+import { blockUser } from '../../services/blocks.ts'; import { codeText, tr } from '../../i18n/index.ts'; import { signOf } from '../../lib/signNames.ts';
 
 interface Props {
   city?: string | null;
@@ -137,7 +137,7 @@ function TravelerCard({ item }: { item: CompassTravelerResult }) {
     ? primaryIdentityText({ displayName: d.displayName })
     : (d.isPrivate ? tr('circle.privateTraveler') : primaryIdentityText({ username: d.username }));
   const usernameSubline = secondaryIdentityText({ displayName: d.displayName, username: d.username });
-  const initials = displayName.replace(/^@/, '').slice(0, 2).toUpperCase();
+  const initials = signOf(displayName) ?? displayName.replace(/^@/, '').slice(0, 2).toUpperCase();
 
   const handleFollow = async () => {
     if (relationship || pending.current) return;

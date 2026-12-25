@@ -4,7 +4,7 @@ import Svg, { Circle, Line, Polyline } from 'react-native-svg';
 import { color, space, type as t } from '../../theme/tokens.ts';
 import { projectRoutedPoint, routedMapState, routingTermsExist, type RoutedMapData, type RoutedReturnContract } from '../../lib/layoverRoutedMap.ts';
 import type { AbortReturnRoute } from '../../services/layover.ts';
-import { fmtClock } from './layoverFormat.ts'; import { modeWord } from './layoverWords.ts'; import { formatDistance, formatSpan, inOrder, tr } from '../../i18n/index.ts';
+import { fmtClock } from './layoverFormat.ts'; import { modeWord } from './layoverWords.ts'; import { formatDistance, formatSpan, inOrder, tr, joinSentences } from '../../i18n/index.ts';
 
 const SIZE = 240;
 export function LayoverRoutedMapPanel({ data, currentSnapshotId, selectedRecommendationIds = [], timezone, nowMs, offline = false, budgetActive = false, abortRoute }: {
@@ -42,7 +42,7 @@ export function LayoverRoutedMapPanel({ data, currentSnapshotId, selectedRecomme
         {envelope.excluded.map(m => { const at = projection(m.point); return <Circle key={m.key} cx={at.x} cy={at.y} r={5} stroke={m.band === 'BLOCKED' ? color.warn : color.mute} strokeWidth={2} fill="none" testID={`layover-routed-point-${m.band}-${m.key}`} />; })}
       </Svg>
       <Text style={styles.note}>{tr('layover.northUpAirportCentrePer10Px', { distance: formatDistance(Math.round(scale * 10), 'm') })}</Text>
-      <Text style={styles.note}>{`${tr('layover.safeTightApplyOnlyMeasuredPointsPolygon')} ${tr('layover.sectorsHaveNoMeasuredPoint', { count: missingSectors })}`}</Text>
+      <Text style={styles.note}>{joinSentences(tr('layover.safeTightApplyOnlyMeasuredPointsPolygon'), tr('layover.sectorsHaveNoMeasuredPoint', { count: missingSectors }))}</Text>
       {envelope.outerBound ? <Text style={styles.note}>{tr('layover.dottedCircleStraightLineLowerBoundExclusion')}</Text> : null}
       {envelope.excluded.map(m => <Text key={m.key} style={styles.warning} testID={`layover-routed-exclusion-${m.key}`}>{m.band === 'BLOCKED' ? tr('layover.unavailable3') : tr('layover.unmeasured')} — {m.reason ?? tr('layover.theRouteCouldNotMeasuredRightNow')}</Text>)}
     </> : null}

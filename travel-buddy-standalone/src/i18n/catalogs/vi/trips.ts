@@ -536,4 +536,5 @@ export const trips: Translation<typeof en> = {
   invitationNotAccepted: 'Chưa thể chấp nhận lời mời',
   invitationNotDeclined: 'Chưa thể từ chối lời mời',
   recapNotLoaded: 'Không thể tải bản tổng kết của chuyến đi này.',
+  someoneInvitedYou: 'Có người đã mời bạn',
 };

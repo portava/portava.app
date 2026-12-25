@@ -1,7 +1,7 @@
-import type { MsgResult, ThreadSummary } from '../../../services/messaging.ts'; import { tr } from '../../../i18n/index.ts';
+import type { MsgResult, ThreadSummary } from '../../../services/messaging.ts'; import { tr, sentenceGap } from '../../../i18n/index.ts';
 
 /** A setting that keeps new chats out does not end an old one, and the server need not say that there is one. */
-const OLD_CHAT = ` ${tr('telegraph.ifAlreadyHaveChatThemUseOne')}`;
+const OLD_CHAT = `${sentenceGap()}${tr('telegraph.ifAlreadyHaveChatThemUseOne')}`;
 
 /**
  * Why no chat with a person could be opened, in the app's own words: the

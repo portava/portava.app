@@ -4,7 +4,7 @@
  * The page names its language in the picture's address (`?lang=vi`): a chat app fetches the picture by itself, sends no
  * language of its own, and may keep one copy for everybody. English addresses and English pictures are as they were.
  *
- * A server need not have a font with Vietnamese or Arabic letters, so ours come along (assets/preview-fonts). They are
+ * A server need not have a font with the letters of these languages, so ours come along (assets/preview-fonts). They are
  * used in a process of their own (previewPictureChild.ts): the library behind sharp keeps a list of fonts for each
  * thread, so in this process a thread that has drawn before would not see them and would draw empty boxes. When that
  * process fails or is too busy, the picture is the English one.
@@ -28,7 +28,7 @@ export interface PictureLook {
   at(x: number): number;
   /** Attributes of a text that starts at a side. */
   start: string;
-  /** Space between letters. Arabic letters are joined. */
+  /** Space between letters. Arabic letters are joined, and Korean and Chinese words are not torn apart. */
   gap(english: number): number;
   /** Not yet escaped. */
   say(key: MessageKey, params?: MessageParams): string;
@@ -38,10 +38,10 @@ function lookOf(locale: ServerLocale, width: number): PictureLook {
   const rtl = isRtlLocale(locale);
   return {
     locale,
-    font: (english) => (locale === SOURCE_LOCALE ? english : `Portava Preview, Portava Preview Arabic, ${english}`),
+    font: (english) => (locale === SOURCE_LOCALE ? english : `Portava Preview, Portava Preview Arabic, ${locale === "zh" ? "Portava Preview Chinese, Portava Preview Korean" : "Portava Preview Korean, Portava Preview Chinese"}, ${english}`),
     at: (x) => (rtl ? width - x : x),
     start: rtl ? ' direction="rtl"' : "",
-    gap: (english) => (rtl ? 0 : english),
+    gap: (english) => (rtl || locale === "ko" || locale === "zh" ? 0 : english),
     say: (key, params) => tr(locale, key, params),
   };
 }

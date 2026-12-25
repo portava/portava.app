@@ -5,7 +5,7 @@
 import type { ServerLocale } from "./locale.js";
 
 // Arabic: Gregorian years and 0-9 digits, like the app (travel-buddy-standalone/src/i18n/format.ts).
-const TAGS: Record<Exclude<ServerLocale, "en">, string> = { vi: "vi-VN", ar: "ar-u-ca-gregory-nu-latn" };
+const TAGS: Record<Exclude<ServerLocale, "en">, string> = { vi: "vi-VN", ar: "ar-u-ca-gregory-nu-latn", ko: "ko-KR", zh: "zh-CN" };
 
 /** The tag for Intl. `english` is the one the English text of that place is written with. */
 export const intlTag = (locale: ServerLocale, english = "en-US"): string => (locale === "en" ? english : TAGS[locale]);
@@ -32,11 +32,11 @@ export function formatList(
   locale: ServerLocale, items: readonly string[], english = ", ", type: "conjunction" | "disjunction" = "conjunction",
 ): string {
   if (locale === "en") return items.join(english);
-  return new Intl.ListFormat(TAGS[locale], { type }).format(items);
+  const said = new Intl.ListFormat(TAGS[locale], { type }).format(items); return locale === "zh" ? said.replace(/(?<=[\w\u00c0-\u1eff])(?=[和或])|(?<=[和或])(?=[\w\u00c0-\u1eff])/gu, " ") : said; // "小明和小红", "Ana 和 Ben"
 }
 
 /** What stands between parts that have commas of their own. */
-export const semicolon = (locale: ServerLocale): string => (locale === "ar" ? "؛ " : "; ");
+export const semicolon = (locale: ServerLocale): string => (locale === "ar" ? "؛ " : locale === "zh" ? "；" : "; ");
 
 const RANGE = /^(\d+(?:\.\d+)?)(?:[–-](\d+(?:\.\d+)?))?$/;
 
@@ -50,7 +50,7 @@ export function withUnit(locale: ServerLocale, amount: number | string, unit: "m
   const short = unit === "kilometer" || unit === "meter";
   const format = new Intl.NumberFormat(TAGS[locale], { style: "unit", unit, unitDisplay: short ? "short" : "long", maximumFractionDigits: 1 }) as
     Intl.NumberFormat & { formatRange(from: number, to: number): string };
-  return range?.[2] ? format.formatRange(Number(range[1]), Number(range[2])) : format.format(Number(amount));
+  const said = range?.[2] ? format.formatRange(Number(range[1]), Number(range[2])) : format.format(Number(amount)); return locale === "zh" ? said.replace("公里", "km").replace("米", "m").replace(/(\d)(?=\p{L})/u, "$1 ") : said; // "10 分钟", "3 km", as the app writes them
 }
 
 /** "7:30 PM", as English sentences of the server write a time of day, on the 24-hour clock of the other languages. */
@@ -66,3 +66,9 @@ export function utcMoment(locale: ServerLocale, at: Date | number | string): str
     day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC", timeZoneName: "short",
   });
 }
+
+/** Between the things of a list that has no "and" in front of its last one. */
+export const comma = (locale: ServerLocale): string => (locale === "ar" ? "، " : locale === "zh" ? "、" : ", ");
+
+/** Whole sentences behind one another. Chinese has no space between them: its full stop is as wide as a letter. */
+export const sentences = (locale: ServerLocale, parts: readonly string[]): string => (locale === "zh" ? parts.join(" ").replace(/(?<=[。！？；：…][”’）]?) /gu, "") : parts.join(" "));

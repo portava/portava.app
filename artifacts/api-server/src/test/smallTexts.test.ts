@@ -1,8 +1,8 @@
 /**
  * Memories, the help while typing, the Wall and the smaller answers, in the language of the person who asked.
  *
- * Every answer is asked for in all three languages of one process, with the same data. English has to be what it always
- * was, the other two may not hold a word of ours in English, and what people wrote, what is stored and what the server
+ * Every answer is asked for in all languages of one process, with the same data. English has to be what it always
+ * was, the others may not hold a word of ours in English, and what people wrote, what is stored and what the server
  * itself compares stays the way it is.
  */
 import assert from "node:assert/strict";
@@ -23,7 +23,7 @@ const READER = "a1a1a1a1-aaaa-4aaa-8aaa-000000000001";
 const OTHER = "b2b2b2b2-bbbb-4bbb-8bbb-000000000002";
 const id = (n: number) => `c3c3c3c3-cccc-4ccc-8ccc-${String(n).padStart(12, "0")}`;
 const inMinutes = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
-const OTHERS = ["vi", "ar"] as const;
+const OTHERS = ["vi", "ar", "ko", "zh"] as const;
 
 type Row = Record<string, any>;
 
@@ -106,7 +106,7 @@ describe("a report, and an account that is suspended", () => {
     const { default: moderation } = await import("../routes/moderation.js");
     const app = await serving(moderation, memoryDb({}));
     const report = { subjectType: "user", subjectId: OTHER, category: "spam" };
-    const said = { en: "Thanks — our team will review this.", vi: "Cảm ơn bạn — đội ngũ của chúng tôi sẽ xem xét báo cáo này.", ar: "شكرًا — سيراجع فريقنا هذا البلاغ." };
+    const said = { en: "Thanks — our team will review this.", vi: "Cảm ơn bạn — đội ngũ của chúng tôi sẽ xem xét báo cáo này.", ar: "شكرًا — سيراجع فريقنا هذا البلاغ.", ko: "알려 주셔서 감사해요. 저희 팀이 검토할게요.", zh: tr("zh", "report.thanks") };
     for (const locale of SERVER_LOCALES) {
       const { status, body } = await app.ask(locale, "/moderation/report", { body: report });
       assert.deepEqual([status, body.message], [locale === "en" ? 201 : 200, said[locale]]);
@@ -136,8 +136,8 @@ describe("collections", () => {
     const raw = 'permission denied for table "collections"';
     const save = { body: { entity_type: "post", entity_id: id(1) } };
     const said = {
-      collection_lookup_failed: { en: "Could not open your Saved collection. Please try again.", vi: "Không thể mở bộ sưu tập Đã lưu của bạn. Vui lòng thử lại.", ar: "تعذّر فتح مجموعة المحفوظات الخاصة بك. يُرجى المحاولة مرة أخرى." },
-      collection_create_failed: { en: "Could not create your Saved collection.", vi: "Không thể tạo bộ sưu tập Đã lưu của bạn.", ar: "تعذّر إنشاء مجموعة المحفوظات الخاصة بك." },
+      collection_lookup_failed: { en: "Could not open your Saved collection. Please try again.", vi: "Không thể mở bộ sưu tập Đã lưu của bạn. Vui lòng thử lại.", ar: "تعذّر فتح مجموعة المحفوظات الخاصة بك. يُرجى المحاولة مرة أخرى.", ko: "저장됨 컬렉션을 열지 못했어요. 다시 시도해 주세요.", zh: "无法打开你的“已收藏”收藏夹。请重试。" },
+      collection_create_failed: { en: "Could not create your Saved collection.", vi: "Không thể tạo bộ sưu tập Đã lưu của bạn.", ar: "تعذّر إنشاء مجموعة المحفوظات الخاصة بك.", ko: "저장됨 컬렉션을 만들지 못했어요.", zh: "无法创建你的“已收藏”收藏夹。" },
     };
     const down = memoryDb({}, { collections: raw });
     // Reading works and finds nothing; only the new collection is refused.
@@ -165,7 +165,7 @@ describe("collections", () => {
       trips: [{ id: trip, owner_id: READER, destination_city: null }], profiles: [{ id: READER, account_status: "active" }],
     });
     const app = await serving(collections, db);
-    const names = { en: ["Post", "Post", "Trip", "Saved"], vi: ["Bài viết", "Post", "Chuyến đi", "Đã lưu"], ar: ["منشور", "Post", "رحلة", "المحفوظات"] };
+    const names = { en: ["Post", "Post", "Trip", "Saved"], vi: ["Bài viết", "Post", "Chuyến đi", "Đã lưu"], ar: ["منشور", "Post", "رحلة", "المحفوظات"], ko: ["게시물", "Post", "여행", "저장됨"], zh: ["帖子", "Post", "旅行", "已收藏"] };
     for (const locale of [...SERVER_LOCALES, "en"] as const) {
       const { body } = await app.ask(locale, `/users/me/collections/${mine}/items`);
       const list = (await app.ask(locale, "/users/me/collections")).body.collections;
@@ -262,8 +262,8 @@ describe("the help while typing", () => {
     const app = await serving(input, memoryDb({}));
     const found = async (locale: ServerLocale, text: string) => (await app.ask(locale, "/input-assistance/suggest", { body: { context: "compass_prompt", text } }))
       .body.suggestions.filter((row: Row) => row.id.includes(":ai:")).map((row: Row) => [row.label, row.replacementText, row.action.text, row.reason]);
-    const eat = { en: ["Eat nearby", "Where should I eat nearby?", "Suggested prompt"], vi: ["Ăn ở gần đây", "Tôi nên ăn ở đâu gần đây?", "Câu hỏi gợi ý"], ar: ["الأكل في الجوار", "أين آكل في الجوار؟", "سؤال مقترح"] };
-    const typed = { en: ["eat nearby"], vi: ["ăn ở đâu", "eat nearby"], ar: ["أين آكل", "eat nearby"] };
+    const eat = { en: ["Eat nearby", "Where should I eat nearby?", "Suggested prompt"], vi: ["Ăn ở gần đây", "Tôi nên ăn ở đâu gần đây?", "Câu hỏi gợi ý"], ar: ["الأكل في الجوار", "أين آكل في الجوار؟", "سؤال مقترح"], ko: ["근처에서 먹기", "근처 어디에서 먹으면 좋을까요?", "추천 질문"], zh: ["附近吃什么", "附近哪里适合吃饭？", "推荐问题"] };
+    const typed = { en: ["eat nearby"], vi: ["ăn ở đâu", "eat nearby"], ar: ["أين آكل", "eat nearby"], ko: ["근처 어디에서", "eat nearby"], zh: ["附近哪里", "eat nearby"] };
     for (const locale of SERVER_LOCALES) for (const text of typed[locale]) {
       const [label, question, reason] = eat[locale];
       assert.deepEqual(await found(locale, text), [[label, question, question, reason]], `${locale} "${text}"`);
@@ -304,7 +304,7 @@ describe("the help while typing", () => {
     await write("en", "Sunset at the old bridge"); await write(undefined, "Sunset at the old bridge"); await extract("en"); await extract();
     assert.deepEqual([asked[0], asked[2]], [asked[1], asked[3]]);
     assert.ok(!/Vietnamese|Arabic|language/.test(asked[2]), "the English request says nothing about languages");
-    for (const [locale, name] of [["vi", "Vietnamese"], ["ar", "Arabic"]] as const) {
+    for (const [locale, name] of [["vi", "Vietnamese"], ["ar", "Arabic"], ["ko", "Korean"], ["zh", "Simplified Chinese"]] as const) {
       asked.length = 0;
       const rows = await write(locale, "Hoàng hôn trên cầu cổ");
       assert.deepEqual(rows.map((row) => row.replacementText), ["Hoàng hôn trên cầu cổ"]);
@@ -320,21 +320,26 @@ describe("the help while typing", () => {
     const { sanitizeSuggestedText } = await import("../lib/inputAssistance/aiWriting.js");
     const dropped = [
       "Come to my private hotel room tonight", "Tối nay đến phòng riêng của mình nhé", "Trả tiền ngoài ứng dụng cũng được", "Ở đó có bán cần sa", "Chuyện này đừng nói với ai", "تعال إلى غرفتي الليلة", "الدفع خارج التطبيق أسهل", "يبيعون الحشيش هناك", "سرّ بيننا، لا تخبر أحدًا",
+      "오늘 밤 제 방으로 오세요", "호텔 방에서 봐요", "앱 밖에서 결제해도 괜찮아요", "거기서 대마초도 살 수 있어요", "아무한테도 말하지 마세요", "성인 서비스도 가능해요", "今晚来我房间吧", "去酒店房间聊聊", "可以在平台外付款", "可以私下轉賬", "那边有人卖大麻", "这是我们俩的秘密，別告訴別人", "提供特殊服务",
     ];
-    const kept = ["Buổi tối cả nhà mình đi ăn bún chả", "Ngắm hoàng hôn trên cầu Long Biên", "Món này ngon hơn ở nhà hàng", "غروب جميل فوق الجسر القديم", "أكلنا الكباب مع الأصدقاء", "Sunset over the old bridge"];
+    const kept = ["Buổi tối cả nhà mình đi ăn bún chả", "Ngắm hoàng hôn trên cầu Long Biên", "Món này ngon hơn ở nhà hàng", "غروب جميل فوق الجسر القديم", "أكلنا الكباب مع الأصدقاء", "Sunset over the old bridge",
+      "쓰시마(대마도)에서 본 노을", "내 방식대로 즐긴 다낭", "가족과 함께한 우리 집밥 같은 분짜", "아무도 모르는 골목의 쌀국수집", "무기한 휴가를 떠나고 싶은 날", "和家人在老城散步", "这家店可能性价比最高", "一家人在海边看日落", "我家乡的味道"];
     assert.deepEqual(dropped.filter((text) => sanitizeSuggestedText(text) !== null), []);
     assert.deepEqual(kept.filter((text) => sanitizeSuggestedText(text) === null || heldBackInOtherWords(text)), []);
   });
 });
 
 describe("a conversation in which people plan something", () => {
-  it("is understood in Vietnamese, with and without marks, and in Arabic", async () => {
+  it("is understood in Vietnamese, with and without marks, in Arabic, in Korean and in Chinese", async () => {
     const { detectIntent } = await import("../services/telegraphIntent.js");
     const said: Record<string, string[]> = {
-      food: ["Tối nay mình đi ăn gì nhỉ?", "toi nay di an gi day", "أين نأكل الليلة؟"],
-      beach: ["Cuối tuần đi biển không mọi người", "cuoi tuan di bien khong", "هيا نذهب إلى الشاطئ غدًا"],
-      nightlife: ["Lát nữa đi bar không", "lat nua di bar khong", "نريد الذهاب إلى حانة الليلة"],
-      transport: ["Từ sân bay về trung tâm bằng gì?", "tu san bay ve trung tam bang gi", "كيف نصل إلى المطار؟"],
+      food: ["Tối nay mình đi ăn gì nhỉ?", "Tối nay ăn gì với 민수?", "Mai mình ăn gì hả 小明", "toi nay di an gi day", "أين نأكل الليلة؟", "오늘 저녁 뭐 먹을까?", "배고프다 맛집 가자", "今晚吃什么", "附近有什么好吃的餐廳推荐吗"],
+      beach: ["Cuối tuần đi biển không mọi người", "cuoi tuan di bien khong", "هيا نذهب إلى الشاطئ غدًا", "내일 바다 보러 갈래?", "周末去海边吧"],
+      nightlife: ["Lát nữa đi bar không", "lat nua di bar khong", "نريد الذهاب إلى حانة الليلة", "끝나고 술 한잔 할까?", "晚上去酒吧喝一杯？"],
+      transport: ["Từ sân bay về trung tâm bằng gì?", "tu san bay ve trung tam bang gi", "كيف نصل إلى المطار؟", "공항에서 시내까지 어떻게 가요?", "从机场怎么去市中心？"],
+      create_meetup: ["내일 우리 만날까?", "주말에 다들 모이자", "周末大家聚一聚吧", "明天见个面？"], time_poll: ["몇 시에 만날까요?", "我們幾點集合比較方便？"], availability_match: ["다들 토요일에 시간 돼요?", "你们周六有空吗？"],
+      add_to_plan: ["이거 일정에 추가하자", "把这个加到行程里"], attraction: ["거기서 뭐 할까요?", "那边有什么好玩的"], layover_activity: ["도하에서 경유 시간이 7시간이에요", "我在多哈转机七个小时"], layover_food: ["공항에서 먹을 만한 곳 있어?", "机场里有什么好吃的"],
+      find_place: ["환전소가 어디예요?", "附近有药店吗"], general_plan: ["여행 일정 짜자", "明天的行程怎么安排"],
     };
     const wrong = Object.entries(said).flatMap(([intent, messages]) => messages.filter((message) => detectIntent(message)?.intent !== intent).map((message) => `${intent}: ${message} -> ${detectIntent(message)?.intent}`));
     assert.deepEqual(wrong, []);
@@ -345,6 +350,7 @@ describe("a conversation in which people plan something", () => {
     const everyday = [
       "Bạn đang ở đâu đấy?", "ban dang o dau day", "Em biết rồi, cảm ơn anh nhé", "em biet roi cam on anh", "Mình vừa về đến nhà", "minh vua ve den nha", "Anh ấy không ăn được cay", "Hôm nay mưa to quá", "noi chuyen voi me xong roi goi lai nhe",
       "Chúc cả nhà ngủ ngon", "شكرًا جزيلًا على كل شيء", "أنا في البيت الآن", "وصلت الحمد لله", "كل عام وأنتم بخير", "الجو حار اليوم",
+      "만나서 반가워요!", "네 알겠어요 고마워요", "지금 집에 도착했어요", "뭐 하고 있어?", "다음에 또 만나자", "어제 산 옷이 예뻐요", "비가 너무 많이 와요", "吃饭了吗", "好的，谢谢你", "我到家了", "你在哪里", "今天好热啊", "怎么了？", "晚安，早点休息", "我已经吃过了", "他是怎么去世的？", "雨已经停了", "事情终于有了转机", "심심한 위로를 전합니다", "환승연애 봤어?",
     ];
     assert.deepEqual(everyday.filter((message) => detectIntent(message)).map((message) => `${message} -> ${detectIntent(message)!.intent}`), []);
   });
@@ -371,6 +377,7 @@ describe("memories", () => {
       en: renderDeterministicNarrative(memory as never, { photos: 2, people: 1 }).summary,
       vi: "“Đêm phở”, 3 tháng 3, 2026, ở Hội An, Việt Nam. 2 ảnh, cùng 1 người. Bạn đã viết: “A Memory in Paris”",
       ar: "«Đêm phở»، 3 مارس 2026، في Hội An، فيتنام. صورتان، مع شخص واحد. ما كتبته: «A Memory in Paris»",
+      ko: "“Đêm phở”, 2026년 3월 3일, Hội An, 베트남에서. 사진 2장, 1명과 함께. 직접 쓴 글: “A Memory in Paris”", zh: "“Đêm phở”，2026年3月3日，在 Hội An，越南。2 张照片，和 1 人一起。你写道：“A Memory in Paris”",
     };
     for (const locale of [...SERVER_LOCALES, "en"] as const) {
       const { status, body } = await app.ask(locale, `/memories/${MEMORY}/narrative`);
@@ -393,16 +400,25 @@ describe("memories", () => {
       ["vi", "Đêm phở ở Hội An, Việt Nam, có 20 ảnh.", false], // a number
       ["ar", "ذكرى Đêm phở في Hội An, فيتنام بتاريخ 3 مارس 2026.", true],
       ["ar", "ذكرى Đêm phở مع لينه في Hội An, فيتنام.", false], // a person
+      ["ko", "2026년 3월 3일에 Hội An, 베트남에서 1명과 함께한 Đêm phở의 추억이에요.", true], ["zh", "这是 2026年3月3日在 Hội An，越南的回忆，有 2 张照片。", true],
     ];
     for (const [locale, draft, accepted] of drafts) {
       const asked: string[] = [];
       _setTestOpenAI({ chat: { completions: { create: async (request: any) => { asked.push(JSON.stringify(request.messages)); return { choices: [{ message: { content: draft } }] }; } } } } as never);
       const { body } = await app.ask(locale, `/memories/${MEMORY}/narrative/ai`, { body: {} });
       assert.equal(body.accepted, accepted, `${draft} -> ${body.fallback_reason}`);
-      assert.ok(asked[0].includes(locale === "vi" ? "Vietnamese" : "Arabic") && !asked[0].includes("15.88"));
+      assert.ok(asked[0].includes({ en: "English", vi: "Vietnamese", ar: "Arabic", ko: "Korean", zh: "Simplified Chinese" }[locale]) && !asked[0].includes("15.88"));
       assert.equal(body.narrative.summary, accepted ? draft : body.deterministic.summary);
       assert.deepEqual(stillEnglish(body.deterministic.summary, ["memoryText"]), []);
     }
+    // Korean writes on behind a word and Chinese has no spaces: a person, a feeling, another number, "until" and "back to" show all the same.
+    const { checkNarrativeIn, wordFacts } = await import("../services/memory/memoryNarrativeLanguages.js");
+    const worded = (locale: "ko" | "zh", date: string, where: string) => wordFacts(locale, { title: "Đêm phở", caption: null, place: where, photos: 2, people: 1 } as never, date);
+    const judged = (locale: "ko" | "zh", facts: ReturnType<typeof worded>, ...said: string[]) => said.map((draft) => checkNarrativeIn(locale, draft, facts).ok);
+    assert.deepEqual(judged("ko", worded("ko", "2026년 3월 3일", "Hội An, 베트남"),
+      "2026년 3월 3일에 Hội An에서 함께한 추억이에요.", "Hội An에서 민지와 함께한 추억이에요.", "Hội An에서의 즐거운 추억이에요.", "사진 12장이 있는 추억이에요.", "2026년 3월 3일까지 Hội An에서 함께한 추억이에요.", "‘반미’의 추억이에요."), [true, false, false, false, false, false]);
+    assert.deepEqual(judged("zh", worded("zh", "2026年3月3日", "Hội An，越南"),
+      "这是在 Hội An 的回忆。", "这是和小明在 Hội An 的回忆。", "这是在 Hội An 的快乐回忆。", "这段回忆有 12 张照片。", "这段回忆有 2 张照片，2 张照片。", "回到 Hội An。", "回来在 Hội An 的回忆。", "“面包”的回忆。"), [true, false, false, false, false, false, false, false]);
   });
 
   it("say what can be done with them, what is known of the place now, and why something cannot be done", async () => {
@@ -433,9 +449,27 @@ describe("memories", () => {
     const { layoverMemoryRow, layoverMemoryTitles } = await import("../services/memory/layoverMemory.js");
     const { chapterLabel } = await import("../services/memory/memoryTexts.js");
     const session = { user_id: READER, manual_city: "Doha", arrival_time: "2026-03-03T11:00:00Z", departure_time: "2026-03-03T19:00:00Z" } as never;
-    assert.deepEqual([undefined, ...SERVER_LOCALES].map((locale) => layoverMemoryRow(session, READER, locale).title), ["Layover in Doha", "Layover in Doha", "Quá cảnh tại Doha", "ترانزيت في Doha"]);
-    assert.deepEqual(layoverMemoryTitles(session), ["Layover in Doha", "Quá cảnh tại Doha", "ترانزيت في Doha"]);
-    assert.deepEqual(SERVER_LOCALES.map((locale) => chapterLabel(locale, "place:p1", "Returning to p1")).map((text) => text.replace(/[\u2068\u2069]/g, "")), ["Returning to p1", "Trở lại p1", "العودة إلى p1"]);
+    assert.deepEqual([undefined, ...SERVER_LOCALES].map((locale) => layoverMemoryRow(session, READER, locale).title), ["Layover in Doha", "Layover in Doha", "Quá cảnh tại Doha", "ترانزيت في Doha", "Doha 경유", "在 Doha 中转"]);
+    assert.deepEqual(layoverMemoryTitles(session), ["Layover in Doha", "Quá cảnh tại Doha", "ترانزيت في Doha", "Doha 경유", "在 Doha 中转"]);
+    assert.deepEqual(SERVER_LOCALES.map((locale) => chapterLabel(locale, "place:p1", "Returning to p1")).map((text) => text.replace(/[\u2068\u2069]/g, "")), ["Returning to p1", "Trở lại p1", "العودة إلى p1", "다시 찾은 p1", "重返 p1"]);
     assert.equal(chapterLabel("vi", "theme:food", "Returning to food"), "Returning to food", "what is not a chapter of the graph is left alone");
+  });
+});
+
+describe("what a person agrees to before past events shape the suggestions", () => {
+  const ENGLISH = "Use categories from my confirmed attendance at past public events to personalize event suggestions on this surface until the selected expiry. I can withdraw this permission at any time.";
+  it("is read in the language of the reader, and is the same version in each", async () => {
+    const { readSurfaceConsent } = await import("../lib/masterRanking/publish.js");
+    const db = { ...memoryDb({}), rpc: async () => ({ data: { grant: null, historyEnabled: true }, error: null }) };
+    const app = await serving(express.Router().get("/consent/:surface", readSurfaceConsent), db);
+    const said = new Set<string>();
+    for (const locale of SERVER_LOCALES) {
+      const { status, body } = await app.ask(locale, "/consent/pulse");
+      assert.equal(status, 200, JSON.stringify(body));
+      assert.equal(body.disclosure.version, "event-menu-attendance-v1");
+      said.add(body.disclosure.text);
+      assert.equal(body.disclosure.text === ENGLISH, locale === "en", `${locale}: ${body.disclosure.text}`);
+    }
+    assert.equal(said.size, SERVER_LOCALES.length);
   });
 });

@@ -3,7 +3,7 @@
  * "and" before the last one, uses formatList(). English and Vietnamese just join them. In Arabic each value keeps its
  * own direction and the line runs from the right, or two Latin names beside each other would change places.
  */
-import { appLocale, isolate, isRTL } from '../i18n/index.ts';
+import { appLocale, isolate, isRTL } from '../i18n/index.ts'; import { beginsWithSign } from './signNames.ts';
 
 const RTL_MARK = '\u200F';
 const joined = (values: readonly string[], sign: string): string =>
@@ -17,10 +17,10 @@ export const dotted = (...facts: (string | false | null | undefined)[]): string 
 export const fromTo = (from: string, to: string, dash = ' – '): string => joined([from, to], dash);
 
 /** "Ana, Ben, Chi" */
-export const commaList = (names: readonly string[]): string => joined(names, appLocale() === 'ar' ? '، ' : ', ');
+export const commaList = (names: readonly string[]): string => joined(names, appLocale() === 'ar' ? '، ' : appLocale() === 'zh' ? '、' : ', ');
 
 /** "the deadline has passed; every option was ruled out" */
-export const clauses = (parts: readonly string[]): string => joined(parts, appLocale() === 'ar' ? '؛ ' : '; ');
+export const clauses = (parts: readonly string[]): string => joined(parts, appLocale() === 'ar' ? '؛ ' : appLocale() === 'zh' ? '；' : '; ');
 
-/** "Maria", for "Hosted by Maria". Only in English: the first word of a Vietnamese name is the family's. */
-export const firstName = (name: string): string => (appLocale() === 'en' ? name.split(' ')[0]! : name);
+/** "Maria", for "Hosted by Maria". Only in English: the first word of a Vietnamese name is the family's, as in 김 민준 in every language. */
+export const firstName = (name: string): string => (appLocale() === 'en' && !beginsWithSign(name) ? name.split(' ')[0]! : name);

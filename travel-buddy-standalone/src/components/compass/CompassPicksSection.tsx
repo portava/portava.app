@@ -36,7 +36,7 @@ import { postCompassAnalyticsEvent, reportCompassViewed, reportCompassPlaceSaved
 import type { CompassFeedItem } from '../../services/compass.ts';
 import { resolveCompassTitle, formatCompassSubtitle, formatCompassContext, resolveCompassCategory, resolveCompassImageUrl } from '../../utils/compassFormat.ts';
 import { getPlaceCategoryFallback } from '../../utils/placeCategoryFallback.ts';
-import { checkSaved, checkSavedPlaces, saveItem, unsaveItem } from '../../services/collections.ts'; import { codeText, tr } from '../../i18n/index.ts';
+import { checkSaved, checkSavedPlaces, saveItem, unsaveItem } from '../../services/collections.ts'; import { codeText, tr, labelled } from '../../i18n/index.ts';
 
 // ── Where a pick opens, and what its button says ──────────────────────────────
 
@@ -203,7 +203,7 @@ function PickSaveButton({ page, placeId, title, viewer, readPlace, canAct, live,
     }
     const message = adding ? tr('common.couldNotSaveTryAgain') : tr('compass.couldNotRemoveTryAgain');
     setFailure(message);
-    announce(`${title}: ${message}`);
+    announce(labelled(title, message));
     // A lost reply may still have been applied: ask again rather than guess.
     void read(ticket, adding);
   }

@@ -14,7 +14,7 @@
 
 import React from 'react';
 import { render, fireEvent, waitFor } from '@testing-library/react-native';
-import { TripBudgetSection } from '../trip/TripBudgetSection.tsx';
+import { TripBudgetSection } from '../trip/TripBudgetSection.tsx'; import { speaking } from '../../i18n/testing/speaking.ts';
 
 // ── react-native Modal + ActivityIndicator proxy ──────────────────────────────
 // Modal's animation lifecycle leaves a floating async act() scope. Intercept
@@ -172,6 +172,12 @@ describe('TripBudgetSection', () => {
 
     await view.findByText('No baseline data for this destination yet.');
     expect(view.queryByText('Per day')).toBeNull();
+  });
+
+  it('says a reason that is a code in the words of the reader', async () => {
+    fetchCostEstimate.mockResolvedValue({ available: false, reason: 'no_baseline_data' });
+
+    await speaking('ko', async () => { await (await mount()).findByText('이 여행지의 기준 가격 정보가 없어요'); });
   });
 
   it('shows fallback text when available:false with no reason', async () => {

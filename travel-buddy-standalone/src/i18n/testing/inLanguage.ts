@@ -45,7 +45,7 @@ function start(locale: AppLocale, library: () => typeof Rntl): Drawing {
   jest.resetModules();
   const { setActiveLocale } = require('../core.ts') as typeof import('../core.ts');
   const { en } = require('../catalogs/en/index.ts') as { en: Catalog };
-  const catalog = (locale === 'vi' ? require('../catalogs/vi/index.ts').vi : locale === 'ar' ? require('../catalogs/ar/index.ts').ar : {}) as Catalog;
+  const catalog = (locale === 'en' ? {} : (require(`../catalogs/${locale}/index.ts`) as Record<string, Catalog>)[locale]) as Catalog;
   setActiveLocale(locale, catalog);
   const rntl = library();
 

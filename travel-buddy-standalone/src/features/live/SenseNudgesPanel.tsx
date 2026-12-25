@@ -20,7 +20,7 @@ import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { normalizeNotificationRoute } from '../../lib/notificationRoute.ts';
 import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange, type DiscoveryScope } from '../../services/discoveryViewerScope.ts';
 import { failureLine } from './liveApi.ts';
-import { fetchSenseNudges, runSenseCheck, checkSummary, partialLine, sourceNames, SUPPRESSION_WORDS, type SenseCheck, type SenseNudge, type SenseRead } from './senseNudges.ts'; import { codeText, formatAgo, tr, errorText } from '../../i18n/index.ts';
+import { fetchSenseNudges, runSenseCheck, checkSummary, partialLine, sourceNames, SUPPRESSION_WORDS, type SenseCheck, type SenseNudge, type SenseRead } from './senseNudges.ts'; import { codeText, formatAgo, tr, errorText, titleThen } from '../../i18n/index.ts'; import { shownCode } from '../../lib/shownCode.ts';
 
 interface Props {
   /** Test seams — the real service by default. */
@@ -122,7 +122,7 @@ export function SenseNudgesPanel({ load = fetchSenseNudges, check = runSenseChec
         <View testID="sense-check-result">
           <Text style={s.detail}>{checkSummary(last.value)}</Text>
           {last.value.suppressed.map((x, i) => (
-            <Text key={`${x.type}-${i}`} style={s.sub}>{'• '}{tr('intel.heldBack2', { type: codeText(x.type), suppressionWord: SUPPRESSION_WORDS[x.reason] ?? x.reason })}</Text>
+            <Text key={`${x.type}-${i}`} style={s.sub}>{'• '}{tr('intel.heldBack2', { type: codeText(x.type), suppressionWord: SUPPRESSION_WORDS[x.reason] ?? shownCode(x.reason) })}</Text>
           ))}
           {last.value.failedSources.length > 0 ? (
             <Text style={s.error} testID="sense-check-partial">{partialLine(last.value)}</Text>
@@ -170,7 +170,7 @@ export function SenseNudgesPanel({ load = fetchSenseNudges, check = runSenseChec
               style={s.nudge}
               testID={`sense-nudge-${n.id}`}
               accessibilityRole="button"
-              accessibilityLabel={`${n.title}. ${n.body}`}
+              accessibilityLabel={titleThen(n.title, n.body)}
               onPress={() => {
                 if (!active.current || !isCurrentDiscoveryScope(list.scope)) return;
                 router.push(route as never);

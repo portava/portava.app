@@ -37,7 +37,6 @@ export const system = {
   sharePassport: "Check out {handle}'s Portava Passport! ✈️",
   shareStampTitle: 'Passport Stamp: {stamp}',
   shareStampTitleNoName: 'Passport Stamp: Stamp',
-  shareStampNoName: 'a stamp',
   shareMyStamp: 'I just earned the "{stamp}" passport stamp! 🌍',
   shareMyStampIn: 'I just earned the "{stamp}" passport stamp in {place}! 🌍',
   shareStampOf: '{handle} just earned the "{stamp}" passport stamp! 🌍',
@@ -53,4 +52,6 @@ export const system = {
   shareSnapshotNote: 'Places visible at export. Availability and bookings require a new review.',
   shareSourceUpdated: 'Source updated {date}',
   shareOnlyTripPeople: 'Only people on this trip can open it.',
+  shareStampOfNoName: '{handle} just earned a passport stamp! 🌍',
+  shareMyStampNoName: 'I just earned a passport stamp! 🌍',
 } as const;

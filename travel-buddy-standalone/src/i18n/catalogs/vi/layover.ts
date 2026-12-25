@@ -1025,7 +1025,7 @@ export const layover: Translation<typeof en> = {
   chooseWhoHeadsBackFirst: 'Hãy chọn ai quay lại trước tiên.',
   certifiedAgainstEveryCrewmatesOwnLayover: 'Đã chứng nhận theo chặng quá cảnh riêng của từng thành viên.',
   notCertifiedRightNowLeastOneGroup: 'Hiện chưa được chứng nhận — có ít nhất một nhóm nhỏ không còn phù hợp với chặng quá cảnh của một người.',
-  checkedEachCrewmateStillChecksTheir: 'Đã kiểm tra lúc {clock}. Mỗi thành viên vẫn phải tự kiểm tra cổng của mình.',
+  checkedEachCrewmateStillChecksTheir: 'Đã kiểm tra lúc {clock}. Mỗi thành viên vẫn phải tự kiểm tra xem mình có thể rời sân bay hay không.',
   withdrawTheSplitPlan: 'Rút lại kế hoạch chia nhóm',
   withdrawPlan: 'Rút lại kế hoạch',
   noSplitEveryoneFollowsCrewsSharedDeadline: 'Không chia nhóm. Mọi người đều theo hạn chót chung của nhóm.',

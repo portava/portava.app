@@ -13,6 +13,11 @@ afterEach(() => phone(null));
 const PHONES = ['en-US', 'en-GB', 'en-IN', 'en-VN', 'vi-VN', 'fr-FR', 'de-DE', 'de-CH', 'ar-EG', 'ar-SA', 'fa-IR'];
 
 describe('a number that a person types', () => {
+  it('reads the wide signs of a Chinese keyboard', () => {
+    assert.deepEqual([parseTypedNumber('１２．５', 2), parseTypedNumber('１，２３４', 0), parseTypedNumber('12。5', 2), parseTypedInteger('２０')], [12.5, 1234, 12.5, 20]);
+    assert.deepEqual(['１９：００', '２０２６－１２－２４　０９：３０', '＋８４（９０）', 'ＡＢ１２'].map(latinDigits), ['19:00', '2026-12-24 09:30', '+84(90)', 'AB12']);
+  });
+
   it('reads what the keypad of a Vietnamese and an Arabic phone gives', () => {
     for (const tag of ['en-US', 'vi-VN', 'ar-EG']) {
       phone(tag);

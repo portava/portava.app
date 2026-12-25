@@ -5,7 +5,7 @@ export const map: Translation<typeof en> = {
   foundStillWorth: { other: '{count} người thấy vẫn đáng đến' },
   foundChangedGone: { other: '{count} người thấy nơi này đã thay đổi hoặc không còn' },
   sharedAnUpdate: { other: '{count} người đã chia sẻ cập nhật' },
-  strongSignal: 'Tín hiệu mạnh',
+  strongSignal: 'Căn cứ rõ ràng',
   reportsIndicate: 'Theo các báo cáo',
   limitedData: 'Dữ liệu hạn chế',
   liveFromVerifiedVisitor: 'Trực tiếp từ khách đã xác minh',

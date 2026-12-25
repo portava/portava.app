@@ -11,7 +11,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { localesForUsers, SOURCE_LOCALE, tr, type ServerLocale } from "../../i18n/index.js";
 import { within } from "../../lib/boundedReads.js";
-import { logger } from "../../lib/logger.js";
+import { logger } from "../../lib/logger.js"; import { comma } from "../../i18n/format.js";
 
 /** A finished text (somebody's own words, a title), or one that is written for each language. */
 export type LocalText = string | ((locale: ServerLocale) => string);
@@ -43,7 +43,7 @@ export async function noticeLocale(db: SupabaseClient | null | undefined, userId
 }
 
 // Arabic: Gregorian years and 0-9 digits, as the app writes them. English keeps the form these notices always had.
-const TAGS: Record<ServerLocale, string> = { en: "en-US", vi: "vi-VN", ar: "ar-u-ca-gregory-nu-latn" };
+const TAGS: Record<ServerLocale, string> = { en: "en-US", vi: "vi-VN", ar: "ar-u-ca-gregory-nu-latn", ko: "ko-KR", zh: "zh-CN" };
 
 /** A date or a time inside a notice. The time zone belongs in the options. An invalid date reads "Invalid Date" and does not throw. */
 export function noticeDate(locale: ServerLocale, at: Date | number | string, options: Intl.DateTimeFormatOptions): string {
@@ -57,7 +57,7 @@ export const ownWords = (locale: ServerLocale, words: string): string => (locale
 
 /** Titles one after another. */
 export function noticeList(locale: ServerLocale, items: readonly string[]): string {
-  return items.map((item) => ownWords(locale, item)).join(locale === "ar" ? "، " : ", ");
+  return items.map((item) => ownWords(locale, item)).join(comma(locale));
 }
 
 /** A person's name inside a notice. A producer that may not or cannot name them passes "". */

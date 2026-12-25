@@ -62,7 +62,7 @@ import {
   LOGIN_BACKGROUNDS,
   BG_DISPLAY_DURATION_MS,
   BG_FADE_DURATION_MS,
-} from '../../constants/loginBackgrounds'; import { tr } from '../../src/i18n/index.ts';
+} from '../../constants/loginBackgrounds'; import { tr, labelled } from '../../src/i18n/index.ts';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -661,7 +661,7 @@ export default function SignIn() {
                   onChangeText={v => { setName(v); handleInputActivity(); }}
                   onFocus={handleInputActivity}
                   autoCapitalize="words" returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => emailField.current?.focus()}
-                  accessibilityLabel={tr('common.name')}
+                  accessibilityLabel={tr('auth.nameLabel')}
                 />
               </View>
             )}
@@ -842,7 +842,7 @@ export default function SignIn() {
                   key={f.icon}
                   style={s.featureItem}
                   accessibilityRole="none"
-                  accessibilityLabel={`${f.label}: ${f.sub}`}
+                  accessibilityLabel={labelled(f.label, f.sub)}
                 >
                   <Ionicons
                     name={f.icon as any}

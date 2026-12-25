@@ -166,7 +166,7 @@ export async function declineSharedInvitation(invitationId: string, access?: Mem
 
 /** A person's display name, never empty. */
 export function personLabel(p: SharedPerson): string {
-  return p.name?.trim() || (p.handle ? `@${p.handle}` : tr('common.someone'));
+  return p.name?.trim() || (p.handle ? `@${p.handle}` : tr('memories.someone'));
 }
 
 /**

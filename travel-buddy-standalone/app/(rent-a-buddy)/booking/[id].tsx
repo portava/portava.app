@@ -39,7 +39,7 @@ import { useSession } from '../../../src/context/SessionContext';
 import { BookingLifecyclePanel } from '../../../src/components/rentabuddy/BookingLifecyclePanel';
 import { RabGateRefusalState } from '../../../src/components/rentabuddy/RabGateRefusalState';
 import { bookingParty, bookingStatusLabel } from '../../../src/services/rentABuddyLifecycle';
-import { describeGateRefusal, type GateRefusal } from '../../../src/services/rentABuddyGates'; import { codeText, formatDateTime, formatSpan, formatStoredDay, formatStoredClock, formatWithCode, formatUtc, formatUsd, isolate, tr } from '../../../src/i18n/index.ts';
+import { describeGateRefusal, type GateRefusal } from '../../../src/services/rentABuddyGates'; import { codeText, formatDateTime, formatSpan, formatStoredDay, formatStoredClock, formatWithCode, formatUtc, formatUsd, isolate, tr, joinSentences } from '../../../src/i18n/index.ts';
 
 type BookingStatus = BuddyBooking['status'];
 
@@ -521,7 +521,7 @@ function BookingForViewer() {
       if(userId) await forgetMeetingCard(userId,id).catch(()=>{});
       const fresh = await load(); // read after the cancellation was answered, so it is the later word on the payment
       if (!fresh && !(booking.quoteVersion && booking.viewerIsTraveler===false)) setBooking(prev => prev ? { ...prev, status: 'cancelled' } : prev); // answered, only not read back
-      const payment = fresh ? fresh.cancelledPayment : (res.data as { payment?: unknown } | undefined)?.payment, told = buddyCancelledPaymentText(payment), said = [tr('buddyBooking.yourBookingHasBeenCancelled'), told].filter(Boolean).join(' ');
+      const payment = fresh ? fresh.cancelledPayment : (res.data as { payment?: unknown } | undefined)?.payment, told = buddyCancelledPaymentText(payment), said = joinSentences(tr('buddyBooking.yourBookingHasBeenCancelled'), told);
       if (told && !buddyPaymentSettled(payment)) Alert.alert(tr('buddyBooking.bookingCancelled'), said, [{ text: tr('common.ok') }, { text: tr('buddyBooking.askForARefund'), onPress: askForRefund }]); else Alert.alert(tr('buddyBooking.bookingCancelled'), said);
     } else if (res.error === 'review_required' || res.error === 'terms_changed') {
       Alert.alert(tr('buddyBooking.reviewCancellationAgain'), tr('buddyBooking.theRefundTermsChangedNothingCancelled'));

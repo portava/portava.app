@@ -47,4 +47,5 @@ export const time: Translation<typeof en> = {
   hourAhead: { other: '{count} giờ nữa' },
   dayAhead: { other: '{count} ngày nữa' },
   minuteAwayLong: { other: 'cách {count} phút' },
+  aboutDrive: 'khoảng {span} đi xe',
 };

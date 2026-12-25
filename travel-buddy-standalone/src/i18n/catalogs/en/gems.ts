@@ -612,7 +612,7 @@ export const gems = {
   back: '← Back',
   closeAddAGem: 'Close Add a Gem',
   trailOpenHistory: 'Trail open history',
-  ifTurnRumaziRemembersWhichTrailsOpen: 'If you turn this on, Rumazi remembers which Trails you open for up to 30 days to improve your recommendations. You can pause or clear this history in Privacy Settings.',
+  ifTurnPortavaRemembersWhichTrailsOpen: 'If you turn this on, Portava remembers which Trails you open for up to 30 days to improve your recommendations. You can pause or clear this history in Privacy Settings.',
   rememberTrailsIOpen: 'Remember Trails I open',
   collectionIsCurrentlyOff: 'Collection is currently off.',
   clearTrailHistory: 'Clear Trail history',

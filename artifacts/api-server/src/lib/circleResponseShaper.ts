@@ -87,7 +87,7 @@ export interface ShapedPresence {
   avatarUrl: string | null;
   displayName: string;
   username: string;
-  status: string;
+  status: string | null; // null: a call for help, which is the host's alone (statusForOthers)
   statusLabel: string | null;
   visibilityMode: string;
   freshnessLabel: string;
@@ -239,7 +239,19 @@ export function circlePresenceEstimate(
 }
 
 /**
+ * A stored status as OTHER people may read it. A call for help goes to the
+ * context's host and to nobody else, yet the need-help route also writes it into
+ * the caller's row, where the members list and Compass find it. They get no
+ * status in its place: "active" would read "Available" for somebody in trouble.
+ */
+export function statusForOthers(stored: unknown): string | null {
+  const status = typeof stored === "string" && stored ? stored : "active";
+  return status === "needs_help" ? null : status;
+}
+
+/**
  * Shape a presence row (or null for absent presence) into a safe API response.
+ * It is what OTHERS read; the caller's own row gets its own status back in the route.
  *
  * @param profile        Public profile fields of the target user.
  * @param presenceRow    Raw DB row from circle_presence, or null if not published.
@@ -276,7 +288,7 @@ export function shapePresence(
     };
   }
 
-  const status = (presenceRow["status"] as string | null) ?? "active";
+  const status = statusForOthers(presenceRow["status"]);
   const statusLabel = (presenceRow["status_label"] as string | null) ?? null;
   const lastUpdatedAt = (presenceRow["updated_at"] as string | null) ?? null;
 

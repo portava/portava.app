@@ -117,7 +117,7 @@ export function MediaMapCanvas({
                 testID={`media-map-cluster-${c.placeId}`}
                 onPress={() => onSelectCluster?.(c.placeId)}
                 accessibilityRole="button"
-                accessibilityLabel={`${c.label}: ${tr('map.perspectiveCount', { count: c.perspectiveCount })}`}
+                accessibilityLabel={labelled(c.label, tr('map.perspectiveCount', { count: c.perspectiveCount }))}
                 style={cover ? [tailStyles.coverBubble, selected && tailStyles.coverBubbleSelected] : [styles.bubble, selected && styles.bubbleSelected]}
               >
                 <ClusterBubbleFace placeId={c.placeId} cover={cover} count={c.perspectiveCount} selected={selected} />
@@ -256,4 +256,4 @@ const tailStyles = StyleSheet.create({
 
 // Imported at the TAIL so no cited line above moves; ESM hoists them.
 import { CachedImage } from '../../../components/CachedImage.tsx';
-import { clusterCoverImage } from '../state/mediaMapCover.ts'; import { tr } from '../../../i18n/index.ts'; import { ltrBox } from '../../../i18n/direction.ts';
+import { clusterCoverImage } from '../state/mediaMapCover.ts'; import { tr, labelled } from '../../../i18n/index.ts'; import { ltrBox } from '../../../i18n/direction.ts';

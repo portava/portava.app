@@ -23,7 +23,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStickyBarInset } from '../../src/hooks/useBottomInset';
 import { SessionShares } from '../../src/components/safeReturn/LiveShareStatusCard.tsx';
 import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
-import { useOneAtATime } from '../../src/hooks/useOneAtATime'; import { codeText, formatSpan, formatUsd, tr } from '../../src/i18n/index.ts';
+import { useOneAtATime } from '../../src/hooks/useOneAtATime'; import { codeText, formatSpan, formatUsd, tr, sentenceGap, joinSentences } from '../../src/i18n/index.ts';
 
 function pad(n: number) { return String(n).padStart(2, '0'); }
 
@@ -289,7 +289,7 @@ export default function RentABuddyActive() {
     setCircleShareLoading(false);
     setShareRevision(value => value + 1);
     if (res.ok && res.share) {
-      const notice = liveShareNoticeCopy(res, contact.contactName ?? tr('buddyHost.yourContact'));
+      const notice = liveShareNoticeCopy(res, contact.contactName);
       if (notice) Alert.alert(res.replayed ? tr('buddyHost.sharingConfirmed') : tr('buddyHost.contactNotNotified'), notice);
     } else if (res.error === 'share_changed') {
       Alert.alert(tr('buddyHost.checkYourShares'), tr('buddyHost.weCouldNotConfirmEarlierShareCheck'));
@@ -354,7 +354,7 @@ export default function RentABuddyActive() {
     // this booking goes out, once: two for one press are better than none. The emergency number is there, whatever went wrong. i18n-ignore: the safety team reads what the alert says
     const unknown = mayHaveArrived(res), alone = res.error === 'unauthenticated' ? undefined : await alertInstead(bookingId, unknown ? 'Emergency phrase. The app could not tell whether it was recorded, so it may be in the list too.' : 'Emergency phrase, refused for the booking.'); if (alone !== undefined && loginEnded(account)) return; Alert.alert(
       noReply(res) ? tr('buddyHost.noReplyYet') : unknown ? tr('buddyHost.safetyCheckMayNotRecorded') : tr('buddyHost.safetyCheckNotRecorded'),
-      unknown ? (noReply(res) ? alone ? tr('buddyHost.portavaDidNotAnswerSoSafetyCheck', { names: alone.names && ` ${alone.names}`, noPromise: NO_PROMISE, danger: DANGER }) : tr('buddyHost.portavaDidNotAnswerSoSafetyCheck2', { danger: DANGER }) : alone ? tr('buddyHost.somethingWentWrongPortavaSoSafetyCheck', { names: alone.names && ` ${alone.names}`, noPromise: NO_PROMISE, danger: DANGER }) : tr('buddyHost.somethingWentWrongPortavaSoSafetyCheck2', { danger: DANGER })) : alone ? tr('buddyHost.itCouldNotRecordedSessionOurSafety', { names: alone.names && ` ${alone.names}`, noPromise: NO_PROMISE, danger: DANGER }) : res.error === 'unauthenticated' ? tr('buddyHost.portavaDidNotAnswerIfDangerCall') : bookingErrorCopy(res.error, tr('buddyHost.ifDangerCallEmergencyServicesNow')),
+      unknown ? (noReply(res) ? alone ? tr('buddyHost.portavaDidNotAnswerSoSafetyCheck', { names: alone.names && `${sentenceGap()}${alone.names}`, noPromise: NO_PROMISE, danger: DANGER }) : tr('buddyHost.portavaDidNotAnswerSoSafetyCheck2', { danger: DANGER }) : alone ? tr('buddyHost.somethingWentWrongPortavaSoSafetyCheck', { names: alone.names && `${sentenceGap()}${alone.names}`, noPromise: NO_PROMISE, danger: DANGER }) : tr('buddyHost.somethingWentWrongPortavaSoSafetyCheck2', { danger: DANGER })) : alone ? tr('buddyHost.itCouldNotRecordedSessionOurSafety', { names: alone.names && `${sentenceGap()}${alone.names}`, noPromise: NO_PROMISE, danger: DANGER }) : res.error === 'unauthenticated' ? tr('buddyHost.portavaDidNotAnswerIfDangerCall') : bookingErrorCopy(res.error, tr('buddyHost.ifDangerCallEmergencyServicesNow')),
       [
         { text: tr('common.ok') }, ...(alone?.another ?? []),
         { text: tr('buddyHost.callEmergencyServices'), style: 'destructive', onPress: () => Linking.openURL('tel:112') },
@@ -365,16 +365,16 @@ export default function RentABuddyActive() {
   /** The server refused to end it: read it again, and say what is true. `told`: the news of an alert, which this dialog can push away, so it is said again. */
   const sayWhyNotEnded = async (told?: Told | null) => {
     const account = currentAccountKey(), { title, text, cancel } = whyNotEnded((await load())?.status); if (loginEnded(account)) return;
-    Alert.alert(title, `${told ? `${told.said} ` : ''}${text} ${DANGER}`, [{ text: tr('common.ok') }, ...(told?.another.length ? told.another : cancel ? [{ text: tr('buddyHost.openTheBooking'), onPress: () => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bookingId } }) }] : []), callForHelp]);
+    Alert.alert(title, joinSentences(told?.said, text, DANGER), [{ text: tr('common.ok') }, ...(told?.another.length ? told.another : cancel ? [{ text: tr('buddyHost.openTheBooking'), onPress: () => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bookingId } }) }] : []), callForHelp]);
   };
 
   /** Ends the session after an alert, and says what became of it. `told`: the news of the alert, which this dialog can push away, so it is said again. */
   const endAfterAlert = async (told?: Told | null) => {
     const account = currentAccountKey(), res = await endBookingEarly(bookingId, 'unsafe_behavior').catch(() => ({ ok: false as const, error: 'no_answer' })); if (loginEnded(account)) return;
     // Over, or over without this second report: the alert says why.
-    if (res.ok || res.error === 'report_not_stored' || res.error === 'exit_report_unconfirmed') { Alert.alert(tr('buddyHost.theSessionHasEnded'), `${told ? `${told.said} ` : ''}${DANGER}`, [{ text: tr('common.ok') }, ...(told?.another ?? []), callForHelp]); void load(); return; }
+    if (res.ok || res.error === 'report_not_stored' || res.error === 'exit_report_unconfirmed') { Alert.alert(tr('buddyHost.theSessionHasEnded'), joinSentences(told?.said, DANGER), [{ text: tr('common.ok') }, ...(told?.another ?? []), callForHelp]); void load(); return; }
     if (res.error === 'invalid_transition') { await sayWhyNotEnded(told); return; }
-    Alert.alert(tr('buddyHost.theSessionMayStillOpen'), tr('buddyHost.weCouldNotMakeSureEndedCan', { value: told ? `${told.said} ` : '', danger: DANGER }), [{ text: tr('common.ok') }, ...(told?.another ?? []), callForHelp]);
+    Alert.alert(tr('buddyHost.theSessionMayStillOpen'), tr('buddyHost.weCouldNotMakeSureEndedCan', { value: told ? `${told.said}${sentenceGap()}` : '', danger: DANGER }), [{ text: tr('common.ok') }, ...(told?.another ?? []), callForHelp]);
   };
 
   const choosePhraseOption = async (id: string) => {

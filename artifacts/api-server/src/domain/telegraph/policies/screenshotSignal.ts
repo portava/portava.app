@@ -283,7 +283,7 @@ export const REVIEWED_CLAIM_SHAPED_COPY: readonly { readonly text: string; reado
   { text: "This feature is turned off. Nothing is being captured.", why: "Intelligence capture (the app's own data collection) is off — about what the app records, not about anyone copying a conversation." },
   { text: "YYZ: domestic-to-international connections need a security re-screen.", why: "Airport security screening at a connection — 'screen' as in a security check." },
   { text: "Payments made outside the app have no booking record and no protection.", why: "Payment-safety warning: an off-app payment has no booking record and no buyer protection." },
-  { text: "Capture is turned off right now.", why: "Intelligence capture switched off — the app's own collection, not screen capture." },
+  { text: "Capture is turned off right now.", why: "Intelligence capture switched off — the app's own collection, not screen capture." }, { text: "Not written: the trip feature that records regroups is off in this version of the app.", why: "Says that no regroup was entered in the trip's log. Recording is the app's own writing, not somebody copying a conversation." },
   { text: "This build cannot delete a recording after use, so it does not record.", why: "Voice capture is not offered because this build cannot delete the recording — a statement about the app's own recording." },
   { text: "Stop recording", why: "The button that ends the person's OWN voice-message recording." },
   { text: "gem copy contains forbidden hype language: ${hits.join(', ')} in \"${text}\"", why: "A developer assertion about marketing wording ('copy' as in text); never shown as a promise about capture." },

@@ -23,7 +23,7 @@ describe('scrolledFromStart', () => {
 
 describe('layout helpers', () => {
   it('do nothing in a left-to-right language', () => {
-    for (const locale of ['en', 'vi'] as const) {
+    for (const locale of ['en', 'vi', 'ko', 'zh'] as const) {
       setActiveLocale(locale, {});
       assert.deepEqual([ltrBox(), readingBox(), ltrInput(), readingSign(), startFromLeft(20, 100, 390)], [undefined, undefined, undefined, 1, 20]);
       assert.deepEqual([ltrText('+84 90'), inOrder('Hanoi', 'Hue'), forwardChevron()], ['+84 90', 'Hanoi → Hue', '›']);
@@ -79,6 +79,7 @@ describe('text that holds its own direction', () => {
     const parts = [isolate('Nam'), ' ', { props: { children: ['أرسل', ' photo'] } }]; // as in <Text>{name} <Text>…</Text></Text>
     for (const text of [parts, '«مرحبا» Nam', '\u200FPortava', '18:05 – 19:30', '· 3 / 5']) assert.equal(textDirection(text), 'rtl');
     for (const text of ['Nam أرسل', `${isolate('سارة')} sent you`, 'Đà Nẵng', 'Ế ẩm']) assert.equal(textDirection(text), 'ltr');
+    for (const text of ['안녕하세요 مرحبا', '你好！', '「東京」 أرسل', 'Привет', 'สวัสดี']) assert.equal(textDirection(text), 'ltr', text); // somebody else's post on an Arabic screen
     // Nothing to read (a picture, or a component that draws the words itself), or a left-to-right language: the platform decides.
     assert.equal(textDirection([null, false, { props: {} }]), undefined);
     setActiveLocale('en', null);

@@ -10,7 +10,7 @@ import { useInputAssistance } from '../../../platform/input-assistance/hooks/use
 import { formConversationGroup, forwardThreadMessage, getMyThreads, getThreadControls, moderateThreadMember, updateMessageContentCapability, updateThreadControls, type CarryForwardSelection, type MessageContentCapability, type MsgResult, type ThreadControlState, type ThreadSummary } from '../../../services/messaging.ts';
 import { useTelegraphPalette } from '../theme/telegraphTheme.ts';
 
-import { CarryForwardPicker } from './CarryForwardPicker.tsx'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { formatDateTime, latinDigits, tr } from '../../../i18n/index.ts';
+import { CarryForwardPicker } from './CarryForwardPicker.tsx'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { formatDateTime, latinDigits, tr } from '../../../i18n/index.ts'; import { commaList } from '../../../lib/inLine.ts';
 
 export type ConversationToolMode = 'add' | 'forward' | 'manage' | 'permission';
 export interface ConversationToolsProps { threadId: string; messageId?: string; mode: ConversationToolMode }
@@ -146,7 +146,7 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
       </>}
       {!loading && mode === 'forward' && <>
         <Text style={[s.body, secondary]}>{tr('telegraph.chooseConversationOriginalMessagesForwarding')}</Text>
-        {threads.filter((thread) => thread.id !== threadId && !thread.archivedAt && !thread.isE2ee && thread.threadType !== 'rent_buddy_booking').map((thread) => button(thread.title ?? (thread.otherMembers.map((member) => member.name || member.handle).join(', ') || tr('telegraph.conversation')), () => void run((owner) => forwardThreadMessage(thread.id, messageId ?? '', owner, forwardRequestId(thread.id)), (receipt) => confirmForward(thread, receipt)), !messageId, thread.id))}
+        {threads.filter((thread) => thread.id !== threadId && !thread.archivedAt && !thread.isE2ee && thread.threadType !== 'rent_buddy_booking').map((thread) => button(thread.title ?? (commaList(thread.otherMembers.map((member) => member.name || member.handle)) || tr('telegraph.conversation')), () => void run((owner) => forwardThreadMessage(thread.id, messageId ?? '', owner, forwardRequestId(thread.id)), (receipt) => confirmForward(thread, receipt)), !messageId, thread.id))}
         {!error && !someMissing && threads.filter((thread) => thread.id !== threadId && !thread.archivedAt && !thread.isE2ee && thread.threadType !== 'rent_buddy_booking').length === 0 && <Text style={secondary}>{tr('telegraph.noEligibleConversationsStartChatFirst')}</Text>}
       </>}
       {!loading && mode === 'permission' && <>

@@ -222,7 +222,7 @@ describe("a Buddy who keeps asking to pay or talk outside the app", { skip }, ()
   it("the notice names nobody, quotes nothing, says the number and opens the queue; it is not an emergency", async () => {
     earlier(2); await hit(`my whatsapp is ${SECRET}`);
     for (const n of notices(cases()[0]!.id)) {
-      assert.deepEqual([n.title, n.body], ["A Buddy to review", "3 messages of a Buddy ask to pay or talk outside the app. Please decide in Safety Flags."]);
+      assert.deepEqual([n.title, n.body], ["A Buddy to review", "3 messages of a Buddy ask to pay or talk outside the app. Please decide in Policy Flags."]);
       assert.deepEqual([n.category, n.priority, n.action_url], ["rent_buddy", "important", "/(rent-a-buddy)/admin/flags"]);
       assert.doesNotMatch(JSON.stringify(n), new RegExp(`${SECRET}|whatsapp|Synthetic|${buddy}|${traveler}|${booking}`));
     }

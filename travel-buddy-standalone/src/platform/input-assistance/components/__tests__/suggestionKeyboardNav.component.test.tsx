@@ -145,10 +145,10 @@ describe('§46/§49: keyboard navigation over the suggestion list', () => {
     return r;
   }
 
-  async function press(r: any, key: string) {
+  async function press(r: any, key: string, more: object = {}) {
     const handler = r.getByTestId('kbd-input').props.onKeyPress;
     await act(async () => {
-      handler({ nativeEvent: { key } });
+      handler({ nativeEvent: { key, ...more } });
     });
   }
 
@@ -184,6 +184,17 @@ describe('§46/§49: keyboard navigation over the suggestion list', () => {
     await press(r, 'ArrowDown');
     await press(r, 'Enter');
     expect(picked.map((s) => s.id)).toEqual(['k2']);
+  });
+
+  test('the keys that put a Korean or Chinese word together are the keyboard\'s, not ours', async () => {
+    const r = await mount();
+    await press(r, 'ArrowDown');
+    // Browsers say it in one of two ways, the second one while the word is being finished.
+    for (const more of [{ isComposing: true }, { keyCode: 229 }]) for (const key of ['Enter', 'ArrowDown', 'ArrowUp', 'Escape']) await press(r, key, more);
+    expect(picked).toEqual([]);
+    expect(r.getByTestId('ia-entity-row-k1').props.accessibilityState.selected).toBe(true);
+    await press(r, 'Enter', { isComposing: false, keyCode: 13 });
+    expect(picked.map((s) => s.id)).toEqual(['k1']);
   });
 
   test('Escape closes the overlay and selects nothing', async () => {

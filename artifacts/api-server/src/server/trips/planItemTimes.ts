@@ -215,7 +215,7 @@ export async function bookingStartText(sc: SupabaseClient, tripId: string, booki
   const [stored, shown] = [storedMs(b?.starts_at), storedMs(b?.plan_time.shownStart)];
   if (!b || stored === null) return null;
   const at = shown ?? stored;
-  return `${dayText(at, locale)}${b.plan_time.kind === "day" ? "" : `, ${digits(at).slice(11, 16)}${shown === null ? " UTC" : ""}`}`;
+  return `${dayText(at, locale)}${b.plan_time.kind === "day" ? "" : `${locale === "ko" || locale === "zh" ? " " : ", "}${digits(at).slice(11, 16)}${shown === null ? " UTC" : ""}`}`;
 }
 
 /** One row, as a write answered it. */

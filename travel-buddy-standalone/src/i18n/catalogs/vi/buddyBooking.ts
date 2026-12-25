@@ -349,7 +349,7 @@ export const buddyBooking: Translation<typeof en> = {
   yourBuddyReviewsOfferFirstReturnBooking: 'Bạn đồng hành của bạn xem đề nghị trước. Hãy quay lại lượt đặt này để xác nhận lịch hẹn sau khi họ chấp nhận.',
   yourRequestSentBuddyReviewBookingConfirmed: 'Yêu cầu của bạn được gửi cho bạn đồng hành để xem xét. Lượt đặt chỉ được xác nhận sau khi họ chấp nhận.',
   communityCompanionshipOnly: 'Chỉ là đồng hành trong cộng đồng',
-  rentBuddyLocalGuideTravelCompanionship: 'Thuê bạn đồng hành chỉ là dịch vụ hướng dẫn viên địa phương và đồng hành du lịch. Đây {text} nền tảng hẹn hò, dịch vụ escort, dịch vụ người lớn, tình cảm hay dịch vụ tình dục. Mọi buổi gặp đều bắt đầu ở nơi công cộng. Trong trường hợp khẩn cấp, hãy gọi ngay dịch vụ khẩn cấp địa phương (112 / 911 / 999).',
+  rentBuddyLocalGuideTravelCompanionship: 'Thuê bạn đồng hành chỉ là dịch vụ hướng dẫn viên địa phương và đồng hành du lịch. Đây {text} nền tảng hẹn hò, dịch vụ escort, dịch vụ người lớn, tình cảm hay dịch vụ tình dục. Mọi buổi gặp đều bắt đầu ở nơi công cộng. Trong trường hợp khẩn cấp, hãy gọi ngay dịch vụ khẩn cấp địa phương ({numbers}).',
   not: 'không phải là',
   iConfirmBookingCulturalSocialPractical: 'Tôi xác nhận lượt đặt này chỉ nhằm hỗ trợ du lịch về văn hóa, xã giao hoặc thực tế. Nền tảng này không tạo điều kiện cho việc hẹn hò hoặc dịch vụ người lớn.',
   ageRequirementNotMet: 'Không đáp ứng yêu cầu về độ tuổi',

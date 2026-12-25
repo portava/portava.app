@@ -21,6 +21,13 @@ it('gives Arabic joined, upright letters, its own font and room, and Vietnamese 
   assert.deepEqual(readableStyle(stamp), { fontSize: 30, lineHeight: 39, letterSpacing: -0.8, fontStyle: 'italic', color: 'red' });
 });
 
+it('gives Korean and Chinese upright signs with the space they bring themselves, and lines with room', () => {
+  for (const locale of ['ko', 'zh'] as const) {
+    setActiveLocale(locale, {});
+    assert.deepEqual(readableStyle(stamp), { fontSize: 30, lineHeight: 42, color: 'red' }, locale);
+  }
+});
+
 it('reaches every style sheet made after the start, and shrinks no line', () => {
   setActiveLocale('ar', {});
   const sheet = { create: (styles: Record<string, object>) => ({ ...styles, made: true }) };

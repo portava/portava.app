@@ -1,0 +1,33 @@
+import type { trend as en } from "../en/trend.js";
+import type { Translation } from "../../index.js";
+
+export const trend: Translation<typeof en> = {
+  emerging: "이 근처에 새로 등장해 주목받기 시작했어요.",
+  emergingTrips: "이 근처에 새로 등장했고, 서로 모르는 여러 사람이 여행에 추가하고 있어요.",
+  emergingTripsIn: "{area}에 새로 등장했고, 서로 모르는 여러 사람이 여행에 추가하고 있어요.",
+  emergingSaves: "이 근처에 새로 등장했고, 서로 모르는 여러 사람이 저장하고 있어요.",
+  emergingSavesIn: "{area}에 새로 등장했고, 서로 모르는 여러 사람이 저장하고 있어요.",
+  emergingGroups: "서로 관련 없는 여러 그룹에서 새로 떠오르고 있어요.",
+  emergingGroupsIn: "{area} 지역의 서로 관련 없는 여러 그룹에서 새로 떠오르고 있어요.",
+  trending: "최근 며칠 사이 이 지역에서 인기가 오르고 있어요.",
+  trendingTrips: "최근 며칠 사이 여행에 자주 추가됐어요.",
+  trendingTripsIn: "최근 며칠 사이 {area} 여행에 자주 추가됐어요.",
+  trendingSaves: "최근 며칠 사이 평소보다 많이 저장됐어요.",
+  trendingSavesIn: "최근 며칠 사이 {area}에서 평소보다 많이 저장됐어요.",
+  trendingGroups: "최근 며칠 사이 서로 관련 없는 여러 그룹에서 인기가 오르고 있어요.",
+  trendingGroupsIn: "최근 며칠 사이 {area} 지역의 서로 관련 없는 여러 그룹에서 인기가 오르고 있어요.",
+  establishedTrips: "이번 주뿐 아니라 꾸준히 여행에 추가되고 있어요.",
+  establishedTripsIn: "이번 주뿐 아니라 꾸준히 {area} 여행에 추가되고 있어요.",
+  establishedSaves: "이번 주뿐 아니라 꾸준히 저장되고 있어요.",
+  establishedSavesIn: "이번 주뿐 아니라 {area}에서 꾸준히 저장되고 있어요.",
+  established: "이번 주뿐 아니라 이곳은 늘 붐벼요.",
+  establishedIn: "이번 주뿐 아니라 {area}에서 늘 붐벼요.",
+  cooling: "최근보다 한산해졌어요.",
+  coolingIn: "{area}에서 최근보다 한산해졌어요.",
+  rediscoveredTrips: "한동안 뜸하다가 다시 여행에 추가되고 있어요.",
+  rediscoveredTripsIn: "한동안 뜸하다가 다시 {area} 여행에 추가되고 있어요.",
+  rediscoveredSaves: "한동안 뜸하다가 다시 저장되고 있어요.",
+  rediscoveredSavesIn: "한동안 뜸하다가 {area}에서 다시 저장되고 있어요.",
+  rediscovered: "한동안 뜸하다가 다시 주목받고 있어요.",
+  rediscoveredIn: "한동안 뜸하다가 {area}에서 다시 주목받고 있어요.",
+};

@@ -6,7 +6,7 @@
  * Always use these functions instead of ad-hoc slicing/coalescing so that
  * every surface shows the same thing for the same user.
  */
-import { avatarImageUri } from '../lib/avatarImageUri.ts'; import { tr } from '../i18n/index.ts'; // PRIV-FIX-3: resolveAvatarUrl below is storage-or-nothing (replaces a blank line, so no cited line moves)
+import { avatarImageUri } from '../lib/avatarImageUri.ts'; import { tr } from '../i18n/index.ts'; import { signOf } from '../lib/signNames.ts'; // PRIV-FIX-3: resolveAvatarUrl below is storage-or-nothing (replaces a blank line, so no cited line moves)
 export interface IdentityInput {
   displayName?: string | null;
   name?: string | null;
@@ -84,5 +84,5 @@ export function fallbackInitials(user: IdentityInput): string {
   if (parts.length >= 2) {
     return (parts[0][0]! + parts[1][0]!).toUpperCase();
   }
-  return parts[0]!.slice(0, 2).toUpperCase();
+  return signOf(parts[0]!) ?? parts[0]!.slice(0, 2).toUpperCase();
 }

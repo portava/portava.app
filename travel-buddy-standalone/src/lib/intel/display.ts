@@ -20,11 +20,11 @@ import {
   MIN_BAND_FOR_LIVE_STATE,
   SOURCE_CLASS_LABELS,
   mayRenderAsLive,
-  isSpecialistOnlyCrowd,
+  isSpecialistOnlyCrowd, correctionLabelFor,
   type ConfidenceBand,
   type SourceClass,
 } from './contracts.ts';
-import { CONFLICT_LABEL, normalizeConflictState, type ConflictState } from './conflict.ts'; import { codeText, formatAgo, formatSpan, formatSpanRange, justNow, tr } from '../../i18n/index.ts';
+import { CONFLICT_LABEL, normalizeConflictState, type ConflictState } from './conflict.ts'; import { appLocale, codeText, formatAgo, formatSpan, formatSpanRange, justNow, tr } from '../../i18n/index.ts';
 
 /**
  * Coarse cohort-size bucket (mirror of api-server `SourceCountBucket`). The EXACT
@@ -235,8 +235,8 @@ export function formatClaimValue(claimType: string, value: unknown): string {
     return '—';
   }
   const r = asRecord(value);
-  if (r && typeof r.level === 'string') return capitalize(r.level);
-  if (typeof value === 'string') return capitalize(value);
+  if (r && typeof r.level === 'string') return codeInWords(claimType, r.level);
+  if (typeof value === 'string') return codeInWords(claimType, value);
   return '—';
 }
 
@@ -317,7 +317,7 @@ const VALUE_WORDS: Record<string, Record<string, string>> = {
   'crowd.level': { ...CROWD_WORDS, unsafe_density: tr('intel.crowdUnsafe') },
   'crowd.trajectory': TRAJECTORY_WORDS,
   'vibe.state': { dead: tr('intel.vibeDead'), chill: tr('intel.vibeChill'), social: tr('intel.vibeSocial'), high_energy: tr('intel.vibeHighEnergy'), going_off: tr('intel.vibeGoingOff') },
-  'closure.state': { open: tr('intel.closureOpen'), temporarily_closed: tr('intel.closureTemporary'), closed_for_private_event: tr('intel.closurePrivateEvent'), permanently_closed: tr('intel.closurePermanent') },
+  'crowd.mix': { local: tr('intel.mixLocal'), traveler: tr('intel.mixTraveler'), expat: tr('intel.mixExpat'), mixed: tr('intel.mixMixed') }, 'inventory.status': { available: tr('intel.stockAvailable'), limited: tr('intel.stockLimited'), sold_out: tr('intel.stockSoldOut') }, 'transit.condition': { normal: tr('intel.routeNormal'), delayed: tr('intel.routeDelayed'), disrupted: tr('intel.routeDisrupted'), closed: tr('intel.routeClosed') }, 'closure.state': { open: tr('intel.closureOpen'), temporarily_closed: tr('intel.closureTemporary'), closed_for_private_event: tr('intel.closurePrivateEvent'), permanently_closed: tr('intel.closurePermanent') },
 };
 const TRUTH_WORDS: Record<string, string> = {
   observed: tr('intel.truthObserved'), corroborated: tr('intel.truthCorroborated'), inferred: tr('intel.truthInferred'), predicted: tr('intel.truthPredicted'),
@@ -343,3 +343,9 @@ export const truthWord = (code: string): string => wordFor(TRUTH_WORDS, code);
 export const freshnessWord = (code: string): string => wordFor(FRESHNESS_WORDS, code);
 export const coverageWord = (code: string): string => wordFor(COVERAGE_WORDS, code);
 export const bandWord = (code: string): string => wordFor(BAND_WORDS, code);
+
+/** A value nobody gave a sentence of its own: English shows the code the way it always has, the other languages its words. */
+function codeInWords(claimType: string, code: string): string {
+  if (appLocale() === 'en') return capitalize(code);
+  return capitalize(claimType === 'music.current' ? correctionLabelFor(claimType)(code) : valueWord(claimType, code));
+}

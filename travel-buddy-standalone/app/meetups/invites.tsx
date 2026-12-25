@@ -36,9 +36,9 @@ function whenLine(m: NonNullable<MeetupInvite['meetup']>): string {
   return block ? tr('meetups.timeBeingVotedOn', { block }) : tr('meetups.timeBeingVotedOn2');
 }
 
-function inviterName(c: MeetupInvite['creator']): string {
-  if (!c) return tr('common.someone');
-  return c.name ?? (c.handle ? ltrText(`@${c.handle}`) : tr('common.someone'));
+function inviterName(c: MeetupInvite['creator']): string | null {
+  if (!c) return null;
+  return c.name ?? (c.handle ? ltrText(`@${c.handle}`) : null);
 }
 
 export default function MeetupInvitesScreen() {
@@ -115,7 +115,7 @@ export default function MeetupInvitesScreen() {
                 <View style={styles.inviterRow}>
                   <Avatar uri={inv.creator?.avatarUrl ?? ''} size={28} />
                   <Text style={styles.inviterText}>
-                    {trx('meetups.invitedMeetup', { inviterName: <Text style={styles.inviterName}>{inviterName(inv.creator)}</Text> })}
+                    {!inviterName(inv.creator) ? tr('meetups.someoneInvitedYou') : trx('meetups.invitedMeetup', { inviterName: <Text style={styles.inviterName}>{inviterName(inv.creator)}</Text> })}
                   </Text>
                 </View>
                 {m && (

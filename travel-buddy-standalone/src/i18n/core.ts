@@ -11,7 +11,7 @@
  * component can be left showing the old language.
  */
 import { en } from './catalogs/en/index.ts';
-import { LOCALES, SOURCE_LOCALE, type AppLocale } from './locales.ts';
+import { LOCALES, localeOf, SOURCE_LOCALE, type AppLocale } from './locales.ts';
 import { pluralForm, type PluralForm } from './plural.ts';
 
 type EnglishCatalog = typeof en;
@@ -58,7 +58,7 @@ const OTHER_CALENDAR = /-(SA|TH|IR|AF)$/i;
 export function intlLocale(): string {
   const locale = activeLocale;
   const phone = deviceTag?.replace(/_/g, '-').split('-u-')[0];
-  const base = phone && phone.toLowerCase().split('-')[0] === locale && !OTHER_CALENDAR.test(phone) ? phone : LOCALES[locale].defaultTag;
+  const base = phone && localeOf(phone) === locale && !OTHER_CALENDAR.test(phone) ? phone : LOCALES[locale].defaultTag;
   // Trips, tickets and prices use the Gregorian calendar and 0-9 digits in every Arabic-speaking country we show.
   return locale === 'ar' ? `${base}-u-ca-gregory-nu-latn` : base;
 }
@@ -70,7 +70,7 @@ function lookup(catalog: Catalog | null, key: string): string | PluralEntry | un
 
 // The letters of our languages and of names in others, with the invisible mark that counts as a letter of each side.
 const RTL_LETTER = '\\u200F\\u0590-\\u08FF\\uFB1D-\\uFEFC';
-const LTR_LETTER = '\\u200EA-Za-z\\u00AA\\u00B5\\u00BA\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u024F\\u1E00-\\u1EFF';
+const LTR_LETTER = '\\u200EA-Za-z\\u00AA\\u00B5\\u00BA\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u024F\\u0370-\\u052F\\u0900-\\u1FFF\\u3041-\\u30FA\\u30FC-\\uD7FB\\uF900-\\uFAFF';
 const HAS_RTL_LETTER = new RegExp(`[${RTL_LETTER}]`);
 const STARTS_RTL = new RegExp(`^[^${LTR_LETTER}${RTL_LETTER}]*[${RTL_LETTER}]`);
 const STARTS_LTR = new RegExp(`^[^${LTR_LETTER}${RTL_LETTER}]*[${LTR_LETTER}]`);
@@ -139,8 +139,17 @@ export function tr<K extends MessageKey>(key: K, ...args: Args<K>): string {
   const params = args[0] as Record<string, ParamValue> | undefined;
   const template = messageTemplate(key, params?.count);
   if (!params) return template;
-  return template.replace(PLACEHOLDER, (whole, name: string) => {
+  return closedUp(template, params).replace(PLACEHOLDER, (whole, name: string) => {
     const value = params[name];
     return value === undefined ? whole : typeof value === 'number' ? String(value) : isolate(String(value));
   });
+}
+
+/**
+ * Chinese sets a space between its characters and Latin letters or digits, so the texts have one beside each value:
+ * "{name} 关注了你". A value that is Chinese itself stands without: "小明关注了你", but "Ana 关注了你". The server has the same rule. Shared with trx.
+ */
+export function closedUp(template: string, params: Readonly<Record<string, unknown>>): string {
+  return activeLocale !== 'zh' ? template : template.replace(/([\u3400-\u9fff]) \{(\w+)\}/g, (whole, before: string, name: string) => (/^[\u3400-\u9fff]/.test(String(params[name] ?? '')) ? `${before}{${name}}` : whole))
+    .replace(/\{(\w+)\} (?=[\u3400-\u9fff])/g, (whole, name: string) => (/[\u3400-\u9fff]$/.test(String(params[name] ?? '')) ? `{${name}}` : whole));
 }

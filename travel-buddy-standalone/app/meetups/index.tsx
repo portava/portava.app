@@ -26,7 +26,7 @@ import { useSession } from '../../src/context/SessionContext';
 import { color, space, radius, type as t, shadow } from '../../src/theme/tokens';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
 import { useLayoverAwareBottomInset } from '../../src/hooks/useBottomInset';
-import { LayoverSessionProvider } from '../../src/context/LayoverSessionContext'; import { errorCopy } from '../../src/lib/errorCopy.ts'; import { formatDate as dateText, tr } from '../../src/i18n/index.ts'; import { shownName } from '../../src/lib/location/shownPlace.ts';
+import { LayoverSessionProvider } from '../../src/context/LayoverSessionContext'; import { errorCopy } from '../../src/lib/errorCopy.ts'; import { formatDate as dateText, tr, joinSentences } from '../../src/i18n/index.ts'; import { shownName } from '../../src/lib/location/shownPlace.ts';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -270,7 +270,7 @@ function MeetupsScreenInner() {
         >
           {error ? (
             <View style={styles.staleNotice}>
-              <Text style={styles.staleText}>{`${notice} ${error}`}</Text>
+              <Text style={styles.staleText}>{joinSentences(notice, error)}</Text>
               <Pressable accessibilityRole="button" onPress={load} style={styles.retryBtn}>
                 <Text style={styles.retryText}>{tr('common.retry')}</Text>
               </Pressable>

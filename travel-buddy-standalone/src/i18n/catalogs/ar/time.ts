@@ -47,4 +47,5 @@ export const time: Translation<typeof en> = {
   hourAhead: { zero: 'بعد {count} ساعة', one: 'بعد ساعة واحدة', two: 'بعد ساعتين', few: 'بعد {count} ساعات', many: 'بعد {count} ساعة', other: 'بعد {count} ساعة' },
   dayAhead: { zero: 'بعد {count} يوم', one: 'بعد يوم واحد', two: 'بعد يومين', few: 'بعد {count} أيام', many: 'بعد {count} يومًا', other: 'بعد {count} يوم' },
   minuteAwayLong: { zero: 'على بُعد {count} دقيقة', one: 'على بُعد دقيقة واحدة', two: 'على بُعد دقيقتين', few: 'على بُعد {count} دقائق', many: 'على بُعد {count} دقيقة', other: 'على بُعد {count} دقيقة' },
+  aboutDrive: 'نحو {span} بالسيارة',
 };

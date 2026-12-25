@@ -2,7 +2,7 @@ import type { passport as en } from "../en/passport.js";
 import type { Translation } from "../../index.js";
 
 export const passport: Translation<typeof en> = {
-  home: "في المنزل",
+  home: "لا رحلة حاليًا",
   travelingIn: "مسافر · {city}",
   traveling: "مسافر",
   exploring: "يستكشف",

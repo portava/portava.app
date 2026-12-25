@@ -239,8 +239,8 @@ let server: Server; let port: number;
 async function start(): Promise<void> {
   await new Promise<void>((r) => { server = createServer(app); server.listen(0, "127.0.0.1", () => { server.unref(); port = (server.address() as any).port; r(); }); });
 }
-async function call(method: string, path: string, token = "owner-token"): Promise<{ status: number; body: any }> {
-  const res = await fetch(`http://127.0.0.1:${port}/api/trips/${path}`, { method, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: method === "POST" ? "{}" : undefined });
+async function call(method: string, path: string, token = "owner-token", language = "en"): Promise<{ status: number; body: any }> {
+  const res = await fetch(`http://127.0.0.1:${port}/api/trips/${path}`, { method, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Accept-Language": language }, body: method === "POST" ? "{}" : undefined });
   return { status: res.status, body: await res.json().catch(() => null) };
 }
 function install(tables: Record<string, Row[]>, errorOn: string[] = []) {
@@ -297,5 +297,14 @@ describe("GET /trips/:id/decisions/:decisionId/explain and explain_trip_decision
     assert.ok(Array.isArray(tool.explanation) && tool.explanation.length > 5);
     const stranger: any = await toolExplainTripDecision(c as any, OTHER_ID, { tripId: TRIP_ID, decisionId: id });
     assert.equal(stranger.explanation, null);
+  });
+});
+
+describe("POST /trips/:id/complete to a reader of another language", () => {
+  beforeEach(async () => { if (!server) await start(); });
+  it("asks the §20.3 questions in it", async () => {
+    install(routeBase());
+    const r = await call("POST", `${TRIP_ID}/complete`, "owner-token", "ko");
+    assert.deepEqual(r.body.closeout.questions.map((q: any) => q.question), ["‘Hoi An’에 다녀왔나요?"]);
   });
 });

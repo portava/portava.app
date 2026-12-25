@@ -55,7 +55,7 @@ import type { Memory } from './memories.ts';
 import type { PassportStampNew } from './passportStamps.ts';
 import type { SharedMoment } from './sharedMoments.ts';
 import type { BuddyProfile } from './rentABuddy.ts';
-import type { CompassRecommendation } from './compass.ts'; import { codeText, countryName, tr, withoutMarks } from '../i18n/index.ts';
+import type { CompassRecommendation } from './compass.ts'; import { codeText, countryName, tr, withoutMarks, placeComma } from '../i18n/index.ts';
 
 // ── The one path map ─────────────────────────────────────────────────────────
 //
@@ -148,7 +148,7 @@ export function toShareablePostcard(
   creator: ShareableEntityCreator | null = null,
 ): ShareableEntity {
   const url = entityUrl('post', card.postId);
-  const where = joinParts(', ', card.locationCity, countryName(card.locationCountry ?? ''));
+  const where = joinParts(placeComma(), card.locationCity, countryName(card.locationCountry ?? ''));
   return {
     entityType: 'postcard',
     entityId: card.id,
@@ -177,7 +177,7 @@ export function toShareableTrip(
   creator: ShareableEntityCreator | null = null,
 ): ShareableEntity {
   const url = entityUrl('trip', trip.id);
-  const where = joinParts(', ', trip.destinationCity, countryName(trip.destinationCountry ?? ''));
+  const where = joinParts(placeComma(), trip.destinationCity, countryName(trip.destinationCountry ?? ''));
   return {
     entityType: 'trip',
     entityId: trip.id,
@@ -205,7 +205,7 @@ export function toShareableTrip(
 /** Places are catalog rows: no owner, so no creator and no user-level report. */
 export function toShareablePlace(place: CanonicalPlace): ShareableEntity {
   const url = entityUrl('place', place.id);
-  const where = joinParts(', ', place.neighborhood, place.city, place.countryCode);
+  const where = joinParts(placeComma(), place.neighborhood, place.city, place.countryCode);
   return {
     entityType: 'place',
     entityId: place.id,
@@ -233,7 +233,7 @@ export function toShareablePlace(place: CanonicalPlace): ShareableEntity {
  */
 export function toShareableProfile(profile: PublicProfile): ShareableEntity {
   const url = entityUrl('profile', profile.username);
-  const where = joinParts(', ', profile.homeCity, countryName(profile.homeCountry ?? ''));
+  const where = joinParts(placeComma(), profile.homeCity, countryName(profile.homeCountry ?? ''));
   const handle = profile.username ? `@${profile.username}` : null;
   return {
     entityType: 'profile',
@@ -262,7 +262,7 @@ export function toShareableProfile(profile: PublicProfile): ShareableEntity {
 
 export function toShareableEvent(event: EventSummary): ShareableEntity {
   const url = entityUrl('event', event.id);
-  const where = joinParts(', ', event.city, countryName(event.country ?? ''));
+  const where = joinParts(placeComma(), event.city, countryName(event.country ?? ''));
   return {
     entityType: 'event',
     entityId: event.id,
@@ -292,7 +292,7 @@ export function toShareableEvent(event: EventSummary): ShareableEntity {
 
 export function toShareableMemory(memory: Memory): ShareableEntity {
   const url = entityUrl('memory', memory.id);
-  const where = joinParts(', ', memory.locationCity, countryName(memory.locationCountry ?? ''));
+  const where = joinParts(placeComma(), memory.locationCity, countryName(memory.locationCountry ?? ''));
   const owner = memory.owner ?? null;
   return {
     entityType: 'memory',
@@ -335,7 +335,7 @@ export function toShareableStamp(
   owner: ShareableEntityCreator | null = null,
 ): ShareableEntity {
   const url = entityUrl('stamp', stamp.id);
-  const where = joinParts(', ', stamp.city, countryName(stamp.country ?? ''));
+  const where = joinParts(placeComma(), stamp.city, countryName(stamp.country ?? ''));
   const name = firstText(
     stamp.titleOverride,
     stamp.definition?.name,
@@ -450,7 +450,7 @@ export function toShareableCompassRecommendation(
 
 export function toShareableBuddyProfile(buddy: BuddyProfile): ShareableEntity {
   const url = entityUrl('buddy', buddy.id);
-  const where = joinParts(', ', buddy.city, countryName(buddy.country ?? ''));
+  const where = joinParts(placeComma(), buddy.city, countryName(buddy.country ?? ''));
   return {
     entityType: 'buddy_profile',
     entityId: buddy.id,

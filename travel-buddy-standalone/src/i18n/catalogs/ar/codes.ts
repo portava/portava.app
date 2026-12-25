@@ -679,4 +679,7 @@ export const codes: Translation<typeof en> = {
   engine_version_changed: 'تغيّر إصدار المحرّك',
   record_shape_changed: 'تغيّر شكل السجل',
   inputs_unusable: 'المعطيات غير صالحة للاستخدام',
+  dates_not_set: 'لم تُحدَّد التواريخ',
+  invalid_dates: 'التواريخ غير صالحة',
+  no_baseline_data: 'لا تتوفر بيانات أسعار لهذه الوجهة',
 };

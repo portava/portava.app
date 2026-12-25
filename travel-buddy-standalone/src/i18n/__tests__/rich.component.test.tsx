@@ -19,3 +19,12 @@ it('lets a translation move an element inside its sentence, and keeps it working
   await view.rerender(sentence());
   expect(screen.getByTestId('line')).toHaveTextContent('An له LINK');
 });
+
+it('closes a Chinese sentence up around a Chinese name, also when the name is an element', async () => {
+  setActiveLocale('zh', { test: { invited: '{name} 邀请了你' } });
+  const line = (name: string) => <Text testID="line">{say('test.invited', { name: <Text>{name}</Text> })}</Text>;
+  const view = await render(line('小明'));
+  expect(screen.getByTestId('line')).toHaveTextContent('小明邀请了你');
+  await view.rerender(line('Ana'));
+  expect(screen.getByTestId('line')).toHaveTextContent('Ana 邀请了你');
+});

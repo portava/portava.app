@@ -92,7 +92,7 @@ export function makeStampShareMessage(stamp: PassportStampNew, username?: string
     stamp.definition?.name ??
     stamp.city ??
     (stamp.country && countryName(stamp.country)) ??
-    tr('system.shareStampNoName');
+    null;
   const place = stamp.city ?? (stamp.country && countryName(stamp.country));
   const handle = username ? `@${username}` : null;
   const { deepLink, webUrl } = makeStampShareLinks(stamp, username);
@@ -109,7 +109,7 @@ export function toFileUri(uri: string): string {
   return uri.startsWith('file://') ? uri : `file://${uri}`;
 }
 
-function earned(stamp: string, handle: string | null, place: string | null | undefined): string {
-  if (handle) return place ? tr('system.shareStampOfIn', { handle, stamp, place }) : tr('system.shareStampOf', { handle, stamp });
+function earned(stamp: string | null, handle: string | null, place: string | null | undefined): string {
+  if (!stamp) return handle ? tr('system.shareStampOfNoName', { handle }) : tr('system.shareMyStampNoName'); if (handle) return place ? tr('system.shareStampOfIn', { handle, stamp, place }) : tr('system.shareStampOf', { handle, stamp });
   return place ? tr('system.shareMyStampIn', { stamp, place }) : tr('system.shareMyStamp', { stamp });
 }

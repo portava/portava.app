@@ -118,7 +118,7 @@ export default function RentABuddySaved() {
   const handleRemove = (buddy: BuddyProfile) => {
     Alert.alert(
       tr('buddy.removeSavedBuddy'),
-      tr('buddy.removeFromSavedList', { displayName: buddy.displayName ?? tr('buddy.thisBuddy') }),
+      buddy.displayName ? tr('buddy.removeFromSavedList', { displayName: buddy.displayName }) : tr('buddy.removeThisBuddyFromSavedList'),
       [
         { text: tr('common.cancel'), style: 'cancel' },
         {

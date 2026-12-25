@@ -19,7 +19,7 @@
  * exactly that — nothing was sent on this check — the checks that could not run
  * are named next to it, and the panel never says "nothing to nudge you about".
  */
-import { liveRequest, type LiveCall } from './liveApi.ts'; import { codeText, tr } from '../../i18n/index.ts'; import { inARow } from '../../lib/inARow.ts';
+import { liveRequest, type LiveCall } from './liveApi.ts'; import { codeText, tr, fullStop } from '../../i18n/index.ts'; import { inARow } from '../../lib/inARow.ts';
 
 export interface SenseNudge {
   id: string;
@@ -101,7 +101,7 @@ export function checkSummary(c: SenseCheck): string {
   const sent = c.delivered.length;
   const held = c.suppressed.length;
   const head = sent === 0 ? tr('intel.noNudgeDeliveredCheck') : tr('intel.nudgesDelivered', { count: sent });
-  return held > 0 ? tr('intel.senseCheckResultHeldBack', { delivered: head, heldBack: tr('intel.nudgesHeldBack', { count: held }) }) : `${head}.`;
+  return held > 0 ? tr('intel.senseCheckResultHeldBack', { delivered: head, heldBack: tr('intel.nudgesHeldBack', { count: held }) }) : `${head}${fullStop()}`;
 }
 
 /** A `failedSources` value as a list of names; anything else is no names. */

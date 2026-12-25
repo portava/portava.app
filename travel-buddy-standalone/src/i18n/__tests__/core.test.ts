@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
-import { isRTL, messageTemplate, setActiveLocale, tr, withoutMarks, type Catalog, type MessageKey } from '../core.ts';
+import { intlLocale, isRTL, messageTemplate, setActiveLocale, tr, withoutMarks, type Catalog, type MessageKey } from '../core.ts';
 import { codeLabel, codeText } from '../codes.ts';
 import { countryName, placeWithCountry } from '../countries.ts';
-import { vi } from '../catalogs/vi/index.ts';
+import { ko } from '../catalogs/ko/index.ts'; import { vi } from '../catalogs/vi/index.ts'; import { zh } from '../catalogs/zh/index.ts';
 import { APP_LOCALES, matchLocale } from '../locales.ts';
 import { pluralForm, pluralForms } from '../plural.ts';
 
@@ -41,6 +41,14 @@ describe('tr', () => {
     assert.equal(withoutMarks(say('test.greeting', { name: 'Linh' })), 'مرحبا Linh');
   });
 
+  it('has a space in Chinese beside Latin letters and digits only', () => {
+    setActiveLocale('zh', { test: { near: '在 {name} 附近 · {place}' } });
+    const near = (name: string | number) => say('test.near', { name, place: '会安' });
+    assert.deepEqual([near('Hội An'), near('会安'), near('旧城 5'), near(3)], ['在 Hội An 附近 · 会安', '在会安附近 · 会安', '在旧城 5 附近 · 会安', '在 3 附近 · 会安']);
+    setActiveLocale('ko', { test: { near: '{name} 근처' } });
+    assert.equal(say('test.near', { name: '호이안' }), '호이안 근처');
+  });
+
   it('does not read a value as another placeholder or as a replacement pattern', () => {
     setActiveLocale('vi', { test: { two: '{a} và {b}' } });
     assert.equal(say('test.two', { a: '{b}', b: "$& $1 $'" }), "{b} và $& $1 $'");
@@ -58,7 +66,7 @@ describe('tr', () => {
 
   it('knows which languages run right to left', () => {
     const directions = APP_LOCALES.map((locale) => { setActiveLocale(locale, {}); return [locale, isRTL()]; });
-    assert.deepEqual(directions, [['en', false], ['vi', false], ['ar', true]]);
+    assert.deepEqual(directions, [['en', false], ['vi', false], ['ar', true], ['ko', false], ['zh', false]]);
   });
 });
 
@@ -78,6 +86,14 @@ describe('countries', () => {
       ['Tây Ban Nha', 'Tây Ban Nha', 'Các Tiểu vương quốc Ả Rập Thống nhất', 'Cộng hòa Séc', 'Atlantis', '']);
     assert.deepEqual([placeWithCountry('Hà Nội', 'Vietnam'), placeWithCountry(null, 'Spain'), placeWithCountry('Huế', undefined)], ['Hà Nội, Việt Nam', 'Tây Ban Nha', 'Huế']);
   });
+
+  it('have the short names in Korean and Chinese, those of Taiwan, Hong Kong and Macau without anything added', () => {
+    const names = ['Vietnam', 'South Korea', 'China', 'Taiwan', 'Hong Kong', 'Macau', 'Palestine'];
+    setActiveLocale('ko', ko as Catalog);
+    assert.deepEqual([...names.map(countryName), placeWithCountry('Da Nang', 'Vietnam')], ['베트남', '한국', '중국', '대만', '홍콩', '마카오', '팔레스타인', 'Da Nang, 베트남']);
+    setActiveLocale('zh', zh as Catalog);
+    assert.deepEqual([...names.map(countryName), placeWithCountry('Da Nang', 'Vietnam')], ['越南', '韩国', '中国', '台湾', '香港', '澳门', '巴勒斯坦', 'Da Nang，越南']);
+  });
 });
 
 describe('matchLocale', () => {
@@ -87,6 +103,26 @@ describe('matchLocale', () => {
     assert.equal(matchLocale(['fr-FR', 'de']), 'en');
     assert.equal(matchLocale([]), 'en');
     assert.equal(matchLocale(['constructor', null, undefined]), 'en');
+    assert.equal(matchLocale(['ko-KR', 'en-US']), 'ko');
+  });
+
+  it('reads zh as Simplified Chinese, and gives a reader of Traditional Chinese the next language of the list', () => {
+    for (const tag of ['zh', 'zh-CN', 'zh_CN', 'zh-SG', 'zh-Hans', 'zh-Hans-CN', 'zh-Hans-HK', 'zh-Hans-TW']) assert.equal(matchLocale([tag, 'vi-VN']), 'zh', tag);
+    for (const tag of ['zh-Hant', 'zh-Hant-TW', 'zh-Hant-CN', 'zh-TW', 'zh-HK', 'zh_MO', 'ZH-tw']) {
+      assert.equal(matchLocale([tag, 'vi-VN']), 'vi', tag);
+      assert.equal(matchLocale([tag]), 'en', tag);
+    }
+    // What a browser sends for "zh-TW": the bare "zh" stands for the same person. Somebody who also reads Simplified says so.
+    assert.equal(matchLocale(['zh-TW', 'zh', 'en-US', 'en']), 'en');
+    assert.equal(matchLocale(['zh-HK', 'zh-CN', 'en']), 'zh');
+    assert.equal(matchLocale(['zh-CN', 'zh', 'zh-TW']), 'zh');
+  });
+
+  it('writes the dates of somebody who chose 简体中文 on a phone in Traditional Chinese with the signs of the app', () => {
+    setActiveLocale('zh', {}, 'zh-Hant-TW');
+    assert.equal(intlLocale(), 'zh-CN');
+    setActiveLocale('zh', {}, 'zh-Hans-SG');
+    assert.equal(intlLocale(), 'zh-Hans-SG');
   });
 });
 

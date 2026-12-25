@@ -2,14 +2,14 @@
  * A place as a person reads it. Places are saved, compared and shared with their English country names; these two are
  * only for showing one, and are never saved.
  */
-import type { Place } from './placeTypes.ts'; import { appLocale, countryName, tr } from '../../i18n/index.ts';
+import type { Place } from './placeTypes.ts'; import { appLocale, countryName, placeComma, tr } from '../../i18n/index.ts';
 
 /** "Da Nang, Vietnam", or a country alone, with the country in the reader's language. */
 export function shownPlace(stored: string): string {
   const cut = stored.lastIndexOf(',') + 1;
   const country = stored.slice(cut).trim();
   const name = countryName(country);
-  return name === country ? stored : `${stored.slice(0, cut)}${cut > 0 ? ' ' : ''}${name}`;
+  return name === country ? stored : `${cut > 0 ? `${stored.slice(0, cut - 1)}${placeComma()}` : ''}${name}`;
 }
 
 /** The name a spot gets that is known by its coordinates only. */

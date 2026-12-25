@@ -28,7 +28,7 @@ jest.mock('../../../src/context/SessionContext', () => ({
 }));
 
 const stored = (choice: string, restartedInto: string | null = null) => JSON.stringify({ choice, restartedInto });
-const picked = () => ['phone', 'en', 'vi', 'ar'].filter((option) => within(screen.getByTestId(`language-${option}`)).queryByTestId('icon-Check'));
+const picked = () => ['phone', 'en', 'vi', 'ar', 'ko', 'zh'].filter((option) => within(screen.getByTestId(`language-${option}`)).queryByTestId('icon-Check'));
 const locked = () => screen.getByTestId('language-en').props.accessibilityState.disabled === true;
 const questions = () => jest.mocked(Alert.alert).mock.calls;
 const pick = (option: string) => fireEvent.press(screen.getByTestId(`language-${option}`));
@@ -49,10 +49,10 @@ it('names what the phone gives, every language by its own name, and the translat
   resetPhone({ tags: ['fr-FR', 'vi-VN'] });
   await render(<LanguageScreen />);
   expect(within(screen.getByTestId('language-phone')).getByText('On this phone: Tiếng Việt')).toBeTruthy();
-  // A mark before the Arabic name makes its line begin at the left, like the other two.
-  for (const name of ['English', 'Tiếng Việt', '\u200eالعربية']) expect(screen.getByText(name)).toBeTruthy();
+  // A mark before the Arabic name makes its line begin at the left, like the others.
+  for (const name of ['English', 'Tiếng Việt', '\u200eالعربية', '한국어', '简体中文']) expect(screen.getByText(name)).toBeTruthy();
   const note = 'Translated by a machine. Not yet checked by a native speaker.';
-  expect(['en', 'vi', 'ar'].map((option) => Boolean(within(screen.getByTestId(`language-${option}`)).queryByText(note)))).toEqual([false, true, true]);
+  expect(['en', 'vi', 'ar', 'ko', 'zh'].map((option) => Boolean(within(screen.getByTestId(`language-${option}`)).queryByText(note)))).toEqual([false, true, true, true, true]);
   expect(picked()).toEqual(['phone']);
 });
 
@@ -66,6 +66,17 @@ it('asks before it restarts, in both languages, and Cancel changes nothing', asy
   expect(buttons!.map((button) => button.text)).toEqual(['Cancel / إلغاء', 'Restart / إعادة التشغيل']);
   await answer(0);
   expect([phone.file, phone.forceRTL, phone.reloads, picked()]).toEqual([null, false, 0, ['phone']]);
+});
+
+it('gives a phone in Traditional Chinese no Simplified Chinese by itself, and restarts into it for who chooses it', async () => {
+  resetPhone({ tags: ['zh-Hant-TW', 'en-TW'] });
+  await render(<LanguageScreen />);
+  expect(within(screen.getByTestId('language-phone')).getByText('On this phone: English')).toBeTruthy();
+  await pick('zh');
+  expect([questions()[0][0], questions()[0][2]!.map((button) => button.text)]).toEqual(['Change to 简体中文?', ['Cancel / 取消', 'Restart / 重新启动']]);
+  await answer(1);
+  expect(JSON.parse(phone.file!)).toMatchObject({ choice: 'zh', restartedInto: 'zh' });
+  expect([phone.forceRTL, phone.reloads]).toEqual([false, 1]);
 });
 
 it('stores the choice, tells the phone the direction and restarts', async () => {

@@ -563,7 +563,7 @@ export const passport: Translation<typeof en> = {
   poleSolo: 'Một mình',
   poleLow: 'Thấp',
   poleHigh: 'Cao',
-  stateHome: 'Ở nhà',
+  stateHome: 'Không đi du lịch',
   stateTraveling: 'Đang du lịch',
   stateExploring: 'Đang khám phá',
   stateOpenToPlans: 'Sẵn sàng tham gia',

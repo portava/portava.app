@@ -242,4 +242,5 @@ export const auth: Translation<typeof en> = {
   hidePasswordConfirmation: 'Ẩn mật khẩu xác nhận',
   showPasswordConfirmation: 'Hiện mật khẩu xác nhận',
   yourPasswordNotChangedPleaseTryAgain: 'Mật khẩu của bạn chưa được thay đổi. Vui lòng thử lại.',
+  nameLabel: 'Tên',
 };

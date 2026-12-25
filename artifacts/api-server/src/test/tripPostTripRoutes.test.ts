@@ -43,8 +43,8 @@ async function start(): Promise<void> {
   await new Promise<void>((r) => { server = createServer(app); server.listen(0, "127.0.0.1", () => { server.unref(); port = (server.address() as any).port; r(); }); });
 }
 after(() => { server?.close(); });
-async function call(method: string, path: string, body?: unknown, token = "owner-token"): Promise<{ status: number; body: any }> {
-  const res = await fetch(`http://127.0.0.1:${port}/api/trips/${TRIP_ID}/${path}`, { method, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+async function call(method: string, path: string, body?: unknown, token = "owner-token", language = "en"): Promise<{ status: number; body: any }> {
+  const res = await fetch(`http://127.0.0.1:${port}/api/trips/${TRIP_ID}/${path}`, { method, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Accept-Language": language }, body: body === undefined ? undefined : JSON.stringify(body) });
   return { status: res.status, body: await res.json().catch(() => null) };
 }
 const kernel = (calls: Row[], refuse?: Row) => async (fn: string, args: Row) => {
@@ -146,4 +146,31 @@ describe("POST /trips/:id/closeout/answers — §20.3 answered as RECORD_OUTCOME
     const r = await call("POST", "closeout/answers", { planId: PLAN_OPEN, answer: "completed" });
     assert.equal(r.status, 403); assert.equal(r.body.reason, "TRIP_AUTH_NOT_CREW");
   });
+});
+
+describe("§20.3 the question in the reader's language", () => {
+  const asked: Record<string, [string, string, string]> = {
+    en: ["Did you make it to Hoi An?", "Did you make it to that plan?", "Did you make it to Private plan?"],
+    vi: ["Bạn có đến Hoi An không?", "Bạn có thực hiện được kế hoạch đó không?", "Bạn có đến Kế hoạch riêng tư không?"],
+    ar: ["هل تم الوصول إلى \u2068Hoi An\u2069؟", "هل تم تنفيذ تلك الخطة؟", "هل تم الوصول إلى \u2068خطة خاصة\u2069؟"],
+    ko: ["‘Hoi An’에 다녀왔나요?", "그 계획대로 다녀왔나요?", "‘비공개 계획’에 다녀왔나요?"],
+    zh: ["你去了 Hoi An 吗？", "那项计划你去了吗？", "你去了私密计划吗？"],
+  };
+  for (const [language, questions] of Object.entries(asked)) {
+    it(`${language}: asked and answered in it, stored in English`, async () => {
+      const calls: Row[] = []; const t = fixture(); t.feature_flags.push({ flag: "trip_kernel_enabled", enabled: true });
+      const open = t.trip_plan_items!.find((p) => p.id === PLAN_OPEN)!;
+      t.trip_plan_items!.push(
+        { ...open, id: "dddddddd-dddd-4ddd-8ddd-ddddddddddd3", title: null, location_name: null },
+        { ...open, id: "dddddddd-dddd-4ddd-8ddd-ddddddddddd4", title: "Clinic", location_name: "Clinic", creator_id: OWNER_ID, location_is_private: true },
+      );
+      install(t, kernel(calls));
+      const plan = await call("GET", "closeout", undefined, "member-token", language);
+      assert.equal(plan.status, 200, JSON.stringify(plan.body));
+      assert.deepEqual(plan.body.questions.map((q: any) => q.question), questions);
+      const answer = await call("POST", "closeout/answers", { planId: PLAN_OPEN, answer: "completed" }, "member-token", language);
+      assert.equal(answer.body.question, questions[0]);
+      assert.equal(calls[0]!.payload.evidence_json.question, asked.en![0]);
+    });
+  }
 });

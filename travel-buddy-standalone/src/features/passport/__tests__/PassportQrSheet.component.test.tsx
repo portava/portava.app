@@ -116,6 +116,11 @@ describe('buildQrProjection — minimal allow-list', () => {
     expect(JSON.stringify(proj)).not.toContain('Lovelace');
   });
 
+  it('keeps back a Korean or Chinese name, which begins with the family and has no space to cut it at', () => {
+    for (const name of ['김민준', '김 민준', '王小明', '김민준'.normalize('NFD')]) expect(buildQrProjection({ ...RICH_INPUT, name, firstName: undefined }).firstName).toBeNull();
+    expect(buildQrProjection({ ...RICH_INPUT, name: '김민준', firstName: '민준' }).firstName).toBe('민준');
+  });
+
   it('withholds home country and interests when not permitted', () => {
     const proj = buildQrProjection(RICH_INPUT, { homeCountryPermitted: false, interestsPermitted: false });
     expect(proj.homeCountry).toBeNull();

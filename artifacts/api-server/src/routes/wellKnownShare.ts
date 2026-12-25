@@ -49,7 +49,7 @@
  * generic card at 200 instead.
  */
 
-import { mayShowCollectedStamps } from "../services/passport/PassportPrivacyGuard.js"; import { visitorLocale, tr, type MessageKey, type ServerLocale } from "../i18n/index.js"; import { isRtlLocale } from "../i18n/locale.js";
+import { mayShowCollectedStamps } from "../services/passport/PassportPrivacyGuard.js"; import { visitorLocale, tr, type MessageKey, type ServerLocale } from "../i18n/index.js"; import { htmlLanguage, isRtlLocale } from "../i18n/locale.js";
 import { Router } from "express"; import { pictureUrl } from "../lib/previewPicture.js"; import { sharePlace } from "../lib/sharePlace.js"; import { stampName } from "../services/passport/passportTexts.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { getServiceClient } from "../lib/supabase.js";
@@ -186,7 +186,7 @@ function buildSharePageHtml(d: SharePageData): string {
   const safeDeepLink = escapeHtml(d.deepLink);
   const say = (key: MessageKey) => escapeHtml(tr(d.locale, key)); const robots = d.noindex ? '<meta name="robots" content="noindex, nofollow"/>' : "";
   return `<!DOCTYPE html>
-<html lang="${d.locale}" dir="${isRtlLocale(d.locale) ? "rtl" : "ltr"}">
+<html lang="${htmlLanguage(d.locale)}" dir="${isRtlLocale(d.locale) ? "rtl" : "ltr"}">
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
@@ -208,7 +208,7 @@ ${robots}
 <style>
   body{margin:0;font-family:Georgia,serif;background:#0E1B31;color:#F5EFE0;display:flex;min-height:100vh;align-items:center;justify-content:center}
   .card{max-width:420px;margin:24px;padding:40px 32px;border:2px solid #C9A227;background:#152642;text-align:center}
-  .kicker{letter-spacing:6px;font-size:12px;color:#C9A227;margin-bottom:6px}[dir=rtl] .kicker{letter-spacing:0}
+  .kicker{letter-spacing:6px;font-size:12px;color:#C9A227;margin-bottom:6px}[dir=rtl] .kicker,:lang(ko) .kicker,:lang(zh) .kicker{letter-spacing:0}body:lang(ko),body:lang(zh){font-family:system-ui,sans-serif}body:lang(ko){word-break:keep-all}
   h1{font-size:26px;margin:10px 0 6px}h1,p{unicode-bidi:plaintext}
   p{opacity:.8;font-size:15px;line-height:1.5}
   a.btn{display:inline-block;margin-top:18px;padding:12px 28px;background:#C9A227;color:#152642;text-decoration:none;font-weight:bold}
@@ -232,7 +232,7 @@ function send404Page(req: any, res: any): void { const locale = visitorLocale(re
     .status(404)
     .set({ "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" })
     .send(`<!DOCTYPE html>
-<html lang="${locale}" dir="${isRtlLocale(locale) ? "rtl" : "ltr"}">
+<html lang="${htmlLanguage(locale)}" dir="${isRtlLocale(locale) ? "rtl" : "ltr"}">
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>

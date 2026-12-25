@@ -26,7 +26,7 @@ import {
   CANONICAL_SECTION_ORDER, SECTION_LABELS, isCanonicalOrder, moveSection, resolveSectionOrder,
   resolveHiddenSections,
   type PassportSectionKey,
-} from '../../../src/components/passport/passportSections'; import { tr } from '../../../src/i18n/index.ts';
+} from '../../../src/components/passport/passportSections'; import { tr, sentenceGap } from '../../../src/i18n/index.ts';
 
 const ROW_HEIGHT = 56;
 
@@ -239,7 +239,7 @@ function PassportLayoutEditor({ ownerId }: { ownerId: string }) {
               >
                 <PassportReorderRowIndex index={index} />
                 <Text style={[sx.rowLabel, isHidden && sx.rowLabelHidden]}>
-                  {SECTION_LABELS[key]}{isHidden ? ` ${tr('passport.hidden')}` : ''}
+                  {SECTION_LABELS[key]}{isHidden ? `${sentenceGap()}${tr('passport.hidden')}` : ''}
                 </Text>
                 <PassportSectionControls
                   section={key}

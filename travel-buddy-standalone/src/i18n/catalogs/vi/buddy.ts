@@ -199,7 +199,7 @@ export const buddy: Translation<typeof en> = {
   browseByType: 'XEM THEO LOẠI',
   whatKindBuddyDoNeed: 'Bạn cần kiểu bạn đồng hành nào?',
   communityCompanionshipOnly: 'Chỉ là đồng hành trong cộng đồng',
-  rentBuddyLocalGuideTravelCompanionship: 'Thuê bạn đồng hành là dịch vụ hướng dẫn viên địa phương và đồng hành du lịch. Đây {text} nền tảng hẹn hò, dịch vụ escort, dịch vụ người lớn, tình cảm hay dịch vụ tình dục. Mọi buổi gặp mặt đều bắt đầu ở nơi công cộng. Mỗi bên tự chịu trách nhiệm về sự an toàn của mình và việc tuân thủ luật pháp địa phương.\n\nTrong trường hợp khẩn cấp thực sự, hãy liên hệ ngay dịch vụ khẩn cấp địa phương (112 / 911 / 999).',
+  rentBuddyLocalGuideTravelCompanionship: 'Thuê bạn đồng hành là dịch vụ hướng dẫn viên địa phương và đồng hành du lịch. Đây {text} nền tảng hẹn hò, dịch vụ escort, dịch vụ người lớn, tình cảm hay dịch vụ tình dục. Mọi buổi gặp mặt đều bắt đầu ở nơi công cộng. Mỗi bên tự chịu trách nhiệm về sự an toàn của mình và việc tuân thủ luật pháp địa phương.\n\nTrong trường hợp khẩn cấp thực sự, hãy liên hệ ngay dịch vụ khẩn cấp địa phương ({numbers}).',
   not: 'không phải là',
   shareYourCity: 'Chia sẻ thành phố của bạn',
   earnMoneyHelpingTravelersExperience: 'Kiếm tiền bằng cách giúp du khách trải nghiệm điểm đến của bạn một cách chân thực.',
@@ -294,7 +294,6 @@ export const buddy: Translation<typeof en> = {
   history: 'Lịch sử',
   removeSavedBuddy: 'Gỡ bạn đồng hành đã lưu?',
   removeFromSavedList: 'Gỡ {displayName} khỏi danh sách đã lưu của bạn?',
-  thisBuddy: 'bạn đồng hành này',
   couldNotRemove: 'Không thể gỡ',
   loadingSavedBuddies: 'Đang tải bạn đồng hành đã lưu…',
   couldntLoadSavedBuddies: 'Không thể tải bạn đồng hành đã lưu',
@@ -389,4 +388,5 @@ export const buddy: Translation<typeof en> = {
   yourBuddyNoticeCouldNotConfirmedTime: 'Không thể xác nhận kịp thông báo gửi cho bạn đồng hành của bạn.',
   yourBookedBuddyCouldNotNotified: 'Không thể thông báo cho bạn đồng hành trong lượt đặt của bạn.',
   buddyProfile: 'Hồ sơ bạn đồng hành',
+  removeThisBuddyFromSavedList: 'Gỡ bạn đồng hành này khỏi danh sách đã lưu của bạn?',
 };

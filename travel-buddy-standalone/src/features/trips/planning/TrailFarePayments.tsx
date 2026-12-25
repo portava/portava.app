@@ -5,7 +5,7 @@ import {Button} from '../../eventMenu/controls.tsx';
 import {usePrivateSurfaceKey} from '../../../hooks/usePrivateSurfaceKey.ts';
 import {moneyText} from '../../eventMenu/api.ts';
 import {captureMessagingOwnerRequest} from '../../../services/messagingOwnerRequest.ts';
-import {fetchOwnedApi, requestNotSent} from '../../../services/ownedApiRequest.ts'; import { formatDateTime, tr } from '../../../i18n/index.ts'; import { shownCode } from '../../../lib/shownCode.ts'; import {inOrder} from '../../../i18n/index.ts'; import {dotted} from '../../../lib/inLine.ts';
+import {fetchOwnedApi, requestNotSent} from '../../../services/ownedApiRequest.ts'; import { formatDateTime, tr, joinSentences } from '../../../i18n/index.ts'; import { shownCode } from '../../../lib/shownCode.ts'; import {inOrder} from '../../../i18n/index.ts'; import {dotted} from '../../../lib/inLine.ts';
 
 const id = z.string().uuid();
 const n = z.number().int().nonnegative().safe();
@@ -43,7 +43,7 @@ const blocked = {
 };
 const cannot={hold:[tr('tripPayments.cannotPlaceHold'),tr('tripPayments.cannotPlaceHoldNow'),tr('tripPayments.cannotPlaceHoldAtMoment')],
   pay:[tr('tripPayments.cannotPay'),tr('tripPayments.cannotPayNow'),tr('tripPayments.cannotPayAtMoment')], again:[tr('tripPayments.cannotTryPaymentAgain'),tr('tripPayments.cannotTryPaymentAgainNow'),tr('tripPayments.cannotTryPaymentAgainAtMoment')]};
-/** Whole sentences: what cannot be done, why, and what to do next. */ const refusal=(act:keyof typeof cannot,why:keyof typeof blocked,...next:string[])=>[cannot[act][why==='not_now'?1:why==='unavailable'?2:0]!,blocked[why],...next].filter(Boolean).join(' ');
+/** Whole sentences: what cannot be done, why, and what to do next. */ const refusal=(act:keyof typeof cannot,why:keyof typeof blocked,...next:string[])=>joinSentences(cannot[act][why==='not_now'?1:why==='unavailable'?2:0]!,blocked[why],...next);
 const blockedReason = z.enum(['terms_changed','expired','share_ended','released','share_unsettled','withdrawal_paused','not_now','unavailable','share_waiting','earlier_pending','earlier_taken']).optional().catch(undefined), earlierPayment = z.enum(['pending','taken']).nullable().optional().catch(undefined), NOTHING_TAKEN = tr('tripPayments.nothingTaken'); // never said while a capture may still land
 const instruction = z.object({id,request:id,line:n,provider:z.string(),amount:n,currency,withdrawn:z.boolean(),capture_pending:z.boolean().optional(),cancel_requested:z.boolean().optional(),can_request_cancel:z.boolean().optional(),
   hold:z.enum(['none','held','releasing','released','unknown']).optional().catch(undefined),can_void:z.boolean().optional(),void_requested:z.boolean().optional(),

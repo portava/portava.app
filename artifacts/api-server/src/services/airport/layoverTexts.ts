@@ -12,7 +12,7 @@ import type { RequestHandler } from "express";
 import { countryName } from "../../domain/trips/services/readinessTexts.js";
 import { translateFailure } from "../../i18n/errors/translate.js";
 import { answersInReadersLanguage } from "../../i18n/fields.js";
-import { withUnit } from "../../i18n/format.js";
+import { comma, semicolon, withUnit } from "../../i18n/format.js";
 import { SOURCE_LOCALE, tr, type ServerLocale } from "../../i18n/index.js";
 import { trName } from "../../i18n/names.js";
 import { storedSentences, storedText } from "../../i18n/stored.js";
@@ -45,7 +45,7 @@ function instantText(locale: ServerLocale, instant: string, zone: string | undef
 function reasonsText(locale: ServerLocale, english: string, zone?: string): string {
   const reasons = /^[a-z_]+(?:, [a-z_]+)*$/.test(english) ? english.split(", ") : english.split("; ");
   return reasons.map((reason) => (CODE.test(reason) ? trName(locale, "layoverWord", reason, reason) : layoverText(locale, reason, zone)))
-    .join(locale === "ar" ? "؛ " : "; ");
+    .join(semicolon(locale));
 }
 
 /** Without a mark between thousands: "1.320 phút" is 1320 minutes to one reader and not even two to another. */
@@ -76,7 +76,7 @@ export function layoverChangeText(locale: ServerLocale, english: string): string
 
 /** The reason codes of a certified answer as words, for a list inside a sentence. English keeps the codes it always had. */
 export const layoverCodesText = (locale: ServerLocale, codes: readonly string[]): string =>
-  codes.map((code) => (locale === SOURCE_LOCALE ? code : trName(locale, "layoverWord", code, code))).join(locale === "ar" ? "، " : ", ");
+  codes.map((code) => (locale === SOURCE_LOCALE ? code : trName(locale, "layoverWord", code, code))).join(comma(locale));
 
 /** One of our sentences about a layover in the reader's language; any other text, a code for example, as it is. */
 export function layoverText(locale: ServerLocale, english: string, zone?: string): string {

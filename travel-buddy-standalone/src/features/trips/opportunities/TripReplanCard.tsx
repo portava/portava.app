@@ -24,7 +24,7 @@ import {
   replanToday, simulateChange, previewChange, fetchTripPulse, changeOf, writeLine,
   tripClock, tripZoneNote, unreadWords,
   type TripRead, type TripWrite, type ReplanView, type ReplanEntry, type SimulationView, type TripPulseView,
-} from './tripFreeTime.ts'; import { latinDigits, tr } from '../../../i18n/index.ts'; import { shownCode } from '../../../lib/shownCode.ts'; import { ltrInput } from '../../../i18n/direction.ts'; import { commaList, dotted } from '../../../lib/inLine.ts';
+} from './tripFreeTime.ts'; import { latinDigits, tr, joinSentences } from '../../../i18n/index.ts'; import { shownCode } from '../../../lib/shownCode.ts'; import { ltrInput } from '../../../i18n/direction.ts'; import { commaList, dotted } from '../../../lib/inLine.ts';
 
 const DECIDED_BY: Record<string, string> = { host: tr('tripLive.decidedByHost'), majority: tr('tripLive.decidedByMajority'), unanimous: tr('tripLive.decidedByUnanimous'), anyone: tr('tripLive.decidedByAnyone') };
 
@@ -119,7 +119,7 @@ export function TripReplanCard({ tripId }: { tripId: string }) {
             onChangeText={(v) => setAlternateDay(latinDigits(v))}/>
           {!!alternateDay && plan.value.entries.filter(e=>e.planId).map(e=><Pressable key={e.planId} disabled={busy} onPress={()=>void compareDate(e.planId!)}><Text style={s.action}>{tr('tripLive.compareOn', { title: e.title ?? '', alternateDay })}</Text></Pressable>)}
           {alternate && plan.value.entries.filter(e=>e.planId===alternate.planId && e.op==='keep').map(e=><Text key={e.planId}>{e.detail}</Text>)}
-          {plan.value.unread.length > 0 ? <Text style={s.error} testID="trip-replan-unread">{unreadWords(plan.value.unread).join(' ')}</Text> : null}
+          {plan.value.unread.length > 0 ? <Text style={s.error} testID="trip-replan-unread">{joinSentences(...unreadWords(plan.value.unread))}</Text> : null}
           {plan.value.entries.map((e, i) => (e.op === 'keep' ? null : (
             <View key={`${e.op}-${e.planId ?? e.experienceId ?? i}`} style={s.entry} testID={`trip-replan-entry-${i}`}>
               <Text style={s.optTitle}>{entryLine(e, plan.value.timezone)}</Text>

@@ -6,7 +6,7 @@
  * The phone decides the direction of the layout while it starts the app, so a direction that is set now shows after
  * one restart. A run has one language, so another one needs a restart too.
  */
-import { LOCALES, isAppLocale, matchLocale, type AppLocale, type LocaleInfo } from './locales.ts';
+import { LOCALES, isAppLocale, localeOf, matchLocale, type AppLocale, type LocaleInfo } from './locales.ts';
 import type { RestartNote } from './ownRestart.ts';
 
 type Direction = LocaleInfo['direction'];
@@ -71,7 +71,7 @@ export function planRun(facts: PhoneFacts & {
 }): LanguagePlan {
   const { stored, phoneTags, nativeRTL, running, inBackground } = facts;
   const locale = languageFor(stored?.choice ?? 'phone', phoneTags);
-  const phoneTag = phoneTags.find((tag) => tag.toLowerCase().split(/[-_]/)[0] === locale) ?? phoneTags[0] ?? null;
+  const phoneTag = phoneTags.find((tag) => localeOf(tag) === locale) ?? phoneTags[0] ?? null;
   const asItIs: LanguagePlan = { locale, phoneTag, setDirection: null, restart: false, remember: null };
   // Without the choice the language is a guess, and nothing is changed or restarted on a guess.
   if (!stored) return asItIs;

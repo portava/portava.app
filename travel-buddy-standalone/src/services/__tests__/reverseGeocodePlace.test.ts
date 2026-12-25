@@ -101,6 +101,19 @@ describe('reverseGeocodeToPlaceCore — stage 1 (backend API)', () => {
     assert.equal(place.city, 'Osaka');
     assert.equal(place.country, 'Japan');
   });
+
+  test('a phone in another language names the place in its own; what is kept are the names the app stores', async () => {
+    const named = async (address: object) => {
+      const { city, country, name, displayName } = await reverseGeocodeToPlaceCore({ apiBase: '', fetchFn: okFetch({}), expoReverseGeocode: async () => [address] }, LAT, LNG);
+      return { city, country, name, displayName };
+    };
+    const daNang = { city: 'Da Nang', country: 'Vietnam', name: 'Da Nang', displayName: 'Da Nang, Vietnam' };
+    assert.deepEqual(await named({ city: '다낭시', country: '베트남', isoCountryCode: 'VN' }), daNang);
+    assert.deepEqual(await named({ city: '岘港市', country: '越南', isoCountryCode: 'VN' }), daNang);
+    assert.deepEqual(await named({ region: '岘港', country: '越南', isoCountryCode: 'vn' }), daNang);
+    // Without a code, and for a city the app has no name for, the phone's own words are better than none.
+    assert.deepEqual(await named({ city: '부산광역시', country: '대한민국' }), { city: '부산광역시', country: '대한민국', name: '부산광역시', displayName: '부산광역시, 대한민국' });
+  });
 });
 
 describe('reverseGeocodeToPlaceCore — stage 2 (expo geocoder fallback)', () => {

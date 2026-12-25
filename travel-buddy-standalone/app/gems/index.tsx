@@ -41,7 +41,7 @@ const CATEGORIES: Array<{ key: GemCategory | 'all'; label: string; icon: string 
 
 // ── Gem card ──────────────────────────────────────────────────────────────────
 
-import { VisibleRecommendation } from '../../src/components/discovery/VisibleRecommendation.tsx'; import { codeText, formatSpan, isolate, tr } from '../../src/i18n/index.ts'; import { priceRangeText } from '../../src/lib/gems/priceRangeText.ts';
+import { VisibleRecommendation } from '../../src/components/discovery/VisibleRecommendation.tsx'; import { codeText, formatSpan, isolate, tr, sentenceGap, fullStop } from '../../src/i18n/index.ts'; import { priceRangeText } from '../../src/lib/gems/priceRangeText.ts';
 
 function GemCard({ gem, onPress }: { gem: HiddenGem; onPress: () => void }) {
   const isProtected   = gem.sensitivityLevel === 'protected';
@@ -49,7 +49,7 @@ function GemCard({ gem, onPress }: { gem: HiddenGem; onPress: () => void }) {
 
   return (
     <VisibleRecommendation item={gem.id} token={gem.recommendationId}>
-    <TouchableOpacity accessibilityRole="button" accessibilityLabel={[gem.name, gem.category && codeText(gem.category), isProtected && tr('gems.protected'), `${gem.neighborhood ? `${gem.neighborhood}, ` : ''}${gem.city}${isApproximate ? ` ${tr('gems.approx')}` : ''}`, gem.description, verificationBadge(gem.verificationLevel), gem.priceRange && priceRangeText(gem.priceRange)].filter(Boolean).join('. ')} style={styles.card} onPress={onPress} activeOpacity={0.8}>
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel={[gem.name, gem.category && codeText(gem.category), isProtected && tr('gems.protected'), `${gem.neighborhood ? `${gem.neighborhood}, ` : ''}${gem.city}${isApproximate ? `${sentenceGap()}${tr('gems.approx')}` : ''}`, gem.description, verificationBadge(gem.verificationLevel), gem.priceRange && priceRangeText(gem.priceRange)].filter(Boolean).join(`${fullStop()}${sentenceGap()}`)} style={styles.card} onPress={onPress} activeOpacity={0.8}>
       {gem.imageUrl ? (
         <CachedImage
           source={{ uri: gem.imageUrl }}

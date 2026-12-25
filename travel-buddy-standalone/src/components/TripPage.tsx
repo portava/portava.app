@@ -31,7 +31,7 @@ import { HighlightRing } from './HighlightRing.tsx';
 import { HighlightViewer } from './HighlightViewer.tsx';
 import { AddToPlanSheet } from './AddToPlanSheet.tsx';
 import { useHighlightRingState } from '../hooks/useHighlightRingState.ts';
-import { deriveTripDisplayStatus, tripStatusLabel } from '../lib/tripStatus.ts'; import { appLocale, codeText, formatDate, formatDateRange, formatSpan, placeWithCountry, tr, withoutMarks } from '../i18n/index.ts'; import { READINESS_WORDS } from '../lib/tripEventWords.ts'; import { firstName } from '../lib/inLine.ts';
+import { deriveTripDisplayStatus, tripStatusLabel } from '../lib/tripStatus.ts'; import { appLocale, codeText, formatDate, formatDateRange, formatSpan, placeWithCountry, tr, withoutMarks, inBrackets } from '../i18n/index.ts'; import { READINESS_WORDS } from '../lib/tripEventWords.ts'; import { firstName } from '../lib/inLine.ts';
 
 /** Same words trip edit uses for each visibility (app/trip/edit.tsx). */
 const TRIP_VISIBILITY_LABEL: Record<string, string> = {
@@ -77,7 +77,7 @@ export function TripHero({ trip, timezone, shownStatus }: { trip: TripDetail; ti
             <View style={hero.activeChip}><Text style={hero.activeText}>{tripStatusLabel(displayStatus)}</Text></View>
           </View>
           <Text style={hero.dest}>{placeWithCountry(trip.destinationCity, trip.destinationCountry)}</Text>
-          <View style={hero.metaRow}><CalendarDays size={14} color={color.onInk} /><Text style={hero.meta}>{dates ? `${dates} (${formatSpan(trip.nights, 'night', 'long')})` : tr('trips.noDatesYet')}</Text></View>
+          <View style={hero.metaRow}><CalendarDays size={14} color={color.onInk} /><Text style={hero.meta}>{dates ? `${dates}${inBrackets(formatSpan(trip.nights, 'night', 'long'))}` : tr('trips.noDatesYet')}</Text></View>
           {/* This line read `{travelStyle} · Open to Meet/Private` from two trip
               fields nothing in the app sets, so every trip said " · Private"
               whatever its real visibility. It shows the trip's visibility now. */}

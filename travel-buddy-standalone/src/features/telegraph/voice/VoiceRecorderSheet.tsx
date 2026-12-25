@@ -52,7 +52,7 @@ import { tellSentAnyway } from '../kinds/otherShares.ts';
 import { showAlert } from '../../../lib/showAlert.ts';
 import { newClientEventId } from '../../../services/clientEventId.ts';
 import { currentAccountKey, onObservedLoginChange } from '../../../services/observedOwnerSnapshot.ts';
-import { applyPlaybackAudioMode } from '../../../services/audio/playbackAudioMode.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { tr } from '../../../i18n/index.ts';
+import { applyPlaybackAudioMode } from '../../../services/audio/playbackAudioMode.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { tr, joinSentences, withStop } from '../../../i18n/index.ts';
 
 /** The slice of `expo-av`'s `Audio.Recording` this sheet uses. */
 export interface VoiceRecorderHandle {
@@ -363,7 +363,7 @@ export function VoiceRecorderSheet({
       if (open()) { tell(title, message); return; }
       if (currentAccountKey() !== account) return;
       keepRecording(threadId, attempt);
-      tell(title, `${message.replace(/[^.!?]$/, '$&.')} ${attempt.refused ? tr('telegraph.theRecordingKeptOpenVoiceChatDiscard') : WAY_BACK}`);
+      tell(title, joinSentences(withStop(message), attempt.refused ? tr('telegraph.theRecordingKeptOpenVoiceChatDiscard') : WAY_BACK));
     };
     try {
       const kept = await keptBack(threadId, encrypted);

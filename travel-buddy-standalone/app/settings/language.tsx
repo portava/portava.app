@@ -11,7 +11,7 @@ import { Check, Languages } from 'lucide-react-native';
 import { SettingsDivider, SettingsRow, SettingsScreen, SettingsSection } from '../../src/components/settings/SettingsUI';
 import { useSession } from '../../src/context/SessionContext';
 import { changeLanguage, currentChoice, preview, textIn, type LanguageChoice } from '../../src/i18n/changeLanguage.ts';
-import { appLocale, isRTL, tr } from '../../src/i18n/index.ts';
+import { appLocale, isRTL, tr, titleThen } from '../../src/i18n/index.ts';
 import { APP_LOCALES, LOCALES, type AppLocale } from '../../src/i18n/locales.ts';
 import { PP } from '../../src/theme/passportTokens';
 
@@ -72,7 +72,7 @@ export default function LanguageScreen() {
       disabled={busy}
       right={option === choice ? <Check size={18} color={PP.inkLight} /> : null}
       accessibilityRole="radio"
-      accessibilityLabel={subtitle ? `${title}. ${subtitle}` : title}
+      accessibilityLabel={subtitle ? titleThen(title, subtitle) : title}
       accessibilityState={{ checked: option === choice, disabled: busy }}
       testID={`language-${option}`}
     />

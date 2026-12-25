@@ -12,7 +12,7 @@ import { isBlockedBetween } from "../lib/blockGuard.js"; import { readBlockExclu
 import { z } from "zod";
 import crypto from "node:crypto";
 import { getServiceClient } from "../lib/supabase.js"; import { withBookingTimes } from "../server/trips/planItemTimes.js"; import { mayListForCrew, readCrewPlaces, sentCopyId, storedCopyIds } from "../services/hiddenGems/gemPlanItems.js";
-import { runTripCloseout } from "../domain/trips/services/TripCloseoutService.js";
+import { runTripCloseout } from "../domain/trips/services/TripCloseoutService.js"; import { closeoutForReader } from "../domain/trips/services/planTexts.js";
 import { logger } from "../lib/logger.js";
 import {
   requireUser,
@@ -30,7 +30,7 @@ import { absenceDisclosure } from "../lib/privacy/absenceDisclosure.js";
 import { sendTripRefusal } from "../domain/trips/contracts/tripReasonCodes.js";
 import { sendTripPush } from "../domain/trips/policies/tripPush.js"; import { tellIfEnded, tellTripEnded } from "../domain/trips/policies/trailPaymentNotice.js"; import { endLiveShares, endSharesIfOver } from "../domain/trips/services/TripCrewSharingStanding.js"; import { tripJoinRequestEventId } from "../services/notifications/causalEvents.js"; // census-telegraph T397
 import { nameVisibilitySet, sanitizeIdentity, nameVisibleFor, presentedName, resolveHandle } from "../lib/publicIdentity.js"; import { resolveAccountRestriction } from "../lib/accountStateGate.js";
-import { truncateDisplayName } from "../lib/displayName.js"; import { nameOrSomeone, noticeLocale } from "../services/notifications/noticeLanguage.js"; import { tr } from "../i18n/index.js";
+import { truncateDisplayName } from "../lib/displayName.js"; import { nameOrSomeone, noticeLocale } from "../services/notifications/noticeLanguage.js"; import { requestLocale, tr } from "../i18n/index.js";
 import {
   toVisitorTripView,
   toAuthorizedTripView,
@@ -754,7 +754,7 @@ router.post("/trips/:tripId/complete", async (req, res) => {
   // §20.2: the closeout, AFTER the transition, so a failed step cannot
   // un-complete the trip and every step is reported rather than implied.
   const closeout = await runTripCloseout(sc, tripId, { timezone: (trip as any).timezone ?? null, actorUserId: user.id });
-  await endLiveShares(sc, { tripId }, "trip_completed"); res.json({ status: "completed", tripId, closeout }); // the closeout ends what runs, this also what is on its way
+  await endLiveShares(sc, { tripId }, "trip_completed"); res.json({ status: "completed", tripId, closeout: closeoutForReader(requestLocale(req), closeout) }); // the closeout ends what runs, this also what is on its way
 });
 
 // POST /api/trips/:tripId/archive

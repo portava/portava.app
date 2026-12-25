@@ -32,7 +32,6 @@ export const system: Translation<typeof en> = {
   sharePassport: 'Xem Hộ chiếu Portava của {handle} nhé! ✈️',
   shareStampTitle: 'Con dấu hộ chiếu: {stamp}',
   shareStampTitleNoName: 'Con dấu hộ chiếu',
-  shareStampNoName: 'một con dấu',
   shareMyStamp: 'Mình vừa nhận được con dấu hộ chiếu “{stamp}”! 🌍',
   shareMyStampIn: 'Mình vừa nhận được con dấu hộ chiếu “{stamp}” ở {place}! 🌍',
   shareStampOf: '{handle} vừa nhận được con dấu hộ chiếu “{stamp}”! 🌍',
@@ -48,4 +47,6 @@ export const system: Translation<typeof en> = {
   shareSnapshotNote: 'Đây là những địa điểm hiển thị vào lúc xuất. Tình trạng còn chỗ và lượt đặt cần được kiểm tra lại.',
   shareSourceUpdated: 'Nguồn cập nhật {date}',
   shareOnlyTripPeople: 'Chỉ những người trong chuyến đi này mới mở được.',
+  shareStampOfNoName: '{handle} vừa nhận được một con dấu hộ chiếu! 🌍',
+  shareMyStampNoName: 'Mình vừa nhận được một con dấu hộ chiếu! 🌍',
 };

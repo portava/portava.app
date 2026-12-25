@@ -58,11 +58,12 @@ jest.mock('../../../src/components/BuddyCard', () => ({
 // NOTE: intentional stub — fires onSelect with Cebu on mount so city state is
 // populated when render() resolves, without any press interaction (preserves
 // per-file press budget for the link-navigation test below).
+let mockPicked = 'Cebu';
 jest.mock('../../../src/components/selectors/GlobalPlacePicker', () => ({
   GlobalPlacePicker: ({ onSelect }: { onSelect: (place: any) => void }) => {
     const { useEffect } = require('react');
     useEffect(() => {
-      onSelect({ city: 'Cebu', name: 'Cebu City', lat: 10.31, lng: 123.89 });
+      onSelect({ city: mockPicked, name: 'Cebu City', lat: 10.31, lng: 123.89 });
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
     return null;
   },
@@ -193,4 +194,18 @@ describe('RentABuddyLanding — suggested-city strip', () => {
     );
     expect(wentToCebu).toBe(false);
   });
+});
+
+it('asks about a city whose whole name is two signs long', async () => {
+  mockGetAvailableNow.mockResolvedValue({ ok: true, data: { buddies: [] } });
+  mockGetLaunchStatus.mockResolvedValue({ ok: true, data: { ...CEBU_LAUNCH_STATUS, suggestedCity: null } });
+  mockSearchBuddies.mockResolvedValue({ ok: true, data: { buddies: [], total: 0 } });
+  mockPicked = '다낭';
+  try {
+    await render(<RentABuddyLanding />);
+    await sleepInAct(1100);
+  } finally { mockPicked = 'Cebu'; }
+  expect(mockGetLaunchStatus).toHaveBeenLastCalledWith('다낭');
+  expect(mockSearchBuddies).toHaveBeenLastCalledWith(expect.objectContaining({ city: '다낭' }));
+  expect(screen.getByText(/live in 다낭/)).toBeTruthy(); // the banner
 });

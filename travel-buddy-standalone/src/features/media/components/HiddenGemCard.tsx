@@ -23,7 +23,7 @@ import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { color, radius, space } from '../../../theme/tokens.ts';
 import { CachedImage } from '../../../components/CachedImage.tsx';
 import type { HiddenGemLensItem } from '../types/hiddenGemMedia.ts';
-import { GEM_ACCENT, gemCardCopy, gemContourTreatment } from '../state/gemLens.ts';
+import { GEM_ACCENT, gemCardCopy, gemContourTreatment } from '../state/gemLens.ts'; import { titleThen, fullStop } from '../../../i18n/index.ts';
 
 export interface HiddenGemCardProps {
   gem: HiddenGemLensItem;
@@ -54,7 +54,7 @@ export function HiddenGemCard({ gem, variant = 'row', onOpen }: HiddenGemCardPro
       ]}
       onPress={onOpen ? () => onOpen(gem) : undefined}
       accessibilityRole="button"
-      accessibilityLabel={`${copy.title}. ${copy.stateLabel}.`}
+      accessibilityLabel={`${titleThen(copy.title, copy.stateLabel)}${fullStop()}`}
     >
       {variant === 'tile' ? (
         gem.imageUrl ? (

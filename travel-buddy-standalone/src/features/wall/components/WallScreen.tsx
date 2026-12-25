@@ -36,12 +36,12 @@ import { trackFeedOpen, trackModeSelect } from '../services/wallAnalytics.ts';
 import type { ResolvedWallIntent } from '../services/wallSessionIntent.ts';
 import type { StructuredIntent, WallMode } from '../types/wallProjection.ts';
 import { useInputAccountEpoch } from '../../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
-import { WallActionContext, type WallActionOptions } from './WallActionContext.tsx'; import { tr } from '../../../i18n/index.ts';
+import { WallActionContext, type WallActionOptions } from './WallActionContext.tsx'; import { tr } from '../../../i18n/index.ts'; import { commaList } from '../../../lib/inLine.ts';
 
 function intentLabelOf(intent: StructuredIntent | null, fallback: string | null): string | null {
   if (!intent) return fallback;
   const parts = [...intent.filters.map((f) => f.label), ...intent.keywords];
-  return parts.length > 0 ? parts.join(', ') : fallback;
+  return parts.length > 0 ? commaList(parts) : fallback;
 }
 
 export interface WallScreenProps {

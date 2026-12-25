@@ -122,9 +122,9 @@ export function formatDateRange(start: Date | string | number, end: Date | strin
   if (!from || !to || same({ year: 'numeric', month: 'numeric', day: 'numeric' })) return from || to;
   if (!same({ year: 'numeric' })) return `${from} – ${to}`;
   const { year, weekday, ...dayAndMonth } = options;
-  if (weekday || !same({ month: 'long' })) return `${year ? formatDate(start, { ...dayAndMonth, weekday }) : from} – ${to}`;
+  if (weekday || !same({ month: 'long' })) return year && inKoreanOrChinese() ? `${from} – ${formatDate(end, { ...dayAndMonth, weekday })}` : `${year ? formatDate(start, { ...dayAndMonth, weekday }) : from} – ${to}`; // the year stands in front of the month there: "2026년 6월 22일 – 7월 4일"
   const [first, last] = [start, end].map((day) => /\d+/.exec(formatDate(day, { day: options.day, timeZone }))?.[0] ?? '');
-  return from.replace(new RegExp(`(^|\\D)${first}(?!\\d)`), (_day, before: string) => `${before}${first}–${last}`);
+  return from.replace(new RegExp(`(^${inKoreanOrChinese() ? '.*' : ''}|\\D)${first}(?!\\d)`), (_day, before: string) => `${before}${first}–${last}`); // Korean and Chinese have the month in figures in front of the day: "6월 6–9일"
 }
 
 /** "Today", "Tomorrow" or "Yesterday", for a day that lies 0, 1 or -1 days ahead. */
@@ -175,7 +175,7 @@ export function monthTitle(year: number, month: number): string {
 }
 
 /** The first day of the week, 0 (Sunday) to 6: the phone's calendar setting, or else what the app's language is used to. */
-export const firstWeekday = (): number => weekStart ?? { en: 0, vi: 1, ar: 6 }[appLocale()];
+export const firstWeekday = (): number => weekStart ?? { en: 0, vi: 1, ar: 6, ko: 0, zh: 1 }[appLocale()];
 /** The columns of a calendar in their order: 0 is Sunday. The first is the start of the row, on the right in a right-to-left app. */
 export const weekdayOrder = (): number[] => [0, 1, 2, 3, 4, 5, 6].map((i) => (firstWeekday() + i) % 7);
 /** The days of a weekly plan in the order of the person's week. English keeps the order the list has. */
@@ -288,9 +288,9 @@ const decimals = (value: number | string): number => (String(value).split('.')[1
 /** "45%", "4.5%": the value is already in percent. */
 export const formatPercent = (percent: number | string): string => tr('units.percent', { number: formatDecimal(percent) });
 
-/** "1.2K". The caller divides and rounds; the letter is the one English shows there. */
+/** "1.2K". The caller divides and rounds; the letter is the one English shows there. Korean and Chinese count 10,000s from there on: "1.3만". */
 export function formatCompact(scaled: number | string, unit: 'k' | 'K' | 'M' | 'B'): string {
-  const number = formatDecimal(scaled);
+  const number = formatDecimal(scaled); if (inKoreanOrChinese() && inTenThousands(scaled, unit)) return inTenThousands(scaled, unit);
   return tr(unit === 'k' ? 'units.thousandSmall' : unit === 'K' ? 'units.thousand' : unit === 'M' ? 'units.million' : 'units.billion', { number });
 }
 
@@ -340,7 +340,21 @@ export function formatMinorUnits(minor: number, currency: string, options?: Intl
 
 /** "a, b and c" in the person's language. Hermes has no Intl.ListFormat. */
 export function formatList(items: readonly string[]): string {
-  const joiner = { en: ', ', vi: ', ', ar: '، ' }[appLocale()];
-  const last = { en: ' and ', vi: ' và ', ar: ' و' }[appLocale()];
-  return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(joiner)}${last}${items[items.length - 1]}`;
+  const joiner = { en: ', ', vi: ', ', ar: '، ', ko: ', ', zh: '、' }[appLocale()];
+  const last = { en: ' and ', vi: ' và ', ar: ' و', ko: ' 및 ', zh: '和' }[appLocale()], [before, after] = [items.slice(0, -1).join(joiner), items[items.length - 1]];
+  return items.length < 2 ? items.join('') : appLocale() === 'zh' ? besideLatin(before, last, after) : `${before}${last}${after}`;
+}
+
+/** Chinese stands without spaces, but with one between it and a Latin word or a number: "小明和小红", "Ana 和 Ben". */
+const besideLatin = (before: string, word: string, after: string): string =>
+  `${before}${/[\w\u00c0-\u1eff]$/.test(before) ? ' ' : ''}${word}${/^[\w\u00c0-\u1eff]/.test(after) ? ' ' : ''}${after}`;
+
+const inKoreanOrChinese = (): boolean => appLocale() === 'ko' || appLocale() === 'zh';
+/** 12.5 and "K" are "1.3만" and "1.3万": both languages count in ten thousands and hundred millions. '' below ten thousand. */
+function inTenThousands(scaled: number | string, unit: 'k' | 'K' | 'M' | 'B'): string {
+  const count = Number(scaled) * { k: 1e3, K: 1e3, M: 1e6, B: 1e9 }[unit];
+  if (!(count >= 1e4)) return '';
+  const [size, sign] = count >= 1e8 ? [1e8, appLocale() === 'ko' ? '억' : '亿'] : [1e4, appLocale() === 'ko' ? '만' : '万'];
+  const part = count / size;
+  return `${formatDecimal(part < 100 ? Math.round(part * 10) / 10 : Math.round(part))}${sign}`;
 }

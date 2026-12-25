@@ -23,7 +23,7 @@ import { Image as ExpoImage } from 'expo-image';
 import { useHydratedMedia } from '../../services/mediaUrl.ts';
 import { hydratedMediaSource } from '../../services/mediaRequestSource.ts';
 import type { MediaRequestSource } from '../../services/mediaRequestSource.ts';
-import { useMediaScopeKey } from '../../hooks/useMediaScopeKey.ts';
+import { useMediaScopeKey } from '../../hooks/useMediaScopeKey.ts'; import { signOf } from '../../lib/signNames.ts';
 
 export interface CallAvatarProps {
   uri?: string | null;
@@ -39,7 +39,7 @@ export interface CallAvatarProps {
 
 /** Matches what the four call screens did inline: first two characters. */
 export function callInitials(name: string | null | undefined): string {
-  return String(name ?? '').replace('@', '').slice(0, 2).toUpperCase() || '?';
+  return signOf(String(name ?? '')) || String(name ?? '').replace('@', '').slice(0, 2).toUpperCase() || '?';
 }
 
 export function CallAvatar({

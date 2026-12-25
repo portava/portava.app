@@ -13,7 +13,7 @@
 import {
   clockNote, knownInstant, offsetIn, shownDigits, storedInstant, typedInstant, typedZone, wallOf, type HourZone, type PlanTimeKind, type PlanWhen,
 } from './planTime.ts';
-import { meetupWallTime, meetupWallUtc, usableZone } from './meetupTime.ts'; import { formatDateTime } from '../i18n/format.ts'; import { tr } from '../i18n/index.ts';
+import { meetupWallTime, meetupWallUtc, usableZone } from './meetupTime.ts'; import { formatDateTime } from '../i18n/format.ts'; import { tr, sentenceGap } from '../i18n/index.ts';
 
 const HOUR = 3_600_000;
 /** The text the server can compare with a stored time (readTimeText in its PlanItemTime.ts). */
@@ -233,13 +233,13 @@ export function bookingDraftNote(b: BookingTimes, zone?: string | null, start = 
   const began = !touched && (b.tripZones === null || !usableZone(zone)) ? UNKNOWN : read; // what a start would be read in
   const end = endZone(b, draft, zone);
   const arrival = end === read || (end.either === undefined && !end.unknown && end.zone === read.zone) || began.unknown ? ''
-    : end.unknown ? ` ${tr('buddyBooking.weDoNotKnowTimeZoneEnd')}`
-    : end.either !== undefined ? ` ${unplaced('end', end.either)}` : ` ${tr('buddyBooking.itsEndRead', { typedZone: typedZone(end.zone) })}`;
+    : end.unknown ? `${sentenceGap()}${tr('buddyBooking.weDoNotKnowTimeZoneEnd')}`
+    : end.either !== undefined ? `${sentenceGap()}${unplaced('end', end.either)}` : `${sentenceGap()}${tr('buddyBooking.itsEndRead', { typedZone: typedZone(end.zone) })}`;
   const kinds = [b.startsAt && bookingTimeKind(b, 'startsAt'), b.endsAt && bookingTimeKind(b, 'endsAt')];
   if (kinds.includes('unsettled')) return tr('buddyBooking.timesBookingHasThem');
   const written = kinds.includes('written') || kinds.includes('day');
   if (began.either !== undefined) return unplaced('start', began.either);
-  if (began.unknown) return canStayWritten(b, draft) ? tr('buddyBooking.weDoNotKnowTripsTimeZone', { value: written ? `${tr('buddyBooking.timesBookingHasThem')} ` : kinds.includes('moment') ? `${tr('buddyBooking.timesAreIn', { typedZone: typedZone(zone) })} ` : '' }) : tr('buddyBooking.weDoNotKnowTripsTimeZone2', { value: written ? `${tr('buddyBooking.timesBookingHasThem')} ` : kinds.includes('moment') ? `${tr('buddyBooking.timesAreIn', { typedZone: typedZone(zone) })} ` : '' });
+  if (began.unknown) return canStayWritten(b, draft) ? tr('buddyBooking.weDoNotKnowTripsTimeZone', { value: written ? `${tr('buddyBooking.timesBookingHasThem')}${sentenceGap()}` : kinds.includes('moment') ? `${tr('buddyBooking.timesAreIn', { typedZone: typedZone(zone) })}${sentenceGap()}` : '' }) : tr('buddyBooking.weDoNotKnowTripsTimeZone2', { value: written ? `${tr('buddyBooking.timesBookingHasThem')}${sentenceGap()}` : kinds.includes('moment') ? `${tr('buddyBooking.timesAreIn', { typedZone: typedZone(zone) })}${sentenceGap()}` : '' });
   return written
     ? tr('buddyBooking.timesBookingHasThemStartChangeRead', { typedZone: typedZone(began.zone), arrival })
     : (typedZone(began.zone) === typedZone(zone) ? tr('buddyBooking.timesAreIn2', { typedZone: typedZone(zone), arrival }) : tr('buddyBooking.timesThoseChangeRead', { typedZone: typedZone(zone), typedZone2: typedZone(began.zone), arrival }));
@@ -263,7 +263,7 @@ const startUnplaced = (either = '') => tr('buddyBooking.weCannotTellWhichTimeZon
 const endUnplaced = (either = '') => tr('buddyBooking.weCannotTellWhichTimeZoneEnds', { either: either && tr('buddyBooking.itCouldBe', { either }) });
 
 const NO_CLOCK = tr('buddyBooking.weDoNotKnowTripsTimeZone3');
-const noClock = (exact: Reviewed | null) => (exact === null ? tr('buddyBooking.putTimesBackTheyWere', { noClock: NO_CLOCK, value: '' }) : exact === 'endsAt' ? tr('buddyBooking.putTimesBackTheyWereClearEnd', { noClock: NO_CLOCK, value: ` ${tr('buddyBooking.itCannotKeptWriteEitherBecauseEnd')}` }) : tr('buddyBooking.putTimesBackTheyWere', { noClock: NO_CLOCK, value: ` ${tr('buddyBooking.itCannotKeptWriteEitherBecauseStart')}` }));
+const noClock = (exact: Reviewed | null) => (exact === null ? tr('buddyBooking.putTimesBackTheyWere', { noClock: NO_CLOCK, value: '' }) : exact === 'endsAt' ? tr('buddyBooking.putTimesBackTheyWereClearEnd', { noClock: NO_CLOCK, value: `${sentenceGap()}${tr('buddyBooking.itCannotKeptWriteEitherBecauseEnd')}` }) : tr('buddyBooking.putTimesBackTheyWere', { noClock: NO_CLOCK, value: `${sentenceGap()}${tr('buddyBooking.itCannotKeptWriteEitherBecauseStart')}` }));
 const END_NO_CLOCK = tr('buddyBooking.weDoNotKnowTimeZoneWhich');
 
 const FIELDS = ['startsAt', 'endsAt'] as const;

@@ -10,7 +10,7 @@
  */
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import http, { createServer } from "node:http"; import { readFileSync } from "node:fs"; import { vi } from "../i18n/catalogs/vi/index.js"; import { ar } from "../i18n/catalogs/ar/index.js"; import { drawPicture } from "../lib/previewPicture.js";
+import http, { createServer } from "node:http"; import { readFileSync } from "node:fs"; import { vi } from "../i18n/catalogs/vi/index.js"; import { ar } from "../i18n/catalogs/ar/index.js"; import { ko } from "../i18n/catalogs/ko/index.js"; import { zh } from "../i18n/catalogs/zh/index.js"; import { drawPicture } from "../lib/previewPicture.js";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
@@ -373,15 +373,16 @@ describe("GET /users/:username/og-image.png?lang=<language>", () => {
   it("each language has its own picture; English is the one without a language, also after the others were drawn", async () => {
     for (const path of ["does_not_exist_xyz/og-image.png", "alice_public/og-image.png", `alice_public/og-image.png?stamp=${PUBLIC_STAMP_ID}`]) {
       const plain = await picture(path);
-      const [en, vi, ar, unknown] = await Promise.all(["en", "vi", "ar", "xx"].map((lang) => picture(`${path}${path.includes("?") ? "&" : "?"}lang=${lang}`)));
+      const [en, vi, ar, unknown, ko, zh, traditional] = await Promise.all(["en", "vi", "ar", "xx", "ko", "zh", "zh-TW"].map((lang) => picture(`${path}${path.includes("?") ? "&" : "?"}lang=${lang}`)));
       assert.ok(en!.equals(plain) && unknown!.equals(plain), path);
       assert.ok(!vi!.equals(plain) && !ar!.equals(plain) && !vi!.equals(ar!), path);
+      assert.ok(!ko!.equals(plain) && !zh!.equals(plain) && !ko!.equals(zh!) && traditional!.equals(plain), path);
       assert.ok((await picture(path)).equals(plain), path);
     }
   });
 
   it("a private account looks like one that does not exist, in every language", async () => {
-    for (const lang of ["vi", "ar"]) assert.ok((await picture(`bob_private/og-image.png?lang=${lang}`)).equals(await picture(`does_not_exist_xyz/og-image.png?lang=${lang}`)));
+    for (const lang of ["vi", "ar", "ko", "zh"]) assert.ok((await picture(`bob_private/og-image.png?lang=${lang}`)).equals(await picture(`does_not_exist_xyz/og-image.png?lang=${lang}`)));
   });
 
   it("a picture that cannot be drawn in its language, or that comes with too many others, is the English one", async () => {
@@ -415,6 +416,21 @@ describe("GET /users/:username/og-image.png?lang=<language>", () => {
       assert.ok(latin.size > 300 && !latin.has("ع"));
       assert.deepEqual([...words(vi.sharePages, "vi")].filter((letter) => !latin.has(letter)), []);
       assert.deepEqual([...words(ar.sharePages, "ar")].filter((letter) => !latin.has(letter) && !arabic.has(letter)), []);
+    }
+    const latin = letters("PortavaPreview-Regular.ttf"), korean = letters("PortavaPreviewKorean-Regular.ttf"), chinese = letters("PortavaPreviewChinese-Regular.ttf");
+    assert.deepEqual([...words(ko.sharePages, "ko")].filter((letter) => !latin.has(letter) && !korean.has(letter)), []);
+    assert.deepEqual([...words(zh.sharePages, "zh")].filter((letter) => !latin.has(letter) && !chinese.has(letter)), []);
+    // And the names people and places have there, which stand in the picture too.
+    assert.deepEqual([..."김민지박서준최영희호찌민다낭쌀국수"].filter((letter) => !korean.has(letter)), []);
+    assert.deepEqual([..."王小明陈嘉怡刘昊璇胡志明市岘港会安"].filter((letter) => !chinese.has(letter)), []);
+  });
+
+  it("draws Korean and Chinese letters with the font that comes along, whatever the server has or lacks", async () => {
+    const line = (family: (font: (english: string) => string) => string, text: string) => ({ font }: { font: (english: string) => string }) =>
+      `<svg width="300" height="60" xmlns="http://www.w3.org/2000/svg"><text x="5" y="40" font-family="${family(font)}" font-size="30">${text}</text></svg>`;
+    for (const [lang, ours, text] of [["ko", "Portava Preview Korean", "가나다"], ["zh", "Portava Preview Chinese", "山水人"], ["vi", "Portava Preview Korean", "가나다"]] as const) {
+      const [shown, wanted, elsewhere] = await Promise.all([line((font) => font("serif"), text), line(() => ours, text), line(() => "No Such Font", text)].map((build) => drawPicture(lang, 300, build)));
+      assert.ok(shown!.equals(wanted!) && !wanted!.equals(elsewhere!), `${lang}: ${ours} was not used`);
     }
   });
 });

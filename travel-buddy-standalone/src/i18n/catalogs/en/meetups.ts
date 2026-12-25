@@ -235,4 +235,5 @@ export const meetups = {
   youSaidMaybe: 'you said maybe',
   approximateMeetupAreaPinned: 'Approximate meetup area pinned',
   thisBuddyHasPinnedRoughMeetupArea: 'This buddy has pinned a rough meetup area (never an exact point). Open Portava on your phone to see it on the map.',
+  someoneInvitedYou: 'Someone invited you to a meetup',
 } as const;

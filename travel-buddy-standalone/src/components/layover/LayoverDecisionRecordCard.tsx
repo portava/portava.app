@@ -38,7 +38,7 @@ import {
   replayLayoverDecisions,
   type LayoverDecisionExplainRead,
   type LayoverDecisionReplayRead,
-} from '../../services/layover.ts'; import { codeText, tr } from '../../i18n/index.ts'; import { commaList } from '../../lib/inLine.ts';
+} from '../../services/layover.ts'; import { codeText, tr, inBrackets } from '../../i18n/index.ts'; import { commaList } from '../../lib/inLine.ts';
 
 const SNAPSHOT_ID = /^snap:[0-9a-f]{32}$/;
 const STORED_STATES = new Set(['recorded', 'already_recorded']);
@@ -55,7 +55,7 @@ export function unavailableSentence(reason: string): string {
 }
 
 export function notExplainedSentence(reason: string, detail: string[]): string {
-  const fields = detail.length > 0 ? ` (${commaList(detail.map(codeText))})` : '';
+  const fields = detail.length > 0 ? inBrackets(commaList(detail.map(codeText))) : '';
   if (reason === 'replay_mismatch') {
     return tr('layover.portavaWillNotExplainStoredAnswerRe', { fields });
   }

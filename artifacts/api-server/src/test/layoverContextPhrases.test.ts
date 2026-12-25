@@ -5,7 +5,7 @@ const input = { airportName: 'Test Airport', iataCode: 'TST', wantsToLeave: true
   stops: [{ title: 'Garden', insideAirport: false }, { title: 'Airside lounge', insideAirport: true }, { title: 'Museum', insideAirport: false }] };
 for (const [countryCode, language, sentence] of [
   ['JP', 'ja', 'Gardenはどこですか？'], ['TH', 'th', 'Garden อยู่ที่ไหน'], ['VN', 'vi', 'Garden ở đâu?'],
-  ['KR', 'ko', 'Garden은 어디에 있나요?'], ['CN', 'zh-Hans', 'Garden在哪里？'], ['TW', 'zh-Hant', 'Garden在哪裡？'],
+  ['KR', 'ko', 'Garden 어디에 있나요?'], ['CN', 'zh-Hans', 'Garden在哪里？'], ['TW', 'zh-Hant', 'Garden在哪裡？'],
   ['ES', 'es', '¿Dónde está Garden?'], ['FR', 'fr', 'Où se trouve Garden ?'], ['DE', 'de', 'Wo ist Garden?'],
   ['IT', 'it', "Dov'è Garden?"], ['BR', 'pt-BR', 'Onde fica Garden?'], ['PT', 'pt-PT', 'Onde fica Garden?'], ['ID', 'id', 'Di mana Garden?'],
 ] as const) test(`${language}: the selected stop's name is localized in context, without translating its proper name`, () => {

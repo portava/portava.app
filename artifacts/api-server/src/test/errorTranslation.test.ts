@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import express from "express";
-import { ar } from "../i18n/errors/ar/index.js";
+import { ar } from "../i18n/errors/ar/index.js"; import { ko } from "../i18n/errors/ko/index.js"; import { words as koreanWords } from "../i18n/errors/ko/words.js"; import { zh } from "../i18n/errors/zh/index.js"; import { words as chineseWords } from "../i18n/errors/zh/words.js";
 import { translateFailureAnswers } from "../i18n/errors/failureAnswers.js";
 import { compile, listOf, NUMBERS, REFUSAL, translateFailure, translateWith, type Sentences } from "../i18n/errors/translate.js"; import { words as vietnameseWords } from "../i18n/errors/vi/words.js"; import { words as arabicWords } from "../i18n/errors/ar/words.js";
 import { vi } from "../i18n/errors/vi/index.js";
@@ -214,6 +214,24 @@ describe("the tables", () => {
     assert.equal(translateFailure("vi", "Trip not found; Required"), "Không tìm thấy chuyến đi; Bắt buộc");
   });
 
+  it("have the punctuation of each language between and behind the sentences, and none that the English lacks", () => {
+    const refused = "Cannot start a booking in status 'disputed'. Please try again.";
+    assert.equal(translateFailure("zh", refused), "无法开始状态为“存在争议”的预约。请重试。");
+    assert.equal(translateFailure("ko", refused), "‘분쟁 중’ 상태인 예약은 시작할 수 없어요. 다시 시도해 주세요.");
+    assert.deepEqual(["Trip not found", "title: Required", "Trip not found; Required."].map((text) => translateFailure("zh", text)), ["找不到该旅行", "title：必填", "找不到该旅行；必填。"]);
+    assert.deepEqual(["Trip not found", "title: Required", "Trip not found; Required."].map((text) => translateFailure("ko", text)), ["여행을 찾을 수 없어요", "title: 필수 항목이에요", "여행을 찾을 수 없어요; 필수 항목이에요."]);
+    // A place in Chinese letters closes up, one in Latin letters does not.
+    assert.deepEqual(["会安", "Hội An"].map((place) => /^(?:会安|Hội An)(?= ?\p{Script=Han}) ?/u.exec(translateFailure("zh", hours(place))!)?.[0]), ["会安", "Hội An "]);
+  });
+
+  it("have no Korean particle behind a value that depends on its last sound, and no words of ours in English", () => {
+    const forms = (table: Sentences) => Object.entries(table).flatMap(([key, entry]) => (typeof entry === "string" ? [entry] : Object.values(entry)).map((text) => [key, text] as const));
+    assert.deepEqual(forms(ko).filter(([, text]) => /\}[’”]?(?:은|는|이|가|을|를|와|과|로|으로|이에요|예요)(?!\p{L})/u.test(text)).map(([, text]) => text), []);
+    for (const [lists, letters] of [[koreanWords, /\p{Script=Hangul}/u], [chineseWords, /\p{Script=Han}/u]] as const) {
+      assert.deepEqual(Object.values(lists).flatMap((list) => forms(list)).filter(([, word]) => !letters.test(word) || /[A-Za-z]{3}/.test(word.replace(/\{\w+\}/g, ""))), []);
+    }
+  });
+
   it("answer long and awkward texts at once", () => {
     const table = Object.keys(vi);
     const near = table.filter((key) => key.includes("{")).slice(0, 12).map((key) => `${key.replace(/\{\w+\}/g, "a b c")}!`).join(" ").slice(0, 1_500);
@@ -300,7 +318,7 @@ describe("check:error-translations", () => {
   });
 });
 
-it("both languages have the same sentences", () => assert.deepEqual(Object.keys(ar).sort(), Object.keys(vi).sort()));
+it("every language has the same sentences", () => { for (const other of [ar, ko, zh]) assert.deepEqual(Object.keys(other).sort(), Object.keys(vi).sort()); });
 
 describe("refusals that are written inside the database", () => {
   const body = (text: string) => `BEGIN;\nCREATE OR REPLACE FUNCTION public.note_save(p jsonb) RETURNS jsonb LANGUAGE plpgsql AS $fn$\nDECLARE v_why text;\nBEGIN\n${text}\nEND $fn$;\nCOMMIT;\n`;
@@ -336,7 +354,7 @@ describe("refusals that are written inside the database", () => {
     const ours = extractSqlSentences(fileURLToPath(new URL("../migrations", import.meta.url)));
     assert.ok(ours.length > 100, `only ${ours.length} found in the migrations`);
     const table = (language: Sentences) => Object.fromEntries(Object.entries(language).filter(([key]) => !(key in libraries)));
-    assert.deepEqual(judge(ours, { vi: table(vi), ar: table(ar) }, [], {}, { vi: vietnameseWords, ar: arabicWords }).problems.filter((problem) => !/is translated, but no route sends it any more$/.test(problem)), []);
+    assert.deepEqual(judge(ours, { vi: table(vi), ar: table(ar), ko: table(ko), zh: table(zh) }, [], {}, { vi: vietnameseWords, ar: arabicWords, ko: koreanWords, zh: chineseWords }).problems.filter((problem) => !/is translated, but no route sends it any more$/.test(problem)), []);
     const refused = failureInLanguage("vi", 409, { ok: false, error: "conflict", reason: "TRIP_MEETING_INVALID_TRANSITION", detail: "the checkpoint is already cancelled" });
     assert.deepEqual(refused, { ok: false, error: "conflict", reason: "TRIP_MEETING_INVALID_TRANSITION", detail: "điểm hẹn này đã bị hủy từ trước" });
   });

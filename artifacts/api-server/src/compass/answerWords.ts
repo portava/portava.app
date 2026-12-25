@@ -3,7 +3,7 @@
  * for the languages it answers in besides English. Without them an unverified opening time or price would reach
  * exactly those readers unchecked. The English words stay in those two files and are always checked as well.
  */
-import type { ServerLocale } from "../i18n/index.js";
+import type { ServerLocale } from "../i18n/index.js"; import { CHINESE_CLAIM, CHINESE_VENUE, KOREAN_CLAIM, KOREAN_VENUE } from "./answerWordsEastAsia.js";
 
 type Language = Exclude<ServerLocale, "en">;
 
@@ -19,7 +19,7 @@ const vi = (words: string) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${words})(?![\\p
 const ar = (words: string) => new RegExp(`(?:${withoutVowelMarks(words)})`, "iu");
 
 /** Whether a sentence is written in the reader's language. Then a remark about it is, too, also where only an English word gave it away ("24/7", "8:00 - 17:00"). */
-const WRITTEN_IN: Record<Language, RegExp> = { vi: /[ăâđêôơư\u1EA0-\u1EF9]/iu, ar: /\p{Script=Arabic}/u };
+const WRITTEN_IN: Record<Language, RegExp> = { vi: /[ăâđêôơư\u1EA0-\u1EF9]/iu, ar: /\p{Script=Arabic}/u, ko: /\p{Script=Hangul}/u, zh: /\p{Script=Han}/u };
 export const remarkLanguage = (found: ServerLocale, reader: ServerLocale, sentence: string): ServerLocale =>
   (found === "en" && reader !== "en" && WRITTEN_IN[reader].test(sentence) ? reader : found);
 
@@ -50,7 +50,7 @@ const AR_HOUR = "(?:الواحدة|الثانية(?: عشرة?)?|الثالثة|
 const AR_FREE = "(?:مجاني|مجانا|بالمجان|(?:دون|بدون|بلا) (?:رسوم|مقابل))";
 const AR_PLACE = "(?:المتحف|المعبد|الكنيسة|الكاتدرائية|الباغودا|الضريح|الحديقة|المنتزه|الشاطئ|الشلال|الكهف|المعرض|المهرجان|الفعالية|العرض|الموقع|المكان|الجسر)";
 
-export const VENUE_WORDS: Record<Language, VenueWords> = {
+export const VENUE_WORDS: Record<Language, VenueWords> = { ko: KOREAN_VENUE, zh: CHINESE_VENUE,
   vi: {
     hours: vi(`mở cửa|đóng cửa|(?:giờ|thời gian) (?:mở|đóng|hoạt động|làm việc|phục vụ|nhận khách|vào cuối)|mấy giờ[^.!?]{0,30} (?:mở|đóng|nghỉ)|(?:mở|đóng|nghỉ)[^.!?]{0,20} mấy giờ|làm việc${VI_EVERY_DAY}\\s+(?:từ|đến|tới|\\d{1,2}(?:[:h]\\d{2}|\\s?(?:giờ|h|g))?)|(?:mở|đóng)(?! đầu| rộng| màn)${VI_EVERY_DAY}\\s+(?:đến|tới|từ|lúc|vào|khoảng|cho đến|cho tới|trước|sau|muộn|sớm|\\d{1,2}(?:[:h]\\d{2}|\\s?(?:giờ|h|g))?)|${notAfter("các|những|nhiều|số")}hoạt động${VI_EVERY_DAY}\\s+(?:từ|đến|tới|cho đến|cho tới|lúc)|(?:phục vụ|nhận khách|đón khách|tiếp khách|bán(?! đảo| kính)|${notAfter("cuộc")}họp)${VI_EVERY_DAY}\\s+(?:từ|đến|tới|cho đến|cho tới|hàng từ)|(?:nhận khách|lượt khách|lượt vào) cuối|24\\s*/\\s*(?:7|24)|cả ngày lẫn đêm|suốt ngày đêm`),
     clock: vi(`${VI_NO_LENGTH}(?:\\d{1,2}\\s*(?:giờ|h|g)(?:\\s*\\d{1,2})?|\\d{1,2} rưỡi|${VI_HOUR} giờ)|\\d{1,2}[:h]\\d{2}|24\\s*/\\s*(?:7|24)|nửa đêm|giữa trưa|suốt ngày đêm|cả ngày lẫn đêm|\\d{1,2}\\s*(?:đến|tới|[-–])\\s*\\d{1,2}(?:\\s?(?:h|g))?`),
@@ -87,7 +87,7 @@ const VI_WAIT = "(?:chờ|đợi)(?! (?:bạn|đón|mong))";
 const VI_STATE = `(?:mở cửa|đóng cửa|${VI_BUSY}|đông đúc|đông nghẹt|chật kín|chật cứng|kín chỗ|kín bàn|hết bàn|(?<=(?:đang|còn|vẫn|đã) )(?:mở|đóng)(?! (?:đầu|rộng|màn|góp|vai|phim))|nhộn nhịp|sôi động|vắng|vắng vẻ|yên tĩnh|trống|hết chỗ|xếp hàng|hàng dài|${VI_WAIT}|nhảy múa)`;
 const VI_PERSON = "bạn|mình|tôi|ta|nhóm|em|anh|chị|khách|mọi người|cả nhà";
 
-export const CLAIM_WORDS: Record<Language, ClaimWords> = {
+export const CLAIM_WORDS: Record<Language, ClaimWords> = { ko: KOREAN_CLAIM, zh: CHINESE_CLAIM,
   vi: {
     // "có thể" is "may" before a state ("có thể đang đông") and "can" after a person ("bạn có thể ghé"). "bình thường" is "as normal".
     hedge: vi(`thông tin gần nhất|lần gần nhất|không thể xác minh|chưa xác minh|chưa được xác minh|không xác minh được|${notAfter("bình|phi|khác|coi|xem|tầm")}thường(?! lệ)|nói chung|${notAfter(VI_PERSON)}có thể(?= (?:đang|đã|sẽ|khá|hơi|rất|còn|vẫn|không|phải|mất|kéo dài|lên đến|là|${VI_STATE})(?![\\p{L}\\p{N}]))|có lẽ|có khả năng|dường như|hình như|theo cộng đồng|du khách (?:báo|cho biết)|không có dữ liệu trực tiếp|dựa trên (?:trước đây|dữ liệu cũ|lịch sử)`),
