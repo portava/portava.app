@@ -29,6 +29,7 @@ import {
   renderClassColor,
   confidenceChipLabel,
   confidenceBandLabel,
+  itemWords,
   nowIsLive,
   nowStateLabel,
 } from '../state/timeBands.ts';
@@ -260,7 +261,7 @@ test('confidenceBandLabel never says "live" for a forecast band (§46.2)', () =>
 test('nowStateLabel is live only for a genuinely-live Now band', () => {
   const t = mapTimeline(fullPayload());
   assert.equal(nowIsLive(t.bands.now), true);
-  assert.equal(nowStateLabel(t.bands.now), 'Busy');
+  assert.equal(nowStateLabel(t.bands.now), 'Busyness: Busy');
 
   // No live claim → neutral, never fabricated (§46.2).
   const p = fullPayload();
@@ -269,6 +270,18 @@ test('nowStateLabel is live only for a genuinely-live Now band', () => {
   const t2 = mapTimeline(p);
   assert.equal(nowIsLive(t2.bands.now), false);
   assert.equal(nowStateLabel(t2.bands.now), 'No current read');
+});
+
+test('a claim is said in words, never by its code', () => {
+  const item = (raw: object) => {
+    const p = fullPayload();
+    Object.assign(p.bands.typical.items[0], raw);
+    return itemWords(mapTimeline(p).bands.typical.items[0]);
+  };
+  assert.equal(item({ label: 'Historical pattern · crowd.level', claimType: 'crowd.level', value: 'very_busy' })?.startsWith('Crowd: '), true);
+  assert.equal(item({ label: 'Historical pattern · queue.wait', claimType: 'queue.wait', value: { minMinutes: 5, maxMinutes: 15 } }), 'Queue: 5–15 min');
+  assert.equal(item({ label: 'Historical pattern · queue.wait', claimType: 'queue.wait', value: {} }), 'Queue');
+  assert.equal(item({ label: 'An Thuong', claimType: null }), 'An Thuong');
 });
 
 // ── Degrade path ──────────────────────────────────────────────────────────────

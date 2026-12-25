@@ -969,6 +969,7 @@ function mapTimelineItem(raw: unknown, bandKind: TimeBandKind): TimelineBandItem
     observedAt: asString(raw.observedAt),
     label: asString(raw.label),
     claimType: asString(raw.claimType),
+    value: raw.value ?? null,
     confidence,
     confidenceBand: timeConfidenceBand(raw.confidenceBand),
     live,
