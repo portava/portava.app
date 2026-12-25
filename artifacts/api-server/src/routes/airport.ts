@@ -288,7 +288,7 @@ async function airportOr503(sc: any, res: any, session: any): Promise<AirportPro
  * layover shows up in the trip timeline / Today / Next Up. Dedupe by
  * (source_type='layover_session', source_id=session.id). Best-effort.
  */
-async function mirrorSessionToTrip(
+export async function mirrorSessionToTrip(
   sc: any,
   client: any,
   session: LayoverSession,
@@ -315,7 +315,7 @@ async function mirrorSessionToTrip(
       starts_at:     session.arrivalTime,
       ends_at:       session.departureTime,
       location_name: airport?.name ?? session.manualAirportName ?? null,
-      updated_at:    new Date().toISOString(),
+      updated_at:    new Date().toISOString(), plan_scope: "solo", // 2770: one person's row in a shared plan, not everybody's
     };
     // This read chooses UPDATE_PLAN vs ADD_PLAN below. supabase-js RESOLVES on
     // a DB error, so an unbound `error` turned an unreadable trip_plan_items
@@ -326,7 +326,7 @@ async function mirrorSessionToTrip(
     // session write re-runs it.
     const { data: existing, error: existingErr } = await sc
       .from("trip_plan_items")
-      .select("id")
+      .select("id, status")
       .eq("trip_id", session.tripId)
       .eq("source_type", "layover_session")
       .eq("source_id", session.id)
@@ -340,17 +340,17 @@ async function mirrorSessionToTrip(
       );
       return;
     }
-
+    if (planStatusTransitionRefused((existing as any)?.status, "confirmed")) return; const asItWas = existing ? {} : await asItWasInThisTrip(sc, session, userId); if (!asItWas) return; // the traveller finished this item in the plan themselves: §3.3 draws no arrow back, on either path
     // Trip Kernel path (§4.1 UPDATE_PLAN when the mirror row exists, ADD_PLAN
     // when it does not; capability crew — isAcceptedTripMember above). No
     // request envelope here (this is a side effect of a session write), so the
     // key is fresh per call: the mirror is not idempotent today either. The
-    // UPDATE_PLAN patch names the seven columns the direct update rewrites
+    // UPDATE_PLAN patch names the eight columns the direct update rewrites
     // besides its identity columns (trip_id / creator_id / source_type /
     // source_id are the lookup keys and cannot differ); updated_at rides in the
-    // payload. The kernel refuses a done/cancelled item re-confirming where the
-    // direct update overwrote it — best-effort either way. Off => the direct
-    // update / insert below.
+    // payload. override_conflicts (2795, §7.2): a layover is a fact about where
+    // one person is, not a proposal, so a confirmed stay, a crew-mate's layover
+    // or a commitment across the same hours never refuses it. Off => direct.
     const kernel = await tripKernelClient(sc);
     if (kernel) {
       const r = await executeTripCommand(kernel, {
@@ -362,20 +362,20 @@ async function mirrorSessionToTrip(
         type: (existing as any)?.id ? "UPDATE_PLAN" : "ADD_PLAN",
         payload: (existing as any)?.id
           ? {
-              item_id: (existing as any).id,
+              item_id: (existing as any).id, override_conflicts: true,
               patch: {
-                title, category: "layover", status: "confirmed",
+                title, category: "layover", status: "confirmed", plan_scope: "solo",
                 day_date: record.day_date, starts_at: record.starts_at, ends_at: record.ends_at,
                 location_name: record.location_name,
               },
               updated_at: record.updated_at,
             }
           : {
-              title, category: "layover", status: "confirmed",
+              title, category: "layover", status: "confirmed", plan_scope: "solo", override_conflicts: true,
               source_type: "layover_session", source_id: session.id,
               day_date: record.day_date, starts_at: record.starts_at, ends_at: record.ends_at,
               location_name: record.location_name,
-              location_is_private: true,
+              location_is_private: true, ...asItWas,
             },
       });
       if (!r.ok) logger.warn({ reason: r.reason, sessionId: session.id, tripId: session.tripId }, "layover trip mirror refused by the trip kernel");
@@ -383,11 +383,11 @@ async function mirrorSessionToTrip(
     }
 
     if ((existing as any)?.id) {
-      // trip-kernel:legacy-path — flag-off twin of UPDATE_PLAN above.
-      await sc.from("trip_plan_items").update(record).eq("id", (existing as any).id);
+      // Flag-off twin of UPDATE_PLAN above; the direct write is writeMirrorRow's, at the end of this file.
+      await writeMirrorRow(sc, (existing as any).id, record, { sessionId: session.id, tripId: session.tripId });
     } else {
-      // trip-kernel:legacy-path — flag-off twin of ADD_PLAN above.
-      await sc.from("trip_plan_items").insert(record);
+      // trip-kernel:legacy-path — flag-off twin of ADD_PLAN above, stating the same location_is_private (the table's own default).
+      const { error } = await sc.from("trip_plan_items").insert({ ...record, location_is_private: true, ...asItWas }); if (error) logger.warn({ err: error, sessionId: session.id, tripId: session.tripId }, "layover trip mirror: the timeline row was not added");
     }
   } catch (err) {
     // L294/C2: best-effort is not silent. The trip timeline mirror failing is
@@ -872,7 +872,7 @@ router.patch("/airport/sessions/:id", async (req, res) => {
     sendError(res, "not_found", "Session not found or already closed");
     return;
   }
-
+  if (current.tripId && current.tripId !== session.tripId) await retireLayoverMirror(sc, session.id, current.tripId, user.id, "moved"); // it is no longer in the trip it was in
   // Keep the trip timeline mirror in sync with the updated window.
   // The session update already committed. An unreadable airport profile here
   // skips the timeline mirror rather than failing the edit the traveller just
@@ -909,7 +909,7 @@ router.patch("/airport/sessions/:id", async (req, res) => {
  * honest replan returns a NAMED refusal instead of a partial one, because the
  * client renders what it is given and "nothing changed" is a claim.
  */
-async function replanAfterSessionEdit(args: {
+export async function replanAfterSessionEdit(args: {
   sc: any;
   userId: string;
   before: LayoverSession;
@@ -1576,7 +1576,7 @@ router.post("/airport/sessions/:id/disruption", async (req, res) => {
       sendError(res, "not_found", "Session not found or already closed");
       return;
     }
-  }
+    await mirrorSessionToTrip(sc, auth.client, edited.session, airport.iataCode === "UNK" ? null : airport, user.id); } // the trip's plan row follows the new departure
 
   const written = await recordDisruptionState(sc, {
     sessionId: session.id,
@@ -4037,7 +4037,7 @@ router.delete("/airport/sessions/:id", async (req, res) => {
     sendError(res, "not_found", "Session not found or already closed");
     return;
   }
-
+  if (session.tripId) await retireLayoverMirror(sc, session.id, session.tripId, user.id, outcome); // its row in the trip's plan ends with it
   const passportStamp = await writeElectedLayoverStamp(sc, {
     userId: user.id,
     session,
@@ -6005,3 +6005,139 @@ async function foreignTripRefusal(sc: any, tripId: string | null | undefined, us
     logger.warn({ err, tripId, userId }, "layover session trip link: trip membership unreadable — refusing, not linking"); return { code: "degraded_unavailable", message: "Your trip could not be checked just now. Please try again." };
   }
 }
+
+// ═══════════════════════════════════════════════════════════════════════════
+// The trip-timeline mirror after the session was created: ending it, leaving a
+// trip, and following the flights it is linked to.
+//
+// Appended at the TAIL so no cited line above moves; ESM hoists the imports.
+// mirrorSessionToTrip (above) writes the row; until now nothing took it back,
+// so a finished layover stood in the trip's plan as "confirmed" for ever, and a
+// layover moved to another trip stood in both.
+// ═══════════════════════════════════════════════════════════════════════════
+import { planStatusTransitionRefused } from "../domain/trips/commands/tripKernel.js";
+
+/**
+ * A layover that ended, or that is no longer in `tripId`, in that trip's plan:
+ *   completed  the plan item is done        (COMPLETE_ACTIVITY)
+ *   cancelled  the plan item is cancelled   (CANCEL_PLAN)
+ *   moved      the plan item is removed     (REMOVE_PLAN): the layover goes on, somewhere else, so
+ *              neither "done" nor "cancelled" would be true of it, and a later return to this trip
+ *              adds it again (the mirror's lookup reads live rows only).
+ * Best effort, like the mirror: the session write it follows has committed, so nothing here can fail
+ * it, and nothing here fails unseen. An item the traveller already finished in the plan is left as they
+ * left it (§3.3 draws no arrow out of done, cancelled or skipped).
+ */
+export async function retireLayoverMirror(
+  sc: any,
+  sessionId: string,
+  tripId: string,
+  userId: string,
+  outcome: "completed" | "cancelled" | "moved",
+): Promise<void> {
+  try {
+    if (!await isAcceptedTripMember(sc, tripId, userId)) {
+      logger.info({ sessionId, tripId, outcome }, "layover trip mirror: the traveller is no longer in this trip, so its plan is not theirs to change — the row stays");
+      return;
+    }
+    const { data, error } = await sc
+      .from("trip_plan_items")
+      .select("id, status")
+      .eq("trip_id", tripId)
+      .eq("source_type", "layover_session")
+      .eq("source_id", sessionId)
+      .is("removed_at", null)
+      .maybeSingle();
+    if (error) {
+      logger.warn({ err: error, sessionId, tripId, outcome }, "layover trip mirror: the row to retire could not be read — it stays in the trip's plan");
+      return;
+    }
+    const row = data as { id: string; status?: string | null } | null;
+    if (!row) return;
+    const status = outcome === "completed" ? "done" : "cancelled";
+    if (outcome !== "moved" && (row.status === status || planStatusTransitionRefused(row.status, status))) return;
+    const now = new Date().toISOString();
+    const kernel = await tripKernelClient(sc);
+    if (kernel) {
+      const r = await executeTripCommand(kernel, {
+        commandId: randomUUID(),
+        tripId,
+        actorUserId: userId,
+        expectedTripVersion: null,
+        idempotencyKey: randomUUID(),
+        type: outcome === "moved" ? "REMOVE_PLAN" : outcome === "completed" ? "COMPLETE_ACTIVITY" : "CANCEL_PLAN",
+        payload: outcome === "moved" ? { item_id: row.id, removed_at: now } : { item_id: row.id, patch: { status }, updated_at: now },
+      });
+      if (!r.ok) logger.warn({ reason: r.reason, sessionId, tripId, outcome }, "layover trip mirror: the trip kernel refused to retire the row");
+      return;
+    }
+    await writeMirrorRow(sc, row.id, outcome === "moved" ? { removed_at: now } : { status, updated_at: now }, { sessionId, tripId });
+  } catch (err) {
+    logger.warn({ err, sessionId, tripId, outcome }, "layover trip mirror: retiring the row threw — it stays in the trip's plan");
+  }
+}
+
+/** The one direct write of a mirror row that exists: every flag-off twin (the mirror's update, and the three ways it is retired) goes through it. */
+async function writeMirrorRow(sc: any, itemId: string, patch: Record<string, unknown>, about: { sessionId: string; tripId: string | null }): Promise<void> {
+  // trip-kernel:legacy-path — flag-off twin of UPDATE_PLAN (mirrorSessionToTrip) and of COMPLETE_ACTIVITY / CANCEL_PLAN / REMOVE_PLAN (retireLayoverMirror).
+  const { error } = await sc.from("trip_plan_items").update(patch).eq("id", itemId);
+  if (error) logger.warn({ err: error, itemId, ...about }, "layover trip mirror: the timeline row was not updated");
+}
+
+/**
+ * The mirror rows of the layovers whose times a flight just moved (LayoverFlightStatus, LayoverFlightLinkSync).
+ * Those services cannot import a route, so whoever calls them passes this on: as `afterSync` in ApplyOptions, or
+ * with the outcome once it has it. Each row is written as its layover's owner, whoever's word moved the flight.
+ */
+export async function remirrorSyncedSessions(sc: any, outcome: { sessions: ReadonlyArray<{ sessionId: string; synced: boolean }> }): Promise<void> {
+  const ids = outcome.sessions.filter((s) => s.synced).map((s) => s.sessionId);
+  if (ids.length === 0) return;
+  const read = await readSessionsByIds(sc, ids, ids.length);
+  if (!read.ok) {
+    logger.warn({ sessions: ids, reason: read.message }, "layover trip mirror: the layovers a flight moved could not be read — their timeline rows keep the old times");
+    return;
+  }
+  for (const session of read.sessions) {
+    if (!session.tripId) continue;
+    const resolved = await resolveAirportForSession(sc, session);
+    if (!resolved.ok) {
+      logger.warn({ sessionId: session.id, tripId: session.tripId }, "layover trip mirror skipped — airport profile unreadable");
+      continue;
+    }
+    await mirrorSessionToTrip(sc, sc, session, resolved.airport.iataCode === "UNK" ? null : resolved.airport, session.userId);
+  }
+}
+
+/**
+ * What the traveller had made of the row when it was last in this trip: who may see it, its notes, its lock and its place in
+ * the order. A row that is added again is a new one, and without these the trip would be shown what had been kept from it.
+ * The people chosen for a "selected people" plan are not among them. The database drops that choice with the row and lets it
+ * never live again (3727), so the plan is its traveller's alone until they choose anew.
+ *
+ * When that cannot be read the row is its traveller's alone too. {}: it never was in this trip. Null: it is not to be added.
+ * On the way back to the airport the layover can no longer be taken out of the trip, so a row that was taken out of the plan
+ * stays out (server/trips/layoverPlanRow.ts), and one that may have been is not added.
+ */
+async function asItWasInThisTrip(sc: any, session: LayoverSession, userId: string): Promise<Record<string, unknown> | null> {
+  const returning = session.status === "returning";
+  const { data: last, error } = await sc
+    .from("trip_plan_items")
+    .select("privacy_scope, notes, lock_type, sort_order")
+    .eq("trip_id", session.tripId)
+    .eq("source_type", "layover_session")
+    .eq("source_id", session.id)
+    .eq("creator_id", userId)
+    .not("removed_at", "is", null)
+    .order("removed_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) {
+    logger.warn({ err: error, sessionId: session.id, tripId: session.tripId, returning }, "layover trip mirror: how the row was in this trip before could not be read — it is added for its traveller alone, or not at all on the way back");
+    return returning ? null : { privacy_scope: "private", visibility: visibilityForPrivacyScope("private") };
+  }
+  if (!last) return {};
+  if (returning) return null;
+  const scope = isTripPlanPrivacyScope(last.privacy_scope) ? last.privacy_scope : "private";
+  return { privacy_scope: scope, visibility: visibilityForPrivacyScope(scope), notes: last.notes, lock_type: last.lock_type, sort_order: last.sort_order };
+}
+import { isTripPlanPrivacyScope, visibilityForPrivacyScope } from "../domain/trips/policies/tripPlanPrivacy.js";

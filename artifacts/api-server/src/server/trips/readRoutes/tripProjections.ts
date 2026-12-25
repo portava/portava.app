@@ -89,7 +89,7 @@ import { buildTripTodayProjection } from "../../../domain/trips/projections/Trip
 import { explainTripDecisionFrom, DECISION_RETENTION } from "../../../domain/trips/services/TripDecisionLedger.js";
 import { runTripCloseout } from "../../../domain/trips/services/TripCloseoutService.js";
 import { detectPlanOverlaps } from "../../../domain/trips/invariants/TripFreedomEngine.js";
-import { withholdDecidedPlanItems } from "../../../domain/trips/policies/privateAnchorAccess.js";
+import { withholdDecidedPlanItems } from "../../../domain/trips/policies/privateAnchorAccess.js"; import { layoversAmong, overlapsToTell } from "../../../domain/trips/policies/layoverInPlan.js";
 import { planItemAccessFor } from "../privateAnchorShares.js"; import { crewCopyOf, opportunityCopyId, sentCopyId } from "../../../services/hiddenGems/gemPlanItems.js"; /** The plan row as the kernel gave it, with the id the app knows. */ const withSentId = (row: unknown): unknown => (row && typeof row === "object" && "source_id" in row ? { ...row, source_id: sentCopyId((row as { source_id: unknown }).source_id) } : row);
 
 const router = Router();
@@ -193,14 +193,14 @@ router.get("/trips/:tripId/timeline", asyncHandler(async (req, res) => {
     for (const m of ((meetups ?? []) as any[])) if (m.status === "cancelled") cancelledMeetupIds.add(m.id);
   }
 
-  const warnMap = computeWarnings(rows, tripStartDate, tripEndDate, cancelledMeetupIds);
+  const layovers = layoversAmong((data ?? []) as any[], user.id); const warnMap = computeWarnings(rows, tripStartDate, tripEndDate, cancelledMeetupIds, layovers); // asked of the rows as stored: a withheld one does not say what it is
   const endAt = ({ plan_time: t }: any): string | null => { const at = exactly(t.end) ?? (t.end && t.zone && !t.journey ? momentIn(t.zone, storedMs(t.shownEnd)!) : null); return at === null ? null : new Date(at).toISOString(); }; const shownAt = (row: any): string | null => (row.plan_time.order === null ? null : new Date(row.plan_time.order).toISOString()); const sent = rows.map((row) => toCamel(row, { warnings: warnMap.get(row.id) ?? [] })); const clocks = withStageLocalTimes(rows.map((row, i) => (sent[i].timeZone === null ? { startsAt: null, endsAt: null } : { startsAt: shownAt(row), endsAt: endAt(row) })), stages, tripTimezone); const items = sent.map((item, i) => ({ ...item, local: item.timeZone === null || clocks[i].local.timezone === item.timeZone || shownAt(rows[i]) === null ? clocks[i].local : { ...withStageLocalTimes([{ startsAt: shownAt(rows[i]), endsAt: endAt(rows[i]) }], [], item.timeZone as string)[0].local, reading: "the zone in which the plan shows this item" } })); // a written hour is turned into its moment first; one nobody can place has no local time, and no item has another clock here than in the plan
   const timeline = buildTripTimeline(rows.map((row, i) => ({ id: row.id as string, dayDate: row.plan_time.day as string | null, item: items[i] })), { tripStartDate, tripEndDate });
 
   // §7.2: a conflict is not silently rendered as a normal itinerary. Plan
   // items that overlap on a day are returned as conflicts AND named on their
   // day, so a renderer that only reads days still sees the mark.
-  const scales = overlapScales(rows.filter(comparesAsStored) as any[]); const known = new Set(scales.moments.map((i) => i.id)); const conflicts = [...detectPlanOverlaps(scales.moments), ...detectPlanOverlaps(scales.digits).filter((c) => !c.planIds.every((id) => known.has(id)))]; // moments where both are known, digits only between two written hours, on the day each is shown
+  const scales = overlapScales(rows.filter(comparesAsStored) as any[]); const known = new Set(scales.moments.map((i) => i.id)); const conflicts = [...overlapsToTell(scales.moments, layovers), ...detectPlanOverlaps(scales.digits).filter((c) => !c.planIds.every((id) => known.has(id)))]; // moments where both are known, digits only between two written hours, on the day each is shown; a layover, always a moment, by its own rule
   for (const c of conflicts) incrementTripMetric("temporal_conflict_total", { kind: c.kind });
   const conflicted = new Set(conflicts.flatMap((c) => c.planIds));
   // Instant order within a day (TR424): readPlanItemsInOrder sorted the rows by

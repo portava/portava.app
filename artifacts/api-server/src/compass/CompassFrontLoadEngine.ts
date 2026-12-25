@@ -478,7 +478,7 @@ async function loadTier2(
         .limit(10);
       topEvents = (await onlySuggestable(db, userId, (await keepRecommendations(db, userId, (raw as any[]) ?? [], recommendedEvent))
         .filter((e: any) =>
-          e.visibility === "public" && !excluded.has(e.host_id) && !hidden.has(e.id) &&
+          e.visibility === "public" && e.host_id !== null && !excluded.has(e.host_id) && !hidden.has(e.id) && // without a host an event is offered to nobody new
           ["open", "full", "waitlist"].includes(e.state as string),
         ), (e: any) => ({ type: "event", personId: e.host_id })))
         .slice(0, 3)

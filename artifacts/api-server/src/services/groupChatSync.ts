@@ -24,7 +24,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { circleThreadTitle } from '../lib/displayName';
 // Telegraph §13.2 member.joined — census T185 measured this sync as silent to
 // open clients.
-import { publishToThread } from '../lib/telegraphEvents.js';
+import { publishToThread } from '../lib/telegraphEvents.js'; import { erasureStarted } from '../lib/accountErasureGate.js';
 
 // ---------------------------------------------------------------------------
 // Trip group chat sync
@@ -267,7 +267,7 @@ export async function syncCircleChatMembers(
   // permanently, and the title is load-bearing only in the create branch.
   const { data: ownerProfile, error: ownerProfileErr } = await sc
     .from('profiles')
-    .select('id, name, handle')
+    .select('id, name, handle, account_status')
     .eq('id', circleOwnerId)
     .maybeSingle();
 
@@ -299,7 +299,7 @@ export async function syncCircleChatMembers(
         `syncCircleChatMembers: owner profile read failed for circle ${circleOwnerId}: ` +
           `${ownerProfileErr.message} — refusing to create a thread whose DURABLE title would be a generic guess`,
       );
-    }
+    } if (await erasureStarted(sc, circleOwnerId, (ownerProfile as any)?.account_status)) throw new Error(`syncCircleChatMembers: the account of circle ${circleOwnerId} is being deleted, and its chat would stop that`); // erasureHolds.ts, circle_chat
     const { data: created, error: createErr } = await sc
       .from('message_threads')
       .insert({

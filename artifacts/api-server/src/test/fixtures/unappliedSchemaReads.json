@@ -1,4 +1,6 @@
 [
+  {"file": "src/services/accountDeletion/approvedHolds.ts", "verdict": "gated", "names": ["function account_booking_records_ready", "function account_table_doors_ready"], "why": "Rehearsal 4419 and 4421. The service client checks each receipt first. They are asked only when a yes of the owner could let go of a record that stops a deletion today. Without the function, or with any answer but true, every such record holds as before (approvedHolds.test.ts)."},
+  {"file": "src/services/accountDeletion/approvedRulings.ts", "verdict": "gated", "names": ["function account_table_rulings_ready", "function apply_account_table_ruling", "function account_booking_records_ready", "function account_table_doors_ready"], "why": "Rehearsal 4419, 4420 and 4421. The service client checks each receipt first. While no question of the owner's list has a yes, none is called. With one, account_table_rulings_ready is asked before the claim, and then the two questions about other changes, each only when an approved table names it: without the function, or with any answer but true, the deletion refuses with nothing claimed and nothing erased. A failed apply_account_table_ruling stops a claimed deletion before the identity goes, and the next attempt goes on there (approvedRulings.test.ts, db/accountTableRulingsService.db.test.ts)."},
   {"file": "src/compass/CompassOutcomeTransition.ts", "verdict": "fail-soft", "names": ["function compass_outcome_transition"], "why": "Item 36. Both writers use the command only with COMPASS_ATOMIC_OUTCOMES=1. Missing or ambiguous replies return error without attempting legacy writes. The proposal remains unnumbered and the setting defaults off."},
   {"file": "src/compass/CompassOutcomeEngine.ts", "verdict": "gated", "names": ["column compass_served_recommendations.first_visible_at"], "why": "The service client checks both 4302 and 4345 before reading Compass place visibility. A missing or mismatched receipt withholds recommendation credit without changing the private bookmark."},
   {"file": "src/services/hiddenGems/gemAdminLevel.ts", "verdict": "fail-soft", "names": ["table hidden_gem_admin_levels"], "why": "The table is a proposal without a migration number (src/test/db/fixtures/hiddenGemAdminLevelProposal.sql). Every decision of an administrator is written to moderation_actions first, and that record is read beside the table, so the submitter is held to it without the table. Only isAbsentTableError (42P01, PGRST205) is passed over; any other error, or an unreadable audit, refuses the edit. hiddenGemPrivacyDoors.test.ts runs both ways, with the table and without."},
@@ -205,6 +207,14 @@
       "function lock_recoverable_account_identity"
     ],
     "why": "Settlement asks whether the dispatched identity is still present before it locks the receipt (4040/4043). An error or a non-boolean answer returns 'outcome unavailable' and the claim stays held; nothing is erased, sent or finished on it. The settlement RPC decides by itself either way."
+  },
+  {
+    "file": "src/services/accountDeletion/accountClosing.ts",
+    "verdict": "fail-soft",
+    "names": [
+      "column user_deletion_requests.recovery_generation"
+    ],
+    "why": "Read once right before the claim, to see whether the person asked for the deletion less than a minute ago. The worker has asked for the readiness of protocol 4 by then, so a database without 4040 does not get here. If the read fails all the same, the deletion does not start: nothing is claimed or erased, and the account can still be recovered."
   },
   {
     "file": "src/services/accountDeletion/DeletionReconciliation.ts",

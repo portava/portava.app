@@ -549,7 +549,7 @@ router.get("/pulse", async (req, res) => {
       const rawEvents: any[] = [];
       if (evResult.status === "fulfilled") {
         for (const ev of await onlySuggestable(sc, user.id, ((evResult.value as any).data as any[]) ?? [], (e) => ({ type: "event", personId: e.host_id }))) {
-          if (blockedSet.size > 0 && blockedSet.has(ev.host_id as string)) continue;
+          if (!ev.host_id || blockedSet.has(ev.host_id as string)) continue; // without a host an event is offered to nobody new
           if (rawEvents.length < 20) rawEvents.push(ev);
         }
       }
@@ -1370,7 +1370,7 @@ router.get("/pulse/live", async (req, res) => {
         .in("id", rsvpEventIds)
         .in("state", ["open", "started"])
         .or(`ends_at.gt.${now},and(ends_at.is.null,starts_at.gt.${openEndedSince})`)
-        .neq("host_id", user.id);
+        .or(`host_id.is.null,host_id.neq.${user.id}`); // without a host it stays for its guests (NULL <> x is not true)
 
       for (const ev of (rsvpEvents as any[]) ?? []) {
         if (blockedSet.has(ev.host_id as string)) continue;
@@ -1925,7 +1925,7 @@ router.get("/pulse/live", async (req, res) => {
         .in("visibility", ["public", "friends_only"]);
 
       for (const ev of (savedEvents as any[]) ?? []) {
-        if (blockedSet.has(ev.host_id as string)) continue;
+        if (ev.host_id === null || blockedSet.has(ev.host_id as string)) continue; // saved is no answer, and without a host an event is offered to nobody new
         if (citySlug && (context === 'currentCity' || context === 'savedCity' || context === 'tripCity')) {
           const evCity = ((ev.city as string | null) ?? '').toLowerCase().replace(/\s+/g, '-');
           if (evCity !== citySlug) continue;

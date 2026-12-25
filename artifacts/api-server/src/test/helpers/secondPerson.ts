@@ -14,13 +14,14 @@ import { makeChoicesDb, type ChoicesDb } from "./choicesDb.js";
 export const VIEWER = "00000000-0000-4000-8000-0000000000a1", HOST = "00000000-0000-4000-8000-0000000000b1", THIRD = "00000000-0000-4000-8000-0000000000b2";
 type Row = Record<string, any>;
 
-/** Filters that the choices database does not know (ranges, text search) let every row through. A limit counts, and lists carry their count. */
-const lenient = (b: any, most = Infinity): any => new Proxy(b, {
+/** Filters that the choices database does not know (ranges, text search) let every row through. A limit counts, lists carry their count, and `.not(column, "is", null)` is kept. */
+const lenient = (b: any, most = Infinity, filled: readonly string[] = []): any => new Proxy(b, {
   get(at, key) {
-    if (key === "then") return (done: any, failed: any) => at.then((r: any) => (Array.isArray(r.data) ? { ...r, data: r.data.slice(0, most), count: r.data.length } : r)).then(done, failed);
-    if (key === "limit") return (n: number) => lenient(at, n);
-    if (!(key in at)) return () => lenient(at, most);
-    return typeof at[key] !== "function" ? at[key] : (...args: unknown[]) => { const r = at[key](...args); return r === at ? lenient(at, most) : r; };
+    if (key === "then") return (done: any, failed: any) => at.then((r: any) => { if (!Array.isArray(r.data)) return r; const rows = r.data.filter((row: Row) => filled.every((column) => row[column] !== null)); return { ...r, data: rows.slice(0, most), count: rows.length }; }).then(done, failed);
+    if (key === "limit") return (n: number) => lenient(at, n, filled);
+    if (key === "not") return (...a: unknown[]) => { if (a[1] === "is" && a[2] === null) return lenient(at, most, [...filled, String(a[0])]); const r = "not" in at ? at.not(...a) : at; return r === at ? lenient(at, most, filled) : r; };
+    if (!(key in at)) return () => lenient(at, most, filled);
+    return typeof at[key] !== "function" ? at[key] : (...args: unknown[]) => { const r = at[key](...args); return r === at ? lenient(at, most, filled) : r; };
   },
 });
 

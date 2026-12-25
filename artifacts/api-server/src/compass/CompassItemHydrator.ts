@@ -200,7 +200,7 @@ async function fetchEvents(
           "id, host_id, title, category, starts_at, ends_at, city, max_attendees, going_count, " +
           "visibility, state, location_lat, location_lng, location_name, cover_url, show_exact_location, tags, original_language",
         )
-        .eq("visibility", "public")
+        .eq("visibility", "public").not("host_id", "is", null) // without a host an event is offered to nobody new
         .in("state", ["open", "full", "waitlist"])
         .gte("starts_at", now)
         .lte("starts_at", windowEnd)
@@ -551,7 +551,7 @@ export async function currentCompassSources(
           for (const p of rows) add("posts",p.id,r => published(r) && r.author_id === p.author_id && r.content === p.content);
           break;
         case "top_events":
-          for (const e of rows) add("events",e.id,r => upcoming(r) && !excluded.has(r.host_id) && r.title === e.title &&
+          for (const e of rows) add("events",e.id,r => upcoming(r) && r.host_id !== null && !excluded.has(r.host_id) && r.title === e.title &&
             r.description === e.description && r.city === e.city && r.starts_at === e.starts_at && !!suggested.push({ type: "event", personId: r.host_id }));
           break;
         case "saved_places":

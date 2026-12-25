@@ -504,6 +504,18 @@ describe("POST /events/:id/add-to-trip — Trip Kernel gating", () => {
     assert.equal(body?.error, "forbidden");
   });
 
+  it("an hour that is already taken in the trip is said in words, not as an outage with a code in it", async () => {
+    const c: any = makeClient(kernelRows(true), new Set());
+    c.rpc = () => Promise.resolve({ data: { ok: false, reason: "TRIP_TEMPORAL_CONFLICT", contract_version: 2 }, error: null });
+    _setTestClient(c, true);
+    _setTestServiceClient(c);
+    const res = await addToTrip();
+    assert.equal(res.status, 409);
+    const body: any = await res.json();
+    assert.equal(body.error, "conflict");
+    assert.equal(body.message, "Something in this trip is already fixed at that time.");
+  });
+
   it("uses the legacy INSERT when trip_kernel_enabled is OFF", async () => {
     // The flag-off twin must still work, or turning the kernel off would break
     // the feature rather than restore the previous behaviour.

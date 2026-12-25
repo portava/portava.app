@@ -36,7 +36,7 @@ let touched: string[];
 
 /** A client that answers as the database does: the columns a read names, an empty list for every table but the profile. */
 function from(table: string): any {
-  let columns = "", op = "GET", aboutMe = false;
+  let columns = "", op = "GET", aboutMe = false, mine = false;
   const answer = (one: boolean) => {
     if (table === "profiles" && op === "GET" && aboutMe) {
       // The check of the account (requireUser) reads its own columns; only the read of the role can be down.
@@ -44,6 +44,8 @@ function from(table: string): any {
       const row = profile && { ...profile, user_account_states: states };
       return { data: one ? row : row ? [row] : [], error: null };
     }
+    // Whether the deletion of this very account has started is part of the check of who is asking (lib/accountErasureGate.ts). It has not.
+    if (table === "user_deletion_requests" && op === "GET" && mine && columns === "status") return { data: one ? null : [], error: null };
     if (table !== "user_account_states" && table !== "feature_flags") touched.push(`${op} ${table}`);
     return { data: one ? null : [], error: null, count: 0 };
   };
@@ -54,6 +56,7 @@ function from(table: string): any {
       if (key === "select") columns = String(args[0] ?? "*");
       if (["insert", "update", "upsert", "delete"].includes(String(key))) op = String(key);
       if (key === "eq" && args[0] === "id" && args[1] === ADMIN) aboutMe = true;
+      if (key === "eq" && args[0] === "user_id" && args[1] === ADMIN) mine = true;
       return b;
     };
   } });

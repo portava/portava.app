@@ -115,7 +115,7 @@ export async function readEventCancellation(
       .maybeSingle();
     if (error) return "unavailable";
     const r = data as Record<string, any> | null;
-    if (!r || r.state !== "cancelled" || typeof r.host_id !== "string" || r.host_id.length === 0 || r.host_id === viewerId) return "withheld";
+    if (!r || r.state !== "cancelled" || r.host_id !== null && (typeof r.host_id !== "string" || r.host_id.length === 0) || r.host_id === viewerId) return "withheld"; // null: its host deleted the account, and it stays for its guests
     const endMs = typeof r.ends_at === "string" ? Date.parse(r.ends_at) : NaN;
     const startMs = typeof r.starts_at === "string" ? Date.parse(r.starts_at) : NaN;
     if (Number.isFinite(endMs) ? endMs < nowMs : Number.isFinite(startMs) && startMs < nowMs - CANCELLATION_NEWS_HOURS_WITHOUT_END * 3600_000) return "withheld";

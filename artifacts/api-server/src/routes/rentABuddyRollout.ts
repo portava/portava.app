@@ -877,13 +877,13 @@ router.get("/admin/rent-buddy/rollout/cities/:id/metrics", asyncHandler(async (r
     ? (reviews.reduce((s: number, r: any) => s + Number(r.rating ?? 0), 0) / reviews.length)
     : null;
 
-  // Repeat rate: travelers who have more than one completed real booking
+  // Repeat rate: travelers who have more than one completed real booking. Those who deleted their account are left out: they are not one traveler
   const travelerBookingCounts: Record<string, number> = {};
-  for (const b of completedReal) {
+  for (const b of completedReal.filter((b: any) => b.traveler_id)) {
     travelerBookingCounts[(b as any).traveler_id] = (travelerBookingCounts[(b as any).traveler_id] ?? 0) + 1;
   }
   const repeatTravelers = Object.values(travelerBookingCounts).filter((c) => c > 1).length;
-  const repeatRate = completedReal.length > 0 ? (repeatTravelers / Object.keys(travelerBookingCounts).length) : 0;
+  const repeatRate = repeatTravelers > 0 ? (repeatTravelers / Object.keys(travelerBookingCounts).length) : 0;
 
   // MVP graduation checklist (read-only recommendation)
   const graduationChecklist = {

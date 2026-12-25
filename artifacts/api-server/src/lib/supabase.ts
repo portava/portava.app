@@ -16,11 +16,11 @@ export function _setTestServiceClient(client: SupabaseClient | null): void {
 
 export function getServiceClient(fetchOverride?: typeof fetch): SupabaseClient | null {
   if (_testServiceClient) return auditedLayoverClient(_testServiceClient);
-  if (!isServiceClientReady) return null; if (builtServiceClient) return auditedLayoverClient(builtServiceClient); // built ONCE per process (see "The one service client" below)
+  if (!isServiceClientReady) return null; if (builtServiceClient && !fetchOverride) return auditedLayoverClient(builtServiceClient); // built ONCE per process (see "The one service client" below); a transport of the caller's own gets a client of its own
   return auditedLayoverClient(createClient(supabaseUrl, serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },
     global: { fetch: withV2SchemaCapability(supabaseUrl, fetchOverride ?? globalThis.fetch) },
-  }));
+  }, !fetchOverride));
 }
 
 // ---------------------------------------------------------------------------
@@ -47,10 +47,10 @@ const postgrestBackedClients = new WeakSet<object>();
 function createClient(
   url: string,
   key: string,
-  options: { auth: { autoRefreshToken: boolean; persistSession: boolean }; global?: { fetch: typeof fetch } },
+  options: { auth: { autoRefreshToken: boolean; persistSession: boolean }; global?: { fetch: typeof fetch } }, shared = true,
 ): SupabaseClient {
   const client: SupabaseClient = guardStorageAddresses(createSupabaseClient(url, key, options)); // a storage path that does not name exactly one file is never sent
-  postgrestBackedClients.add(client); markHotPathCacheableClient(client); builtServiceClient = client; // recorded, cacheable (lib/hotPathCache.ts), and the memo getServiceClient answers from
+  postgrestBackedClients.add(client); if (shared) { markHotPathCacheableClient(client); builtServiceClient = client; } // recorded; the shared one is cacheable (lib/hotPathCache.ts), and the memo getServiceClient answers from
   return client;
 }
 
@@ -99,6 +99,12 @@ import { auditedLayoverClient, originalLayoverAuditClient } from './layoverServi
 //     so an admin flag write on this instance still takes effect at once.
 //   - The memo is recorded in `postgrestBackedClients` (one entry, not one per
 //     request) and is the only client whose answers lib/hotPathCache.ts keeps.
+//
+// A caller that brings its own transport (lib/boundedServiceFetch.ts: a time limit for one
+// job) gets a client of its own, and nobody else is given that one. Until 24 December 2026 it
+// got the shared client, so its time limit counted for nothing. Had such a caller come first,
+// its client would have become the shared one, and every request of that server would have
+// failed once the limit was over.
 //
 // `_setTestServiceClient` drops the memo (and empties lib/hotPathCache.ts), so a
 // test that clears its double and asks again gets a newly built client, as

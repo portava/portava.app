@@ -234,7 +234,7 @@ async function fetchUpcomingEvents(
     let q: any = sc
       .from("events")
       .select("id, title, city, country, starts_at, category, tags, host_id, state, visibility")
-      .eq("visibility", "public")
+      .eq("visibility", "public").not("host_id", "is", null) // without a host an event is offered to nobody new
       // `deleted` and `banned` are not labels of the `event_state` enum (draft |
       // open | full | waitlist | started | completed | cancelled | archived).
       // PostgREST rejected them 22P02, so this read failed whole and the
@@ -550,7 +550,7 @@ async function stillSuggestable(sc: any, viewerId: string, home: CompassHomeProj
   const about: About[] = best?.type === "buddy" ? [{ type: "buddy", personId: best.id }] : [];
   if (eventIds.size > 0) {
     const { data, error } = await sc.from("events").select("id, host_id").in("id", [...eventIds]);
-    if (error || data?.length !== eventIds.size) return false;
+    if (error || data?.length !== eventIds.size || data.some((e: any) => !e.host_id)) return false; // without a host an event is offered to nobody new
     for (const e of data) about.push({ type: "event", personId: e.host_id });
   }
   return (await onlySuggestable(sc, viewerId, about, (one) => one)).length === about.length;

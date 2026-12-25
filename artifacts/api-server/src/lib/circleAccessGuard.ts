@@ -972,7 +972,7 @@ export async function canViewCirclePresenceBatch(
 export async function whoIsStillInCircle(sc: any, contextType: ContextType, contextId: string, userIds: readonly string[]): Promise<Set<string>> {
   if (userIds.length === 0) return new Set();
   if (contextType === "event") return whoMayHearOfEvent(sc, contextId, userIds);
-  const { data: trip, error } = await sc.from("trips").select("owner_id").eq("id", contextId).maybeSingle();
+  const { data: trip, error } = await sc.from("trips").select("owner_id").eq("id", contextId).maybeSingle(); if (!error && trip?.owner_id === null) return new Set(userIds); // the organizer deleted the account: there is nobody to have a block with
   const ownerId: string | undefined = trip?.owner_id;
   const blocked = error || !ownerId ? null : await readBlockExclusions(sc, ownerId, { among: userIds.filter((id) => id !== ownerId) });
   if (!blocked?.ok) throw Object.assign(new Error(`whether somebody is still in the circle of a trip could not be read: ${describeReadError(error ?? blocked?.reason ?? "no trip")}`), { status: 503, code: "degraded_unavailable" });

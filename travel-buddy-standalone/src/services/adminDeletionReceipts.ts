@@ -12,7 +12,7 @@ const MARKS: Record<string, string> = {
   'storage-unconfirmed': 'Stored files: not all were confirmed removed',
   'identity-copy-unconfirmed': 'Identity provider: it never confirmed that it erased its copy',
   'identity-requests-unrecorded': 'Identity provider: an earlier attempt may have asked and kept no record',
-  'earlier-counts-unknown': 'Totals: an earlier attempt was not counted',
+  'earlier-counts-unknown': 'Totals: an earlier attempt was not counted', 'generated-copy-unconfirmed': 'AI provider: it never confirmed that it deleted its copy of a draft',
   'outcomes-not-recorded': 'An older version ran and did not record what it left open',
 };
 /** A mark this build does not know is still shown. */

@@ -5193,7 +5193,7 @@ its prose.
   on this request's own stamp (`artifacts/api-server/src/lib/eventModerationClaim.ts:125#.eq("updated_at", opts.now)`),
   and it removes the activity row this request wrote
   (`artifacts/api-server/src/lib/eventModerationClaim.ts:140#.from("event_activity_log").delete()`). The route still
-  writes both audit rows with literal bodies (`artifacts/api-server/src/routes/admin.ts:3058#writeAudit: () => sc.from("moderation_actions").insert({`).
+  writes both audit rows with literal bodies (`artifacts/api-server/src/routes/admin.ts:3058#: sc.from("moderation_actions").insert({ // null: its organizer deleted the account`).
   It answers 409 or a named 500 (`artifacts/api-server/src/routes/admin.ts:3066#if (moveE.outcome === "conflict")`,
   `artifacts/api-server/src/routes/admin.ts:3067#if (moveE.outcome === "failed")`).
 - Place-mismatch resolve claims the report first, guarded on the status it read
