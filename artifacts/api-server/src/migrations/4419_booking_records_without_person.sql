@@ -60,14 +60,18 @@ BEGIN
     USING ERRCODE='not_null_violation',TABLE=TG_TABLE_NAME,COLUMN=TG_ARGV[0];
 END;$fn$;
 
-DO $guards$
-DECLARE c record;
-BEGIN
-  FOR c IN SELECT * FROM (VALUES ('rent_buddy_bookings','traveler_id'),('rent_buddy_tips','traveler_id'),('rent_buddy_reviews','reviewer_id'),
-      ('rent_buddy_profiles','user_id'),('rab_finance_followups','owner_id'),('rab_staffing_cases','owner_id')) v(tab,col) LOOP
-    EXECUTE format('CREATE OR REPLACE TRIGGER person_leaves_only_by_deletion BEFORE INSERT OR UPDATE OF %I ON public.%I FOR EACH ROW EXECUTE FUNCTION public.person_leaves_only_by_deletion(%L)',c.col,c.tab,c.col);
-  END LOOP;
-END $guards$;
+CREATE OR REPLACE TRIGGER person_leaves_only_by_deletion BEFORE INSERT OR UPDATE OF traveler_id ON public.rent_buddy_bookings
+  FOR EACH ROW EXECUTE FUNCTION public.person_leaves_only_by_deletion('traveler_id');
+CREATE OR REPLACE TRIGGER person_leaves_only_by_deletion BEFORE INSERT OR UPDATE OF traveler_id ON public.rent_buddy_tips
+  FOR EACH ROW EXECUTE FUNCTION public.person_leaves_only_by_deletion('traveler_id');
+CREATE OR REPLACE TRIGGER person_leaves_only_by_deletion BEFORE INSERT OR UPDATE OF reviewer_id ON public.rent_buddy_reviews
+  FOR EACH ROW EXECUTE FUNCTION public.person_leaves_only_by_deletion('reviewer_id');
+CREATE OR REPLACE TRIGGER person_leaves_only_by_deletion BEFORE INSERT OR UPDATE OF user_id ON public.rent_buddy_profiles
+  FOR EACH ROW EXECUTE FUNCTION public.person_leaves_only_by_deletion('user_id');
+CREATE OR REPLACE TRIGGER person_leaves_only_by_deletion BEFORE INSERT OR UPDATE OF owner_id ON public.rab_finance_followups
+  FOR EACH ROW EXECUTE FUNCTION public.person_leaves_only_by_deletion('owner_id');
+CREATE OR REPLACE TRIGGER person_leaves_only_by_deletion BEFORE INSERT OR UPDATE OF owner_id ON public.rab_staffing_cases
+  FOR EACH ROW EXECUTE FUNCTION public.person_leaves_only_by_deletion('owner_id');
 
 -- ── 3. The booking and the page ──────────────────────────────────────────────
 -- What of this booking still has to be settled between its people, or NULL. The first two are the owner's rules of 4402
