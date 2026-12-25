@@ -305,6 +305,30 @@ export async function refusedOwnRestriction(req: any, res: any, sc: any, adminId
   return true;
 }
 
+// ── Their own trust score (owner, 2026-12-25: block clearing entries and caps on it) ──
+
+const OWN_TRUST = { error: "own_trust", message: "This is about your own trust score. Another administrator has to decide it. Nothing was changed." };
+/** For a decision about somebody's trust score: true after it answered, because it is the administrator's own. */
+export function refusedOwnTrust(res: any, adminId: string, userId: unknown): boolean {
+  if (bareId(userId) !== bareId(adminId)) return false;
+  res.status(403).json(OWN_TRUST);
+  return true;
+}
+/** The same by the id of an entry or a flag: the row says whose it is. One that does not exist is the route's own to answer. */
+export async function refusedOwnTrustRow(req: any, res: any, sc: any, adminId: string, table: "trust_events" | "trust_reviews", id: string): Promise<boolean> {
+  const { data, error } = await (table === "trust_events" ? sc.from("trust_events").select("id, user_id") : sc.from("trust_reviews").select("id, user_id")).eq("id", id).maybeSingle();
+  if (error) return undecided(req, res, adminId, table, error, "your own trust score");
+  return Boolean(data) && refusedOwnTrust(res, adminId, data.user_id);
+}
+
+const OWN_ACCOUNT = { error: "own_account", message: "This is your own account. Another administrator has to restore it. Nothing was changed." };
+/** For restoring an account: it also clears what a moderation left on the trust score, with or without a ban to lift. */
+export function refusedOwnRestore(res: any, adminId: string, userId: unknown): boolean {
+  if (bareId(userId) !== bareId(adminId)) return false;
+  res.status(403).json(OWN_ACCOUNT);
+  return true;
+}
+
 /** For changing somebody's beta access, by the id of the row: true when it is the administrator's own. */
 export async function refusedOwnBetaAccess(req: any, res: any, sc: any, adminId: string, accessId: string): Promise<boolean> {
   const { data, error } = await sc.from("rent_buddy_beta_access").select("id, user_id").eq("id", accessId).maybeSingle();

@@ -403,6 +403,20 @@ describe('lifting a restriction', () => {
     await open(user);
     expect([seen('Lift'), seen('This is a restriction of your own. Another administrator has to lift it.')]).toEqual([false, true]);
   });
+  const scored = () => ok({ ...detail, caps: [{ id: user, category: 'respect_safety', ceilingScore: 40, reasonCode: 'admin_override', expiresAt: null, createdAt: '2026-12-01T00:00:00Z' }],
+    restrictions: [{ id: other, restriction_type: 'messaging', reason: 'Spam', expires_at: null, lifted_at: '2026-12-02T00:00:00Z', created_at: '2026-12-01T00:00:00Z' }] });
+  it.each([[user, false], [other, true]])('entries and caps are decided by another administrator, seen by %s', async (viewer, offered) => {
+    responder = scored;
+    mockViewer = viewer;
+    setDiscoveryViewerFromSession(viewer);
+    seedObservedOwnerSession(viewer, 'initial');
+    jest.mocked(freshToken).mockResolvedValue(observedOwnerAccessToken(viewer, 'initial'));
+    await render(<Detail/>);
+    await reason('review account');
+    await screen.findByText('pending_review');
+    expect(['Confirm', 'Dismiss', 'Lift'].map(seen)).toEqual([offered, offered, offered]);
+    expect(seen(/your own trust score\. Another administrator/)).toBe(!offered);
+  });
   it('is offered for somebody else, and sent', async () => {
     responder = c => c.init?.method === 'POST' ? ok({ ok: true, restrictionId: other, userId: user }) : restricted();
     await open(other);

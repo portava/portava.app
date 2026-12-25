@@ -61,7 +61,7 @@ import { revokeModerationTrustConsequences } from "../services/trust/TrustAdminS
 import { promoteLiveScope, withdrawLiveScope, liveScopeKey } from "../lib/intelLiveScopePromotion.js";
 import { isPromotedScopeActive } from "../lib/liveClaimRead.js";
 import { isFlagEnabled, getFlagRow } from "../lib/featureFlags.js";
-import { ACCEPTED_ENGINE_MODE_SPELLINGS } from "../lib/discoveryEngineMode.js"; import { keptReports, keptReportsOr500, leaveOutIds, readAccountActions, readWithoutKept, reasonsFor, refusedAsOwnReport, reportsKeptFrom } from "../lib/adminOwnCases.js";
+import { ACCEPTED_ENGINE_MODE_SPELLINGS } from "../lib/discoveryEngineMode.js"; import { keptReports, keptReportsOr500, leaveOutIds, readAccountActions, readWithoutKept, reasonsFor, refusedAsOwnReport, reportsKeptFrom, refusedOwnRestore } from "../lib/adminOwnCases.js";
 
 const router = Router();
 
@@ -1834,7 +1834,7 @@ router.post("/admin/users/:userId/restore", async (req, res) => {
   const admin = await requireAdmin(req, res, { withDisplayName: true });
   if (!admin) return;
   const { sc, userId: adminUserId } = admin;
-  const { userId } = req.params;
+  const { userId } = req.params; if (refusedOwnRestore(res, adminUserId, userId)) return; // before the log: nothing happened
   const reason: string | null = (req.body as any)?.reason ?? null;
   const now = new Date();
 

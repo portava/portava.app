@@ -673,10 +673,13 @@ describe('the administrator reads their own account', () => {
     await searchUser('first');
     expect(await screen.findByText(/reports about you is only shown to other administrators/)).toBeTruthy();
     expect(screen.queryByText(/Reports about this user \(/)).toBeNull();
+    // Another administrator restores it: a restore also clears what a moderation left on the trust score (owner, 2026-12-25).
+    expect([screen.queryByTestId('action-restore') !== null, screen.queryByTestId('action-warn') !== null]).toEqual([false, true]);
     await searchUser('second');
     expect(await screen.findByText('Reports about this user (0)')).toBeTruthy();
     expect(screen.queryByText(/This is your own account/)).toBeNull();
     expect(screen.getByText('No moderation actions recorded.')).toBeTruthy();
+    expect(screen.queryByTestId('action-restore') !== null).toBe(true);
   });
   it('says that the log leaves out why a measure was taken and how reports were answered', async () => {
     const action = { id: 'a1', action_type: 'message_limit', reason: null, performed_by: null, created_at: '2026-12-18T10:00:00Z' };
