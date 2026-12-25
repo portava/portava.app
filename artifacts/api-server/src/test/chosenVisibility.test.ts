@@ -110,8 +110,11 @@ describe("those who are left out leave no hole", () => {
   it("so does what Pulse ranks", async () => {
     const db = make();
     await look(db, pulseRouter, "/pulse");
-    const ranked = db.tables.rank_events!.filter((row) => ["event", "buddy"].includes(row.content_type)).map((row) => row.item_id);
-    assert.deepEqual([...new Set(ranked)].sort(), [HOST, `e-${HOST}`].sort());
+    const ranked = () => [...new Set(db.tables.rank_events!.filter((row) => ["event", "buddy"].includes(row.content_type)).map((row) => row.item_id))].sort();
+    assert.deepEqual(ranked(), [HOST, `e-${HOST}`].sort());
+    db.tables.rank_events = []; db.tables.events!.find((e) => e.id === `e-${HOST}`)!.host_id = null;
+    await look(db, pulseRouter, "/pulse");
+    assert.deepEqual(ranked(), [HOST], "without its host an event is offered to nobody new");
   });
 });
 
@@ -160,6 +163,14 @@ describe("Recommend my events to others", () => {
     db.tables.events!.push(event("e-later", THIRD));
     assert.ok(!(await home()).includes("e-later"), "it does come from the cache");
     chooseElsewhere(db, { visibility_sub_controls: { recommend_events: false } });
+    const after = await home();
+    assert.ok(!after.includes("e-host") && after.includes("e-third"));
+  });
+  it("an event whose host deleted the account is not offered from a cache either", async () => {
+    const db = make(), left = () => { db.tables.events!.find((e) => e.id === "e-host")!.host_id = null; }; _setTestHourUtc(20); _clearCompassHomeCache();
+    const home = async () => JSON.stringify(await look(db, compassHomeRouter, "/compass/home"));
+    assert.ok((await home()).includes("e-host"));
+    left();
     const after = await home();
     assert.ok(!after.includes("e-host") && after.includes("e-third"));
   });

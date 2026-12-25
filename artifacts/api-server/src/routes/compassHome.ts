@@ -550,7 +550,7 @@ async function stillSuggestable(sc: any, viewerId: string, home: CompassHomeProj
   const about: About[] = best?.type === "buddy" ? [{ type: "buddy", personId: best.id }] : [];
   if (eventIds.size > 0) {
     const { data, error } = await sc.from("events").select("id, host_id").in("id", [...eventIds]);
-    if (error || data?.length !== eventIds.size) return false;
+    if (error || data?.length !== eventIds.size || data.some((e: any) => !e.host_id)) return false; // without a host an event is offered to nobody new
     for (const e of data) about.push({ type: "event", personId: e.host_id });
   }
   return (await onlySuggestable(sc, viewerId, about, (one) => one)).length === about.length;

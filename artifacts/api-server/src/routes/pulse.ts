@@ -549,7 +549,7 @@ router.get("/pulse", async (req, res) => {
       const rawEvents: any[] = [];
       if (evResult.status === "fulfilled") {
         for (const ev of await onlySuggestable(sc, user.id, ((evResult.value as any).data as any[]) ?? [], (e) => ({ type: "event", personId: e.host_id }))) {
-          if (blockedSet.size > 0 && blockedSet.has(ev.host_id as string)) continue;
+          if (!ev.host_id || blockedSet.has(ev.host_id as string)) continue; // without a host an event is offered to nobody new
           if (rawEvents.length < 20) rawEvents.push(ev);
         }
       }

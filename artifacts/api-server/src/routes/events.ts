@@ -8244,7 +8244,7 @@ async function viewableEventPage(
   const read = await readUntilEnough<any>((from, to) => browse().range(from, to), async (rows) => {
     await leaveOutUnchosen(sc, user.id, rows);
     if (rows.length === 0) return rows;
-    const blocks = await readBlockExclusions(sc, user.id, { among: [...new Set(rows.map((e) => e.host_id as string))] });
+    const blocks = await readBlockExclusions(sc, user.id, { among: [...new Set(rows.map((e) => e.host_id as string))].filter(Boolean) }); // no missing host among the ids: the database would refuse the whole read
     if (!blocks.ok) throw new EventAccessUnavailableError("blocks", blocks.reason);
     return await filterEventCards(req, res, sc, user, rows, undefined, blocks, true) ?? null;
   }, { enough: offset + limit, window: 200, most: 2_000 });
