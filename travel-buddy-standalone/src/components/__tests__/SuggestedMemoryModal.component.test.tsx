@@ -12,7 +12,7 @@ jest.mock('../../services/passportStamps', () => ({
   dismissPassportSuggestion: (id: string) => mockDismiss(id),
 }));
 
-import { SuggestedMemoryModal } from '../SuggestedMemoryModal';
+import { SuggestedMemoryModal } from '../SuggestedMemoryModal.tsx';
 
 it('a refused "Not now" is said, and the next one closes the suggestion', async () => {
   const onDismissed = jest.fn(), onClose = jest.fn();

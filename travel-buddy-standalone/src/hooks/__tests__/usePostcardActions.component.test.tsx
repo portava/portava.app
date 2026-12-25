@@ -5,7 +5,7 @@ const mockRemove = jest.fn(), mockDelete = jest.fn();
 jest.mock('../../services/profile', () => ({ ...jest.requireActual('../../services/profile'), removePostcard: (id: string) => mockRemove(id) }));
 jest.mock('../../services/posts', () => ({ ...jest.requireActual('../../services/posts'), deletePost: (id: string) => mockDelete(id) }));
 
-import { usePostcardActions } from '../usePostcardActions';
+import { usePostcardActions } from '../usePostcardActions.ts';
 
 const open = async () => {
   let cards: any[] = [{ id: 'c1' }, { id: 'c2' }];

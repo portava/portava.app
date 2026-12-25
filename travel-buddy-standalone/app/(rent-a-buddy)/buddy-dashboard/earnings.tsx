@@ -13,6 +13,7 @@ import {
 import { Stamp } from '../../../src/components/ui';
 import { color, space, radius, type as t, shadow } from '../../../src/theme/tokens';
 import { buddyServiceName } from '../../../src/lib/buddyServices.ts';
+import { bookingStatusLabel } from '../../../src/services/rentABuddyLifecycle';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyEarnings, BuddyBooking } from '../../../src/services/rentABuddy';
 import { bookingErrorCopy, changeNotice } from '../../../src/services/rentABuddyBookingErrors';
@@ -50,9 +51,8 @@ function BookingRow({ booking }: { booking: BuddyBooking }) {
     completed: color.success,
     in_progress: color.deep,
     disputed: color.signal,
-    cancelled: color.haze,
-    pending: color.warn,
-    confirmed: color.warn,
+    requested: color.warn,
+    scheduled: color.warn,
   };
   return (
     <Pressable style={bk.row} accessibilityRole="button" accessibilityHint="Opens the booking" onPress={() => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: booking.id } })}>
@@ -63,7 +63,7 @@ function BookingRow({ booking }: { booking: BuddyBooking }) {
       <View style={{ alignItems: 'flex-end' }}>
         <Text style={bk.amount}>${booking.totalUsd.toFixed(2)}</Text>
         <Text style={[bk.status, { color: statusColor[booking.status] ?? color.mute }]}>
-          {booking.status.toUpperCase()}
+          {bookingStatusLabel(booking.status).toUpperCase()}
         </Text>
       </View>
     </Pressable>

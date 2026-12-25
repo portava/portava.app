@@ -254,7 +254,7 @@ describe('Full-detent EntityFullDetail', () => {
 
   it('only a card with more to say opens fully; the button closes the others', async () => {
     const storeRef = React.createRef<StoreHandle>();
-    const show = (entity: MapEntity) => (
+    const show = (entity: typeof gemFixture) => (
       <MapStoreProvider>
         <StoreCapture ref={storeRef} />
         <MapCarousel entities={[entity]} activeIndex={0} onIndexChange={jest.fn()} />
