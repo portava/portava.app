@@ -317,7 +317,7 @@ describe('the emergency phrase and "I feel unsafe" of the traveller', () => {
 
   it.each([[201, true], [500, false]])('Safe Return from the phrase is shown as on only when it was stored (%i)', async (status, on) => {
     await start('phrase', async () => reply(200, { prompt: 'Are you okay?', options: [{ id: 'safe_return', label: 'Start Safe Return' }] }));
-    global.fetch = (async () => reply(status, status === 201 ? { checkin: { id: 'c1' } } : { error: 'db_error' })) as never;
+    global.fetch = (async (_url: string, init?: RequestInit) => (/POST|PUT/.test(init?.method ?? '') ? reply(status, status === 201 ? { checkin: { id: 'c1' } } : { error: 'db_error' }) : reply(200, { booking: BOOKING }))) as never; // the page is read again after an error
     await act(async () => { fireEvent.press(screen.getByTestId('phrase-option-safe_return')); await jest.advanceTimersByTimeAsync(1); });
     expect(screen.getAllByRole('switch')[0]!.props.value).toBe(on);
   });

@@ -298,12 +298,45 @@ describe("the switch on the session screen", { skip }, () => {
     }
   });
 
-  it("changes nothing once the session is over, nor for anything but on and off", async () => {
-    const id = await booked();
+  // Until 2026-12-25 a change was refused from the moment the session was ended, and the question came all the same 15 minutes later.
+  it("after an early end the question can still be switched off, and on, until it comes", async () => {
+    for (const status of ["completed", "completed_pending_traveler_confirmation"]) for (const on of [false, true]) {
+      const id = await booked({ safeReturnEnabled: !on });
+      set(id, `status='${status}', started_at=${ago(HOUR)}, completed_at=${ago(10 * MINUTE)}`);
+      assert.equal((await page(traveler, id)).body.booking.safeReturnToCome, true);
+      assert.equal((await change(traveler, id, on)).status, 200);
+      assert.deepEqual(choices(id), [{ user_id: traveler, safe_return_enabled: on }]);
+      set(id, `completed_at=${ago(16 * MINUTE)}`);
+      await remindOfEndedSessions(bridge.client);
+      assert.equal(notices().filter((n) => n.source_id === id).length, on ? 1 : 0, `${status}, switched ${on ? "on" : "off"}`);
+      clear(); // a Buddy has one session at a time
+    }
+  });
+
+  it("is not switched on when no question follows any more, and nothing else than on and off is a choice", async () => {
+    const id = await booked({ safeReturnEnabled: false });
     assert.equal((await change(traveler, id, "yes")).status, 400);
-    set(id, "status='completed', started_at=now()-interval '1 hour', completed_at=now()");
-    const late = await change(traveler, id, false);
-    assert.deepEqual([late.status, late.body.error], [409, "invalid_transition"]);
+    for (const over of [`status='in_progress', started_at=${ago(7 * HOUR)}`, `status='completed', started_at=${ago(8 * HOUR)}, completed_at=${ago(6 * HOUR)}`, ...["cancelled_by_buddy", "declined", "expired"].map((status) => `status='${status}', started_at=NULL, completed_at=NULL`)]) {
+      set(id, over);
+      const late = await change(traveler, id, true);
+      assert.deepEqual([late.status, late.body.error, choices(id)], [409, "invalid_transition", []], over);
+      assert.equal((await page(traveler, id)).body.booking.safeReturnToCome, false, over);
+      assert.deepEqual([await remindOfEndedSessions(bridge.client), notices()], [{ sent: 0, failed: 0 }, []], over);
+    }
+  });
+
+  it("a session that nobody ended can be switched off however late it is, because time can still be added", async () => {
+    const id = await booked();
+    set(id, `status='in_progress', started_at=${ago(7 * HOUR)}`);
+    assert.equal((await change(traveler, id, false)).status, 200);
+    set(id, `duration_h=6.9`);
+    assert.deepEqual([choices(id), await remindOfEndedSessions(bridge.client)], [[{ user_id: traveler, safe_return_enabled: false }], { sent: 0, failed: 0 }]);
+  });
+
+  it("a session that is over for long keeps its choice", async () => {
+    const id = await booked();
+    set(id, `status='completed', started_at=${ago(8 * HOUR)}, completed_at=${ago(6 * HOUR)}`);
+    assert.equal((await change(traveler, id, false)).status, 409);
     assert.deepEqual(choices(id), [{ user_id: traveler, safe_return_enabled: true }]);
   });
 

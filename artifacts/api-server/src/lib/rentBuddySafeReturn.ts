@@ -3,7 +3,7 @@
  * session is over, whether they are all right.
  *
  * THE CHOICE travels with POST /rent-a-buddy/bookings as `safeReturnEnabled`, can be
- * changed until the session is over (PUT …/safety/safe-return), and is kept in
+ * changed while the reminder can come (PUT …/safety/safe-return), and is kept in
  * `rent_buddy_emergency_contacts_snapshot` (0134), one row of the traveller for the
  * booking. It is not on the booking itself: the Buddy can read that, and what a person
  * does for their safety is not told to the other one. The Buddy's own row, which /start
@@ -22,6 +22,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { dispatchStoredNotice } from "../services/notifications/NotificationDispatch.js";
 import { NotificationRouter } from "../services/notifications/NotificationRouter.js";
 import { NotificationService } from "../services/notifications/NotificationService.js";
+import { UPCOMING_STATUSES, isOneOf } from "./rentBuddyBookingStatus.js";
 import { idOf, reachable, stored } from "./rentBuddyEndingNotices.js";
 import { sessionOverAt, withOrBefore4202 } from "./rentBuddySessionNow.js";
 import { logger as rootLogger } from "./logger.js";
@@ -90,6 +91,19 @@ export async function readSafeReturnChoice(db: SupabaseClient, log: Log, booking
     return {};
   }
 }
+
+/** In one of these a session took place or still can, so the reminder looks at it. */
+const LOOKED_AT = [...UPCOMING_STATUSES, "in_progress", "disputed", "no_show_pending", "completed_pending_traveler_confirmation", "completed"];
+/** The reminder can still come. After an early end that is so for 15 minutes more, and hours after the end it is not, also when nobody pressed End. */
+export const canStillRemind = (b: Row, nowMs = Date.now()): boolean => isOneOf(LOOKED_AT, b.status) && !(nowMs - sessionOverAt(b) >= TOO_LATE_MS);
+
+/**
+ * Whether the choice may be changed to this. Never to an "on" that no reminder would
+ * follow. "Off" is possible while one can come, and always before the end was pressed:
+ * time can still be added.
+ */
+export const mayChangeTo = (on: boolean, b: Row, nowMs = Date.now()): boolean =>
+  canStillRemind(b, nowMs) || (!on && isOneOf([...UPCOMING_STATUSES, "in_progress"], b.status));
 
 const COLUMNS = "id, status, traveler_id, booking_date, start_time, duration_h, city, started_at, completed_at, updated_at";
 const WITH_4202 = `${COLUMNS}, rab_starts_at, rab_zone`;

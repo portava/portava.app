@@ -184,7 +184,7 @@ export default function RentABuddyActive() {
 
   const [elapsed, setElapsed] = useState(0);
   const [addedH, setAddedH] = useState(0), [stale, setStale] = useState<'old' | 'checking' | null>(null); // as on the booking page: until the booking was read, no more time
-  const [changing, setChanging] = useState<boolean | null>(null); // what Safe Return check-in is being changed to
+  const [changing, setChanging] = useState<boolean | null>(null), changes = useRef(0); // what Safe Return check-in is being changed to, and how often that was answered
   const [shareOwner] = useState(captureMessagingOwnerRequest);
   const [shareRevision, setShareRevision] = useState(0);
   const [circleShareLoading, setCircleShareLoading] = useState(false);
@@ -210,7 +210,7 @@ export default function RentABuddyActive() {
   const load = useCallback(async () => {
     if (!bookingId) return;
     if (!shown.current) setLoading(true); setError(null); // SOS and the safety panel stay on screen while it is read again
-    const res = await getBooking(bookingId);
+    const before = changes.current, res = await getBooking(bookingId);
     setLoading(false);
     if (!res.ok) { if (shown.current && isTemporaryFailure(res) && !describeGateRefusal(res.error, res.gate)) { setStale('old'); return; }
       const g = describeGateRefusal(res.error, res.gate);
@@ -218,7 +218,7 @@ export default function RentABuddyActive() {
       setError(bookingErrorCopy(res.error, "Couldn't load this session."));
       return;
     }
-    setBooking(res.data.booking); setAddedH(0); setStale(null); return res.data.booking ?? undefined;
+    const read = res.data.booking; setBooking((had) => (read && had && changes.current !== before ? { ...read, safeReturnCheckIn: had.safeReturnCheckIn } : read)); setAddedH(0); setStale(null); return read ?? undefined; // a read that began before a change was answered has the old choice
   }, [bookingId]);
 
   useEffect(() => { load(); }, [load]);
@@ -333,15 +333,21 @@ export default function RentABuddyActive() {
     Alert.alert("Couldn't end the session", bookingErrorCopy(res.error, 'The session could not be completed. Please try again.'));
   };
 
-  /** Changes the stored choice. The switch shows what the server has, so after a refusal it is back where it was. */
+  /** Changes the stored choice. The switch shows what the server has: after a refusal it is back where it was, and when nobody knows what became of the change there is none until the page was read again. */
   const changeSafeReturn = async (on: boolean, say = true): Promise<boolean> => {
     if (!bookingId) return false;
     setChanging(on);
     const account = currentAccountKey(), res = await setSafeReturnCheckIn(bookingId, on).catch(() => ({ ok: false as const, error: 'no_answer' }));
     setChanging(null); if (loginEnded(account)) return false;
-    if (res.ok) { setBooking((b) => b && { ...b, safeReturnCheckIn: on }); return true; }
-    if (say) Alert.alert(...changeNotice(res, on ? 'Safe Return check-in is not on' : 'Safe Return check-in is still on', 'We could not save the change. Please try again.', 'Portava did not answer, so your change may or may not have been saved. This page looks again.'));
-    if (noReply(res)) void load();
+    const unknown = !res.ok && mayHaveArrived(res), over = !res.ok && res.error === 'invalid_transition'; changes.current += 1;
+    if (res.ok || unknown) setBooking((b) => b && { ...b, safeReturnCheckIn: res.ok ? on : undefined });
+    if (res.ok) return true;
+    const [title, text] = over ? ['This session is over', 'We do not ask you about it any more.'] : changeNotice(res,
+      unknown ? 'The change may not be saved' : on ? 'Safe Return check-in is not on' : 'Safe Return check-in is still on',
+      unknown ? 'Something went wrong at Portava. This page looks again and shows what is saved.' : 'We could not save the change. Please try again.',
+      'Portava did not answer, so your change may or may not have been saved. This page looks again.');
+    if (say) Alert.alert(title, text);
+    if (unknown || over) void load();
     return false;
   };
 
@@ -407,7 +413,7 @@ export default function RentABuddyActive() {
     }
     if (id === 'share_location') { void chooseRecipient(); return; }
     if (id === 'safe_return') { // both at once: the call for help does not wait for the switch. Said as on only when Portava stored it
-      await recordCheckIn('start_safe_return', changeSafeReturn(true, false).then((on) => (on ? 'Safe Return check-in is on for this session.' : 'Safe Return check-in could not be switched on. You can try the switch in the Safety panel.')));
+      await recordCheckIn('start_safe_return', changeSafeReturn(true, false).then((on) => (on ? 'Safe Return check-in is on for this session.' : 'We could not make sure that Safe Return check-in is on. You can see it in the Safety panel.')));
       return;
     }
     if (id === 'contact_support') {
@@ -521,16 +527,21 @@ export default function RentABuddyActive() {
             <Text style={styles.safetyTitle}>Safety panel</Text>
           </View>
           <View style={styles.safetyBody}>
-            {/* The choice of the checkout, as it is stored. Only the traveller has it, and only until the session is over. */}
-            {booking && booking.viewerIsTraveler !== false && ['confirmed', 'scheduled', 'in_progress'].includes(booking.status) && (
+            {/* The choice of the checkout, as it is stored. Only the traveller has it, and only while the reminder can come: the server says so. */}
+            {booking && booking.viewerIsTraveler !== false && (booking.safeReturnToCome ?? ['confirmed', 'scheduled', 'in_progress'].includes(booking.status)) && (
               <View style={styles.safetyToggleRow}>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.safetyToggleLabel}>{SAFE_RETURN_CHECK_IN}</Text>
                   <Text style={styles.safetyToggleSub}>
-                    {booking.safeReturnCheckIn === undefined ? 'We could not read whether it is on. Open this page again to see it.' : SAFE_RETURN_CHECK_IN_SUB}
+                    {booking.safeReturnCheckIn === undefined ? 'We do not know whether it is on.' : SAFE_RETURN_CHECK_IN_SUB}
                   </Text>
                 </View>
-                {booking.safeReturnCheckIn !== undefined && (
+                {booking.safeReturnCheckIn === undefined ? (
+                  <Pressable accessibilityRole="button" accessibilityLabel="Look again whether Safe Return check-in is on"
+                    onPress={() => { void load(); }} style={{ padding: space.md }}>
+                    <Text style={styles.safetyToggleLabel}>Look again</Text>
+                  </Pressable>
+                ) : (
                   <Switch
                     accessibilityLabel={SAFE_RETURN_CHECK_IN}
                     value={changing ?? booking.safeReturnCheckIn}

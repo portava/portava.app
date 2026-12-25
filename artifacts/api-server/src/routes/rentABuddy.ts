@@ -49,7 +49,7 @@ import {
   AWAITING_BUDDY_STATUSES, ACCEPTED_STATUSES,
   CANCELLABLE_STATUSES, CHANGE_ALLOWED_STATUSES, THREAD_ALLOWED_STATUSES,
   isOneOf,
-  UPCOMING_STATUSES } from "../lib/rentBuddyBookingStatus.js"; import { keptOutByABlock, openBookingChat } from "../lib/rentBuddyBookingChat.js"; import { answerWindowClosesAt, answerWindowOpen, awaitingBuddyAnswer } from "../lib/rentBuddyAnswerWindow.js";
+} from "../lib/rentBuddyBookingStatus.js"; import { keptOutByABlock, openBookingChat } from "../lib/rentBuddyBookingChat.js"; import { answerWindowClosesAt, answerWindowOpen, awaitingBuddyAnswer } from "../lib/rentBuddyAnswerWindow.js";
 import { runBuddyRequestSweep } from "../lib/rentBuddyRequestSweeper.js";
 import { createEarningsLedgerEntry } from "../lib/rentBuddyEarningsLedger.js";
 import { readSlotFit, type SlotFit } from "../domain/trips/services/TripFreedomConsumers.js";
@@ -2500,7 +2500,7 @@ router.get("/rent-a-buddy/bookings", async (req, res) => {
   if (error) return sendError(res, "db_error", error.message); // never "no bookings": the app looks here for one whose reply was lost
   return res.json({ bookings: (data ?? []).map(mapBooking) });
 });
-import { sendDueCancellations } from '../lib/rentBuddyEndingNotices.js'; import { keepSafeReturnChoice, readSafeReturnChoice } from '../lib/rentBuddySafeReturn.js'; import { LONGEST_PLACE, insertWithPlace, isPrivatePlace, layoverNotes, otherPlace, placeChange, placeIn, placeOf } from '../lib/rentBuddyMeetingPlace.js';
+import { sendDueCancellations } from '../lib/rentBuddyEndingNotices.js'; import { canStillRemind, keepSafeReturnChoice, mayChangeTo, readSafeReturnChoice } from '../lib/rentBuddySafeReturn.js'; import { LONGEST_PLACE, insertWithPlace, isPrivatePlace, layoverNotes, otherPlace, placeChange, placeIn, placeOf } from '../lib/rentBuddyMeetingPlace.js';
 import { cancellationPreview, cancelReviewedBooking, reviewedCancellationEnabled } from '../services/payments/bookingPayments/reviewedCancellation.js';
 router.get("/rent-a-buddy/bookings/:bookingId", async (req, res) => {
   const auth = await requireUser(req, res);
@@ -2531,7 +2531,7 @@ router.get("/rent-a-buddy/bookings/:bookingId", async (req, res) => {
   const cancelTerms = party.isTraveler && reviewedCancellationEnabled() && CANCELLABLE_STATUSES.includes(data.status)
     ? await cancellationPreview(serviceClient, bookingId, auth.user.id) : undefined;
   return res.json({
-    booking: { ...mapBooking(stripTravelerPrivateFields(data)), ...(cancelTerms ? { cancelTerms } : {}), viewerIsTraveler: party.isTraveler, ...(party.isTraveler ? await readSafeReturnChoice(serviceClient, req.log, bookingId, auth.user.id) : {}), meetingCardViewerId:auth.user.id,pilotFeedbackEligible, ...(cancelledPayment ? { cancelledPayment } : {}), ...(moneyBack ? { moneyBack } : {}) },
+    booking: { ...mapBooking(stripTravelerPrivateFields(data)), ...(cancelTerms ? { cancelTerms } : {}), viewerIsTraveler: party.isTraveler, ...(party.isTraveler ? { ...await readSafeReturnChoice(serviceClient, req.log, bookingId, auth.user.id), safeReturnToCome: canStillRemind(data) } : {}), meetingCardViewerId:auth.user.id,pilotFeedbackEligible, ...(cancelledPayment ? { cancelledPayment } : {}), ...(moneyBack ? { moneyBack } : {}) },
     buddyPrivateVisible: isConfirmed,
     policyText: POLICY_TEXT,
   });
@@ -9925,8 +9925,8 @@ function likelyLifted(rows: any[]) {
   return rows.filter((p) => p.featured || Number(p.review_count ?? 0) === 0).map((p) => ({ id: String(p.id), type: "buddy", personId: p.user_id as string }));
 }
 
-// The traveller's "Safe Return check-in" while the booking runs: the same choice as at
-// the checkout (lib/rentBuddySafeReturn.ts). The Buddy gets the answer of somebody who
+// The traveller's "Safe Return check-in" while the reminder can come: the same choice as
+// at the checkout (lib/rentBuddySafeReturn.ts). The Buddy gets the answer of somebody who
 // is not on the booking, so that they do not learn that there is such a choice.
 router.put("/rent-a-buddy/bookings/:bookingId/safety/safe-return", asyncHandler(async (req, res) => {
   const auth = await requireUser(req, res);
@@ -9937,10 +9937,10 @@ router.put("/rent-a-buddy/bookings/:bookingId/safety/safe-return", asyncHandler(
   const bookingId = String(req.params.bookingId), on = req.body?.on;
   if (typeof on !== "boolean") return res.status(400).json({ error: "invalid_payload", message: "on must be true or false." });
   if (!UUID_RE.test(bookingId)) return res.status(404).json({ error: "not_found" });
-  const { data: booking, error } = await serviceClient.from("rent_buddy_bookings").select("id, traveler_id, status").eq("id", bookingId).maybeSingle();
+  const { data: booking, error } = await serviceClient.from("rent_buddy_bookings").select("*").eq("id", bookingId).maybeSingle();
   if (error) return sendError(res, "db_error", "The booking could not be read.");
   if (!booking || booking.traveler_id !== auth.user.id) return res.status(404).json({ error: "not_found" });
-  if (!isOneOf([...UPCOMING_STATUSES, "in_progress"], booking.status)) {
+  if (!mayChangeTo(on, booking)) {
     return res.status(409).json({ error: "invalid_transition", message: "This session is over.", currentStatus: booking.status });
   }
   const { safeReturnStored } = await keepSafeReturnChoice(serviceClient, req.log, bookingId, auth.user.id, on);

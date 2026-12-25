@@ -148,7 +148,7 @@ export interface BuddyBooking {
   quoteVersion?: number;
   generation?: number;
   buddyAccepted?: boolean;
-  viewerIsTraveler?: boolean; /** Only for the traveller, in getBooking. Absent: it could not be read, or an older server. */ safeReturnCheckIn?: boolean;
+  viewerIsTraveler?: boolean; /** Only for the traveller, in getBooking. Absent: it could not be read, or an older server. */ safeReturnCheckIn?: boolean; /** The reminder can still come, also a little after an early end. */ safeReturnToCome?: boolean;
   quoteRetired?: boolean;
   quoteExpiresAt?:string; answerBy?: string | null; // server: when an answer stops being possible (deadline or service date); waiting requests only
   requestId?: string;

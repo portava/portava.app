@@ -117,7 +117,7 @@ describe('Safe Return check-in in the session', () => {
 
   it.each([true, false])('a refused change to %s is said, and the switch is back where it was', async (on) => {
     stored({ safeReturnCheckIn: !on });
-    mockSetCheckIn.mockResolvedValue({ ok: false, error: 'db_error', httpStatus: 500 });
+    mockSetCheckIn.mockResolvedValue({ ok: false, error: 'not_found', httpStatus: 404 });
     const screen = await mountSession();
     await turn(screen, on);
     expect(theSwitch(screen).props.value).toBe(!on);
@@ -134,16 +134,78 @@ describe('Safe Return check-in in the session', () => {
     await waitFor(() => expect(theSwitch(screen).props.value).toBe(true));
   });
 
+  it.each([true, false])('after an error of the server nobody knows what is stored: it is read again, and that is shown (%s)', async (now) => {
+    stored({ safeReturnCheckIn: false });
+    mockSetCheckIn.mockResolvedValue({ ok: false, error: 'db_error', httpStatus: 500 });
+    const screen = await mountSession();
+    stored({ safeReturnCheckIn: now });
+    await turn(screen, true);
+    expect(alerts()).toEqual([expect.stringMatching(/^The change may not be saved: /)]);
+    expect(theSwitch(screen).props.value).toBe(now);
+  });
+
+  it.each([
+    ['no answer', { ok: false, error: 'no_answer', transportFailed: true }],
+    ['an error of the server', { ok: false, error: 'db_error', httpStatus: 500 }],
+  ])('after %s, and while the page cannot be read either, no switch says the old thing: it can be looked up again', async (_what, answer) => {
+    stored({ safeReturnCheckIn: false });
+    mockSetCheckIn.mockResolvedValue(answer);
+    const screen = await mountSession();
+    jest.mocked(getBooking).mockResolvedValue({ ok: false, error: 'Network request failed', transportFailed: true } as never);
+    await turn(screen, true);
+    expect(screen.queryAllByRole('switch')).toHaveLength(0);
+    expect(screen.getByText('We do not know whether it is on.')).toBeTruthy();
+    stored({ safeReturnCheckIn: true }); // it had arrived
+    await act(async () => { await fireEvent.press(screen.getByText('Look again')); });
+    expect(theSwitch(screen).props.value).toBe(true);
+  });
+
+  it('a read of the page that began before a change does not bring the old choice back', async () => {
+    stored({ safeReturnCheckIn: false });
+    const screen = await mountSession();
+    let late!: () => void;
+    jest.mocked(getBooking).mockImplementationOnce(() => new Promise((done) => { late = () => done({ ok: true, data: { booking: { ...running, city: 'Porto', safeReturnCheckIn: false } } } as never); }));
+    mockUnsafe.mockResolvedValue({ ok: true }); mockExit.mockResolvedValue({ ok: true });
+    await fireEvent.press(screen.getByText('I feel unsafe')); // ends the session, and reads the page again
+    await act(async () => { await jest.mocked(Alert.alert).mock.calls.at(-1)?.[2]?.find((button) => button.text === 'Notify safety team')?.onPress?.(); });
+    await waitFor(() => expect(late).toBeDefined());
+    mockSetCheckIn.mockResolvedValue({ ok: true, data: { ok: true, safeReturnCheckIn: true } });
+    await turn(screen, true);
+    await act(async () => { late(); });
+    expect(screen.getAllByText('Porto').length).toBeGreaterThan(0); // the rest of that read counts
+    expect(theSwitch(screen).props.value).toBe(true);
+  });
+
+  it('for a session that is over by now it says so, and the switch goes', async () => {
+    stored({ safeReturnCheckIn: false });
+    mockSetCheckIn.mockResolvedValue({ ok: false, error: 'invalid_transition', httpStatus: 409 });
+    const screen = await mountSession();
+    stored({ safeReturnCheckIn: false, safeReturnToCome: false });
+    await turn(screen, true);
+    expect(alerts()).toEqual(['This session is over: We do not ask you about it any more.']);
+    expect(screen.queryAllByRole('switch')).toHaveLength(0);
+  });
+
+  it('after an early end the switch stays for as long as the question can come', async () => {
+    stored({ status: 'completed', safeReturnCheckIn: true, safeReturnToCome: true });
+    mockSetCheckIn.mockResolvedValue({ ok: true, data: { ok: true, safeReturnCheckIn: false } });
+    const screen = await mountSession();
+    await turn(screen, false);
+    expect(mockSetCheckIn.mock.calls).toEqual([['booking-1', false]]);
+    expect(theSwitch(screen).props.value).toBe(false);
+  });
+
   it('a choice that could not be read is not shown as off', async () => {
     stored({});
     const screen = await mountSession();
-    expect(screen.queryByRole('switch')).toBeNull();
-    expect(screen.getByText('We could not read whether it is on. Open this page again to see it.')).toBeTruthy();
+    expect(screen.queryAllByRole('switch')).toHaveLength(0);
+    expect(screen.getByText('We do not know whether it is on.')).toBeTruthy();
   });
 
   it.each([
     ['the Buddy', { viewerIsTraveler: false }],
     ['a session that is over', { status: 'completed', safeReturnCheckIn: true }],
+    ['a session about which no question will come', { safeReturnCheckIn: true, safeReturnToCome: false }],
   ])('%s has no such switch', async (_who, over) => {
     stored(over);
     const screen = await mountSession();
@@ -153,7 +215,7 @@ describe('Safe Return check-in in the session', () => {
 
   it.each([
     ['switched on', { ok: true, data: { ok: true, safeReturnCheckIn: true } }, true, /^Check-in recorded: Safe Return check-in is on/],
-    ['not stored', { ok: false, error: 'db_error', httpStatus: 500 }, false, /^Check-in recorded: Safe Return check-in could not be switched on/],
+    ['not stored', { ok: false, error: 'db_error', httpStatus: 500 }, false, /^Check-in recorded: We could not make sure that Safe Return check-in is on/],
   ])('"Start Safe Return" after the emergency phrase records the call and is called on only when it is: %s', async (_what, answer, on, said) => {
     mockPhrase.mockResolvedValue({ ok: true, data: { prompt: 'Are you okay?', options: [{ id: 'safe_return', label: 'Start Safe Return' }] } });
     mockCheckIn.mockResolvedValue({ ok: true, data: {} });
