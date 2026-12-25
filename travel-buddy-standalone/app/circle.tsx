@@ -6,7 +6,7 @@ import { MessageCircle, CalendarClock, ChevronDown, ChevronUp, Compass, Shield, 
 import { localDateKey } from '../src/utils/localDate';
 import { AppHeader } from '../src/components/ui/AppHeader';
 import { getMyFollowing, getMyFollowers, type FollowUser } from '../src/services/follows';
-import { useNotificationScope, type NotificationScope } from '../src/hooks/useNotificationScope.ts';
+import { useNotificationScope, type NotificationScope } from '../src/hooks/useNotificationScope.ts'; import { useUnderShareSheet } from '../src/hooks/useUnderShareSheet.ts';
 import { useTripGuestList } from '../src/features/trips/shared/useTripGuestList.ts';
 import { openCircleChat } from '../src/services/messaging';
 import {
@@ -131,10 +131,11 @@ export default function Circle() {
   'use no memo'; const { userId, isAuthed, configured, sessionRevision } = useSession();
   const { tripId } = useLocalSearchParams<{ tripId?: string }>();
   const scope = useNotificationScope(JSON.stringify([userId, tripId, isAuthed, configured]));
-  if (!scope.isCurrent() || scope.owner?.ownerId !== userId || !configured || !isAuthed) {
+  const shown = useUnderShareSheet(scope.isCurrent() && scope.owner?.ownerId === userId && configured && isAuthed ? scope : null);
+  if (!shown) {
     return <AppHeader variant="detail" title="Circle" onBack={router.back} />;
   }
-  return <CircleSession key={JSON.stringify([userId, sessionRevision, tripId])} scope={scope} tripId={tripId} />;
+  return <CircleSession key={JSON.stringify([userId, sessionRevision, tripId])} scope={shown} tripId={tripId} />;
 }
 
 type CircleProps = { scope: NotificationScope; tripId?: string };

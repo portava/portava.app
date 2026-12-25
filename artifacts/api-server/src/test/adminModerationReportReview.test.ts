@@ -399,3 +399,80 @@ describe("TV-4a §2 — whose chat it is", () => {
     assert.deepEqual([status, body.reports], [500, undefined]);
   });
 });
+
+describe("the photos of a report", () => {
+  const LIST = "/admin/moderation/reports?status=open", photosOf = (n: number) => `/admin/moderation/reports/${R(n)}/photos`;
+  const mine = (n: number, who = REPORTER) => `post-media/${who}/179000000000${n}.jpg`;
+  /** A world in which report 1 has these photos, and a storage in which `there` lies. */
+  function withPhotos(columns: Row, there: string[] = [mine(1), mine(2)], opts: FakeOpts = {}, bucket = "post-media") {
+    const store = world(), signed: Array<[string, number]> = [];
+    Object.assign(store["moderation_reports"]![0]!, columns);
+    const f = makeFake(store, opts);
+    f.client.storage = {
+      getBucket: async (id: string) => ({ data: id === bucket ? { id } : null, error: null }),
+      from: (name: string) => ({
+        createSignedUrl: async (path: string, seconds: number) => {
+          signed.push([`${name}/${path}`, seconds]);
+          if (path.includes("broken")) throw new Error("storage down");
+          return there.includes(`${name}/${path}`) ? { data: { signedUrl: `https://storage.test/${path}?token=t` }, error: null }
+            : { data: null, error: { status: 400, statusCode: "404", message: "Object not found" } };
+        },
+      }),
+    };
+    install(f);
+    return { f, signed, looks: () => f.inserts.filter((i) => i.table === "admin_access_log" && i.row["action_taken"] === "expand").map((i) => i.row) };
+  }
+
+  it("the list says how many there are, and hands out neither a photo nor its address", async () => {
+    const { signed } = withPhotos({ image_url: mine(1), details: `He followed me\n\n[Added 2026-12-24 10:00 UTC]\nPhoto: ${mine(2)}` });
+    const { status, body } = await call("GET", LIST);
+    const by = new Map(body.reports.map((r: any) => [r.id, r]));
+    assert.deepEqual([status, (by.get(R(1)) as any).photos, (by.get(R(2)) as any).photos, signed], [200, 2, 0, []]);
+    assert.ok(body.reports.every((r: any) => !("image_url" in r)));
+  });
+
+  it("a moderator opens each of them for a minute, and the look is noted with the person they belong to", async () => {
+    const { signed, looks } = withPhotos({ image_url: mine(1), details: `Photo: ${mine(2)}` });
+    const { status, body } = await call("GET", photosOf(1));
+    assert.equal(status, 200, JSON.stringify(body));
+    assert.deepEqual(body.photos, [1, 2].map((n) => ({ state: "ok", url: `https://storage.test/${mine(n).slice("post-media/".length)}?token=t` })));
+    assert.deepEqual(signed, [[mine(1), 60], [mine(2), 60]]);
+    assert.deepEqual(looks().map((l) => [l["admin_id"], l["record_type"], l["record_id"], l["reason"]]), [[ADMIN, "profile", REPORTER, `photos of moderation report ${R(1)}`]]);
+  });
+
+  it("only what the reporter uploaded is opened: no address elsewhere and no file of somebody else", async () => {
+    const { signed } = withPhotos({ image_url: mine(1, AUTHOR), details: ["https://tracker.example.com/1.jpg", mine(2, AUTHOR), `post-media/${REPORTER}/../${AUTHOR}/1.jpg`].map((x) => `Photo: ${x}`).join("\n") }, [mine(1, AUTHOR), mine(2, AUTHOR)]);
+    const { body } = await call("GET", photosOf(1));
+    assert.deepEqual([body.photos, signed], [Array(4).fill({ state: "not_opened" }), []]);
+  });
+
+  it("the photo stays as evidence when the reporter's account is gone, but not what stands in the words", async () => {
+    withPhotos({ reporter_id: null, image_url: mine(1), details: `Photo: ${mine(2)}` });
+    const { body } = await call("GET", photosOf(1));
+    assert.deepEqual(body.photos.map((p: any) => p.state), ["ok", "not_opened"]);
+  });
+
+  it("a photo that is gone and one that could not be read are told apart", async () => {
+    withPhotos({ image_url: mine(1), details: `Photo: post-media/${REPORTER}/broken.jpg` }, []);
+    assert.deepEqual((await call("GET", photosOf(1))).body.photos, [{ state: "gone" }, { state: "unavailable" }]);
+    withPhotos({ image_url: mine(1) }, [], {}, "another-bucket");
+    assert.deepEqual((await call("GET", photosOf(1))).body.photos, [{ state: "unavailable" }], "the storage may only hide it");
+  });
+
+  it("stay closed for everybody else, for a report about the administrator, and where that cannot be read", async () => {
+    const closed = async (n: number, world: ReturnType<typeof withPhotos>) => { const { status, body } = await call("GET", photosOf(n)); assert.equal(body.photos, undefined); assert.deepEqual([world.signed, world.looks()], [[], []]); return status; };
+    assert.equal(await closed(1, withPhotos({ image_url: mine(1) }, undefined, { role: "user" })), 403);
+    assert.equal(await closed(1, withPhotos({ image_url: mine(1), subject_user_id: ADMIN })), 404);
+    assert.equal(await closed(1, withPhotos({ image_url: mine(1), subject_type: "post" }, undefined, { errorOn: ["posts"] })), 503);
+    assert.equal(await closed(1, withPhotos({ image_url: mine(1) }, undefined, { errorOn: ["moderation_reports"] })), 503);
+    assert.equal(await closed(99, withPhotos({ image_url: mine(1) })), 404);
+    assert.equal((await call("GET", "/admin/moderation/reports/1/photos")).status, 400);
+  });
+
+  it("the list hides that there is one where the report may be about the administrator", async () => {
+    withPhotos({ image_url: mine(1) }, undefined, { errorOn: ["posts"] });
+    const { body } = await call("GET", LIST);
+    const hidden = body.reports.find((r: any) => r.id === R(1));
+    assert.deepEqual([hidden.ownerUnknown, hidden.photos], [true, 0]);
+  });
+});

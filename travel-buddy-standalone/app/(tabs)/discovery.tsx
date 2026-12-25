@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, router } from 'expo-router';
-import { usePrivateFocusEffect } from '../../src/hooks/usePrivateSurfaceKey';
+import { usePrivateFocusEffect } from '../../src/hooks/usePrivateSurfaceKey'; import { useUnderShareSheet } from '../../src/hooks/useUnderShareSheet';
 import { readCompassPlace } from '../../src/services/compass';
 import {
   Compass, Sparkles, MapPin, Coffee, Moon, Activity,
@@ -1676,10 +1676,10 @@ const styles = StyleSheet.create({
 });
 
 export default function DiscoveryHub() {
-  'use no memo'; const audienceEpoch = useInputAccountEpoch();
+  'use no memo'; const audienceEpoch = useInputAccountEpoch(), viewer = useUnderShareSheet(currentDiscoveryScope().viewer);
   return (
     <ScreenErrorBoundary>
-      <DiscoveryHubScreen key={currentDiscoveryScope().viewer} audienceEpoch={audienceEpoch} />
+      <DiscoveryHubScreen key={viewer} audienceEpoch={audienceEpoch} />
     </ScreenErrorBoundary>
   );
 }

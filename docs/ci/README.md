@@ -482,8 +482,8 @@ What it does **not** establish, stated so it is not read as more than it is:
 `artifacts/api-server/scripts/check-guard-coverage.mjs` runs first in
 `run-all-checks.sh`, reads only files on disk, and fails the build on any of:
 
-- a file under `src/` that can reach Supabase and imports neither door nor
-  appears on `EXEMPT` with a written reason;
+- a file under `src/` that can reach Supabase, imports no guard and does not
+  appear on `EXEMPT` with a written reason;
 - a guard import that is **not the first import** in its file (the mechanism is
   evaluation order, so second place is a weaker property than the header claims);
 - **any file other than the two doors importing `supabaseTargetPolicy.mjs`
@@ -1686,8 +1686,8 @@ marker variable is present, so it changes nothing about what CI can reach; see
 
 **Per FILE that can reach Supabase — `check:guard-coverage`.** Every file under
 `artifacts/api-server/src/` that names a Supabase credential variable or calls
-`createClient()` imports a front door or is on an exempt list with a written
-reason; the guard import is the FIRST import; only the two doors import the
+`createClient()` imports a front door or the local-only guard, or is on an exempt
+list with a reason; the guard import is the FIRST import; only the two doors import the
 policy module; and the read-only capability belongs to exactly the four files
 named in `READ_ONLY_AUDIT_ENTRY_POINTS`, checked in both directions.
 
@@ -1891,3 +1891,34 @@ required status check and must not become one. Its cache `path:` and `key:`
 lines are copied from ci.yml and must stay byte-identical to it, or it would
 warm entries nobody reads; change both files in the same commit when a pin
 moves.
+
+## Scripts that write test data: the local-only guard (2026-12-24)
+
+The two front doors above are for processes that work with a hosted project. The
+scripts that make test accounts, demo content or a one-off check of a running
+server are different: none of them has any business in a hosted project, neither
+CI's nor production. They import `artifacts/api-server/src/lib/localTargetGuard.mjs`
+first instead, which lets a run pass only when everything it could write to is on
+the same machine:
+
+- `SUPABASE_URL` and the address of the API, given as an argument or in
+  `API_BASE` or `SMOKE_API_BASE`, must have the host `localhost`, `127.0.0.1` (or
+  another 127 address) or `[::1]`;
+- so must every other address of a database in the environment, such as
+  `EXPO_PUBLIC_SUPABASE_URL`, `DATABASE_URL` and `REDIS_URL`;
+- a key that names a hosted project is refused as well, because `localhost` can
+  be a tunnel;
+- Node must not have been told to use a proxy (`NODE_USE_ENV_PROXY`,
+  `--use-env-proxy`), because `localhost` is then the machine of the proxy.
+
+The guard cannot see where a server on this machine passes a request on to, such
+as `dev-same-origin-proxy.mjs`, which leads to the deployed API.
+
+A refusal exits **2** before `@supabase/supabase-js` runs, names the variable
+or argument, and never shows its value. It needs no variable to know production,
+and there is no variable that switches it off. A script that is meant for a hosted
+project, such as a backfill or a repair, does not belong behind it.
+
+`src/test/localTargetScripts.test.ts` starts every guarded script and shows that a
+refused one contacts nothing; `check:guard-coverage` reports a script under `src/`
+that drops the import.

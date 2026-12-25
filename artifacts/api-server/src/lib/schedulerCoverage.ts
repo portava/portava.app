@@ -98,7 +98,7 @@ export const STARTED_SCHEDULERS: readonly SchedulerRow[] = [
   { start: "startIntelPromotionScheduler" },
   { start: "startMapNavigationRetentionScheduler" },
   { start: "startTripNearbyRetentionScheduler", reportedAs: ["tripNearbyRetention"] },
-  { start: "startForwardMediaSweep", reportedAs: ["telegraphForwardMediaSweep"] }, { start: "startReturningAccountsSweep", reportedAs: ["returningAccounts"] }, { start: "startTrailFareReleaseSweep", reportedAs: ["trailFareRelease"] },
+  { start: "startForwardMediaSweep", reportedAs: ["telegraphForwardMediaSweep"] }, { start: "startVoiceUploadSweep", reportedAs: ["voiceUploadSweep"] }, { start: "startReturningAccountsSweep", reportedAs: ["returningAccounts"] }, { start: "startTrailFareReleaseSweep", reportedAs: ["trailFareRelease"] },
   { start: "startOutcomeRetention", reportedAs: ["telegraphOutcomeRetention"] },
   { start: "startIntelRetentionScheduler" },
   { start: "startIntelRewardScheduler" },

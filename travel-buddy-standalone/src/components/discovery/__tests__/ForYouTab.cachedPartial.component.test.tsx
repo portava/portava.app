@@ -127,7 +127,7 @@ jest.mock('../PlaceSkeleton', () => ({ PlaceSkeletonList: Null }));
 
 // ── Imports after mocks ───────────────────────────────────────────────────────
 
-import { ForYouTab } from '../ForYouTab.tsx';
+import { ForYouTab } from '../ForYouTab.tsx'; import { noteShareSheet } from '../../../hooks/useUnderShareSheet.ts';
 
 const PARTIAL_REFUSAL = {
   class: 'upstream_unavailable', code: 'overpass_unavailable', route: 'GET /discovery',
@@ -231,6 +231,19 @@ describe('ForYouTab — the SWR replay keeps a partial page partial (§126)', ()
     expect(mockGetDiscoveryPlaces).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('for-you-partial')).toBeNull();
     expect(screen.queryByTestId('for-you-partial-empty')).toBeNull();
+  });
+
+  // The viewer of a highlight hangs on the card it was opened from, and an iPhone freezes when that goes under the share sheet.
+  it('the traveler places stay while the share sheet of the phone lies above, also when they are asked for anew', async () => {
+    mockGetDiscoveryPlaces.mockResolvedValue({ ok: true, data: COMPLETE_PAGE });
+    mockCommunityState.current = { gems: [{ id: 'g1' }], picks: [], places: [], loading: false, refused: false };
+    const view = await renderTab();
+    await act(async () => { noteShareSheet(true); });
+    mockCommunityState.current = { gems: [], picks: [], places: [], loading: true, refused: false };
+    await view.rerender(<ForYouTab destination="Lisbon" onAddToPlan={jest.fn()} />);
+    expect(screen.queryByTestId('hidden-gems-section')).not.toBeNull();
+    await act(async () => { noteShareSheet(false); });
+    expect(screen.queryByTestId('hidden-gems-section')).toBeNull();
   });
 
   it('C3 CONTROL: with no cache and the refetch pending, no notice is invented', async () => {

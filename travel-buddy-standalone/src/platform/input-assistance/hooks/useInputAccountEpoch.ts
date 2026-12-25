@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { useUnderShareSheet } from '../../../hooks/useUnderShareSheet.ts';
 import { currentDiscoveryScope, onDiscoveryScopeChange } from '../../../services/discoveryViewerScope.ts';
 
 function currentEpoch(): number {
@@ -6,5 +7,5 @@ function currentEpoch(): number {
 }
 
 export function useInputAccountEpoch(): number {
-  return useSyncExternalStore(onDiscoveryScopeChange, currentEpoch, currentEpoch);
+  return useUnderShareSheet(useSyncExternalStore(onDiscoveryScopeChange, currentEpoch, currentEpoch));
 }

@@ -21,7 +21,7 @@ import { getServiceClient } from "../lib/supabase.js";
 import { moderationReportRateLimit } from "../lib/rateLimit.js";
 import { refuseUnlessReporterSees } from "../lib/reportTargetAccess.js";  // a message report needs a reporter who can see the message (PR #537 rule)
 import { resolveContentOwnerDetailed, type ContentOwnerResolution } from "../lib/contentOwner.js";
-import { captureReportedContent, recordReportCapture } from "../lib/moderationReportSnapshots.js";
+import { captureReportedContent, recordReportCapture } from "../lib/moderationReportSnapshots.js"; import { storedMediaRef } from "../lib/storedMediaRef.js"; import { namesAnotherPersonsFile } from "../lib/mediaPathOwnership.js";
 
 const router = Router();
 
@@ -51,8 +51,8 @@ const ReportSchema = z.object({
   details:     z.string().max(500).optional().nullable(),
   /** Only for message reports in E2EE threads */
   threadId:    z.string().uuid().optional().nullable(),
-  /** Optional photo evidence URL for safety_concern reports. */
-  imageUrl:    z.string().url().max(2048).optional().nullable(),
+  /** Optional photo evidence for safety_concern reports, as POST /media/upload answers it: a bare post-media/<path>, which z.url() refused, and the whole report with it. */
+  imageUrl:    storedMediaRef.optional().nullable(),
 });
 
 // ── Helper: resolve subject_user_id from the relevant table ───────────────────
@@ -100,7 +100,7 @@ router.post("/moderation/report", asyncHandler(async (req, res) => {
 
   const { subjectType, subjectId, category, details, threadId, imageUrl } = parsed.data;
 
-  // Self-report guard
+  if (namesAnotherPersonsFile(imageUrl, user.id)) { sendError(res, "invalid_payload", "That photo is someone else's upload. Attach one of your own."); return; } // Self-report guard
   if (subjectType === "user" && subjectId === user.id) {
     sendError(res, "invalid_payload", "Cannot report yourself");
     return;

@@ -21,9 +21,14 @@ export interface VoiceAttempt {
   readonly waveform: number[];
   /** The send of it that still runs, also from a sheet that was closed since. There is never a second one. */
   running?: Turn;
+  /** The finished upload. The server takes it for one day; then the recording is uploaded again. */
   payload?: Parameters<typeof sendVoiceMessage>[1];
+  /** Uploads that had become too old. A try with one of them may have arrived. */
+  uploadedBefore?: string[];
   /** A try of it got no answer, so it may be in the chat, whatever a later try is told. */
   unconfirmed?: true;
+  /** The last try could not open the sound file, in the words the person was told. */
+  gone?: string;
   /** This chat cannot take it at all, in the words the person was told. */
   refused?: string;
 }

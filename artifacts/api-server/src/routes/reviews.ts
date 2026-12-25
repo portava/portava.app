@@ -23,7 +23,7 @@ import { getServiceClient } from "../lib/supabase.js";
 import { isUuid } from "../lib/followDecisions.js";
 import { recordTrustEvent } from "../services/trust/TrustEventService.js";
 import { nameVisibilitySet } from "../lib/publicIdentity.js"; import { fetchBlockedSet } from "../lib/blocks.js"; import { mayOpenGem } from "../services/hiddenGems/HiddenGemPrivacyGuard.js"; import { gemIdAsStored } from "../services/hiddenGems/gemDoor.js";
-import { invalidateDiscoveryCacheForOsmId } from "../lib/discoveryPersistentCache.js";
+import { invalidateDiscoveryCacheForOsmId } from "../lib/discoveryPersistentCache.js"; import { storedMediaRef } from "../lib/storedMediaRef.js"; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";
 import { evictOsmPlaceFromL1Cache } from "./discovery.js";
 
 import { isAdmin, requireAdmin } from "../lib/requireAdmin.js"; import { refusedOwnGeneralReview } from "../lib/adminOwnCases.js";
@@ -203,7 +203,7 @@ const CreateReviewSchema = z.object({
   body:        z.string().max(2000).optional(),
   tags:        z.array(z.string().max(64)).max(10).optional().default([]),
   anonymous:   z.boolean().optional().default(false),
-  photos:      z.array(z.string().url()).max(3).optional().default([]),
+  photos:      z.array(storedMediaRef).max(3).optional().default([]), // what POST /media/upload answers is a bare post-media/<path>: z.url() refused it, and the whole review with it
 });
 
 router.post("/reviews", asyncHandler(async (req, res) => {
@@ -216,7 +216,7 @@ router.post("/reviews", asyncHandler(async (req, res) => {
     return;
   }
 
-  const { entityType, entityId, rating, body, tags, anonymous, photos } = parsed.data;
+  const { entityType, entityId, rating, body, tags, anonymous, photos } = parsed.data; if (photos.some((photo) => namesAnotherPersonsFile(photo, auth.user.id))) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; }
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
   if (entityType === 'place' && !await requireVisiblePlace(sc, entityId, auth.user.id, res)) return;
@@ -577,7 +577,7 @@ const UpdateReviewSchema = z.object({
   body:      z.string().max(2000).optional().nullable(),
   tags:      z.array(z.string().max(64)).max(10).optional(),
   anonymous: z.boolean().optional(),
-  photos:    z.array(z.string().url()).max(3).optional(),
+  photos:    z.array(storedMediaRef).max(3).optional(),
 });
 
 router.patch("/reviews/:id", asyncHandler(async (req, res) => {
@@ -600,7 +600,7 @@ router.patch("/reviews/:id", asyncHandler(async (req, res) => {
   // Also fetch entity fields so we can invalidate the discovery cache if needed.
   const { data: existing, error: fetchError } = await sc
     .from("reviews")
-    .select("id, reviewer_id, state, entity_type, entity_id")
+    .select("id, reviewer_id, state, entity_type, entity_id, photos")
     .eq("id", id)
     .maybeSingle();
 
@@ -616,7 +616,7 @@ router.patch("/reviews/:id", asyncHandler(async (req, res) => {
 
   if (existing.entity_type === 'place' && !await requireVisiblePlace(sc, existing.entity_id, auth.user.id, res)) return;
 
-  const { rating, body, tags, anonymous, photos } = parsed.data;
+  const { rating, body, tags, anonymous, photos } = parsed.data; const there = new Set<string>((existing as any).photos ?? []); if (photos?.some((photo) => !there.has(photo) && namesAnotherPersonsFile(photo, auth.user.id))) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } // what the review already shows is not a new claim
 
   const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
   if (rating    !== undefined) patch.rating     = rating;

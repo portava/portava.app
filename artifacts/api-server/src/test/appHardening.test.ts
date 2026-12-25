@@ -23,6 +23,10 @@ import cors from "cors";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import { globalErrorHandler } from "../lib/errorEnvelope.js";
 import { _resetAuthRateLimits } from "../routes/auth.js";
+import { makeFailClosedClient } from "./helpers/failClosedSupabase.js";
+
+/** Every read fails, and there is no way to create a user. */
+const unreadableDatabase = () => makeFailClosedClient({ failOn: () => ({ message: "no database in this test" }) });
 
 // ── Shared HTTP helper ────────────────────────────────────────────────────────
 
@@ -209,7 +213,7 @@ describe("auth rate limits — POST /auth/signup", () => {
   let server: http.Server;
 
   // Helper — POST /api/auth/signup with a plausible-looking body.
-  // The service client is null, so the handler returns 503; what matters is
+  // The database cannot be read, so the handler refuses (403); what matters is
   // whether the rate-limit middleware intercepts the request first (429) or
   // lets it through (any non-429 status).
   async function postSignup(n: number) {
@@ -220,6 +224,9 @@ describe("auth rate limits — POST /auth/signup", () => {
       body: { email: `user${n}@example.com`, password: "password123" },
     });
   }
+
+  const outside: string[] = [];
+  const realFetch = globalThis.fetch;
 
   before(async () => {
     const { default: authRouter } = await import("../routes/auth.js");
@@ -232,14 +239,18 @@ describe("auth rate limits — POST /auth/signup", () => {
     });
     app.use("/api", authRouter);
 
-    // Service client null → handler returns 503 before touching DB.
-    // All requests (200, 400, 503) count toward the rate-limit window.
-    _setTestServiceClient(null as any);
+    // A database that cannot be read, so the handler stops at the sign-up switch.
+    // Not null: getServiceClient() then builds a real client from the environment,
+    // and with real settings this suite created accounts.
+    // All requests (200, 400, 403) count toward the rate-limit window.
+    _setTestServiceClient(unreadableDatabase());
+    globalThis.fetch = async (input) => { outside.push(String(input)); throw new Error("this suite asks nobody"); };
 
     server = await startServer(app);
   });
 
   after(async () => {
+    globalThis.fetch = realFetch;
     _setTestServiceClient(null as any);
     _resetAuthRateLimits();
     await stopServer(server);
@@ -285,6 +296,11 @@ describe("auth rate limits — POST /auth/signup", () => {
       "retry-after"         in over.headers;
     assert.ok(hasHeader, `response must include a rate-limit or retry-after header; got: ${JSON.stringify(over.headers)}`);
   });
+
+  it("creates no account: none of the requests above asked anything outside this process", async () => {
+    assert.equal((await postSignup(1)).status, 403);
+    assert.deepEqual(outside, []);
+  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -319,9 +335,9 @@ describe("auth rate limits — POST /auth/lookup-username", () => {
     });
     app.use("/api", authRouter);
 
-    // Service client null — handler would return 503 if it ever got past
-    // validation, but the missing "@" short-circuits to 400 first anyway.
-    _setTestServiceClient(null as any);
+    // The handler never gets as far as the database: the missing "@"
+    // short-circuits to 400 first.
+    _setTestServiceClient(unreadableDatabase());
 
     server = await startServer(app);
   });
