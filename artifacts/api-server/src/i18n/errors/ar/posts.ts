@@ -253,4 +253,5 @@ export const posts: Sentences = {
   "A place on this stamp needs evidence that the person was there: a trip check-in or a verified postcard": "يحتاج المكان على هذا الختم إلى دليل على أن الشخص كان هناك: تسجيل وصول في رحلة أو بطاقة بريدية موثّقة",
   "highlight not found": "لم يُعثر على اللحظة البارزة",
   "This post is not waiting to go out, so it cannot be published here": "هذا المنشور ليس في انتظار النشر، لذلك لا يمكن نشره من هنا",
+  "This story was removed and can no longer be changed": "أُزيلت هذه القصة ولم يعد من الممكن تغييرها",
 };

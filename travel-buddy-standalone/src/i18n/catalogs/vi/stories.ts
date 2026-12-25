@@ -425,4 +425,5 @@ export const stories: Translation<typeof en> = {
   readyToShare: 'Đã sẵn sàng để chia sẻ',
   pressShareOnceMore: 'Hãy nhấn “Chia sẻ” một lần nữa để chọn nơi gửi.',
   gettingReadyToShare: 'Đang chuẩn bị để chia sẻ',
+  savedHighlightStays: 'Bạn đã lưu tin này làm khoảnh khắc nổi bật. Xóa tin không làm mất khoảnh khắc nổi bật. Nếu vẫn còn được đăng, khoảnh khắc nổi bật sẽ được giữ nguyên cùng với ảnh hoặc video.',
 };

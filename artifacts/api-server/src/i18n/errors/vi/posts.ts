@@ -253,4 +253,5 @@ export const posts: Sentences = {
   "A place on this stamp needs evidence that the person was there: a trip check-in or a verified postcard": "Địa điểm trên con dấu này cần có bằng chứng rằng người đó đã ở đó: một lần check-in trong chuyến đi hoặc một bưu thiếp đã xác minh",
   "highlight not found": "Không tìm thấy khoảnh khắc nổi bật",
   "This post is not waiting to go out, so it cannot be published here": "Bài viết này không ở trạng thái chờ đăng, nên không thể đăng tại đây",
+  "This story was removed and can no longer be changed": "Tin này đã bị gỡ và không thể thay đổi nữa",
 };

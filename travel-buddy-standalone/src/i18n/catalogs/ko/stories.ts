@@ -425,4 +425,5 @@ export const stories: Translation<typeof en> = {
   readyToShare: '공유할 준비가 됐어요',
   pressShareOnceMore: '‘공유’를 한 번 더 눌러 보낼 곳을 선택하세요.',
   gettingReadyToShare: '공유할 준비를 하는 중',
+  savedHighlightStays: '이 스토리를 하이라이트로 저장했어요. 스토리를 삭제해도 하이라이트는 삭제되지 않아요. 하이라이트가 아직 게시되어 있다면 사진이나 동영상과 함께 그대로 남아요.',
 };

@@ -425,4 +425,5 @@ export const stories: Translation<typeof en> = {
   readyToShare: 'Prêt à partager',
   pressShareOnceMore: 'Appuyez encore une fois sur « Partager » pour choisir où l’envoyer.',
   gettingReadyToShare: 'Préparation du partage',
+  savedHighlightStays: 'Vous avez enregistré cette story comme temps fort. Supprimer la story ne supprime pas le temps fort. S’il est encore en ligne, il y reste, avec sa photo ou sa vidéo.',
 };

@@ -253,4 +253,5 @@ export const posts: Sentences = {
   "A place on this stamp needs evidence that the person was there: a trip check-in or a verified postcard": "Un lieu sur ce tampon exige une preuve de présence sur place : un check-in de voyage ou une carte postale vérifiée",
   "highlight not found": "temps fort introuvable",
   "This post is not waiting to go out, so it cannot be published here": "Cette publication n’est pas en attente de mise en ligne, elle ne peut donc pas être publiée ici",
+  "This story was removed and can no longer be changed": "Cette story a été retirée et ne peut plus être modifiée",
 };

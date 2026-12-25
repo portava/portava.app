@@ -425,4 +425,5 @@ export const stories: Translation<typeof en> = {
   readyToShare: 'Todo listo para compartir',
   pressShareOnceMore: 'Pulsa “Compartir” una vez más para elegir adónde enviarlo.',
   gettingReadyToShare: 'Preparándolo para compartir',
+  savedHighlightStays: 'Guardaste esta historia como destacado. Eliminar la historia no elimina el destacado. Si el destacado sigue publicado, se queda, con su foto o video.',
 };

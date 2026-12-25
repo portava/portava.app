@@ -152,10 +152,23 @@ export function ownedFilesWorld(): OwnedFilesWorld {
       if (readErrors[table]) return reply(readErrors[table], 400);
       let out = hit();
       const order = url.searchParams.get("order")?.split(",")[0]?.split(".");
-      if (order) out = [...out].sort((a, b) => asText(a[order[0]!]).localeCompare(asText(b[order[0]!])) * (order.includes("desc") ? -1 : 1));
+      if (order) {
+        const key = (r: Row) => r[order[0]!] ?? null, desc = order.includes("desc");
+        const nullsFirst = order.includes("nullsfirst") || (desc && !order.includes("nullslast")); // as PostgreSQL has it
+        out = [...out].sort((a, b) => key(a) === null || key(b) === null
+          ? (key(a) === key(b) ? 0 : (key(a) === null) === nullsFirst ? -1 : 1)
+          : asText(key(a)).localeCompare(asText(key(b))) * (desc ? -1 : 1));
+      }
+      const found = out.length;
       const offset = Number(url.searchParams.get("offset") ?? 0);
       const limit = url.searchParams.get("limit");
-      return answer(out.slice(offset, limit === null ? undefined : offset + Number(limit)), 200);
+      out = out.slice(offset, limit === null ? undefined : offset + Number(limit));
+      // Only the columns that were asked for come back, so a query that forgets one does not get it here either. A list with an embed or a rename is left whole.
+      const asked = url.searchParams.get("select") ?? "*";
+      if (/^\w+(,\w+)*$/.test(asked)) out = out.map((r) => Object.fromEntries(asked.split(",").filter((c) => c in r).map((c) => [c, r[c]])));
+      const answered = answer(out, 200);
+      if (prefer.includes("count=exact")) answered.headers.set("content-range", `${out.length ? `${offset}-${offset + out.length - 1}` : "*"}/${found}`);
+      return method === "HEAD" ? new Response(null, answered) : answered;
     }
     world.beforeWrite(table);
     const back = prefer.includes("return=representation");

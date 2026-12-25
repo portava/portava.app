@@ -223,3 +223,18 @@ export function recoveryRowLabel(
   if (days === 1) return tr('stories.restoreWithinADay');
   return tr('stories.restoreWithin', { span: formatSpan(days, 'day', 'long') });
 }
+
+/**
+ * What the owner is told before they delete a story.
+ *
+ * A story that was saved as a highlight ends alone: the highlight stays up with
+ * its photo or video, for the people it is meant for (owner decision
+ * 2026-12-25). Somebody who wants the photo gone has to know that here. The
+ * highlight may be over already, and this screen does not know, so it says "if".
+ */
+export function deleteStoryLine(story: Pick<ArchivedStory, 'saved_to_highlight_id'>): string {
+  const line = tr('stories.itLeavesArchiveNowCanRestoreFrom');
+  return story.saved_to_highlight_id
+    ? `${line}\n\n${tr('stories.savedHighlightStays')}`
+    : line;
+}

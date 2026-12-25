@@ -422,4 +422,5 @@ export const stories = {
   readyToShare: 'Ready to share',
   pressShareOnceMore: 'Press Share once more to choose where to send it.',
   gettingReadyToShare: 'Getting it ready to share',
+  savedHighlightStays: 'You saved this story as a highlight. Deleting the story does not delete the highlight. If it is still up, it stays, with its photo or video.',
 } as const;

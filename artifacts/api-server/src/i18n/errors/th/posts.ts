@@ -253,4 +253,5 @@ export const posts: Sentences = {
   "A place on this stamp needs evidence that the person was there: a trip check-in or a verified postcard": "สถานที่บนตราประทับนี้ต้องมีหลักฐานว่าเจ้าตัวเคยไปที่นั่น: เช็กอินในทริปหรือโปสการ์ดที่ยืนยันแล้ว",
   "highlight not found": "ไม่พบไฮไลท์",
   "This post is not waiting to go out, so it cannot be published here": "โพสต์นี้ไม่ได้รอเผยแพร่อยู่ จึงเผยแพร่จากที่นี่ไม่ได้",
+  "This story was removed and can no longer be changed": "สตอรี่นี้ถูกนำออกแล้ว จึงเปลี่ยนไม่ได้อีก",
 };

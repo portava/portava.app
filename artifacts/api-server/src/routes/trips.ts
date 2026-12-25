@@ -30,7 +30,7 @@ import {
 import { isMissingColumnError } from "../lib/capability/schemaCapability.js";
 import { isIanaTimeZoneName } from "../domain/trips/services/tripStageAnchors.js";
 import { sendTripRefusal } from "../domain/trips/contracts/tripReasonCodes.js";
-import { toCamel, readPlanItemsInOrder } from "./plan.js"; import { planTimesById, planTimesForChange, planTimesForCreate, readTripZones, withPlanTime, withPlanTimes } from "../server/trips/planItemTimes.js"; import { comparable, comparesAsStored } from "../domain/trips/services/PlanItemTime.js"; import { layoversAmong, overlapCounts } from "../domain/trips/policies/layoverInPlan.js"; import { leaveOutLayoverFields, refuseTakingOutLayoverRow } from "../server/trips/layoverPlanRow.js"; import { possibleDays } from "../lib/dailyBriefEngine.js"; import { withholdDecidedPlanItems, unreadPlanSources, redactWithheldPlanItem, planScopeAdmitsCrew } from "../domain/trips/policies/privateAnchorAccess.js"; import { asGemPlanItem, closedGemPlanItems, mayCopyGem, sentCopyId } from "../services/hiddenGems/gemPlanItems.js"; import { planItemAccessFor, readAcceptedTripMembers, privateItemEditRefusal, refusePrivateItemChange, columnsAskedBy, mayChangeOthersPlans, clearAnchorGrantsForItem, clearAnchorGrantsForMember, findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; import { PLAN_ITEM_AUDIENCE_MAX, selectedScopeGate, writeCreatedAudience, decidePlanPatchScope, finishAudienceWrite, audienceOnlyPatch, planPatchAnswer, leaveOutWithheldValues, GEMS_OF_PLAN_UNREAD } from "../server/trips/planItemAudience.js"; import { readTripVersion } from "../domain/trips/contracts/TripProjectionEnvelope.js"; import { refuseTripActionIfRestricted, readTripAcceptanceHost } from "../lib/tripTrustGate.js"; import { tripRetainedRecordWriteGuard } from "../lib/tripRetainedRecordGuard.js";
+import { toCamel, readPlanItemsInOrder } from "./plan.js"; import { planTimesById, planTimesForChange, planTimesForCreate, readTripZones, withPlanTime, withPlanTimes } from "../server/trips/planItemTimes.js"; import { comparable, comparesAsStored, daysInTheWay } from "../domain/trips/services/PlanItemTime.js"; import { layoversAmong, overlapCounts } from "../domain/trips/policies/layoverInPlan.js"; import { leaveOutLayoverFields, refuseTakingOutLayoverRow } from "../server/trips/layoverPlanRow.js"; import { possibleDays } from "../lib/dailyBriefEngine.js"; import { withholdDecidedPlanItems, unreadPlanSources, redactWithheldPlanItem, planScopeAdmitsCrew } from "../domain/trips/policies/privateAnchorAccess.js"; import { asGemPlanItem, closedGemPlanItems, mayCopyGem, sentCopyId } from "../services/hiddenGems/gemPlanItems.js"; import { planItemAccessFor, readAcceptedTripMembers, privateItemEditRefusal, refusePrivateItemChange, columnsAskedBy, mayChangeOthersPlans, clearAnchorGrantsForItem, clearAnchorGrantsForMember, findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; import { PLAN_ITEM_AUDIENCE_MAX, selectedScopeGate, writeCreatedAudience, decidePlanPatchScope, finishAudienceWrite, audienceOnlyPatch, planPatchAnswer, leaveOutWithheldValues, GEMS_OF_PLAN_UNREAD } from "../server/trips/planItemAudience.js"; import { readTripVersion } from "../domain/trips/contracts/TripProjectionEnvelope.js"; import { refuseTripActionIfRestricted, readTripAcceptanceHost } from "../lib/tripTrustGate.js"; import { tripRetainedRecordWriteGuard } from "../lib/tripRetainedRecordGuard.js";
 import { logTripActivity, findTripActivityByKey } from "../domain/trips/events/tripActivityLog.js";
 import { syncTripChatMembers } from "../lib/chatSync.js";
 import { refuseIfTrustRestricted } from "../lib/discoveryTrustGate.js";
@@ -1666,27 +1666,27 @@ export function computeWarnings(
     }
   }
 
-  // 2. Time overlap: items on same day with truly overlapping time windows (not just start proximity)
-  const byDay = new Map<string, any[]>();
+  // 2. Time overlap: items on same day, or running into it from an earlier one, with truly overlapping time windows (not just start proximity)
+  const placed: Array<{ item: any; from: string; to: string }> = [];
   for (const item of items) {
     const day = item.plan_time?.day ?? item.day_date; if (day && item.starts_at && comparesAsStored(item)) { // the day it is shown on; no overlap is claimed from an hour nobody can place
-      if (!byDay.has(day)) byDay.set(day, []);
-      byDay.get(day)!.push(item);
+      placed.push({ item, from: day, to: daysInTheWay(item, day).at(-1)! });
     }
   }
-  for (const dayItems of [...byDay.values(), ...layoversPastMidnight([...byDay.values()], layovers)]) {
-    for (let i = 0; i < dayItems.length; i++) {
-      for (let j = i + 1; j < dayItems.length; j++) {
-        const a = dayItems[i], b = dayItems[j];
-        const spans = comparable(a, b); if (!spans) continue; // a written hour and an instant whose moments are not both known
-        const [{ start: aStart }, { start: bStart }] = spans;
-        // Default 1-hour duration when ends_at is absent, or only a date
-        const aEnd = spans[0].end ?? aStart + 3_600_000;
-        const bEnd = spans[1].end ?? bStart + 3_600_000;
-        if (aStart < bEnd && bStart < aEnd && overlapCounts(layovers, { id: a.id, ...spans[0] }, { id: b.id, ...spans[1] })) {
-          if (!warnMap.get(a.id)!.includes("time_overlap")) warnMap.get(a.id)!.push("time_overlap");
-          if (!warnMap.get(b.id)!.includes("time_overlap")) warnMap.get(b.id)!.push("time_overlap");
-        }
+  // Each two are compared once, however many days they share: many long plans would take minutes otherwise.
+  for (let i = 0; i < placed.length; i++) {
+    for (let j = i + 1; j < placed.length; j++) {
+      const { item: a, from, to } = placed[i], b = placed[j].item;
+      // No day in common. A layover of the reader's is compared on every day: it can last past midnight.
+      if ((to < placed[j].from || placed[j].to < from) && !layovers.get(a.id) && !layovers.get(b.id)) continue;
+      const spans = comparable(a, b); if (!spans) continue; // a written hour and an instant whose moments are not both known
+      const [{ start: aStart }, { start: bStart }] = spans;
+      // Default 1-hour duration when ends_at is absent, or only a date
+      const aEnd = spans[0].end ?? aStart + 3_600_000;
+      const bEnd = spans[1].end ?? bStart + 3_600_000;
+      if (aStart < bEnd && bStart < aEnd && overlapCounts(layovers, { id: a.id, ...spans[0] }, { id: b.id, ...spans[1] })) {
+        if (!warnMap.get(a.id)!.includes("time_overlap")) warnMap.get(a.id)!.push("time_overlap");
+        if (!warnMap.get(b.id)!.includes("time_overlap")) warnMap.get(b.id)!.push("time_overlap");
       }
     }
   }
@@ -2727,12 +2727,6 @@ async function writeTimeline(client: SupabaseClient, tripId: string,
     applied.push(row);
   }
   return "ok";
-}
-
-/** A layover can last past midnight: each of the reader's own, beside every item of another day. */
-function layoversPastMidnight(days: any[][], layovers: ReadonlyMap<string, boolean>): any[][] {
-  return days.flatMap((items) => items.filter((item) => layovers.get(item.id) === true)
-    .flatMap((layover) => days.filter((other) => other !== items).flat().map((item) => [layover, item])));
 }
 
 import { requestLocale } from "../i18n/index.js";

@@ -425,4 +425,5 @@ export const stories: Translation<typeof en> = {
   readyToShare: 'جاهز للمشاركة',
   pressShareOnceMore: 'يُرجى الضغط على «مشاركة» مرة أخرى لاختيار وجهة الإرسال.',
   gettingReadyToShare: 'جارٍ التجهيز للمشاركة',
+  savedHighlightStays: 'سبق أن حفظت هذه القصة كلحظة بارزة. حذف القصة لا يحذف اللحظة البارزة. إذا كانت اللحظة البارزة لا تزال منشورة، فستبقى مع صورتها أو الفيديو الخاص بها.',
 };

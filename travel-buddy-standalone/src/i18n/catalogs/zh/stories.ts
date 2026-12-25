@@ -425,4 +425,5 @@ export const stories: Translation<typeof en> = {
   readyToShare: '可以分享了',
   pressShareOnceMore: '请再按一次“分享”，选择发送到哪里。',
   gettingReadyToShare: '正在准备分享',
+  savedHighlightStays: '你已将这条快拍保存为精选。删除快拍不会删除精选。如果精选仍在展示，它会连同照片或视频一起保留。',
 };

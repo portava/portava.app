@@ -425,4 +425,5 @@ export const stories: Translation<typeof en> = {
   readyToShare: 'พร้อมแชร์แล้ว',
   pressShareOnceMore: 'กด “แชร์” อีกครั้งเพื่อเลือกว่าจะส่งไปที่ไหน',
   gettingReadyToShare: 'กำลังเตรียมสำหรับแชร์',
+  savedHighlightStays: 'คุณบันทึกสตอรี่นี้เป็นไฮไลท์ไว้ การลบสตอรี่ไม่ได้ลบไฮไลท์ หากไฮไลท์ยังเผยแพร่อยู่ ไฮไลท์จะยังคงอยู่พร้อมรูปภาพหรือวิดีโอ',
 };

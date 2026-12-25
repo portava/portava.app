@@ -253,4 +253,5 @@ export const posts: Sentences = {
   "A place on this stamp needs evidence that the person was there: a trip check-in or a verified postcard": "このスタンプに場所を付けるには、その人がそこにいた証拠（旅行のチェックインまたは確認済みのポストカード）が必要です",
   "highlight not found": "ハイライトが見つかりません",
   "This post is not waiting to go out, so it cannot be published here": "この投稿は公開待ちではないため、ここでは公開できません",
+  "This story was removed and can no longer be changed": "このストーリーは公開停止になったため、もう変更できません",
 };

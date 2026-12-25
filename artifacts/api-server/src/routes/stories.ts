@@ -635,7 +635,7 @@ router.delete("/stories/:id", asyncHandler(async (req, res) => {
     return;
   }
   if (!story) { sendError(res, "not_found", "Story not found"); return; }
-  if ((story as any).owner_id !== user.id) { sendError(res, "forbidden", "Only the owner can delete this story"); return; }
+  if ((story as any).owner_id !== user.id) { sendError(res, "forbidden", "Only the owner can delete this story"); return; } if ((story as any).state === "removed") { sendError(res, "forbidden", "This story was removed and can no longer be changed", { exposeDetail: true }); return; } // a moderator's decision: as `deleted` it could be restored and posted again
 
   // `.select("id")` is what makes this a real answer.
   //
@@ -650,7 +650,7 @@ router.delete("/stories/:id", asyncHandler(async (req, res) => {
     .from("stories")
     .update({ state: "deleted" })
     .eq("id", id)
-    .eq("owner_id", user.id)
+    .eq("owner_id", user.id).in("state", ["active", "expired", "saved", "deleted"]) // not `removed`, also when that happens in between
     .select("id");
 
   if (error) { req.log.error({ err: error }, "Failed to delete story"); sendError(res, "db_error", error.message); return; }

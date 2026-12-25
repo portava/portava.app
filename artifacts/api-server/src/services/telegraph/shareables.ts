@@ -817,9 +817,9 @@ const loadHighlight: Loader = async (client, id, viewerId, ctx) => {
     const access = await decideHighlightViewAccess(client, viewerId, id, ctx.log);
     if (!access.ok && access.reason !== "withheld") {
       const state =
-        access.reason === "unreadable" || access.reason === "blocks_unreadable" ? "unknown"
+        access.reason === "unreadable" || access.reason === "blocks_unreadable" || access.reason === "owner_unreadable" ? "unknown"
         : access.reason === "blocked" ? "unauthorized"
-        : access.reason === "missing" ? "not_found"
+        : access.reason === "missing" || access.reason === "owner_inactive" ? "not_found" // a closed account is not named, and "removed" would be untrue of a suspension that ends
         : "private";
       return { state: UNAVAILABLE(state), projection: null };
     }

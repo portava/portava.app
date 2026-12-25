@@ -1169,7 +1169,7 @@ const CENSUS_SCOPE: Record<string, string[]> = {
     "artifacts/api-server/src/test/compassCensusCorrectness.test.ts",
     "artifacts/api-server/src/lib/memoryCommandBus.ts",
     "artifacts/api-server/src/lib/memoryOutbox.ts",
-    "artifacts/api-server/src/lib/highlightPermissions.ts",
+    "artifacts/api-server/src/lib/highlightPermissions.ts", "artifacts/api-server/src/lib/highlightOwnerAccounts.ts",
     // WIDENED 2026-09-13 by section D, which grouped the 134 BUILT-BUT-WRONG
     // rows and, doing so, found the reader of `public.memories` no section of
     // this census had ever named: CompassGraphEngine's experience builder. Two

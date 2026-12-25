@@ -425,4 +425,5 @@ export const stories: Translation<typeof en> = {
   readyToShare: '共有の準備ができました',
   pressShareOnceMore: '「共有」をもう一度押して、送り先を選んでください。',
   gettingReadyToShare: '共有の準備をしています',
+  savedHighlightStays: 'このストーリーはハイライトに保存しました。ストーリーを削除しても、ハイライトは削除されません。ハイライトがまだ公開されている場合は、写真や動画とともにそのまま残ります。',
 };

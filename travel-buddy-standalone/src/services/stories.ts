@@ -257,7 +257,7 @@ export async function deleteStory(id: string): Promise<{ ok: boolean; message?: 
   try {
     const headers = await authHeader();
     const res = await fetch(`${apiBase()}/api/stories/${id}`, { method: 'DELETE', headers });
-    return { ok: res.status === 204 };
+    return res.status === 204 ? { ok: true } : { ok: false, message: (await res.json().catch(() => null))?.message }; // the server's reason, in the person's language
   } catch (e: any) {
     return { ok: false, message: networkText(e) };
   }

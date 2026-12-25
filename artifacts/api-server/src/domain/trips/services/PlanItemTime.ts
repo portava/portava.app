@@ -612,12 +612,29 @@ export function comparable(a: TimedRow, b: TimedRow): [Span, Span] | null {
   return begins[0] && begins[1] ? [begins[0], begins[1]] : null;
 }
 
+/** Nobody is on the way for this long. What may be a journey and lasts so long is a hired car or a pass. */
+const NO_JOURNEY_FROM = 2 * DAY;
+
+/**
+ * The days on which it can be in the way of another item: the one it is shown on, and those it runs into. A stay is
+ * so only on its first: people sleep there and go out by day. So is a hired car, or a pass for some days: people have it
+ * with them on their other plans. At most a month, whatever end somebody typed.
+ */
+export function daysInTheWay({ category, plan_time: t }: TimedRow & { category?: unknown }, first: string): string[] {
+  const from = exactly(t?.start ?? null), to = exactly(t?.end ?? null);
+  const carried = category === "accommodation" || (t?.journey === true && (from === null || to === null || to - from >= NO_JOURNEY_FROM));
+  const last = carried || !t?.shownEnd ? first : t.shownEnd.slice(0, 10);
+  const days = [first];
+  for (let ms = Date.parse(`${first}T00:00:00Z`) + DAY; ms <= Date.parse(`${last}T00:00:00Z`) && days.length < 31; ms += DAY) days.push(digits(ms).slice(0, 10));
+  return days;
+}
+
 interface OnScale { id: string; dayDate: string | null; startsAt: string; endsAt: string }
 
-/** The items with a start and an end, for the search for overlaps: as `moments` where both are known, and as `digits` those of written hours, save for journeys, whose end is on another clock. A pair whose moments are both known goes by these alone. */
-export function overlapScales(rows: ReadonlyArray<TimedRow & { id: string }>): { moments: OnScale[]; digits: OnScale[] } {
-  const as = (r: TimedRow & { id: string }, start: number | null, end: number | null): OnScale[] =>
-    start === null || end === null ? [] : [{ id: r.id, dayDate: r.plan_time?.day ?? null, startsAt: new Date(start).toISOString(), endsAt: new Date(end).toISOString() }];
+/** The items with a start and an end, for the search for overlaps, once for each day they can be in the way on: as `moments` where both are known, and as `digits` those of written hours, save for journeys, whose end is on another clock. A pair whose moments are both known goes by these alone. */
+export function overlapScales(rows: ReadonlyArray<TimedRow & { id: string; category?: unknown }>): { moments: OnScale[]; digits: OnScale[] } {
+  const as = (r: TimedRow & { id: string; category?: unknown }, start: number | null, end: number | null): OnScale[] =>
+    start === null || end === null ? [] : (r.plan_time?.day ? daysInTheWay(r, r.plan_time.day) : [null]).map((dayDate) => ({ id: r.id, dayDate, startsAt: new Date(start).toISOString(), endsAt: new Date(end).toISOString() }));
   return {
     moments: rows.flatMap((r) => as(r, exactly(r.plan_time?.start ?? null), exactly(r.plan_time?.end ?? null))),
     digits: rows.flatMap((r) => (r.plan_time?.kind === "written" && r.plan_time.endKind === "written" && !r.plan_time.journey ? as(r, storedMs(r.starts_at), storedMs(r.ends_at)) : [])),
