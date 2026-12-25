@@ -174,6 +174,19 @@ it('hidden in an earlier run of the app: Undo brings the card back and leaves th
   }
 });
 
+it('the answer to the first tap was lost: the second tap finds that one saved, and Undo takes it back', async () => {
+  save.mockResolvedValueOnce({ ok: false, error: 'network_error' }).mockResolvedValueOnce({ ok: true, already: { hidden_categories: ['bar'] } });
+  await open();
+  await ask([{ type: 'place_cards', places: [BAR, CAFE] }]);
+  await choose('Da Mario', 'Hide this category (bar)');
+  await screen.findByText(/Could not hide bar/);
+  await choose('Da Mario', 'Hide this category (bar)');
+  await waitFor(() => expect(drawn()).toEqual(['place cafe']));
+  await undo();
+  await waitFor(() => expect(drawn()).toEqual(['place bar', 'place cafe']));
+  await waitFor(() => expect(save.mock.calls.at(-1)![0]).toEqual({ list_changes: { hidden_categories: { remove: ['bar'] } } }));
+});
+
 it('hidden again, but not saved: only that tap is taken back', async () => {
   await open();
   await act(async () => { await hideChoice('category', 'bar'); });

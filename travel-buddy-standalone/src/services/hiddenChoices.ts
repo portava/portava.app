@@ -47,13 +47,17 @@ const learn = (kind: HiddenKind, slug: string, known: boolean) => {
 };
 /** `already`: it was hidden before this tap, in an earlier run of the app or on another phone. */
 interface Sent { ok: boolean; already: boolean }
+/** Sent, but not answered: the server may have saved it, so what the next tap finds there can be this one. */
+let unanswered: ReadonlySet<string> = new Set();
 /** One after the other: an undo must not overtake what it takes back, and it leaves what was `already` there before that. */
 function save(kind: HiddenKind, slug: string, how: 'add' | 'remove', takesBack?: Promise<Sent>): Promise<Sent> {
   const owner = captureMessagingOwnerRequest(), viewer = currentDiscoveryScope().viewer;
   const work = queue.then(async (): Promise<Sent> => {
     if (takesBack && (await takesBack).already) return { ok: true, already: true };
     const answer = owner ? await patchCompassPreferences({ list_changes: { [COLUMN[kind]]: { [how]: [slug] } } }, owner) : null;
-    return { ok: answer?.ok === true, already: answer?.already?.[COLUMN[kind]]?.includes(slug) === true };
+    const tap = `${viewer}:${tapKey(kind, slug)}`, mayBeOurs = unanswered.has(tap), rest = [...unanswered].filter((one) => one !== tap);
+    unanswered = new Set(answer && !answer.ok && how === 'add' ? [...rest, tap] : answer?.ok ? rest : unanswered);
+    return { ok: answer?.ok === true, already: !mayBeOurs && answer?.already?.[COLUMN[kind]]?.includes(slug) === true };
   }).catch((): Sent => ({ ok: false, already: false }))
     .then((sent) => { if (currentDiscoveryScope().viewer === viewer && (sent.ok || how === 'remove')) learn(kind, slug, sent.ok && (how === 'add' || sent.already)); return sent; });
   queue = work;
@@ -145,4 +149,4 @@ export function useHiddenChoices(): State {
   return useSyncExternalStore(subscribe, shown, () => EMPTY);
 }
 
-export function _resetHiddenChoices(): void { queue = Promise.resolve(); saved = NOTHING_HIDDEN; set(nothing(undefined)); }
+export function _resetHiddenChoices(): void { queue = Promise.resolve(); saved = NOTHING_HIDDEN; unanswered = new Set(); set(nothing(undefined)); }
