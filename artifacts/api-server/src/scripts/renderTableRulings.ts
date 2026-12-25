@@ -10,8 +10,11 @@
  *   node --import tsx/esm src/scripts/renderTableRulings.ts --check   fails when the file has another one
  *   node --import tsx/esm src/scripts/renderTableRulings.ts           prints the list alone
  *
- * Once the file has a number it is not written again. A later list is a migration of its
- * own, with what the last form prints and the block that opens columns after it.
+ * Once a file has a number its list is not written again. A later list is a migration of its
+ * own with the same two marks: LIST_FILE is the newest one, and what is written and checked.
+ * RULINGS_FILE made the functions, and its list is the one it was numbered with. When a later
+ * list empties a column that the lists before it did not, it needs the block of that file that
+ * opens columns as well.
  *
  * test/db/accountTableRulingsProposal.db.test.ts does every proposed step to a made-up row
  * of a real schema. */
@@ -19,6 +22,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { ACTS, stepsDigest, TABLE_PROPOSALS, type TableProposal } from '../lib/deletion/proposals/index.js';
 
 export const RULINGS_FILE = new URL('../migrations/4420_account_table_rulings.sql', import.meta.url);
+export const LIST_FILE = new URL('../test/db/proposals/account_table_rulings_suggested_place.sql', import.meta.url);
 const BEGIN = '-- @@ rendered list: begin\n', END = '-- @@ rendered list: end\n', QUOTE = '$list$';
 
 /** What no schema could carry out. Whether a table and its columns exist is a question for the database. */
@@ -72,10 +76,10 @@ export function renderTableRulings(proposals: readonly TableProposal[] = TABLE_P
 if (import.meta.url === `file://${process.argv[1]}`) {
   const [how, ...more] = process.argv.slice(2), count = TABLE_PROPOSALS.filter(({ steps }) => steps.length > 0).length;
   if (more.length > 0 || (how && !['--write', '--check'].includes(how))) { console.error('Usage: renderTableRulings.ts [--write | --check]'); process.exit(2); }
-  if (how === '--write') { writeFileSync(RULINGS_FILE, renderTableRulings()); console.log(`The migration lists ${count} tables. This is no approval.`); }
+  if (how === '--write') { writeFileSync(LIST_FILE, renderTableRulings(TABLE_PROPOSALS, readFileSync(LIST_FILE, 'utf8'))); console.log(`The migration lists ${count} tables. This is no approval.`); }
   else if (how !== '--check') process.stdout.write(rulingList());
-  else if (readFileSync(RULINGS_FILE, 'utf8') !== renderTableRulings()) {
-    console.error('✖ account_table_rulings.sql does not list what is proposed now. Run renderTableRulings.ts --write, and look at the difference.');
+  else if (readFileSync(LIST_FILE, 'utf8') !== renderTableRulings(TABLE_PROPOSALS, readFileSync(LIST_FILE, 'utf8'))) {
+    console.error(`✖ ${LIST_FILE.pathname.split('/').at(-1)} does not list what is proposed now. Run renderTableRulings.ts --write, and look at the difference.`);
     process.exit(1);
   } else console.log(`✓ The migration lists exactly the ${count} tables with steps that are proposed.`);
 }

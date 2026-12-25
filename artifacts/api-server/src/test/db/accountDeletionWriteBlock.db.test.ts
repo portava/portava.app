@@ -20,7 +20,7 @@
  * Run: PATH=/usr/lib/postgresql/16/bin:$PATH LOCAL_DB_URL=… PRESSED_SNAPSHOT_ROOT=… \
  *   node --import tsx/esm --test src/test/db/accountDeletionWriteBlock.db.test.ts
  */
-import assert from 'node:assert/strict'; import '../helpers/withoutRulings.js';
+import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs'; import '../helpers/withoutRulings.js'; import { LIST_FILE } from '../../scripts/renderTableRulings.js';
 import { randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { after, before, beforeEach, describe, test } from 'node:test';
@@ -54,7 +54,7 @@ describe('an account that is being deleted for good', { skip: PRESSED_SKIP_REASO
   const stored: string[] = [];
 
   before(async () => {
-    db = await openPressedLayoverDb();
+    db = await openPressedLayoverDb(); await db.exec(readFileSync(LIST_FILE, 'utf8')); // the yes is to the steps of this list, and it has no number yet
     admin = await db.seedUser('deletion-operator'); await db.exec(`UPDATE profiles SET role='admin' WHERE id='${admin.id}'`);
     h = interruptionHarness(db, admin.id); await db.setFlag('safe_return_enabled', true);
     photo = await sharp({ create: { width: 8, height: 8, channels: 3, background: 'red' } }).png().toBuffer();

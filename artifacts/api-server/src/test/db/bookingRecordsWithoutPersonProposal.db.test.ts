@@ -270,18 +270,28 @@ describe('PROPOSED: booking records without the person who left', { skip: HAVE_D
     await bookingsAre(h, { traveller: true, buddy: true }, 'declined'); await same(h.records, recordsWithout({ traveller: true, buddy: true }), 'for the books');
   });
 
-  it('a suggested meeting place stays with the booking, without the name and the reason of whoever suggested it', async () => {
+  it('a suggested meeting place goes with the traveller and with whoever suggested it, and the other changes stay', async () => {
     await installed();
-    const p = await pair(), booking = await p.booking(LEGACY), { traveller, buddy } = p, given = { booking_id: booking.id, change_field: 'meeting_place', current_value: {}, status: 'approved' };
-    const byBuddy = await make('buddy_booking_change_requests', { ...given, requested_by: buddy, responded_by: traveller, proposed_value: { meeting_place: 'The fountain' }, reason: `Reason of ${buddy}`, response_note: `Answer of ${traveller}` });
-    const byTraveller = await make('buddy_booking_change_requests', { ...given, requested_by: traveller, responded_by: buddy, proposed_value: { meeting_place: 'The old bridge' }, reason: `Reason of ${traveller}`, response_note: `Answer of ${buddy}` });
-    const asked = { requested_by: null, reason: null }, answered = { responded_by: null, response_note: null };
-    assert.equal(await leave(traveller), null);
-    assert.deepEqual(await rowOf('buddy_booking_change_requests', byBuddy.id), { ...byBuddy, ...answered }); assert.deepEqual(await rowOf('buddy_booking_change_requests', byTraveller.id), { ...byTraveller, ...asked });
+    const p = await pair(), { traveller, buddy } = p, all = async (booking: Json) => (await read('SELECT id FROM buddy_booking_change_requests WHERE booking_id=$1 ORDER BY id', booking.id)).map(({ id }) => id), sorted = (...rows: Json[]) => rows.map(({ id }) => id).sort();
+    /** A booking with a place that each of the two suggested, and another hour that the Buddy did. */
+    const suggested = async () => {
+      const booking = await p.booking(LEGACY), change = (by: string, change_field: string, proposed_value: Json, status = 'approved') => make('buddy_booking_change_requests', { booking_id: booking.id, change_field, current_value: {}, proposed_value, status, requested_by: by,
+        responded_by: status === 'pending' ? null : by === buddy ? traveller : buddy, reason: `Reason of ${by}`, response_note: null });
+      return { booking, hour: await change(buddy, 'start_time', { start_time: '11:00' }), byBuddy: await change(buddy, 'meeting_place', { meeting_place: 'The fountain' }), waiting: await change(buddy, 'meeting_place', { meeting_place: 'The station' }, 'pending'), byTraveller: await change(traveller, 'meeting_place', { meeting_place: 'The old bridge' }) };
+    };
+    const theirs = await suggested(), other = await pair(), untouched = await make('buddy_booking_change_requests', { booking_id: (await other.booking(LEGACY)).id, change_field: 'meeting_place', current_value: {}, proposed_value: { meeting_place: 'The fountain' }, status: 'approved', requested_by: other.buddy, responded_by: other.traveller, reason: null, response_note: null });
+    // The Buddy leaves first here: what the traveller suggested is still the traveller's.
     assert.equal(await leave(buddy), null);
-    for (const row of [byBuddy, byTraveller]) assert.deepEqual(await rowOf('buddy_booking_change_requests', row.id), { ...row, ...asked, ...answered });
-    const now = (await rowOf('rent_buddy_bookings', booking.id))!; assert.deepEqual([now.traveler_id, now.city, now.category], [null, 'Paris', 'city'], 'the city is still known');
-    assert.deepEqual([await named(traveller), await named(buddy)], [[], []]);
+    assert.deepEqual(await all(theirs.booking), sorted(theirs.hour, theirs.byTraveller));
+    assert.deepEqual(await rowOf('buddy_booking_change_requests', theirs.hour.id), { ...theirs.hour, requested_by: null, reason: null }); assert.deepEqual(await rowOf('buddy_booking_change_requests', theirs.byTraveller.id), { ...theirs.byTraveller, responded_by: null });
+    assert.equal(await leave(traveller), null);
+    assert.deepEqual(await all(theirs.booking), sorted(theirs.hour)); assert.deepEqual(await rowOf('buddy_booking_change_requests', theirs.hour.id), { ...theirs.hour, requested_by: null, responded_by: null, reason: null });
+    // And the traveller first: every place of the booking goes, also those that the Buddy suggested.
+    const booking = await other.booking(LEGACY), place = await make('buddy_booking_change_requests', { booking_id: booking.id, change_field: 'meeting_place', current_value: {}, proposed_value: { meeting_place: 'The station' }, status: 'pending', requested_by: other.buddy, responded_by: null, reason: null, response_note: null });
+    assert.deepEqual(await rowOf('buddy_booking_change_requests', untouched.id), untouched, 'nothing of anybody else went so far');
+    assert.equal(await leave(other.traveller), null);
+    assert.deepEqual([await rowOf('buddy_booking_change_requests', place.id), await rowOf('buddy_booking_change_requests', untouched.id)], [null, null]);
+    assert.ok(await rowOf('rent_buddy_bookings', booking.id), 'the booking is still there for the Buddy');
   });
 
   it('a page that nobody booked goes with everything on it', async () => {

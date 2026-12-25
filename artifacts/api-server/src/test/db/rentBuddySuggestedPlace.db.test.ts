@@ -120,6 +120,13 @@ describe("a suggested meeting place", { skip: !HAVE_DB && "requires a disposable
     assert.equal(r.status, 200, JSON.stringify(r.body));
     return r.body.changeRequests;
   }
+  /** The kinds of the booking's history, once a suggestion is in it. It is written after the answer. No line may name a place. */
+  async function history(id: string): Promise<string[]> {
+    const lines = () => w.root.all<{ event: string; metadata: Row }>("SELECT event, metadata FROM public.buddy_booking_events WHERE booking_id=$1 ORDER BY created_at", [id]);
+    for (let n = 0; n < 40 && !(await lines()).length; n++) await new Promise((ok) => setTimeout(ok, 25));
+    const all = await lines(); assert.doesNotMatch(JSON.stringify(all), /Rossio|Museum entrance|Testville/i);
+    return all.map(({ event }) => event);
+  }
   /** Suggests `place` as the Buddy, and gives the number of the suggestion as the traveller reads it. */
   async function placeSuggested(id: string, place = PLACE): Promise<string> {
     const sent = await suggest(buddy, id, { proposedLocation: place });
@@ -156,6 +163,8 @@ describe("a suggested meeting place", { skip: !HAVE_DB && "requires a disposable
     assert.equal(sent.status, 201, JSON.stringify([sent.body, bridge.failed.slice(-3), bridge.unmodelled]));
     const [row, ...more] = await rows(id);
     assert.deepEqual([row, more], [{ id: row!.id, requested_by: buddy, change_field: "meeting_place", current_value: {}, proposed_value: { meeting_place: PLACE }, reason: "The museum is closed that day", status: "pending" }, []]);
+
+    assert.deepEqual(await history(id), ["changes_suggested"]); // the row goes with an account, and a copy in the history would stay
 
     // Nothing changes before the answer.
     assert.deepEqual(await stored(id), before);
@@ -222,8 +231,7 @@ describe("a suggested meeting place", { skip: !HAVE_DB && "requires a disposable
     // Beside a real change it is left out, and the history does not name it either.
     assert.equal((await suggest(buddy, id, { proposedTime: "16:00", proposedLocation: "Testville" })).status, 201);
     assert.deepEqual((await rows(id)).map((r) => r.change_field), ["start_time"]);
-    for (let n = 0; n < 40 && !(await events()); n++) await new Promise((ok) => setTimeout(ok, 25)); // written after the answer
-    assert.deepEqual(await w.root.all("SELECT event, metadata->>'proposed_location' AS place FROM public.buddy_booking_events WHERE booking_id=$1", [id]), [{ event: "changes_suggested", place: null }]);
+    assert.deepEqual(await history(id), ["changes_suggested"]);
   });
 
   it("has to be a public place", async () => {

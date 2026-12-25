@@ -3547,7 +3547,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/suggest", async (req, res) => {
       proposed_date: proposedDate ?? null,
       proposed_time: proposedTime ?? null,
       proposed_duration_h: proposedDurationH ?? null,
-      proposed_location: changes.find((c) => c.field === MEETING_PLACE_FIELD)?.proposed[MEETING_PLACE_FIELD] ?? null,
+      // A suggested place stands in the change request alone: it goes when one of the two leaves, and a copy here would stay.
       message: message ?? null,
     },
   });

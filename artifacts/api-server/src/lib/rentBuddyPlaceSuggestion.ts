@@ -8,9 +8,11 @@
  * needs no migration. An accepted place goes where the place of a booking is
  * kept, rent_buddy_bookings.rab_meeting_label (lib/rentBuddyMeetingPlace.ts).
  *
- * The row holds the suggested place only. The place that counts now is read from
- * the booking when a suggestion is shown: the traveller chose it, it goes when
- * their account goes, and a copy in the suggestion would stay behind.
+ * The row is the only place where a suggested place stands. It goes when the
+ * traveller or the person who suggested it deletes the account
+ * (lib/deletion/proposals/bookings.ts), so the history of the booking does not
+ * name it. The place that counts now is read from the booking when a suggestion
+ * is shown, and not copied into the row.
  */
 import { bookingPlace, chosenMeetingPlace } from "./rentBuddyMeetingPlace.js";
 import { isPrivateLocation } from "./rentaBuddyScanner.js";
