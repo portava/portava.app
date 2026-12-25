@@ -1,0 +1,21 @@
+/**
+ * A login has ended on this phone: what it had set to ring for its trips, events and layovers must not ring for whoever
+ * uses the phone next. The pages keep the ids of their own alerts, so that they can say what rings here: those go too.
+ * Personal reminders are taken back and set again by services/reminders.ts.
+ */
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+import { EVENT_ALERTS_KEY } from './eventReminderAlerts.ts';
+import { cancelAlertsOf } from './safeNotifications.ts';
+import { TRIP_ALERTS_KEY } from '../features/trips/sharedContent/tripSharedContent.ts';
+
+export async function dropAlertsOfEndedLogin(userId: string): Promise<void> {
+  const gone = await cancelAlertsOf(userId);
+  if (!gone.size) return;
+  for (const key of [EVENT_ALERTS_KEY, TRIP_ALERTS_KEY]) {
+    try {
+      const kept = Object.entries(JSON.parse((await AsyncStorage.getItem(key)) ?? '{}') as Record<string, string>);
+      await AsyncStorage.setItem(key, JSON.stringify(Object.fromEntries(kept.filter(([, id]) => !gone.has(id)))));
+    } catch { /* the page then says that it rings here, which is no longer so */ }
+  }
+}

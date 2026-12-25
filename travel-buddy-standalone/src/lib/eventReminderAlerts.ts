@@ -5,7 +5,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { cancelScheduledNotification, scheduleLocalNotificationAt } from './safeNotifications.ts';
 
-const KEY = '@travel_buddy/event_reminder_alerts_v1';
+export const EVENT_ALERTS_KEY = '@travel_buddy/event_reminder_alerts_v1';
+const KEY = EVENT_ALERTS_KEY;
 
 async function readAlerts(): Promise<Record<string, string>> {
   try {

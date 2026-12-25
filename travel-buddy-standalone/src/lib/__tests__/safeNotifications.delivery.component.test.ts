@@ -125,6 +125,30 @@ describe('notificationPromptWouldAppear', () => {
   });
 });
 
+describe('whose alert it is', () => {
+  it('an alert carries the account that set it, beside its own data; one is taken back, those of others stay', async () => {
+    const { lib, mod } = load('ios');
+    const { _setTestAccountId } = require('../../services/accountId.ts') as typeof import('../../services/accountId.ts');
+    _setTestAccountId('me');
+    await lib.scheduleLocalNotificationAt(AT, CONTENT);
+    expect(mod.scheduleNotificationAsync.mock.calls[0][0].content).toEqual({ ...CONTENT, data: { rung: 'RETURN_NOW', forAccount: 'me' } });
+    const cancel = jest.fn(async () => undefined);
+    Object.assign(mod, { cancelScheduledNotificationAsync: cancel, getAllScheduledNotificationsAsync: async () => [
+      { identifier: 'mine', content: { data: { forAccount: 'me' } } }, { identifier: 'theirs', content: { data: { forAccount: 'you' } } }, { identifier: 'nobody', content: { data: {} } },
+    ] });
+    expect(await lib.cancelAlertsOf('me')).toEqual(new Set(['mine']));
+    expect(cancel.mock.calls).toEqual([['mine']]);
+    _setTestAccountId(undefined);
+  });
+
+  it('a phone that cannot tell what it holds takes nothing back and does not fail', async () => {
+    const { lib, mod } = load('ios');
+    expect(await lib.cancelAlertsOf('me')).toEqual(new Set());
+    Object.assign(mod, { getAllScheduledNotificationsAsync: async () => { throw new Error('native'); } });
+    expect(await lib.cancelAlertsOf('me')).toEqual(new Set());
+  });
+});
+
 describe('personal reminder recovery', () => {
   it('separates old and current reminder payloads from unrelated device alerts', async () => {
     const { lib, mod } = load('ios');
@@ -132,11 +156,12 @@ describe('personal reminder recovery', () => {
     Object.assign(mod, { getAllScheduledNotificationsAsync: async () => [
       { identifier: 'old', content: { data: { reminderId } } },
       { identifier: 'new', content: { data: { reminderId, actionUrl: '/reminders/' + reminderId } } },
+      { identifier: 'owned', content: { data: { reminderId, actionUrl: '/reminders/' + reminderId, forAccount: 'me' } } },
       { identifier: 'trip', content: { data: { reminderId, tripId: 'trip-a' } } },
       { identifier: 'layover', content: { data: { reminderId, actionUrl: '/layover/one' } } },
       { identifier: 'event', content: { data: { reminderId: 'event-reminder' } } },
     ] });
-    expect(await lib.pendingPersonalReminders()).toEqual(new Map([['old', reminderId], ['new', reminderId]]));
+    expect(await lib.pendingPersonalReminders()).toEqual(new Map([['old', reminderId], ['new', reminderId], ['owned', reminderId]]));
     Object.assign(mod, { getAllScheduledNotificationsAsync: async () => { throw Error('unavailable'); } });
     expect(await lib.pendingPersonalReminders()).toBeNull();
   });

@@ -16,6 +16,7 @@
  * evaluated at app startup (_layout.tsx, root hooks, etc.).
  * Type-only imports from expo-notifications are safe — they produce no runtime code.
  */
+import { captureLocalAccount } from '../services/accountId.ts';
 import { Platform } from 'react-native';
 import type {
   NotificationHandler,
@@ -139,6 +140,24 @@ export function addNotificationResponseReceivedListener(
   }
 }
 
+/** Under this name an alert set on this phone says whose it is. It outlives the login that set it. */
+export const ALERT_ACCOUNT = 'forAccount';
+
+/** Takes back every alert that this account has set on this phone. Answers with the ids that no longer ring. */
+export async function cancelAlertsOf(userId: string): Promise<Set<string>> {
+  const gone = new Set<string>();
+  const mod = getModule();
+  if (!mod?.getAllScheduledNotificationsAsync) return gone;
+  try {
+    for (const request of (await mod.getAllScheduledNotificationsAsync()) ?? []) {
+      if (request?.content?.data?.[ALERT_ACCOUNT] !== userId || typeof request.identifier !== 'string') continue;
+      await mod.cancelScheduledNotificationAsync(request.identifier);
+      gone.add(request.identifier);
+    }
+  } catch { /* what could not be read or taken back still rings */ }
+  return gone;
+}
+
 /**
  * Schedule a local notification at a specific Date.
  * Returns the notification identifier, or null when notifications are
@@ -150,6 +169,7 @@ export async function scheduleLocalNotificationAt(
   delivery: LocalNotificationDelivery = {},
   allowPrompt = true,
 ): Promise<string | null> {
+  const owner = captureLocalAccount()?.ownerId;
   const mod = getModule();
   if (!mod) return null;
   try {
@@ -165,6 +185,7 @@ export async function scheduleLocalNotificationAt(
     return await mod.scheduleNotificationAsync({
       content: {
         ...content,
+        ...(owner ? { data: { ...content.data, [ALERT_ACCOUNT]: owner } } : {}),
         ...(delivery.priority ? { priority: delivery.priority } : {}),
         ...(delivery.interruptionLevel ? { interruptionLevel: delivery.interruptionLevel } : {}),
       },
@@ -306,7 +327,7 @@ export async function pendingPersonalReminders(): Promise<Map<string, string> | 
       if (typeof id !== 'string' || !/^rem_[a-z0-9]+_[a-z0-9]+$/.test(id)) continue;
       // Original personal reminders had only reminderId. Current requests
       // add an actionUrl to the existing authenticated detail screen.
-      if (Object.keys(fields).some(k => k !== 'reminderId' && k !== 'actionUrl')
+      if (Object.keys(fields).some(k => k !== 'reminderId' && k !== 'actionUrl' && k !== ALERT_ACCOUNT)
         || ('actionUrl' in fields && fields.actionUrl !== '/reminders/' + id)) continue;
       if (typeof req.identifier !== 'string' || !req.identifier) return null;
       result.set(req.identifier, id);
