@@ -279,6 +279,8 @@ describe('PROPOSED: a banned person signs up again', { skip: !HAVE_DB }, () => {
     bridge.faults.length = 0; bridge.faults.push(({ method, target, body }) => (target === 'ban_return_matches' && method === 'PATCH' && JSON.stringify(body).includes('kept_out') ? outage : null));
     assert.equal((await decide(id, 'keep_out')).status, 500); assert.deepEqual([await heldOf(id), (await saidOf(id)).at(-1), (await matchOf(id))!.state], [['banned'], ['permanent_ban', null], 'open'], 'the ban is in force');
     bridge.faults.length = 0; assert.equal((await decide(id, 'keep_out')).status, 200); assert.equal((await matchOf(id))!.state, 'kept_out');
+    const { id: other } = await back('violence'); await sweep(); bridge.faults.push(({ method, target, body }) => (target === 'ban_return_matches' && method === 'PATCH' && JSON.stringify(body).includes('not_them') ? outage : null));
+    assert.equal((await decide(other, 'not_them')).status, 500); assert.deepEqual([await heldOf(other), (await saidOf(other)).at(-1), (await matchOf(other))!.state], [[], ['returning_not_them', null], 'open'], 'the account is open');
   });
   it('leaves no limit behind when the team bans them again', async () => {
     const { id } = await back('sexual', 'phone'); await sweep(); assert.equal((await limitsOf(id)).length, 4); assert.equal((await decide(id, 'keep_out')).status, 200);

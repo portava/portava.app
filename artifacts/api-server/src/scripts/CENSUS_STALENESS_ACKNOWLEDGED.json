@@ -5374,7 +5374,7 @@
         "artifacts/api-server/src/test/db/fixtures/bookingCaptureOutcomeProposal.sql": "b60dcbf8fb204b109b84896404c8c2d03ebeab0e",
         "artifacts/api-server/src/test/db/fixtures/bookingCaptureOutcomeRollbackProposal.sql": "e166a943b6560cb713cb0d3ce30805ca3d78a39c",
         "artifacts/api-server/src/test/db/bookingCaptureRehearsal.db.test.ts": "53a5e18d9ad5192b08a0d784f97a340cd57ad47b",
-        "artifacts/api-server/src/test/db/accountDeletionInterruption.db.test.ts": "501f981ca02a5b10eb73deaccf5751baf8c653a4",
+        "artifacts/api-server/src/test/db/accountDeletionInterruption.db.test.ts": "8f3d41f9c0a285dc29609d9e0d8f2c3eaae73301",
         "artifacts/api-server/src/test/db/accountDeletionTargetCheck.db.test.ts": "877e58d46fa9418f6ca0379923b735865eeb1a35",
         "artifacts/api-server/src/test/db/bookingOwnerBuddy.db.test.ts": "bf99b2d8291f730667b67f3c2f45e360959a3c56",
         "artifacts/api-server/src/test/db/bookingOwnerBuddyApiProcess.ts": "b4ec951bf63a3a9d050c3fbf963ed8d54af6f8ef",
@@ -5703,7 +5703,7 @@
         "artifacts/api-server/src/test/db/bookingRecordsWithoutPersonProposal.db.test.ts": "470aa91ee2bb007678823d2c1992a1943fa59124",
         "artifacts/api-server/src/test/db/tableRulingsWorld.ts": "6fb7ce56e07b1d56f94a63a01bf6c02e6773d01e",
         "travel-buddy-standalone/src/features/trips/planning/__tests__/planChangeError.test.ts": "65a3abf35901e9a901a287bfeea74c2794014524",
-        "artifacts/api-server/src/test/db/returningAfterBan.db.test.ts": "f8f20639f8cdf9d02e1d4abeae2fd86602d5d956"
+        "artifacts/api-server/src/test/db/returningAfterBan.db.test.ts": "d53926a7aeb28131815f5e4870f7d8a62a1a381f"
       },
       "review20261216ChatSuggestions": "TR5 and shared-plan authority. Trip context still comes from the Trips projection. Add-to-plan rechecks the accepted role, actual trip and existing restrictions before the unchanged kernel and legacy writes. No new payment, command or trip writer. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217Notifications": "The shared bulk trip reader excludes retained history from new digests when liveAudience is requested. Existing membership callers, role checks, ownership fallback, plan editing and trust rules are unchanged.",
@@ -5889,7 +5889,7 @@
       "review20261224DeletionThroughTheService": "Two database suites of the account deletion let the service itself ask for the approved steps and carry them out, where they called the steps by themselves before, and a Buddy review whose writer is gone takes no objection from a stranger. No trip route, rule or screen changed, and no grade moves.",
       "review20261224DeletionWaitsForARefund": "Two database suites of the account deletion have five cases more: a payer who takes a credit in the same moment as a deletion begins or ends makes it wait, and a database without the question about open payments lets no deletion through. No trip route, rule or screen changed, and no grade moves.",
       "review20261224WaivedDebtStaysWaived": "A Finance draft without a number and its database suite: a debt that Finance waived stays waived when the failed refund is made after all. On this version the suite expects the word with which the server refuses a named payment that was lost to a dispute. No trip route, rule or screen changed, and no grade moves.",
-      "review20261224LowerStartAfterABan": "The database suite of the return after a ban runs against migration 4422 and is new to this census only because it lies beside the suites of the trips. It names no trip table. No trip route, rule or screen changed, and no grade moves."
+      "review20261224LowerStartAfterABan": "The database suite of the return after a ban runs against migration 4422 and is new to this census only because it lies beside the suites of the trips; it names no trip table. The suite of the interrupted deletion gives the reason why the new key may be emptied: a trigger sets the end of the two years in the same update. No trip route, rule or screen changed, and no grade moves."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",

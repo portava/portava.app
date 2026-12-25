@@ -859,7 +859,7 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
       'memory_projections <- memory_feedback.projection_id': 'erase_memory_for_user removes both first',
       'memories <- memory_import_batch_items.memory_id': 'a trigger marks the item revoked in the same delete',
       'memories <- memory_shared_experience_invitations.participant_memory_id': 'empty is allowed',
-      'profiles <- payment_parties.profile_id': 'a trigger (3823) stamps the removal in the same update',
+      'profiles <- payment_parties.profile_id': 'a trigger (3823) stamps the removal in the same update', 'auth.users <- ban_return_signs.user_id': 'a trigger (4422) sets the end of the two years in the same update',
       'stories <- recording_capture_stamps.story_id': 'empty is allowed', 'trip_subgroups <- safe_return_sessions.subgroup_id': 'empty is allowed',
       'trip_transport_segments <- trip_transport_segments.fallback_of': 'empty is allowed',
       'profiles <- shared_moment_contributions.contributor_id': 'the moment_contributions hold', 'media_assets <- shared_moment_contributions.media_asset_id': 'deleted first when it has no caption',
