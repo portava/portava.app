@@ -109,7 +109,7 @@ function SuggestSheet({
   'use no memo'; const [date, setDate] = useState(typed?.proposedDate ?? booking.bookingDate.slice(0, 10));
   const [time, setTime] = useState(typed?.proposedTime ?? booking.startTime ?? '');
   const [duration, setDuration] = useState(String(typed?.proposedDurationH ?? booking.durationH));
-  const [location, setLocation] = useState(typed?.proposedLocation ?? booking.meetingPlace ?? booking.city);
+  const [location, setLocation] = useState(typed?.proposedLocation ?? booking.meetingPlace ?? '');
   const [locationPickerOpen, setLocationPickerOpen] = useState(false);
   const [datePickerOpen, setDatePickerOpen] = useState(false);
   const [message, setMessage] = useState(typed?.message ?? '');
@@ -203,15 +203,15 @@ function SuggestSheet({
           <Text style={modal.fieldLabel}>Meetup location</Text>
           <Pressable onPress={() => setLocationPickerOpen(true)}>
             <Text style={[modal.input, { marginBottom: space.lg }, !location && { color: color.mute }]} numberOfLines={1}>
-              {location || 'City or specific spot'}
+              {location || 'A public place, such as a landmark'}
             </Text>
           </Pressable>
           <GlobalPlacePicker
             visible={locationPickerOpen}
             onClose={() => setLocationPickerOpen(false)}
-            onSelect={(place: Place) => setLocation(place.city && place.type !== 'city' ? `${place.name}, ${place.city}` : (place.city ?? place.name))}
+            onSelect={(place: Place) => { if (place.type === 'city' || place.name === place.city) Alert.alert('Choose a place', `${place.name} is a city. Choose the place in it where you want to meet.`); else setLocation(place.city ? `${place.name}, ${place.city}` : place.name); }}
             title="Meetup location"
-            placeholder="City, venue or landmark…"
+            placeholder="Venue or landmark…"
             usedFor="buddy_meetup_location"
           />
 
@@ -235,7 +235,7 @@ function SuggestSheet({
                 proposedDate: date,
                 proposedTime: time || undefined,
                 proposedDurationH: parseFloat(duration) || undefined,
-                proposedLocation: location || undefined,
+                proposedLocation: location !== (booking.meetingPlace ?? '') ? location : undefined,
                 message: message || undefined,
               });
             }}
@@ -544,7 +544,7 @@ export default function BuddyRequests() {
       if (!res.ok) {
         if (NO_LONGER_WAITING.has(res.error)) { dropClosed(id); return; }
         if (noReply(res)) { unsure.current.set(id, { payload, at, gaveUpAt: Date.now() }); void findSuggestion(booking); return; } // the look takes a while: other requests can be answered meanwhile
-        Alert.alert('Error', bookingErrorCopy(res.error, 'Could not send suggestion.'));
+        if (res.error === 'invalid_location') { unsent.current.set(id, payload); setSuggestBooking(booking); Alert.alert('Choose a public place', 'Nothing was sent. The meeting has to be at a public place, such as a hotel lobby, a landmark or a café.'); return; } Alert.alert('Error', bookingErrorCopy(res.error, 'Could not send suggestion.'));
         return;
       }
       unsent.current.delete(id);

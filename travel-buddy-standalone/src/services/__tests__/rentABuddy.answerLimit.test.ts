@@ -258,4 +258,9 @@ it('suggested changes: sent only when every changed field is there, equal and ne
   const answered = rows.map((r) => ({ ...r, status: 'approved' })), before = answered.map((r) => ({ ...r, id: 'before', createdAt: old }));
   assert.equal(find([...before, ...answered]), 'date', 'answered meanwhile');
   assert.equal(find(before), null, 'an earlier one that was answered');
+  // Another meeting place is a row of its own: without it that suggestion did not arrive as it was sent.
+  const place = { ...rows[0]!, id: 'place', changeField: 'meeting_place', proposedValue: { meeting_place: 'Café A Brasileira' } }, sentWith = { ...sent, proposedLocation: ' Café  A Brasileira ' };
+  const findPlace = (changeRequests: unknown[]) => rab.sentSuggestion({ data: { changeRequests: changeRequests as never }, serverMs: server }, sentWith, server);
+  assert.equal(findPlace([...rows, place]), 'date');
+  assert.deepEqual(findPlace(rows), { like: 'date' });
 });

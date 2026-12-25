@@ -2211,7 +2211,7 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
   // value (never the client body) both drives the gate and is snapshotted onto
   // the booking below so later buddy-location edits can't change the rules that
   // applied at creation time.
-  const serviceCountry = marketTerms?.country ?? deriveServiceCountry(buddyProfile); if (!await requireBookingKyc(serviceClient, res, serviceCountry)) return; let layoverContext: LayoverBuddyBookingContext | null = null; if (category === 'layover' || req.body?.layoverSessionId) { if (category !== 'layover') return res.status(400).json({ error: 'layover_specialist_required' }); if (typeof meetupLocation !== 'string' || !meetupLocation.trim() || isPrivateLocation(meetupLocation) || /\b(private|apartment|bedroom|home|residence)\b/i.test(meetupLocation)) return res.status(400).json({ error: 'layover_public_meetup_required' }); const prepared = await prepareLayoverBuddyBooking(serviceClient, { userId: user.id, sessionId: req.body?.layoverSessionId, buddy: buddyProfile, bookingDate, startTime, durationH }); if (!prepared.ok) return res.status(prepared.status).json({ error: prepared.reason }); layoverContext = prepared; }
+  const serviceCountry = marketTerms?.country ?? deriveServiceCountry(buddyProfile); if (!await requireBookingKyc(serviceClient, res, serviceCountry)) return; let layoverContext: LayoverBuddyBookingContext | null = null; if (category === 'layover' || req.body?.layoverSessionId) { if (category !== 'layover') return res.status(400).json({ error: 'layover_specialist_required' }); if (typeof meetupLocation !== 'string' || !meetupLocation.trim() || isPrivatePlace(meetupLocation, 'layover')) return res.status(400).json({ error: 'layover_public_meetup_required' }); const prepared = await prepareLayoverBuddyBooking(serviceClient, { userId: user.id, sessionId: req.body?.layoverSessionId, buddy: buddyProfile, bookingDate, startTime, durationH }); if (!prepared.ok) return res.status(prepared.status).json({ error: prepared.reason }); layoverContext = prepared; }
 
   // Launch controls (age/DOB/ID/phone), blocks, self-booking, nightlife
   // category-approval + admin-approval + public-meetup, and high-risk two-sided
@@ -2429,7 +2429,7 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
       city,
       country_code: serviceCountry,
       category,
-      notes: layoverContext ? layoverNotes(meetupLocation, notes) : notes ?? null,
+      notes: layoverContext ? layoverNotes(placeIn(meetupLocation), notes) : notes ?? null,
       payment_mode: paymentMode,
       total_usd: totalUsd,
       deposit_usd: depositUsd,
@@ -2500,7 +2500,7 @@ router.get("/rent-a-buddy/bookings", async (req, res) => {
   if (error) return sendError(res, "db_error", error.message); // never "no bookings": the app looks here for one whose reply was lost
   return res.json({ bookings: (data ?? []).map(mapBooking) });
 });
-import { sendDueCancellations } from '../lib/rentBuddyEndingNotices.js'; import { keepSafeReturnChoice, readSafeReturnChoice } from '../lib/rentBuddySafeReturn.js'; import { LONGEST_PLACE, insertWithPlace, layoverNotes, placeIn, placeOf } from '../lib/rentBuddyMeetingPlace.js';
+import { sendDueCancellations } from '../lib/rentBuddyEndingNotices.js'; import { keepSafeReturnChoice, readSafeReturnChoice } from '../lib/rentBuddySafeReturn.js'; import { LONGEST_PLACE, insertWithPlace, isPrivatePlace, layoverNotes, otherPlace, placeChange, placeIn, placeOf } from '../lib/rentBuddyMeetingPlace.js';
 import { cancellationPreview, cancelReviewedBooking, reviewedCancellationEnabled } from '../services/payments/bookingPayments/reviewedCancellation.js';
 router.get("/rent-a-buddy/bookings/:bookingId", async (req, res) => {
   const auth = await requireUser(req, res);
@@ -3493,7 +3493,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/suggest", async (req, res) => {
 
   const { data: booking } = await serviceClient
     .from("rent_buddy_bookings")
-    .select("id, traveler_id, buddy_id, start_time, duration_h, " + ANSWER_WINDOW_COLUMNS)
+    .select("id, traveler_id, buddy_id, start_time, duration_h, category, city, notes, rab_meeting_label, " + ANSWER_WINDOW_COLUMNS)
     .eq("id", bookingId)
     .maybeSingle();
   if (!booking) return res.status(404).json({ error: "not_found" });
@@ -3524,7 +3524,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/suggest", async (req, res) => {
   if (proposedTime) changes.push({ field: "start_time", current: { start_time: (booking as any).start_time }, proposed: { start_time: proposedTime } });
   if (proposedDurationH !== undefined && Number.isFinite(Number(proposedDurationH))) {
     changes.push({ field: "duration_h", current: { duration_h: (booking as any).duration_h }, proposed: { duration_h: Number(proposedDurationH) } });
-  }
+  } const place = otherPlace(booking as any, proposedLocation); if (place && isPrivatePlace(place, (booking as any).category)) return res.status(400).json({ error: "invalid_location", message: "The meeting place must be public (hotel lobby, airport, coffee shop, landmark, etc.). Private rooms and private homes are not allowed." }); if (place && place.length > LONGEST_PLACE) return res.status(400).json({ error: "invalid_appointment", message: `The meeting place can have ${LONGEST_PLACE} characters at most.` }); /* no `current`: the place of the traveller stands on the booking alone, where an account deletion empties it */ if (place) changes.push({ field: "meeting_place", current: {}, proposed: { meeting_place: place } }); if (changes.length === 0) return res.status(400).json({ error: "invalid_payload", message: "At least one proposed change is required." });
 
   // The write decides (RAB-05). rab_suggest_booking_changes stores every
   // changed field in ONE statement (all or none), under a share lock on the
@@ -9160,7 +9160,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/respond-change-request", async (r
 
   const { data: booking } = await serviceClient
     .from("rent_buddy_bookings")
-    .select("id, traveler_id, buddy_id, status, category, booking_date, start_time, duration_h")
+    .select("id, traveler_id, buddy_id, status, category, booking_date, start_time, duration_h, notes")
     .eq("id", bookingId)
     .maybeSingle();
   if (!booking) return res.status(404).json({ error: "not_found" });
@@ -9182,7 +9182,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/respond-change-request", async (r
     return res.status(403).json({ error: "forbidden", message: "You cannot respond to your own change request." });
   }
 
-  const newStatus = decision === "accept" ? "approved" : "declined"; const layoverChange = decision === 'accept' && (booking as any).category === 'layover';
+  const newStatus = decision === "accept" ? "approved" : "declined"; const layoverChange = decision === 'accept' && (booking as any).category === 'layover' && (changeReq as any).change_field !== 'meeting_place'; // the place is not part of the certified time
   const now = new Date().toISOString(), tooLate = (currentStatus?: string) => res.status(409).json({ error: "invalid_transition", message: "This booking can't be changed any more.", ...(currentStatus ? { currentStatus } : {}) });
   if (decision === "accept" && !CHANGE_ALLOWED_STATUSES.includes((booking as any).status)) return tooLate((booking as any).status); // a date that moves after the cancellation would also change what is refunded
   // Re-check blocked dates at accept time — the buddy may have blocked the
@@ -9205,12 +9205,12 @@ router.post("/rent-a-buddy/bookings/:bookingId/respond-change-request", async (r
     if (field === "start_time" && proposed.start_time) bookingPatch.start_time = proposed.start_time;
     if (field === "duration_h" && proposed.duration_h !== undefined) bookingPatch.duration_h = proposed.duration_h;
     if (field === "service" && proposed.service_id) bookingPatch.package_id = proposed.service_id;
-    if (field === "price_usd" && proposed.price_usd !== undefined) bookingPatch.total_usd = proposed.price_usd;
+    if (field === "price_usd" && proposed.price_usd !== undefined) bookingPatch.total_usd = proposed.price_usd; if (field === "meeting_place" && placeIn(proposed.meeting_place)) Object.assign(bookingPatch, placeChange(booking as any, placeIn(proposed.meeting_place)!));
 
     const applied = await serviceClient.from("rent_buddy_bookings").update(bookingPatch).eq("id", bookingId).in("status", CHANGE_ALLOWED_STATUSES).select("id");
     if (applied.error) {
       const refusal = bookingChangeRefusal(applied.error, "terms");
-      if (refusal) return res.status(409).json(refusal);
+      if (refusal) return res.status(409).json(refusal); if (applied.error.message === "immutable_appointment_terms") return res.status(409).json({ error: "appointment_review_required", message: "An exact appointment does not change. Agree on a new offer." });
       return sendError(res, "db_error", applied.error.message);
     }
     if (affectedRows(applied.data) === 0) return tooLate();
@@ -9448,14 +9448,14 @@ router.get("/rent-a-buddy/bookings/:bookingId/change-requests", async (req, res)
     .eq("booking_id", bookingId)
     .order("created_at", { ascending: false })
     .limit(50);
-  if (error) return sendError(res, "db_error", error.message);
+  if (error) return sendError(res, "db_error", error.message); const other = (r: any) => r.change_field === "meeting_place" && r.status === "pending", now = (data ?? []).some(other) ? (await serviceClient.from("rent_buddy_bookings").select("category, notes, rab_meeting_label").eq("id", bookingId).maybeSingle()).data : null; // the place as it is, for the suggestions of another one
 
   return res.json({
     bookingStatus: (booking as any).status,
     changeRequests: (data ?? []).map((r: any) => ({
       id: r.id,
       changeField: r.change_field,
-      currentValue: r.current_value ?? {},
+      currentValue: other(r) && now ? { meeting_place: placeOf(now as any) ?? null } : r.current_value ?? {},
       proposedValue: r.proposed_value ?? {},
       reason: r.reason ?? null,
       status: r.status,

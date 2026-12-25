@@ -80,6 +80,7 @@ before(async () => {
 
 const clear = () => exec(`SET LOCAL session_replication_role = replica;
   DELETE FROM public.rab_ending_notices WHERE booking_id IN (SELECT id FROM public.rent_buddy_bookings WHERE traveler_id='${traveler}');
+  DELETE FROM public.buddy_booking_change_requests WHERE booking_id IN (SELECT id FROM public.rent_buddy_bookings WHERE traveler_id='${traveler}');
   DELETE FROM public.buddy_booking_events WHERE booking_id IN (SELECT id FROM public.rent_buddy_bookings WHERE traveler_id='${traveler}');
   DELETE FROM public.rent_buddy_earnings_ledger WHERE booking_id IN (SELECT id FROM public.rent_buddy_bookings WHERE traveler_id='${traveler}');
   DELETE FROM public.rent_buddy_emergency_contacts_snapshot WHERE user_id IN ('${traveler}','${buddy}');
@@ -393,5 +394,81 @@ describe("the meeting place", { skip }, () => {
       assert.deepEqual([r.status, r.body.error], [400, "invalid_location"], meetupLocation);
     }
     assert.deepEqual(bookings(), []);
+  });
+});
+
+describe("another meeting place that the Buddy suggests", { skip }, () => {
+  const PLACE = "Rossio, by the fountain", OTHER = "Café A Brasileira, Lisbon";
+  const suggest = (id: string, body: Row, who = buddy) => call(who, "POST", `/rent-a-buddy/bookings/${id}/suggest`, body);
+  const answer = (id: string, changeRequestId: string, decision: "accept" | "decline", who = traveler) => call(who, "POST", `/rent-a-buddy/bookings/${id}/respond-change-request`, { changeRequestId, decision });
+  const filed = (id: string) => rows<Row>(`SELECT id, change_field, current_value, proposed_value, reason, status FROM public.buddy_booking_change_requests WHERE booking_id='${id}' ORDER BY created_at, change_field`);
+  const read = async (id: string, who = traveler) => ((await call(who, "GET", `/rent-a-buddy/bookings/${id}/change-requests`)).body.changeRequests as Row[]);
+  const place = (id: string) => rows<Row>(`SELECT rab_meeting_label AS place FROM public.rent_buddy_bookings WHERE id='${id}'`)[0]!.place;
+  const asked = async (over: Row = {}) => (await request({ meetupLocation: PLACE, ...over })).body.booking.id as string;
+
+  it("reaches the traveller as a change of its own, and the booking has it once they accept", async () => {
+    const id = await asked();
+    const sent = await suggest(id, { proposedDate: tomorrow(), proposedLocation: ` ${OTHER} `, message: "There is shade." });
+    assert.equal(sent.status, 201, JSON.stringify(sent.body));
+    const seen = (await read(id)).find((c) => c.changeField === "meeting_place");
+    assert.ok(seen, "the traveller reads of another place");
+    assert.deepEqual([seen.currentValue, seen.proposedValue, seen.reason, seen.status, seen.requestedByMe], [{ meeting_place: PLACE }, { meeting_place: OTHER }, "There is shade.", "pending", false]);
+    assert.equal(place(id), PLACE, "nothing changes before the answer");
+    assert.equal((await answer(id, seen.id, "accept", buddy)).status, 403);
+    assert.equal((await answer(id, seen.id, "accept")).status, 200);
+    assert.deepEqual([place(id), filed(id).find((c) => c.id === seen.id)!.status], [OTHER, "approved"]);
+    for (const who of [traveler, buddy]) assert.equal((await call(who, "GET", `/rent-a-buddy/bookings/${id}`)).body.booking.meetingPlace, OTHER);
+  });
+
+  it("declined, the place stays", async () => {
+    const id = await asked();
+    await suggest(id, { proposedLocation: OTHER });
+    const [only] = filed(id);
+    assert.equal((await answer(id, only!.id, "decline")).status, 200);
+    assert.deepEqual([place(id), filed(id).map((c) => c.status)], [PLACE, ["declined"]]);
+  });
+
+  it("also for a booking that has no place yet", async () => {
+    const id = await asked({ meetupLocation: undefined });
+    await suggest(id, { proposedLocation: OTHER });
+    const [seen] = await read(id);
+    assert.deepEqual([seen!.currentValue, seen!.proposedValue], [{ meeting_place: null }, { meeting_place: OTHER }]);
+    await answer(id, seen!.id, "accept");
+    assert.equal(place(id), OTHER);
+  });
+
+  it("does not leave a copy of the traveller's place in the request, where no account deletion would find it", async () => {
+    const id = await asked();
+    await suggest(id, { proposedLocation: OTHER });
+    assert.deepEqual(filed(id).map((c) => [c.change_field, c.current_value]), [["meeting_place", {}]]);
+  });
+
+  it("is no suggestion when it is the same place, or the city that an older app sends by itself", async () => {
+    const id = await asked();
+    for (const same of [PLACE, PLACE.toUpperCase(), "Lisbon", " lisbon "]) {
+      const r = await suggest(id, { proposedDate: tomorrow(), proposedLocation: same });
+      assert.equal(r.status, 201, same);
+    }
+    assert.deepEqual([...new Set(filed(id).map((c) => c.change_field))], ["date"]);
+    const nothing = await suggest(id, { proposedLocation: "Lisbon" });
+    assert.deepEqual([nothing.status, nothing.body.error, filed(id).length], [400, "invalid_payload", 4]);
+  });
+
+  it("must be public, and nothing of a refused suggestion is stored", async () => {
+    const id = await asked();
+    for (const [proposedLocation, error] of [["my apartment", "invalid_location"], ["Hotel room 12", "invalid_location"], ["x".repeat(401), "invalid_appointment"]]) {
+      const r = await suggest(id, { proposedDate: tomorrow(), proposedLocation });
+      assert.deepEqual([r.status, r.body.error], [400, error]);
+    }
+    assert.deepEqual(filed(id), []);
+  });
+
+  it("does not change an exact appointment: the answer says that it needs a new offer", async () => {
+    const id = await asked();
+    set(id, `rab_quote_version=1, start_time='10:00', rab_zone='UTC', rab_starts_at='${tomorrow()}T10:00:00Z', status='scheduled'`);
+    assert.equal((await suggest(id, { proposedLocation: OTHER })).status, 201);
+    const refused = await answer(id, filed(id)[0]!.id, "accept");
+    assert.deepEqual([refused.status, refused.body.error], [409, "appointment_review_required"]);
+    assert.deepEqual([place(id), filed(id)[0]!.status], [PLACE, "pending"]);
   });
 });

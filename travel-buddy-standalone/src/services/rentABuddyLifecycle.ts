@@ -109,6 +109,7 @@ const FIELD_LABEL: Record<string, { label: string; key: string; suffix?: string 
   date: { label: 'Date', key: 'date' },
   start_time: { label: 'Start time', key: 'start_time' },
   duration_h: { label: 'Duration', key: 'duration_h', suffix: 'h' },
+  meeting_place: { label: 'Meeting place', key: 'meeting_place' },
   service: { label: 'Service', key: 'service_id' },
   price_usd: { label: 'Price', key: 'price_usd' },
 };

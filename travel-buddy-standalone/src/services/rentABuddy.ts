@@ -976,7 +976,7 @@ export async function suggestChanges(bookingId: string, payload: {
   proposedDate?: string;
   proposedTime?: string;
   proposedDurationH?: number;
-  proposedLocation?: string;
+  /** Another meeting place. Only when it is another one: it is filed as a change of its own. */ proposedLocation?: string;
   message?: string;
 }): Promise<ApiResult<{ ok: boolean }>> {
   return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/suggest`, {
@@ -2429,7 +2429,7 @@ export function sentSuggestion(r: { data: { changeRequests: BookingChangeRequest
   const wanted: Array<[string, unknown]> = [];
   if (sent.proposedDate) wanted.push(['date', sent.proposedDate]);
   if (sent.proposedTime) wanted.push(['start_time', sent.proposedTime.slice(0, 5)]);
-  if (sent.proposedDurationH !== undefined) wanted.push(['duration_h', sent.proposedDurationH]);
+  if (sent.proposedDurationH !== undefined) wanted.push(['duration_h', sent.proposedDurationH]); if (sent.proposedLocation) wanted.push(['meeting_place', sent.proposedLocation.trim().replace(/\s+/g, ' ')]);
   const equal = wanted.map(([field, value]) => mine.filter((c) => c.changeField === field && alike(sent.message, c.reason)
     && alike(value, field === 'start_time' ? String(c.proposedValue?.[field] ?? '').slice(0, 5) : c.proposedValue?.[field])));
   if (wanted.length > 0 && equal.every((rows) => rows.some(since))) return equal[0]!.find(since)!.id;
