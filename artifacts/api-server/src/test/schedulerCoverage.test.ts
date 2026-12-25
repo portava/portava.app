@@ -122,7 +122,7 @@ describe("what the coverage count says", () => {
    * fails because a scheduler gained health reporting, that is good news and
    * the number moves DOWN; update it and say so.
    */
-  it("pins today's real coverage: 81 started, 30 reported, 14 durable, 49 invisible", () => {
+  it("pins today's real coverage: 82 started, 31 reported, 14 durable, 49 invisible", () => {
     const cov = schedulerCoverage();
     // 59 -> 60 and 12 -> 13 on 2026-10-07 (lane R, census-layover L163):
     // startLayoverAuditRetentionScheduler deletes pseudonymised layover_events
@@ -154,7 +154,7 @@ describe("what the coverage count says", () => {
       assert.ok(cov.unobservable.includes(start));
     }
     assert.ok(cov.unobservable.includes("startMapNavigationRetentionScheduler"));
-    assert.equal(cov.started, cov.unobservable.length + 32, "30 reported + 14 durable overlap on 12 schedulers");
+    assert.equal(cov.started, cov.unobservable.length + 33, "31 reported + 14 durable overlap on 12 schedulers");
   });
 
   /**

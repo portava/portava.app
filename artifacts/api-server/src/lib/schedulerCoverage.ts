@@ -1,5 +1,5 @@
 /**
- * Current registry: 81 schedulers; 30 reported, 14 durable, 49 with no trace (the trip departure notices, which only log, and the three Roam workers — coordinator, delivery worker, slate retention — report nothing yet; the retired automatic account-erasure scheduler left the no-trace set and the Higgsfield generation worker reports).
+ * Current registry: 82 schedulers; 31 reported, 14 durable, 49 with no trace (the trip departure notices, which only log, and the three Roam workers — coordinator, delivery worker, slate retention — report nothing yet; the retired automatic account-erasure scheduler left the no-trace set and the Higgsfield generation worker reports).
  * Which background schedulers this process starts, and how anyone could tell
  * whether each one is still running.
  *
