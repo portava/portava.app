@@ -51,17 +51,17 @@ const AT = new Date(Date.now() + 60 * 60_000);
 const CONTENT = { title: 'Head back to TPE now', body: 'Go', data: { rung: 'RETURN_NOW' } };
 
 describe('scheduleLocalNotificationAt — delivery reaches the native request', () => {
-  it('with no delivery, the request is exactly the one it always was', async () => {
+  it('with no delivery, the request asks for the usual sound and nothing else', async () => {
     const { lib, mod } = load('android');
     expect(await lib.scheduleLocalNotificationAt(AT, CONTENT)).toBe('id-1');
-    expect(mod.scheduleNotificationAsync).toHaveBeenCalledWith({ content: CONTENT, trigger: { type: 'date', date: AT } });
+    expect(mod.scheduleNotificationAsync).toHaveBeenCalledWith({ content: { ...CONTENT, sound: true }, trigger: { type: 'date', date: AT } });
   });
 
   it('the channel goes on the TRIGGER, priority and interruption level on the CONTENT', async () => {
     const { lib, mod } = load('android');
     await lib.scheduleLocalNotificationAt(AT, CONTENT, { channelId: 'layover_return', priority: 'max', interruptionLevel: 'timeSensitive' });
     expect(mod.scheduleNotificationAsync).toHaveBeenCalledWith({
-      content: { ...CONTENT, priority: 'max', interruptionLevel: 'timeSensitive' },
+      content: { ...CONTENT, sound: true, priority: 'max', interruptionLevel: 'timeSensitive' },
       trigger: { type: 'date', date: AT, channelId: 'layover_return' },
     });
   });
@@ -131,7 +131,7 @@ describe('whose alert it is', () => {
     const { _setTestAccountId } = require('../../services/accountId.ts') as typeof import('../../services/accountId.ts');
     _setTestAccountId('me');
     await lib.scheduleLocalNotificationAt(AT, CONTENT);
-    expect(mod.scheduleNotificationAsync.mock.calls[0][0].content).toEqual({ ...CONTENT, data: { rung: 'RETURN_NOW', forAccount: 'me' } });
+    expect(mod.scheduleNotificationAsync.mock.calls[0][0].content).toEqual({ ...CONTENT, sound: true, data: { rung: 'RETURN_NOW', forAccount: 'me' } });
     const cancel = jest.fn(async () => undefined);
     Object.assign(mod, { cancelScheduledNotificationAsync: cancel, getAllScheduledNotificationsAsync: async () => [
       { identifier: 'mine', content: { data: { forAccount: 'me' } } }, { identifier: 'theirs', content: { data: { forAccount: 'you' } } }, { identifier: 'nobody', content: { data: {} } },

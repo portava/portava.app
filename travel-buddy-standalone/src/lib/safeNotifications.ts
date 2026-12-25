@@ -191,10 +191,12 @@ export async function scheduleLocalNotificationAt(
       if (!req?.granted) return null;
     }
     if (date.getTime() <= Date.now()) return null;
-    // Only what the caller asked for is added: a call without `delivery` sends
-    // exactly the request it always sent (default channel, default priority).
+    // Beside the sound and whose it is, only what the caller asked for is added
+    // (else default channel, default priority). Without `sound` an iPhone shows
+    // the alert in silence, also "time to head back"; Android asks the channel.
     return await mod.scheduleNotificationAsync({
       content: {
+        sound: true,
         ...content,
         ...(owner ? { data: { ...content.data, [ALERT_ACCOUNT]: owner } } : {}),
         ...(delivery.priority ? { priority: delivery.priority } : {}),
