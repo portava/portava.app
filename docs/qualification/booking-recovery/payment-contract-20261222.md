@@ -351,21 +351,39 @@ reports as made after all counts like any other that was made.
 Support's list of a booking's payments and the refund itself read the refunds the same way, confirmed transfers and Finance's decisions
 included (`readRefunds`). So what is shown as left is what the refund compares with, also when a part of the money arrived twice.
 
-Run on a disposable local PostgreSQL 17 with the whole migration chain of the release and all drafts: `bookingPaymentDraftsTogether` 41,
+For each payment the list also says what is known of the money that was repaid outside the provider (`paidOutsideMinor`): what Finance has
+confirmed (`confirmedOutsideMinor`), what the traveller may have twice, because the refund went through after all and Finance has not looked
+at it yet (`perhapsTwiceMinor`), and the rest, which was only entered. `alreadyHasMinor` is what the traveller has by bank transfer of
+refunds that failed again. That is the figure that `already_has_money` asks for. The app's refund screen shows all of it, names that figure
+in its question and sends it along, also when it asks again after an answer that was lost. Without the drafts nothing is confirmed, and
+`confirmedOutsideMinor` and `alreadyHasMinor` are 0.
+
+Run on a disposable local PostgreSQL 17 with the whole migration chain of the release and all drafts: `bookingPaymentDraftsTogether` 43,
 `bookingFullReturn` 72, `bookingSupplementaryCapture` 51, `rabChangeFinance` 65, `rabDuplicateDecisions` 362 and
 `rabFinanceRollbackProposals` 10, all passed.
 
+So did the release's own suites on a database with all six drafts: the 17 about Buddy refunds, disputes and payouts, 754 tests, and
+56 others that reach a table or a function which the drafts change, 1,411 tests. Six of them needed another set-up for that:
+`rabSinglePayoutPath`, `rabCancelledBookingStop`, `rabRefundReconciliation`, `rabLossShare`, `bookingReferralProvenance` and
+`bookingCaptureRehearsal`. They write a payment that checkout would not make, or take 4393 and 4394 back. They pass without the drafts,
+with Finance's first alone, and with all six. `src/test/db/paymentDrafts.ts` looks at what is installed.
+
+Three more suites hold the database to a list that can name a draft only once it is a migration. They pass without the drafts, and ask for
+this when the drafts get their numbers:
+
+- `postconditionAmendments`: `rab_replacement_refused(uuid)` is called inside the database only. The check of 2973 wants it among such
+  functions (`src/scripts/lib/migrationSqlBlocks.ts`).
+- `accountDeletionTableFates` and `bookingRecordsWithoutPersonProposal`: what a deletion does with the six columns that name a person.
+  They are `decided_by` and `decline_pending_by` in `rab_material_changes`, `agreed_by` in `rab_material_change_steps`, `operator_id` in
+  `rab_delivery_decisions` and in `rab_refund_covers`, and `payer_id` in `rab_supplementary_charges`.
+
 To settle before the drafts are installed anywhere:
 
-- The app's refund screen shows the refusal `already_has_money` but cannot repeat the figure that the server asks for (`alreadyHasMinor`).
-  It has to, or support cannot refund such a payment from the app.
-- The same screen calls everything that was repaid outside the provider "entered but not confirmed", because the list of payments does not
-  send `confirmedOutsideMinor`. With the drafts it has to: the transfers that Finance confirmed, and what Finance found to be there twice.
-- The runbook `reconcile-refund.md` lists the migrations that it needs under "Before the first use". Finance's drafts belong there:
-  "The traveller has it twice" works only with them.
-- Four release suites (`rabSinglePayoutPath`, `rabCancelledBookingStop`, `rabRefundReconciliation`, `rabLossShare`) write a second payment or
-  another price straight into the table, or take Finance's first draft off alone. With all six drafts installed that is refused. Their set-up
-  changes in the commit that gives the drafts their numbers.
+- Finance has no command yet to confirm a bank transfer, to take a confirmation back, to settle a refund that was made after all, to open a
+  refund again, or to decide which of two payments stands in for the other. The functions are there (`confirmedTransfers.ts`,
+  `duplicateResolution.ts`), and only tests call them. The runbook `reconcile-refund.md` names the first four under "Before the first use".
+- The running server has to be given what reads those records (`transfers` and `duplicates` in `deps.ts`). So far only the tests have that
+  (`src/test/db/fixtures/changeStore.ts`).
 - An older server knows no transfers. When it plans a payment with money that the traveller has twice together with other bookings of the
   Buddy, the database refuses the whole payout, so the other bookings wait as well until the older server is gone.
 - While a payment that counts again has a refund on its way, a further charge for the booking is refused for that time.

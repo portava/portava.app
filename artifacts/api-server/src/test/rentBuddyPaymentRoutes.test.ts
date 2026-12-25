@@ -388,35 +388,62 @@ describe("money routes require an Idempotency-Key bound to the caller's payment 
       const p = await shown();
       return call("POST", "/api/rent-a-buddy/bookings/5b0f3c1a-0000-4000-8000-000000000001/payment/refund", "t-admin", { trigger: "support_decision", amountMinor: 500, paymentId: p.paymentId, seenRemainingMinor: p.remainingMinor, seenFailedRefundIds: p.failedRefunds.map((f: any) => f.refundId), ...more }, key);
     };
-    assert.equal((await ask("support-click-1")).status, 202);
-    /** From now on Finance's records say that the traveller has this much of the first refund by a bank transfer as well. */
-    const hasTwice = (r: RefundRecord, amountMinor: number) => { deps = { ...deps, transfers: { forBooking: async () => ({ ok: true, value: [{ paymentId: r.bookingPaymentId, refundId: r.id, amountMinor, twice: true }] }), keptMinor: async () => ({ ok: true, value: 0 }) } }; };
+    // The app always says what the list shows, and mostly that is 0.
+    assert.equal((await ask("support-click-1", { alreadyHasMinor: 0 })).status, 202);
+    /** From now on Finance's records say that the traveller has this much of each of these refunds by a bank transfer as well. */
+    const hasTwice = (...of: [RefundRecord, number][]) => { deps = { ...deps, transfers: { forBooking: async () => ({ ok: true, value: of.map(([r, amountMinor]) => ({ paymentId: r.bookingPaymentId, refundId: r.id, amountMinor, twice: true as const })) }), keptMinor: async () => ({ ok: true, value: 0 }) } }; };
     return { shown, ask, hasTwice, first: [...store.refunds.values()][0]! };
   }
+
+  /** What support's list says of the money that did not go back through the provider. */
+  const outside = (p: any) => [p.paidOutsideMinor, p.confirmedOutsideMinor, p.perhapsTwiceMinor, p.alreadyHasMinor, p.remainingMinor, p.failedRefunds.map((f: any) => [f.amountMinor, f.alreadyHasMinor])];
 
   it("the traveller already has 5.00 of a refund that failed: support reads how much, and its refund goes out once the request repeats that figure", async () => {
     const { shown, ask, hasTwice, first } = await asking();
     store.refunds.set(first.id, { ...first, state: "failed" });
-    hasTwice(first, 500);
+    assert.deepEqual(outside(await shown()), [0, 0, 0, 0, 4400, [[500, 0]]], "nobody has said so yet");
+    hasTwice([first, 300]);
+    assert.deepEqual(outside(await shown()), [300, 300, 0, 300, 4100, [[500, 300]]]);
+    hasTwice([first, 500]);
     const p = await shown();
-    assert.deepEqual([p.remainingMinor, p.paidOutsideMinor, p.failedRefunds.length], [3900, 500, 1], JSON.stringify(p));
+    assert.deepEqual(outside(p), [500, 500, 0, 500, 3900, [[500, 500]]], JSON.stringify(p));
     const no = await ask("support-click-2");
     assert.deepEqual([no.status, no.body.error, no.body.refundIds, no.body.hadMinor, no.body.leftMinor, store.refunds.size], [409, "already_has_money", [first.id], 500, 3900, 1], JSON.stringify(no.body));
     for (const alreadyHasMinor of [-500, 5.5, "much"]) { const r = await ask("support-click-2", { alreadyHasMinor }); assert.deepEqual([r.status, store.refunds.size], [400, 1], JSON.stringify(r.body)); }
-    const yes = await ask("support-click-2", { alreadyHasMinor: 500 });
+    for (const alreadyHasMinor of [0, 300]) { const r = await ask("support-click-2", { alreadyHasMinor }); assert.deepEqual([r.status, r.body.hadMinor, store.refunds.size], [409, 500, 1], "another figure than the list has now"); }
+    const yes = await ask("support-click-2", { alreadyHasMinor: p.alreadyHasMinor });
     assert.deepEqual([yes.status, store.refunds.size], [202, 2], JSON.stringify(yes.body));
+    const second = [...store.refunds.values()][1]!;
+    store.refunds.set(second.id, { ...second, state: "failed" });
+    hasTwice([first, 500], [second, 200]);
+    assert.deepEqual(outside(await shown()), [700, 700, 0, 700, 3700, [[500, 500], [500, 200]]], "each failed refund says its own part, and the payment all of it");
+  });
+
+  it("a refund that failed was closed as 5.00 paid outside: the list says how much of it Finance has confirmed, over all its transfers and never more than was entered", async () => {
+    const { shown, first } = await asking(), own = { paymentId: first.bookingPaymentId, refundId: first.id };
+    store.refunds.set(first.id, { ...first, state: "failed", notRepeatedBy: "00000000-0000-4000-8000-0000000000bb", givenUpMinor: 500, paidOutsideMinor: 500, givenUpByHandMinor: 0 });
+    const says = (confirmed: number) => [500, confirmed, 0, 0, 3900, []];
+    assert.deepEqual(outside(await shown()), says(0), "a server that does not read the transfers");
+    const with_ = async (...value: { paymentId: string; refundId: string; amountMinor: number; short?: true }[]) => { deps = { ...deps, transfers: { forBooking: async () => ({ ok: true, value }), keptMinor: async () => ({ ok: true, value: 0 }) } }; return outside(await shown()); };
+    assert.deepEqual(await with_(), says(0));
+    assert.deepEqual(await with_({ ...own, amountMinor: 200 }), says(200));
+    assert.deepEqual(await with_({ ...own, amountMinor: 200 }, { ...own, amountMinor: 300 }), says(500));
+    assert.deepEqual(await with_({ ...own, refundId: "00000000-0000-4000-8000-0000000000cc", amountMinor: 200 }, { ...own, amountMinor: 100, short: true }), says(0), "of another refund, and what this one lacks");
+    assert.deepEqual(await with_({ ...own, amountMinor: 900 }), says(500), "read a moment later than the entry");
+    deps = { ...deps, transfers: { forBooking: async () => ({ ok: false, detail: "down (stub)" }), keptMinor: async () => ({ ok: true, value: 0 }) } };
+    assert.equal((await call("GET", "/api/admin/rent-a-buddy/bookings/5b0f3c1a-0000-4000-8000-000000000001/payments", "t-admin")).status, 503, "not shown as unconfirmed when nobody could look");
   });
 
   it("a refund that was closed as paid outside was made after all, and Finance found 3.00 of it twice: the list shows as left what the refund compares with", async () => {
     const { shown, ask, hasTwice, first } = await asking();
     await deliverAllOverHttp();
     store.refunds.set(first.id, { ...store.refunds.get(first.id)!, notRepeatedBy: "00000000-0000-4000-8000-0000000000bb", givenUpMinor: 500, paidOutsideMinor: 500, givenUpByHandMinor: 0 });
-    // Until Finance has looked, the whole entry is held back.
+    // Until Finance has looked, the whole entry is held back. Whether its transfer was confirmed does not count then, so the list calls it neither.
     const before = await shown();
-    assert.deepEqual([before.refundedMinor, before.paidOutsideMinor, before.remainingMinor], [500, 500, 3400], JSON.stringify(before));
-    hasTwice(first, 300);
+    assert.deepEqual([before.refundedMinor, outside(before)], [500, [500, 0, 500, 0, 3400, []]], JSON.stringify(before));
+    hasTwice([first, 300]);
     const after = await shown();
-    assert.deepEqual([after.refundedMinor, after.paidOutsideMinor, after.remainingMinor], [500, 300, 3600], JSON.stringify(after));
+    assert.deepEqual([after.refundedMinor, outside(after)], [500, [300, 300, 0, 0, 3600, []]], JSON.stringify(after));
     const r = await ask("support-click-2", { amountMinor: 3600 });
     assert.deepEqual([r.status, store.refunds.size], [202, 2], JSON.stringify(r.body));
   });
