@@ -19,7 +19,7 @@ import { settleBookingChanges, settleChangedBookings } from "../services/payment
 import { stopCancelledBooking } from "../services/payments/bookingPayments/cancelledBookingStop.js";
 import { confirmBookingPayment, startBookingCheckout } from "../services/payments/bookingPayments/checkout.js";
 import type { PaymentSliceDeps } from "../services/payments/bookingPayments/deps.js";
-import { confirmedMinor, type ConfirmedTransfer } from "../services/payments/bookingPayments/confirmedTransfers.js";
+import { confirmedMinor, withTransfers, type ConfirmedTransfer } from "../services/payments/bookingPayments/confirmedTransfers.js";
 import type { DuplicateDecision } from "../services/payments/bookingPayments/duplicateDecisions.js";
 import type { BookingForPayment, BookingPaymentRecord, RefundRecord } from "../services/payments/bookingPayments/model.js";
 import { executePlannedPayouts, planMonthlyPayouts } from "../services/payments/bookingPayments/payouts.js";
@@ -1257,6 +1257,13 @@ it("a reviewed settlement while Ana already has the money of a refund that faile
 it("of the rows that the database names for a booking, only confirmed transfers are money that Finance confirmed: not what the traveller has twice, and not what a refund lacks", () => {
   const of = { paymentId: "p", refundId: "r" }, rows: ConfirmedTransfer[] = [{ ...of, amountMinor: 300 }, { ...of, amountMinor: 1100, twice: true }, { ...of, amountMinor: 700, short: true }, { paymentId: "p", refundId: "other", amountMinor: 50 }];
   assert.deepEqual([confirmedMinor(rows, { refundId: "r" }), confirmedMinor(rows, { paymentId: "p" })], [300, 350]);
+});
+
+it("each refund carries what these rows say of it, and saying it to the same refunds once more changes nothing", () => {
+  const of = { paymentId: "p", refundId: "r" }, rows: ConfirmedTransfer[] = [{ ...of, amountMinor: 300 }, { ...of, amountMinor: 1100, twice: true }, { ...of, amountMinor: 200, short: true }, { ...of, amountMinor: 400 }, { paymentId: "p", refundId: "other", amountMinor: 50 }];
+  const once = withTransfers([{ id: "r" }, { id: "none" }] as RefundRecord[], rows);
+  assert.deepEqual(once, [{ id: "r", confirmedOutsideMinor: 700, hadTwiceMinor: 1100, shortMinor: 200 }, { id: "none" }]);
+  assert.deepEqual(withTransfers(once, rows), once);
 });
 
 it("what a changed booking owes cannot be worked out right before its payout is sent: that passes, so the plan is kept and leaves with the next run", async () => {

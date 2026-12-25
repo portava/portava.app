@@ -54,9 +54,10 @@ export const transfersOf = (deps: Pick<PaymentSliceDeps, "transfers">, bookingId
 export const confirmedMinor = (transfers: readonly ConfirmedTransfer[], of: { readonly paymentId: string } | { readonly refundId: string }): number =>
   transfers.reduce((n, t) => n + (!t.twice && !t.short && ("paymentId" in of ? t.paymentId === of.paymentId : t.refundId === of.refundId) ? t.amountMinor : 0), 0);
 
-/** These refunds, each with what the traveller has of it by a transfer as well, and with what it lacks. Every rule in refundAttempts.ts counts both. */
+/** These refunds, each with what is confirmed of its entry, with what the traveller has of it by a transfer as well, and with what it lacks. Every rule in refundAttempts.ts counts the last two. */
 export const withTransfers = (refunds: readonly RefundRecord[], transfers: readonly ConfirmedTransfer[]): readonly RefundRecord[] =>
-  !transfers.some((t) => t.twice || t.short) ? refunds : refunds.map((r) => transfers.reduce<RefundRecord>((x, t) => (t.refundId !== r.id ? x : t.twice ? { ...x, hadTwiceMinor: t.amountMinor } : t.short ? { ...x, shortMinor: t.amountMinor } : x), r));
+  transfers.length === 0 ? refunds : refunds.map((r) => transfers.reduce<RefundRecord>((x, t) => (t.refundId !== r.id ? x : t.twice ? { ...x, hadTwiceMinor: t.amountMinor } : t.short ? { ...x, shortMinor: t.amountMinor }
+    : { ...x, confirmedOutsideMinor: confirmedMinor(transfers, { refundId: r.id }) }), r));
 
 /** The refunds of a payment, read with that. */
 export function readRefunds(deps: Pick<PaymentSliceDeps, "store" | "transfers">, payment: Pick<BookingPaymentRecord, "id" | "bookingId">): Promise<Read<readonly RefundRecord[]>> {

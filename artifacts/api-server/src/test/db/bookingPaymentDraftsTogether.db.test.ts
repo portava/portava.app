@@ -19,6 +19,7 @@ import { settleDispute, supabaseDisputeFinance, writeOffDebt } from "../../servi
 import { duplicateStanding } from "../../services/payments/bookingPayments/duplicateDecisions.ts";
 import { supabaseDuplicateFinance } from "./fixtures/changeStore.ts";
 import { resolveDuplicatePayment, type DuplicateFinance } from "../../services/payments/bookingPayments/duplicateResolution.ts";
+import { listRefundChoices } from "../../services/payments/bookingPayments/refundChoice.ts";
 import { repeatRefund, requestBookingRefund } from "../../services/payments/bookingPayments/refunds.ts";
 import type { StripeSimulator } from "../helpers/stripeSimulator.ts";
 import { NET, financeProposalWorld, raised, type Earned, type FinanceWorld } from "./financeProposalWorld.ts";
@@ -734,6 +735,38 @@ describe("the drafts of the booking payments together", { skip: !HAVE_DB }, () =
     await deliver();
     assert.deepEqual([anew.httpStatus, anew.body["error"], anew.body["hadMinor"], anew.body["refundIds"], sentRefunds() - before], [409, "already_has_money", 1100, [refund], 0], JSON.stringify(anew.body));
     assert.deepEqual([await shown(), await findings(refund)], [["refund_due", 1100, null], [["failed_refund_had_twice", 1100]]]);
+  });
+
+  for (const has of [1100, 800]) it(`support's list follows a refund of 11.00 that bounced: ${has / 100}.00 of it are confirmed by two transfers, may be there twice, are there twice, and are there by the transfers alone. Then the list names the figure that a further refund has to state`, async () => {
+    const b = await earned(`list_follows_${has}`);
+    /** What went back, what was repaid outside, what of that is confirmed and what may be there twice, what a refund has to state, and what is left. Then the refunds that failed. */
+    const list = async () => {
+      const r = await listRefundChoices(deps, b.booking), [p, ...more] = r.body["payments"] as Json[];
+      assert.deepEqual([r.httpStatus, more], [200, []], JSON.stringify(r.body));
+      return [["refundedMinor", "paidOutsideMinor", "confirmedOutsideMinor", "perhapsTwiceMinor", "alreadyHasMinor", "remainingMinor"].map((k) => p![k]), (p!["failedRefunds"] as Json[]).map((x) => [x["refundId"], x["amountMinor"], x["alreadyHasMinor"]])];
+    };
+    await refunded(b, b.payment, 1100);
+    assert.deepEqual(await list(), [[1100, 0, 0, 0, 0, 3300], []]);
+    const refund = await bounced(b.payment);
+    assert.deepEqual(await list(), [[0, 0, 0, 0, 0, 4400], [[refund, 1100, 0]]]);
+    await givenUp(refund, 1100, 1100);
+    assert.deepEqual(await list(), [[0, 1100, 0, 0, 0, 3300], []], "entered only");
+    await confirms(refund, 300);
+    assert.deepEqual(await list(), [[0, 1100, 300, 0, 0, 3300], []]);
+    await confirms(refund, has - 300);
+    assert.deepEqual(await list(), [[0, 1100, has, 0, 0, 3300], []]);
+    await madeAfterAll(refund);
+    assert.deepEqual(await list(), [[1100, 1100, 0, 1100, 0, 2200], []], "Finance has not looked yet");
+    assert.equal((await f.settledMade(refund, has)).httpStatus, 200);
+    assert.deepEqual(await list(), [[1100, has, has, 0, 0, 3300 - has], []]);
+    await failsAgain(refund);
+    assert.deepEqual(await list(), [[0, has, has, 0, has, 4400 - has], [[refund, 1100, has]]]);
+    const before = sentRefunds(), ask = (alreadyHasMinor?: number) => requestBookingRefund(deps, { bookingId: b.booking, paymentId: b.payment, seenRemainingMinor: 4400 - has, actorUserId: fin, actorIsAdmin: true, trigger: "support_decision", amountMinor: 500, alreadyHasMinor, requestKey: "five-more", byPerson: { seenFailedRefundIds: [refund] } });
+    for (const said_ of [undefined, 0, has - 1]) { const r = await ask(said_); assert.deepEqual([r.httpStatus, r.body["error"], r.body["hadMinor"], sentRefunds() - before], [409, "already_has_money", has, 0], JSON.stringify(r.body)); }
+    const named = ((await list())[0] as number[])[4]!, yes = await ask(named);
+    assert.deepEqual([yes.httpStatus, sentRefunds() - before], [202, 1], JSON.stringify(yes.body));
+    await deliver();
+    assert.deepEqual(await list(), [[500, has, has, 0, has, 3900 - has], [[refund, 1100, has]]]);
   });
 
   for (const minor of [4400, 1100] as const) it(`Ana has ${minor / 100}.00 twice, and the bank turns that refund down again: the transfer she has is confirmed again by its own reference, and only with the decision that settled it`, async () => {
