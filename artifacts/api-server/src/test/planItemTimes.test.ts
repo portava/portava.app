@@ -966,6 +966,7 @@ describe("GET /trips/:id/plan", () => {
     assert.deepEqual(days("2031-05-10T22:00:00Z", "2031-05-11T07:00:00Z"), ["2031-05-10", "2031-05-11"], "a night train");
     assert.deepEqual(days("2031-05-10T22:00:00Z", "2031-05-12T07:00:00Z"), ["2031-05-10", "2031-05-11", "2031-05-12"], "a train of a day and a half");
     assert.deepEqual(days("2031-05-10T09:00:00Z", "2031-05-15T09:00:00Z"), ["2031-05-10"], "a hired car");
+    assert.deepEqual(days("2031-05-10T09:00:00Z", "2031-05-12T09:00:00Z"), ["2031-05-10"], "a hired car for a weekend, 48 hours to the minute");
     assert.deepEqual(days("2031-05-10T09:00:00Z", "2031-05-13T09:00:00Z", {}, "other"), ["2031-05-10"], "a pass for three days");
     assert.deepEqual(days("2031-05-10T22:00:00Z", "2031-05-11T07:00:00Z", { end: null }), ["2031-05-10"], "nobody knows when it arrives");
     assert.deepEqual(days("2031-05-10T09:00:00Z", "2031-05-13T18:00:00Z", { journey: undefined }, "activity"), ["2031-05-10", "2031-05-11", "2031-05-12", "2031-05-13"], "CONTROL: a tour of four days");

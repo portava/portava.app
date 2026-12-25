@@ -612,8 +612,8 @@ export function comparable(a: TimedRow, b: TimedRow): [Span, Span] | null {
   return begins[0] && begins[1] ? [begins[0], begins[1]] : null;
 }
 
-/** Nobody is on the way for longer. What may be a journey and lasts longer is a hired car or a pass. */
-const LONGEST_JOURNEY = 2 * DAY;
+/** Nobody is on the way for this long. What may be a journey and lasts so long is a hired car or a pass. */
+const NO_JOURNEY_FROM = 2 * DAY;
 
 /**
  * The days on which it can be in the way of another item: the one it is shown on, and those it runs into. A stay is
@@ -622,7 +622,7 @@ const LONGEST_JOURNEY = 2 * DAY;
  */
 export function daysInTheWay({ category, plan_time: t }: TimedRow & { category?: unknown }, first: string): string[] {
   const from = exactly(t?.start ?? null), to = exactly(t?.end ?? null);
-  const carried = category === "accommodation" || (t?.journey === true && (from === null || to === null || to - from > LONGEST_JOURNEY));
+  const carried = category === "accommodation" || (t?.journey === true && (from === null || to === null || to - from >= NO_JOURNEY_FROM));
   const last = carried || !t?.shownEnd ? first : t.shownEnd.slice(0, 10);
   const days = [first];
   for (let ms = Date.parse(`${first}T00:00:00Z`) + DAY; ms <= Date.parse(`${last}T00:00:00Z`) && days.length < 31; ms += DAY) days.push(digits(ms).slice(0, 10));
