@@ -21,7 +21,7 @@ export const ds = StyleSheet.create({
   },
   button: { marginHorizontal: space.lg, marginTop: space.md, paddingVertical: space.md, borderRadius: radius.pill, backgroundColor: color.ink, alignItems: 'center', minHeight: 44 },
   buttonText: { color: color.onInk, fontWeight: '700' },
-  ghost: { paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, minHeight: 36, justifyContent: 'center' },
+  ghost: { paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, minHeight: 44, justifyContent: 'center' },
   ghostOn: { backgroundColor: color.ink, borderColor: color.ink },
   ghostText: { ...t.small, fontWeight: '600', color: color.ink },
   ghostTextOn: { color: color.onInk },

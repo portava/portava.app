@@ -15,13 +15,13 @@
  * one, a city the run did not locate) is a stated condition, not "nothing is
  * trending".
  */
-import { readDiscoveryJson, type ApiRead } from '../shared/discoveryApi.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
+import { readDiscoveryJson, type ApiRead } from '../shared/discoveryApi.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import type { CardFeedback } from '../../../types/hideableCard.ts';
 
 export const TRENDING_ACTIONS = ['places', 'for-you', 'emerging', 'areas'] as const;
 export type TrendingAction = (typeof TRENDING_ACTIONS)[number];
 
 export interface TrendReason { code: string; text: string; driver?: string }
-export interface TrendingPlace { placeId: string; state: string; reason: TrendReason }
+export interface TrendingPlace { placeId: string; state: string; reason: TrendReason; feedback?: CardFeedback }
 export interface TrendingArea { area: string; state: string; reason: TrendReason }
 export interface TrendingTrail { trailId: string; state: string; reason: TrendReason }
 
@@ -45,6 +45,13 @@ export interface TrendingList {
 const rec = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});
 const isReason = (v: unknown): v is TrendReason => typeof rec(v).code === 'string' && typeof rec(v).text === 'string';
 const rows = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.map(rec) : []);
+
+/** An older server sends none: then there is no menu. */
+function feedbackIn(raw: unknown): { feedback?: CardFeedback } {
+  const { category, hashtags } = rec(raw);
+  if (typeof category !== 'string' && !Array.isArray(hashtags)) return {};
+  return { feedback: { category: typeof category === 'string' ? category : null, hashtags: Array.isArray(hashtags) ? hashtags.filter((one): one is string => typeof one === 'string') : [] } };
+}
 
 function valid(action: TrendingAction, raw: unknown): boolean {
   const b = rec(raw);
@@ -71,7 +78,7 @@ export async function fetchTrending(action: TrendingAction, destination: string)
     data: {
       action,
       destination: String(b.destination),
-      places: action === 'areas' ? [] : rows(b.items).map((i) => ({ placeId: String(i.placeId), state: String(i.state), reason: i.reason as TrendReason })),
+      places: action === 'areas' ? [] : rows(b.items).map((i) => ({ placeId: String(i.placeId), state: String(i.state), reason: i.reason as TrendReason, ...feedbackIn(i.feedback) })),
       areas: action === 'areas' ? rows(b.areas).map((a) => ({ area: String(a.area), state: String(a.state), reason: a.reason as TrendReason })) : [],
       trails: action === 'emerging' ? rows(b.trails).map((t) => ({ trailId: String(t.trailId), state: String(t.state), reason: t.reason as TrendReason })) : [],
       unavailable: (b.unavailable ?? null) as TrendListUnavailable | null,

@@ -4,7 +4,7 @@
  *
  * Bi-directional sync:
  *   Card → Map:  onMomentumScrollEnd reads activeIndex → calls onIndexChange,
- *               which the parent uses to call cameraRef.setCamera.
+ *               which the parent uses to call easeTo on the camera.
  *   Map → Card:  parent calls scrollToIndex (via forwarded ref) when a marker
  *               is tapped. Where the strip rests after that is not a choice of
  *               the person and is not reported back.
