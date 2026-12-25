@@ -1,5 +1,5 @@
--- PROPOSAL, not a migration. Unnumbered; the integration owner assigns a number. It needs only public.events (baseline)
--- and pg_trgm (2220). Nothing applies this file except eventListsLookup.db.test.ts.
+-- Two indexes, so that the lists of events by city and by place read only what is not over. It needs only public.events
+-- (baseline) and pg_trgm (2220). Tested by src/test/db/eventListsLookup.db.test.ts.
 --
 -- Events in a city, the feed, events near somebody or near a trip and the map's nearby events read what is not over
 -- (lib/eventListWindow.ts). No index leads with the end of an event, and `city ILIKE '%…%'` cannot use a btree on the
@@ -16,15 +16,15 @@
 --   CREATE INDEX CONCURRENTLY events_city_trgm_idx ON public.events USING gin (city <schema of pg_trgm>.gin_trgm_ops);
 -- One that failed halfway is INVALID and is refused here: drop it and build it again.
 --
--- Rollback: event_lists_lookup.rollback.sql.
+-- Rollback: db/rollback/2026-12-25-4423-event-lists-lookup-rollback.sql.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 DO $indexes$
 DECLARE trgm name;
 BEGIN
-  IF to_regclass('public.events') IS NULL THEN RAISE EXCEPTION 'PRECONDITION FAILED (event_lists_lookup): public.events does not exist'; END IF;
+  IF to_regclass('public.events') IS NULL THEN RAISE EXCEPTION 'PRECONDITION FAILED (4423): public.events does not exist'; END IF;
   SELECT n.nspname INTO trgm FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace WHERE e.extname='pg_trgm';
-  IF trgm IS NULL THEN RAISE EXCEPTION 'PRECONDITION FAILED (event_lists_lookup): pg_trgm is missing; 2220 installs it'; END IF;
+  IF trgm IS NULL THEN RAISE EXCEPTION 'PRECONDITION FAILED (4423): pg_trgm is missing; 2220 installs it'; END IF;
   CREATE INDEX IF NOT EXISTS events_not_over_idx ON public.events (ends_at, starts_at);
   EXECUTE format('CREATE INDEX IF NOT EXISTS events_city_trgm_idx ON public.events USING gin (city %I.gin_trgm_ops)', trgm);
 END $indexes$;
@@ -40,10 +40,10 @@ BEGIN
         AND (SELECT string_agg(pg_get_indexdef(i.indexrelid,k,true),',' ORDER BY k) FROM generate_series(1,i.indnatts) k)=want.columns
         AND (SELECT string_agg(o.opcname,',' ORDER BY k.n) FROM unnest(i.indclass::oid[]) WITH ORDINALITY k(id,n) JOIN pg_opclass o ON o.oid=k.id)=want.operators
         AND (want.method<>'btree' OR i.indoption::text='0 0')) THEN
-      RAISE EXCEPTION 'PRECONDITION FAILED (event_lists_lookup): % is not the index this file builds, or is not valid', want.name
+      RAISE EXCEPTION 'PRECONDITION FAILED (4423): % is not the index this file builds, or is not valid', want.name
         USING HINT='Drop it and apply this file again.'; END IF;
   END LOOP;
 END $check$;
-COMMENT ON INDEX public.events_not_over_idx IS 'event_lists_lookup: the events that are not over (api-server lib/eventListWindow.ts)';
-COMMENT ON INDEX public.events_city_trgm_idx IS 'event_lists_lookup: events whose city contains a text (api-server routes/events.ts)';
+COMMENT ON INDEX public.events_not_over_idx IS '4423: the events that are not over (api-server lib/eventListWindow.ts)';
+COMMENT ON INDEX public.events_city_trgm_idx IS '4423: events whose city contains a text (api-server routes/events.ts)';
 COMMIT;

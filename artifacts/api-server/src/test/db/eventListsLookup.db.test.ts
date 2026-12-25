@@ -1,5 +1,5 @@
 /**
- * The lists of events by city and by place, with and without the two indexes of proposals/event_lists_lookup.sql.
+ * The lists of events by city and by place, with and without the two indexes of 4423_event_lists_lookup.sql.
  *
  * The real routes run through the real supabase client against a clone of the harness database that holds many events,
  * most of them over and a fifth of them in one city. Every query they send for events is kept. Of each one is checked
@@ -21,8 +21,8 @@ import { loadNearbyEvents } from "../../routes/mapSearch.ts";
 
 const CLONE = `event_lists_${process.pid}`, ME = randomUUID(), TRIP = randomUUID();
 const EVENTS = 40_000, NOT_OVER = "events_not_over_idx", CITY = "events_city_trgm_idx";
-const file = (name: string) => readFileSync(new URL(`./proposals/${name}`, import.meta.url), "utf8");
-const APPLY = file("event_lists_lookup.sql"), UNDO = file("event_lists_lookup.rollback.sql");
+const file = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+const APPLY = file("../../migrations/4423_event_lists_lookup.sql"), UNDO = file("../../../../../db/rollback/2026-12-25-4423-event-lists-lookup-rollback.sql");
 const urlFor = (db: string) => LOCAL_DB_URL.replace(/\/[^/?]*(\?.*)?$/, `/${db}$1`);
 
 /** One host; Lisbon has a fifth of all events. Every twentieth is still to come. Some have no end, no date or no place. */
