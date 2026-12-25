@@ -560,7 +560,7 @@ function EventsTabScreen() {
                 category={item.category} hideable={suggested ? fromEvent(item) : undefined}
                 state={item.state}
                 myRsvp={item.myRsvp ?? undefined}
-                isSaved={savedIds.has(item.id)}
+                isSaved={savedIds.has(item.id)} hosting={item.isHost}
                 coverDisclaimerRequired={item.coverDisclaimerRequired}
                 coverDisclaimerText={item.coverDisclaimerText}
                 onPress={() => router.push(`/event/${item.id}` as any)}

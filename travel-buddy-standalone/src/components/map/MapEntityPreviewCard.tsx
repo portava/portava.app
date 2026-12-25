@@ -246,7 +246,7 @@ function EventCard({
         {dateLabel && (
           <View style={s.chip}>
             <CalendarDays size={10} color={color.mute} />
-            <Text style={s.chipText} numberOfLines={1}>{dateLabel}</Text>
+            <Text style={s.chipText} numberOfLines={2}>{dateLabel}</Text>
           </View>
         )}
         {p?.hasStarted === true && (

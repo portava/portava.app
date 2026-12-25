@@ -102,6 +102,7 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
   // has passed, so gating on it drops the CTA without touching the stored state.
   const isOpen = ['open', 'started'].includes(displayState);
   const isFull = event.state === 'full';
+  const hosting = event.isHost; // nobody answers their own invitation
   const isWaitlist = event.state === 'waitlist';
 
   // Centralised cover image provenance — consistent label, disclaimer, and accessibility text.
@@ -214,7 +215,7 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
         {/* Row 3: date */}
         <View style={styles.metaRow}>
           <CalendarClock size={11} color={color.mute} />
-          <Text style={styles.meta} numberOfLines={1}>{eventWhen(event.startsAt, event.timezone)}</Text>
+          <Text style={styles.meta} numberOfLines={2}>{eventWhen(event.startsAt, event.timezone)}</Text>
         </View>
 
         {/* Row 4: location — plain text, not a separate tap target. The
@@ -271,7 +272,8 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
 
           <HideCardMenu card={fromEvent(event)} label={`Hide or mute from ${event.title}`} />
           {/* CTA button */}
-          {isOpen && !event.myRsvp && onRsvp && (
+          {hosting && <Text style={[styles.footMetaText, { fontWeight: '700' }]}>You host this</Text>}
+          {!hosting && isOpen && !event.myRsvp && onRsvp && (
             <Pressable
               style={styles.rsvpBtn}
               onPress={(e) => { e.stopPropagation?.(); onRsvp('going'); }}
@@ -281,13 +283,13 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
               <Text style={styles.rsvpBtnText}>RSVP</Text>
             </Pressable>
           )}
-          {isOpen && event.myRsvp && (
+          {!hosting && isOpen && event.myRsvp && (
             <Pressable style={styles.rsvpDone} onPress={onPress} accessibilityRole="button">
               <Text style={styles.rsvpDoneText}>{RSVP_LABELS[event.myRsvp]}</Text>
               <ChevronRight size={11} color={color.signal} />
             </Pressable>
           )}
-          {(isFull || isWaitlist) && !event.myRsvp && (
+          {!hosting && (isFull || isWaitlist) && !event.myRsvp && (
             <View style={styles.waitlistChip}>
               <Text style={styles.waitlistChipText}>Waitlist</Text>
             </View>

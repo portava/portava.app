@@ -34,6 +34,8 @@ export interface EventCardProps {
   state?: string;
   myRsvp?: string | null;
   isSaved?: boolean;
+  /** The viewer hosts it: nobody answers their own invitation. */
+  hosting?: boolean;
   /** Whether the cover image requires a provenance disclaimer (AI/illustrative) */
   coverDisclaimerRequired?: boolean | null;
   /** Disclaimer copy to show when coverDisclaimerRequired is true */
@@ -56,7 +58,7 @@ const STATE_COLOR: Record<string, string> = {
 
 export function EventCard({
   title, startsAt, timezone, locationName, city, coverUrl, goingCount, maxAttendees,
-  category, state, myRsvp, isSaved, coverDisclaimerRequired, coverDisclaimerText,
+  category, state, myRsvp, isSaved, hosting, coverDisclaimerRequired, coverDisclaimerText,
   onPress, onRsvp, onToggleSave, hideable,
 }: EventCardProps) {
   const [imgFailed, setImgFailed] = useState(false);
@@ -126,7 +128,7 @@ export function EventCard({
 
           <View style={styles.metaRow}>
             <CalendarClock size={11} color={color.mute} />
-            <Text style={styles.meta} numberOfLines={1}>{eventWhen(startsAt, timezone)}</Text>
+            <Text style={styles.meta} numberOfLines={2}>{eventWhen(startsAt, timezone)}</Text>
           </View>
 
           {location ? (
@@ -159,7 +161,9 @@ export function EventCard({
               />
             </Pressable>
           ) : null}
-          {isOpen && !myRsvp && onRsvp ? (
+          {hosting ? (
+            <Text style={[styles.footMetaText, { fontWeight: '700' }]}>You host this</Text>
+          ) : isOpen && !myRsvp && onRsvp ? (
             <Pressable
               style={({ pressed }) => [styles.rsvpBtn, pressed && { opacity: 0.7 }]}
               onPress={() => { onRsvp(); }}
