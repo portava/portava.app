@@ -249,7 +249,8 @@ describe("the question at the end of the session", { skip }, () => {
   it("a notice that could not be stored is counted, and comes a minute later", async () => {
     const id = await booked();
     set(id, `status='in_progress', started_at=${ago(2 * HOUR + MINUTE)}`);
-    bridge.faults.push(({ method, target }) => (method === "GET" && target === "rent_buddy_emergency_contacts_snapshot" ? { status: 500, body: { message: "no" } } : null));
+    // Only the read with this booking: a suite before this one can have left ended bookings of its own.
+    bridge.faults.push(({ method, target, params }) => (method === "GET" && target === "rent_buddy_emergency_contacts_snapshot" && params.get("booking_id")?.includes(id) ? { status: 500, body: { message: "no" } } : null));
     assert.deepEqual(await remindOfEndedSessions(bridge.client), { sent: 0, failed: 1 });
     bridge.faults.length = 1;
     assert.deepEqual([await remindOfEndedSessions(bridge.client), notices().length], [{ sent: 1, failed: 0 }, 1]);
