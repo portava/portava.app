@@ -702,7 +702,7 @@ const s = StyleSheet.create({
     borderRadius: radius.sm,
     paddingHorizontal: space.md,
     paddingVertical: space.sm,
-    ...t.body,
+    ...t.body, lineHeight: undefined, minHeight: 44,
     color: color.ink,
     marginBottom: space.sm,
   },

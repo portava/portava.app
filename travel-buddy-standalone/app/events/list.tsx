@@ -281,7 +281,7 @@ const styles = StyleSheet.create({
   createBtnText:{ ...t.small, color: color.onInk, fontWeight: '700' },
   filterRow:    { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.sm },
   searchBox:    { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: color.haze, borderRadius: radius.md, paddingHorizontal: space.md, height: 38 },
-  searchInput:  { flex: 1, ...t.body, color: color.ink },
+  searchInput:  { flex: 1, ...t.body, lineHeight: undefined, minHeight: 22, color: color.ink },
   pills:        { maxHeight: 48, flexShrink: 0, marginTop: space.xs, marginBottom: space.sm },
   pillsContent: { paddingHorizontal: space.lg, gap: space.sm, alignItems: 'center' },
   pill:         { paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: color.haze },

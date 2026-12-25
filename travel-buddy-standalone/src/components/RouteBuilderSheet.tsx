@@ -469,7 +469,7 @@ const styles = StyleSheet.create({
   nameInput: {
     backgroundColor: color.paperRaised, borderRadius: radius.md,
     borderWidth: 1, borderColor: color.haze, padding: space.md,
-    ...t.body, color: color.ink, fontSize: 14,
+    ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, fontSize: 14,
   },
   pinRow: {
     flexDirection: 'row', alignItems: 'center', gap: space.sm,

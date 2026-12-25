@@ -1088,7 +1088,7 @@ const styles = StyleSheet.create({
   chipTextActive:     { color: color.onInk },
 
   cityRow:            { flexDirection: 'row', alignItems: 'center', marginHorizontal: space.lg, marginVertical: 4, paddingHorizontal: space.md, paddingVertical: 8, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paper, gap: 8 },
-  cityInput:          { flex: 1, ...t.small, color: color.ink, padding: 0 },
+  cityInput:          { flex: 1, ...t.small, lineHeight: undefined, minHeight: 18, color: color.ink, padding: 0 },
   citySearchBtn:      { paddingHorizontal: 10, paddingVertical: 4, backgroundColor: color.signal, borderRadius: radius.pill },
   citySearchBtnText:  { ...t.stamp, color: color.onInk, fontWeight: '700' },
 

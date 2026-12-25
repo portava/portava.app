@@ -377,7 +377,7 @@ const s = StyleSheet.create({
   tabText: { ...t.stamp, color: color.ink },
   form: { paddingHorizontal: space.lg, gap: space.xs },
   formRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  input: { ...t.small, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.sm, paddingVertical: space.xs, minHeight: 36 },
+  input: { ...t.small, lineHeight: undefined, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.sm, paddingVertical: space.xs, minHeight: 36 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
   chip: { paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze },
   chipOn: { backgroundColor: color.deep, borderColor: color.deep },

@@ -477,7 +477,7 @@ const st = StyleSheet.create({
   hintError: { color: PP.seal },
   hintSuccess: { color: '#2E7D5B' },
   input: {
-    ...t.body, color: PP.ink,
+    ...t.body, lineHeight: undefined, color: PP.ink,
     backgroundColor: '#FFFDF7',
     borderWidth: 1, borderColor: PP.border,
     borderRadius: radius.sm,

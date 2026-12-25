@@ -413,7 +413,7 @@ const s = StyleSheet.create({
   label:         { ...t.body, color: color.ink, fontWeight: '600', flex: 1 },
   fieldLabel:    { ...t.small, color: color.mute, fontWeight: '600' },
   opt:           { fontWeight: '400', color: color.faint },
-  input:         { backgroundColor: '#fff', borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, padding: 10, ...t.body, color: color.ink },
+  input:         { backgroundColor: '#fff', borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, padding: 10, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink },
   optionRow:     { flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 10, borderRadius: radius.sm, backgroundColor: '#fff', borderWidth: 1, borderColor: color.haze },
   optionRowActive:{ borderColor: color.deep, backgroundColor: '#EFF5F7' },
   radioOuter:    { width: icon.s18, height: icon.s18, borderRadius: icon.s18 / 2, borderWidth: 2, borderColor: color.mute, alignItems: 'center', justifyContent: 'center', marginTop: 2 },

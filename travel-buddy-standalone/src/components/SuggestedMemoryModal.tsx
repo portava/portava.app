@@ -239,7 +239,7 @@ const s = StyleSheet.create({
   fieldSub: { ...t.small, color: color.mute, marginBottom: space.sm },
   input: {
     borderWidth: 1, borderColor: color.haze, borderRadius: radius.md,
-    padding: space.md, ...t.body, color: color.ink, backgroundColor: color.paperRaised,
+    padding: space.md, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, backgroundColor: color.paperRaised,
   },
   titleDisplay: {
     borderWidth: 1, borderColor: color.haze, borderRadius: radius.md,

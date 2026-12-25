@@ -142,7 +142,7 @@ const s = StyleSheet.create({
   amount: { ...t.bodyStrong, color: color.ink },
   small: { ...t.small, color: color.mute },
   error: { ...t.small, color: '#EF4444' },
-  input: { backgroundColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.md, paddingVertical: 8, ...t.body, color: color.ink },
+  input: { backgroundColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.md, paddingVertical: 8, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink },
   button: { backgroundColor: color.ink, borderRadius: radius.md, padding: space.md, alignItems: 'center' },
   buttonText: { ...t.bodyStrong, color: color.onInk },
 });

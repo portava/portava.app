@@ -581,7 +581,7 @@ const ef = StyleSheet.create({
   label:                { ...t.small, color: color.mute, fontWeight: '600', marginTop: 2 },
   opt:                  { fontWeight: '400', color: color.faint },
   follows:              { ...t.small, color: color.mute },
-  input:                { backgroundColor: color.haze, borderRadius: radius.md, padding: 10, ...t.body, color: color.ink },
+  input:                { backgroundColor: color.haze, borderRadius: radius.md, padding: 10, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink },
   inputMulti:           { minHeight: 72 },
   picker:               { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: color.haze, borderRadius: radius.md, padding: 10 },
   dateField:            { borderWidth: 0, backgroundColor: color.haze, borderRadius: radius.md, padding: 10 },

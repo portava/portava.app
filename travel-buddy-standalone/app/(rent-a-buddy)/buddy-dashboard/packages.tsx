@@ -434,7 +434,7 @@ const fi = StyleSheet.create({
   input: {
     borderWidth: 1.5, borderColor: color.haze, borderRadius: radius.md,
     paddingHorizontal: space.md, paddingVertical: space.md,
-    ...t.body, color: color.ink, backgroundColor: color.paperRaised,
+    ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, backgroundColor: color.paperRaised,
   },
   multi: { height: 90, textAlignVertical: 'top' },
 });

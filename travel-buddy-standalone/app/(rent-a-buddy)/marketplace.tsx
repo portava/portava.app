@@ -414,7 +414,7 @@ const s = StyleSheet.create({
   },
   filterLabel: { ...t.small, color: color.mute, fontWeight: '600', marginBottom: space.xs, marginTop: space.sm },
   filterInput: {
-    ...t.body, color: color.ink, backgroundColor: color.haze,
+    ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, backgroundColor: color.haze,
     borderRadius: radius.sm, padding: space.sm,
   },
   budgetRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },

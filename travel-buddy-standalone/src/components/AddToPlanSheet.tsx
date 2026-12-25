@@ -244,7 +244,7 @@ const sh = StyleSheet.create({
   input: {
     borderWidth: 1, borderColor: color.haze, borderRadius: radius.md,
     paddingHorizontal: space.md, paddingVertical: space.sm,
-    ...t.body, color: color.ink, backgroundColor: color.paperRaised,
+    ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, backgroundColor: color.paperRaised,
   },
   inputMulti: { height: 80, paddingTop: space.sm },
   picker: {

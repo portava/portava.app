@@ -762,7 +762,7 @@ function makeStyles(p: TelegraphPalette) {
     chipTextAttention: { color: p.attentionOn, fontWeight: '700' },
     decision: { gap: 4 },
     noticeInput: {
-      ...t.small,
+      ...t.small, lineHeight: undefined, minHeight: 44,
       color: p.recvText,
       backgroundColor: p.chipFill,
       borderRadius: radius.md,

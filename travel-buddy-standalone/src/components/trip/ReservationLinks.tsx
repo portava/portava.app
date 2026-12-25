@@ -73,7 +73,7 @@ const s=StyleSheet.create({
   edge:{paddingHorizontal:space.lg},
   title:{...t.bodyStrong,color:color.ink},
   text:{...t.small,color:color.ink},
-  input:{...t.small,color:color.ink,borderWidth:1,borderColor:color.haze,borderRadius:radius.md,paddingHorizontal:space.md,paddingVertical:space.sm,backgroundColor:color.paperRaised},
+  input:{...t.small, lineHeight: undefined, minHeight: 44,color:color.ink,borderWidth:1,borderColor:color.haze,borderRadius:radius.md,paddingHorizontal:space.md,paddingVertical:space.sm,backgroundColor:color.paperRaised},
   button:{alignSelf:'flex-start',paddingVertical:space.sm,paddingHorizontal:space.md,borderRadius:radius.pill,borderWidth:1,borderColor:color.haze},
   off:{opacity:0.5},
   buttonText:{...t.small,color:color.deep,fontWeight:'600'},

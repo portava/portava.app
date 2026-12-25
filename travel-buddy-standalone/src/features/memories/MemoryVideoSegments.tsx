@@ -562,6 +562,6 @@ const styles = StyleSheet.create({
   label: { ...typography.bodyStrong, color: color.ink },
   segment: { gap: space.xs, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: color.haze },
   form: { gap: space.sm, marginTop: space.sm },
-  input: { minHeight: 44, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, padding: space.md, color: color.ink, ...typography.body },
+  input: { minHeight: 44, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, padding: space.md, color: color.ink, ...typography.body, lineHeight: undefined },
 });
 import { isLoadablePlaybackUri } from '../../services/playbackUri.ts'; // 2026-10-24 video playback: the one playback rule

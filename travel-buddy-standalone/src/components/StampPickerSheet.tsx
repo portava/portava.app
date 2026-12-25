@@ -193,7 +193,7 @@ const sp = StyleSheet.create({
     borderWidth: 1, borderColor: color.haze, borderRadius: radius.md,
     paddingHorizontal: space.md, height: 42,
   },
-  searchInput: { ...t.body, color: color.ink, flex: 1, paddingVertical: 0 },
+  searchInput: { ...t.body, lineHeight: undefined, minHeight: 22, color: color.ink, flex: 1, paddingVertical: 0 },
   stateWrap: { alignItems: 'center', gap: space.sm, paddingVertical: space.xxl, paddingHorizontal: space.xl },
   stateText: { ...t.small, color: color.mute, textAlign: 'center' },
   list: { paddingHorizontal: space.lg },

@@ -110,5 +110,5 @@ const s = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: space.sm },
   remove: { minHeight: avatar.s44, justifyContent: "center" },
   label: { ...t.body, color: color.ink },
-  input: { ...t.body, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, padding: space.sm, color: color.ink },
+  input: { ...t.body, lineHeight: undefined, minHeight: 44, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, padding: space.sm, color: color.ink },
 });

@@ -176,7 +176,7 @@ const s = StyleSheet.create({
   muted:    { ...t.small, color: color.mute, textAlign: 'center' },
   retryBtn: { paddingHorizontal: space.lg, paddingVertical: space.sm, backgroundColor: color.signal, borderRadius: radius.pill },
   retryText:{ ...t.small, color: color.onInk, fontWeight: '700' },
-  search:   { backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, paddingVertical: space.sm, ...t.body, color: color.ink },
+  search:   { backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, paddingVertical: space.sm, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink },
   row:      { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: 6 },
   name:     { ...t.body, color: color.ink, fontWeight: '600' },
   handle:   { ...t.small, color: color.mute },

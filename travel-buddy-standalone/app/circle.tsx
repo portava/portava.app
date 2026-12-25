@@ -606,7 +606,7 @@ const styles = StyleSheet.create({
   ageHint: { ...t.small, color: color.mute, fontSize: 11 },
   ageRangeRow: { flexDirection: 'row', alignItems: 'flex-end', gap: space.sm },
   ageRangeField: { flex: 1, gap: 4 },
-  ageInput: { ...t.body, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 8, backgroundColor: color.paper, textAlign: 'center' },
+  ageInput: { ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 8, backgroundColor: color.paper, textAlign: 'center' },
   ageDash: { ...t.bodyStrong, color: color.mute, marginBottom: 8 },
   ageSaveBtn: { backgroundColor: color.signal, borderRadius: radius.md, paddingVertical: space.sm + 2, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
   ageSaveBtnText: { ...t.bodyStrong, color: color.onInk, fontSize: 13 },

@@ -985,7 +985,7 @@ const s = StyleSheet.create({
   stepLabel:  { ...t.small, color: color.mute, fontWeight: '700', paddingHorizontal: space.lg, paddingTop: space.sm, textTransform: 'uppercase', letterSpacing: 0.5 },
   body:       { padding: space.lg, gap: space.sm, paddingBottom: space.xl },
   label:      { ...t.small, color: color.mute, fontWeight: '700', marginTop: space.sm },
-  input:      { backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, paddingVertical: 10, ...t.body, color: color.ink },
+  input:      { backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, paddingVertical: 10, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink },
   textarea:   { height: 90 },
   pickerTrigger:     { flexDirection: 'row', alignItems: 'center', gap: 8 },
   pickerTriggerText: { flex: 1, ...t.body, color: color.ink },

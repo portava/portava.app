@@ -353,7 +353,7 @@ function CityBoard() {
 
 const bStyles = StyleSheet.create({
   addRow: { flexDirection: 'row', gap: space.sm, marginBottom: space.md },
-  addInput: { flex: 1, height: 40, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, ...t.body, color: color.ink },
+  addInput: { flex: 1, height: 40, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, ...t.body, lineHeight: undefined, color: color.ink },
   addBtn: { backgroundColor: color.signal, borderRadius: radius.md, paddingHorizontal: space.lg, justifyContent: 'center' },
   addBtnText: { ...t.small, fontWeight: '700', color: color.onInk },
   card: { backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, marginBottom: space.sm, overflow: 'hidden' },
@@ -469,7 +469,7 @@ function BetaManager() {
 const betaStyles = StyleSheet.create({
   form: { backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.md, marginBottom: space.md, gap: space.sm },
   formTitle: { ...t.bodyStrong, color: color.ink },
-  input: { height: 40, backgroundColor: color.paper, borderRadius: radius.sm, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, ...t.body, color: color.ink },
+  input: { height: 40, backgroundColor: color.paper, borderRadius: radius.sm, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, ...t.body, lineHeight: undefined, color: color.ink },
   grantBtn: { backgroundColor: color.signal, borderRadius: radius.md, padding: space.sm, alignItems: 'center' },
   grantBtnText: { ...t.bodyStrong, color: color.onInk },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.md, backgroundColor: color.paperRaised, borderRadius: radius.sm, borderWidth: 1, borderColor: color.haze, marginBottom: space.sm },

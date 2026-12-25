@@ -240,6 +240,6 @@ const ed = StyleSheet.create({
   field: { flex: 1 },
   fieldLabel: { ...t.small, color: color.mute, marginBottom: space.sm },
   inputRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: color.haze, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, gap: space.sm },
-  input: { ...t.body, color: color.ink, flex: 1, paddingVertical: space.md },
+  input: { ...t.body, lineHeight: undefined, minHeight: 46, color: color.ink, flex: 1, paddingVertical: space.md },
   example: { ...t.small, color: color.mute, fontStyle: 'italic', marginTop: space.sm },
 });

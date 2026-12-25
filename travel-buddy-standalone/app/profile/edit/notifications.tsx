@@ -129,7 +129,7 @@ const pk = StyleSheet.create({
   label: { ...t.bodyStrong, color: PP.ink, textAlign: 'center' },
   inputs: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm },
   input: {
-    ...t.heading, color: PP.ink,
+    ...t.heading, lineHeight: undefined, minHeight: 44, color: PP.ink,
     borderWidth: 1, borderColor: PP.border, borderRadius: radius.sm,
     width: 64, textAlign: 'center', paddingVertical: space.sm, backgroundColor: PP.paper,
   },

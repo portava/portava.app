@@ -247,7 +247,7 @@ const cs = StyleSheet.create({
   },
   searchRow: { paddingHorizontal: space.lg, paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: PP.borderLight },
   searchInput: {
-    ...t.body, color: PP.ink,
+    ...t.body, lineHeight: undefined, color: PP.ink,
     backgroundColor: PP.paperDeep,
     borderWidth: 1, borderColor: PP.border,
     borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: space.md,

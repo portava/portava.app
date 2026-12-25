@@ -209,7 +209,7 @@ const styles = StyleSheet.create({
   title:         { ...t.heading, color: color.ink, flex: 1 },
   count:         { ...t.small, color: color.mute },
   searchRow:     { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.md, paddingVertical: space.xs, borderBottomWidth: 1, borderBottomColor: color.haze, gap: space.xs },
-  searchInput:   { flex: 1, ...t.body, color: color.ink, paddingVertical: 6 },
+  searchInput:   { flex: 1, ...t.body, lineHeight: undefined, minHeight: 34, color: color.ink, paddingVertical: 6 },
   filterRow:     { flexDirection: 'row', paddingHorizontal: space.md, paddingVertical: space.xs, gap: space.xs, flexWrap: 'wrap', borderBottomWidth: 1, borderBottomColor: color.haze },
   chip:          { paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill, backgroundColor: '#F3F4F6', borderWidth: 1, borderColor: color.haze },
   chipActive:    { backgroundColor: color.ink, borderColor: color.ink },

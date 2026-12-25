@@ -395,7 +395,7 @@ const styles = StyleSheet.create({
   label: { ...t.bodyStrong, color: color.ink, fontWeight: '700', marginTop: space.md },
   subLabel: { ...t.small, color: color.mute, fontWeight: '600', marginBottom: space.xs },
   input: {
-    ...t.body, color: color.ink, backgroundColor: color.paperRaised,
+    ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, backgroundColor: color.paperRaised,
     borderRadius: radius.md, borderWidth: 1, borderColor: color.haze,
     paddingHorizontal: space.md, paddingVertical: space.sm + 2,
   },

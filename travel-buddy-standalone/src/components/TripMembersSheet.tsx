@@ -351,7 +351,7 @@ const s = StyleSheet.create({
     backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze,
     paddingHorizontal: space.md, paddingVertical: 8, marginBottom: space.sm,
   },
-  searchInput: { flex: 1, ...t.body, color: color.ink, padding: 0 },
+  searchInput: { flex: 1, ...t.body, lineHeight: undefined, minHeight: 22, color: color.ink, padding: 0 },
   errorText: { ...t.small, color: '#DC2626', marginBottom: space.sm },
   candidateRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: 8 },
   candidateAdd: {

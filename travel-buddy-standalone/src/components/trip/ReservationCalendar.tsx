@@ -61,5 +61,5 @@ const s=StyleSheet.create({
   block:{gap:space.sm,paddingHorizontal:space.lg,paddingVertical:space.xs},
   place:{gap:space.xs},
   text:{...t.small,color:color.ink},
-  input:{...t.small,color:color.ink,borderWidth:1,borderColor:color.haze,borderRadius:radius.md,paddingHorizontal:space.md,paddingVertical:space.sm,backgroundColor:color.paperRaised},
+  input:{...t.small, lineHeight: undefined, minHeight: 44,color:color.ink,borderWidth:1,borderColor:color.haze,borderRadius:radius.md,paddingHorizontal:space.md,paddingVertical:space.sm,backgroundColor:color.paperRaised},
 });

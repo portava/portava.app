@@ -11,6 +11,7 @@ import {
   OPERATIONAL_PHASES, isOperationalPhase, phasePresentation, phaseView, phaseSuppresses,
 } from '../tripPhase.ts';
 import type { TripToday } from '../tripToday.ts';
+import { showClock } from '../../../../lib/meetupTime.ts';
 
 const base = (over: Partial<TripToday> = {}): TripToday => ({
   projectionSchemaVersion: 1, generatedAt: '2026-09-13T12:00:00.000Z', sourceTripVersion: 9, freshness: 'live',
@@ -142,7 +143,7 @@ describe('§3.2 — the sections are the projection, never invented', () => {
     const detail = (x: TripToday, key: string) => phaseView(x, now).sections.find((y) => y.key === key)?.detail;
     // 16:00Z is 01:00 of the next day in Tokyo.
     assert.equal(detail({ ...t, nextCommitment: { ...t.nextCommitment!, type: 'lodging', arriveBy: '2026-09-13T16:00:00Z', mustLeaveBy: '2026-09-13T14:20:00Z' } }, 'commitment'),
-      'Check in where you stay, be there by Mon 14 Sep, 01:00. Leave by 23:20.');
-    assert.equal(detail(base({ timezone: 'Asia/Tokyo' }), 'windows'), '5 h, until Mon 14 Sep, 02:30 (estimate)');
+      `Check in where you stay, be there by Mon 14 Sep, ${showClock('01:00', 'numeric')}. Leave by ${showClock('23:20', 'numeric')}.`);
+    assert.equal(detail(base({ timezone: 'Asia/Tokyo' }), 'windows'), `5 h, until Mon 14 Sep, ${showClock('02:30', 'numeric')} (estimate)`);
   });
 });

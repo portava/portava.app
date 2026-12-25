@@ -419,7 +419,7 @@ const s = StyleSheet.create({
     paddingVertical: 8,
     marginBottom: space.md,
   },
-  searchInput: { flex: 1, ...t.body, color: color.ink, padding: 0 },
+  searchInput: { flex: 1, ...t.body, lineHeight: undefined, minHeight: 22, color: color.ink, padding: 0 },
 
   center: { paddingVertical: space.xxl, alignItems: 'center', gap: space.md },
   loadingText: { ...t.small, color: color.mute },

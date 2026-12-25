@@ -1207,7 +1207,7 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
   searchInput: {
     flex: 1,
     height: 40,
-    ...t.body,
+    ...t.body, lineHeight: undefined,
     color: p.recvText,
   },
 

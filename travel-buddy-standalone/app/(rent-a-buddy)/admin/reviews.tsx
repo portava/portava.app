@@ -12,8 +12,9 @@
  * shown as done (the server now checks its write).
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, TextInput, FlatList, Pressable, Alert, RefreshControl, ActivityIndicator } from 'react-native';
+import { View, Text, FlatList, Pressable, Alert, RefreshControl, ActivityIndicator } from 'react-native';
 import { Star, Check, X } from 'lucide-react-native';
+import { TextBox } from '../../../src/components/ui/TextBox.tsx';
 import { color } from '../../../src/theme/tokens';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
 import {
@@ -146,7 +147,7 @@ export default function AdminReviews() {
                 <Text style={c.pill}>{item.is_public ? 'Public' : 'Hidden'}</Text>
               )}
               {item.releasePolicy?.version === 'rab-review-v1.0' && item.moderation_status !== 'rejected' && <>
-                <TextInput accessibilityLabel="Reason for eligibility investigation" placeholder="Evidence or case reference"
+                <TextBox accessibilityLabel="Reason for eligibility investigation" placeholder="Evidence or case reference"
                   maxLength={2000} value={holdReasons[item.id] ?? ''} onChangeText={value => setHoldReasons(prev => ({...prev,[item.id]: value}))} />
                 {(['attendance','delivered_segment','eligibility'] as const).map(basis => (
                   <SmallButton key={basis} label={'Investigate ' + basis.replace(/_/g, ' ')}

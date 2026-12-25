@@ -639,7 +639,7 @@ const s = StyleSheet.create({
   stateBtn:   { backgroundColor: color.haze, borderRadius: radius.md, padding: space.md, alignItems: 'center', borderWidth: 1, borderColor: color.haze },
   stateBtnDanger:{ borderColor: '#FCA5A5', backgroundColor: '#FEF2F2' },
   stateBtnText:{ ...t.body, color: color.ink, fontWeight: '600' },
-  updateInput:{ backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.md, ...t.body, color: color.ink, height: 90 },
+  updateInput:{ backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.md, ...t.body, lineHeight: undefined, color: color.ink, height: 90 },
   postBtn:        { backgroundColor: color.signal, borderRadius: radius.pill, paddingVertical: space.md, alignItems: 'center' },
   postBtnText:    { ...t.body, color: color.onInk, fontWeight: '700' },
   stateBtnActive: { backgroundColor: '#DBEAFE', borderColor: '#93C5FD' },

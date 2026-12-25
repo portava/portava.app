@@ -304,7 +304,7 @@ const s = StyleSheet.create({
   icon: { width: icon.s22, height: icon.s22, borderRadius: icon.s22 / 2, backgroundColor: '#FFF0EE', alignItems: 'center', justifyContent: 'center' },
   title: { ...t.bodyStrong, color: color.ink, fontSize: 13, flex: 1 },
   inputRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.sm },
-  input: { flex: 1, backgroundColor: color.paper, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, paddingVertical: 9, ...t.body, color: color.ink, fontSize: 13 },
+  input: { flex: 1, backgroundColor: color.paper, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, paddingVertical: 9, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, fontSize: 13 },
   sendBtn: { width: avatar.s34, height: avatar.s34, borderRadius: avatar.s34 / 2, backgroundColor: color.signal, alignItems: 'center', justifyContent: 'center' },
   chipRow: { paddingHorizontal: space.lg, gap: space.sm, paddingBottom: space.md },
   chip: { paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: color.paper, borderWidth: 1, borderColor: color.haze },

@@ -23,12 +23,13 @@ function openingTag(source: string, from: number): string {
 const bareFields = (source: string) =>
   [...source.matchAll(/<TextInput\s/g)]
     .map((m) => ({ line: source.slice(0, m.index).split('\n').length, tag: openingTag(source, m.index) }))
-    .filter(({ tag }) => tag.endsWith('/>') && !/\bstyle=/.test(tag) && !tag.includes('{...'))
+    .filter(({ tag }) => tag.endsWith('/>') && !/\bstyle=/.test(tag) && !/\s\{\.\.\.\w+\}/.test(tag))
     .map(({ line }) => line);
 
 test('the scan sees a bare field, also behind an arrow function, and leaves the others alone', () => {
   assert.deepEqual(bareFields('<View>\n<TextInput value={v} onChangeText={(t) => set(t)} />\n</View>'), [2]);
   assert.deepEqual(bareFields('<TextInput value={v} style={s.box} /> <TextInput {...props} />'), []);
+  assert.deepEqual(bareFields('<TextInput value={v} onChangeText={(t) => set((r) => ({ ...r, [id]: {...p, t} }))} />'), [1]);
   assert.deepEqual(bareFields('useRef<TextInput | null>(null)'), []);
 });
 

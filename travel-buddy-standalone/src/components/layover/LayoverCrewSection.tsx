@@ -480,7 +480,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.md,
     minHeight: 40,
     color: color.ink,
-    ...t.small,
+    ...t.small, lineHeight: undefined,
   },
   composerActions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, alignItems: 'center' },
   primaryBtn: {

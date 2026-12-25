@@ -363,7 +363,7 @@ const styles = StyleSheet.create({
   noteText: { ...t.body, color: color.mute, marginTop: space.xs },
   label: { ...t.bodyStrong, color: color.ink, fontWeight: '700', marginTop: space.md },
   input: {
-    ...t.body, color: color.ink, backgroundColor: color.paperRaised,
+    ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, backgroundColor: color.paperRaised,
     borderRadius: radius.md, borderWidth: 1, borderColor: color.haze,
     paddingHorizontal: space.md, paddingVertical: space.sm + 2,
   },

@@ -901,7 +901,7 @@ const styles = StyleSheet.create({
     backgroundColor: color.paperRaised, borderRadius: radius.md,
     borderWidth: 1, borderColor: color.haze,
     paddingHorizontal: space.md, paddingVertical: space.sm,
-    ...t.body, color: color.ink,
+    ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink,
   },
   notesInput: { height: 80, textAlignVertical: 'top' },
   inputTrigger: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 44 },

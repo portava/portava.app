@@ -526,7 +526,7 @@ const styles = StyleSheet.create({
   sectionLabel: { ...t.stamp, color: color.mute, textTransform: 'uppercase', marginTop: space.xl, marginBottom: space.sm },
 
   searchWrap:   { flexDirection: 'row', alignItems: 'center', gap: space.sm, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 2 },
-  searchInput:  { flex: 1, ...t.body, color: color.ink, paddingVertical: space.md },
+  searchInput:  { flex: 1, ...t.body, lineHeight: undefined, minHeight: 46, color: color.ink, paddingVertical: space.md },
   resultsBox:   { backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, marginTop: space.xs, overflow: 'hidden' },
   resultItem:   { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderBottomWidth: 1, borderBottomColor: color.haze },
   // QA round 2, bug 15b: a solid color.ink fill is this sheet's SELECTED state

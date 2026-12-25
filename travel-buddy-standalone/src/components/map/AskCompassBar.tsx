@@ -356,7 +356,7 @@ const s = StyleSheet.create({
   },
   input: {
     flex: 1,
-    ...t.body,
+    ...t.body, lineHeight: undefined, minHeight: 22,
     color: '#fff',
     fontSize: 14,
     paddingVertical: 0,

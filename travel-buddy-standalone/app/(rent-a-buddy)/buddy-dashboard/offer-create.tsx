@@ -295,7 +295,7 @@ const s = StyleSheet.create({
   label: { ...t.small, color: color.mute, fontWeight: '600', marginBottom: space.sm, marginTop: space.lg },
   inputRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: color.haze, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, overflow: 'hidden' },
   currencySign: { ...t.body, color: color.mute, paddingHorizontal: space.md },
-  input: { ...t.body, color: color.ink, backgroundColor: color.haze, borderRadius: radius.md, padding: space.md, borderWidth: 1, borderColor: color.haze },
+  input: { ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, backgroundColor: color.haze, borderRadius: radius.md, padding: space.md, borderWidth: 1, borderColor: color.haze },
   inputFlex: { flex: 1, borderWidth: 0, borderRadius: 0 },
   textarea: { minHeight: 70 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },

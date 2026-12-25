@@ -18,7 +18,7 @@ const s = StyleSheet.create({
   wrap: { gap: space.xs },
   label: { ...t.small, color: color.ink },
   box: {
-    ...t.body, color: color.ink, minHeight: 44, paddingHorizontal: space.sm, paddingVertical: space.sm,
+    ...t.body, lineHeight: undefined, color: color.ink, minHeight: 44, paddingHorizontal: space.sm, paddingVertical: space.sm,
     borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, backgroundColor: color.paperRaised,
   },
   off: { opacity: 0.5 },

@@ -870,7 +870,7 @@ const styles = StyleSheet.create({
     color: color.signal,
   },
   manualInput: {
-    ...t.bodyStrong,
+    ...t.bodyStrong, lineHeight: undefined, minHeight: 31,
     color: color.ink,
     borderBottomWidth: 1,
     borderBottomColor: color.signal,
@@ -1141,7 +1141,7 @@ const styles = StyleSheet.create({
     marginBottom: space.xs,
   },
   sandboxInput: {
-    ...t.body,
+    ...t.body, lineHeight: undefined, minHeight: 44,
     color: color.ink,
     borderWidth: 1,
     borderColor: color.haze,

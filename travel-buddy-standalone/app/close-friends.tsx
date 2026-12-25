@@ -194,7 +194,7 @@ const s = StyleSheet.create({
     borderWidth: 1, borderColor: color.haze, borderRadius: radius.md,
     paddingHorizontal: space.md, paddingVertical: space.sm,
   },
-  addInput: { flex: 1, ...t.body, color: color.ink, paddingVertical: 0 },
+  addInput: { flex: 1, ...t.body, lineHeight: undefined, minHeight: 22, color: color.ink, paddingVertical: 0 },
   addBtn: { backgroundColor: color.signal, paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill },
   addBtnText: { color: '#fff', fontWeight: '700', fontSize: 13 },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.sm, paddingHorizontal: space.xl },

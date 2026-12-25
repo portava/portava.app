@@ -388,7 +388,7 @@ const styles = StyleSheet.create({
   teachCard:    { backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.lg, padding: space.lg, gap: space.sm },
   teachHint:    { ...t.small, color: color.mute },
   teachRow:     { flexDirection: 'row', gap: space.sm, alignItems: 'center' },
-  teachInput:   { flex: 1, ...t.body, color: color.ink, backgroundColor: color.paper, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: space.sm },
+  teachInput:   { flex: 1, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, backgroundColor: color.paper, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: space.sm },
   teachBtn:     { paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill, backgroundColor: color.signal },
   teachBtnText: { ...t.small, fontWeight: '700', color: color.onInk },
   btnDisabled:  { opacity: 0.45 },

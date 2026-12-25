@@ -297,7 +297,7 @@ const styles = StyleSheet.create({
   form:      { backgroundColor: color.paper, borderRadius: radius.md, padding: space.md, gap: space.sm },
   formHead:  { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   formTitle: { ...t.bodyStrong, color: color.ink },
-  input:     { backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, padding: space.md, ...t.body, color: color.ink },
+  input:     { backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, padding: space.md, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink },
   formLabel: { ...t.stamp, color: color.mute, marginTop: 4 },
   chipRow:   { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   chip:      { borderWidth: 1, borderColor: color.haze, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6, backgroundColor: color.paperRaised },
