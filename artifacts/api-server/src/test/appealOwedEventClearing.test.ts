@@ -11,7 +11,7 @@
  *     of what an administrator found;
  *   - after that the entry is gone because of the row that the database then holds, and a failed write leaves it;
  *   - an event that is closed is as it was, and nobody is told that it was restored;
- *   - a moderator's decision from after the appeal is never taken back.
+ *   - a moderator's decision from after the appeal is never taken back, neither from the list nor by the approval.
  *
  * DOUBLE: helpers/adminModerationDouble.ts (every column is checked against the live schema). Of the constraints it
  * holds only what `KEYED` below adds: the primary key of moderation_actions.
@@ -28,6 +28,7 @@ import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import { _resetRateLimit } from "../lib/rateLimit.js";
 import { reverseModeratedEventOnAppeal } from "../lib/eventModerationClaim.js";
+import { resolveAppeal } from "../services/appeals/resolveAppeal.js";
 import appealsRouter from "../routes/appeals.js";
 import { installModerationDouble, type Override } from "./helpers/adminModerationDouble.js";
 import type { Seed, Row } from "./helpers/schemaStrictSupabase.js";
@@ -334,4 +335,59 @@ it("an approval that could restore nothing names the way to close it, and leads 
   assert.equal((await close()).status, 200);
   assert.deepEqual([await owed(), s.events![0].state, s.notifications!.map((n) => n.body)],
     [[], "cancelled", ["Your appeal was approved. A moderator still needs to restore this by hand.", TOLD_CLOSED]]);
+});
+
+describe("an approval takes back what the appeal is about, and nothing a moderator decided after it was made", () => {
+  const open = () => appeal({ state: "under_review", moderator_id: null, resolution_note: null });
+  const approve = () => send("PATCH", `/appeals/${APPEAL}`, { state: "approved" });
+  const TOLD_STANDS = "Your appeal was approved. A moderator decided about your event again after you appealed. That decision stands, so your event was not restored.";
+  const removed = { from_state: "open", to_state: "archived", from_visibility: "public", to_visibility: "invite_only" };
+
+  const LATER_ONES: Array<[string, Row, Row[], string]> = [
+    ["hid it", { visibility: "invite_only" }, [hide(LATER)], "admin_hide"],
+    ["cancelled it", { state: "cancelled" }, [cancel(LATER)], "admin_cancel"],
+    ["removed it", { state: "archived", visibility: "invite_only" }, [log(LATER, "admin_remove", removed)], "admin_remove"],
+    ["cancelled it, and had hidden it before", { state: "cancelled", visibility: "invite_only" }, [hide(BEFORE), cancel(LATER)], "admin_cancel"],
+    ["hid it once more, and had hidden it before", { visibility: "invite_only" }, [hide(BEFORE), hide(LATER, "invite_only")], "admin_hide"],
+  ];
+  for (const [what, now, activity, action] of LATER_ONES) {
+    it(`a moderator ${what} after the appeal: that stands, the person and the administrator are told, and the entry can be closed`, async () => {
+      const s = install(world([event(now)], activity, [open()])), was = structuredClone([s.events, s.event_activity_log]);
+      const { status, body } = await approve();
+      assert.deepEqual([status, body.restored, body.reversalAction, body.laterDecision], [200, false, "restore_requires_policy", { action, at: at(LATER) }], JSON.stringify(body));
+      closes(body.restorationClose, null);
+      assert.deepEqual([s.events, s.event_activity_log], was, "nothing is taken back");
+      assert.deepEqual(s.notifications!.map((n) => [n.body, said(n).restored]), [[TOLD_STANDS, false]]);
+
+      assert.deepEqual((await owed()).map((p) => [p.retry, p.laterDecision]), [[null, { action, at: at(LATER) }]], "the list says the same");
+      assert.equal((await close()).status, 200);
+      assert.deepEqual([await owed(), [s.events, s.event_activity_log]], [[], was]);
+    });
+  }
+
+  it("a decision from before the appeal is taken back (CONTROL)", async () => {
+    const s = install(world([event({ visibility: "invite_only" })], [hide(BEFORE)], [open()]));
+    const { body } = await approve();
+    assert.deepEqual([body.restored, body.reversalAction, s.events![0].visibility, await owed()], [true, "event_restored", "public", []]);
+  });
+
+  it("a later decision that a moderator has taken back since is not said to stand", async () => {
+    const s = install(world([event()], [hide(LATER), log(LATER + 1, "admin_restore", { from_visibility: "invite_only", to_visibility: "public" })], [open()]));
+    const { body } = await approve();
+    assert.deepEqual([body.reversalAction, body.laterDecision, body.restorationRequired, await owed(), s.events![0].visibility], ["event_not_withheld", undefined, undefined, [], "public"]);
+  });
+
+  it("an event that is not theirs is refused as before, whatever was decided about it later", async () => {
+    const s = install(world([event({ host_id: OTHER, visibility: "invite_only" })], [hide(LATER)], [open()])), was = written(s);
+    const { status, body } = await approve();
+    assert.deepEqual([status, body.error], [422, "reversal_failed"]);
+    assert.deepEqual(written(s), was);
+  });
+
+  it("without the time of the appeal nothing is taken back: which came first is not known", async () => {
+    const s = world([event({ visibility: "invite_only" })], [hide(BEFORE)]);
+    const { client } = installModerationDouble(s);
+    const r = await resolveAppeal(client, { id: APPEAL, appellant_id: HOST, target_type: "event", target_id: EVENT, resolution_note: null, moderator_id: ADMIN });
+    assert.deepEqual([r.ok, "restored" in r && r.restored, s.events![0].visibility], [true, false, "invite_only"]);
+  });
 });

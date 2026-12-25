@@ -419,6 +419,12 @@ describe('an event that is owed', () => {
     expect([offered(), reads()]).toEqual([['Close without restoring'], ['Approved, but the event has not been restored.', expect.stringMatching(/^A moderator hid the event on /), NOTHING_HERE, 'The server says: It stands. It was hidden again.']]);
   });
 
+  it('that a moderator decided about after the appeal is left as it is by the approval, and the page says so', async () => {
+    await answered(deferred('restore_requires_policy', 'It stands', { restorationClose: CLOSE, laterDecision: { action: 'admin_cancel', at: '2026-12-25T10:00:00Z' } }), { targetType: 'event' });
+    expect([offered(), reads()]).toEqual([['Close without restoring'], ['Approved, but the event has not been restored.', expect.stringMatching(/^A moderator cancelled the event on .*, after this appeal was made\. That decision stands\.$/),
+      NOTHING_HERE, TOLD, 'The server says: It stands']]);
+  });
+
   it('can be closed right after the approval that could restore nothing', async () => {
     await answered(deferred('restore_requires_policy', 'Its organizer cancelled it.', { restorationClose: CLOSE }), { targetType: 'event' });
     expect([offered(), reads()]).toEqual([['Close without restoring'], ['Approved, but the event has not been restored.', NOTHING_HERE, TOLD, 'The server says: Its organizer cancelled it.']]);

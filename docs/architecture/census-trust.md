@@ -5973,14 +5973,14 @@ Tests: `artifacts/api-server/src/test/appealRestoreDeferredNotice.test.ts` (what
 
 ### Correction (2026-12-25) — an administrator can clear an event that is still owed
 
-*No migration and no switch. **NO ROW MOVES.** Three rulings of the owner of the same day.*
+*No migration and no switch. **NO ROW MOVES.** Rulings of the owner of the same day.*
 
 **An owed event stayed on the list for good.** Only a restore of the event cleared it. No page could make one, and nothing
 could for an event that is deleted, or that was cancelled without a record. An administrator clears it from the appeals page now
 (`artifacts/api-server/src/services/appeals/owedEvents.ts`), in one of two ways, and the list offers exactly one of them:
 
 - **Restore**, where a moderator's recorded decision from before the appeal can be taken back. The deciders are those of the
-  approval, and the `admin_restore` row clears the entry. A moderator's decision from after the appeal stands.
+  approval, and the `admin_restore` row clears the entry.
 - **Close**, where nothing can be restored. What the administrator found is a row in `moderation_actions`
   (`appeal_restoration_closed`), and that row clears the entry. The event is not touched, so a cancelled one stays cancelled.
 
@@ -5988,9 +5988,14 @@ Whether an event is owed stays the judgement of the correction above. Closing is
 the staff. The list is still derived: nothing is written when a restoration is deferred, and a record that cannot be
 written leaves the event owed.
 
+**An approval undid what the appeal was not about.** It reversed the newest decision on record, also one that a moderator
+made after the appeal. Such a decision stands now, for the approval and for the restore above alike
+(`artifacts/api-server/src/services/appeals/eventRestoration.ts`, `laterDecisionOn`). Nothing is taken back beside it, the
+person and the administrator are told, and the entry is closed as above.
+
 Tests: `artifacts/api-server/src/test/appealOwedEventClearing.test.ts` (every kind of owed event) and
-`travel-buddy-standalone/app/admin/__tests__/AdminAppeals.component.test.tsx` (what the page offers and says). 62 mutants,
-all killed.
+`travel-buddy-standalone/app/admin/__tests__/AdminAppeals.component.test.tsx` (what the page offers and says). Every
+defect put back turned one red.
 
 - NOT-GRADED: artifacts/api-server/src/test/appealOwedEventClearing.test.ts — this correction's own test; no Trust row rests on it.
 - NOT-GRADED: artifacts/api-server/src/services/appeals/owedEvents.ts — how an owed event is cleared; no Trust row rests on it.

@@ -15,7 +15,7 @@ export interface Appeal {
   appellant_id: string;
   target_type: string;
   target_id: string;
-  resolution_note: string | null; /** The approving moderator: recorded as the actor of a lift (trust_restrictions.lifted_by). */ moderator_id?: string | null;
+  resolution_note: string | null; /** The approving moderator: recorded as the actor of a lift (trust_restrictions.lifted_by). */ moderator_id?: string | null; /** When the appeal was made. Without it nothing is taken back of an event a moderator decided about: which came first is not known. */ created_at?: string | null;
 }
 
 /** The reversal ran and did what `action` says it did, which can be nothing (NOTHING_TAKEN_BACK, foot). */
@@ -36,7 +36,7 @@ export interface ReversalDeferred {
   ok: true;
   action: "restore_requires_policy" | "restore_pending_crew_full"; // the second: owner ruling 2026-10-12, a full crew keeps the restore pending
   restored: false;
-  reason: string; /** Set when the restore is pending on a cause that can clear (a full crew) and an operator can re-drive it. */ pending?: RestorationPending; /** What the appellant is told instead of the general sentence, where a moderator cannot do it by hand. */ appellantMessage?: string;
+  reason: string; /** Set when the restore is pending on a cause that can clear (a full crew) and an operator can re-drive it. */ pending?: RestorationPending; /** What the appellant is told instead of the general sentence, where a moderator cannot do it by hand. */ appellantMessage?: string; /** event: what a moderator decided after the appeal, which stands. */ laterDecision?: LaterDecision;
   /** What an operator needs to act on this by hand. */
   evidence: { appealId: string; targetType: string; targetId: string; userId: string };
 }
@@ -422,7 +422,7 @@ async function reverseDecision( // resolveAppeal, at the foot, says when there w
       // Through the transition authority (lib/eventLifecycle.ts decideEventModerationReversal; wave 5, honesty 3). It wrote
       // `state: "open"` over EVERY state — publishing a draft, reopening a completed event, un-cancelling a host's own
       // cancellation; and it never put a hidden event's visibility back. Now the newest RECORDED moderation is reversed, to the state and visibility it found (wave 5), or nothing is written.
-      const r = await reverseModeratedEventOnAppeal(sc, { eventId: target_id, hostId: appellant_id, actorId: appeal.moderator_id ?? null, appealId: appeal.id, note: appeal.resolution_note });
+      const stands = await decidedAgainSince(sc, appeal); if (stands) return stands; const r = await reverseModeratedEventOnAppeal(sc, { eventId: target_id, hostId: appellant_id, actorId: appeal.moderator_id ?? null, appealId: appeal.id, note: appeal.resolution_note });
       if (r.outcome === "failed") return { ok: false, action: "noop", reason: `event restore failed: ${r.message}` };
       // The `host_id` filter is authorization, and a failed authorization here
       // matched zero rows without an error — the appeal closed reporting
@@ -761,4 +761,19 @@ async function eventRestorationNotOwed(sc: any, appeal: Appeal): Promise<Reversa
   return verdict.stateKept ? { ok: true, action: "event_visibility_restored_state_kept", stateKept: verdict.stateKept, replayed: true } : { ok: true, action: "event_restored", restored: true, replayed: true };
 }
 
-import { classifyEventRestoration, readEventRecords } from "./eventRestoration.js";
+/**
+ * A moderator decided about the event again after the appeal was made. The appeal was not about that, so it stands and
+ * nothing is taken back (ruling of the owner, 2026-12-25). An administrator sees the event on the list of what is owed, with
+ * that decision, and closes the entry (owedEvents.ts). Null: there is no such decision, and the reversal goes on.
+ */
+async function decidedAgainSince(sc: any, appeal: Appeal): Promise<ReversalResult | null> {
+  const read = await readEventRecords(sc, [appeal.target_id]);
+  if (!read.ok) return { ok: false, action: "noop", reason: `event restore failed: ${read.reason}` };
+  const record = read.records.get(appeal.target_id) ?? { event: null, activity: [] };
+  if (record.event?.host_id !== appeal.appellant_id) return null; // not theirs, or gone: the reversal refuses it
+  if (!classifyEventRestoration(record, appeal.id).owed) return null; // nothing holds it, so nothing would be taken back
+  const later = laterDecisionOn(record.activity, appeal.created_at);
+  return later && { ...deferRestoration(appeal, thatStands(later)), laterDecision: later, appellantMessage: "A moderator decided about your event again after you appealed. That decision stands, so your event was not restored." };
+}
+
+import { classifyEventRestoration, laterDecisionOn, readEventRecords, thatStands, type LaterDecision } from "./eventRestoration.js";

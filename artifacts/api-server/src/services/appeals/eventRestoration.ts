@@ -91,6 +91,24 @@ export function classifyEventRestoration({ event, activity }: EventRecord, appea
   return held.length ? owed(`the event has not been restored for this appeal: ${held.join("; ")}`) : { owed: false, by: "nobody_holds_it" };
 }
 
+/** The decisions of a moderator that hold an event until a restore. */
+const HOLDING: readonly unknown[] = ["admin_hide", "admin_cancel", "admin_remove"];
+
+/** A moderator's decision about the event from after the appeal was made. */
+export interface LaterDecision { action: string; at: string }
+
+/**
+ * What a moderator decided about an owed event after the appeal was made, or null. The appeal was not about it, so it stands,
+ * and nothing is restored beside it: neither by the approval nor afterwards (rulings of the owner, 2026-12-25). A time that
+ * cannot be compared counts as later, so that nothing is taken back on it.
+ */
+export function laterDecisionOn(activity: readonly EventActivityRow[], appealedAt: unknown): LaterDecision | null {
+  const later = activity.find((row) => HOLDING.includes(row.action) && !(Date.parse(String(row.created_at)) <= Date.parse(String(appealedAt))));
+  return later ? { action: String(later.action), at: String(later.created_at) } : null;
+}
+/** The same for the staff. */
+export const thatStands = ({ action, at }: LaterDecision) => `A moderator's decision from after the appeal stands (${action}, ${at})`;
+
 export type EventRecordsRead = { ok: true; records: Map<string, EventRecord> } | { ok: false; reason: string };
 
 /** The database writes every time in one form, so their order as text is their order in time, to the microsecond. */

@@ -66,7 +66,8 @@ import {
   restorationRetryPath,
   type RestorationOwed,
 } from "./resolveAppeal.js";
-import { readOwedEvents, type LaterDecision, type OwedEvent, type WayToClose } from "./owedEvents.js"; // classifyEventRestoration, and how an owed event is cleared
+import type { LaterDecision } from "./eventRestoration.js";
+import { readOwedEvents, type OwedEvent, type WayToClose } from "./owedEvents.js"; // classifyEventRestoration, and how an owed event is cleared
 
 /** One restoration that was promised by an approved appeal and never performed. */
 export interface PendingRestoration {

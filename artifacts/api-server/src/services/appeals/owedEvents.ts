@@ -9,7 +9,8 @@
  *            moderation log with their account and the time, and the row takes the event off the list. The event is not
  *            touched: one that its organizer cancelled stays cancelled.
  *
- * A moderator's decision from after the appeal stands. The appeal was not about it, so there is no restore beside it.
+ * A moderator's decision from after the appeal stands. The appeal was not about it, so there is no restore beside it, and
+ * an approval makes none either (resolveAppeal.ts).
  * While a restore is possible the entry cannot be closed: the person would be told that nothing more can be restored.
  *
  * The person is told what came of it (routes/appeals.ts). What the administrator found stays with the staff: it can
@@ -19,19 +20,14 @@ import {
   applyEventModeration, planEventRestore, stateKeptRecordOf,
   type EventModerationOutcome, type EventRestorePlan, type ModeratedEventRow,
 } from "../../lib/eventModerationClaim.js";
-import { classifyEventRestoration, readEventRecords, type EventRecord, type EventRestorationVerdict } from "./eventRestoration.js";
+import { classifyEventRestoration, laterDecisionOn, readEventRecords, thatStands, type EventRecord, type EventRestorationVerdict, type LaterDecision } from "./eventRestoration.js";
 import type { Appeal, RestorationOwed } from "./resolveAppeal.js";
 
 /** `moderation_actions.action_type`: an administrator looked at an owed event and found nothing to restore. */
 export const OWED_EVENT_CLOSED = "appeal_restoration_closed";
 
-/** The decisions of a moderator that hold an event until a restore. */
-const DECISIONS: readonly unknown[] = ["admin_hide", "admin_cancel", "admin_remove"];
-
 /** `created_at`: when the appeal was made. `updated_at`: when it was approved, which is its last change. */
 export type EventAppeal = Pick<Appeal, "id" | "appellant_id" | "target_id"> & { created_at: string; updated_at: string };
-/** A moderator's decision about the event from after the appeal was made. */
-export interface LaterDecision { action: string; at: string }
 /** Where an administrator closes the entry. `because`: why nothing can be restored, for the staff. */
 export interface WayToClose { method: "POST"; path: string; because?: string }
 export type EventRestore = Extract<EventRestorePlan, { possible: true }>;
@@ -70,9 +66,8 @@ async function standing(appeal: EventAppeal, record: EventRecord, closed: boolea
   const nothing = (because?: string, laterDecision: LaterDecision | null = null): OwedEvent => ({ verdict, event, restore: null, close: wayToClose(appeal.id, because), laterDecision });
   if (!verdict.owed) return { verdict, event, restore: null, close: null, laterDecision: null };
   if (!event) return nothing();
-  // Not before or at the same time as the appeal: a time that cannot be compared counts as later, and nothing is taken back on it.
-  const later = record.activity.find((r) => DECISIONS.includes(r.action) && !(Date.parse(String(r.created_at)) <= Date.parse(appeal.created_at)));
-  if (later) return nothing(`A moderator's decision from after the appeal stands (${later.action}, ${later.created_at})`, { action: String(later.action), at: String(later.created_at) });
+  const later = laterDecisionOn(record.activity, appeal.created_at);
+  if (later) return nothing(thatStands(later), later);
   if (event.host_id !== appeal.appellant_id) return nothing("The person who appealed is not its organizer");
   const plan = await planEventRestore(event, record.activity);
   return plan.possible ? { verdict, event, restore: plan, close: null, laterDecision: null } : nothing(plan.why);

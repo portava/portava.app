@@ -265,7 +265,7 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
   // Fetch current appeal
   const { data: appeal, error: fetchErr } = await sc
     .from("appeals")
-    .select("id, appellant_id, target_type, target_id, state, resolution_note")
+    .select("id, appellant_id, target_type, target_id, state, resolution_note, created_at")
     .eq("id", id)
     .maybeSingle();
 
@@ -307,7 +307,7 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
       appellant_id:    (appeal as any).appellant_id,
       target_type:     (appeal as any).target_type,
       target_id:       (appeal as any).target_id,
-      resolution_note: resolutionNote ?? null, moderator_id: adminId,
+      resolution_note: resolutionNote ?? null, moderator_id: adminId, created_at: (appeal as any).created_at,
     });
 
     req.log.info({ appealId: id, reversal }, "appeal reversal");
@@ -473,7 +473,7 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
                 // Point the admin who just approved it at the queue, so the
                 // owed restoration is something they can go and look at rather
                 // than a sentence that scrolls past once.
-                restorationQueue:    RESTORATION_QUEUE_PATH, ...(pendingOf(reversal) ? { restorationPending: pendingOf(reversal) } : {}), ...((appeal as any).target_type === "event" ? { restorationClose: wayToClose(id) } : {}), // crew full: code, message, retry path; event: nothing recorded could be reversed, so it can be closed
+                restorationQueue:    RESTORATION_QUEUE_PATH, ...(pendingOf(reversal) ? { restorationPending: pendingOf(reversal) } : {}), ...((appeal as any).target_type === "event" ? { restorationClose: wayToClose(id), laterDecision: (reversal as { laterDecision?: unknown }).laterDecision ?? null } : {}), // crew full: code, message, retry path; event: nothing recorded could be reversed, so it can be closed
               }
             : {}),
         }
