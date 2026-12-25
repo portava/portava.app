@@ -141,8 +141,22 @@ describe('whose alert it is', () => {
     _setTestAccountId(undefined);
   });
 
+  it('what is already on the lock screen goes with its account, also a notice that names none', async () => {
+    const { lib, mod } = load('ios');
+    const dismiss = jest.fn(async () => undefined);
+    const shown = (identifier: string, data: unknown) => ({ request: { identifier, content: { data } } });
+    Object.assign(mod, { dismissNotificationAsync: dismiss, getPresentedNotificationsAsync: async () => [
+      shown('mine', { forAccount: 'me' }), shown('theirs', { forAccount: 'you' }), shown('message', { eventType: 'direct_message' }), shown('bare', null),
+    ] });
+    await lib.clearShownAlertsOf('me');
+    expect(dismiss.mock.calls).toEqual([['mine'], ['message'], ['bare']]);
+  });
+
   it('a phone that cannot tell what it holds takes nothing back and does not fail', async () => {
     const { lib, mod } = load('ios');
+    await expect(lib.clearShownAlertsOf('me')).resolves.toBeUndefined();
+    Object.assign(mod, { getPresentedNotificationsAsync: async () => { throw new Error('native'); } });
+    await expect(lib.clearShownAlertsOf('me')).resolves.toBeUndefined();
     expect(await lib.cancelAlertsOf('me')).toEqual(new Set());
     Object.assign(mod, { getAllScheduledNotificationsAsync: async () => { throw new Error('native'); } });
     expect(await lib.cancelAlertsOf('me')).toEqual(new Set());

@@ -326,7 +326,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
               )}
             </Pressable>
 
-            <Text style={styles.disclaimer}>Device-local reminder — not synced to your account.</Text>
+            <Text style={styles.disclaimer}>This reminder is kept on this phone only, not in your account.</Text>
           </>
         )}
       </KeyboardSafeView>

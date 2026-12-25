@@ -158,6 +158,17 @@ export async function cancelAlertsOf(userId: string): Promise<Set<string>> {
   return gone;
 }
 
+/** Takes this account's notices off the lock screen: a message there shows who wrote and what. One without an account came for it too. */
+export async function clearShownAlertsOf(userId: string): Promise<void> {
+  const mod = getModule();
+  if (!mod?.getPresentedNotificationsAsync) return;
+  try {
+    for (const { request } of (await mod.getPresentedNotificationsAsync()) ?? []) {
+      if ((request?.content?.data?.[ALERT_ACCOUNT] ?? userId) === userId) await mod.dismissNotificationAsync(request.identifier);
+    }
+  } catch { /* the phone keeps showing them */ }
+}
+
 /**
  * Schedule a local notification at a specific Date.
  * Returns the notification identifier, or null when notifications are
