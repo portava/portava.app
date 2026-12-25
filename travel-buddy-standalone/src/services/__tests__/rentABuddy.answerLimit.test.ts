@@ -258,4 +258,8 @@ it('suggested changes: sent only when every changed field is there, equal and ne
   const answered = rows.map((r) => ({ ...r, status: 'approved' })), before = answered.map((r) => ({ ...r, id: 'before', createdAt: old }));
   assert.equal(find([...before, ...answered]), 'date', 'answered meanwhile');
   assert.equal(find(before), null, 'an earlier one that was answered');
+  const place = { ...rows[0], id: 'place', changeField: 'meeting_place', proposedValue: { meeting_place: 'Café Rossio' } };
+  const withPlace = (changeRequests: unknown[]) => rab.sentSuggestion({ data: { changeRequests: changeRequests as never }, serverMs: server }, { ...sent, proposedLocation: 'Café Rossio' }, server);
+  assert.equal(withPlace([...rows, place]), 'date');
+  assert.deepEqual(withPlace(rows), { like: 'date' }, 'the place is not there');
 });

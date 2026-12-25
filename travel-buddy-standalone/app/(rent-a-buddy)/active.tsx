@@ -498,7 +498,7 @@ export default function RentABuddyActive() {
           <MapPin size={16} color={color.signal} />
           <View style={{ flex: 1 }}>
             <Text style={styles.locationLabel}>Meetup location</Text>
-            <Text style={styles.locationVal}>{booking?.city ?? 'Public location'}</Text>
+            <Text style={styles.locationVal}>{booking?.meetingPlace ?? booking?.city ?? 'Public location'}</Text>
           </View>
         </View>
 

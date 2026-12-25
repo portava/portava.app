@@ -111,6 +111,7 @@ const FIELD_LABEL: Record<string, { label: string; key: string; suffix?: string 
   duration_h: { label: 'Duration', key: 'duration_h', suffix: 'h' },
   service: { label: 'Service', key: 'service_id' },
   price_usd: { label: 'Price', key: 'price_usd' },
+  meeting_place: { label: 'Meeting place', key: 'meeting_place' },
 };
 
 function fmt(v: unknown, suffix?: string): string {
@@ -125,4 +126,15 @@ export function describeChangeRequest(cr: ChangeRequestLike): string {
     return `${bookingStatusLabel(cr.changeField)}: ${JSON.stringify(cr.currentValue ?? {})} → ${JSON.stringify(cr.proposedValue ?? {})}`;
   }
   return `${f.label}: ${fmt(cr.currentValue?.[f.key], f.suffix)} → ${fmt(cr.proposedValue?.[f.key], f.suffix)}`;
+}
+
+/**
+ * The meeting place to send with a suggestion, or undefined when `typed` changes nothing: no words, the place of now, or
+ * only the city. The server leaves the same ones out (api-server lib/rentBuddyPlaceSuggestion.ts), and a suggestion whose
+ * reply was lost is found again only if both agree.
+ */
+export function changedMeetingPlace(booking: { city: string; meetingPlace?: string }, typed: string): string | undefined {
+  const line = (text: string) => text.replace(/\s+/g, ' ').trim();
+  const place = line(typed), same = (other: string) => line(other).toLowerCase() === place.toLowerCase();
+  return !place || same(booking.city) || same(booking.meetingPlace ?? '') ? undefined : place;
 }

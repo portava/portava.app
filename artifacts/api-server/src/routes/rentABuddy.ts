@@ -109,7 +109,7 @@ import {
 
 import { flagsForAdministrators } from "../lib/rentBuddyOffAppCases.js";
 import { refuseOthersBuddyMedia } from "../lib/buddyProfileMedia.js"; import { isAdmin, requireAdmin } from "../lib/requireAdmin.js"; import { randomUUID } from "node:crypto"; import { SAFETY_ALERT_STATUSES, listSafetyAlerts, logSafetyAlertAccess, parseAlertCursor, type SafetyAlertStatus } from "../lib/rentBuddySafetyAlerts.js"; import { exitAlertId, storeSafetyAlert, tellAdministratorsLater } from "../services/notifications/buddySafetyAlertNotifier.js"; import { alertOnDistress, storable } from "../lib/rentBuddyDistress.js"; import { FLAG_PEOPLE, SUPPORT_PEOPLE, isOwnCase, leaveOutOwnCases, logOwnCasesNobodyReads, logIfOnlyAdministrator, anotherAdministrator, ownBookingIds, ownBookingsOr500, ownCasesOr500, refusedAsOwnBooking, refusedOwnRow, refusedOwnAccount, refusedOwnBuddy } from "../lib/adminOwnCases.js"; import { readReviewNotes } from "../lib/rentBuddyReviewNotes.js"; import { answerAbout, buddySafetyBookings, placeAlert, saidBy, unreadOf, wasGuessed, type AlertPlace } from "../lib/rentBuddySessionNow.js";
-import { isBlockedBetween } from "../lib/blockGuard.js";
+import { isBlockedBetween } from "../lib/blockGuard.js"; import { bookingPlace } from "../lib/rentBuddyMeetingPlace.js";
 // The module logger, for the two Telegraph emitters below. They are called
 // without a `req.log` (see RouteLog) and their failures must still be visible;
 // lib/telegraphEvents.ts reaches for the same one for the same reason.
@@ -726,7 +726,7 @@ function mapBooking(row: any) {
     travelerId: row.traveler_id,
     ...(row.rab_settlement_terms ? {settlementTerms:row.rab_settlement_terms} : {}),
     ...(row.rab_quote_version != null ? { requestId: row.rab_request_id, quoteExpiresAt:row.expires_at, quoteRetired: row.rab_quote_retired, quoteVersion: row.rab_quote_version, generation: row.rab_generation,
-      buddyAccepted: row.rab_accepted_version === row.rab_quote_version, meetingPlace: row.rab_meeting_label,
+      buddyAccepted: row.rab_accepted_version === row.rab_quote_version,
       timeZone: row.rab_zone, startsAt: row.rab_starts_at, totalMinor: row.reviewed_total_minor } : {}),
     packageId: row.package_id,
     experienceReceipt:row.rab_experience_receipt??null, gapReceipt:row.rab_gap_receipt??null,
@@ -737,7 +737,7 @@ function mapBooking(row: any) {
     groupSize: row.group_size,
     city: row.city,
     category: row.category,
-    notes: row.notes,
+    ...bookingPlace(row), // meetingPlace, as the traveller chose it, and their notes
     routePlan: row.route_plan ?? [],
     paymentMode: row.payment_mode,
     totalUsd: Number(row.total_usd ?? 0),
@@ -3493,7 +3493,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/suggest", async (req, res) => {
 
   const { data: booking } = await serviceClient
     .from("rent_buddy_bookings")
-    .select("id, traveler_id, buddy_id, start_time, duration_h, " + ANSWER_WINDOW_COLUMNS)
+    .select("id, traveler_id, buddy_id, start_time, duration_h, city, category, notes, rab_meeting_label, " + ANSWER_WINDOW_COLUMNS)
     .eq("id", bookingId)
     .maybeSingle();
   if (!booking) return res.status(404).json({ error: "not_found" });
@@ -3522,9 +3522,9 @@ router.post("/rent-a-buddy/bookings/:bookingId/suggest", async (req, res) => {
   const changes: Array<{ field: string; current: Record<string, unknown>; proposed: Record<string, unknown> }> = [];
   if (proposedDate) changes.push({ field: "date", current: { date: (booking as any).booking_date }, proposed: { date: proposedDate } });
   if (proposedTime) changes.push({ field: "start_time", current: { start_time: (booking as any).start_time }, proposed: { start_time: proposedTime } });
-  if (proposedDurationH !== undefined && Number.isFinite(Number(proposedDurationH))) {
-    changes.push({ field: "duration_h", current: { duration_h: (booking as any).duration_h }, proposed: { duration_h: Number(proposedDurationH) } });
-  }
+  if (proposedDurationH !== undefined && Number.isFinite(Number(proposedDurationH))) changes.push({ field: "duration_h", current: { duration_h: (booking as any).duration_h }, proposed: { duration_h: Number(proposedDurationH) } });
+  if (!await addSuggestedPlace(serviceClient, res, { booking, sent: proposedLocation, by: auth.user.id, changes })) return;
+  if (changes.length === 0) return res.status(400).json({ error: "invalid_payload", message: "At least one proposed change is required." }); // what was sent is what the booking says already
 
   // The write decides (RAB-05). rab_suggest_booking_changes stores every
   // changed field in ONE statement (all or none), under a share lock on the
@@ -3547,7 +3547,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/suggest", async (req, res) => {
       proposed_date: proposedDate ?? null,
       proposed_time: proposedTime ?? null,
       proposed_duration_h: proposedDurationH ?? null,
-      proposed_location: proposedLocation ?? null,
+      proposed_location: changes.find((c) => c.field === MEETING_PLACE_FIELD)?.proposed[MEETING_PLACE_FIELD] ?? null,
       message: message ?? null,
     },
   });
@@ -9160,7 +9160,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/respond-change-request", async (r
 
   const { data: booking } = await serviceClient
     .from("rent_buddy_bookings")
-    .select("id, traveler_id, buddy_id, status, category, booking_date, start_time, duration_h")
+    .select("*")
     .eq("id", bookingId)
     .maybeSingle();
   if (!booking) return res.status(404).json({ error: "not_found" });
@@ -9199,14 +9199,14 @@ router.post("/rent-a-buddy/bookings/:bookingId/respond-change-request", async (r
   if (decision === "accept" && !layoverChange) {
     const field: string = (changeReq as any).change_field;
     const proposed: Record<string, unknown> = (changeReq as any).proposed_value ?? {};
-
+    const refusedPlace = field === MEETING_PLACE_FIELD ? placeRefusal(booking, proposed[field]) : null; if (refusedPlace) return res.status(refusedPlace.status).json(refusedPlace.body);
     const bookingPatch: Record<string, unknown> = { updated_at: now };
     if (field === "date" && proposed.date) bookingPatch.booking_date = proposed.date;
     if (field === "start_time" && proposed.start_time) bookingPatch.start_time = proposed.start_time;
     if (field === "duration_h" && proposed.duration_h !== undefined) bookingPatch.duration_h = proposed.duration_h;
     if (field === "service" && proposed.service_id) bookingPatch.package_id = proposed.service_id;
     if (field === "price_usd" && proposed.price_usd !== undefined) bookingPatch.total_usd = proposed.price_usd;
-
+    if (field === MEETING_PLACE_FIELD) Object.assign(bookingPatch, placePatch(booking, proposed[field] as string));
     const applied = await serviceClient.from("rent_buddy_bookings").update(bookingPatch).eq("id", bookingId).in("status", CHANGE_ALLOWED_STATUSES).select("id");
     if (applied.error) {
       const refusal = bookingChangeRefusal(applied.error, "terms");
@@ -9433,7 +9433,7 @@ router.get("/rent-a-buddy/bookings/:bookingId/change-requests", async (req, res)
   const { bookingId } = req.params;
   const { data: booking, error: bookingErr } = await serviceClient
     .from("rent_buddy_bookings")
-    .select("id, traveler_id, buddy_id, status")
+    .select("*")
     .eq("id", bookingId)
     .maybeSingle();
   if (bookingErr) return sendError(res, "db_error", bookingErr.message);
@@ -9455,7 +9455,7 @@ router.get("/rent-a-buddy/bookings/:bookingId/change-requests", async (req, res)
     changeRequests: (data ?? []).map((r: any) => ({
       id: r.id,
       changeField: r.change_field,
-      currentValue: r.current_value ?? {},
+      currentValue: shownCurrentValue(r, booking),
       proposedValue: r.proposed_value ?? {},
       reason: r.reason ?? null,
       status: r.status,
@@ -9512,7 +9512,7 @@ export function toPartySupportReport(r: any) {
   };
 }
 import { readVerifiedBadges, identityBadgeField } from "../services/identityVerification/verifiedBadges.js"; // census-trust TV-2c
-import {requireLayoverSpecialistDeclaration,prepareLayoverBuddyBooking,createLayoverBuddyBooking,revalidateLayoverBuddyBooking,acceptLayoverBuddyChange,type LayoverBuddyBookingContext} from '../services/airport/LayoverBuddyBooking.js';
+import {requireLayoverSpecialistDeclaration,prepareLayoverBuddyBooking,createLayoverBuddyBooking,revalidateLayoverBuddyBooking,acceptLayoverBuddyChange,type LayoverBuddyBookingContext} from '../services/airport/LayoverBuddyBooking.js'; import { MEETING_PLACE_FIELD, placePatch, placeRefusal, shownCurrentValue, suggestedPlace } from "../lib/rentBuddyPlaceSuggestion.js";
 
 // ── Confidential safety reports (owner, 2026-12-18), appended at the foot so every cited line keeps its number ──
 // "Keep safety reports confidential. Only authorized administrators may see the
@@ -9923,4 +9923,31 @@ import { within } from "../lib/boundedReads.js";
 /** "Show my Buddy profile more often" off: no lift in the search for being featured or new. Asked only of those who would get one. */
 function likelyLifted(rows: any[]) {
   return rows.filter((p) => p.featured || Number(p.review_count ?? 0) === 0).map((p) => ({ id: String(p.id), type: "buddy", personId: p.user_id as string }));
+}
+
+/**
+ * Adds the suggested meeting place to `changes`, or answers the request and
+ * returns false. A suggested place goes through what a booked one goes through:
+ * it has to be public, and the other person reads it, so it gets the same policy
+ * scan. A place that changes nothing is left out.
+ */
+async function addSuggestedPlace(client: any, res: any, { booking, sent, by, changes }: {
+  booking: any; sent: unknown; by: string;
+  changes: Array<{ field: string; current: Record<string, unknown>; proposed: Record<string, unknown> }>;
+}): Promise<boolean> {
+  const place = suggestedPlace(booking, sent);
+  if (!place) return true;
+  const refused = placeRefusal(booking, place);
+  if (refused) {
+    res.status(refused.status).json(refused.body);
+    return false;
+  }
+  const matches = await scanForPolicyViolations({ sc: client, text: place, sourceType: "booking_note", bookingId: booking.id, flaggedUserId: by });
+  await applyPolicySeverity({ sc: client, userId: by, matches });
+  if (matches.some((m) => m.severity === "critical" || m.severity === "high")) {
+    res.status(400).json({ error: "policy_violation", message: "The meeting place contains content that violates Rent a Buddy policy. Please review our policy and try again." });
+    return false;
+  }
+  changes.push({ field: MEETING_PLACE_FIELD, current: {}, proposed: { [MEETING_PLACE_FIELD]: place } });
+  return true;
 }

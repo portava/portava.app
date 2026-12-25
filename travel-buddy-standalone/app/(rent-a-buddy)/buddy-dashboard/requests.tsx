@@ -19,7 +19,7 @@ import { formatISODay, toISODate, fromISODate } from '../../../src/lib/dateTime/
 import { color, space, radius, type as t, icon, avatar, dot } from '../../../src/theme/tokens';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyBooking } from '../../../src/services/rentABuddy';
-import { bookingErrorCopy, changeNotice, findLate, noReply } from '../../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../../src/lib/refreshFailure'; import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
+import { bookingErrorCopy, changeNotice, findLate, noReply } from '../../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../../src/lib/refreshFailure'; import { changedMeetingPlace } from '../../../src/services/rentABuddyLifecycle'; import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 
 const DECLINE_REASONS = [
   'Unavailable on this date',
@@ -109,7 +109,7 @@ function SuggestSheet({
   'use no memo'; const [date, setDate] = useState(typed?.proposedDate ?? booking.bookingDate.slice(0, 10));
   const [time, setTime] = useState(typed?.proposedTime ?? booking.startTime ?? '');
   const [duration, setDuration] = useState(String(typed?.proposedDurationH ?? booking.durationH));
-  const [location, setLocation] = useState(typed?.proposedLocation ?? booking.city);
+  const placeNow = booking.meetingPlace ?? ''; const [location, setLocation] = useState(typed?.proposedLocation ?? placeNow);
   const [locationPickerOpen, setLocationPickerOpen] = useState(false);
   const [datePickerOpen, setDatePickerOpen] = useState(false);
   const [message, setMessage] = useState(typed?.message ?? '');
@@ -200,18 +200,28 @@ function SuggestSheet({
             </View>
           </View>
 
-          <Text style={modal.fieldLabel}>Meetup location</Text>
-          <Pressable onPress={() => setLocationPickerOpen(true)}>
-            <Text style={[modal.input, { marginBottom: space.lg }, !location && { color: color.mute }]} numberOfLines={1}>
-              {location || 'City or specific spot'}
-            </Text>
-          </Pressable>
+          {/* The place of a layover booking is chosen when it is booked: the server takes no other one. */}
+          {booking.category !== 'layover' && (
+            <View style={{ marginBottom: space.lg }}>
+              <Text style={modal.fieldLabel}>Meetup location</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="Meetup location" onPress={() => setLocationPickerOpen(true)}>
+                <Text style={[modal.input, !location && { color: color.mute }]} numberOfLines={2}>
+                  {location || 'Suggest a public place (optional)'}
+                </Text>
+              </Pressable>
+              {location !== placeNow && (
+                <Pressable accessibilityRole="button" onPress={() => setLocation(placeNow)} hitSlop={8}>
+                  <Text style={modal.undo}>Don’t change the place</Text>
+                </Pressable>
+              )}
+            </View>
+          )}
           <GlobalPlacePicker
             visible={locationPickerOpen}
             onClose={() => setLocationPickerOpen(false)}
             onSelect={(place: Place) => setLocation(place.city && place.type !== 'city' ? `${place.name}, ${place.city}` : (place.city ?? place.name))}
             title="Meetup location"
-            placeholder="City, venue or landmark…"
+            placeholder="Venue or landmark…"
             usedFor="buddy_meetup_location"
           />
 
@@ -235,7 +245,7 @@ function SuggestSheet({
                 proposedDate: date,
                 proposedTime: time || undefined,
                 proposedDurationH: parseFloat(duration) || undefined,
-                proposedLocation: location || undefined,
+                proposedLocation: changedMeetingPlace(booking, location),
                 message: message || undefined,
               });
             }}
@@ -379,6 +389,11 @@ function awaitingAnswer(r: BuddyBooking, nowMs: number): boolean {
 
 /** Server refusals meaning the request is no longer waiting, not that the answer failed. */
 const NO_LONGER_WAITING = new Set(['request_expired', 'stale_appointment_quote', 'invalid_transition', 'not_found']);
+/** Why the server did not take a suggested meeting place. */
+const PLACE_REFUSED_COPY: Record<string, string> = {
+  invalid_location: 'The meeting has to start at a public place, such as a hotel lobby, an airport or a café. Choose another place.',
+  policy_violation: "The meeting place has words that the rules of Rent a Buddy don't allow. Choose another place first. Sending it again as it is can limit your account.",
+};
 const NO_LONGER_WAITING_COPY = 'This request is no longer waiting for your answer.';
 
 // ── Screen ────────────────────────────────────────────────────────────────────
@@ -544,7 +559,8 @@ export default function BuddyRequests() {
       if (!res.ok) {
         if (NO_LONGER_WAITING.has(res.error)) { dropClosed(id); return; }
         if (noReply(res)) { unsure.current.set(id, { payload, at, gaveUpAt: Date.now() }); void findSuggestion(booking); return; } // the look takes a while: other requests can be answered meanwhile
-        Alert.alert('Error', bookingErrorCopy(res.error, 'Could not send suggestion.'));
+        unsent.current.set(id, payload); // what was typed is there again when the form is opened
+        Alert.alert('Suggestion not sent', PLACE_REFUSED_COPY[res.error] ?? bookingErrorCopy(res.error, 'Could not send suggestion.'));
         return;
       }
       unsent.current.delete(id);
@@ -702,6 +718,7 @@ const modal = StyleSheet.create({
   },
   multiline: { height: 80, textAlignVertical: 'top' },
   fieldLabel: { ...t.bodyStrong, color: color.ink, fontSize: 13, marginBottom: space.xs },
+  undo: { ...t.small, color: color.signal, fontWeight: '700', marginTop: space.xs },
 });
 
 const WAITING_IF_LISTED = 'Portava did not answer, so your answer may or may not have arrived. If the request is still in this list, you can answer it again.';

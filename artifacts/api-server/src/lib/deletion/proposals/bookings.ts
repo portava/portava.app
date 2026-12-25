@@ -12,10 +12,11 @@ export const bookings: GroupProposals = { group: {
       { act: 'clear', column: 'requested_by', empty: ['reason'] },
       { act: 'clear', column: 'responded_by', empty: ['response_note'] },
     ],
-    holds: 'Requests to change the date, time, length or price of a booking, with notes.',
+    holds: 'Requests to change the date, time, length, price or meeting place of a booking, with notes.',
     why: 'What was asked and agreed stays for the other person. Your name and what you wrote go.',
-    evidence: "measured: both names are emptied by the database, the reason and the answer stay. Written at src/routes/rentABuddy.ts:9112 and src/migrations/4372_rab_answer_write_deadline.sql:156, answered at src/routes/rentABuddy.ts:9221. The old and the new value are a date, a time, hours, a package or a price. The server stores the new value as the app sends it and checks only a date (src/routes/rentABuddy.ts:9069 and 9118). The row goes today with the traveller's booking. See MON-10. With booking_records_without_person.sql the booking stays without its traveller, so this row stays with it.",
+    evidence: "measured: both names are emptied by the database, the reason and the answer stay. Written at src/routes/rentABuddy.ts:9112 and src/migrations/4372_rab_answer_write_deadline.sql:156, answered at src/routes/rentABuddy.ts:9221. The old and the new value are a date, a time, hours, a package or a price. The new value can also be a meeting place that one person suggests to the other (src/lib/rentBuddyPlaceSuggestion.ts); the place of now is not copied into the row. For the other fields the server stores the new value as the app sends it and checks only a date (src/routes/rentABuddy.ts:9069 and 9118). The row goes today with the traveller's booking. See MON-10. With booking_records_without_person.sql the booking stays without its traveller, so this row stays with it.",
     others: 'The other person of the booking. Today the Buddy loses these requests when the traveller leaves.',
+    doubt: 'A suggested meeting place is somebody\'s own words, and these steps leave it, whoever of the two leaves. This kind of suggestion was added after the yes of 24 December 2026, and the owner was not asked about it. With the traveller the meeting place of the booking itself goes (rent_buddy_bookings). The history of the booking holds the same suggestion and loses it only when the person who made it leaves (buddy_booking_events).',
   },
   {
     table: 'buddy_booking_events', fate: 'unname',

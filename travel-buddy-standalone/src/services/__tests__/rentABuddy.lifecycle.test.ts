@@ -26,6 +26,7 @@ import {
   bookingParty,
   bookingStatusLabel,
   lifecycleActions,
+  changedMeetingPlace,
   describeChangeRequest,
 } from '../rentABuddyLifecycle.ts';
 
@@ -138,5 +139,16 @@ describe('describeChangeRequest', () => {
       describeChangeRequest({ changeField: 'date', currentValue: {}, proposedValue: { date: '2026-10-11' } }),
       'Date: (not set) → 2026-10-11',
     );
+  });
+});
+
+describe('changedMeetingPlace', () => {
+  const at = { city: 'Lisbon', meetingPlace: 'Museum entrance' };
+  it('gives another place on one line', () => {
+    assert.equal(changedMeetingPlace(at, '  Café Rossio,\n by the  fountain '), 'Café Rossio, by the fountain');
+    assert.equal(changedMeetingPlace({ city: 'Lisbon' }, 'Museum entrance'), 'Museum entrance');
+  });
+  it('gives nothing for what the server leaves out: no words, the place of now, or only the city', () => {
+    for (const typed of ['', ' \n ', 'Museum entrance', 'museum  Entrance ', 'Lisbon', ' lisbon']) assert.equal(changedMeetingPlace(at, typed), undefined, typed);
   });
 });

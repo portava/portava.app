@@ -152,7 +152,7 @@ export default function BuddySessions() {
               >
                 <View style={{ flex: 1 }}>
                   <Text style={s.date}>{item.bookingDate}{item.startTime ? ` · ${item.startTime.slice(0, 5)}` : ''}</Text>
-                  <Text style={s.meta}>{item.category} · {item.city} · {item.durationH}h · {item.groupSize} pax</Text>
+                  <Text style={s.meta}>{item.category} · {item.meetingPlace ?? item.city} · {item.durationH}h · {item.groupSize} pax</Text>
                 </View>
                 <Text style={s.status}>{bookingStatusLabel(item.status)}</Text>
                 <ChevronRight size={16} color={color.mute} />

@@ -18,7 +18,7 @@ import { loadTravelerIdentity } from "../lib/travelerVerification.js";
 import { isPrivateLocation } from "../lib/rentaBuddyScanner.js";
 import { normalizeLaunchControlKey, upsertLaunchControlRow } from "../lib/rentBuddyLaunchControls.js";
 import { createEarningsLedgerEntry } from "../lib/rentBuddyEarningsLedger.js";
-import { isBlockedBetween } from "../lib/blockGuard.js";
+import { isBlockedBetween } from "../lib/blockGuard.js"; import { bookingPlace } from "../lib/rentBuddyMeetingPlace.js";
 import { affectedRows } from "../lib/affectedRows.js"; import { stopPaymentsOf } from "../services/payments/bookingPayments/cancelledBookingPayment.js";
 
 const router = Router();
@@ -2605,7 +2605,7 @@ const PARTY_BOOKING_COLUMNS: readonly string[] = [
   "rab_settlement_hold", "rab_settlement_terms", "rab_experience_receipt", "rab_gap_receipt",
 ];
 function toPartyBookingRow(row: any) {
-  return pick(row, PARTY_BOOKING_COLUMNS);
+  const { meetingPlace, notes } = bookingPlace(row); return { ...pick(row, PARTY_BOOKING_COLUMNS), notes, meeting_place: meetingPlace ?? null };
 }
 
 /** A Buddy's own profile row. Not here: the risk review, its note, risk_hold, admin_status, trust_score_override. */
