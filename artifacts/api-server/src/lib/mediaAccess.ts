@@ -240,8 +240,8 @@ export async function authorizeMediaAccess(
  * (services/stories/storyRetentionPolicy.ts) and read here, rather than
  * re-derived, so the relay cannot disagree with the date the archive printed.
  *
- * This is NOT an audience question — the audience never got past branch 3d for
- * a deleted story. It is about whether the product keeps its own word to the
+ * This is NOT an audience question — a deleted story shows the audience nothing
+ * (3d). It is about whether the product keeps its own word to the
  * person who owns the content.
  *
  * ── WHY AN UNREADABLE TABLE DENIES ───────────────────────────────────────────
@@ -785,15 +785,15 @@ async function decide(
 
   // 3d. Story media — public, checked close friends or exact accepted trip crew.
   //     Other restricted audiences remain denied here.
-  if (owner) try {
+  let storyRefuses = false; if (owner) try {
     const { data: stories, error: storiesErr } = await sc
       .from("stories")
       .select("owner_id, state, visibility, close_friends_only, expires_at, trip_id, hidden_user_ids")
       .in("media_url", urlForms).eq("owner_id", owner)
-      .limit(1);
+      .limit(STORY_ROW_CAP);
     noteLookupFailure("3d stories", storiesErr, { bucket, path });
-    const story = (stories as any[])?.[0];
-    if (story) {
+    const rows = (stories as any[]) ?? []; // more than one only from before a file could make one story (migration 4410)
+    if (rows.length > 0) {
       // The story is found BY media_url, so the row claiming "this is my media"
       // is the same row deciding whether to publish it. So the query asks only
       // for rows of the OBJECT's owner. `owner` here is the path owner, or the
@@ -833,13 +833,13 @@ async function decide(
       // saved a story as a Highlight and deletes the story keeps the Highlight,
       // with its photo. Restoring a deleted story or posting it again takes the
       // word `saved` off the row as well, and says nothing about the Highlight
-      // either. A story alone is refused as before: nothing below opens it.
+      // either. The Highlight alone: `storyRefuses` ends it after 3e, as before.
       //
-      // Not for one a moderator removed: that file stays closed, whatever else
-      // of the owner's names it.
-      if (story.state === "removed") return false;
-      if (story.state !== "saved" && await storyOpens(sc, story, viewerId)) return true;
-
+      // Not for one a moderator removed: neither a Highlight nor a cover opens
+      // that file.
+      if (rows.some((story) => story.state === "removed")) return false;
+      for (const story of rows) if (story.state !== "saved" && await storyOpens(sc, story, viewerId)) return true;
+      storyRefuses = rows.some((story) => story.state !== "saved");
     }
   } catch { /* fall through */ }
 
@@ -864,7 +864,7 @@ async function decide(
   if (owner) try {
     if (await highlightOpens(sc, owner, viewerId, urlForms, { bucket, path })) return true;
   } catch (err) { noteLookupFailure("3e highlight decision", err, { bucket, path }); /* fall through */ }
-
+  if (storyRefuses) return false; // 3d: a story that does not show its file leaves the decision to a highlight, and to nothing else
   // 3f. Trip cover (user-uploaded) — trip member (owner handled above).
   //     Only a trip of the file's owner opens it, or one they organised before
   //     they handed it over (tripCoverOpens, at the tail). Any other trip that
@@ -1218,7 +1218,7 @@ import { isExactObjectPath } from "./mediaUrl.js";
 
 // ── 3e: who may open the file of a highlight? ────────────────────────────────
 /** Highlights read per file. The longest-lived come first, so old ones cannot crowd out one that is still shown. */
-const HIGHLIGHT_ROW_CAP = 25;
+const HIGHLIGHT_ROW_CAP = 25; const STORY_ROW_CAP = 25; // 3d
 
 /** The file owner's own highlights that name this file, without deleted ones. None when they cannot be read. */
 async function highlightsOfFile(sc: SupabaseClient, owner: string, urlForms: string[], where: { bucket: string; path: string }): Promise<HighlightRecord[]> {

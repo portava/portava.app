@@ -216,5 +216,5 @@ test('deleting a story says that its highlight stays, and only for a story that 
 
   const saved = deleteStoryLine({ saved_to_highlight_id: 'h1' });
   assert.ok(saved.startsWith(plain), 'what happens to the story itself is said in both');
-  assert.match(saved, /The highlight stays, with its photo or video, until it ends or you delete it\./);
+  assert.match(saved, /Deleting the story does not delete the highlight\. If it is still up, it stays, with its photo or video\./);
 });

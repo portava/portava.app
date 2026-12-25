@@ -389,11 +389,53 @@ describe("a story that was saved as a highlight", () => {
     assert.deepEqual(await whoOpens(), ["owner", "onTrip"]);
   });
 
-  it("the file of a story a moderator removed stays closed, whatever else names it", async () => {
-    w.tables.stories = [story({ state: "removed", visibility: "public" })];
+  it("neither a highlight nor a trip cover opens the file of a story a moderator removed, whatever other story names it", async () => {
     w.tables.highlights = [highlight()];
     w.tables.trips![0]!.cover_url = FILE;
+    const removed = story({ state: "removed", visibility: "public" });
+    for (const other of [null, story({ visibility: "public" }), story({ state: "deleted", deleted_at: inHours(-1) }), story({ state: "expired" }), story({ state: "saved" })]) {
+      for (const rows of other ? [[removed, other], [other, removed]] : [[removed]]) {
+        w.tables.stories = rows;
+        assert.deepEqual(await whoOpens(), ["owner"], rows.map((r) => r.state).join(", "));
+      }
+    }
+  });
+
+  it("its owner cannot delete it and so bring it back", async () => {
+    const s: Record<string, any> = story({ state: "removed", visibility: "public" });
+    w.tables.stories = [s];
+    w.tables.highlights = [highlight()];
+    const refused = await call("owner", "DELETE", `/stories/${s.id}`);
+    assert.equal(refused.status, 403, JSON.stringify(refused.body));
+    assert.equal(s.state, "removed");
+    s.state = "expired";
+    w.beforeWrite = (table) => { if (table === "stories") s.state = "removed"; }; // a moderator, between the question and the write
+    const late = await call("owner", "DELETE", `/stories/${s.id}`);
+    assert.ok(late.status >= 400, JSON.stringify(late));
+    assert.equal(s.state, "removed");
     assert.deepEqual(await whoOpens(), ["owner"]);
+  });
+
+  it("a story that is over leaves the file to its highlight, and to nothing else", async () => {
+    w.tables.trips![0]!.cover_url = FILE;
+    for (const over of [{ state: "deleted", deleted_at: inHours(-1) }, { state: "expired", expires_at: inHours(-1) }]) {
+      w.tables.stories = [story({ visibility: "public", ...over })];
+      w.tables.highlights = [];
+      assert.deepEqual(await whoOpens(), ["owner"], `${over.state}: a cover does not bring it back`);
+      w.tables.highlights = [highlight({ visibility: "circle_only" })];
+      assert.deepEqual(await whoOpens(), ["owner", "inCircle"], over.state);
+    }
+    w.tables.stories = [story({ state: "saved" })];
+    w.tables.highlights = [];
+    assert.deepEqual(await whoOpens(), ["owner", "onTrip"], "a saved story leaves it to the cover too, as before");
+  });
+
+  it("of two stories on one file, one that is up shows it", async () => {
+    const up = story({ visibility: "public" }), gone = story({ state: "deleted", deleted_at: inHours(-1) });
+    for (const rows of [[up, gone], [gone, up]]) {
+      w.tables.stories = rows;
+      assert.deepEqual(await whoOpens(), NOT_BLOCKED, rows.map((r) => r.state).join(", "));
+    }
   });
 
   it("when the time to restore the story is over, the owner keeps the photo for as long as they have the highlight", async () => {

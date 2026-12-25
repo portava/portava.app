@@ -38,7 +38,7 @@ const askedBeforeDeleting = async (saved: string | null): Promise<string> => {
 beforeEach(() => { jest.restoreAllMocks(); });
 
 it('a story that was saved as a highlight: the highlight stays', async () => {
-  expect(await askedBeforeDeleting('h1')).toMatch(/You saved this story as a highlight\. The highlight stays/);
+  expect(await askedBeforeDeleting('h1')).toMatch(/Deleting the story does not delete the highlight\. If it is still up, it stays/);
 });
 
 it('any other story: nothing about a highlight', async () => {
