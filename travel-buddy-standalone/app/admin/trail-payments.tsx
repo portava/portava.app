@@ -315,7 +315,7 @@ function PaymentCard({ row, busy, does, reference, onReference, amount, onAmount
 
 /** What becomes of a credit that the payer does not take. */
 function Waits({ one, n, row, off, does }: { one: CreditByItself; n: number; row: OpenTrailPayment; off: boolean; does: Actions }) {
-  const from = one.from === null ? null : new Date(one.from);
+  'use no memo'; const from = one.from === null ? null : new Date(one.from);
   return (
     <>
       <Text style={a.meta}>{row.dispute_open ? 'The payer\'s bank decides first. Until then the payer cannot take it, and it does not go back by itself.'
