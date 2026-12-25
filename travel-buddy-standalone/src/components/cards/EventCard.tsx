@@ -138,15 +138,14 @@ export function EventCard({
               <Text style={styles.meta} numberOfLines={1}>{location}</Text>
             </View>
           ) : null}
+
+          {/* Its own line: beside the buttons of a narrow card there is no room for it. */}
+          <View style={styles.metaRow}>
+            <Users size={11} color={color.mute} />
+            <Text style={styles.meta} numberOfLines={1}>{maxAttendees ? `${goingCount}/${maxAttendees}` : goingCount} going</Text>
+          </View>
         </Pressable>
         <View style={styles.footer}>
-          <View style={styles.footMeta}>
-            <Users size={11} color={color.mute} />
-            <Text style={styles.footMetaText}>
-              {maxAttendees ? `${goingCount}/${maxAttendees}` : goingCount} going
-            </Text>
-          </View>
-          <View style={{ flex: 1 }} />
           {onToggleSave ? (
             <Pressable
               style={({ pressed }) => [styles.saveBtn, pressed && { opacity: 0.6 }]}
@@ -201,8 +200,8 @@ const styles = StyleSheet.create({
   category: { ...typography.metadata, color: color.mute, textTransform: 'uppercase' },
   title: { ...typography.cardTitle, color: color.ink },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  meta: { ...typography.caption, color: color.mute, flex: 1 }, footMeta: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 }, footMetaText: { ...typography.caption, color: color.mute, flexShrink: 1 },
-  footer: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: 2 },
+  meta: { ...typography.caption, color: color.mute, flex: 1 }, footMetaText: { ...typography.caption, color: color.mute, flexShrink: 1 },
+  footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: space.sm, marginTop: 2 },
   saveBtn: {
     padding: 2,
     marginRight: 4,

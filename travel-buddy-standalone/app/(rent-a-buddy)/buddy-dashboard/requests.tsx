@@ -277,7 +277,7 @@ function RequestCard({
       {/* Traveller row */}
       <View style={rc.topRow}>
         <View style={rc.avatar}>
-          <Text style={rc.avatarText}>{(booking.travelerId ?? '??').slice(0, 2).toUpperCase()}</Text>
+          <Text style={rc.avatarText}>T</Text>
         </View>
         <View style={{ flex: 1 }}>
           <Text style={rc.travelerName}>Traveller</Text>
@@ -298,7 +298,7 @@ function RequestCard({
           { label: 'Duration', value: `${booking.durationH}h` },
           { label: 'Group size', value: `${booking.groupSize} ${booking.groupSize === 1 ? 'person' : 'people'}` },
           { label: 'Location', value: booking.meetingPlace ?? booking.city },
-          ...(booking.startTime ? [{ label: 'Start time', value: booking.startTime }] : []),
+          ...(booking.startTime ? [{ label: 'Start time', value: showClock(booking.startTime, 'numeric') }] : []),
         ].map(({ label, value }) => (
           <View key={label} style={rc.detailRow}>
             <Text style={rc.detailLabel}>{label}</Text>

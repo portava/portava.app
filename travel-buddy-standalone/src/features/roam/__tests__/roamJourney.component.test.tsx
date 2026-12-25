@@ -1177,7 +1177,7 @@ describe("Withdrawing from an outing that is no longer shown", () => {
     jest.mocked(resolveRoamAction).mockResolvedValue({ receipt: { outcome: "checked_in" }, current: null });
     await render(<InterruptedRoamActions />);
     expect(screen.getByText(`Withdraw this request · ${when}`)).toBeTruthy();
-    await tap("Check interrupted request · abcdefgh");
+    await tap("Check interrupted request");
     expect(screen.getByText("Your party checked in. This outing is no longer open to you.")).toBeTruthy();
   });
 });

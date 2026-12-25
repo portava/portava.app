@@ -164,7 +164,8 @@ function CollectionItemRow({ item, onOrganize }: { item: CollectionItem; onOrgan
   const isPlace = item.entityType === 'place';
   const title = item.entityType === 'hashtag' ? (dest ? `#${item.hashtagSlug}` : null) : item.title?.trim() || null;
   const missingLabel = item.entityType === 'event' ? 'Event unavailable' : isPlace ? 'Place unavailable'
-    : item.entityType === 'gem' ? 'Gem unavailable' : item.entityType === 'hashtag' ? 'Hashtag unavailable' : item.entityId.slice(0, 8);
+    : item.entityType === 'gem' ? 'Gem unavailable' : item.entityType === 'hashtag' ? 'Hashtag unavailable'
+    : item.entityType === 'profile' ? 'Profile unavailable' : `${item.entityType.charAt(0).toUpperCase()}${item.entityType.slice(1)} unavailable`;
   const inner = (
     <View style={s.itemRow}>
       {isPlace ? (

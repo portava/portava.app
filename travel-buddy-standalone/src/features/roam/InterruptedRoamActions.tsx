@@ -126,10 +126,10 @@ function Recovery({ viewer }: { viewer: string }) {
           />
         </View>
       ))}
-      {ids.map((id) => (
+      {ids.map((id, i) => (
         <SmallButton
           key={id}
-          label={`Check interrupted request · ${id.slice(0, 8)}`}
+          label={"Check interrupted request" + (ids.length > 1 ? ` ${i + 1}` : "")}
           disabled={busy}
           onPress={() => void check(id)}
         />

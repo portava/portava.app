@@ -352,7 +352,7 @@ describe("Outing page", () => {
       const resolve = `/api/roam/outings/lake/receipts/${key}/resolve`;
       server[resolve] = [ok({ receipt: { outcome: "withdrawn" }, current: { ...outing, mine: { ...mine, state: "withdrawn" } } })];
       server[DETAIL] = [ok({ ...outing, mine: { ...mine, state: "withdrawn" } })];
-      const check = screen.getByRole("button", { name: "Check interrupted request · lake" });
+      const check = screen.getByRole("button", { name: "Check interrupted request" });
       await act(async () => { fireEvent.press(check); fireEvent.press(check); });
       expect(count(resolve)).toBe(1);
       expect(screen.getByText("Lake. The withdrawal was recorded. Your party of 2 is withdrawn.")).toBeTruthy();
@@ -367,7 +367,7 @@ describe("Outing page", () => {
     expect(screen.getByText(lost)).toBeTruthy();
     const resolve = `/api/roam/outings/lake/receipts/${sent.find(call => call.body?.action === "withdraw")!.body!.key}/resolve`;
     server[resolve] = [new Promise(done => { finish = done; })];
-    const check = screen.getByRole("button", { name: "Check interrupted request · lake" });
+    const check = screen.getByRole("button", { name: "Check interrupted request" });
     await act(async () => { fireEvent.press(check); fireEvent.press(check); });
     expect(screen.queryByText(/still unavailable/)).toBeNull();
     expect(count(resolve)).toBe(1);

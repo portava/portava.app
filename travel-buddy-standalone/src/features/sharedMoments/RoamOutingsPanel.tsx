@@ -713,8 +713,8 @@ export function Outing({
           <Text style={s.body}>
             {q.bookerHandle
               ? "@" + q.bookerHandle
-              : "Request " + q.requestId.slice(0, 8)}{" "}
-            · {q.party} guests · {q.state}
+              : "A traveler"}{" "}
+            · {q.party} {q.party === 1 ? "guest" : "guests"} · {partyState(q)}
           </Text>
           {apply(
             q.state === "waitlisted"
