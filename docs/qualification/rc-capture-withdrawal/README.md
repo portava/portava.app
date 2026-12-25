@@ -770,6 +770,9 @@ For K87 to K112, and everything that changed with them, 336 were tried: 313 in t
 money, because another check gives the same answer. Of the others, 48 went unnoticed at first, or only failed for another reason. K108 and K111 were written for them, and additions to K53e, K67m, K92, K99, K101, K102, K104 and others, and all but those
 three are caught now. One more without a fault runs with them and has to stay green. K53e takes 4395 off and compares the text of its functions, so it fails for any fault in one of them, that one too: what only K53e notices there does not count.
 Writing K111 showed one mistake in 4395: the same money could go back by hand and through the processor (K112).
+For K113 to K142, and what the automatic return changed around them, 247 were tried: 183 in the proposal and 64 in the server code. 197 were noticed at once. Twelve change nothing that can be observed, because another rule always decides first.
+For one more, a promise that is void and is not looked at before a credit goes back by itself, no order was found in which it matters. The other 37 went unnoticed at first, and one of them made the suite wait for ever. Additions to K115, K118, K120, K122, K124, K126, K129, K133, K137, K139 and K140, and to
+`trailCreditReturn.test.ts`, were written for them, and all 37 are caught now. None of them showed a mistake in the proposal or in the server code.
 
 ## Run it
 
