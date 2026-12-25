@@ -369,8 +369,8 @@ logged and nothing else happens. Whether somebody should be paged, or the
 alert sent another way, is undecided.
 
 **K. What the asker reads when nobody could be alerted.** Today:
-"Your request for help is saved and your circle can see it, but we could not
-alert your host. Please contact them directly." (`NEED_HELP_NOBODY_ALERTED` in
+"Your request for help is saved, but we could not alert your host. Please
+contact them directly." (`NEED_HELP_NOBODY_ALERTED` in
 `routes/circle.ts`). At that time the mobile app showed its own "Alert sent to the host"
 text and did not read `hostAlerted`. On the lifetimes branch it reads the answer, and its
 success text is the owner's of 2026-12-19 (table below).
@@ -400,9 +400,9 @@ Still open after L, not changed here:
 - The app's text for `acknowledged: false` blames the connection and asks to
   try again. For "no host on record" and for a host pressing the button
   himself, trying again cannot help. The app does not show the server's
-  message, which says the request is saved and the circle can see it.
-- The presence row (`needs_help = true`) is written before the alert, so the
-  circle sees that help is needed while the asker reads "Alert not sent".
+  message, which says that the request is saved.
+- The presence row (`needs_help = true`) is written before the alert, but the
+  other members never read the call there: only the host is told.
 - When the caller is the host, the server message still says "We're alerting
   your host". The app does not show it; the wording is wrong all the same.
 

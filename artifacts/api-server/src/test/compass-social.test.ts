@@ -712,3 +712,16 @@ describe("D3. get_travel_compatibility — a followers window weights the score 
     assert.deepEqual((await compat({ friend: true, aliceFollows: true }, "following")).sharedIntents, []);
   });
 });
+
+// ── C again: a call for help is not a status to pass on ──────────────────────
+
+describe("C. get_whos_around, somebody who called for help", () => {
+  it("a call for help is the host's alone: the person is around, without a status", async () => {
+    const db = tripFixture();
+    db.circle_visibility_settings = [sharingOn(BOB_ID)];
+    db.circle_presence = [presenceRow(BOB_ID, { status: "needs_help", needs_help: true })];
+    const result: any = await executeCompassTool(makeClient(db), ALICE_ID, profileFor(), "get_whos_around", {});
+    assert.deepEqual(result.people.map((p: any) => [p.handle, p.status]), [["@bob", null]]);
+    assert.doesNotMatch(JSON.stringify(result), /needs_?help/i);
+  });
+});

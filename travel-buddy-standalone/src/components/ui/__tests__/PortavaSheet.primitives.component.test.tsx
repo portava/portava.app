@@ -76,6 +76,13 @@ describe('PortavaSheet', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('lets a tap beside the sheet through to the backdrop, also above a keyboard', async () => {
+    const { getByTestId } = await render(
+      <PortavaSheet visible onClose={() => {}} avoidKeyboard testID="sheet"><Text>x</Text></PortavaSheet>,
+    );
+    expect(getByTestId('sheet').parent!.props.pointerEvents).toBe('box-none');
+  });
+
   it('keeps the backdrop reachable by assistive tech', async () => {
     // Regression: accessibilityViewIsModal on the sheet hides its siblings,
     // and the backdrop IS a sibling — setting it made the labelled dismiss
