@@ -843,27 +843,27 @@ async function decide(
     }
   } catch { /* fall through */ }
 
-  // 3e. Highlight media — public + unexpired.
+  // 3e. Highlight media — whoever may see the highlight may open its file.
+  //     The decision is the one the highlight's own page takes
+  //     (decideHighlightOpens), so the two cannot drift apart: its audience,
+  //     blocks, expiry, archive, the owner's choice to keep it private, and the
+  //     owner's account. This branch used to have its own shorter rule, "public
+  //     and unexpired". A highlight for nearby travelers, a circle or a trip was in
+  //     those people's lists with a picture they were refused, and one its
+  //     owner had archived or kept private still gave out its file.
+  //
+  //     Same trap as the story branch (3d): the highlight is found BY media_url,
+  //     so the row claiming the media is also the row publishing it. So only the
+  //     OBJECT owner's highlights are asked for: another person's row is no
+  //     match, and a null owner skips the branch.
+  //
+  //     A highlight that does not open the file to this viewer says nothing
+  //     about the owner's other uses of it. Another highlight may open it
+  //     (highlightOpens, at the tail, asks each one), and so may 3f. When
+  //     nothing does, §4 denies.
   if (owner) try {
-    const { data: hs, error: hsErr } = await sc
-      .from("highlights")
-      .select("owner_id, visibility, expires_at")
-      .in("media_url", urlForms).eq("owner_id", owner).is("deleted_at", null)
-      .limit(1);
-    noteLookupFailure("3e highlights", hsErr, { bucket, path });
-    const h = (hs as any[])?.[0];
-    if (h) {
-      // Same trap as the story branch (3d): the highlight is found BY media_url,
-      // so the row claiming the media is also the row publishing it. The query
-      // therefore asks only for the OBJECT owner's highlights, and only for ones
-      // that still exist: a deleted highlight publishes nothing. Another person's
-      // row is no match, and a null owner skips the branch.
-
-      if (h.expires_at && new Date(h.expires_at).getTime() <= Date.now())
-        return false;
-      return h.visibility === "public";
-    }
-  } catch { /* fall through */ }
+    if (await highlightOpens(sc, owner, viewerId, urlForms, { bucket, path })) return true;
+  } catch (err) { noteLookupFailure("3e highlight decision", err, { bucket, path }); /* fall through */ }
 
   // 3f. Trip cover (user-uploaded) — trip member (owner handled above).
   //     Only a trip of the file's owner opens it, or one they organised before
@@ -1042,11 +1042,11 @@ export async function mediaAccessDeadline(
     if (story.state === "saved") {
       const { data: hs, error: hErr } = await sc
         .from("highlights")
-        .select("owner_id, expires_at, deleted_at")
+        .select("owner_id, expires_at, deleted_at, archived_at")
         .in("owner_id", [story.owner_id]).in("media_url", urlForms) // the same rows as 3e
         .limit(50);
       if (hErr) return Date.now();
-      const h = ((hs as any[]) ?? []).find((r) => r.deleted_at == null); // a deleted highlight publishes nothing
+      const h = ((hs as any[]) ?? []).filter((r) => r.deleted_at == null && r.archived_at == null).sort(longestLivedFirst)[0]; // a deleted or archived highlight publishes nothing; of several, 3e may open the last one that ends
       if (!h || h.owner_id !== story.owner_id) return Date.now();
       if (!h.expires_at) return null;
       const hAt = new Date(h.expires_at).getTime();
@@ -1215,3 +1215,48 @@ async function fileOwnerOf(sc: SupabaseClient, bucket: string, path: string): Pr
 
 import { isRegularPath, isServerMadePath, leftAsCoverAtHandover, recordedOwnerOf } from "./mediaPathOwnership.js";
 import { isExactObjectPath } from "./mediaUrl.js";
+
+// ── 3e: who may open the file of a highlight? ────────────────────────────────
+/** Highlights read per file. The longest-lived come first, so old ones cannot crowd out one that is still shown. */
+const HIGHLIGHT_ROW_CAP = 25;
+
+/** The order `highlightOpens` asks for, for rows already read. No end is the latest end. */
+const longestLivedFirst = (a: { expires_at: string | null }, b: { expires_at: string | null }): number => {
+  const [x, y] = [a, b].map((r) => (r.expires_at ? Date.parse(r.expires_at) : Infinity)) as [number, number];
+  return x === y ? 0 : y > x ? 1 : -1;
+};
+
+/**
+ * Whether one of the file owner's own highlights shows this file to `viewerId`.
+ *
+ * Each row that was read is the row that is judged, by the rule the highlight's
+ * own page follows. A read that fails in there opens nothing: it refuses the
+ * viewer, as the page does.
+ *
+ * The rule lives in the route module, which itself loads modules that load this
+ * one. It is imported when it is first needed, so that neither has to be ready
+ * before the other.
+ */
+async function highlightOpens(
+  sc: SupabaseClient,
+  owner: string,
+  viewerId: string,
+  urlForms: string[],
+  where: { bucket: string; path: string },
+): Promise<boolean> {
+  const { data, error } = await sc
+    .from("highlights")
+    .select("id, owner_id, visibility, expires_at, deleted_at, archived_at")
+    .in("media_url", urlForms).eq("owner_id", owner).is("deleted_at", null)
+    .order("expires_at", { ascending: false, nullsFirst: true }).limit(HIGHLIGHT_ROW_CAP);
+  noteLookupFailure("3e highlights", error, where);
+  const rows = error ? [] : ((data ?? []) as HighlightRecord[]);
+  if (rows.length === 0) return false;
+
+  const { decideHighlightOpens } = await import("../routes/highlights.js");
+  const log = { error: (detail: unknown, message: string) => console.warn(`mediaAccess: 3e ${message}`, { ...where, detail }) };
+  for (const row of rows) if ((await decideHighlightOpens(sc, viewerId, row, log)).ok) return true;
+  return false;
+}
+
+import type { HighlightRecord } from "./highlightPermissions.js";
