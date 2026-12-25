@@ -1078,7 +1078,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                 style={styles.hostRow}
                 onPress={event.host!.handle ? () => router.push(`/u/${encodeURIComponent(event.host!.handle!)}` as any) : undefined}
               >
-                <Avatar uri={event.host.avatarUrl ?? ''} size={36} />
+                <Avatar uri={event.host.avatarUrl ?? ''} user={event.host} size={36} />
                 <View>
                   <Text style={styles.hostLabel}>Hosted by</Text>
                   <Text style={styles.hostName}>{primaryIdentityText({ displayName: event.host.displayName, handle: event.host.handle })}</Text>

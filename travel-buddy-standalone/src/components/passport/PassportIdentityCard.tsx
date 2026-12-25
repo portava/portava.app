@@ -34,6 +34,7 @@ import type { AvailabilityChipState } from '../../lib/availabilityChip.ts';
 import { TravelerStateChip } from './TravelerStateChip.tsx';
 import type { TravelerStateView } from '../../services/passportProjection.ts';
 import { avatar } from '../../theme/tokens.ts';
+import { countWord } from '../../lib/countWord.ts';
 
 type AnyProfile = OwnProfile | PublicProfile;
 
@@ -232,7 +233,7 @@ export function StatTicket({ n, label, onPress, iconOnly, loading }: StatItem & 
         <Text style={[st.statN, { color }]} testID={`passport-stat-n-${label}`}>{n}</Text>
       )}
       {!iconOnly ? (
-        <Text style={st.statL}>{label}</Text>
+        <Text style={st.statL}>{loading ? label : countWord(n, label)}</Text>
       ) : null}
       <View style={[st.statUnderline, { backgroundColor: color }]} />
     </Pressable>

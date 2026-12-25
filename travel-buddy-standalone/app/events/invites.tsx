@@ -113,7 +113,7 @@ export default function EventInvitesScreen() {
               <View key={invite.id} style={styles.card}>
                 {invite.inviter && (
                   <View style={styles.inviterRow}>
-                    <Avatar uri={invite.inviter.avatarUrl ?? ''} size={28} />
+                    <Avatar uri={invite.inviter.avatarUrl ?? ''} user={invite.inviter} size={28} />
                     <Text style={styles.inviterText}>
                       <Text style={styles.inviterName}>
                         {invite.inviter.displayName ?? invite.inviter.handle ?? 'Someone'}

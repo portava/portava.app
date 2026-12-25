@@ -185,7 +185,7 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
         <View style={styles.badgeRow}>
           {event.category && (
             <View style={[styles.chip, { backgroundColor: catColor + '18' }]}>
-              <Text style={[styles.chipText, { color: catColor }]}>{event.category}</Text>
+              <Text style={[styles.chipText, { color: catColor }]}>{event.category.charAt(0).toUpperCase() + event.category.slice(1).replace(/_/g, ' ')}</Text>
             </View>
           )}
           {/* Privacy badge */}
@@ -243,7 +243,7 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
             accessibilityRole="button"
             accessibilityLabel={onHostPress ? `View ${event.hostName ?? 'host'}'s profile` : `Open ${event.title}`}
           >
-            <Avatar uri={event.hostAvatarUrl ?? ''} size={16} />
+            <Avatar uri={event.hostAvatarUrl ?? ''} user={{ name: event.hostName, handle: event.hostHandle }} size={16} />
             <Text style={styles.hostName} numberOfLines={1}>
               {primaryIdentityText({ name: event.hostName, handle: event.hostHandle })}
             </Text>

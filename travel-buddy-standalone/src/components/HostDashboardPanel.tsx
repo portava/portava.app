@@ -326,7 +326,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
               ) : (
                 requests.map((r, index) => (
                   <View key={r.id} style={s.requestRow}>
-                    <Avatar uri={r.user?.avatarUrl ?? ''} size={40} />
+                    <Avatar uri={r.user?.avatarUrl ?? ''} user={r.user} size={40} />
                     <View style={{ flex: 1 }}>
                       <Text style={s.requestName}>{travelerLabel(r.user, index)}</Text>
                       {r.message ? <Text style={s.requestMsg} numberOfLines={2}>{r.message}</Text> : null}
@@ -358,7 +358,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                 ) : (
                   event.goingAttendees.map((a, index) => (
                     <View key={a.id} style={s.attendeeRow}>
-                      <Avatar uri={a.avatarUrl ?? ''} size={36} />
+                      <Avatar uri={a.avatarUrl ?? ''} user={a} size={36} />
                       <Text style={s.attendeeName} numberOfLines={1}>
                         {travelerLabel(a, index)}
                       </Text>
@@ -415,7 +415,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                       <View style={s.waitlistPos}>
                         <Text style={s.waitlistPosText}>#{entry.position}</Text>
                       </View>
-                      <Avatar uri={entry.user?.avatarUrl ?? ''} size={36} />
+                      <Avatar uri={entry.user?.avatarUrl ?? ''} user={entry.user} size={36} />
                       <View style={{ flex: 1 }}>
                         <Text style={s.waitlistName} numberOfLines={1}>
                           {travelerLabel(entry.user, index)}
@@ -456,7 +456,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                 )}
                 {inviteResults.map((u) => (
                   <View key={u.id} style={s.attendeeRow}>
-                    <Avatar uri={u.avatarUrl ?? ''} size={36} />
+                    <Avatar uri={u.avatarUrl ?? ''} user={u} size={36} />
                     <View style={{ flex: 1 }}>
                       <Text style={s.attendeeName} numberOfLines={1}>{u.displayName ?? u.username}</Text>
                       {u.username ? <Text style={s.requestMsg}>@{u.username}</Text> : null}

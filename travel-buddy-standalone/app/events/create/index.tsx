@@ -1500,7 +1500,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                     const picked = invitedIds.has(u.id);
                     return (
                       <View key={u.id} style={styles.inviteRow}>
-                        <Avatar uri={u.avatarUrl ?? ''} size={36} />
+                        <Avatar uri={u.avatarUrl ?? ''} user={u} size={36} />
                         <View style={{ flex: 1 }}>
                           <Text style={styles.inviteName} numberOfLines={1}>
                             {u.displayName ?? u.username ?? ''}

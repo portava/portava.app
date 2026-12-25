@@ -138,7 +138,7 @@ export function MeetupInviteMoreCard({ meetup, onInvited }: Props) {
                   accessibilityState={{ checked: on }}
                   accessibilityLabel={u.name || `@${u.handle}`}
                 >
-                  <Avatar uri={u.avatarUrl ?? ''} size={32} />
+                  <Avatar uri={u.avatarUrl ?? ''} user={u} size={32} />
                   <View style={{ flex: 1 }}>
                     <Text style={s.name} numberOfLines={1}>{u.name || `@${u.handle}`}</Text>
                     {u.name && u.handle ? <Text style={s.handle}>@{u.handle}</Text> : null}
