@@ -73,7 +73,7 @@ interface Props {
 
 function PersonAvatar({ user }: { user: FriendUser }) {
   return (
-    <Avatar uri={user.avatarUrl} name={user.name ?? user.handle} size={32} />
+    <Avatar uri={user.avatarUrl} name={user.name || user.handle} size={32} />
   );
 }
 

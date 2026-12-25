@@ -43,7 +43,7 @@ interface CircleMember extends FriendUser {
 }
 
 function Avatar({ user, size = 38 }: { user: FriendUser; size?: number }) {
-  return <SharedAvatar uri={user.avatarUrl} name={user.name ?? user.handle} size={size} />;
+  return <SharedAvatar uri={user.avatarUrl} name={user.name || user.handle} size={size} />;
 }
 
 const EMPTY_MEMBERS: CircleMember[] = [];

@@ -3078,7 +3078,7 @@ function FullScreenMapScreenInner() {
         <View style={[s2.cacheBanner, { top: insets.top + 116 }]} pointerEvents="none">
           <Text style={s2.cacheBannerText}>{staleness.label} · showing saved data</Text>
         </View>
-      ) : null}{atTemporalOffset ? null : <MapUnreadNotice failed={!!entitiesError} layers={unreadLayers} onRetry={refreshEntities} top={mapNoticeTop(insets.top) + MAP_NOTICE_RUNG * (mode === 'passport' || mode === 'circle' ? 3 : Number(showCityLocationBanner) + Number(legacyPlacesActive && placesPartial && places.length > 0))} />}
+      ) : null}{atTemporalOffset || previewDetent === 'full' /* the open card lies there */ ? null : <MapUnreadNotice failed={!!entitiesError} layers={unreadLayers} onRetry={refreshEntities} top={mapNoticeTop(insets.top) + MAP_NOTICE_RUNG * (mode === 'passport' || mode === 'circle' ? 3 : Number(showCityLocationBanner) + Number(legacyPlacesActive && placesPartial && places.length > 0))} />}
 
       {/* ── §8 Live Place sheet ─────────────────────────────────────────────
           Replaces the legacy preview card for objects whose contract says they

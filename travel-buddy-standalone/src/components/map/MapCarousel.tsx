@@ -48,7 +48,7 @@ import Animated, {
 import { router } from 'expo-router';
 import {
   CalendarDays,
-  ChevronUp,
+  ChevronDown, ChevronUp,
   Users,
   MapPin,
   Star,
@@ -251,7 +251,7 @@ function discoveryPlaceOf(entity: MapEntity): DiscoveryPlace | null {
  *
  * Three-detent behaviour:
  *   collapsed → ChevronUp → medium
- *   medium    → ChevronUp → full   (strip tap → collapsed)
+ *   medium    → ChevronUp → full   (strip tap → collapsed), or ChevronDown → collapsed when full has nothing to add
  *   full      → X         → medium
  *
  * Receives the PanResponder's panHandlers so dragging anywhere on the strip
@@ -273,6 +273,7 @@ function PeekStrip({
   const cfg = entity ? MAP_LAYER_CONFIG[entity.type] : null;
   const isAtFull = detent === 'full';
   const isAtCollapsed = detent === 'collapsed';
+  const closes = detent === 'medium' && !hasMoreInFull(entity);
 
   return (
     <View style={cs.peekStrip} {...panHandlers}>
@@ -299,12 +300,12 @@ function PeekStrip({
           onPress={() => {
             if (isAtFull) onMoveToDetent('medium');
             else if (isAtCollapsed) onMoveToDetent('medium');
-            else onMoveToDetent('full');
+            else onMoveToDetent(closes ? 'collapsed' : 'full');
           }}
           hitSlop={10}
           style={cs.peekActionBtn}
           accessibilityRole="button"
-          accessibilityLabel={isAtFull ? 'Collapse card' : 'Expand card'}
+          accessibilityLabel={isAtFull || closes ? 'Collapse card' : 'Expand card'}
           // A finger closes the cards with a tap on the strip, which VoiceOver does not see.
           accessibilityActions={detent === 'medium' ? [{ name: 'close', label: 'Close cards' }] : undefined}
           onAccessibilityAction={() => onMoveToDetent('collapsed')}
@@ -312,7 +313,7 @@ function PeekStrip({
         >
           {isAtFull
             ? <X size={14} color={color.mute} />
-            : <ChevronUp size={17} color={color.signal} />
+            : closes ? <ChevronDown size={17} color={color.signal} /> : <ChevronUp size={17} color={color.signal} />
           }
         </Pressable>
       </Pressable>
@@ -838,16 +839,7 @@ function PlacesEmptyCard({ onRetry }: { onRetry?: () => void }) {
 // and address-like fields that are already present in the payload but don't
 // fit in the medium card area. No new data fetching required.
 
-function EntityFullDetail({
-  entity,
-  onBeforeNavigate,
-  isRecommendation,
-}: {
-  entity: MapEntity;
-  onBeforeNavigate?: () => void;
-  /** §35: this card is an option of the active Compass decision. */
-  isRecommendation?: boolean;
-}) {
+function EntityFullDetail({ entity }: { entity: MapEntity }) {
   // Extended content, built ONLY from fields the projection emits.
   //
   // Gem description / best-time / price-range and event description / address
@@ -891,39 +883,19 @@ function EntityFullDetail({
           </>
         );
       }
-      case 'event': {
-        const p = eventCardPayload(obj);
-        if (!p?.locationName) return null;
-        return (
-          <View style={cs.fullDetailRow}>
-            <MapPin size={11} color={color.mute} />
-            <Text style={cs.fullDetailValue}>{p.locationName}</Text>
-          </View>
-        );
-      }
       default:
         return null;
     }
   })();
 
-  const caps = entity.actionCapabilities ?? [];
-  const hasActions = caps.length > 0;
+  if (!typeContent) return null;
+  return <View style={cs.fullDetail}>{typeContent}</View>;
+}
 
-  // Nothing to show — skip rendering entirely.
-  if (!typeContent && !hasActions) return null;
-
-  return (
-    <View style={cs.fullDetail}>
-      {typeContent}
-      {/* Primary action buttons — reuse MapEntityActionRow so handlers and
-          visibility rules (permissions, caps) are consistent with the card row. */}
-      <MapEntityActionRow
-        entity={entity}
-        onBeforeNavigate={onBeforeNavigate}
-        isRecommendation={isRecommendation}
-      />
-    </View>
-  );
+/** Whether the fully opened state says anything that the card does not. Only a Buddy has more: the text, the languages, the answer time. */
+export function hasMoreInFull(entity: MapEntity | undefined): boolean {
+  const obj = entity && objectOf(entity), p = obj?.kind === 'buddy_zone' ? buddyCardPayload(obj) : null;
+  return !!p && (!!p.bio || p.languages.length > 0 || p.responseTimeH != null);
 }
 
 // ── Single animated card wrapper ──────────────────────────────────────────────
@@ -1200,6 +1172,10 @@ export const MapCarousel = forwardRef<MapCarouselRef, MapCarouselProps>(
     const setPreviewDetentRef = useRef(setPreviewDetent);
     setPreviewDetentRef.current = setPreviewDetent;
 
+    // Swiped on to a card with nothing more to say: back to the open card, not an empty page under it.
+    const more = hasMoreInFull(entities[activeIndex] ?? entities[0]), moreRef = useRef(more); moreRef.current = more;
+    useEffect(() => { if (previewDetent === 'full' && !more) setPreviewDetent('medium'); }, [previewDetent, more, setPreviewDetent]);
+
     const currentDetentRef = useRef<PreviewDetent>(previewDetent);
     useEffect(() => { currentDetentRef.current = previewDetent; }, [previewDetent]);
 
@@ -1213,7 +1189,7 @@ export const MapCarousel = forwardRef<MapCarouselRef, MapCarouselProps>(
           // Drag up past 30 px threshold → advance to next detent.
           if (g.dy < -30) {
             if (curr === 'collapsed') setPreviewDetentRef.current('medium');
-            else if (curr === 'medium') setPreviewDetentRef.current('full');
+            else if (curr === 'medium' && moreRef.current) setPreviewDetentRef.current('full');
           }
           // Drag down past 30 px threshold → step back to previous detent.
           else if (g.dy > 30) {
@@ -1378,11 +1354,7 @@ export const MapCarousel = forwardRef<MapCarouselRef, MapCarouselProps>(
         </EventViewport>
         {/* Full-detent extended detail — only rendered in the full state */}
         {previewDetent === 'full' && peekEntity ? (
-          <ScrollView key={peekEntity.id} style={cs.fullDetailScroll} testID="carousel-full-detail" keyboardShouldPersistTaps="handled"><EntityFullDetail
-            entity={peekEntity}
-            onBeforeNavigate={onBeforeNavigate}
-            isRecommendation={compassResults}
-          /></ScrollView>
+          <ScrollView key={peekEntity.id} style={cs.fullDetailScroll} testID="carousel-full-detail" keyboardShouldPersistTaps="handled"><EntityFullDetail entity={peekEntity} /></ScrollView>
         ) : null}
       </Animated.View>
     );
@@ -1669,7 +1641,7 @@ const cs = StyleSheet.create({
   },
 
   // ── Full-detent extended detail section ──────────────────────────────────────
-  fullDetailScroll: { flexShrink: 1 },
+  fullDetailScroll: { flex: 1, backgroundColor: color.paperRaised },
   fullDetail: {
     paddingHorizontal: space.md,
     paddingTop: space.sm,

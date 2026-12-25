@@ -292,7 +292,7 @@ function NotificationSettings({ settings }: { settings: ReturnType<typeof useNot
         <ToggleRow
           disabled={saving}
           title="Daily digests"
-          subtitle="A once-daily summary instead of individual alerts"
+          subtitle="Once a day, a summary of the day before"
           value={prefs.digestsEnabled}
           onValueChange={(v) => handleGlobalToggle('digestsEnabled', v)}
         />
