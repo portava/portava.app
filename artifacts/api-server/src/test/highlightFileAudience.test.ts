@@ -17,7 +17,7 @@ import http from "node:http";
 import { randomUUID } from "node:crypto";
 import express from "express";
 import { _setTestClient, _clearTestClient } from "../lib/http.js";
-import { authorizeMediaAccess, mediaAccessDeadline } from "../lib/mediaAccess.js";
+import { authorizeMediaAccess, mediaAccessDeadline, publicUrlFor } from "../lib/mediaAccess.js";
 import { ownedFilesWorld, type OwnedFilesWorld } from "./helpers/ownedFilesWorld.js";
 
 const person = (n: number) => `a2000000-0000-4000-a000-00000000000${n}`;
@@ -37,13 +37,11 @@ type Person = keyof typeof PEOPLE;
 const EVERYONE = Object.keys(PEOPLE) as Person[];
 const NOT_BLOCKED = EVERYONE.filter((p) => !p.startsWith("blocked"));
 
-const ORIGIN = "https://files.example.test";
 const PATH = `${OWNER}/evening.jpg`;
 const FILE = `post-media/${PATH}`;
 const hour = 3_600_000;
 const inHours = (n: number) => new Date(Date.now() + n * hour).toISOString();
 
-const savedUrl = process.env.SUPABASE_URL;
 let w: OwnedFilesWorld;
 let server: http.Server;
 let base = "";
@@ -54,7 +52,6 @@ const highlight = (over: Record<string, unknown> = {}) => ({
 });
 
 beforeEach(() => {
-  process.env.SUPABASE_URL = ORIGIN;
   w = ownedFilesWorld();
   for (const [name, id] of Object.entries(PEOPLE)) w.tokens[name] = id;
   const ids = Object.values(PEOPLE);
@@ -79,18 +76,16 @@ beforeEach(() => {
 });
 
 before(async () => {
-  process.env.SUPABASE_URL = ORIGIN;
   const app = express();
   app.use(express.json());
   app.use((req: any, _res, next) => { req.log = { info() {}, debug() {}, warn() {}, error() {} }; next(); });
-  for (const name of ["highlights", "mediaFile"]) app.use("/api", (await import(`../routes/${name}.js`)).default);
+  for (const name of ["highlights", "mediaFile", "storyArchive", "stories"]) app.use("/api", (await import(`../routes/${name}.js`)).default);
   server = app.listen(0, "127.0.0.1");
   await new Promise<void>((done) => server.once("listening", () => done()));
   base = `http://127.0.0.1:${(server.address() as any).port}/api`;
 });
 after(() => {
   server.closeAllConnections(); server.close();
-  if (savedUrl === undefined) delete process.env.SUPABASE_URL; else process.env.SUPABASE_URL = savedUrl;
   _clearTestClient();
 });
 
@@ -340,8 +335,95 @@ describe("one file, several uses", () => {
   });
 
   it("both stored forms of the address count", async () => {
-    w.tables.highlights = [highlight({ visibility: "trip_only", media_url: `${ORIGIN}/storage/v1/object/public/${FILE}` })];
+    w.tables.highlights = [highlight({ visibility: "trip_only", media_url: publicUrlFor("post-media", PATH) })];
     assert.deepEqual(await whoOpens(), ["owner", "onTrip"]);
+  });
+});
+
+describe("a story that was saved as a highlight", () => {
+  const story = (over: Record<string, unknown> = {}) => ({
+    id: randomUUID(), owner_id: OWNER, media_url: FILE, media_type: "image/jpeg", caption: null, state: "active", visibility: "circle_only", close_friends_only: false,
+    allowed_user_ids: [], hidden_user_ids: [], trip_id: null, saved_to_highlight_id: null, created_at: inHours(-2), expires_at: inHours(22), deleted_at: null, ...over,
+  });
+
+  it("the owner saves it, deletes it, restores it and posts it again: the highlight keeps its photo and its audience", async () => {
+    const s: Record<string, any> = story();
+    // The trigger of migration 2998: the clock runs while the story is deleted, and only then.
+    Object.defineProperty(s, "deleted_at", { enumerable: true, get: () => (s.state === "deleted" ? inHours(-1) : null), set() {} });
+    w.tables.stories = [s];
+    const saved = await call("owner", "POST", `/stories/${s.id}/save-to-highlight`, {});
+    assert.equal(saved.status, 201, JSON.stringify(saved.body));
+    const id = saved.body.highlightId as string;
+    const steps: Array<[state: string, method: string, path: string]> = [
+      ["saved", "GET", "/stories/archive"],
+      ["deleted", "DELETE", `/stories/${s.id}`],
+      ["expired", "POST", `/stories/${s.id}/recover`],
+      ["active", "POST", `/stories/${s.id}/repost`],
+    ];
+    for (const [state, method, path] of steps) {
+      const r = await call("owner", method, path);
+      assert.ok(r.status < 300, `${method} ${path}: ${r.status} ${JSON.stringify(r.body)}`);
+      assert.equal(s.state, state);
+      assert.deepEqual((await whoSees(id)).profile, ["owner", "inCircle"], `${state}: the list`);
+      assert.deepEqual(await whoOpens(), ["owner", "inCircle"], `${state}: the file`);
+    }
+    s.expires_at = inHours(-1);
+    assert.deepEqual(await whoOpens(), ["owner", "inCircle"], "posted again, and over: the file");
+  });
+
+  it("the story alone opens nothing in any of those states, and the highlight opens nothing once it is gone", async () => {
+    for (const over of [{ state: "deleted", deleted_at: inHours(-1) }, { state: "expired", expires_at: inHours(-1) }, { state: "saved" }, { expires_at: inHours(-1) }]) {
+      w.tables.stories = [story({ visibility: "public", saved_to_highlight_id: "h", ...over })];
+      w.tables.highlights = [];
+      assert.deepEqual(await whoOpens(), ["owner"], `${JSON.stringify(over)}: no highlight`);
+      for (const gone of [{ deleted_at: inHours(-1) }, { archived_at: inHours(-1) }, { expires_at: inHours(-1) }, { visibility: "private" }]) {
+        w.tables.highlights = [highlight(gone)];
+        assert.deepEqual(await whoOpens(), ["owner"], `${JSON.stringify(over)}: ${JSON.stringify(gone)}`);
+      }
+    }
+  });
+
+  it("a story that is up for a few does not close the highlight for the others", async () => {
+    w.tables.stories = [story({ visibility: "circle_only" })];
+    w.tables.highlights = [highlight({ visibility: "trip_only" })];
+    assert.deepEqual(await whoOpens(), ["owner", "onTrip"]);
+  });
+
+  it("the file of a story a moderator removed stays closed, whatever else names it", async () => {
+    w.tables.stories = [story({ state: "removed", visibility: "public" })];
+    w.tables.highlights = [highlight()];
+    w.tables.trips![0]!.cover_url = FILE;
+    assert.deepEqual(await whoOpens(), ["owner"]);
+  });
+
+  it("when the time to restore the story is over, the owner keeps the photo for as long as they have the highlight", async () => {
+    w.tables.stories = [story({ state: "deleted", saved_to_highlight_id: "h", expires_at: inHours(-24 * 41), deleted_at: inHours(-24 * 40) })];
+    assert.deepEqual(await whoOpens(), [], "the story alone is gone, for its owner too");
+    const never = { expires_at: null };
+    w.tables.highlights = [highlight({ ...never, visibility: "trip_only" })];
+    assert.deepEqual(await whoOpens(), ["owner", "onTrip"]);
+    w.tables.highlights = [highlight({ ...never, visibility: "private" })];
+    assert.deepEqual(await whoOpens(), ["owner"]);
+    w.tables.highlights = [highlight({ expires_at: inHours(-1), archived_at: inHours(-2) })];
+    assert.deepEqual(await whoOpens(), ["owner"], "in their archive of highlights");
+    for (const gone of [{ deleted_at: inHours(-1) }, { expires_at: inHours(-1) }, { owner_id: PEOPLE.stranger }]) {
+      w.tables.highlights = [highlight(gone)];
+      assert.deepEqual(await whoOpens(), [], JSON.stringify(gone));
+    }
+    w.tables.highlights = [highlight(never)];
+    w.readErrors.highlights = { code: "57014", message: "statement timeout" };
+    assert.deepEqual(await whoOpens(), [], "not known is not kept");
+  });
+
+  it("the address is kept for as long as the highlight lasts, not until the story ended", async () => {
+    const live = highlight({ visibility: "circle_only", expires_at: inHours(2) });
+    for (const over of [{ state: "deleted" }, { state: "expired" }, { state: "active" }]) {
+      w.tables.stories = [story({ saved_to_highlight_id: live.id, ...over, expires_at: inHours(-1) })];
+      w.tables.highlights = [live];
+      assert.equal(await mediaAccessDeadline(w.client, PEOPLE.inCircle, "post-media", PATH), Date.parse(live.expires_at as string), JSON.stringify(over));
+      w.tables.highlights = [];
+      assert.ok((await mediaAccessDeadline(w.client, PEOPLE.inCircle, "post-media", PATH))! <= Date.now(), JSON.stringify(over));
+    }
   });
 });
 

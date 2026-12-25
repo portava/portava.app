@@ -10278,11 +10278,10 @@ H91 stays W on the personalization consumers alone; the media bytes named in §P
 
 `travelers_nearby` keeps the meaning it has had since migration 0026: every signed-in person who is not across a block. No distance is measured on any Highlight surface. The app calls this audience "Nearby travelers"; whether it should become one is the owner's question.
 
-Found, not changed here:
+Found, not changed here: the lists (the profile's, the feed, the following feed) and the engagement routes do not ask for the account of the owner. The page and the file do. A banned person's Highlight is therefore still listed, without its picture.
 
-- The lists (the profile's, the feed, the following feed) and the engagement routes do not ask for the account of the owner. The page and the file do. A banned person's Highlight is therefore still listed, without its picture.
-- Deleting a Story that was saved as a Highlight leaves the Highlight in the lists, and branch 3d refuses the file to everybody but the owner, because the Story row that names it is `deleted`. The archive promises that a deleted Story is permanently deleted, so whether the Highlight goes with it or keeps its picture is the owner's question.
+A Story that was saved as a Highlight and then deleted left the Highlight in the lists without its picture, because the Story row that names the file refused it first. **Owner decision 2026-12-25: the Highlight stays, with its photo or video.** A Story that does not show its file now decides nothing about the Highlight (`artifacts/api-server/src/lib/mediaAccess.ts:1273#async function storyOpens(`); restoring the Story or posting it again no longer closes it either. A Story a moderator removed still closes the file for everybody but its owner. After the recovery window the owner keeps the file only while they have the Highlight, shown or archived. The Story archive says before a deletion that the Highlight stays. `privacy-policy-draft.md` already describes it this way.
 
-Evidence: `artifacts/api-server/src/test/highlightFileAudience.test.ts`, 32 tests over the mounted routes. For each audience, the profile list, the feed, the Highlight's page and its file admit the same people out of eight; 28 fail on the rule it replaces. Twelve mutants, twelve killed. The same questions gave the same answers over PostgreSQL 16 and PostgREST.
+Evidence: `artifacts/api-server/src/test/highlightFileAudience.test.ts`, 38 tests over the mounted routes. For each audience, the profile list, the feed, the Highlight's page and its file admit the same people out of eight; 33 fail on the rule it replaces. Twenty mutants, twenty killed. The same questions gave the same answers over PostgreSQL 16 and PostgREST.
 
 - NOT-GRADED: artifacts/api-server/src/test/highlightFileAudience.test.ts — the evidence of this section; no row here rests on it alone

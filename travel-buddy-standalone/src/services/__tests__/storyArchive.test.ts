@@ -24,7 +24,7 @@ import {
   recoverStory,
   repostStory,
   archiveRowRetentionLabel,
-  recoveryRowLabel,
+  recoveryRowLabel, deleteStoryLine,
   _setStoryArchiveDeps,
   type StoryRetentionDates,
 } from '../storyArchive.ts';
@@ -206,4 +206,15 @@ test('the recovery label counts to the date the server sent, capped window inclu
     recoveryRowLabel(dates({ recoverableUntil: new Date(now - 1 * DAY).toISOString() }), now),
     'Being deleted now',
   );
+});
+
+test('deleting a story says that its highlight stays, and only for a story that was saved as one', () => {
+  const plain = deleteStoryLine({ saved_to_highlight_id: null });
+  assert.match(plain, /Recently deleted/);
+  assert.match(plain, /permanently deleted/);
+  assert.doesNotMatch(plain, /highlight/i);
+
+  const saved = deleteStoryLine({ saved_to_highlight_id: 'h1' });
+  assert.ok(saved.startsWith(plain), 'what happens to the story itself is said in both');
+  assert.match(saved, /The highlight stays, with its photo or video, until it ends or you delete it\./);
 });

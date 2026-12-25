@@ -223,3 +223,17 @@ export function recoveryRowLabel(
   if (days === 1) return 'Restore within a day';
   return `Restore within ${days} days`;
 }
+
+/**
+ * What the owner is told before they delete a story.
+ *
+ * A story that was saved as a highlight ends alone: the highlight stays up with
+ * its photo or video, for the people it is meant for (owner decision
+ * 2026-12-25). Somebody who wants the photo gone has to know that here.
+ */
+export function deleteStoryLine(story: Pick<ArchivedStory, 'saved_to_highlight_id'>): string {
+  const line = 'It leaves your archive now. You can restore it from Recently deleted for a limited time, after which it is permanently deleted.';
+  return story.saved_to_highlight_id
+    ? `${line}\n\nYou saved this story as a highlight. The highlight stays, with its photo or video, until it ends or you delete it.`
+    : line;
+}

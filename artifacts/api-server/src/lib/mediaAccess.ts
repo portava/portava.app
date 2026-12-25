@@ -298,9 +298,9 @@ async function ownerDeletedThisStory(
     if (story.owner_id !== viewerId) return false;
     if (story.state !== "deleted") return false;
     // Inside the disclosed recovery window the owner keeps their bytes: the
-    // archive's Deleted tab shows them what they are about to restore. Once it
-    // closes they do not, whether or not the hourly job has reached the row.
-    return !retentionDatesFor(story, resolveStoryRetentionConfig()).recoverable;
+    // archive's Deleted tab shows them what they are about to restore. Once it closes they do not, whether or
+    // not the hourly job has reached the row — unless the photo is still theirs as a highlight, which stays.
+    return !retentionDatesFor(story, resolveStoryRetentionConfig()).recoverable && !(await ownerKeepsHighlight(sc, viewerId, urlForms, { bucket, path }));
   } catch (err) {
     noteLookupFailure("owner deleted-story", err, { bucket, path });
     return true;
@@ -827,19 +827,19 @@ async function decide(
       // right one when the link update that marks a story saved is known to be
       // able to not take. The owner is unaffected; they never reach this
       // branch.
-      if (story.state !== "saved") {
-        if (excludesStoryViewer(story, viewerId)) return false;
-        const live =
-          story.state === "active" &&
-          (!story.expires_at || new Date(story.expires_at).getTime() > Date.now());
-        if (!live) return false;
-        const needsClose =
-          story.close_friends_only === true ||
-          story.visibility === "close_friends";
-        if (needsClose && !(await isCloseFriend(sc, story.owner_id, viewerId))) return false;
-        if (story.visibility === "trip_crew") return canReadCrewStory(sc, story, viewerId);
-        return story.visibility === "public" || story.visibility === "close_friends";
-      }
+      //
+      // The same holds for a story in any other state that does not open the
+      // file (storyOpens, at the tail). Owner decision 2026-12-25: somebody who
+      // saved a story as a Highlight and deletes the story keeps the Highlight,
+      // with its photo. Restoring a deleted story or posting it again takes the
+      // word `saved` off the row as well, and says nothing about the Highlight
+      // either. A story alone is refused as before: nothing below opens it.
+      //
+      // Not for one a moderator removed: that file stays closed, whatever else
+      // of the owner's names it.
+      if (story.state === "removed") return false;
+      if (story.state !== "saved" && await storyOpens(sc, story, viewerId)) return true;
+
     }
   } catch { /* fall through */ }
 
@@ -1038,8 +1038,8 @@ export async function mediaAccessDeadline(
     // so the statement is enforced rather than asserted. No Highlight row for a
     // saved story means nothing publishes these bytes to a non-owner, and 3d
     // now falls through to the same conclusion — the most restrictive answer,
-    // not null.
-    if (story.state === "saved") {
+    // not null. A story that is over or deleted leaves it to the Highlight too.
+    if (story.state !== "active" || Date.parse(story.expires_at ?? "") <= Date.now()) {
       const { data: hs, error: hErr } = await sc
         .from("highlights")
         .select("owner_id, expires_at, deleted_at, archived_at")
@@ -1220,7 +1220,23 @@ import { isExactObjectPath } from "./mediaUrl.js";
 /** Highlights read per file. The longest-lived come first, so old ones cannot crowd out one that is still shown. */
 const HIGHLIGHT_ROW_CAP = 25;
 
-/** The order `highlightOpens` asks for, for rows already read. No end is the latest end. */
+/** The file owner's own highlights that name this file, without deleted ones. None when they cannot be read. */
+async function highlightsOfFile(sc: SupabaseClient, owner: string, urlForms: string[], where: { bucket: string; path: string }): Promise<HighlightRecord[]> {
+  const { data, error } = await sc
+    .from("highlights")
+    .select("id, owner_id, visibility, expires_at, deleted_at, archived_at")
+    .in("media_url", urlForms).eq("owner_id", owner).is("deleted_at", null)
+    .order("expires_at", { ascending: false, nullsFirst: true }).limit(HIGHLIGHT_ROW_CAP);
+  noteLookupFailure("3e highlights", error, where);
+  return error ? [] : ((data ?? []) as HighlightRecord[]);
+}
+
+/** Whether the owner still has this file as a highlight: one that is shown, or one in their own archive of highlights. */
+async function ownerKeepsHighlight(sc: SupabaseClient, owner: string, urlForms: string[], where: { bucket: string; path: string }): Promise<boolean> {
+  return (await highlightsOfFile(sc, owner, urlForms, where)).some((h) => h.archived_at != null || isHighlightActive(h));
+}
+
+/** The order `highlightsOfFile` asks for, for rows already read. No end is the latest end. */
 const longestLivedFirst = (a: { expires_at: string | null }, b: { expires_at: string | null }): number => {
   const [x, y] = [a, b].map((r) => (r.expires_at ? Date.parse(r.expires_at) : Infinity)) as [number, number];
   return x === y ? 0 : y > x ? 1 : -1;
@@ -1244,13 +1260,7 @@ async function highlightOpens(
   urlForms: string[],
   where: { bucket: string; path: string },
 ): Promise<boolean> {
-  const { data, error } = await sc
-    .from("highlights")
-    .select("id, owner_id, visibility, expires_at, deleted_at, archived_at")
-    .in("media_url", urlForms).eq("owner_id", owner).is("deleted_at", null)
-    .order("expires_at", { ascending: false, nullsFirst: true }).limit(HIGHLIGHT_ROW_CAP);
-  noteLookupFailure("3e highlights", error, where);
-  const rows = error ? [] : ((data ?? []) as HighlightRecord[]);
+  const rows = await highlightsOfFile(sc, owner, urlForms, where);
   if (rows.length === 0) return false;
 
   const { decideHighlightOpens } = await import("../routes/highlights.js");
@@ -1259,4 +1269,19 @@ async function highlightOpens(
   return false;
 }
 
-import type { HighlightRecord } from "./highlightPermissions.js";
+/** 3d: whether a story shows its file to this viewer now. Its audience rules are the owner's own. */
+async function storyOpens(sc: SupabaseClient, story: any, viewerId: string): Promise<boolean> {
+  if (excludesStoryViewer(story, viewerId)) return false;
+  const live =
+    story.state === "active" &&
+    (!story.expires_at || new Date(story.expires_at).getTime() > Date.now());
+  if (!live) return false;
+  const needsClose =
+    story.close_friends_only === true ||
+    story.visibility === "close_friends";
+  if (needsClose && !(await isCloseFriend(sc, story.owner_id, viewerId))) return false;
+  if (story.visibility === "trip_crew") return canReadCrewStory(sc, story, viewerId);
+  return story.visibility === "public" || story.visibility === "close_friends";
+}
+
+import { isHighlightActive, type HighlightRecord } from "./highlightPermissions.js";
