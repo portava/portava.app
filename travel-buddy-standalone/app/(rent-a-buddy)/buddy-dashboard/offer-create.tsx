@@ -18,7 +18,7 @@ import { changeNotice, noReply, REPEAT_IS_SAFE } from '../../../src/services/ren
 import { SentCheckNotice, useSentCheck } from '../../../src/components/rentabuddy/SentCheck';
 import { DollarsInput, StopsInput, WhenInput, type Stop } from '../../../src/features/trips/shared/PlainInputs.tsx';
 import { SmallButton } from '../../../src/components/ui/SmallButton.tsx';
-import { buddyServiceName } from '../../../src/lib/buddyServices.ts';
+import { buddyServiceName } from '../../../src/lib/buddyServices.ts'; import { typedNumber } from '../../../src/lib/typedNumber.ts';
 
 const EXPIRY_OPTIONS = [
   { label: '6 hours', value: 6 },
@@ -48,7 +48,7 @@ export default function OfferCreate() {
   const [required,setRequired]=useState<Stop[]>([{area:'',minutes:''}]);
   const [optional,setOptional]=useState<Stop[]>([]);
   const [effort,setEffort]=useState('');const effortId=useRef('');
-  const recordEffort=async(outcome:'submitted'|'abandoned')=>{if(!request?.gap||!effort.trim())return;effortId.current||=uuid.v4();return rabProduct('proposal-effort',{id:effortId.current,request:requestId,seconds:Math.round(Number(effort)*60),outcome});};
+  const recordEffort=async(outcome:'submitted'|'abandoned')=>{if(!request?.gap||!effort.trim())return;effortId.current||=uuid.v4();return rabProduct('proposal-effort',{id:effortId.current,request:requestId,seconds:Math.round((typedNumber(effort)??NaN)*60),outcome});};
   const [proposedPriceUsd, setProposedPriceUsd] = useState('');
   const [depositAmountUsd, setDepositAmountUsd] = useState('');
   const [meetupLocation, setMeetupLocation] = useState('');
@@ -59,6 +59,8 @@ export default function OfferCreate() {
   const submitLockRef = useRef(false);
   const form = JSON.stringify([route, required, optional, proposedPriceUsd, depositAmountUsd, meetupLocation, message, includedServices, paymentMode, expiresInHours]);
   const check = useSentCheck(form), { look, clear } = check;
+  const price = typedNumber(proposedPriceUsd), deposit = paymentMode === 'deposit_plus_cash' && depositAmountUsd.trim() ? typedNumber(depositAmountUsd) : 0;
+  const cashDue = paymentMode === 'deposit_plus_cash' ? Math.max(0, Math.round((price ?? 0) * 100) - Math.round((deposit ?? 0) * 100)) / 100 : 0;
 
   useEffect(() => {
     async function init() {
@@ -88,21 +90,20 @@ export default function OfferCreate() {
 
   const submit = useCallback(async () => {
     if (submitLockRef.current) return;
-    if (!requestId || !proposedPriceUsd) {
+    if (!requestId || !price) {
       Alert.alert('Missing info', 'Please enter a proposed price.');
       return;
     }
+    if (deposit === null) { Alert.alert('Check the deposit', 'Enter it as an amount, for example 20 or 12.50.'); return; }
     submitLockRef.current = true;
     setSubmitting(true); clear();
     try {
       const offer = {
         ...(request?.gap?{proposedStart:route.start,proposedEnd:route.end,gapPlan:{finishArea:request.gap.shared.finishArea,expensesMinor:Number(route.expenses),fallback:route.fallback,
           stops:[...stopsOf(required,true),...stopsOf(optional,false)]}}:{}),
-        proposedPriceUsd: Number(proposedPriceUsd),
-        depositAmountUsd: paymentMode === 'deposit_plus_cash' ? Number(depositAmountUsd) || 0 : undefined,
-        cashBalanceDue: paymentMode === 'deposit_plus_cash'
-          ? Math.max(0, Number(proposedPriceUsd) - Number(depositAmountUsd || 0))
-          : 0,
+        proposedPriceUsd: price,
+        depositAmountUsd: paymentMode === 'deposit_plus_cash' ? deposit : undefined,
+        cashBalanceDue: cashDue,
         meetupLocation: meetupLocation.trim() || undefined,
         message: message.trim() || undefined,
         includedServices: includedServices.trim() ? includedServices.split(',').map((sv) => sv.trim()) : [],
@@ -120,7 +121,7 @@ export default function OfferCreate() {
       submitLockRef.current = false;
       setSubmitting(false);
     }
-  }, [request,effort,route,required,optional,requestId, proposedPriceUsd, depositAmountUsd, meetupLocation, message, includedServices, paymentMode, expiresInHours, look, clear]);
+  }, [request,effort,route,required,optional,requestId, price, deposit, cashDue, meetupLocation, message, includedServices, paymentMode, expiresInHours, look, clear]);
 
   // Without the request there is nothing to price, so the form is not offered.
   if (!request) return (
@@ -135,10 +136,6 @@ export default function OfferCreate() {
         : <TravelErrorState title="Request unavailable" sub="It may have been filled, cancelled or expired. If you're offline, try again." onRetry={() => { setLoading(true); setAttempt((n) => n + 1); }} />}
     </View>
   );
-
-  const cashDue = paymentMode === 'deposit_plus_cash'
-    ? Math.max(0, Number(proposedPriceUsd || 0) - Number(depositAmountUsd || 0))
-    : 0;
 
   return (
     <KeyboardSafeScrollView style={[s.root, { paddingTop: insets.top }]}>

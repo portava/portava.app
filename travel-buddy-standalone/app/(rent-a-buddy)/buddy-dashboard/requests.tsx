@@ -22,7 +22,7 @@ import { buddyServiceName } from '../../../src/lib/buddyServices.ts';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyBooking } from '../../../src/services/rentABuddy';
 import { bookingErrorCopy, changeNotice, findLate, noReply } from '../../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../../src/lib/refreshFailure'; import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
-import { showClock } from '../../../src/lib/meetupTime.ts';
+import { showClock } from '../../../src/lib/meetupTime.ts'; import { typedNumber } from '../../../src/lib/typedNumber.ts';
 
 const DECLINE_REASONS = [
   'Unavailable on this date',
@@ -237,7 +237,7 @@ function SuggestSheet({
               onConfirm({
                 proposedDate: date,
                 proposedTime: time || undefined,
-                proposedDurationH: parseFloat(duration) || undefined,
+                proposedDurationH: typedNumber(duration) || undefined,
                 proposedLocation: location || undefined,
                 message: message || undefined,
               });

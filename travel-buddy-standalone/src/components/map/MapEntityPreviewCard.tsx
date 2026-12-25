@@ -65,6 +65,7 @@ import {
   passportCardPayload,
   tripCardPayload,
 } from '../../types/mapCardPayloads.ts';
+import { dollarsText } from '../../lib/currencyDigits.ts';
 
 // ── §35 telemetry ─────────────────────────────────────────────────────────────
 //
@@ -196,7 +197,7 @@ function BuddyCard({
         ) : null}
         {p?.hourlyRateUsd != null && (
           <View style={s.chip}>
-            <Text style={s.chipText}>${p.hourlyRateUsd}/hr</Text>
+            <Text style={s.chipText}>{dollarsText(p.hourlyRateUsd)}/hr</Text>
           </View>
         )}
       </View>

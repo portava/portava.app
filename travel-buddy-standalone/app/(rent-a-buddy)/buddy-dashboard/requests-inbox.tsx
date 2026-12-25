@@ -13,6 +13,7 @@ import { isTemporaryFailure } from '../../../src/lib/refreshFailure';
 import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 import { deadlinePassed, useDeadlineClock } from '../../../src/hooks/useDeadlineClock';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey';
+import { dollarsText } from '../../../src/lib/currencyDigits.ts';
 
 function RequestCard({ item, onPress }: { item: BuddyRequest; onPress: () => void }) {
   'use no memo'; const timeLeft = item.expiresAt
@@ -58,7 +59,7 @@ function RequestCard({ item, onPress }: { item: BuddyRequest; onPress: () => voi
         {item.budgetMaxUsd != null ? (
           <View style={c.stat}>
             <DollarSign size={13} color={color.mute} />
-            <Text style={c.statLabel}>Up to ${item.budgetMaxUsd}/hr</Text>
+            <Text style={c.statLabel}>Up to {dollarsText(item.budgetMaxUsd)}/hr</Text>
           </View>
         ) : null}
       </View>

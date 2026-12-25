@@ -16,7 +16,7 @@ import {
   ActivityIndicator, StyleSheet, KeyboardAvoidingView, Platform,
 } from 'react-native';
 import { DollarSign, Sliders, X, ChevronDown, ChevronUp } from 'lucide-react-native';
-import { color, space, radius, type as t, shadow } from '../../theme/tokens.ts';
+import { color, space, radius, type as t, shadow } from '../../theme/tokens.ts'; import { typedNumber } from '../../lib/typedNumber.ts';
 import {
   fetchCostEstimate,
   fetchCostEstimateWithFx,
@@ -105,6 +105,9 @@ function BandRow({ label, band, currency }: { label: string; band: { low: number
 // Sandbox sheet
 // ---------------------------------------------------------------------------
 
+/** The number pad of an iPhone has no minus sign. */
+const WITH_MINUS = Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'numeric';
+
 interface SandboxSheetProps {
   tripId: string;
   visible: boolean;
@@ -155,11 +158,17 @@ function WhatIfSandboxSheet({ tripId, visible, onClose }: SandboxSheetProps) {
       setError('Extra days must be a whole number from -90 to 90, e.g. 2 or -1.');
       return;
     }
-    const do_ = parseFloat(dailyOverride);
-    const bd = parseFloat(budgetDelta);
+    const less = budgetDelta.trim().startsWith('-');
+    const daily = dailyOverride.trim() ? typedNumber(dailyOverride) : 0;
+    const change = budgetDelta.trim() ? typedNumber(budgetDelta.trim().slice(less ? 1 : 0)) : 0;
+    if (daily === null || change === null) {
+      setLoading(false);
+      setError('Enter amounts as numbers, e.g. 150 or 150.50.');
+      return;
+    }
     if (!isNaN(ed) && ed !== 0) params.extraDays = ed;
-    if (!isNaN(do_) && do_ > 0) params.dailySpendOverride = do_;
-    if (!isNaN(bd) && bd !== 0) params.budgetDelta = bd;
+    if (daily > 0) params.dailySpendOverride = daily;
+    if (change !== 0) params.budgetDelta = less ? -change : change;
     if (selectedCategories.length > 0) params.protectedCategories = selectedCategories;
 
     const res = await runBudgetSandbox(tripId, params);
@@ -197,7 +206,7 @@ function WhatIfSandboxSheet({ tripId, visible, onClose }: SandboxSheetProps) {
                 style={styles.sandboxInput}
                 value={extraDays}
                 onChangeText={setExtraDays}
-                keyboardType="numeric"
+                keyboardType={WITH_MINUS}
                 placeholder="e.g. 2"
                 placeholderTextColor={color.faint}
                 accessibilityLabel="Extra days"
@@ -223,7 +232,7 @@ function WhatIfSandboxSheet({ tripId, visible, onClose }: SandboxSheetProps) {
                 style={styles.sandboxInput}
                 value={budgetDelta}
                 onChangeText={setBudgetDelta}
-                keyboardType="numeric"
+                keyboardType={WITH_MINUS}
                 placeholder="e.g. -200"
                 placeholderTextColor={color.faint}
                 accessibilityLabel="Budget delta"
@@ -357,8 +366,10 @@ function BreakdownEditSheet({
   async function handleSave() {
     const breakdown: Record<string, number> = {};
     for (const cat of BREAKDOWN_CATEGORIES) {
-      const parsed = parseFloat(values[cat] ?? '');
-      if (!isNaN(parsed) && parsed >= 0) breakdown[cat] = parsed;
+      if (!values[cat]?.trim()) continue;
+      const amount = typedNumber(values[cat]);
+      if (amount === null) { setFailed(true); return; } // left out, it would be deleted
+      breakdown[cat] = amount;
     }
     setFailed(false);
     setSaving(true);
@@ -371,10 +382,7 @@ function BreakdownEditSheet({
   const fmt = (n: number) =>
     new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: 0 }).format(Math.round(n));
 
-  const total = BREAKDOWN_CATEGORIES.reduce((acc, cat) => {
-    const v = parseFloat(values[cat] ?? '');
-    return acc + (isNaN(v) ? 0 : v);
-  }, 0);
+  const total = BREAKDOWN_CATEGORIES.reduce((acc, cat) => acc + (typedNumber(values[cat] ?? '') ?? 0), 0);
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
@@ -485,8 +493,8 @@ function ManualBudgetRow({
   async function handleBlur() {
     setEditing(false);
     setFailed(false);
-    const parsed = parseFloat(value);
-    const newAmount = value.trim() === '' ? null : isNaN(parsed) ? null : parsed;
+    const newAmount = value.trim() === '' ? null : typedNumber(value);
+    if (newAmount === null && value.trim()) { setFailed(true); return; } // no amount: the budget stays as it is
     const current = budget?.totalBudget ?? null;
     if (newAmount === current) return;
     setSaving(true);

@@ -14,6 +14,7 @@ import { saveBuddy, unsaveBuddy } from '../services/rentABuddy.ts'; import { onD
 import { CompassFeedbackMenu } from './compass/CompassFeedbackMenu.tsx';
 import { CompassWhySheet } from './compass/CompassWhySheet.tsx';
 import { CachedImage } from './CachedImage.tsx';
+import { dollarsText } from '../lib/currencyDigits.ts';
 
 /** "650 m away" / "2.3 km away" / "12 km away" */
 export function formatDistanceAway(km: number): string {
@@ -179,7 +180,7 @@ export function BuddyCard({
 
         <View style={styles.footer}>
           <Text style={styles.price}>
-            {buddy.hourlyRateUsd != null ? `From $${buddy.hourlyRateUsd}/hr` : 'Price on request'}
+            {buddy.hourlyRateUsd != null ? `From ${dollarsText(buddy.hourlyRateUsd)}/hr` : 'Price on request'}
           </Text>
         </View>
 

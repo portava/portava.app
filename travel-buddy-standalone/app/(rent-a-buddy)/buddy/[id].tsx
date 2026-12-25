@@ -29,6 +29,7 @@ import { UserOverflowMenu } from '../../../src/components/interaction/UserOverfl
 import { MeetupAreaPreview } from '../../../src/components/location/MeetupAreaPreview';
 import { formatAwayRange, upcomingAwayRanges } from '../../../src/lib/awayDates';
 import { formatISODay } from '../../../src/lib/dateTime/formatters';
+import { dollarsText } from '../../../src/lib/currencyDigits.ts';
 
 function ReviewSection({ buddyId, initialReviews, total, avgRating }: {
   buddyId: string;
@@ -110,7 +111,7 @@ function PackageCard({ pkg, onBook }: { pkg: BuddyPackage; onBook: () => void })
             <Text style={styles.pkgMeta}>{pkg.durationH}h · Up to {pkg.maxGroup} people</Text>
           </View>
           <View style={styles.pkgPrice}>
-            <Text style={styles.pkgPriceText}>${pkg.priceUsd}</Text>
+            <Text style={styles.pkgPriceText}>{dollarsText(pkg.priceUsd)}</Text>
           </View>
           {expanded ? <ChevronUp size={16} color={color.mute} /> : <ChevronDown size={16} color={color.mute} />}
         </View>
@@ -459,7 +460,7 @@ export default function BuddyProfileScreen() {
                   <Text style={styles.addonTitle}>{addon.title}</Text>
                   {addon.description && <Text style={styles.addonDesc}>{addon.description}</Text>}
                 </View>
-                <Text style={styles.addonPrice}>+${addon.priceUsd}</Text>
+                <Text style={styles.addonPrice}>+{dollarsText(addon.priceUsd)}</Text>
               </View>
             ))}
           </View>
@@ -500,7 +501,7 @@ export default function BuddyProfileScreen() {
         <View style={{ flex: 1 }}>
           <Text style={styles.priceLabel}>Starting from</Text>
           <Text style={styles.priceValue}>
-            {buddy.hourlyRateUsd != null ? `$${buddy.hourlyRateUsd}/hr` : 'Price on request'}
+            {buddy.hourlyRateUsd != null ? `${dollarsText(buddy.hourlyRateUsd)}/hr` : 'Price on request'}
           </Text>
         </View>
         <Pressable

@@ -10,7 +10,7 @@ import type { Place } from '../../src/lib/location/placeTypes';
 import { appointmentCriteria, requestAppointmentInventory } from '../../src/services/rentABuddy';
 import { noReply, REPEAT_IS_SAFE } from '../../src/services/rentABuddyBookingErrors';
 import { color, space, radius, type as typography } from '../../src/theme/tokens';
-import { buddyServiceName } from '../../src/lib/buddyServices.ts';
+import { buddyServiceName } from '../../src/lib/buddyServices.ts'; import { typedNumber } from '../../src/lib/typedNumber.ts';
 import { formatISODay } from '../../src/lib/dateTime/formatters.ts';
 import { BuddyPageHeader } from '../../src/components/rentabuddy/BuddyPageHeader.tsx';
 import { deviceZone } from '../../src/features/trips/shared/tripWords.ts';
@@ -102,17 +102,17 @@ function AppointmentForm() {
   ];
   async function submit() {
     if (busy) return;
+    const hours = typedNumber(duration, 1), km = typedNumber(radiusKm), limitUsd = budget.trim() ? typedNumber(budget) : undefined;
     if (
       !place?.canonicalId ||
       !date ||
       !time ||
       !zone ||
       !market.trim() ||
-      !/^\d+(\.\d)?$/.test(duration) ||
-      Number(duration) <= 0 ||
+      !hours ||
       !/^[1-9]\d*$/.test(party) ||
-      !/^\d+(\.\d{1,2})?$/.test(radiusKm) ||
-      (budget !== '' && !/^\d+(\.\d{1,2})?$/.test(budget))
+      km === null ||
+      limitUsd === null
     ) {
       setMessage('Choose a verified public place, local date and time, and check the appointment amounts.');
       return;
@@ -129,11 +129,11 @@ function AppointmentForm() {
         service,
         place_id: place.canonicalId,
         party: Number(party),
-        radius_m: Math.round(Number(radiusKm) * 1000),
+        radius_m: Math.round(km * 1000),
         currency: 'USD',
         required,
         preferred,
-        budget_minor: budget === '' ? null : Math.round(Number(budget) * 100),
+        budget_minor: limitUsd === undefined ? null : Math.round(limitUsd * 100),
         require_eta: requireEta,
       },
       flexible: flexible ? { minutes: Number(windowMinutes), stepMinutes: Number(stepMinutes) } : undefined,
@@ -141,7 +141,7 @@ function AppointmentForm() {
       startTime: time,
       timeZone: zone,
       fold,
-      durationSeconds: Math.round(Number(duration) * 3600),
+      durationSeconds: Math.round(hours * 3600),
       meetingPlace: place.name,
     });
     if(!mounted.current)return;

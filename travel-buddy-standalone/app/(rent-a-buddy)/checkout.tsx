@@ -33,7 +33,7 @@ import {
 } from '../../src/lib/dateTime/formatters';
 import { SmallButton } from '../../src/components/ui/SmallButton.tsx';
 import { dayTime } from '../../src/lib/dateTime/dayTime.ts';
-import { zoneWords } from '../../src/lib/meetupTime.ts';
+import { zoneWords } from '../../src/lib/meetupTime.ts'; import { dollarsText, typedToMinor } from '../../src/lib/currencyDigits.ts';
 import { useCriterionNames } from '../../src/hooks/useCriterionNames.ts';
 import { EmptyState } from '../../src/components/ui/EmptyState.tsx';
 import { useSession } from '../../src/context/SessionContext';
@@ -287,7 +287,7 @@ export default function RentABuddyCheckout() {
   const reviewedCard = !!time && !params.layoverSessionId && params.rescueCash !== '1' &&
     (!params.marketOfferId || params.marketPayment === 'full_in_app');
   const fixedPrice = !!bookingPackage || !!params.marketOfferId;
-  const minor = (amount: string) => /^\d{1,7}(?:\.\d{1,2})?$/.test(amount) ? Math.round(Number(amount)*100) : -1;
+  const minor = (amount: string) => typedToMinor(amount, 'USD') ?? -1;
   const settlementTerms = reviewedCard && buddy && reviewedTotalMinor !== null ? {
     buddyId:buddy.id, currency:'USD' as const, serviceMinor:reviewedTotalMinor, tipMinor:minor(tip || '0'),
     milestones:fixedPrice ? milestones.map((m,i)=>({id:'m'+(i+1), label:m.label.trim(), amountMinor:minor(m.price)})) : [],
@@ -516,7 +516,7 @@ export default function RentABuddyCheckout() {
                 style={[styles.pkgOption, !selectedPackage && styles.pkgOptionActive]}
                 onPress={() => { setSelectedPackage(null); }}
               >
-                <Text style={[styles.pkgOptionText, !selectedPackage && styles.pkgOptionTextActive]}>{hourlyRate == null ? 'Hourly price unavailable' : `Hourly rate ($${hourlyRate}/hr)`}</Text>
+                <Text style={[styles.pkgOptionText, !selectedPackage && styles.pkgOptionTextActive]}>{hourlyRate == null ? 'Hourly price unavailable' : `Hourly rate (${dollarsText(hourlyRate)}/hr)`}</Text>
               </Pressable>
               {packages.map(pkg => (
                 <Pressable
@@ -525,7 +525,7 @@ export default function RentABuddyCheckout() {
                   onPress={() => { setSelectedPackage(pkg); setDuration(pkg.durationH * 3600); setCategory(pkg.category as BuddyCategory); }}
                 >
                   <Text style={[styles.pkgOptionText, selectedPackage?.id === pkg.id && styles.pkgOptionTextActive]}>
-                    {pkg.title} · ${pkg.priceUsd} · {pkg.durationH}h
+                    {pkg.title} · {dollarsText(pkg.priceUsd)} · {pkg.durationH}h
                   </Text>
                 </Pressable>
               ))}

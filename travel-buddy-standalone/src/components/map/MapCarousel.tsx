@@ -103,6 +103,7 @@ import { resolveHeaderImage } from '../../lib/visuals/resolveHeaderImage.ts';
 import type { HeaderCandidate } from '../../lib/visuals/resolveHeaderImage.ts';
 import { fallbackUriFor } from '../../lib/visuals/fallbackAssets.ts';
 import { AiRepresentationLabel } from '../visuals/AiRepresentationLabel.tsx'; import { formatISODay } from '../../lib/dateTime/formatters.ts';
+import { dollarsText } from '../../lib/currencyDigits.ts';
 
 // ── §35 telemetry ─────────────────────────────────────────────────────────────
 //
@@ -358,7 +359,7 @@ function BuddyCardBody({ obj }: { obj: MapObject }) {
         ) : null}
         {p?.hourlyRateUsd != null && (
           <View style={cs.chip}>
-            <Text style={cs.chipText}>${p.hourlyRateUsd}/hr</Text>
+            <Text style={cs.chipText}>{dollarsText(p.hourlyRateUsd)}/hr</Text>
           </View>
         )}
         <View style={[cs.chip, cs.statusChip]}>

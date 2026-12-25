@@ -4,7 +4,7 @@ import { Video, ResizeMode, type AVPlaybackStatus } from 'expo-av';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from 'expo-router';
 import { useSession } from '../../context/SessionContext.tsx';
-import { supabase } from '../../lib/supabase.ts';
+import { supabase } from '../../lib/supabase.ts'; import { typedNumber } from '../../lib/typedNumber.ts';
 import { color, radius, space, type as typography } from '../../theme/tokens.ts';
 import {
   createMemoryVideoSegment, deleteMemoryVideoSegment, listMemoryVideoSegments, newVideoSegmentOperationId,
@@ -30,8 +30,9 @@ const messages: Record<VideoSegmentFailureKind, string> = {
 };
 
 function milliseconds(value: string): number | null {
-  if (!/^\d+(?:\.\d{1,3})?$/.test(value.trim())) return null;
-  const amount = Math.round(Number(value.trim()) * 1000);
+  const typed = typedNumber(value, 3);
+  if (typed === null) return null;
+  const amount = Math.round(typed * 1000);
   return Number.isSafeInteger(amount) && amount <= 2147483647 ? amount : null;
 }
 

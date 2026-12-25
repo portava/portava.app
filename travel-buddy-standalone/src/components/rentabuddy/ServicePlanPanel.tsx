@@ -16,7 +16,7 @@ import { noReply } from '../../services/rentABuddyBookingErrors.ts';
 import { color, space, type as typography } from '../../theme/tokens.ts';
 import { buddyServiceName } from '../../lib/buddyServices.ts';
 import { formatISODay } from '../../lib/dateTime/formatters.ts';
-import { showClock } from '../../lib/meetupTime.ts';
+import { showClock } from '../../lib/meetupTime.ts'; import { typedToMinor } from '../../lib/currencyDigits.ts';
 
 const money = (minor: number) => 'USD ' + (minor / 100).toFixed(2);
 const dateTime = (value: string, zone?: string) =>
@@ -337,7 +337,7 @@ export function ServicePlanPanel({
       ),
     );
   }
-  const retained = /^\d+(\.\d{1,2})?$/.test(share) ? Math.round(Number(share) * 100) : null;
+  const retained = typedToMinor(share, 'USD');
   return (
     <View style={{ paddingHorizontal: space.lg, gap: space.xs }}>
       {plans.map((plan) => (

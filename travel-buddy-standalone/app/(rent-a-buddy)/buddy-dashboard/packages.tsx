@@ -15,9 +15,11 @@ import { KeyboardSafeView } from '../../../src/components/ui/KeyboardSafeView';
 import { color, space, radius, type as t, avatar } from '../../../src/theme/tokens';
 import { buddyServiceName } from '../../../src/lib/buddyServices.ts';
 import { countOf } from '../../../src/features/trips/shared/tripWords.ts';
+import { PriceInput } from '../../../src/components/rentabuddy/PriceInput.tsx';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyPackage, BuddyCategory } from '../../../src/services/rentABuddy';
 import { bookingErrorCopy, changeNotice, findLate, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors';
+import { dollarsText } from '../../../src/lib/currencyDigits.ts';
 
 const CATEGORIES: { value: string; label: string }[] = [
   { value: 'arrival', label: 'Arrival Support' },
@@ -132,13 +134,12 @@ function EditSheet({
             </View>
             <View style={{ flex: 1 }}>
               <FieldLabel label="Price (USD)" />
-              <TextInput
+              <PriceInput
                 style={fi.input}
-                value={form.priceUsd > 0 ? String(form.priceUsd) : ''}
-                onChangeText={(v) => update({ priceUsd: parseFloat(v) || 0 })}
+                usd={form.priceUsd}
+                onChange={(priceUsd) => update({ priceUsd })}
                 placeholder="e.g. 60"
                 placeholderTextColor={color.mute}
-                keyboardType="numeric"
               />
             </View>
           </View>
@@ -227,7 +228,7 @@ function PackageCard({
           <Text style={pc.title}>{pkg.title}</Text>
           <Text style={pc.meta}>{buddyServiceName(pkg.category)} · {pkg.durationH}h · up to {countOf(pkg.maxGroup, 'person', 'people')}</Text>
         </View>
-        <Text style={pc.price}>${pkg.priceUsd}</Text>
+        <Text style={pc.price}>{dollarsText(pkg.priceUsd)}</Text>
       </View>
       {pkg.description ? <Text style={pc.desc} numberOfLines={2}>{pkg.description}</Text> : null}
       {pkg.adminReviewStatus === 'pending' ? <Text style={pc.desc}>Our team checks it first. Until then travellers cannot see or book it.</Text> : null}

@@ -412,7 +412,7 @@ describe('fixed appointment consent',()=>{
     expect((createBooking as jest.Mock).mock.calls[0][0].settlementTerms).toEqual({buddyId:BUDDY.id,currency:'USD',serviceMinor:6600,tipMinor:0,
       milestones:[{id:'m1',label:'Arrival',amountMinor:1107},{id:'m2',label:'Walk',amountMinor:5493}]});
   });
-  it('shows the scoped offer before creating it and reuses the open key after a lost response',async()=>{
+  it.each([['2.25'],['2,25']])('shows the scoped offer before creating it and reuses the open key after a lost response, with a tip typed as %s',async(typedTip)=>{
     (useLocalSearchParams as jest.Mock).mockReturnValue({buddyId:BUDDY.id,exactTime:'10:00',timezone:'UTC'});
     const option={termsDigest:'a'.repeat(64),sourceVersion:7,placeId:'station',meetingPlace:'Zócalo, by the flagpole',
       required:{'transport:car':5},preferred:{},budgetMinor:null,radiusM:5000,requireEta:false};
@@ -421,7 +421,7 @@ describe('fixed appointment consent',()=>{
     jest.spyOn(Alert,'alert').mockImplementation(()=>{});
     jest.mocked(appointmentCriteria).mockResolvedValue({ok:true,data:{criteria:[{key:'transport:car',label:'Has a car'}]}});
     await fillForm();
-    await fireEvent.changeText(screen.getByLabelText('Designated tip in USD'), '2.25');
+    await fireEvent.changeText(screen.getByLabelText('Designated tip in USD'), typedTip);
     for(let attempt=0;attempt<2;attempt++){
       await fireEvent.press(screen.getByTestId('checkout-confirm-btn'));
       await waitFor(()=>expect(screen.getByText('Request this offer')).toBeTruthy());

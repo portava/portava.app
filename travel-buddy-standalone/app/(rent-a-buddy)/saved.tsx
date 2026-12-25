@@ -19,6 +19,7 @@ import { isTemporaryFailure } from '../../src/lib/refreshFailure';
 import { StaleNote } from '../../src/components/rentabuddy/StaleNote';
 import { bookingErrorCopy, changeNotice, noReply } from '../../src/services/rentABuddyBookingErrors';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { dollarsText } from '../../src/lib/currencyDigits.ts';
 
 function SavedBuddyRow({ buddy, onBook, onCustom, onViewHistory, onRemove }: {
   buddy: BuddyProfile;
@@ -53,7 +54,7 @@ function SavedBuddyRow({ buddy, onBook, onCustom, onViewHistory, onRemove }: {
               <Text style={styles.ratingCount}>({buddy.reviewCount} reviews)</Text>
             )}
             {buddy.hourlyRateUsd != null && (
-              <Text style={styles.price}>· From ${buddy.hourlyRateUsd}/hr</Text>
+              <Text style={styles.price}>· From {dollarsText(buddy.hourlyRateUsd)}/hr</Text>
             )}
           </View>
         </View>

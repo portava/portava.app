@@ -10,6 +10,7 @@ import { Users, Star, BadgeCheck } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { LayoverPresenceIntents } from './LayoverPresenceIntents.tsx';
 import type { LayoverBuddiesAnswer, LayoverBuddy, LayoverBuddySafetyGate, LayoverBuddyTrustRequirement, LayoverPresenceAnswer } from '../../services/layover.ts';
 import { primaryIdentityText } from '../../lib/displayIdentity.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
+import { dollarsText } from '../../lib/currencyDigits.ts';
 
 /**
  * census-layover L127 / L128 / L294 — the presence ANSWER, not just its count.
@@ -191,7 +192,7 @@ export function LayoverPeopleSection({
                         <Text style={styles.metaStamp}>{Number(b.averageRating).toFixed(1)} ({b.reviewCount})</Text>
                       </View>
                     )}
-                    {b.hourlyRateUsd != null && <Text style={styles.metaStamp}>${b.hourlyRateUsd}/hr</Text>}
+                    {b.hourlyRateUsd != null && <Text style={styles.metaStamp}>{dollarsText(b.hourlyRateUsd)}/hr</Text>}
                   </View>
                 </View>
               </Pressable>
