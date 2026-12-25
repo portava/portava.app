@@ -74,7 +74,7 @@ export function FitsCard({
    */
   sessionId?: string | null;
 }) {
-  const visibleRef=useVisibleEvent(ev.id,ev.evidenceResponse);
+  'use no memo'; const visibleRef=useVisibleEvent(ev.id,ev.evidenceResponse);
   const time = eventHour(ev.startAt, ev.timezone);
   const joinLabel = ev.capacity != null && (ev.attendeeCount ?? 0) >= ev.capacity ? 'Full' : 'View event';
   return (

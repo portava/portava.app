@@ -71,7 +71,7 @@ function isHappeningNow(ev: CityEvent, nowMs: number): boolean {
 // ── Sub-components ────────────────────────────────────────────────────────────
 
 function NowChip({ ev, sessionId }: { ev: CityEvent; sessionId?: string | null }) {
-  const visibleRef=useVisibleEvent(ev.id,ev.evidenceResponse);
+  'use no memo'; const visibleRef=useVisibleEvent(ev.id,ev.evidenceResponse);
   return (
     <Pressable ref={visibleRef} collapsable={false}
       style={s.nowChip}
@@ -89,7 +89,7 @@ function NowChip({ ev, sessionId }: { ev: CityEvent; sessionId?: string | null }
 }
 
 function ChronRow({ ev, sessionId }: { ev: CityEvent; sessionId?: string | null }) {
-  const visibleRef=useVisibleEvent(ev.id,ev.evidenceResponse), otherDay = eventOtherDay(ev.startAt, ev.timezone);
+  'use no memo'; const visibleRef=useVisibleEvent(ev.id,ev.evidenceResponse), otherDay = eventOtherDay(ev.startAt, ev.timezone);
   return (
     <Pressable ref={visibleRef} collapsable={false}
       style={s.chronRow}
@@ -126,7 +126,7 @@ export function ExploreTodaySection({
    */
   sessionId?: string | null;
 }) {
-  const [chosen, setBand] = useState<TimeBand | null>(null);
+  'use no memo'; const [chosen, setBand] = useState<TimeBand | null>(null);
   const band = chosen ?? currentBand(events[0]?.timezone);
 
   const happeningNow = useMemo(() => {

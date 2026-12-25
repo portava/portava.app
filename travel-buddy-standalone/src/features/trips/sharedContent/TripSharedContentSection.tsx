@@ -258,7 +258,7 @@ function ChecklistsTab({ tripId, client }: { tripId: string; client: typeof api 
 // ── Reminders ───────────────────────────────────────────────────────────────
 
 function RemindersTab({ tripId, client }: { tripId: string; client: typeof api }) {
-  const fn = useCallback(() => client.fetchTripReminders(tripId), [client, tripId]);
+  'use no memo'; const fn = useCallback(() => client.fetchTripReminders(tripId), [client, tripId]);
   const { read, run } = useRead(fn);
   const [here, setHere] = useState<Set<string>>(new Set());
   const [title, setTitle] = useState('');

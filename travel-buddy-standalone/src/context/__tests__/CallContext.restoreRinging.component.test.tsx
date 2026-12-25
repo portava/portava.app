@@ -192,7 +192,7 @@ describe('what could not be checked is asked again', () => {
     expect([text('phase'), text('incoming-call-id'), text('error')]).toEqual(['idle', 'none', 'none']);
   });
 
-  it('its own answer comes back as news: neither a running nor a failed attempt is thrown away for it', async () => {
+  it('its own answer comes back as news: a running attempt is not thrown away for it', async () => {
     const bridge = { connect: jest.fn().mockResolvedValue(undefined), disconnect: jest.fn().mockResolvedValue(undefined), setSpeakerphone: jest.fn().mockResolvedValue(undefined) } as unknown as LiveKitBridge;
     mockGetActiveCall.mockResolvedValue({ ok: true, data: { session: ringingSession } });
     let answer!: (value: unknown) => void;
@@ -203,13 +203,20 @@ describe('what could not be checked is asked again', () => {
     await act(async () => { accepted = actions.accept(); });
     await act(async () => { actions.noteAccepted('call-77'); });
     expect(text('phase')).toBe('incoming_ringing');
-    await act(async () => { answer({ ok: false, data: null, error: 'degraded_unavailable' }); await accepted; });
-    await act(async () => { actions.noteAccepted('call-77'); });
-    expect([text('phase'), text('incoming-call-id')]).toEqual(['incoming_ringing', 'call-77']);
-    mockAcceptCall.mockResolvedValue({ ok: true, data: { session: { ...ringingSession, status: 'active' }, livekitUrl: 'wss://x', token: 't' } });
-    await act(async () => { expect(await actions.accept()).toBe(true); });
+    await act(async () => { answer({ ok: true, data: { session: { ...ringingSession, status: 'active' }, livekitUrl: 'wss://x', token: 't' } }); expect(await accepted).toBe(true); });
     expect(text('phase')).toBe('connected');
     await act(async () => { actions.endLocallyWithNotice(null); });
+  });
+
+  it('a tap the server could not check has accepted nothing: answered on another phone after it, this one stops ringing', async () => {
+    mockGetActiveCall.mockResolvedValue({ ok: true, data: { session: ringingSession } });
+    mockAcceptCall.mockResolvedValue({ ok: false, data: null, error: 'degraded_unavailable' });
+    await mountApp();
+    await reconnect();
+    await act(async () => { await actions.accept(); });
+    expect(text('phase')).toBe('incoming_ringing');
+    await act(async () => { actions.noteAccepted('call-77'); });
+    expect([text('phase'), text('incoming-call-id'), text('error')]).toEqual(['idle', 'none', 'none']);
   });
 
   it('a refusal still ends the ringing', async () => {

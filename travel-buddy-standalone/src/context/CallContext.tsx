@@ -576,6 +576,7 @@ export function CallProvider({
       if (attempt.current !== owner || incoming.current !== inc) return false;
       const rest = ringUntil.current - Date.now();
       if (!res.ok && res.error === 'degraded_unavailable' && rest > 0) { // only not checked: the call still rings, for the time that is left
+        answering.current = null; // the server has accepted nothing, so an acceptance from now on is one on another phone
         ringOn(owner, inc, rest);
         patch({ error: 'We could not connect you right now. Tap to try again.' });
         return false;
