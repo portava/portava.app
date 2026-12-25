@@ -1,9 +1,10 @@
 /** New accounts of somebody who was banned before. The worst offences, and a phone number that fits, wait here for the
  * team. Which account it was before is not said: that one is deleted, or somebody else's. */
 import React, { useEffect, useRef, useState } from 'react';
-import { FlatList, Text, TextInput, View } from 'react-native';
+import { Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AdminButton, AdminEmpty, AdminError, AdminHeader, AdminLoading, adminStyles as a } from '../../src/components/admin/AdminConsoleParts.tsx';
+import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { useSession } from '../../src/context/SessionContext.tsx';
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin.ts';
@@ -63,28 +64,25 @@ function List({ owner }: { owner: MessagingOwnerRequest }) {
     setRows(before => before.filter(row => row.id !== picked.row.id)); setNotice(ASK[picked.decision].done); setPicked(null); setReason('');
   }
 
-  return <FlatList data={rows} keyExtractor={row => row.id} contentContainerStyle={a.body} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
-    ListHeaderComponent={<>
+  return <FormScrollView contentContainerStyle={a.body} automaticallyAdjustKeyboardInsets>
+    <View style={a.row}>
+      <AdminButton label="Waiting" tone={state === 'open' ? 'primary' : 'neutral'} disabled={saving} onPress={() => show('open')} />
+      <AdminButton label="Decided" tone={state === 'decided' ? 'primary' : 'neutral'} disabled={saving} onPress={() => show('decided')} />
+    </View>
+    {works !== 'yes' ? <Text style={a.formError} testID="returning-not-working">{works === 'off' ? 'This is switched off. Nobody is recognised.' : 'The key is missing on the server. Nobody new is recognised.'}</Text> : null}
+    {notice ? <Text style={a.notice} accessibilityLiveRegion="polite">{notice}</Text> : null}
+    {error ? <AdminError message={error} onRetry={() => { if (!busy.current) { setPicked(null); void load(state); } }} /> : null}
+    {picked ? <View style={a.card} testID="returning-confirmation">
+      <Text style={a.cardTitle}>{ASK[picked.decision].label}: {nameOf(picked.row)}?</Text>
+      <Text style={a.meta}>{ASK[picked.decision].what(offenceOf(picked.row.offence).start)}</Text>
+      <TextInput accessibilityLabel="Reason" placeholder="Why" value={reason} onChangeText={setReason} multiline maxLength={1000} editable={!saving} style={a.input} />
       <View style={a.row}>
-        <AdminButton label="Waiting" tone={state === 'open' ? 'primary' : 'neutral'} disabled={saving} onPress={() => show('open')} />
-        <AdminButton label="Decided" tone={state === 'decided' ? 'primary' : 'neutral'} disabled={saving} onPress={() => show('decided')} />
+        <AdminButton label={saving ? 'Saving…' : 'Confirm'} tone={picked.decision === 'keep_out' ? 'danger' : 'primary'} disabled={saving || reason.trim().length < 3} onPress={() => { void confirm(); }} />
+        <AdminButton label="Cancel" disabled={saving} onPress={() => { setPicked(null); setReason(''); }} />
       </View>
-      {works !== 'yes' ? <Text style={a.formError} testID="returning-not-working">{works === 'off' ? 'This is switched off. Nobody is recognised.' : 'The key is missing on the server. Nobody new is recognised.'}</Text> : null}
-      {notice ? <Text style={a.notice} accessibilityLiveRegion="polite">{notice}</Text> : null}
-      {error ? <AdminError message={error} onRetry={() => { if (!busy.current) { setPicked(null); void load(state); } }} /> : null}
-      {picked ? <View style={a.card} testID="returning-confirmation">
-        <Text style={a.cardTitle}>{ASK[picked.decision].label}: {nameOf(picked.row)}?</Text>
-        <Text style={a.meta}>{ASK[picked.decision].what(offenceOf(picked.row.offence).start)}</Text>
-        <TextInput accessibilityLabel="Reason" placeholder="Why" value={reason} onChangeText={setReason} multiline maxLength={1000} editable={!saving} style={a.input} />
-        <View style={a.row}>
-          <AdminButton label={saving ? 'Saving…' : 'Confirm'} tone={picked.decision === 'keep_out' ? 'danger' : 'primary'} disabled={saving || reason.trim().length < 3} onPress={() => { void confirm(); }} />
-          <AdminButton label="Cancel" disabled={saving} onPress={() => { setPicked(null); setReason(''); }} />
-        </View>
-      </View> : null}
-    </>}
-    ListEmptyComponent={loading || error || works === 'off' ? null : <AdminEmpty message={state === 'open' ? 'Nobody waits for a decision.' : 'Nothing was decided yet.'} />}
-    ListFooterComponent={loading ? <AdminLoading /> : more ? <AdminButton label="Load more" disabled={saving} onPress={() => { void load(state, page + 1); }} /> : null}
-    renderItem={({ item }) => <View style={a.card} testID={`returning-${item.id}`}>
+    </View> : null}
+    {rows.length || loading || error || works === 'off' ? null : <AdminEmpty message={state === 'open' ? 'Nobody waits for a decision.' : 'Nothing was decided yet.'} />}
+    {rows.map(item => <View key={item.id} style={a.card} testID={`returning-${item.id}`}>
       <Text style={a.cardTitle}>{nameOf(item)}</Text>
       <Text style={a.meta}>Banned before for: {offenceOf(item.offence).label}</Text>
       <Text style={a.meta}>{item.matched_on === 'email' ? 'The same email address.' : 'The same phone number. Numbers are passed on, so it can be somebody else.'}</Text>
@@ -93,6 +91,8 @@ function List({ owner }: { owner: MessagingOwnerRequest }) {
         {(['let_in', 'not_them', 'keep_out'] as const).map(decision => <AdminButton key={decision} label={ASK[decision].label} tone={decision === 'keep_out' ? 'danger' : 'neutral'} disabled={saving} testID={`${decision}-${item.id}`}
           onPress={() => { if (busy.current) return; setPicked({ row: item, decision }); setReason(''); setError(null); setNotice(null); }} />)}
       </View> : null}
-    </View>} />;
+    </View>)}
+    {loading ? <AdminLoading /> : more ? <AdminButton label="Load more" disabled={saving} onPress={() => { void load(state, page + 1); }} /> : null}
+  </FormScrollView>;
 }
 const nameOf = (row: ReturningAccount) => row.display_name ?? (row.handle ? `@${row.handle}` : `${row.user_id.slice(0, 8)}…`);
