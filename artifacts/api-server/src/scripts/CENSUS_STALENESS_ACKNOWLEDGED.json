@@ -5582,7 +5582,7 @@
         "artifacts/api-server/src/test/db/circleMemberRemoval.db.test.ts": "c34b65c7f5942c49c9f1c7c8c45b60445d26d3eb",
         "travel-buddy-standalone/app/trip/__tests__/TripDetail.safeReturnWithoutTrip.component.test.tsx": "5ea15f5a10978a2a9466fd25f15d707896d407cd",
         "artifacts/api-server/src/test/db/adminReportedPeople.db.test.ts": "b926e01a809ad8c112b64810651dfa32cac5cd57",
-        "artifacts/api-server/src/test/db/rentBuddyOffAppCase.db.test.ts": "c3a92c842dd2fff02733cf5e3bb65699773f6763",
+        "artifacts/api-server/src/test/db/rentBuddyOffAppCase.db.test.ts": "f44a6152e1561847c6314ea20e000b8b6b9ba3b2",
         "artifacts/api-server/src/test/db/rabDisputeReconciliation.db.test.ts": "958c88e608f89ce648a121ab4116565bccab771e",
         "artifacts/api-server/src/test/db/rabDisputedPayouts.db.test.ts": "110baebd73817550b681714923e903956cccd86c",
         "artifacts/api-server/src/test/db/rabFailedRefunds.db.test.ts": "9f822d585d887279f2c01d57cb39a9c856e63fe7",
@@ -5702,7 +5702,7 @@
         "artifacts/api-server/src/server/trips/layoverPlanRow.ts": "9aad21eedfa91af6e00807964d7067ed7aff1e8a",
         "artifacts/api-server/src/server/trips/readRoutes/tripLayoverMapLayer.ts": "3755bfabf159f1141876c9294726a090db459807",
         "artifacts/api-server/src/services/airport/LayoverJourney.ts": "f4c8e1be413eec9fda7ae7f3a25bf2766e568f06",
-        "artifacts/api-server/src/test/db/layoverInPlan.db.test.ts": "03559e7b90bcece9bee8476172c15e8dc680e869",
+        "artifacts/api-server/src/test/db/layoverInPlan.db.test.ts": "ea9c49735739077751ed5b48dfc73f679df9e59a",
         "artifacts/api-server/src/test/db/layoverJourney.db.test.ts": "d077eb82061e8a515335e3f26c4af0414cc87a20",
         "artifacts/api-server/src/test/db/layoverOnTripMap.db.test.ts": "9c56e3df9b871e6d7a5ec11a3b81c2091904afc7",
         "artifacts/api-server/src/test/db/layoverOtherReaders.db.test.ts": "474c4c986c385dbeb1c204eed8ff99160e95a724",
@@ -5962,7 +5962,8 @@
       "review20261224WaivedDebtStaysWaived": "A Finance draft without a number and its database suite: a debt that Finance waived stays waived when the failed refund is made after all. On this version the suite expects the word with which the server refuses a named payment that was lost to a dispute. No trip route, rule or screen changed, and no grade moves.",
       "review20261224LowerStartAfterABan": "The database suite of the return after a ban runs against migration 4422 and is new to this census only because it lies beside the suites of the trips; it names no trip table. The suite of the interrupted deletion gives the reason why the new key may be emptied: a trigger sets the end of the two years in the same update. No trip route, rule or screen changed, and no grade moves.",
       "review20261224TrailCreditGoesBack": "The automatic return of a Trail credit: its database part, the way back and its suite lie beside the suites of the trips and are new to this census only because of that. The helper for two people at the same moment can start the look for such credits, and the suite of the interrupted deletion has two more cases about them. All of it belongs to the payments of a shared fare, whose database part is a proposal without a number and installed nowhere. No trip route, rule or screen changed, and no grade moves.",
-      "review20261224PaymentDraftSetUp": "Seven database tests about Buddy bookings and their payments changed, and a helper beside them is new. Six of them took a payment or a rollback for granted that the unnumbered drafts of the booking payments refuse. They hold now with those drafts as well as without them. The seventh follows support's list of payments on the drafts. They are in the Trips scope by their folder only. No trip route, plan item or permission changed, the drafts are installed nowhere, and no rating moves."
+      "review20261224PaymentDraftSetUp": "Seven database tests about Buddy bookings and their payments changed, and a helper beside them is new. Six of them took a payment or a rollback for granted that the unnumbered drafts of the booking payments refuse. They hold now with those drafts as well as without them. The seventh follows support's list of payments on the drafts. They are in the Trips scope by their folder only. No trip route, plan item or permission changed, the drafts are installed nowhere, and no rating moves.",
+      "review20261225ChatCleanup": "The cleanup of one database suite about chats with a Buddy now also takes away the earlier versions of the messages that it edited. What it tests stays the same, no Trips code changes, and no grade moves."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",

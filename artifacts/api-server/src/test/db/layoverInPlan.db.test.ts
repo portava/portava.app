@@ -677,7 +677,7 @@ describe("TR425: a layover in the shared plan of a trip", { skip: PRESSED_SKIP_R
       await db.exec(`UPDATE public.trip_plan_items SET plan_scope = '${scope}' WHERE id = '${row.id}'`);
       const [ofLayover, ofHotel] = [await about(bob, row.id, [6, 16]), await about(bob, hotel, [20, 22])];
       assert.deepEqual(ofLayover, ofHotel, scope);
-      assert.match(ofLayover[0]!, /Private plan.*3 participant/);
+      assert.match(ofLayover[0]!, /Private plan.*3 people/);
       assert.doesNotMatch(ofLayover.join(), /layover|solo/i);
     }
     assert.notDeepEqual((await about(ana, row.id, [6, 16]))[0], (await about(ana, hotel, [20, 22]))[0], "she is told that it is hers alone");
