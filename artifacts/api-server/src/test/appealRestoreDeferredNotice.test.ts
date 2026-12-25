@@ -32,6 +32,11 @@
  *                        so this is not a fix that shouts "pending" at
  *                        everybody.
  *   restored, no note    still says the action has been reversed.
+ *   nothing reversed     an approval that changed nothing and owes nothing (a
+ *                        warning, which nothing removes; a person who is still
+ *                        on the trip) said "the action has been reversed" and
+ *                        `restored: true`. It says what is so instead, note or
+ *                        no note, and points to no queue.
  *   the admin's own response carries restored:false and the queue path, so the
  *   fact that the appeal SUCCEEDED and the fact that the restoration did NOT
  *   are reported as two different facts in the same body.
@@ -133,10 +138,15 @@ function makeClient(spec: Spec): any {
   };
 }
 
-function spec(members: Row[]): Spec {
+const POST = "77777777-0000-0000-0000-000000000001";
+/** A post that a moderator took down, and an appeal about it: approving that really reverses something. */
+const REMOVED_POST = { target_type: "post", target_id: POST };
+
+function spec(members: Row[], over: Row = {}): Spec {
   return {
     tables: {
       trip_members: members,
+      posts: [{ id: POST, author_id: APPELLANT, deleted_at: "2026-01-01T00:00:00Z" }],
       profiles: [{ id: ADMIN, role: "admin" }, { id: APPELLANT, role: "user" }],
       appeals: [{
         id: APPEAL,
@@ -150,6 +160,7 @@ function spec(members: Row[]): Spec {
         moderator_id: null,
         created_at: "2026-01-01T00:00:00Z",
         updated_at: "2026-01-01T00:00:00Z",
+        ...over,
       }],
       notifications: [],
     },
@@ -253,7 +264,7 @@ describe("a deferred restoration always says so — a resolution note must not s
   });
 
   it("NOT deferred, WITH a note: the note is delivered and nothing is marked pending", async () => {
-    const s = spec([{ trip_id: TRIP, user_id: APPELLANT, role: "member", status: "accepted" }]);
+    const s = spec([], REMOVED_POST);
     server = await startServer(makeClient(s));
 
     const { status, body } = await approve(server.url, NOTE);
@@ -273,12 +284,42 @@ describe("a deferred restoration always says so — a resolution note must not s
     assert.equal(notif.metadata.restorationPending, undefined);
   });
 
-  it("NOT deferred, no note: still states the action has been reversed", async () => {
-    const s = spec([{ trip_id: TRIP, user_id: APPELLANT, role: "member", status: "accepted" }]);
+  it("NOT deferred, no note: still states the action has been reversed, and it has", async () => {
+    const s = spec([], REMOVED_POST);
     server = await startServer(makeClient(s));
 
     const { status } = await approve(server.url);
     assert.equal(status, 200);
     assert.match(String(s.tables.notifications[0].body), REVERSED);
+    assert.equal(s.tables.posts[0].deleted_at, null);
   });
+});
+
+describe("an approval that reversed nothing does not say that it did", () => {
+  let server: { url: string; close: () => Promise<void> } | undefined;
+  afterEach(async () => { await server?.close(); server = undefined; });
+
+  const STILL_ON_TRIP = [{ trip_id: TRIP, user_id: APPELLANT, role: "member", status: "accepted" }];
+  const cases: Array<[string, Row[], Row, string, string]> = [
+    ["a warning, which stays on record", [], { target_type: "account_warning", target_id: POST }, "account_warning_acknowledged",
+      "This did not change anything on your account: the warning stays on record, together with this decision."],
+    ["a person who is still on the trip", STILL_ON_TRIP, {}, "trip_membership_already_present", "You are still on the trip, so there was nothing to restore."],
+  ];
+  for (const [what, members, over, action, sentence] of cases) for (const note of [undefined, NOTE]) {
+    it(`${what}, ${note ? "with" : "without"} a note`, async () => {
+      const s = spec(members.map((m) => ({ ...m })), over);
+      server = await startServer(makeClient(s));
+
+      const { status, body } = await approve(server.url, note);
+
+      assert.equal(status, 200, `got ${status} ${JSON.stringify(body)}`);
+      assert.deepEqual([body.state, body.reversalAction, body.restored], ["approved", action, false]);
+      assert.deepEqual([body.restorationRequired, body.restorationQueue], [undefined, undefined], "and nothing is owed either");
+      const [notif, ...more] = s.tables.notifications;
+      assert.equal(notif.body, `Your appeal was approved.${note ? ` ${note}` : ""} ${sentence}`);
+      assert.deepEqual([notif.metadata.restored, notif.metadata.restorationPending, more.length], [false, undefined, 0]);
+      assert.deepEqual([...new Set(s.writes.map((w) => w.table))].filter((t) => !["appeals", "notifications", "admin_access_log"].includes(t)), [], "nothing else was written: that IS the point");
+      assert.deepEqual(s.tables.trip_members, members);
+    });
+  }
 });

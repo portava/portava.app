@@ -661,12 +661,12 @@ describe("D. an approved event appeal reverses the recorded moderation, through 
     assert.equal(ev(s).state, "cancelled");
   });
 
-  it("RED before: a COMPLETED event is not reopened — there is no moderation state change to reverse", async () => {
+  it("RED before: a COMPLETED event is not reopened — there is no moderation state change to reverse, and nobody owes one", async () => {
     const s = world("completed");
     const { client } = install(s);
     const r: any = await resolveAppeal(client, appeal);
-    assert.equal(r.action, "restore_requires_policy");
-    assert.match(r.reason, /the event is 'completed': there is no moderation state change to reverse/);
+    assert.deepEqual(r, { ok: true, action: "event_not_withheld" });
+    // It was deferred to a person, who had nothing to restore (appealEventRestorationOwed.test.ts).
     assert.equal(ev(s).state, "completed");
     assert.deepEqual(s.event_activity_log, []);
   });

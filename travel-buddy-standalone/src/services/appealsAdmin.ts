@@ -60,8 +60,8 @@ const owedPage = z.object({
   page: z.number(), limit: z.literal(OWED_PAGE), scanned: z.number().int().nonnegative(),
   pending: z.array(z.object({ appealId: z.string().min(1), reason: z.string(), retry: z.object({}).nullable() })),
 });
-/** The appeals the server can list as owing a restoration (services/appeals/pendingRestorations.ts): these two kinds only. */
-const LISTED_AS_OWED = ['trip_membership', 'event_membership'];
+/** The appeals that can be approved with the restoration still owed (RESTORE_OWED_TARGET_TYPES on the server): the list holds these kinds. */
+const LISTED_AS_OWED = ['trip_membership', 'event_membership', 'event'];
 
 /** Every restoration that an approved appeal still owes. It throws when any part of the list cannot be read. */
 async function fetchOwed(context: OwnedApiContext): Promise<Map<string, AppealOutcome>> {
@@ -124,6 +124,9 @@ async function refused(response: Awaited<ReturnType<typeof fetchOwnedApi>>, fail
   throw new Error('The decision could not be confirmed.');
 }
 
+/** Approvals that reversed nothing and owe nothing (NOTHING_REVERSED on the server): `restored: false` is no debt there. */
+const NOTHING_REVERSED = ['account_warning_acknowledged', 'trip_membership_already_present', 'event_not_withheld'];
+const settled = (answer: { restored: boolean; reversalAction: string }) => answer.restored || NOTHING_REVERSED.includes(answer.reversalAction);
 const stillOwed = { restorationRequired: z.string().optional(), restorationPending: z.object({ code: z.string() }).optional().catch(undefined) };
 const owes = (answer: { restorationRequired?: string; restorationPending?: { code: string } }, told?: boolean): AppealOutcome => {
   const crewFull = answer.restorationPending?.code === 'crew_full';
@@ -142,7 +145,7 @@ export async function decideAppeal(appeal: QueuedAppeal, state: AppealDecision, 
   const { notified: told } = z.object({ notified: z.boolean() }).parse(body);
   if (state === 'denied') return receipt(state, { resolutionNote, outcome: { is: 'denied', told } });
   const approved = z.object({ restored: z.boolean(), reversalAction: z.string(), ...stillOwed }).parse(body);
-  return receipt(state, { resolutionNote, outcome: approved.restored ? { is: 'done', action: approved.reversalAction, told } : owes(approved, told) });
+  return receipt(state, { resolutionNote, outcome: settled(approved) ? { is: 'done', action: approved.reversalAction, told } : owes(approved, told) });
 }
 
 /** POST /api/appeals/:id/restoration/retry: another attempt at what an approved appeal still owes. It decides nothing. */
@@ -152,7 +155,5 @@ export async function retryRestoration(appeal: QueuedAppeal, context: OwnedApiCo
   const answer = z.object({
     id: z.literal(appeal.id), state: z.literal('approved'), restored: z.boolean(), reversalAction: z.string(), notified: z.boolean().optional(), ...stillOwed,
   }).parse(await response.json());
-  // `restored: false` without a reason is no debt: nothing had to be done, because the person was never gone.
-  const nothingToDo = answer.reversalAction === 'trip_membership_already_present';
-  return receipt('approved', { outcome: answer.restored || nothingToDo ? { is: 'done', action: answer.reversalAction, told: answer.notified } : owes(answer) });
+  return receipt('approved', { outcome: settled(answer) ? { is: 'done', action: answer.reversalAction, told: answer.notified } : owes(answer) });
 }

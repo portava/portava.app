@@ -105,8 +105,8 @@ export const RESTORE_SEMANTICS_DECISION = "APPEAL_RESTORE_SEMANTICS";
 
 /**
  * The target types whose moderated action is a DELETE rather than a flag, so
- * no UPDATE can ever reverse one. These are the only appeals that can end
- * `approved` with the restoration still owed.
+ * no UPDATE can ever reverse one. An `event` appeal can end `approved` with the
+ * restoration still owed as well: RESTORE_OWED_TARGET_TYPES, at the foot.
  */
 export const MEMBERSHIP_RESTORE_TARGET_TYPES = ["trip_membership", "event_membership"] as const;
 export type MembershipRestoreTargetType = (typeof MEMBERSHIP_RESTORE_TARGET_TYPES)[number];
@@ -429,7 +429,7 @@ export async function resolveAppeal(
       // "event_restored" for an event the appellant does not host.
       if (r.outcome === "not_found") return matchedNothing(appeal, "event restore");
       // No recorded moderation to reverse (the host cancelled it, or nothing moderated it), or a hide that never recorded the visibility it found (never guessed, never widened): a person must look.
-      if (r.outcome === "refused") return deferRestoration(appeal, r.message);
+      if (r.outcome === "refused") { const settled = await eventRestorationNotOwed(sc, appeal); if (settled) return settled; return deferRestoration(appeal, r.message); }
       return r.stateKept ? { ok: true, action: "event_visibility_restored_state_kept", stateKept: r.stateKept } : { ok: true, action: "event_restored" }; // a KEPT state is not a full restore: the hide was reversed, the event's state was not (lib/eventModerationClaim.ts, foot; wave 5)
     }
 
@@ -701,4 +701,39 @@ function placeEnded(status: string | null | undefined): RestorationOwed {
     reason: `trip_members row present but ended (status '${status}'): a later end of the place is not the removal this appeal contests, and only a new invitation brings the person back`,
     appellantMessage: "Your place on this trip has ended since, and an appeal cannot bring it back. The organizer can invite you again.",
   };
+}
+
+// ── What can still be owed after an approval, and what an approval did not reverse ──
+import { classifyEventRestoration, readEventRecords } from "./eventRestoration.js";
+
+/** Every target type whose appeal can end `approved` with the restoration still owed: what the operator's list reads. */
+export const RESTORE_OWED_TARGET_TYPES = [...MEMBERSHIP_RESTORE_TARGET_TYPES, "event"] as const;
+
+/**
+ * The approvals that reversed nothing although nothing is owed either, each with
+ * what the appellant is told. "The action has been reversed" is not true of them,
+ * so the approval says this instead, with or without a moderator's note, and
+ * answers `restored: false` with no `restorationRequired`.
+ */
+export const NOTHING_REVERSED: Readonly<Record<string, string>> = Object.freeze({
+  // A warning is a row of the audit record (POST /admin/users/:userId/warn), and nothing removes one. The appeal can also
+  // name something else (the type is the person's own choice), so this claims nothing about what limits the account.
+  account_warning_acknowledged: "This did not change anything on your account: the warning stays on record, together with this decision.",
+  trip_membership_already_present: "You are still on the trip, so there was nothing to restore.",
+  event_not_withheld: "No decision of a moderator is holding your event back, so there was nothing to restore.",
+});
+
+/**
+ * The reversal of an event found nothing it may reverse. That is a debt only while
+ * something still withholds the event. Null: it is owed, and the refusal stands.
+ * The same judgement builds the operator's list, so the two cannot disagree.
+ */
+async function eventRestorationNotOwed(sc: any, appeal: Appeal): Promise<ReversalResult | null> {
+  const read = await readEventRecords(sc, [appeal.target_id]);
+  if (!read.ok) return { ok: false, action: "noop", reason: `event restore failed: ${read.reason}` };
+  const verdict = classifyEventRestoration(read.records.get(appeal.target_id) ?? { event: null, moderation: [] }, appeal.id);
+  if (verdict.owed) return null;
+  if (verdict.by === "nobody_holds_it") return { ok: true, action: "event_not_withheld" };
+  // This appeal restored it before, and its approval was not stored then.
+  return verdict.stateKept ? { ok: true, action: "event_visibility_restored_state_kept", stateKept: verdict.stateKept, replayed: true } : { ok: true, action: "event_restored", restored: true, replayed: true };
 }

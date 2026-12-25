@@ -8,7 +8,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { adminStyles as a } from './AdminConsoleParts.tsx';
 import type { QueuedAppeal } from '../../services/appealsAdmin.ts';
 
-const WARNING_STAYS = 'The warning itself was not taken back. That has to be done by hand.';
+const WARNING_STAYS = 'Nothing was changed on the account. The warning stays on record, and the app has no way to take it back.';
 /** `action` of services/appeals/resolveAppeal.ts on the server. */
 const WHAT_WAS_DONE: Readonly<Record<string, string>> = {
   post_restored: 'The post is back.',
@@ -18,6 +18,7 @@ const WHAT_WAS_DONE: Readonly<Record<string, string>> = {
   trip_restored: 'The trip is back.',
   event_restored: 'The event is back as it was.',
   event_visibility_restored_state_kept: 'The event is visible again. Its status was not changed.',
+  event_not_withheld: 'No decision of a moderator is holding the event back, so there was nothing to restore.',
   event_membership_restored: 'The person has their place at the event again.',
   trip_membership_restored: 'The person is back on the trip.',
   trip_record_access_restored: 'The trip is over. The person can open its record again.',
@@ -53,10 +54,8 @@ function said({ status, targetType, outcome }: Pick<QueuedAppeal, 'status' | 'ta
     case 'own': return { open: true, lines: [outcome.reason] };
   }
   if (status !== 'approved') return null;
-  // Read from the queue, which says of an approval neither what it did nor what it owes.
-  if (targetType === 'account_warning') return { open: true, lines: [WARNING_STAYS] };
-  if (targetType === 'event') return { open: true, lines: ['This page cannot see whether the event was restored. Open the event to check.'] };
-  return null;
+  // Read from the queue, which does not say what an approval did. For a warning that is always the same.
+  return targetType === 'account_warning' ? { open: true, lines: [WARNING_STAYS] } : null;
 }
 
 export function AppealOutcomeNote({ appeal }: { appeal: Pick<QueuedAppeal, 'id' | 'status' | 'targetType' | 'outcome'> }) {

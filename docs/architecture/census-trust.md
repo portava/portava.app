@@ -5282,7 +5282,7 @@ resolveAppeal.ts are line-neutral; new code is appended at the files' ends.
 - The appeal goes through the same reversal
   (`artifacts/api-server/src/services/appeals/resolveAppeal.ts:425#const r = await reverseModeratedEventOnAppeal(sc,`).
   With no recorded moderation to reverse, the restoration is deferred to a person
-  (`artifacts/api-server/src/services/appeals/resolveAppeal.ts:432#return deferRestoration(appeal, r.message);`).
+  (`artifacts/api-server/src/services/appeals/resolveAppeal.ts:432#return deferRestoration(appeal, r.message);`, and since 2026-12-25 only while something withholds the event: a hide, cancel or remove on record without a later restore, or an event that is hidden, cancelled or archived; otherwise it answers `event_not_withheld`).
   The reversal is recorded as `admin_restore` with `via: "appeal"`, and it is undone if that record cannot be written.
 - A change to `cancelled` pushes "Event cancelled" to the going and maybe attendees, as the host's does, only after
   the change and both audit rows stand (`artifacts/api-server/src/lib/eventModerationClaim.ts:174#if (changes.state === "cancelled") notifyAttendeesOfModeratedCancel(sc, req, ev);`).
