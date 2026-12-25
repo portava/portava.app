@@ -312,7 +312,8 @@ describe("an operator takes a credit over, or looks for one", () => {
     await assert.rejects(recordReturn(ADMIN, PAYMENT, sent)); assert.deepEqual(failed.asked("trail_fare_operator_return"), [], "a database that failed may know somebody who has it");
   });
 
-  it("after the carrier was read, so that the amount is the one of now, and it hears whether the carrier states this credit", async () => {
+  // With a limit, because one of the carriers in it never answers.
+  it("after the carrier was read, so that the amount is the one of now, and it hears whether the carrier states this credit", { timeout: 60_000 }, async () => {
     const taken = { taken: true, sends: 300, since: null }, rpc = { trail_fare_operator_find: () => ok([{ ...listed(PAYMENT), trip: TRIP, request: REQUEST, payer: PAYER }]), trail_fare_operator_take_over: () => ok(taken), trail_fare_credit: () => ok({ state: "available" }) };
     const take = (w: World, limitMs?: number) => takeOverCredit(ADMIN, PAYMENT, SAID, w.owners, limitMs);
     const w = await world({ rpc });
@@ -326,8 +327,8 @@ describe("an operator takes a credit over, or looks for one", () => {
     const dispute = (state: string) => (x: World) => { x.rows[0].disputes = [{ state, amount_minor: 100, currency: "USD", at: AT }]; };
     for (const [name, options, change, carrierRead] of [
       ["the carrier credits nothing", { rpc, credit: async () => null }, null, true], ["the carrier cannot be read", { rpc, credit: async () => { throw new Error("Synthetic carrier unavailable"); } }, null, true],
-      ["the processor cannot be read", { rpc }, (x) => x.processor.control.script.failNextOperation("getPaymentIntent", "provider_unreachable"), false], ["it was never linked", { rpc }, (x) => { x.rows[0].intent = null; }, false], ["another processor has it", { rpc }, (x) => { x.rows[0].intent.processor = "other"; }, false],
-      ["the payment is not there", { rpc: { ...rpc, trail_fare_operator_find: () => ok([]) } }, null, false], ["another payment was found under that word", { rpc: { ...rpc, trail_fare_operator_find: () => ok([listed(uid(51))]) } }, null, false],
+      ["the processor cannot be read", { rpc }, (x) => x.processor.control.script.failNextOperation("getPaymentIntent", "provider_unreachable"), false], ["it was never linked", { rpc }, (x) => { x.rows[0].intent = null; }, false], ["it is held and was not charged", { rpc, upTo: "held" }, null, false], ["another processor has it", { rpc }, (x) => { x.rows[0].intent.processor = "other"; }, false],
+      ["the payment is not there", { rpc: { ...rpc, trail_fare_operator_find: () => ok([]) } }, null, false], ["another payment of theirs was found under that word", { count: 2, rpc: { ...rpc, trail_fare_operator_find: () => ok([listed(uid(51))]) } }, null, false],
       ["the bank decides, and reading would make a question of what the payer can take", { rpc }, dispute("under_review"), false], ["the search failed", { rpc: { ...rpc, trail_fare_operator_find: () => FAILED } }, null, false],
     ] as [string, Parameters<typeof world>[0], ((x: World) => void) | null, boolean][]) {
       const x = await world(options); change?.(x);

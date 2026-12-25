@@ -139,10 +139,12 @@ const takesOver = async (...what: Parameters<typeof takeOver>) => { const said =
 const carrierAway = () => { const kept = [...w.desk.credits]; w.desk.credits.clear(); return () => { for (const [name, said] of kept) w.desk.credits.set(name, said); }; };
 /** What the carrier says to the next question about a credit, and only to that one. `said`: what it would say. */
 const carrierSays = (answer: (said: unknown) => unknown) => { const { credits } = w.desk, get = credits.get.bind(credits); credits.get = (key: string) => { credits.get = get; return answer(get(key)) as any; }; };
-/** The next question about a credit reaches the carrier, which answers only after `release()`, with what it stated when it was asked. Start this after the call that asks. */
+/** The next question about a credit reaches the carrier, which answers only after `release()`, with what it stated when it was asked. Start this after the call that asks.
+ *  After a minute it answers without that, so that a server that waits for it without a limit fails the case and does not hold up the run. */
 const carrierStalls = () => {
   let arrived!: () => void, release!: () => void;
   const came = new Promise<void>((r) => { arrived = r; }), goesOn = new Promise<void>((r) => { release = r; });
+  setTimeout(release, 60_000).unref();
   carrierSays((said) => { arrived(); return goesOn.then(() => said); }); return { arrived: came, release };
 };
 const silent = { status: "unavailable", provider: "fake", reason: "timeout", detail: "slow", retriable: true };
@@ -783,6 +785,11 @@ describe("PROPOSED: a credit goes back although its payer never asks for it", { 
     // Support says that r is money of its own, and does not say again what x is. Then r waits for that.
     p = await pair(); await takesOver(p, "r", "CASE-146"); await ownMoney(p, "r", "CASE-146"); for (let day = 0; day < 3; day++) await passes(p, 25);
     assert.deepEqual([await refunds(p), await states(p), await byItself(p), await reasons(p)], [[], [["x", "held", 300, "new"], ["r", "offered", 300, null]], [["r", 300, "waits", null, null]], "credit_held"]); assert.equal(await xIsR(p), 300); await settled(p, "processor", "taken over and given back");
+    // What support said about r did not count any more when somebody takes it over: it was wrong, or a case was closed since. What they said about x counts on, so that r can be sent at once.
+    p = await pair(); await corrects(await w.one("SELECT id FROM public.trail_fare_outside_returns WHERE instruction=$1 AND credit='r' AND answer='nothing'", [p.id]), "CASE-143"); assert.deepEqual(await states(p), once);
+    assert.deepEqual([await takesOver(p, "r", "CASE-144"), await states(p)], [sends, once], "it was wrong"); assert.equal((await byHand(p, 300, "CASE-144", "r")).owed, 0); await settled(p, "hand", "it was wrong");
+    p = await paid(); await seen(p, "z", 100); p.credit("x"); await p.opens(); p.credit("r"); await p.opens(); assert.equal(await xIsR(p), 400); await ownMoney(p, "r", "CASE-143"); await closes(p, "CASE-143"); const closed = [["z", "held", 100, "new"], ...once];
+    assert.deepEqual(await states(p), closed); assert.deepEqual([await takesOver(p, "r", "CASE-144"), await states(p)], [sends, closed], "a case was closed since"); assert.equal((await byHand(p, 300, "CASE-144", "r")).owed, 100);
     // Nobody could read the carrier for a week.
     p = await pair(); const back = carrierAway(); try { for (let day = 0; day < 9; day++) await passes(p, 25); } finally { back(); }
     assert.deepEqual([await states(p), await byItself(p), await reasons(p)], [both, [["r", 300, "stuck", null, null]], "credit_held"]); assert.equal(await xIsR(p), 300); assert.deepEqual(await states(p), once); await ownMoney(p, "r", "CASE-147"); await settled(p, "processor", "a week without success");
@@ -927,6 +934,10 @@ describe("PROPOSED: a credit goes back although its payer never asks for it", { 
     // The same for money that is for none of them.
     p = await two(); await takesOver(p, "x", A); for (const ref of [A, B]) await refuses(p, full, `${ref} sent 600 for none of them`, () => byHand(p, 600, ref, ""));
     assert.ok((await byHand(p, 500, B, "")).entry, "500 is left beside x"); assert.ok((await byHand(p, 700, A, "x")).entry); await settled(p, [], "by hand, one of them for none");
+    // The same while nobody can say what goes back for any of them, because the carrier changed one after support had said that they are the same money. Once support says it again, all of it is there for the one that is left.
+    p = await two(); assert.ok((await same(p, "y", "x", A)).entry); p.credit("y", 750); await p.opens(); assert.deepEqual(await states(p), [["x", "held", 700, "changed"], ["y", "held", 750, "changed"]]);
+    assert.equal(await takesOver(p, "y", A), null, "something has to be said first"); await refuses(p, full, "B takes x over, about which something has to be said as well", () => takesOver(p, "x", B));
+    assert.ok((await same(p, "x", "y", B)).entry); assert.equal(await takesOver(p, "y", A), 750); assert.equal((await byHand(p, 750, A, "y")).owed, 0); await settled(p, [], "one and the same after all", 750);
     // Or A puts on record first what they sent for x. Then B can take y over.
     p = await two(); await takesOver(p, "x", A); assert.equal((await byHand(p, 700, A, "x")).owed, 500); assert.equal(await takesOver(p, "y", B), 500); assert.equal((await byHand(p, 500, B, "y")).owed, 0); await settled(p, [], "one after the other");
     // The other way round: its payer can take y, so nobody takes x over beside it.
@@ -980,7 +991,7 @@ describe("PROPOSED: a credit goes back although its payer never asks for it", { 
     p = await paid(); why = "all of the charge is on its way"; await refused(p, "r", 200); await closes(p, A, 1200); p.credit("x", 700); await p.opens(); await nobody(p, "x", why); await notOwn(p, "x", why); await records(p, 700, "x", 500); await records(p, 200, "r", 300); await closes(p, A); await settled(p, [], `${why}, and they sent 300 less`, 900);
     // It was for x, which had been called the same money as z. The carrier changes x, so support has to say that again. It may have left all the same.
     p = await paid(); why = "the carrier changed x"; await seen(p, "z", 700); p.credit("x", 700); await p.opens(); assert.ok((await same(p, "z", "x", A)).entry); await closes(p, A, 700); p.credit("x", 800); await p.opens(); p.credit("y", 700); await p.opens();
-    assert.deepEqual(await states(p), [["z", "held", 700, "changed"], ["x", "held", 800, "changed"], ["y", "held", 700, "new"]]); await nobody(p, "y", why); await notOwn(p, "y", why);
+    assert.deepEqual(await states(p), [["z", "held", 700, "changed"], ["x", "held", 800, "changed"], ["y", "held", 700, "new"]]); for (const credit of ["y", "z", "x"]) await nobody(p, credit, why); await notOwn(p, "y", why);
     assert.ok((await same(p, "z", "x", A)).entry); await records(p, 700, "x", 500); assert.equal(await takesOver(p, "y", A), 500); await records(p, 500, "y", 0); await settled(p, [], why);
     // What is in the way for everybody is said first.
     p = await two(); await closes(p, A, 700); await bankSays(p, "under_review", 0); await refuses(p, { error: "dispute_open" }, "the bank decides", () => takesOver(p, "x", A)); await bankSays(p, "won", 1); await onItsSite(p, 1200); await w.deliver(other); await p.opens(); await refuses(p, full, "nothing is left", () => takesOver(p, "x", A));
