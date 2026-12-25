@@ -61,6 +61,15 @@ describe("a Buddy comes to a city where people wait", () => {
     assert.equal(await come(sc, NOW + 25 * HOUR), 2, "a day later they are told again");
   });
 
+  it("N1b: a Buddy who does not want to be recommended is not named; nor when that cannot be read; the people go on waiting", async () => {
+    const chosen = (on: boolean) => ({ compass_user_preferences: [{ user_id: BUDDY_USER, rent_buddy_discoverable: on }] });
+    for (const [why, sc] of [["off", db([entry(1)], chosen(false))], ["unreadable", db([entry(1)], {}, { compass_user_preferences: { message: "down" } })]] as const) {
+      assert.equal(await come(sc), 0, why);
+      assert.deepEqual([told(sc), sc._store.rent_buddy_waitlist[0].notified_at], [[], null], why);
+    }
+    assert.equal(await come(db([entry(1)], chosen(true))), 1, "CONTROL: switched on");
+  });
+
   it("N2: leaves out everybody it does not concern", async () => {
     const sc = db([
       entry(1, { city: "Porto" }), entry(2, { category: "shopping" }), entry(3, { status: "cancelled" }), entry(9),
@@ -173,6 +182,20 @@ describe("the routes", () => {
 
     use(waiting(down("rent_buddy_applications", "update"))); refused(await call("PATCH", path, { status: "rejected" }, ADMIN)); await quiet();
     use(waiting(down("rent_buddy_profiles", "upsert"))); refused(await call("PATCH", path, { status: "approved" }, ADMIN)); await quiet();
+  });
+
+  it("R2b: the page was not reached the first time: the second time tells the applicant, a third time nobody", async () => {
+    const path = "/rent-a-buddy/admin/applications/app1", errors: Record<string, any> = down("rent_buddy_profiles", "update");
+    use(db([], {
+      ...open, profiles: admins, rent_buddy_applications: [{ id: "app1", user_id: ME, city: "Lisbon", categories: ["city"], languages: [], status: "under_review" }],
+      rent_buddy_profiles: [{ id: "b1", user_id: ME, city: "Lisbon", status: "pending" }],
+    }, errors));
+    refused(await call("PATCH", path, { status: "rejected" }, ADMIN)); await quiet();
+    for (const key of Object.keys(errors)) delete errors[key];
+    assert.equal((await call("PATCH", path, { status: "rejected" }, ADMIN)).status, 200);
+    assert.deepEqual((await arrived(1)).map((n) => [n.user_id, n.event_type]), [[ME, "rent_buddy.application_rejected"]]);
+    notices(store).length = 0;
+    assert.equal((await call("PATCH", path, { status: "rejected" }, ADMIN)).status, 200); await quiet();
   });
 
   it("R2a: the Buddy page of a rejected applicant says so, a Buddy stays one, and applying again is under review", async () => {

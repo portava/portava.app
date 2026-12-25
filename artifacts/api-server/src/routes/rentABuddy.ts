@@ -6451,7 +6451,7 @@ router.patch("/rent-a-buddy/admin/applications/:appId", async (req, res) => {
     }
   }
 
-  const newlyRejected = status === "rejected" && (app as any).status !== "rejected"; // told once, not each time it is saved again
+  let newlyRejected = status === "rejected" && (app as any).status !== "rejected"; // told once, not each time it is saved again
   const { error: decisionError } = await serviceClient.from("rent_buddy_applications").update({
     status,
     review_notes: reviewNotes ?? null,
@@ -6463,9 +6463,10 @@ router.patch("/rent-a-buddy/admin/applications/:appId", async (req, res) => {
   // The dashboard reads the profile, not the application. Somebody who is a Buddy already stays one.
   if (status !== "approved") {
     const [shown, now] = status === "rejected" ? ["pending", "rejected"] : ["rejected", "pending"];
-    const { error: shownError } = await serviceClient.from("rent_buddy_profiles")
-      .update({ status: now, updated_at: new Date().toISOString() }).eq("user_id", (app as any).user_id).eq("status", shown);
+    const { data: moved, error: shownError } = await serviceClient.from("rent_buddy_profiles")
+      .update({ status: now, updated_at: new Date().toISOString() }).eq("user_id", (app as any).user_id).eq("status", shown).select("user_id");
     if (shownError) return sendError(res, "db_error", shownError.message); // decided, and still shown as before: pressing again repairs it
+    if (status === "rejected" && moved?.length) newlyRejected = true; // and this is that second time: nobody was told the first time
   }
   if (newlyRejected) void tellBuddyPerson(serviceClient, (app as any).user_id, "application_rejected", appId);
 

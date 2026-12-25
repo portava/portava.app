@@ -88,7 +88,7 @@ export class DispatchNotStarted extends Error {}
 interface PushClaim { started: StartedDispatch | null; settled: boolean }
 
 /** "Message previews" is off: the alert on the lock screen does not say who wrote. The notice inside the app keeps its words. */
-const CHAT_ALERTS: ReadonlySet<string> = new Set(['telegraph.message', 'telegraph.message_request', 'telegraph.mention', 'telegraph.announcement']);
+const CHAT_ALERTS: ReadonlySet<string> = new Set(['telegraph.message', 'telegraph.message_request', 'telegraph.mention', 'telegraph.announcement', 'telegraph.location', 'telegraph.coordination']);
 function withoutSender(notification: NotificationRow): NotificationRow {
   return CHAT_ALERTS.has(notification.eventType) ? { ...notification, title: 'New message', body: 'Open the app to see who wrote.' } : notification;
 }

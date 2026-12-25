@@ -17,6 +17,7 @@ import { NotificationService } from "./NotificationService.js";
 import { NotificationRouter } from "./NotificationRouter.js";
 import { readBuddyPaymentReadiness } from "../payments/bookingPayments/recipientReadiness.js";
 import { buddyRecipientReader } from "../payments/bookingPayments/supabaseStore.js";
+import { onlySuggestable } from "../../lib/chosenVisibility.js";
 import { isExcluded, readBlockExclusions } from "../../lib/exclusionSet.js";
 import { escapeLikePattern } from "../../lib/postgrestFilter.js";
 import { logger as rootLogger } from "../../lib/logger.js";
@@ -51,7 +52,8 @@ export async function tellBuddyPerson(sc: any, userId: string, notice: BuddyNoti
  * are told when that Buddy switches "available now" on, which asks for the setup first.
  */
 export async function notifyWaitlistedTravelers(sc: any, buddy: ComingBuddy, now: number = Date.now()): Promise<number> {
-  if (!sc || (await readBuddyPaymentReadiness(buddyRecipientReader(sc), buddy.user_id)).state !== "ready") return 0;
+  if (!sc || (await onlySuggestable(sc, "", [buddy], (b) => ({ type: "buddy", personId: b.user_id }))).length === 0) return 0; // they switched "Show my Buddy profile in recommendations" off, or it could not be read
+  if ((await readBuddyPaymentReadiness(buddyRecipientReader(sc), buddy.user_id)).state !== "ready") return 0;
   const offered = (buddy.categories ?? []).filter((category) => /^[a-z_]+$/.test(category));
   return tellWaiting(sc, buddy.city, now, "waitlist_match", { buddyId: buddy.id }, {
     offered: offered.join(","), buddyUser: buddy.user_id,

@@ -216,6 +216,13 @@ describe("NotificationRouter — the \"Message previews\" switch", () => {
     assert.deepEqual(await sentText(false), [["New message", "Open the app to see who wrote."]]);
     assert.deepEqual(await sentText(true), [["Mara", "New message"]]);
   });
+  it("off: nor who shares a location or runs late; a call for help keeps the name", async () => {
+    for (const [eventType, title] of [["telegraph.location", "Mara"], ["telegraph.coordination", "Mara is running late"]]) {
+      assert.deepEqual(await sentText(false, { eventType, title }), [["New message", "Open the app to see who wrote."]], eventType);
+    }
+    const help = { title: "Mara needs help", body: "Open to see where", priority: "urgent" as const };
+    assert.deepEqual(await sentText(false, { eventType: "telegraph.sos", ...help }), [[help.title, help.body]]);
+  });
   it("off: an alert that is no chat message is left alone", async () => {
     assert.deepEqual(await sentText(false, { title: "Trip changed", body: "Dinner moved", category: "trips", eventType: "trip.updated" }), [["Trip changed", "Dinner moved"]]);
   });
