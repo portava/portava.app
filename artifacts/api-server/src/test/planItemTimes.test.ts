@@ -27,7 +27,7 @@ import { _setTestOpenAI } from "../lib/openai.js";
 import { endForPlan, planTimesForCreate, readTripZones, reviewAsWritten, withPlanTimes } from "../server/trips/planItemTimes.js";
 import { extractReservations } from "../server/trips/integrationAdapters/reservationExtract.js";
 import { reservationImportFixture } from "./helpers/reservationImportFixture.js";
-import { clocksFor, digits, endInstant, exactly, isUnderWay, itemTime, knownMoments, momentIn, needsMoveEvidence, NO_ZONES, planItemTime, readTimeText, storedMs, timeFields, upNext, usableZone, withTypedMark, type BookingEvidence, type ItemTime, type PlanTimeEvidence, type TimeKind, type TripZones } from "../domain/trips/services/PlanItemTime.js";
+import { clocksFor, digits, endInstant, exactly, isUnderWay, itemTime, knownMoments, momentIn, needsMoveEvidence, NO_ZONES, planItemTime, readTimeText, storedMs, timeFields, upNext, usableZone, withTypedMark, type BookingEvidence, type ItemTime, type PlanTimeEvidence, type TimeKind, type TripZones, daysInTheWay, overlapScales } from "../domain/trips/services/PlanItemTime.js";
 import { hourClocks, planHourZone, reviewedTimes } from "../../../../travel-buddy-standalone/src/lib/bookingTime.ts";
 
 const id = (n: number) => `${String(n).padStart(8, "0")}-0000-4000-8000-000000000000`;
@@ -942,6 +942,39 @@ describe("GET /trips/:id/plan", () => {
     assert.deepEqual([(await read()).flatMap((i) => i.warnings), await conflicts()], [[], 0]);
     plan(show, { ...stay, source_id: null });
     assert.deepEqual([(await read()).flatMap((i) => i.warnings), await conflicts()], [["time_overlap", "time_overlap"], 1], "CONTROL");
+  });
+
+  it("compares a plan with what is on the days it runs into, save for a stay", async () => {
+    const hike = item(15, { title: "Hike", day_date: "2031-05-10", starts_at: "2031-05-10T09:00:00+00:00", ends_at: "2031-05-12T18:00:00+00:00" });
+    const show = item(16, { title: "Show", day_date: "2031-05-12", starts_at: "2031-05-12T17:00:00+00:00", ends_at: "2031-05-12T20:00:00+00:00" });
+    const seen = async (...items: Row[]) => {
+      plan(...items);
+      const t = (await call("GET", `/trips/${TRIP}/timeline`)).body;
+      return [(await read()).map((i) => i.warnings.includes("time_overlap")), t.conflicts.map((c: any) => c.shortfallMinutes), t.days.filter((d: any) => d.conflictIds.length > 0).map((d: any) => d.iso)];
+    };
+    assert.deepEqual(await seen(hike, show), [[true, true], [60], ["2031-05-10", "2031-05-12"]]);
+    assert.deepEqual(await seen(hike, { ...show, starts_at: "2031-05-12T18:00:00+00:00" }), [[false, false], [], []], "it begins as the other ends");
+    assert.deepEqual(await seen({ ...hike, category: "accommodation" }, show), [[false, false], [], []], "people go out during a stay");
+    assert.deepEqual(await seen(hike, { ...show, title: "Fair", day_date: "2031-05-11", starts_at: "2031-05-11T10:00:00+00:00" }), [[true, true], [1920], ["2031-05-10", "2031-05-11"]], "two that share two days are one conflict");
+    assert.deepEqual(await seen({ ...hike, ends_at: "9999-12-31T00:00:00+00:00" }, { ...show, day_date: "2031-06-20", starts_at: "2031-06-20T10:00:00+00:00", ends_at: "2031-06-20T11:00:00+00:00" }), [[false, false], [], []], "a slip of the pen is not followed for ever");
+  });
+
+  it("counts a night train on the day it arrives, and a hired car or a pass only on its first day", () => {
+    const at = (iso: string) => { const ms = Date.parse(iso); return { earliest: ms, latest: ms }; };
+    const days = (from: string, to: string, over: Row = {}, category = "transport") =>
+      daysInTheWay({ category, plan_time: { start: at(from), end: at(to), shownEnd: to.slice(0, 16), journey: true, ...over } } as any, from.slice(0, 10));
+    assert.deepEqual(days("2031-05-10T22:00:00Z", "2031-05-11T07:00:00Z"), ["2031-05-10", "2031-05-11"], "a night train");
+    assert.deepEqual(days("2031-05-10T22:00:00Z", "2031-05-12T07:00:00Z"), ["2031-05-10", "2031-05-11", "2031-05-12"], "a train of a day and a half");
+    assert.deepEqual(days("2031-05-10T09:00:00Z", "2031-05-15T09:00:00Z"), ["2031-05-10"], "a hired car");
+    assert.deepEqual(days("2031-05-10T09:00:00Z", "2031-05-13T09:00:00Z", {}, "other"), ["2031-05-10"], "a pass for three days");
+    assert.deepEqual(days("2031-05-10T22:00:00Z", "2031-05-11T07:00:00Z", { end: null }), ["2031-05-10"], "nobody knows when it arrives");
+    assert.deepEqual(days("2031-05-10T09:00:00Z", "2031-05-13T18:00:00Z", { journey: undefined }, "activity"), ["2031-05-10", "2031-05-11", "2031-05-12", "2031-05-13"], "CONTROL: a tour of four days");
+  });
+
+  it("keeps an item whose day is not known on the scale, once", () => {
+    const at = (iso: string) => { const ms = Date.parse(iso); return { earliest: ms, latest: ms }; };
+    const row = { id: "layover", plan_time: { day: null, start: at("2031-05-10T11:00:00Z"), end: at("2031-05-11T06:00:00Z"), shownEnd: null } } as any;
+    assert.deepEqual(overlapScales([row]).moments, [{ id: "layover", dayDate: null, startsAt: "2031-05-10T11:00:00.000Z", endsAt: "2031-05-11T06:00:00.000Z" }]);
   });
 
   it("compares a written hour with an instant by when they happen, not by their digits", async () => {
