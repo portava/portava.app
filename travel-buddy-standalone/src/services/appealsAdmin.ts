@@ -51,6 +51,9 @@ export type QueuedAppeal = z.infer<typeof queued> & { outcome?: AppealOutcome };
 /** Absent from an older server, which has no way to close an entry either. */
 const laterDecision = z.object({ action: z.string(), at: z.string() }).nullish().transform((later) => later ?? undefined);
 export type LaterDecision = NonNullable<z.infer<typeof laterDecision>>;
+/** An event that nothing can restore can be closed. `because`: why nothing can, for the staff. */
+const wayToClose = z.object({ because: z.string().optional() });
+const withWhy = (reason: string, close: z.infer<typeof wayToClose> | null | undefined) => (close?.because ? `${reason}. ${close.because}.` : reason);
 
 async function fetchPage(page: number, limit: number, state: AppealState | 'all', context: OwnedApiContext): Promise<{ reports: QueuedAppeal[]; total: number }> {
   const params = new URLSearchParams({ page: String(page), limit: String(limit), ...(state === 'all' ? {} : { state }) });
@@ -66,7 +69,7 @@ async function fetchPage(page: number, limit: number, state: AppealState | 'all'
 const OWED_PAGE = 200, APPROVED_PAGE = 100; // the most that each list gives at once
 const owedPage = z.object({
   page: z.number(), limit: z.literal(OWED_PAGE), scanned: z.number().int().nonnegative(),
-  pending: z.array(z.object({ appealId: z.string().min(1), reason: z.string(), retry: z.object({}).nullable(), close: z.object({}).nullish(), laterDecision })),
+  pending: z.array(z.object({ appealId: z.string().min(1), reason: z.string(), retry: z.object({}).nullable(), close: wayToClose.nullish(), laterDecision })),
 });
 /** The appeals the server can list as owing a restoration (services/appeals/pendingRestorations.ts): these kinds only. */
 const LISTED_AS_OWED = ['trip_membership', 'event_membership', 'event'];
@@ -80,7 +83,7 @@ async function fetchOwed(context: OwnedApiContext): Promise<Map<string, AppealOu
     const read = owedPage.safeParse(await response.json().catch(() => null));
     if (!read.success || read.data.page !== page) throw new Error('The list of owed restorations was incomplete. Try again.');
     for (const { appealId, reason, retry, close, laterDecision: later } of read.data.pending) {
-      owed.set(appealId, { is: 'owed', crewFull: false, retry: retry !== null, close: !!close, later, reason, listed: true });
+      owed.set(appealId, { is: 'owed', crewFull: false, retry: retry !== null, close: !!close, later, reason: withWhy(reason, close), listed: true });
     }
     if (read.data.scanned < OWED_PAGE) return owed;
   }
@@ -136,13 +139,13 @@ async function refused(response: Awaited<ReturnType<typeof fetchOwnedApi>>, fail
 
 const reversal = z.object({
   restored: z.boolean(), reversalAction: z.string(), restorationRequired: z.string().optional(), restorationPending: z.object({ code: z.string() }).optional().catch(undefined),
-  restorationClose: z.object({}).optional(), laterDecision,
+  restorationClose: wayToClose.optional(), laterDecision,
 });
 /** What the approval, or another attempt, came to. `restored: false` is a debt only when the server says what is required. */
 function cameOf({ restored, reversalAction: action, restorationRequired: reason, restorationPending, restorationClose, laterDecision: later }: z.infer<typeof reversal>, told?: boolean): AppealOutcome {
   if (restored || reason === undefined) return { is: 'done', action, told };
   const crewFull = restorationPending?.code === 'crew_full';
-  return { is: 'owed', crewFull, retry: crewFull, close: restorationClose !== undefined, later, reason, told };
+  return { is: 'owed', crewFull, retry: crewFull, close: restorationClose !== undefined, later, reason: withWhy(reason, restorationClose), told };
 }
 
 /** PATCH /api/appeals/:id. The note goes to the person who appealed. */

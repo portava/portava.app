@@ -265,7 +265,7 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
   // Fetch current appeal
   const { data: appeal, error: fetchErr } = await sc
     .from("appeals")
-    .select("id, appellant_id, target_type, target_id, state, resolution_note, created_at")
+    .select("id, appellant_id, target_type, target_id, state, resolution_note")
     .eq("id", id)
     .maybeSingle();
 
@@ -307,7 +307,7 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
       appellant_id:    (appeal as any).appellant_id,
       target_type:     (appeal as any).target_type,
       target_id:       (appeal as any).target_id,
-      resolution_note: resolutionNote ?? null, moderator_id: adminId, created_at: (appeal as any).created_at,
+      resolution_note: resolutionNote ?? null, moderator_id: adminId,
     });
 
     req.log.info({ appealId: id, reversal }, "appeal reversal");
@@ -473,7 +473,7 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
                 // Point the admin who just approved it at the queue, so the
                 // owed restoration is something they can go and look at rather
                 // than a sentence that scrolls past once.
-                restorationQueue:    RESTORATION_QUEUE_PATH, ...(pendingOf(reversal) ? { restorationPending: pendingOf(reversal) } : {}), ...((appeal as any).target_type === "event" ? { restorationClose: closeOf(id) } : {}), // crew full: code, message, retry path; event: nothing recorded could be reversed, so it can be closed
+                restorationQueue:    RESTORATION_QUEUE_PATH, ...(pendingOf(reversal) ? { restorationPending: pendingOf(reversal) } : {}), ...((appeal as any).target_type === "event" ? { restorationClose: wayToClose(id) } : {}), // crew full: code, message, retry path; event: nothing recorded could be reversed, so it can be closed
               }
             : {}),
         }
@@ -582,7 +582,7 @@ router.post("/appeals/:id/restoration/retry", asyncHandler(async (req, res) => {
 
   const { data: appeal, error: fetchErr } = await sc
     .from("appeals")
-    .select("id, appellant_id, target_type, target_id, state, resolution_note, created_at")
+    .select("id, appellant_id, target_type, target_id, state, resolution_note, created_at, updated_at")
     .eq("id", id)
     .maybeSingle();
   if (fetchErr) { req.log.error({ err: fetchErr }, "restoration retry: appeal read"); sendError(res, "db_error", fetchErr.message); return; }
@@ -745,9 +745,7 @@ router.get("/appeals/:id/evidence", asyncHandler(async (req, res) => {
 
 // ── An event that an approved appeal still owes (services/appeals/owedEvents.ts; rulings of the owner, 2026-12-25) ──
 
-type UpheldAppeal = { id: string; appellant_id: string; target_type: string; target_id: string; state: string; resolution_note: string | null; created_at: string };
-
-const closeOf = (id: string) => ({ method: "POST", path: restorationClosePath(id) });
+type UpheldAppeal = { id: string; appellant_id: string; target_type: string; target_id: string; state: string; resolution_note: string | null; created_at: string; updated_at: string };
 
 /** What the person reads when an administrator has closed the entry. What the administrator found is not in it. */
 const NOTHING_MORE_TO_RESTORE = "After your appeal was approved, a moderator looked at your event again. Nothing more can be restored, so the event stays as it is.";
@@ -761,9 +759,9 @@ async function stillOwed(req: Request, res: Response, sc: SupabaseClient, appeal
     return null;
   }
   const event = read.byAppeal.get(appeal.id);
-  if (event?.owed) return event;
-  sendError(res, "conflict", event?.because === "closed" ? "An administrator has already recorded that nothing can be restored. Nothing was changed."
-    : "A restore of this event is recorded since the appeal was made, so nothing is owed. Nothing was changed.");
+  if (event?.verdict.owed) return { ...event, reason: event.verdict.reason };
+  sendError(res, "conflict", event && !event.verdict.owed && event.verdict.by === "closed" ? "An administrator has already recorded that nothing can be restored. Nothing was changed."
+    : "No decision of a moderator holds this event back any more, so nothing is owed. Nothing was changed.");
   return null;
 }
 
@@ -784,7 +782,7 @@ async function retryOwedEvent(req: Request, res: Response, sc: SupabaseClient, a
   if (!owed.restore || !owed.event) {
     res.json({
       id: appeal.id, state: appeal.state, restored: false, reversalAction: "restore_requires_policy", restorationRequired: owed.reason,
-      restorationQueue: RESTORATION_QUEUE_PATH, restorationClose: closeOf(appeal.id), laterDecision: owed.laterDecision,
+      restorationQueue: RESTORATION_QUEUE_PATH, restorationClose: owed.close, laterDecision: owed.laterDecision,
     });
     return;
   }
@@ -814,7 +812,7 @@ router.post("/appeals/:id/restoration/close", asyncHandler(async (req, res) => {
   if (!isUuid(id)) { sendError(res, "invalid_payload", "Invalid appeal id"); return; }
   const parsed = CloseRestorationSchema.safeParse(req.body);
   if (!parsed.success) { sendError(res, "invalid_payload", "Write down what you found, in at most 2000 characters."); return; }
-  const { data, error } = await sc.from("appeals").select("id, appellant_id, target_type, target_id, state, resolution_note, created_at").eq("id", id).maybeSingle();
+  const { data, error } = await sc.from("appeals").select("id, appellant_id, target_type, target_id, state, resolution_note, created_at, updated_at").eq("id", id).maybeSingle();
   if (error) { req.log.error({ err: error }, "close owed event: appeal read"); sendError(res, "degraded_unavailable", "This appeal could not be read right now, so nothing was changed. Please try again."); return; }
   if (!data) { sendError(res, "not_found", "Appeal not found"); return; }
   const appeal = data as UpheldAppeal;
@@ -834,4 +832,4 @@ router.post("/appeals/:id/restoration/close", asyncHandler(async (req, res) => {
   res.json({ id, state: appeal.state, restored: false, closed: true, notified });
 }));
 
-import { closeOwedEvent, readOwedEvents, restorationClosePath, restoreOwedEvent } from "../services/appeals/owedEvents.js";
+import { closeOwedEvent, readOwedEvents, restoreOwedEvent, wayToClose } from "../services/appeals/owedEvents.js";

@@ -220,8 +220,7 @@
       "review20261224PhoneFaults": "A refusal or a fault is told in plain words where a raw code or an English technical text could appear before; the server's own sentence for a person stays. This holds for the photos of the own Passport page, the visited world, the travel identity, following and connecting on another person's page, and the stamps of a country. Sections, quick links, previews and the reads behind them are unchanged.",
       "review20261224CompassChoices": "routes/compass.ts reads and saves the Compass preferences through one store, puts the choices into the cache key and leaves out refused candidates before ranking; what the routes return is otherwise unchanged apart from an added `feedback` field. routes/discovery.ts asks the viewer's choices after its caches, for suggestions only; typed searches, sources and ranking formulas are unchanged. No grade moves.",
       "review20261224HideOnMap": "The app offers to hide a category or mute a topic on more cards and on the map, and its buttons fit small phones; what is read, sent and shown otherwise is unchanged. Discovery answers carry the category and hashtags that a card may hide; what is served, its order and its sources are unchanged. No grade moves.",
-      "review20261225AppealOutcome": "An approved appeal says that something was reversed only when it was, and an event whose restoration is still owed is on the list of owed restorations until a restore is recorded. What an approval writes is unchanged. The dismissal of a trust event and its counter-event stand at the cited lines. No grade moves.",
-      "review20261225OwedEventCleared": "An administrator can clear an event that an approved appeal still owes: a restore takes back a moderator's recorded decision from before the appeal, or a record in the moderation log says that nothing can be restored. resolveAppeal.ts changed in a comment only. No grade moves."
+      "review20261225AppealOutcome": "An approved appeal says that something was reversed only when it was, and an event whose restoration is still owed is on the list of owed restorations until a restore is recorded. What an approval writes is unchanged. The dismissal of a trust event and its counter-event stand at the cited lines. No grade moves."
     },
     {
       "review20261222BookingFinance": "Registers accounting, refund and administrator decision tests. Discovery behavior is unchanged.",
@@ -1005,7 +1004,7 @@
         "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "a9c4e31dfa00139e828c8912c6d867afbc0ef48a",
         "travel-buddy-standalone/app/__tests__/search.refusal.component.test.tsx": "f674043cf636445866cbacfadacb1dcc08732c5b",
         "travel-buddy-standalone/app/profile/edit/connected.tsx": "4d5345f20d6829dc638f8b043f979d24fa9a75ac",
-        "artifacts/api-server/package.json": "2ff96a54f25ae6f047f6401912f4d389c68ef1e1",
+        "artifacts/api-server/package.json": "c8e0ac3978198821e7faadb59806aff97020a140",
         "travel-buddy-standalone/app/search.tsx": "db4a3f9d96e63c3f86fcbfbd62bf9cd0346bd6bc",
         "artifacts/api-server/src/routes/compass.ts": "71370ea93dda76424b973b97b959a9709cee8ad3",
         "artifacts/api-server/src/routes/discovery.ts": "b99aaad96bb6443b88c90e574ecba99ce7bc844a",
@@ -1128,7 +1127,8 @@
       "review20261224JoinedTableRulings": "The list of unit tests now also holds the tests of the table rulings for account deletion. No Discovery code changes by the join and no grade moves.",
       "review20261224AccountDeletion": "The list of test files in the server's package file names six more tests, all about the deletion of an account. No dependency, Discovery code or access rule is changed by it.",
       "review20261224JoinedErasureFiles": "The list of unit tests now also holds the tests of the files and writes of an account that is being deleted. No Discovery code changes by the join and no grade moves.",
-      "review20261225OwedEventCleared": "package.json only registers a new test, of how an administrator clears an event that an approved appeal still owes. No grade moves."
+      "review20261225AppealOutcome": "package.json only registers the test of what an approved event appeal still owes. No script, dependency or Discovery test changed. No grade moves.",
+      "review20261225OwedEventCleared": "An administrator can clear an event that an approved appeal still owes: a restore takes back a moderator's recorded decision from before the appeal, or a record in the moderation log says that nothing can be restored. package.json only registers its test. No grade moves."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -7115,7 +7115,7 @@
       "review20261224JoinedTableRulings": "routes/events.ts and routes/pulse.ts offer an event without a host to nobody new, beside the filter of refused suggestions. contentOwner.ts can say that a reported account is gone, asked only after the database refused a note about it. No grade moves.",
       "review20261224AccountDeletion": "An account whose permanent deletion has started saves nothing new, also after an attempt that failed. Reporting abuse, calls for help and the routes about the deletion itself stay open. The gate for banned and suspended accounts is asked first, as before, and answers the same. No trust signal, restriction or verification rule is changed.",
       "review20261224JoinedOrganizerWhoLeft": "Two places that offer events treat an event without an organizer as the others do: the browse list leaves the missing id out of the read of the blocks, which still fails closed, and Pulse does not offer such an event. No rule of trust changed and no grade moves.",
-      "review20261225AppealOutcome": "An approved appeal says that something was reversed only when it was, and an event whose restoration is still owed is on the list of owed restorations until a restore is recorded. What an approval writes is unchanged. No trust score, ledger entry or restriction is changed. See the correction of 2026-12-25. No grade moves.",
+      "review20261225AppealOutcome": "An approved appeal says that something was reversed only when it was. An event is on the list of owed restorations while a moderation from before the approval, or nothing on record, withholds it, and off it once a restore is recorded. What an approval writes is unchanged. No trust score, ledger entry or restriction is changed. See the correction of 2026-12-25. No grade moves.",
       "review20261225OwedEventCleared": "An administrator can clear an event that an approved appeal still owes: a restore takes back a moderator's recorded decision from before the appeal, or a record in the moderation log says that nothing can be restored. The deciders of a restore answer the same from rows that have been read already. No trust score, ledger entry or restriction is changed. See the second correction of 2026-12-25. No grade moves."
     },
     {

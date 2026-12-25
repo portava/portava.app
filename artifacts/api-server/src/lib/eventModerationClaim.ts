@@ -703,35 +703,13 @@ export function stateKeptRecordOf(kept: string | null | undefined): { state_kept
 // ═══════════════════════════════════════════════════════════════════════════
 //
 // The list of owed restorations has to say of every event on it whether a
-// restore could do anything (services/appeals/owedEvents.ts), with one read for
-// the whole page. So the deciders above also take rows that have been read
+// restore could do anything (services/appeals/owedEvents.ts), without a read for
+// each of them. So the deciders above also take rows that have been read
 // already, and answer from them what they answer from the database.
 
-/** Rows of ONE event's activity log that a restore reads, NEWEST FIRST. */
-export type EventLog = ReadonlyArray<{ id: string; action: string; metadata: any; created_at: string }>;
-const ofActions = (log: EventLog, actions: readonly string[]) => ({ data: log.filter((r) => actions.includes(r.action)), error: null as { message: string } | null });
-
-/** Everything the deciders of a restore read. */
-const EVENT_RESTORE_ACTIVITY: readonly string[] = Object.freeze([...EVENT_MODERATION_HOLD_ACTIVITY, EVENT_HOST_VISIBILITY_ACTIVITY]);
-
-/** The logs of these events, by event, every row read. An event without a row is not in the answer. */
-export async function readEventLogs(sc: any, eventIds: readonly string[]): Promise<{ ok: true; logs: Map<string, EventLog> } | { ok: false; message: string }> {
-  const rows = await readEveryRow((from, to, count) => sc
-    .from("event_activity_log")
-    .select("id, event_id, action, metadata, created_at", { count })
-    .in("event_id", eventIds)
-    .in("action", EVENT_RESTORE_ACTIVITY as string[])
-    .order("created_at", { ascending: false })
-    .order("id", { ascending: false })
-    .range(from, to));
-  if (rows.error || !rows.data) return { ok: false, message: `event_activity_log read failed: ${rows.error?.message ?? "no rows answered"}` };
-  const logs = new Map<string, Array<EventLog[number]>>();
-  for (const r of rows.data) {
-    const own = logs.get(r.event_id);
-    if (own) own.push(r); else logs.set(r.event_id, [r]);
-  }
-  return { ok: true, logs };
-}
+/** Rows of ONE event's activity log, NEWEST FIRST. Those of an action that a decider does not read are passed over. */
+export type EventLog = ReadonlyArray<{ action?: unknown; metadata?: unknown; created_at?: unknown }>;
+const ofActions = (log: EventLog, actions: readonly string[]) => ({ data: log.filter((r) => actions.includes(String(r.action))) as any[], error: null as { message: string } | null });
 
 /** What a restore of this event puts back, each null when it does not touch that column; or why it can put back nothing. */
 export type EventRestorePlan =

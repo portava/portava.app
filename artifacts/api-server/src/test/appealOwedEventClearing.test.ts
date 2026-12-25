@@ -2,9 +2,9 @@
  * How an administrator clears an event that an approved appeal still owes
  * (services/appeals/owedEvents.ts; routes/appeals.ts POST /api/appeals/:id/restoration/retry and /close)
  *
- * THE GAP. An approved appeal about an event stood on the list of owed restorations until a restore of the event was
- * recorded. No page could record one, and for an event that its organizer cancelled, or that is deleted, nothing could:
- * it stayed for good.
+ * THE GAP. An approved appeal about an event stood on the list of owed restorations (appealEventRestorationOwed.test.ts
+ * holds which do) until a restore of the event was recorded. No page could record one, and for an event that is deleted, or cancelled without a record, nothing
+ * could: it stayed for good.
  *
  * WHAT IS PROVEN, for every kind of owed event (OWED below), through the real routes:
  *   - the list offers exactly one way to clear it: a restore where a recorded decision can be taken back, else a record
@@ -38,9 +38,9 @@ const APPEAL = "c9999999-9999-4999-8999-99999999e0a0", APPEAL_2 = "c8888888-8888
 const FOUND = "The organizer cancelled it on the first. Reported by J.";
 const TOLD_CLOSED = "After your appeal was approved, a moderator looked at your event again. Nothing more can be restored, so the event stays as it is.";
 
-/** Minutes of one day. The appeal is made at 100: what a moderator did before is contested, and what came after is not. */
+/** Minutes of one day. The appeal is made at 100 and approved at 120. It contests what a moderator did before it was made, and nothing later. */
 const at = (n: number) => new Date(Date.UTC(2026, 9, 3, 0, n)).toISOString();
-const BEFORE = 50, APPEALED = 100, LATER = 150;
+const BEFORE = 50, APPEALED = 100, LATER = 110, APPROVED = 120, SINCE = 150;
 const log = (n: number, action: string, metadata: Row = {}, event_id = EVENT): Row =>
   ({ id: `e0000000-0000-4000-8000-${String(n).padStart(12, "0")}`, event_id, actor_id: ADMIN, action, metadata: { reason: null, ...metadata }, created_at: at(n) });
 const hide = (n: number, from = "public") => log(n, "admin_hide", { from_visibility: from, to_visibility: "invite_only" });
@@ -48,7 +48,7 @@ const cancel = (n: number) => log(n, "admin_cancel", { from_state: "open", to_st
 const event = (over: Row = {}): Row => ({ id: EVENT, host_id: HOST, title: "Rooftop", state: "open", visibility: "public", featured: false, city: "Manila", starts_at: at(900), created_at: at(1), updated_at: at(1), ...over });
 const appeal = (over: Row = {}): Row => ({
   id: APPEAL, appellant_id: HOST, target_type: "event", target_id: EVENT, state: "approved", reason: "Please look at my event again.", evidence_url: null,
-  resolution_note: "Sorry about that.", moderator_id: ADMIN, created_at: at(APPEALED), updated_at: at(120), ...over,
+  resolution_note: "Sorry about that.", moderator_id: ADMIN, created_at: at(APPEALED), updated_at: at(APPROVED), ...over,
 });
 const world = (events: Row[], activity: Row[] = [], appeals: Row[] = [appeal()]): Seed => ({
   profiles: [ADMIN, HOST, OTHER].map((id) => ({ id, handle: id.slice(0, 2), username: id.slice(0, 2), name: "x", display_name: "x", role: id === ADMIN ? "admin" : "user", account_status: "active", created_at: at(0) })),
@@ -57,21 +57,27 @@ const world = (events: Row[], activity: Row[] = [], appeals: Row[] = [appeal()])
   event_activity_log: [...activity, log(800, "event_started", {}, ELSEWHERE)],
 });
 
-/** Every kind of owed event that nothing can restore. */
-const NOTHING_TO_RESTORE: Array<{ kind: string; seed: () => Seed; because: RegExp; later?: { action: string; at: string } }> = [
-  { kind: "its organizer cancelled it", seed: () => world([event({ state: "cancelled" })]), because: /no recorded moderation put it there/ },
-  { kind: "it is deleted", seed: () => world([]), because: /no longer exists/ },
-  { kind: "it is hidden and nobody recorded how it was visible before", seed: () => world([event({ visibility: "invite_only" })], [log(BEFORE, "admin_hide")]), because: /did not record the visibility it found/ },
-  { kind: "it is already back", seed: () => world([event()]), because: /No recorded decision of a moderator is in force/ },
-  { kind: "a restore from before the appeal put it back", seed: () => world([event()], [hide(BEFORE - 1), log(BEFORE, "admin_restore", { from_visibility: "invite_only", to_visibility: "public" })]), because: /No recorded decision/ },
+/** Every kind of owed event that nothing can restore. `because`: what the way to close it says. */
+const NOTHING_TO_RESTORE: Array<{ kind: string; seed: () => Seed; because: RegExp | null; later?: { action: string; at: string } }> = [
+  { kind: "it is cancelled, and nothing on record says by whom", seed: () => world([event({ state: "cancelled" })]), because: /no recorded moderation put it there/ },
+  { kind: "it is deleted", seed: () => world([]), because: null },
+  { kind: "a moderator hid it, and nobody recorded how it was visible before", seed: () => world([event({ visibility: "invite_only" })], [log(BEFORE, "admin_hide")]), because: /did not record the visibility it found/ },
+  { kind: "a moderator cancelled it, and nobody recorded what it was before", seed: () => world([event({ state: "cancelled" })], [log(BEFORE, "admin_cancel")]), because: /no recorded moderation put it there/ },
   { kind: "something else has moved it since", seed: () => world([event({ state: "archived" })], [cancel(BEFORE)]), because: /something else has moved it since/ },
-  { kind: "its organizer made it invite-only since", because: /No recorded decision/,
+  { kind: "its organizer has chosen its visibility since", because: /No recorded decision of a moderator is in force/,
     seed: () => world([event({ visibility: "invite_only" })], [hide(BEFORE), log(BEFORE + 1, "visibility_changed", { from_visibility: "public", to_visibility: "invite_only" })]) },
   { kind: "somebody else is its organizer now", seed: () => world([event({ host_id: OTHER, visibility: "invite_only" })], [hide(BEFORE)]), because: /not its organizer/ },
-  { kind: "a moderator cancelled it after the appeal", seed: () => world([event({ state: "cancelled" })], [cancel(LATER)]), because: /from after the appeal stands \(admin_cancel/, later: { action: "admin_cancel", at: at(LATER) } },
-  { kind: "a moderator removed it after the appeal", later: { action: "admin_remove", at: at(LATER) }, because: /from after the appeal stands \(admin_remove/,
+  { kind: "a moderator cancelled it between the appeal and its approval", seed: () => world([event({ state: "cancelled" })], [cancel(LATER)]), because: /from after the appeal stands \(admin_cancel/, later: { action: "admin_cancel", at: at(LATER) } },
+  { kind: "a moderator removed it between the appeal and its approval", later: { action: "admin_remove", at: at(LATER) }, because: /from after the appeal stands \(admin_remove/,
     seed: () => world([event({ state: "archived", visibility: "invite_only" })], [log(LATER, "admin_remove", { from_state: "open", to_state: "archived", from_visibility: "public", to_visibility: "invite_only" })]) },
-  { kind: "a moderator hid it once more after the appeal", seed: () => world([event({ visibility: "invite_only" })], [hide(BEFORE), hide(LATER, "invite_only")]), because: /from after the appeal stands \(admin_hide/, later: { action: "admin_hide", at: at(LATER) } },
+  { kind: "a moderator hid it once more after the approval", seed: () => world([event({ visibility: "invite_only" })], [hide(BEFORE), hide(SINCE, "invite_only")]), because: /from after the appeal stands \(admin_hide/, later: { action: "admin_hide", at: at(SINCE) } },
+];
+/** Approved appeals that owe nothing: no decision of a moderator from before the approval holds the event. */
+const NOT_OWED: Array<[string, () => Seed]> = [
+  ["it is as it was", () => world([event()])],
+  ["a moderator restored it before the appeal", () => world([event()], [hide(BEFORE - 1), log(BEFORE, "admin_restore", { from_visibility: "invite_only", to_visibility: "public" })])],
+  ["its organizer cancelled it, on record", () => world([event({ state: "cancelled" })], [log(BEFORE, "cancelled")])],
+  ["a moderator cancelled it only after the approval", () => world([event({ state: "cancelled" })], [cancel(SINCE)])],
 ];
 /** Every kind of owed event whose recorded decision a restore takes back, and how it stands then. */
 const RESTORABLE: Array<{ kind: string; seed: () => Seed; then: [state: string, visibility: string]; action: string; says: string }> = [
@@ -131,6 +137,12 @@ async function owed(): Promise<Entry[]> {
   assert.equal(status, 200, JSON.stringify(body));
   return body.pending!;
 }
+/** What the server gives as the way to close an entry, and that it says why. */
+const closes = (way: unknown, because: RegExp | null) => {
+  const { because: why, ...rest } = way as { because?: string };
+  assert.deepEqual(rest, CLOSE);
+  if (because) assert.match(String(why), because); else assert.equal(why, undefined);
+};
 const CLOSE = { method: "POST", path: `/api/appeals/${APPEAL}/restoration/close` }, RETRY = { method: "POST", path: `/api/appeals/${APPEAL}/restoration/retry` };
 /** What must not change when nothing is done, or when only the entry is closed. */
 const untouched = (s: Seed) => structuredClone([s.events, s.event_activity_log, s.appeals]);
@@ -141,8 +153,8 @@ describe("an owed event that nothing can restore", () => {
     it(`${kind}: it is closed with a record of what was found, and that record takes it off the list`, async () => {
       const s = install(of()), was = untouched(s);
       const [entry, ...more] = await owed();
-      assert.deepEqual([entry?.appealId, entry?.retry, entry?.close, entry?.laterDecision, more.length], [APPEAL, null, CLOSE, later ?? null, 0]);
-      assert.match(entry!.reason, because);
+      assert.deepEqual([entry?.appealId, entry?.retry, entry?.laterDecision, more.length], [APPEAL, null, later ?? null, 0]);
+      closes(entry!.close, because);
 
       const { status, body } = await close(`  ${FOUND} `);
       assert.deepEqual([status, body.closed, body.restored, body.notified], [200, true, false, true], JSON.stringify(body));
@@ -161,13 +173,22 @@ describe("an owed event that nothing can restore", () => {
     it(`${kind}: another attempt restores nothing, writes nothing and says so`, async () => {
       const s = install(of()), was = written(s);
       const { status, body } = await retry();
-      assert.deepEqual([status, body.restored, body.reversalAction, body.restorationClose, body.laterDecision], [200, false, "restore_requires_policy", CLOSE, later ?? null], JSON.stringify(body));
-      assert.match(body.restorationRequired!, because);
+      assert.deepEqual([status, body.restored, body.reversalAction, body.laterDecision, typeof body.restorationRequired], [200, false, "restore_requires_policy", later ?? null, "string"], JSON.stringify(body));
+      closes(body.restorationClose, because);
       assert.deepEqual(written(s), was);
       assert.equal((await owed()).length, 1);
     });
   }
 });
+
+for (const [what, of] of NOT_OWED) {
+  it(`nothing is owed (${what}): there is no entry, and neither a restore nor a closing is taken`, async () => {
+    const s = install(of()), was = written(s);
+    assert.deepEqual(await owed(), []);
+    assert.deepEqual([(await retry()).status, (await close()).status], [409, 409]);
+    assert.deepEqual(written(s), was);
+  });
+}
 
 describe("an owed event with a recorded decision from before the appeal", () => {
   for (const { kind, seed: of, then, action, says } of RESTORABLE) {
@@ -199,9 +220,9 @@ describe("an owed event with a recorded decision from before the appeal", () => 
 });
 
 it("the list offers a restore exactly where the reversal of an approval does one (a decision from after the appeal apart)", async () => {
-  for (const { kind, seed: of } of [...NOTHING_TO_RESTORE.filter((k) => !k.later), ...RESTORABLE]) {
+  for (const { kind, seed: of } of [...NOTHING_TO_RESTORE.filter((k) => !k.later), ...NOT_OWED.slice(0, 3).map(([kind, seed]) => ({ kind, seed })), ...RESTORABLE]) {
     install(of());
-    const offered = (await owed())[0]!.retry !== null;
+    const offered = !!(await owed())[0]?.retry;
     const { client } = installModerationDouble(of());
     const r = await reverseModeratedEventOnAppeal(client, { eventId: EVENT, hostId: HOST, actorId: ADMIN, appealId: APPEAL, note: null });
     assert.equal(r.outcome === "restored", offered, `${kind}: ${JSON.stringify(r)}`);
@@ -309,7 +330,7 @@ it("an approval that could restore nothing names the way to close it, and leads 
   const s = install(world([event({ state: "cancelled" })], [], [appeal({ state: "under_review", moderator_id: null, resolution_note: null })]));
   const { status, body } = await send("PATCH", `/appeals/${APPEAL}`, { state: "approved" });
   assert.deepEqual([status, body.restored, body.restorationClose], [200, false, CLOSE]);
-  assert.deepEqual((await owed()).map((p) => p.close), [CLOSE]);
+  assert.equal((await owed()).length, 1);
   assert.equal((await close()).status, 200);
   assert.deepEqual([await owed(), s.events![0].state, s.notifications!.map((n) => n.body)],
     [[], "cancelled", ["Your appeal was approved. A moderator still needs to restore this by hand.", TOLD_CLOSED]]);

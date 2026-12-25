@@ -1,5 +1,6 @@
 /**
- * An event that an approved appeal still owes, and how an administrator clears it (rulings of the owner, 2026-12-25).
+ * How an administrator clears an event that an approved appeal still owes (rulings of the owner, 2026-12-25). Whether it
+ * is owed is the judgement of eventRestoration.ts, and stays there.
  *
  *   RESTORE  A moderator's recorded decision from before the appeal is taken back, by the same deciders as an approval
  *            and as `restore` on PATCH /api/admin/events/:eventId/moderate. It leaves the `admin_restore` row that
@@ -15,70 +16,66 @@
  * name somebody who reported the event.
  */
 import {
-  applyEventModeration, planEventRestore, readEventLogs, stateKeptRecordOf,
-  type EventLog, type EventModerationOutcome, type EventRestorePlan, type ModeratedEventRow,
+  applyEventModeration, planEventRestore, stateKeptRecordOf,
+  type EventModerationOutcome, type EventRestorePlan, type ModeratedEventRow,
 } from "../../lib/eventModerationClaim.js";
-import { classifyEventRestoration, type Appeal } from "./resolveAppeal.js";
+import { classifyEventRestoration, readEventRecords, type EventRecord, type EventRestorationVerdict } from "./eventRestoration.js";
+import type { Appeal, RestorationOwed } from "./resolveAppeal.js";
 
 /** `moderation_actions.action_type`: an administrator looked at an owed event and found nothing to restore. */
 export const OWED_EVENT_CLOSED = "appeal_restoration_closed";
 
 /** The decisions of a moderator that hold an event until a restore. */
-const DECISIONS: readonly string[] = ["admin_hide", "admin_cancel", "admin_remove"];
+const DECISIONS: readonly unknown[] = ["admin_hide", "admin_cancel", "admin_remove"];
 
-type EventAppeal = Pick<Appeal, "id" | "appellant_id" | "target_id" | "created_at">;
-type EventRow = ModeratedEventRow & { host_id?: string | null };
-
+/** `created_at`: when the appeal was made. `updated_at`: when it was approved, which is its last change. */
+export type EventAppeal = Pick<Appeal, "id" | "appellant_id" | "target_id"> & { created_at: string; updated_at: string };
 /** A moderator's decision about the event from after the appeal was made. */
 export interface LaterDecision { action: string; at: string }
+/** Where an administrator closes the entry. `because`: why nothing can be restored, for the staff. */
+export interface WayToClose { method: "POST"; path: string; because?: string }
+export type EventRestore = Extract<EventRestorePlan, { possible: true }>;
 
-export type OwedEvent =
-  | { owed: false; because: "restored" | "closed" }
-  /** `restore`: what an administrator can take back. Null: nothing, so the entry can be closed. `reason` says why, for the staff. */
-  | { owed: true; event: EventRow | null; reason: string; restore: Extract<EventRestorePlan, { possible: true }> | null; laterDecision: LaterDecision | null };
-
-/** Where an administrator closes the entry of an event that cannot be restored. */
-export function restorationClosePath(appealId: string): string {
-  return `/api/appeals/${appealId}/restoration/close`;
+/** How an appeal about an event stands. While it is owed, exactly one of `restore` and `close` is there. */
+export interface OwedEvent {
+  /** `closed`: an administrator recorded that nothing can be restored. */
+  verdict: RestorationOwed | Extract<EventRestorationVerdict, { owed: false }> | { owed: false; by: "closed" };
+  event: ModeratedEventRow | null;
+  restore: EventRestore | null;
+  close: WayToClose | null;
+  laterDecision: LaterDecision | null;
 }
 
-/**
- * How each of these approved appeals about an event stands, from what the database holds now. Three reads, however many
- * there are. One that fails is an answer of its own, never "not owed".
- */
+export function wayToClose(appealId: string, because?: string): WayToClose {
+  return { method: "POST", path: `/api/appeals/${appealId}/restoration/close`, ...(because ? { because } : {}) };
+}
+
+/** How each of these approved appeals about an event stands, from what the database holds now. A read that fails is an answer of its own, never "not owed". */
 export async function readOwedEvents(sc: any, appeals: readonly EventAppeal[]): Promise<{ ok: true; byAppeal: Map<string, OwedEvent> } | { ok: false; reason: string }> {
-  const byAppeal = new Map<string, OwedEvent>();
-  if (appeals.length === 0) return { ok: true, byAppeal };
-  const ids = [...new Set(appeals.map((a) => a.target_id))];
-  const [events, logs, closed] = await Promise.all([
-    sc.from("events").select("id, host_id, title, state, visibility, featured").in("id", ids),
-    readEventLogs(sc, ids),
+  const [events, closed] = await Promise.all([
+    readEventRecords(sc, appeals.map((a) => a.target_id)),
     sc.from("moderation_actions").select("id").in("id", appeals.map((a) => a.id)).eq("action_type", OWED_EVENT_CLOSED), // closeOwedEvent
   ]);
-  if (events.error || !Array.isArray(events.data)) return { ok: false, reason: `events read failed: ${events.error?.message ?? "no rows answered"}` };
-  if (!logs.ok) return { ok: false, reason: logs.message };
-  if (closed.error || !Array.isArray(closed.data)) return { ok: false, reason: `moderation_actions read failed: ${closed.error?.message ?? "no rows answered"}` };
-  const rows = new Map<string, EventRow>(events.data.map((e: EventRow) => [e.id, e]));
+  if (!events.ok) return events;
+  if (closed.error || !Array.isArray(closed.data)) return { ok: false, reason: `moderation_actions could not be read: ${closed.error?.message ?? "no rows answered"}` };
   const done = new Set<string>(closed.data.map((c: { id: string }) => c.id));
-  for (const a of appeals) {
-    byAppeal.set(a.id, done.has(a.id) ? { owed: false, because: "closed" } : await standing(a, rows.get(a.target_id) ?? null, logs.logs.get(a.target_id) ?? []));
-  }
+  const byAppeal = new Map<string, OwedEvent>();
+  for (const a of appeals) byAppeal.set(a.id, await standing(a, events.records.get(a.target_id) ?? { event: null, activity: [] }, done.has(a.id)));
   return { ok: true, byAppeal };
 }
 
-async function standing(appeal: EventAppeal, event: EventRow | null, log: EventLog): Promise<OwedEvent> {
-  const owed = classifyEventRestoration(event, log.find((r) => r.action === "admin_restore")?.created_at, appeal.created_at);
-  if (!owed.owed) return { owed: false, because: "restored" };
-  const nothing = (why?: string, laterDecision: LaterDecision | null = null): OwedEvent =>
-    ({ owed: true, event, reason: why ? `${owed.reason}. ${why}` : owed.reason, restore: null, laterDecision });
-  if (event === null) return nothing();
+async function standing(appeal: EventAppeal, record: EventRecord, closed: boolean): Promise<OwedEvent> {
+  const event = record.event && { ...record.event, id: appeal.target_id };
+  const verdict = closed ? { owed: false as const, by: "closed" as const } : classifyEventRestoration(record, appeal.id, appeal.updated_at);
+  const nothing = (because?: string, laterDecision: LaterDecision | null = null): OwedEvent => ({ verdict, event, restore: null, close: wayToClose(appeal.id, because), laterDecision });
+  if (!verdict.owed) return { verdict, event, restore: null, close: null, laterDecision: null };
+  if (!event) return nothing();
   // Not before or at the same time as the appeal: a time that cannot be compared counts as later, and nothing is taken back on it.
-  const later = log.find((r) => DECISIONS.includes(r.action) && !(Date.parse(r.created_at) <= Date.parse(appeal.created_at ?? "")));
-  if (later) return nothing(`A moderator's decision from after the appeal stands (${later.action}, ${later.created_at})`, { action: later.action, at: later.created_at });
+  const later = record.activity.find((r) => DECISIONS.includes(r.action) && !(Date.parse(String(r.created_at)) <= Date.parse(appeal.created_at)));
+  if (later) return nothing(`A moderator's decision from after the appeal stands (${later.action}, ${later.created_at})`, { action: String(later.action), at: String(later.created_at) });
   if (event.host_id !== appeal.appellant_id) return nothing("The person who appealed is not its organizer");
-  const plan = await planEventRestore(event, log);
-  if (!plan.possible) return nothing(plan.why);
-  return { owed: true, event, reason: `${owed.reason}. The decision of a moderator from before the appeal can be taken back`, restore: plan, laterDecision: null };
+  const plan = await planEventRestore(event, record.activity);
+  return plan.possible ? { verdict, event, restore: plan, close: null, laterDecision: null } : nothing(plan.why);
 }
 
 /**
@@ -86,7 +83,7 @@ async function standing(appeal: EventAppeal, event: EventRow | null, log: EventL
  * (applyEventModeration), and nothing is written when the event has changed since it was read.
  */
 export async function restoreOwedEvent(
-  sc: any, req: any, appeal: Appeal, adminId: string, event: EventRow, restore: Extract<EventRestorePlan, { possible: true }>,
+  sc: any, req: any, appeal: EventAppeal & Pick<Appeal, "resolution_note">, adminId: string, event: ModeratedEventRow, restore: EventRestore,
 ): Promise<EventModerationOutcome> {
   const kept = stateKeptRecordOf(restore.stateKept);
   return applyEventModeration(sc, req, event, {
@@ -106,7 +103,7 @@ export async function restoreOwedEvent(
  * itself refuses a second one for the same appeal, and the list finds it without searching the log.
  */
 export async function closeOwedEvent(
-  sc: any, appeal: EventAppeal, adminId: string, found: string, event: EventRow | null,
+  sc: any, appeal: EventAppeal, adminId: string, found: string, event: ModeratedEventRow | null,
 ): Promise<{ outcome: "closed" } | { outcome: "already_closed" } | { outcome: "failed"; reason: string }> {
   const { error } = await sc.from("moderation_actions").insert({
     id: appeal.id, target_user_id: appeal.appellant_id, action_type: OWED_EVENT_CLOSED, reason: found, performed_by: adminId,

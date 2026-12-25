@@ -331,7 +331,8 @@ describe('an approval that restored nothing', () => {
   it.each([
     ['account_warning', 'account_warning_acknowledged', false, 'Approved. The warning itself was not taken back. That has to be done by hand.'],
     ['trip_membership', 'trip_membership_already_present', false, 'Approved. The person is on the trip, so there was nothing to restore.'],
-    ['event', 'decision_not_in_force', false, 'Approved. The decision is not in force, so nothing more had to be undone.'],
+    ['post', 'decision_not_in_force', false, 'Approved. The decision is not in force, so nothing more had to be undone.'],
+    ['event', 'event_not_withheld', false, 'Approved. No decision of a moderator is holding the event back, so there was nothing to restore.'],
     ['event', 'event_visibility_restored_state_kept', true, 'Approved. The event is visible again. Its status was not changed.'],
     ['post', 'something_new', true, 'Approved. What this restored is not known here. Check it before you call it done.'],
     ['post', 'something_new', false, 'Approved. What this restored is not known here. Check it before you call it done.'],
@@ -365,8 +366,8 @@ describe('an event that is owed', () => {
   }
 
   it('that nothing can restore is closed with what was found, is not called restored, and has left the list', async () => {
-    await openOwed({ close: CLOSE });
-    expect([offered(), reads()]).toEqual([['Close without restoring'], ['Approved, but the event has not been restored.', NOTHING_HERE, 'The server says: It is cancelled.']]);
+    await openOwed({ close: { ...CLOSE, because: 'Nothing on record put it there' }, reason: 'It is cancelled' });
+    expect([offered(), reads()]).toEqual([['Close without restoring'], ['Approved, but the event has not been restored.', NOTHING_HERE, 'The server says: It is cancelled. Nothing on record put it there.']]);
     decide = () => { entry = null; return closed(); };
     await close(` ${FOUND} `);
     expect(writes).toEqual([['POST', `${HERE}/restoration/close`, { found: FOUND }]]);
@@ -413,9 +414,9 @@ describe('an event that is owed', () => {
 
   it('on which a moderator decided while the page was open is not restored: the page learns it from the answer', async () => {
     await openOwed({ retry: RETRY });
-    decide = () => deferred('restore_requires_policy', 'It stands.', { notified: undefined, restorationClose: CLOSE, laterDecision: { action: 'admin_hide', at: '2026-12-25T10:00:00Z' } });
+    decide = () => deferred('restore_requires_policy', 'It stands', { notified: undefined, restorationClose: { ...CLOSE, because: 'It was hidden again' }, laterDecision: { action: 'admin_hide', at: '2026-12-25T10:00:00Z' } });
     await press('button', 'Restore the event');
-    expect([offered(), reads()[0], reads()[1]]).toEqual([['Close without restoring'], 'Approved, but the event has not been restored.', expect.stringMatching(/^A moderator hid the event on /)]);
+    expect([offered(), reads()]).toEqual([['Close without restoring'], ['Approved, but the event has not been restored.', expect.stringMatching(/^A moderator hid the event on /), NOTHING_HERE, 'The server says: It stands. It was hidden again.']]);
   });
 
   it('can be closed right after the approval that could restore nothing', async () => {
