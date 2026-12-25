@@ -19,6 +19,7 @@ import { useGemList, useSavedGems, useLayoverGems } from '../../src/hooks/useHid
 import { getCurrentGps } from '../../src/services/location';
 import { verificationBadge, sensitivityLabel, type HiddenGem, type GemCategory } from '../../src/services/hiddenGems';
 import { GemStateBadge } from '../../src/components/gems/GemStateBadge';
+import { gemCategoryWords, gemPriceWords } from '../../src/lib/gemWords.ts';
 import { DarkPage } from '../../src/components/ui/DarkPage.tsx';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
 import { NavBarFiller } from '../../src/hooks/useNavBarCollapse';
@@ -61,7 +62,7 @@ function GemCard({ gem, onPress }: { gem: HiddenGem; onPress: () => void }) {
       <View style={styles.cardBody}>
         <View style={styles.cardHeader}>
           <View style={[styles.categoryBadge, { backgroundColor: categoryColor(gem.category) }]}>
-            <Text style={styles.categoryText}>{gem.category}</Text>
+            <Text style={styles.categoryText}>{gemCategoryWords(gem.category)}</Text>
           </View>
           {isProtected && (
             <View style={styles.protectedBadge}>
@@ -100,11 +101,11 @@ function GemCard({ gem, onPress }: { gem: HiddenGem; onPress: () => void }) {
 
         <View style={styles.cardFooter}>
           <View style={styles.verBadge}>
-            <Ionicons name="checkmark-circle-outline" size={12} color="#4CAF7D" />
-            <Text style={styles.verText}>{verificationBadge(gem.verificationLevel)}</Text>
+            <Ionicons name={gem.verificationLevel === 'unverified' ? 'help-circle-outline' : 'checkmark-circle-outline'} size={12} color={gem.verificationLevel === 'unverified' ? '#8A9BB5' : '#4CAF7D'} />
+            <Text style={[styles.verText, gem.verificationLevel === 'unverified' && styles.notVerified]}>{verificationBadge(gem.verificationLevel)}</Text>
           </View>
           <View style={styles.statsRow}>
-            {gem.priceRange ? <Text style={styles.price}>{gem.priceRange}</Text> : null}
+            {gem.priceRange ? <Text style={styles.price}>{gemPriceWords(gem.priceRange)}</Text> : null}
             <Ionicons name="bookmark-outline" size={13} color="#8A9BB5" />
             <Text style={styles.statNum}>{gem.saveCount}</Text>
           </View>
@@ -606,6 +607,7 @@ const styles = StyleSheet.create({
 
   cardFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   verBadge: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  notVerified: { color: '#8A9BB5' },
   verText: { color: '#4CAF7D', fontSize: 12, fontWeight: '600' },
   statsRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   price: { color: '#8A9BB5', fontSize: 13, marginRight: 4 },

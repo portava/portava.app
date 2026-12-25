@@ -21,7 +21,7 @@
  *                       after the start the dispute sheet has the same reason
  *
  * The server stays the authority: every control still posts to a route that
- * re-checks party and status. Kept import-free so it runs under node:test.
+ * re-checks party and status. It imports only plain helpers, so it runs under node:test.
  */
 import { formatISODay } from '../lib/dateTime/formatters.ts';
 import { showClock } from '../lib/meetupTime.ts';

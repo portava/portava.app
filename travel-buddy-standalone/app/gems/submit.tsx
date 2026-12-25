@@ -23,6 +23,7 @@ import { canNext as wizardCanNext, buildSubmitPayload } from '../../src/lib/gems
 import { GemLocationPreview } from '../../src/components/gems/GemLocationPreview';
 import { uploadMedia } from '../../src/services/media';
 import { avatar, icon } from '../../src/theme/tokens';
+import { gemCategoryWords, gemLayoverWords, gemPriceWords, gemSharingWords } from '../../src/lib/gemWords.ts';
 // Global Input Intelligence — Phase 5 (Creation). Inline, NON-BLOCKING duplicate
 // detection (§20/§55) + §23 validation on the gem name. Degrades to nothing when
 // the (parallel-PR) endpoint is absent; never blocks or changes submit.
@@ -400,7 +401,7 @@ function DetailsStep({ form, update }: { form: FormState; update: (k: keyof Form
               style={[styles.priceBtn, form.priceRange === p && styles.priceBtnActive]}
               onPress={() => update('priceRange', form.priceRange === p ? '' : p)}
             >
-              <Text style={[styles.priceBtnText, form.priceRange === p && styles.priceBtnTextActive]}>{p}</Text>
+              <Text style={[styles.priceBtnText, form.priceRange === p && styles.priceBtnTextActive]}>{gemPriceWords(p)}</Text>
             </TouchableOpacity>
           ))}
         </View>
@@ -601,16 +602,16 @@ function ReviewStep({ form }: { form: FormState }) {
 
       <View style={styles.reviewCard}>
         <ReviewRow label="Name"        value={form.name} />
-        <ReviewRow label="Category"    value={form.category} />
+        <ReviewRow label="Category"    value={gemCategoryWords(form.category)} />
         <ReviewRow label="City"        value={[form.neighborhood, form.city, form.country].filter(Boolean).join(', ')} />
         {!hasCoords && form.gpsLabel && <ReviewRow label="Location detected" value={form.gpsLabel} />}
         {form.description    && <ReviewRow label="Description"  value={form.description} />}
         {form.bestTimeToGo   && <ReviewRow label="Best Time"    value={form.bestTimeToGo} />}
         {form.safetyNotes    && <ReviewRow label="Safety Notes" value={form.safetyNotes} />}
-        {form.priceRange     && <ReviewRow label="Price Range"  value={form.priceRange} />}
+        {form.priceRange     && <ReviewRow label="Price Range"  value={gemPriceWords(form.priceRange)} />}
         {form.vibeTags       && <ReviewRow label="Vibe Tags"    value={form.vibeTags} />}
-        {form.layoverSafe    && <ReviewRow label="Layover Safe" value={`Yes — ${form.minimumLayoverMinutes || '?'} min min`} />}
-        <ReviewRow label="Privacy"     value={form.sensitivityLevel} />
+        {form.layoverSafe    && <ReviewRow label="Layover Safe" value={Number(form.minimumLayoverMinutes) > 0 ? `Yes, from ${gemLayoverWords(Number(form.minimumLayoverMinutes))}` : 'Yes'} />}
+        <ReviewRow label="Privacy"     value={gemSharingWords(form.sensitivityLevel)} />
       </View>
 
       <View style={styles.submissionNote}>
