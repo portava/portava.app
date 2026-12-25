@@ -403,7 +403,7 @@ built to reach the maximum the code can currently emit:
 That composition is asserted, per renderer, at
 `WallCertRenderSet.webrender.test.tsx:303#  it('the ceiling cards carry the exact composition W167 asks a human to rule on', () => {`.
 The cap it is measured against is
-`travel-buddy-standalone/src/features/wall/components/objects/wallItemShared.tsx:502#      {actions.slice(0, 3).map((action, idx) => (`.
+`travel-buddy-standalone/src/features/wall/components/objects/wallItemShared.tsx:523#      {actions.slice(0, 3).map((action, idx) => (`.
 
 ### 3.2 The question
 

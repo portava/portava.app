@@ -26,8 +26,8 @@ line named in product discussion is unbuilt.
 |---|---|---|---|
 | 1 | **Marketplace commission** on Rent-a-Buddy bookings | % of a booking's `total_usd`, by buddy level | **Modelled, computed, never charged.** Fee schedule in `rent_buddy_fee_rules`; per-booking estimate written by `lib/rentBuddyEarningsLedger.ts` |
 | 2 | **Traveller-side service fee** on the same bookings | flat USD and/or % added to the traveller | **Schema + admin editor exist; structurally always 0** — see §2.4 |
-| 3 | **Tips** | traveller → buddy, post-completion | **Built** (`routes/rentABuddyMarketplace.ts:2126`), **and Portava takes none of it** — see §2.2 |
-| 4 | **Event ticketing** | selling admission to events with capacity | **Deliberately not built.** `priceType` is `"free" \| "external"` only (`routes/events.ts:883`), ticket links must point off-platform to an allowlisted host (`:4513`) — see §3.5 |
+| 3 | **Tips** | traveller → buddy, post-completion | **Built** (`routes/rentABuddyMarketplace.ts:2112`), **and Portava takes none of it** — see §2.2 |
+| 4 | **Event ticketing** | selling admission to events with capacity | **Deliberately not built.** `priceType` is `"free" \| "external"` only (`routes/events.ts:884`), ticket links must point off-platform to an allowlisted host (`:4516`) — see §3.5 |
 | 5 | **Subscriptions / paid tiers** | recurring consumer or buddy plans | **Not built.** No plan, subscription or entitlement table; no billing processor; no paywall — see §4 |
 | 6 | **Paid placement / promoted listings** | selling rank or feed position | **Refused by design**, with the refusal enforced in code in four places — see §6 |
 | 7 | **Data / intelligence licensing** | selling the place corpus or graph | **Not built and not designed.** No such surface exists in the tree |
@@ -45,9 +45,9 @@ administrator explicitly enables it, and only after KYC, payments, safety contro
 and SOS flows are launch-ready" (`2210:3-6`). `0117_beta_feature_flags.sql:33` lists it TRUE but
 is an inert `ON CONFLICT DO NOTHING` no-op, and says so in its own comment.
 
-The route checks the enabled flag (`routes/rentABuddy.ts:271#async function checkRentBuddyEnabled`).
+The route checks the enabled flag (`routes/rentABuddy.ts:272#async function checkRentBuddyEnabled`).
 The guard denies access when the flag is missing or disabled
-(`routes/rentABuddy.ts:326#export async function requireRentBuddyEnabled`).
+(`routes/rentABuddy.ts:327#export async function requireRentBuddyEnabled`).
 
 > **What the flag's live value is, is not an in-tree fact.** Per
 > `.agents/memory/migration-applied-vs-committed.md` a migration file is not evidence of
@@ -113,7 +113,7 @@ The same commission is expressed as three different constants in three files:
 |---|---|---|
 | **per-level 25/22/15/12/12** | `rent_buddy_fee_rules` seed | the ledger writer, per booking |
 | **22 %** | `DEFAULT_PLATFORM_FEE_PERCENT` (`lib/rentBuddyEarningsLedger.ts:37`) | fallback when the buddy's level has no fee row |
-| **22 %** | `defaultFeePercent` (`routes/rentABuddyMarketplace.ts:2444`) | the buddy dashboard's fee estimate when the ledger is empty |
+| **22 %** | `defaultFeePercent` (`routes/rentABuddyMarketplace.ts:2430`) | the buddy dashboard's fee estimate when the ledger is empty |
 | **15 %** | `platformFeePct = 0.15`, level-blind — **REMOVED FROM THE TREE; see the correction below** | `GET /rent-a-buddy/dashboard/earnings/summary` — **for every buddy, at every level** |
 
 So a `new` buddy is quoted **15 %** by the earnings-summary screen, has **25 %** written to their
@@ -134,14 +134,14 @@ place, `artifacts/api-server/src/lib/rentBuddyFeeSchedule.ts:292#export async fu
 which returns a three-state result (`resolved` / `no_such_level` / `read_failed`) and has **no
 numeric fallback arm at all** — precisely because, as that module's header puts it, the deleted
 literals "were not defaults, they were guesses wearing a default's clothes". The earnings summary
-now consumes it at `artifacts/api-server/src/routes/rentABuddy.ts:8744#const feeSchedule = await resolveFeeSchedule(serviceClient, (bp as any).buddy_level);`
-and reads the rate at `artifacts/api-server/src/routes/rentABuddy.ts:8761#const rule = feeSchedule.rule;`,
+now consumes it at `artifacts/api-server/src/routes/rentABuddy.ts:8821#const feeSchedule = await resolveFeeSchedule(serviceClient, (bp as any).buddy_level);`
+and reads the rate at `artifacts/api-server/src/routes/rentABuddy.ts:8838#const rule = feeSchedule.rule;`,
 REFUSING (`conflict` on a level with no fee row, `db_error` on an unreadable table) rather than
 quoting a number nobody configured. A ratchet names all three dead literals so they cannot come
 back: `artifacts/api-server/src/test/rentBuddyFeeSchedule.test.ts:312`.
 
 The citations this section carried had also drifted onto unrelated code and are removed rather
-than moved: `routes/rentABuddy.ts:7380#const isNightlife` is the `isNightlife` line of the traveller-eligibility
+than moved: `routes/rentABuddy.ts:7457#const isNightlife` is the `isNightlife` line of the traveller-eligibility
 endpoint, line 6251 is blank, and line 6290 is elsewhere in that same endpoint — none of them ever
 held a fee literal. **What this correction does NOT do:** it does not re-score §2's other
 findings, and it does not touch `12_Claude_Code_Implementation.md`'s M1 severity or its M1/M10
@@ -153,7 +153,7 @@ The ledger reads `traveler_service_fee_usd` (`lib/rentBuddyEarningsLedger.ts:135
 populate only `traveler_service_fee_pct` (`0048_rent_buddy_marketplace.sql:418`,
 `0134:1208`), leaving `traveler_service_fee_usd` at its column default of `0`
 (`0048:402`). **No code anywhere reads `traveler_service_fee_pct`** — the only non-type,
-non-test references are the admin write (`routes/rentABuddyMarketplace.ts:2645`) and the admin
+non-test references are the admin write (`routes/rentABuddyMarketplace.ts:2631`) and the admin
 screen (`travel-buddy-standalone/app/(rent-a-buddy)/admin/fee-rules.tsx:120`).
 
 So `traveler_service_fee_amount` is 0 on every ledger row unless an admin has hand-set the USD
@@ -166,9 +166,9 @@ act on.
 writers:
 
 - `PATCH /rent-a-buddy/admin/buddies/:buddyId/level` — which validates against
-  `['standard', 'pro', 'elite']` (`routes/rentABuddy.ts:4626`), and
+  `['standard', 'pro', 'elite']` (`routes/rentABuddy.ts:4649`), and
 - `POST /rent-a-buddy/admin/profiles/:id/city-ambassador` — which sets
-  `city_ambassador` or `elite` (`routes/rentABuddyMarketplace.ts:2521`).
+  `city_ambassador` or `elite` (`routes/rentABuddyMarketplace.ts:2507`).
 
 Cross-referencing against the fee schedule:
 
@@ -180,7 +180,7 @@ Cross-referencing against the fee schedule:
   up the ladder on volume, rating or tenure. The retention instrument in §2.1 is entirely manual.
 
 This is the same defect family as the writerless gate already documented in-tree at
-`routes/rentABuddy.ts:1537-1558` (`new_buddy_public_only` / `new_buddy_max_hours` have no writer,
+`routes/rentABuddy.ts:1560-1581` (`new_buddy_public_only` / `new_buddy_max_hours` have no writer,
 so every buddy is permanently capped at 2 hours per booking). **Promotion is an unbuilt product
 decision, not an oversight to patch inside a fee change.**
 
@@ -208,7 +208,7 @@ take rate to a buddy.
 The canonical path (`POST /rent-a-buddy/bookings`) prices from the buddy's own rate:
 
 ```
-rateUsd  = buddy.hourly_rate_usd                    routes/rentABuddy.ts:1592
+rateUsd  = buddy.hourly_rate_usd                    routes/rentABuddy.ts:1615
 totalUsd = round2(rateUsd * durationH)              :1578
 ```
 
@@ -231,7 +231,7 @@ of any pricing floor that would protect the take rate.
 ### 3.2 In-app and cash amounts
 
 The booking route maps `deposit_plus_cash` to a zero in-app share and a prepaid booking to
-the full amount (`routes/rentABuddy.ts:2321#const { depositUsd, cashBalanceUsd } = splitBookingPayment(`).
+the full amount (`routes/rentABuddy.ts:2344#const { depositUsd, cashBalanceUsd } = splitBookingPayment(`).
 The shared calculation rounds the total to cents and assigns the whole amount to one side
 (`services/rentBuddy/PricingService.ts:208#export function splitBookingPayment(`).
 Marketplace pricing uses that same calculation for full and cash bookings
@@ -239,7 +239,7 @@ Marketplace pricing uses that same calculation for full and cash bookings
 `services/rentBuddy/PricingService.ts:279#splitBookingPayment(input.totalUsd`).
 
 A city rule can require full in-app payment. The booking guard checks `require_full_in_app`
-(`routes/rentABuddy.ts:1707#if (r.require_full_in_app`) and returns the error code
+(`routes/rentABuddy.ts:1730#if (r.require_full_in_app`) and returns the error code
 `full_payment_required` for an incompatible mode. The split itself does not establish collection.
 
 ### 3.3 No money moves
@@ -249,12 +249,12 @@ Both payment endpoints return **503** and refuse to mark anything paid:
 > `POST /rent-a-buddy/bookings/:bookingId/pay-deposit` and `/pay-full` →
 > `{ error: "payment_not_available", payment_stub: true }` — "In-app payment is not yet
 > available. Payment arrangements are agreed directly with your Buddy after booking confirmation
-> — no charge is made through the app." (`routes/rentABuddy.ts:1701-1719`)
+> — no charge is made through the app." (`routes/rentABuddy.ts:1724-1742`)
 
 The comment above them states the reason: return 503 "so no booking is ever marked 'paid' and no
 false milestone notification is sent to the traveler" (`:1687-1688`). The buddy dashboard says the
 same to the buddy: "All figures are estimates. Cash balance is tracked but not charged. **Payout
-system not connected.**" (`routes/rentABuddyMarketplace.ts:2451`), and each ledger row carries
+system not connected.**" (`routes/rentABuddyMarketplace.ts:2437`), and each ledger row carries
 "Estimated — payout not processed" (`:2265`).
 
 There is **no payment processor in the tree at all**. The only Stripe references are Stripe
@@ -271,7 +271,7 @@ is measuring GMV that the platform has no path to touch.
 
 Bookings are deny-by-default once any launch control exists: a booking whose (country, city,
 category) matches no control is refused `location_unavailable`
-(`routes/rentABuddy.ts:1261-1267`, and the deny-by-default no-match branch at `:1298-1311`). Categories are seeded
+(`routes/rentABuddy.ts:1277-1283`, and the deny-by-default no-match branch at `:1314-1327`). Categories are seeded
 globally with `nightlife` waitlist-only and `group`/`concierge` disabled pending pilot
 (`0134:1358-1373`). Launch cities are Cebu, Manila and Davao City at `public_mvp`
 (`0092_seed_rent_buddy_launch_cities.sql:40-45`, into `rent_buddy_city_rollouts`).
@@ -282,7 +282,7 @@ global TAM is not supported by the code.
 ### 3.5 Events: capacity without commerce
 
 Events carry real capacity and demand signal — `max_attendees`, `going_count`, waitlist,
-auto-transition when full (`routes/events.ts:615-654`, `:3821-3834`; field names per
+auto-transition when full (`routes/events.ts:616-655`, `:3822-3835`; field names per
 `.agents/memory/events-api-field-names.md`: `maxAttendees`, `goingCount`, camelCase from
 `formatEvent`). That is the shape of a ticketing business, and it is **deliberately not one**:
 
@@ -312,7 +312,7 @@ There is no subscription in this codebase. Specifically, and verified by search 
 - no billing or IAP integration — no Stripe Billing, RevenueCat, StoreKit or Play Billing;
 - no paywall component, checkout-for-a-plan flow, or "upgrade" surface. The only `checkout` route
   in the app is the Rent-a-Buddy booking form
-  (`travel-buddy-standalone/src/components/BuddyCard.tsx:81`);
+  (`travel-buddy-standalone/src/components/BuddyCard.tsx:83`);
 - every `subscription` hit in the tree is a realtime channel subscription.
 
 ### 4.2 The naming trap: "premium" in this repo means rendering, not paying
@@ -322,7 +322,7 @@ the Stamp Wave 1 *composition engine* foundation: destination palettes, rarity t
 thumbnails, behind `stamp_premium_rendering_enabled`, seeded FALSE (`0177:117`). "Premium" there
 describes the artwork pipeline — AI hero art plus server-composited borders and typography — and
 the same usage runs through `lib/stamps/generationWorker.ts:963-1042`,
-`lib/visuals/promptBuilder.ts:85` and `routes/passport.ts:1030`.
+`lib/visuals/promptBuilder.ts:85` and `routes/passport.ts:1032`.
 
 Nothing in the stamp system is purchasable. `edition_size` and `is_limited` (`0177:74-75`) are
 scarcity of *earning*, not of buying.
@@ -338,7 +338,7 @@ pays.** It is earned standing, not purchased access. A future consumer subscript
 axis, not an extension of this one — and it must not be allowed to collapse into it, because a
 buddy who could *buy* `elite` would be buying a 12 % take rate and a search-ranking position at
 the same time (`GET /api/buddies` sorts `featured DESC, average_rating DESC, review_count DESC`,
-per `docs/rent-buddy-product.md`; `featured` is admin-only — `routes/rentABuddy.ts:6473`).
+per `docs/rent-buddy-product.md`; `featured` is admin-only — `routes/rentABuddy.ts:6549`).
 
 ### 4.4 If a tier is ever built, this is how the entitlement check must work
 
@@ -486,7 +486,7 @@ highest single weight in the vector at 0.9 (`06_Recommendation_Engine.md`).
 The safety layer — Safe Return, check-ins, emergency phrase, the policy scanner, dispute windows,
 verification gates — is gated on risk, never on plan. High-risk categories require *verification*
 of both parties, not payment (`docs/rent-buddy-product.md`; enforced at booking creation via the
-high-risk gate, `routes/rentABuddy.ts:1401-1409`; per-market ID/phone/age gate, `:1270-1289`). A tier that unlocked a safety control
+high-risk gate, `routes/rentABuddy.ts:1422-1430`; per-market ID/phone/age gate, `:1286-1305`). A tier that unlocked a safety control
 would price a person's safety by their willingness to pay, and would make the disclosure and
 verification gates negotiable. **Never tier: safety, moderation, dispute access, or the ability to
 report.**
@@ -495,7 +495,7 @@ report.**
 
 The policy scanner flags `off-app`, `pay outside`, "venmo me", "PayPal me" into
 `rent_buddy_policy_flags` and blocks severe matches at booking creation
-(`docs/rent-buddy-audit.md` §safety; `routes/rentABuddy.ts:1576-1590`). Worth stating the reason
+(`docs/rent-buddy-audit.md` §safety; `routes/rentABuddy.ts:1599-1613`). Worth stating the reason
 precisely, because the honest one is stronger: **a booking taken off-platform loses the dispute
 window, the safety check-ins, the emergency contact snapshot and the audit trail.** The lost
 commission is the smaller harm — and while §3.3 holds, there is no commission to lose, so the
@@ -515,8 +515,8 @@ not the buyer's, and a data product would immediately be in tension with all of 
 
 | Not built | Why it is not built |
 |---|---|
-| **Payment collection** (`pay-deposit`, `pay-full`) | Deliberate 503 stub so no booking is falsely marked paid (`routes/rentABuddy.ts:1701-1719`). Design is `09_Payment_Architecture.md`. |
-| **Payouts / disbursement** | Admin hold/release routes exist over `rent_buddy_payouts` (`routes/rentABuddySpec.ts:2155-2225`); disbursement does not. `09`. |
+| **Payment collection** (`pay-deposit`, `pay-full`) | Deliberate 503 stub so no booking is falsely marked paid (`routes/rentABuddy.ts:1724-1742`). Design is `09_Payment_Architecture.md`. |
+| **Payouts / disbursement** | Admin hold/release routes exist over `rent_buddy_payouts` (`routes/rentABuddySpec.ts:2159-2229`); disbursement does not. `09`. |
 | **Traveller service fee** | Schema present, `_usd` column never seeded, `_pct` column never read (§2.4). |
 | **A single take rate** | Three disagreeing constants (§2.3); reconciliation is a product decision, not a refactor. |
 | **Buddy level progression** | No writer for `rising`, no automatic promotion, admin route accepts a level with no fee row (§2.5). |

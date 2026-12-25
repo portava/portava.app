@@ -54,7 +54,7 @@ and the §32 Compass viewer affordances. Meanwhile the Media tab's mode set is s
 store's default mode is `'watch'` (`src/stores/mediaStore.ts:116,158`) — a full-screen
 vertical autoplaying video feed (`src/components/media/WatchFeed.tsx:1-8`,
 `WatchVideoCell.tsx:101#shouldPlay = isActive` `shouldPlay={isActive}`) with a Stamp/comment/save counter rail
-(`WatchItemOverlay.tsx:403-437`). §46.2 forbids exactly that, twice.
+(`WatchItemOverlay.tsx:397-431`). §46.2 forbids exactly that, twice.
 
 **3. I disagree with `media-v2-certification.md` on two of its eight properties and on its
 whole cannot-verify list.** See §5. The short version: property 6 (§46.2 anti-patterns)
@@ -234,7 +234,7 @@ construction number. But a reader who stops at CORRECT% will be misled, so:
 
 | Gate | Seed | What it holds shut |
 | --- | --- | --- |
-| `MEDIA_WORLD_SHELL_ENABLED` | `false` (`2300:113-116`) | The entire §3–§5 six-lens shell, the §15 action rail (`app/media-viewer/[id].tsx:575`), the §44/§45 north-star emitter (`MediaActionRail.tsx:54` is its only caller), the §32 viewer affordances. `/media-world` is a registered route reachable from no UI. |
+| `MEDIA_WORLD_SHELL_ENABLED` | `false` (`2300:113-116`) | The entire §3–§5 six-lens shell, the §15 action rail (`app/media-viewer/[id].tsx:574`), the §44/§45 north-star emitter (`MediaActionRail.tsx:54` is its only caller), the §32 viewer affordances. `/media-world` is a registered route reachable from no UI. |
 | `MEDIA_TAB_ENABLED` | `false` (`2037_media_tab_flags.sql:7-10`) | The Media tab itself. Deep-links still resolve. |
 | `media_canonical_enabled` | `false` (`0191_media_assets.sql`, postcondition in `2250`) | Every write to `media_assets`. `lib/mediaAssets.ts:118` — `if (!(await isFlagEnabled(sc, "media_canonical_enabled"))) return null;` — is the first line of `recordMediaAsset`, and `routes/posts.ts:256` and `artifacts/api-server/src/lib/mediaAssets.ts:863#assetId = await recordMediaAsset(sc, {` are its only two call sites. **The §6 canonical asset table has no live writer.** |
 | `media_evidence_enabled` | `false` (`2255`, postcondition raises if seeded ON) | The §9/§35 media→intel evidence seam. |
@@ -292,8 +292,8 @@ list of what **Media** must not be, not a list of what the newest shell must not
 the surface a user reaches is `app/(tabs)/media.tsx:56-59` with `defaultMode = 'watch'`
 (`src/stores/mediaStore.ts:116,158`) — `WatchFeed.tsx:1-8` *"full-screen vertical video
 feed … renders a paging list"*, autoplaying on viewability (`WatchVideoCell.tsx:101#shouldPlay = isActive`
-`shouldPlay={isActive}`; `WatchFeedList.tsx:633#isActive={visible !== null && index === activeIndex}` allows initial playback and uses the active row
-after visibility changes. Observed credit requires the current visible post and session), with a Stamp / comment / save counter rail (`WatchItemOverlay.tsx:403-437`,
+`shouldPlay={isActive}`; `WatchFeedList.tsx:632#isActive={visible !== null && index === activeIndex}` allows initial playback and uses the active row
+after visibility changes. Observed credit requires the current visible post and session), with a Stamp / comment / save counter rail (`WatchItemOverlay.tsx:397-431`,
 `formatCompactCount` at `:134`). That is four §46.2 anti-patterns implemented and working:
 *TikTok-style endless vertical video feed*, *Heart/Like as primary hierarchy*, *Autoplay as
 primary navigation*, *Full-screen stranger video immediately on Media open*. "Additive, not
@@ -394,8 +394,8 @@ testable structure by §3 and §4.1. Narrative.
 | MD22 | People Media | **C** | `src/features/media/screens/MediaPeopleScreen.tsx` |
 | MD23 | My World Media | **C** | `src/features/media/screens/MyWorldMediaScreen.tsx` |
 | MD24 | Media Viewer | **C** | `src/features/media/screens/MediaPerspectiveViewerScreen.tsx`, routed at `app/media-perspective/`, entered with a staged entry-context (`MediaWorldShell.tsx:63-78`) rather than a global feed. |
-| MD25 | Media Map | **N** | No `MediaMapScreen`. The §21 *projection* exists server-side (`MediaProjectionService.ts:1758#export async function buildMediaMapProjection(`); the screen does not, and `MyWorldMediaScreen.tsx:95-99` renders the map mode as a placeholder — *"A map of everywhere you've been arrives with the Media Map phase."* |
-| MD26 | Media Timeline / Time Rail | **N** | No `MediaTimelineScreen`. Time is a *mode* inside Places/NOW (`MediaWorldScreen.tsx:52`), not the standalone screen §4 names. `components/MediaTimeRail.tsx` exists. |
+| MD25 | Media Map | **N** | No `MediaMapScreen`. The §21 *projection* exists server-side (`MediaProjectionService.ts:1758#export async function buildMediaMapProjection(`); the screen does not, and `MyWorldMediaScreen.tsx:98-102` renders the map mode as a placeholder — *"A map of everywhere you've been arrives with the Media Map phase."* |
+| MD26 | Media Timeline / Time Rail | **N** | No `MediaTimelineScreen`. Time is a *mode* inside Places/NOW (`MediaWorldScreen.tsx:55`), not the standalone screen §4 names. `components/MediaTimeRail.tsx` exists. |
 | MD27 | Media Search | **N** | No `MediaSearchScreen`, no `mediaSearch` service, no `/media/search` route. |
 | MD28 | Media Contribution | **N** | No `MediaContributionScreen` and no `MediaContributionSheet`. |
 
@@ -409,12 +409,12 @@ testable structure by §3 and §4.1. Narrative.
 
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
-| MD30 | NOW: Overview · Map · Time | **C** | `state/lens.ts:25`; rendered at `MediaWorldScreen.tsx:52,75`. |
+| MD30 | NOW: Overview · Map · Time | **C** | `state/lens.ts:25`; rendered at `MediaWorldScreen.tsx:55,75`. |
 | MD31 | PLACES: Overview · Visual · Map · Time | **C** | `state/lens.ts:26`; `MediaPlacesScreen.tsx:170,213`. |
 | MD32 | EXPERIENCES: Overview · Visual · Map | **C** | `state/lens.ts:27`; `MediaExperiencesScreen.tsx:56`. |
 | MD33 | HIDDEN GEMS: Overview · Visual · Map | **W** | Declared at `state/lens.ts:28`, but the lens renders the pre-existing `GemsFeed`, which has its own filter bar and honours none of the three modes. The mode bar is drawn over a component that ignores it. |
 | MD34 | PEOPLE: Visual | **C** | `state/lens.ts:29`; `MediaPeopleScreen.tsx:12` documents visual-only. |
-| MD35 | MY WORLD: Grid · Timeline · Map | **W** | Grid and Timeline render (`MyWorldMediaScreen.tsx:118`); Map is a typed placeholder (`:95-99`). Two of three. |
+| MD35 | MY WORLD: Grid · Timeline · Map | **W** | Grid and Timeline render (`MyWorldMediaScreen.tsx:121`); Map is a typed placeholder (`:98-102`). Two of three. |
 
 ### §6 / §6.1 Canonical domain model
 
@@ -501,7 +501,7 @@ testable structure by §3 and §4.1. Narrative.
 | MD84 | Beach groups: Water · Crowd · Weather · Beachfront · Food · Sunset · Access | **N** | As MD82. |
 | MD85 | Restaurant groups: Exterior · Entrance · Seating · Food · View · Queue · Menu context | **N** | As MD82. |
 | MD86 | Place Current View — trend, updated-at, current-picture strength, perspective/contributor counts, group chips, what's-changing, actions | **C** | `MediaProjectionService.ts:580` `buildPlaceProjection` returns `currentState` + `perspectives` + `freshness`; rendered by `screens/MediaPlacesScreen.tsx` with `components/CurrentPictureBadge.tsx` and `components/PerspectiveMosaic.tsx`. |
-| MD87 | The viewer is contextual, not a TikTok-style vertical stranger-video feed | **W** | The contextual viewer exists (`screens/MediaPerspectiveViewerScreen.tsx`, entered via `MediaWorldShell.tsx:63-78` which stages the place's other perspectives). It is not the viewer a user reaches: `app/media-viewer/[id].tsx` is the shipped one and its §15 rail is gated at `:575` on the dark shell flag; opening from the Watch feed lands in the paging vertical player. |
+| MD87 | The viewer is contextual, not a TikTok-style vertical stranger-video feed | **W** | The contextual viewer exists (`screens/MediaPerspectiveViewerScreen.tsx`, entered via `MediaWorldShell.tsx:63-78` which stages the place's other perspectives). It is not the viewer a user reaches: `app/media-viewer/[id].tsx` is the shipped one and its §15 rail is gated at `:574` on the dark shell flag; opening from the Watch feed lands in the paging vertical player. |
 | MD88 | Entry context **Place** → swipe collection is that Place's other perspectives | **C** | `MediaWorldShell.tsx:63-78` `openPlacePerspectiveViewer` sets `kind:'place'` with the place's groups and hero media, then routes to `/media-perspective/`. |
 | MD89 | Entry context **Event** → other Event perspectives | **N** | `state/perspectiveViewerContext.ts` accepts an entry-context kind, and `setPerspectiveViewerContext` has exactly one caller (`MediaWorldShell.tsx:75#kind: 'place',`) passing exactly one kind. No event producer. |
 | MD90 | Entry context **People** → that person / social context | **N** | As MD89. |
@@ -667,7 +667,7 @@ and can never inflate one.
 | MD212 | Created plans | **C** | north-star `media_plan`. |
 | MD213 | Started directions | **W** | `directions_tap` is in the batch allow-list (`mediaAnalyticsBatch.ts:47`) but the §45 `media_route` transition is declared *"reserved: no rail trigger yet"* (`mediaTelemetry.ts:69-71`) — the outcome name exists with no emitter. |
 | MD214 | Arrived / completed experience where safely measurable | **N** | `media_arrival` is likewise reserved with no emitter, and there is no arrival detector on any media path. |
-| MD215 | Views, Stamps, comments and shares remain social analytics but do not dominate the hierarchy | **W** | They dominate both places it matters: the ranker multiplies by `watchCompletionRate`/`qualifiedViewCount`/`rewatchRate` (`MediaFeedRankingService.ts:60-70`), and the shipped viewer's primary rail is Stamp/comment/save with compact counts (`WatchItemOverlay.tsx:403-437`, `:134` `formatCompactCount`). |
+| MD215 | Views, Stamps, comments and shares remain social analytics but do not dominate the hierarchy | **W** | They dominate both places it matters: the ranker multiplies by `watchCompletionRate`/`qualifiedViewCount`/`rewatchRate` (`MediaFeedRankingService.ts:60-70`), and the shipped viewer's primary rail is Stamp/comment/save with compact counts (`WatchItemOverlay.tsx:397-431`, `:134` `formatCompactCount`). |
 
 ### §27 People Lens · §28 Object Semantics · §29 Passport Boundary · §30 My World
 
@@ -785,15 +785,15 @@ over `travel-buddy-standalone/src`, `travel-buddy-standalone/app` and
 | MD275 | Thumbnail generation | **W** | Server-side thumbnails exist for **images only**: `lib/mediaProcessing.ts:15-16,18-22` — *"Dimensions, thumbnails and pHash remain image-only."* `media_assets.thumbnail_path` exists for video and no writer fills it; `WatchVideoCell.tsx:209#buffering` shows a poster *"while buffering"* from a client-supplied URL. |
 | MD276 | Duration metadata | **W** | `0191:23` `duration_ms` exists and is client-declared — the server never probes a video (no ffmpeg, `mediaProcessing.ts:18-19`), so duration is whatever the uploader said. `2089_media_assets_ready_requires_dimensions.sql` constrains dimensions, not duration. |
 | MD277 | Adaptive playback | **N** | At the census baseline no HLS/DASH ladder was verified. `WatchVideoCell.tsx:197#source={playback.source}` binds the playback source. A progressive URL alone does not demonstrate a rendition ladder. |
-| MD278 | Mute state | **C** | `WatchFeedList.tsx:552#const [isMuted, setIsMuted] = useState(Platform.OS === 'web');` holds `isMuted` (initially muted on web, sound on in the native app, then restored from saved preference), passed to `WatchVideoCell.tsx:202#isMuted={isMuted`; `SharedVideoPlayer.tsx:203-205#const next = !isMuted;` `setStatusAsync({ isMuted })` with an accessible label at `:326`. |
-| MD279 | Seek | **C** | `WatchFeedList.tsx:322#const scrubGesture = useMemo(` supplies pan-to-seek; `WatchFeedList.tsx:340#if (now - lastSeekRef.current >= 80 && durationMsRef.current)` throttles seeks to ≈12 fps and `WatchFeedList.tsx:353#?.setPositionAsync(scrubProgressRef.current * durationMsRef.current)` issues a final exact seek. |
+| MD278 | Mute state | **C** | `WatchFeedList.tsx:551#const [isMuted, setIsMuted] = useState(Platform.OS === 'web');` holds `isMuted` (initially muted on web, sound on in the native app, then restored from saved preference), passed to `WatchVideoCell.tsx:202#isMuted={isMuted`; `SharedVideoPlayer.tsx:203-205#const next = !isMuted;` `setStatusAsync({ isMuted })` with an accessible label at `:326`. |
+| MD279 | Seek | **C** | `WatchFeedList.tsx:319#const scrubGesture = useMemo(` supplies pan-to-seek; `WatchFeedList.tsx:337#if (now - lastSeekRef.current >= 80 && durationMsRef.current)` throttles seeks to ≈12 fps and `WatchFeedList.tsx:350#?.setPositionAsync(scrubProgressRef.current * durationMsRef.current)` issues a final exact seek. |
 | MD280 | Captions | **N** | No caption/subtitle/`textTrack` anywhere in the client. |
 | MD281 | Upload resume / retry | **N** | `src/services/media.ts:153` `uploadMedia` is a single `fetch` POST to `/api/media/upload` (`:199`) with no chunking, no range, no resume token and no retry loop. The postcard transport (`lib/mediaPipeline.ts:14-19`) gives progress and cancellation, not resume. |
 | MD282 | Compression / transcoding | **N** | `lib/mediaProcessing.ts:18-19` — *"Videos are NOT transcoded here (no ffmpeg in this tier) — they are sniffed and size-capped only; that limitation is documented, not hidden."* Images are re-encoded and capped; video is not. |
 | MD283 | Moderation | **C** | `media_assets.moderation_status`, `post_media_moderation_ledger`, `routes/adminMedia.ts` — the same pipeline for video as for images. |
 | MD284 | Background upload | **N** | No background task, no `expo-task-manager` upload registration, no queue. `uploadMedia` runs in the foreground and dies with the screen. |
 | MD285 | Playback recovery | **C** | `WatchVideoCell.tsx:121#React to isActive changes` reacts to activity changes and holds a `hasHardFailed` latch so a permanently broken source stops retrying; `:222#isBuffering` distinguishes buffering from failure. |
-| MD286 | Do not make endless vertical autoplay the primary Media IA | **W** | It is the primary Media IA. `src/stores/mediaStore.ts:116,158` `defaultMode='watch'`; `2037_media_tab_flags.sql:17-20` seeds `MEDIA_VIEW_MODE_FULLSCREEN_ENABLED = true`; `WatchFeedList.tsx:633#isActive={visible !== null && index === activeIndex}` allows initial playback and tracks visible rows. The compliant alternative exists and is dark. |
+| MD286 | Do not make endless vertical autoplay the primary Media IA | **W** | It is the primary Media IA. `src/stores/mediaStore.ts:116,158` `defaultMode='watch'`; `2037_media_tab_flags.sql:17-20` seeds `MEDIA_VIEW_MODE_FULLSCREEN_ENABLED = true`; `WatchFeedList.tsx:632#isActive={visible !== null && index === activeIndex}` allows initial playback and tracks visible rows. The compliant alternative exists and is dark. |
 
 ### §38 Search
 
@@ -836,7 +836,7 @@ noted; a responsibility with no implementation anywhere is **N**.
 | MD312 | `ChangingNowCard.tsx` | **C** | `src/features/media/components/ChangingNowCard.tsx` |
 | MD313 | `HiddenGemCard.tsx` | **N** | Absent. The gems lens renders the pre-existing `src/components/media/GemsFeed.tsx` + `GemsItemOverlay.tsx` (MD15). |
 | MD314 | `MediaContextSheet.tsx` | **N** | Absent — no §7 context sheet exists on any media surface. |
-| MD315 | `MediaActionRail.tsx` | **C** | `src/features/media/components/MediaActionRail.tsx:2` (*"spec §14/§15/§15.1/§15.2/§32"*), mounted at `app/media-viewer/[id].tsx:812`. |
+| MD315 | `MediaActionRail.tsx` | **C** | `src/features/media/components/MediaActionRail.tsx:2` (*"spec §14/§15/§15.1/§15.2/§32"*), mounted at `app/media-viewer/[id].tsx:808`. |
 | MD316 | `MediaContributionSheet.tsx` | **N** | Absent (with MD28, the whole contribution surface is unbuilt). |
 | MD317 | `WhyThisSheet.tsx` | **C** | At `src/components/media/WhyThisSheet.tsx` rather than under `features/media/` — a pre-existing component the shell deliberately reuses (`MediaWorldShell.tsx:9-11`, *"Reuses the existing WhyThisSheet (§47)"*). |
 | MD318 | `services/mediaProjection.ts` | **C** | `src/features/media/services/mediaProjection.ts` |
@@ -967,7 +967,7 @@ and this line dropped every one of them … the funnel simply read zero."*
 | MD399 | Media → Real-World Arrival | **N** | `mediaTelemetry.ts:78` — reserved, no emitter, and no arrival detection exists anywhere on a media path. |
 | MD400 | Media → Contribution | **N** | Reserved, no emitter. |
 | MD401 | Media → Useful Correction | **C** | `mediaTelemetry.ts:76` `media_correction`. |
-| MD402 | Do not optimise primarily for minutes watched, infinite scroll depth or forced autoplay completion | **W** | All three are optimised for on the live surface: `MediaFeedRankingService.ts:60-70` multiplies by `watchCompletionRate`, `qualifiedViewCount` and `rewatchRate`; `WatchFeed.tsx:1-8` is an infinite paging feed; `WatchFeedList.tsx:633#isActive={visible !== null && index === activeIndex}` allows initial playback and tracks visible rows. The prohibition is not merely unenforced — the forbidden objective is wired into the ranker. |
+| MD402 | Do not optimise primarily for minutes watched, infinite scroll depth or forced autoplay completion | **W** | All three are optimised for on the live surface: `MediaFeedRankingService.ts:60-70` multiplies by `watchCompletionRate`, `qualifiedViewCount` and `rewatchRate`; `WatchFeed.tsx:1-8` is an infinite paging feed; `WatchFeedList.tsx:632#isActive={visible !== null && index === activeIndex}` allows initial playback and tracks visible rows. The prohibition is not merely unenforced — the forbidden objective is wired into the ranker. |
 
 ### §46 Visual Design Specification
 
@@ -975,7 +975,7 @@ and this line dropped every one of them … the funnel simply read zero."*
 | --- | --- | --- | --- |
 | MD403 | Dark/night-friendly primary foundation with high contrast and clear state labels | **?** | The shell commits to dark (`MediaWorldShell.tsx:9` *"Night-first dark foundation (§46)"*, `theme/tokens.ts` colour ground) and the state labels are explicit strings from `state/stateColors.ts`. Measured contrast ratios and dynamic-type behaviour on a real device are not in the tree — this is the one §46 item I agree with the certification is genuine runtime QA. |
 | MD404 | Large place/world imagery and spatial mosaics instead of repeated stacked cards | **C** | `components/PerspectiveMosaic.tsx` + `ExperienceMosaic.tsx` + `MasonryGrid.tsx`; the World lens renders zones and mosaics, not a card stack. |
-| MD405 | Geographic context and Map integration | **W** | Server-side yes (`MediaProjectionService.ts:930-938` delegating placement to the canonical Map). Client-side no: there is no Media Map screen (MD25), no map store (MD329), and My World's map mode is a placeholder (`MyWorldMediaScreen.tsx:95-99`). |
+| MD405 | Geographic context and Map integration | **W** | Server-side yes (`MediaProjectionService.ts:930-938` delegating placement to the canonical Map). Client-side no: there is no Media Map screen (MD25), no map store (MD329), and My World's map mode is a placeholder (`MyWorldMediaScreen.tsx:98-102`). |
 | MD406 | Time rails and temporal state as first-class UI | **C** | `components/MediaTimeRail.tsx` + `state/timeBands.ts` over the four §17 bands; Time is a first-class presentation mode for NOW and PLACES (`state/lens.ts:25-26`). |
 | MD407 | Subtle current-state pulses; no fake-live treatment | **C** | `components/FreshnessBadge.tsx` renders a `live` class as a calm recency label; media freshness cannot be `live` at all (`mediaFreshness.ts:21`), so a fake-live treatment has no value to render. |
 | MD408 | Minimal visible vanity metrics | **W** | True of the shell (no counts on `PerspectiveTile`), false of the product: `WatchItemOverlay.tsx:134,403-437` renders stamp, comment and save counts through `formatCompactCount` as the primary rail. |
@@ -1004,8 +1004,8 @@ and this line dropped every one of them … the funnel simply read zero."*
 | MD421 | No YouTube thumbnail/title/channel list | **C** | No such list anywhere in the media surfaces. |
 | MD422 | No Facebook-style newsfeed cards | **C** | The newsfeed card pattern lives in the Wall, not Media; the media surfaces are feed/mosaic/mosaic. |
 | MD423 | No follower/view counts dominating Media | **C** | Follower and view counts are absent from the media overlays — `WatchItemOverlay.tsx` shows stamp/comment/save, not followers or views. |
-| MD424 | No Heart/Like as primary hierarchy | **W** | Built. `WatchItemOverlay.tsx:403-411` — the Stamp control sits in `s.heartGroup`, is the first and largest item in the action rail, and carries a compact count. It is the primary hierarchy on the default surface. |
-| MD425 | No autoplay as primary navigation | **W** | Built. `WatchFeedList.tsx:633#isActive={visible !== null && index === activeIndex}` allows initial playback and tracks visible rows and `WatchVideoCell.tsx:101#shouldPlay = isActive` `shouldPlay={isActive}` — advancing the feed *is* the play control. |
+| MD424 | No Heart/Like as primary hierarchy | **W** | Built. `WatchItemOverlay.tsx:397-405` — the Stamp control sits in `s.heartGroup`, is the first and largest item in the action rail, and carries a compact count. It is the primary hierarchy on the default surface. |
+| MD425 | No autoplay as primary navigation | **W** | Built. `WatchFeedList.tsx:632#isActive={visible !== null && index === activeIndex}` allows initial playback and tracks visible rows and `WatchVideoCell.tsx:101#shouldPlay = isActive` `shouldPlay={isActive}` — advancing the feed *is* the play control. |
 | MD426 | No random engagement-ranked viral feed | **C** | Ranking is not random and not virality-driven: `portavaRank.ts:182-201` weights recency, geo, taste and actionability above `socialProof 0.25`, and `LOCAL_MOMENTUM_MAX_CONTRIBUTION` is capped by ruling (`:143-150`) so momentum *"cannot lift a place over one the viewer's taste prefers by even a single interest tag."* This one the tree gets right on purpose. |
 | MD427 | No full-screen stranger video immediately on Media open | **W** | Built. Opening the Media tab with the seeded flags lands directly in `WatchFeed`, full-screen, autoplaying, with no place or context first. |
 
@@ -1044,7 +1044,7 @@ and this line dropped every one of them … the funnel simply read zero."*
 | MD446 | Phase 6 — Discovery + Compass: Show Me Now, Why This, Find Similar, Go There, Ask Compass, I Want This | **W** | Why This (`WhyThisSheet`), Find Similar (`:396`), Ask Compass (`:413`), I Want This (`:358`) delivered. "Show Me Now" has no artifact under that or any equivalent name; "Go There" is show-on-map without directions (MD94). Four of six. |
 | MD447 | Phase 7 — Time: Earlier/Now/Typical + forecasts with observed-vs-predicted styling | **C** | `mediaTimeBands.ts` four bands + `TimeBandRenderClass` (MD140–MD145, MD410). |
 | MD448 | Phase 8 — Hidden Gem Intelligence: protection, confirmation, access/crowd state, contributor flows | **C** | `lib/hiddenGemState.ts` + `HiddenGemPrivacyGuard` + `HiddenGemVerificationService` + `HiddenGemContributionService` (storage absent from production, §3). |
-| MD449 | Phase 9 — My World + Memory: Grid/Timeline/Map, experience grouping, Memories/Postcards | **W** | Grid, Timeline, grouping and Memories/Postcards delivered (`MyWorldMemoryService.ts:47-53`, `MediaProjectionService.ts:759-763`); Map is a placeholder (`MyWorldMediaScreen.tsx:95-99`). |
+| MD449 | Phase 9 — My World + Memory: Grid/Timeline/Map, experience grouping, Memories/Postcards | **W** | Grid, Timeline, grouping and Memories/Postcards delivered (`MyWorldMemoryService.ts:47-53`, `MediaProjectionService.ts:759-763`); Map is a placeholder (`MyWorldMediaScreen.tsx:98-102`). |
 | MD450 | Phase 10 — Human Network: media missions, Request a View, contributor reputation, coverage gaps | **C** | `MediaViewRequestService.ts:1-27` (missions + request), `MediaContributorReputationService.ts` (reputation), `routes/mediaViewRequest.ts:111` (coverage). All four delivered; the two tables are absent from production (§3). |
 
 ---
@@ -1139,8 +1139,8 @@ is the reachable one — `components/media/MediaMoreMenu.tsx` is imported by `Wa
 and `GemsFeed.tsx`, which are two of the three modes of the shipped Media tab, not the dark
 World shell. For a non-owner its first two rows are "Not interested" and "Hide", **above**
 "Report", and both post to the report endpoint:
-`travel-buddy-standalone/src/components/media/MediaMoreMenu.tsx:156#await hideMedia(id, sourceType)`
-and `travel-buddy-standalone/src/components/media/MediaMoreMenu.tsx:157#await reportMedia(id, 'hide_from_feed', undefined, { sourceType });`,
+`travel-buddy-standalone/src/components/media/MediaMoreMenu.tsx:157#await hideMedia(id, sourceType)`
+and `travel-buddy-standalone/src/components/media/MediaMoreMenu.tsx:158#await reportMedia(id, 'hide_from_feed', undefined, { sourceType });`,
 through `travel-buddy-standalone/src/services/mediaInteractions.ts:91#export async function hideMedia`.
 
 So, before this pass:
@@ -2561,7 +2561,7 @@ MD324 (`services/mediaSearch.ts` — now unblocked server-side, see its row),
 MD325 (`services/mediaCache.ts`), MD329 (`state/mediaMapStore.ts`),
 MD331 (`state/mediaFilterStore.ts`), MD332 (`state/myMediaStore.ts`),
 MD35 and MD405 and MD449 (all three are the My World **Map** mode placeholder at
-`MyWorldMediaScreen.tsx:95-99`, and all three fall together the moment that mode
+`MyWorldMediaScreen.tsx:98-102`, and all three fall together the moment that mode
 renders the canonical Map projection the server already produces at
 `MediaProjectionService.ts:1758#export async function buildMediaMapProjection(`), MD415 and MD416 (gem glow / map contour — the
 DATA exists at `mediaLocationVisibility.ts:98`; no client draws it).
@@ -3271,7 +3271,7 @@ the document's `head_commit`, because it re-reads fifty-odd rows, not 450.
   `/media-contribute`) are reachable by deep link exactly as `/media-world`
   already is; nothing outside the dark shell links to them. Registered at the
   END of the route array so no cited line moved:
-  `travel-buddy-standalone/src/navigation/portavaRoutes.ts:2266#key: 'media-map',`.
+  `travel-buddy-standalone/src/navigation/portavaRoutes.ts:2276#key: 'media-map',`.
 - **Every proof is a fixture or a stand-in.** The client suites stub `fetch` or
   the service module; the server suites use the in-memory Supabase double. A
   mutation turning a suite red proves the test can fail. It proves nothing about
@@ -3281,20 +3281,20 @@ the document's `head_commit`, because it re-reads fifty-odd rows, not 450.
 
 | Rows | What was built | Anchored |
 | --- | --- | --- |
-| MD15 · MD21 · MD33 · MD313 | §16 HIDDEN GEMS lens as a gem-STATE screen (not the pre-existing `GemsFeed`), with Overview sections in §3 order, a Visual mosaic of each gem's OWN image, and a gems-only Map; `HiddenGemCard` | `travel-buddy-standalone/src/features/media/screens/HiddenGemsMediaScreen.tsx:50#export function HiddenGemsMediaScreen(` · mounted `travel-buddy-standalone/src/features/media/screens/MediaWorldShell.tsx:24#import { HiddenGemsMediaScreen } from './HiddenGemsMediaScreen.tsx';` · modes `travel-buddy-standalone/src/features/media/screens/HiddenGemsMediaScreen.tsx:77#if (mode === 'map') {` / `travel-buddy-standalone/src/features/media/screens/HiddenGemsMediaScreen.tsx:101#if (mode === 'visual') {` · card `travel-buddy-standalone/src/features/media/components/HiddenGemCard.tsx:35#export function HiddenGemCard(` · transport `travel-buddy-standalone/src/features/media/services/mediaProjection.ts:1209#mapGemLensProjection, opts);` · server image `artifacts/api-server/src/services/media/MediaGemStateService.ts:409#imageUrl: typeof (gem as any).image_url === "string"` |
+| MD15 · MD21 · MD33 · MD313 | §16 HIDDEN GEMS lens as a gem-STATE screen (not the pre-existing `GemsFeed`), with Overview sections in §3 order, a Visual mosaic of each gem's OWN image, and a gems-only Map; `HiddenGemCard` | `travel-buddy-standalone/src/features/media/screens/HiddenGemsMediaScreen.tsx:50#export function HiddenGemsMediaScreen(` · mounted `travel-buddy-standalone/src/features/media/screens/MediaWorldShell.tsx:24#import { HiddenGemsMediaScreen } from './HiddenGemsMediaScreen.tsx';` · modes `travel-buddy-standalone/src/features/media/screens/HiddenGemsMediaScreen.tsx:77#if (mode === 'map') {` / `travel-buddy-standalone/src/features/media/screens/HiddenGemsMediaScreen.tsx:101#if (mode === 'visual') {` · card `travel-buddy-standalone/src/features/media/components/HiddenGemCard.tsx:35#export function HiddenGemCard(` · transport `travel-buddy-standalone/src/features/media/services/mediaProjection.ts:1210#mapGemLensProjection, opts);` · server image `artifacts/api-server/src/services/media/MediaGemStateService.ts:409#imageUrl: typeof (gem as any).image_url === "string"` |
 | MD415 | §46.1 edge glow / contour from the gem's derived state: calm glow, a DIMMER protective contour when fragile, no glow when unavailable | `travel-buddy-standalone/src/features/media/state/gemLens.ts:273#export function gemContourTreatment(` · applied `travel-buddy-standalone/src/features/media/components/HiddenGemCard.tsx:37#const contour = gemContourTreatment(gem.state);` |
 | MD25 · MD329 · MD416 · MD405 | §4/§21 Media Map screen + `state/mediaMapStore`: counts from `GET /media/map`, positions ONLY from canonical place objects the Map gateway serves; an unpositioned cluster is listed, never placed; an APPROXIMATE gem is a filled, contoured AREA (never a pin) | `travel-buddy-standalone/src/features/media/screens/MediaMapScreen.tsx:70#export function MediaMapScreen(` · `travel-buddy-standalone/src/features/media/state/mediaMapStore.ts:135#export function joinClustersToPositions(` · `travel-buddy-standalone/src/features/media/state/mediaMapStore.ts:165#export function gemMapTreatment(` · `travel-buddy-standalone/src/features/media/state/mediaMapStore.ts:313#export function mediaMapReducer(` · zone layer `travel-buddy-standalone/src/features/media/components/MediaMapCanvas.tsx:80#<GeoJSONSource id="media-gem-zones" data={zoneData}>` · gateway `travel-buddy-standalone/src/features/media/hooks/useMediaMap.ts:70#: fetchMapProjection({` |
-| MD35 · MD449 · MD30 · MD31 · MD32 | Every lens Map mode is that one Media Map — NOW, PLACES, EXPERIENCES, HIDDEN GEMS and MY WORLD (the owner's own places, published + tagged only) | `travel-buddy-standalone/src/features/media/screens/MediaWorldScreen.tsx:81#<MediaMapScreen` · `travel-buddy-standalone/src/features/media/screens/MediaPlacesScreen.tsx:96#<MediaMapScreen` · `travel-buddy-standalone/src/features/media/screens/MediaExperiencesScreen.tsx:64#return <ExperiencesMap placeKey={placeKey}` · `travel-buddy-standalone/src/features/media/screens/MyWorldMediaScreen.tsx:128#<MediaMapScreen` |
-| MD26 | §4 Media Timeline / Time Rail screen: the place-scoped (or world) §17 rail plus the OBSERVED Earlier perspectives; NOW and PLACES Time modes mount it | `travel-buddy-standalone/src/features/media/screens/MediaTimelineScreen.tsx:43#export function MediaTimelineScreen(` · `travel-buddy-standalone/src/features/media/screens/MediaWorldScreen.tsx:53#return <MediaTimelineScreen onOpenMedia={onOpenMedia} />;` · `travel-buddy-standalone/src/features/media/screens/MediaPlacesScreen.tsx:248#<MediaTimelineScreen placeId={placeId}` |
-| MD27 · MD331 · MD228 · MD294 · MD287 · MD290 · MD291 · MD292 | §4/§38 Media Search screen over `state/mediaFilterStore` (the ONLY builder of the query; criteria-free asks nothing); all seven result kinds; "Search my world" inside My World; the city as its own criterion; "Search within this trip" | `travel-buddy-standalone/src/features/media/screens/MediaSearchScreen.tsx:70#export function MediaSearchScreen(` · `travel-buddy-standalone/src/features/media/state/mediaFilterStore.ts:127#export function toSearchQueryString(` · `travel-buddy-standalone/src/features/media/screens/MyWorldMediaScreen.tsx:90#<MediaSearchScreen initialScope="me" fixedScope` · `travel-buddy-standalone/src/features/media/screens/MediaSearchScreen.tsx:114#if (cityDraft.trim()) dispatch({ type: 'set_city', city: cityDraft });` · `travel-buddy-standalone/src/features/media/screens/MediaSearchScreen.tsx:295#dispatch({ type: 'set_scope', scope: 'trip', tripId: t.id });` · header `travel-buddy-standalone/src/features/media/screens/MediaWorldShell.tsx:117#onSearch={() => router.push('/media-search' as never)}` |
+| MD35 · MD449 · MD30 · MD31 · MD32 | Every lens Map mode is that one Media Map — NOW, PLACES, EXPERIENCES, HIDDEN GEMS and MY WORLD (the owner's own places, published + tagged only) | `travel-buddy-standalone/src/features/media/screens/MediaWorldScreen.tsx:84#<MediaMapScreen` · `travel-buddy-standalone/src/features/media/screens/MediaPlacesScreen.tsx:96#<MediaMapScreen` · `travel-buddy-standalone/src/features/media/screens/MediaExperiencesScreen.tsx:64#return <ExperiencesMap placeKey={placeKey}` · `travel-buddy-standalone/src/features/media/screens/MyWorldMediaScreen.tsx:131#<MediaMapScreen` |
+| MD26 | §4 Media Timeline / Time Rail screen: the place-scoped (or world) §17 rail plus the OBSERVED Earlier perspectives; NOW and PLACES Time modes mount it | `travel-buddy-standalone/src/features/media/screens/MediaTimelineScreen.tsx:43#export function MediaTimelineScreen(` · `travel-buddy-standalone/src/features/media/screens/MediaWorldScreen.tsx:56#return <MediaTimelineScreen onOpenMedia={onOpenMedia} />;` · `travel-buddy-standalone/src/features/media/screens/MediaPlacesScreen.tsx:248#<MediaTimelineScreen placeId={placeId}` |
+| MD27 · MD331 · MD228 · MD294 · MD287 · MD290 · MD291 · MD292 | §4/§38 Media Search screen over `state/mediaFilterStore` (the ONLY builder of the query; criteria-free asks nothing); all seven result kinds; "Search my world" inside My World; the city as its own criterion; "Search within this trip" | `travel-buddy-standalone/src/features/media/screens/MediaSearchScreen.tsx:70#export function MediaSearchScreen(` · `travel-buddy-standalone/src/features/media/state/mediaFilterStore.ts:127#export function toSearchQueryString(` · `travel-buddy-standalone/src/features/media/screens/MyWorldMediaScreen.tsx:93#<MediaSearchScreen initialScope="me" fixedScope` · `travel-buddy-standalone/src/features/media/screens/MediaSearchScreen.tsx:114#if (cityDraft.trim()) dispatch({ type: 'set_city', city: cityDraft });` · `travel-buddy-standalone/src/features/media/screens/MediaSearchScreen.tsx:295#dispatch({ type: 'set_scope', scope: 'trip', tripId: t.id });` · header `travel-buddy-standalone/src/features/media/screens/MediaWorldShell.tsx:122#onSearch={() => router.push('/media-search' as never)}` |
 | MD294 (server) | Events and Trips found BY TITLE in the canonical tables, each passed through the same `resolveExperience` gate `GET /media/experiences/:id` uses; an unreadable table is `undetermined`, never "none"; only for `scope=all` | `artifacts/api-server/src/services/media/MediaSearchService.ts:504#export async function searchCanonicalEventsAndTrips(` · gate `artifacts/api-server/src/services/media/MediaSearchService.ts:550#exp = await resolveExperience(sc, viewer, id, nowMs);` · served `artifacts/api-server/src/routes/mediaWorld.ts:362#withCanonicalKinds(results, await searchCanonicalEventsAndTrips(` |
 | MD332 | `state/myMediaStore`: §30 bucket order, a selection that falls back rather than pointing at nothing, search as state not a route | `travel-buddy-standalone/src/features/media/state/myMediaStore.ts:62#export function myMediaReducer(` |
 | MD28 · MD316 | §4 Media Contribution: a current perspective of ONE canonical place through the app's existing `uploadMedia` → `createPost` (no second ingest path); the post is bound to the VENUE's public name and coordinates, the device fix travels only as the private verification pair; precision maps onto `locationPrivacyMode` incl. §34 "after I leave"; a failed SAVE retries the save, never the upload; a held-back post says so | `travel-buddy-standalone/src/features/media/screens/MediaContributionScreen.tsx:53#export function MediaContributionScreen(` · `travel-buddy-standalone/src/features/media/components/MediaContributionSheet.tsx:40#export function MediaContributionSheet(` · `travel-buddy-standalone/src/features/media/state/mediaContribution.ts:143#locationLat: place.coordinates.lat,` · `travel-buddy-standalone/src/features/media/state/mediaContribution.ts:148#locationPrivacyMode: PRECISION_TO_PRIVACY_MODE[d.precision],` · entry `travel-buddy-standalone/src/features/media/screens/MediaPlacesScreen.tsx:218#{onContribute && UUID_RE.test(placeId) ? (` |
 | MD314 | §7 context sheet on the viewer's `•••`: only the edges the server resolved (the §28 Shared Moment edge included), each linking home; "Where was this taken?" | `travel-buddy-standalone/src/features/media/components/MediaContextSheet.tsx:44#export function MediaContextSheet(` · `travel-buddy-standalone/src/features/media/state/mediaContextGraph.ts:99#export function buildContextGraph(` · `travel-buddy-standalone/src/features/media/state/mediaContextGraph.ts:165#export function whereTakenHref(` · `travel-buddy-standalone/src/features/media/screens/MediaPerspectiveViewerScreen.tsx:261#testID="perspective-viewer-context"` |
 | MD89 · MD90 · MD91 · MD92 | The four missing §14 entry-context producers, as pure builders + openers: Event and Trip (kind from the projection, never guessed), People (that contributor only), Map (the cluster's canonical place, read through the gated place view, staged with kind `map`); the viewer's collection filter honours the new kinds | `travel-buddy-standalone/src/features/media/state/entryContextHandoffs.ts:97#export function experienceHandoff(` · `travel-buddy-standalone/src/features/media/state/entryContextHandoffs.ts:123#export function personHandoff(` · `travel-buddy-standalone/src/features/media/state/entryContextHandoffs.ts:58#export function mapClusterHandoff(` · `travel-buddy-standalone/src/features/media/services/perspectiveOpeners.ts:58#export async function openClusterPerspectives(` · `travel-buddy-standalone/src/features/media/state/perspectiveViewer.ts:100#if (kind === 'people') {` |
-| MD14 (finding) · MD89 · MD91 | The EXPERIENCES lens is handed real ids: deep-linked first, then the viewer's own events and trips, then nearby events; UUIDs only, capped | `travel-buddy-standalone/src/features/media/state/experienceSources.ts:32#export function experienceIdsFrom(` · `travel-buddy-standalone/src/features/media/screens/MediaWorldShell.tsx:174#experienceIds={experienceIds}` |
-| MD87 (shell half only) | A NOW "Changing now" card opens that PLACE's perspectives (§14 Place) instead of the generic single-item viewer | `travel-buddy-standalone/src/features/media/screens/MediaWorldShell.tsx:135#if (item.placeId) void openPlaceByIdPerspectives(item.placeId, hero ?? null);` · `travel-buddy-standalone/src/features/media/services/perspectiveOpeners.ts:70#export async function openPlaceByIdPerspectives(` |
-| MD12 (finding) | The World request sends the coarse `city` LABEL the route parses | `travel-buddy-standalone/src/features/media/services/mediaProjection.ts:1103#if (params.city) qs.set('city', params.city);` |
+| MD14 (finding) · MD89 · MD91 | The EXPERIENCES lens is handed real ids: deep-linked first, then the viewer's own events and trips, then nearby events; UUIDs only, capped | `travel-buddy-standalone/src/features/media/state/experienceSources.ts:32#export function experienceIdsFrom(` · `travel-buddy-standalone/src/features/media/screens/MediaWorldShell.tsx:180#experienceIds={experienceIds}` |
+| MD87 (shell half only) | A NOW "Changing now" card opens that PLACE's perspectives (§14 Place) instead of the generic single-item viewer | `travel-buddy-standalone/src/features/media/screens/MediaWorldShell.tsx:141#if (item.placeId) void openPlaceOrItsPage(item.placeId, hero ?? null);` (2026-12-24: a place without shared media opens its own page instead of an empty viewer) · `travel-buddy-standalone/src/features/media/services/perspectiveOpeners.ts:70#export async function openPlaceByIdPerspectives(` |
+| MD12 (finding) | The World request sends the coarse `city` LABEL the route parses | `travel-buddy-standalone/src/features/media/services/mediaProjection.ts:1104#if (params.city) qs.set('city', params.city);` |
 
 **Tests, all in the tree.** Client node (`src/**/*.test.ts`, run by
 `scripts/run-node-tests.mjs`): `gemLens.test.ts`, `mediaMapStore.test.ts`,
@@ -3319,16 +3319,16 @@ narrowings, and every gate still binds" block, three cases).
 | MD15 | **W** | **C** | The row's stated defect — the lens imports `GemsFeed` and there is no `/media/gems` — is gone on both halves: the shell mounts the §16 gem-state screen at `travel-buddy-standalone/src/features/media/screens/MediaWorldShell.tsx:24#import { HiddenGemsMediaScreen } from './HiddenGemsMediaScreen.tsx';` over `GET /media/gems` (MD360). TESTED: `MediaWorldShell.component.test.tsx` "HIDDEN GEMS is the §16 gem-STATE screen (not GemsFeed), scoped by the city label, honouring all three modes". RED under mutation: the lens mounting nothing (C1); `fetchGems` mapping through the OLD client mapper, which dropped every gem the server sent (C2); `fetchGems` sending `cityId`, which the route never reads (C3). Cap: shell dark (§19.1). |
 | MD21 | **N** | **C** | `travel-buddy-standalone/src/features/media/screens/HiddenGemsMediaScreen.tsx:50#export function HiddenGemsMediaScreen(`. TESTED: `HiddenGemsMediaScreen.component.test.tsx` (six cases) and `gemLens.test.ts` (ten). RED: an unreadable gem list rendered as an empty city (C6); "worth the detour" decided before the protective states, filing a CLOSED gem under an enticing heading (C10). |
 | MD25 | **N** | **C** | `travel-buddy-standalone/src/features/media/screens/MediaMapScreen.tsx:70#export function MediaMapScreen(`, routed at `travel-buddy-standalone/app/media-map/index.tsx:35#<MediaMapScreen`. TESTED: `MediaMapScreen.component.test.tsx` "draws a bubble ONLY where the canonical Map positioned the place; the rest is listed, never placed" and six more. RED: an unpositioned cluster placed at an invented point — in the store (C11) and on the rendered canvas (C12). Cap: `map_projection_enabled` has no production row (§19.1) — deployed, it lists and places nothing. |
-| MD26 | **N** | **C** | `travel-buddy-standalone/src/features/media/screens/MediaTimelineScreen.tsx:43#export function MediaTimelineScreen(`, routed at `travel-buddy-standalone/app/media-timeline/index.tsx:24#<MediaTimelineScreen`, mounted as NOW's Time mode at `travel-buddy-standalone/src/features/media/screens/MediaWorldScreen.tsx:53#return <MediaTimelineScreen onOpenMedia={onOpenMedia} />;`. TESTED: `MediaContextSheet.component.test.tsx` "asks for the PLACE-scoped timeline and shows the rail plus the observed Earlier perspectives". RED: Earlier perspectives dropped (C23); a forecast rendered as a captured perspective (C24); NOW's Time mode not mounting it (C25). |
+| MD26 | **N** | **C** | `travel-buddy-standalone/src/features/media/screens/MediaTimelineScreen.tsx:43#export function MediaTimelineScreen(`, routed at `travel-buddy-standalone/app/media-timeline/index.tsx:24#<MediaTimelineScreen`, mounted as NOW's Time mode at `travel-buddy-standalone/src/features/media/screens/MediaWorldScreen.tsx:56#return <MediaTimelineScreen onOpenMedia={onOpenMedia} />;`. TESTED: `MediaContextSheet.component.test.tsx` "asks for the PLACE-scoped timeline and shows the rail plus the observed Earlier perspectives". RED: Earlier perspectives dropped (C23); a forecast rendered as a captured perspective (C24); NOW's Time mode not mounting it (C25). |
 | MD27 | **N** | **C** | `travel-buddy-standalone/src/features/media/screens/MediaSearchScreen.tsx:70#export function MediaSearchScreen(`, routed at `travel-buddy-standalone/app/media-search/index.tsx:38#<MediaSearchScreen`, opened by the shell header. TESTED: `MediaSearchScreen.component.test.tsx` (nine cases; each asserts the EXACT request). RED: a request per keystroke (C26); a criteria-free request (C27); an undetermined list shown as "nothing" (C28); the header going back to the global `/search` (C40). |
 | MD28 | **N** | **C** | `travel-buddy-standalone/src/features/media/screens/MediaContributionScreen.tsx:53#export function MediaContributionScreen(`, routed at `travel-buddy-standalone/app/media-contribute/index.tsx:52#<MediaContributionScreen placeId={placeId}`, entered from a canonical place's "Add your view". TESTED: `MediaContributionScreen.component.test.tsx` "uploads THEN saves a post bound to the venue with every choice the contributor made" and three more; `mediaContribution.test.ts` (six). RED: the post tagged with the contributor's position instead of the venue (C42); a failed save re-uploading the file (C43); a held-back post reported as live (C44); "Add your view" removed (C48). Cap: the write path is the existing gated post write — nothing here is a new server surface. |
 | MD33 | **W** | **C** | All three §5 modes are honoured by the lens itself (`travel-buddy-standalone/src/features/media/screens/HiddenGemsMediaScreen.tsx:101#if (mode === 'visual') {`, `travel-buddy-standalone/src/features/media/screens/HiddenGemsMediaScreen.tsx:77#if (mode === 'map') {`); Visual uses each gem's OWN image, served additively at `artifacts/api-server/src/services/media/MediaGemStateService.ts:409#imageUrl: typeof (gem as any).image_url === "string"` for disclosable gems only. TESTED: `HiddenGemsMediaScreen.component.test.tsx` "VISUAL: a mosaic of the gems' OWN images…" and "MAP: gems only, through the Media Map…"; server "MD33 — carries a disclosable gem's OWN image…". RED: Visual ignored (C4); Map ignored (C5); the server image forced null (A1). |
-| MD35 | **W** | **C** | The placeholder the row cites is gone: My World's Map is the Media Map over the owner's own places — published and tagged, never a draft, archive, upload or processing item (`travel-buddy-standalone/src/features/media/screens/MyWorldMediaScreen.tsx:128#<MediaMapScreen`). TESTED: `MediaWorldShell.component.test.tsx` "MY WORLD → Map is the Media Map over the owner's own places"; `searchAndStores.test.ts` "My World's map places published + tagged media once each…". RED: placeholder restored (C35); drafts placed on the map (C33). Cap: Map gateway off in production. |
+| MD35 | **W** | **C** | The placeholder the row cites is gone: My World's Map is the Media Map over the owner's own places — published and tagged, never a draft, archive, upload or processing item (`travel-buddy-standalone/src/features/media/screens/MyWorldMediaScreen.tsx:131#<MediaMapScreen`). TESTED: `MediaWorldShell.component.test.tsx` "MY WORLD → Map is the Media Map over the owner's own places"; `searchAndStores.test.ts` "My World's map places published + tagged media once each…". RED: placeholder restored (C35); drafts placed on the map (C33). Cap: Map gateway off in production. |
 | MD89 | **N** | **C** | Event entry context: `travel-buddy-standalone/src/features/media/state/entryContextHandoffs.ts:97#export function experienceHandoff(`, kind read from the projection, opened from the EXPERIENCES lens, whose ids now come from the viewer's own events and trips (`travel-buddy-standalone/src/features/media/state/experienceSources.ts:32#export function experienceIdsFrom(`). TESTED: `MediaWorldShell.component.test.tsx` "EXPERIENCES resolves the viewer's own events and trips; a Trip opens the TRIP entry context, an Event the EVENT one"; `entryContextHandoffs.test.ts`. RED: every experience opened as an Event (C19); the lens handed no ids again (C20). |
 | MD90 | **N** | **C** | People entry context: `travel-buddy-standalone/src/features/media/state/entryContextHandoffs.ts:123#export function personHandoff(` — that contributor's media only. TESTED: `MediaWorldShell.component.test.tsx` "PEOPLE: tapping a person's perspective opens the PEOPLE entry context scoped to that person"; `entryContextHandoffs.test.ts` "MD90 People…". RED: another contributor's media paged in (C21); the tap going to the generic viewer (C22). |
 | MD91 | **N** | **C** | Trip entry context — the same builder, `kind: 'trip'` from the projection; the Trip case of the MD89 test. RED: C19, C20. |
 | MD92 | **N** | **C** | Map entry context: `travel-buddy-standalone/src/features/media/state/entryContextHandoffs.ts:58#export function mapClusterHandoff(` via `travel-buddy-standalone/src/features/media/services/perspectiveOpeners.ts:58#export async function openClusterPerspectives(` — the cluster's canonical place read through the SAME gated `GET /media/places/:id`, staged with kind `map`; an unreadable place opens nothing. TESTED: `MediaContextSheet.component.test.tsx` "reads the cluster's place through the gated place view and stages kind `map`" and "a cluster whose place view cannot be read opens NOTHING"; `MediaMapScreen.component.test.tsx` "selecting a cluster and opening it hands THAT cluster to the caller". RED: kind `map` lost (C17); another place's view staged (C18). Cap: the Map screen it is entered from positions nothing in production. |
-| MD228 | **W** | **C** | The row's own RED WHEN — *"a search field on the My World surface that issues `GET /media/search?scope=me`"* — is met: `travel-buddy-standalone/src/features/media/screens/MyWorldMediaScreen.tsx:90#<MediaSearchScreen initialScope="me" fixedScope`, a fixed scope that cannot be widened from inside it. TESTED: `MediaSearchScreen.component.test.tsx` "opens a search that is scope=me, cannot be widened, and closes back to the library". RED: My World's search sent to everyone (C30). The second settlement the row offered (a `q` on `GET /media/me`) was NOT built, on purpose: one matcher, one endpoint. |
+| MD228 | **W** | **C** | The row's own RED WHEN — *"a search field on the My World surface that issues `GET /media/search?scope=me`"* — is met: `travel-buddy-standalone/src/features/media/screens/MyWorldMediaScreen.tsx:93#<MediaSearchScreen initialScope="me" fixedScope`, a fixed scope that cannot be widened from inside it. TESTED: `MediaSearchScreen.component.test.tsx` "opens a search that is scope=me, cannot be widened, and closes back to the library". RED: My World's search sent to everyone (C30). The second settlement the row offered (a `q` on `GET /media/me`) was NOT built, on purpose: one matcher, one endpoint. |
 | MD287 | **W** | **C** | "What does An Thuong look like right now?" is askable (term + the "Right now" chip → `q=…&freshOnly=true`) and answered: the term inside the fresh window only. TESTED: server "'What does An Thuong look like right now?' is the term inside the FRESH window only"; client `searchAndStores.test.ts` "§38 'What does An Thuong look like right now?' is the term + freshOnly…". RED: `freshOnly` dropped server-side (S2); a new term clearing "Right now" (C57). |
 | MD290 | **W** | **C** | "Show my Bangkok rooftop photos" is askable end-to-end: My World's search with the city as its OWN criterion (`travel-buddy-standalone/src/features/media/screens/MediaSearchScreen.tsx:114#if (cityDraft.trim()) dispatch({ type: 'set_city', city: cityDraft });`) → `q=rooftop&city=Bangkok&scope=me`. TESTED: `MediaSearchScreen.component.test.tsx` "§38 'Show my Bangkok rooftop photos': the city is its own criterion…"; server "scope=me returns only the viewer's own media". RED: the city dropped (C51); the city smuggled into the free text (C52); clearing the city keeping the criterion (C56). |
 | MD291 | **W** | **C** | "Where was this photo taken?" is askable from the viewer: `•••` → context sheet → `travel-buddy-standalone/src/features/media/state/mediaContextGraph.ts:165#export function whereTakenHref(` → the search screen's "Taken at …" answer, which is the coarse place the disclosure choke point allows. TESTED: `MediaContextSheet.component.test.tsx` "shows the server-resolved graph…"; `MediaSearchScreen.component.test.tsx` "'Where was this photo taken?' answers with the coarse place…"; server "MD291 — 'Where was this photo taken?' resolves a media id to its coarse place". RED: the media id dropped from the link (C41); the `•••` inert (C38). |
@@ -3353,9 +3353,9 @@ under the letter is now true; before this pass, in each case, it was not.
 
 | Row | Was | Now | What was wrong, and what backs it now |
 | --- | --- | --- | --- |
-| MD12 | **C** | **C** | The NOW lens was never city-scoped. The client sent `cityId`; `GET /media/world` parses `city` — so every request fell through to the unscoped path. Now `travel-buddy-standalone/src/features/media/services/mediaProjection.ts:1103#if (params.city) qs.set('city', params.city);`. TESTED: `searchAndStores.test.ts` "fetchGems / fetchMediaMap / fetchWorld send the coarse `city` LABEL the routes actually parse". RED: C3. |
-| MD14 | **C** | **C** | The EXPERIENCES lens was handed a constant empty id list by the shell, so on every open it could only render its empty state; the `C` rested on a screen that could not show an experience. Now `travel-buddy-standalone/src/features/media/screens/MediaWorldShell.tsx:174#experienceIds={experienceIds}` from the viewer's own events and trips. TESTED and RED as MD89 (C20). |
-| MD30 | **C** | **C** | NOW's Map mode was a placeholder paragraph (*"The Media Map … arrives in a later phase"*) when this was graded `C`. Now `travel-buddy-standalone/src/features/media/screens/MediaWorldScreen.tsx:81#<MediaMapScreen`. TESTED: `MediaWorldShell.component.test.tsx` "NOW → Map is the one Media Map and NOW → Time is the Media Timeline screen". RED: C39. |
+| MD12 | **C** | **C** | The NOW lens was never city-scoped. The client sent `cityId`; `GET /media/world` parses `city` — so every request fell through to the unscoped path. Now `travel-buddy-standalone/src/features/media/services/mediaProjection.ts:1104#if (params.city) qs.set('city', params.city);`. TESTED: `searchAndStores.test.ts` "fetchGems / fetchMediaMap / fetchWorld send the coarse `city` LABEL the routes actually parse". RED: C3. |
+| MD14 | **C** | **C** | The EXPERIENCES lens was handed a constant empty id list by the shell, so on every open it could only render its empty state; the `C` rested on a screen that could not show an experience. Now `travel-buddy-standalone/src/features/media/screens/MediaWorldShell.tsx:180#experienceIds={experienceIds}` from the viewer's own events and trips. TESTED and RED as MD89 (C20). |
+| MD30 | **C** | **C** | NOW's Map mode was a placeholder paragraph (*"The Media Map … arrives in a later phase"*) when this was graded `C`. Now `travel-buddy-standalone/src/features/media/screens/MediaWorldScreen.tsx:84#<MediaMapScreen`. TESTED: `MediaWorldShell.component.test.tsx` "NOW → Map is the one Media Map and NOW → Time is the Media Timeline screen". RED: C39. |
 | MD31 | **C** | **C** | PLACES' Map mode was a placeholder (*"…arrive with the Media Map phase"*). Now `travel-buddy-standalone/src/features/media/screens/MediaPlacesScreen.tsx:96#<MediaMapScreen`. TESTED: "PLACES → Map and EXPERIENCES → Map are the one Media Map…". RED: C49. |
 | MD32 | **C** | **C** | EXPERIENCES' Map mode was a placeholder (*"Geographic experience clusters arrive with the Media Map phase."*). Now `travel-buddy-standalone/src/features/media/screens/MediaExperiencesScreen.tsx:64#return <ExperiencesMap placeKey={placeKey}`. RED: C50. |
 | MD417 | **C** | **C** | The row cites `gemStateDisplay.ts` for four labels; **"Worth the Detour" is not a label there** — it appears only as a contribution's description. It now exists as a lens section drawn from the §16.3 `still_worth_it` OBSERVATION, never from saves: `travel-buddy-standalone/src/features/media/state/gemLens.ts:160#worth_the_detour: 'Worth the detour',`. TESTED: `gemLens.test.ts` "'Worth the detour' is a visitor OBSERVATION — saves and visits cannot put a gem there". RED: C10. |
@@ -3433,13 +3433,13 @@ and each says which.
 | MD29 | **W** | The dashboard is built; it is not the default page. | F1, as MD1. | As MD1. |
 | MD87 | **W** | Inside the shell every open is now an entry context — this pass closed the last generic open, NOW's "Changing now" cards (mC58/mC59). The viewer a user reaches is still the shipped `/media-viewer/[id]` from the Watch feed. | F1, and Watch-feed opens routed through an entry context rather than the paging player. | Integration owner + owner decision (Watch is the shipped surface). |
 | MD286 | **W** | Vertical autoplay is the seeded default (`artifacts/api-server/src/migrations/2037_media_tab_flags.sql:17#'MEDIA_VIEW_MODE_FULLSCREEN_ENABLED',`, seeded true). | That seed off or the default not `'watch'`, evidenced by the seed row and the store default. | Integration owner + owner decision. |
-| MD408 | **W** | The shipped overlay renders Stamp/comment/save counts as its primary rail (`travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:419#formatCompactCount(item.stampItCount!)`). Removing them changes the LIVE surface, which is a product decision, not a lane's. | The count rail no longer primary on the shipped overlay, or F1. | Owner decision, then the client lane. |
+| MD408 | **W** | The shipped overlay renders Stamp/comment/save counts as its primary rail (`travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:413#formatCompactCount(item.stampItCount!)`). Removing them changes the LIVE surface, which is a product decision, not a lane's. | The count rail no longer primary on the shipped overlay, or F1. | Owner decision, then the client lane. |
 | MD412 | **W** | Compass is a primary control in the dark rail and absent from the shipped overlay. | Compass primary on the surface that ships, or F1. | Owner decision + client lane. |
 | MD419 | **W** | F2 — the forbidden feed is built and is the default. | The full-screen paging feed is not the seeded default mode. | Integration owner + owner decision. |
 | MD424 | **W** | F2 — Stamp is the first and largest control on the default surface. | The Stamp/count rail is not the primary overlay. | Owner decision + client lane. |
 | MD425 | **W** | F2 — advancing the feed is the play control (`travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:101#const shouldPlay = isActive && playbackEligible && layer.allowed`). | Autoplay-on-viewability is not the primary navigation of the default surface. | Owner decision + client lane. |
 | MD427 | **W** | F2 — opening the tab lands in the full-screen feed. | The tab opens on a context-first surface. | Integration owner + owner decision. |
-| MD428 | **W** | The sheet is right and its content is not §47's. `GET /media/world` emits no `whyThis` at all, so the shell now offers "Why this?" ONLY where the server supplied a reason (`travel-buddy-standalone/src/features/media/screens/MediaWorldShell.tsx:142#if (item.whyThis) setWhy({ visible: true, explanation: item.whyThis });`) — the sheet's generic fallback sentence was an invented explanation. | A §47 explanation on World items built from the five named reasons, two of which (MD184, MD185) are not ranking inputs today. The client already renders it the moment it is served. | Lane C (ranking + explanation), then nothing further here. |
+| MD428 | **W** | The sheet is right and its content is not §47's. `GET /media/world` emits no `whyThis` at all, so the shell now offers "Why this?" ONLY where the server supplied a reason (`travel-buddy-standalone/src/features/media/screens/MediaWorldShell.tsx:148#if (item.whyThis) setWhy({ visible: true, explanation: item.whyThis });`) — the sheet's generic fallback sentence was an invented explanation. | A §47 explanation on World items built from the five named reasons, two of which (MD184, MD185) are not ranking inputs today. The client already renders it the moment it is served. | Lane C (ranking + explanation), then nothing further here. |
 | MD82–MD85 | **N** ×4 | No column stores a vantage (`artifacts/api-server/src/services/media/MediaPerspectiveService.ts:6#There is no perspective COLUMN in the schema today`). The contribution sheet built here offers NO vantage on purpose (`travel-buddy-standalone/src/features/media/state/mediaContribution.ts:16#What it deliberately does NOT offer: the §12 physical VANTAGES`) — a choice with nowhere to be stored would be dropped on the floor. | A migration adds a vantage column with a CHECK over the §12 vocabularies, the post write accepts it, `MediaPerspectiveService` groups by it, and the sheet offers it. | Owner (schema), Lane B (grouping), the posts-route owner (write), then this lane (picker). |
 | MD444 | **W** | Phase 4's perspective GROUPS are MD82–MD85. | As MD82–MD85. | As MD82–MD85. |
 | MD288 | **W** | Askable (city + term + the gem kind), but "near" is city-coarse by design (`artifacts/api-server/src/services/media/MediaSearchService.ts:69#search is city-coarse; the canonical Map owns proximity`), and the Map that owns proximity is dark in production. | Search accepts a radius resolved through the canonical Map, OR the owner rules that city-coarse satisfies "near". | Owner decision; else the server search owner + Map lane. |
@@ -3883,13 +3883,13 @@ saved from media `artifacts/api-server/src/routes/routePlan.ts:316#recordMediaEv
 emitted where the viewer did the thing, through `travel-buddy-standalone/src/features/media/telemetry/mediaTelemetry.ts:316#export function emitMediaSignal(` (forbidden-key
 guard included) and a non-hook sender `travel-buddy-standalone/src/services/mediaInteractions.ts:123#export async function recordMediaSignal(`: Comment only on a comment the
 server ACCEPTED, and only from the media comment sheet `travel-buddy-standalone/src/components/media/MediaCommentSheet.tsx:38#onCommentPosted={() => emitMediaSignal(mediaSignalRecorder, 'comment'`; Profile open
-`travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:222#'profile_open'` and Place open `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:229#'place_open'` from the Watch overlay;
-Hidden Gem opened `travel-buddy-standalone/src/components/media/GemsFeed.tsx:216#'gem_open'`; Visual opportunity opened from the NOW lens's
-three card kinds `travel-buddy-standalone/src/features/media/screens/MediaWorldShell.tsx:130#'visual_opportunity_open', { surface: 'now_zone' }`. Tests: `src/test/mediaOutcomeSignals.test.ts`
+`travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:216#'profile_open'` and Place open `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:223#'place_open'` from the Watch overlay;
+Hidden Gem opened `travel-buddy-standalone/src/components/media/GemsFeed.tsx:248#'gem_open'`; Visual opportunity opened from the NOW lens's
+three card kinds `travel-buddy-standalone/src/features/media/screens/MediaWorldShell.tsx:136#'visual_opportunity_open', { surface: 'now_zone' }`. Tests: `src/test/mediaOutcomeSignals.test.ts`
 (15 cases, route-level where the route could be mounted) and the client suite.
 
 **E. §16.1 DUPLICATE CHECK and OUTCOME.** The duplicate scan was real — `artifacts/api-server/src/lib/inputAssistance/creation.ts:303#await scanDuplicateGems(`
-— and ran as a gem was named on `/gems/submit` `travel-buddy-standalone/app/gems/submit.tsx:290#context: 'hidden_gem_name',`; the Media add-gem
+— and ran as a gem was named on `/gems/submit` `travel-buddy-standalone/app/gems/submit.tsx:292#context: 'hidden_gem_name',`; the Media add-gem
 form submitted without it. It now runs the same scan with the same pick-existing
 step `travel-buddy-standalone/src/components/media/AddGemForm.tsx:137#context: 'hidden_gem_name',`, and a guard ENUMERATES every caller of `submitGem` and requires
 both, so a third surface cannot skip it. The OUTCOME stage is a derived read model
@@ -3898,7 +3898,7 @@ linked to what the same visitor reported within 72 hours `artifacts/api-server/s
 gem state's own polarity sets, and summarised `artifacts/api-server/src/services/hiddenGems/HiddenGemOutcomeService.ts:133#export function summarizeGemOutcomes(` behind a privacy floor —
 below `artifacts/api-server/src/services/hiddenGems/HiddenGemOutcomeService.ts:43#export const OUTCOME_MIN_REPORTERS = 3;` reporting visitors NO number is shown, not even the visitor
 count. The gem detail carries it `artifacts/api-server/src/routes/hiddenGems.ts:804#(safe as any).visitOutcomes = await import(`; the gem page states it in one
-sentence only when there is a number `travel-buddy-standalone/app/gems/[id].tsx:572#gemVisitOutcomeSentence(gem.visitOutcomes) ?`, `travel-buddy-standalone/src/services/hiddenGemsMappers.ts:95#export function gemVisitOutcomeSentence(`. Tests:
+sentence only when there is a number `travel-buddy-standalone/app/gems/[id].tsx:575#gemVisitOutcomeSentence(gem.visitOutcomes) ?`, `travel-buddy-standalone/src/services/hiddenGemsMappers.ts:95#export function gemVisitOutcomeSentence(`. Tests:
 `src/test/hiddenGemOutcome.test.ts` (11 cases, route-level included) and the
 client suite.
 
@@ -4283,7 +4283,7 @@ OS background transfer of exactly its byte range
 (`travel-buddy-standalone/src/services/media/backgroundTransfer.ts:164#sessionType: mod.FileSystemSessionType.BACKGROUND,`),
 and the queue is resumed on every foreground
 (`travel-buddy-standalone/src/services/media/postcardUploadDevice.ts:197#export function installPostcardUploadResume`,
-mounted at `travel-buddy-standalone/app/_layout.tsx:345#<MediaUploadResumeSetup />`).
+mounted at `travel-buddy-standalone/app/_layout.tsx:342#<MediaUploadResumeSetup />`).
 The whole path is gated by a client constant that is FALSE
 (`travel-buddy-standalone/src/services/media/uploadTransportFlag.ts:19#DEFAULT_ENABLED = false`).
 With it off, the composer takes the pre-existing signed-PUT path. The only
@@ -4325,7 +4325,7 @@ Saved places and current or upcoming trips are cached BEFORE they are needed
 (`travel-buddy-standalone/src/services/media/mediaOffline.ts:282#export async function prepareOfflineMedia`,
 `travel-buddy-standalone/src/services/media/mediaOfflineDevice.ts:75#export function installMediaOfflineWarmup(`).
 That warm-up is mounted only while `MEDIA_WORLD_SHELL_ENABLED` is on
-(`travel-buddy-standalone/app/_layout.tsx:346#<MediaOfflineWarmupSetup />`).
+(`travel-buddy-standalone/app/_layout.tsx:343#<MediaOfflineWarmupSetup />`).
 
 **§40 services, under `travel-buddy-standalone/src/services/media/`.** They sit
 beside `features/media/services/`, not inside it, because the file ownership
@@ -4767,8 +4767,8 @@ lane D deliberately did not duplicate.
 | ID | Was | Now | Evidence |
 | --- | --- | --- | --- |
 | MD297 | **W** | **C** | The Hidden Gems lens now reads through the offline cache (`travel-buddy-standalone/src/features/media/screens/HiddenGemsMediaScreen.tsx:52#gemsOffline({ city, signal: opts.signal })`) and labels cached gems with their age (`travel-buddy-standalone/src/features/media/screens/HiddenGemsMediaScreen.tsx:128#testID="gem-lens-cached"`). `gemsOffline` is re-typed to lane A's `HiddenGemLensProjection` (`travel-buddy-standalone/src/services/media/mediaOffline.ts:256#export function gemsOffline(`). "Where permitted" is kept against the real payload: lane D's filter keyed on a `locationPrecision` field no endpoint sends, so now no gem the server declined to NAME is copied onto a device (`travel-buddy-standalone/src/services/media/mediaOffline.ts:252#export function permittedGems(`). An unreadable list (`gemLensReadState`'s `list_unreadable`) is treated as an outage and answered from cache. It never clears the cache as "no gems here". Tests: `travel-buddy-standalone/src/services/media/__tests__/mediaOffline.test.ts:496#it('MD297 hidden gems where permitted`, `travel-buddy-standalone/src/services/media/__tests__/mediaOffline.test.ts:516#it('MD297 an UNREADABLE gem list is an outage`, `travel-buddy-standalone/src/services/media/__tests__/offlineLenses.component.test.tsx:91#it('Hidden Gems lens (MD297)`. **Mutations, each seen red:** i1, store unnamed gems; i2, an unreadable list read as a list; i3, the lens fetching past the cache (both component cases). Dark: the lens is in the World shell. |
-| MD322 | **N** | **C** | A client context service over the server-resolved §7 context exists, at a different path from the one the row names, in two parts. `travel-buddy-standalone/src/features/media/services/mediaProjection.ts:1405#export function fetchMediaContextRefs(` reads the refs `GET /media/:id/actions` emits for the viewer. `travel-buddy-standalone/src/features/media/state/mediaContextGraph.ts:62#export function mapContextRefs(` and `travel-buddy-standalone/src/features/media/state/mediaContextGraph.ts:99#export function buildContextGraph(` turn them into edges. The one consumer is `travel-buddy-standalone/src/features/media/components/MediaContextSheet.tsx:52#fetchMediaContextRefs(media.id`. Proven in §19: mC36, mC36b, mC36c and mC37–mC41 were seen red. **Same job, different path**, graded as MD325 was: the row's named file (`services/mediaContext.ts`) does not exist, and this census does not require one duplicated under that name. |
-| MD324 | **N** | **C** | A typed client of `GET /api/media/search` exists: `travel-buddy-standalone/src/features/media/services/mediaProjection.ts:1391#export function fetchMediaSearch(`. It maps through `travel-buddy-standalone/src/features/media/services/mediaProjection.ts:1310#export function mapMediaSearchResults(` into the seven §38 result lists, and a criteria-free query is answered locally with NO request. Its consumer is `travel-buddy-standalone/src/features/media/screens/MediaSearchScreen.tsx:105#const opts = { signal: o.signal, near: near.param }; return fetchMediaSearch(cursor ? [queryString,'cursor='+encodeURIComponent(cursor)].filter(Boolean).join('&') : queryString, opts)`, and its test is registered (`travel-buddy-standalone/src/features/media/__tests__/searchAndStores.test.ts:105#fetchMediaSearch(null) answers locally`). Proven in §19: mC26–mC35 were seen red. This row's own falsifier named `services/mediaSearch.ts`; §19.8 and §22 both put the name and location to the integrator. **Ruled: same job, different path**, as MD325. |
+| MD322 | **N** | **C** | A client context service over the server-resolved §7 context exists, at a different path from the one the row names, in two parts. `travel-buddy-standalone/src/features/media/services/mediaProjection.ts:1406#export function fetchMediaContextRefs(` reads the refs `GET /media/:id/actions` emits for the viewer. `travel-buddy-standalone/src/features/media/state/mediaContextGraph.ts:62#export function mapContextRefs(` and `travel-buddy-standalone/src/features/media/state/mediaContextGraph.ts:99#export function buildContextGraph(` turn them into edges. The one consumer is `travel-buddy-standalone/src/features/media/components/MediaContextSheet.tsx:52#fetchMediaContextRefs(media.id`. Proven in §19: mC36, mC36b, mC36c and mC37–mC41 were seen red. **Same job, different path**, graded as MD325 was: the row's named file (`services/mediaContext.ts`) does not exist, and this census does not require one duplicated under that name. |
+| MD324 | **N** | **C** | A typed client of `GET /api/media/search` exists: `travel-buddy-standalone/src/features/media/services/mediaProjection.ts:1392#export function fetchMediaSearch(`. It maps through `travel-buddy-standalone/src/features/media/services/mediaProjection.ts:1311#export function mapMediaSearchResults(` into the seven §38 result lists, and a criteria-free query is answered locally with NO request. Its consumer is `travel-buddy-standalone/src/features/media/screens/MediaSearchScreen.tsx:105#const opts = { signal: o.signal, near: near.param }; return fetchMediaSearch(cursor ? [queryString,'cursor='+encodeURIComponent(cursor)].filter(Boolean).join('&') : queryString, opts)`, and its test is registered (`travel-buddy-standalone/src/features/media/__tests__/searchAndStores.test.ts:105#fetchMediaSearch(null) answers locally`). Proven in §19: mC26–mC35 were seen red. This row's own falsifier named `services/mediaSearch.ts`; §19.8 and §22 both put the name and location to the integrator. **Ruled: same job, different path**, as MD325. |
 
 **None of the three is realised in production.** All three live in the World
 shell, which is seeded off.
@@ -4915,8 +4915,8 @@ was touched.
 
 | ID | Was | Now | Evidence |
 | --- | --- | --- | --- |
-| MD300 | **W** | **W** | The half §22.5 named is built. `/media/map` clusters now carry one cover each (`artifacts/api-server/src/services/media/MediaProjectionService.ts:1787#return attachClusterCovers(sc, viewer, { generatedAt, clusters, totalPerspectives: media.length }, zoneMap);`), chosen after the directional override (`artifacts/api-server/src/services/media/MediaProjectionService.ts:1990#const kept = await filterMediaProjectionVisibility(sc, viewer.viewerId, pool);`). The client maps the cover (`travel-buddy-standalone/src/features/media/services/mediaProjection.ts:1459#export function mapMediaMapWithCovers(`), and the cache has the scope (`travel-buddy-standalone/src/services/media/mediaCache.ts:51#'map_thumbnails';`, `travel-buddy-standalone/src/services/media/mediaOffline.ts:349#export function mediaMapOffline(`). §22.5's own falsifier is met. **Still W:** nothing reaches the scope and nothing draws the cover. The one Media Map loads through the raw fetcher (`travel-buddy-standalone/src/features/media/screens/MediaMapScreen.tsx:65#fetchMediaMap({ city, signal: opts.signal }).then((r) =>`), and so do the Places and Experiences map modes. This is MD297's §22.5 state exactly. |
-| MD288 | **W** | **W** | The first half of §19.6's falsifier is built: `GET /media/search` accepts a center (a canonical place, or a point) and a radius of 100 m to 5 km (`artifacts/api-server/src/routes/mediaWorld.ts:334#const near = parseMediaSearchNear(req.query); if (!near.ok) { sendError(res, "invalid_payload", near.message); return; }`). The radius is resolved through the canonical Map's own place contract (§24.3), and the typed client sends it (`travel-buddy-standalone/src/features/media/services/mediaProjection.ts:1498#export function mediaSearchNearParams(`). **Still W:** no screen sends it. The Search screen's "Near <city>" chip sets the CITY criterion (`travel-buddy-standalone/src/features/media/screens/MediaSearchScreen.tsx:185#onPress={() => dispatch({ type: 'set_city', city: filters.city === nearCity ? null : nearCity })}`), and the screen calls the search with no `near` (`travel-buddy-standalone/src/features/media/screens/MediaSearchScreen.tsx:105#const opts = { signal: o.signal, near: near.param }; return fetchMediaSearch(cursor ? [queryString,'cursor='+encodeURIComponent(cursor)].filter(Boolean).join('&') : queryString, opts)`). So "near Da Nang", asked on the screen, is still answered city-coarse. |
+| MD300 | **W** | **W** | The half §22.5 named is built. `/media/map` clusters now carry one cover each (`artifacts/api-server/src/services/media/MediaProjectionService.ts:1787#return attachClusterCovers(sc, viewer, { generatedAt, clusters, totalPerspectives: media.length }, zoneMap);`), chosen after the directional override (`artifacts/api-server/src/services/media/MediaProjectionService.ts:1990#const kept = await filterMediaProjectionVisibility(sc, viewer.viewerId, pool);`). The client maps the cover (`travel-buddy-standalone/src/features/media/services/mediaProjection.ts:1460#export function mapMediaMapWithCovers(`), and the cache has the scope (`travel-buddy-standalone/src/services/media/mediaCache.ts:51#'map_thumbnails';`, `travel-buddy-standalone/src/services/media/mediaOffline.ts:349#export function mediaMapOffline(`). §22.5's own falsifier is met. **Still W:** nothing reaches the scope and nothing draws the cover. The one Media Map loads through the raw fetcher (`travel-buddy-standalone/src/features/media/screens/MediaMapScreen.tsx:65#fetchMediaMap({ city, signal: opts.signal }).then((r) =>`), and so do the Places and Experiences map modes. This is MD297's §22.5 state exactly. |
+| MD288 | **W** | **W** | The first half of §19.6's falsifier is built: `GET /media/search` accepts a center (a canonical place, or a point) and a radius of 100 m to 5 km (`artifacts/api-server/src/routes/mediaWorld.ts:334#const near = parseMediaSearchNear(req.query); if (!near.ok) { sendError(res, "invalid_payload", near.message); return; }`). The radius is resolved through the canonical Map's own place contract (§24.3), and the typed client sends it (`travel-buddy-standalone/src/features/media/services/mediaProjection.ts:1499#export function mediaSearchNearParams(`). **Still W:** no screen sends it. The Search screen's "Near <city>" chip sets the CITY criterion (`travel-buddy-standalone/src/features/media/screens/MediaSearchScreen.tsx:185#onPress={() => dispatch({ type: 'set_city', city: filters.city === nearCity ? null : nearCity })}`), and the screen calls the search with no `near` (`travel-buddy-standalone/src/features/media/screens/MediaSearchScreen.tsx:105#const opts = { signal: o.signal, near: near.param }; return fetchMediaSearch(cursor ? [queryString,'cursor='+encodeURIComponent(cursor)].filter(Boolean).join('&') : queryString, opts)`). So "near Da Nang", asked on the screen, is still answered city-coarse. |
 
 These rows change no parsed count.
 
@@ -4950,9 +4950,9 @@ No new rule decides who may see a cover:
    no provenance. The byte gate still decides the file's signature.
 
 **Client.** `fetchMediaMap` now maps each cluster's cover
-(`travel-buddy-standalone/src/features/media/services/mediaProjection.ts:1279#return getJson(`).
+(`travel-buddy-standalone/src/features/media/services/mediaProjection.ts:1280#return getJson(`).
 It keeps a cover only if it carries an image
-(`travel-buddy-standalone/src/features/media/services/mediaProjection.ts:1454#const hasImage = m.mediaType === 'video' ? !!m.thumbnailUrl : !!(m.thumbnailUrl || m.url);`).
+(`travel-buddy-standalone/src/features/media/services/mediaProjection.ts:1455#const hasImage = m.mediaType === 'video' ? !!m.thumbnailUrl : !!(m.thumbnailUrl || m.url);`).
 The device never picks a cover of its own.
 
 **The scope.** `map_thumbnails` is keyed per city, with a one-day TTL and six
@@ -5070,12 +5070,12 @@ the one the Map's own pipeline would publish for it:
 loader's page, as free text does.
 
 **Client.** `fetchMediaSearch(queryString, { near })` appends the parameters
-(`travel-buddy-standalone/src/features/media/services/mediaProjection.ts:1396#return path.kind === 'request' ? getJson(path.url, mapMediaSearchWithNear, opts) : Promise.resolve(path.answer);`).
+(`travel-buddy-standalone/src/features/media/services/mediaProjection.ts:1397#return path.kind === 'request' ? getJson(path.url, mapMediaSearchWithNear, opts) : Promise.resolve(path.answer);`).
 A `near` the server would refuse is refused on the device, with no request
-(`travel-buddy-standalone/src/features/media/services/mediaProjection.ts:1522#if (near && !nearQs) {`).
+(`travel-buddy-standalone/src/features/media/services/mediaProjection.ts:1523#if (near && !nearQs) {`).
 Sending the search without it would answer city-coarse under a "near" label.
 The server's report is mapped
-(`travel-buddy-standalone/src/features/media/services/mediaProjection.ts:1542#export function mapMediaSearchWithNear(`).
+(`travel-buddy-standalone/src/features/media/services/mediaProjection.ts:1543#export function mapMediaSearchWithNear(`).
 
 **The capability boundary string** was reworded in place, keeping its anchor for
 §19.6's citation: `artifacts/api-server/src/services/media/MediaSearchService.ts:69#search is city-coarse; the canonical Map owns proximity`.
@@ -5268,7 +5268,7 @@ implement it.
 The row's statements about the CLIENT still hold, and the client code was not
 changed:
 - The card offers "Why this?" only when a reason is served: `travel-buddy-standalone/src/features/media/components/ChangingNowCard.tsx:88#{item.whyThis && onWhyThis ? (`.
-- The shell opens the sheet with exactly that reason: `travel-buddy-standalone/src/features/media/screens/MediaWorldShell.tsx:142#if (item.whyThis) setWhy({ visible: true, explanation: item.whyThis });`.
+- The shell opens the sheet with exactly that reason: `travel-buddy-standalone/src/features/media/screens/MediaWorldShell.tsx:148#if (item.whyThis) setWhy({ visible: true, explanation: item.whyThis });`.
 - The changing-now mapper already reads the field: `travel-buddy-standalone/src/features/media/services/mediaProjection.ts:449#whyThis: asString(raw.whyThis),`.
 
 The missing piece was on the server: nothing sent a reason.
@@ -5485,7 +5485,7 @@ integrator places it.
 
 | ID | Was | Now | Evidence |
 | --- | --- | --- | --- |
-| MD152 | **C** | **C** | **The old `C` was overstated, and it is now proven.** The spec asks for it wherever reports disagree (`docs/specs/Portava_Media_Engineering_Architecture_and_Design_Spec.txt:210#When reports disagree, surface uncertainty`). The server emits the line on the place projection (`artifacts/api-server/src/services/media/MediaProjectionService.ts:1029#consensus: buildVisualConsensus(media, currentState.claims, nowMs, {`) and on every world zone (`artifacts/api-server/src/services/media/MediaProjectionService.ts:901#consensus: buildVisualConsensus(z.items, current.claims, nowMs, {`). The client rendered it on the place view only. Both zone mappers dropped it, so the NOW lens's city pulse, its "Changing now" cards and the Places lens's zone list showed a disputed zone exactly like one whose reports agreed. The "Changing now" card is the case that matters. It is filtered to zones WITH a live claim (`artifacts/api-server/src/services/media/MediaProjectionService.ts:909#const changingNow = cityVisualState.filter((z) => z.liveClaims.length > 0);`), and those are the only zones whose claims can conflict. Its crowd label is the plurality value even under a material conflict (`artifacts/api-server/src/services/media/MediaProjectionService.ts:809#crowdLabel = typeof level === "string" && level.length > 0 ? level : null;`). So a disputed zone showed a confident state and nothing else. **Now:** both mappers keep the line (`travel-buddy-standalone/src/features/media/services/mediaProjection.ts:400#uncertaintyLabel: zoneUncertainty(raw.consensus),` and `travel-buddy-standalone/src/features/media/services/mediaProjection.ts:451#placeId: asString(raw.placeId), uncertaintyLabel: zoneUncertainty(raw.consensus),`). They use the place view's rule, which never invents a line and never drops one (`travel-buddy-standalone/src/features/media/services/mediaProjection.ts:1423#function zoneUncertainty(rawConsensus: unknown): string | null {`). Three surfaces render it: the city pulse (`travel-buddy-standalone/src/features/media/components/CityVisualPulse.tsx:81#<Text style={styles.uncertainty} accessibilityRole="alert"`), the changing-now card (`travel-buddy-standalone/src/features/media/components/ChangingNowCard.tsx:80#<Text style={styles.uncertainty} accessibilityRole="alert"`) and the Places zone list (`travel-buddy-standalone/src/features/media/screens/MediaPlacesScreen.tsx:129#<ZoneUncertainty zone={z} />`). Tests: `travel-buddy-standalone/src/features/media/__tests__/worldZoneUncertainty.component.test.tsx:69#it('a mixed zone carries the line on the city pulse AND on its changing-now card`, `travel-buddy-standalone/src/features/media/__tests__/worldZoneUncertainty.component.test.tsx:75#it('never invents one`, `travel-buddy-standalone/src/features/media/__tests__/worldZoneUncertainty.component.test.tsx:89#it('NOW lens: under the disputed zone`, `travel-buddy-standalone/src/features/media/__tests__/worldZoneUncertainty.component.test.tsx:102#it('Places lens overview: under the disputed zone in the list`. Mutations u1–u6, each seen red (§26.2). Dark: all three surfaces are in the World shell. |
+| MD152 | **C** | **C** | **The old `C` was overstated, and it is now proven.** The spec asks for it wherever reports disagree (`docs/specs/Portava_Media_Engineering_Architecture_and_Design_Spec.txt:210#When reports disagree, surface uncertainty`). The server emits the line on the place projection (`artifacts/api-server/src/services/media/MediaProjectionService.ts:1029#consensus: buildVisualConsensus(media, currentState.claims, nowMs, {`) and on every world zone (`artifacts/api-server/src/services/media/MediaProjectionService.ts:901#consensus: buildVisualConsensus(z.items, current.claims, nowMs, {`). The client rendered it on the place view only. Both zone mappers dropped it, so the NOW lens's city pulse, its "Changing now" cards and the Places lens's zone list showed a disputed zone exactly like one whose reports agreed. The "Changing now" card is the case that matters. It is filtered to zones WITH a live claim (`artifacts/api-server/src/services/media/MediaProjectionService.ts:909#const changingNow = cityVisualState.filter((z) => z.liveClaims.length > 0);`), and those are the only zones whose claims can conflict. Its crowd label is the plurality value even under a material conflict (`artifacts/api-server/src/services/media/MediaProjectionService.ts:809#crowdLabel = typeof level === "string" && level.length > 0 ? level : null;`). So a disputed zone showed a confident state and nothing else. **Now:** both mappers keep the line (`travel-buddy-standalone/src/features/media/services/mediaProjection.ts:400#uncertaintyLabel: zoneUncertainty(raw.consensus),` and `travel-buddy-standalone/src/features/media/services/mediaProjection.ts:451#placeId: asString(raw.placeId), uncertaintyLabel: zoneUncertainty(raw.consensus),`). They use the place view's rule, which never invents a line and never drops one (`travel-buddy-standalone/src/features/media/services/mediaProjection.ts:1424#function zoneUncertainty(rawConsensus: unknown): string | null {`). Three surfaces render it: the city pulse (`travel-buddy-standalone/src/features/media/components/CityVisualPulse.tsx:81#<Text style={styles.uncertainty} accessibilityRole="alert"`), the changing-now card (`travel-buddy-standalone/src/features/media/components/ChangingNowCard.tsx:80#<Text style={styles.uncertainty} accessibilityRole="alert"`) and the Places zone list (`travel-buddy-standalone/src/features/media/screens/MediaPlacesScreen.tsx:129#<ZoneUncertainty zone={z} />`). Tests: `travel-buddy-standalone/src/features/media/__tests__/worldZoneUncertainty.component.test.tsx:69#it('a mixed zone carries the line on the city pulse AND on its changing-now card`, `travel-buddy-standalone/src/features/media/__tests__/worldZoneUncertainty.component.test.tsx:75#it('never invents one`, `travel-buddy-standalone/src/features/media/__tests__/worldZoneUncertainty.component.test.tsx:89#it('NOW lens: under the disputed zone`, `travel-buddy-standalone/src/features/media/__tests__/worldZoneUncertainty.component.test.tsx:102#it('Places lens overview: under the disputed zone in the list`. Mutations u1–u6, each seen red (§26.2). Dark: all three surfaces are in the World shell. |
 | MD153 | **C** | **C** | **Re-proven, and one earlier finding is corrected.** §22.6 item 3 said the prompt was "mounted nowhere". That is false. It has been mounted since #305 on the place detail screen (`travel-buddy-standalone/app/place/[id].tsx:501#<RequestAViewPrompt placeId={canonicalPlace.id} city={city} />`), but only on the classic fallback branch. That branch renders when `live_places_enabled` is off or the living read returns nothing (`travel-buddy-standalone/app/place/[id].tsx:461#if (canonicalPlace !== null && living !== null) {`). What was actually wrong is below. **The spec's prompt** (`docs/specs/Portava_Media_Engineering_Architecture_and_Design_Spec.txt:212#Last visual update 28m agoShow what's happening?Is the entrance still busy?[Quiet] [Moderate] [Busy] [Take Photo]`) is a MISSION: the viewer who is there shows what is happening. Request a View, which asks OTHER people, is the next sentence and its own row, MD154. The component had only the Request-a-View half. It was absent from the Media place view (§13), and the §18 flag the server says routes to it (`artifacts/api-server/src/services/media/MediaConsensusService.ts:132#requestAnotherObservation: boolean;`) reached nothing. **Now** it is mounted on the Places lens's place view, both when the view is ready (`travel-buddy-standalone/src/features/media/screens/MediaPlacesScreen.tsx:285#</View><PlaceMissionPrompt`) and when a place has no picture yet (`travel-buddy-standalone/src/features/media/screens/MediaPlacesScreen.tsx:266#{state.status === 'empty' ? <PlaceMissionPrompt`). It mounts only for a canonical place (`travel-buddy-standalone/src/features/media/screens/MediaPlacesScreen.tsx:424#if (!UUID_RE.test(placeId)) return null;`). §18 is routed to it (`travel-buddy-standalone/src/features/media/screens/MediaPlacesScreen.tsx:430#requestAnotherObservation={consensus?.requestAnotherObservation === true}`). It shows on a stale or absent picture, or on a dispute, but never on a coverage that could not be read (`travel-buddy-standalone/src/features/media/components/RequestAViewPrompt.tsx:313#return flagEnabled && coverage !== null && requestAnotherObservation === true;`). The mission actions are: [Take Photo] opens this lens's existing §4 contribution (`travel-buddy-standalone/src/features/media/screens/MediaPlacesScreen.tsx:431#onTakePhoto={onContribute ? () => onContribute(placeId) : undefined}`), and [Quiet] [Moderate] [Busy] opens the existing Quick Signal composer for this place in its `arrival` context (`travel-buddy-standalone/src/features/media/screens/MediaPlacesScreen.tsx:434#pathname: '/intel/quick-signal',`). The answer chip keeps Intelligence Gathering's own gates, its flag and no Safe Return (`travel-buddy-standalone/src/features/media/components/RequestAViewPrompt.tsx:71#const captureGate = enabled && Boolean(onAnswerNow) && isEnabled(INTEL_FLAGS.quickSignal);`, `travel-buddy-standalone/src/features/media/components/RequestAViewPrompt.tsx:73#const canAnswer = captureGate && !safeReturn.active && !safeReturn.loading;`). Those are the same two the Living page's "Share a signal" uses (`travel-buddy-standalone/src/components/place/living/LivingDestinationPage.tsx:377#const showShare = captureEnabled && !safeReturnActive;`). **Same job, different shape**, stated rather than hidden: the answer is one tap into the composer, whose options are dead / quiet / good energy / busy / packed. It is not three inline chips. The composer keeps its own consent gate and private default, and no write happens from the Media card. The place detail mount is unchanged, with the Request-a-View half only. Tests: `travel-buddy-standalone/src/features/media/__tests__/requestAViewMission.component.test.tsx:108#it('flag on and coverage stale`, plus eleven more cases in that file (`travel-buddy-standalone/src/features/media/__tests__/requestAViewMission.component.test.tsx:107#describe('MD153`). Mutations m1–m11, each seen red (§26.2). **RED WHEN** the Quick Signal composer stops accepting `subjectId` with `context: 'arrival'`, the answer chip shows while `intel_capture_quick_signal` is off or Safe Return is active, or a place view renders without the prompt while the flag is on and its coverage is stale. |
 | MD262 | **C** | **W** | **The `C` rested on a protection, not on a choice.** In the spec, "Show neighborhood only" is one of the five §34 Delayed Publishing options a person picks when they post (`docs/specs/Portava_Media_Engineering_Architecture_and_Design_Spec.txt:313#Show neighborhood only`). The row cited line 98 of mediaLocationVisibility.ts, which is stale; the case is at `artifacts/api-server/src/lib/mediaLocationVisibility.ts:111#case "approximate":`. That is `gemSensitivityToCeiling`: a Hidden Gem's sensitivity capping media NEAR the gem. Nobody posting media can choose it. **FALSIFIER, measured:** (1) The owner's post modes have no neighbourhood mode (`artifacts/api-server/src/lib/mediaLocationVisibility.ts:386#export const POST_LOCATION_PRIVACY_MODES = [`), and the mode-to-ceiling map sends every restrictive mode to `city` (`artifacts/api-server/src/lib/mediaLocationVisibility.ts:413#export function locationPrivacyModeToCeiling(`). (2) The canonical writer never sends `media_assets.location_visibility` (`artifacts/api-server/src/lib/mediaAssets.ts:24#(location_visibility is never sent by this writer)`), and the legacy feed read defaults a post to `place` (`artifacts/api-server/src/routes/mediaFeed.ts:208#locationVisibility: (row as any).location_visibility ?? "place",`). (3) One per-post `neighborhood` input exists: `POST /posts` accepts it (`artifacts/api-server/src/lib/postSchemas.ts:249#locationVisibility: pulseLocationVisibility.optional(),`) and hands it only to the Pulse geo-tag writer (`artifacts/api-server/src/routes/posts.ts:887#locationVisibilityOverride: (locationVisibility ?? null) as any,`). No client sends it: `grep -rn locationVisibility` over the client's composers and post service returns nothing. No Media route reads `pulse_geo_tags`. The client's four-way selector, whose third option is `neighborhood` (`travel-buddy-standalone/src/components/selectors/LocationPrivacySelector.tsx:23#{ value: 'neighborhood', label: 'Area', sub: 'Neighborhood', Icon: MapPin },`), is mounted nowhere. **Not built here, because it is a privacy and product change.** The options are a new post location mode that Media's disclosure honours, or making Media honour `pulse_geo_tags`. Either one widens what a poster can publish, and the owner decides. **RED WHEN** a person posting media can choose neighbourhood-only, and every Media read discloses that post at no finer than `neighborhood`. **Blocker: owner decision.** |
 
@@ -5982,7 +5982,7 @@ Its "location" is an active trip's destination, never GPS
 **The fix.** The sheet takes an optional `footnote`. The default is
 unchanged, so Watch and Gems read as before. The World shell passes the
 footnote that is true of its list
-(`travel-buddy-standalone/src/features/media/screens/MediaWorldShell.tsx:210#footnote={WORLD_WHY_FOOTNOTE}`).
+(`travel-buddy-standalone/src/features/media/screens/MediaWorldShell.tsx:219#footnote={WORLD_WHY_FOOTNOTE}`).
 Every edit is line-neutral, and §25's citation of the default text
 (`WhyThisSheet.tsx:81`) still resolves.
 
@@ -7400,14 +7400,14 @@ own formulas, and the test then measured each chosen value independently.
 
 | Surface | Line | Chosen | Tightest pair: before → after |
 | --- | --- | --- | --- |
-| Backing under the left column (name, handle, follow, caption, hashtags, chips, audio, featured badge, verified mark, quick actions) | `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:501#paddingRight: space.sm, padding: space.sm, borderRadius: radius.md, backgroundColor: 'rgba(17,17,15,0.71)',` | 0.71 | 12 pairs, each at 1.00 before; tightest after: featured badge 4.54 |
-| Backing under the action rail; idle stamp icon white (it was the shared StampIcon's `mute`) | `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:624#backgroundColor: 'rgba(17,17,15,0.80)',`, `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:409#color={stampVisualIsStamped ? color.signal : '#fff'}` | 0.80 | 6 pairs at 1.00 before; tightest after: saved bookmark (`signal`) 3.11 |
-| Create button: a light wash became ink | `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:608#backgroundColor: 'rgba(17,17,15,0.58)',` | 0.58 | 1.00 → 4.62 |
+| Backing under the left column (name, handle, follow, caption, hashtags, chips, audio, featured badge, verified mark, quick actions) | `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:495#paddingRight: space.sm, padding: space.sm, borderRadius: radius.md, backgroundColor: 'rgba(17,17,15,0.71)',` | 0.71 | 12 pairs, each at 1.00 before; tightest after: featured badge 4.54 |
+| Backing under the action rail; idle stamp icon white (it was the shared StampIcon's `mute`) | `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:618#backgroundColor: 'rgba(17,17,15,0.80)',`, `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:403#color={stampVisualIsStamped ? color.signal : '#fff'}` | 0.80 | 6 pairs at 1.00 before; tightest after: saved bookmark (`signal`) 3.11 |
+| Create button: a light wash became ink | `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:602#backgroundColor: 'rgba(17,17,15,0.58)',` | 0.58 | 1.00 → 4.62 |
 | Video cell failure overlay | `travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:248#backgroundColor: 'rgba(17,17,15,0.71)',` | 0.71 | 3.34 → 4.59 |
 | Video cell buffering spinner on a badge | `travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:224#<View style={tailStyles.spinnerBadge}>`, `travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:264#spinnerBadge: { padding: 10, borderRadius: 999, backgroundColor: 'rgba(17,17,15,0.52)' },` | 0.52 | 1.00 → 3.04 |
-| Feed progress track: a light wash became an ink track | `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:735#backgroundColor: 'rgba(17,17,15,0.80)',` | 0.80 | fill 1.00 → 3.11 |
-| Backing under the pause mark | `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:767#width: 44, borderRadius: radius.md, backgroundColor: 'rgba(17,17,15,0.57)',` | 0.57 | 1.00 → 3.08 |
-| Swipe hint | `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:799#backgroundColor: 'rgba(0,0,0,0.59)',` | 0.59 | 2.49 → 4.53 |
+| Feed progress track: a light wash became an ink track | `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:734#backgroundColor: 'rgba(17,17,15,0.80)',` | 0.80 | fill 1.00 → 3.11 |
+| Backing under the pause mark | `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:766#width: 44, borderRadius: radius.md, backgroundColor: 'rgba(17,17,15,0.57)',` | 0.57 | 1.00 → 3.08 |
+| Swipe hint | `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:798#backgroundColor: 'rgba(0,0,0,0.59)',` | 0.59 | 2.49 → 4.53 |
 | Backing under the For You / Following toggle | `travel-buddy-standalone/src/components/media/WatchFeed.tsx:128#backgroundColor: 'rgba(17,17,15,0.71)',` | 0.71 | 1.00 → 4.55 |
 | Mode selector row (Watch, Gems) | `travel-buddy-standalone/src/components/media/MediaModeSelector.tsx:128#backgroundColor: 'rgba(0,0,0,0.66)',` | 0.66 | inactive label 1.68 → 4.50 |
 | Mode selector, selected (Watch, Gems): an opaque onInk pill, ink label | `travel-buddy-standalone/src/components/media/MediaModeSelector.tsx:145#backgroundColor: color.onInk,` | opaque | fill 1.18 → 6.90; label 1.70 → 17.95 |
@@ -7417,10 +7417,10 @@ own formulas, and the test then measured each chosen value independently.
 
 | Surface | Line | Chosen | Tightest pair: before → after |
 | --- | --- | --- | --- |
-| Backing under the place block and creator row (with GemStateBadge's pills and confidence) | `travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:430#gap: space.sm, paddingTop: space.md, backgroundColor: 'rgba(0,0,0,0.81)',` | 0.81 | 19 pairs, 1.00 to 1.38 before; tightest after: `faint` confidence 4.64 |
-| Verified-place mark: `success` tinted 0.65 toward white | `travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:451#color: '#B6D2C6',` | #B6D2C6 | 1.00 → 4.58 (`success` there: 1.48) |
-| Backing under the action column | `travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:372#backgroundColor: 'rgba(0,0,0,0.89)',` | 0.89 | 1.00 → 3.07 (the shared StampButton's idle icon sets it) |
-| Illustrative-image banner | `travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:353#backgroundColor: 'rgba(0,0,0,0.83)',` | 0.83 | 1.55 → 4.58 |
+| Backing under the place block and creator row (with GemStateBadge's pills and confidence) | `travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:435#gap: space.sm, paddingTop: space.md, backgroundColor: 'rgba(0,0,0,0.81)',` | 0.81 | 19 pairs, 1.00 to 1.38 before; tightest after: `faint` confidence 4.64 |
+| Verified-place mark: `success` tinted 0.65 toward white | `travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:456#color: '#B6D2C6',` | #B6D2C6 | 1.00 → 4.58 (`success` there: 1.48) |
+| Backing under the action column | `travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:377#backgroundColor: 'rgba(0,0,0,0.89)',` | 0.89 | 1.00 → 3.07 (the shared StampButton's idle icon sets it) |
+| Illustrative-image banner | `travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:358#backgroundColor: 'rgba(0,0,0,0.83)',` | 0.83 | 1.55 → 4.58 |
 | Backing under the filter chips; the active category label becomes ink | `travel-buddy-standalone/src/components/media/GemsFilterBar.tsx:176#backgroundColor: 'rgba(17,17,15,0.81)',`, `travel-buddy-standalone/src/components/media/GemsFilterBar.tsx:230#color: color.ink,` | 0.81 | area label 1.00 → 4.58; active category 3.14 → 5.72 |
 
 **The Grid**
@@ -7475,7 +7475,7 @@ Media file, and this lane edits none of them.
 - So a dark backing fails the idle count and a light one fails the stamped
   count. No single backing clears both.
 - The idle count is reachable: after a stamp, the server's count replaces the
-  local one (`travel-buddy-standalone/src/hooks/useStamp.ts:74#setCount(result.data.count);`),
+  local one (`travel-buddy-standalone/src/hooks/useStamp.ts:75#setCount(result.data.count);`),
   and after an unstamp other people's stamps stay counted.
 
 #### 31.12.5 Pair counts
@@ -7717,7 +7717,7 @@ This pass:
 | Pair | Was | Now | How |
 | --- | --- | --- | --- |
 | `viewer.stampButton.count.idle.photoFloor` | 3.12 | 16.47 | The World viewer passes `tone="onDark"` (`travel-buddy-standalone/src/features/media/screens/MediaPerspectiveViewerScreen.tsx:572#iconSize={22} tone="onDark"`). The count draws in onInk on the existing 0.96 overlay. |
-| `gems.rail.stampButton.count.idle` | 3.07 | 16.18 | The gems rail passes the tone (`travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:148#iconSize={24} tone="onDark"`). |
+| `gems.rail.stampButton.count.idle` | 3.07 | 16.18 | The gems rail passes the tone (`travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:149#iconSize={24} tone="onDark"`). |
 | `gridTile.stampButton.count.idle.photoFloor` | 3.04 | 9.77 | The grid tile passes the tone (`travel-buddy-standalone/src/components/media/GridTile.tsx:201#iconSize={16} tone="onDark"`). Its disc drops from 0.95 to 0.80 (`travel-buddy-standalone/src/components/media/GridTile.tsx:311#zIndex: 6, borderRadius: 999, backgroundColor: 'rgba(17,17,15,0.80)',`). |
 | `gridFeed.emptyState.retryButton` | 3.14 | 4.99 | The Grid's error state passes `primaryAction.fill` as the Media-local vermilion (`travel-buddy-standalone/src/components/media/GridFeed.tsx:202#fill: '#C43B23'`), with onInk text. |
 | `tab.appHeaderOverlay.title.photoFloor` | 1.99 | 4.62 | The Media tab passes `overlayTint` as an ink tint at 0.58, the least alpha at which the white title clears 4.5:1 over any frame (`travel-buddy-standalone/app/(tabs)/media.tsx:134#overlayTint="rgba(17,17,15,0.58)"`). |
@@ -7742,7 +7742,7 @@ second stamped colour to the app. With onInk, the stamped icon (`signal` at
   0.74, but the rail also carries the unmeasured emoji. A lighter backing can
   only lower their contrast on a light frame, so this lane kept 0.89 (the
   comment says so,
-  `travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:372#backgroundColor: 'rgba(0,0,0,0.89)',`).
+  `travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:377#backgroundColor: 'rgba(0,0,0,0.89)',`).
 - **World viewer overlay:** stays at 0.96, set by other pairs.
 
 Twelve existing pairs changed in place, under the same ids:
@@ -7811,17 +7811,17 @@ The lines §31.12 cites in these files are unchanged:
 
 It is measured under the same rules. It is fixed in its own file, and
 through the StampButton tone
-(`travel-buddy-standalone/app/media-viewer/[id].tsx:313#iconSize={28} tone="onDark"`).
+(`travel-buddy-standalone/app/media-viewer/[id].tsx:312#iconSize={28} tone="onDark"`).
 Every line cited elsewhere in it keeps its place: this census cites two of
 its lines, and the share audit cites two more.
 
 | Surface | Line | Chosen | Tightest pair: before → after |
 | --- | --- | --- | --- |
-| Ink backing under the left column (name, handle, caption, place chip, quick actions, loading spinner) | `travel-buddy-standalone/app/media-viewer/[id].tsx:393#paddingRight: space.sm, padding: space.sm, borderRadius: radius.md, backgroundColor: 'rgba(17,17,15,0.71)',` | 0.71 | 6 pairs at 1.00 before; tightest after: handle in onInkMute 4.55 |
-| Ink backing under the action column (stamp, comment, save, creator stamps, share, actions) | `travel-buddy-standalone/app/media-viewer/[id].tsx:445#backgroundColor: 'rgba(17,17,15,0.80)',` | 0.80 | 11 pairs at 1.00 before; tightest after: saved bookmark and stamped icon in `signal` 3.11 |
-| Page spinner on an ink badge | `travel-buddy-standalone/app/media-viewer/[id].tsx:506#<View style={tailStyles.spinnerBadge}>`, `travel-buddy-standalone/app/media-viewer/[id].tsx:874#spinnerBadge: { padding: 10, borderRadius: 999, backgroundColor: 'rgba(17,17,15,0.47)' },` | 0.47 | 1.00 → 3.07 |
-| Page dots on an ink pill | `travel-buddy-standalone/app/media-viewer/[id].tsx:809#<View style={tailStyles.dotsPill}>`, `travel-buddy-standalone/app/media-viewer/[id].tsx:875#backgroundColor: 'rgba(17,17,15,0.87)'` | 0.87 | inactive dot 1.00 → 3.01; active dot 13.23 |
-| Main image's error fallback now uses an `ink` ground (2026-11-05) | `travel-buddy-standalone/app/media-viewer/[id].tsx:533#fallbackBg={color.ink}` | `ink` | Prior mute-ground measurement 1.19 → 5.27 is historical; the new ground was not remeasured here |
+| Ink backing under the left column (name, handle, caption, place chip, quick actions, loading spinner) | `travel-buddy-standalone/app/media-viewer/[id].tsx:392#paddingRight: space.sm, padding: space.sm, borderRadius: radius.md, backgroundColor: 'rgba(17,17,15,0.71)',` | 0.71 | 6 pairs at 1.00 before; tightest after: handle in onInkMute 4.55 |
+| Ink backing under the action column (stamp, comment, save, creator stamps, share, actions) | `travel-buddy-standalone/app/media-viewer/[id].tsx:444#backgroundColor: 'rgba(17,17,15,0.80)',` | 0.80 | 11 pairs at 1.00 before; tightest after: saved bookmark and stamped icon in `signal` 3.11 |
+| Page spinner on an ink badge | `travel-buddy-standalone/app/media-viewer/[id].tsx:505#<View style={tailStyles.spinnerBadge}>`, `travel-buddy-standalone/app/media-viewer/[id].tsx:870#spinnerBadge: { padding: 10, borderRadius: 999, backgroundColor: 'rgba(17,17,15,0.47)' },` | 0.47 | 1.00 → 3.07 |
+| Page dots on an ink pill | `travel-buddy-standalone/app/media-viewer/[id].tsx:805#<View style={tailStyles.dotsPill}>`, `travel-buddy-standalone/app/media-viewer/[id].tsx:871#backgroundColor: 'rgba(17,17,15,0.87)'` | 0.87 | inactive dot 1.00 → 3.01; active dot 13.23 |
+| Main image's error fallback now uses an `ink` ground (2026-11-05) | `travel-buddy-standalone/app/media-viewer/[id].tsx:532#fallbackBg={color.ink}` | `ink` | Prior mute-ground measurement 1.19 → 5.27 is historical; the new ground was not remeasured here |
 
 **Needed no change:**
 - the back and mute buttons on their 0.55 ink discs, at 4.17;
@@ -8011,8 +8011,8 @@ scope.
 
 Every emoji-capable glyph in Media's source was listed.
 - **The gems rail's 💬 (Comment) and 🔖/🏷 (Save / saved). Replaced in pass 4.**
-  (`travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:157#accessibilityLabel="Comment"`,
-  `travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:165#accessibilityLabel="Save"`)
+  (`travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:158#accessibilityLabel="Comment"`,
+  `travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:166#accessibilityLabel="Save"`)
   - **Why they had to go.** A colour emoji is drawn by the platform's emoji
     font, and the `color` style does not reach it. The source held no colour
     to measure. No visible label named them (the text beside each is a
@@ -8020,13 +8020,13 @@ Every emoji-capable glyph in Media's source was listed.
   - **What replaced them.** The lucide MessageCircle and Bookmark, which the
     Watch rail and the Grid viewer already use:
     - comment and idle save in onInk
-      (`travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:154#icon={<MessageCircle size={26} color={color.onInk} strokeWidth={1.8} />}`);
+      (`travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:155#icon={<MessageCircle size={26} color={color.onInk} strokeWidth={1.8} />}`);
     - saved as a filled `signal` bookmark with no stroke, as on the Watch
       rail
-      (`travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:161#fill={(isSaved ?? item.viewerState.hasSaved) ? color.signal : 'transparent'}`).
+      (`travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:162#fill={(isSaved ?? item.viewerState.hasSaved) ? color.signal : 'transparent'}`).
     - The rail's ActionButton gains an optional `icon`, drawn in place of the
       label text
-      (`travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:329#{icon ?? <Text style={[styles.actionBtnIcon, active && styles.actionBtnIconActive]}>`).
+      (`travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:334#{icon ?? <Text style={[styles.actionBtnIcon, active && styles.actionBtnIconActive]}>`).
   - **Measured.** Three asserted pairs on the rail's 0.89 black backing:
     - comment, 16.18;
     - idle save, 16.18;
@@ -8962,7 +8962,7 @@ pass owns them. No verdict moves on any of them.
   production-applied-migrations.json that census watches records them as
   applied on 2026-09-16.
   §68.1 fact 2 and §75.1 already say so.
-- **census-input-intelligence G359.** Its clause "app/(tabs)/ai.tsx:399 calls
+- **census-input-intelligence G359.** Its clause "app/(tabs)/ai.tsx:402 calls
   the client one" is false at HEAD. The W holds.
 - **census-sensing §22.1.** `src/index.ts:58#import` now lands on a different
   import. The anchor is too weak for doc-citations to notice, and the claim
@@ -9018,12 +9018,12 @@ carries the checkable anchors.
 | census-trips | §69.1, lines 7778 and 7784 | "Of the 181, 168 are absent from [the ledger] and 13 are 2420 itself, which IS applied", and "anyone can re-derive the three numbers (181 / 168 / 13)". Measured 2026-09-15; true then. | Line 7778: the 168 are no longer absent. Re-run over the same 181 references, all 168 are recorded as applied. They name 24 migrations, 2760 to 2794, stamped 2026-09-16 between 20:14 and 21:01 UTC. The rows stay W on the two flags. Line 7784: "Re-run on 2026-09-27, the same loop yields 181 / 0 / 13." | Re-derived here from §68.2's table. Taking the distinct migration numbers in each row, range endpoints included, gives exactly 181 references and exactly 13 of 2420, so that is the rule §69.1 used. None of the other 168 is absent today. `artifacts/api-server/src/lib/capability/production-applied-migrations.json:307#2760_trip_stages` (version 20260916201420) to `:443#2794_trip_meeting_checkpoints` (20260916210038). |
 | census-trips | §73.1, line 8583 | "parsed in full it carries 34 migrations at or above 2410, and not one of 2760-2795 is among them. 2450, 2500 and 2590 are absent too". Written 2026-09-15; true then. | Today the file carries 101 migrations at or above 2410, including every one of 2760–2795, stamped 2026-09-16 between 20:14 and 21:01 UTC. 2450, 2500 and 2590 were applied the same evening, and the 2796 repair at 2026-09-17 03:10. The apply that the paragraph says the branch may not perform has been performed, and those rows now wait on the two flags. No verdict moves and no class is re-derived. | Counted: at d7bab3f6e, the commit that wrote the sentence, the file has 51 entries, 34 of them at or above 2410; at HEAD it has 129 and 101. `artifacts/api-server/src/lib/capability/production-applied-migrations.json:447#2795_trip_kernel_write_guards` (20260916210136), `:451#2796_trip_reservation_history_security_definer` (20260917031001). |
 | census-trips | §74.1, line 8836 | "not one of 2760-2795 appears in it". Written 2026-09-16 at a97bfdac0; true there. | "true at a97bfdac0: every one of 2760–2795 now appears in that file, stamped 2026-09-16 between 20:14 and 21:01 UTC, and 2796 at 2026-09-17 03:10 … the two flags, both FALSE …, are what the W rows wait on. No verdict moves." | The file at a97bfdac0 holds none of 2760–2796, and none of 2450, 2500 or 2590. At HEAD all 37 of 2760–2796 are present. |
-| census-input-intelligence | G359, line 1055, in §52's table. G359's last statement is line 3057 (W), which was not edited. | "the one new duplicate inside the platform is still there: compassPrompt.ts re-implements the Compass starter set client-side under the same name as the server's buildCompassStarters (projection.ts line 258), and app/(tabs)/ai.tsx line 399 calls the client one." | A dated correction after that sentence, in italics. The clause was true when first written, on 2026-09-09. It has been false since e0d858f28 (2026-09-20, census-compass CG-01), and was already false when 2c95647f1 re-verified it on 2026-09-21. The client module keeps only an adapter over the server's rows. The screen feeds CompassStarters from the gateway at ai.tsx line 413, and line 399 is a closing bracket. The server's builder is now at projection.ts line 346. The W never rested on the duplicate alone: the unmigrated engines G6 names and the missing ratchet both still hold. | `travel-buddy-standalone/src/platform/input-assistance/compass/compassPrompt.ts:33#export function startersFromSuggestions` is the module's first function, and the module has no builder; its own suite asserts that the source does not contain buildCompassStarters. The call site is `travel-buddy-standalone/app/(tabs)/ai.tsx:481#starters={startersFromSuggestions(starterAssist.suggestions)}`. At 42aeac38e, ai.tsx line 399 read starters={buildCompassStarters(…)}. For the W: useGooglePlacesAutocomplete, usePlaceSearch and MentionInput still exist outside the platform, and no check in the server's or the client's scripts fails on a new engine (the two input scripts there measure and report). |
+| census-input-intelligence | G359, line 1055, in §52's table. G359's last statement is line 3057 (W), which was not edited. | "the one new duplicate inside the platform is still there: compassPrompt.ts re-implements the Compass starter set client-side under the same name as the server's buildCompassStarters (projection.ts line 258), and app/(tabs)/ai.tsx line 399 calls the client one." | A dated correction after that sentence, in italics. The clause was true when first written, on 2026-09-09. It has been false since e0d858f28 (2026-09-20, census-compass CG-01), and was already false when 2c95647f1 re-verified it on 2026-09-21. The client module keeps only an adapter over the server's rows. The screen feeds CompassStarters from the gateway at ai.tsx line 413, and line 399 is a closing bracket. The server's builder is now at projection.ts line 346. The W never rested on the duplicate alone: the unmigrated engines G6 names and the missing ratchet both still hold. | `travel-buddy-standalone/src/platform/input-assistance/compass/compassPrompt.ts:33#export function startersFromSuggestions` is the module's first function, and the module has no builder; its own suite asserts that the source does not contain buildCompassStarters. The call site is `travel-buddy-standalone/app/(tabs)/ai.tsx:483#starters={startersFromSuggestions(starterAssist.suggestions)}`. At 42aeac38e, ai.tsx line 399 read starters={buildCompassStarters(…)}. For the W: useGooglePlacesAutocomplete, usePlaceSearch and MentionInput still exist outside the platform, and no check in the server's or the client's scripts fails on a new engine (the two input scripts there measure and report). |
 | census-sensing | §22.1 (S92), line 4835 | "the scheduler is started from [index.ts line 58, anchor 'import']". Right when written on 2026-09-26 at d7312709d. | The citation now reads index.ts line 59, anchored on startMemoryProjectionScheduler (its import), and adds the call at line 185. The old anchor stays in a "was" note, which says that dbf804b9f added a line above it the same day, and that line 58 is now registerScopedTrustApplier's import. | `artifacts/api-server/src/index.ts:63#startMemoryProjectionScheduler`, `:195#startMemoryProjectionScheduler();`. At d7312709d the import was at line 58; at dbf804b9f it is at 59. See §38.3 for why the anchor names the import. |
 | census-discovery | §37.1 (the travel term's provenance), lines 4908 and 4913 | "landsideLeg is the port; LAYOVER_TRAVEL_TIME_PROVIDER is noRoutedProvider, so every answer is { minutes: null, source: "unmeasured", reason: "NO_ROUTED_PROVIDER" } at zero I/O cost." Written 2026-09-15; true then. | Line 4908 marks the clause "true when written; corrected 2026-09-27 at the end of this paragraph". Line 4913: since 74890f906 (2026-09-22) the constant is corridorTravelTimeProvider(googleRoutesCorridorProvider). The corridor provider refuses before it builds any request unless LAYOVER_ROUTED_CORRIDOR_ENABLED is affirmative and GOOGLE_MAPS_API_KEY is present. The adapter reports that refusal as NO_ROUTED_PROVIDER, so with either switch unset every answer is still the unmeasured one, plus a detail field. This correction read the code, not any deployment's environment. | `artifacts/api-server/src/services/airport/LayoverTravelTime.ts:83#export const LAYOVER_TRAVEL_TIME_PROVIDER: TravelTimeProvider = corridorTravelTimeProvider(googleRoutesCorridorProvider);`. The two gates come in this order, before the request body: `artifacts/api-server/src/lib/providers/googleRoutesCorridorProvider.ts:286#const notEnabled` then `:288#noKey`. The refusal's mapping is at `artifacts/api-server/src/lib/providers/corridorTravelTimeAdapter.ts:128#PROVIDER_NOT_ENABLED: "NO_ROUTED_PROVIDER",`. landsideLeg passes the reason and detail through unchanged. |
 | census-discovery | A14 row, line 4966, A14's last statement (W) | "because LAYOVER_TRAVEL_TIME_PROVIDER is noRoutedProvider and no dwell source exists for a place nobody has planned." Written 2026-09-15; true then. | A dated correction after that sentence, in italics, verdict unmoved. Since 74890f906 the constant is the corridor adapter. It answers NO_ROUTED_PROVIDER unless both switches are set, so with either unset the admitted set is unchanged. And with no dwell source either way, a place nobody has planned still cannot be admitted. | `artifacts/api-server/src/services/airport/LayoverTravelTime.ts:83#export const LAYOVER_TRAVEL_TIME_PROVIDER`. The dwell half was re-checked: §37.1's grep for typicalDuration, visit_duration, dwell_minutes and expectedDuration still finds nothing under the server's src. The clause's conclusion, that unplanned places are not admitted, holds on the dwell source alone. |
-| census-passport | P87 row, line 348 | "app/(tabs)/ai.tsx lines 98-104 consumes prefillMessage and sends it." Right at 42aeac38e. | "(corrected 2026-09-27, verdict unmoved: 98–104 was right at 42aeac38e; e0d858f28 moved the effect 14 lines down, to [ai.tsx lines 112-118])" | `travel-buddy-standalone/app/(tabs)/ai.tsx:147-161#if (handoff && handoff !== consumedHandoff.current`. The current handoff queues the prompt at line 155 and sends it at line 161 once the active reply finishes. At 42aeac38e the guard and send were lines 98 and 104. |
-| census-passport | P168 row, line 516 | "Compass (SharedContextScreen.tsx line 217 → app/(tabs)/ai.tsx line 104)" | "…, now [ai.tsx line 118] after e0d858f28 moved it 14 lines down; corrected 2026-09-27, verdict unmoved" | `travel-buddy-standalone/app/(tabs)/ai.tsx:161#void send(next.prompt, next.mediaId, undefined, next.plan)`. |
+| census-passport | P87 row, line 348 | "app/(tabs)/ai.tsx lines 98-104 consumes prefillMessage and sends it." Right at 42aeac38e. | "(corrected 2026-09-27, verdict unmoved: 98–104 was right at 42aeac38e; e0d858f28 moved the effect 14 lines down, to [ai.tsx lines 112-118])" | `travel-buddy-standalone/app/(tabs)/ai.tsx:150-164#if (handoff && handoff !== consumedHandoff.current`. The current handoff queues the prompt at line 155 and sends it at line 161 once the active reply finishes. At 42aeac38e the guard and send were lines 98 and 104. |
+| census-passport | P168 row, line 516 | "Compass (SharedContextScreen.tsx line 217 → app/(tabs)/ai.tsx line 104)" | "…, now [ai.tsx line 118] after e0d858f28 moved it 14 lines down; corrected 2026-09-27, verdict unmoved" | `travel-buddy-standalone/app/(tabs)/ai.tsx:164#void send(next.prompt, next.mediaId, undefined, next.plan)`. |
 | census-wall | W118 row, line 380 | "(imported 41-45)" | "; corrected 2026-09-27, verdict unmoved: the block is at [WallCandidateLoaders.ts lines 42-46] and closes at [line 46], where it already was at 42aeac38e, the earliest commit this row exists at" | `artifacts/api-server/src/services/wall/WallCandidateLoaders.ts:42-46#import {` and `artifacts/api-server/src/services/wall/WallCandidateLoaders.ts:48#} from "../media/MediaProjectionService.js";`. So 41–45 was one line off at every commit this row can be read at; it did not drift. loadVideoMediaCandidates (line 538) still calls resolveViewer, loadEligibleCandidates and projectCandidatesProtected, so the C holds. |
 | census-passport | §19.3, line 1887 | "Whether the ruling moves P45 from W is a re-measurement, and a re-measurement is not what a correction section may do." Wrong when written: §16.1 had recorded C since 2026-09-14. | "(Corrected 2026-09-27, no letter moved: this sentence lags its own census. P45's last statement is §16.1's row, which records C, moved W → C on 2026-09-14 and corrected in place on 2026-09-22 with the verdict unmoved, so the ruling had no W to move P45 from. It made P45's explainability clause stricter; P50 and P154 stay W on the band.)" | census-passport line 1406 is P45's last statement. The integrity dump reads it as C there, and reads P50 (line 1447) and P154 (line 1454) as W. §32.15's P45 paragraph says the same. The 2026-09-22 passport ledger note lags in the same way; the ledger was not edited. |
 
@@ -9405,7 +9405,7 @@ the code, not the census sentence.
      "a photo is evidence, not a claim"
      (`artifacts/api-server/src/routes/mapObservations.ts:371#a photo is evidence, not a claim`).
      The client now wires the prompt
-     (`travel-buddy-standalone/app/map/index.tsx:3058#onRequestMedia={requestContributionMedia}`).
+     (`travel-buddy-standalone/app/map/index.tsx:3131#onRequestMedia={requestContributionMedia}`).
      Two flags gate it, `map_contributions_enabled` and
      `intel_capture_quick_signal`, plus intel consent
      (`artifacts/api-server/src/lib/intelEvidenceCapture.ts:210#if (!(await hasValidIntelConsent(sc, actorId))) return reject("consent_required");`).
@@ -11205,11 +11205,11 @@ is a scratch script, not committed.
    - TagPreviewSheet opens on long-pressing an interactive @mention or #hashtag
      (`travel-buddy-standalone/src/components/RichText.tsx:259#<TagPreviewSheet`).
    - ProfilePreviewCard opens on tapping an author
-     (`travel-buddy-standalone/src/components/CommentsSheet.tsx:1492#<ProfilePreviewCard`).
+     (`travel-buddy-standalone/src/components/CommentsSheet.tsx:1493#<ProfilePreviewCard`).
    - EngagementUserListSheet opens on tapping a like count
-     (`travel-buddy-standalone/src/components/CommentsSheet.tsx:394#<EngagementUserListSheet`).
+     (`travel-buddy-standalone/src/components/CommentsSheet.tsx:395#<EngagementUserListSheet`).
    - ReportSheet opens on long-pressing a comment and choosing Report
-     (`travel-buddy-standalone/src/components/CommentsSheet.tsx:1495#<ReportSheet`).
+     (`travel-buddy-standalone/src/components/CommentsSheet.tsx:1496#<ReportSheet`).
    - **Why they are in reach.** The ruling names four sheets, but its reason
      is "a surface users encounter in the Media flow", which reaches these.
    - **What their style lines show.** A read of their style lines shows the
@@ -11449,7 +11449,7 @@ showed.
 
 - **Opacity no longer dims an active control.**
   - TagPreviewSheet's report link was drawn at `opacity: 0.6`
-    (`travel-buddy-standalone/src/components/TagPreviewSheet.tsx:418#opacity: 1, // was 0.6`).
+    (`travel-buddy-standalone/src/components/TagPreviewSheet.tsx:422#opacity: 1, // was 0.6`).
   - MediaSourceSheet's denied rows were drawn at `opacity: 0.7`
     (`travel-buddy-standalone/src/components/ui/MediaSourceSheet.tsx:396#opacity: 1, // was 0.7`).
   - Both are active controls: one reports a hashtag, one opens Settings. So
@@ -11695,26 +11695,26 @@ server reads the fourth through `isFlagEnabled`.
 **F2 overlay: `MEDIA_WATCH_CONTEXT_OVERLAY_ENABLED` (3341).**
 - *Unbuilt before:* Watch had one overlay. Its Stamp is the first and largest
   control and carries counts,
-  `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:419#formatCompactCount(item.stampItCount!)`.
+  `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:413#formatCompactCount(item.stampItCount!)`.
   It had no Compass control.
 - *Built:* the flag is read once per overlay,
   `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:181#const contextFirst = useMediaSurfaceDecisions().contextOverlay;`.
   When it is on:
   - Ask Compass is the first rail control and the largest, a 52 pt onInk disc
     with a label,
-    `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:404#{contextFirst ? <ContextCompassButton item={item} /> : null}`.
+    `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:398#{contextFirst ? <ContextCompassButton item={item} /> : null}`.
     It hands the media id and the §15 rail's prompt to Compass, exactly as the
     rail does.
   - Stamp, comment and save keep their controls and lose their counts,
-    `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:410#count={contextFirst ? undefined : stampVisualCount}`.
+    `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:404#count={contextFirst ? undefined : stampVisualCount}`.
     The Stamp It count is not drawn:
-    `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:416#{!contextFirst && (item.stampItCount ?? 0) > 0 ? (`.
+    `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:410#{!contextFirst && (item.stampItCount ?? 0) > 0 ? (`.
   - The left column opens on the place, ahead of the creator:
-    `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:275#{contextFirst ? <ContextPlaceHeader item={item} /> : null}`.
+    `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:269#{contextFirst ? <ContextPlaceHeader item={item} /> : null}`.
     Tapping it opens that place's perspectives through the §14 entry context,
     on this perspective, falling back to the place screen when there is nothing
     to stage:
-    `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:713#void openPlaceByIdPerspectives(placeId,`.
+    `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:707#void openPlaceByIdPerspectives(placeId,`.
 
 **F2 autoplay: `MEDIA_WATCH_TAP_TO_PLAY_ENABLED` (3342).**
 - *Unbuilt before:* two paths play a cell with no tap. Viewability makes a
@@ -11728,7 +11728,7 @@ server reads the fourth through `isFlagEnabled`.
     `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:103#const [playbackState, setPlaybackState] = useState({`.
     The single tap that pauses today is what starts it.
   - The manager is told not to autoplay,
-    `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:549#const playback = useWatchPlayback({ autoplay: !tapToPlay, cellOwnsPlayback: autoplayOnView });`,
+    `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:548#const playback = useWatchPlayback({ autoplay: !tapToPlay, cellOwnsPlayback: autoplayOnView });`,
     and honours it:
     `travel-buddy-standalone/src/hooks/useWatchPlayback.ts:137#if (id && focusedRef.current && foregroundRef.current && eligibleRef.current && autoplayRef.current) {`.
   - Leaving the tab or the app returns a started cell to "Tap to play". With
@@ -11908,12 +11908,12 @@ done for every row, and MD435 keeps an owner definition that no flag settles.
 | MD3 | W | **W** | IMPLEMENTATION done: the tab can open on a surface with no infinite feed. **ACTIVATION: as MD1, owner decision F1.** |
 | MD11 | W | **W** | IMPLEMENTATION done: the reached surface can be the outcome-ranked shell (F1), and Watch itself can be ranked by the §24 stage, which reads no watch time (`artifacts/api-server/src/routes/mediaFeed.ts:1798#const capped = watchStage24 ? await orderWatchCandidatesByStage24(`). **ACTIVATION: `MEDIA_TAB_WORLD_DEFAULT_ENABLED` = true with `MEDIA_WORLD_SHELL_ENABLED` = true, owner decision F1; for the Watch half, `MEDIA_WATCH_STAGE24_RANKING_ENABLED` = true, owner decision F2.** |
 | MD29 | W | **W** | IMPLEMENTATION done: the dashboard is the tab's opening page when F1 is on (`travel-buddy-standalone/src/features/media/screens/MediaWorldTabSurface.tsx:39#headerAccessory={modeSwitcher}`). **ACTIVATION: as MD1, owner decision F1.** |
-| MD87 | W | **W** | IMPLEMENTATION done: under F1 every open is a §14 entry context; under the F2 overlay a Watch place open goes through the entry context (`travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:713#void openPlaceByIdPerspectives(placeId,`). **ACTIVATION: F1 flags as MD1, and `MEDIA_WATCH_CONTEXT_OVERLAY_ENABLED` = true, owner decisions F1 and F2.** The Grid tile's `/media-viewer/[id]` is untouched; it gains the §15 rail only with the shell flag (§19.6). |
+| MD87 | W | **W** | IMPLEMENTATION done: under F1 every open is a §14 entry context; under the F2 overlay a Watch place open goes through the entry context (`travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:707#void openPlaceByIdPerspectives(placeId,`). **ACTIVATION: F1 flags as MD1, and `MEDIA_WATCH_CONTEXT_OVERLAY_ENABLED` = true, owner decisions F1 and F2.** The Grid tile's `/media-viewer/[id]` is untouched; it gains the §15 rail only with the shell flag (§19.6). |
 | MD215 | W | **W** | IMPLEMENTATION done: the watch multipliers are replaced by the §24 stage behind a flag, and the count rail is demoted behind a flag. **ACTIVATION: `MEDIA_WATCH_STAGE24_RANKING_ENABLED` = true AND `MEDIA_WATCH_CONTEXT_OVERLAY_ENABLED` = true, owner decision F2.** |
 | MD286 | W | **W** | IMPLEMENTATION done: the default can be not-Watch (F1). **ACTIVATION: `MEDIA_TAB_WORLD_DEFAULT_ENABLED` = true with `MEDIA_WORLD_SHELL_ENABLED` = true (owner decision F1), or `MEDIA_VIEW_MODE_FULLSCREEN_ENABLED` = false (owner decision F2).** The RED WHEN reads "that seed off or the default not 'watch'", and either satisfies it. |
 | MD402 | W | **W** | IMPLEMENTATION done: the reached surface can optimise neither minutes, scroll depth nor autoplay (F1), and Watch itself can drop all three (F2 ranker and autoplay flags). **ACTIVATION: F1 flags as MD1, owner decision F1; for Watch, `MEDIA_WATCH_STAGE24_RANKING_ENABLED` = true and `MEDIA_WATCH_TAP_TO_PLAY_ENABLED` = true, owner decision F2.** |
-| MD408 | W | **W** | IMPLEMENTATION done: an overlay with no Stamp, comment, save or Stamp It count (`travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:410#count={contextFirst ? undefined : stampVisualCount}`). **ACTIVATION: `MEDIA_WATCH_CONTEXT_OVERLAY_ENABLED` = true (owner decision F2), or the F1 flags.** |
-| MD412 | W | **W** | IMPLEMENTATION done: Compass is the first and largest Watch control (`travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:404#{contextFirst ? <ContextCompassButton item={item} /> : null}`). **ACTIVATION: `MEDIA_WATCH_CONTEXT_OVERLAY_ENABLED` = true (owner decision F2), or the F1 flags.** |
+| MD408 | W | **W** | IMPLEMENTATION done: an overlay with no Stamp, comment, save or Stamp It count (`travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:404#count={contextFirst ? undefined : stampVisualCount}`). **ACTIVATION: `MEDIA_WATCH_CONTEXT_OVERLAY_ENABLED` = true (owner decision F2), or the F1 flags.** |
+| MD412 | W | **W** | IMPLEMENTATION done: Compass is the first and largest Watch control (`travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:398#{contextFirst ? <ContextCompassButton item={item} /> : null}`). **ACTIVATION: `MEDIA_WATCH_CONTEXT_OVERLAY_ENABLED` = true (owner decision F2), or the F1 flags.** |
 | MD419 | W | **W** | IMPLEMENTATION done: the paging feed need not be the default mode. **ACTIVATION: F1 flags as MD1 (owner decision F1). Strict reading (no such feed at all): `MEDIA_VIEW_MODE_FULLSCREEN_ENABLED` = false, existing flag, no code, owner decision F2.** |
 | MD424 | W | **W** | IMPLEMENTATION done: Stamp is neither first nor largest, and carries no count, on the context overlay. **ACTIVATION: `MEDIA_WATCH_CONTEXT_OVERLAY_ENABLED` = true, owner decision F2.** |
 | MD425 | W | **W** | IMPLEMENTATION done: no cell plays without a tap (`travel-buddy-standalone/src/components/media/WatchFeedList.tsx:103#const [playbackState, setPlaybackState] = useState({`), and the default surface can be the shell, which has no autoplay. **ACTIVATION: `MEDIA_WATCH_TAP_TO_PLAY_ENABLED` = true (owner decision F2), or the F1 flags.** |
@@ -12461,15 +12461,15 @@ base, `e9e0b0404`. Geometry is in CSS px at 390×844 (§40.4).
 - **The FAB.** The rail's bottom edge, at `BOTTOM_SAFE + 120` (y 708), sat
   inside the Media tab FAB's box (y 680–732). ⋯ overlapped the FAB.
 - **Fix, the layer.** The rail gets `zIndex: 2`:
-  `travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:368#position: 'absolute', zIndex: 2,`.
+  `travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:373#position: 'absolute', zIndex: 2,`.
 - **Fix, the position.** The rail's bottom is now computed at render:
-  `travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:102#const railBottom = useLayoverAwareBottomInset() + RAIL_FAB_CLEARANCE;`,
+  `travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:103#const railBottom = useLayoverAwareBottomInset() + RAIL_FAB_CLEARANCE;`,
   applied at
-  `travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:142#<View style={[styles.actionColumn, { bottom: railBottom }]} testID="gems-action-rail">`.
+  `travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:143#<View style={[styles.actionColumn, { bottom: railBottom }]} testID="gems-action-rail">`.
   - It uses the same inset hook the FAB uses
     (`travel-buddy-standalone/app/(tabs)/media.tsx:168#{ bottom: bottomInset + 16 },`).
   - It adds the FAB's offset, its height and a gap:
-    `travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:540#const RAIL_FAB_CLEARANCE = 16 + avatar.s52 + space.sm;`.
+    `travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:546#const RAIL_FAB_CLEARANCE = 16 + avatar.s52 + space.sm;`.
   - A home-indicator inset, a three-button navigation bar and an active
     layover pill all lift the FAB and the rail together.
 - **Why a layer, and not a narrower block.** The block's backing spans the
@@ -12498,10 +12498,10 @@ base, `e9e0b0404`. Geometry is in CSS px at 390×844 (§40.4).
   post.
 - **Fix.** The dots get a slot of their own under the columns:
   - they sit on the columns' old baseline
-    (`travel-buddy-standalone/app/media-viewer/[id].tsx:806#bottom: overlayBaseline(insets.bottom)`);
+    (`travel-buddy-standalone/app/media-viewer/[id].tsx:802#bottom: overlayBaseline(insets.bottom)`);
   - when they show, the columns rise by the pill's height plus a gap
-    (`travel-buddy-standalone/app/media-viewer/[id].tsx:227#paddingBottom: overlayBaseline(insets.bottom) + (pageDots ? PAGE_DOTS_SLOT : 0)`,
-    `travel-buddy-standalone/app/media-viewer/[id].tsx:885#const PAGE_DOTS_SLOT = 2 * 6 + dot.s5 + space.sm;`).
+    (`travel-buddy-standalone/app/media-viewer/[id].tsx:226#paddingBottom: overlayBaseline(insets.bottom) + (pageDots ? PAGE_DOTS_SLOT : 0)`,
+    `travel-buddy-standalone/app/media-viewer/[id].tsx:881#const PAGE_DOTS_SLOT = 2 * 6 + dot.s5 + space.sm;`).
 - **Why a slot, and not a new fixed height.** Neither element depends on how
   tall the left column is, so no caption, place chip or loading row can reach
   the dots. With one item there are no dots and no slot.
@@ -12661,9 +12661,9 @@ BUILT ON BRANCH IS NOT MERGED. MERGED IS NOT DEPLOYED.
 
 | File | Change |
 | --- | --- |
-| `travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:368#zIndex: 2` | The rail's layer and its FAB-relative bottom. Line-neutral, with one constant appended. |
+| `travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:373#zIndex: 2` | The rail's layer and its FAB-relative bottom. Line-neutral, with one constant appended. |
 | `travel-buddy-standalone/src/components/media/GridTile.tsx:309#bottom: 28,` | The disc's slot. Line-neutral. |
-| `travel-buddy-standalone/app/media-viewer/[id].tsx:885#const PAGE_DOTS_SLOT` | The dots' slot. Line-neutral, with a constant and a helper appended. |
+| `travel-buddy-standalone/app/media-viewer/[id].tsx:881#const PAGE_DOTS_SLOT` | The dots' slot. Line-neutral, with a constant and a helper appended. |
 | the three test suites in §40.3 | new |
 | `artifacts/api-server/src/scripts/checkCensusFreshness.ts` | census-media's scope widened by one file: the viewer's new suite, which the §40.3 table cites |
 
@@ -12706,13 +12706,13 @@ for it, so the H8 frames are unchanged.
 | 375×667, on | y 50–547 | y 503–555 | The same. A tap on "Ask Compass" lands on the header bar ("Watch"). |
 
 **Fix.** It is one hook, called on an existing blank line:
-`travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:246#const rail = useWatchRailFit(insets.top, bottomPad, contextFirst);`.
+`travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:240#const rail = useWatchRailFit(insets.top, bottomPad, contextFirst);`.
 It is applied to the rail at
-`travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:404#onLayout={rail.onLayout} testID="watch-action-rail"`.
+`travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:398#onLayout={rail.onLayout} testID="watch-action-rail"`.
 1. **The lift.** The rail's bottom edge now starts `space.sm` above the FAB's
    top edge. It is a `marginBottom` on the rail over the row's `bottomPad`,
    so the left column does not move:
-   `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:789#return { style: { marginBottom: railBottom - bottomPad, gap }, onLayout };`.
+   `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:783#return { style: { marginBottom: railBottom - bottomPad, gap }, onLayout };`.
    It uses the FAB's own inset hook, so insets and a layover pill lift both.
 2. **The fit.** The rail's top edge should stay below the header
    (`getOverlayHeaderTotalHeight`) and the mode selector (4 below it, 46
@@ -12720,7 +12720,7 @@ It is applied to the rail at
    - The rail is measured once through `onLayout`, gaps excluded.
    - If that height would cross the line, the gaps shrink from `space.xl`
      (24) toward `space.xs` (4):
-     `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:793#export function watchRailGap(budget: number, content: number, gaps: number): number {`.
+     `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:787#export function watchRailGap(budget: number, content: number, gaps: number): number {`.
    - Where the rail fits, the gap stays 24, as today.
 
 **After.** Every control is tappable at its centre in every case.
@@ -12764,9 +12764,9 @@ At 390×844 the caption lines were not painted on top at any sampled point.
 
 **Fix.** The `paddingBottom` is now the app's own clearance for tab surfaces
 (`hooks/useBottomInset.ts`, Tier 1), which also follows a layover pill:
-`travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:101#const tabBarClearance = useLayoverAwareBottomInset();`,
+`travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:102#const tabBarClearance = useLayoverAwareBottomInset();`,
 applied at
-`travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:198#{ paddingBottom: tabBarClearance }`.
+`travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:199#{ paddingBottom: tabBarClearance }`.
 
 **After.** 31 text lines and controls were checked in each case. Every one
 is clear of the pill, the FAB and the filter bar, and painted on top.
@@ -12788,8 +12788,8 @@ Grid's 8 tiles plus 40 more) it was 500 px wide, wider than the left column
   draw 8 dots, 100 px wide.
 - **More than nine.** The pill draws a window of 9 dots around the current
   page:
-  `travel-buddy-standalone/app/media-viewer/[id].tsx:812#pageDotWindow(i, activeIndex, items.length)`,
-  `travel-buddy-standalone/app/media-viewer/[id].tsx:899#const PAGE_DOTS_MAX = 9;`.
+  `travel-buddy-standalone/app/media-viewer/[id].tsx:808#pageDotWindow(i, activeIndex, items.length)`,
+  `travel-buddy-standalone/app/media-viewer/[id].tsx:895#const PAGE_DOTS_MAX = 9;`.
   - Once it can, the current page sits in the middle of the window.
   - A window edge with more pages beyond it draws its dot at 3 px instead
     of 5.
@@ -12929,9 +12929,9 @@ The api-server checks are in the report that carries this section.
 
 | File | Change |
 | --- | --- |
-| `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:246#const rail = useWatchRailFit` | The rail's lift and fit. Line-neutral, with a hook and a helper appended. |
-| `travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:101#const tabBarClearance` | The bottom content's tab-bar clearance. Line-neutral. |
-| `travel-buddy-standalone/app/media-viewer/[id].tsx:902#function pageDotWindow` | The nine-dot window. Line-neutral, with constants and a helper appended. |
+| `travel-buddy-standalone/src/components/media/WatchItemOverlay.tsx:240#const rail = useWatchRailFit` | The rail's lift and fit. Line-neutral, with a hook and a helper appended. |
+| `travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:102#const tabBarClearance` | The bottom content's tab-bar clearance. Line-neutral. |
+| `travel-buddy-standalone/app/media-viewer/[id].tsx:898#function pageDotWindow` | The nine-dot window. Line-neutral, with constants and a helper appended. |
 | `travel-buddy-standalone/src/components/media/GridTile.tsx:325#function verifiedStampMaxWidth` | The verified stamp's width. Line-neutral, with a constant and a helper appended. |
 | `travel-buddy-standalone/src/components/media/VerifiedLocationStamp.tsx:51#alignSelf: 'stretch'` | The stamp's lines fill it. Line-neutral. |
 | the four new suites in §40.17, and six cases added to the viewer's suite | tests |
@@ -15258,8 +15258,8 @@ kept everywhere, as mapPublicPost keeps them.
 - **Stripped at the wall** for any viewer but the owner
   (`artifacts/api-server/src/routes/passport.ts:566#const placeWithheldPostIds = isMe ? new Set<string>() : await postcardPostIdsWithPlaceWithheld(sc, postIds, viewerId);`,
   `artifacts/api-server/src/routes/passport.ts:568#...(isMe ? mapPostcard(r, false) : postcardForViewer(mapPostcard(r, false), placeWithheldPostIds)),`),
-  through `artifacts/api-server/src/routes/passport.ts:2034#export async function postcardPostIdsWithPlaceWithheld(`
-  and `artifacts/api-server/src/routes/passport.ts:2063#export function postcardForViewer(`.
+  through `artifacts/api-server/src/routes/passport.ts:2036#export async function postcardPostIdsWithPlaceWithheld(`
+  and `artifacts/api-server/src/routes/passport.ts:2065#export function postcardForViewer(`.
   - `locationName` becomes null; city and country stay.
   - It fails closed: an unreadable posts read withholds every venue (D3), and
     a postcard whose post row is missing is withheld (D1).
@@ -15506,7 +15506,7 @@ Each is the same class of disclosure, recorded with the reason.
    - They carry sample media ids, in the living payload
      (`artifacts/api-server/src/routes/placeLiving.ts:421#dedupGroups:  dedupGroupsOut,`)
      and at GET /places/:id/dedup-groups
-     (`artifacts/api-server/src/routes/places.ts:1627#.from("media_dedup_groups")`).
+     (`artifacts/api-server/src/routes/places.ts:1629#.from("media_dedup_groups")`).
    - A withheld post's media can be in a group.
    - Why not fixed: the groups are written by Media's dedup worker keyed on
      media, not posts. The fix belongs in that writer.
@@ -15688,8 +15688,8 @@ anti-pattern list. What the tree held:
 |---|---|---|---|
 | Like (heart) | `likeMedia` / `unlikeMedia`, no caller | `POST/DELETE /media/:id/like`, a compat wrapper over Stamp "until mobile clients are migrated" (`artifacts/api-server/src/routes/mediaFeed.ts:2470#// Compat wrapper`) | **Retired from the client.** This client already stamps through `/stamps`. The server wrapper stays for older clients; MD386's `C` rests on it. |
 | "Stamp It" | `reactToMediaStampIt`, no caller | `POST /media/:id/react` → `media_stamp_reactions` (`artifacts/api-server/src/routes/mediaFeed.ts:2518#router.post("/media/:id/react"`) | **Retired from the client.** A second, separately counted stamp gesture beside Stamp is two stamps and two counts for one act, against §14's single Stamp and MD408's minimal vanity metrics. The route stays for API callers. |
-| Stamp | `StampButton` in the viewer (`travel-buddy-standalone/app/media-viewer/[id].tsx:307#<StampButton`) and `useWatchStamp` in Watch | `/stamps` | **Wired** (already). |
-| Comments | `MediaCommentSheet` (`travel-buddy-standalone/app/media-viewer/[id].tsx:787#<MediaCommentSheet`) → the post comment endpoints (`travel-buddy-standalone/src/components/media/MediaCommentSheet.tsx:34#postId={mediaId}`) | `GET /media/:id/comments` (`artifacts/api-server/src/routes/mediaFeed.ts:2709#router.get("/media/:id/comments"`) is a thinner read of the same table | **Wired through the post sheet** (threading, edit, report, block handling); the media read is not wired. |
+| Stamp | `StampButton` in the viewer (`travel-buddy-standalone/app/media-viewer/[id].tsx:306#<StampButton`) and `useWatchStamp` in Watch | `/stamps` | **Wired** (already). |
+| Comments | `MediaCommentSheet` (`travel-buddy-standalone/app/media-viewer/[id].tsx:783#<MediaCommentSheet`) → the post comment endpoints (`travel-buddy-standalone/src/components/media/MediaCommentSheet.tsx:34#postId={mediaId}`) | `GET /media/:id/comments` (`artifacts/api-server/src/routes/mediaFeed.ts:2709#router.get("/media/:id/comments"`) is a thinner read of the same table | **Wired through the post sheet** (threading, edit, report, block handling); the media read is not wired. |
 
 The dead client functions are removed line-neutrally
 (`travel-buddy-standalone/src/services/mediaInteractions.ts:26#// ── Like — RETIRED`,
@@ -15717,7 +15717,7 @@ or its re-queue write FAILED — an outage told the owner their upload did not e
   (`artifacts/api-server/src/routes/mediaActions.ts:617#if (result.dbError)`). Line-neutral: the
   lines §30 cites (378, 380, 382, 389, 593, 597) are where they were.
 - My World shows the section
-  (`travel-buddy-standalone/src/features/media/screens/MyWorldMediaScreen.tsx:150#{memory ? <MyWorldMemorySection memory={memory} /> : null}<FailedUploadsSection />`,
+  (`travel-buddy-standalone/src/features/media/screens/MyWorldMediaScreen.tsx:153#{memory ? <MyWorldMemorySection memory={memory} /> : null}<FailedUploadsSection />`,
   `travel-buddy-standalone/src/features/media/components/FailedUploadsSection.tsx:34#export function FailedUploadsSection`):
   nothing while loading or when nothing failed; "Couldn't check for failed uploads" with Try again
   on a failed read; each failed upload with **Retry** when `retryAvailable`, else "kept, not lost";
@@ -15880,7 +15880,7 @@ No row has code left that can be written on this branch without a decision.
   they are corrected here. Both said the Compass screen calls a client
   `buildCompassStarters`. e0d858f28 removed that builder, and the screen now
   renders the server's starters
-  (`travel-buddy-standalone/app/(tabs)/ai.tsx:481#starters={startersFromSuggestions(starterAssist.suggestions)}`).
+  (`travel-buddy-standalone/app/(tabs)/ai.tsx:483#starters={startersFromSuggestions(starterAssist.suggestions)}`).
   Neither line carries CG-01's last statement, which is §26.13, so no verdict
   moves. Each line now carries a dated note, and both edits are line-neutral.
 
@@ -16134,11 +16134,11 @@ unread count exactly like a measured 0, and Gems showed Follow over an unread fo
 `travel-buddy-standalone/src/lib/unreadCount.ts:30#if (count === null) return UNREAD_COUNT_MARK;`
 draws an unread count as the mark "—", labelled "<action>, count unavailable"; an optimistic step over
 an unread count stays unread until the server answers
-(`travel-buddy-standalone/src/hooks/useStamp.ts:67#stepCount(prevCount, !wasStamped)`), and a refused
+(`travel-buddy-standalone/src/hooks/useStamp.ts:68#stepCount(prevCount, !wasStamped)`), and a refused
 tap rolls back to unread; an unread saved flag is not written into the save store
-(`travel-buddy-standalone/src/hooks/useMediaSave.ts:50#typeof item.savedByMe === 'boolean'`); an unread follow
+(`travel-buddy-standalone/src/hooks/useMediaSave.ts:51#typeof item.savedByMe === 'boolean'`); an unread follow
 state shows no Follow button
-(`travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:284#isKnownFalse(item.viewerState.isFollowingCreator)`).
+(`travel-buddy-standalone/src/components/media/GemsItemOverlay.tsx:288#isKnownFalse(item.viewerState.isFollowingCreator)`).
 A measured count draws as before, and an absent (older-server) `stampItCount` is still 0. An unread
 saved or stamped flag still draws the icon as inactive (the press sends the set action, whose answer
 is measured); the flag is never stored or counted as false.
@@ -16471,7 +16471,7 @@ Nine mutations were run, and each one turned a test red.
 
 **MD269 (a), the other post writers.** The same hold now gates two more writers:
 - `POST /events/:id/posts`
-  (`artifacts/api-server/src/routes/events.ts:6153#postMediaHoldRefusal(await postMediaModerationHold(sc, parsed.data.mediaUrls))`);
+  (`artifacts/api-server/src/routes/events.ts:6156#postMediaHoldRefusal(await postMediaModerationHold(sc, parsed.data.mediaUrls))`);
 - `POST` and `PATCH /admin/portava/posts`
   (`artifacts/api-server/src/routes/adminPortavaPosts.ts:120#postMediaHoldRefusal(await postMediaModerationHold(sc, p.mediaUrls ?? []))`).
 
@@ -16569,12 +16569,12 @@ A place is named only if all of these hold:
 - its zone holds at least three such places. **This floor is lane M's, and it is stricter than D-26d.**
   The flow is published per zone so that the place a cohort stood at is never named; the crowd-flow
   suite keeps that place id as a wire sentinel. A one- or two-place list would point at it
-  (`artifacts/api-server/src/lib/mapProjection.ts:1764#export const MIN_FLOW_ENDPOINT_PLACES = 3;`).
+  (`artifacts/api-server/src/lib/mapProjection.ts:1767#export const MIN_FLOW_ENDPOINT_PLACES = 3;`).
 
 A failed place, protected-zone or gem read names no place on either end (`placesStatus: "unread"`)
 (`artifacts/api-server/src/routes/mapProjection.ts:1566#return attachFlowEndpoints(flows, zones, null, null);`).
 A list the read could not have seen whole says so (`placesPartial`). The attach function is
-`artifacts/api-server/src/lib/mapProjection.ts:1776#export function attachFlowEndpoints<`.
+`artifacts/api-server/src/lib/mapProjection.ts:1779#export function attachFlowEndpoints<`.
 
 **TESTED:** `artifacts/api-server/src/test/mapCrowdFlowLayer.test.ts:1006#describe("MD162 (D-26d): a published flow names its ends"`,
 nine route cases over the real gateway, plus seven pure cases. Among them:
@@ -16861,7 +16861,7 @@ and mounted. Blocker (b), a publishable production flow, is unchanged and is the
 ### 51.1 What is built
 
 The NOW lens's overview mounts the card under the City Visual State
-(`travel-buddy-standalone/src/features/media/screens/MediaWorldScreen.tsx:103#<NowCrowdFlowSection`). It does two reads:
+(`travel-buddy-standalone/src/features/media/screens/MediaWorldScreen.tsx:107#<NowCrowdFlowSection`). It does two reads:
 
 - **The canonical Map gateway, for `crowd_flow` only**, in the Media Map's own city-scale viewport around the coarse
   location the NOW lens already sends to `/media/world`
@@ -16968,7 +16968,7 @@ removed from `MediaWorldScreen.tsx`, 7 of the 9 shell cases go red.
 
 | ID | Was | Now | Evidence |
 | --- | --- | --- | --- |
-| MD162 | **N** | **W** | The Media consumer is **built and mounted**: the NOW lens pairs each served flow's `endpoints.*.placeIds` with the perspectives whose canonical place is in that list (`travel-buddy-standalone/src/features/media/state/crowdFlowPairing.ts:247#export function pairNightFlows(`, mounted at `travel-buddy-standalone/src/features/media/screens/MediaWorldScreen.tsx:103#<NowCrowdFlowSection`), rendering zone names and per-end counts and never a route (§51.1–§51.2). **TESTED:** §51.3, 37 cases, 34 mutants. **Why W and not C.** Nothing renders it in production: (1) the NOW lens lives in the World shell, behind `MEDIA_WORLD_SHELL_ENABLED`, seeded FALSE (and, for the tab, `MEDIA_TAB_WORLD_DEFAULT_ENABLED`); (2) the gateway answers `enabled: false` while `map_projection_enabled` is off, and serves no flow while `map_crowd_flow_enabled` is off; (3) no flow is publishable in production: the producer refuses below `MIN_SIGNAL_FAMILIES` and the contribution-consent tables are empty. The row's own RED WHEN (§50.11) asks for "a production flow to show it", and the lead's GRADING ruling requires end-to-end reach on a mounted surface. **Turns C when:** the owner turns on the three flags and a production flow above the floors reaches a device. |
+| MD162 | **N** | **W** | The Media consumer is **built and mounted**: the NOW lens pairs each served flow's `endpoints.*.placeIds` with the perspectives whose canonical place is in that list (`travel-buddy-standalone/src/features/media/state/crowdFlowPairing.ts:247#export function pairNightFlows(`, mounted at `travel-buddy-standalone/src/features/media/screens/MediaWorldScreen.tsx:107#<NowCrowdFlowSection`), rendering zone names and per-end counts and never a route (§51.1–§51.2). **TESTED:** §51.3, 37 cases, 34 mutants. **Why W and not C.** Nothing renders it in production: (1) the NOW lens lives in the World shell, behind `MEDIA_WORLD_SHELL_ENABLED`, seeded FALSE (and, for the tab, `MEDIA_TAB_WORLD_DEFAULT_ENABLED`); (2) the gateway answers `enabled: false` while `map_projection_enabled` is off, and serves no flow while `map_crowd_flow_enabled` is off; (3) no flow is publishable in production: the producer refuses below `MIN_SIGNAL_FAMILIES` and the contribution-consent tables are empty. The row's own RED WHEN (§50.11) asks for "a production flow to show it", and the lead's GRADING ruling requires end-to-end reach on a mounted surface. **Turns C when:** the owner turns on the three flags and a production flow above the floors reaches a device. |
 | MD163 | **C** | **C** | Restated, not moved. Its evidence said the guarantee was "vacuous on the Media side (MD162)". Media now consumes the flow, and the guarantee holds there too. The producer still has no per-actor path type (§5's row). The Media card renders no geometry, cohort, zone id or line (`travel-buddy-standalone/src/features/media/__tests__/CrowdFlowCard.component.test.tsx:198#it('renders no line, no coordinate, no cohort and no zone id`). It also re-applies the Map renderer's cohort floor before naming two zones (§51.2). |
 
 ### 51.5 Headline, restated from the rows
