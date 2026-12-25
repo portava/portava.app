@@ -5663,7 +5663,7 @@
         "artifacts/api-server/src/server/trips/readRoutes/tripLayoverMapLayer.ts": "3755bfabf159f1141876c9294726a090db459807",
         "artifacts/api-server/src/services/airport/LayoverJourney.ts": "f4c8e1be413eec9fda7ae7f3a25bf2766e568f06",
         "artifacts/api-server/src/test/db/layoverInPlan.db.test.ts": "03559e7b90bcece9bee8476172c15e8dc680e869",
-        "artifacts/api-server/src/test/db/layoverJourney.db.test.ts": "d077eb82061e8a515335e3f26c4af0414cc87a20",
+        "artifacts/api-server/src/test/db/layoverJourney.db.test.ts": "b9b5383813b3aee0fb3632041c64b73eabd7c633",
         "artifacts/api-server/src/test/db/layoverOnTripMap.db.test.ts": "9c56e3df9b871e6d7a5ec11a3b81c2091904afc7",
         "artifacts/api-server/src/test/db/layoverOtherReaders.db.test.ts": "474c4c986c385dbeb1c204eed8ff99160e95a724",
         "artifacts/api-server/src/test/db/layoverToday.db.test.ts": "c4e0685242b60a8caed12a8c3f9c4561c604b485",
@@ -5901,7 +5901,8 @@
       "review20261224DeletionLateLook": "Three database suites of the account deletion gained cases: a person whose deletion has started can still leave a shared map, switch location sharing off and block somebody; what a call for help or a rescue writes into the trip's history after the approved steps ran is cleared in the last look; a film that the provider still makes after a week goes with a mark; and the check of a target database is blocked while the app's own key can write a table. No trip route, rule or screen changed, and no grade moves.",
       "review20261224SmallCorrections": "When the server refuses a change of a plan with a technical text, the timeline and the details show the page's own sentence again, as they did before the layover branch. Sentences written for people stay as they are. No rule of a trip changed, and no grade moves. A new plain test holds which texts are shown and which are replaced.",
       "review20261224DeletionThroughTheService": "Two database suites of the account deletion let the service itself ask for the approved steps and carry them out, where they called the steps by themselves before, and a Buddy review whose writer is gone takes no objection from a stranger. No trip route, rule or screen changed, and no grade moves.",
-      "review20261224SmallFixes": "These files are in scope only because the whole folder of database tests is. They are a proposal about recordings of voice messages that were never sent, its rollback and its test. The proposal reads the table trips, among others, to see whether a file is still named there. It creates, changes and grants nothing on a trip table, and it is applied nowhere."
+      "review20261224SmallFixes": "These files are in scope only because the whole folder of database tests is. They are a proposal about recordings of voice messages that were never sent, its rollback and its test. The proposal reads the table trips, among others, to see whether a file is still named there. It creates, changes and grants nothing on a trip table, and it is applied nowhere.",
+      "review20261225LayoverAcrossMidnight": "The database test of several connections in one trip asked for a midnight inside a stay of 23 hours in London and of 23.5 hours in Singapore, both counted from the current time. For an hour and a half of each day there is none, and the test failed. The stay now begins earlier when it would miss the midnight. What the test asks of the layover, of its part of the trip and of its day in the plan is unchanged, no line of the file moved, and no code outside the test changed."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
@@ -8424,7 +8425,7 @@
         "artifacts/api-server/src/services/airport/LayoverFlightLinkSync.ts": "a29d9cfae92f76f7ed76f83788a04621183a2931",
         "artifacts/api-server/src/services/airport/LayoverFlightNotice.ts": "283a9fbd7d8ab29add3d19154e6053b95eb739ac",
         "artifacts/api-server/src/services/airport/LayoverJourney.ts": "f4c8e1be413eec9fda7ae7f3a25bf2766e568f06",
-        "artifacts/api-server/src/test/db/layoverJourney.db.test.ts": "d077eb82061e8a515335e3f26c4af0414cc87a20",
+        "artifacts/api-server/src/test/db/layoverJourney.db.test.ts": "b9b5383813b3aee0fb3632041c64b73eabd7c633",
         "artifacts/api-server/src/test/db/layoverTripJourneyScenarios.db.test.ts": "f87bfb9f2081478167f08da4de6e9f1f9a0a4a05",
         "artifacts/api-server/src/test/db/layoverTripSync.db.test.ts": "594e77e598e6e48394d2679728f2300a60cade85",
         "travel-buddy-standalone/app/layover/__tests__/layoverDashboard.flightWarning.component.test.tsx": "678c432139ab18f0d5fb53b6eba13e83739e9bcb",
@@ -8476,7 +8477,8 @@
       "review20261224LayoverInJourney": "A layover knows which part of its trip it lies in, can be tied to that trip's flights, and its row in the trip's plan ends with it. Section 86 restates L11, L169, L239, L259 and L267. The safety arithmetic, the certified record and every other requirement are unchanged, and no grade moves.",
       "review20261224MapCameraMoves": "On the Discovery map, the button that centres on the person, a tap on a group of pins and a tap on a group of travelers move the camera with a method that the installed map library has. Before, they called one that it does not have, and failed. The map card of a layover draws its places with this component. What it draws, and that it asks for no location permission, are unchanged. The button's note to the state of the full-screen map does nothing on a layover, which has no such state. The library's own position marker, which starts GPS, still stays off.",
       "review20261224MapLiveGps": "The full-screen map now has live GPS. A layover's map draws with the same component but has no such store, so it starts no GPS and asks nothing: the only file that does is used by the top controls of the full-screen map, which no layover page draws. The L164 guard passes unchanged.",
-      "review20261224JoinedMapButtons": "Two reviewed changes now stand in DiscoveryMapView.tsx: the button that closes the legend has a name, and the map moves with a method the map library has and follows the person's live position. The layover pins are drawn as before. No grade moves."
+      "review20261224JoinedMapButtons": "Two reviewed changes now stand in DiscoveryMapView.tsx: the button that closes the legend has a name, and the map moves with a method the map library has and follows the person's live position. The layover pins are drawn as before. No grade moves.",
+      "review20261225LayoverAcrossMidnight": "The database test of several connections in one trip asked for a midnight inside a stay of 23 hours in London and of 23.5 hours in Singapore, both counted from the current time. For an hour and a half of each day there is none, and the test failed. The stay now begins earlier when it would miss the midnight. What the test asks of the layover, of its part of the trip and of its day in the plan is unchanged, no line of the file moved, and no code outside the test changed."
     }
   ],
   "retired": [
