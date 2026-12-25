@@ -1,6 +1,7 @@
 import {RecurringDatesPanel} from './RecurringDatesPanel.tsx';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, TextInput, Pressable, Alert } from 'react-native';
+import { TextBox } from '../ui/TextBox.tsx';
 import { router } from 'expo-router';
 import {
   bookingServicePlans,
@@ -395,7 +396,7 @@ export function ServicePlanPanel({
             </View>;
           })}
           {kind === 'handoff' && choices.length > 0 && (
-            <TextInput
+            <TextBox
               accessibilityLabel="Amount for outgoing service in USD"
               placeholder="Outgoing service amount in USD"
               keyboardType="decimal-pad"

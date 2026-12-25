@@ -1,11 +1,12 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {Text,TextInput,View} from 'react-native';
+import {StyleSheet,Text,TextInput,View} from 'react-native';
 import {z} from 'zod';
 import {captureMessagingOwnerRequest} from '../../services/messagingOwnerRequest.ts';
 import {fetchOwnedApi} from '../../services/ownedApiRequest.ts';
 import type {TripReservation} from '../../services/tripIntel.ts';
 import {usePrivateSurfaceKey} from '../../hooks/usePrivateSurfaceKey.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import { SmallButton } from '../ui/SmallButton.tsx';
+import { color, radius, space, type as t } from '../../theme/tokens.ts';
 
 const place=z.object({id:z.string().uuid(),name:z.string(),city:z.string().nullable()});
 const details=z.object({version:z.number().int().nonnegative(),mode:z.enum(['lodging','timed']).nullable(),places:z.array(place)});
@@ -33,20 +34,20 @@ function Review({trip,reservation}:Props) {
       const response=await fetchOwnedApi(path+(body?'':'?search='+encodeURIComponent(query)),{owner,...(body?{method:'POST',body}:{})});
       if(!response.ok){const no=response.status===400?await response.json().catch(()=>null):null;throw new Error(no&&no.message!==no.error?no.message:'');}
       const data=details.parse(await response.json());
-      if(owner.isCurrent()){setValue(data);tell(body?'Calendar review saved.':'');}
+      if(owner.isCurrent()){setValue(data);tell(body?'Calendar review saved.':query && !data.places.length?'No place found with that name.':'');}
     } catch(e) {if(owner.isCurrent()){setValue(null);setFrom(null);setTo(null);tell(errorCopy(body && e, 'Read the current reservation before reviewing it again.'));}}
     finally {if(owner.isCurrent())setBusy(false);}
   }
-  return <View>
+  return <View style={s.block}>
     {!value && <SmallButton label="Review this reservation for Compass" disabled={busy} onPress={()=>void read()}/>}
-    {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
+    {!!message && <Text style={s.text} accessibilityLiveRegion="polite">{message}</Text>}
     {value && <>
-      <Text>{value.mode==='timed'?'Time and locations reviewed.':value.mode==='lodging'?'Lodging only.':'Choose how this reservation affects your schedule.'}</Text>
-      <TextInput accessibilityLabel="Search reservation locations" value={search} onChangeText={setSearch}/>
+      <Text style={s.text}>{value.mode==='timed'?'Time and locations reviewed.':value.mode==='lodging'?'Lodging only.':'Choose how this reservation affects your schedule.'}</Text>
+      <TextInput style={s.input} placeholder="Search a place" placeholderTextColor={color.mute} accessibilityLabel="Search reservation locations" value={search} onChangeText={setSearch}/>
       <SmallButton label="Find places" disabled={busy || search.trim().length<2} onPress={()=>void read(search)}/>
-      {value.places.map(p=><View key={p.id}><Text>{p.name} · {p.city}</Text>
+      {value.places.map(p=><View key={p.id} style={s.place}><Text style={s.text}>{[p.name,p.city].filter(Boolean).join(' · ')}</Text>
         <SmallButton label={'Start at '+p.name} onPress={()=>setFrom(p)}/><SmallButton label={'End at '+p.name} onPress={()=>setTo(p)}/></View>)}
-      <Text>{from?.name??'Choose a start'} → {to?.name??'Choose an end'}</Text>
+      <Text style={s.text}>{from?.name??'Choose a start'} → {to?.name??'Choose an end'}</Text>
       <SmallButton label="Use these locations and the reservation times" disabled={busy || !from || !to || !reservation.startsAt || !reservation.endsAt}
         onPress={()=>void read('',{version:value.version,mode:'timed',origin:from?.id,destination:to?.id})}/>
       {reservation.type==='stay' && <SmallButton label="Lodging only, with no scheduled check-in or check-out" disabled={busy}
@@ -55,3 +56,10 @@ function Review({trip,reservation}:Props) {
     </>}
   </View>;
 }
+
+const s=StyleSheet.create({
+  block:{gap:space.sm,paddingHorizontal:space.lg,paddingVertical:space.xs},
+  place:{gap:space.xs},
+  text:{...t.small,color:color.ink},
+  input:{...t.small,color:color.ink,borderWidth:1,borderColor:color.haze,borderRadius:radius.md,paddingHorizontal:space.md,paddingVertical:space.sm,backgroundColor:color.paperRaised},
+});

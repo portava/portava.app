@@ -11,6 +11,7 @@ import {
 } from "../../services/roamOutings.ts"; import { receiptMessage } from "./receiptWords.ts";
 import { dayTime } from "../../lib/dateTime/dayTime.ts";
 import { SmallButton } from "../../components/ui/SmallButton.tsx";
+import { space } from "../../theme/tokens.ts";
 
 const outcomes: Record<string, string> = {
   withdrawn: "Your request was withdrawn.",
@@ -152,7 +153,7 @@ export function WithdrawableRoam({ own }: { own?: OwnRequest | null }) {
     ...hidden.map((item) => item.kind),
   ]);
   return (
-    <View>
+    <View style={{ gap: space.sm }}>
       {own && button(own)}
       {/* The outing itself can still be open: sometimes only the trip changed. */}
       {hidden.length > 0 && <Text>You can withdraw from these.</Text>}

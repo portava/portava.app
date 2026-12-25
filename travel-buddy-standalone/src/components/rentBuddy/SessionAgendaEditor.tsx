@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Text, TextInput, View } from 'react-native';
+import { Text, View } from 'react-native';
+import { TextBox } from '../ui/TextBox.tsx';
 import { sessionAgenda, type AgendaStop, type SessionAgenda } from '../../services/rentABuddy.ts';
 
 import { isTemporaryFailure } from '../../lib/refreshFailure.ts';
@@ -112,19 +113,19 @@ function AgendaForBooking({ id }: { id: string }) {
             <>
               {draft.map((s, i) => (
                 <View key={i}>
-                  <TextInput editable={!busy}
+                  <TextBox editable={!busy}
                     accessibilityLabel={'Stop ' + (i + 1)}
                     placeholder="Stop name"
                     value={s.name}
                     onChangeText={(v) => field(i, 'name', v)}
                   />
-                  <TextInput editable={!busy}
+                  <TextBox editable={!busy}
                     accessibilityLabel={'Time for stop ' + (i + 1)}
                     placeholder="Local time (HH:MM), optional"
                     value={s.eta}
                     onChangeText={(v) => field(i, 'eta', v)}
                   />
-                  <TextInput editable={!busy}
+                  <TextBox editable={!busy}
                     accessibilityLabel={'Notes for stop ' + (i + 1)}
                     placeholder="Optional instructions"
                     value={s.notes}

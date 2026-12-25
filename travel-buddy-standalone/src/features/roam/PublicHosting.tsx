@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react"; import { errorCopy } from "../../lib/errorCopy.ts";
-import { Text, TextInput, View } from "react-native";
+import { Text, View } from "react-native";
+import { TextBox } from "../../components/ui/TextBox.tsx";
 import { useFocusEffect } from "expo-router";
 import { uuid } from "expo-modules-core";
 import {
@@ -30,7 +31,7 @@ export function VenueChoice({
   );
   return (
     <View>
-      <TextInput
+      <TextBox
         accessibilityLabel="Public venue name"
         placeholder="Public venue name (optional)"
         value={query}
@@ -87,10 +88,10 @@ export function InviteCohost({
     [message, setMessage] = useState("");
   return (
     <View>
-      <TextInput
+      <TextBox
         value={handle}
         onChangeText={setHandle}
-        accessibilityLabel="Cohost handle"
+        label="Cohost handle"
         placeholder="@cohost"
         autoCapitalize="none"
       />

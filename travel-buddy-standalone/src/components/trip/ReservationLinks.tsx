@@ -52,7 +52,7 @@ function Links({trip,reservation,zone}:Props) {
     }catch{if(owner.isCurrent()){setChoices([]);setLinks([]);setMessage('Could not read the current links. Try again.');}}
     finally{if(owner.isCurrent())setBusy(false);}
   }
-  return <View style={s.block}><LinkButton title={reservation?'Link booking to another trip':'Show bookings linked from other trips'} disabled={busy} onPress={()=>void load()}/>
+  return <View style={[s.block,s.edge]}><LinkButton title={reservation?'Link booking to another trip':'Show bookings linked from other trips'} disabled={busy} onPress={()=>void load()}/>
     {message ? <Text style={s.text} accessibilityLiveRegion="polite">{message}</Text> : null}
     {choices.map(c=><View key={c.id} style={s.block}><Text style={s.title}>{c.title}</Text>
       <TextInput style={s.input} placeholder="Note for this trip (optional)" placeholderTextColor={color.mute} accessibilityLabel={'Note for '+c.title} value={notes[c.id]??''} maxLength={1000} onChangeText={v=>setNotes(n=>({...n,[c.id]:v}))}/>
@@ -70,6 +70,7 @@ function LinkButton({title,disabled,onPress}:{title:string;disabled:boolean;onPr
 
 const s=StyleSheet.create({
   block:{gap:space.xs,paddingVertical:space.xs},
+  edge:{paddingHorizontal:space.lg},
   title:{...t.bodyStrong,color:color.ink},
   text:{...t.small,color:color.ink},
   input:{...t.small,color:color.ink,borderWidth:1,borderColor:color.haze,borderRadius:radius.md,paddingHorizontal:space.md,paddingVertical:space.sm,backgroundColor:color.paperRaised},

@@ -2,7 +2,8 @@ import { bookingErrorCopy, changeNotice, noReply } from '../../../src/services/r
 import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 import { isTemporaryFailure } from '../../../src/lib/refreshFailure';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Text, TextInput, View } from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
+import { Alert, Text, View } from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
+import { TextBox } from '../../../src/components/ui/TextBox.tsx';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
 import { useOneAtATime } from '../../../src/hooks/useOneAtATime';
 import { RabAdminScaffold, adminCard as c } from '../../../src/components/rentabuddy/RabAdminScaffold';
@@ -43,8 +44,8 @@ function Appeal({ item, refresh, locked }: { item: ReviewAppealCase; refresh: ()
       <Text style={c.title}>Review {item.review_id}</Text>
       {item.hold_basis && <Text>Eligibility hold · {item.hold_basis.replace(/_/g, ' ')}</Text>}
       <Text>{item.reason}</Text>
-      <TextInput
-        accessibilityLabel="Decision reason"
+      <TextBox
+        label="Decision reason"
         placeholder="Decision reason"
         value={reason}
         onChangeText={setReason}
@@ -141,7 +142,7 @@ function Settlement({ item, refresh, locked }: { item: SegmentCase; refresh: () 
           else Alert.alert('Evidence unavailable', bookingErrorCopy(r.error));
         }}
       />
-      <TextInput
+      <TextBox
         accessibilityLabel="Next Finance update (ISO date and time)"
         placeholder="Next update with time zone"
         value={deadline}
@@ -176,7 +177,7 @@ function Settlement({ item, refresh, locked }: { item: SegmentCase; refresh: () 
             <Text key={d.revision}>Decision {d.revision} · {d.disposition.replace(/_/g, ' ')} · {d.reference}</Text>
           ))}
           {p.payoutId && p.payoutState === 'paid' && <>
-            <TextInput accessibilityLabel="Payout responsibility decision reference" placeholder="Payout decision reference"
+            <TextBox accessibilityLabel="Payout responsibility decision reference" placeholder="Payout decision reference"
               maxLength={500} value={payoutReference} onChangeText={setPayoutReference} />
             {(['unresolved','platform_funded','provider_responsibility'] as const).map(disposition => (
               <SmallButton key={disposition} label={'Record ' + disposition.replace(/_/g, ' ')}
@@ -219,19 +220,19 @@ function Settlement({ item, refresh, locked }: { item: SegmentCase; refresh: () 
           onPress={()=>setDelivered(ids=>ids.includes(m.id)?ids.filter(id=>id!==m.id):[...ids,m.id])}/>)}
         {tax && tax.taxMinor>0 && <>
           <Text>Original tax · {tax.taxMinor} {served.currency} minor units · {tax.references.join(', ')}</Text>
-          <TextInput accessibilityLabel="Tax credit in minor units" placeholder="Tax credit in minor units" value={taxCredit} keyboardType="number-pad" onChangeText={setTaxCredit}/>
-          <TextInput accessibilityLabel="Tax credit receipt reference" placeholder="Tax credit receipt reference" value={taxReference} maxLength={500} onChangeText={setTaxReference}/>
+          <TextBox accessibilityLabel="Tax credit in minor units" placeholder="Tax credit in minor units" value={taxCredit} keyboardType="number-pad" onChangeText={setTaxCredit}/>
+          <TextBox accessibilityLabel="Tax credit receipt reference" placeholder="Tax credit receipt reference" value={taxReference} maxLength={500} onChangeText={setTaxReference}/>
         </>}
       </View>}
-      <TextInput
-        accessibilityLabel="Service amount due in minor units"
+      <TextBox
+        label="Service amount due in minor units"
         placeholder="Amount due in minor units"
         value={due}
         keyboardType="number-pad"
         editable={!recorded && !milestones.length && (served.agreed_minor == null || !!item.internal_hold)}
         onChangeText={setAmount}
       />
-      <TextInput
+      <TextBox
         accessibilityLabel="Finance decision reference"
         placeholder="Finance decision reference"
         value={recorded?.reference ?? reference}

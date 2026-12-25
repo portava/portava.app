@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Text, TextInput, View } from 'react-native';
+import { Text, View } from 'react-native';
+import { TextBox } from '../ui/TextBox.tsx';
 import { router } from 'expo-router';
 import { recurringDates } from '../../lib/rentBuddyRecurrence.ts';
 import { appointmentCivilTime } from '../../lib/rentBuddyAppointmentTime.ts';
@@ -54,14 +55,14 @@ export function RecurringDatesPanel({
         onPress={() => setUnit(unit === 'week' ? 'day' : 'week')}
       />
       <Text>Repeat every {unit === 'week' ? 'number of weeks' : 'number of days'}</Text>
-      <TextInput
+      <TextBox
         accessibilityLabel="Recurrence interval"
         value={step}
         keyboardType="number-pad"
         onChangeText={setStep}
       />
       <Text>Number of dates, including {civil.date}</Text>
-      <TextInput
+      <TextBox
         accessibilityLabel="Number of service dates"
         value={count}
         keyboardType="number-pad"

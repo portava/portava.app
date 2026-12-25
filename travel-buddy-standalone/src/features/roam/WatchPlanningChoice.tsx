@@ -1,6 +1,7 @@
 import { watchTrips } from "../../services/roamOutings.ts";
 import React, { useState } from "react";
-import { Modal, Text, TextInput } from "react-native"; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../../components/ui/ClockRoom.tsx'; import { FormScrollView } from '../../components/ui/FormScrollView.tsx';
+import { Modal, Text } from "react-native"; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../../components/ui/ClockRoom.tsx'; import { FormScrollView } from '../../components/ui/FormScrollView.tsx';
+import { TextBox } from "../../components/ui/TextBox.tsx";
 import { SmallButton } from '../../components/ui/SmallButton.tsx';
 export function WatchPlanningChoice({
   city,
@@ -63,8 +64,8 @@ export function WatchPlanningChoice({
               onPress={() => void apply(t.city, t.id)}
             />
           ))}
-          <TextInput
-            accessibilityLabel="Planning city"
+          <TextBox
+            label="Planning city"
             value={value}
             onChangeText={setValue}
             maxLength={120}

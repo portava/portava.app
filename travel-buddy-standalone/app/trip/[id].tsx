@@ -814,7 +814,7 @@ function TripDetailScreen() {
             Places list below. Removed, as was a Trip Circle card hardwired to
             "0 buddies" (the Find Your Circle banner further down is the real
             entry) and a Trip Stamps card hardwired to "No stamps yet". */}
-        {live && userId && (flagOn('roam_public_live_plans_enabled') && flagOn('shared_moments_enabled') ? <TripRoamPanel key={userId+trip.id} trip={trip.id} viewer={userId} /> : <InterruptedRoamActions />)}
+        {live && userId ? <View style={styles.besideCards}>{flagOn('roam_public_live_plans_enabled') && flagOn('shared_moments_enabled') ? <TripRoamPanel key={userId+trip.id} trip={trip.id} viewer={userId} /> : <InterruptedRoamActions />}</View> : null}
         <TripSavedPlacesSection tripId={trip.id} />{live && trip.id ? <View onLayout={(e: LayoutChangeEvent) => { sectionY.current.documents = e.nativeEvent.layout.y; }}><TripSharedContentSection tripId={trip.id} isHost={realTrip.ownerId === userId || memberRole === 'co_host'} /></View> : null}
 
         {live && trip.id ? (
@@ -910,7 +910,7 @@ function TripDetailScreen() {
           </Pressable>
         )}
         {/* The missed check-in question is in withSafeReturn above, the same one whatever this page shows. */}
-        {live && isAuthed && trip.id ? <TripContinuity tripId={trip.id} onChanged={()=>{setCrewRefreshKey(k=>k+1);void reloadTrip();}}/> : null}
+        {live && isAuthed && trip.id ? <View style={styles.besideCards}><TripContinuity tripId={trip.id} onChanged={()=>{setCrewRefreshKey(k=>k+1);void reloadTrip();}}/></View> : null}
         {live && isAuthed ? (
           <TripLifecycleCard
             tripId={trip.id}
@@ -1060,6 +1060,8 @@ const nl = StyleSheet.create({
 });
 
 const styles = StyleSheet.create({
+  /** Panels shared with the Roam pages bring no margin of their own. */
+  besideCards: { paddingHorizontal: space.lg },
   topBar: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.sm, backgroundColor: color.paper, borderBottomWidth: 1, borderBottomColor: color.haze },
   topActions: { flexGrow: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: space.sm },
   backBtn: { flexDirection: 'row', alignItems: 'center', gap: 2 },
