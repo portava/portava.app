@@ -34,6 +34,7 @@ import {
   NativeScrollEvent,
 } from 'react-native';
 import { CachedImage } from '../CachedImage.tsx'; import { avatarImageUri } from '../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
+import { buddyServiceName } from '../../lib/buddyServices.ts';
 import { Avatar } from '../ui/Avatar.tsx';
 import Animated, {
   useAnimatedScrollHandler,
@@ -326,7 +327,7 @@ function PeekStrip({
 function BuddyCardBody({ obj }: { obj: MapObject }) {
   const cfg = MAP_LAYER_CONFIG.buddies;
   const p = buddyCardPayload(obj);
-  const cats = (p?.categories ?? []).slice(0, 2).join(' · ');
+  const cats = (p?.categories ?? []).slice(0, 2).map(buddyServiceName).join(' · ');
   return (
     <>
       <View style={cs.topRow}>

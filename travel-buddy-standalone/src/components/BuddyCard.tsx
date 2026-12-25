@@ -8,6 +8,7 @@ import { VerifiedStamp } from './ui/VerifiedStamp.tsx';
 import { VerifiedBadge } from './trust/VerifiedBadge.tsx'; // census-trust TV-2c
 import { UserIdentityLink } from './interaction/UserIdentityLink.tsx';
 import { Stamp } from './ui.tsx';
+import { buddyServiceName } from '../lib/buddyServices.ts';
 import type { BuddyProfile } from '../services/rentABuddy.ts';
 import { saveBuddy, unsaveBuddy } from '../services/rentABuddy.ts'; import { onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts'; import { currentAccountKey } from '../services/observedOwnerSnapshot.ts';
 import { CompassFeedbackMenu } from './compass/CompassFeedbackMenu.tsx';
@@ -164,7 +165,7 @@ export function BuddyCard({
         {!compact && buddy.categories.length > 0 && (
           <View style={styles.tags}>
             {buddy.categories.slice(0, 3).map(cat => (
-              <Stamp key={cat} label={cat} tone="deep" rotate={0} />
+              <Stamp key={cat} label={buddyServiceName(cat)} tone="deep" rotate={0} />
             ))}
           </View>
         )}

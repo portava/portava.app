@@ -11,6 +11,7 @@ import {
   TravelEmptyState, TravelErrorState, TravelLoadingState,
 } from '../../src/components/primitives';
 import { Stamp } from '../../src/components/ui';
+import { buddyServiceName } from '../../src/lib/buddyServices.ts';
 import {
   getMySavedBuddies, unsaveBuddy, type BuddyProfile,
 } from '../../src/services/rentABuddy';
@@ -40,7 +41,7 @@ function SavedBuddyRow({ buddy, onBook, onCustom, onViewHistory, onRemove }: {
           <Text style={styles.city}>{buddy.city}{buddy.country ? `, ${buddy.country}` : ''}</Text>
           <View style={styles.tagsRow}>
             {buddy.categories.slice(0, 2).map(cat => (
-              <Stamp key={cat} label={cat} tone="deep" rotate={0} />
+              <Stamp key={cat} label={buddyServiceName(cat)} tone="deep" rotate={0} />
             ))}
           </View>
           <View style={styles.ratingRow}>
@@ -207,7 +208,7 @@ const styles = StyleSheet.create({
   avatarInitial: { fontSize: 22, fontWeight: '700', color: color.onInk },
   name: { ...t.bodyStrong, color: color.ink },
   city: { ...t.small, color: color.mute, marginTop: 2 },
-  tagsRow: { flexDirection: 'row', gap: space.xs, marginTop: space.xs },
+  tagsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, marginTop: space.xs },
   ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: space.xs },
   rating: { ...t.small, fontWeight: '700', color: color.ink },
   ratingCount: { ...t.small, color: color.mute },

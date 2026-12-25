@@ -13,6 +13,7 @@
 import React from 'react';
 import { useFsqPhoto } from '../../hooks/useFsqPhoto.ts';
 import { resolveHeaderImage } from '../../lib/visuals/resolveHeaderImage.ts';
+import { buddyServiceName } from '../../lib/buddyServices.ts';
 import type { HeaderCandidate } from '../../lib/visuals/resolveHeaderImage.ts';
 import { fallbackUriFor } from '../../lib/visuals/fallbackAssets.ts';
 import { AiRepresentationLabel } from '../visuals/AiRepresentationLabel.tsx';
@@ -161,7 +162,7 @@ function BuddyCard({
   // used to be `(entity.payload as BuddyProfile).categories.slice(0, 2)`, which
   // threw the moment `payload` became a MapObject and `categories` came back
   // undefined.
-  const cats = (p?.categories ?? []).slice(0, 2).join(' · ');
+  const cats = (p?.categories ?? []).slice(0, 2).map(buddyServiceName).join(' · ');
   const detailRoute = obj.interaction?.detailRoute ?? entity.detailRoute;
   return (
     <>

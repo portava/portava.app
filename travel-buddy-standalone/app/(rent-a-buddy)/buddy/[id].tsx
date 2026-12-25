@@ -12,6 +12,7 @@ import { StampButton } from '../../../src/components/stamps/StampButton';
 import { color, space, radius, type as t, shadow, layout, avatar } from '../../../src/theme/tokens';
 import { TravelLoadingState, TravelErrorState, TravelCard } from '../../../src/components/primitives';
 import { Stamp } from '../../../src/components/ui';
+import { buddyServiceName } from '../../../src/lib/buddyServices.ts';
 import {
   getBuddyProfile, saveBuddy, unsaveBuddy, getBuddyReviews, getBuddyBlockedDates,
   type BuddyProfile as BuddyProfileType,
@@ -86,12 +87,6 @@ function ReviewSection({ buddyId, initialReviews, total, avgRating }: {
     </View>
   );
 }
-
-const CATEGORY_LABELS: Record<string, string> = {
-  city: 'City', nightlife: 'Nightlife', language: 'Language', shopping: 'Shopping',
-  arrival: 'Arrival', content: 'Content', adventure: 'Group Adventures', culture: 'Culture',
-  food: 'Food', nature: 'Nature', wellness: 'Wellness', other: 'Custom',
-};
 
 function StarRow({ rating, size = 14 }: { rating: number; size?: number }) {
   return (
@@ -255,7 +250,7 @@ export default function BuddyProfileScreen() {
             <Text style={styles.heroCity}>{buddy.city}{buddy.country ? `, ${buddy.country}` : ''}</Text>
             <View style={styles.heroTags}>
               {buddy.categories.map(cat => (
-                <Stamp key={cat} label={CATEGORY_LABELS[cat] ?? cat} tone="onInk" rotate={0} />
+                <Stamp key={cat} label={buddyServiceName(cat)} tone="onInk" rotate={0} />
               ))}
             </View>
           </View>

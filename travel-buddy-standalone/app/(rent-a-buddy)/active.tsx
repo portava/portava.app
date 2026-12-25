@@ -24,6 +24,7 @@ import { useStickyBarInset } from '../../src/hooks/useBottomInset';
 import { SessionShares } from '../../src/components/safeReturn/LiveShareStatusCard.tsx';
 import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
 import { useOneAtATime } from '../../src/hooks/useOneAtATime';
+import { buddyServiceName } from '../../src/lib/buddyServices.ts';
 
 function pad(n: number) { return String(n).padStart(2, '0'); }
 
@@ -439,7 +440,7 @@ export default function RentABuddyActive() {
             {running ? <Zap size={10} color={color.success} fill={color.success} /> : null}
             <Text style={[styles.liveText, !running && { color: color.onInk }]}>{running ? 'LIVE SESSION' : booking?.startedAt ? 'SESSION OVER' : 'NOT STARTED'}</Text>
           </View>
-          <Text style={styles.headerTitle}>{booking?.category?.toUpperCase() ?? 'MEETUP'}</Text>
+          <Text style={styles.headerTitle}>{(buddyServiceName(booking?.category) || 'Meetup').toUpperCase()}</Text>
         </View>
         <Pressable style={styles.emergencyBtn} onPress={() => {
           Alert.alert('Emergency Services', 'Open your phone dialer to call emergency services (112 / 911)?', [

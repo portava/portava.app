@@ -188,12 +188,12 @@ describe('the reads that threw on a projected payload', () => {
   // `buddy.categories.slice(0, 2)`
   it('carousel: a buddy card renders its categories without throwing', async () => {
     await renderCard(buddyEntity());
-    expect(screen.getByText('food · culture')).toBeTruthy();
+    expect(screen.getByText('Food · Culture')).toBeTruthy();
   });
 
   it('preview: a buddy card renders its categories without throwing', async () => {
     await renderPreview(buddyEntity());
-    expect(screen.getByText('food · culture')).toBeTruthy();
+    expect(screen.getByText('Food · Culture')).toBeTruthy();
   });
 
   it('a buddy with no projected categories renders the card anyway', async () => {
