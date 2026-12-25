@@ -49,7 +49,7 @@ import {
   getEventReminders, createEventReminder, deleteEventReminder,
   type EventDetail, type EventRsvpStatus, type EventReminder,
 } from '../../src/services/events';
-import { dropEventAlert, eventAlertHere, keepEventAlert } from '../../src/lib/eventReminderAlerts.ts';
+import { dropEventAlert, eventAlertHere, keepEventAlert } from '../../src/lib/eventReminderAlerts.ts'; import { reminderAhead } from '../../src/lib/eventReminderAhead.ts';
 import { eventWhen } from '../../src/lib/eventDateTime.ts';
 import { checkCityAvailable, getTopInCity, type BuddyProfile } from '../../src/services/rentABuddy';
 import { BuddyCard, BuddyCardSkeleton } from '../../src/components/BuddyCard'; import { MenuFocusList, MenuFocusHost } from '../../src/components/interaction/MenuFocusScope';
@@ -139,6 +139,13 @@ function openMap(locationName: string | null, lat: number | null, lng: number | 
     lng,
   });
 }
+
+/** It names the start: "starting soon" is not so a day before. */
+const alertFor = (event: EventDetail) => ({
+  title: event.title,
+  body: [`Starts ${eventWhen(event.startsAt, event.timezone)}`, formatEventLocationLine(event.locationName, event.city)].filter(Boolean).join(' — '),
+  data: { actionUrl: `/event/${event.id}`, url: `/event/${event.id}` },
+});
 
 /** Notifications are off, or it was set on another phone. */
 const NO_ALERT_HERE = 'This phone does not ring for it. Allow notifications for this app in the phone\'s settings, then set the reminder again.';
@@ -462,14 +469,14 @@ function EventDetail({ params }: { params: EventDetailParams }) {
   useEffect(() => {
     if (!event) return;
     let cancelled = false;
-    getEventReminders(event.id).then((res) => {
+    void getEventReminders(event.id).then(async (res) => {
       if (cancelled || !res.ok) return;
-      const upcoming = (res.data?.reminders ?? []).find((r) => !r.sent) ?? null;
-      setReminder(upcoming);
-      if (upcoming) void eventAlertHere(upcoming.id).then((here) => { if (!cancelled) setReminderRings(here); });
+      const upcoming = await reminderAhead(event, res.data?.reminders ?? [], alertFor(event));
+      const here = !!upcoming && await eventAlertHere(upcoming.id);
+      if (!cancelled) { setReminder(upcoming); setReminderRings(here); }
     });
     return () => { cancelled = true; };
-  }, [event?.id]);
+  }, [event?.id, event?.startsAt, event?.state]);
 
   const REMINDER_OFFSETS: Array<{ label: string; minutesBefore: number }> = [
     { label: '15 minutes before', minutesBefore: 15 },
@@ -492,11 +499,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
       return;
     }
     setReminder(res.data);
-    const rings = await keepEventAlert(res.data.id, remindAt, {
-      title: event.title,
-      body: `Starting soon — ${formatEventLocationLine(event.locationName, event.city)}`.trim(),
-      data: { actionUrl: `/event/${event.id}`, url: `/event/${event.id}` },
-    });
+    const rings = await keepEventAlert(res.data.id, remindAt, alertFor(event), event.startsAt);
     setReminderRings(rings);
     if (!rings) Alert.alert('Saved, but it will not ring', NO_ALERT_HERE);
   }
@@ -517,7 +520,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
 
   function handleReminderPress() {
     if (!event || reminderBusy) return; const schedule = forThisAccount(scheduleReminder);
-    if (reminder) {
+    if (reminder && Date.parse(reminder.remindAt) > Date.now()) { // one that has rung is over, and a new one can be set
       // Alert.alert with a button array is a no-op on react-native-web — it
       // silently does nothing, which is what made this button look dead on
       // web. Use window.confirm there instead (same pattern as the "Add to

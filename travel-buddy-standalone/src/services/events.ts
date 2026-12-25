@@ -872,6 +872,10 @@ export async function createEventReminder(
   }); return created.ok ? { ok: true, data: created.data ? normalizeEventReminder(created.data) : undefined } : { ok: false, message: created.message }; // the 201 is the raw row too
 }
 
+export async function updateEventReminder(eventId: string, reminderId: string, remindAt: string): Promise<ApiResult<unknown>> {
+  return apiCall(`/api/events/${eventId}/reminders/${reminderId}`, { method: 'PATCH', body: JSON.stringify({ remindAt }) });
+}
+
 export async function deleteEventReminder(
   eventId: string,
   reminderId: string,

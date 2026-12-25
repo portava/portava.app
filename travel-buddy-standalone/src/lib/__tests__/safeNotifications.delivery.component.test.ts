@@ -165,6 +165,15 @@ describe('whose alert it is', () => {
     _setTestAccountId(undefined);
   });
 
+  it('names the account also while a token refresh has failed: that login goes on', async () => {
+    const { lib, mod } = load('ios');
+    const observed = require('../../services/observedOwnerSnapshot.ts') as typeof import('../../services/observedOwnerSnapshot.ts');
+    const spy = jest.spyOn(observed, 'captureObservedOwnerSnapshot').mockImplementation((options) => (options?.loginOnly ? { ownerId: 'me' } as never : null));
+    await lib.scheduleLocalNotificationAt(AT, CONTENT);
+    expect(mod.scheduleNotificationAsync.mock.calls[0][0].content.data).toEqual({ rung: 'RETURN_NOW', forAccount: 'me' });
+    spy.mockRestore();
+  });
+
   it('what is already on the lock screen goes with its account, also a notice that names none', async () => {
     const { lib, mod } = load('ios');
     const dismiss = jest.fn(async () => undefined);

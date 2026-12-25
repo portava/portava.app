@@ -5,7 +5,7 @@
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { EVENT_ALERTS_KEY } from './eventReminderAlerts.ts';
+import { EVENT_ALERTS_KEY, type KeptAlert } from './eventReminderAlerts.ts';
 import { cancelAlertsOf, clearShownAlertsOf } from './safeNotifications.ts';
 import { TRIP_ALERTS_KEY } from '../features/trips/sharedContent/tripSharedContent.ts';
 
@@ -14,8 +14,8 @@ export async function dropAlertsOfEndedLogin(userId: string): Promise<void> {
   if (!gone.size) return;
   for (const key of [EVENT_ALERTS_KEY, TRIP_ALERTS_KEY]) {
     try {
-      const kept = Object.entries(JSON.parse((await AsyncStorage.getItem(key)) ?? '{}') as Record<string, string>);
-      await AsyncStorage.setItem(key, JSON.stringify(Object.fromEntries(kept.filter(([, id]) => !gone.has(id)))));
+      const kept = Object.entries(JSON.parse((await AsyncStorage.getItem(key)) ?? '{}') as Record<string, string | KeptAlert>);
+      await AsyncStorage.setItem(key, JSON.stringify(Object.fromEntries(kept.filter(([, alert]) => !gone.has(typeof alert === 'string' ? alert : alert.id)))));
     } catch { /* the page then says that it rings here, which is no longer so */ }
   }
 }

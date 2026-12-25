@@ -79,6 +79,7 @@ it('reminders: says which ring on this device; a bad time is refused before send
     fetchTripReminders: jest.fn().mockResolvedValue({ state: 'ok', data: [
       { id: 'r1', title: 'Check in', remind_at: '2030-01-01T08:00:00Z', is_sent: false, created_at: 'x' },
       { id: 'r2', title: 'Taxi', remind_at: '2030-01-02T08:00:00Z', is_sent: false, created_at: 'x' },
+      { id: 'r3', title: 'Visa', remind_at: '2020-01-02T08:00:00Z', is_sent: false, created_at: 'x' },
     ] }),
     reminderAlertsHere: jest.fn().mockResolvedValue(new Set(['r1'])),
     createTripReminder: jest.fn(),
@@ -86,7 +87,8 @@ it('reminders: says which ring on this device; a bad time is refused before send
   await render(<TripSharedContentSection tripId="t1" isHost={false} client={c} />);
   await fireEvent.press(screen.getByTestId('shared-tab-reminders'));
   await waitFor(() => screen.getByText(/rings on this device/));
-  expect(screen.getByText(/set on another device/)).toBeTruthy();
+  expect(screen.getAllByText(/ring on this device$/)).toHaveLength(1); // not why: another device, no permission, or a new login
+  expect(screen.getAllByText(/on this device$/)).toHaveLength(2); // one that is over says nothing about ringing
   await fireEvent.changeText(screen.getByTestId('shared-reminder-title'), 'x');
   await fireEvent.changeText(screen.getByTestId('shared-reminder-when-date'), 'tomorrow');
   await fireEvent.press(screen.getByTestId('shared-reminder-add'));
@@ -118,6 +120,22 @@ it('reminders: the day and time on this phone are sent as an instant, and the fo
   await waitFor(() => expect(screen.getByTestId('shared-reminder-title').props.value).toBe(''));
   expect(c.createTripReminder).toHaveBeenCalledWith('t1', 'Check in', new Date(2099, 0, 1, 8, 30).toISOString());
   expect(screen.getByTestId('shared-reminder-when-date').props.value).toBe('');
+});
+
+it.each([['rings here', ['new'], false], ['does not ring here', [], true]])('a reminder just added that %s', async (_name, here, said) => {
+  const c = client({
+    fetchTripReminders: jest.fn().mockResolvedValue({ state: 'ok', data: [] }),
+    reminderAlertsHere: jest.fn().mockResolvedValue(new Set(here)),
+    createTripReminder: jest.fn().mockResolvedValue({ state: 'done', data: { id: 'new' } }),
+  });
+  await render(<TripSharedContentSection tripId="t1" isHost={false} client={c} />);
+  await fireEvent.press(screen.getByTestId('shared-tab-reminders'));
+  await fireEvent.changeText(screen.getByTestId('shared-reminder-title'), 'Check in');
+  await fireEvent.changeText(screen.getByTestId('shared-reminder-when-date'), '2099-01-01');
+  await fireEvent.changeText(screen.getByTestId('shared-reminder-when-time'), '08:30');
+  await fireEvent.press(screen.getByTestId('shared-reminder-add'));
+  await waitFor(() => expect(screen.getByTestId('shared-reminder-title').props.value).toBe(''));
+  await waitFor(() => expect(Boolean(screen.queryByTestId('shared-reminder-silent'))).toBe(said));
 });
 
 it('keeps note privacy distinct from document privacy when changing tabs', async () => {

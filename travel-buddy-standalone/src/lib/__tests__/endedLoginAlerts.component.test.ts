@@ -10,7 +10,7 @@ jest.mock('../safeNotifications.ts', () => ({ ...jest.requireActual('../safeNoti
 const cancel = jest.mocked(cancelAlertsOf);
 
 beforeEach(async () => {
-  await AsyncStorage.setItem(EVENT_ALERTS_KEY, JSON.stringify({ event1: 'a', event2: 'b' }));
+  await AsyncStorage.setItem(EVENT_ALERTS_KEY, JSON.stringify({ event1: { id: 'a', startsAt: 'x' }, event2: { id: 'b', startsAt: 'x' } }));
   await AsyncStorage.setItem(TRIP_ALERTS_KEY, JSON.stringify({ trip1: 'c' }));
 });
 

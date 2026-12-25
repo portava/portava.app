@@ -266,15 +266,16 @@ function RemindersTab({ tripId, client }: { tripId: string; client: typeof api }
   const { err, setErr, failed } = useWriteError(run);
   const [formErr, setFormErr] = useState<string | null>(null);
   const [addUnsure, setAddUnsure] = useState(false);
+  const [silent, setSilent] = useState(false);
 
   useEffect(() => { client.reminderAlertsHere().then(setHere).catch(() => setHere(new Set())); }, [client, read]);
 
   async function add() {
-    setErr(null); setFormErr(null); setAddUnsure(false);
+    setErr(null); setFormErr(null); setAddUnsure(false); setSilent(false);
     if (!title.trim() || !when) { setFormErr('Give it a title, a day and a time.'); return; }
     if (Date.parse(when) <= Date.now()) { setFormErr('Pick a time in the future.'); return; }
     const w = await client.createTripReminder(tripId, title.trim(), when);
-    if (w.state === 'done') { setTitle(''); setWhen(''); void run(); } else { failed(w); setAddUnsure(mayBeStored(w)); }
+    if (w.state === 'done') { setTitle(''); setWhen(''); void run(); setSilent(!await client.reminderAlertsHere().then((ids) => ids.has(w.data?.id ?? '')).catch(() => false)); } else { failed(w); setAddUnsure(mayBeStored(w)); }
   }
   function remove(r: api.TripReminder) {
     Alert.alert('Delete this reminder?', r.title, [
@@ -296,6 +297,7 @@ function RemindersTab({ tripId, client }: { tripId: string; client: typeof api }
         <WriteError w={err} />
         {/* The alert is set only on the server's answer, so this one has none anywhere. */}
         {addUnsure ? <Text style={[s.detail, s.pad]} testID="shared-reminder-unsure">If the new reminder is in the list, it does not ring on this device. To hear it here, delete it and add it again.</Text> : null}
+        {silent ? <Text accessibilityRole="alert" style={[s.detail, s.pad]} testID="shared-reminder-silent">Saved, but it does not ring on this device. Allow notifications for this app in the phone's settings, then delete it and add it again.</Text> : null}
       </View>
       {read === undefined ? <Loading id="shared-reminders-loading" />
         : read.state === 'off' ? null
@@ -305,7 +307,7 @@ function RemindersTab({ tripId, client }: { tripId: string; client: typeof api }
           <View key={r.id} style={[s.item, s.formRow]} testID={`shared-reminder-${r.id}`}>
             <View style={{ flex: 1 }}>
               <Text style={s.title}>{r.title}</Text>
-              <Text style={s.detail}>{dayTime(r.remind_at)} · {here.has(r.id) ? 'rings on this device' : 'set on another device'}</Text>
+              <Text style={s.detail}>{dayTime(r.remind_at)}{Date.parse(r.remind_at) <= Date.now() ? '' : here.has(r.id) ? ' · rings on this device' : ' · does not ring on this device'}</Text>
             </View>
             <Pressable onPress={() => remove(r)} hitSlop={8} testID={`shared-reminder-delete-${r.id}`} accessibilityRole="button" accessibilityLabel={`Delete reminder ${r.title}`}>
               <Trash2 size={14} color={color.mute} />

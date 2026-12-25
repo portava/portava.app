@@ -17,6 +17,7 @@
  * Type-only imports from expo-notifications are safe — they produce no runtime code.
  */
 import { captureLocalAccount } from '../services/accountId.ts';
+import { captureObservedOwnerSnapshot } from '../services/observedOwnerSnapshot.ts';
 import { Platform } from 'react-native';
 import type {
   NotificationHandler,
@@ -171,6 +172,9 @@ export async function clearShownAlertsOf(userId: string): Promise<void> {
 
 type AlertContent = { title: string; body?: string; data?: Record<string, unknown> };
 
+/** Whose alert it is; also while a token refresh has failed, for the login goes on then and its end takes the alert back. */
+const alertOwner = () => (captureLocalAccount() ?? captureObservedOwnerSnapshot({ loginOnly: true }))?.ownerId;
+
 /** An alert of this phone asks for a sound and says whose it is. An iPhone shows an alert that names no sound in silence. */
 const heard = (content: Partial<AlertContent>, owner: string | undefined) => ({
   sound: true, ...content, ...(owner ? { data: { ...content.data, [ALERT_ACCOUNT]: owner } } : {}),
@@ -181,7 +185,7 @@ const heard = (content: Partial<AlertContent>, owner: string | undefined) => ({
  * It never asks for the permission: what must be heard now is no moment for a question.
  */
 export async function alertNow(content: Partial<AlertContent>): Promise<boolean> {
-  const owner = captureLocalAccount()?.ownerId;
+  const owner = alertOwner();
   const mod = getModule();
   if (!mod) return false;
   try {
@@ -204,7 +208,7 @@ export async function scheduleLocalNotificationAt(
   delivery: LocalNotificationDelivery = {},
   allowPrompt = true,
 ): Promise<string | null> {
-  const owner = captureLocalAccount()?.ownerId;
+  const owner = alertOwner();
   const mod = getModule();
   if (!mod) return null;
   try {
