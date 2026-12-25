@@ -181,7 +181,7 @@ describe('S5 new calls hit their routes', () => {
     respond = (url) => ({
       status: 200,
       body: url.includes('status=in_progress')
-        ? { requests: [{ id: 'b9', buddy_id: 'bp', traveler_id: 't', booking_date: '2026-10-10', start_time: '10:00', duration_h: 2, group_size: 1, city: 'Lisbon', category: 'city', status: 'in_progress', total_usd: 60 }] }
+        ? { requests: [{ id: 'b9', buddy_id: 'bp', traveler_id: 't', booking_date: '2026-10-10', start_time: '10:00', duration_h: 2, group_size: 1, city: 'Lisbon', meeting_place: 'Rossio, by the fountain', category: 'city', status: 'in_progress', total_usd: 60 }] }
         : { requests: [] },
     });
     const r = await listMyBuddySessions();
@@ -193,6 +193,7 @@ describe('S5 new calls hit their routes', () => {
       eq(r.data[0].id, 'b9');
       eq(r.data[0].bookingDate, '2026-10-10');
       eq(r.data[0].status, 'in_progress');
+      eq(r.data[0].meetingPlace, 'Rossio, by the fountain');
     }
   });
 

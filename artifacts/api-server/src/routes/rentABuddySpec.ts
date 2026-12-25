@@ -18,7 +18,7 @@ import { loadTravelerIdentity } from "../lib/travelerVerification.js";
 import { isPrivateLocation } from "../lib/rentaBuddyScanner.js";
 import { normalizeLaunchControlKey, upsertLaunchControlRow } from "../lib/rentBuddyLaunchControls.js";
 import { createEarningsLedgerEntry } from "../lib/rentBuddyEarningsLedger.js";
-import { isBlockedBetween } from "../lib/blockGuard.js";
+import { isBlockedBetween } from "../lib/blockGuard.js"; import { bookingPlace, chosenMeetingPlace, insertWithMeetingPlace } from "../lib/rentBuddyMeetingPlace.js";
 import { affectedRows } from "../lib/affectedRows.js"; import { stopPaymentsOf } from "../services/payments/bookingPayments/cancelledBookingPayment.js";
 
 const router = Router();
@@ -673,7 +673,7 @@ router.post("/rent-a-buddy/buddies/:buddyId/request", asyncHandler(async (req, r
   if (blocking) return sendBuddyUnavailable(res, blocking.exception_type);
 
   const now = new Date().toISOString();
-  const { data, error } = await serviceClient
+  const { data, error } = await insertWithMeetingPlace(chosenMeetingPlace(meetupLocation), notes, (kept) => serviceClient
     .from("rent_buddy_bookings")
     .insert({
       traveler_id: auth.user.id,
@@ -683,7 +683,7 @@ router.post("/rent-a-buddy/buddies/:buddyId/request", asyncHandler(async (req, r
       city,
       country_code: serviceCountry,
       category,
-      notes: notes ?? null,
+      ...kept, // the notes and the place
       group_size: groupSize ?? 1,
       route_plan: [],
       total_usd: 0,
@@ -693,7 +693,7 @@ router.post("/rent-a-buddy/buddies/:buddyId/request", asyncHandler(async (req, r
       updated_at: now,
     })
     .select()
-    .single();
+    .single());
 
   if (error) return sendError(res, "db_error", error.message);
 
@@ -2605,7 +2605,7 @@ const PARTY_BOOKING_COLUMNS: readonly string[] = [
   "rab_settlement_hold", "rab_settlement_terms", "rab_experience_receipt", "rab_gap_receipt",
 ];
 function toPartyBookingRow(row: any) {
-  return pick(row, PARTY_BOOKING_COLUMNS);
+  const { meetingPlace, notes } = bookingPlace(row); return { ...pick(row, PARTY_BOOKING_COLUMNS), notes, meeting_place: meetingPlace ?? null };
 }
 
 /** A Buddy's own profile row. Not here: the risk review, its note, risk_hold, admin_status, trust_score_override. */

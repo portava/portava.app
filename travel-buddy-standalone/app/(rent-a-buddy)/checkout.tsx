@@ -354,7 +354,7 @@ export default function RentABuddyCheckout() {
       if (noReply(res)) {
         Alert.alert('No reply yet', openKey
           ? 'Your request may have been sent. You can send this offer again: it will not book twice.'
-          : 'Your request may have been sent. Check your bookings before you send it again.'); if (!openKey) await sent.look(() => findSentBooking({ ...asked, packageId: asked.packageId ?? null, tripId: asked.tripId ?? null, notes: params.layoverSessionId ? undefined : asked.notes ?? null /* the server adds the meeting place to those of a layover */ }, sentAt));
+          : 'Your request may have been sent. Check your bookings before you send it again.'); if (!openKey) await sent.look(() => findSentBooking({ ...asked, packageId: asked.packageId ?? null, tripId: asked.tripId ?? null, notes: params.layoverSessionId ? undefined : asked.notes ?? null /* an older server answers those of a layover with the meeting place in front */ }, sentAt));
         return;
       }
       if (res.error === 'invalid_appointment_time') {

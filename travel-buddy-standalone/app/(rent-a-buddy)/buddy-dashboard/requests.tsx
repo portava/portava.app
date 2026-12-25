@@ -294,7 +294,7 @@ function RequestCard({
           { label: 'Date', value: dateStr },
           { label: 'Duration', value: `${booking.durationH}h` },
           { label: 'Group size', value: `${booking.groupSize} ${booking.groupSize === 1 ? 'person' : 'people'}` },
-          { label: 'Location', value: booking.meetingPlace ?? booking.city },
+          { label: 'City', value: booking.city }, ...(booking.meetingPlace ? [{ label: 'Meeting place', value: booking.meetingPlace }] : []),
           ...(booking.startTime ? [{ label: 'Start time', value: booking.startTime }] : []),
         ].map(({ label, value }) => (
           <View key={label} style={rc.detailRow}>
@@ -651,9 +651,9 @@ const rc = StyleSheet.create({
   pill: { paddingHorizontal: space.sm, paddingVertical: 4, borderRadius: radius.pill },
   pillText: { fontFamily: 'Courier', fontSize: 9, fontWeight: '700', letterSpacing: 0.5 },
   details: { gap: 6, marginBottom: space.md },
-  detailRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  detailRow: { flexDirection: 'row', justifyContent: 'space-between', gap: space.md },
   detailLabel: { ...t.small, color: color.mute },
-  detailValue: { ...t.small, fontWeight: '600', color: color.ink },
+  detailValue: { ...t.small, fontWeight: '600', color: color.ink, flexShrink: 1, textAlign: 'right' },
   cashBanner: {
     flexDirection: 'row', alignItems: 'center', gap: space.sm,
     backgroundColor: '#FFF8ED', borderRadius: radius.sm,

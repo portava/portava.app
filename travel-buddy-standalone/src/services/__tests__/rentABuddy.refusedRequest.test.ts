@@ -37,10 +37,10 @@ describe('a refused request for a booking', () => {
     assert.deepEqual(without, []);
   });
 
-  it('never says "try again" about a note that must be changed, and says what trying costs', () => {
+  it('never says "try again" about words that must be changed, and says what trying costs', () => {
     const { kind, body } = classifyBookingRefusal('policy_violation');
     assert.equal(kind, 'failure');
-    assert.match(body, /Change the note first/);
+    assert.match(body, /note or the meeting place/); assert.match(body, /Change them first/);
     assert.match(body, /can limit your account/);
     assert.doesNotMatch(body, /try again/i);
   });

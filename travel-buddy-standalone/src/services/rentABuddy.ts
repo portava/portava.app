@@ -152,7 +152,7 @@ export interface BuddyBooking {
   quoteRetired?: boolean;
   quoteExpiresAt?:string; answerBy?: string | null; // server: when an answer stops being possible (deadline or service date); waiting requests only
   requestId?: string;
-  meetingPlace?: string;
+  meetingPlace?: string; // where they meet, as the traveller chose it; missing on a booking that was made before it was stored
   timeZone?: string;
   startsAt?: string;
   totalMinor?: number;
@@ -2201,7 +2201,7 @@ function mapBuddyBookingRow(r: Record<string, any>): BuddyBooking {
     startTime: r.start_time ?? null,
     durationH: Number(r.duration_h ?? 0),
     groupSize: Number(r.group_size ?? 1),
-    city: r.city,
+    city: r.city, ...(r.meeting_place ? { meetingPlace: r.meeting_place } : {}),
     category: r.category,
     notes: r.notes ?? null,
     totalUsd: Number(r.total_usd ?? 0),

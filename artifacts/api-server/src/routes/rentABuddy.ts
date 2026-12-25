@@ -109,7 +109,7 @@ import {
 
 import { flagsForAdministrators } from "../lib/rentBuddyOffAppCases.js";
 import { refuseOthersBuddyMedia } from "../lib/buddyProfileMedia.js"; import { isAdmin, requireAdmin } from "../lib/requireAdmin.js"; import { randomUUID } from "node:crypto"; import { SAFETY_ALERT_STATUSES, listSafetyAlerts, logSafetyAlertAccess, parseAlertCursor, type SafetyAlertStatus } from "../lib/rentBuddySafetyAlerts.js"; import { exitAlertId, storeSafetyAlert, tellAdministratorsLater } from "../services/notifications/buddySafetyAlertNotifier.js"; import { alertOnDistress, storable } from "../lib/rentBuddyDistress.js"; import { FLAG_PEOPLE, SUPPORT_PEOPLE, isOwnCase, leaveOutOwnCases, logOwnCasesNobodyReads, logIfOnlyAdministrator, anotherAdministrator, ownBookingIds, ownBookingsOr500, ownCasesOr500, refusedAsOwnBooking, refusedOwnRow, refusedOwnAccount, refusedOwnBuddy } from "../lib/adminOwnCases.js"; import { readReviewNotes } from "../lib/rentBuddyReviewNotes.js"; import { answerAbout, buddySafetyBookings, placeAlert, saidBy, unreadOf, wasGuessed, type AlertPlace } from "../lib/rentBuddySessionNow.js";
-import { isBlockedBetween } from "../lib/blockGuard.js";
+import { isBlockedBetween } from "../lib/blockGuard.js"; import { bookingPlace, chosenMeetingPlace, insertWithMeetingPlace, notesWithMeetingPlace } from "../lib/rentBuddyMeetingPlace.js";
 // The module logger, for the two Telegraph emitters below. They are called
 // without a `req.log` (see RouteLog) and their failures must still be visible;
 // lib/telegraphEvents.ts reaches for the same one for the same reason.
@@ -726,7 +726,7 @@ function mapBooking(row: any) {
     travelerId: row.traveler_id,
     ...(row.rab_settlement_terms ? {settlementTerms:row.rab_settlement_terms} : {}),
     ...(row.rab_quote_version != null ? { requestId: row.rab_request_id, quoteExpiresAt:row.expires_at, quoteRetired: row.rab_quote_retired, quoteVersion: row.rab_quote_version, generation: row.rab_generation,
-      buddyAccepted: row.rab_accepted_version === row.rab_quote_version, meetingPlace: row.rab_meeting_label,
+      buddyAccepted: row.rab_accepted_version === row.rab_quote_version,
       timeZone: row.rab_zone, startsAt: row.rab_starts_at, totalMinor: row.reviewed_total_minor } : {}),
     packageId: row.package_id,
     experienceReceipt:row.rab_experience_receipt??null, gapReceipt:row.rab_gap_receipt??null,
@@ -737,7 +737,7 @@ function mapBooking(row: any) {
     groupSize: row.group_size,
     city: row.city,
     category: row.category,
-    notes: row.notes,
+    ...bookingPlace(row), // meetingPlace, as the traveller chose it, and their notes
     routePlan: row.route_plan ?? [],
     paymentMode: row.payment_mode,
     totalUsd: Number(row.total_usd ?? 0),
@@ -2291,17 +2291,17 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
     }
   }
 
-  // Policy scan on traveler notes
-  if (notes) {
+  const meetingPlace = chosenMeetingPlace(meetupLocation); // the Buddy reads the notes and the place: the same policy scan for both, each on its own
+  for (const text of [notes, meetingPlace]) if (text) {
     const matches = await scanForPolicyViolations({
-      sc: serviceClient, text: notes, sourceType: "booking_note", flaggedUserId: user.id,
+      sc: serviceClient, text, sourceType: "booking_note", flaggedUserId: user.id,
     });
     await applyPolicySeverity({ sc: serviceClient, userId: user.id, matches });
     const isBlockable = matches.some((m) => m.severity === "critical" || m.severity === "high");
     if (isBlockable) {
       return res.status(400).json({
         error: "policy_violation",
-        message: "Your booking note contains content that violates Rent a Buddy policy. Please review our policy and try again.",
+        message: "Your booking note or meeting place contains content that violates Rent a Buddy policy. Please review our policy and try again.",
       });
     }
   }
@@ -2429,7 +2429,7 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
       city,
       country_code: serviceCountry,
       category,
-      notes: layoverContext ? `Public meeting place: ${meetupLocation}\n${typeof notes === 'string' ? notes : ''}` : notes ?? null,
+      notes: layoverContext ? notesWithMeetingPlace(meetingPlace, notes) : notes ?? null,
       payment_mode: paymentMode,
       total_usd: totalUsd,
       deposit_usd: depositUsd,
@@ -2441,7 +2441,7 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
       route_plan: [],
       updated_at: new Date(nowMs).toISOString(),
     };
-  const create = async () => layoverContext ? await createLayoverBuddyBooking(serviceClient, layoverContext, bookingPayload) : await serviceClient.from("rent_buddy_bookings").insert(bookingPayload).select().maybeSingle(); let { data: booking, error } = await create(); if (replaces && error?.message === "prior_payment_reconciliation_required" && await endAttemptsOwedBefore(serviceClient, user.id, replaces.offerId)) ({ data: booking, error } = await create());
+  const create = async () => layoverContext ? await createLayoverBuddyBooking(serviceClient, layoverContext, bookingPayload) : await insertWithMeetingPlace(openKey ? null : meetingPlace, notes, (kept) => serviceClient.from("rent_buddy_bookings").insert({ ...bookingPayload, ...kept }).select().maybeSingle()); let { data: booking, error } = await create(); if (replaces && error?.message === "prior_payment_reconciliation_required" && await endAttemptsOwedBefore(serviceClient, user.id, replaces.offerId)) ({ data: booking, error } = await create());
   if (openKey && (error?.code==="23505" || error?.message==="prior_payment_reconciliation_required") && await replayOpen()) return;
   if(marketTerms && (error?.message==="market_offer_changed" || error?.code==="23505"))return res.status(409).json({error:"market_offer_changed"});
   if (replaces && error?.code === "23505") {
@@ -9296,7 +9296,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/rebook", async (req, res) => {
     return res.status(400).json({ error: "invalid_payload", message: "You can only rebook from a completed booking." });
   }
 
-  const buddyProfileId = (original as any).buddy_id as string;
+  const buddyProfileId = (original as any).buddy_id as string, originalPlace = bookingPlace(original);
   const { data: buddyProfile } = await serviceClient
     .from("rent_buddy_profiles")
     .select("*")
@@ -9323,7 +9323,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/rebook", async (req, res) => {
     sc: serviceClient, res, userId: auth.user.id, buddyProfile,
     city: (original as any).city,
     countryCode: rebookCountry,
-    category: (original as any).category,
+    category: (original as any).category, meetupLocation: originalPlace.meetingPlace,
     groupSize: groupSize ?? (original as any).group_size,
     applyKillSwitch: true, applyRollout: true, applyLimits: true,
   })) return;
@@ -9362,7 +9362,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/rebook", async (req, res) => {
   // from the canonical one.
   const rebookSplit = splitBookingPayment(totalUsd, "full");
 
-  const { data: newBooking, error } = await serviceClient
+  const { data: newBooking, error } = await insertWithMeetingPlace(originalPlace.meetingPlace ?? null, originalPlace.notes, (kept) => serviceClient
     .from("rent_buddy_bookings")
     .insert({
       buddy_id: buddyProfileId,
@@ -9376,7 +9376,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/rebook", async (req, res) => {
       city: (original as any).city,
       country_code: rebookCountry,
       category: (original as any).category,
-      notes: (original as any).notes ?? null,
+      ...kept, // the place and the notes of the original
       total_usd: totalUsd,
       deposit_usd: rebookSplit.depositUsd,
       cash_balance_usd: rebookSplit.cashBalanceUsd,
@@ -9387,7 +9387,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/rebook", async (req, res) => {
       updated_at: new Date().toISOString(),
     })
     .select()
-    .maybeSingle();
+    .maybeSingle());
 
   if (error) return sendError(res, "db_error", error.message);
 

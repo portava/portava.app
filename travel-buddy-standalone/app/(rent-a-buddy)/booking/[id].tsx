@@ -104,7 +104,7 @@ function BuddySummaryRow({ buddyId, city }: { buddyId: string; city: string }) {
   );
 }
 
-function MeetupBlock({ city, meetingPlace }: { city: string; meetingPlace?: string }) {
+function MeetupBlock({ city, meetingPlace, exact }: { city: string; meetingPlace?: string; /** An exact appointment: both people agreed to these terms. */ exact: boolean }) {
   return (
     <View style={{ paddingHorizontal: space.lg, marginTop: space.lg }}>
       <Text style={styles.sectionHeading}>Meetup plan</Text>
@@ -113,7 +113,7 @@ function MeetupBlock({ city, meetingPlace }: { city: string; meetingPlace?: stri
       <View style={map.comingSoon}>
         <MapPin size={20} color={color.deep} />
         <View style={{ flex: 1 }}>
-          <Text style={map.comingSoonLabel}>{meetingPlace ? 'Agreed public meeting place' : 'Map — coming soon'}</Text>
+          <Text style={map.comingSoonLabel}>{!meetingPlace ? 'Map — coming soon' : exact ? 'Agreed public meeting place' : 'Meeting place'}</Text>
           <Text style={map.comingSoonCity}>{meetingPlace ?? city}</Text>
           <Text style={map.comingSoonHint}>
             {meetingPlace ? city : 'Your Buddy will confirm the exact public meeting spot after booking.'}
@@ -631,7 +631,7 @@ function BookingForViewer() {
 
         {!!booking.quoteVersion&&['scheduled','confirmed'].includes(booking.status)&&<ApproachPanel key={booking.id} booking={booking}/>}
         {/* Meetup plan: map placeholder + route steps */}
-        <MeetupBlock city={booking.city} meetingPlace={booking.meetingPlace} />
+        <MeetupBlock city={booking.city} meetingPlace={booking.meetingPlace} exact={!!booking.quoteVersion} />
         {booking.quoteVersion ? (
           <View style={{ paddingHorizontal: space.lg }}>
             {booking.status === 'requested' && <Text>{booking.quoteRetired ? 'Offer changed. Review a fresh offer to continue.' : booking.buddyAccepted ? 'Buddy accepted this offer' : 'Waiting for Buddy acceptance'}</Text>}

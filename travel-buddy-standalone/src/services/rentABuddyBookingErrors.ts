@@ -313,7 +313,7 @@ export async function findLate<T>(find: () => Promise<T | null | undefined>, gav
  * Only for a new request: elsewhere the same code can be about something else, and the caller has its own words.
  */
 const REQUEST_REFUSED_COPY: Record<string, string> = {
-  policy_violation: "Your note has words that the rules of Rent a Buddy don't allow, so nothing was sent. Change the note first. Sending it again as it is can limit your account.",
+  policy_violation: "Your note or the meeting place has words that the rules of Rent a Buddy don't allow, so nothing was sent. Change them first. Sending it again as it is can limit your account.",
   access_limited: "Your account has a limit that this booking goes over, so nothing was sent. The limit can be about booking at all, paying in cash, the length of a booking or nightlife. If you think this is wrong, contact support.",
   duration_exceeded: "That's more hours than this Buddy can take in one booking for now. Choose a shorter time.",
   invalid_group_size: "That's more people than this Buddy can take. Choose a smaller group.",
