@@ -114,14 +114,10 @@ function CashEntry({
       <Text>{transfer.mine ? 'Update your cash report' : 'Record the cash you exchanged'}</Text>
       <TextBox label="Amount" placeholder="0.00" keyboardType="decimal-pad" value={amount} onChangeText={setAmount} />
       <TextBox label="Currency" placeholder="USD" value={code} autoCapitalize="characters" autoCorrect={false} maxLength={3} onChangeText={setCode} />
-      <SmallButton
-        label={
-          direction === 'to_buddy'
-            ? 'Paid to Buddy · change direction'
-            : 'Returned to traveler · change direction'
-        }
-        onPress={() => setDirection(direction === 'to_buddy' ? 'to_traveler' : 'to_buddy')}
-      />
+      <View style={s.choices}>
+        <SmallButton label="Paid to the Buddy" selected={direction === 'to_buddy'} onPress={() => setDirection('to_buddy')} />
+        <SmallButton label="Paid back to the traveler" selected={direction === 'to_traveler'} onPress={() => setDirection('to_traveler')} />
+      </View>
       <SmallButton
         label="Save my cash report"
         onPress={save}
@@ -246,6 +242,7 @@ function Receipts({ bookingId }: { bookingId: string }) {
   );
 }
 const s = StyleSheet.create({
+  choices: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   section: { gap: space.md },
   card: { padding: space.md, gap: space.sm, backgroundColor: color.paper, borderRadius: radius.md },
   input: { borderWidth: 1, borderColor: color.mute, borderRadius: radius.md, padding: space.sm },

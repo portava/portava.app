@@ -78,3 +78,10 @@ it('offers "Book again" to the traveller only: the server refuses it to the Budd
   expect(await screen.findByText('Stay connected')).toBeTruthy();
   expect(screen.queryByText('Book again')).toBeNull();
 });
+
+it('a booking that has ended promises no meeting place and shows no steps', async () => {
+  await open({ status: 'completed' });
+  expect(await screen.findByText('No meeting place was agreed in the app')).toBeTruthy();
+  expect(screen.queryByText(/will confirm the exact public meeting spot/)).toBeNull();
+  expect(screen.queryByText('Check out via app')).toBeNull();
+});

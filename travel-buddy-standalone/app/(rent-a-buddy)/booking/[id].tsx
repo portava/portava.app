@@ -125,7 +125,10 @@ function BuddySummaryRow({ buddyId, city, asBuddy }: { buddyId: string; city: st
   );
 }
 
-function MeetupBlock({ city, meetingPlace, asBuddy }: { city: string; meetingPlace?: string; asBuddy: boolean }) {
+/** Nothing more happens on these: no place to agree on, no steps to follow. */
+const OVER: ReadonlySet<string> = new Set(['completed', 'cancelled', 'cancelled_by_traveler', 'cancelled_by_buddy', 'declined', 'expired']);
+
+function MeetupBlock({ city, meetingPlace, asBuddy, over }: { city: string; meetingPlace?: string; asBuddy: boolean; /** The booking has ended: nobody will agree on a place any more. */ over: boolean }) {
   const other = asBuddy ? 'your traveller' : 'your Buddy';
   return (
     <View style={{ paddingHorizontal: space.lg, marginTop: space.lg }}>
@@ -140,17 +143,17 @@ function MeetupBlock({ city, meetingPlace, asBuddy }: { city: string; meetingPla
       >
         <MapPin size={20} color={color.deep} />
         <View style={{ flex: 1 }}>
-          <Text style={map.placeLabel}>{meetingPlace ? 'Agreed public meeting place' : 'Meeting place not agreed yet'}</Text>
+          <Text style={map.placeLabel}>{meetingPlace ? 'Agreed public meeting place' : over ? 'No meeting place was agreed in the app' : 'Meeting place not agreed yet'}</Text>
           <Text style={map.placeName}>{meetingPlace ?? city}</Text>
-          <Text style={map.placeHint}>
+          {meetingPlace || !over ? <Text style={map.placeHint}>
             {meetingPlace ? `${city} · Tap to open in Maps` : asBuddy ? 'Agree on the exact public meeting spot with your traveller.' : 'Your Buddy will confirm the exact public meeting spot after booking.'}
-          </Text>
+          </Text> : null}
         </View>
       </Pressable>
 
-      {/* Route plan */}
-      <Text style={[styles.sectionHeading, { marginTop: space.lg }]}>Route & plan</Text>
-      {[
+      {/* Route plan: how the day goes, so not for a booking that has ended */}
+      {over ? null : <Text style={[styles.sectionHeading, { marginTop: space.lg }]}>Route & plan</Text>}
+      {over ? null : [
         { step: 1, label: 'Meet at public zone', note: meetingPlace ? `Agreed with ${other}` : `Agree on it with ${other} first` },
         { step: 2, label: 'Review plan together', note: 'Set boundaries & expectations' },
         { step: 3, label: 'Experience begins', note: 'Enjoy with safety features active' },
@@ -673,7 +676,7 @@ function BookingForViewer() {
 
         {!!booking.quoteVersion&&['scheduled','confirmed'].includes(booking.status)&&<ApproachPanel key={booking.id} booking={booking}/>}
         {/* Meetup plan: map placeholder + route steps */}
-        <MeetupBlock city={booking.city} meetingPlace={booking.meetingPlace} asBuddy={party === 'buddy'} />
+        <MeetupBlock city={booking.city} meetingPlace={booking.meetingPlace} asBuddy={party === 'buddy'} over={OVER.has(booking.status)} />
         {booking.quoteVersion ? (
           <View style={{ paddingHorizontal: space.lg }}>
             {booking.status === 'requested' && <Text>{booking.quoteRetired ? 'Offer changed. Review a fresh offer to continue.' : booking.buddyAccepted ? 'Buddy accepted this offer' : 'Waiting for Buddy acceptance'}</Text>}

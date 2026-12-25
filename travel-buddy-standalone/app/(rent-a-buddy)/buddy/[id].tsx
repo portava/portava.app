@@ -6,7 +6,7 @@ import { CachedImage } from '../../../src/components/CachedImage'; import { Phot
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import {
   ArrowLeft, Star, Shield, CheckCircle, Globe, Clock,
-  Bookmark, Flag, ChevronDown, ChevronUp, MapPin,
+  Bookmark, Flag, ChevronDown, ChevronRight, ChevronUp, MapPin,
 } from 'lucide-react-native';
 import { StampButton } from '../../../src/components/stamps/StampButton';
 import { color, space, radius, type as t, shadow, layout, avatar } from '../../../src/theme/tokens';
@@ -364,10 +364,11 @@ export default function BuddyProfileScreen() {
           </View>
         )}
 
-        <Pressable accessibilityRole="button" style={styles.section} onPress={() => router.push({
+        <Pressable accessibilityRole="button" style={[styles.section, styles.linkRow]} onPress={() => router.push({
           pathname: '/(rent-a-buddy)/appointments' as any, params: { market: buddy.city, buddyId: buddy.id },
         })}>
-          <Text style={styles.sectionTitle}>Compare appointment times for this Buddy</Text>
+          <Text style={[styles.sectionTitle, { flex: 1 }]}>Compare appointment times for this Buddy</Text>
+          <ChevronRight size={18} color={color.mute} />
         </Pressable>
 
         {/* Availability calendar */}
@@ -535,6 +536,7 @@ const HERO_HEIGHT = 300; const styles = StyleSheet.create({
   section: { paddingHorizontal: space.lg, marginTop: space.lg },
   sectionRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.sm },
   sectionTitle: { ...t.bodyStrong, color: color.ink },
+  linkRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 44 },
   tagWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   langTag: { backgroundColor: '#EAF2F5', borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 4 },
   langTagText: { ...t.small, fontWeight: '600', color: color.deep },

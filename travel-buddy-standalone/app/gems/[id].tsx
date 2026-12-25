@@ -408,7 +408,7 @@ function GemDetailForViewer() {
         })()}
 
         {/* Name + meta */}
-        <View style={styles.section}>
+        <View style={[styles.section, { paddingTop: 16 }]}>
           <View style={styles.categoryPill}>
             <Text style={styles.categoryPillText}>{codeWords(gem.category)}</Text>
           </View>

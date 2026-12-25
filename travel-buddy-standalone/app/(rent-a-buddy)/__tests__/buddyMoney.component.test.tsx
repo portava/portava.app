@@ -242,6 +242,18 @@ describe('the service receipt', () => {
     await act(async () => reply.resolve(ok({})));
   });
 
+  it('cash paid back is reported as paid back', async () => {
+    on('readSegmentSettlement').mockResolvedValue(statement());
+    on('reportSegmentCash').mockResolvedValue(ok({}));
+    await render(<ServiceReceiptPanel bookingId="b1" />);
+    await enter();
+    expect(screen.getByRole('button', { name: 'Paid to the Buddy', selected: true })).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Paid back to the traveler' }));
+    expect(screen.getByRole('button', { name: 'Paid back to the traveler', selected: true })).toBeTruthy();
+    await fireEvent.press(screen.getByText('Save my cash report'));
+    expect(on('reportSegmentCash').mock.calls).toEqual([['b1', 'b1', { ...cash, direction: 'to_traveler' }]]);
+  });
+
   it('two taps file one appeal', async () => {
     on('readSegmentSettlement').mockResolvedValue(ok({ statement: null, transfers: [] }));
     on('getReviewRight').mockResolvedValue(ok({ eligible: false, reviews: [{ id: 'r1', authored: false, rating: 2, body: null, appeal_state: null }] }));
