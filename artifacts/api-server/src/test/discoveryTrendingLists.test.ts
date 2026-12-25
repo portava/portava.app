@@ -193,7 +193,7 @@ describe("L-A — both flags, fail-closed; signed-in; bounded input", () => {
 describe("L-B — closed shapes", () => {
   it("L-B1. no number anywhere, only known keys, and none of the words a score would need", async () => {
     const allowed = new Set(["destination", "items", "unavailable", "readingProvenance", "computedAt", "window", "start", "end", "modelVersion",
-      "featureVersion", "placeId", "state", "reason", "code", "text", "driver", "lifecycle", "basis", "areas", "area", "trails", "trailId", "trailsUnavailable"]);
+      "featureVersion", "placeId", "state", "reason", "code", "text", "driver", "lifecycle", "basis", "areas", "area", "trails", "trailId", "trailsUnavailable", "feedback", "category", "hashtags"]);
     for (const a of ACTIONS) {
       withDb();
       const r = await get(a, "lisbon");
@@ -239,6 +239,8 @@ describe("L-D — only gains, only above the floor, in the decided order", () =>
     assert.equal(t.reason.text, "Frequently added to trips in the last couple of days.");
     assert.equal(t.reason.driver, "trend_driver_trip_adds");
     assert.equal(t.lifecycle, "growing");
+    for (const a of ["places", "for-you", "emerging"] as const) for (const i of (await get(a, "lisbon")).body.items)
+      assert.deepEqual(i.feedback, { category: i.placeId === `db/${pid(14)}` ? "nightlife" : "cafe", hashtags: [] }, "what its card can hide");
   });
 });
 

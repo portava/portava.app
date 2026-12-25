@@ -329,7 +329,7 @@ import { fetchBlockedSet, submitterIsVisible } from "./blocks.js";
 import { inactiveSubmitterIds, submitterInGoodStanding } from "./discoveryCacheEligibility.js";
 import { loadActiveProtectedZones } from "./protectedZoneStore.js";
 import { applyProtection, type ProtectedZone } from "./protectedLocations.js";
-import { toCanonicalCategory } from "./placeCategories.js"; import { keepRecommendations } from "./recommendationChoices.js";
+import { toCanonicalCategory } from "./placeCategories.js"; import { keepRecommendations, taggedFeedback, type CardFeedback } from "./recommendationChoices.js";
 import { normaliseCategoryAffinities } from "./discoveryPde.js";
 import { trailTrendStatesFromRankEvents } from "./discoveryTrailAffinity.js";
 import { MOMENTUM_BASELINE_WINDOW_MS, MOMENTUM_PAGE_SIZE, MOMENTUM_ROW_LIMIT } from "./discoveryLocalMomentum.js"; import { trendingObjectiveOrder } from "./discoverySurfaceObjectiveRank.js";  // §93 (W11-X1, DV-09)
@@ -414,7 +414,7 @@ export interface TrendListItem {
   placeId: string;
   state: DiscoveryTrendState;
   reason: { code: TrendReasonCode; text: string; driver?: TrendDriverCode };
-  lifecycle?: TrendLifecycle;
+  lifecycle?: TrendLifecycle; /** For the menu to hide its category. */ feedback?: CardFeedback;
 }
 export interface TrendAreaItem {
   area: string;
@@ -522,13 +522,13 @@ const byTrend = (a: LocatedRow, b: LocatedRow) =>
   || ((b.velocity ?? -1) - (a.velocity ?? -1))
   || (a.place_id < b.place_id ? -1 : a.place_id > b.place_id ? 1 : 0);
 
-function listItem(row: LocatedRow): TrendListItem | null {
+const listItem = (eligible: ReadonlyMap<string, EligiblePlace>) => (row: LocatedRow): TrendListItem | null => {
   const state = row.trend_state as DiscoveryTrendState;
   const reason = trendReasonFor(state);
   if (!reason) return null;
   const t = v2Trend(row, state, reason, []);
-  return { placeId: row.place_id, state, reason: t.reason, ...(t.lifecycle ? { lifecycle: t.lifecycle } : {}) };
-}
+  const place = eligible.get(placeKey(row.place_id)); return { placeId: row.place_id, state, reason: t.reason, ...(t.lifecycle ? { lifecycle: t.lifecycle } : {}), ...(place ? { feedback: taggedFeedback(place.category ?? place.place_type, []) } : {}) };
+};
 
 /**
  * The ORDER (D-W10-R1-13): the gain the state claims (trending, then emerging,
@@ -550,7 +550,7 @@ export async function trendingByLocation(sc: any, viewerId: string, destination:
   if (read.unavailable) return { ok: true, body: { destination, items: [], unavailable: read.unavailable, readingProvenance: prov } };
   const eligible = await eligibleListPlaces(sc, viewerId, read.rows.map((r) => r.place_id));
   if (eligible === null) return { ok: false, reason: "eligibility_read_failed" };
-  const items = (await trendingObjectiveOrder(sc, orderLocated(read.rows, eligible), nowMs)).map(listItem).filter((x): x is TrendListItem => x !== null).slice(0, TREND_LIST_MAX);  // §93 (DV-09): the Trending objective inside each state, only with 3500's Trending flag and 3450 on; else the same array
+  const items = (await trendingObjectiveOrder(sc, orderLocated(read.rows, eligible), nowMs)).map(listItem(eligible)).filter((x): x is TrendListItem => x !== null).slice(0, TREND_LIST_MAX);  // §93 (DV-09): the Trending objective inside each state, only with 3500's Trending flag and 3450 on; else the same array
   return { ok: true, body: { destination, items, unavailable: null, readingProvenance: prov } };
 }
 
@@ -584,7 +584,7 @@ export async function personalizedTrending(sc: any, viewerId: string, destinatio
     return affinities[canon] ?? affinities[(p.category ?? "").toLowerCase()] ?? 0;
   };
   const ordered = orderLocated(read.rows, eligible).sort((a, b) => (affinityOf(b) - affinityOf(a)) || byTrend(a, b));
-  const items = ordered.map(listItem).filter((x): x is TrendListItem => x !== null).slice(0, TREND_LIST_MAX);
+  const items = ordered.map(listItem(eligible)).filter((x): x is TrendListItem => x !== null).slice(0, TREND_LIST_MAX);
   return { ok: true, basis: affinities ? "affinity" : "none", body: { destination, items, unavailable: null, readingProvenance: prov } };
 }
 
@@ -768,7 +768,7 @@ export async function emergingPlacesAndTrails(sc: any, viewerId: string, destina
   if (!read.unavailable) {
     const eligible = await eligibleListPlaces(sc, viewerId, read.rows.map((r) => r.place_id));
     if (eligible === null) return { ok: false, reason: "eligibility_read_failed" };
-    items = orderLocated(read.rows, eligible, ["emerging"]).map(listItem).filter((x): x is TrendListItem => x !== null).slice(0, TREND_LIST_MAX);
+    items = orderLocated(read.rows, eligible, ["emerging"]).map(listItem(eligible)).filter((x): x is TrendListItem => x !== null).slice(0, TREND_LIST_MAX);
   }
   const t = await emergingTrails(sc, viewerId, destination, nowMs);
   return { ok: true, body: { destination, items, unavailable: read.unavailable, readingProvenance: prov, trails: t.trails, trailsUnavailable: t.unavailable } };

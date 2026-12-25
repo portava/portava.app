@@ -9,7 +9,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { eventWindow } from "../lib/eventListWindow.js";
+import { eastOf, eventWindow } from "../lib/eventListWindow.js";
 import { loadNearbyEvents } from "../routes/mapSearch.js";
 import {
   eventPhaseAt,
@@ -85,9 +85,9 @@ describe("loadNearbyEvents — optional candidate window (Wall spec TABLE 4)", (
     const log = emptyLog(), then = Date.parse("2026-09-01T12:00:00.000Z");
     const out = await loadNearbyEvents(fakeSc(log) as any, VIEWER, 10.31, 123.91, 25, new Set(), { notOverAt: then });
     assert.equal(out?.length, 3);
-    assert.deepEqual(log.or, [eventWindow(false, false, then)]);
+    assert.deepEqual(log.or, [eastOf(123.91 - 25 / (111 * Math.cos((10.31 * Math.PI) / 180))), eventWindow(false, false, then)]);
     assert.deepEqual(log.limit, [60]);
-    // Only the two bounding-box lte filters.
+    // Only the two bounding-box lte filters; its western edge is the first or().
     assert.deepEqual(log.lte.map(([c]) => c), ["location_lat", "location_lng"]);
   });
 
@@ -107,9 +107,8 @@ describe("loadNearbyEvents — optional candidate window (Wall spec TABLE 4)", (
     // anything else is kept only if it starts inside the assumed-duration window.
     // The second branch is NOT keyed on `ends_at IS NULL` — see the superset
     // suite below for why that would silently drop `ongoing` rows.
-    assert.deepEqual(log.or, [
-      `ends_at.gte.${window.nowIso},starts_at.gte.${window.openEndedStartsAfterIso}`,
-    ]);
+    assert.equal(log.or.at(-1),
+      `and(ends_at.gte.${window.nowIso},ends_at.lte.infinity),and(starts_at.gte.${window.openEndedStartsAfterIso},starts_at.lte.infinity)`);
     assert.deepEqual(log.limit, [8], "the caller's row bound is what reaches the query");
   });
 

@@ -191,7 +191,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { requireTripMember, requireUser, sendError, type ApiErrorCode } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js"; import { findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; // census-trips §87.3 (D-65)
-import { logger } from "../lib/logger.js"; import { readEventViewAccess, savedEventIds, whoIsPartOf, whoMayHearOfEvent, EventAccessUnavailableError } from "../lib/eventViewAccess.js"; import { HOURS_WITHOUT_AN_END, pagedEventWindow, afterPlace, byStart, eventWindow, openPlace, sealPlace } from "../lib/eventListWindow.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { refuseHostWriteUnderModeration, guardHostVisibilityWrite, recordHostVisibilityChange, decideRestoredEventVisibility, type HostVisibilityGuard } from "../lib/eventModerationClaim.js"; // the moderation hold (wave 5)
+import { logger } from "../lib/logger.js"; import { readEventViewAccess, savedEventIds, whoIsPartOf, whoMayHearOfEvent, EventAccessUnavailableError } from "../lib/eventViewAccess.js"; import { HOURS_WITHOUT_AN_END, pagedEventWindow, afterPlace, byStart, eventWindow, openPlace, sealPlace, SORT_WHAT_IS_FOUND, eastOf } from "../lib/eventListWindow.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { refuseHostWriteUnderModeration, guardHostVisibilityWrite, recordHostVisibilityChange, decideRestoredEventVisibility, type HostVisibilityGuard } from "../lib/eventModerationClaim.js"; // the moderation hold (wave 5)
 import { detectAndStoreLanguage, invalidateContentTranslations } from "../services/contentTranslation.js";
 import { nameVisibilitySet, sanitizeIdentity } from "../lib/publicIdentity.js";
 import { isFlagEnabled, isKillSwitchEngaged } from "../lib/featureFlags.js"; import { readFlagState } from "../lib/capability/schemaCapability.js";  // census-trust §30: eventTrustGatesRun
@@ -1264,9 +1264,9 @@ router.get("/events", async (req, res) => {
     )
     .in("state", state === "all" ? BROWSE_STATES : [state])
     .in("visibility", ["public", "friends_only"])
-    .order("starts_at", { ascending: state !== "completed", nullsFirst: false })
-    .limit(RANK_POOL_SIZE); if (!dateFrom && state !== "completed" && !(Date.parse(dateTo ?? "") < Date.now())) query = query.or(pagedEventWindow(page)); // no date asked for: what is over is left out, or it fills the pool. Whoever wants it asks for state=completed, or for a date
+    .limit(RANK_POOL_SIZE); if (!dateFrom && state !== "completed" && !(Date.parse(dateTo ?? "") < Date.now())) query = query.or(pagedEventWindow(page)).order(SORT_WHAT_IS_FOUND); // no date asked for: what is over is left out, or it fills the pool. Whoever wants it asks for state=completed, or for a date
 
+  query = query.order("starts_at", { ascending: state !== "completed", nullsFirst: false }).order("id");
   if (city)     query = query.ilike("city", `%${city}%`);
   if (countryScope.code) query = query.or(`country.ilike.${countryPatterns(countryScope.code).join(",country.ilike.")}`);
   if (category) query = query.eq("category", category);
@@ -1462,7 +1462,7 @@ router.get("/events/city/:city", async (req, res) => {
     .not("state", "in", '("draft","cancelled","archived")')
     .in("visibility", ["public","friends_only"])
     .ilike("city", `%${city}%`).or(inWindow) // what is over is left out: it came first and pushed tonight's out of the pages the app reads
-    .order("starts_at", { ascending: true, nullsFirst: false }).order("id", { ascending: true });
+    .order(SORT_WHAT_IS_FOUND).order("starts_at", { ascending: true, nullsFirst: false }).order("id", { ascending: true });
 
   if (category) query = query.eq("category", category);
   return query; };
@@ -1566,9 +1566,9 @@ router.get("/events/nearby", async (req, res) => {
     .in("visibility", ["public","friends_only"])
     .gte("location_lat", lat - latDelta)
     .lte("location_lat", lat + latDelta)
-    .gte("location_lng", lng - lngDelta)
+    .or(eastOf(lng - lngDelta))
     .lte("location_lng", lng + lngDelta).or(inWindow) // as in the city list
-    .order("starts_at", { ascending: true, nullsFirst: false }).order("id", { ascending: true });
+    .order(SORT_WHAT_IS_FOUND).order("starts_at", { ascending: true, nullsFirst: false }).order("id", { ascending: true });
   const own = await viewableEventPage(req, res, sc, user, browse, offset, limit); if (own === "answered") return;
   const { data: events, error } = own;
   if (error) { req.log.error({ err: error }, "nearby events"); sendError(res, "db_error", error.message); return; }
@@ -2429,11 +2429,11 @@ router.get("/events/near-trip/:tripId", async (req, res) => {
     .not("state", "in", '("draft","cancelled","archived")')
     .in("visibility", ["public", "friends_only"])
     .ilike("city", `%${city}%`)
-    .order("starts_at", { ascending: true, nullsFirst: false })
     .limit(limit);
 
   if (startDate) query = query.gte("starts_at", startDate);
-  if (endDate)   query = query.lte("starts_at", endDate + "T23:59:59Z"); if (!(Date.parse(endDate + "T23:59:59Z") < Date.now())) query = query.or(eventWindow(false)); // on a trip that is not over, not what is over
+  if (endDate)   query = query.lte("starts_at", endDate + "T23:59:59Z"); if (!(Date.parse(endDate + "T23:59:59Z") < Date.now())) query = query.or(eventWindow(false)).order(SORT_WHAT_IS_FOUND); // on a trip that is not over, not what is over
+  query = query.order("starts_at", { ascending: true, nullsFirst: false }).order("id");
 
   const { data: events, error } = await query;
   if (error) { req.log.error({ err: error }, "near-trip events"); sendError(res, "db_error", error.message); return; }
