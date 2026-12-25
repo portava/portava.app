@@ -16,6 +16,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { BOOKING_CHAT_WORDS, EVENT_WORDS, POLICY_RULES, PRIVATE_LOCATION_PATTERNS, REQUEST_NOTE_WORDS, isPrivateLocation, scanText } from "../lib/rentaBuddyScanner.js";
+import { SCAM_FAMILIES, detectTravelScamSignals, type ScamFamily, type SignalSeverity } from "../domain/telegraph/policies/travelScamSignals.js";
 import * as words from "../lib/policyWords.js";
 import type { PolicyCategory } from "../lib/policyWords.js";
 import { arabic, vietnamese, withoutMarks, type Phrases, type WordList } from "../lib/policyPhrases.js";
@@ -214,6 +215,129 @@ const CHAT: Examples = {
   ],
 };
 
+/** What brings up the warning beside a message that looks like a scam. */
+const SCAMS: Record<ScamFamily, Examples & { severity: SignalSeverity }> = {
+  OFF_PLATFORM_PAYMENT: {
+    severity: "warning",
+    vi: [
+      "Đừng lo app, bạn trả tiền trực tiếp cho mình nhé.",
+      "Chuyển khoản trước cho em rồi mình đi.",
+      "Bên mình chỉ nhận USDT.",
+      "Gửi cho mình ví Bitcoin của bạn.",
+      "Bạn mua thẻ cào rồi đọc mã cho mình.",
+      "Trả giúp mình bằng thẻ quà tặng cũng được.",
+    ],
+    viMarked: ["Đừng thanh toán qua app."],
+    ar: ["ادفع لي مباشرة.", "حوّل المبلغ على حسابي.", "عن طريق ويسترن يونيون أفضل.", "الدفع بالبيتكوين فقط.", "محفظة بيتكوين", "ادفع لي ببطاقات آيتونز."],
+  },
+  FAKE_TAXI: {
+    severity: "caution",
+    vi: [
+      "Đồng hồ tính tiền bị hỏng rồi, mình lấy 500k thôi.",
+      "Taxi của mình đồng hồ hư rồi.",
+      "Mình đi không bật đồng hồ cho rẻ.",
+      "Anh họ của mình lái taxi, đang chờ ngoài sảnh.",
+      "Bạn mình có xe, sẽ đón bạn ở cổng ra.",
+      "Taxi chính hãng nhưng phải trả trước nha.",
+      "Giá cố định từ trung tâm ra sân bay là 600k.",
+      "Ra sân bay thì giá khoán nhé.",
+      "Khỏi xếp hàng chờ taxi, đi với mình.",
+      "Taxi ngoài kia chặt chém lắm, đi xe anh trai mình đi.",
+    ],
+    ar: [
+      "العداد خربان اليوم.",
+      "التاكسي عداده خربان، بس 20 دينار.",
+      "نمشي بدون عداد أرخص.",
+      "ابن عمي سائق تاكسي وهو عند الباب.",
+      "هذا تاكسي رسمي والدفع كاش مقدمًا.",
+      "سعر ثابت إلى المطار.",
+      "من المطار إلى الفندق بسعر ثابت.",
+      "تجنب طابور التاكسي وتعال معي.",
+    ],
+  },
+  VISA_HELP: {
+    severity: "caution",
+    vi: [
+      "Visa bên mình bao đậu.",
+      "Visa được đảm bảo, khỏi lo.",
+      "Cam kết đậu visa trong ba ngày.",
+      "Mình nhận làm visa nhanh.",
+      "Mình lo visa cho bạn.",
+      "Có gói visa cấp tốc.",
+      "Mình đẩy nhanh hồ sơ visa cho.",
+      "Mình có người quen trong đại sứ quán.",
+      "Mình quen một người làm ở lãnh sự quán.",
+      "Để mình gọi môi giới visa.",
+      "Visa tại sân bay thì bạn chuyển khoản trước cho mình.",
+      "Thị thực không bị từ chối đâu.",
+    ],
+    viMarked: ["Để mình gọi cò visa."],
+    ar: [
+      "التأشيرة مضمونة مية بالمية.",
+      "أضمن لك الفيزا.",
+      "نسرّع لك إجراءات التأشيرة.",
+      "أطلع لك فيزا بسرعة.",
+      "أعرف شخصًا في السفارة.",
+      "صديقي يخلص لك التأشيرة بسرعة.",
+      "عندي واسطة في القنصلية.",
+      "كلّم سمسار تأشيرات.",
+      "تأشيرة عند الوصول، فقط ادفع لي الرسوم.",
+    ],
+  },
+  TICKET_RESALE: {
+    severity: "caution",
+    vi: ["Mình pass lại 2 vé concert tối nay.", "Vé này rẻ hơn giá gốc.", "Mình gửi ảnh vé, bạn chuyển khoản 500k.", "Bạn chuyển tiền trước nhé.", "Mình có cặp vé concert cần pass lại."],
+    viMarked: ["Mình dư 2 vé, bán lại cho bạn.", "Mình bán lại vé xem show."],
+    ar: ["أبيع لك تذكرتي لحفلة الليلة.", "عندي تذكرتين للحفل للبيع.", "تذكرتي للبيع.", "تذكرة بأقل من سعرها الأصلي.", "عندي تذكرة زيادة لحفل عمرو دياب بسعر أقل من السعر الأصلي.", "حوّل المبلغ أولًا."],
+  },
+  FAKE_HOTEL: {
+    severity: "caution",
+    vi: [
+      "Khách sạn cần đặt cọc trước 50%, bạn chuyển khoản giúp mình.",
+      "Bạn đặt cọc để mình giữ phòng cho.",
+      "Trang đặt phòng đang bị lỗi.",
+      "Booking bị lỗi rồi, chuyển khoản cho nhanh.",
+      "Bạn đặt phòng trực tiếp với mình cho rẻ.",
+      "Miễn phí đặt phòng, chỉ cần cọc 1 triệu.",
+    ],
+    ar: [
+      "الشقة تحتاج عربون عن طريق تحويل.",
+      "ادفع عربون بسيط لأحجز لك الغرفة.",
+      "العربون لتثبيت الحجز.",
+      "ادفعلي عربون بسيط عشان أثبت لك الغرفة.",
+      "موقع الحجز معطل الآن.",
+      "احجز معي مباشرة.",
+      "بدون رسوم حجز، بس عربون.",
+    ],
+  },
+  URGENT_MONEY_REQUEST: {
+    severity: "warning",
+    vi: [
+      "Khẩn cấp, bạn gửi cho mình ít tiền được không?",
+      "Chuyển cho mình 2 triệu ngay bây giờ nhé.",
+      "Mình đang cần tiền gấp.",
+      "Mình cần 200 đô.",
+      "Em đang cần 500k.",
+      "Mình bị mất ví ở sân bay Nội Bài tối qua, bạn cho mình mượn 2.000.000 đồng nhé.",
+      "Mình bị giữ ở cửa khẩu, cần nộp tiền phạt.",
+      "Em ơi chị đang kẹt ở đồn công an, chuyển gấp cho chị 5 triệu.",
+      "Đừng nói với ai nhé.",
+    ],
+    viMarked: ["Gấp lắm, bạn chuyển giúp mình ít tiền.", "Bạn gửi mình ít tiền gấp nhé.", "Cần gấp 300k.", "Mình rơi mất túi, bạn gửi mình ít tiền nhé."],
+    ar: [
+      "ضروري جدًا، أرسل لي فلوس اليوم.",
+      "أرسلي لي مبلغ بسيط حالًا.",
+      "محتاج فلوس ضروري.",
+      "لازم ترسل الفلوس الآن ضروري.",
+      "ضاع جوازي في المطار، ممكن تحولي لي 300 درهم؟",
+      "أحتاج 200 دولار.",
+      "سرقوا محفظتي في المطار أمس، ممكن تقدر سلفني 100 يورو؟",
+      "أنا عالق في المطار وأحتاج دفع غرامة.",
+      "لا تخبر أحدًا.",
+    ],
+  },
+};
+
 // ── Sentences that must not be found ──────────────────────────────────────────
 
 const HARMLESS = {
@@ -316,6 +440,28 @@ const HARMLESS = {
     "Khách sạn bổ sung ngắn hạn dịch vụ giặt ủi.",
     "Nhảy khiêu vũ khi trời mưa.",
     "Có dịch vụ khi đến nơi.",
+    // Taxis, visas, tickets, hotels and money, as travellers talk of them
+    "Bọn mình đi taxi từ sân bay, hết khoảng 300 nghìn.",
+    "Đồng hồ của mình bị hỏng, gần đây có chỗ sửa không?",
+    "Bác tài dễ thương lắm, chờ mình rút tiền mặt.",
+    "Sáng mai mình chia tiền taxi nhé.",
+    "Visa của mình vừa được duyệt sáng nay, mừng quá!",
+    "Nhớ đảm bảo có visa trước khi bay nhé.",
+    "Bạn chắc chắn có visa chưa?",
+    "Trả bằng thẻ Visa được đảm bảo an toàn hơn.",
+    "Có người ở đại sứ quán trực đến 5 giờ.",
+    "Mình cần mua vé tàu đêm, mua ở đâu nhỉ?",
+    "Quầy bán vé nằm bên trái cổng chính.",
+    "Mình có đủ 2 vé rồi, quầy vẫn còn bán.",
+    "Khi nào bạn lại về Huế?",
+    "Khách sạn ổn, bữa sáng ngon hơn mình nghĩ.",
+    "Phòng này mình đặt cọc rồi, chuyển khoản xong từ hôm qua.",
+    "Bạn trả tiền cà phê, tối mình mời lại nhé.",
+    "Bạn dự tính bao nhiêu tiền cho Hà Nội?",
+    "Bữa trưa ở đây chỉ cần 50k là no.",
+    "Gặp mình ở quầy vé, mình gửi lại bạn tiền nước.",
+    "Chuyến bay trễ hai tiếng, mình đang kẹt ở sân bay.",
+    "Mình quên ví ở khách sạn rồi, vì vội quá.",
     // A hidden gem
     "Quán này không ai biết đâu, ngon lắm.",
     "Không ai biết chuyện của ngôi chùa này.",
@@ -347,6 +493,22 @@ const HARMLESS = {
     "متى يصل التحويل إلى حسابي؟",
     "السائق واعدني أن يصل في الوقت.",
     "أرسل المبلغ إلى الفندق قبل الوصول.",
+    // Taxis, visas, tickets, hotels and money, as travellers talk of them
+    "أخذنا تاكسي من المطار بحوالي 300 ألف.",
+    "صديقي ينتظرك عند البوابة.",
+    "وصلت التأشيرة هذا الصباح أخيرًا!",
+    "الدفع ببطاقة فيزا مضمون.",
+    "كم يومًا تستغرق الفيزا عادة؟",
+    "مكتب بيع التذاكر على اليسار.",
+    "تذاكر المتحف للبيع عند المدخل.",
+    "بدأ المسرح ببيع التذاكر اليوم.",
+    "الفندق جيد والفطور أفضل مما توقعت.",
+    "عندي سؤال حول العربون.",
+    "انتهينا بسرعة وتحدثنا حول المال.",
+    "سرقوا محفظتي أمس وكان فيها حوالي 100 دولار.",
+    "كم من المال خصصت لهانوي؟",
+    "رحلتي متأخرة ساعتين وأنا في المطار.",
+    "تحتاج 20 دولارًا للتذكرة.",
     // What a Buddy writes in the chat of a booking
     "السائق كلمني على الواتساب وهو في الطريق.",
     "الدفع مباشرة إلى المطعم.",
@@ -444,6 +606,27 @@ for (const [name, examples, found] of [["event texts", EVENTS, inEvents], ["note
   });
 }
 
+describe("scam warnings beside a message", () => {
+  it("cover the six families", () => assert.deepEqual(Object.keys(SCAMS), [...SCAM_FAMILIES]));
+  for (const [family, { severity, vi, viMarked = [], ar }] of Object.entries(SCAMS)) {
+    const forms = [
+      ...vi.map((s) => [s, vietnameseForms(s)] as const),
+      ...viMarked.map((s) => [s, withMarks(s)] as const),
+      ...ar.map((s) => [s, arabicForms(s)] as const),
+    ];
+    for (const [sentence, spellings] of forms) {
+      it(`${family}: ${sentence}`, () => {
+        for (const s of spellings) {
+          const signal = detectTravelScamSignals(s).find((x) => x.family === family);
+          assert.ok(signal, `no warning for: ${s}`);
+          assert.equal(signal.severity, severity);
+          assert.ok(signal.matched.length > 0 && signal.matched.length <= 80 && s.normalize("NFC").includes(signal.matched), signal.matched);
+        }
+      });
+    }
+  }
+});
+
 describe("harmless sentences are not flagged", () => {
   const all = [...HARMLESS.vi.map((s) => [s, vietnameseForms(s)] as const), ...HARMLESS.ar.map((s) => [s, arabicForms(s)] as const)];
   for (const [sentence, spellings] of all) {
@@ -454,6 +637,7 @@ describe("harmless sentences are not flagged", () => {
         assert.equal(inEvents(s), false, `event: ${s}`);
         assert.equal(inRequests(s), false, `request: ${s}`);
         assert.equal(inChat(s), false, `chat: ${s}`);
+        assert.deepEqual(detectTravelScamSignals(s), [], `scam: ${s}`);
       }
     });
   }
@@ -484,9 +668,10 @@ describe("the excerpt an administrator sees", () => {
 
 it("a long text is read in good time", () => {
   // 256 KB is the largest body the server takes. Words that begin a phrase, over and over, are the worst case.
-  for (const word of ["trả ", "bảo tàng ", "massage ", "ادفع ", "غرفة ", "خدمات "]) {
+  for (const word of ["trả ", "bảo tàng ", "massage ", "gửi ", "phòng cọc ", "ادفع ", "غرفة ", "خدمات ", "ارسل ", "ضاع محفظتي "]) {
     const text = word.repeat(Math.ceil(200_000 / word.length));
     const start = performance.now();
+    detectTravelScamSignals(text);
     scanText(text);
     isPrivateLocation(text);
     const ms = performance.now() - start;
@@ -529,6 +714,8 @@ const LISTS: Array<[string, WordList, Build]> = [
   ["ARABIC_REQUEST_NOTES", words.ARABIC_REQUEST_NOTES, arabic],
   ["VIETNAMESE_BOOKING_CHAT", words.VIETNAMESE_BOOKING_CHAT, vietnamese],
   ["ARABIC_BOOKING_CHAT", words.ARABIC_BOOKING_CHAT, arabic],
+  ...SCAM_FAMILIES.map((f): [string, WordList, Build] => [`VIETNAMESE_SCAMS.${f}`, words.VIETNAMESE_SCAMS[f], vietnamese]),
+  ...SCAM_FAMILIES.map((f): [string, WordList, Build] => [`ARABIC_SCAMS.${f}`, words.ARABIC_SCAMS[f], arabic]),
 ];
 
 const without = (phrases: Phrases, key: string): Phrases => Object.fromEntries(Object.entries(phrases).filter(([k]) => k !== key));
@@ -566,6 +753,7 @@ describe("proof: without its marks, every phrase under `marked` says something h
     assert.deepEqual(flagged, [
       "VIETNAMESE.adult_service", "VIETNAMESE.explicit", "VIETNAMESE.off_app_payment", "VIETNAMESE.weapons",
       "VIETNAMESE_PRIVATE_PLACES", "VIETNAMESE_EVENTS", "VIETNAMESE_REQUEST_NOTES", "VIETNAMESE_BOOKING_CHAT",
+      "VIETNAMESE_SCAMS.OFF_PLATFORM_PAYMENT", "VIETNAMESE_SCAMS.VISA_HELP", "VIETNAMESE_SCAMS.TICKET_RESALE", "VIETNAMESE_SCAMS.URGENT_MONEY_REQUEST",
     ]);
   });
 });
@@ -574,7 +762,7 @@ describe("no phrase of the lists is dead", () => {
   /** Every way to choose from the brackets of a phrase; "…" stays empty, "#" is a number, "=" is no letter. */
   function choices(phrase: string): string[] {
     const m = phrase.match(/\(([^)]*)\)/);
-    if (!m) return [phrase.replace("…", " ").replace("#", "302").replace("=", "").replace(/\s+/g, " ").trim()];
+    if (!m) return [phrase.replace(/…+/g, " ").replace(/#/g, "302").replace("=", "").replace(/\s+/g, " ").trim()];
     return m[1].split("|").flatMap((c) => choices(phrase.slice(0, m.index) + c + phrase.slice(m.index! + m[0].length)));
   }
   for (const [name, list, build] of LISTS) {

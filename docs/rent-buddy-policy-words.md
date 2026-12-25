@@ -1,4 +1,4 @@
-# Rent a Buddy: the policy words in Vietnamese and Arabic
+# Policy words and scam warnings in Vietnamese and Arabic
 
 The policy scanner reads English, Vietnamese and Arabic. The categories, their severities and what
 follows from them are the same in every language.
@@ -25,6 +25,27 @@ follows from them are the same in every language.
 | event texts | not published | get rich quick, pornography, buy drugs | Hội thảo làm giàu nhanh · Bán cần sa giá rẻ | سر الثراء السريع · بيع المخدرات |
 | notes of an open request | flagged | escort, sex, happy ending, off app | Trả tiền ngoài app được không? | الدفع خارج التطبيق. |
 | chat of a booking, written by the Buddy | counted; the third one alerts the administrators | pay me directly, my whatsapp, off-app | Bạn trả tiền trực tiếp cho mình nhé. · Nhắn mình qua Zalo nhé. | ادفعي لي مباشرة. · كلمني على الواتساب. |
+
+## Scam warnings beside a message
+
+In every chat, the person who receives a message sees a note under it when it looks like one of six
+kinds of scam. The sender does not see it, and nothing is blocked. (`travelScamSignals.ts`; the severity
+decides the colour of the note.)
+
+| Kind | Severity | Vietnamese | Arabic |
+| --- | --- | --- | --- |
+| paying outside the app | warning | Bạn mua thẻ cào rồi đọc mã cho mình. | الدفع بالبيتكوين فقط. |
+| taxi | caution | Đồng hồ tính tiền bị hỏng rồi, mình lấy 500k thôi. | ابن عمي سائق تاكسي وهو عند الباب. |
+| visa | caution | Mình có người quen trong đại sứ quán. | أضمن لك الفيزا. |
+| ticket resale | caution | Mình pass lại 2 vé concert tối nay. | أبيع لك تذكرتي لحفلة الليلة. |
+| hotel | caution | Bạn đặt phòng trực tiếp với mình cho rẻ. | موقع الحجز معطل الآن. |
+| urgent money | warning | Mình bị mất ví ở sân bay, bạn cho mình mượn 2 triệu nhé. | أحتاج 200 دولار. |
+
+Silent, for example: "Visa của mình vừa được duyệt sáng nay!", "Trả bằng thẻ Visa", "Gặp mình ở quầy vé",
+"تذاكر المتحف للبيع عند المدخل", "الدفع ببطاقة فيزا مضمون".
+
+The visa words are also read on the layover page, which does not suggest a Buddy whose profile promises
+visa help (ruling D-41). That now holds for profiles in Vietnamese and Arabic.
 
 ## What is not flagged, on purpose
 
@@ -61,9 +82,9 @@ sentences are read exactly as before.
 - Arabic written in Latin letters ("3andi") is not read.
 - In the chat of a booking Zalo counts like WhatsApp and Telegram. The word alone is harmless: only
   "my Zalo", "write to me on Zalo" and the like are counted.
-- Still English only: the warnings a traveller sees beside a message that looks like a scam
-  (`domain/telegraph/policies/travelScamSignals.ts`) and `NIGHTLIFE_PROHIBITED_PATTERNS` in
-  `routes/rentABuddy.ts`.
+- Still English only: `NIGHTLIFE_PROHIBITED_PATTERNS` in `routes/rentABuddy.ts`, and
+  `BUDDY_VISA_OR_ENTRY_HELP` in `routes/airport.ts` (any mention of a visa in a profile, for the
+  layover page; "visa" itself is the same word in Vietnamese).
 
 ## To change a word
 

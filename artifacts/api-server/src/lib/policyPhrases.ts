@@ -7,7 +7,8 @@
  *   phòng của (tôi|em)      one of the words in brackets
  *   thanh toán (tiền|) …    an empty choice: the word may be missing
  *   trả tiền … ngoài app    "…" stands for up to four other words of the sentence
- *   phòng # khách sạn       "#" stands for a number
+ *   mất ví …… gửi tiền      "……" for up to twelve; a comma may stand before either
+ *   phòng # khách sạn       "#" stands for a number, "#k" for one with a k behind it
  *   خدمات =جنسية            "=": an Arabic word that must stand without the article
  *
  * ── VIETNAMESE, WITH AND WITHOUT ITS MARKS ───────────────────────────────────
@@ -21,7 +22,7 @@
  * Vowel signs and the stretching line (tatweel) are allowed after every letter and
  * never needed. أ إ آ ٱ ا are one letter, so are ى ي, ة ه at the end of a word, ؤ و
  * and ئ ي. The first word may carry و ف ب ل and the article, every later word the
- * article. An article that is written in the phrase is needed, one behind "=" must be
+ * article, and one behind "…" also و ف. An article that is written in the phrase is needed, one behind "=" must be
  * missing: "خدمات جنسية" are sexual services, "خدمات الجنسية" is the passport office.
  * ك ("like") is not among the joined letters: with it "كسكس" (couscous) would be "سكس".
  *
@@ -48,7 +49,9 @@ const EDGE_BEFORE = "(?<![\\p{L}\\p{M}\\p{N}])";
 const EDGE_AFTER = "(?![\\p{L}\\p{M}\\p{N}])";
 /** Between two words: white space, a hyphen, an underscore, and the invisible signs of right-to-left text. */
 const GAP = "[\\s\\-_\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2069\\ufeff]+";
-const OTHER_WORDS = `(?:${GAP}[^\\s.!?;:؟؛]+){0,4}?`;
+const otherWords = (most: number) => `[,،]?(?:${GAP}[^\\s.!?;:؟؛]+){0,${most}}?`;
+const OTHER_WORDS: Record<string, string> = { "…": otherWords(4), "……": otherWords(12) };
+const NUMBER = "\\p{Nd}+(?:[.,]\\p{Nd}+)*";
 
 type Writer = (word: string, first: boolean) => string;
 
@@ -57,31 +60,38 @@ function escape(s: string): string {
 }
 
 function words(text: string, write: Writer, first: boolean): string {
-  return text.trim().split(/\s+/).map((w, i) => write(w, first && i === 0)).join(GAP);
+  return text.trim().split(/\s+/).map((w, i) => one(w, write, first && i === 0)).join(GAP);
 }
 
-/** One phrase as the source of a regular expression, without its edges. */
-function compile(phrase: string, write: Writer): string {
+function one(word: string, write: Writer, first: boolean): string {
+  if (!word.startsWith("#")) return write(word, first);
+  return word === "#" ? `${NUMBER},?` : NUMBER + write(word.slice(1), false);
+}
+
+/** One phrase as the source of a regular expression, without its edges. `and` may stand on a word behind "…". */
+function compile(phrase: string, write: Writer, and: string): string {
   const parts = phrase.match(/\([^)]*\)|[^\s()]+/g) ?? [];
   let source = "";
   let needsGap = false;
   let first = true;
+  let behindOthers = false;
   for (const part of parts) {
-    if (part === "…") {
-      source += OTHER_WORDS;
+    if (OTHER_WORDS[part]) {
+      source += OTHER_WORDS[part];
+      behindOthers = true;
       continue;
     }
     let piece: string;
     let optional = false;
-    if (part === "#") {
-      piece = "\\p{Nd}+,?";
-    } else if (part.startsWith("(")) {
+    if (part.startsWith("(")) {
       const choices = part.slice(1, -1).split("|");
       optional = choices.some((c) => c.trim() === "");
       piece = `(?:${choices.filter((c) => c.trim() !== "").map((c) => words(c, write, first)).join("|")})`;
     } else {
-      piece = write(part, first);
+      piece = one(part, write, first);
     }
+    if (behindOthers) piece = and + piece;
+    behindOthers = false;
     if (optional) {
       source += needsGap ? `(?:${GAP}${piece})?` : `(?:${piece}${GAP})?`;
     } else {
@@ -93,9 +103,9 @@ function compile(phrase: string, write: Writer): string {
   return source;
 }
 
-function build(phrases: string[], write: Writer, prefix = ""): RegExp | null {
+function build(phrases: string[], write: Writer, prefix = "", and = ""): RegExp | null {
   if (phrases.length === 0) return null;
-  const sources = [...new Set(phrases.map((p) => compile(small(p), write)))];
+  const sources = [...new Set(phrases.map((p) => compile(small(p), write, and)))];
   return new RegExp(`${EDGE_BEFORE}${prefix}(?:${sources.join("|")})${EDGE_AFTER}`, "gu");
 }
 
@@ -143,7 +153,8 @@ const arabicWord: Writer = (word, first) => {
   return first ? `(?:${L("ال")}|(?<=${L("لل")}))${stem}` : L("ال") + stem;
 };
 /** What may be joined to the first word of a phrase: "and", "with", "for", "the". */
-const ARABIC_PREFIX = `(?:${L("و")}|${L("ف")})?(?:${L("لل")}|(?:${L("ب")}|${L("ل")})?(?:${L("ال")})?)`;
+const ARABIC_AND = `(?:${L("و")}|${L("ف")})?`;
+const ARABIC_PREFIX = `${ARABIC_AND}(?:${L("لل")}|(?:${L("ب")}|${L("ل")})?(?:${L("ال")})?)`;
 
 /** Stands in for a harmless phrase: as long as it was, and neither a letter nor a space. */
 const TAKEN_OUT = "\ufffc";
@@ -190,6 +201,12 @@ export class PhraseMatcher {
   test(text: string): boolean {
     return this.find(text) !== null;
   }
+
+  /** The words that were found, as RegExp.exec gives them. */
+  exec(text: string): [string] | null {
+    const found = this.find(text);
+    return found && [text.normalize("NFC").slice(found.index, found.index + found.length)];
+  }
 }
 
 function first(patterns: Array<RegExp | null>, text: string): Found | null {
@@ -216,9 +233,9 @@ export function vietnamese(list: WordList): PhraseMatcher {
 
 export function arabic(list: WordList): PhraseMatcher {
   return new PhraseMatcher(
-    build(keys(list.match), arabicWord, ARABIC_PREFIX),
+    build(keys(list.match), arabicWord, ARABIC_PREFIX, ARABIC_AND),
     null,
-    build(keys(list.harmless), arabicWord, ARABIC_PREFIX),
+    build(keys(list.harmless), arabicWord, ARABIC_PREFIX, ARABIC_AND),
     HAS_ARABIC,
   );
 }

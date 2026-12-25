@@ -169,7 +169,7 @@ export function detectTravelScamSignals(body: string | null | undefined): ScamSi
   if (text === "") return [];
   const out: ScamSignal[] = [];
   for (const rule of RULES) {
-    for (const p of rule.patterns) {
+    for (const p of [...rule.patterns, ...OTHER_LANGUAGES[rule.family]]) {
       const m = p.exec(text);
       if (m) {
         out.push({
@@ -360,3 +360,16 @@ export function messageSafetySignals(body: string | null | undefined): MessageSa
   }
   return { scam, links, severity };
 }
+
+// At the tail, so that no line above moves that a document cites; ESM hoists the imports.
+import { arabic, vietnamese, type PhraseMatcher } from "../../../lib/policyPhrases.js";
+import { ARABIC_SCAMS, VIETNAMESE_SCAMS } from "../../../lib/policyWords.js";
+
+/**
+ * The six families in Vietnamese and Arabic, with the severities of RULES. The words stand in
+ * lib/policyWords.ts, which also says that a native speaker still has to read them; the innocent
+ * sentences they must stay silent on are in test/policyWordsLanguages.test.ts.
+ */
+const OTHER_LANGUAGES = Object.fromEntries(
+  SCAM_FAMILIES.map((family) => [family, [vietnamese(VIETNAMESE_SCAMS[family]), arabic(ARABIC_SCAMS[family])]]),
+) as Record<ScamFamily, PhraseMatcher[]>;

@@ -3,6 +3,7 @@
   "acknowledged": [
     {
       "census": "census-passport.md",
+      "review20261225ScamWords": "The scam family VISA_HELP recognises an offer of visa help in Vietnamese and Arabic too. It remains a scam signal and no capability, so the ruling on P59 (six capabilities, no Visa Buddy) is not touched; the English patterns are as they were.",
       "review20261223DiscoveryCentre": "Provider and ranking caches distinguish explicit centres rounded to two decimals and geocoded cities. Only the coarse centre goes to the provider and shared cache. The live rank fixture uses its own coordinates. Guest counts apply existing place moderation on each read. No ranking formula, tracking event, passport or layover rule changed. Hosted route results pending.",
       "review20261218Chip": "1c60bd725 uses a paired thumbnail only on exact definition URL equality and retries the full art before the placeholder. Stamp verification, display rules and detail art are unchanged.",
       "review20261218Navigation": "7bf51e2bb and 38b5d1ac6 name navigation, dismissal and icon controls. The public traveler status dismiss target is separate from the backdrop. No change to data sources, profile visibility, route eligibility or write permissions.",
@@ -177,7 +178,7 @@
         "artifacts/api-server/src/migrations/4076_place_contributor_stamp_tiers.sql": "d47809bc8486186b4e3b10718995faaac436e09e",
         "artifacts/api-server/src/test/passportStampTypeVocabulary.test.ts": "f6b97dbdbe6f12fd067c9c33fd488e45ed352162",
         "travel-buddy-standalone/src/components/passport/PassportStampCollection.tsx": "4be551aabec76ce192b17b4d8e5e3482a27c5115",
-        "artifacts/api-server/src/domain/telegraph/policies/travelScamSignals.ts": "181b5787c8c5c438f8c9b425f765f1d105323bfe",
+        "artifacts/api-server/src/domain/telegraph/policies/travelScamSignals.ts": "376f09841667418a0821f3946897169d86a8f214",
         "travel-buddy-standalone/src/features/passport/PlansScreen.tsx": "9fe002794c5340954adec6c397dbc73b27727f7a",
         "artifacts/api-server/src/test/passportJourneyEventsRecommendations.test.ts": "c017a65e7672b9d6ac485cb141cd809f2f215655",
         "travel-buddy-standalone/src/features/passport/usePassportWorld.ts": "ab8296a9704bb94163ccd6636b520d61d6d1b507",
@@ -1125,6 +1126,7 @@
       "review20261223Sharing": "CB88 to CB94 add per-opening retry identities and lookup of a sender's earlier share within the same thread. They preserve the existing message type and audience checks for new shares. Story replies check chat mode before sending. Tests cover refusal and uncertain delivery. No new table, delivery guarantee or phone qualification is claimed.",
       "review20261223Chat15Circles": "Typed compose and meetup messages check chat mode. The component and realtime fixtures cover the decision and response states. No hosted delivery or physical relaunch is inferred.",
       "census": "census-telegraph.md",
+      "review20261225ScamWords": "The six kinds of scam that a message is annotated with are recognised in Vietnamese and Arabic too, with the severities they have in English; the English patterns, the links and the reserved identities are as they were. Only the recipient gets the annotation, nothing is blocked, and T281 and T282 stay as they are graded.",
       "review20261224PolicyWords": "The words with which an event text is refused, and those that are counted when a Buddy writes them in the chat of a booking, exist in Vietnamese and Arabic too; the English lists are as they were. When a text is checked, whose message counts, what is stored, who is told and at which number are unchanged (T282 stays as it is graded). Messages are neither blocked nor changed. The suite of that check has seven cases more; none was taken out or altered.",
       "review20261223RoomDisconnect": "Each sweep now continues after an individual provider failure and rechecks a traveler\u2019s membership after listing the room. The same stored removals and trip membership rules apply. No new call state, visibility rule or delivery path is introduced.",
       "review20261223RefreshAndShare": "Chat 15 7002771ba uses server confirmation when direct chat encryption is uncertain and explains final refusals. The new helpers and mounted sharing tests preserve the structured and fallback transports. T35 through T39 remain open.",
@@ -2097,7 +2099,7 @@
         "travel-buddy-standalone/src/services/messaging.ts": "5406630d2ba139f9d2eb802bd7fda323eda18e67",
         "travel-buddy-standalone/src/components/RichText.tsx": "3eb55b8f835f434373c383c05dc69b36e9e41f8f",
         "artifacts/api-server/src/lib/calls/callSignaling.ts": "46c0995bdd2833957ee470019082589b5defdffb",
-        "artifacts/api-server/src/domain/telegraph/policies/travelScamSignals.ts": "181b5787c8c5c438f8c9b425f765f1d105323bfe",
+        "artifacts/api-server/src/domain/telegraph/policies/travelScamSignals.ts": "376f09841667418a0821f3946897169d86a8f214",
         "artifacts/api-server/src/services/notifications/offAppCaseNotifier.ts": "5b76f9e5db5ec954c3c855b3f639c9512699861b",
         "artifacts/api-server/src/test/messagingOffApp.test.ts": "41ff9eb1d62f89c9d614de7df187437af40381c5",
         "artifacts/api-server/src/test/availability.test.ts": "1a163b0904c26189feecedf661ba0e35d6bfb523",
