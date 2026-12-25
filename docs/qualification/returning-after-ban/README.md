@@ -44,10 +44,12 @@ This is an exception to the rule that a deletion leaves nothing that can be matc
 - An account that is closed until the team decides cannot read a notice in the app, and cannot object there: the sign-in service refuses it like every suspended account. The team has to look at that list regularly.
 - If a new account is suspended for another reason at the moment it is recognised, no second hold is added. When that suspension ends the account is open, also after one of the worst offences, although the match still waits on the list.
 - If the old ban turns out to be wrong after the new account was made, the low start of the new account is not taken back by itself. The person can object.
+- Somebody who changes their email address later is not looked at again. Only a newly confirmed phone number is.
+- If the team bans somebody a second time to name the offence, the date of that second ban counts. An account made between the two that was not looked at yet is then not recognised.
 
 ## Before it is switched on
 
-1. A lawyer agrees: with the codes, the two years, the lower start, and closing an account until somebody has decided.
+1. A lawyer agrees: with the codes, the two years, the lower start, and closing an account until somebody has decided. Also with this, or it is built first: once an account is deleted nothing leads to its code any more, so if the ban was wrong, or the person asks for it, the team cannot delete the code before the two years are over.
 2. The privacy policy says that this is kept about banned people, and for how long.
 3. Migration 4422 is applied. It seeds the switch off.
 4. `BAN_RETURN_KEY` is set on the server: a random text of at least 32 characters, used for nothing else. It must not be changed or lost: with another one nobody is recognised any more. If it is missing while the switch is on, `/healthz/schedulers` shows `returningAccounts` as failing, and the list of the team says so.
@@ -67,7 +69,7 @@ To stop it, turn the switch off. Holds, limits and scores that were made stay, a
 | The offence of a ban | `artifacts/api-server/src/lib/banOffence.ts` |
 | Routes of the team | `artifacts/api-server/src/routes/returningAccounts.ts` |
 | Screens | `travel-buddy-standalone/app/admin/returning-accounts.tsx`, and the ban in `user-moderation.tsx` |
-| Tests | `src/test/db/returningAfterBan.db.test.ts` (32, on a real database), `src/test/returningAccounts.test.ts`, `app/admin/__tests__/ReturningAccounts.component.test.tsx` |
+| Tests | `src/test/db/returningAfterBan.db.test.ts` (35, on a real database), `src/test/returningAccounts.test.ts`, `app/admin/__tests__/ReturningAccounts.component.test.tsx` |
 
 One thing changes although the switch is off: an objection that is upheld now also lifts the limit that came with that trust event, and the score is worked out again. Before, the limit stayed.
 
