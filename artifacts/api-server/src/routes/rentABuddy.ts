@@ -83,7 +83,7 @@ import {
 } from "../lib/rentBuddyLaunchControls.js";
 // The ONE bidirectional, fail-closed block resolver. Marketplace search filters
 // against the same set the map layer does.
-import { fetchBlockedSet } from "../lib/blocks.js";
+import { fetchBlockedSet } from "../lib/blocks.js"; import { withoutLift } from "../lib/chosenVisibility.js";
 import { affectedRows } from "../lib/affectedRows.js";
 import { haversineKm } from "../lib/canonicalLocations.js";
 import { isNonNumericCoord } from "../lib/coords.js";
@@ -1228,13 +1228,13 @@ router.get("/buddies", async (req, res) => {
   //   cancel_count      –15/ea (reliability penalty)
   //   no_show_count     –10/ea (severe trust penalty)
   //   favorites         +5 max (weak popularity tiebreak)
-  const scoreProfile = (p: Record<string, unknown>): number => {
-    const featPts     = (p.featured as boolean) ? 20 : 0;
+  const unlifted = new Set<string>(); const scoreProfile = (p: Record<string, unknown>): number => {
+    const lifted = !unlifted.has(String(p.id)); const featPts     = lifted && (p.featured as boolean) ? 20 : 0;
     const verPts      = (p.verification_status as string) === "verified" ? 20 : 0;
     const catPts      = category && Array.isArray(p.categories) && (p.categories as string[]).includes(category) ? 15 : 0;
     const langPts     = language && Array.isArray(p.languages) && (p.languages as string[]).includes(language) ? 15 : 0;
     const ratingScore = Math.min(20, Number(p.average_rating ?? 0) * 3 + Math.log(Number((p as any).completed_count ?? p.review_count ?? 0) + 1) * 2);
-    const newBuddy    = Number(p.review_count ?? 0) === 0 ? 5 : 0;
+    const newBuddy    = lifted && Number(p.review_count ?? 0) === 0 ? 5 : 0;
     const cancelPen   = Number((p as any).cancel_count ?? 0) * -15;
     const noShowPen   = Number((p as any).no_show_count ?? 0) * -10;
     const favPts      = Math.min(5, Number((p as any).favorites_count ?? 0));
@@ -1305,7 +1305,7 @@ router.get("/buddies", async (req, res) => {
   );
   if (error) return sendError(res, "db_error", error.message);
 
-  // Apply weighted scoring across the full fetched pool, THEN paginate.
+  for (const id of await withoutLift(serviceClient, likelyLifted(data ?? []))) unlifted.add(id); // Apply weighted scoring across the full fetched pool, THEN paginate.
   const scored = (data ?? [] as Record<string, unknown>[]).sort(
     (a: Record<string, unknown>, b: Record<string, unknown>) => scoreProfile(b) - scoreProfile(a),
   );
@@ -4078,7 +4078,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/thread", async (req, res) => {
   // out the id alone would show them a chat that refuses them. Nobody comes back
   // after the end of an assignment, or past a removal somebody else made: the
   // function answers assignment_ended.
-  const existing = Boolean((booking as any).telegraph_thread_id); const keptOut = existing ? await keptOutByABlock(serviceClient, (booking as any).telegraph_thread_id, auth.user.id, isTraveler ? buddyUserId : (booking as any).traveler_id) : "no";
+  const existing = Boolean((booking as any).telegraph_thread_id); const keptOut = existing ? await keptOutByABlock(serviceClient, (booking as any).telegraph_thread_id, auth.user.id, isTraveler ? (buddyProfile as any)?.user_id : (booking as any).traveler_id) : "no";
   if (keptOut !== "no") return keptOut === "yes" ? sendError(res, "forbidden", "Cannot message this user") : sendError(res, "degraded_unavailable", "Booking thread access could not be checked."); // the words of a direct chat (open-thread in routes/messaging.ts)
   // Lifecycle guard for CREATING a thread. Widened via the shared set: the inline
   // list omitted completed_pending_traveler_confirmation and no_show_pending,
@@ -6563,8 +6563,8 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/reactivate", async (req, res) 
   const { sc: serviceClient, userId } = admin; if (await refusedOwnBuddy(req, res, serviceClient, userId, "rent_buddy_profiles", req.params.buddyId)) return;
   const { buddyId } = req.params;
   const { data: buddy } = await serviceClient.from("rent_buddy_profiles").select("id,user_id").eq("id", buddyId).maybeSingle();
-  if (!buddy) return res.status(404).json({ error: "not_found" });
-  { const { error: refused } = await serviceClient.from("rent_buddy_profiles").update({ admin_status: "active", status: "active", updated_at: new Date().toISOString() }).eq("id", buddyId); if (refused) return sendError(res, "db_error", refused.message); }
+  if (!buddy) return res.status(404).json({ error: "not_found" }); if (!(buddy as any).user_id) return sendError(res, "conflict", "This Buddy deleted their account, so the page can't be activated. Nothing was changed."); // it only stays for old bookings
+  { const { error: refused } = await serviceClient.from("rent_buddy_profiles").update({ admin_status: "active", status: "active", updated_at: new Date().toISOString() }).eq("id", buddyId).eq("user_id", (buddy as any).user_id); if (refused) return sendError(res, "db_error", refused.message); } // nor one whose Buddy leaves at this moment
   await serviceClient.from("rent_buddy_admin_actions").insert({ admin_id: userId, target_type: "buddy", target_id: buddyId, action: "reactivated", notes: null });
   return res.json({ ok: true });
 });
@@ -6629,7 +6629,7 @@ router.patch("/rent-a-buddy/admin/buddies/:buddyId/categories", async (req, res)
 // effects independently. Both effects have stable deduplication keys.
 // A failed stage retries with backoff without repeating a completed stage.
 export interface ReleasedReviewClaim {
-  reviewId: string; bookingId: string; role: string; reviewerId: string; revieweeId: string | null;
+  reviewId: string; bookingId: string; role: string; reviewerId: string | null; revieweeId: string | null; // reviewerId: null once whoever wrote it deleted the account
   rating: number; submittedAt: string; trustDone: boolean; passportDone: boolean;
 }
 // A stamp owner answer that settles the stage: awarded, a confirmed duplicate,
@@ -6701,7 +6701,7 @@ export async function deliverReleasedReviewEffect(
         await settle("retry", due.error ? "eligibility_unavailable" : "trust_withdrawn");
         return "deferred";
       }
-      const result = await recordTrustEvent(serviceClient, {
+      const result = claim.reviewerId === null ? null : await recordTrustEvent(serviceClient, { // null: nobody is left to credit, so the stage is done and the stamp goes on
         userId: claim.reviewerId,
         eventType: "rent_buddy_positive_review",
         category: "community_value",
@@ -6717,11 +6717,11 @@ export async function deliverReleasedReviewEffect(
       // cancels it. The label tells an intentional off switch or a reached cap
       // (flag_off, daily_cap) from an outage (flag_unreadable, cap_unreadable,
       // dedup_unverifiable).
-      if (!result.ok && result.skipReason !== "dedup") {
+      if (result && !result.ok && result.skipReason !== "dedup") {
         await settle("retry", `trust_${outcomeToken(result.skipReason)}`);
         return "deferred";
       }
-      await settle("trust", result.ok ? "trust_applied" : "trust_duplicate");
+      await settle("trust", !result ? "trust_reviewer_gone" : result.ok ? "trust_applied" : "trust_duplicate");
     }
     if (!claim.passportDone) {
       let outcome = "passport_not_applicable";
@@ -6991,10 +6991,10 @@ router.post("/rent-a-buddy/admin/safety/flags/:flagId/dismiss", async (req, res)
     .eq("id", flagId)
     .maybeSingle(); const own = await ownCasesOr500(req, res, serviceClient, userId, "rent_buddy_policy_flags"); if (!own) return;
   if (!flag || isOwnCase(flag, own, FLAG_PEOPLE)) return res.status(404).json({ error: "not_found" });
-
+  const gone = flag.flagged_user_id === null, notes = gone ? null : req.body?.notes ?? null; // whoever it was about deleted the account: the quoted words and a note would be kept against nobody
   const { error: notStored } = await serviceClient.from("rent_buddy_policy_flags").update({
     status: "dismissed",
-    admin_notes: req.body?.notes ?? null,
+    admin_notes: notes, ...(gone ? { matched_text_excerpt: null } : {}),
     resolved_at: new Date().toISOString(),
   }).eq("id", flagId); if (notStored) return sendError(res, "db_error", notStored.message);
 
@@ -7003,7 +7003,7 @@ router.post("/rent-a-buddy/admin/safety/flags/:flagId/dismiss", async (req, res)
     target_type: "flag",
     target_id: flagId,
     action: "dismissed",
-    notes: req.body?.notes ?? null,
+    notes,
   });
 
   return res.json({ ok: true });
@@ -7022,7 +7022,7 @@ router.post("/rent-a-buddy/admin/safety/flags/:flagId/confirm", async (req, res)
     .maybeSingle(); const own = await ownCasesOr500(req, res, serviceClient, userId, "rent_buddy_policy_flags"); if (!own) return;
   if (!flag || isOwnCase(flag, own, FLAG_PEOPLE)) return res.status(404).json({ error: "not_found" });
 
-  const f = flag as any;
+  const f = flag as any, gone = f.flagged_user_id === null, notes = gone ? null : req.body?.notes ?? null; // gone: as in dismiss, above
 
   // "applied"           the buddy profile really is on risk hold
   // "no_buddy_profile"  the flagged user has no buddy profile to hold
@@ -7032,7 +7032,7 @@ router.post("/rent-a-buddy/admin/safety/flags/:flagId/confirm", async (req, res)
 
   const { error: notStored } = await serviceClient.from("rent_buddy_policy_flags").update({
     status: "resolved",
-    admin_notes: req.body?.notes ?? null,
+    admin_notes: notes, ...(gone ? { matched_text_excerpt: null } : {}),
     resolved_at: new Date().toISOString(),
   }).eq("id", flagId); if (notStored) return sendError(res, "db_error", notStored.message);
 
@@ -7106,7 +7106,7 @@ router.post("/rent-a-buddy/admin/safety/flags/:flagId/confirm", async (req, res)
     target_type: "flag",
     target_id: flagId,
     action: "confirmed",
-    notes: req.body?.notes ?? null,
+    notes,
     // No column carries riskHold here: 0047 defines rent_buddy_admin_actions
     // with (id, admin_id, target_type, target_id, action, notes, created_at)
     // and 0107 adds only `details`, so which shape is live depends on which
@@ -9996,3 +9996,8 @@ async function wasReadAsOff(serviceClient: any, log: RouteLog): Promise<boolean>
   return !error && !read.data?.enabled;
 }
 import { within } from "../lib/boundedReads.js";
+
+/** "Show my Buddy profile more often" off: no lift in the search for being featured or new. Asked only of those who would get one. */
+function likelyLifted(rows: any[]) {
+  return rows.filter((p) => p.featured || Number(p.review_count ?? 0) === 0).map((p) => ({ id: String(p.id), type: "buddy", personId: p.user_id as string }));
+}

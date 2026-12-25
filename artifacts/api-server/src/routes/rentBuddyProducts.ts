@@ -603,7 +603,7 @@ router.get(
             .select('id,user_id,display_name')
             .in(
               'id',
-              rows.map((r: any) => r.recipient),
+              rows.map((r: any) => r.recipient).filter(Boolean), // the Buddy may have left
             ),
         )
       : [];

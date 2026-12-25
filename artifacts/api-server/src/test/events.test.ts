@@ -1234,6 +1234,7 @@ describe("Events — GET /api/events list coverage", () => {
           range:    () => errChain,
           limit:    () => errChain,
           ilike:    () => errChain,
+          or:       () => errChain,
           eq:       () => errChain,
           gte:      () => errChain,
           lte:      () => errChain,

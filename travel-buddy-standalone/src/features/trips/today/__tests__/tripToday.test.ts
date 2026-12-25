@@ -155,3 +155,21 @@ describe('the five answers, in §11.2\'s order', () => {
     assert.ok(mod.todayAnswers(today({ timezone: 'Asia/Tokyo' }) as any, Date.parse('2026-09-13T15:00:00Z'))[1]!.answer.includes('be there by 01:00'));
   });
 });
+
+describe('"Where am I now?" in a layover (census-trips TR425)', () => {
+  before(async () => { mod = await import('../tripToday.ts'); });
+  const plan = { id: 'p1', title: 'Layover in London (LHR)', category: 'layover', status: 'confirmed', startsAt: null, endsAt: null, locationName: 'Heathrow Airport' };
+  const now = (currentPlan: object, phase: string | null) => mod.todayAnswers(today({ currentPlan, nowState: { phase, reason: 'r', primaryFocus: null } }) as any)[0]!.answer;
+
+  it('is the layover, whatever the phase, so that nobody in one is told that nothing is in progress', () => {
+    for (const phase of ['ACTIVE_PLAN', 'ARRIVAL_DAY', null]) assert.equal(now({ ...plan, layoverSessionId: 's1' }, phase), 'Layover in London (LHR) at Heathrow Airport');
+  });
+  it('reads as before when the server does not say that it is this person\'s own', () => {
+    for (const other of [plan, { ...plan, layoverSessionId: null }]) assert.equal(now(other, 'ACTIVE_PLAN'), 'Layover in London (LHR) at Heathrow Airport');
+  });
+  it('the headline does not say either that nothing is in progress, on a day outside the trip', () => {
+    const on = (layoverSessionId: string | null) => { const t = today({ currentPlan: { ...plan, layoverSessionId }, nowState: { phase: null, reason: 'local date 2026-09-01 is outside the trip', primaryFocus: null } }) as any; return [mod.todayHeadline(t), mod.todayWhy(t)]; };
+    assert.deepEqual(on('s1'), ['In a layover', '']);
+    assert.deepEqual(on(null), ['Not in progress today', 'Today is not one of the days of this trip.']);
+  });
+});

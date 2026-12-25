@@ -165,7 +165,7 @@ function OfflineTrip({
         </View>
       </View>
 
-      {stored && c && !staleness?.stale && c.plans.filter(p=>p.status==='confirmed' || p.status==='active').map(plan=>{
+      {stored && c && !staleness?.stale && c.plans.filter(p=>(p.status==='confirmed' || p.status==='active') && p.mayChange!==false).map(plan=>{
         const queued=pending.some(e=>e.op.type==='COMPLETE_ACTIVITY' && e.op.payload.item_id===plan.id);
         return <Pressable key={plan.id} accessibilityRole="button" disabled={busy!==null || queued}
           style={s.button} testID={'trip-offline-complete-'+plan.id}
@@ -189,8 +189,8 @@ function OfflineTrip({
                       refreshed <= (e.op.expectedTripVersion??-1)) {
                     return <Text style={s.detail}>Refresh the offline copy to see the trip as it is now.</Text>;
                   }
-                  if (target && (!item || item.status==='done' || item.status==='cancelled')) {
-                    return <Text style={s.detail}>This is no longer in the plan, so your change cannot be sent.</Text>;
+                  if (target && (!item || item.status==='done' || item.status==='cancelled' || (item.mayChange===false && e.op.type==='COMPLETE_ACTIVITY'))) {
+                    return <Text style={s.detail}>{item?.mayChange===false ? 'This is no longer yours to change' : 'This is no longer in the plan'}, so your change cannot be sent.</Text>;
                   }
                   return <>
                     {item && <Text style={s.detail}>In the plan now: {[item.title, item.dayDate ? formatISODay(item.dayDate, undefined, { weekday: 'short', month: 'short', day: 'numeric' }) : ''].filter(Boolean).join(', ')}</Text>}

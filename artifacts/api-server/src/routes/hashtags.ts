@@ -697,7 +697,7 @@ router.get<HashtagParams>(['/hashtags/:slug/feed', '/hashtags/:slug/by-id/:hasht
       // Live membership table is circle_memberships(user_id = circle owner,
       // other_id = member) — membership is keyed by circle OWNER, not circle id.
       const { data: circles } = await sc.from('circles').select('id, name, owner_id, visibility').in('id', sourceIds);
-      const ownerIds = [...new Set((circles ?? []).map((c: any) => c.owner_id as string))];
+      const ownerIds = [...new Set((circles ?? []).map((c: any) => c.owner_id as string).filter(Boolean))]; // for one null, a circle whose owner is gone, the database refuses the read below for all of them
       let viewerCircleOwnerIds = new Set<string>();
       if (ownerIds.length > 0) {
         const { data: memberRows } = await sc
@@ -717,7 +717,7 @@ router.get<HashtagParams>(['/hashtags/:slug/feed', '/hashtags/:slug/by-id/:hasht
     try {
       // Events are public by nature; filter out those by blocked organizers
       const { data: events } = await sc
-        .from('events').select('id, title, location_name, starts_at, ends_at, host_id').in('id', sourceIds);
+        .from('events').select('id, title, location_name, starts_at, ends_at, host_id').in('id', sourceIds).not('host_id', 'is', null); // without a host an event is offered to nobody new
       const items = (events ?? [])
         .filter((e: any) => !isExcluded(feedBlockedSet, e.host_id))
         .map((e: any) => ({

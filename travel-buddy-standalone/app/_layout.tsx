@@ -63,7 +63,7 @@ import { FeatureFlagsProvider } from '../src/context/FeatureFlagsContext';
 import { CallRealtimeBinding } from '../src/components/calls/CallRealtimeBinding';
 import { CallSurface } from '../src/components/calls/CallSurface';
 import { createLiveKitBridge } from '../src/services/livekitBridge';
-import { AccountStatusGate } from '../src/components/AccountStatusGate';
+import { HiddenChoiceToast } from '../src/components/compass/HiddenChoiceToast'; import { AccountStatusGate } from '../src/components/AccountStatusGate';
 import { AgeGate } from '../src/components/AgeGate'; import { EndedLogin } from '../src/navigation/EndedLogin.tsx';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { reportCrash } from '@/src/lib/crashReporter';
@@ -380,7 +380,7 @@ function RootLayoutApp() { // the app; RootLayout (at the foot) renders it only 
                         <Stack.Screen name="roam/outing/[id]" options={{ title: 'Outing details', headerShown: true }} />
                         <Stack.Screen name="roam/recap/[id]" options={{ title: 'Outing recap', headerShown: true }} />
                       </Stack>
-                      <RecoveryNavigation request={recoveryRequest} /><EndedLogin />
+                      <RecoveryNavigation request={recoveryRequest} /><EndedLogin /><HiddenChoiceToast />
                       <CallSurface /><CompactPlaybackHost />{/* §6.3 T62: the one thread-video player — after the Stack, outside every list */}
                       </CallProvider>
                       </AgeGate>

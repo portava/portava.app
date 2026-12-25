@@ -563,8 +563,8 @@ router.get("/users/:username/passport/postcards", async (req, res) => {
     } catch { /* fail-open: missing media is better than a 500 */ }
   }
 
-  const placeWithheldPostIds = isMe ? new Set<string>() : await postcardPostIdsWithPlaceWithheld(sc, postIds, viewerId); res.status(200).json({ // census-media §43: the postcard's venue is a copy made at create; whether a non-owner may see it is decided NOW, from its post's current mode
-    postcards: (postcards ?? []).map((r) => ({
+  const placeWithheldPostIds = isMe ? new Set<string>() : await postcardPostIdsWithPlaceWithheld(sc, postIds, viewerId); const notOut = isMe ? new Set<string>() : await postcardPostIdsNotOut(sc, postIds); res.status(200).json({ // census-media §43: the postcard's venue is a copy made at create; whether a non-owner may see it is decided NOW, from its post's current mode
+    postcards: (postcards ?? []).filter((r: any) => !notOut.has(r.post_id)).map((r) => ({
       ...(isMe ? mapPostcard(r, false) : postcardForViewer(mapPostcard(r, false), placeWithheldPostIds)),
       media: buildMediaArray(publicMediaByPostId[r.post_id] ?? []),
     })),
@@ -2110,3 +2110,15 @@ async function signedOutContext(sc: SupabaseClient, ownerId: string, viewerId: s
 }
 import { isRestrictionRowInForce } from "../lib/accountStateGate.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
+
+/**
+ * The postcards that nobody but the owner may see yet: the copy is written when
+ * the post is made, also when that post still waits until its author has left,
+ * or was made private while it waited. Unreadable: all of them.
+ */
+async function postcardPostIdsNotOut(sc: any, postIds: readonly string[]): Promise<Set<string>> {
+  if (postIds.length === 0) return new Set();
+  const { data, error } = await sc.from("posts").select("id, post_status, visibility").in("id", [...new Set(postIds)]);
+  if (error) return new Set(postIds);
+  return new Set(((data as any[]) ?? []).filter((post) => (post.post_status ?? "published") !== "published" || post.visibility === "private").map((post) => String(post.id)));
+}

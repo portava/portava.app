@@ -140,12 +140,13 @@ function clock(at: Date): string {
  */
 export function locationPrivacyHint(
   mode: unknown,
-  opts: { hasPlace: boolean; scheduledTime?: Date | null },
+  opts: { hasPlace: boolean; scheduledTime?: Date | null; /** False: the phone cannot tell when somebody has left this place (no position, or a whole country). */ watched?: boolean },
 ): string {
   const chosen = normalize(mode);
   const applied = effectiveMode(chosen, opts.hasPlace);
   const d = DISCLOSURE[applied];
   const kept = 'Your city and country stay on the post.';
+  if (d.release === 'after_exit' && opts.watched === false) return `We can't tell when you leave this place, so your post waits ${UNWATCHED_WAIT_HOURS} hours. Others may then see the place for up to ${RELEASED_PLACE_WINDOW_HOURS} hours — after that, only your city and country.`;
   if (chosen === 'none' && applied !== 'none') {
     return `A post with a place is held until you've left it. Others may then see the place for up to ${RELEASED_PLACE_WINDOW_HOURS} hours — after that, only your city and country. Sharing a place instantly isn't available yet.`; // "may": place pages, their rails and recaps, and Compass show only the city from release (census-media §50.7)
   }
@@ -214,6 +215,9 @@ export function locationChoices(opts: { neighborhoodOnly: boolean }): ReadonlyAr
   }
   return out;
 }
+
+/** How long a post waits whose place cannot be watched. Mirrors the server's WAIT_WITHOUT_POSITION_MS (lib/delayedPosting); its parity test compares them. */
+export const UNWATCHED_WAIT_HOURS = 24;
 
 /**
  * The next moment at which the phone's clock shows this hour. Somebody who chooses 8:00 in the evening means tomorrow:

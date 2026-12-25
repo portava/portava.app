@@ -39,14 +39,14 @@ export async function openBookingChat(serviceClient: any, bookingId: string, act
  * blocked the other, in either direction, as in a direct chat. Somebody who is in
  * the chat stays in it (they can read it, and nothing can be written), so for them
  * the answer is "no". 4405 does not ask this: it knows a removal by the booking,
- * and a block is not one.
+ * and a block is not one. `otherId` is null once the other person has deleted the account: then nobody has blocked anybody.
  */
-export async function keptOutByABlock(serviceClient: any, threadId: string, actorId: string, otherId: string): Promise<"yes" | "no" | "unreadable"> {
+export async function keptOutByABlock(serviceClient: any, threadId: string, actorId: string, otherId: string | null): Promise<"yes" | "no" | "unreadable"> {
   try {
     const { data: mine, error } = await serviceClient.from("message_thread_members").select("left_at")
       .eq("thread_id", threadId).eq("user_id", actorId).maybeSingle();
     if (error) return "unreadable";
-    if (!mine?.left_at) return "no";
+    if (!mine?.left_at || otherId === null) return "no";
     const pair = await readPairExclusion(serviceClient, actorId, otherId);
     return !pair.ok ? "unreadable" : isExcluded(pair, otherId) ? "yes" : "no";
   } catch { return "unreadable"; }

@@ -81,10 +81,13 @@ function Decision({
   const missing=plan.occurrences.filter(x=>x.essential && x.id===x.origin && !selected.some(k=>k.origin===x.origin));
   const unaccepted=plan.kind==='team' && selected.some(x=>x.status==='requested' && !x.roleAccepted);
   const [partial,setPartial]=useState(false);
+  // The saved decision names the Buddies, so it is emptied when one of them deletes the account.
+  // The newest agreement in the history is the same choice without the names.
+  const decision: Omit<NonNullable<ServicePlan['decision']>, 'currency'> | null = plan.decision ?? plan.history?.at(-1) ?? null;
   const canRevise =
     plan.state === 'applied' &&
     !handoff &&
-    plan.occurrences.some((x) => x.failed && plan.decision?.selected.includes(x.id));
+    plan.occurrences.some((x) => x.failed && decision?.selected.includes(x.id));
   const reviewing = plan.state === 'review' || canRevise;
   function toggle(date: ServiceOccurrence) {
     setPartial(false);
@@ -224,10 +227,10 @@ function Decision({
             Earlier agreement · {h.selected.length} dates · {money(h.totalMinor)}
           </Text>
         ))}
-      {plan.decision && (
+      {decision && (
         <Text>
-          Accepted plan · {money(plan.decision.totalMinor)}
-          {plan.decision.pendingSettlement?.length ? ' known, additional settlement pending' : ''} · reference{' '}
+          Accepted plan · {money(decision.totalMinor)}
+          {decision.pendingSettlement?.length ? ' known, additional settlement pending' : ''} · reference{' '}
           {plan.id}
         </Text>
       )}

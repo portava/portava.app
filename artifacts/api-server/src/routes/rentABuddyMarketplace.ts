@@ -130,7 +130,7 @@ import {
 } from "../lib/buddyMapRead.js";
 // The ONE bidirectional, fail-closed block resolver — the same one the map
 // reader and POST /rent-a-buddy/search consume.
-import { fetchBlockedSet } from "../lib/blocks.js";
+import { fetchBlockedSet } from "../lib/blocks.js"; import { onlySuggestable, withoutLift } from "../lib/chosenVisibility.js"; import { choicesForRecommendations, keepRecommendations, recommendedBuddy } from "../lib/recommendationChoices.js"; import type { CompassChoices } from "../lib/compassChoices.js";
 import { requireAdmin } from "../lib/requireAdmin.js"; import { FLAG_PEOPLE, isOwnCase, ownCasesOr500, refusedOwnAccount, refusedOwnAmong, refusedOwnBuddy } from "../lib/adminOwnCases.js";
 
 import { getDisplayTrustScores, getTrustProfileResult } from "../services/trust/TrustScoreService.js";
@@ -764,7 +764,7 @@ router.post("/rent-a-buddy/match", async (req, res) => {
     if (afterId) query.gt("id", afterId);
     const { data: page, error } = await query.limit(batchSize);
     if (error || !page) return sendError(res, "degraded_unavailable", "Buddy profiles could not be read.");
-    const visible = withoutBlocked(page, blockedSet, (row) => row.user_id);
+    const visible = await onlySuggestable(svc, user.id, withoutBlocked(page, blockedSet, (row) => row.user_id), (row) => ({ type: "buddy", personId: row.user_id }));
     const trustRead = await getDisplayTrustScores(svc, visible.map(row => row.user_id));
     if (trustRead.state === "unavailable") {
       return sendError(res, "degraded_unavailable", "Buddy ranking is temporarily unavailable. Please try again.");
@@ -781,7 +781,7 @@ router.post("/rent-a-buddy/match", async (req, res) => {
 
   // Score + rank. `?? 50` is retained ONLY for a user the map genuinely lacks —
   // a buddy with no trust profile — which is a real state and not an outage.
-  const scoringDataList = rows.map((r: any) =>
+  const unlifted = await withoutLift(svc, rows.map((r) => ({ id: r.id, type: "buddy", personId: r.user_id }))); const scoringDataList = rows.map((r) => (unlifted.has(r.id) ? withoutBuddyLift(r) : r)).map((r: any) =>
     toBuddyScoringData(r, trustMap.get(r.user_id) ?? 50)
   );
   const scoringMap = new Map(scoringDataList.map((s) => [s.buddyProfileId, s]));
@@ -850,7 +850,7 @@ router.get("/rent-a-buddy/sections", async (req, res) => {
   // Narrowed alias: TypeScript resets `blockedSet`'s narrowing inside the nested
   // `section` helper below, and this keeps the fail-closed guard the single
   // place null is handled.
-  const blocked: Set<string> = blockedSet;
+  const blocked: Set<string> = blockedSet; const choices = await choicesForRecommendations(svc as any, user.id); // once for all thirteen
 
   // Helper to run a filtered query.
   //
@@ -882,11 +882,11 @@ router.get("/rent-a-buddy/sections", async (req, res) => {
   // behind it has never existed.
   //
   // The block filter is applied HERE, to every section's rows, so no section can
-  // be added later that forgets it.
+  // be added later that forgets it. These shelves recommend, unlike the lists: only who wants to be recommended.
   async function section(filter: (q: any) => any, limit: number): Promise<any[]> {
     const q = svc.from("rent_buddy_profiles").select(BUDDY_PUBLIC_COLUMNS).eq("status", "active").eq("admin_status", "active");
-    const rows = (await filter(q).limit(limit)).data ?? [];
-    return withoutBlocked(rows as any[], blocked, (r: any) => r.user_id);
+    const rows = (await filter(q).limit(limit * SHELF_READS)).data;
+    return shelf(svc, user.id, rows, blocked, limit, choices);
   }
 
   const cityFilter = (q: any) => city ? q.eq("city", city) : q;
@@ -976,9 +976,9 @@ router.get("/rent-a-buddy/available-now", async (req, res) => {
   // used to decide whether to show a "buddies available" claim elsewhere.
   if (city) q = q.ilike("city", city.trim());
 
-  const { data, error } = await q.limit(20);
+  const { data, error } = await q.limit(20 * SHELF_READS);
   if (error) return sendError(res, 'db_error', error.message);
-  const rows = withoutBlocked((data as any[]) ?? [], blockedSet, (r: any) => r.user_id);
+  const rows = await shelf(svc, auth.user.id, data, blockedSet, 20);
   res.json({ buddies: rows.map(mapMarketplaceBuddy) });
 });
 
@@ -1004,10 +1004,10 @@ router.get("/rent-a-buddy/cities/:city/top", async (req, res) => {
     .eq("admin_status", "active")
     .eq("city", city)
     .order("completed_count", { ascending: false })
-    .limit(20);
+    .limit(20 * SHELF_READS);
 
   if (error) return sendError(res, 'db_error', error.message);
-  const rows = withoutBlocked((data as any[]) ?? [], blockedSet, (r: any) => r.user_id);
+  const rows = await shelf(svc, auth.user.id, data, blockedSet, 20, await choicesForRecommendations(svc as any, auth.user.id));
   res.json({ buddies: rows.map(mapMarketplaceBuddy) });
 });
 
@@ -3214,3 +3214,19 @@ router.get("/rent-a-buddy/me/sent-requests", async (req, res) => {
   if (error) return sendError(res, "db_error", error.message);
   res.set("Cache-Control", "private, no-store").json({ requests: (data ?? []).map(mapRequest) });
 });
+
+/** So many times as many rows are read as a shelf shows: who is left out must not leave a hole. */
+const SHELF_READS = 5;
+
+/** A shelf that recommends: nobody across a block, nobody who does not want to be recommended, and then the first `limit`. With `choices` also
+ * nobody whom the viewer left out; "available now" goes without, so that it shows as many as are announced. */
+async function shelf(svc: Parameters<typeof onlySuggestable>[0], viewerId: string, rows: unknown, blocked: Set<string>, limit: number, choices?: CompassChoices): Promise<any[]> {
+  const all = withoutBlocked((rows as any[] | null) ?? [], blocked, (r) => r.user_id);
+  const open = choices ? await keepRecommendations(svc, viewerId, all, recommendedBuddy, { choices }) : all;
+  return (await onlySuggestable(svc, viewerId, open, (r) => ({ type: "buddy", personId: r.user_id }))).slice(0, limit);
+}
+
+/** "Show my Buddy profile more often" off: ranked as if not featured and no ambassador (whose level below that is elite). */
+function withoutBuddyLift(row: any) {
+  return { ...row, featured: false, city_ambassador: false, buddy_level: row.buddy_level === "city_ambassador" ? "elite" : row.buddy_level };
+}

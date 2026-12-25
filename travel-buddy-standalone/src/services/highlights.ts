@@ -250,7 +250,7 @@ export interface CreateHighlightInput {
   caption?: string | null;
   locationName?: string | null;
   locationCity?: string | null;
-  locationCountry?: string | null;
+  locationCountry?: string | null; /** The person tapped it for this one, over "Use delayed posting by default". */ showPlaceNow?: boolean;
   visibility?: HighlightVisibility;
   expiresInHours?: number;
   filterId?: string;
@@ -296,7 +296,7 @@ export async function createHighlight(input: CreateHighlightInput, owner?: Messa
           caption: input.caption ?? null,
           locationName: input.locationName ?? null,
           locationCity: input.locationCity ?? null,
-          locationCountry: input.locationCountry ?? null,
+          locationCountry: input.locationCountry ?? null, ...(input.showPlaceNow ? { showPlaceNow: true } : {}),
           visibility: input.visibility ?? 'public',
           expiresInHours: input.expiresInHours ?? 24,
           filterId: input.filterId ?? 'original',

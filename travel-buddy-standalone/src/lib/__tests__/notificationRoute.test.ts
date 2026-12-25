@@ -36,7 +36,9 @@ describe('normalizeNotificationRoute', () => {
   });
 
   it('leaves real screens alone', () => {
-    for (const u of ['/post/1', '/layover/2', '/circle', '/circle-presence?contextType=trip&contextId=3', '/u/abc', '/follow-requests']) {
+    for (const u of ['/post/1', '/layover/2', '/circle', '/circle-presence?contextType=trip&contextId=3', '/u/abc', '/follow-requests',
+      // The personal notices of Compass.
+      '/(tabs)/discovery?compassPlaceId=1', '/gems/1', '/map?entry=compass', '/trending?destination=S%C3%A3o%20Paulo', '/(rent-a-buddy)/buddy/1', '/event/1']) {
       assert.equal(normalizeNotificationRoute(u), u);
     }
   });

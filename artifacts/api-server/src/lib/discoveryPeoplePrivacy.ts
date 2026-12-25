@@ -52,7 +52,7 @@
  *     `Boolean(profile?.is_private)` and `!== false` read them there. A test
  *     runs both implementations over the same matrix and requires agreement.
  */
-import { logger } from "./logger.js";
+import { logger } from "./logger.js"; import { withPrivateCopy } from "./locationPrivateCopy.js";
 import { resolveInvisibleMode, suppressesSurface } from "./invisibleMode.js";
 import type { ConsumerAccessDecision } from "../services/passport/PassportConsumerAccess.js";
 import { readBuddyEligibility, type BuddyAsk } from "./discoveryPeopleBuddy.js";
@@ -102,10 +102,10 @@ export async function readDiscoveryInvisiblePeople(
 
   let rows: unknown;
   try {
-    const { data, error } = await sc
+    const { data, error } = await withPrivateCopy(sc, others, sc
       .from("location_preferences")
       .select("user_id, location_mode, sharing_paused, discovery_visibility")
-      .in("user_id", others);
+      .in("user_id", others));
     if (error) return { ok: false, relation: "location_preferences", error };
     rows = data;
   } catch (error) {

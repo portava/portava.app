@@ -1392,6 +1392,65 @@ describe("cancelling the booking ends its payment, without a refund request", ()
   });
 });
 
+describe("somebody has deleted the account since, and the booking stays without them", () => {
+  /** What the deletion leaves: no name on the booking, on what they sent to support, or behind their payment party. The database refuses to look for a missing id. */
+  const leaves = (who: string) => {
+    seed(who === BUDDY ? { buddyUserId: null } : { travelerId: null }); store.removeIdentity(who);
+    queue = queue.map((r) => (r.reporterId === who ? { ...r, reporterId: null } : r));
+    const party = store.partyForProfile.bind(store);
+    deps = { ...deps, store: { ...store, partyForProfile: async (id) => (id && id !== "null" ? party(id) : { ok: false, detail: "22P02" }) } };
+  };
+  const hours = async (n = 3) => { for (let i = 0; i < n; i++) { later(HOUR); await stops(); await heard(); await sweep(); } };
+  const buddyCancels = async () => { await paid(); now = AFTER; seed({ status: "cancelled_by_buddy", cancelledAt: now.toISOString() }); };
+
+  for (const [asker, role, name] of [[TRAVELER, "traveler", "traveller"], [BUDDY, "buddy", "Buddy"]] as const) for (const gone of [false, true]) {
+    it(`the ${name} asked for a refund and the processor turned it down: ${gone ? "after they have left" : "while they are here"} the sweep asks for the same one again, in the same name, and it is made once`, async () => {
+      await buddyCancels(); await store.ensureUserParty(asker, "USD");
+      const real = deps.provider.refundPayment, keys: string[] = [];
+      deps = { ...deps, provider: { ...deps.provider, refundPayment: async (r) => { keys.push(r.idempotencyKey); return keys.length === 1 ? { status: "failed", provider: fake.id, reason: "invalid_request", retriable: false, detail: "scripted" } : real(r); } } };
+      if (asker === TRAVELER) { assert.deepEqual(told(await submit()), [201, "captured", "support"]); queue[0] = { ...queue[0]!, status: "closed" }; }
+      else assert.equal((await requestBookingRefund(deps, { bookingId: BOOKING, actorUserId: BUDDY, actorIsAdmin: false, trigger: "provider_cancelled" })).httpStatus, 422);
+      const asked = refunds()[0]!, reports = queue.length;
+      assert.deepEqual([asked.requestedByRole, asked.state, !!asked.requestedByPartyId], [role, "refused", true]);
+      if (gone) leaves(asker);
+      await hours();
+      assert.deepEqual([await said(), attempts()[0]!.amountRefundedMinor, keys], ["returned", 4400, [asked.idempotencyKey, asked.idempotencyKey]]);
+      assert.deepEqual(refunds().map((r) => [r.id, r.requestedByRole, r.requestedByPartyId]), [[asked.id, role, asked.requestedByPartyId]]);
+      assert.equal(queue.length, reports, "nobody has to be called");
+    });
+  }
+
+  it("nobody had asked yet: the system asks in its own name, as for any other booking", async () => {
+    await buddyCancels(); leaves(TRAVELER); await hours();
+    assert.deepEqual([await said(), refunds().map((r) => [r.requestedByRole, r.requestedByPartyId]), queue.length], ["returned", [["admin", null]], 0]);
+  });
+
+  it("only a person can decide: support gets it, once, without a name", async () => {
+    await paidAfter("cancelled_by_buddy", { startsAt: null }); leaves(TRAVELER); await hours();
+    assert.deepEqual([queue.map((r) => [r.reporterId, r.status]), refunds().length], [[[null, "open"]], 0]);
+    assert.match(noted()!, /^Needs a decision: the time of the start of the booking is not known\./);
+    queue[0] = { ...queue[0]!, status: "closed" }; await hours();
+    assert.equal(queue.length, 1);
+  });
+
+  for (const gone of [false, true]) it(`a request without a name is not the traveller's, ${gone ? "also when they have left as well" : "as before"}: it moves nothing, and a person looks at it`, async () => {
+    await paid(); later(HOUR); await cancel(); if (gone) leaves(TRAVELER);
+    queue.push({ id: "nameless", bookingId: BOOKING, reporterId: null, details: null, status: "open", notes: null, createdAt: now.toISOString(), updatedAt: now.toISOString() });
+    assert.equal(await sweep(), 0); await hours();
+    assert.deepEqual([refunds().length, await said(), queue.map((r) => r.notes)], [0, "captured", ["Needs a decision: this was not asked by the traveller of the booking."]]);
+  });
+
+  for (const gone of [false, true]) it(`a checkout that never recorded its payment: ${gone ? "the processor is not asked to make one for nobody" : "the processor is asked for it in the traveller's name, as before"}`, async () => {
+    const payers: string[] = [], real = deps.provider.createPaymentIntent;
+    deps = { ...deps, provider: { ...deps.provider, createPaymentIntent: async (r) => { payers.push(r.payerProfileId); return payers.length === 1 ? real(r) : { status: "unavailable", provider: fake.id, reason: "provider_unreachable", retriable: true, detail: "scripted" }; } } };
+    await checkout(); const p = attempts()[0]!;
+    store.payments.set(p.id, { ...p, state: "creating", intentRef: null, intentState: null });
+    seed({ status: "cancelled", cancelledAt: now.toISOString() }); if (gone) leaves(TRAVELER);
+    later(HOUR); await stops();
+    assert.deepEqual([payers, await said()], [gone ? [TRAVELER] : [TRAVELER, TRAVELER], "pending"], "and it is not called ended");
+  });
+});
+
 describe("the sweep", () => {
   const OTHER = "dddddddd-0000-4000-8000-000000000005";
   const row = (id: string, over: Partial<RefundRequestRow> = {}): RefundRequestRow => ({ id, bookingId: BOOKING, reporterId: TRAVELER, details: null, status: "open", notes: null, createdAt: now.toISOString(), updatedAt: now.toISOString(), ...over });

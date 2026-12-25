@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import type { Request, Response } from "express";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { getServiceClient, isServiceClientReady, _setTestServiceClient } from "./supabase"; import { REVOKED_DEVICE_MESSAGE, endRevokedSession, isRevokedDeviceSession } from "./deviceSessionGate.js";
-export { _setTestServiceClient } from "./supabase"; import { optionalUserFromToken, sendTokenRefusal, resolveGateAccountRestriction, verifiedBearerUser, restrictionRefusal, withRefusalReason, sendSignInUnchecked, signInDeadline } from "./accountStateGate.js"; import { isSensitiveRoute } from "./sensitiveRoutes.js"; export { AccountStatusUnavailableError, AccountRestrictedError, optionalUserFromToken, requireUserFromToken, enforceAccountState, resolveAccountRestriction, getGatedUser, rethrowAccountGateRefusal, isAccountGateRefusal } from "./accountStateGate.js"; import { bindIdempotencyKey, type IdempotencyBinding } from "./idempotencyKey"; // one line: census docs cite this file by line (PAY-046, 09 §7, rides on it too)
+export { _setTestServiceClient } from "./supabase"; import { optionalUserFromToken, sendTokenRefusal, resolveGateAccountRestriction, verifiedBearerUser, restrictionRefusal, withRefusalReason, sendSignInUnchecked, signInDeadline, refusedToSave } from "./accountStateGate.js"; import { isSensitiveRoute } from "./sensitiveRoutes.js"; export { AccountStatusUnavailableError, AccountRestrictedError, optionalUserFromToken, requireUserFromToken, enforceAccountState, resolveAccountRestriction, getGatedUser, rethrowAccountGateRefusal, isAccountGateRefusal } from "./accountStateGate.js"; import { bindIdempotencyKey, type IdempotencyBinding } from "./idempotencyKey"; // one line: census docs cite this file by line (PAY-046, 09 §7, rides on it too)
 
 /**
  * Constant-time comparison for shared secrets (internal API keys, webhook
@@ -183,8 +183,8 @@ export function sendError(
 
 /**
  * Like requireUser but returns null (without writing a 401) when the request has no auth header, or for a
- * deleted account's token. A banned / suspended account is REFUSED (THROWS a 403, never anonymous) and an
- * unreadable account state THROWS a 503 — requireUser's gate, per state in lib/accountStateGate.ts.
+ * deleted account's token (also for a write once permanent deletion has started). A banned / suspended account is REFUSED
+ * (THROWS a 403, never anonymous), an unreadable account state THROWS a 503 — requireUser's gate, per state in lib/accountStateGate.ts.
  */
 export async function optionalUser(
   req: Request,
@@ -197,7 +197,7 @@ export async function optionalUser(
   const client = (_testClient ?? getServiceClient()) as SupabaseClient | null;
   if (!client) return null;
   // Token verification AND the account-state gate (lib/accountStateGate.ts).
-  const user = await optionalUserFromToken(client, token, { log: (req as any).log });
+  const user = await optionalUserFromToken(client, token, { log: (req as any).log, req });
   if (user) setLayoverAuditActor(user.id); return user ? { client: auditedLayoverClient(client), user } : null;
 }
 
@@ -291,7 +291,7 @@ export async function requireUser(
   }
 
   const client = (_testClient ?? getServiceClient()!) as SupabaseClient;
-  const deadline = signInDeadline(); const { data, error } = await verifiedBearerUser(client, token, freshness, true, deadline); // client.auth.getUser(token), remembered per lib/hotPathCache.ts (lib/accountStateGate.ts)
+  const deadline = signInDeadline(); const { data, error, remembered } = await verifiedBearerUser(client, token, freshness, true, deadline); // client.auth.getUser(token), remembered per lib/hotPathCache.ts (lib/accountStateGate.ts)
   if (error || !data?.user) {
     if (!sendSignInUnchecked(res, error)) sendTokenRefusal(res, error); // 503 when sign-in could not be checked; else 401 — or 403 `account_restricted` when the auth service refuses the token as banned
     return null;
@@ -364,9 +364,9 @@ export async function requireUser(
 
   // An IN-FORCE user_account_states row (expires_at NULL or future; an unban
   // revokes by setting it to now) refuses with 403, read per request (a ban written on ANOTHER instance: within 30s, lib/hotPathCache.ts) — so a token
-  // issued before the ban is refused too. deleted / deactivated / pending_deletion / no profile row are served.
+  // issued before the ban is refused too. deleted / deactivated / pending_deletion / no profile row are served, except a write once permanent deletion has started.
   const accountStatus = statusRead.restriction.kind; // the MODERATION restriction ("none" | "banned" | "suspended"), not profiles.account_status
-  if (accountStatus !== "none" && restrictedAccountMayUse(req)) { (req as any).accountRestriction = statusRead.restriction; setLayoverAuditActor(data.user.id); return { client: auditedLayoverClient(client), user: data.user as User }; } if (accountStatus !== "none") res = withRefusalReason(res, statusRead.restriction); // TV-4b allow-list first (lib/restrictedAccountAccess.ts); the 403 below also carries `reason` (lib/accountStateGate.ts)
+  if ((accountStatus === "none" || restrictedAccountMayUse(req)) && await refusedToSave(req, res, client, data.user.id, statusRead, remembered && token, deadline)) return null; /* a write once permanent deletion has started (lib/accountErasureGate.ts); an active account is asked nothing */ if (accountStatus !== "none" && restrictedAccountMayUse(req)) { (req as any).accountRestriction = statusRead.restriction; setLayoverAuditActor(data.user.id); return { client: auditedLayoverClient(client), user: data.user as User }; } if (accountStatus !== "none") res = withRefusalReason(res, statusRead.restriction); // TV-4b allow-list first (lib/restrictedAccountAccess.ts); the 403 below also carries `reason` (lib/accountStateGate.ts)
   if (accountStatus === "banned") {
     sendError(res, "forbidden", "Your account has been banned");
     return null;

@@ -7,7 +7,7 @@
  *
  * Privacy: only shown to accepted members; non-members see a graceful state.
  */
-import React, { useState, useEffect, useCallback, useRef, useSyncExternalStore } from 'react';
+import { leaveHidden, useHiddenChoices } from '../services/hiddenChoices.ts'; import React, { useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
 import {
   View, Text, Pressable, ActivityIndicator, ScrollView, StyleSheet, AppState,
 } from 'react-native';
@@ -355,7 +355,7 @@ function useBriefView(onGapDays: DailyBriefCardProps['onGapDays']) {
     setBrief((b: any) => b && { ...b, suggestions: b.suggestions?.filter((x: any) => x.id !== id) });
   }, []);
 
-  return { brief, access, loading, setLoading, error, setError, note, setNote, shown, show, drop, withdrawGapDays };
+  const hidden = useHiddenChoices(); const chosen = useMemo(() => brief && { ...brief, suggestions: brief.suggestions && leaveHidden(brief.suggestions, (one: any) => ({ category: one?.category }), hidden) }, [brief, hidden]); return { brief: chosen, access, loading, setLoading, error, setError, note, setNote, shown, show, drop, withdrawGapDays };
 }
 
 /** Returns "Updated X h ago" when the brief is ≥ 1 h old, otherwise null. */
@@ -508,7 +508,7 @@ function EventSuggestionRow({ suggestion, tripId, onDismiss, onSave }: { suggest
       </View>
       <TelegraphFeedbackMenu
         recommendationId={suggestion.id}
-        category={suggestion.category}
+        category={suggestion.category} hideable={{ category: suggestion.category }}
         tripId={tripId}
         onDismiss={onDismiss}
         onSave={onSave}
@@ -537,7 +537,7 @@ function SuggestionRow({ suggestion, tripId, onDismiss, onSave }: { suggestion: 
       </View>
       <TelegraphFeedbackMenu
         recommendationId={suggestion.id}
-        category={suggestion.category}
+        category={suggestion.category} hideable={{ category: suggestion.category }}
         tripId={tripId}
         onDismiss={onDismiss}
         onSave={onSave}

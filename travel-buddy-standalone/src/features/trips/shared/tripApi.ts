@@ -131,6 +131,14 @@ export function mayBeStored(w: ApiWrite<unknown>): boolean {
   return w.state === 'unavailable' && w.sent !== false;
 }
 
+/**
+ * Whether a read that failed leaves what was read before on screen, with a word that it is not fresh. Not when the
+ * server considered the request and this person may not have the answer any more.
+ */
+export function keepsLast(read: ApiRead<unknown>): boolean {
+  return read.state === 'unavailable' && ![401, 403, 404, 410].includes(read.status ?? 0);
+}
+
 /** A plan read the server refused. `detail` is its own words, for a card that shows them. */
 export class TripPlanReadError extends Error {
   readonly status: number;

@@ -9,7 +9,7 @@ import { currentDiscoveryScope, onDiscoveryScopeChange } from '../../services/di
 import type { DiscoveryCategory, DiscoveryContextMode, DiscoveryFilters, DiscoveryPlace } from '../../services/discovery.ts';
 import { getDiscoveryPlaces, getCachedDiscoveryPlaces } from '../../services/discovery.ts'; import { listPartialNotice, listPartialEmptyTitle, LIST_PARTIAL_EMPTY_BODY } from '../../services/discoveryCoverageNotice.ts'; import { liveClaimsUnchecked, LIVE_UNCHECKED_NOTICE } from './liveUnchecked.ts';  // census-discovery §91 (A07)
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
-import PlaceCard from './PlaceCard.tsx';
+import PlaceCard from './PlaceCard.tsx'; import { fromPlace, isHiddenCard, useHiddenChoices } from '../../services/hiddenChoices.ts';
 import { PlaceSkeletonList } from './PlaceSkeleton.tsx';
 import { DiscoveryMapView } from './DiscoveryMapView';
 
@@ -693,8 +693,8 @@ export function DiscoveryCategoryTab({
     onRefresh?.();
   };
 
-  const reachedEnd = walk.current === undefined ? places.length >= total : walk.current === null;
-  const handleLoadMore = () => {
+  const hidden = useHiddenChoices(); const shown = places.filter((place) => !isHiddenCard(hidden, fromPlace(place))); const reachedEnd = walk.current === undefined ? places.length >= total : walk.current === null;
+  const hidHere = places.length > 0 || hidden.category.has(category); const handleLoadMore = () => {
     if (loadingMore.current || reachedEnd) return;
     loadingMore.current = true;
     load(page + 1, filters, false);
@@ -717,7 +717,7 @@ export function DiscoveryCategoryTab({
       )}
 
       {viewMode === 'map' ? (
-        <DiscoveryMapView key={destination} places={places} placesLoading={loading || refreshing} placesError={error} placesPartial={partial} onRetryPlaces={handleRefresh} onSelectPlace={onSelectPlace} fallbackLat={lat} fallbackLng={lng} userLat={userLat} userLng={userLng} fallbackZoom={fallbackZoom} topInset={listTopInset} bottomInset={mapBottomInset ?? bottomInset ?? 0} />
+        <DiscoveryMapView key={destination} places={shown} placesLoading={loading || refreshing} placesError={error} placesPartial={partial} onRetryPlaces={handleRefresh} onSelectPlace={onSelectPlace} fallbackLat={lat} fallbackLng={lng} userLat={userLat} userLng={userLng} fallbackZoom={fallbackZoom} topInset={listTopInset} bottomInset={mapBottomInset ?? bottomInset ?? 0} />
       ) : loading && places.length === 0 ? (
         <PlaceSkeletonList count={6} top={listTopInset} />
       ) : error && places.length === 0 ? (
@@ -728,17 +728,17 @@ export function DiscoveryCategoryTab({
             <Text style={styles.retryText}>Try again</Text>
           </Pressable>
         </InPlaceOfList>
-      ) : places.length === 0 && partial ? (<InPlaceOfList {...place} testID="discovery-category-partial-empty"><Text style={styles.emptyTitle}>{listPartialEmptyTitle('places')}</Text><Text style={styles.emptyDesc}>{LIST_PARTIAL_EMPTY_BODY}</Text><Pressable style={styles.retryBtn} onPress={() => load(1, filters, true)}><Text style={styles.retryText}>Try again</Text></Pressable></InPlaceOfList>) : places.length === 0 ? (
+      ) : places.length === 0 && partial ? (<InPlaceOfList {...place} testID="discovery-category-partial-empty"><Text style={styles.emptyTitle}>{listPartialEmptyTitle('places')}</Text><Text style={styles.emptyDesc}>{LIST_PARTIAL_EMPTY_BODY}</Text><Pressable style={styles.retryBtn} onPress={() => load(1, filters, true)}><Text style={styles.retryText}>Try again</Text></Pressable></InPlaceOfList>) : shown.length === 0 ? (
         <InPlaceOfList {...place}>
-          <Text style={styles.emptyTitle}>No places found</Text>
+          <Text style={styles.emptyTitle}>{hidHere ? 'You hid these places' : 'No places found'}</Text>
           <Text style={styles.emptyDesc}>
-            Try increasing the search radius or adjust the filters.
+            {hidHere ? 'You can show them again in Compass Preferences, under Hidden Content.' : 'Try increasing the search radius or adjust the filters.'}
           </Text>
         </InPlaceOfList>
       ) : (
         <EventMenuFlatList
           testID="main-scroll"
-          data={places} ListHeaderComponent={partial ? <Text style={styles.emptyDesc} testID="discovery-category-partial">{listPartialNotice('places')}</Text> : null}
+          data={shown} ListHeaderComponent={partial ? <Text style={styles.emptyDesc} testID="discovery-category-partial">{listPartialNotice('places')}</Text> : null}
           keyExtractor={(item) => item.id}
           renderItem={({ item }) => (
             <VisibleRecommendation item={item.id} token={item.recommendationId}><PlaceCard
@@ -749,7 +749,7 @@ export function DiscoveryCategoryTab({
               showDistance={filters.sortBy === 'nearest'}
               // Served by GET /discovery, whose impression rows are written
               // under surface 'discovery' (lib/rankLog.ts, lib/discoveryServeLog.ts).
-              rankSurface="discovery"
+              rankSurface="discovery" hideable={fromPlace(item)}
               // "Not interested". Reached only after the server ACCEPTED the
               // dismissal, so this removes a card that the next GET /discovery
               // will also leave out — `dismissGatedPlaces` applies the same
@@ -792,7 +792,7 @@ export function DiscoveryCategoryTab({
                 </Pressable>
               </View>
             ) : reachedEnd && places.length > 0 ? (
-              <Text style={styles.endText}>{places.length} places found</Text>
+              <Text style={styles.endText}>{shown.length} places found</Text>
             ) : null
           }
         />

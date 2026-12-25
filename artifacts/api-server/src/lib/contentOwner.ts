@@ -152,7 +152,7 @@ export async function resolveContentOwnerDetailed(
   };
 
   try {
-    // The id IS the user.
+    // The id IS the user. Whether that account is still there is asked when a note about it is refused (reportedAccountIsGone).
     if (entityType === "user" || entityType === "profile") {
       return { ownerUserId: entityId, outcome: "resolved" };
     }
@@ -232,4 +232,21 @@ export interface ModerationMetadata {
    */
   owner_lookup_failed?: boolean;
   [k: string]: unknown;
+}
+
+/**
+ * True only when a report is about an account and the database says that the account is gone. Such a report keeps a
+ * number that is nobody's, and `moderation_actions` refuses it. Asked after that refusal, so a report about somebody
+ * who is there costs no read. A failed read is no answer, and never throws: false.
+ */
+export async function reportedAccountIsGone(sc: any, entityType: ContentEntityType, entityId: string): Promise<boolean> {
+  if (entityType !== "user" && entityType !== "profile") return false;
+  try {
+    const { data, error } = await sc.from("profiles").select("id").eq("id", entityId).maybeSingle();
+    if (error) logger.warn({ err: error, entityType, entityId }, "contentOwner: whether the reported account still exists could not be read");
+    return !error && !data;
+  } catch (err) {
+    logger.warn({ err, entityType, entityId }, "contentOwner: whether the reported account still exists could not be read");
+    return false;
+  }
 }

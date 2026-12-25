@@ -42,7 +42,7 @@ export type { OperationalPhase };
 export type PriorityMode = 'NORMAL' | 'AT_RISK_MODE' | 'SAFETY_EVENT';
 export type HealthLevel = 'HEALTHY' | 'ATTENTION' | 'AT_RISK' | 'DISRUPTED';
 
-export interface TodayCurrentPlan { id: string; title: string | null; category: string | null; status: string | null; startsAt: string | null; endsAt: string | null; locationName: string | null }
+export interface TodayCurrentPlan { id: string; title: string | null; category: string | null; status: string | null; startsAt: string | null; endsAt: string | null; locationName: string | null; /** The viewer's own layover, when that is what runs now: its session. An older server does not send it. */ layoverSessionId?: string | null }
 export interface TodayNextCommitment { id: string; type: string; arriveBy: string; startsAt: string | null; placeId: string | null; mustLeaveBy: string | null; windowId: string | null }
 export interface TodayFreeWindow { id: string; beginsAt: string; endsAt: string; durationMinutes: number; certified: boolean; confidence: string }
 export interface TodayCrewSummary { total: number; accepted: number; invited: number; featureEnabled: boolean; liveSharing: number | null; safeReturnActive: number | null; withLocation: number | null; detail: string | null }
@@ -116,6 +116,7 @@ export async function fetchTripToday(tripId: string, opts: { now?: number } = {}
 
 /** The headline: the phase in words, or the honest "not in progress" the projection gives. */
 export function todayHeadline(t: TripToday): string {
+  if (!t.nowState.phase && t.currentPlan?.layoverSessionId) return 'In a layover'; // it runs on the days before and after the trip too
   return t.nowState.phase ? phasePresentation(t.nowState.phase)?.label ?? 'Today' : 'Not in progress today';
 }
 
@@ -123,6 +124,7 @@ export function todayHeadline(t: TripToday): string {
 export function todayWhy(t: TripToday): string {
   const phase = phasePresentation(t.nowState.phase);
   if (phase) return phase.why;
+  if (t.currentPlan?.layoverSessionId) return '';
   const reason = t.nowState.reason ?? '';
   if (/^trip has no dates/.test(reason)) return 'Add dates to this trip to see its days here.';
   if (/^trip is cancelled/.test(reason)) return 'This trip was cancelled.';

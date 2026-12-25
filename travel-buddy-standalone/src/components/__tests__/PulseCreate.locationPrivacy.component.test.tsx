@@ -72,8 +72,8 @@ const PLACE = {
   region: null, city: 'Da Nang', district: null, lat: 16.06, lng: 108.22, timezone: null, source: 'manual',
 } as any;
 
-async function openWithPlace() {
-  const view = await render(<UnifiedPostComposer onClose={() => {}} initialPlace={PLACE} />);
+async function openWithPlace(place: object = {}) {
+  const view = await render(<UnifiedPostComposer onClose={() => {}} initialPlace={{ ...PLACE, ...place }} />);
   fireEvent.press(view.getByText('Post Update'));
   await waitFor(() => expect(view.getByText('Share location')).toBeTruthy());
   return view;
@@ -110,6 +110,11 @@ describe('the location choices say what the server does', () => {
     await waitFor(() =>
       expect(view.getByText("Your post waits until you've left this spot. Others may then see the place for up to 24 hours — after that, only your city and country.")).toBeTruthy(), // census-media MD79 (lead ruling D-26f)
     );
+  });
+
+  it.each([['has no position', { lat: null, lng: null }], ['is a whole country', { type: 'country' }]])('a place that %s waits 24 hours, and says so', async (_what, place) => {
+    const view = await openWithPlace(place);
+    await waitFor(() => expect(view.getByText(/We can't tell when you leave this place, so your post waits 24 hours/)).toBeTruthy());
   });
 
   it('"Hidden" no longer claims the location is completely hidden — the city and country stay', async () => {
@@ -162,5 +167,13 @@ describe('the location choices say what the server does', () => {
     const sent = mockCreate.mock.calls[0]![0] as Record<string, unknown>;
     expect(sent.locationPrivacyMode).toBeUndefined();
     expect(sent.publishAfterTime).toBeNull();
+  });
+
+  it('sends what sort of place it is, so a city is not left after 400 m', async () => {
+    const view = await openWithPlace({ type: 'city' });
+    await act(async () => { fireEvent.changeText(view.getByTestId('composer-text'), 'Great city'); });
+    await act(async () => { fireEvent.press(view.getAllByText('Post Update').slice(-1)[0]!); });
+    await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+    expect(mockCreate.mock.calls[0]![0]).toMatchObject({ locationKind: 'city', locationLat: 16.06 });
   });
 });

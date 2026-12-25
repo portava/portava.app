@@ -1,4 +1,4 @@
-import { EventMenuScrollView } from '../features/eventMenu/EventMenuScrollView.tsx';
+import { HideCardMenu } from './compass/HideCardMenu.tsx'; import { EventMenuScrollView } from '../features/eventMenu/EventMenuScrollView.tsx';
 import { VisibleRecommendation } from './discovery/VisibleRecommendation.tsx';
 import React, { useState, useEffect } from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet, Alert } from 'react-native';
@@ -458,7 +458,7 @@ export function HiddenGemCard({ gem, onAddToRoute }: { gem: DiscoveryItem; onAdd
               onPress={() => showReportSheet(gem.id, () => setReported(true))}
             >
               <Flag size={13} color={reported ? color.mute : color.mute} />
-            </Pressable>
+            </Pressable><HideCardMenu card={gem.hideable ?? {}} label={`Hide or mute from ${gem.name}`} style={g.reportBtn} />
           </View>
         </View>
       </View>
@@ -580,7 +580,7 @@ export function TravelerPickCard({ pick, onAddToRoute }: { pick: TravelerPick; o
           onPress={() => showReportSheet(pick.id, () => setReported(true))}
         >
           <Flag size={13} color={color.mute} />
-        </Pressable>
+        </Pressable><HideCardMenu card={pick.hideable ?? {}} label={`Hide or mute from ${pick.place}`} style={tpk.reportBtn} />
       </View>
     </View>
   );

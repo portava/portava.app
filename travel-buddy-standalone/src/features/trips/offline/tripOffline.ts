@@ -35,7 +35,7 @@ import { isConfigured, apiBase, bearerToken } from '../shared/auth.ts';
 export interface BundleContents {
   nextCommitments: { id: string; type: string; title: string | null; startsAt: string | null; requiredArrivalAt: string | null; placeName: string | null }[];
   activePlan: { id: string; title: string; status: string; dayDate: string | null; startsAt: string | null; endsAt: string | null; locationName: string | null } | null;
-  plans: { id: string; title: string; status: string; dayDate: string | null; startsAt: string | null; endsAt: string | null; locationName: string | null }[];
+  plans: { id: string; title: string; status: string; dayDate: string | null; startsAt: string | null; endsAt: string | null; locationName: string | null; /** Only of somebody else's private plan: whether this person may finish it. */ mayChange?: boolean }[];
   meetingPoints: { id: string; label: string; lat: number; lng: number; meetAt: string | null; purpose: string; myArrivalState: string | null }[];
   criticalAddresses: { kind: string; id: string; title: string; address: string; at: string | null }[];
   /** §18.1's "selected route": §62's route chain, the trip's own plan in order. Null when the server could not read it, and `notCarried.selectedRoute` says why. */
