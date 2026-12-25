@@ -248,5 +248,5 @@ const s = StyleSheet.create({
   footer: { padding: space.lg, backgroundColor: color.paper },
   continueBtn: { backgroundColor: color.deep, borderRadius: radius.md, paddingVertical: space.lg, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm },
   continueBtnDisabled: { opacity: 0.4 },
-  continueBtnLabel: { ...t.body, color: '#fff', fontWeight: '700' },
+  continueBtnLabel: { ...t.body, color: '#fff', fontWeight: '700', flexShrink: 1 },
 });

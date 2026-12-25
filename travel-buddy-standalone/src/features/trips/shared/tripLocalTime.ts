@@ -27,13 +27,13 @@ import { dateMs, usableZone, partsInZone, wallTimeToInstant, offsetWords, type C
 export { usableZone, offsetWords };
 
 const DATE_TEXT = /^\d{4}-\d{2}-\d{2}$/;
-/** 24-hour HH:MM only. "7" or "7pm" is not accepted here: a bare 7 is morning OR evening. */
-const CLOCK_TEXT = /^([01]\d|2[0-3]):([0-5]\d)$/;
+/** 24-hour HH:MM only, also as French and Portuguese (19h30) and Spanish and Thai (19.30) write it. "7" or "7pm" is not accepted here: a bare 7 is morning OR evening. */
+export const CLOCK_TEXT = /^([01]\d|2[0-3])(?::|\.| ?h ?)([0-5]\d)$/i;
 const pad = (n: number) => String(n).padStart(2, '0');
 
-/** 'YYYY-MM-DD' as typed, if it names a real calendar date; else null. */
+/** 'YYYY-MM-DD' as typed, if it names a real calendar date; else null. Thai calendars count 543 years more: 2569 is 2026. */
 export function readDateText(text: string | null | undefined): string | null {
-  const t = typeof text === 'string' ? latinDigits(text).trim() : '';
+  const t = typeof text === 'string' ? latinDigits(text).trim().replace(/^2[45]\d\d(?=-)/, (year) => String(Number(year) - 543)) : '';
   return DATE_TEXT.test(t) && dateMs(t) !== null ? t : null;
 }
 

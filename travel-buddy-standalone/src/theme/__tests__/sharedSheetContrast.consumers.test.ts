@@ -442,7 +442,7 @@ function tokenAdopters(): TokenAdopter[] {
     pairs: [{ id: 'tripNearby.action', fg: color.signalStrong, on: 'sheetPaperRaised', kind: 'text',
       at: [[nearbyCard, 'action:{...t.bodyStrong,color:color.signalStrong},'], [nearbyCard, /card:\{[^}]*backgroundColor:color\.paperRaised/], [nearbyCard, '<Text style={s.action}>']],
       component: nearbyCard, consumer: 'intrinsic' }],
-  }, itineraryPasteAdopter(), crewSharesAdopter(), ...tripsCardAdopters()]; // census-input-intelligence G160: TripItineraryPaste; wave-5 D: its sibling trips cards — both measured at the tail so no line above moves
+  }, itineraryPasteAdopter(), crewSharesAdopter(), tripFlightsAdopter(), flightWarningAdopter(), ...tripsCardAdopters()]; // census-input-intelligence G160: TripItineraryPaste; wave-5 D: its sibling trips cards — both measured at the tail so no line above moves
 }
 
 test('every new-token adopter outside §33 is enumerated, anchored, and clears AA on its own ground', () => {
@@ -652,7 +652,7 @@ function tripsCardAdopters(): TokenAdopter[] {
       err(today, 'today.action.critical', todayCard, "<Text key={`${u.kind}-${i}`} style={[s.detail, u.severity === 'critical' && { color: color.signalStrong }]}>",
         [[today, '<View style={s.actions} testID="trip-today-actions">'], [today, 'actions: { paddingHorizontal: space.lg, paddingBottom: space.sm },']]),
       err(today, 'today.phase.name', todayCard, "phaseTitle: { ...t.stamp, color: color.signalStrong, fontWeight: '700', letterSpacing: 0.5 },",
-        [[today, '<View style={s.phase} testID="trip-today-phase">'], [today, 'phase: { marginTop: space.sm, paddingTop: space.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.haze },'],
+        [[today, '<View style={s.phase} testID="trip-today-phase">'], [today, 'phase: { marginTop: space.sm, paddingTop: space.sm, paddingHorizontal: space.lg, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.haze },'],
           [today, '<Text style={s.phaseTitle} testID="trip-today-phase-name">']]),
       err(today, 'today.navigate.label', todayCard, "navText: { ...t.stamp, color: color.signalStrong, fontWeight: '600' },",
         [[today, "navButton: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.sm },"], [today, '<Text style={s.navText}>Navigate to {today.currentPlan.locationName}</Text>']]),
@@ -808,7 +808,7 @@ function tripsCardAdopters(): TokenAdopter[] {
         { companion: "the legend's key for the live cluster, whose fill moved for its count; 3.31:1 already" }),
       pair(cms, 'crewMap.shareButton.label', color.signalStrong, color.signal, 'sheetPaperRaised', 'text', [
         [cms, '<View style={s.controlsCard}>'], [cms, /\bcontrolsCard: \{\s*backgroundColor: color\.paperRaised,/], [cms, /\bshareBtn: \{(?:(?!backgroundColor)[^}])*\}/],
-        [cms, "shareBtnText: { ...t.small, fontWeight: '800', color: color.signalStrong },"], [cms, '<Text style={s.shareBtnText}>Share location temporarily</Text>']]),
+        [cms, "shareBtnText: { ...t.small, fontWeight: '800', color: color.signalStrong, flexShrink: 1 },"], [cms, '<Text style={s.shareBtnText}>Share location temporarily</Text>']]),
       pair(cms, 'crewMap.visibility.chosen', color.signalStrong, color.signal, 'tripsChipActive', 'text', [
         [cms, "chipActive: { borderColor: color.signal, backgroundColor: '#FFF5F5' },"],
         [cms, "chipLabelActive: { color: color.signalStrong, fontWeight: '800' },"], [cms, '<Text style={[vs.chipLabel, value === opt.value && vs.chipLabelActive]}>{opt.label}</Text>']]),
@@ -826,7 +826,7 @@ function tripsCardAdopters(): TokenAdopter[] {
       pair(lss, 'liveShare.start.label', color.onInk, color.onInk, 'sheetSignalStrong', 'text', [...lssSheet,
         [lss, 'backgroundColor: color.signalStrong, borderRadius: radius.md, paddingVertical: 14, marginTop: space.md,'],
         [lss, "cta: {\n    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,\n    backgroundColor: color.signalStrong,"],
-        [lss, 'ctaText: { ...t.bodyStrong, color: color.onInk },'], [lss, '<Text style={s.ctaText}>Start sharing</Text>']], { wasOn: 'sheetSignal' }),
+        [lss, 'ctaText: { ...t.bodyStrong, color: color.onInk, flexShrink: 1 },'], [lss, '<Text style={s.ctaText}>Start sharing</Text>']], { wasOn: 'sheetSignal' }),
     ]),
     card(ab, /<ArrivalBoard\b/, [cms], [
       // The loading spinner, a state mark. It sits in CrewMapSection's unfilled wrap, so on the trip screen's paper.
@@ -899,4 +899,26 @@ function crewSharesAdopter(): TokenAdopter {
     at: [[f, "buttonText: { ...t.small, fontWeight: '800', color: color.signalStrong },"], [f, '<Text style={s.buttonText}>'], [screen, /<CrewSharesInView shares=\{sharesInView\} \/>\s*<\/SettingsSection>/],
       [card, '<View style={st.sectionCard}>{children}</View>'], [card, /sectionCard: \{\s*backgroundColor: '#FFFDF7',/]],
   }] };
+}
+
+/** "Remove" on a flight of the trip (TripFlightsList): an outlined button in a list that paints no ground, on the connections card. */
+function tripFlightsAdopter(): TokenAdopter {
+  const f = 'src/features/trips/layover/TripFlightsList.tsx', card = 'src/features/trips/layover/TripLayoverConnectionsCard.tsx';
+  return { file: f, draws: /<TripFlightsList\b/, consumers: [card], pairs: [{
+    id: 'tripFlights.remove', fg: color.signalStrong, on: 'sheetPaperRaised', kind: 'text', component: f, consumer: card,
+    at: [[f, '{sending ? <ActivityIndicator size="small" color={color.signalStrong} /> : <Text style={[s.buttonText, { color: color.signalStrong }]}>Remove</Text>}'],
+      [f, /\bbutton: \{(?:(?!backgroundColor)[^}])*\}/], [f, /\bflight: \{(?:(?!backgroundColor)[^}])*\}/], [f, /\bwrap: \{(?:(?!backgroundColor)[^}])*\}/],
+      [card, '<View style={s.wrap} testID="trip-layovers-card">'], [card, /\bwrap: \{[^}]*backgroundColor: color\.paperRaised,/]],
+  }] };
+}
+
+/** The warning at the top of a layover's page (LayoverFlightWarning), when the next flight leaves earlier or not at all: light text on its own fill. */
+function flightWarningAdopter(): TokenAdopter {
+  const f = 'src/components/layover/LayoverFlightWarning.tsx', page = 'app/layover/[id].tsx';
+  const at: Needle[] = [[f, 'urgent:        { backgroundColor: color.signalStrong },'], [f, 'style={[styles.card, news.urgent ? styles.urgent : styles.calm]}'],
+    [f, 'const text = news.urgent ? styles.onUrgent : styles.onCalm;'], [f, 'onUrgent:      { color: color.onInk },']];
+  return { file: f, draws: /\buseFlightWarning\(/, consumers: [page], pairs: [
+    { id: 'flightWarning.said', fg: color.onInk, on: 'sheetSignalStrong', kind: 'text', component: f, consumer: 'intrinsic', at: [...at, [f, '<Text style={[styles.said, text]}']] },
+    { id: 'flightWarning.below', fg: color.onInk, on: 'sheetSignalStrong', kind: 'text', component: f, consumer: 'intrinsic', at: [...at, [f, '<Text style={[styles.below, text]}>{below}</Text>']] },
+  ] };
 }

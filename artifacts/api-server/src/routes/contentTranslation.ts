@@ -15,7 +15,7 @@ import { createHash } from 'node:crypto';
 import { requireUser, sendError, isAcceptedTripMember } from '../lib/http.js';
 import { getServiceClient } from '../lib/supabase.js';
 import { isBlockedBetween } from '../lib/blockGuard.js';
-import { asyncHandler } from '../lib/asyncHandler.js'; import { withoutBlockedMembers } from '../lib/circleMembers.js'; import { EventAccessUnavailableError } from '../lib/eventViewAccess.js';
+import { asyncHandler } from '../lib/asyncHandler.js'; import { withoutBlockedMembers } from '../lib/circleMembers.js'; import { EventAccessUnavailableError, readEventViewAccess } from '../lib/eventViewAccess.js';
 import { createAuthorizedTranslationService } from '../services/platformTranslation.js';
 import { languageDisplayName, TRANSLATION_ENABLED } from '../lib/translation.js';
 import { decidePostReadable } from '../lib/postVisibility.js';
@@ -155,7 +155,7 @@ async function authorizeEvent(
   // FAIL-CLOSED, shape 1: one viewer, one event. An unreadable `blocks` table
   // denies this translation only. `(blockRows ?? []).length > 0` read a DB
   // error as "no block row" and handed the host's event to a blocked viewer.
-  if (await isBlockedBetween(sc, viewerId, e.host_id)) return null;
+  if (await isBlockedBetween(sc, viewerId, e.host_id)) return null; if (e.host_id === null) return await readEventViewAccess(sc, e, viewerId) === 'allowed' ? e : null; // without a host it is open to whoever is part of it
 
   // Host always has access.
   if (e.host_id === viewerId) return e;
@@ -245,10 +245,10 @@ async function authorizeTrip(
     .eq('id', tripId)
     .maybeSingle();
   if (!trip) return null;
-  if (!(trip as any).owner_id || await isBlockedBetween(sc, viewerId, (trip as any).owner_id)) return null;
+  const gone = (trip as any).owner_id === null; if (!gone && (!(trip as any).owner_id || await isBlockedBetween(sc, viewerId, (trip as any).owner_id))) return null; // the organizer deleted the account: the people on the trip still read it, and nobody else
 
   const visibility = (trip as any).visibility as string;
-  if (visibility === 'public') return trip as any;
+  if (visibility === 'public' && !gone) return trip as any;
   if ((trip as any).owner_id === viewerId) return trip as any;
 
   // buddies/private: must be accepted member

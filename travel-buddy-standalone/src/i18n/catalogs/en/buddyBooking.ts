@@ -596,7 +596,6 @@ export const buddyBooking = {
   positionUnavailable: 'Position unavailable.',
   meetupApproach: 'Meetup approach',
   meetingPoint: 'Meeting point · {meetingPlace}',
-  viewerTravelerShareMeetupUpFiveMinutes: 'Viewer · traveler {travelerId}. Share for this meetup for up to five minutes. Positions expire after 30 seconds.',
   offerLocationSharing: 'Offer location sharing',
   viewBuddysApproachDevice: 'View this Buddy’s approach on this device',
   waitingTravelerAccept: 'Waiting for the traveler to accept.',
@@ -883,7 +882,6 @@ export const buddyBooking = {
   cashPortionOfTotal: 'Cash portion of total',
   thisSummaryShowsAgreedPricePaymentReceipt: 'This summary shows the agreed price. Your payment receipt records any amount collected.',
   flagBookingSafetyReview: 'Flag this booking for a safety review?',
-  reportSubmitted: 'Report submitted',
   ourSafetyTeamWillReviewBooking: 'Our safety team will review this booking.',
   portavaDidNotAnswerSoReportMay: 'Portava did not answer, so your report may or may not have arrived. If you send it again, our safety team may see it twice. That does no harm.',
   couldNotSubmitReportPleaseTryAgain: 'Could not submit report. Please try again.',
@@ -994,4 +992,7 @@ export const buddyBooking = {
   refusedCityBetaAccessRequired: 'Rent a Buddy is only open by invitation in this city. Join the waitlist to be considered.',
   refusedBetaAccessRequired: 'Rent a Buddy is only open by invitation at the moment.',
   refusedAdminOnly: "Rent a Buddy isn't open yet.",
+  sendIssueReport: 'Report',
+  issueReportSent: 'Report submitted',
+  viewerIsTheTraveler: 'Viewer: the traveler of this booking. Share for this meetup for up to five minutes. Positions expire after 30 seconds.',
 } as const;

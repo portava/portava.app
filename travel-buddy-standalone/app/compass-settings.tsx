@@ -286,7 +286,7 @@ const s = StyleSheet.create({
     overflow: 'hidden',
   },
   loadingRow: {
-    flexDirection: 'row',
+    flexDirection: 'row', flexWrap: 'wrap',
     alignItems: 'center',
     gap: space.sm,
     padding: space.lg,
@@ -294,7 +294,7 @@ const s = StyleSheet.create({
   loadingText: {
     ...t.body,
     color: color.mute,
-    fontSize: 13,
+    fontSize: 13, flexShrink: 1,
   },
   row: {
     flexDirection: 'row',

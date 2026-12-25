@@ -300,5 +300,5 @@ const styles = StyleSheet.create({
   safe:    { flex: 1, backgroundColor: color.paper },
   header:  { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.md, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: color.haze },
   backBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
-  title:   { ...t.heading, color: color.ink },
+  title:   { ...t.heading, color: color.ink, flexShrink: 1 },
 });

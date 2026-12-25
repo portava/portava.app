@@ -60,11 +60,11 @@ function SuggestTimeModal({ visible, onClose, onSend }: {
           <Text style={m.sub}>{tr('buddyBooking.theOtherSideSeesSuggestionBookingCan')}</Text>
           <Pressable style={m.field} onPress={() => setShowDate(true)} testID="suggest-date">
             <Calendar size={14} color={date ? color.ink : color.mute} />
-            <Text style={{ color: date ? color.ink : color.mute }}>{formatStoredDay(date) || tr('buddyBooking.newDateOptional')}</Text>
+            <Text style={{ color: date ? color.ink : color.mute, flexShrink: 1 }}>{formatStoredDay(date) || tr('buddyBooking.newDateOptional')}</Text>
           </Pressable>
           <Pressable style={m.field} onPress={() => setShowTime(true)} testID="suggest-time">
             <Clock size={14} color={time ? color.ink : color.mute} />
-            <Text style={{ color: time ? color.ink : color.mute }}>{formatStoredClock(time) || tr('buddyBooking.newStartTimeOptional')}</Text>
+            <Text style={{ color: time ? color.ink : color.mute, flexShrink: 1 }}>{formatStoredClock(time) || tr('buddyBooking.newStartTimeOptional')}</Text>
           </Pressable>
           <GlobalCalendarPicker
             visible={showDate}
@@ -369,8 +369,8 @@ const p = StyleSheet.create({
     paddingVertical: space.sm, paddingHorizontal: space.md, backgroundColor: color.paperRaised,
   },
   primary: { backgroundColor: color.ink, borderColor: color.ink },
-  primaryText: { ...t.bodyStrong, color: color.onInk },
-  btnText: { ...t.bodyStrong, color: color.ink },
+  primaryText: { ...t.bodyStrong, color: color.onInk, flexShrink: 1 },
+  btnText: { ...t.bodyStrong, color: color.ink, flexShrink: 1 },
   note: { ...t.small, color: color.mute, lineHeight: 18 },
   link: { ...t.small, color: color.signal, fontWeight: '700' },
   confirmBox: { gap: space.sm, padding: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },

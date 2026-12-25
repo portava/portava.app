@@ -24,7 +24,7 @@ import { providerModel } from "../lib/providerVersions.js";
  * delimiters at injection time (UGC-as-data rule).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { getOpenAI } from "../lib/openai.js"; import { logger } from "../lib/logger.js";
+import { getOpenAI } from "../lib/openai.js"; import { logger } from "../lib/logger.js"; import { mayStillSaveFor } from "../lib/accountErasureGate.js";
 import { wrapUgc } from "./CompassStructuredContext.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { rememberedIn } from "./compassMemoryLanguages.js"; import type { ServerLocale } from "../i18n/index.js";
 
 export const MEMORY_PROMPT_BUDGET_CHARS  = 1_200;
@@ -85,9 +85,9 @@ export function scrubMemoryText(raw: string): string {
   // lat,lng style coordinate pairs (e.g. "10.3157, 123.8854")
   text = text.replace(/-?\d{1,3}\.\d{3,}\s*,\s*-?\d{1,3}\.\d{3,}/g, "[location removed]");
   // emails
-  text = text.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[email removed]");
+  text = text.replace(/[A-Za-z0-9._%+-]+[@＠][A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[email removed]");
   // phone-like digit runs (7+ digits, allowing separators)
-  text = text.replace(/\+?\d[\d\s().-]{6,}\d/g, "[number removed]");
+  text = text.replace(/[+＋]?[\d０-９๐-๙](?:[\d０-９๐-๙\s().（）．－-]|(?<=[\d０-９])[ー‐−](?=[\d０-９])){6,}[\d０-９๐-๙]/g, "[number removed]"); // Japanese writes digits as wide as a letter and often a long vowel mark for the dash, Thai has digits of its own
   text = text.replace(/\s+/g, " ").trim();
   return text.slice(0, MAX_MEMORY_CONTENT_CHARS);
 }
@@ -255,7 +255,7 @@ export async function createMemory(
   const contradicted = dup ? [] : await findContradictedMemories(
     content, category, existing.filter(m => m.category === category),
   );
-
+  if (!await mayStillSaveFor(sc, userId)) throw new Error("Could not commit Compass memory"); // the model can take longer than the deletion of an account, and no foreign key takes a late note away
   // The model is outside the transaction. Commit checks the original membership
   // and exact revisions again, including duplicate and cap decisions.
   const { data, error } = await sc.rpc("compass_commit_memory", {

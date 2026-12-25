@@ -330,7 +330,7 @@ const s = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: color.haze,
   },
-  title: { ...t.heading, color: color.ink },
+  title: { ...t.heading, color: color.ink, flexShrink: 1 },
   body: { paddingHorizontal: space.lg, paddingTop: space.md, gap: space.lg },
 
   // Preview
@@ -370,7 +370,7 @@ const s = StyleSheet.create({
   previewActions: { flexDirection: 'row', gap: space.sm, marginTop: space.md, alignSelf: 'stretch' },
   previewBtn: {
     flex: 1,
-    flexDirection: 'row',
+    flexDirection: 'row', paddingHorizontal: space.xs,
     alignItems: 'center',
     justifyContent: 'center',
     gap: space.xs,
@@ -380,7 +380,7 @@ const s = StyleSheet.create({
   followBtn: { backgroundColor: color.deep },
   followText: { ...t.bodyStrong, color: color.paper, fontSize: 14 },
   connectBtn: { borderWidth: 1, borderColor: color.deep },
-  connectText: { ...t.bodyStrong, color: color.deep, fontSize: 14 },
+  connectText: { ...t.bodyStrong, color: color.deep, fontSize: 14, flexShrink: 1 },
 
   // Option row
   optionRow: { flexDirection: 'row', gap: space.sm },
@@ -424,7 +424,7 @@ const s = StyleSheet.create({
     backgroundColor: color.deep,
     marginTop: space.sm,
   },
-  bumpStartText: { ...t.bodyStrong, color: color.paper, fontSize: 14 },
+  bumpStartText: { ...t.bodyStrong, color: color.paper, fontSize: 14, flexShrink: 1 },
   bumpConfirmPrompt: { ...t.body, color: color.ink, textAlign: 'center', marginTop: space.xs },
   bumpConfirmBtn: {
     flexDirection: 'row',
@@ -437,7 +437,7 @@ const s = StyleSheet.create({
     backgroundColor: color.signal,
     marginTop: space.xs,
   },
-  bumpConfirmText: { ...t.bodyStrong, color: color.paper, fontSize: 14 },
+  bumpConfirmText: { ...t.bodyStrong, color: color.paper, fontSize: 14, flexShrink: 1 },
   bumpCancelBtn: { paddingVertical: space.sm, paddingHorizontal: space.lg },
   bumpCancelText: { ...t.bodyStrong, color: color.mute, fontSize: 14 },
   bumpDone: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.sm },

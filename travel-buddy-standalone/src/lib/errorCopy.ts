@@ -81,16 +81,16 @@ const OF_A_DEVELOPER: readonly RegExp[] = [
 
 const plain = (value: string) => value.trim().replace(/\.$/, '');
 
-/** A bare code, a status, an error class, a missing answer, or a library's own words. A sentence in Chinese has no spaces, and one in Korean may be one word. */
+/** A bare code, a status, an error class, a missing answer, or a library's own words. A sentence in Chinese, Japanese or Thai has no spaces, and one in Korean may be one word. */
 function isBare(text: string): boolean {
-  return (!/\s/.test(text) && !/[\u3041-\ud7a3]/.test(text)) || HTTP_STATUS_TEXTS.has(text.toLowerCase()) || CLASS_NAME.test(text) || NO_ANSWER.test(text)
+  return (!/\s/.test(text) && !/[\u0e01-\u0e5b\u3041-\ud7a3]/.test(text)) || HTTP_STATUS_TEXTS.has(text.toLowerCase()) || CLASS_NAME.test(text) || NO_ANSWER.test(text)
     || /^(?:http|api|status) \d{3}$/i.test(text) || OF_A_LIBRARY.some((shape) => shape.test(text));
 }
 
 /** True when `value` is a machine string rather than something written for a user. */
 export function isMachineString(value: string): boolean {
   // A text of our own is judged by its English, so that a translation never keeps what the English would have replaced.
-  return judged(value, (text) => isBare(text) || OF_A_DEVELOPER.some((shape) => shape.test(text)));
+  return judged(value, (text) => isBare(text) || OF_A_DEVELOPER.some((shape) => shape.test(withoutAccents(text)))); // or "id" would be found in "idée"
 }
 
 /** The caller's sentence, with what a person can do when the request got no answer. */
@@ -138,3 +138,4 @@ import { appLocale, errorText, inEnglish, NAMES_CONNECTION, tr, TRY_AGAIN_AT_END
 const judged = (value: string, test: (text: string) => boolean): boolean => inEnglish(value).every((text) => test(plain(text)));
 /** An error's own text for a place without a sentence of its own: that no answer came, in the person's language. */
 export const inOurWords = (text: string): string => (appLocale() !== 'en' && NO_ANSWER.test(text) ? tr('ui.networkRequestFailed') : text);
+const withoutAccents = (text: string): string => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '');

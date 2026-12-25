@@ -1,5 +1,5 @@
 /** City-scoped events and availability for the Pulse landing page. */
-import { useMemo, useState, useEffect, useCallback } from 'react';
+import { leaveHidden, useHiddenChoices } from '../services/hiddenChoices.ts'; import { useMemo, useState, useEffect, useCallback } from 'react';
 import type { CityEvent, PulseBuckets } from '../types/models.ts';
 import { filterPulse } from '../lib/recommend.ts';
 import { resolveStatus } from '../lib/availability.ts';
@@ -92,7 +92,7 @@ export function useCityPulse({
   }, [currentCitySlug, cityName, revision, ttlMs, paused, accountEpoch, menuRevision]);
 
   const current = !paused && currentCitySlug && batch?.accountEpoch===accountEpoch && batch.menuRevision === menuRevision && batch.city === currentCitySlug ? batch : undefined;
-  const events = current?.events ?? EMPTY_EVENTS;
+  const hidden = useHiddenChoices(); const events = useMemo(() => leaveHidden(current?.events ?? EMPTY_EVENTS, (event) => event.hideable ?? {}, hidden), [current?.events, hidden]);
   const buckets: PulseBuckets = useMemo(
     () => filterPulse(events, {
       availability,

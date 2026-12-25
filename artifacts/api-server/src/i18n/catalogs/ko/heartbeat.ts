@@ -24,4 +24,7 @@ export const heartbeat: Translation<typeof en> = {
   gone: "{title}: 더 이상 없는 항목이에요",
   fixed: "{title}: 고정된 항목이라 자동으로 옮기지 않아요",
   notPermitted: "{title}: 자동 조정 설정에서 허용되지 않았어요",
+  followsLayover: "{title}: 내 경유에 맞춰지는 항목이에요. 변경하려면 경유를 열어 주세요.",
+  notYours: "{title}: 이 비공개 계획을 추가한 사람만 변경할 수 있어요.",
+  notChecked: "{title}: 지금은 이 계획 항목을 확인하지 못했어요. 잠시 후 다시 시도해 주세요.",
 };

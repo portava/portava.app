@@ -5,16 +5,14 @@
  * throws ("Network request failed", "Location is not readable") is English on every phone. English shows it, as it
  * always has; the other languages say in their own words that there is no connection, or the caller's sentence.
  */
-import { appLocale, LETTERS_OF_ITS_OWN, tr } from '../i18n/index.ts';
+import { appLocale, inOwnLanguage, tr } from '../i18n/index.ts';
 
-// Letters that no sentence of ours in that language is without.
-const OWN_LETTERS: Partial<Record<ReturnType<typeof appLocale>, RegExp>> = LETTERS_OF_ITS_OWN;
+// What the phone, the browser or a library says when no answer came.
 const NO_CONNECTION = /network request (failed|timed out)|failed to fetch|load failed|unable to resolve host|failed to connect|connection (abort|reset)|^timeout$/i;
 
 /** `otherwise` is the caller's sentence for a failure without words of its own. */
 export function shownError(error: unknown, otherwise: string): string {
   const message = error instanceof Error ? error.message : otherwise;
-  const own = OWN_LETTERS[appLocale()];
-  if (!own || own.test(message)) return message;
+  if (appLocale() === 'en' || inOwnLanguage(message)) return message;
   return NO_CONNECTION.test(message) ? tr('ui.networkRequestFailed') : otherwise;
 }

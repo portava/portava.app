@@ -21,7 +21,7 @@ import { getStampOverlayOptions } from '../services/postcards.ts';
 import type { StampOverlayOption } from '../lib/stampOverlay.ts';
 import { ProceduralStamp } from './StampOverlayBadge.tsx';
 import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
-import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx'; import { errorCopy } from '../lib/errorCopy.ts'; import { codeText, countryName, placeWithCountry, tr } from '../i18n/index.ts';
+import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx'; import { errorCopy } from '../lib/errorCopy.ts'; import { codeText, countryName, placeWithCountry, tr } from '../i18n/index.ts'; import { foundIn } from '../lib/foundIn.ts'; import { otherNamesOf } from '../lib/typedNames.ts';
 
 interface Props {
   visible: boolean;
@@ -60,12 +60,12 @@ export function StampPickerSheet({ visible, onClose, onSelect, city, country }: 
     return () => { cancelled = true; };
   }, [visible, city, country]);
 
-  const q = query.trim().toLowerCase();
+  const q = query.trim();
   const matches = (o: StampOverlayOption) =>
     !q ||
-    o.name.toLowerCase().includes(q) ||
-    (o.city ?? '').toLowerCase().includes(q) ||
-    `${o.country ?? ''} ${countryName(o.country ?? '')}`.toLowerCase().includes(q);
+    foundIn(q, o.name) ||
+    foundIn(q, o.city) ||
+    foundIn(q, `${o.country ?? ''} ${countryName(o.country ?? '')}`, ...otherNamesOf(o.country ?? ''));
 
   const shownSuggested = useMemo(() => suggested.filter(matches), [suggested, q]);
   const shownEarned = useMemo(() => earned.filter(matches), [earned, q]);
@@ -191,7 +191,7 @@ const sp = StyleSheet.create({
     borderWidth: 1, borderColor: color.haze, borderRadius: radius.md,
     paddingHorizontal: space.md, height: 42,
   },
-  searchInput: { ...t.body, color: color.ink, flex: 1, paddingVertical: 0 },
+  searchInput: { ...t.body, color: color.ink, flex: 1, minWidth: 0, paddingVertical: 0 },
   stateWrap: { alignItems: 'center', gap: space.sm, paddingVertical: space.xxl, paddingHorizontal: space.xl },
   stateText: { ...t.small, color: color.mute, textAlign: 'center' },
   list: { paddingHorizontal: space.lg },

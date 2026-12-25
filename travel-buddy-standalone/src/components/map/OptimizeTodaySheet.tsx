@@ -110,7 +110,7 @@ function MoveRow({ move }: { move: ProposalMove }) {
           {move.added
             ? tr('map.added')
             : moved
-              ? tr(up ? 'map.upBy' : 'map.downBy', { places: Math.abs(move.delta as number) })
+              ? tr(up ? 'map.upByPlaces' : 'map.downByPlaces', { count: Math.abs(move.delta as number) })
               : tr('map.same')}
         </Text>
       </View>
@@ -342,7 +342,7 @@ const styles = StyleSheet.create({
   btn: {
     flex: 1,
     minHeight: 44,
-    flexDirection: 'row',
+    flexDirection: 'row', paddingHorizontal: space.xs,
     alignItems: 'center',
     justifyContent: 'center',
     gap: space.xs,

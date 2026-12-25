@@ -607,7 +607,7 @@ describe("GET /og/:type/:id in the language the chat app or browser asks for", (
     assert.deepEqual(await card("vi", "profile/bob_priv"), ["vi ltr", "Hồ sơ riêng tư", "Hồ sơ này ở chế độ riêng tư trên Portava."]);
     assert.deepEqual(await card("vi", `event/${PRIV_EVENT}`), ["vi ltr", "Sự kiện riêng tư trên Portava", "Sự kiện này trên Portava chỉ dành cho người được mời."]);
     assert.deepEqual(await card("ar", `trip/${PRIV_TRIP}`), ["ar rtl", "رحلة خاصة على Portava", "هذه الرحلة خاصة على Portava."]);
-    for (const language of ["vi", "ar", "ko", "zh"]) for (const path of ["profile/bob_priv", `event/${PRIV_EVENT}`, `trip/${PRIV_TRIP}`]) assert.equal((await answer(language, path)).cache, "no-store");
+    for (const language of ["vi", "ar", "ko", "zh", "es", "pt", "fr", "ja", "th"]) for (const path of ["profile/bob_priv", `event/${PRIV_EVENT}`, `trip/${PRIV_TRIP}`]) assert.equal((await answer(language, path)).cache, "no-store");
   });
 
   it("the picture is asked for in the same language, markup of people stays text, and a wrong address says so", async () => {

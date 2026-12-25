@@ -459,7 +459,7 @@ const pc = StyleSheet.create({
     backgroundColor: color.signal, borderRadius: radius.pill,
     paddingHorizontal: space.lg, paddingVertical: space.sm,
   },
-  addBtnText: { ...t.bodyStrong, color: color.onInk, fontSize: 14 },
+  addBtnText: { ...t.bodyStrong, color: color.onInk, fontSize: 14, flexShrink: 1 },
   sortBtn: {
     minHeight: 32, paddingHorizontal: 10, borderRadius: radius.sm,
     flexDirection: 'row', alignItems: 'center', gap: 4,

@@ -75,6 +75,12 @@ describe('ContributionCard', () => {
     expect(screen.getByText('4')).toBeTruthy();
   });
 
+  it('says one thing in the singular, on the screen and aloud', async () => {
+    await render(<ContributionCard data={normalizeContributions({ acceptedReports: 1, confirmations: 1, hiddenGems: 2 })} />);
+    for (const text of ['Accepted tip', 'Confirmation', 'Hidden gems']) expect(screen.getByText(text)).toBeTruthy();
+    expect(screen.getByLabelText('1 Accepted tip')).toBeTruthy();
+  });
+
   it('renders nothing when there is no positive signal', async () => {
     const empty = normalizeContributions({ acceptedReports: 0 });
     const r1 = await render(<ContributionCard data={empty} />);

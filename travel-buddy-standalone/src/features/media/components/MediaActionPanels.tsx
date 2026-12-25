@@ -337,7 +337,7 @@ function InviteForMoment({
             ) : st === 'sent' ? (
               <Check size={iconToken.s18} color={color.signal} strokeWidth={2} />
             ) : st === 'failed' ? (
-              <Text style={s.caption}>{tr('media.couldntInvite')}</Text>
+              <Text style={[s.caption, { flexShrink: 1 }]}>{tr('media.couldntInvite')}</Text>
             ) : null}
           </Pressable>
         );

@@ -585,7 +585,7 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: color.signal,
   },
-  pasteBtnText: { ...t.small, color: color.signal, fontWeight: '700' },
+  pasteBtnText: { ...t.small, color: color.signal, fontWeight: '700', flexShrink: 1 },
 
   loadingRow: { alignItems: 'center', paddingVertical: space.xl },
 
@@ -681,7 +681,7 @@ const s = StyleSheet.create({
     borderColor: color.deep,
     backgroundColor: color.deep,
   },
-  typeChipText: { ...t.stamp, color: color.mute, fontSize: 11 },
+  typeChipText: { ...t.stamp, color: color.mute, fontSize: 11, flexShrink: 1 },
   typeChipTextActive: { color: color.onInk },
 
   toggleRow: {
@@ -697,7 +697,7 @@ const s = StyleSheet.create({
   rowErrorText: { ...t.small, color: color.warn, flex: 1 },
   dismissBtn: {
     flex: 1,
-    flexDirection: 'row',
+    flexDirection: 'row', paddingHorizontal: space.xs,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 5,
@@ -754,7 +754,7 @@ const sh = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: space.md,
   },
-  title: { ...t.heading, color: color.ink },
+  title: { ...t.heading, color: color.ink, flexShrink: 1 },
   hint: { ...t.small, color: color.mute, marginBottom: space.md, lineHeight: 20 },
   textArea: {
     borderWidth: 1,
@@ -786,7 +786,7 @@ const sh = StyleSheet.create({
     borderRadius: radius.md,
     paddingVertical: space.md,
   },
-  submitText: { ...t.bodyStrong, color: color.onInk },
+  submitText: { ...t.bodyStrong, color: color.onInk, flexShrink: 1 },
   extractingRow: {
     flexDirection: 'row',
     alignItems: 'center',

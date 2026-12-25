@@ -17,17 +17,17 @@
  * another schema, renders as "unavailable" with the reason. It never renders
  * as a quiet day: an empty card and a clean card look the same.
  */
-import React, { useCallback, useEffect, useState } from 'react';
-import { useLatestRead } from '../shared/latestRead.ts';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useLatestRead } from '../shared/latestRead.ts'; import { router } from 'expo-router'; import { usePrivateFocusEffect } from '../../../hooks/usePrivateSurfaceKey.ts';
 import { View, Text, ActivityIndicator, StyleSheet, Pressable } from 'react-native';
-import { AlertTriangle, CloudOff, Compass, Navigation } from 'lucide-react-native';
+import { AlertTriangle, CloudOff, Compass, Navigation, Plane } from 'lucide-react-native';
 
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
 import {
-  fetchTripToday, todayHeadline, todayAnswers, attentionBanner, sensingLine, unreadPlansLine, type TodayRead,
+  fetchTripToday, todayHeadline, todayAnswers, attentionBanner, sensingLine, unreadPlansLine, type TodayCurrentPlan, type TodayRead,
 } from './tripToday.ts';
 import { startNavigation, resolveNavigationReturn } from '../crew/tripNavigationHandoff.ts';
-import { phaseView, PHASE_NAME, SECTION_NAME } from './tripPhase.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { tr } from '../../../i18n/index.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts';
+import { phaseView, PHASE_NAME, SECTION_NAME } from './tripPhase.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { tr } from '../../../i18n/index.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts'; import { shownName } from '../../../lib/location/shownPlace.ts';
 
 interface Props {
   tripId: string; /** The trip's time zone: the hours on the card are the hours there. */ timezone?: string | null;
@@ -47,22 +47,22 @@ export function TripTodayCard({ tripId, timezone, load = fetchTripToday, onAtten
   // Latest read wins: a slower answer for a previous trip id or an earlier
   // read must not be drawn — nor steer §17.2's switch — over a newer one (§79).
   const begin = useLatestRead();
-  const run = useCallback(async () => {
+  const run = useCallback(async (quietly = false) => {
     const current = begin();
-    setRead(undefined);
+    if (!quietly) setRead(undefined); // quietly: what is shown stays until there is an answer
     try {
       const r = await load(tripId);
-      if (!current()) return;
+      if (!current() || (quietly && (r.state === 'off' || (r.state === 'unavailable' && !r.reason)))) return; // the server was not reached, or not asked: a login that ran out is not renewed without a connection
       setRead(r);
       onAttention?.(r.state === 'ok' ? r.today.attention.mode : null);
     } catch (e: any) {
-      if (!current()) return;
+      if (!current() || quietly) return;
       setRead({ state: 'unavailable', detail: failedRequestText(e) });
       onAttention?.(null);
     }
   }, [tripId, load, onAttention, begin]);
 
-  useEffect(() => { void run(); }, [run]);
+  useEffect(() => { void run(); }, [run]); const again = useCallback((quietly: boolean) => { void run(quietly); }, [run]);
 
   // §10.3's navigation CALLBACK. Reaching Today is the traveller coming back
   // to the app, which is the only return signal this path has; a journey that
@@ -179,7 +179,7 @@ export function TripTodayCard({ tripId, timezone, load = fetchTripToday, onAtten
           ))}
         </View>
       ) : null}
-      {today.currentPlan && (today.currentPlan.locationName ?? '').trim().length > 0 ? (
+      {today.currentPlan?.layoverSessionId ? <RunningLayover key={today.currentPlan.layoverSessionId} plan={today.currentPlan} again={again} /> : today.currentPlan && (today.currentPlan.locationName ?? '').trim().length > 0 ? (
         <Pressable onPress={() => void navigate()} style={s.navButton} testID="trip-today-navigate" accessibilityRole="button"
           accessibilityLabel={tr('tripLive.navigateTo', { locationName: today.currentPlan.locationName ?? '' })}>
           <Navigation size={14} color={color.signal} />
@@ -193,7 +193,7 @@ export function TripTodayCard({ tripId, timezone, load = fetchTripToday, onAtten
 }
 
 const s = StyleSheet.create({
-  phase: { marginTop: space.sm, paddingTop: space.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.haze },
+  phase: { marginTop: space.sm, paddingTop: space.sm, paddingHorizontal: space.lg, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.haze },
   phaseTitle: { ...t.stamp, color: color.signalStrong, fontWeight: '700', letterSpacing: 0.5 },
   navButton: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.sm },
   navText: { ...t.stamp, color: color.signalStrong, fontWeight: '600' },
@@ -213,9 +213,51 @@ const s = StyleSheet.create({
   title: { ...t.small, fontWeight: '600', color: color.ink },
   detail: { ...t.stamp, color: color.mute, marginTop: 2 },
   answers: { paddingHorizontal: space.lg, paddingBottom: space.sm, gap: space.xs },
-  answerRow: { flexDirection: 'column' },
+  answerRow: { flexDirection: 'column' }, touch: { minHeight: 44, alignSelf: 'flex-start' }, shrink: { flexShrink: 1 },
   question: { ...t.stamp, color: color.mute },
   answer: { ...t.small, color: color.ink },
   actions: { paddingHorizontal: space.lg, paddingBottom: space.sm },
   sensing: { ...t.stamp, color: color.mute, paddingHorizontal: space.lg, paddingBottom: space.md },
 });
+
+/**
+ * The layover this person is in (census-trips TR425). The trip hands over to it while it runs, so the card leads into it
+ * and offers no directions: those would also tell the crew that this person is on the way. Its flights and its end are in
+ * its own card on this page (layover/TripRunningLayover.tsx).
+ *
+ * Whether it still runs is the server's to say. It is asked again when the person comes back to the page, from the layover
+ * or from another app, and at the end of the layover while the page is in front. Before the end, what is shown stays until
+ * there is an answer. After it nothing here holds any more, so Today is read as if it were opened anew.
+ */
+function RunningLayover({ plan, again }: { plan: TodayCurrentPlan; again: (quietly: boolean) => void }) {
+  const away = useRef(false);
+  const opened = useRef(false); // a ref: the second tap of a double tap comes before the next render
+  const ends = useRef(Infinity);
+  useEffect(() => {
+    ends.current = plan.endsAt ? Date.parse(plan.endsAt) : Infinity;
+    const left = ends.current - Date.now();
+    if (!(left > 0 && left < 2e9)) return; // over by the clock of this phone only, or nobody knows when; a timer of more than 24 days would go off at once
+    const timer = setTimeout(() => { if (!away.current) again(false); }, left + 5_000); // a little later: over by the server's clock too
+    return () => clearTimeout(timer);
+  }, [plan.endsAt, again]);
+  usePrivateFocusEffect(useCallback(() => {
+    if (away.current) { away.current = opened.current = false; again(Date.now() < ends.current); }
+    return () => { away.current = true; };
+  }, [again]));
+
+  const open = () => {
+    if (opened.current) return;
+    opened.current = true;
+    router.push(`/layover/${plan.layoverSessionId}` as any);
+  };
+  return (
+    <View style={s.answers} testID="trip-today-layover">
+      <Text style={s.answer}>{tr('tripLive.youAreInThisLayover')}</Text>
+      <Pressable onPress={open} style={[s.navButton, s.touch]} testID="trip-today-open-layover" accessibilityRole="button"
+        accessibilityLabel={plan.title ? tr('layover.openLayoverNamed', { title: shownName(plan.title) }) : tr('layover.openLayover')}>
+        <Plane size={14} color={color.signal} />
+        <Text style={[s.navText, s.shrink]}>{tr('layover.openLayover')}</Text>
+      </Pressable>
+    </View>
+  );
+}

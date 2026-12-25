@@ -621,4 +621,5 @@ export const ui: Translation<typeof en> = {
   someoneTaggedYouInComment: '有人在评论中标记了你',
   someoneTaggedYouInMessage: '有人在消息中标记了你',
   someoneTaggedYouInPost: '有人在帖子中标记了你',
+  comment: '评论',
 };

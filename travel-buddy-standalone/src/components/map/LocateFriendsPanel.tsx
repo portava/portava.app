@@ -567,7 +567,7 @@ const s = StyleSheet.create({
   primaryButtonLabel: { ...typography.button, color: color.paper },
   secondaryButton: {
     flex: 1,
-    flexDirection: 'row',
+    flexDirection: 'row', paddingHorizontal: space.xs,
     alignItems: 'center',
     justifyContent: 'center',
     gap: space.sm,
@@ -580,7 +580,7 @@ const s = StyleSheet.create({
   },
   secondaryButtonLabel: { ...typography.button, color: color.onInk },
   dangerButton: {
-    flex: 1,
+    flex: 1, paddingHorizontal: space.xs,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -590,7 +590,7 @@ const s = StyleSheet.create({
     backgroundColor: color.signal,
     minHeight: 48,
   },
-  dangerButtonLabel: { ...typography.button, color: color.paper },
+  dangerButtonLabel: { ...typography.button, color: color.paper, flexShrink: 1 },
 
   emptyBody: { ...typography.body, color: color.onInkMute },
 });

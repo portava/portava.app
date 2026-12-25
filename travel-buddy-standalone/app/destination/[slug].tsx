@@ -376,5 +376,5 @@ const s = StyleSheet.create({
     marginHorizontal: space.lg, marginTop: space.lg, minHeight: 44,
     borderRadius: radius.pill, backgroundColor: color.signal,
   },
-  discoverText: { ...t.bodyStrong, color: color.onInk, fontSize: 14 },
+  discoverText: { ...t.bodyStrong, color: color.onInk, fontSize: 14, flexShrink: 1 },
 });

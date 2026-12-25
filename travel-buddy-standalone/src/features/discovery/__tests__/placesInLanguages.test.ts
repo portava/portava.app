@@ -19,6 +19,8 @@ it('shows the country in the language of the reader and leaves every other part 
   assert.deepEqual(await speaking('vi', shown), ['Đà Nẵng, Việt Nam', 'Việt Nam', 'Bến Thành Market', 'Savannah, GA, Hoa Kỳ']);
   assert.deepEqual((await speaking('ko', shown)).slice(0, 3), ['Đà Nẵng, 베트남', '베트남', 'Bến Thành Market']);
   assert.deepEqual((await speaking('zh', shown)).slice(0, 3), ['Đà Nẵng，越南', '越南', 'Bến Thành Market']);
+  assert.deepEqual((await speaking('ja', shown)).slice(0, 3), ['Đà Nẵng、ベトナム', 'ベトナム', 'Bến Thành Market']);
+  assert.deepEqual(await speaking('es', shown), ['Đà Nẵng, Vietnam', 'Vietnam', 'Bến Thành Market', 'Savannah, GA, Estados Unidos']);
   assert.deepEqual((await speaking('ar', shown)).slice(0, 3), ['Đà Nẵng, فيتنام', 'فيتنام', 'Bến Thành Market']);
 });
 
@@ -32,7 +34,7 @@ it('a spot without a name is stored under one name and shown in the language of 
 it('names the days of listed hours and keeps them as the data has them in English', async () => {
   const hours = () => listedHoursText('Mo-Fr 09:00-18:00; Su off');
   assert.equal(hours(), 'Listed hours: Mo-Fr 09:00-18:00; Su off');
-  assert.equal(await speaking('vi', hours), 'Giờ mở cửa niêm yết: Thứ 2-Thứ 6 09:00-18:00; CN Đóng cửa');
+  assert.equal(await speaking('vi', hours), 'Giờ mở cửa niêm yết: Thứ 2-Thứ 6 09:00-18:00; CN Nghỉ'); // closed all day, which is another word than closed now
 });
 
 it('says a claim with a number as a sentence, in English word for word as before', async () => {

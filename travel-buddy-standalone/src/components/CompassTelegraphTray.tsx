@@ -128,7 +128,7 @@ export function CompassTelegraphTray({
             <View style={s.headerIcon}>
               <Compass size={14} color={color.onInk} />
             </View>
-            <View>
+            <View style={{ flexShrink: 1 }}>
               <Text style={s.title}>{tr('telegraph.askCompass')}</Text>
               {city ? (
                 <View style={s.cityRow}>
@@ -291,7 +291,7 @@ const s = StyleSheet.create({
   headerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.sm,
+    gap: space.sm, flexShrink: 1,
   },
   headerIcon: {
     width: 28,
@@ -463,7 +463,7 @@ const cr = StyleSheet.create({
     ...t.small,
     color: color.onInk,
     fontWeight: '600',
-    fontSize: 11,
+    fontSize: 11, flexShrink: 1,
   },
   shareBtnTextSent: {
     color: color.mute,

@@ -215,7 +215,7 @@ const s = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     padding: space.lg, borderBottomWidth: 1, borderColor: color.haze,
   },
-  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: space.xs, flexShrink: 1 },
   headerTitle: { ...t.bodyStrong, color: color.ink },
   body: { padding: space.lg, paddingBottom: 48 },
 

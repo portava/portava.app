@@ -721,7 +721,6 @@ export const telegraph = {
   going: 'Going',
   maybe: 'Maybe',
   cant: "Can't",
-  going2: 'going',
   couldNotRsvp: 'Could not RSVP',
   more2: { one: '{firstLabel} +{count} more', other: '{firstLabel} +{count} more' },
   confirmed: 'Confirmed',
@@ -1421,4 +1420,6 @@ export const telegraph = {
   cancelSending: 'Cancel sending',
   someonePlannedAMeetup: 'Someone planned a meetup',
   someoneAskedForHelp: 'Someone asked for help',
+  goingBehindFaces: { one: 'going', other: 'going' },
+  quotedStatus: '“{status}”',
 } as const;

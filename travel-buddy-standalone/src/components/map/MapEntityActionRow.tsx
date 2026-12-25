@@ -16,7 +16,7 @@
  * useFollow can seed the icon instantly before the getFollowStatus fetch
  * completes.
  */
-import React, { useState, useCallback, useEffect, useRef } from 'react';
+import { HideCardMenu } from '../compass/HideCardMenu.tsx'; import { fromMapObject, fromPlace } from '../../services/hiddenChoices.ts'; import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -541,7 +541,7 @@ function ActionRowInner({
     });
   }, [planAdded, entity, emitAccepted, isRecommendation]);
 
-  const savePayload = buildSavePayload(entity);
+  const savePayload = buildSavePayload(entity); const hideable = entity.type === 'places' && !objectOf(entity) ? fromPlace(entity.payload as Parameters<typeof fromPlace>[0]) : fromMapObject(objectOf(entity));
   const subjectType = getModerationSubjectType(entity.type);
 
   // ── Render ────────────────────────────────────────────────────────────────
@@ -672,7 +672,7 @@ function ActionRowInner({
             onPress={handleBlock}
             destructive
           />
-        )}
+        )}<HideCardMenu card={hideable} label={tr('compass.hideOrMuteFrom', { name: entityName })} style={s.btn} />
       </View>
 
       {/* Sheets — mount unconditionally; visibility controlled by state */}
@@ -726,7 +726,7 @@ const s = StyleSheet.create({
     ...t.small,
     fontSize: 12,
     fontWeight: '600',
-    color: color.ink,
+    color: color.ink, flexShrink: 1,
   },
   destructiveLabel: {
     color: '#DC2626',

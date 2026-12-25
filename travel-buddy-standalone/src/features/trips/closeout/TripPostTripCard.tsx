@@ -120,7 +120,7 @@ export function TripPostTripCard({ tripId, loadMemory = fetchMemoryCandidates, l
                     : k && k.ok ? (
                       <View style={s.inline} testID={`trip-posttrip-kept-${c.id}`}>
                         <CheckCircle2 size={12} color={color.success} />
-                        <Text style={[s.detail, { marginTop: 0, color: color.success }]}>{tr('tripLive.savedDraftMemory')}</Text>
+                        <Text style={[s.detail, { marginTop: 0, color: color.success }, { flexShrink: 1 }]}>{tr('tripLive.savedDraftMemory')}</Text>
                         {k.memoryId ? <Pressable onPress={() => router.push(`/memory/${k.memoryId}` as any)} accessibilityRole="link"><Text style={s.link}>{tr('tripLive.open2')}</Text></Pressable> : null}
                       </View>
                     ) : (

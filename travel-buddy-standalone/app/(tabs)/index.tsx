@@ -270,7 +270,7 @@ function Pulse() {
 const styles = StyleSheet.create({
   planLinks: { flexDirection: 'row', flexWrap: 'wrap' },
   planLink: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: space.sm, alignSelf: 'flex-start', paddingHorizontal: space.lg, paddingVertical: space.md },
-  planLinkText: { ...t.bodyStrong, color: color.ink },
+  planLinkText: { ...t.bodyStrong, color: color.ink, flexShrink: 1 },
   fitsHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.lg, marginTop: space.lg, marginBottom: space.md, flexWrap: 'wrap' },
   sectionTitle: { ...t.title, color: color.ink, fontSize: 20 },
   insideBadge: { backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: 999, paddingHorizontal: space.sm, paddingVertical: 3 },

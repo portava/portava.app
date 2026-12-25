@@ -25,7 +25,7 @@ import { LayoverModeSheet } from '../../src/components/layover/LayoverModeSheet'
 import type { DiscoveryCategory, DiscoveryPlace, DiscoveryContextMode, DiscoveryFilters, DiscoveryIntentMode } from '../../src/services/discovery';
 import { getDiscoveryCategoryCounts } from '../../src/services/discovery';
 import { DiscoveryCategoryTab, FilterStrip, SORT_LABELS } from '../../src/components/discovery/DiscoveryCategoryTab';
-import { PlaceDetailSheet } from '../../src/components/discovery/PlaceDetailSheet';
+import { PlaceDetailSheet } from '../../src/components/discovery/PlaceDetailSheet'; import { fromPlace } from '../../src/services/hiddenChoices';
 import { ForYouTab } from '../../src/components/discovery/ForYouTab';
 import { DiscoveryIntentModeSelector, useDiscoveryIntentModeCapability } from '../../src/components/discovery/DiscoveryIntentModeSelector';
 import { DestinationBar } from '../../src/components/discovery/DestinationBar';
@@ -1125,7 +1125,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
           >
             <View style={styles.featuredBannerLeft}>
               <Trophy size={16} color="#D97706" strokeWidth={2.5} />
-              <View>
+              <View style={{ flexShrink: 1 }}>
                 <Text style={styles.featuredBannerTitle}>{tr('discovery.featuredByPortava2')}</Text>
                 <Text style={styles.featuredBannerSub}>
                   {featuredCount != null ? tr('discovery.picksThisWeek', { count: featuredCount }) : tr('discovery.thisWeeksTopPicks')}
@@ -1177,7 +1177,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
         onClose={closePlace}
         onAddToPlan={handleAddToPlanFromPlace}
         // Compass owns its own exposure. Do not attach a Discovery outcome.
-        rankSurface={compassPlace ? null : 'discovery'}
+        rankSurface={compassPlace ? null : 'discovery'} hideable={compassPlace || !ordinaryPlace ? undefined : fromPlace(ordinaryPlace)}
       />
 
       {/* City picker — triggered from DestinationBar or location context */}
@@ -1455,7 +1455,7 @@ const styles = StyleSheet.create({
   modeChipLabel: {
     fontSize: 11,
     fontWeight: '600',
-    color: color.mute,
+    color: color.mute, flexShrink: 1,
   },
   modeChipLabelActive: {
     color: color.signal,
@@ -1489,7 +1489,7 @@ const styles = StyleSheet.create({
   ageChipLabel: {
     fontSize: 11,
     fontWeight: '600' as const,
-    color: color.mute,
+    color: color.mute, flexShrink: 1,
   },
   ageChipLabelActive: {
     color: color.signal,
@@ -1555,7 +1555,7 @@ const styles = StyleSheet.create({
   featuredBannerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.sm,
+    gap: space.sm, flexShrink: 1,
   },
   featuredBannerTitle: {
     fontSize: 13,

@@ -65,7 +65,7 @@ import { createInputRequestScheduler } from '../platform/input-assistance/servic
 import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/discoveryViewerScope.ts';
 import { tellAlreadyThere, tellNotSent } from '../features/telegraph/sharing/tellNotSent.ts'; import { useShareOpening } from '../features/telegraph/sharing/useShareOpening.ts';
 import { chatNotOpened, hasListedChat } from '../features/telegraph/sharing/chatNotOpened.ts'; import { listedEncryption } from '../features/telegraph/sharing/listedEncryption.ts';
-import { PostSaveDestinationPanel } from './PostSaveDestinationPanel.tsx';
+import { PostSaveDestinationPanel } from './PostSaveDestinationPanel.tsx'; import { foundIn } from '../lib/foundIn.ts';
 
 export type ShareTarget = 'external' | 'copy_link' | 'dm' | 'group_chat' | 'trip_crew' | 'circle';
 
@@ -638,16 +638,16 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
             )}
 
             {(() => {
-              const query = threadSearch.trim().replace(/^@/, '').trim().toLowerCase();
+              const query = threadSearch.trim().replace(/^@/, '').trim();
               const isSearchActive = query.length > 0;
               const filteredThreads = isSearchActive
                 ? threads.filter((thread) => {
                     const q = query;
-                    if (thread.title?.toLowerCase().includes(q)) return true;
+                    if (foundIn(q, thread.title)) return true;
                     return thread.otherMembers.some(
                       (m) =>
-                        m.name?.toLowerCase().includes(q) ||
-                        m.handle?.toLowerCase().includes(q),
+                        foundIn(q, m.name,
+                          m.handle),
                     );
                   })
                 : threads;
@@ -873,7 +873,7 @@ const s = StyleSheet.create({
   title: {
     fontSize: 16,
     fontWeight: '700',
-    color: color.ink,
+    color: color.ink, flexShrink: 1,
   },
   backText: {
     fontSize: 15,

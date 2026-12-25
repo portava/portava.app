@@ -240,7 +240,7 @@ function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { sto
         <View style={s.controlRow}>
           <View style={s.controlInfo}>
             <EyeOff size={16} color={color.mute} />
-            <View>
+            <View style={{ flexShrink: 1 }}>
               <Text style={s.controlLabel}>{tr('tripLive.ghostMode')}</Text>
               <Text style={s.controlSub}>{tr('tripLive.hideLocationFromCrewMap')}</Text>
             </View>
@@ -344,7 +344,7 @@ const s = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm,
     borderWidth: 1.5, borderColor: color.signal, borderRadius: radius.md, paddingVertical: 10,
   },
-  shareBtnText: { ...t.small, fontWeight: '800', color: color.signalStrong },
+  shareBtnText: { ...t.small, fontWeight: '800', color: color.signalStrong, flexShrink: 1 },
   listCard: {
     backgroundColor: color.paperRaised, borderRadius: radius.lg,
     borderWidth: 1, borderColor: color.haze, padding: space.md, ...shadow.card,
@@ -416,7 +416,7 @@ const dm = StyleSheet.create({
   dot: { width: dot.s10, height: dot.s10, borderRadius: dot.s10 / 2 },
   legendText: { ...t.small, color: color.mute, fontSize: 12 },
   noteRow: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: space.md, paddingBottom: space.md },
-  note: { ...t.small, color: color.mute, fontSize: 11 },
+  note: { ...t.small, color: color.mute, fontSize: 11, flexShrink: 1 },
 });
 
 /** For the trip screen when it cannot show the trip: this person's own share, as long as one may run, and Stop. */

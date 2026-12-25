@@ -27,7 +27,7 @@ import { useTripGuestList } from '../features/trips/shared/useTripGuestList.ts';
 import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
 import { primaryIdentityText, secondaryIdentityText } from '../lib/displayIdentity.ts';
 import { VerifiedStamp } from './ui/VerifiedStamp.tsx';
-import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx'; import { tr } from '../i18n/index.ts';
+import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx'; import { tr } from '../i18n/index.ts'; import { foundIn } from '../lib/foundIn.ts';
 
 interface Props {
   type: 'trip' | 'circle';
@@ -157,10 +157,10 @@ function Members({ type, id, title, onDismiss, scope }: Props & { scope: Notific
   }, [pickerOpen, loadCandidates]);
 
   const available = candidates.filter(c => guests.canSelect(c.id));
-  const q = search.trim().toLowerCase();
+  const q = search.trim();
   const filteredCandidates = q
     ? available.filter((c) =>
-        (c.name?.toLowerCase().includes(q) || c.handle?.toLowerCase().includes(q)) ?? false)
+        foundIn(q, c.name, c.handle))
     : available;
 
   const sheetTitle = title ?? (type === 'trip' ? tr('trips.tripMembers') : tr('trips.circleMembers'));
@@ -311,7 +311,7 @@ const s = StyleSheet.create({
   },
   handle: { width: 36, height: 4, borderRadius: 2, backgroundColor: color.haze, alignSelf: 'center', marginBottom: space.md },
   head: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.sm },
-  title: { ...t.bodyStrong, color: color.ink, fontWeight: '700' },
+  title: { ...t.bodyStrong, color: color.ink, fontWeight: '700', flexShrink: 1 },
   count: { ...t.stamp, fontFamily: 'Courier', color: color.mute, fontSize: 11 },
   center: { paddingVertical: space.xl, alignItems: 'center' },
   scroll: { flexGrow: 0 },
@@ -339,7 +339,7 @@ const s = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm,
     backgroundColor: color.signal, borderRadius: radius.md, paddingVertical: 12, marginTop: space.md,
   },
-  inviteBtnText: { ...t.body, color: color.onInk, fontWeight: '700' },
+  inviteBtnText: { ...t.body, color: color.onInk, fontWeight: '700', flexShrink: 1 },
 
   picker: { marginTop: space.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.haze, paddingTop: space.md },
   searchRow: {
@@ -347,7 +347,7 @@ const s = StyleSheet.create({
     backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze,
     paddingHorizontal: space.md, paddingVertical: 8, marginBottom: space.sm,
   },
-  searchInput: { flex: 1, ...t.body, color: color.ink, padding: 0 },
+  searchInput: { flex: 1, minWidth: 0, ...t.body, color: color.ink, padding: 0 },
   errorText: { ...t.small, color: '#DC2626', marginBottom: space.sm },
   candidateRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: 8 },
   candidateAdd: {

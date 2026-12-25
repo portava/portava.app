@@ -22,7 +22,7 @@ import { categoryColor } from './PlaceCard.tsx'; import { appLocale, ltrText, tr
 import { TripWishlistPicker } from './TripWishlistPicker.tsx';
 import { usePlainBottomInset } from '../../hooks/useBottomInset.ts';
 import { useRankOutcome, type RankSurface } from '../../hooks/useRankOutcome.ts';
-import { useDiscoveryDwell } from '../../hooks/useDiscoveryDwell.ts';
+import { HideCardMenu } from '../compass/HideCardMenu.tsx'; import { isHiddenCard, useHiddenChoices, type HideableCard } from '../../services/hiddenChoices.ts'; import { useDiscoveryDwell } from '../../hooks/useDiscoveryDwell.ts';
 import { DisplayMediaImage, MediaFallback } from '../ui/DisplayMediaImage.tsx';
 import { getPlaceCategoryFallback } from '../../utils/placeCategoryFallback.ts';
 import { useResolvedLocation } from '../../context/locationContextValue.ts'; // read-only: no location hook behind it (census-layover L164, §70)
@@ -48,10 +48,10 @@ interface PlaceDetailSheetProps {
    * open-now lookup: the place's own coordinates do (lead ruling D-67).
    * Accepted so callers need not change.
    */
-  city?: string | null; /** Id to bookmark, when it is not the place's own. Null: this is no place, so there is nothing to bookmark or to put into a trip. */ saveId?: string | null;
+  city?: string | null; /** Id to bookmark, when it is not the place's own. Null: this is no place, so there is nothing to bookmark or to put into a trip. */ saveId?: string | null; /** For a place that Rumazi suggested: the ⋯ menu to hide its category or mute a topic. */ hideable?: HideableCard;
 }
 
-export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSurface, saveId = place ? bookmarkPlaceId(place.id) : null }: PlaceDetailSheetProps) {
+export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSurface, saveId = place ? bookmarkPlaceId(place.id) : null, hideable }: PlaceDetailSheetProps) { const hidden = useHiddenChoices(); const gone = visible && !!hideable && isHiddenCard(hidden, hideable); useEffect(() => { if (gone) onClose(); }, [gone]); // eslint-disable-line react-hooks/exhaustive-deps
   const plainInset = usePlainBottomInset();
   // Outcome reporting for the ranking loop — same rules as PlaceCard: tap for
   // Directions / opening the full place page, save for a confirmed bookmark or
@@ -360,7 +360,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
           >
             <Bookmark size={18} color={saved ? color.signal : color.mute} fill={saved ? color.signal : 'none'} />
           </Pressable>}
-          <Pressable accessibilityRole="button" accessibilityLabel={tr('discovery.closePlaceDetails')} onPress={onClose} style={styles.closeBtn} hitSlop={8}>
+          {hideable ? <HideCardMenu card={hideable} label={tr('compass.hideOrMuteFrom', { name: place.name })} style={styles.closeBtn} tint={color.ink} /> : null}<Pressable accessibilityRole="button" accessibilityLabel={tr('discovery.closePlaceDetails')} onPress={onClose} style={styles.closeBtn} hitSlop={8}>
             <X size={20} color={color.ink} />
           </Pressable>
         </View>
@@ -868,7 +868,7 @@ const styles = StyleSheet.create({
     ...t.small,
     color: color.mute,
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '600', flexShrink: 1,
   },
   generateHeaderBtn: {
     flexDirection: 'row',
@@ -887,7 +887,7 @@ const styles = StyleSheet.create({
     ...t.small,
     color: color.signal,
     fontWeight: '600',
-    fontSize: 13,
+    fontSize: 13, flexShrink: 1,
   },
   footer: {
     flexDirection: 'row',
@@ -911,10 +911,10 @@ const styles = StyleSheet.create({
   openPlaceText: {
     ...t.bodyStrong,
     color: color.onInk,
-    fontWeight: '700',
+    fontWeight: '700', flexShrink: 1,
   },
   dirBtn: {
-    flexDirection: 'row',
+    flexDirection: 'row', paddingHorizontal: space.xs,
     alignItems: 'center',
     justifyContent: 'center',
     gap: space.sm,
@@ -930,7 +930,7 @@ const styles = StyleSheet.create({
     fontWeight: '700', flexShrink: 1, textAlign: 'center',
   },
   wishlistBtn: {
-    flexDirection: 'row',
+    flexDirection: 'row', paddingHorizontal: space.xs,
     alignItems: 'center',
     justifyContent: 'center',
     gap: space.sm,
@@ -947,7 +947,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   addBtn: {
-    flexDirection: 'row',
+    flexDirection: 'row', paddingHorizontal: space.xs,
     alignItems: 'center',
     justifyContent: 'center',
     gap: space.sm,
@@ -959,7 +959,7 @@ const styles = StyleSheet.create({
   addText: {
     ...t.bodyStrong,
     color: color.onInk,
-    fontWeight: '700',
+    fontWeight: '700', flexShrink: 1,
   },
 });
 

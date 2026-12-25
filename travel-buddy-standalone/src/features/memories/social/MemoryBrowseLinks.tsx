@@ -54,5 +54,5 @@ export function MemoryBrowseLinks({ memory, isOwner }: { memory: Memory; isOwner
 const s = StyleSheet.create({
   wrap: { marginTop: space.md, gap: space.sm },
   link: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  text: { ...(t.small as object), color: color.deep, fontWeight: '600' },
+  text: { ...(t.small as object), color: color.deep, fontWeight: '600', flexShrink: 1 },
 });

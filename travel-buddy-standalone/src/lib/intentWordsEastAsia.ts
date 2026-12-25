@@ -1,21 +1,21 @@
 /**
  * The Korean and Chinese words for intentWords.ts. Chinese has no spaces, and Korean puts its endings and often the next
  * noun onto a word ("다낭에서", "해산물맛집"), so these are found anywhere in a search. A short word that is also a piece
- * of another one stands with what tells them apart: 바 (bar) is in 바다 (sea), 岛 (island) in 青岛, a city. No look-behind: older browsers do not read the whole file then.
+ * of another one stands with what tells them apart: 바 (bar) is in 바다 (sea), 岛 (island) in 青岛, a city. Japanese has some of the signs too, in names (吉祥寺, 明日香) and in other words (独自の, of its own). No look-behind: older browsers do not read the whole file then.
  */
 type Field = 'timeSignal' | 'category' | 'social';
 
 export const EAST_ASIAN_WORDS: readonly [Field, string, RegExp][] = [
   ['timeSignal', 'tonight', /오늘 ?(?:밤|저녁)|今晚|今夜|今天晚上/],
-  ['timeSignal', 'tomorrow', /내일|明天|明早|明晚|明日/],
+  ['timeSignal', 'tomorrow', /내일|明天|明早|明晚|明日(?!香)/],
   ['timeSignal', 'this_weekend', /주말|周末|週末/],
   // The order counts, as in English: a bar is not food.
   ['category', 'nightlife', /밤 ?문화|나이트 ?(?:라이프|클럽)|클럽|술집|펍|포차|라운지|루프탑|칵테일|파티(?!시에)| 바 |夜生活|夜店|夜总会|酒吧|清吧|酒馆|蹦迪|派对|俱乐部/],
-  ['category', 'food', /맛집|맛있|음식|먹|식당|레스토랑|카페|커피|밥|요리|디저트|브런치|해산물|배고|점심|저녁 ?식사|아침 ?식사|吃|美食|餐厅|餐廳|餐馆|饭馆|咖啡|早餐|午餐|晚餐|早饭|午饭|晚饭|海鲜|火锅|甜品|奶茶|菜|饿/],
+  ['category', 'food', /맛집|맛있|음식|먹|식당|레스토랑|카페|커피|밥|요리|디저트|브런치|해산물|배고|점심|저녁 ?식사|아침 ?식사|吃|美食|餐厅|餐廳|餐馆|饭馆|咖啡|早餐|午餐|晚餐|早饭|午饭|晚饭|海鲜|火锅|甜品|奶茶|菜(?!の花)|饿/],
   ['category', 'beach', /해변|해수욕|바다|바닷가|비치|수영|스노클|스노쿨|섬 ?투어|섬 여행|海滩|海灘|沙滩|沙灘|海边|海滨|海岸|海岛|岛屿|小岛|跳岛|浮潜|游泳|看海/],
   ['category', 'adventure', /등산|하이킹|트레킹|서핑|다이빙|카약|래프팅|클라이밍|암벽|패러글라이딩|자전거|모험|액티비티|야외|아웃도어|자연(?!스)|徒步|登山|爬山|攀岩|冲浪|潜水|漂流|皮划艇|滑翔伞|骑行|骑车|露营|户外|探险|冒险|大自然|自然风光/],
-  ['category', 'culture', /박물관|미술관|갤러리|전시|[^회]사원|사찰|성당|교회|유적|유산|문화|예술|역사|고궁|랜드마크|博物馆|博物館|美术馆|美術館|画廊|展览|寺|庙|教堂|古迹|遗产|遗址|地标|文化|艺术|历史|歷史/],
-  ['social', 'solo', /혼자|나 ?홀로|혼행|혼밥|혼술|솔로|一个人|独自|独行|单人|自己去/],
+  ['category', 'culture', /박물관|미술관|갤러리|전시|[^회]사원|사찰|성당|교회|유적|유산|문화|예술|역사|고궁|랜드마크|博物馆|博物館|美术馆|美術館|画廊|展览|寺(?![田町島尾岡沢本])|庙|教堂|古迹|遗产|遗址|地标|文化|艺术|历史|歷史/],
+  ['social', 'solo', /혼자|나 ?홀로|혼행|혼밥|혼술|솔로|一个人|独自(?![のに性])|独行|单人|自己去/],
   ['social', 'crew', /크루(?!즈)|小队|队友|团队/],
   ['social', 'group', /친구|단체|그룹|일행|여럿이|朋友|团体|小组|一群人|结伴/],
 ];

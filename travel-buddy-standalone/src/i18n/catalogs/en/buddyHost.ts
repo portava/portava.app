@@ -54,7 +54,7 @@ export const buddyHost = {
   yourAlertOf: 'Your alert of {alertTime}: {text}{value}',
   youSentAlertOurSafetyTeamGot: 'You sent an alert at {alertTime}, and our safety team got it. {earlier}',
   ourSafetyTeamGotAlert: 'Our safety team got your alert of {alertTime}.',
-  dismissThisMessage: 'Dismiss this message',
+  dismissThisMessage: 'Close this message',
   iFeelUnsafe: 'I feel unsafe',
   shareWith: 'Share with…',
   selectTrustedContactReceiveLiveLocation: 'Select a trusted contact to receive your live location.',

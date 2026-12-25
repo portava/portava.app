@@ -23,7 +23,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStickyBarInset } from '../../src/hooks/useBottomInset';
 import { SessionShares } from '../../src/components/safeReturn/LiveShareStatusCard.tsx';
 import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
-import { useOneAtATime } from '../../src/hooks/useOneAtATime'; import { codeText, formatSpan, formatUsd, tr, sentenceGap, joinSentences } from '../../src/i18n/index.ts';
+import { useOneAtATime } from '../../src/hooks/useOneAtATime'; import { codeText, formatSpan, formatUsd, tr, sentenceGap, joinSentences } from '../../src/i18n/index.ts'; import { letterOf } from '../../src/lib/signNames.ts';
 
 function pad(n: number) { return String(n).padStart(2, '0'); }
 
@@ -52,7 +52,7 @@ function ContactPickerModal({
         <View style={modal.sheet}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.xs }}>
             <Users size={18} color={color.success} />
-            <Text style={modal.title}>{tr('buddyHost.shareWith')}</Text>
+            <Text style={[modal.title, { flexShrink: 1 }]}>{tr('buddyHost.shareWith')}</Text>
           </View>
           <Text style={modal.sub}>{tr('buddyHost.selectTrustedContactReceiveLiveLocation')}</Text>
           {loading ? (
@@ -74,7 +74,7 @@ function ContactPickerModal({
                   onPress={() => onSelect(c)}
                 >
                   <View style={picker.avatar}>
-                    <Text style={picker.avatarText}>{(c.contactName ?? 'C')[0].toUpperCase()}</Text>
+                    <Text style={picker.avatarText}>{letterOf(c.contactName ?? 'C')}</Text>
                   </View>
                   <Text style={picker.contactName}>{c.contactName ?? tr('buddyHost.trustedContact')}</Text>
                   <View style={picker.livePill}>
@@ -594,12 +594,12 @@ export default function RentABuddyActive() {
                   [
                     { text: tr('common.cancel'), style: 'cancel' },
                     {
-                      text: tr('common.report'),
+                      text: tr('buddyBooking.sendIssueReport'),
                       style: 'destructive',
                       onPress: async () => {
                         const account = currentAccountKey(), res = await reportBooking(bookingId, { reason: 'safety_concern' }); if (loginEnded(account)) return;
                         if (res.ok) {
-                          Alert.alert(tr('buddyHost.reportSubmitted'), tr('buddyHost.ourSafetyTeamWillReviewSession'));
+                          Alert.alert(tr('buddyBooking.issueReportSent'), tr('buddyHost.ourSafetyTeamWillReviewSession'));
                         } else if (noReply(res)) {
                           Alert.alert(tr('buddyHost.noReplyYet'), tr('buddyHost.portavaDidNotAnswerSoReportMay'));
                         } else {
@@ -736,9 +736,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.md,
     backgroundColor: '#FFF0EE', borderTopWidth: 1, borderTopColor: color.haze,
   },
-  unsafeBtnText: { ...t.small, color: color.signal, fontWeight: '700' },
+  unsafeBtnText: { ...t.small, color: color.signal, fontWeight: '700', flexShrink: 1 },
   reportBtn: { flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.md },
-  reportText: { ...t.small, color: color.signal, fontWeight: '600' },
+  reportText: { ...t.small, color: color.signal, fontWeight: '600', flexShrink: 1 },
   bottomBar: {
     position: 'absolute', bottom: 0, left: 0, right: 0,
     flexDirection: 'row', gap: space.md,
@@ -747,16 +747,16 @@ const styles = StyleSheet.create({
     ...shadow.float,
   },
   addTimeBtn: {
-    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    flex: 1, paddingHorizontal: space.xs, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
     borderRadius: radius.md, borderWidth: 1.5, borderColor: color.ink,
     paddingVertical: space.md,
   },
-  addTimeBtnText: { ...t.bodyStrong, color: color.ink },
+  addTimeBtnText: { ...t.bodyStrong, color: color.ink, flexShrink: 1 },
   endBtn: {
-    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    flex: 1, paddingHorizontal: space.xs, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
     borderRadius: radius.md, backgroundColor: color.signal, paddingVertical: space.md,
   },
-  endBtnText: { ...t.bodyStrong, color: color.onInk },
+  endBtnText: { ...t.bodyStrong, color: color.onInk, flexShrink: 1 },
 });
 
 const modal = StyleSheet.create({

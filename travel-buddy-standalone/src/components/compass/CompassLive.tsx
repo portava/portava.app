@@ -285,7 +285,7 @@ const styles = StyleSheet.create({
   nudgeTitle:  { ...t.small, fontWeight: '700', color: color.ink },
   nudgeBody:   { ...t.small, color: color.mute },
   stopBtn:     { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#C62828', borderRadius: radius.pill, paddingVertical: space.md, marginTop: space.xs },
-  stopText:    { ...t.small, fontWeight: '700', color: '#fff' },
+  stopText:    { ...t.small, fontWeight: '700', color: '#fff', flexShrink: 1 },
   goLiveRow:   { flexDirection: 'row', alignItems: 'center', gap: space.md, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.lg, padding: space.md },
   goLiveTitle: { ...t.small, fontWeight: '700', color: color.ink },
   goLiveSub:   { ...t.small, color: color.mute },

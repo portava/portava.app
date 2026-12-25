@@ -185,7 +185,7 @@ export function HostAttendanceDashboard({ tripId, visible, onClose }: HostAttend
             {/* Totals */}
             <View style={d.totalsRow}>
               <TotalCard label={tr('itinerary.accepted')} value={data.totals.accepted} icon={<Users size={14} color={color.deep} />} />
-              <TotalCard label={tr('itinerary.arrived')} value={data.totals.checkedIn} icon={<CheckCircle2 size={14} color={color.success} />} color={color.success} />
+              <TotalCard label={tr('itinerary.arrivedCount')} value={data.totals.checkedIn} icon={<CheckCircle2 size={14} color={color.success} />} color={color.success} />
               <TotalCard label={tr('itinerary.noShow')} value={data.totals.noShow} icon={<XCircle size={14} color={color.signal} />} color={color.signal} />
             </View>
             <View style={[d.totalsRow, { marginTop: 6 }]}>

@@ -36,12 +36,12 @@ import { acceptProjection, type TripProjectionEnvelope } from '../../../services
  * catch a mistake, so the list now comes from the one place that matches
  * `domain/trips/services/TripOperationalPhase.ts`.
  */
-import type { OperationalPhase } from './tripPhase.ts'; import { codeText, formatClock, formatSpan, tr, inOrder, titleThen } from '../../../i18n/index.ts'; import { shownCode, shownCodeLabel } from '../../../lib/shownCode.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts'; import { usableZone } from '../shared/tripLocalTime.ts'; import { clauses, commaList, dotted } from '../../../lib/inLine.ts';
+import type { OperationalPhase } from './tripPhase.ts'; import { codeText, formatClock, formatSpan, tr, inOrder, titleThen } from '../../../i18n/index.ts'; import { shownCode, shownCodeLabel } from '../../../lib/shownCode.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts'; import { usableZone } from '../shared/tripLocalTime.ts'; import { clauses, commaList, dotted } from '../../../lib/inLine.ts'; import { shownName } from '../../../lib/location/shownPlace.ts';
 export type { OperationalPhase };
-export type PriorityMode = 'NORMAL' | 'AT_RISK_MODE' | 'SAFETY_EVENT';
+export type PriorityMode = 'NORMAL' | 'AT_RISK' | 'SAFETY_EVENT';
 export type HealthLevel = 'HEALTHY' | 'ATTENTION' | 'AT_RISK' | 'CRITICAL';
 
-export interface TodayCurrentPlan { id: string; title: string | null; category: string | null; status: string | null; startsAt: string | null; endsAt: string | null; locationName: string | null }
+export interface TodayCurrentPlan { id: string; title: string | null; category: string | null; status: string | null; startsAt: string | null; endsAt: string | null; locationName: string | null; /** The viewer's own layover, when that is what runs now: its session. An older server does not send it. */ layoverSessionId?: string | null }
 export interface TodayNextCommitment { id: string; type: string; arriveBy: string; startsAt: string | null; placeId: string | null; mustLeaveBy: string | null; windowId: string | null }
 export interface TodayFreeWindow { id: string; beginsAt: string; endsAt: string; durationMinutes: number; certified: boolean; confidence: string }
 export interface TodayCrewSummary { total: number; accepted: number; invited: number; featureEnabled: boolean; liveSharing: number | null; safeReturnActive: number | null; withLocation: number | null; detail: string | null }
@@ -140,9 +140,9 @@ export interface TodayAnswer { key: 'now' | 'next' | 'who' | 'canDo' | 'changed'
  * the projection names. An answer that would have to guess says so instead.
  */
 export function todayAnswers(t: TripToday, zone?: string | null): TodayAnswer[] {
-  const now = t.currentPlan
-    ? (t.currentPlan.locationName ? tr('tripLive.nowPlanAt', { headline: todayHeadline(t), title: t.currentPlan.title ?? tr('tripLive.aPlan'), place: t.currentPlan.locationName })
-      : tr('tripLive.nowPlan', { headline: todayHeadline(t), title: t.currentPlan.title ?? tr('tripLive.aPlan') }))
+  const title = shownName(t.currentPlan?.title ?? null) ?? tr('tripLive.aPlan'), place = t.currentPlan?.locationName, now = t.currentPlan
+    ? (t.currentPlan.layoverSessionId ? (place ? tr('tripLive.planAt', { title, place }) : title) // a layover runs on the days before and after the trip too: then the phase would say that nothing is in progress
+      : place ? tr('tripLive.nowPlanAt', { headline: todayHeadline(t), title, place }) : tr('tripLive.nowPlan', { headline: todayHeadline(t), title }))
     : tr('tripLive.nowReason', { headline: todayHeadline(t), reason: t.nowState.reason });
   // Where to be next, and when to leave for it.
   const next = t.nextCommitment
@@ -155,7 +155,7 @@ export function todayAnswers(t: TripToday, zone?: string | null): TodayAnswer[] 
   const w = t.freeWindows[0];
   let canDo: string;
   if (t.attention.suppression.discovery) canDo = t.attention.suppression.detail ?? tr('tripLive.discoveryPausedWhileTripNeedsAttention');
-  else if (w) canDo = [freeLine(w, zone), t.opportunities.status === 'ok' && t.opportunities.items.length > 0 ? tr('tripLive.thingsYouCouldDo', { count: t.opportunities.items.length }) : ''].filter(Boolean).join(' — ');
+  else if (w) canDo = t.opportunities.status === 'ok' && t.opportunities.items.length > 0 ? tr('tripLive.freeAndIdeas', { free: freeLine(w, zone), ideas: tr('tripLive.thingsYouCouldDo', { count: t.opportunities.items.length }) }) : freeLine(w, zone);
   else canDo = tr('tripLive.noFreeWindowRightNow');
   const changes = [
     t.health !== 'HEALTHY' ? tr('tripLive.healthReasons', { health: shownCodeLabel(t.health), reasons: clauses(t.healthReasons.map((r) => r.detail)) || tr('tripLive.seeReasons') }) : null,

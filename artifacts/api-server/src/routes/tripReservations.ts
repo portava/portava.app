@@ -29,7 +29,7 @@ import { requireUser, requireTripMember, sendError } from "../lib/http.js";
 import { canManageBooking } from "../domain/trips/policies/tripPolicy.js";
 import { sendTripRefusal } from "../domain/trips/contracts/tripReasonCodes.js";
 import { reservationHistoryGate } from "../domain/trips/events/tripReservationHistory.js";
-import { getServiceClient } from "../lib/supabase.js"; import { refuseTripActionIfRestricted } from "../lib/tripTrustGate.js"; import { calendarMoments, earlierTimes, endForPlan, reviewAsWritten, withBookingTimes, withBookingZones } from "../server/trips/planItemTimes.js"; import { afterReview, moveLinked } from "../server/trips/linkedPlanItem.js"; import { storedMs, typedInPlan } from "../domain/trips/services/PlanItemTime.js";
+import { getServiceClient } from "../lib/supabase.js"; import { onlyLayoversInTheWay } from "../domain/trips/commands/layoverOverlap.js"; import { refuseTripActionIfRestricted } from "../lib/tripTrustGate.js"; import { calendarMoments, earlierTimes, endForPlan, reviewAsWritten, withBookingTimes, withBookingZones } from "../server/trips/planItemTimes.js"; import { afterReview, moveLinked } from "../server/trips/linkedPlanItem.js"; import { storedMs, typedInPlan } from "../domain/trips/services/PlanItemTime.js";
 import { isFlagEnabled } from "../lib/featureFlags.js"; import { bookingAnswer, bookingOpens, isUnsettledBooking, linkedBookings, openBookings } from "../server/trips/bookingAnswer.js";
 import { extractReservations, RESERVATION_TYPES } from "../server/trips/integrationAdapters/reservationExtract.js";
 
@@ -509,7 +509,7 @@ router.post("/trips/:tripId/reservations/:id/confirm", asyncHandler(async (req, 
     sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid body");
     return;
   }
-  const { addToPlan } = parsed.data; if (addToPlan && await refuseTripActionIfRestricted(res, sc, (trip as any).id, userId, "change_shared_plan")) return; // census-trips §84 / TRV2-08 (lane C reading): adding it to a GROUP trip's plan is hosting; refused before the confirm so nothing is half-done
+  const { addToPlan } = parsed.data; if (addToPlan && await refuseTripActionIfRestricted(res, sc, (trip as any).id, userId, "change_shared_plan")) return; if (addToPlan && await refuseLinkedPrivatePlan(res, sc, reservation, userId)) return; // census-trips §84 / TRV2-08 (lane C reading): adding it to a GROUP trip's plan is hosting; refused before the confirm so nothing is half-done
 
   const review=reviewAsWritten(reservation,parsed.data.reviewed); if(!review.ok)return sendError(res,review.code,review.message); const {reviewed,extraction}=review;
   const planClient=addToPlan ? await tripKernelClient(sc) : null;
@@ -517,9 +517,9 @@ router.post("/trips/:tripId/reservations/:id/confirm", asyncHandler(async (req, 
   if(reviewed && planClient && !apart) {
     const env=readCommandEnvelope(req);
     if(!env.ok)return sendError(res,'invalid_payload',env.message); if(extraction){const {data:kept,error}=await sc.from("trip_reservations").update({starts_at:reviewed.startsAt,ends_at:reviewed.endsAt,extraction,updated_at:new Date().toISOString()}).eq("id",reservation.id).eq("trip_id",trip.id).eq("version",reviewed.version).select("version").maybeSingle();if(error)return sendError(res,'degraded_unavailable');if(!kept)return sendError(res,'conflict','The reservation changed. Review the latest version.');reviewed.version=Number((kept as any).version);} // the command below does not know the text: it comes first, with its times
-    const {data,error}=await sc.rpc('trip_confirm_reviewed_reservation',{actor:userId,target:trip.id,item:reservation.id,
-      p:reviewed,expected_trip:env.expectedTripVersion??null});
-    if(error)return sendError(res,'degraded_unavailable');
+    const confirm=(expected_trip:number|null)=>sc.rpc('trip_confirm_reviewed_reservation',{actor:userId,target:trip.id,item:reservation.id,
+      p:reviewed,expected_trip}); let {data,error}=await confirm(env.expectedTripVersion??null);
+    if(!error && data?.error==='conflict')({data,error}=await confirmPastLayovers({sc,planClient,userId,trip,log:req.log},{...reservation,...(extraction && {extraction,version:reviewed.version})},reviewed,env.expectedTripVersion??null,()=>confirm(null)) ?? {data,error}); if(error)return sendError(res,'degraded_unavailable');
     if(!data || data.error)return sendError(res,data?.error==='forbidden'?'forbidden':'conflict','Review the current reservation and plan.');
     await afterReview(req,planClient,trip.id,userId,data);
     setTripVersionHeader(res,data.tripVersion);
@@ -704,7 +704,7 @@ router.delete("/trips/:tripId/reservations/:id", asyncHandler(async (req, res) =
         .eq("source_id", reservation.id).is("removed_at", null).maybeSingle();
       if (planError) return sendError(res, "degraded_unavailable", "Could not verify the linked plan. Please retry.");
       if (plan) {
-        if (await refuseTripActionIfRestricted(res, sc, trip.id, userId, "change_shared_plan")) return;
+        if (await refuseTripActionIfRestricted(res, sc, trip.id, userId, "change_shared_plan")) return; if (plan.status !== "cancelled" && reservation.user_id !== userId && await refusePrivateItemChange(res, sc, { tripId: trip.id, itemId: plan.id, userId }, ["status"])) return;
         const { data, error } = await sc.rpc("trip_cancel_reviewed_reservation", {
           actor: userId, target: trip.id, item: reservation.id, expected_version: reservation.version,
           plan_id: plan.id, expected_plan_version: plan.version,
@@ -817,5 +817,69 @@ async function storeMoments(ctx: { sc: any; userId: string; trip: any }, id: str
     .eq('id',id).eq('trip_id',ctx.trip.id).eq('user_id',ctx.userId).eq('status','confirmed').eq('version',version).select('version').maybeSingle();
   return error?'degraded_unavailable':data?Number(data.version):'conflict';
 }
+
+/**
+ * The same confirmation where only layovers that are not in this person's way keep the plan out (census-trips TR425).
+ * trip_confirm_reviewed_reservation sends the command of the plan itself and cannot be told to go past one. So the plan
+ * goes first, by a command that can, and then the function is asked again: it finds the plan as it was reviewed, sends
+ * nothing more, and confirms the booking.
+ *
+ * In this order nothing is confirmed without its plan, and the booking keeps the version that the person reviewed until
+ * all is done. So when a step fails, the same form can be sent again. If the booking was changed or called off in that
+ * moment, the plan is taken back.
+ *
+ * Null: the refusal stands, and nothing was written.
+ */
+async function confirmPastLayovers(
+  { sc, planClient, userId, trip, log }: { sc: any; planClient: any; userId: string; trip: any; log: any }, booking: any,
+  reviewed: { version: number; title: string; type: string; startsAt: string | null; endsAt: string | null },
+  expectedTripVersion: number | null, confirm: () => PromiseLike<{ data: any; error: any }>,
+): Promise<{ data: any; error: any } | null> {
+  if (booking.status === "cancelled" || Number(booking.version) !== reviewed.version || !reviewed.startsAt) return null;
+  const { data: linked, error } = await sc.from("trip_plan_items").select("id, version, status, category, day_date, starts_at, ends_at")
+    .eq("trip_id", trip.id).eq("source_type", "manual").eq("source_id", booking.id).is("removed_at", null).maybeSingle();
+  if (error) return null;
+  // As the function stores them. It would send one more command for any difference, and that would be refused again.
+  const plan = {
+    category: PLAN_CATEGORY_MAP[reviewed.type] ?? "other", day_date: localDayString(trip.timezone || "UTC", new Date(reviewed.startsAt)),
+    starts_at: reviewed.startsAt, ends_at: reviewed.endsAt,
+  };
+  const [{ plan_time: time }] = await withBookingTimes(sc, trip.id, [{ ...booking, type: reviewed.type, starts_at: reviewed.startsAt, ends_at: reviewed.endsAt }]);
+  if (!(await onlyLayoversInTheWay(sc, trip.id, userId, { id: linked?.id, ...plan }, time))) return null;
+
+  const send = (type: "ADD_PLAN" | "MOVE_PLAN" | "REMOVE_PLAN", payload: Record<string, unknown>, expected: number | null) => executeTripCommand(planClient, {
+    commandId: randomUUID(), tripId: trip.id, actorUserId: userId, expectedTripVersion: expected, idempotencyKey: randomUUID(), type, payload,
+  });
+  const placed = linked
+    ? await send("MOVE_PLAN", { item_id: linked.id, expected_plan_version: linked.version, patch: plan }, expectedTripVersion)
+    : await send("ADD_PLAN", {
+      title: reviewed.title, status: "confirmed", source_type: "manual", source_id: booking.id, ...plan, location_name: booking.location_name ?? null,
+      location_is_private: false, sort_order: 0, lock_type: "fixed", visibility: "members",
+    }, expectedTripVersion);
+  if (!placed.ok) return placed.reason === "TRIP_KERNEL_UNAVAILABLE" ? { data: null, error: placed } : null; // unavailable: whether it was written the next try finds out
+
+  const answer = await confirm();
+  if (!answer.data?.error) return answer;
+  const { status, category, day_date, starts_at, ends_at } = linked ?? {};
+  const back = linked
+    ? await send("MOVE_PLAN", { item_id: linked.id, expected_plan_version: placed.result.version, override_conflicts: true, patch: { status, category, day_date, starts_at, ends_at } }, null)
+    : await send("REMOVE_PLAN", { item_id: placed.result.id }, null);
+  if (!back.ok) log.error({ reservationId: booking.id, reason: back.reason }, "the booking changed while it was confirmed, and its plan could not be taken back");
+  return answer;
+}
+
+/**
+ * Somebody else's booking, confirmed into the plan: is its item on the plan already, and a private one that is not theirs
+ * to change (privateItemEditRefusal)? One's own booking keeps its item in step, whoever made that private. True when it
+ * was refused, and answered: before anything is written, so that the booking is not confirmed without its plan.
+ */
+async function refuseLinkedPrivatePlan(res: any, sc: any, booking: { id: string; trip_id: string; user_id: string }, userId: string): Promise<boolean> {
+  if (booking.user_id === userId) return false;
+  const { data: linked, error } = await sc.from("trip_plan_items").select("id")
+    .eq("trip_id", booking.trip_id).eq("source_type", "manual").eq("source_id", booking.id).is("removed_at", null).maybeSingle();
+  if (error) { sendError(res, "degraded_unavailable", "Could not verify the linked plan. Please retry."); return true; }
+  return linked !== null && refusePrivateItemChange(res, sc, { tripId: booking.trip_id, itemId: linked.id, userId }, ["starts_at", "ends_at", "status"]);
+}
+import { refusePrivateItemChange } from "../server/trips/privateAnchorShares.js";
 
 import { requestLocale } from "../i18n/index.js";

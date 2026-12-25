@@ -1,7 +1,7 @@
 # Translating the app
 
-The app comes in English (the source), Vietnamese, Arabic, Korean and Simplified Chinese. Its own words live in language
-files; nothing a person reads is written into the code.
+The app comes in English (the source), Vietnamese, Arabic, Korean, Simplified Chinese, Spanish, Brazilian Portuguese,
+French, Japanese and Thai. Its own words live in language files; nothing a person reads is written into the code.
 
 | What | Where |
 |---|---|
@@ -29,16 +29,21 @@ another order elsewhere.
 - **A value in a sentence:** `invited: '{name} invited you'` and `tr('trips.invited', { name })`. Translations may
   move `{name}`, never rename it.
 - **A number of things:** `photos: { one: '{count} photo', other: '{count} photos' }` and
-  `tr('trips.photos', { count })`. Vietnamese, Korean and Chinese need only `other`; Arabic needs `zero`, `one`, `two`,
-  `few`, `many` and `other`. Never add an "s" in the code.
+  `tr('trips.photos', { count })`. Vietnamese, Korean, Chinese, Japanese and Thai need only `other`; Spanish, Portuguese and
+  French `one` and `other`; Arabic `zero`, `one`, `two`, `few`, `many` and `other`. Portuguese and French use `one` for 0 as
+  well, so `{count}` stays in both forms. Never add an "s" in the code.
 - **A link or bold words inside a sentence:** `trx('auth.agree', { terms: <Text onPress={open}>{tr('auth.terms')}</Text> })`.
 - **Dates, times, numbers, prices, lists:** `formatDate`, `formatTime`, `formatNumber`, `formatMoney`, `formatList`.
   They follow the phone's region and its 12/24-hour setting.
 - **Finished sentences that the code puts one behind the other:** `joinSentences(first, second)`, and `withStop(text)` for
-  one that may lack its full stop. Chinese writes "。" and no space, so never write `' '`, `'. '` or `': '` between two
-  texts; `src/i18n/sentences.ts` also has `labelled(name, value)`, `inBrackets(remark)` and `titleThen(title, text)`.
+  one that may lack its full stop. Chinese and Japanese write "。" and no space, Thai a space and no full stop, French a space
+  in front of ":", so never write `' '`, `'. '`, `': '` or `', '` between two texts; `src/i18n/sentences.ts` also has
+  `labelled(name, value)`, `inBrackets(remark)`, `titleThen(title, text)`, `listComma()` and `listSemicolon()`.
+- **French** drops the vowel of "de", "que" and "le" in front of another one, and nobody knows the first letter of a value:
+  the sentence puts another word before it, "le voyage « {title} »".
 - **A person whose name is not known:** a text of its own ("Someone invited you"), not a word in the place of `{name}`:
-  Korean puts an ending behind every name.
+  Korean puts an ending behind every name. Where our word ("this traveler") does stand there, `src/i18n/honorific.ts`
+  leaves out the 님 or さん behind it.
 - **Values that are stored or sent** (interests, reasons, statuses): store and compare the value, show its words. For
   a list that the code knows, give each value a key, as `OPTION_LABELS` in `app/settings/index.tsx` does. For values
   that the server may add to, use `codeText(value)` or `codeLabel(value)`, and put the words into the `codes` file.
@@ -59,18 +64,30 @@ one language.
 Styles need no care for the letters of a language: `typography.ts` adjusts letter spacing, line height and fonts of
 every `StyleSheet.create`.
 
+They need room for longer words: Spanish, Portuguese and French labels are up to 40 % longer than English ones, and
+Japanese and Thai lines are higher. A text beside an icon, a switch or another text in a row has `flexShrink: 1` (on a phone a
+text does not give way by itself and pushes its neighbours out), so has a `View` around such texts; a button of a set width has
+padding at its sides and `textAlign: 'center'`; `numberOfLines={1}` is for names, not for words of ours; and nothing that holds
+a text has a fixed height. Look at a new screen in French at 375 points.
+
 ## Texts that people type
 
 - **A value the server compares** (a city, a country, a language, the kind of a Buddy) goes out by its stored name:
-  `src/lib/typedNames.ts` turns "Đà Nẵng", "دا نانغ", "다낭시" and "岘港" into "Da Nang". `otherNamesOf()` has further names
-  for searching in a list. Names that a phone gives for a position are treated the same way.
-- **A list typed into one field** has the comma of the keyboard: split at `/[,،、，]/`.
+  `src/lib/typedNames.ts` turns "Đà Nẵng", "دا نانغ", "다낭시", "ダナン" and "ดานัง" into "Da Nang", also without accents and with
+  an article ("la Hollande"). Everyday names are in `everydayNames.ts`. `otherNamesOf()` has them for searching in a list.
+  Names that a phone gives for a position are treated the same way.
+- **A list typed into one field:** `splitTyped()` in `src/lib/typedList.ts` knows the comma of every keyboard, the space that
+  Thai writes instead, and "y", "et", と between two things it is told to know.
+- **Searching in a list the phone has already:** `foundIn(typed, name, …)`, so that "jose" finds José.
 - **Numbers:** `parseTypedNumber` and its neighbours read every keyboard's digits and signs.
-- **Search words** ("tonight", "food"): `src/lib/intentWords.ts`, and `intentWordsEastAsia.ts` for Korean and Chinese,
-  where a word is found anywhere in the text.
-- **Korean and Chinese** put a whole syllable or word into one sign, and names have no spaces and begin with the family.
-  So a field that waits for three letters counts them with `lettersTyped()`, a name without a picture shows `signOf(name)`,
-  and nobody's first word is taken for the first name (`src/lib/signNames.ts`). A sentence may have no space at all.
+- **Search words** ("tonight", "food"): `src/lib/intentWords.ts`, `intentWordsRomance.ts` for Spanish, Portuguese and French,
+  and `intentWordsEastAsia.ts` and `intentWordsJapaneseThai.ts`, where a word is found anywhere in the text. Each of them says
+  what tells a word from the longer ones it is a piece of. A false hit is worse than a miss.
+- **Korean, Chinese and Japanese** put a whole syllable or word into one sign, and names have no spaces and begin with the
+  family. So a field that waits for three letters counts them with `lettersTyped()`, and nobody's first word is taken for the
+  first name. A sentence may have no space at all.
+- **The letters for a missing picture** come from `nameWords()` and `letterOf()` (`src/lib/signNames.ts`), never from the first
+  character of each word: "João da Silva" is JS, 김민준 is 김, and a Thai name can begin with a vowel that belongs to the next letter.
 - **Keys in a browser:** while a word is put together from several keys, Enter and the arrows belong to the keyboard's own
   list. `onSubmitEditing` knows that; code that listens to keys itself checks `isComposing`, as `SmartInput.tsx` does.
 
@@ -113,6 +130,10 @@ Taiwan, Hong Kong and Macau without a script) is another written language, which
 next language of its list, else English, and its owner can still choose 简体中文 in Settings. A browser puts a bare `zh` behind
 `zh-TW` by itself; that one does not count either. The rule is `localeOf()` in `src/i18n/locales.ts`. `server/words.js`,
 `UploadWords.kt` and the API server have it once more, each in its own language, with tests of their own.
+
+Spanish, Portuguese and French are matched whatever their region: a phone in es-MX or fr-CA keeps its own way to write dates and
+prices, and pt-PT gets the Portuguese of Brazil, which is the only one. Thai dates have the year that tickets have, 2026 and not
+2569, also on an iPhone, which goes by the calendar of the country (`format.ts`).
 
 Another language needs a restart, because the phone reads the direction of the layout only while it starts the app. The
 app restarts itself once at most: the attempt is remembered, and a run in the background is never restarted. In a
@@ -157,16 +178,18 @@ The compiler and the tests name most of what is missing.
 3. `src/i18n/catalogs/<code>/`: every file of the English folder; then its line in `src/i18n/loadCatalog.ts` and in
    `src/i18n/testing/speaking.ts`. `countries.ts` can be made with `Intl.DisplayNames` (short names).
 4. The few words and rules in code: the first weekday, the words of a list and the way of writing large numbers in
-   `format.ts`, line height in `typography.ts`, the letters no sentence of the language is without and "Please try again."
-   in `errorText.ts`. `commaList()` and `clauses()` when it has a comma of its own.
-5. What people type: `typedNames.ts` and `intentWords.ts`, see above.
+   `format.ts`, line height in `typography.ts`, the letters no sentence of the language is without, "Please try again." and
+   "check your connection" in `errorText.ts`. A language with the letters of English is told from it by its small words, in
+   `errorWords.ts`. The full stop and the commas in `sentences.ts` when it has its own.
+5. What people type: `everydayNames.ts`, `typedList.ts` and the words behind `intentWords.ts`, see above.
 6. `server/words.js` and `UploadWords.kt`, with their tests.
 7. `locales/<name>.json`: the permission questions. In `app.json` add it to `locales` and to both lists of
    `supportedLocales` of `expo-localization`. The names are those of the platforms, and
    `src/lib/__tests__/appConfigLanguages.test.ts` holds them to it: an iPhone wants `zh-Hans`. Android's list goes into two
    files that spell a region differently, and `zh-CN` breaks the build, so it has the language alone;
-   `plugins/withAndroidChineseResources.js` keeps the words of the libraries that lie in `values-zh-rCN`. All of this
-   reaches phones only with a new build.
+   `plugins/withAndroidChineseResources.js` keeps the words of the libraries that lie in `values-zh-rCN`. Portuguese is `pt-BR`
+   for an iPhone and `pt` for Android, whose libraries keep the Brazilian words in `values-pt`. All of this reaches phones only
+   with a new build.
 8. `artifacts/api-server/src/i18n/`: the code in `locale.ts` and its catalogs.
 
 ## When a native speaker has checked a language

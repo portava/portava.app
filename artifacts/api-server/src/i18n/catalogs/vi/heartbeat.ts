@@ -24,4 +24,7 @@ export const heartbeat: Translation<typeof en> = {
   gone: "{title}: mục này không còn nữa",
   fixed: "{title}: mục này đã cố định — không bao giờ tự động dời",
   notPermitted: "{title}: cài đặt lái tự động của bạn không cho phép",
+  followsLayover: "{title}: mục này đi theo chặng quá cảnh của bạn. Hãy mở chặng quá cảnh để thay đổi.",
+  notYours: "{title}: Chỉ người đã thêm kế hoạch riêng tư này mới có thể thay đổi.",
+  notChecked: "{title}: Hiện chúng tôi không thể kiểm tra mục kế hoạch này. Vui lòng thử lại sau ít phút.",
 };

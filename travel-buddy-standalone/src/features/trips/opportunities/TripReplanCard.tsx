@@ -22,7 +22,7 @@ import { color, space, radius, type as t, shadow } from '../../../theme/tokens.t
 import { failureLine } from '../../live/liveApi.ts';
 import {
   replanToday, simulateChange, previewChange, fetchTripPulse, changeOf, writeLine,
-  tripClock, tripZoneNote, unreadWords,
+  tripClock, tripZoneNote, unreadWords, proposalRefusalWords,
   type TripRead, type TripWrite, type ReplanView, type ReplanEntry, type SimulationView, type TripPulseView,
 } from './tripFreeTime.ts'; import { latinDigits, tr, joinSentences } from '../../../i18n/index.ts'; import { shownCode } from '../../../lib/shownCode.ts'; import { ltrInput } from '../../../i18n/direction.ts'; import { commaList, dotted } from '../../../lib/inLine.ts';
 
@@ -78,7 +78,7 @@ export function TripReplanCard({ tripId }: { tripId: string }) {
     if (r.value.skipped) { setSent(r.value.skipped === 'trip_kernel_enabled is false' ? tr('tripLive.noProposalsKernelOff') : tr('tripLive.noProposalsWereCreated', { skipped: r.value.skipped })); return; }
     const made = r.value.created.filter((c) => c.proposalId).length;
     const refused = r.value.created.filter((c) => !c.proposalId);
-    setSent(refused.length ? tr('tripLive.proposalsSentCrewRefused', { count: made, count2: refused.length, refused: commaList(refused.map((c) => c.reason ?? '')) }) : tr('tripLive.proposalsSentCrew', { count: made }));
+    setSent(refused.length ? joinSentences(tr('tripLive.proposalsSentCrewRefused', { count: made, count2: refused.length }), ...proposalRefusalWords(refused.map((c) => c.reason))) : tr('tripLive.proposalsSentCrew', { count: made }));
   }, [busy, tripId,plan,alternate]);
 
   // Pulse and replan sit behind the same operational gate: off means this card has nothing to offer.
@@ -107,7 +107,7 @@ export function TripReplanCard({ tripId }: { tripId: string }) {
 
       <View style={[s.headRow, { marginTop: space.sm }]}><Shuffle size={16} color={color.deep} /><Text style={s.title}>{tr('tripLive.replanToday')}</Text></View>
       <Text style={s.meta}>{tr('tripLive.aSuggestionOnlyNothingPlanChangesUnless')}</Text>
-      <TextInput accessibilityLabel={tr('tripLive.tripDateToReplan')} placeholder="YYYY-MM-DD" style={ltrInput()} value={day} editable={!busy} onChangeText={v=>{setDay(latinDigits(v));setPlan(null);setChecks({});setSent(null);}}/>
+      <TextInput accessibilityLabel={tr('tripLive.tripDateToReplan')} placeholder={tr('time.dateHint')} style={ltrInput()} value={day} editable={!busy} onChangeText={v=>{setDay(latinDigits(v));setPlan(null);setChecks({});setSent(null);}}/>
       <Pressable style={s.goBtn} disabled={busy || (!!day && !/^\d{4}-\d{2}-\d{2}$/.test(day))} onPress={() => void replan()} testID="trip-replan"><Text style={s.goText}>{day?tr('tripLive.reviewThisDay'):tr('tripLive.replanToday')}</Text></Pressable>
       {busy && !plan ? <ActivityIndicator size="small" color={color.signal} /> : null}
       {plan && !plan.ok ? <Text style={s.error} testID="trip-replan-failed">{writeLine(plan)}</Text> : null}

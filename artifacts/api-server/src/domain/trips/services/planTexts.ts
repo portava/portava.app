@@ -1,7 +1,7 @@
 /** Our own words among the plans of a trip, in the reader's language: the title of a plan somebody may not see, and what is wrong with a plan. */
 import { countryForReader } from "../../../i18n/countries.js";
 import { answersInReadersLanguage } from "../../../i18n/fields.js";
-import { formatDate, formatNumber } from "../../../i18n/format.js";
+import { formatDate, formatNumber, semicolon } from "../../../i18n/format.js"; import { tripNowText } from "./tripNowTexts.js";
 import { SERVER_LOCALES, SOURCE_LOCALE, tr, type MessageKey, type ServerLocale } from "../../../i18n/index.js";
 import { storedText } from "../../../i18n/stored.js";
 
@@ -18,7 +18,7 @@ export function slotTitlesForReader<T>(locale: ServerLocale, answer: T): T {
   if (Array.isArray(answer)) return answer.map((item) => slotTitlesForReader(locale, item)) as T;
   if (!answer || typeof answer !== "object" || Object.getPrototypeOf(answer) !== Object.prototype) return answer;
   const own = Object.fromEntries(Object.entries(answer).map(([field, value]) => [field, slotTitlesForReader(locale, value)]));
-  const key = own.locationWithheld === true || own.location_withheld === true ? keyOf.get(own.title as string) : undefined;
+  const key = own.locationWithheld === true || own.location_withheld === true ? keyOf.get(own.title as string) : undefined; if (own.sourceType === "opportunity" || own.source_type === "opportunity") own.notes = suggestionNote(locale, own.notes);
   return (key ? { ...own, title: tr(locale, key) } : own) as T;
 }
 
@@ -62,4 +62,14 @@ export const closeoutQuestion = (locale: ServerLocale, english: string): string 
 export function closeoutForReader<T extends { questions: { question: string }[] }>(locale: ServerLocale, closeout: T): T {
   if (locale === SOURCE_LOCALE) return closeout;
   return { ...closeout, questions: closeout.questions.map((one) => ({ ...one, question: closeoutQuestion(locale, one.question) })) };
+}
+
+/**
+ * The note of a plan that was added from one of our suggestions (POST /opportunities/:id/accept in tripProjections.ts) is
+ * stored in English with the reasons for it. One that somebody has rewritten stays. The app sends a note back only when
+ * the person has changed it.
+ */
+function suggestionNote(locale: ServerLocale, note: unknown): unknown {
+  if (typeof note !== "string") return note;
+  return storedText(locale, "tripInfo", note, (name, value) => (name === "why" ? value.split("; ").map((line) => tripNowText(locale, line)).join(semicolon(locale)) : value));
 }

@@ -805,7 +805,7 @@ const s = StyleSheet.create({
     borderBottomWidth: 1, borderBottomColor: color.haze,
     marginBottom: space.sm,
   },
-  newCollectionText: { ...t.bodyStrong, color: color.deep, fontSize: 14 },
+  newCollectionText: { ...t.bodyStrong, color: color.deep, fontSize: 14, flexShrink: 1 },
 
   colCard: {
     flexDirection: 'row', alignItems: 'center',
@@ -872,7 +872,7 @@ const s = StyleSheet.create({
   modalHeader: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
   },
-  modalTitle:       { ...t.heading, color: color.ink, fontSize: 16 },
+  modalTitle:       { ...t.heading, color: color.ink, fontSize: 16, flexShrink: 1 },
   modalInput: {
     borderWidth: 1.5, borderColor: color.signal,
     borderRadius: radius.md,

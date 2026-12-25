@@ -322,8 +322,8 @@ const styles = StyleSheet.create({
   visLabel:    { ...t.small, color: color.mute, fontWeight: '600' },
   visError:    { ...t.small, color: '#DC2626', fontWeight: '600' },
   visRow:      { flexDirection: 'row', gap: space.sm },
-  visBtn:      { flex: 1, alignItems: 'center', paddingVertical: space.sm, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paper },
+  visBtn:      { flex: 1, paddingHorizontal: space.xs, alignItems: 'center', paddingVertical: space.sm, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paper },
   visBtnActive:     { borderColor: color.signal, backgroundColor: '#FFF0F3' },
-  visBtnText:       { ...t.small, color: color.mute, fontWeight: '600' },
+  visBtnText:       { ...t.small, textAlign: 'center', color: color.mute, fontWeight: '600' },
   visBtnTextActive: { color: color.signal },
 });

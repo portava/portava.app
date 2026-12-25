@@ -599,7 +599,6 @@ export const buddyBooking: Translation<typeof en> = {
   positionUnavailable: 'Không có vị trí.',
   meetupApproach: 'Trên đường đến điểm hẹn',
   meetingPoint: 'Điểm hẹn · {meetingPlace}',
-  viewerTravelerShareMeetupUpFiveMinutes: 'Người xem · du khách {travelerId}. Chia sẻ cho buổi gặp này trong tối đa năm phút. Mỗi vị trí hết hạn sau 30 giây.',
   offerLocationSharing: 'Đề nghị chia sẻ vị trí',
   viewBuddysApproachDevice: 'Xem vị trí trên đường đến của bạn đồng hành này trên thiết bị này',
   waitingTravelerAccept: 'Đang chờ du khách chấp nhận.',
@@ -886,7 +885,6 @@ export const buddyBooking: Translation<typeof en> = {
   cashPortionOfTotal: 'Phần tiền mặt trong tổng tiền',
   thisSummaryShowsAgreedPricePaymentReceipt: 'Bản tóm tắt này cho biết giá đã thỏa thuận. Biên nhận thanh toán của bạn ghi lại mọi số tiền đã thu.',
   flagBookingSafetyReview: 'Báo cáo lượt đặt này để được xem xét về an toàn?',
-  reportSubmitted: 'Đã gửi báo cáo',
   ourSafetyTeamWillReviewBooking: 'Đội ngũ an toàn của chúng tôi sẽ xem xét lượt đặt này.',
   portavaDidNotAnswerSoReportMay: 'Portava không phản hồi, nên báo cáo của bạn có thể đã đến nơi hoặc chưa. Nếu bạn gửi lại, đội ngũ an toàn của chúng tôi có thể thấy báo cáo hai lần. Điều đó không gây hại gì.',
   couldNotSubmitReportPleaseTryAgain: 'Không thể gửi báo cáo. Vui lòng thử lại.',
@@ -997,4 +995,7 @@ export const buddyBooking: Translation<typeof en> = {
   refusedCityBetaAccessRequired: 'Ở thành phố này, dịch vụ Thuê bạn đồng hành chỉ mở cho người được mời. Hãy tham gia danh sách chờ để được xem xét.',
   refusedBetaAccessRequired: 'Dịch vụ Thuê bạn đồng hành hiện chỉ mở cho người được mời.',
   refusedAdminOnly: 'Dịch vụ Thuê bạn đồng hành chưa mở.',
+  sendIssueReport: 'Gửi báo cáo',
+  issueReportSent: 'Đã gửi báo cáo',
+  viewerIsTheTraveler: 'Người xem: du khách của lượt đặt này. Chia sẻ cho buổi gặp này trong tối đa năm phút. Mỗi vị trí hết hạn sau 30 giây.',
 };

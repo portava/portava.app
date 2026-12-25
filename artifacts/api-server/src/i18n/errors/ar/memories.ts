@@ -247,7 +247,7 @@ export const memories: Sentences = {
   "The trip's membership could not be checked just now, so this audience cannot be confirmed": "تعذّر التحقق من أعضاء الرحلة الآن، لذلك لا يمكن تأكيد هذا الجمهور",
   "A custom audience with nobody on the list shares this Memory with no one": "إذا كانت قائمة الجمهور المخصّص فارغة، فلن تُشارَك هذه الذكرى مع أحد",
   "Add at least one person, or choose another audience": "يُرجى إضافة شخص واحد على الأقل أو اختيار جمهور آخر",
-  "This Memory is set to “Don't resurface”, so it is not sent to the AI": "هذه الذكرى مضبوطة على «عدم إعادة إظهارها»، لذلك لا تُرسل إلى الذكاء الاصطناعي",
+  "This Memory is set to “Don't resurface”, so it is not sent to the AI": "هذه الذكرى مضبوطة على «عدم إعادة الإظهار»، لذلك لا تُرسل إلى الذكاء الاصطناعي",
   "This Memory is set to “Don't include in recaps”, so it is not sent to the AI": "هذه الذكرى مضبوطة على «عدم تضمينها في الملخصات»، لذلك لا تُرسل إلى الذكاء الاصطناعي",
   "This Memory is set to “Keep private forever”, so it is not sent to the AI": "هذه الذكرى مضبوطة على «إبقاؤها خاصة إلى الأبد»، لذلك لا تُرسل إلى الذكاء الاصطناعي",
   "This Memory is set to “Don't use for personalization”, so it is not sent to the AI": "هذه الذكرى مضبوطة على «عدم استخدامها للتخصيص»، لذلك لا تُرسل إلى الذكاء الاصطناعي",

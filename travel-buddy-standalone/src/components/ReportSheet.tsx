@@ -390,7 +390,7 @@ const rs = StyleSheet.create({
     marginBottom: 6,
   },
   optionRowSelected: { borderColor: color.signal, backgroundColor: color.signal + '0A' },
-  optionLabel:         { ...t.body, color: color.ink },
+  optionLabel:         { ...t.body, color: color.ink, flexShrink: 1 },
   optionLabelSelected: { color: color.signalStrong, fontWeight: '700' },
   check: { fontSize: 14, color: color.signalStrong, fontWeight: '700' },
 

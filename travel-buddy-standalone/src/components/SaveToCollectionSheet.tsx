@@ -389,7 +389,7 @@ const s = StyleSheet.create({
   title: {
     ...t.heading,
     fontSize: 16,
-    color: color.ink,
+    color: color.ink, flexShrink: 1,
   },
   center: {
     paddingVertical: space.xxxl,
@@ -427,7 +427,7 @@ const s = StyleSheet.create({
     gap: space.md,
     paddingVertical: space.lg,
   },
-  newText: { ...t.bodyStrong, color: color.deep, fontSize: 14 },
+  newText: { ...t.bodyStrong, color: color.deep, fontSize: 14, flexShrink: 1 },
   errorText: { ...t.small, color: color.ink, fontWeight: '600', paddingTop: space.sm },
   createBox: { gap: space.md, paddingVertical: space.md },
   createInput: {
@@ -450,14 +450,14 @@ const s = StyleSheet.create({
   suggestLabel: { ...t.small, color: color.mute, fontSize: 12 },
   createActions: { flexDirection: 'row', gap: space.md },
   cancelBtn: {
-    flex: 1,
+    flex: 1, paddingHorizontal: space.xs,
     paddingVertical: space.md,
     borderRadius: radius.md,
     borderWidth: 1.5,
     borderColor: color.haze,
     alignItems: 'center',
   },
-  cancelText: { ...t.bodyStrong, color: color.mute, fontWeight: '600' },
+  cancelText: { ...t.bodyStrong, textAlign: 'center', color: color.mute, fontWeight: '600' },
   confirmBtn: {
     flex: 2,
     paddingVertical: space.md,

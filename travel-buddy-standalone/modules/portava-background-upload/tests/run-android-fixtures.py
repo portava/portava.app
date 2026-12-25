@@ -43,7 +43,7 @@ env = {**os.environ, 'JAVA_HOME':a.java_home,'ANDROID_HOME':a.sdk,'GRADLE_USER_H
 with (out/'build.log').open('w') as log:
     subprocess.run([a.gradle,'-p',str(out),'testDebugUnitTest','assembleDebug','assembleDebugAndroidTest','--no-daemon','--max-workers=2'],env=env,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=900)
 suites = [ET.parse(f).getroot() for f in (out/'build/test-results/testDebugUnitTest').glob('TEST-*.xml')]
-assert sum(int(s.attrib['tests']) for s in suites)==7
+assert sum(int(s.attrib['tests']) for s in suites)==8
 assert all(int(s.attrib['failures'])==0 and int(s.attrib['errors'])==0 for s in suites)
 adb = [str(Path(a.sdk)/'platform-tools/adb'),'-s',a.serial]
 assert subprocess.check_output([*adb,'shell','getprop','sys.boot_completed'],env=env,text=True,timeout=15).strip()=='1'
@@ -54,5 +54,5 @@ subprocess.run([*adb,'shell','pm','grant','com.portava.media.upload.fixtures','a
 run = subprocess.run([*adb,'shell','am','instrument','-w','-r','com.portava.media.upload.fixtures.test/androidx.test.runner.AndroidJUnitRunner'],env=env,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,check=True,timeout=240)
 (out/'device-tests.log').write_text(run.stdout)
 assert re.search(r'OK \(7 tests\)',run.stdout), 'See device-tests.log'
-(out/'evidence.json').write_text(json.dumps({'policyTests':7,'deviceTests':7,'physicalDevice':False,'expoBridgeIncluded':False,'serial':a.serial,'sourceSha256':hashes},indent=2)+'\n')
+(out/'evidence.json').write_text(json.dumps({'policyTests':8,'deviceTests':7,'physicalDevice':False,'expoBridgeIncluded':False,'serial':a.serial,'sourceSha256':hashes},indent=2)+'\n')
 print('Android upload fixtures passed:',out/'evidence.json')

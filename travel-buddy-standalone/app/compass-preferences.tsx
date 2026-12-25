@@ -6,17 +6,17 @@
  *
  * Accessible from: Profile → Settings → Compass Preferences
  */
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   View, Text, Pressable, ScrollView, StyleSheet, Switch,
   ActivityIndicator, Alert,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ArrowLeft, Sparkles, Eye, EyeOff, Bell, Shield, Zap,
+  Sparkles, Eye, EyeOff, Bell, Shield, Zap,
   ChevronDown, ChevronUp, Check, Globe, Users,
-} from 'lucide-react-native';
+} from 'lucide-react-native'; import { ArrowLeft } from '../src/components/icons/directional';
 import { color, space, radius, type as t, icon, dot} from '../src/theme/tokens';
 import { useCompassPreferences } from '../src/hooks/compass/useCompassPreferences';
 import { ErrorState } from '../src/components/ui/ErrorState'; import { useSession } from '../src/context/SessionContext'; import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey';
@@ -25,9 +25,12 @@ import {
   putCompassSenseSettings,
   type CompassSenseSettings,
   type CompassSensePresence,
+  type CompassListKey,
 } from '../src/services/compass';
+import { AVOID_LABELS, AVOID_STYLES, BUDGET_LABELS, BUDGET_STYLES, LOCATION_MODES, SAFETY_PREFERENCES, TRAVEL_STYLES } from '../src/lib/compassPreferenceOptions';
+import { showAgain } from '../src/services/hiddenChoices';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
-import { PlainBottomFiller } from '../src/hooks/useBottomInset'; import { SenseNudgesPanel } from '../src/features/live/SenseNudgesPanel'; import { useRentABuddyFlag } from '../src/hooks/useRentABuddyFlag';
+import { PlainBottomFiller } from '../src/hooks/useBottomInset'; import { SenseNudgesPanel } from '../src/features/live/SenseNudgesPanel'; import { useRentABuddyFlag } from '../src/hooks/useRentABuddyFlag'; import { appLocale, codeLabel, codeText, isRTL, tr } from '../src/i18n/index.ts';
 
 // ── Option constants ──────────────────────────────────────────────────────────
 
@@ -37,54 +40,36 @@ const INTEREST_OPTIONS = [
   'events', 'nature', 'sports', 'art', 'music',
 ];
 
-const BUDGET_STYLES = ['budget', 'mid_range', 'luxury', 'any'];
-
-const TRAVEL_STYLES = [
-  'solo', 'couple', 'group', 'family', 'digital_nomad', 'backpacker',
-];
-
 const LANGUAGE_OPTIONS = [
   'en', 'es', 'fr', 'de', 'pt', 'it', 'ja', 'zh', 'ko', 'ar',
-  'ru', 'hi', 'nl', 'pl', 'tr',
+  'ru', 'hi', 'nl', 'pl', 'tr', 'vi', 'th',
 ];
 
 const LANGUAGE_LABELS: Record<string, string> = {
-  en: 'English', es: 'Español', fr: 'Français', de: 'Deutsch',
-  pt: 'Português', it: 'Italiano', ja: '日本語', zh: '中文',
-  ko: '한국어', ar: 'العربية', ru: 'Русский', hi: 'हिन्दी',
-  nl: 'Nederlands', pl: 'Polski', tr: 'Türkçe',
+  en: 'English', es: 'Español', fr: 'Français', de: 'Deutsch', // i18n-ignore: each language in its own name
+  pt: 'Português', it: 'Italiano', ja: '日本語', zh: '中文', // i18n-ignore: each language in its own name
+  ko: '한국어', ar: 'العربية', ru: 'Русский', hi: 'हिन्दी', // i18n-ignore: each language in its own name
+  nl: 'Nederlands', pl: 'Polski', tr: 'Türkçe', vi: 'Tiếng Việt', th: 'ไทย', // i18n-ignore: each language in its own name
 };
 
-const SAFETY_PREFERENCES = [
-  { key: 'standard',    label: 'Standard'    },
-  { key: 'cautious',    label: 'Cautious'    },
-  { key: 'very_safe',   label: 'Very safe only' },
-];
-
-const LOCATION_MODES = [
-  { key: 'full_sharing', label: 'Full sharing' },
-  { key: 'city_only',    label: 'City only'    },
-  { key: 'private',      label: 'Private'      },
-];
-
 const NOTIFICATION_KEYS: { key: string; label: string }[] = [
-  { key: 'new_recommendation',  label: 'New personalized recommendations' },
-  { key: 'nearby_traveler',     label: 'Travelers nearby with shared interests' },
-  { key: 'trending_city',       label: 'Trending spots in your city' },
-  { key: 'buddy_available',     label: 'Buddies available in your city' },
-  { key: 'event_match',         label: 'Events that match your interests' },
+  { key: 'new_recommendation',  label: tr('compassSettings.noticeRecommendations') },
+  { key: 'nearby_traveler',     label: tr('compassSettings.noticeTravelers') },
+  { key: 'trending_city',       label: tr('compassSettings.noticeTrending') },
+  { key: 'buddy_available',     label: tr('compassSettings.noticeBuddies') },
+  { key: 'event_match',         label: tr('compassSettings.noticeEvents') },
 ];
 
 const VISIBILITY_SUB: { key: string; label: string }[] = [
-  { key: 'show_in_nearby',      label: 'Show me in Nearby Travelers' },
-  { key: 'wider_post_reach',    label: 'Boost my posts to a wider audience' },
-  { key: 'recommend_events',    label: 'Recommend my events to others' },
-  { key: 'recommend_crew',      label: 'Recommend me for Trip Crew' },
-  { key: 'boost_buddy_profile', label: 'Show my Buddy profile more often' },
+  { key: 'show_in_nearby',      label: tr('compassSettings.showInNearby') },
+  { key: 'wider_post_reach',    label: tr('compassSettings.widerReach') },
+  { key: 'recommend_events',    label: tr('compassSettings.recommendEvents') },
+  { key: 'recommend_crew',      label: tr('compassSettings.recommendCrew') },
+  { key: 'boost_buddy_profile', label: tr('compassSettings.boostBuddyProfile') },
 ];
 
 const sayNotConfirmed = () =>
-  Alert.alert('Check your settings', 'We could not confirm the change. Look at the setting before you try again.');
+  Alert.alert(tr('compass.checkYourSettings'), tr('compassSettings.checkBeforeTryingAgain'));
 
 // ── Section wrapper ───────────────────────────────────────────────────────────
 
@@ -154,7 +139,7 @@ function ChipSelector({
           >
             {active && <Check size={10} color={color.signal} />}
             <Text style={[s.chipLabel, active && s.chipLabelActive]}>
-              {labelMap?.[opt] ?? opt.replace(/_/g, ' ')}
+              {labelMap?.[opt] ?? (appLocale() === 'en' ? codeText : codeLabel)(opt)}
             </Text>
           </Pressable>
         );
@@ -163,26 +148,56 @@ function ChipSelector({
   );
 }
 
+// ── One of several, each with what it does ────────────────────────────────────
+
+function OptionRows({ options, value, onChange }: {
+  options: { key: string; label: string; sub: string }[]; value: string; onChange: (key: string) => void;
+}) {
+  return (
+    <>
+      {options.map((option) => (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={option.label}
+          accessibilityHint={option.sub}
+          accessibilityState={{ selected: value === option.key }}
+          key={option.key}
+          style={s.radioRow}
+          onPress={() => onChange(option.key)}
+        >
+          <View style={[s.radio, value === option.key && s.radioActive]}>
+            {value === option.key && <View style={s.radioDot} />}
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={s.radioLabel}>{option.label}</Text>
+            <Text style={s.toggleSub}>{option.sub}</Text>
+          </View>
+        </Pressable>
+      ))}
+    </>
+  );
+}
+
 // ── Compass Sense section ─────────────────────────────────────────────────────
 
 const SENSE_PRESENCE_LEVELS: { key: CompassSensePresence; label: string; sub: string }[] = [
-  { key: 'passive', label: 'Passive', sub: 'Compass Sense stays silent' },
-  { key: 'aware',   label: 'Aware',   sub: 'Only time-critical nudges (timing, events, weather)' },
-  { key: 'active',  label: 'Active',  sub: 'All helpful nudges, still capped per day' },
+  { key: 'passive', label: tr('compassSettings.sensePassive'), sub: tr('compassSettings.sensePassiveNote') },
+  { key: 'aware',   label: tr('compassSettings.senseAware'),   sub: tr('compassSettings.senseAwareNote') },
+  { key: 'active',  label: tr('compassSettings.senseActive'),  sub: tr('compassSettings.senseActiveNote') },
 ];
 
 const SENSE_CATEGORY_ROWS: { key: string; label: string; sub: string }[] = [
-  { key: 'timing',    label: 'Leave-earlier alerts',   sub: 'When travel time threatens a planned arrival' },
-  { key: 'events',    label: 'Saved events',           sub: 'When an event you saved starts soon' },
-  { key: 'weather',   label: 'Weather changes',        sub: 'When the forecast affects today\u2019s plans' },
-  { key: 'circle',    label: 'Circle plan changes',    sub: 'When a meetup you joined changes' },
-  { key: 'free_time', label: 'Free time suggestions',  sub: 'When a free block opens in your day' },
+  { key: 'timing',    label: tr('compassSettings.nudgeTiming'),   sub: tr('compassSettings.nudgeTimingNote') },
+  { key: 'events',    label: tr('compassSettings.nudgeEvents'),           sub: tr('compassSettings.nudgeEventsNote') },
+  { key: 'weather',   label: tr('compassSettings.nudgeWeather'),        sub: tr('compassSettings.nudgeWeatherNote') },
+  { key: 'circle',    label: tr('compassSettings.nudgeCircle'),    sub: tr('compassSettings.nudgeCircleNote') },
+  { key: 'free_time', label: tr('compassSettings.nudgeFreeTime'),  sub: tr('compassSettings.nudgeFreeTimeNote') },
 ];
 
 function SenseSection() {
   const [sense, setSense] = useState<CompassSenseSettings | null>(null);
   const [enabled, setEnabled] = useState(true);
-  const [busy, setBusy] = useState(false); const [loadFailed, setLoadFailed] = useState(false); const [reloadKey, setReloadKey] = useState(0); // TM-live COMP-F11: a failed settings read is said, with a retry
+  const stored = useRef<CompassSenseSettings | null>(null), newest = useRef(0), queue = useRef<Promise<unknown>>(Promise.resolve()); const [loadFailed, setLoadFailed] = useState(false); const [reloadKey, setReloadKey] = useState(0); // TM-live COMP-F11: a failed settings read is said, with a retry
 
   useEffect(() => {
     let mounted = true;
@@ -190,28 +205,28 @@ function SenseSection() {
       const r = await fetchCompassSenseSettings();
       if (!mounted) return;
       if (r.ok && r.compassEnabled === false) { setEnabled(false); return; }
-      if (r.ok && r.data) { setSense(r.data); setLoadFailed(false); } else setLoadFailed(true);
+      if (r.ok && r.data) { stored.current = r.data; setSense(r.data); setLoadFailed(false); } else setLoadFailed(true);
     })();
     return () => { mounted = false; };
   }, [reloadKey]);
 
-  const save = useCallback(async (patch: { presenceLevel?: CompassSensePresence; categories?: Record<string, boolean> }) => {
-    if (busy) return;
-    setBusy(true);
-    const r = await putCompassSenseSettings(patch);
-    if (r.ok && r.data) setSense(r.data); else sayNotConfirmed();
-    setBusy(false);
-  }, [busy]);
+  const save = useCallback((patch: { presenceLevel?: CompassSensePresence; categories?: Record<string, boolean> }) => { // Shown at once and saved one after the other: a second quick tap was lost before.
+    const mine = ++newest.current; setSense((prev) => prev && { ...prev, ...patch, categories: { ...prev.categories, ...patch.categories } });
+    queue.current = queue.current.then(async () => {
+      const r = await putCompassSenseSettings(patch);
+      if (r.ok && r.data) stored.current = r.data; else sayNotConfirmed(); if (mine === newest.current) setSense(stored.current);
+    });
+  }, []);
 
-  if (enabled && !sense && loadFailed) return (<Section title="Compass Sense" Icon={Bell}><Text style={s.fieldSubLabel} testID="sense-settings-failed">Couldn't load your Compass Sense settings. This is not "off" — it could not be read.</Text><Pressable onPress={() => setReloadKey((k) => k + 1)} testID="sense-settings-retry"><Text style={s.fieldLabel}>Try again</Text></Pressable></Section>); if (!enabled || !sense) return null;
+  if (enabled && !sense && loadFailed) return (<Section title={tr('compassSettings.compassSense')} Icon={Bell}><Text style={s.fieldSubLabel} testID="sense-settings-failed">{tr('compassSettings.senseNotLoaded')}</Text><Pressable onPress={() => setReloadKey((k) => k + 1)} testID="sense-settings-retry"><Text style={s.fieldLabel}>{tr('common.tryAgain')}</Text></Pressable></Section>); if (!enabled || !sense) return null;
 
   return (
-    <Section title="Compass Sense" Icon={Bell}>
+    <Section title={tr('compassSettings.compassSense')} Icon={Bell}>
       <Text style={s.fieldSubLabel}>
-        Proactive nudges that stay quiet unless something genuinely useful comes up.
-        Everything is enforced server-side with daily caps and quiet hours.
+        {/* The server keeps to the caps and the quiet hours. */}
+        {tr('compassSettings.senseIntro')}
       </Text>
-      <Text style={[s.fieldLabel, { marginTop: space.sm }]}>Presence level</Text>
+      <Text style={[s.fieldLabel, { marginTop: space.sm }]}>{tr('compassSettings.presenceLevel')}</Text>
       {SENSE_PRESENCE_LEVELS.map((p) => (
         <Pressable
           accessibilityRole="button"
@@ -231,7 +246,7 @@ function SenseSection() {
       ))}
       {sense.presenceLevel !== 'passive' && (
         <>
-          <Text style={[s.fieldLabel, { marginTop: space.md }]}>Nudge categories</Text>
+          <Text style={[s.fieldLabel, { marginTop: space.md }]}>{tr('compassSettings.nudgeCategories')}</Text>
           {SENSE_CATEGORY_ROWS.map((c) => (
             <ToggleRow
               key={c.key}
@@ -257,11 +272,17 @@ export default function CompassPreferencesScreen() {
 
 function ViewerPreferences() {
   const insets = useSafeAreaInsets();
-  const { prefs, loading, saving, update: send, reload } = useCompassPreferences();
+  const { prefs, loading, saving, update: send, reload, refresh } = useCompassPreferences();
+  // The location settings screen changes the same setting, and a card's menu the hidden content.
+  const seen = useRef(false);
+  useFocusEffect(useCallback(() => {
+    if (seen.current) refresh();
+    seen.current = true;
+  }, [refresh]));
   const update = useCallback(async (patch: Parameters<typeof send>[0]) => {
     if (!(await send(patch))) sayNotConfirmed();
   }, [send]);
-  const [boostExpanded, setBoostExpanded] = useState(false);
+  const [subsOpen, setSubsOpen] = useState(false);
   const navBarScrollHandler = useNavBarScrollHandler();
   // The Rent a Buddy section (discoverable toggle, "Edit Buddy profile &
   // pricing") is shown only while rent_buddy_enabled is on (off in production,
@@ -275,47 +296,9 @@ function ViewerPreferences() {
     [update],
   );
 
-  const toggleInterest = useCallback(async (interest: string) => {
-    const current = prefs?.interests ?? [];
-    const next = current.includes(interest)
-      ? current.filter((i) => i !== interest)
-      : [...current, interest];
-    await update({ interests: next });
-  }, [prefs, update]);
-
-  const toggleTravelStyle = useCallback(async (style: string) => {
-    const current = prefs?.travel_styles ?? [];
-    const next = current.includes(style)
-      ? current.filter((s) => s !== style)
-      : [...current, style];
-    await update({ travel_styles: next });
-  }, [prefs, update]);
-
-  const toggleLanguage = useCallback(async (lang: string) => {
-    const current = prefs?.preferred_languages ?? [];
-    const next = current.includes(lang)
-      ? current.filter((l) => l !== lang)
-      : [...current, lang];
-    await update({ preferred_languages: next });
-  }, [prefs, update]);
-
-  const toggleBudgetStyle = useCallback(async (style: string) => {
-    const current = prefs?.exclude_budget_styles ?? [];
-    const next = current.includes(style)
-      ? current.filter((s) => s !== style)
-      : [...current, style];
-    await update({ exclude_budget_styles: next });
-  }, [prefs, update]);
-
-  const toggleNotification = useCallback(async (key: string, value: boolean) => {
-    const current = prefs?.notification_preferences ?? {};
-    await update({ notification_preferences: { ...current, [key]: value } });
-  }, [prefs, update]);
-
-  const toggleVisibilitySub = useCallback(async (key: string, value: boolean) => {
-    const current = (prefs as any)?.visibility_sub_controls ?? {};
-    await update({ visibility_sub_controls: { ...current, [key]: value } } as any);
-  }, [prefs, update]);
+  /** Sends the one entry that was tapped: another phone may have changed the rest of the list. */
+  const toggleIn = (list: CompassListKey) => (entry: string) =>
+    update({ list_changes: { [list]: (prefs?.[list] ?? []).includes(entry) ? { remove: [entry] } : { add: [entry] } } });
 
   const handleBoostToggle = useCallback((enabled: boolean) => update({ boost_visibility_enabled: enabled }), [update]);
 
@@ -325,14 +308,14 @@ function ViewerPreferences() {
     return (
       <View style={[s.root, { paddingTop: insets.top }]}>
         <View style={s.header}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')} onPress={() => router.back()} hitSlop={8}>
             <ArrowLeft size={22} color={color.ink} />
           </Pressable>
-          <Text style={s.headerTitle}>Compass Preferences</Text>
+          <Text style={s.headerTitle}>{tr('settings.compassPreferences')}</Text>
         </View>
         <View style={s.center}>
           {loading ? <ActivityIndicator size="large" color={color.signal} />
-            : <ErrorState message="Your Compass preferences could not be loaded. Nothing you saved was changed." onRetry={reload} />}
+            : <ErrorState message={tr('compassSettings.couldNotBeLoaded')} onRetry={reload} />}
         </View>
       </View>
     );
@@ -348,7 +331,8 @@ function ViewerPreferences() {
   const boostEnabled         = prefs?.boost_visibility_enabled ?? true; // on until somebody switches it off, as the ranking takes it
   const locationMode         = prefs?.location_privacy_mode ?? 'city_only';
   const delayedDefault       = prefs?.delayed_post_default ?? false;
-  const visibilitySubs       = (prefs as any)?.visibility_sub_controls ?? {};
+  const visibilitySubs       = prefs?.visibility_sub_controls ?? {};
+  const avoidStyles          = prefs?.avoid_styles ?? [];
   const safetyPref           = prefs?.safety_preference ?? 'standard';
   const buddyDiscoverable    = prefs?.rent_buddy_discoverable ?? true;
 
@@ -356,11 +340,11 @@ function ViewerPreferences() {
     <View style={[s.root, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={s.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')} onPress={() => router.back()} hitSlop={8}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
-        <Text style={s.headerTitle}>Compass Preferences</Text>
-        {saving && <ActivityIndicator size="small" color={color.signal} style={{ marginLeft: 'auto' }} />}
+        <Text style={s.headerTitle}>{tr('settings.compassPreferences')}</Text>
+        {saving && <ActivityIndicator size="small" color={color.signal} style={{ marginStart: 'auto' }} />}
       </View>
 
       <ScrollView
@@ -371,116 +355,111 @@ function ViewerPreferences() {
       >
 
         {/* ── Interests & Style ── */}
-        <Section title="Interests & Style" Icon={Sparkles}>
-          <Text style={s.fieldLabel}>Your interests</Text>
+        <Section title={tr('compassSettings.interestsAndStyle')} Icon={Sparkles}>
+          <Text style={s.fieldLabel}>{tr('compass.yourInterests')}</Text>
           <ChipSelector
             options={INTEREST_OPTIONS}
             selected={interests}
-            onToggle={toggleInterest}
+            onToggle={toggleIn('interests')}
           />
 
-          <Text style={[s.fieldLabel, { marginTop: space.lg }]}>How you travel</Text>
+          <Text style={[s.fieldLabel, { marginTop: space.lg }]}>{tr('compassSettings.howYouTravel')}</Text>
+          <Text style={s.fieldSubLabel}>{tr('compassSettings.howYouTravelNote')}</Text>
           <ChipSelector
-            options={TRAVEL_STYLES}
+            options={[...TRAVEL_STYLES, ...travelStyles.filter((style) => !TRAVEL_STYLES.includes(style))]}
             selected={travelStyles}
-            onToggle={toggleTravelStyle}
+            onToggle={toggleIn('travel_styles')}
           />
 
-          <Text style={[s.fieldLabel, { marginTop: space.lg }]}>Budget styles to exclude from feed</Text>
+          <Text style={[s.fieldLabel, { marginTop: space.lg }]}>{tr('compassSettings.excludeBudgets')}</Text>
           <ChipSelector
-            options={BUDGET_STYLES}
+            options={BUDGET_STYLES} labelMap={BUDGET_LABELS}
             selected={excludeBudgetStyles}
-            onToggle={toggleBudgetStyle}
+            onToggle={toggleIn('exclude_budget_styles')}
+          />
+
+          <Text style={[s.fieldLabel, { marginTop: space.lg }]}>{tr('compassSettings.leaveOut')}</Text>
+          <ChipSelector
+            options={AVOID_STYLES}
+            selected={avoidStyles}
+            onToggle={toggleIn('avoid_styles')}
+            labelMap={AVOID_LABELS}
           />
 
           <ToggleRow
-            label="Use delayed posting by default"
-            sub="Hold new posts until you've left a location"
+            label={tr('compassSettings.delayedPosting')}
+            sub={tr('compassSettings.delayedPostingNote')}
             value={delayedDefault}
             onChange={(v) => toggle('delayed_post_default', v)}
           />
         </Section>
 
         {/* ── Language Preferences ── */}
-        <Section title="Language Preferences" Icon={Globe}>
-          <Text style={s.fieldLabel}>Preferred content languages</Text>
-          <Text style={s.fieldSubLabel}>Compass will surface content in these languages first</Text>
+        <Section title={tr('compassSettings.languagePreferences')} Icon={Globe}>
+          <Text style={s.fieldLabel}>{tr('compassSettings.contentLanguages')}</Text>
+          <Text style={s.fieldSubLabel}>{tr('compassSettings.contentLanguagesNote')}</Text>
           <ChipSelector
             options={LANGUAGE_OPTIONS}
             selected={preferredLanguages}
-            onToggle={toggleLanguage}
+            onToggle={toggleIn('preferred_languages')}
             labelMap={LANGUAGE_LABELS}
           />
         </Section>
 
         {/* ── Safety & Visibility ── */}
-        <Section title="Safety & Visibility" Icon={Shield}>
-          <Text style={s.fieldLabel}>Safety preference</Text>
-          {SAFETY_PREFERENCES.map((sp) => (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ selected: Boolean(safetyPref === sp.key) }}
-              key={sp.key}
-              style={s.radioRow}
-              onPress={() => toggle('safety_preference', sp.key)}
-            >
-              <View style={[s.radio, safetyPref === sp.key && s.radioActive]}>
-                {safetyPref === sp.key && <View style={s.radioDot} />}
-              </View>
-              <Text style={s.radioLabel}>{sp.label}</Text>
-            </Pressable>
-          ))}
+        <Section title={tr('compassSettings.safetyAndVisibility')} Icon={Shield}>
+          <Text style={s.fieldLabel}>{tr('compass.safetyPreference')}</Text>
+          <OptionRows options={SAFETY_PREFERENCES} value={safetyPref} onChange={(key) => toggle('safety_preference', key)} />
+          <ToggleRow
+            label={tr('compassSettings.verifiedPeopleOnly')}
+            sub={tr('compassSettings.verifiedPeopleOnlyNote')}
+            value={prefs.verified_users_only === true}
+            onChange={(v) => toggle('verified_users_only', v)}
+          />
+          <ToggleRow
+            label={tr('compassSettings.publicMeetupsOnly')}
+            sub={tr('compassSettings.publicMeetupsOnlyNote')}
+            value={prefs.public_meetups_only === true}
+            onChange={(v) => toggle('public_meetups_only', v)}
+          />
 
-          <Text style={[s.fieldLabel, { marginTop: space.md }]}>Location privacy mode</Text>
-          {LOCATION_MODES.map((m) => (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ selected: Boolean(locationMode === m.key) }}
-              key={m.key}
-              style={s.radioRow}
-              onPress={() => toggle('location_privacy_mode', m.key)}
-            >
-              <View style={[s.radio, locationMode === m.key && s.radioActive]}>
-                {locationMode === m.key && <View style={s.radioDot} />}
-              </View>
-              <Text style={s.radioLabel}>{m.label}</Text>
-            </Pressable>
-          ))}
+          <Text style={[s.fieldLabel, { marginTop: space.md }]}>{tr('compassSettings.locationMode')}</Text>
+          <Text style={s.fieldSubLabel}>{tr('compassSettings.locationModeNote')}</Text>
+          <OptionRows options={LOCATION_MODES} value={locationMode} onChange={(key) => toggle('location_privacy_mode', key)} />
+          <Pressable accessibilityRole="button" style={s.linkRow} onPress={() => router.push('/profile/edit/location' as any)}>
+            <Text style={s.linkLabel}>{tr('compassSettings.openLocationSettings')}</Text>
+          </Pressable>
         </Section>
 
         {/* ── Hidden Content ── */}
-        <Section title="Hidden Content" Icon={EyeOff}>
+        <Section title={tr('compassSettings.hiddenContent')} Icon={EyeOff}>
           {hiddenCats.length === 0 && mutedHashtags.length === 0 ? (
             <Text style={s.emptyHint}>
-              You haven't hidden any categories or muted any topics yet.
-              Use the ⋯ menu on any card to hide categories or mute topics.
+              {/* Says where something is hidden, because it cannot be done here. */}
+              {tr('compassSettings.nothingHidden')}
             </Text>
           ) : (
             <>
               {hiddenCats.length > 0 && (
                 <>
-                  <Text style={s.fieldLabel}>Hidden categories</Text>
+                  <Text style={s.fieldLabel}>{tr('compassSettings.hiddenCategories')}</Text>
                   <ChipSelector
                     options={hiddenCats}
                     selected={[]}
-                    onToggle={async (cat) => {
-                      await update({ hidden_categories: hiddenCats.filter((c) => c !== cat) });
-                    }}
+                    onToggle={(cat) => { showAgain('category', cat); void toggleIn('hidden_categories')(cat); }}
                   />
-                  <Text style={s.fieldSubLabel}>Tap a chip to unhide that category</Text>
+                  <Text style={s.fieldSubLabel}>{tr('compassSettings.tapToUnhide')}</Text>
                 </>
               )}
               {mutedHashtags.length > 0 && (
                 <>
-                  <Text style={[s.fieldLabel, { marginTop: space.md }]}>Muted topics</Text>
+                  <Text style={[s.fieldLabel, { marginTop: space.md }]}>{tr('compassSettings.mutedTopics')}</Text>
                   <ChipSelector
-                    options={mutedHashtags}
+                    options={mutedHashtags} labelMap={Object.fromEntries(mutedHashtags.map((tag) => [tag, tag.replace(/_/g, ' ')]))} // i18n-ignore: a hashtag stays as it was written
                     selected={[]}
-                    onToggle={async (tag) => {
-                      await update({ muted_hashtags: mutedHashtags.filter((tg) => tg !== tag) });
-                    }}
+                    onToggle={(tag) => { showAgain('topic', tag); void toggleIn('muted_hashtags')(tag); }}
                   />
-                  <Text style={s.fieldSubLabel}>Tap a chip to unmute that topic</Text>
+                  <Text style={s.fieldSubLabel}>{tr('compassSettings.tapToUnmute')}</Text>
                 </>
               )}
             </>
@@ -489,10 +468,10 @@ function ViewerPreferences() {
 
         {/* ── Rent a Buddy ── */}
         {rentABuddyOn ? (
-          <Section title="Rent a Buddy" Icon={Users}>
+          <Section title={tr('profile.rentABuddy')} Icon={Users}>
             <ToggleRow
-              label="Show my Buddy profile in recommendations"
-              sub="Compass will suggest you as a Buddy to compatible travelers"
+              label={tr('compassSettings.showBuddyProfile')}
+              sub={tr('compassSettings.showBuddyProfileNote')}
               value={buddyDiscoverable}
               onChange={(v) => toggle('rent_buddy_discoverable', v)}
             />
@@ -500,19 +479,20 @@ function ViewerPreferences() {
               style={s.linkRow}
               onPress={() => router.push('/(rent-a-buddy)/buddy-dashboard' as any)}
             >
-              <Text style={s.linkLabel}>Edit Buddy profile & pricing →</Text>
+              <Text style={s.linkLabel}>{tr('compassSettings.editBuddyProfile')}</Text>
             </Pressable>
           </Section>
         ) : null}
 
         {/* ── Notification Preferences ── */}
-        <Section title="Notification Preferences" Icon={Bell}>
+        <Section title={tr('compassSettings.notificationPreferences')} Icon={Bell}>
+          <Text style={s.fieldSubLabel}>{tr('compassSettings.notificationNote')}</Text>
           {NOTIFICATION_KEYS.map((n) => (
             <ToggleRow
               key={n.key}
               label={n.label}
               value={notifPrefs[n.key] !== false}
-              onChange={(v) => toggleNotification(n.key, v)}
+              onChange={(v) => update({ notification_preferences: { [n.key]: v } })}
             />
           ))}
         </Section>
@@ -521,52 +501,54 @@ function ViewerPreferences() {
         <SenseSection />
 
         {/* ── Visibility Rewards ── */}
-        <Section title="Visibility Rewards" Icon={Zap}>
+        <Section title={tr('compassSettings.visibilityRewards')} Icon={Zap}>
           <ToggleRow
-            label="Boost my visibility when I'm active"
-            sub="Compass will show your content to more travelers based on your activity"
+            label={tr('compassSettings.boost')}
+            sub={tr('compassSettings.boostNote')}
             value={boostEnabled}
             onChange={handleBoostToggle}
           />
 
-          {boostEnabled && (
-            <>
-              <Pressable
-                style={s.expandRow}
-                onPress={() => setBoostExpanded((p) => !p)}
-              >
-                <Text style={s.expandLabel}>Sub-controls</Text>
-                {boostExpanded
-                  ? <ChevronUp size={16} color={color.mute} />
-                  : <ChevronDown size={16} color={color.mute} />}
-              </Pressable>
+          <Pressable
+            style={s.expandRow}
+            accessibilityRole="button"
+            accessibilityLabel={tr('compassSettings.whereShown')}
+            accessibilityState={{ expanded: subsOpen }}
+            onPress={() => setSubsOpen((open) => !open)}
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={s.expandLabel}>{tr('compassSettings.whereShown')}</Text>
+              <Text style={s.toggleSub}>{tr('compassSettings.whereShownNote')}</Text>
+            </View>
+            {subsOpen
+              ? <ChevronUp size={16} color={color.mute} />
+              : <ChevronDown size={16} color={color.mute} />}
+          </Pressable>
 
-              {boostExpanded && VISIBILITY_SUB.map((vs) => (
-                <ToggleRow
-                  key={vs.key}
-                  label={vs.label}
-                  value={visibilitySubs[vs.key] !== false}
-                  onChange={(v) => toggleVisibilitySub(vs.key, v)}
-                />
-              ))}
-            </>
-          )}
+          {subsOpen && VISIBILITY_SUB.map((vs) => (
+            <ToggleRow
+              key={vs.key}
+              label={vs.label}
+              value={visibilitySubs[vs.key] !== false}
+              onChange={(v) => update({ visibility_sub_controls: { [vs.key]: v } })}
+            />
+          ))}
         </Section>
 
         {/* ── Compass Remembers (Phase 6) ── */}
-        <Section title="Memory" Icon={Sparkles}>
+        <Section title={tr('compassSettings.memory')} Icon={Sparkles}>
           <Pressable
             style={s.expandRow}
             testID="compass-remembers-link"
             onPress={() => router.push('/compass-memories')}
           >
             <View style={{ flex: 1 }}>
-              <Text style={s.fieldLabel}>Compass Remembers</Text>
+              <Text style={s.fieldLabel}>{tr('compass.compassRemembers')}</Text>
               <Text style={{ ...t.small, color: color.mute }}>
-                View, edit, or forget what Compass has learned — and teach it new preferences.
+                {tr('compassSettings.remembersNote')}
               </Text>
             </View>
-            <ChevronDown size={16} color={color.mute} style={{ transform: [{ rotate: '-90deg' }] }} />
+            <ChevronDown size={16} color={color.mute} style={{ transform: [{ rotate: isRTL() ? '90deg' : '-90deg' }] }} />
           </Pressable>
           <Pressable
             style={s.expandRow}
@@ -574,29 +556,29 @@ function ViewerPreferences() {
             onPress={() => router.push('/compass-memory' as any)}
           >
             <View style={{ flex: 1 }}>
-              <Text style={s.fieldLabel}>Memory Intelligence</Text>
+              <Text style={s.fieldLabel}>{tr('compass.memoryIntelligence')}</Text>
               <Text style={{ ...t.small, color: color.mute }}>
-                Review, correct, export, or reset the memory Compass derives from your activity.
+                {tr('compassSettings.memoryIntelligenceNote')}
               </Text>
             </View>
-            <ChevronDown size={16} color={color.mute} style={{ transform: [{ rotate: '-90deg' }] }} />
+            <ChevronDown size={16} color={color.mute} style={{ transform: [{ rotate: isRTL() ? '90deg' : '-90deg' }] }} />
           </Pressable>
         </Section>
 
         {/* ── Data & Privacy ── */}
-        <Section title="Data & Privacy" Icon={Shield}>
+        <Section title={tr('compassSettings.dataAndPrivacy')} Icon={Shield}>
           <Pressable
             style={s.expandRow}
             testID="compass-settings-link"
             onPress={() => router.push('/compass-settings' as any)}
           >
             <View style={{ flex: 1 }}>
-              <Text style={s.fieldLabel}>Compass Settings</Text>
+              <Text style={s.fieldLabel}>{tr('compass.compassSettings')}</Text>
               <Text style={{ ...t.small, color: color.mute }}>
-                Data and privacy controls — manage what Compass stores and how it uses it.
+                {tr('compassSettings.dataNote')}
               </Text>
             </View>
-            <ChevronDown size={16} color={color.mute} style={{ transform: [{ rotate: '-90deg' }] }} />
+            <ChevronDown size={16} color={color.mute} style={{ transform: [{ rotate: isRTL() ? '90deg' : '-90deg' }] }} />
           </Pressable>
         </Section>
 
@@ -624,7 +606,7 @@ const s = StyleSheet.create({
   headerTitle: {
     ...t.heading,
     color: color.ink,
-    fontSize: 17,
+    fontSize: 17, flexShrink: 1,
   },
   center: {
     flex: 1,
@@ -650,7 +632,7 @@ const s = StyleSheet.create({
   sectionTitle: {
     ...t.bodyStrong,
     color: color.ink,
-    fontSize: 15,
+    fontSize: 15, flexShrink: 1,
   },
   fieldLabel: {
     ...t.small,
@@ -672,7 +654,7 @@ const s = StyleSheet.create({
     gap: space.xs,
   },
   chip: {
-    flexDirection: 'row',
+    flexDirection: 'row', maxWidth: '100%', // a muted topic can be longer than the card
     alignItems: 'center',
     gap: 4,
     paddingHorizontal: space.md,
@@ -687,10 +669,10 @@ const s = StyleSheet.create({
     borderColor: color.signal + '50',
   },
   chipLabel: {
-    ...t.small,
+    ...t.small, flexShrink: 1,
     color: color.deep,
     fontSize: 12,
-    textTransform: 'capitalize',
+    textTransform: appLocale() === 'en' ? 'capitalize' : 'none',
   },
   chipLabelActive: {
     color: color.signal,
@@ -744,7 +726,7 @@ const s = StyleSheet.create({
     ...t.body,
     color: color.ink,
     fontSize: 14,
-    textTransform: 'capitalize',
+    textTransform: appLocale() === 'en' ? 'capitalize' : 'none',
   },
   emptyHint: {
     ...t.small,

@@ -162,7 +162,9 @@ describe('Emergency', () => {
     expect(screen.getByTestId('emergency-call')).toBeTruthy();
     await press();
     expect(last()[1]).toMatch(asked);
-    await fireEvent.press(screen.getByTestId('emergency-dismiss'));
+    // It closes the message and takes no alert back, so it must not say "Dismiss".
+    expect(screen.getByText('Close')).toBeTruthy(); expect(screen.queryByText('Dismiss')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('Close this message'));
     expect(strip()).toBeNull();
     await press();
     expect(last()[1]).not.toMatch(asked);

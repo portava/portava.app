@@ -1,19 +1,19 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
-import { setActiveLocale } from '../core.ts';
-import { fullStop, inBrackets, joinSentences, labelled, placeComma, sentenceGap, titleThen, withStop } from '../sentences.ts';
+import { setActiveLocale } from '../core.ts'; import type { AppLocale } from '../locales.ts';
+import { dash, fullStop, inBrackets, joinSentences, labelled, listComma, listSemicolon, placeComma, sentenceGap, titleThen, withStop } from '../sentences.ts';
 import { speaking } from '../testing/speaking.ts';
 import { blockFailedCopy } from '../../features/telegraph/messageActions/messageActionRules.ts';
 import { latinDigits } from '../typedNumbers.ts';
 import { readClockText } from '../../features/trips/shared/tripLocalTime.ts';
 import { travelTimeLabel } from '../../utils/geoDistance.ts';
 
-const put = (locale: 'en' | 'vi' | 'ar' | 'ko' | 'zh') => setActiveLocale(locale, null);
+const put = (locale: AppLocale) => setActiveLocale(locale, null);
 afterEach(() => put('en'));
 
 describe('finished texts one behind the other', () => {
-  it('has a space and "." in four languages, and neither in Chinese', () => {
-    for (const locale of ['en', 'vi', 'ar', 'ko'] as const) {
+  it('has a space and "." in most languages, and neither in Chinese', () => {
+    for (const locale of ['en', 'vi', 'ar', 'ko', 'es', 'pt'] as const) {
       put(locale);
       assert.deepEqual([joinSentences('A.', 'B.'), withStop('A'), labelled('A', 1), titleThen('A', 'B'), `A${inBrackets('B')}`, `A${placeComma()}B`], ['A. B.', 'A.', 'A: 1', 'A. B', 'A (B)', 'A, B'], locale);
     }
@@ -23,8 +23,23 @@ describe('finished texts one behind the other', () => {
     assert.equal(`一。${sentenceGap()}二${fullStop()}`, '一。二。');
   });
 
+  it('is written as in Chinese in Japanese, with one space and no "." in Thai, and with a space in front of ":" in French', () => {
+    const shown = (...[a, b, label]: string[]) => [joinSentences(withStop(a!), b), withStop(a!), labelled(label!, 'spam'), titleThen(a!, b!), `${a}${inBrackets('x')}`, [a, b].join(placeComma()), [a, b].join(listComma()), [a, b].join(listSemicolon())];
+    put('ja');
+    assert.deepEqual(shown('保存しました', '共有できます', '理由'), ['保存しました。共有できます', '保存しました。', '理由：spam', '保存しました。共有できます', '保存しました（x）', '保存しました、共有できます', '保存しました、共有できます', '保存しました／共有できます']);
+    put('th');
+    assert.deepEqual(shown('บันทึกแล้ว', 'แชร์ได้เลย', 'เหตุผล'), ['บันทึกแล้ว แชร์ได้เลย', 'บันทึกแล้ว', 'เหตุผล: spam', 'บันทึกแล้ว แชร์ได้เลย', 'บันทึกแล้ว (x)', 'บันทึกแล้ว, แชร์ได้เลย', 'บันทึกแล้ว, แชร์ได้เลย', 'บันทึกแล้ว; แชร์ได้เลย']);
+    put('fr');
+    assert.deepEqual(shown('Enregistré', 'Vous pouvez partager', 'Motif'), ['Enregistré. Vous pouvez partager', 'Enregistré.', 'Motif\u00a0: spam', 'Enregistré. Vous pouvez partager', 'Enregistré (x)', 'Enregistré, Vous pouvez partager', 'Enregistré, Vous pouvez partager', 'Enregistré\u00a0; Vous pouvez partager']);
+  });
+
+  it('sets a text apart from what is said about it with a dash, or with a colon where a dash is not written so', () => {
+    const said = (['en', 'vi', 'ar', 'ko', 'zh', 'es', 'pt', 'fr', 'ja', 'th'] as const).map((locale) => { put(locale); return `A${dash()}B`; });
+    assert.deepEqual(said, ['A — B', 'A — B', 'A — B', 'A: B', 'A：B', 'A: B', 'A: B', 'A\u00a0: B', 'A：B', 'A: B']);
+  });
+
   it('leaves out what is empty, and gives nothing an end twice', () => {
-    for (const locale of ['en', 'zh'] as const) {
+    for (const locale of ['en', 'zh', 'ja', 'th'] as const) {
       put(locale);
       assert.equal(joinSentences('', null, 'A.', undefined, false, 0), 'A.');
       assert.equal(joinSentences(), '');

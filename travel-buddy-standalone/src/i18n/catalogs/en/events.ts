@@ -669,8 +669,6 @@ export const events = {
   tripsPlan: 'Trips/Plan',
   tripTimeNote: '(trip time)',
   phoneTimeNote: '(phone time)',
-  startTimeWord: 'start time',
-  returnDeadlineWord: 'return deadline',
   notAuthenticated: 'Not authenticated',
   categoryHiking: 'Hiking',
   categoryFood: 'Food',

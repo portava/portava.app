@@ -2,8 +2,6 @@ import type { safety as en } from "../en/safety.js";
 import type { Translation } from "../../index.js";
 
 export const safety: Translation<typeof en> = {
-  anUnknownArea: "未知区域",
-  aScheduledTime: "约定时间",
   reminderTitle: "平安返回签到",
   reminderBody: "平安回来了吗？点按以确认你安全。",
   missedTitle: "错过了平安返回签到",
@@ -15,6 +13,15 @@ export const safety: Translation<typeof en> = {
   alertBody: "对方最后位于 {area}，应在 {time} 前返回",
   alertBodyPlace: "对方最后位于 {area} 的 {place} 附近，应在 {time} 前返回",
   alertBodyPlanUnchecked: "对方最后位于 {area}（对方有一项计划，但我们无法核实其地点），应在 {time} 前返回",
+  alertBodyAreaUnknown: "对方最后所在的区域未知，应在 {time} 前返回",
+  alertBodyTimeUnknown: "对方最后位于 {area}。预计返回时间未知。",
+  alertBodyAreaAndTimeUnknown: "对方最后所在的区域和预计返回时间均未知。",
+  alertBodyPlaceAreaUnknown: "对方最后位于 {place} 附近（所在区域未知），应在 {time} 前返回",
+  alertBodyPlaceTimeUnknown: "对方最后位于 {area} 的 {place} 附近。预计返回时间未知。",
+  alertBodyPlaceAreaAndTimeUnknown: "对方最后位于 {place} 附近（所在区域未知）。预计返回时间未知。",
+  alertBodyPlanUncheckedAreaUnknown: "对方最后所在的区域未知（对方有一项计划，但我们无法核实其地点），应在 {time} 前返回",
+  alertBodyPlanUncheckedTimeUnknown: "对方最后位于 {area}（对方有一项计划，但我们无法核实其地点）。预计返回时间未知。",
+  alertBodyPlanUncheckedAreaAndTimeUnknown: "对方最后所在的区域未知（对方有一项计划，但我们无法核实其地点）。预计返回时间也未知。",
   clearedTitle: "{name} 已平安",
   clearedBody: "{name} 已确认没事",
   clearedBodyNobody: "对方已确认没事",

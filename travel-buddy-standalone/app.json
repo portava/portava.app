@@ -6,7 +6,7 @@
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "travelbuddy",
-    "userInterfaceStyle": "automatic", "locales": { "vi": "./locales/vi.json", "ar": "./locales/ar.json", "ko": "./locales/ko.json", "zh-Hans": "./locales/zh-Hans.json" },
+    "userInterfaceStyle": "automatic", "locales": { "vi": "./locales/vi.json", "ar": "./locales/ar.json", "ko": "./locales/ko.json", "zh-Hans": "./locales/zh-Hans.json", "es": "./locales/es.json", "pt-BR": "./locales/pt-BR.json", "fr": "./locales/fr.json", "ja": "./locales/ja.json", "th": "./locales/th.json" },
     "newArchEnabled": true,
     "splash": {
       "image": "./assets/images/splash.png",
@@ -128,7 +128,7 @@
         }
       ],
       "expo-font",
-      "expo-web-browser", ["expo-localization", { "supportedLocales": { "ios": ["en", "vi", "ar", "ko", "zh-Hans"], "android": ["en", "vi", "ar", "ko", "zh"] }, "allowDynamicLocaleChangesAndroid": true }], "./plugins/withAndroidChineseResources",
+      "expo-web-browser", ["expo-localization", { "supportedLocales": { "ios": ["en", "vi", "ar", "ko", "zh-Hans", "es", "pt-BR", "fr", "ja", "th"], "android": ["en", "vi", "ar", "ko", "zh", "es", "pt", "fr", "ja", "th"] }, "allowDynamicLocaleChangesAndroid": true }], "./plugins/withAndroidChineseResources",
       [
         "expo-calendar",
         {

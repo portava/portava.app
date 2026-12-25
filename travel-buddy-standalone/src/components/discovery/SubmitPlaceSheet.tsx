@@ -443,7 +443,7 @@ const styles = StyleSheet.create({
   headerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.sm,
+    gap: space.sm, flexShrink: 1,
   },
   title: {
     ...t.heading,

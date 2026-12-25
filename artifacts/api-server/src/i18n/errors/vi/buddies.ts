@@ -53,7 +53,7 @@ export const buddies: Sentences = {
   "Full in-app payment is required for bookings in this location": "Lượt đặt ở khu vực này cần thanh toán toàn bộ trong ứng dụng",
   "Your age could not be verified right now": "Không thể xác minh tuổi của bạn lúc này",
   "Rent a Buddy bookings are only available to users aged 18 and over": "Chỉ người dùng từ 18 tuổi trở lên mới có thể đặt lịch Thuê bạn đồng hành",
-  "Choose a specialist from your active layover to check the current return deadline": "Hãy chọn chuyên viên từ chuyến quá cảnh đang diễn ra để kiểm tra hạn quay lại hiện tại",
+  "Choose a specialist from your active layover to check the current return deadline": "Hãy chọn chuyên viên từ chặng quá cảnh đang diễn ra để kiểm tra hạn quay lại hiện tại",
   "Rent-a-Buddy bookings are temporarily disabled": "Tạm thời không thể đặt lịch Thuê bạn đồng hành",
   "Rent a Buddy access is limited while your account is under review": "Quyền dùng Thuê bạn đồng hành bị giới hạn trong lúc tài khoản của bạn được xem xét",
   "Rent a Buddy bookings for this location are currently waitlist-only": "Khu vực này hiện chỉ nhận đăng ký danh sách chờ cho Thuê bạn đồng hành",

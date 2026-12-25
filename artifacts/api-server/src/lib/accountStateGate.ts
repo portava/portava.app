@@ -62,8 +62,8 @@
  *     a ban that is not in evidence) and never served (that would treat an
  *     unread ban as no ban).
  *   deleted → required: served (unchanged); optional: anonymous (unchanged, PR
- *     #580 — a tombstoned account has no standing to an owner view).
- *   active / deactivated / pending_deletion / no profile row → served.
+ *     #580 — a tombstoned account has no standing to an owner view). A write once
+ *   permanent deletion has started → 403 `account_deletion_started` / anonymous (lib/accountErasureGate.ts). active / deactivated / pending_deletion / no profile row → served.
  *
  * A token issued BEFORE the ban is refused the same way: nothing here trusts the
  * token beyond its identity, and the state is read on every request (an unrestricted answer is kept <=30s: lib/hotPathCache.ts).
@@ -94,7 +94,7 @@ export type AccountRestriction =
  * moderation row. `unavailable` — either read failed; nothing is known.
  */
 export type AccountRestrictionRead =
-  | { state: "ok"; accountStatus: string; restriction: AccountRestriction }
+  | { state: "ok"; accountStatus: string; restriction: AccountRestriction; /** There is no profile row: a sign-up that is not finished, or an account that is gone (file foot). A job that saves something in their name has to look at this: `accountStatus` says "active" for both. */ noProfile?: true }
   | { state: "unavailable"; reason: string };
 
 /**
@@ -179,7 +179,7 @@ async function readGateInputs(
   client: SupabaseClient,
   userId: string,
 ): Promise<
-  | { ok: true; accountStatus: string; rows: ReadonlyArray<{ state?: unknown; expires_at?: unknown }> }
+  | { ok: true; accountStatus: string; rows: ReadonlyArray<{ state?: unknown; expires_at?: unknown }>; noProfile?: true }
   | { ok: false; reason: string }
 > {
   try {
@@ -193,7 +193,7 @@ async function readGateInputs(
       return { ok: false, reason: String(result.error.message ?? result.error.code ?? "db_error") };
     }
     const row = result.data as any;
-    if (row == null) return { ok: true, accountStatus: "active", rows: [] };
+    if (row == null) return { ok: true, accountStatus: "active", rows: [], noProfile: true };
     const status = row.account_status == null ? "active" : String(row.account_status);
     const embedded = row.user_account_states;
     if (embedded === undefined) {
@@ -222,7 +222,7 @@ export async function resolveAccountRestriction(
 ): Promise<AccountRestrictionRead> {
   const read = await readGateInputs(client, userId);
   if (!read.ok) return { state: "unavailable", reason: read.reason };
-  return { state: "ok", accountStatus: read.accountStatus, restriction: pickRestriction(read.rows, now.getTime()) };
+  return { state: "ok", accountStatus: read.accountStatus, restriction: pickRestriction(read.rows, now.getTime()), ...(read.noProfile && { noProfile: true as const }) };
 }
 
 // ---------------------------------------------------------------------------
@@ -371,13 +371,13 @@ const OPTIONAL_AUTH_ANONYMOUS_STATUSES: ReadonlySet<string> = new Set(["deleted"
 export async function optionalUserFromToken(
   client: SupabaseClient,
   token: string,
-  opts: { log?: any; authThrowIsAnonymous?: boolean } = {},
+  opts: { log?: any; authThrowIsAnonymous?: boolean; /** The request, for a route that writes: once permanent deletion has started, nobody is signed in there. */ req?: Partial<Request> } = {},
 ): Promise<User | null> {
-  const deadline = signInDeadline();
+  const deadline = signInDeadline(); let remembered: true | undefined;
   let data: any;
   let error: any;
   try {
-    ({ data, error } = await verifiedBearerUser(client, token, "cached", false, deadline)); // auth.getUser, remembered per lib/hotPathCache.ts (foot of this file)
+    ({ data, error, remembered } = await verifiedBearerUser(client, token, "cached", false, deadline)); // auth.getUser, remembered per lib/hotPathCache.ts (foot of this file)
   } catch (err) {
     if (opts.authThrowIsAnonymous) return null;
     throw err;
@@ -386,7 +386,7 @@ export async function optionalUserFromToken(
   // not an invalid token: anonymous would be the restriction not applying.
   if (isAuthUserBannedError(error)) throw new AccountRestrictedError(AUTH_BANNED_REFUSAL.reason, AUTH_BANNED_REFUSAL.message);
   if (error || !data?.user) return null; if (isRevokedDeviceSession(data.user, token)) { await endRevokedSession(client, token, deadline); return null; } // §30A.7 T401: a revoked device is anonymous here
-  return admitVerifiedOptionalUser(client, data.user as User, opts.log, "cached", deadline);
+  return admitVerifiedOptionalUser(client, data.user as User, opts.log, "cached", deadline, opts.req, remembered && token);
 }
 
 /**
@@ -400,7 +400,7 @@ async function admitVerifiedOptionalUser(
   client: SupabaseClient,
   user: User,
   log?: any,
-  freshness: "cached" | "current" = "cached", deadline?: number,
+  freshness: "cached" | "current" = "cached", deadline?: number, req?: Partial<Request>, rememberedToken?: string,
 ): Promise<User | null> {
   const read = await resolveGateAccountRestriction(client, user.id, new Date(), freshness, deadline); // resolveAccountRestriction; an unrestricted answer is remembered <=30s (foot of this file)
   if (read.state === "unavailable") {
@@ -413,7 +413,7 @@ async function admitVerifiedOptionalUser(
   const refusal = restrictionRefusal(read.restriction);
   if (refusal) throw new AccountRestrictedError(refusal.reason, refusal.message, restrictionDetail(read.restriction));
   if (OPTIONAL_AUTH_ANONYMOUS_STATUSES.has(read.accountStatus)) return null;
-  return user;
+  const unsaved = await saveRefusal(client, user.id, read, req, log, rememberedToken, deadline); if (unsaved?.why === "unread") throw new AccountStatusUnavailableError("deletion state unreadable"); return unsaved ? null : user;
 }
 
 /**
@@ -437,12 +437,12 @@ async function admitVerifiedOptionalUser(
 export async function getGatedUser(
   client: SupabaseClient,
   token: string,
-  opts: { log?: any; freshness?: "cached" | "current" } = {},
+  opts: { log?: any; freshness?: "cached" | "current"; /** As for optionalUserFromToken. */ req?: Partial<Request> } = {},
 ): Promise<{ data: { user: User | null }; error: any }> {
-  const deadline = signInDeadline(); const { data, error } = await verifiedBearerUser(client, token, opts.freshness, false, deadline); // auth.getUser, remembered per lib/hotPathCache.ts (foot of this file)
+  const deadline = signInDeadline(); const { data, error, remembered } = await verifiedBearerUser(client, token, opts.freshness, false, deadline); // auth.getUser, remembered per lib/hotPathCache.ts (foot of this file)
   if (isAuthUserBannedError(error)) throw new AccountRestrictedError(AUTH_BANNED_REFUSAL.reason, AUTH_BANNED_REFUSAL.message);
   if (error || !data?.user) return { data: { user: null }, error: error ?? null }; if (isRevokedDeviceSession(data.user, token)) { await endRevokedSession(client, token, deadline); return { data: { user: null }, error: { message: REVOKED_DEVICE_MESSAGE, code: "session_not_found", status: 403, name: "AuthApiError" } }; } // §30A.7 T401 (a 4xx AuthApiError: routes/discovery.ts authServiceUnreachable reads a status-less error as an auth OUTAGE)
-  const user = await admitVerifiedOptionalUser(client, data.user as User, opts.log, opts.freshness, deadline);
+  const user = await admitVerifiedOptionalUser(client, data.user as User, opts.log, opts.freshness, deadline, opts.req, remembered && token);
   return { data: { user }, error: null };
 }
 
@@ -473,13 +473,13 @@ export async function requireUserFromToken(
   client: SupabaseClient,
   token: string, freshness: "cached" | "current" = "cached",
 ): Promise<User | null> {
-  const deadline = signInDeadline(); const { data, error } = await verifiedBearerUser(client, token, freshness, true, deadline); // auth.getUser, remembered per lib/hotPathCache.ts (foot of this file)
+  const deadline = signInDeadline(); const { data, error, remembered } = await verifiedBearerUser(client, token, freshness, true, deadline); // auth.getUser, remembered per lib/hotPathCache.ts (foot of this file)
   if (error || !data?.user) {
     if (isAuthUserBannedError(error)) sendTokenRefusal(res, error);
     else if (!sendSignInUnchecked(res, error)) sendError(res, "unauthenticated", "Invalid token");
     return null;
   } if (isRevokedDeviceSession(data.user, token)) { await endRevokedSession(client, token, deadline); sendError(res, "unauthenticated", REVOKED_DEVICE_MESSAGE); return null; } // §30A.7 T401: a revoked device gets no stream
-  if (!(await enforceAccountState(req, res, client, data.user.id, freshness, deadline))) return null;
+  if (!(await enforceAccountState(req, res, client, data.user.id, freshness, deadline, remembered && token))) return null;
   return data.user as User;
 }
 
@@ -496,7 +496,7 @@ export async function enforceAccountState(
   req: Request,
   res: Response,
   client: SupabaseClient,
-  userId: string, freshness: "cached" | "current" = "cached", deadline?: number,
+  userId: string, freshness: "cached" | "current" = "cached", deadline?: number, rememberedToken?: string,
 ): Promise<boolean> {
   const read = await resolveGateAccountRestriction(client, userId, new Date(), freshness, deadline); // resolveAccountRestriction; an unrestricted answer is remembered <=30s (foot of this file)
   if (read.state === "unavailable") {
@@ -516,7 +516,7 @@ export async function enforceAccountState(
     sendError(withRefusalReason(res, read.restriction), "forbidden", refusal.message);
     return false;
   }
-  return true;
+  return !await refusedToSave(req, res, client, userId, read, rememberedToken, deadline);
 }
 
 // ---------------------------------------------------------------------------
@@ -605,11 +605,11 @@ import { restrictionGuidance } from "./restrictedAccountAccess.js";
  * user (this is the path that ends the session in GoTrue): another token of the
  * same session, remembered before the revocation, must not outlive it here.
  */
-export async function verifiedBearerUser(client: SupabaseClient, token: string, freshness: "cached" | "current" = "cached", required = false, deadline?: number): Promise<{ data: { user: User | null }; error: any }> {
+export async function verifiedBearerUser(client: SupabaseClient, token: string, freshness: "cached" | "current" = "cached", required = false, deadline?: number): Promise<{ data: { user: User | null }; error: any; /** Answered from memory. */ remembered?: true }> {
   const cacheable = isHotPathCacheableClient(client);
   if (cacheable && freshness === "cached") {
     const remembered = rememberedVerifiedUser(token);
-    if (remembered) return { data: { user: remembered }, error: null };
+    if (remembered) return { data: { user: remembered }, error: null, remembered: true };
   }
   const generation = authCacheGeneration();
   let answer;
@@ -638,7 +638,7 @@ export async function verifiedBearerUser(client: SupabaseClient, token: string, 
 
 /**
  * resolveAccountRestriction for the request gates: answered from memory only
- * when this user's state was last read readable, unrestricted and `active`
+ * when this user has a profile, and its state was last read readable, unrestricted and `active`
  * through the one service client less than ACCOUNT_STATE_TTL_MS ago, and only
  * such an answer is stored. Unreadable, banned, suspended, deleted, deactivated
  * and pending_deletion are read every time, so every refusal and every 503 is
@@ -656,7 +656,7 @@ export async function resolveGateAccountRestriction(
   const generation = authCacheGeneration();
   const read = await withinSignInBudget(deadline, () => resolveAccountRestriction(client, userId, now));
   if (read === SIGN_IN_TIMEOUT) return {state:"unavailable", reason:"Sign-in check timed out"};
-  if (cacheable && read.state === "ok" && read.restriction.kind === "none" && read.accountStatus === "active") {
+  if (cacheable && read.state === "ok" && read.restriction.kind === "none" && read.accountStatus === "active" && !read.noProfile) { // without a profile it is no active account: see saveRefusal
     rememberAccountStateActive(userId, generation);
   } else if (cacheable && freshness === "current" && read.state === "ok") invalidateUserAuthCache(userId); // an unreadable state is no finding: it forgets nobody
   return read;
@@ -714,4 +714,53 @@ async function withinSignInBudget<T>(deadline: number | undefined, read: () => P
   } finally {
     clearTimeout(timer);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Permanent deletion that has started (lib/accountErasureGate.ts)
+// ---------------------------------------------------------------------------
+// Appended at the foot so every cited line above keeps its number. The rule and
+// the list of what stays open are there. Here is only where it is asked, inside
+// the time limit of the sign-in check.
+import { ACCOUNT_DELETION_STARTED, ACCOUNT_DELETION_STARTED_MESSAGE, asksAboutErasure, erasureOpenRoute, helpUnlessStarted, readErasureClaim, readsOnly } from "./accountErasureGate.js";
+
+/** Why this request may save nothing. An active account and a request that only reads are asked nothing. */
+type SaveRefusal = { why: "started" | "unread" | "signed out"; error?: unknown };
+
+async function saveRefusal(
+  client: SupabaseClient, userId: string, read: Extract<AccountRestrictionRead, { state: "ok" }>,
+  req: Partial<Request> | undefined, log: any, rememberedToken?: string, deadline?: number,
+): Promise<SaveRefusal | null> {
+  if (asksAboutErasure(req, read.accountStatus)) {
+    const claim = await withinSignInBudget(deadline, () => readErasureClaim(client, userId));
+    if (claim === "claimed") return { why: "started" };
+    if (claim === "free") return null;
+    const help = helpUnlessStarted(req);
+    log?.error?.({ userId, served: help }, `whether permanent deletion has started is unreadable — ${help ? "a call for help is served" : "refusing to save anything"}`);
+    return help ? null : { why: "unread" };
+  }
+  // Somebody without a profile, for whom this server only remembers the sign-in: a sign-up that is not
+  // finished, or an account that another server erased in the last 30 seconds. What the second saves would
+  // name nobody, and where no foreign key looks after it, it would stay for good. Only the sign-in service
+  // can tell the two apart, so it is asked now. Whoever has a profile never comes here. A call for help
+  // and what stays open for an account that is being deleted are refused only on a clear no.
+  if (read.noProfile && rememberedToken && req && !readsOnly(req)) {
+    const { data, error } = await verifiedBearerUser(client, rememberedToken, "current", true, deadline);
+    if (error && authServiceDidNotAnswer(error) && (erasureOpenRoute(req) || helpUnlessStarted(req))) return null;
+    if (error || !data?.user) return { why: "signed out", error };
+  }
+  return null;
+}
+
+/** For a required sign-in. True when it has answered: 403 once permanent deletion has started, 503 when that could not be read. */
+export async function refusedToSave(
+  req: Request, res: Response, client: SupabaseClient, userId: string,
+  read: Extract<AccountRestrictionRead, { state: "ok" }>, rememberedToken?: string, deadline?: number,
+): Promise<boolean> {
+  const refusal = await saveRefusal(client, userId, read, req, (req as any).log, rememberedToken, deadline);
+  if (!refusal) return false;
+  if (refusal.why === "started") sendError(res, "forbidden", ACCOUNT_DELETION_STARTED_MESSAGE, { reason: ACCOUNT_DELETION_STARTED });
+  else if (refusal.why === "unread") sendError(res, "degraded_unavailable", "Could not verify account status. Please try again.");
+  else if (!sendSignInUnchecked(res, refusal.error)) sendTokenRefusal(res, refusal.error);
+  return true;
 }

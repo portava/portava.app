@@ -231,4 +231,5 @@ export const layover = {
   phrase_please_help: "Please help me.",
   phrase_take_me_to_stop: "Please take me to {stop}.",
   phrase_where_is_stop: "Where is {stop}?",
+  replanFailed: "what the new times change could not be worked out",
 } as const;

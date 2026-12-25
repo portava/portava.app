@@ -213,7 +213,7 @@ const s = StyleSheet.create({
   title: { fontSize: 24, fontWeight: '800', color: '#fff' },
   count: { fontSize: 14.5, color: '#9CA3AF', fontWeight: '600' },
   statusRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 24 },
-  status: { fontSize: 15, color: '#D1D5DB', fontVariant: ['tabular-nums'] },
+  status: { fontSize: 15, color: '#D1D5DB', fontVariant: ['tabular-nums'], flexShrink: 1 },
   list: { flex: 1, marginTop: 18 },
   listContent: { paddingHorizontal: 24, gap: 14 },
   sectionHeader: {

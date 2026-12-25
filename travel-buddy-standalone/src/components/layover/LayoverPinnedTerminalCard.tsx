@@ -19,7 +19,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { MapPin } from 'lucide-react-native';
-import { color, radius, space, typography as t } from '../../theme/tokens.ts'; import { formatList, formatSpan, inOrder, tr } from '../../i18n/index.ts';
+import { color, radius, space, typography as t } from '../../theme/tokens.ts'; import { formatList, formatSpan, inOrder, tr, dash } from '../../i18n/index.ts';
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -52,7 +52,7 @@ export function pinnedTerminalLines(terminalInfo: unknown): PinnedTerminalLine[]
   for (const [i, g] of list(terminalInfo.gates).entries()) {
     const where = nameOf(g.terminalId);
     const label = text(g.label);
-    if (where && label) lines.push({ key: `g:${i}`, text: `${label} — ${where}` });
+    if (where && label) lines.push({ key: `g:${i}`, text: `${label}${dash()}${where}` });
   }
   for (const [i, c] of list(terminalInfo.checkpoints).entries()) {
     const where = nameOf(c.terminalId);

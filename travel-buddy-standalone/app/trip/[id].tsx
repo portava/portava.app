@@ -10,7 +10,7 @@ import { PortavaShareIcon } from '../../src/components/icons/PortavaShareIcon';
 import { useRentABuddyFlag } from '../../src/hooks/useRentABuddyFlag';
 import { useScreenTiming } from '../../src/hooks/useScreenTiming';
 import { useNextBestAction } from '../../src/hooks/useNextBestAction';
-import { LayoverModeSheet } from '../../src/components/layover/LayoverModeSheet'; import { TripLayoverConnectionsCard } from '../../src/features/trips/layover/TripLayoverConnectionsCard.tsx'; // census-layover L267 / L11: the trip's flights, its connections and their layover status
+import { LayoverModeSheet } from '../../src/components/layover/LayoverModeSheet'; import { TripLayoverConnectionsCard } from '../../src/features/trips/layover/TripLayoverConnectionsCard.tsx'; import { TripRunningLayover } from '../../src/features/trips/layover/TripRunningLayover.tsx'; import { useTripLayovers } from '../../src/features/trips/layover/useTripLayovers.ts'; // census-layover L267 / L11: the trip's flights, its connections and their layover status
 import type { ReadinessRead, ReadinessSummary } from '../../src/services/tripIntel';
 import {
   TripHero, TodayNextUp, TripSavedPlacesSection,
@@ -254,7 +254,7 @@ function TripDetailScreen() {
     if (y != null) pageScrollRef.current?.scrollTo({ y: Math.max(0, y - 16), animated: true });
   };
 
-  const visibleTripId = live && realTrip?.id === id ? id : undefined;
+  const visibleTripId = live && realTrip?.id === id ? id : undefined; const layovers = useTripLayovers(visibleTripId, stagesKey); // one read for the running layover and the connections card, again when a leg was added
   useEffect(() => {
     if (!visibleTripId) { setRoleRead(null); return; }
     let current = true;
@@ -587,7 +587,7 @@ function TripDetailScreen() {
           )}
           </ScrollView>
         </View>
-        <TripHero trip={trip} timezone={realTrip.timezone} shownStatus={displayStatus} />
+        <TripHero trip={trip} timezone={realTrip.timezone} shownStatus={displayStatus} underHead={live && trip.id ? <TripRunningLayover layovers={layovers} part="now" /> : null} />{/* the layover the person is in: the trip hands over to it, so it comes first */}
 
         {/* Destination city overview card — shows city/country heading + any
             trip notes as a city description; tappable to open in maps */}
@@ -654,7 +654,7 @@ function TripDetailScreen() {
             switch obeyed (a banner first, discovery withheld when the server
             says so) and §10.3's sampling interval stated. An unreadable Today
             renders as unavailable, never as a quiet day. */}
-        {live && trip.id ? <TripTodayCard tripId={trip.id} timezone={realTrip.timezone} onAttention={setAttentionMode} /> : null}
+        {live && trip.id ? <TripTodayCard tripId={trip.id} timezone={realTrip.timezone} onAttention={setAttentionMode} /> : null}{live && trip.id ? <TripRunningLayover layovers={layovers} part="ahead" /> : null}{/* their layovers that have not begun; the one they are in stands under the head of the page */}
 
         {/* ── §17.3 rescue — only under a non-NORMAL switch ───────────────
             The traveller names the problem in the server's vocabulary and gets
@@ -836,7 +836,7 @@ function TripDetailScreen() {
           </Pressable>
         )}
 
-        {/* Layover Mode entry — shown between the circle banners and CompassTripBrief */}{live && trip.id ? <TripLayoverConnectionsCard tripId={trip.id} /> : null}
+        {/* Layover Mode entry — shown between the circle banners and CompassTripBrief */}{live && trip.id ? <TripLayoverConnectionsCard tripId={trip.id} layovers={layovers} currentUserId={userId} isHost={realTrip.ownerId === userId || (roleRead?.role === 'co_host' && roleRead.tripId === id && roleRead.viewer === userId) /* not memberRole: see canLeave below */} /> : null}
         <Pressable style={styles.layoverBanner} onPress={() => setLayoverOpen(true)}>
           <View style={styles.layoverBannerIcon}>
             <Plane size={18} color="#1565C0" />
@@ -1040,7 +1040,7 @@ const nl = StyleSheet.create({
   sub: { ...t.small, color: color.mute },
   chips: { gap: space.sm, paddingVertical: space.xs },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 5, borderWidth: 1.5, borderColor: color.signal, borderRadius: 999, paddingHorizontal: space.md, paddingVertical: 7, backgroundColor: '#fff' },
-  chipText: { ...t.small, fontWeight: '700', color: color.signal, fontSize: 12 },
+  chipText: { ...t.small, fontWeight: '700', color: color.signal, fontSize: 12, flexShrink: 1 },
 });
 
 const styles = StyleSheet.create({
@@ -1049,7 +1049,7 @@ const styles = StyleSheet.create({
   backBtn: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   backText: { ...t.bodyStrong, color: color.signal },
   topBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
-  topBtnText: { ...t.small, fontWeight: '700', color: color.ink },
+  topBtnText: { ...t.small, fontWeight: '700', color: color.ink, flexShrink: 1 },
   topIcon: { width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2, borderWidth: 1, borderColor: color.haze, alignItems: 'center', justifyContent: 'center', backgroundColor: color.paperRaised },
   unreadDot: { position: 'absolute', top: -3, end: -3, width: dot.s7, height: dot.s7, borderRadius: dot.s7 / 2, backgroundColor: color.signal },
   layoverBanner: { flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: space.lg, marginTop: space.lg, backgroundColor: '#E3F2FD', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, borderWidth: 1, borderColor: '#BBDEFB' },
@@ -1062,7 +1062,7 @@ const styles = StyleSheet.create({
   circleShareBanner: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: space.lg, marginTop: space.md, backgroundColor: '#EAF2F4', borderRadius: 10, paddingHorizontal: 14, paddingVertical: 10 },
   circleShareBannerText: { flex: 1, fontSize: 13, fontWeight: '500', color: color.deep },
   safeSetupBtn: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginHorizontal: space.lg, marginTop: space.md, padding: space.md, borderRadius: radius.md, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze },
-  safeSetupBtnText: { ...t.body, color: color.deep, fontWeight: '600' },
+  safeSetupBtnText: { ...t.body, color: color.deep, fontWeight: '600', flexShrink: 1 },
   markCompleteBtn: { marginHorizontal: space.lg, marginTop: space.md, padding: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: color.success, backgroundColor: '#F0FDF4', alignItems: 'center' },
   markCompleteBtnText: { ...t.body, color: color.success, fontWeight: '700' },
   tripNotesCard: { marginHorizontal: space.lg, marginBottom: space.lg, backgroundColor: color.paperRaised, borderRadius: radius.md, padding: space.lg, borderWidth: 1, borderColor: color.haze },
@@ -1119,7 +1119,7 @@ const gn = StyleSheet.create({
     borderRadius: radius.pill, borderWidth: 1,
     borderColor: color.signal, backgroundColor: '#FFF5F5',
   },
-  chipText: { ...t.small, color: color.signal, fontWeight: '700', fontSize: 12 },
+  chipText: { ...t.small, color: color.signal, fontWeight: '700', fontSize: 12, flexShrink: 1 },
 });
 
 // ── EventsNearTripSection ─────────────────────────────────────────────────────

@@ -73,7 +73,7 @@ const s = StyleSheet.create({
   body: { ...typography.body, color: color.ink },
   flex: { flex: 1 },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: space.xs },
-  chip: { ...typography.caption, color: color.mute },
+  chip: { ...typography.caption, color: color.mute, flexShrink: 1 },
   chipLive: { color: color.success, fontWeight: '700' },
   link: { ...t.bodyStrong, color: color.deep },
 });

@@ -127,12 +127,12 @@ const s = StyleSheet.create({
   headerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.sm,
+    gap: space.sm, flexShrink: 1,
   },
   title: {
     ...t.heading,
     color: color.ink,
-    fontSize: 17,
+    fontSize: 17, flexShrink: 1,
   },
   closeBtn: {
     padding: 4,

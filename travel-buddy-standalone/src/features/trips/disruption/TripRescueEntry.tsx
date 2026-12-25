@@ -13,7 +13,7 @@ import { View, Text, ActivityIndicator, StyleSheet, Pressable } from 'react-nati
 import { LifeBuoy, CloudOff } from 'lucide-react-native';
 
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
-import { requestRescue, declaredLine, RESCUE_PROBLEMS, PROBLEM_LABEL, rescueWord, type RescueProblem, type RescueResult } from './tripRescue.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { codeText, tr, inBrackets } from '../../../i18n/index.ts';
+import { requestRescue, declaredLine, RESCUE_PROBLEMS, PROBLEM_LABEL, rescueWord, type RescueProblem, type RescueResult } from './tripRescue.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { codeText, tr, inBrackets, dash } from '../../../i18n/index.ts';
 
 interface Props {
   tripId: string;
@@ -63,9 +63,9 @@ export function TripRescueEntry({ tripId, attentionMode, request = requestRescue
         </View>
       ) : (
         <View style={s.plan} testID="trip-rescue-plan">
-          <Text style={s.planTitle}>{chosen ? PROBLEM_LABEL[chosen] : codeText(result.response.plan.problem)} — {rescueWord(result.response.plan.severity)}</Text>
+          <Text style={s.planTitle}>{chosen ? PROBLEM_LABEL[chosen] : codeText(result.response.plan.problem)}{dash()}{rescueWord(result.response.plan.severity)}</Text>
           {result.response.plan.steps.map((st) => (
-            <Text key={st.order} style={s.step}>{st.order}. {st.action}<Text style={s.who}>{inBrackets(rescueWord(st.who))}</Text> — {st.detail}</Text>
+            <Text key={st.order} style={s.step}>{st.order}. {st.action}<Text style={s.who}>{inBrackets(rescueWord(st.who))}</Text>{dash()}{st.detail}</Text>
           ))}
           {result.response.plan.escalation.map((e, i) => (
             <Text key={`${e.to}-${i}`} style={s.detail}>{tr('itinerary.escalateTo', { to: rescueWord(e.to), when: rescueWord(e.when), why: e.why })}</Text>

@@ -434,7 +434,7 @@ export interface WallProjectionBase {
    * bookmark survives a remount — the Wall never keeps a save in React state.
    * Absent for object types that have no canonical save concept.
    */
-  viewerSaved?: boolean;
+  viewerSaved?: boolean; /** For You only: what the viewer can hide from it (Compass Preferences). */ feedback?: import("./recommendationChoices.js").CardFeedback;
   actions: WallAction[];
   ranking?: WallRankingMetadata;
 }

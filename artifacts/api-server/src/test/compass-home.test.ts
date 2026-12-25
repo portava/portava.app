@@ -66,7 +66,7 @@ function makeFakeClient(store: Record<string, Row[]> = {}) {
     // `.not("state","in",'("draft","cancelled","archived")')`, the double has
     // to be able to honour it or the cancelled fixture leaks into the rail.
     const passthrough = new Set([
-      "select", "order", "or", "like", "ilike", "in", "is",
+      "select", "order", "or", "like", "ilike", "is",
       "contains", "overlaps", "range", "textSearch", "filter", "match",
     ]);
 
@@ -82,6 +82,7 @@ function makeFakeClient(store: Record<string, Row[]> = {}) {
           return (n: number) => { _limit = n; return b; };
         }
         if (prop === "eq")  return (k: string, v: unknown) => { filters.push((r) => r[k] === v); return b; };
+        if (prop === "in")  return (k: string, vs: unknown[]) => { filters.push((r) => vs.includes(r[k])); return b; };
         if (prop === "neq") return (k: string, v: unknown) => { filters.push((r) => r[k] !== v); return b; };
         if (prop === "not") return (k: string, op: string, v: any) => {
           const o = String(op).toLowerCase();

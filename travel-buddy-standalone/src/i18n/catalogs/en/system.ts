@@ -36,7 +36,7 @@ export const system = {
   sharePassportTitle: "{handle}'s Portava Passport",
   sharePassport: "Check out {handle}'s Portava Passport! ✈️",
   shareStampTitle: 'Passport Stamp: {stamp}',
-  shareStampTitleNoName: 'Passport Stamp: Stamp',
+  shareStampTitleNoName: 'Passport Stamp',
   shareMyStamp: 'I just earned the "{stamp}" passport stamp! 🌍',
   shareMyStampIn: 'I just earned the "{stamp}" passport stamp in {place}! 🌍',
   shareStampOf: '{handle} just earned the "{stamp}" passport stamp! 🌍',

@@ -411,4 +411,8 @@ export const stories: Translation<typeof en> = {
   yourStoriesCouldNotLoadedPlease: 'تعذّر تحميل قصصك. يُرجى إعادة المحاولة.',
   theTimeRestoreStoryOver: 'انتهت مهلة استعادة هذه القصة.',
   thisStoryCouldNotSavedPleaseTry: 'تعذّر حفظ هذه القصة. يُرجى إعادة المحاولة.',
+  showPlaceNow: 'إظهار المكان الآن',
+  placeShownAtOnce: 'يظهر المكان فور مشاركة هذه اللحظة البارزة.',
+  delayedSharedWithoutPlace: 'النشر المؤجَّل مفعّل لديك. لا يمكن للحظة البارزة أن تنتظر، لذا ستتم مشاركتها من دون المكان.',
+  delayedUnknownSharedWithoutPlace: 'تعذّرت قراءة إعداد النشر المؤجَّل لديك، لذا ستتم المشاركة من دون المكان.',
 };

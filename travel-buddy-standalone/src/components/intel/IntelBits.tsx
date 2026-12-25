@@ -125,7 +125,7 @@ const styles = StyleSheet.create({
   },
   badgeTitle: { ...typography.cardTitle, color: color.ink },
   badgeMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
-  badgeMeta: { ...typography.metadata, color: color.mute },
+  badgeMeta: { ...typography.metadata, color: color.mute, flexShrink: 1 },
 
   toast: {
     flexDirection: 'row',

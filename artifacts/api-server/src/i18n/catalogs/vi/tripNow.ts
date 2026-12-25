@@ -95,4 +95,5 @@ export const tripNow: Translation<typeof en> = {
   travelledWith: { other: "{count} người đã đi cùng bạn" },
   aStamp: "một con dấu",
   thatPlan: "kế hoạch đó",
+  followsFlights: "đi theo giờ của các chuyến bay",
 };

@@ -1715,9 +1715,9 @@ const styles = StyleSheet.create({
   rsvpOptRow:        { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised, marginBottom: space.xs },
   rsvpOptRowActive:  { borderColor: color.signal },
   checkMark:         { ...t.body, color: color.signal },
-  priceBtn:          { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 12, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
+  priceBtn:          { flex: 1, paddingHorizontal: space.xs, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 12, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
   priceBtnActive:    { borderColor: color.signal, backgroundColor: color.signal },
-  priceBtnText:      { ...t.small, color: color.mute, fontWeight: '600' },
+  priceBtnText:      { ...t.small, color: color.mute, fontWeight: '600', flexShrink: 1 },
   priceBtnTextActive:{ color: color.onInk },
   comingSoon:        { alignItems: 'center', paddingVertical: space.xxl, gap: space.md },
   comingSoonTitle:   { ...t.title, color: color.ink, fontWeight: '800' },
@@ -1765,5 +1765,5 @@ const styles = StyleSheet.create({
   navBack:           { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: space.sm, minWidth: 70 },
   navBackText:       { ...t.body, color: color.mute, fontWeight: '600' },
   navNext:           { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: color.ink, paddingHorizontal: space.lg, paddingVertical: space.sm, borderRadius: radius.pill },
-  navNextText:       { ...t.body, color: color.onInk, fontWeight: '700' },
+  navNextText:       { ...t.body, color: color.onInk, fontWeight: '700', flexShrink: 1 },
 });

@@ -12,7 +12,7 @@ export const general: Sentences = {
   "Please retry": "يُرجى إعادة المحاولة",
   "Please wait": "يُرجى الانتظار",
   "Refresh and try again": "يُرجى التحديث ثم إعادة المحاولة",
-  "Try again": "حاول مرة أخرى",
-  "Try again later": "حاول مرة أخرى لاحقًا",
+  "Try again": "يُرجى المحاولة مرة أخرى",
+  "Try again later": "يُرجى المحاولة مرة أخرى لاحقًا",
   "Try again in a moment": "يُرجى المحاولة مرة أخرى بعد لحظات",
 };

@@ -42,7 +42,7 @@ import {
   type WorldCountry,
   type WorldCity,
   type WorldTrip,
-} from './usePassportWorld.ts'; import { countryName, formatDate, placeWithCountry, tr as trText } from '../../i18n/index.ts'; import { commaList } from '../map/commaList.ts';
+} from './usePassportWorld.ts'; import { countryName, formatDate, placeWithCountry, tr as trText } from '../../i18n/index.ts'; import { commaList } from '../map/commaList.ts'; import { withNote } from '../../lib/inLine.ts';
 
 // Deep-link target for the main Map in passport ("my stamps") mode. Mirrors the
 // canonical passport→map link used elsewhere (src/components/MapTab.tsx). My
@@ -152,7 +152,7 @@ function CityRow({ city, onPress }: { city: WorldCity; onPress?: () => void }) {
       onPress={onPress}
       disabled={!onPress}
       accessibilityRole={onPress ? 'button' : 'text'}
-      accessibilityLabel={`${placeWithCountry(city.city, city.country)} — ${trText('map.stampCount', { count: city.stampCount })}`}
+      accessibilityLabel={withNote(placeWithCountry(city.city, city.country), trText('map.stampCount', { count: city.stampCount }))}
     >
       <MapPin size={icon.s16} color={color.deep} />
       <View style={s.cityText}>
@@ -190,7 +190,7 @@ function CountrySection({ country }: { country: WorldCountry }) {
         onPress={open}
         disabled={!open}
         accessibilityRole={open ? 'button' : 'text'}
-        accessibilityLabel={`${countryName(country.country)} — ${commaList([trText('map.cityCount', { count: country.cityCount }), trText('map.stampCount', { count: country.stampCount })])}`}
+        accessibilityLabel={withNote(countryName(country.country), commaList([trText('map.cityCount', { count: country.cityCount }), trText('map.stampCount', { count: country.stampCount })]))}
       >
         <View style={s.countryTitleWrap}>
           <Text style={s.countryName} numberOfLines={1}>
@@ -400,7 +400,7 @@ const s = StyleSheet.create({
   title: {
     ...t.title,
     fontSize: 17,
-    color: color.ink,
+    color: color.ink, flexShrink: 1,
   },
   subtitle: {
     ...t.small,

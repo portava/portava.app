@@ -421,8 +421,8 @@ const cs = StyleSheet.create({
   },
   cancelText: { ...t.bodyStrong, color: color.mute, fontWeight: '600' },
   saveBtn: {
-    flex: 1, backgroundColor: color.ink,
+    flex: 1, paddingHorizontal: space.xs, backgroundColor: color.ink,
     borderRadius: radius.pill, paddingVertical: 13, alignItems: 'center',
   },
-  saveText: { ...t.bodyStrong, color: color.paperRaised, fontWeight: '700' },
+  saveText: { ...t.bodyStrong, textAlign: 'center', color: color.paperRaised, fontWeight: '700' },
 });

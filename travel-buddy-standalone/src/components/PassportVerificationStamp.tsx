@@ -89,7 +89,7 @@ export function PassportVerificationStamp({
       <View style={[s.stampCard, s.mutedCard]}>
         <View style={s.pendingInner}>
           <Shield size={26} color="rgba(250,249,246,0.35)" strokeWidth={1.5} />
-          <View>
+          <View style={{ flexShrink: 1 }}>
             <Text style={s.pendingTitle}>{tr('intel.verificationPending')}</Text>
             <Text style={s.pendingBody}>{tr('intel.reviewInProgress')}</Text>
           </View>
@@ -170,7 +170,7 @@ const s = StyleSheet.create({
     gap: space.md,
   },
   titleBlock: {
-    gap: 3,
+    gap: 3, flexShrink: 1,
   },
   stampTitle: {
     fontFamily: 'Courier',

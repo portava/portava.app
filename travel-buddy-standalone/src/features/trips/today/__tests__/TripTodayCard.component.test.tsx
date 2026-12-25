@@ -135,7 +135,7 @@ describe('TripTodayCard', () => {
       expect(queryByTestId(`trip-today-answer-${i}-${key}`)).not.toBeNull();
     }
     expect(getByText('dinner, arrive by 18:00 — leave by 17:30')).toBeTruthy();
-    expect(getByText('330 min free until 17:30 (not certified) — 1 thing(s) you could do')).toBeTruthy();
+    expect(getByText('330 min free until 17:30 (not certified) — 1 thing you could do')).toBeTruthy();
     expect(getByText('Checking location every 15 min (idle)')).toBeTruthy();
     expect(queryByTestId('trip-today-attention')).toBeNull();
   });

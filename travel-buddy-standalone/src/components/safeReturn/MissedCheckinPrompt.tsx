@@ -225,7 +225,7 @@ const styles = StyleSheet.create({
   btnSecondary: {
     backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze,
   },
-  btnSecondaryText: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
+  btnSecondaryText: { ...t.bodyStrong, color: color.ink, fontSize: 14, flexShrink: 1 },
   btnEmergency: { backgroundColor: '#FFF0EE', borderWidth: 1, borderColor: color.signal },
   btnEmergencyText: { ...t.bodyStrong, color: color.signal, fontSize: 14 },
   btnDisabled: { opacity: 0.5 },

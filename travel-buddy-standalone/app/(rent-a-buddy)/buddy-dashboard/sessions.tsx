@@ -206,8 +206,8 @@ const s = StyleSheet.create({
   cardHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   date: { ...t.bodyStrong, color: color.ink },
   meta: { ...t.small, color: color.mute },
-  status: { ...t.small, color: color.deep, fontWeight: '700' },
+  status: { ...t.small, color: color.deep, fontWeight: '700', flexShrink: 1 },
   note: { ...t.small, color: color.mute },
   btn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xs, backgroundColor: color.ink, borderRadius: radius.md, paddingVertical: space.sm },
-  btnText: { ...t.bodyStrong, color: color.onInk },
+  btnText: { ...t.bodyStrong, color: color.onInk, flexShrink: 1 },
 });

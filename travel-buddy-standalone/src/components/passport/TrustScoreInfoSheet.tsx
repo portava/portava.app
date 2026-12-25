@@ -239,13 +239,13 @@ const s = StyleSheet.create({
   headerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 8, flexShrink: 1,
   },
   title: {
     fontSize: 17,
     fontWeight: '700',
     color: INK,
-    letterSpacing: -0.2,
+    letterSpacing: -0.2, flexShrink: 1,
   },
   closeBtn: {
     padding: 4,

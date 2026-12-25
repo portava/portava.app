@@ -10,8 +10,8 @@
  */
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import http, { createServer } from "node:http"; import { readFileSync } from "node:fs"; import { vi } from "../i18n/catalogs/vi/index.js"; import { ar } from "../i18n/catalogs/ar/index.js"; import { ko } from "../i18n/catalogs/ko/index.js"; import { zh } from "../i18n/catalogs/zh/index.js"; import { drawPicture } from "../lib/previewPicture.js";
-import express from "express";
+import http, { createServer } from "node:http"; import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from "node:fs"; import { spawnSync } from "node:child_process"; import { tmpdir } from "node:os"; import path from "node:path"; import { fileURLToPath } from "node:url"; import { vi } from "../i18n/catalogs/vi/index.js"; import { ar } from "../i18n/catalogs/ar/index.js"; import { ko } from "../i18n/catalogs/ko/index.js"; import { zh } from "../i18n/catalogs/zh/index.js"; import { es } from "../i18n/catalogs/es/index.js"; import { pt } from "../i18n/catalogs/pt/index.js"; import { fr } from "../i18n/catalogs/fr/index.js"; import { ja } from "../i18n/catalogs/ja/index.js"; import { th } from "../i18n/catalogs/th/index.js"; import { drawPicture, initialOf } from "../lib/previewPicture.js";
+import express from "express"; import sharp from "sharp";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import passportRouter from "../routes/passport.js";
@@ -381,8 +381,13 @@ describe("GET /users/:username/og-image.png?lang=<language>", () => {
     }
   });
 
+  it("a Thai name is shown by a letter that can stand alone", () => {
+    assert.deepEqual([initialOf("th", "เอก"), initialOf("es", "ไพลิน"), initialOf("th", "น้ำ"), initialOf("th", "Ana"), initialOf("en", "Ana")], ["อ", "พ", "น", "A", "A"]);
+    assert.match(readFileSync(new URL("../routes/passport.ts", import.meta.url), "utf8"), /\.map\(\(w\) => initialOf\(look\.locale, w\)\)/);
+  });
+
   it("a private account looks like one that does not exist, in every language", async () => {
-    for (const lang of ["vi", "ar", "ko", "zh"]) assert.ok((await picture(`bob_private/og-image.png?lang=${lang}`)).equals(await picture(`does_not_exist_xyz/og-image.png?lang=${lang}`)));
+    for (const lang of ["vi", "ar", "ko", "zh", "pt", "ja", "th"]) assert.ok((await picture(`bob_private/og-image.png?lang=${lang}`)).equals(await picture(`does_not_exist_xyz/og-image.png?lang=${lang}`)));
   });
 
   it("a picture that cannot be drawn in its language, or that comes with too many others, is the English one", async () => {
@@ -420,17 +425,41 @@ describe("GET /users/:username/og-image.png?lang=<language>", () => {
     const latin = letters("PortavaPreview-Regular.ttf"), korean = letters("PortavaPreviewKorean-Regular.ttf"), chinese = letters("PortavaPreviewChinese-Regular.ttf");
     assert.deepEqual([...words(ko.sharePages, "ko")].filter((letter) => !latin.has(letter) && !korean.has(letter)), []);
     assert.deepEqual([...words(zh.sharePages, "zh")].filter((letter) => !latin.has(letter) && !chinese.has(letter)), []);
+    const japanese = letters("PortavaPreviewJapanese-Regular.ttf"), thai = [letters("PortavaPreviewThai-Regular.ttf"), letters("PortavaPreviewThai-Bold.ttf")] as const;
+    for (const [page, tag] of [[es, "es"], [pt, "pt"], [fr, "fr"]] as const) assert.deepEqual([...words(page.sharePages, tag)].filter((letter) => !latin.has(letter)), [], tag);
+    assert.deepEqual([..."áéíóúüñ¿¡ÁÉÍÓÚÜÑàâãçêôõÀÂÃÇÊÔÕèëîïûùœæÿŒÆÈËÎÏÛÙŸ«»“”‘’…–—"].filter((letter) => !latin.has(letter)), []);
+    assert.deepEqual([...words(ja.sharePages, "ja")].filter((letter) => !latin.has(letter) && !japanese.has(letter)), []);
+    for (const weight of thai) assert.deepEqual([...words(th.sharePages, "th")].filter((letter) => !latin.has(letter) && !weight.has(letter)), []);
+    assert.deepEqual([..."佐藤鈴木髙橋渡邊齋藤﨑翔凛葵陽菜さくらケンジヴァー々〆東京大阪京都那覇新潟"].filter((letter) => !japanese.has(letter)), []);
+    assert.deepEqual([..."กรุงเทพมหานครเชียงใหม่ภูเก็ตสมชายหญิงฤทธิ์ฎีกาฏิหาริย์ฟุตบอล๑๒๓ๆฯ"].filter((letter) => !thai[0].has(letter)), []);
     // And the names people and places have there, which stand in the picture too.
-    assert.deepEqual([..."김민지박서준최영희호찌민다낭쌀국수"].filter((letter) => !korean.has(letter)), []);
-    assert.deepEqual([..."王小明陈嘉怡刘昊璇胡志明市岘港会安"].filter((letter) => !chinese.has(letter)), []);
+    assert.deepEqual([..."김민지박서준최영희호찌민다낭쌀국수똠얌꿍쩐"].filter((letter) => !korean.has(letter)), []);
+    assert.deepEqual([..."王小明陈嘉怡刘昊璇胡志明市岘港会安玥喆昇璟晞祎陳龍張劉歐陽臺灣"].filter((letter) => !chinese.has(letter)), []);
   });
 
-  it("draws Korean and Chinese letters with the font that comes along, whatever the server has or lacks", async () => {
+  it("a font that is missing beside the built server makes the English picture, not one with empty boxes, and the build copies them all", () => {
+    const source = new URL("../../assets/preview-fonts/", import.meta.url), all = readdirSync(source).filter((name) => name.endsWith(".ttf"));
+    const copied = readFileSync(new URL("../../build.mjs", import.meta.url), "utf8");
+    assert.deepEqual(all.filter((name) => !copied.includes(`"${name}"`)), []);
+    const folder = mkdtempSync(path.join(tmpdir(), "preview-fonts-"));
+    try {
+      mkdirSync(path.join(folder, "preview-fonts"));
+      for (const name of all) if (!name.includes("Thai")) copyFileSync(new URL(name, source), path.join(folder, "preview-fonts", name));
+      copyFileSync(new URL("../lib/previewPictureChild.ts", import.meta.url), path.join(folder, "child.mts"));
+      symlinkSync(fileURLToPath(new URL("../../node_modules", import.meta.url)), path.join(folder, "node_modules"));
+      const draws = (text: string) => spawnSync(process.execPath, ["--import", "tsx/esm", path.join(folder, "child.mts")], { cwd: fileURLToPath(new URL("../../", import.meta.url)), input: `<svg width="60" height="40" xmlns="http://www.w3.org/2000/svg"><text y="30">${text}</text></svg>` });
+      const [latin, thai] = [draws("abc"), draws("ที่")];
+      assert.deepEqual([latin.status, latin.stdout.length > 100, thai.status, thai.stdout.length], [0, true, 1, 0]);
+    } finally { rmSync(folder, { recursive: true, force: true }); }
+  });
+
+  it("draws the letters of Korean, Chinese, Japanese and Thai with the font that comes along, whatever the server has or lacks", async () => {
     const line = (family: (font: (english: string) => string) => string, text: string) => ({ font }: { font: (english: string) => string }) =>
       `<svg width="300" height="60" xmlns="http://www.w3.org/2000/svg"><text x="5" y="40" font-family="${family(font)}" font-size="30">${text}</text></svg>`;
-    for (const [lang, ours, text] of [["ko", "Portava Preview Korean", "가나다"], ["zh", "Portava Preview Chinese", "山水人"], ["vi", "Portava Preview Korean", "가나다"]] as const) {
-      const [shown, wanted, elsewhere] = await Promise.all([line((font) => font("serif"), text), line(() => ours, text), line(() => "No Such Font", text)].map((build) => drawPicture(lang, 300, build)));
-      assert.ok(shown!.equals(wanted!) && !wanted!.equals(elsewhere!), `${lang}: ${ours} was not used`);
+    for (const [lang, ours, text] of [["ko", "Portava Preview Korean", "가나다"], ["zh", "Portava Preview Chinese", "山水人"], ["vi", "Portava Preview Korean", "가나다"], ["ja", "Portava Preview Japanese", "桜の道"], ["ja", "Portava Preview Japanese", "直海"], ["th", "Portava Preview Thai", "ที่นี่"], ["es", "Portava Preview Thai", "น้ำ"]] as const) {
+      // Drawn here and not by the program of its own, our fonts are unknown: the picture has the server's font, or empty boxes.
+      const [shown, wanted] = await Promise.all([line((font) => font("serif"), text), line(() => ours, text)].map((build) => drawPicture(lang, 300, build))), without = await sharp(Buffer.from(line(() => ours, text)({ font: String }))).png().toBuffer();
+      assert.ok(shown!.equals(wanted!) && !wanted!.equals(without), `${lang}: ${ours} was not used`);
     }
   });
 });

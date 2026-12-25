@@ -760,7 +760,7 @@ function PassportErrorCard({
           accessibilityLabel={tr('map.retryLoadingPassportStamps')}
         >
           <RefreshCw size={13} color="#fff" />
-          <Text style={cs.emptyBtnText}>{tr('map.tapToRetry')}</Text>
+          <Text style={[cs.emptyBtnText, { flexShrink: 1 }]}>{tr('map.tapToRetry')}</Text>
         </Pressable>
       )}
     </View>
@@ -799,7 +799,7 @@ function PlacesErrorCard({ onRetry }: { onRetry?: () => void }) {
           accessibilityLabel={tr('map.retryLoadingPlaces')}
         >
           <RefreshCw size={13} color="#fff" />
-          <Text style={cs.emptyBtnText}>{tr('map.tapToRetry')}</Text>
+          <Text style={[cs.emptyBtnText, { flexShrink: 1 }]}>{tr('map.tapToRetry')}</Text>
         </Pressable>
       )}
     </View>
@@ -1224,7 +1224,7 @@ export const MapCarousel = forwardRef<MapCarouselRef, MapCarouselProps>(
 
     useImperativeHandle(ref, () => ({
       scrollToIndex: (index: number, animated = true) => {
-        flatListRef.current?.scrollToIndex({ index, animated, viewPosition: 0.5 });
+        if (index < entities.length) flatListRef.current?.scrollToIndex({ index, animated, viewPosition: 0.5 }); // a list throws at an index past its end, and a layover that ended while its page was open takes the last card along
       },
     }));
 

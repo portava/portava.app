@@ -31,7 +31,7 @@ function durationText(locale: ServerLocale, english: string): string {
   const found = /^(?:(\d+) ?h)?(?: ?(\d+) ?m(?:in)?)?$/.exec(english);
   if (!found || !english) return english;
   const parts = [...(Number(found[1]) ? [withUnit(locale, found[1]!, "hour")] : []), ...(Number(found[2]) ? [withUnit(locale, found[2]!, "minute")] : [])];
-  return parts.length ? parts.join(locale === "ar" ? " و" : " ") : withUnit(locale, 0, "minute");
+  return parts.length ? parts.join(locale === "ar" ? " و" : locale === "ja" ? "" : " ") : withUnit(locale, 0, "minute");
 }
 
 /** An instant as the clock of the airport shows it, or as UTC where the airport's zone is not at hand. It always says which. */
@@ -49,7 +49,7 @@ function reasonsText(locale: ServerLocale, english: string, zone?: string): stri
 }
 
 /** Without a mark between thousands: "1.320 phút" is 1320 minutes to one reader and not even two to another. */
-const minutesText = (locale: ServerLocale, english: string): string => withUnit(locale, english, "minute").replace(/(?<=\d)[.,](?=\d{3})/g, "");
+const minutesText = (locale: ServerLocale, english: string): string => withUnit(locale, english, "minute").replace(/(?<=\d)[.,\u202f\u00a0](?=\d{3})/g, "");
 
 const valueText = (locale: ServerLocale, zone?: string) => (name: string, english: string): string =>
   MINUTES.has(name) ? minutesText(locale, english)

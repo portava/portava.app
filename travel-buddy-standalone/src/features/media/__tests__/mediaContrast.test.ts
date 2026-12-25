@@ -578,7 +578,7 @@ add({ id: 'myWorld.searchChipText', fg: color.onInkMute, on: 'ink', kind: 'text'
 // The outline is not the chip's only cue: its passing icon and label identify it (1.4.11).
 add({ id: 'myWorld.searchChipOutline', fg: 'rgba(250,249,246,0.24)', on: 'ink', kind: 'decor', at: [[F.myWorld, "borderColor: 'rgba(250,249,246,0.24)',"]] });
 add({ id: 'myWorld.searchIcons', fg: color.onInk, on: 'ink', kind: 'ui', at: [[F.myWorld, '<Search size={14} color={color.onInk}']] });
-add({ id: 'myWorld.searchTitle', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.myWorld, "searchTitle: { color: color.onInk, fontSize: 16, fontWeight: '800' }"]] });
+add({ id: 'myWorld.searchTitle', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.myWorld, "searchTitle: { color: color.onInk, fontSize: 16, fontWeight: '800', flexShrink: 1 }"]] });
 add({ id: 'myWorld.modeNote', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.myWorld, 'modeNote: { color: color.onInkMute, fontSize: 12']] });
 add({ id: 'myWorld.placeholderTitle', fg: color.onInk, on: 'ink', kind: 'text', at: [[F.myWorld, 'placeholderTitle: { color: color.onInk, fontSize: 18']] });
 add({ id: 'myWorld.placeholderBody', fg: color.onInkMute, on: 'ink', kind: 'text', at: [[F.myWorld, 'placeholderBody: { color: color.onInkMute, fontSize: 14']] });
@@ -623,7 +623,7 @@ add({ id: 'mapCanvas.gemZoneContour.mapFloor', fg: GEM_ACCENT, on: 'map', kind: 
 
 // ─ Search (the Search lens entry, /media-search and My World search) ─
 const SEARCH_FIELD: Needle = [F.search, "backgroundColor: 'rgba(250,249,246,0.08)',"];
-add({ id: 'search.input', fg: color.onInk, on: 'chip08', kind: 'text', at: [ROUTE_GROUND(F.routeSearch), SEARCH_FIELD, [F.search, 'input: { flex: 1, color: color.onInk, fontSize: 15']] });
+add({ id: 'search.input', fg: color.onInk, on: 'chip08', kind: 'text', at: [ROUTE_GROUND(F.routeSearch), SEARCH_FIELD, [F.search, 'input: { flex: 1, minWidth: 0, color: color.onInk, fontSize: 15']] });
 add({ id: 'search.placeholder', fg: color.faint, on: 'chip08', kind: 'text', at: [SEARCH_FIELD, [F.search, 'placeholderTextColor={color.faint}']] });
 add({ id: 'search.clear', fg: color.onInkMute, on: 'chip08', kind: 'text', at: [[F.search, 'clear: { color: color.onInkMute, fontSize: 12']] });
 add({ id: 'search.fieldIcon', fg: color.onInkMute, on: 'chip08', kind: 'ui', at: [[F.search, '<Search size={18} color={color.onInkMute}']] });

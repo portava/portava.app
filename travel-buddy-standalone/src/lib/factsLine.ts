@@ -1,4 +1,4 @@
-import { appLocale, isRTL, isolate } from '../i18n/index.ts';
+import { isRTL, isolate, listComma } from '../i18n/index.ts';
 
 /** An invisible letter that runs right to left. Without it an Arabic line that starts with a Latin name would run the other way. */
 const RTL_MARK = '\u200F';
@@ -12,4 +12,4 @@ function joined(parts: readonly (string | null | undefined | false)[], sign: str
 export const factsLine = (...facts: readonly (string | null | undefined | false)[]): string => joined(facts, ' · ');
 
 /** Things behind a label: "SIM card, night market". Inside a sentence formatList() says "a, b and c". */
-export const commaList = (items: readonly string[]): string => joined(items, appLocale() === 'ar' ? '، ' : appLocale() === 'zh' ? '、' : ', ');
+export const commaList = (items: readonly string[]): string => joined(items, listComma());

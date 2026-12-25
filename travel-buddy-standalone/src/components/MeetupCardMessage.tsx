@@ -147,7 +147,7 @@ function AvatarStack({ attendees, totalGoing }: { attendees: AttendeePreview[]; 
           <Text style={as.overflowText}>{ltrText(`+${overflow}`)}</Text>
         </View>
       )}
-      <Text style={as.goingLabel}>{tr('telegraph.going2')}</Text>
+      <Text style={as.goingLabel}>{tr('telegraph.goingBehindFaces', { count: totalGoing })}</Text>
     </View>
   );
 }

@@ -40,5 +40,5 @@ const styles = StyleSheet.create({
     backgroundColor: color.paper, borderBottomWidth: 1, borderBottomColor: color.haze,
   },
   back: { marginStart: -6 },
-  title: { ...t.title, color: color.ink },
+  title: { ...t.title, color: color.ink, flexShrink: 1 },
 });

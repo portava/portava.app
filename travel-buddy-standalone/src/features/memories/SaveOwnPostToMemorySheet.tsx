@@ -147,7 +147,7 @@ export function SaveOwnPostToMemorySheet({
               {list.s === 'loading' && <ActivityIndicator color={color.signal} testID="save-to-memory-loading" />}
               {list.s === 'error' && (
                 <View style={s.inline} testID="save-to-memory-list-error">
-                  <Text style={s.mute}>{tr('memories.couldntLoadYourMemories')}</Text>
+                  <Text style={[s.mute, { flexShrink: 1 }]}>{tr('memories.couldntLoadYourMemories')}</Text>
                   <Pressable onPress={load} testID="save-to-memory-list-retry" accessibilityRole="button"><Text style={s.link}>{tr('common.tryAgain')}</Text></Pressable>
                 </View>
               )}

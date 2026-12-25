@@ -168,7 +168,7 @@ export function HighlightSourcesDisclosure({
 const s = StyleSheet.create({
   wrap: { gap: space.xs },
   header: { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingVertical: space.xs },
-  headerText: { ...t.small, color: color.mute, fontSize: 11 },
+  headerText: { ...t.small, color: color.mute, fontSize: 11, flexShrink: 1 },
   body: { paddingStart: space.lg, gap: space.xs },
   note: { ...t.small, color: color.faint, fontSize: 11 },
   sourceRow: { gap: 1 },

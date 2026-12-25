@@ -3,13 +3,17 @@ import {
   View, Text, Pressable, StyleSheet, Modal, Alert, ScrollView, Animated, PanResponder,
 } from 'react-native';
 import {
-  MapPin, Clock, MoreHorizontal, CheckCircle2, Pencil, Trash2, AlertTriangle, Tag, GripVertical,
+  MapPin, Clock, MoreHorizontal, CheckCircle2, Pencil, Trash2, AlertTriangle, Tag, GripVertical, Plane,
 } from 'lucide-react-native';
+import { router } from 'expo-router';
+import { useOncePerVisit } from '../../hooks/useOncePerVisit.ts';
 import type { TripPlanItem, TripPlanCategory, TripPlanItemStatus } from '../../types/models.ts';
 import { removePlanItem, updatePlanItem, reorderTimelineStops } from '../../features/trips/planning/tripPlan.ts';
+import { planChangeWords } from '../../features/trips/planning/planChangeError.ts';
+import { closeThenRun } from '../../lib/deferredNavigate.ts';
 import { LOCK_LABEL, LOCK_STYLE } from './LockTypeSelector.tsx';
 import { color, space, radius, type as t, dot } from '../../theme/tokens.ts';
-import { planDay, planTimeText, samePlanSlot } from '../../lib/planTime.ts'; import { isGemPlanSource } from '../../lib/gemPlanSource.ts'; import { formatISODay } from '../../lib/dateTime/formatters.ts'; import { codeText, formatDate, dayWord, tr } from '../../i18n/index.ts'; import { shownName } from '../../lib/location/shownPlace.ts';
+import { planDay, planTimeText, samePlanSlot } from '../../lib/planTime.ts'; import { isGemPlanSource } from '../../lib/gemPlanSource.ts'; import { mayChangePlanItem, mayEditPlanItem } from '../../lib/privatePlan.ts'; import { followsLayover, isLayoverPlanSource, ownLayoverOf } from '../../lib/layoverPlanSource.ts'; import { formatISODay } from '../../lib/dateTime/formatters.ts'; import { codeText, formatDate, dayWord, tr } from '../../i18n/index.ts'; import { shownName } from '../../lib/location/shownPlace.ts';
 
 // ── Category / status maps ─────────────────────────────────────────────────────
 
@@ -20,6 +24,7 @@ export const CAT_STYLE: Record<TripPlanCategory, { bg: string; fg: string; label
   transport:     { bg: '#EFE7FA', fg: '#7A4DBF',     label: tr('itinerary.transport') },
   free_time:     { bg: '#F5F0E8', fg: '#8B6914',     label: tr('itinerary.freeTime') },
   meeting_point: { bg: '#FFF0D0', fg: '#B07000',     label: tr('itinerary.meetup') },
+  layover:       { bg: '#E3F2FD', fg: '#1565C0',     label: tr('layover.layover') },
   other:         { bg: color.haze, fg: color.mute,  label: tr('itinerary.other') },
 };
 
@@ -45,7 +50,7 @@ export function dayLabel(key: string, tripStartDate: string | null | undefined):
     const start = new Date(tripStartDate + 'T00:00:00');
     if (!isNaN(start.getTime())) {
       const dayNum = Math.round((ms - start.getTime()) / 86_400_000) + 1;
-      if (dayNum >= 1) return `${tr('time.dayNumber', { number: dayNum })} — ${formatISODay(key, { month: 'short', day: 'numeric' })}`;
+      if (dayNum >= 1) return tr('itinerary.dayWithDate', { number: dayNum, date: formatISODay(key, { month: 'short', day: 'numeric' }) });
     }
   }
   return formatISODay(key, { weekday: 'short', month: 'short', day: 'numeric' });
@@ -92,6 +97,7 @@ interface PlanItemCardProps {
   canEdit: boolean;
   tripId: string;
   onPress: (item: TripPlanItem) => void;
+  onOpenLayover: (sessionId: string) => void;
   onEditPress: (item: TripPlanItem) => void;
   onRemove: (id: string) => void;
   onMarkDone: (id: string) => void;
@@ -106,15 +112,19 @@ interface PlanItemCardProps {
 
 function PlanItemCard({
   item, currentUserId, isOwner, canEdit, tripId,
-  onPress, onEditPress, onRemove, onMarkDone, onMarkTentative, onEdited, onMoveToUnscheduled,
+  onPress, onOpenLayover, onEditPress, onRemove, onMarkDone, onMarkTentative, onEdited, onMoveToUnscheduled,
   dragHandlers, isDragging, onEarlier, onLater,
 }: PlanItemCardProps) {
-  const [menuOpen, setMenuOpen] = useState(false);
+  'use no memo'; const [menuOpen, setMenuOpen] = useState(false);
   const cat = CAT_STYLE[item.category] ?? CAT_STYLE.other;
   const statusStyle = STATUS_STYLE[item.status] ?? STATUS_STYLE.tentative;
-  const canAct = canEdit && (isOwner || item.creatorId === currentUserId);
+  const viewer = { id: currentUserId, isOwner, canEdit }, canAct = mayChangePlanItem(item, viewer), mayEdit = mayEditPlanItem(item, viewer), hasMenu = canAct || !!onEarlier || !!onLater; // "View details" alone is no menu: a tap on the row does that
   const timeStr = planTimeText(item);
   const hasWarnings = item.warnings && item.warnings.length > 0;
+  // A row of the viewer's own layover leads into the layover. Its details stay under Options.
+  const layover = ownLayoverOf(item, currentUserId);
+  // Asked each time the menu opens, because the layover ends on its own.
+  const follows = menuOpen && followsLayover(item, currentUserId);
 
   return (
     <>
@@ -127,7 +137,8 @@ function PlanItemCard({
 
         <Pressable
           style={[ic.card, hasWarnings && ic.cardWarn, { flex: 1 }]}
-          accessibilityRole="button" onPress={() => onPress(item)}
+          accessibilityRole="button" accessibilityHint={layover ? tr('itinerary.opensThisLayover') : undefined}
+          onPress={() => { if (layover) onOpenLayover(layover); else onPress(item); }}
         >
           <View style={ic.top}>
             <View style={[ic.catBadge, { backgroundColor: cat.bg }]}>
@@ -140,17 +151,17 @@ function PlanItemCard({
                 </Text>
               </View>
             )}
-            {item.sourceType !== 'manual' && (
+            {item.sourceType !== 'manual' && item.category !== 'layover' && (
               <View style={ic.sourceBadge}>
                 <Tag size={9} color={color.mute} />
-                <Text style={ic.sourceText}>{item.sourceType === 'meetup' ? tr('itinerary.meetup') : isGemPlanSource(item.sourceType) ? tr('itinerary.hiddenGem') : tr('itinerary.place')}</Text>
+                <Text style={ic.sourceText}>{item.sourceType === 'meetup' ? tr('itinerary.meetup') : isGemPlanSource(item.sourceType) ? tr('itinerary.hiddenGem') : isLayoverPlanSource(item.sourceType) ? tr('layover.layover') : tr('itinerary.place')}</Text>
               </View>
             )}
             <View style={{ flex: 1 }} />
             <View style={[ic.statusBadge, { backgroundColor: statusStyle.bg }]}>
               <Text style={[ic.statusText, { color: statusStyle.fg }]}>{codeText(item.status)}</Text>
             </View>
-            {canAct && <View style={{width:20}} />}
+            {hasMenu && <View style={{width:20}} />}
           </View>
 
           <Text style={[ic.title, item.status === 'done' && ic.titleDone]} numberOfLines={2}>
@@ -181,15 +192,15 @@ function PlanItemCard({
             </View>
           )}
         </Pressable>
-        {canAct && (
-          <Pressable accessibilityRole="button" accessibilityLabel={tr('itinerary.optionsFor', { title: item.title })}
+        {hasMenu && (
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('itinerary.optionsFor', { title: shownName(item.title) })}
             hitSlop={4} onPress={() => setMenuOpen(true)} style={ic.moreBtn}>
             <MoreHorizontal size={16} color={color.mute} />
           </Pressable>
         )}
       </View>
 
-      <Modal visible={menuOpen && canAct} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
+      <Modal visible={menuOpen && hasMenu} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
         <Pressable accessible={false} style={ic.menuOverlay} onPress={() => setMenuOpen(false)}>
           <ScrollView style={{ maxHeight: '90%', flexGrow: 0 }} contentContainerStyle={ic.menuSheet}>
             <Text style={ic.menuTitle} numberOfLines={1}>{shownName(item.title)}</Text>
@@ -199,12 +210,12 @@ function PlanItemCard({
               <Text style={ic.menuItemText}>{tr('itinerary.viewDetails')}</Text>
             </Pressable>
 
-            {canAct && (
+            {hasMenu && (
               <>
-                <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onEditPress(item); }}>
+                {mayEdit && <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onEditPress(item); }}>
                   <Pencil size={16} color={color.deep} />
-                  <Text style={ic.menuItemText}>{tr('itinerary.editReschedule')}</Text>
-                </Pressable>
+                  <Text style={ic.menuItemText}>{follows ? tr('common.edit') : tr('itinerary.editReschedule')}</Text>
+                </Pressable>}
 
                 {onEarlier && (
                   <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onEarlier(); }}>
@@ -217,30 +228,41 @@ function PlanItemCard({
                   </Pressable>
                 )}
 
-                {planDay(item) && (
+                {follows && layover && (
+                  <>
+                    <Text style={ic.menuNote}>{tr('itinerary.followsYourLayover')}</Text>
+                    <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => closeThenRun(() => setMenuOpen(false), () => onOpenLayover(layover))}>
+                      <Plane size={16} color={color.deep} />
+                      <Text style={ic.menuItemText}>{tr('itinerary.openThisLayover')}</Text>
+                    </Pressable>
+                  </>
+                )}
+                {mayEdit && !follows && planDay(item) && (
                   <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onMoveToUnscheduled(item.id); }}>
                     <Clock size={16} color={color.mute} />
                     <Text style={ic.menuItemText}>{tr('itinerary.moveToUnscheduled')}</Text>
                   </Pressable>
                 )}
 
-                {item.status !== 'done' && (
+                {canAct && !follows && item.status !== 'done' && (
                   <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onMarkDone(item.id); }}>
                     <CheckCircle2 size={16} color={color.success} />
                     <Text style={ic.menuItemText}>{tr('itinerary.markAsDone')}</Text>
                   </Pressable>
                 )}
-                {item.status !== 'tentative' && (
+                {canAct && !follows && item.status !== 'tentative' && (
                   <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onMarkTentative(item.id); }}>
                     <Clock size={16} color={color.mute} />
                     <Text style={ic.menuItemText}>{tr('itinerary.markAsTentative')}</Text>
                   </Pressable>
                 )}
 
-                <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onRemove(item.id); }}>
-                  <Trash2 size={16} color={color.signal} />
-                  <Text style={[ic.menuItemText, { color: color.signal }]}>{tr('itinerary.removeFromPlan')}</Text>
-                </Pressable>
+                {canAct && !follows && (
+                  <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onRemove(item.id); }}>
+                    <Trash2 size={16} color={color.signal} />
+                    <Text style={[ic.menuItemText, { color: color.signal }]}>{tr('itinerary.removeFromPlan')}</Text>
+                  </Pressable>
+                )}
               </>
             )}
 
@@ -284,6 +306,7 @@ function DraggableItemList({
   // Local display order (IDs); actual item data comes from `items` prop.
   const [order, setOrder] = useState<string[]>(() => items.map((i) => i.id));
   const itemMap = useMemo(() => Object.fromEntries(items.map((i) => [i.id, i])), [items]);
+  const once = useOncePerVisit();
 
   // Drag state (refs for gesture tracking, state for re-render triggers)
   const activeIdxRef = useRef(-1);
@@ -502,6 +525,7 @@ function DraggableItemList({
             canEdit={canEdit}
             tripId={tripId}
             onPress={onItemPress}
+            onOpenLayover={(id) => once(() => router.push(`/layover/${encodeURIComponent(id)}` as any))}
             onEditPress={onEditPress}
             onRemove={onRemove}
             onMarkDone={onMarkDone}
@@ -568,8 +592,8 @@ function DayGroup({
           try {
             await removePlanItem(tripId, itemId);
             onItemsChanged((prev) => prev.filter((i) => i.id !== itemId));
-          } catch {
-            Alert.alert(tr('common.error'), tr('itinerary.couldNotRemoveItemPleaseTryAgain'));
+          } catch (e) {
+            Alert.alert(tr('common.error'), planChangeWords(e, tr('itinerary.couldNotRemoveItemPleaseTryAgain')));
           }
         },
       },
@@ -580,8 +604,8 @@ function DayGroup({
     try {
       const updated = await updatePlanItem(tripId, itemId, { status: 'done' });
       onItemsChanged((prev) => prev.map((i) => i.id === itemId ? updated : i));
-    } catch {
-      Alert.alert(tr('common.error'), tr('itinerary.couldNotUpdateItem'));
+    } catch (e) {
+      Alert.alert(tr('common.error'), planChangeWords(e, tr('itinerary.couldNotUpdateItem')));
     }
   };
 
@@ -589,8 +613,8 @@ function DayGroup({
     try {
       const updated = await updatePlanItem(tripId, itemId, { status: 'tentative' });
       onItemsChanged((prev) => prev.map((i) => i.id === itemId ? updated : i));
-    } catch {
-      Alert.alert(tr('common.error'), tr('itinerary.couldNotUpdateItem'));
+    } catch (e) {
+      Alert.alert(tr('common.error'), planChangeWords(e, tr('itinerary.couldNotUpdateItem')));
     }
   };
 
@@ -598,8 +622,8 @@ function DayGroup({
     try {
       const updated = await updatePlanItem(tripId, itemId, { dayDate: null, startsAt: null, endsAt: null });
       onItemsChanged((prev) => prev.map((i) => i.id === itemId ? updated : i));
-    } catch {
-      Alert.alert(tr('common.error'), tr('itinerary.couldNotUpdateItem'));
+    } catch (e) {
+      Alert.alert(tr('common.error'), planChangeWords(e, tr('itinerary.couldNotUpdateItem')));
     }
   };
 
@@ -740,7 +764,8 @@ const ic = StyleSheet.create({
   menuSheet:   { backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: space.lg, paddingBottom: 36, gap: 4 },
   menuTitle:   { ...t.small, color: color.mute, fontWeight: '600', marginBottom: 8 },
   menuItem:    { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: color.haze },
-  menuItemText:{ ...t.body, color: color.ink },
+  menuItemText:{ ...t.body, color: color.ink, flexShrink: 1 },
+  menuNote:    { ...t.small, color: color.mute, paddingTop: 11 },
   menuCancel:  { alignItems: 'center', paddingVertical: 12, marginTop: 4 },
   menuCancelText:{ ...t.body, color: color.mute, fontWeight: '600' },
 });

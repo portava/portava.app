@@ -102,16 +102,16 @@ function genId(): string {
 
 /* ── Intent parser ── */
 export function parseIntent(text: string): TelegraphIntent {
-  const t = text.toLowerCase();
+  const t = text.toLowerCase(), more = askedInMoreLanguages(text) ? intentInMoreLanguages(text) : null, has = hasEnglishWord(text); if (more) return more;
   const word = (w: string) => new RegExp(`\\b${w}\\b`).test(t);
-  if (t.includes("meetup") || t.includes("meet up")) return "create_meetup_draft";
-  if (t.includes("plan") && (t.includes("day") || t.includes("today") || t.includes("tonight"))) return "plan_day";
-  if (t.includes("conflict") || t.includes("overlap") || t.includes("clash") || t.includes("fix schedule")) return "fix_schedule_conflict";
-  if (t.includes("free time") || t.includes("fill") || t.includes("gap") || t.includes("empty")) return "fill_free_time";
-  if (t.includes("nightlife") || t.includes("bar") || t.includes("club") || t.includes("night out")) return "find_nightlife";
-  if (word("food") || word("eat") || word("eating") || t.includes("restaurant") || t.includes("lunch") || t.includes("dinner") || t.includes("breakfast")) return "find_food";
-  if (t.includes("missing") || t.includes("what else") || t.includes("what am i")) return "what_is_missing";
-  if (t.includes("add") && t.includes("plan")) return "add_to_plan";
+  if (has("meetup") || has("meet up")) return "create_meetup_draft";
+  if (has("plan") && (has("day") || has("today") || has("tonight"))) return "plan_day";
+  if (has("conflict") || has("overlap") || has("clash") || has("fix schedule")) return "fix_schedule_conflict";
+  if (has("free time") || has("fill") || has("gap") || has("empty")) return "fill_free_time";
+  if (has("nightlife") || has("bar") || has("club") || has("night out")) return "find_nightlife";
+  if (word("food") || word("eat") || word("eating") || has("restaurant") || has("lunch") || has("dinner") || has("breakfast")) return "find_food";
+  if (has("missing") || has("what else") || has("what am i")) return "what_is_missing";
+  if (has("add") && has("plan")) return "add_to_plan";
   return intentInOtherLanguages(text);
 }
 
@@ -652,4 +652,4 @@ router.post("/telegraph/commands/discovery-card", async (req, res) => {
 export default router;
 
 import { requestLocale } from "../i18n/index.js";
-import { commandForReader, commandParams, commandText, intentInOtherLanguages } from "../lib/telegraphCommandTexts.js";
+import { commandForReader, commandParams, commandText, intentInOtherLanguages } from "../lib/telegraphCommandTexts.js"; import { askedInMoreLanguages, hasEnglishWord, intentInMoreLanguages } from "../lib/telegraphCommandWordsMore.js";

@@ -144,4 +144,5 @@ export const account: Sentences = {
   "Invalid dateOfBirth": "dateOfBirth 无效",
   "dateOfBirth must be in the past": "dateOfBirth 必须是过去的日期",
   "dateOfBirth must be YYYY-MM-DD": "dateOfBirth 的格式必须为 YYYY-MM-DD",
+  "This account is being deleted, so nothing new can be saved": "此账号正在删除中，因此无法保存任何新内容",
 };

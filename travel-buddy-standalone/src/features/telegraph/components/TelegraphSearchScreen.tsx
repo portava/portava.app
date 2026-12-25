@@ -234,7 +234,7 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
     borderWidth: 1, borderColor: p.haze, borderRadius: radius.pill,
     paddingHorizontal: space.md, paddingVertical: space.sm, backgroundColor: p.surfaceRaised,
   },
-  input: { flex: 1, ...(typography.caption as object), color: p.recvText, paddingVertical: 2 },
+  input: { flex: 1, minWidth: 0, ...(typography.caption as object), color: p.recvText, paddingVertical: 2 },
   counts: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.md },
   countChip: {
     flexDirection: 'row', alignItems: 'center', gap: space.xs,

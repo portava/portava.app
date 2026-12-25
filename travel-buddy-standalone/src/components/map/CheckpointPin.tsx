@@ -24,7 +24,7 @@ import { MapPin } from 'lucide-react-native';
 import { color, radius, space, typography, avatar, icon } from '../../theme/tokens.ts';
 import { AvatarImage } from '../ui/DisplayMediaImage.tsx';
 import { mayRenderIdentity, type PrivacyClass } from '../../types/mapObjects.ts';
-import type { LocateMemberState } from '../../features/map/presence/locateFriends.ts'; import { tr } from '../../i18n/index.ts';
+import type { LocateMemberState } from '../../features/map/presence/locateFriends.ts'; import { tr } from '../../i18n/index.ts'; import { letterOf } from '../../lib/signNames.ts';
 
 /** §4: the map chrome is near-black/navy so Portava overlays read above it. */
 const CHROME = '#0B1017';
@@ -170,7 +170,7 @@ export function MemberPresenceMarker({
   const cls: PrivacyClass = member.resolved.privacyClass;
   const nameable = mayRenderIdentity(cls);
   const initial =
-    nameable && member.displayName ? member.displayName.trim().charAt(0).toUpperCase() : null;
+    nameable && member.displayName ? letterOf(member.displayName.trim()) : null;
   const stale = member.resolved.freshness !== 'live' && member.resolved.freshness !== 'recent';
 
   const asAvatar = renderAsAvatar(cls) && !!member.avatarUrl;

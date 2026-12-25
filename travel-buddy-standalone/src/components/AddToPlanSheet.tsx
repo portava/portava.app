@@ -250,7 +250,7 @@ const sh = StyleSheet.create({
     paddingHorizontal: space.md, paddingVertical: space.sm,
     backgroundColor: color.paperRaised,
   },
-  pickerText: { ...t.body, color: color.ink },
+  pickerText: { ...t.body, color: color.ink, flexShrink: 1 },
   catList: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, overflow: 'hidden', marginTop: 2 },
   catOption: { paddingHorizontal: space.md, paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: color.haze },
   catOptionActive: { backgroundColor: color.signal },

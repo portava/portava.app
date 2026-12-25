@@ -24,7 +24,7 @@
  *   post_media: processing_status, moderation_status (on post_media, not posts)
  */
 
-import { Router } from "express";
+import { afterRelease } from "../lib/postReleaseEffects.js"; import { Router } from "express";
 import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { sendError } from "../lib/http.js";
@@ -742,7 +742,7 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
     const newStatus =
       action === "approve" ? "published" :
       action === "reject"  ? "removed" :
-      "pending_safety_review";
+      "pending_safety_review"; const { data: before } = await sc.from("posts").select("post_status").eq("id", id).maybeSingle();
 
     const { data: updated, error } = await sc
       .from("posts")
@@ -754,7 +754,7 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
     if (!updated || (updated as any[]).length === 0) {
       res.status(404).json({ error: "not_found", message: "Post not found" });
       return;
-    }
+    } if (newStatus === "published" && String((before as any)?.post_status ?? "").startsWith("pending_")) await afterRelease(sc, id, req.log);
 
     // Audit against the post OWNER (fail-closed). Skip the user-scoped row only
     // when no accountable owner resolves — never fabricate one, and never skip

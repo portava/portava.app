@@ -10,7 +10,7 @@
  */
 import { appLocale, intlLocale, messageTemplate, phoneLocaleTag, tr, type MessageKey } from './core.ts';
 import { LOCALES } from './locales.ts';
-import { decimalSign, latinDigits } from './typedNumbers.ts';
+import { listComma } from './sentences.ts'; import { decimalSign, latinDigits } from './typedNumbers.ts';
 
 let clock24: boolean | null = null;
 /** The phone's own 12/24-hour setting; null when it does not say. For boot.ts and tests. */
@@ -24,7 +24,7 @@ export { intlLocale };
 
 /** What Intl wrote, with 0-9 digits: iPhones write "٢٤٫٥" for Egypt and Saudi Arabia, whatever the tag asks for. */
 const asShown = (text: string): string =>
-  (appLocale() === 'ar' ? text.replace(/[\u0660-\u0669\u06f0-\u06f9]/g, latinDigits).replace(/\u066b/g, '.').replace(/\u066c/g, ',') : text);
+  (appLocale() === 'ar' || appLocale() === 'th' ? text.replace(/[\u0660-\u0669\u06f0-\u06f9\u0e50-\u0e59]/g, latinDigits).replace(/\u066b/g, '.').replace(/\u066c/g, ',') : text);
 
 /** Not dateStyle and timeStyle: an iPhone ignores the 12/24-hour setting beside them. */
 export type DateParts = Omit<Intl.DateTimeFormatOptions, 'dateStyle' | 'timeStyle'>;
@@ -77,7 +77,7 @@ function written(value: Date | string | number, how: Writer, wanted: DateParts):
   // nearly everybody. A month in letters is clear in any order.
   if (appLocale() === 'en' && phone && !/^en\b/i.test(phone) && inFigures(how, options))
     return date[how](orderOf(phone), clock24 === null && options.hour12 === undefined ? { hourCycle: 'h12', ...options } : options);
-  return asShown(date[how](intlLocale(), options));
+  return firstOfMonth(gregorian(asShown(date[how](intlLocale(), options))));
 }
 
 /** A date, or a date with a time, in the parts the options name. */
@@ -122,9 +122,9 @@ export function formatDateRange(start: Date | string | number, end: Date | strin
   if (!from || !to || same({ year: 'numeric', month: 'numeric', day: 'numeric' })) return from || to;
   if (!same({ year: 'numeric' })) return `${from} – ${to}`;
   const { year, weekday, ...dayAndMonth } = options;
-  if (weekday || !same({ month: 'long' })) return year && inKoreanOrChinese() ? `${from} – ${formatDate(end, { ...dayAndMonth, weekday })}` : `${year ? formatDate(start, { ...dayAndMonth, weekday }) : from} – ${to}`; // the year stands in front of the month there: "2026년 6월 22일 – 7월 4일"
+  if (weekday || !same({ month: 'long' })) return yearFirst() ? `${from} – ${formatDate(end, { ...dayAndMonth, weekday })}` : `${year ? formatDate(start, { ...dayAndMonth, weekday }) : from} – ${to}`; // the year stands once, on the outside
   const [first, last] = [start, end].map((day) => /\d+/.exec(formatDate(day, { day: options.day, timeZone }))?.[0] ?? '');
-  return from.replace(new RegExp(`(^${inKoreanOrChinese() ? '.*' : ''}|\\D)${first}(?!\\d)`), (_day, before: string) => `${before}${first}–${last}`); // Korean and Chinese have the month in figures in front of the day: "6월 6–9일"
+  return from.replace(new RegExp(`(^${yearFirst() ? '.*' : ''}|\\D)${first}(er|º)?(?!\\d)`), (_day, before: string, ordinal = '') => `${before}${first}${ordinal}–${last}`); // these have the month in figures in front of the day: "6월 6–9일"
 }
 
 /** "Today", "Tomorrow" or "Yesterday", for a day that lies 0, 1 or -1 days ahead. */
@@ -175,7 +175,7 @@ export function monthTitle(year: number, month: number): string {
 }
 
 /** The first day of the week, 0 (Sunday) to 6: the phone's calendar setting, or else what the app's language is used to. */
-export const firstWeekday = (): number => weekStart ?? { en: 0, vi: 1, ar: 6, ko: 0, zh: 1 }[appLocale()];
+export const firstWeekday = (): number => weekStart ?? { en: 0, vi: 1, ar: 6, ko: 0, zh: 1, es: 1, pt: 0, fr: 1, ja: 0, th: 0 }[appLocale()];
 /** The columns of a calendar in their order: 0 is Sunday. The first is the start of the row, on the right in a right-to-left app. */
 export const weekdayOrder = (): number[] => [0, 1, 2, 3, 4, 5, 6].map((i) => (firstWeekday() + i) % 7);
 /** The days of a weekly plan in the order of the person's week. English keeps the order the list has. */
@@ -194,7 +194,7 @@ export const weekdayColumn = (weekday: number, letters: 2 | 3 = 2): string =>
 export function pickerLocale(mode: 'date' | 'time'): string {
   const [language] = intlLocale().split('-u-');
   const tag = mode === 'time' ? `${appLocale()}_${uses24HourClock() ? 'GB' : 'US'}` : language.replace(/-/g, '_');
-  return appLocale() === 'ar' ? `${tag}@calendar=gregorian;numbers=latn` : tag;
+  return appLocale() === 'ar' || appLocale() === 'th' ? `${tag}@calendar=gregorian;numbers=latn` : tag;
 }
 
 // ── How long, how long ago ───────────────────────────────────────────────────
@@ -222,7 +222,7 @@ type UnitOf<T, S extends keyof T> = keyof T[S];
 
 /** A message with its count: a number ("1,5 giờ"), a decimal text ("1.0 seconds", never "1.0 second"), or digits of its own ("05"). */
 const counted = (key: MessageKey, count: number | string, digits = formatDecimal(count)): string =>
-  messageTemplate(key, typeof count === 'string' && count.includes('.') ? NaN : Number(count)).replace('{count}', () => digits);
+  messageTemplate(key, typeof count === 'string' && count.includes('.') && !/^(es|pt|fr)$/.test(appLocale()) ? NaN : Number(count)).replace('{count}', () => digits);
 
 /** "5m", "5 min", "5 minutes". The count is a number, or a decimal text such as x.toFixed(1). */
 export function formatSpan<S extends SpanStyle = 'tiny'>(count: number | string, unit: UnitOf<typeof SPAN, S>, style?: S): string {
@@ -288,9 +288,9 @@ const decimals = (value: number | string): number => (String(value).split('.')[1
 /** "45%", "4.5%": the value is already in percent. */
 export const formatPercent = (percent: number | string): string => tr('units.percent', { number: formatDecimal(percent) });
 
-/** "1.2K". The caller divides and rounds; the letter is the one English shows there. Korean and Chinese count 10,000s from there on: "1.3만". */
+/** "1.2K". The caller divides and rounds; the letter is the one English shows there. Korean, Chinese and Japanese count 10,000s from there on: "1.3만". */
 export function formatCompact(scaled: number | string, unit: 'k' | 'K' | 'M' | 'B'): string {
-  const number = formatDecimal(scaled); if (inKoreanOrChinese() && inTenThousands(scaled, unit)) return inTenThousands(scaled, unit);
+  const number = formatDecimal(scaled); if (yearFirst() && inTenThousands(scaled, unit)) return inTenThousands(scaled, unit);
   return tr(unit === 'k' ? 'units.thousandSmall' : unit === 'K' ? 'units.thousand' : unit === 'M' ? 'units.million' : 'units.billion', { number });
 }
 
@@ -340,8 +340,8 @@ export function formatMinorUnits(minor: number, currency: string, options?: Intl
 
 /** "a, b and c" in the person's language. Hermes has no Intl.ListFormat. */
 export function formatList(items: readonly string[]): string {
-  const joiner = { en: ', ', vi: ', ', ar: '، ', ko: ', ', zh: '、' }[appLocale()];
-  const last = { en: ' and ', vi: ' và ', ar: ' و', ko: ' 및 ', zh: '和' }[appLocale()], [before, after] = [items.slice(0, -1).join(joiner), items[items.length - 1]];
+  const joiner = listComma();
+  const last = { en: ' and ', vi: ' và ', ar: ' و', ko: ' 및 ', zh: '和', es: /^(?:[ií]|h[ií](?![ae]))/i.test(items[items.length - 1] ?? '') ? ' e ' : ' y ', pt: ' e ', fr: ' et ', ja: '、', th: ' และ ' }[appLocale()], [before, after] = [items.slice(0, -1).join(joiner), items[items.length - 1]]; // Spanish says "e" in front of an i: "Ana e Inés", but "agua y hielo"
   return items.length < 2 ? items.join('') : appLocale() === 'zh' ? besideLatin(before, last, after) : `${before}${last}${after}`;
 }
 
@@ -349,12 +349,26 @@ export function formatList(items: readonly string[]): string {
 const besideLatin = (before: string, word: string, after: string): string =>
   `${before}${/[\w\u00c0-\u1eff]$/.test(before) ? ' ' : ''}${word}${/^[\w\u00c0-\u1eff]/.test(after) ? ' ' : ''}${after}`;
 
-const inKoreanOrChinese = (): boolean => appLocale() === 'ko' || appLocale() === 'zh';
-/** 12.5 and "K" are "1.3만" and "1.3万": both languages count in ten thousands and hundred millions. '' below ten thousand. */
+const yearFirst = (): boolean => appLocale() === 'ko' || appLocale() === 'zh' || appLocale() === 'ja'; // "2026年6月22日"; the three also count alike
+/** 12.5 and "K" are "1.3만" and "1.3万": these languages count in ten thousands and hundred millions. '' below ten thousand. */
 function inTenThousands(scaled: number | string, unit: 'k' | 'K' | 'M' | 'B'): string {
   const count = Number(scaled) * { k: 1e3, K: 1e3, M: 1e6, B: 1e9 }[unit];
   if (!(count >= 1e4)) return '';
-  const [size, sign] = count >= 1e8 ? [1e8, appLocale() === 'ko' ? '억' : '亿'] : [1e4, appLocale() === 'ko' ? '만' : '万'];
+  const [size, sign] = count >= 1e8 ? [1e8, { ko: '억', zh: '亿', ja: '億' }[appLocale() as 'ko']] : [1e4, appLocale() === 'ko' ? '만' : '万'];
   const part = count / size;
   return `${formatDecimal(part < 100 ? Math.round(part * 10) / 10 : Math.round(part))}${sign}`;
 }
+
+/**
+ * Thailand counts its years 543 ahead, and so does an iPhone, which does not listen to "-ca-gregory" in the tag. Trips and
+ * tickets have the year the airlines write, "2026" and not "2569". Months and days are the same in both.
+ */
+const gregorian = (text: string): string =>
+  (appLocale() === 'th' ? text.replace(/พ\.ศ\. ?/g, '').replace(/\b2[4-6]\d\d\b/g, (year) => String(Number(year) - 543)) : text);
+
+/**
+ * French and Brazilian Portuguese call the first day of a month "the first", "1er juin" and "1º de junho", all others by their
+ * number. Intl writes "1 juin". The server has the same rule.
+ */
+const firstOfMonth = (text: string): string =>
+  (appLocale() === 'fr' ? text.replace(/(^|\D)1 (?=janv|févr|mars|avr|mai|juin|juil|août|sept|oct|nov|déc)/, (_one, before: string) => `${before}1er `) : appLocale() === 'pt' ? text.replace(/(^|\D)1 (?=de )/, (_one, before: string) => `${before}1º `) : text);

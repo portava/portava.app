@@ -196,5 +196,5 @@ const s = StyleSheet.create({
   toggleSub:         { ...t.small, color: color.mute },
   submitBtn:         { marginTop: space.xl, backgroundColor: color.deep, borderRadius: radius.md, paddingVertical: space.lg, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm },
   submitBtnDisabled: { opacity: 0.4 },
-  submitBtnLabel:    { ...t.body, color: '#fff', fontWeight: '700' },
+  submitBtnLabel:    { ...t.body, color: '#fff', fontWeight: '700', flexShrink: 1 },
 });

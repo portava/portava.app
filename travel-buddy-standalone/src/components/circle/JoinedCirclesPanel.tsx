@@ -109,7 +109,7 @@ const s = StyleSheet.create({
     backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze,
   },
   head: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  title: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
+  title: { ...t.bodyStrong, color: color.ink, fontSize: 14, flexShrink: 1 },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: 4 },
   name: { ...t.body, color: color.ink, fontWeight: '600', flex: 1 },
   open: {
@@ -117,7 +117,7 @@ const s = StyleSheet.create({
     paddingHorizontal: 12, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: color.ink,
   },
   dim: { opacity: 0.5 },
-  openText: { ...t.small, color: color.onInk, fontWeight: '700' },
+  openText: { ...t.small, color: color.onInk, fontWeight: '700', flexShrink: 1 },
   failed: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
   note: { ...t.small, color: color.mute },
   link: { ...t.small, color: color.signal, fontWeight: '700' },

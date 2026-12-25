@@ -190,9 +190,9 @@ const styles = StyleSheet.create({
   metaText:    { ...t.small, color: color.mute, flexShrink: 1 },
   rowError:    { ...t.small, color: '#DC2626' },
   actions:     { flexDirection: 'row', gap: space.sm, alignItems: 'center', minHeight: 36 },
-  goingBtn:    { flex: 1, backgroundColor: color.signal, borderRadius: radius.pill, paddingVertical: space.sm, alignItems: 'center' },
-  goingText:   { ...t.body, color: color.onInk, fontWeight: '700' },
-  otherBtn:    { flex: 1, backgroundColor: color.paperRaised, borderRadius: radius.pill, paddingVertical: space.sm, alignItems: 'center', borderWidth: 1, borderColor: color.haze },
-  otherText:   { ...t.body, color: color.mute, fontWeight: '600' },
+  goingBtn:    { flex: 1, paddingHorizontal: space.xs, backgroundColor: color.signal, borderRadius: radius.pill, paddingVertical: space.sm, alignItems: 'center' },
+  goingText:   { ...t.body, textAlign: 'center', color: color.onInk, fontWeight: '700' },
+  otherBtn:    { flex: 1, paddingHorizontal: space.xs, backgroundColor: color.paperRaised, borderRadius: radius.pill, paddingVertical: space.sm, alignItems: 'center', borderWidth: 1, borderColor: color.haze },
+  otherText:   { ...t.body, textAlign: 'center', color: color.mute, fontWeight: '600' },
   sectionLabel:{ ...t.small, color: color.mute, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5, marginTop: space.sm },
 });

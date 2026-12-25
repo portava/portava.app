@@ -45,7 +45,7 @@ jest.mock('react-native-safe-area-context', () => ({
 const mockPush = jest.fn();
 // NOTE: intentionally exhaustive — expo-router needs a NavigationContainer; the screen uses `router` only.
 jest.mock('expo-router', () => ({
-  router: { push: (...a: unknown[]) => mockPush(...a), back: jest.fn() },
+  router: { push: (...a: unknown[]) => mockPush(...a), back: jest.fn() }, useFocusEffect: jest.fn(),
 }));
 
 beforeEach(() => { mockRab.enabled = false; mockPush.mockClear(); });

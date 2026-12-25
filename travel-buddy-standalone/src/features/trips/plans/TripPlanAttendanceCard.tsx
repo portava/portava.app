@@ -26,7 +26,7 @@ import { useLatestRead } from '../shared/latestRead.ts';
 import { fetchTripPlan, type TripPlanResult } from '../planning/tripPlan.ts';
 import { fetchTripStructure, type StructureRead } from '../planning/tripDecisions.ts';
 import { OFFERED_ATTENDANCE, myAttendance, goingCount, type AttendanceState, type OfferedAttendance } from './tripAttendancePayloads.ts';
-import { setAttendance, attendanceKey, type AttendanceResult } from './tripAttendance.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { tr, errorText } from '../../../i18n/index.ts'; import { TripPlanReadError } from '../shared/tripApi.ts'; import { noAnswerText } from '../shared/tripWords.ts'; import { shownName } from '../../../lib/location/shownPlace.ts';
+import { setAttendance, attendanceKey, type AttendanceResult } from './tripAttendance.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { tr, errorText, dash } from '../../../i18n/index.ts'; import { TripPlanReadError } from '../shared/tripApi.ts'; import { noAnswerText } from '../shared/tripWords.ts'; import { shownName } from '../../../lib/location/shownPlace.ts';
 
 interface Props {
   tripId: string;
@@ -41,7 +41,7 @@ type PlansRead = { state: 'ok'; plans: Array<{ id: string; title: string }> } | 
 type Target = OfferedAttendance | 'leave';
 type Attempt = { current: AttendanceState | null; target: Target; key: string; result: AttendanceResult | 'pending' };
 
-const LABEL: Record<AttendanceState, string> = { going: tr('itinerary.attendGoing'), maybe: tr('itinerary.attendMaybe'), cant_go: tr('itinerary.cantGo'), interested: tr('itinerary.attendInterested'), left: tr('itinerary.left') };
+const LABEL: Record<AttendanceState, string> = { going: tr('itinerary.attendGoing'), maybe: tr('itinerary.attendMaybe'), cant_go: tr('itinerary.cantGo'), interested: tr('itinerary.attendInterested'), left: tr('itinerary.attendLeft') };
 /** §3.3's terminal states: nothing left to attend. */
 const CLOSED = new Set(['done', 'cancelled', 'skipped']);
 
@@ -148,7 +148,7 @@ function ViewerAttendance({ tripId, currentUserId, loadPlans = fetchTripPlan, lo
                     key={target} disabled={busy || mine === target}
                     onPress={() => void send(plan.id, mine, target, attendanceKey(plan.id, target))}
                     style={[s.button, mine === target && s.buttonOn, busy && { opacity: 0.5 }]} testID={`plan-attendance-${plan.id}-${target}`}
-                    accessibilityRole="button" accessibilityLabel={`${LABEL[target]} — ${plan.title}`} accessibilityState={{ selected: mine === target, disabled: busy || mine === target }}
+                    accessibilityRole="button" accessibilityLabel={`${LABEL[target]}${dash()}${plan.title}`} accessibilityState={{ selected: mine === target, disabled: busy || mine === target }}
                   >
                     <Text style={[s.buttonText, mine === target && s.buttonTextOn]}>{LABEL[target]}</Text>
                   </Pressable>

@@ -252,7 +252,7 @@ describe('a failed call for help stays on the screen', () => {
     await act(async () => { leaveFocus(); returnFocus(); });
     expect(screen.queryByTestId('circle-need-help')).toBeNull();
     expect(screen.getByRole('alert')).toHaveTextContent(/Alert status unknown/);
-    await pressInFailure('Dismiss');
+    await pressInFailure('Close');
     expect(screen.queryByTestId(FAILURE)).toBeNull();
   });
 

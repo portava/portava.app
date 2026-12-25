@@ -700,7 +700,7 @@ its bucket and loses its evidence.
 |---|---|---|
 | CT-01 (Trips `:12` kernel) | W | **"No kernel exists (census-trips TR1)" is FALSE.** The kernel exists and Compass uses it: `artifacts/api-server/src/compass/CompassAutopilotEngine.ts:969#const r = await executeTripCommand(kernel, {` routes the `trip_plan_items` write — the third site this row itself added to the floor — through `executeTripCommand`, keeping the direct update as an explicitly-marked flag-off twin. `create_proposal` does the same (`artifacts/api-server/src/compass/CompassTools.ts:1550#const r = await executeTripCommand(sc, {`) and REFUSES outright when `trip_kernel_enabled` is false. **The row stays W** on a smaller floor: `trip_autopilot_settings` (`artifacts/api-server/src/compass/CompassAutopilotEngine.ts:281#await sc.from("trip_autopilot_settings").upsert(`) and `trip_autopilot_proposals` (`artifacts/api-server/src/compass/CompassAutopilotEngine.ts:744#const { error } = await sc.from("trip_autopilot_proposals").insert({`) are still written directly, as are the route's status flips. The row moves from group (d) to group (c): what stands between it and `C` is now a flag and two write sites, not an absent kernel. |
 | CT-02 (Trips `:25` typed projections) | W | *"A grep for `.from("trip` across `compass/` returns raw reads … from eight further modules"* — it is now **eleven**: `CompassTools`, `CompassTripContext`, `CompassProfileService`, `CompassAutopilotEngine`, `CompassFallbackFeedBuilder`, `CompassSocialEngine`, `CompassGraphEngine`, `CompassSenseEngine`, `CompassLiveEngine`, `MemoryRecapsService`, `PassportRemembersService`. The verdict holds and the number in its evidence does not. |
-| CX-14 (§6 user dislike ≠ bad venue) | C | *"Feedback writes `compass_feedback_events` and `compass_user_preferences` **only**"* is false by one table: `artifacts/api-server/src/compass/CompassFeedbackEngine.ts:330#.from("compass_recent_context")` upserts a session-suppression list. **The verdict holds** — that is still a per-user preference store with no path to an intel claim, which is what the clause forbids — but the word "only" is now wrong, and this is exactly the shape of drift §10.6 warned about. |
+| CX-14 (§6 user dislike ≠ bad venue) | C | *"Feedback writes `compass_feedback_events` and `compass_user_preferences` **only**"* is false by one table: `artifacts/api-server/src/compass/CompassFeedbackEngine.ts:307#.from("compass_recent_context")` upserts a session-suppression list. **The verdict holds** — that is still a per-user preference store with no path to an intel claim, which is what the clause forbids — but the word "only" is now wrong, and this is exactly the shape of drift §10.6 warned about. |
 
 ### 11.4 What this pass built, and the mutations that proved it
 
@@ -3744,7 +3744,7 @@ gates; **Recent nudges** lists it, and **Check now** runs a check on demand.
   another ~1 km cell or city (≥ 2 min apart); it is mounted beside the geofence monitor
   (`travel-buddy-standalone/app/(tabs)/_layout.tsx:395#useGeofenceMonitor(); useSenseAutoCheck(`).
 - `travel-buddy-standalone/src/features/live/SenseNudgesPanel.tsx:42#export function SenseNudgesPanel(` in the Sense section
-  (`travel-buddy-standalone/app/compass-preferences.tsx:245#<SenseNudgesPanel />`): **Check now** says what was
+  (`travel-buddy-standalone/app/compass-preferences.tsx:260#<SenseNudgesPanel />`): **Check now** says what was
   delivered and held back and why — never "nothing to nudge you about" — and **Recent nudges** opens
   each nudge's surface. A failed Sense settings read is now said with Try again instead of an
   invisible section.
@@ -5659,6 +5659,13 @@ quarter from the lounge"), reads as airside: for that class this door fails OPEN
 store outage, not towards the refusal. Not a regression (the regex before F6 admitted them too); no code
 change was asked. Only the second-clause and conjunction rules fail towards the refusal. This door is a
 vocabulary under L3-FC-2, read only when the session store cannot be read.
+
+**RESTATED 2026-12-25 (the app in ten languages):** the leaving vocabulary also has the words of the nine other
+languages of the app (Vietnamese, Arabic, Korean, Chinese, Spanish, Portuguese, French, Japanese, Thai:
+`artifacts/api-server/src/services/airport/layoverQuestionScope.ts:63#mentionsLeavingElsewhere(String(text`). The
+Spanish, French and Japanese examples above are refused now, and so are the two Spanish capital-Y sentences of the
+residual. Italian and German, which the app does not speak, and the English paraphrase still read as airside. The
+facility vocabulary is unchanged.
 
 ### 57.2 L-CL02a — the explicit yes answers exactly like the not-yes path
 

@@ -647,7 +647,7 @@ const rc = StyleSheet.create({
   avatarText: { ...t.bodyStrong, color: color.mute },
   travelerName: { ...t.bodyStrong, color: color.ink },
   trustRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
-  trustScore: { ...t.small, color: color.mute },
+  trustScore: { ...t.small, color: color.mute, flexShrink: 1 },
   pill: { paddingHorizontal: space.sm, paddingVertical: 4, borderRadius: radius.pill },
   pillText: { fontFamily: 'Courier', fontSize: 9, fontWeight: '700', letterSpacing: 0.5 },
   details: { gap: 6, marginBottom: space.md },
@@ -681,7 +681,7 @@ const rc = StyleSheet.create({
 const modal = StyleSheet.create({
   wrap: { flex: 1, backgroundColor: color.paper, padding: space.xl },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.xs },
-  title: { ...t.heading, color: color.ink },
+  title: { ...t.heading, color: color.ink, flexShrink: 1 },
   sub: { ...t.body, color: color.mute, marginBottom: space.lg, lineHeight: 22 },
   option: {
     flexDirection: 'row', alignItems: 'center', gap: space.md,

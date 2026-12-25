@@ -126,22 +126,23 @@ const leaves = (value: unknown, path = "", field = ""): Leaf[] =>
 /** Without the id every answer gets anew. */
 const plain = (answer: unknown): Answer => JSON.parse(JSON.stringify(answer, (key, value) => (key === "recommendationId" ? undefined : value)));
 
+const LIKE_ENGLISH: ReadonlySet<string> = new Set(["es", "pt", "fr"]); // many of our words are theirs too: "popular", "local", "restaurant"
 /** The answer in each language. `names`: what people and places are called in it. */
 async function inEveryLanguage(ask: (locale: ServerLocale) => unknown, names: string[] = []): Promise<Record<ServerLocale, Answer>> {
   const said = async (locale: ServerLocale) => { _resetRateLimit(); return plain(await ask(locale)); }; // one person asks in every language
-  const answers = { en: await said("en"), vi: await said("vi"), ar: await said("ar"), ko: await said("ko"), zh: await said("zh") };
+  const answers = { en: await said("en"), vi: await said("vi"), ar: await said("ar"), ko: await said("ko"), zh: await said("zh"), es: await said("es"), pt: await said("pt"), fr: await said("fr"), ja: await said("ja"), th: await said("th") };
   assert.deepEqual(await said("en"), answers.en, "an English reader got something of the reader before");
   const own = leaves(answers.en);
   const ofOurs = (value: unknown) => [...names].sort((a, b) => b.length - a.length).reduce((text, name) => text.split(name).join(" "), String(value ?? ""));
   const words = new Set(own.filter(([, field]) => SHOWN.has(field)).flatMap(([, , value]) => ofOurs(value).toLowerCase().match(/[a-z]{4,}/g) ?? []));
   assert.ok(words.size > 0, "the English answer has no text of ours in it, so this proves nothing");
-  for (const locale of ["vi", "ar", "ko", "zh"] as const) {
+  for (const locale of ["vi", "ar", "ko", "zh", "es", "pt", "fr", "ja", "th"] as const) {
     const theirs = leaves(answers[locale]);
     assert.deepEqual(theirs.map(([path]) => path), own.map(([path]) => path), `${locale}: the answer has another shape`);
     const wrong = theirs.filter(([, field, value], i) => {
       if (!SHOWN.has(field)) return value !== own[i]![2];
       const text = ofOurs(value).toLowerCase();
-      const english = locale === "ar" ? text.match(/[a-z]{3,}/g) : text.match(/[a-z]{4,}/g)?.filter((word) => words.has(word));
+      const english = locale === "ar" ? text.match(/[a-z]{3,}/g) : LIKE_ENGLISH.has(locale) ? (text === ofOurs(own[i]![2]).toLowerCase() && /[a-z] [a-z]/.test(text) ? [text] : text.match(/\b(?:the|your|you|and|are|was|with|this|that|have|not|near|from)\b/g)) : text.match(/[a-z]{4,}/g)?.filter((word) => words.has(word));
       return !!english?.some((word) => !SAME.has(word));
     });
     assert.deepEqual(wrong, [], `${locale}: still English, or a code that changed`);
@@ -233,7 +234,7 @@ describe("the map", () => {
   it("finds a gem by the reader's own word for it, with and without marks, and for English readers as before", async () => {
     const found = async (locale: ServerLocale, q: string) =>
       (await app.ask(`/map/search?lat=16.06&lng=108.22&radiusKm=20&types=gem,event&q=${encodeURIComponent(q)}`)(locale)).results.map((one: Row) => one.id);
-    for (const [locale, words] of [["en", ["food", "hẻm"]], ["vi", ["food", "ẩm thực", "am thuc", "đồ ăn", "hem den", "đà nẵng"]], ["ar", ["food", "طعام", "الأكل", "دا نانغ"]], ["ko", ["food", "음식", "맛집", "다낭", "hem den"]], ["zh", ["food", "美食", "小吃", "岘港", "峴港"]]] as const) {
+    for (const [locale, words] of [["en", ["food", "hẻm"]], ["vi", ["food", "ẩm thực", "am thuc", "đồ ăn", "hem den", "đà nẵng"]], ["ar", ["food", "طعام", "الأكل", "دا نانغ"]], ["ko", ["food", "음식", "맛집", "다낭", "hem den"]], ["zh", ["food", "美食", "小吃", "岘港", "峴港"]], ["es", ["food", "comida", "gastronomia"]], ["pt", ["food", "comida de rua"]], ["fr", ["food", "nourriture", "street food"]], ["ja", ["food", "グルメ", "ダナン"]], ["th", ["food", "อาหาร", "ดานัง"]]] as const) {
       for (const word of words) assert.deepEqual(await found(locale, word), [id(11)], `${locale}: ${word}`);
     }
     for (const word of ["ẩm thực", "hem den", "طعام", "đà nẵng"]) assert.deepEqual(await found("en", word), [], `English readers: ${word}`);
@@ -443,6 +444,7 @@ describe("photos and videos", () => {
       ["vi", "city=Hà Nội", [106]], ["vi", "city=ha noi", [106]], ["vi", "city=Đà Nẵng", [101, 102, 103, 105]],
       ["ar", "q=شاطئ", [106]], ["ar", "q=الشاطئ", [106]], ["ar", "q=الحياة الليلية", [101]], ["ar", "city=هانوي", [106]], ["ar", "city=باريس", []],
       ["ko", "q=해변", [106]], ["ko", "q=바닷가", [106]], ["ko", "q=나이트라이프", [101]], ["ko", "city=하노이", [106]], ["ko", "city=파리", []], ["zh", "q=海滩", [106]], ["zh", "q=海灘", [106]], ["zh", "q=夜生活", [101]], ["zh", "city=河内", [106]], ["zh", "city=河內", [106]], ["zh", "city=巴黎", []],
+      ["es", "q=playa", [106]], ["es", "q=vida nocturna", [101]], ["es", "city=Hanói", [106]], ["pt", "q=praia", [106]], ["fr", "q=plage", [106]], ["fr", "city=Hanoï", [106]], ["ja", "q=ビーチ", [106]], ["ja", "city=ハノイ", [106]], ["ja", "city=パリ", []], ["th", "q=ชายหาด", [106]], ["th", "q=เที่ยวกลางคืน", [101]], ["th", "city=ฮานอย", [106]],
     ];
     for (const [locale, query, wanted] of cases) { _resetRateLimit(); assert.deepEqual(await found(locale, query), wanted, `${locale}: ${query}`); }
   });

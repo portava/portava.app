@@ -244,7 +244,7 @@ function RebookModal({ visible, onClose, onRebook, disabledDates }: { visible: b
           <Pressable style={modal.input} onPress={() => setShowDatePicker(true)}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <Calendar size={14} color={date ? color.ink : color.haze} />
-              <Text style={{ color: date ? color.ink : color.mute }}>
+              <Text style={{ color: date ? color.ink : color.mute, flexShrink: 1 }}>
                 {dateLabel ?? tr('buddyBooking.selectDate')}
               </Text>
             </View>
@@ -252,7 +252,7 @@ function RebookModal({ visible, onClose, onRebook, disabledDates }: { visible: b
           <Pressable style={[modal.input, { marginTop: 8 }]} onPress={() => setShowTimePicker(true)}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <Clock size={14} color={time ? color.ink : color.haze} />
-              <Text style={{ color: time ? color.ink : color.mute }}>
+              <Text style={{ color: time ? color.ink : color.mute, flexShrink: 1 }}>
                 {timeLabel ?? tr('buddyBooking.selectStartTime')}
               </Text>
             </View>
@@ -394,7 +394,7 @@ const disputeStyles = StyleSheet.create({
     borderWidth: 2, borderColor: color.haze,
   },
   radioActive: { borderColor: color.signal, backgroundColor: color.signal },
-  reasonLabel: { ...t.body, color: color.ink },
+  reasonLabel: { ...t.body, color: color.ink, flexShrink: 1 },
 });
 
 export default function BookingDetail() {
@@ -696,12 +696,12 @@ function BookingForViewer() {
           <Text style={styles.sectionHeading}>{tr('buddyBooking.paymentSummary')}</Text>
           <TravelCard style={{ marginTop: space.sm }}>
             <View style={styles.priceRow}>
-              <Text style={styles.priceKey}>{tr('buddyBooking.bookingTotal')}</Text>
+              <Text style={[styles.priceKey, { flexShrink: 1 }]}>{tr('buddyBooking.bookingTotal')}</Text>
               <Text style={styles.priceVal}>{formatWithCode(booking.totalUsd.toFixed(2), 'USD')}</Text>
             </View>
             {!booking.settlementHold && cashBalance > 0 && (
               <View style={styles.priceRow}>
-                <Text style={[styles.priceKey, { color: color.warn }]}>{tr('buddyBooking.cashPortionOfTotal')}</Text>
+                <Text style={[styles.priceKey, { color: color.warn }, { flexShrink: 1 }]}>{tr('buddyBooking.cashPortionOfTotal')}</Text>
                 <Text style={[styles.priceVal, { color: color.warn }]}>{formatWithCode(cashBalance.toFixed(2), 'USD')}</Text>
               </View>
             )}
@@ -728,12 +728,12 @@ function BookingForViewer() {
                   [
                     { text: tr('common.cancel'), style: 'cancel' },
                     {
-                      text: tr('common.report'),
+                      text: tr('buddyBooking.sendIssueReport'),
                       style: 'destructive',
                       onPress: async () => {
                         const res = await reportBooking(id as string, { reason: 'safety_concern' });
                         if (res.ok) {
-                          Alert.alert(tr('buddyBooking.reportSubmitted'), tr('buddyBooking.ourSafetyTeamWillReviewBooking'));
+                          Alert.alert(tr('buddyBooking.issueReportSent'), tr('buddyBooking.ourSafetyTeamWillReviewBooking'));
                         } else if (noReply(res)) {
                           Alert.alert(tr('buddyBooking.noReplyYet'), tr('buddyBooking.portavaDidNotAnswerSoReportMay'));
                         } else {
@@ -980,10 +980,10 @@ const styles = StyleSheet.create({
   },
   actionBtnPrimary: { backgroundColor: color.ink, borderColor: color.ink },
   actionBtnSignal: { backgroundColor: color.signal, borderColor: color.signal },
-  actionBtnText: { ...t.bodyStrong, color: color.ink },
+  actionBtnText: { ...t.bodyStrong, color: color.ink, flexShrink: 1 },
   actionBtnTextPrimary: { ...t.bodyStrong, color: color.onInk },
   actionBtnPending: { backgroundColor: color.haze, borderColor: color.haze, opacity: 0.7 },
-  actionBtnTextMuted: { ...t.bodyStrong, color: color.mute },
+  actionBtnTextMuted: { ...t.bodyStrong, color: color.mute, flexShrink: 1 },
   confirmBanner: {
     flexDirection: 'row', alignItems: 'center', gap: space.sm,
     backgroundColor: '#EDF7F0', borderBottomWidth: 1, borderBottomColor: color.success,
@@ -1053,9 +1053,9 @@ const safety = StyleSheet.create({
   title: { ...t.bodyStrong, color: color.ink, flex: 1 },
   body: { padding: space.md, borderTopWidth: 1, borderTopColor: color.haze, gap: space.sm },
   item: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  itemText: { ...t.body, color: color.ink },
+  itemText: { ...t.body, color: color.ink, flexShrink: 1 },
   reportBtn: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: space.sm },
-  reportText: { ...t.small, color: color.signal, fontWeight: '600' },
+  reportText: { ...t.small, color: color.signal, fontWeight: '600', flexShrink: 1 },
 });
 
 const modal = StyleSheet.create({

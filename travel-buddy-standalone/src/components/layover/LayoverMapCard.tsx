@@ -366,7 +366,7 @@ export function LayoverMapCard(props: Props | LayoverMapCardCachedProps) { retur
                 {tr('layover.provedEdge', { distance: km(envelope.radiusMetres) })}
               </Text>
               <Text style={styles.envelopeSub}>
-                {tr('layover.pastThereBackAlreadyMoreThanUsable', { span: formatSpan(envelope.maxOneWayMinutes * 2, 'minute', 'short'), usableMinutes: envelope.usableMinutes })
+                {tr('layover.pastThereBackAlreadyMoreThanUsable', { span: formatSpan(envelope.maxOneWayMinutes * 2, 'minute', 'short'), count: envelope.usableMinutes })
 }
               </Text>
               <Text style={styles.envelopePlanned} testID="layover-map-envelope-planned-label">
@@ -672,7 +672,7 @@ function LayoverMapCardCached({ cached, cachedReturn, nowMs }: LayoverMapCardCac
               <View style={{ flex: 1, gap: 4 }}>
                 <Text style={styles.envelopeProved}>{tr('layover.provedEdge', { distance: km(env.radiusMetres) })}</Text>
                 <Text style={styles.envelopeSub}>
-                  {tr('layover.pastThereBackAlreadyMoreThanUsable2', { span: formatSpan(env.maxOneWayMinutes * 2, 'minute', 'short'), usableMinutes: env.usableMinutes })}
+                  {tr('layover.pastThereBackAlreadyMoreThanUsable2', { span: formatSpan(env.maxOneWayMinutes * 2, 'minute', 'short'), count: env.usableMinutes })}
                 </Text>
                 <Text style={styles.envelopeProved}>{tr('layover.plannedInside', { distance: km(env.plannedRadiusMetres) })}</Text>
               </View>

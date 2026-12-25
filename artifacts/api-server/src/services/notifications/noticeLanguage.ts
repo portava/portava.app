@@ -42,8 +42,8 @@ export async function noticeLocale(db: SupabaseClient | null | undefined, userId
   return (await noticeLocales(db, [userId])).get(userId) ?? SOURCE_LOCALE;
 }
 
-// Arabic: Gregorian years and 0-9 digits, as the app writes them. English keeps the form these notices always had.
-const TAGS: Record<ServerLocale, string> = { en: "en-US", vi: "vi-VN", ar: "ar-u-ca-gregory-nu-latn", ko: "ko-KR", zh: "zh-CN" };
+// Arabic and Thai: Gregorian years and 0-9 digits, as the app writes them. English keeps the form these notices always had.
+const TAGS: Record<ServerLocale, string> = { en: "en-US", vi: "vi-VN", ar: "ar-u-ca-gregory-nu-latn", ko: "ko-KR", zh: "zh-CN", es: "es-ES", pt: "pt-BR", fr: "fr-FR", ja: "ja-JP", th: "th-TH-u-ca-gregory-nu-latn" };
 
 /** A date or a time inside a notice. The time zone belongs in the options. An invalid date reads "Invalid Date" and does not throw. */
 export function noticeDate(locale: ServerLocale, at: Date | number | string, options: Intl.DateTimeFormatOptions): string {

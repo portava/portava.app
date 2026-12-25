@@ -535,7 +535,7 @@ function MemoryCard({ memory, onVisibilityChange, onEdit, onViewVideo }: MemoryC
                 onPress={() => { void chooseAudience(v); }}
               >
                 {visibilityIcon(v)}
-                <Text style={mc.menuItemText}>{visibilityLabel(v)}</Text>
+                <Text style={[mc.menuItemText, { flexShrink: 1 }]}>{visibilityLabel(v)}</Text>
                 {pending === v && <ActivityIndicator color={color.deep} />}
               </Pressable>
             ))}
@@ -1205,7 +1205,7 @@ const mc = StyleSheet.create({
   footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 },
   date: { ...t.small, color: color.mute },
   visBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: color.haze, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 3 },
-  visText: { fontSize: 11, color: color.mute, fontWeight: '600' },
+  visText: { fontSize: 11, color: color.mute, fontWeight: '600', flexShrink: 1 },
   saveBtn: { padding: 4 },
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end', padding: space.lg },
   menuBox: { backgroundColor: color.paper, borderRadius: radius.lg, padding: space.lg, gap: space.sm },
@@ -1240,11 +1240,11 @@ const cm = StyleSheet.create({
   visRow: { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' },
   visOption: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
   visOptionActive: { borderColor: color.signal, backgroundColor: '#FFF0F3' },
-  visOptionText: { ...t.small, color: color.mute, fontWeight: '600' },
+  visOptionText: { ...t.small, color: color.mute, fontWeight: '600', flexShrink: 1 },
   visOptionTextActive: { color: color.signal },
   // Photo picker
   photoPickerBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderWidth: 1.5, borderColor: color.haze, borderStyle: 'dashed', borderRadius: radius.md, paddingVertical: 14, backgroundColor: color.paperRaised },
-  photoPickerText: { ...t.small, color: color.signal, fontWeight: '700' },
+  photoPickerText: { ...t.small, color: color.signal, fontWeight: '700', flexShrink: 1 },
   photoPreviewWrap: { position: 'relative', borderRadius: radius.md, overflow: 'hidden' },
   photoPreview: { width: '100%', height: 160, backgroundColor: color.haze },
   photoUploadingOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center', gap: 8 },
@@ -1283,9 +1283,9 @@ const mt = StyleSheet.create({
   wrap: { paddingHorizontal: space.lg, paddingTop: space.md },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingTop: space.xxxl },
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.md },
-  heading: { ...t.heading, color: color.ink },
+  heading: { ...t.heading, color: color.ink, flexShrink: 1 },
   addBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: color.signal, borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 6 },
-  addBtnText: { ...t.small, color: '#fff', fontWeight: '700' },
+  addBtnText: { ...t.small, color: '#fff', fontWeight: '700', flexShrink: 1 },
   empty: { paddingTop: space.xxxl, alignItems: 'center', gap: space.md },
   emptyIcon: { fontSize: 48 },
   emptyTitle: { ...t.heading, color: color.ink },
@@ -1320,7 +1320,7 @@ const mt = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     paddingHorizontal: space.md, paddingVertical: 12,
   },
-  collapsedTitle: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
+  collapsedTitle: { ...t.bodyStrong, color: color.ink, fontSize: 14, flexShrink: 1 },
   collapsedChevron: { color: color.mute, fontSize: 11 },
   collapsedEmpty: { padding: space.md, gap: space.md, borderTopWidth: 1, borderTopColor: color.haze },
 });

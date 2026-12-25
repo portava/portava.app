@@ -24,6 +24,7 @@ export const route: Translation<typeof en> = {
   modeSocial: "giao lưu",
   modeArrival: "mới đến",
   noteStraightLine: "Lưu ý: {warning}. Mọi khoảng cách đều là ước tính theo đường chim bay — không dùng dữ liệu chỉ đường trực tiếp.",
+  noteStraightLineEarlier: "Lưu ý: {warning}. Mọi khoảng cách đều là ước tính theo đường chim bay — không dùng dữ liệu chỉ đường trực tiếp.",
   straightLine: "Mọi khoảng cách đều là ước tính theo đường chim bay — không dùng dữ liệu chỉ đường trực tiếp.",
   nightMode: "Chế độ đi chơi đêm: hoạt động ban ngày được xếp trước (bắt đầu lúc {clock})",
   lowWalkingMode: "Chế độ ít đi bộ: chặng trên 800 m được đánh dấu nên gọi xe",

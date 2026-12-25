@@ -343,7 +343,7 @@ const s = StyleSheet.create({
     backgroundColor: color.deep, borderRadius: radius.md,
     paddingHorizontal: space.lg, paddingVertical: space.sm + 2, marginTop: space.sm,
   },
-  deepBtnText: { ...t.bodyStrong, color: color.onInk, fontSize: 14 },
+  deepBtnText: { ...t.bodyStrong, color: color.onInk, fontSize: 14, flexShrink: 1 },
   summaryBanner: {
     backgroundColor: '#EAF2F4', marginHorizontal: space.lg, marginTop: space.lg,
     borderRadius: radius.md, paddingHorizontal: space.lg, paddingVertical: space.md,
@@ -377,11 +377,11 @@ const s = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
     gap: space.sm, backgroundColor: color.warn, borderRadius: radius.md, paddingVertical: space.md,
   },
-  pauseAllBtnText: { ...t.bodyStrong, color: color.onInk, fontSize: 14 },
+  pauseAllBtnText: { ...t.bodyStrong, color: color.onInk, fontSize: 14, flexShrink: 1 },
   circleSettingsBtn: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
     gap: space.sm, borderWidth: 1, borderColor: color.deep,
     borderRadius: radius.md, paddingVertical: space.md,
   },
-  circleSettingsBtnText: { ...t.bodyStrong, color: color.deep, fontSize: 14 },
+  circleSettingsBtnText: { ...t.bodyStrong, color: color.deep, fontSize: 14, flexShrink: 1 },
 });

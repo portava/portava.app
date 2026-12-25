@@ -672,8 +672,6 @@ export const events: Translation<typeof en> = {
   tripsPlan: 'Chuyến đi/Kế hoạch',
   tripTimeNote: '(giờ của chuyến đi)',
   phoneTimeNote: '(giờ của điện thoại)',
-  startTimeWord: 'giờ bắt đầu',
-  returnDeadlineWord: 'hạn quay về',
   notAuthenticated: 'Bạn chưa đăng nhập',
   categoryHiking: 'Leo núi',
   categoryFood: 'Ẩm thực',

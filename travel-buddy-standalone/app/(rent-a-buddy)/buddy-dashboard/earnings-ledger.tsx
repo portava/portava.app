@@ -252,10 +252,10 @@ const sum = StyleSheet.create({
   colLbl: { ...t.small, color: color.mute },
   colVal: { ...t.body, color: color.ink, fontWeight: '600' },
   upcomingBanner: { flexDirection: 'row', alignItems: 'center', gap: space.sm, backgroundColor: `${color.success}12`, borderRadius: radius.sm, padding: space.md },
-  upcomingText: { ...t.small, color: color.success, fontWeight: '600' },
+  upcomingText: { ...t.small, color: color.success, fontWeight: '600', flexShrink: 1 },
   ratingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  ratingText: { ...t.small, color: color.mute },
-  trustText: { ...t.small, color: color.deep, fontWeight: '600' },
+  ratingText: { ...t.small, color: color.mute, flexShrink: 1 },
+  trustText: { ...t.small, color: color.deep, fontWeight: '600', flexShrink: 1 },
 });
 
 const row = StyleSheet.create({

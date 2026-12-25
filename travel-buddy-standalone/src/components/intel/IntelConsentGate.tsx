@@ -117,7 +117,7 @@ const styles = StyleSheet.create({
   },
   primaryPressed: { backgroundColor: color.signalDim },
   primaryBusy: { opacity: 0.7 },
-  primaryText: { ...typography.button, color: color.onInk },
+  primaryText: { ...typography.button, color: color.onInk, flexShrink: 1 },
   ghost: { alignItems: 'center', justifyContent: 'center', paddingVertical: 11, minHeight: 44 },
   ghostPressed: { opacity: 0.6 },
   ghostText: { ...typography.button, color: color.mute },

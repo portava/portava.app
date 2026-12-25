@@ -686,7 +686,7 @@ const s = StyleSheet.create({
   controlBtn: { flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: 44, minWidth: 44, paddingHorizontal: space.sm, flexShrink: 1 },
   controlText: { color: '#fff', fontWeight: '600', fontSize: 14, flexShrink: 1 },
   viewersBtn: { flexDirection: 'row', alignItems: 'center', gap: space.sm, justifyContent: 'center', paddingVertical: space.md },
-  viewersBtnText: { color: '#fff', fontWeight: '600', fontSize: 14 },
+  viewersBtnText: { color: '#fff', fontWeight: '600', fontSize: 14, flexShrink: 1 },
   sheetOverlay: { flex: 1 },
   sheet: { backgroundColor: color.paper, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: space.lg, minHeight: 200 },
   sheetHandle: { width: 36, height: 4, backgroundColor: color.haze, borderRadius: 2, alignSelf: 'center', marginBottom: space.lg },
@@ -706,7 +706,7 @@ const s = StyleSheet.create({
   reactRow: { flexDirection: 'row', justifyContent: 'space-around' },
   reactEmoji: { fontSize: 26 },
   replyRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  replyInput: { flex: 1, borderWidth: 1, borderColor: 'rgba(255,255,255,0.5)', borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: space.sm, color: '#fff', fontSize: 15 },
+  replyInput: { flex: 1, minWidth: 0, borderWidth: 1, borderColor: 'rgba(255,255,255,0.5)', borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: space.sm, color: '#fff', fontSize: 15 },
   sendBtn: { padding: space.sm },
   dim: { opacity: 0.5 },
 });

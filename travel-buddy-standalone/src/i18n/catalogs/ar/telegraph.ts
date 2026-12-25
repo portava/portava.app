@@ -724,7 +724,6 @@ export const telegraph: Translation<typeof en> = {
   going: 'سأحضر',
   maybe: 'ربما',
   cant: 'لن أحضر',
-  going2: 'الحاضرون',
   couldNotRsvp: 'تعذّر تأكيد الحضور',
   more2: { zero: '{firstLabel}', one: '{firstLabel} وخيار آخر', two: '{firstLabel} وخياران آخران', few: '{firstLabel} و{count} خيارات أخرى', many: '{firstLabel} و{count} خيارًا آخر', other: '{firstLabel} و{count} خيار آخر' },
   confirmed: 'تم التأكيد',
@@ -1424,4 +1423,6 @@ export const telegraph: Translation<typeof en> = {
   cancelSending: 'إلغاء الإرسال',
   someonePlannedAMeetup: 'خطّط شخص ما للقاء',
   someoneAskedForHelp: 'طلب شخص ما المساعدة',
+  goingBehindFaces: { zero: 'سيحضرون', one: 'سيحضر', two: 'سيحضران', few: 'سيحضرون', many: 'سيحضرون', other: 'سيحضرون' },
+  quotedStatus: '«{status}»',
 };

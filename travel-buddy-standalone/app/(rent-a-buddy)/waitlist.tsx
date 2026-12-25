@@ -275,7 +275,7 @@ const styles = StyleSheet.create({
     backgroundColor: color.paper, borderBottomWidth: 1, borderBottomColor: color.haze,
   },
   backBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
-  headerTitle: { ...t.heading, color: color.ink },
+  headerTitle: { ...t.heading, color: color.ink, flexShrink: 1 },
   scroll: { padding: space.lg },
   intro: {
     alignItems: 'center', gap: space.sm, paddingVertical: space.xl,
@@ -290,7 +290,7 @@ const styles = StyleSheet.create({
     backgroundColor: color.paperRaised, borderRadius: radius.md,
     borderWidth: 1, borderColor: color.haze, height: 48, paddingHorizontal: space.md,
   },
-  input: { ...t.body, color: color.ink, flex: 1 },
+  input: { ...t.body, color: color.ink, flex: 1, minWidth: 0 },
   catGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   catChip: {
     paddingHorizontal: space.md, paddingVertical: space.sm,
@@ -303,7 +303,7 @@ const styles = StyleSheet.create({
   budgetRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   dateTimeRow: { flexDirection: 'row', gap: space.sm },
   dateInput: { flex: 2 },
-  timeInput: { flex: 1 },
+  timeInput: { flex: 1, minWidth: 0 },
   textArea: {
     backgroundColor: color.paperRaised, borderRadius: radius.md,
     borderWidth: 1, borderColor: color.haze,
@@ -317,9 +317,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.lg, paddingTop: space.md,
     ...shadow.float,
   },
-  submitBtn: { flex: 1, backgroundColor: color.signal, borderRadius: radius.md, paddingVertical: space.md, alignItems: 'center' },
+  submitBtn: { flex: 1, paddingHorizontal: space.xs, backgroundColor: color.signal, borderRadius: radius.md, paddingVertical: space.md, alignItems: 'center' },
   submitBtnDisabled: { backgroundColor: color.haze },
-  submitBtnText: { ...t.bodyStrong, color: color.onInk },
+  submitBtnText: { ...t.bodyStrong, textAlign: 'center', color: color.onInk },
   confirmedBody: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl, gap: space.md },
   confirmedIcon: { marginBottom: space.md },
   confirmedTitle: { ...t.title, color: color.ink, textAlign: 'center' },

@@ -461,5 +461,5 @@ const styles = StyleSheet.create({
     gap: space.sm,
     paddingVertical: space.xs,
   },
-  pasteBtnText: { ...t.small, color: color.deep, fontWeight: '600' },
+  pasteBtnText: { ...t.small, color: color.deep, fontWeight: '600', flexShrink: 1 },
 });

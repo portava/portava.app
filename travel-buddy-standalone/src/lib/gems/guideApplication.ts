@@ -15,14 +15,14 @@ export const MAX_GUIDE_BIO = 500;
 const MAX_CITY_LENGTH = 60;
 
 /**
- * "Cebu, Manila,  cebu" → ["Cebu", "Manila"]: comma ("،" on an Arabic keyboard, "，" and "、" on a Chinese one) or newline separated,
+ * "Cebu, Manila,  cebu" → ["Cebu", "Manila"]: separated as typedList.ts says, or by newlines,
  * trimmed, duplicates dropped regardless of case, first spelling kept, at most
  * MAX_GUIDE_CITIES.
  */
 export function parseCityList(text: string): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
-  for (const raw of text.split(/[,،、，\n]/)) {
+  for (const raw of text.split('\n').flatMap((line) => splitTyped(line, (one) => !!ownCity(one)))) {
     const city = raw.trim().replace(/\s+/g, ' ').slice(0, MAX_CITY_LENGTH);
     if (!city) continue;
     const key = city.toLowerCase();
@@ -55,4 +55,4 @@ export function guideApplyErrorCopy(code: string | undefined): string {
   return tr('gems.yourApplicationCouldNotSentCheckConnection');
 }
 
-import { tr } from '../../i18n/index.ts';
+import { tr } from '../../i18n/index.ts'; import { splitTyped } from '../typedList.ts'; import { ownCity } from '../typedNames.ts';

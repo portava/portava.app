@@ -70,7 +70,7 @@ export function TripReorderPickerSheet({ visible, onClose, viewerUserId, onPick,
 
 const s = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: space.sm },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexShrink: 1 },
   title: { ...t.body, color: color.ink, fontWeight: '700' },
   center: { padding: space.lg, alignItems: 'center' },
   text: { ...t.small, color: color.mute, textAlign: 'center' },

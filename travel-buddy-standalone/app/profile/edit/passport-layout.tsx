@@ -344,5 +344,5 @@ const sx = StyleSheet.create({
     paddingVertical: 12, minHeight: 44,
     borderRadius: radius.pill, borderWidth: 1, borderColor: PP.borderLight,
   },
-  resetText: { ...t.small, color: PP.inkMuted, fontWeight: '600' },
+  resetText: { ...t.small, color: PP.inkMuted, fontWeight: '600', flexShrink: 1 },
 });

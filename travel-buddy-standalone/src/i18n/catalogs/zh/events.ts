@@ -672,8 +672,6 @@ export const events: Translation<typeof en> = {
   tripsPlan: '旅行/计划',
   tripTimeNote: '（旅行当地时间）',
   phoneTimeNote: '（手机时间）',
-  startTimeWord: '开始时间',
-  returnDeadlineWord: '最晚返回时间',
   notAuthenticated: '未登录',
   categoryHiking: '徒步',
   categoryFood: '美食',

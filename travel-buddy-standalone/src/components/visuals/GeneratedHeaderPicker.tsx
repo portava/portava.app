@@ -574,6 +574,6 @@ const s = StyleSheet.create({
   },
   uploadOnlyText: {
     ...t.body,
-    color: color.mute,
+    color: color.mute, flexShrink: 1,
   },
 });

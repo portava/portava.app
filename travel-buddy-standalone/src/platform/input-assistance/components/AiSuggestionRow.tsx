@@ -146,7 +146,7 @@ const styles = StyleSheet.create({
   },
   insertHintText: {
     ...t.small,
-    color: color.deep,
+    color: color.deep, flexShrink: 1,
   },
   dismiss: {
     paddingVertical: space.sm,

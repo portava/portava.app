@@ -40,7 +40,7 @@ import {
   type MediaSearchScope,
 } from '../state/mediaFilterStore.ts';
 import { PerspectiveMosaic } from '../components/PerspectiveMosaic.tsx';
-import { LensStateView } from '../components/LensStateView.tsx'; import { appLocale, isRTL, tr } from '../../../i18n/index.ts';
+import { LensStateView } from '../components/LensStateView.tsx'; import { listSemicolon, tr } from '../../../i18n/index.ts'; import { dotted } from '../../../lib/inLine.ts';
 
 export interface MediaSearchScreenProps {
   /** 'me' ⇒ Search my world (§30). 'trip' requires `tripId`. */
@@ -236,7 +236,7 @@ export function MediaSearchScreen({
                   testID={`media-search-place-${p.placeId}`}
                   icon={<MapPin size={16} color={color.onInkMute} strokeWidth={2} />}
                   title={p.label ?? p.neighborhood ?? p.city ?? tr('discovery.aPlace')}
-                  meta={p.freshPerspectiveCount > 0 ? tr('discovery.perspectivesFresh', { count: p.perspectiveCount, freshPerspectiveCount: p.freshPerspectiveCount }) : tr('discovery.perspectives2', { count: p.perspectiveCount })}
+                  meta={dotted(tr('discovery.perspectives2', { count: p.perspectiveCount }), p.freshPerspectiveCount > 0 && tr('discovery.freshCount', { count: p.freshPerspectiveCount }))}
                   onPress={onOpenPlace ? () => onOpenPlace(p.placeId) : undefined}
                 />
               ))}
@@ -349,7 +349,7 @@ export function MediaSearchScreen({
           ))}
           {results.unsupported.length > 0 ? (
             <Text style={styles.unsupported} testID="media-search-unsupported">
-              {tr('discovery.searchCantYet', { unsupported: results.unsupported.join(isRTL() ? '؛ ' : appLocale() === 'zh' ? '；' : '; ') })}
+              {tr('discovery.searchCantYet', { unsupported: results.unsupported.join(listSemicolon()) })}
             </Text>
           ) : null}
         </ScrollView>
@@ -419,9 +419,9 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: 'rgba(250,249,246,0.08)',
   },
-  input: { flex: 1, color: color.onInk, fontSize: 15, paddingVertical: space.md },
+  input: { flex: 1, minWidth: 0, color: color.onInk, fontSize: 15, paddingVertical: space.md },
   cityRow: { marginTop: space.xs },
-  cityInput: { flex: 1, color: color.onInk, fontSize: 13, paddingVertical: space.sm },
+  cityInput: { flex: 1, minWidth: 0, color: color.onInk, fontSize: 13, paddingVertical: space.sm },
   clear: { color: color.onInkMute, fontSize: 12, fontWeight: '700' },
   within: { marginHorizontal: space.lg, marginTop: 2, paddingHorizontal: space.md, paddingVertical: 4, alignSelf: 'flex-start' },
   withinText: { color: color.onInkMute, fontSize: 12, fontWeight: '700', textDecorationLine: 'underline' },

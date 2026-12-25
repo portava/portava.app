@@ -563,8 +563,8 @@ router.get("/users/:username/passport/postcards", async (req, res) => {
     } catch { /* fail-open: missing media is better than a 500 */ }
   }
 
-  const placeWithheldPostIds = isMe ? new Set<string>() : await postcardPostIdsWithPlaceWithheld(sc, postIds, viewerId); res.status(200).json({ // census-media §43: the postcard's venue is a copy made at create; whether a non-owner may see it is decided NOW, from its post's current mode
-    postcards: (postcards ?? []).map((r) => ({
+  const placeWithheldPostIds = isMe ? new Set<string>() : await postcardPostIdsWithPlaceWithheld(sc, postIds, viewerId); const notOut = isMe ? new Set<string>() : await postcardPostIdsNotOut(sc, postIds); res.status(200).json({ // census-media §43: the postcard's venue is a copy made at create; whether a non-owner may see it is decided NOW, from its post's current mode
+    postcards: (postcards ?? []).filter((r: any) => !notOut.has(r.post_id)).map((r) => ({
       ...(isMe ? mapPostcard(r, false) : postcardForViewer(mapPostcard(r, false), placeWithheldPostIds)),
       media: buildMediaArray(publicMediaByPostId[r.post_id] ?? []),
     })),
@@ -971,7 +971,7 @@ function buildPassportOgSvg(card: OgCardData | null, look: PictureLook): string 
   const initials = (card?.displayName || card?.username || look.say("sharePages.pictureMark"))
     .trim()
     .split(/\s+/)
-    .map((w) => w[0])
+    .map((w) => initialOf(look.locale, w))
     .slice(0, 2)
     .join("")
     .toUpperCase();
@@ -1189,10 +1189,10 @@ function buildStampOgSvg(card: StampOgCardData, look: PictureLook): string {
     ? `<image href="${card.artworkDataUri}" x="${STAMP_X}" y="${STAMP_Y}" width="${STAMP_S}" height="${STAMP_S}" preserveAspectRatio="xMidYMid meet"/>`
     : `<circle cx="${cx}" cy="${cy}" r="180" fill="${primary}"/>
        <circle cx="${cx}" cy="${cy}" r="180" fill="none" stroke="${accent}" stroke-width="6"/>
-       <text x="${cx}" y="${cy + 60}" text-anchor="middle" font-family="${look.font("Poppins, sans-serif")}" font-size="150" font-weight="bold" fill="${paper}">${escapeXml(label.slice(0, 1).toUpperCase() || "S")}</text>`;
+       <text x="${cx}" y="${cy + 60}" text-anchor="middle" font-family="${look.font("Poppins, sans-serif")}" font-size="150" font-weight="bold" fill="${paper}">${escapeXml(((look.locale === "th" && /[\u0E01-\u0E2E]/.exec(label)?.[0]) || label.slice(0, 1).toUpperCase()) || "S")}</text>`; // a Thai word can begin with a vowel that is no letter to stand alone
 
   const F = look.font("Poppins, sans-serif"); const { at, gap, start } = look; const say = (key: MessageKey, params?: MessageParams) => escapeXml(look.say(key, params));
-  const TX = at(560); /* right-column text x; the left column in Arabic */ const labelSize = look.locale === SOURCE_LOCALE ? (label.length > 18 ? 52 : 66) : Math.min(66, Math.floor((look.locale === "ko" || look.locale === "zh" ? 560 : 1000) / label.length)); // our names of stamps are longer in other languages
+  const TX = at(560); /* right-column text x; the left column in Arabic */ const labelSize = look.locale === SOURCE_LOCALE ? (label.length > 18 ? 52 : 66) : Math.min(66, Math.floor((look.locale === "ko" || look.locale === "zh" || look.locale === "ja" ? 560 : 1000) / label.length)); // our names of stamps are longer in other languages
 
   return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">
   <defs>
@@ -2109,5 +2109,17 @@ async function signedOutContext(sc: SupabaseClient, ownerId: string, viewerId: s
 import { isRestrictionRowInForce } from "../lib/accountStateGate.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { isolate, requestLocale, SOURCE_LOCALE, type MessageKey, type MessageParams } from "../i18n/index.js"; import { countryForReader } from "../i18n/countries.js"; import { formatDate } from "../i18n/format.js"; import { OG_IMAGE_WIDTH } from "../lib/ogImage.js"; import { drawPicture, type PictureLook } from "../lib/previewPicture.js";
+/**
+ * The postcards that nobody but the owner may see yet: the copy is written when
+ * the post is made, also when that post still waits until its author has left,
+ * or was made private while it waited. Unreadable: all of them.
+ */
+async function postcardPostIdsNotOut(sc: any, postIds: readonly string[]): Promise<Set<string>> {
+  if (postIds.length === 0) return new Set();
+  const { data, error } = await sc.from("posts").select("id, post_status, visibility").in("id", [...new Set(postIds)]);
+  if (error) return new Set(postIds);
+  return new Set(((data as any[]) ?? []).filter((post) => (post.post_status ?? "published") !== "published" || post.visibility === "private").map((post) => String(post.id)));
+}
+
+import { isolate, requestLocale, SOURCE_LOCALE, type MessageKey, type MessageParams } from "../i18n/index.js"; import { countryForReader } from "../i18n/countries.js"; import { formatDate } from "../i18n/format.js"; import { OG_IMAGE_WIDTH } from "../lib/ogImage.js"; import { drawPicture, initialOf, type PictureLook } from "../lib/previewPicture.js";
 import { passportForReader, stampName, yearbookForReader } from "../services/passport/passportTexts.js";

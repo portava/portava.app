@@ -95,4 +95,5 @@ export const tripNow: Translation<typeof en> = {
   travelledWith: { zero: "لم يسافر معك أحد", one: "شخص واحد سافر معك", two: "شخصان سافرا معك", few: "{count} أشخاص سافروا معك", many: "{count} شخصًا سافروا معك", other: "{count} شخص سافروا معك" },
   aStamp: "ختم",
   thatPlan: "تلك الخطة",
+  followsFlights: "تتبع أوقات الرحلات الجوية",
 };

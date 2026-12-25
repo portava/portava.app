@@ -55,5 +55,5 @@ const s = StyleSheet.create({
   secondary: { backgroundColor: color.haze, flex: 1, justifyContent: 'center', borderWidth: 1, borderColor: color.haze },
   icon: { backgroundColor: color.haze },
   primaryText: { ...t.bodyStrong, color: color.onInk, fontSize: 14 },
-  secondaryText: { ...t.bodyStrong, color: color.signal, fontSize: 14 },
+  secondaryText: { ...t.bodyStrong, color: color.signal, fontSize: 14, flexShrink: 1 },
 });

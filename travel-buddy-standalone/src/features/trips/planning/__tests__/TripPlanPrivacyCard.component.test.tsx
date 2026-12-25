@@ -4,7 +4,7 @@
  *
  * RNTL v14: always await render() and fireEvent.
  */
-import React from 'react'; import { shownText } from '../../../../i18n/testing/shownText.ts';
+import React from 'react'; import { shownText } from '../../../../i18n/testing/shownText.ts'; import { speaking } from '../../../../i18n/testing/speaking.ts';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 
 import { TripPlanPrivacyCard } from '../TripPlanPrivacyCard.tsx';
@@ -31,6 +31,15 @@ it('reads the viewer\'s own plans with who can see each; an unread scope is "not
   expect(screen.getByTestId('plan-privacy-set-p1-crew').props.accessibilityState).toEqual({ selected: true, disabled: false });
   expect(screen.getByLabelText('Dinner at Ramiro: Only me')).toBeTruthy();
   expect(screen.queryByTestId('plan-privacy-set-p1-selected_participants')).toBeNull();
+});
+
+it('names the row of a layover in the language of the reader', async () => {
+  const load = jest.fn().mockResolvedValue({ state: 'ok', data: [{ id: 'p1', title: 'Layover in London (LHR)', scope: 'private' }] });
+  await speaking('es', async () => {
+    await render(<TripPlanPrivacyCard tripId="t1" currentUserId="me" load={load} />);
+    expect(await screen.findByText('Escala en London (LHR)')).toBeTruthy();
+    expect(screen.getByTestId('plan-privacy-set-p1-crew').props.accessibilityLabel).toMatch(/^Escala en London \(LHR\): /);
+  });
 });
 
 it('setting a scope sends it for that plan and draws the scope the SERVER answered', async () => {

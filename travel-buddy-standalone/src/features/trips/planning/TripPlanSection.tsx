@@ -16,7 +16,7 @@ import { AddToPlanSheet } from '../../../components/AddToPlanSheet.tsx';
 import { TimelineView, type DayBucket } from '../../../components/itinerary/TimelineView.tsx';
 import { ItineraryMapView } from '../../../components/itinerary/MapView';
 import type { PlanEditBuffer, PlanEditDraft } from './planEditBuffer.ts';
-import { PlanItemSheet } from '../../../components/itinerary/PlanItemSheet.tsx';
+import { PlanItemSheet } from '../../../components/itinerary/PlanItemSheet.tsx'; import { mayEditPlanItem } from '../../../lib/privatePlan.ts';
 import { TripPlanSettingsSheet } from './TripPlanSettingsSheet.tsx';
 import { SafeReturnSetupSheet } from '../../../components/safeReturn/SafeReturnSetupSheet.tsx';
 import { endSafeReturnCheck, useSafeReturnSetup } from '../../../components/safeReturn/useSafeReturnSetup.ts';
@@ -33,7 +33,7 @@ const CAT_CHIPS: { key: TripPlanCategory | 'all'; label: string }[] = [
   { key: 'accommodation', label: tr('tripPayments.stay') },
   { key: 'activity',      label: tr('tripPayments.activity') },
   { key: 'dining',        label: tr('tripPayments.dining') },
-  { key: 'transport',     label: tr('tripPayments.transport') },
+  { key: 'transport',     label: tr('tripPayments.transport') }, { key: 'layover', label: tr('layover.layover') },
   { key: 'meeting_point', label: tr('tripPayments.meetup') },
   { key: 'free_time',     label: tr('tripPayments.freeTime') },
   { key: 'other',         label: tr('tripPayments.typeOther') },
@@ -221,7 +221,7 @@ function planItemEqual(a: TripPlanItem, b: TripPlanItem): boolean {
   return (
     a.id === b.id &&
     a.updatedAt === b.updatedAt &&
-    a.locationIsPrivate === b.locationIsPrivate &&
+    a.locationIsPrivate === b.locationIsPrivate && (a.privacyScope ?? null) === (b.privacyScope ?? null) && a.mayChange === b.mayChange &&
     a.locationName === b.locationName && a.lat === b.lat && a.lng === b.lng &&
     a.title === b.title && a.notes === b.notes &&
     a.sortOrder === b.sortOrder &&
@@ -414,8 +414,8 @@ export function TripPlanSection({
     const stop = result.items.find(row => row.id === pending.id);
     // The form holds the old title, place and notes, also when only a share ended and updatedAt stayed.
     const nowWithheld = isWithheld(stop) && !isWithheld(itemsRef.current.find(row => row.id === pending.id));
-    if (!result.canEdit || !stop || nowWithheld || stop.tripId !== tripId || pending.tripId !== tripId ||
-        pending.viewer !== currentUserId || (!isOwner && stop.creatorId !== currentUserId) ||
+    if (!stop || nowWithheld || stop.tripId !== tripId || pending.tripId !== tripId ||
+        pending.viewer !== currentUserId || !mayEditPlanItem(stop, { id: currentUserId, isOwner, canEdit: result.canEdit }) ||
         !stop.updatedAt || (reopening && (stop.updatedAt !== pending.updatedAt || editBuffer.current?.time !== planTimeKey(stop))) || isPendingInvite) {
       if (!reopening) Alert.alert(tr('tripPayments.editClosed'), stop ? tr('tripPayments.thisStopNoLongerAvailableEdit') : tr('tripPayments.thisStopWasRemoved'));
       setRevision(null);
@@ -935,7 +935,7 @@ const ps = StyleSheet.create({
   readOnlyText:   { ...t.small, color: color.muteStrong, flex: 1 },
   warnBanner:     { flexDirection: 'row', alignItems: 'center', gap: 6, marginHorizontal: space.lg, marginBottom: space.sm, backgroundColor: '#FFFBEB', borderRadius: radius.md, borderWidth: 1, borderColor: '#F5D77B', paddingHorizontal: space.md, paddingVertical: 8 },
   warnBannerText: { ...t.small, color: '#8B5E00', fontWeight: '600' as const, flex: 1 },
-  warnBannerLink: { ...t.small, color: '#F59E0B', fontWeight: '700' as const },
+  warnBannerLink: { ...t.small, color: '#F59E0B', fontWeight: '700' as const, flexShrink: 1 },
   updatedToast:     { position: 'absolute', top: -4, alignSelf: 'center', zIndex: 50, flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: color.deep, borderRadius: 20, paddingHorizontal: 12, paddingVertical: 6 },
   updatedToastText: { ...t.small, color: color.onInk, fontWeight: '700' },
   empty:      { padding: space.lg, alignItems: 'center', gap: 8, paddingVertical: 40 },
@@ -958,7 +958,7 @@ const dc = StyleSheet.create({
   strip:  { paddingHorizontal: space.lg, gap: 6, paddingVertical: 4 },
   chip:   { borderRadius: 20, borderWidth: 1, borderColor: color.haze, backgroundColor: '#fff', paddingHorizontal: 12, paddingVertical: 5, flexDirection: 'row', alignItems: 'center', gap: 4 },
   chipActive:     { backgroundColor: color.deep, borderColor: color.deep },
-  chipText:       { ...t.small, color: color.mute, fontWeight: '600' },
+  chipText:       { ...t.small, color: color.mute, fontWeight: '600', flexShrink: 1 },
   chipTextActive: { color: '#fff' },
   dot:            { width: dot.s5, height: dot.s5, borderRadius: dot.s5 / 2, backgroundColor: color.signal },
   dotActive:      { backgroundColor: '#fff' },
@@ -984,6 +984,6 @@ const wf = StyleSheet.create({
   row:          { paddingHorizontal: space.lg, marginBottom: 8, flexDirection: 'row' },
   chip:         { flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 12, borderWidth: 1, borderColor: '#F5D77B', backgroundColor: '#FFFBEB', paddingHorizontal: 10, paddingVertical: 4 },
   chipActive:   { backgroundColor: '#F59E0B', borderColor: '#D97706' },
-  chipText:     { ...t.small, color: '#8B5E00', fontWeight: '600' as const, fontSize: 11 },
+  chipText:     { ...t.small, color: '#8B5E00', fontWeight: '600' as const, fontSize: 11, flexShrink: 1 },
   chipTextActive: { color: '#fff' },
 });

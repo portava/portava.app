@@ -72,7 +72,7 @@ export function ContributionCard({ data, testID }: ContributionCardProps) {
       // TABLE 21 "accepted reports" = accepted intel contributions. Labelled
       // "Accepted tips" for travelers so it reads as a positive contribution
       // metric, never confusable with moderation reports.
-      label: tr('passport.acceptedTips'),
+      label: tr('passport.statAcceptedTips', { count: c.acceptedReports as number }),
     });
   }
   if ((c.confirmations ?? 0) > 0) {
@@ -80,7 +80,7 @@ export function ContributionCard({ data, testID }: ContributionCardProps) {
       key: 'confirmations',
       glyph: <Sparkles size={icon.s16} color={color.deep} />,
       count: c.confirmations as number,
-      label: tr('passport.confirmations'),
+      label: tr('passport.statConfirmations', { count: c.confirmations as number }),
     });
   }
   if ((c.hiddenGems ?? 0) > 0) {
@@ -88,7 +88,7 @@ export function ContributionCard({ data, testID }: ContributionCardProps) {
       key: 'hidden',
       glyph: <MapPin size={icon.s16} color={color.warn} />,
       count: c.hiddenGems as number,
-      label: tr('passport.hiddenGems'),
+      label: tr('passport.statHiddenGems', { count: c.hiddenGems as number }),
     });
   }
 

@@ -24,7 +24,7 @@ import {
   type HashtagMeta, type UserPreview,
 } from '../services/hashtag.ts';
 import type { RichTextEntityType } from './RichText.tsx';
-import { errorCopy } from '../lib/errorCopy.ts'; import { forThisAccount } from '../services/forThisAccount.ts'; import { formatNumber, tr } from '../i18n/index.ts';
+import { errorCopy } from '../lib/errorCopy.ts'; import { forThisAccount } from '../services/forThisAccount.ts'; import { formatNumber, tr } from '../i18n/index.ts'; import { letterOf, nameWords } from '../lib/signNames.ts';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -178,12 +178,12 @@ function HashtagCard({
 // ── User card ─────────────────────────────────────────────────────────────────
 
 function UserCard({ data, onNavigate }: { data: UserPreview; onNavigate: () => void }) {
-  const initials = (data.name ?? data.handle)
-    .split(' ')
-    .map((w) => w[0] ?? '')
+  const initials = nameWords(
+    data.name ?? data.handle,
+  )
     .slice(0, 2)
-    .join('')
-    .toUpperCase();
+    .map(letterOf)
+    .join('');
   return (
     <View style={s.card}>
       <View style={s.userRow}>
@@ -417,34 +417,34 @@ const s = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', gap: 4,
     paddingVertical: space.xs, opacity: 1, // was 0.6, which drew its label at 1.8:1; it is an active control, so it keeps full contrast (census-media §33.13)
   },
-  reportBtnText: { ...t.small, color: color.mute },
+  reportBtnText: { ...t.small, color: color.mute, flexShrink: 1 },
 
   ctaRow: { flexDirection: 'row', gap: space.sm, width: '100%', paddingTop: space.xs },
   followBtn: {
-    flex: 1, paddingVertical: 12, borderRadius: radius.pill,
+    flex: 1, paddingHorizontal: space.xs, paddingVertical: 12, borderRadius: radius.pill,
     backgroundColor: color.deep, alignItems: 'center', justifyContent: 'center',
   },
   followBtnActive: {
     backgroundColor: color.deep + '18', borderWidth: 1.5, borderColor: color.deep,
   },
-  followBtnText: { ...t.bodyStrong, color: color.onInk, fontWeight: '700' },
+  followBtnText: { ...t.bodyStrong, textAlign: 'center', color: color.onInk, fontWeight: '700' },
   followBtnTextActive: { color: color.deep },
   viewBtn: {
-    flex: 1, paddingVertical: 12, borderRadius: radius.pill,
+    flex: 1, paddingHorizontal: space.xs, paddingVertical: 12, borderRadius: radius.pill,
     backgroundColor: color.haze, alignItems: 'center', justifyContent: 'center',
   },
-  viewBtnText: { ...t.bodyStrong, color: color.ink, fontWeight: '700' },
+  viewBtnText: { ...t.bodyStrong, textAlign: 'center', color: color.ink, fontWeight: '700' },
 
   viewBtnFull: {
-    width: '100%', paddingVertical: 12, borderRadius: radius.pill,
+    width: '100%', paddingHorizontal: space.xs, paddingVertical: 12, borderRadius: radius.pill,
     backgroundColor: color.ink, alignItems: 'center',
   },
-  viewBtnFullText: { ...t.bodyStrong, color: color.onInk, fontWeight: '700' },
+  viewBtnFullText: { ...t.bodyStrong, textAlign: 'center', color: color.onInk, fontWeight: '700' },
   dimBtnFull: {
-    width: '100%', paddingVertical: 12, borderRadius: radius.pill,
+    width: '100%', paddingHorizontal: space.xs, paddingVertical: 12, borderRadius: radius.pill,
     backgroundColor: color.haze, alignItems: 'center',
   },
-  dimBtnText: { ...t.bodyStrong, color: color.muteStrong, fontWeight: '600' },
+  dimBtnText: { ...t.bodyStrong, textAlign: 'center', color: color.muteStrong, fontWeight: '600' },
 
   userRow: { flexDirection: 'row', gap: space.md, alignItems: 'center', alignSelf: 'stretch' },
   avatar: { width: avatar.s56, height: avatar.s56, borderRadius: avatar.s56 / 2, backgroundColor: color.haze },

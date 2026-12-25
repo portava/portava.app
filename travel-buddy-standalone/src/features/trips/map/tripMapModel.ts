@@ -860,7 +860,7 @@ export interface TripMapPayload {
     | 'meeting_point'
     | 'route'
     | 'safe_return'
-    | 'compass_alternative';
+    | 'compass_alternative' | /** The viewer's own layover (tripLayoverPoints.ts). It is not a stop: `source.stops` never holds it. */ 'layover';
   /** Position in the itinerary, for stops. */
   orderIndex?: number;
   presenceLabel?: string;

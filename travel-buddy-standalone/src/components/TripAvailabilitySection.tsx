@@ -343,12 +343,12 @@ function TripAvailability({
 const s = StyleSheet.create({
   wrap:    { paddingHorizontal: space.lg, marginTop: space.xl, gap: space.md },
   headRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  heading: { ...t.title, color: color.ink, fontSize: 18 },
+  heading: { ...t.title, color: color.ink, fontSize: 18, flexShrink: 1 },
   badge: {
     flexDirection: 'row', alignItems: 'center', gap: 3,
     backgroundColor: '#FEF9C3',
     paddingHorizontal: 8, paddingVertical: 3,
-    borderRadius: radius.pill, marginStart: space.sm,
+    borderRadius: radius.pill, marginStart: space.sm, flexShrink: 1,
   },
   badgeText: { ...t.small, color: '#A16207', fontWeight: '700', fontSize: 11 },
   card: {

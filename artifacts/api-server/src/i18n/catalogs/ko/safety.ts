@@ -2,8 +2,6 @@ import type { safety as en } from "../en/safety.js";
 import type { Translation } from "../../index.js";
 
 export const safety: Translation<typeof en> = {
-  anUnknownArea: "알 수 없는 지역",
-  aScheduledTime: "약속한 시간",
   reminderTitle: "안전 귀가 체크인",
   reminderBody: "잘 돌아왔나요? 탭해서 안전하다고 알려 주세요.",
   missedTitle: "안전 귀가 체크인을 놓쳤어요",
@@ -15,6 +13,15 @@ export const safety: Translation<typeof en> = {
   alertBody: "마지막으로 {area}에 있었고 {time}까지 돌아올 예정이었어요",
   alertBodyPlace: "마지막으로 {area}의 {place} 근처에 있었고 {time}까지 돌아올 예정이었어요",
   alertBodyPlanUnchecked: "마지막으로 {area}에 있었고(계획이 있었지만 그 장소는 확인하지 못했어요) {time}까지 돌아올 예정이었어요",
+  alertBodyAreaUnknown: "마지막으로 있던 지역은 알 수 없고, {time}까지 돌아올 예정이었어요",
+  alertBodyTimeUnknown: "마지막으로 {area}에 있었어요. 언제 돌아올 예정이었는지는 알 수 없어요.",
+  alertBodyAreaAndTimeUnknown: "마지막으로 있던 지역과 돌아올 예정이던 시간을 알 수 없어요.",
+  alertBodyPlaceAreaUnknown: "마지막으로 {place} 근처에 있었고(지역은 알 수 없어요) {time}까지 돌아올 예정이었어요",
+  alertBodyPlaceTimeUnknown: "마지막으로 {area}의 {place} 근처에 있었어요. 언제 돌아올 예정이었는지는 알 수 없어요.",
+  alertBodyPlaceAreaAndTimeUnknown: "마지막으로 {place} 근처에 있었어요(지역은 알 수 없어요). 언제 돌아올 예정이었는지는 알 수 없어요.",
+  alertBodyPlanUncheckedAreaUnknown: "마지막으로 있던 지역은 알 수 없고(계획이 있었지만 그 장소는 확인하지 못했어요) {time}까지 돌아올 예정이었어요",
+  alertBodyPlanUncheckedTimeUnknown: "마지막으로 {area}에 있었어요(계획이 있었지만 그 장소는 확인하지 못했어요). 언제 돌아올 예정이었는지는 알 수 없어요.",
+  alertBodyPlanUncheckedAreaAndTimeUnknown: "마지막으로 있던 지역을 알 수 없어요(계획이 있었지만 그 장소는 확인하지 못했어요). 언제 돌아올 예정이었는지도 알 수 없어요.",
   clearedTitle: "{name}님은 안전해요",
   clearedBody: "{name}님이 괜찮다고 확인했어요",
   clearedBodyNobody: "본인이 괜찮다고 확인했어요",

@@ -252,4 +252,5 @@ export const posts: Sentences = {
   "a Highlight may name at most {count} sources": "一条精选最多可以指定 {count} 个来源",
   "A place on this stamp needs evidence that the person was there: a trip check-in or a verified postcard": "此印章上的地点需要有此人到过那里的证据：旅行签到或经过验证的明信片",
   "highlight not found": "找不到该精选",
+  "This post is not waiting to go out, so it cannot be published here": "此帖子不在等待发布，因此无法在此发布",
 };

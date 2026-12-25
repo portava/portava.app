@@ -295,7 +295,7 @@ Trips' non-flag blockers, with evidence:
   `:9676` counts it in the 108, `:7820` argues it cannot be, naming map tiles
   as the real blocker. **unknown**; the reasoned statement is the second.
 - **A migration nobody has written, 10 rows.** TR33, TR92, TR93, TR77, TR152,
-  TR256, TR378, TR408, TR425, TR440. Not deployment items.
+  TR256, TR378, TR408, TR425, TR440. Not deployment items. (2026-12-24: TR425 needed none and is built; see the correction of that day in census-trips.)
 - **EAS rebuild: not a category this census uses.** `census-trips.md` has zero
   matches for `EAS`, `TestFlight` or `app store`. Treat that bucket as absent
   for Trips, not empty.

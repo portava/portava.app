@@ -820,7 +820,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
                   style={styles.chip}
                   onPress={() => {
                     // Strip location hint from current query and let user type a new city
-                    const stripped = query.replace(/\bin\s+[A-Z][a-z]+(\s+[A-Z][a-z]+)*/g, '').trim();
+                    const stripped = query.replace(/(^|\s)(?:in|en|em|à|au)\s+\p{Lu}[\p{L}’'-]+(?:\s+\p{Lu}[\p{L}’'-]+)*/gu, '$1').trim(); // "in" in the languages that write the city behind it
                     setQuery(stripped.length >= 2 ? stripped : query);
                     router.push('/(tabs)/discovery' as any);
                   }}
@@ -1355,7 +1355,7 @@ const styles = StyleSheet.create({
   chipText: {
     ...t.small,
     color: color.ink,
-    fontWeight: '500' as const,
+    fontWeight: '500' as const, flexShrink: 1,
   },
   chipTextActive: {
     color: color.onInk,

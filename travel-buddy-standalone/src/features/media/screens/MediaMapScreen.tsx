@@ -262,7 +262,7 @@ const styles = StyleSheet.create({
   },
   rowSelected: { backgroundColor: 'rgba(250,249,246,0.12)' },
   rowLabel: { flex: 1, color: color.onInk, fontSize: 15, fontWeight: '700' },
-  rowCount: { color: color.onInkMute, fontSize: 12, fontWeight: '700' },
+  rowCount: { color: color.onInkMute, fontSize: 12, fontWeight: '700', flexShrink: 1 },
   gemDot: { width: 10, height: 10, transform: [{ rotate: '45deg' }], backgroundColor: '#10B981' },
 });
 

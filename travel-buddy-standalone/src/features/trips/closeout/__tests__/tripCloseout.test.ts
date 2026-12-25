@@ -39,8 +39,8 @@ describe('fetchTripCloseout / answerCloseoutQuestion', () => {
     assert.equal(r.state, 'ok');
     if (r.state !== 'ok') return;
     assert.equal(r.closeout.questions[0]!.question, 'Did you make it to Hoi An?');
-    assert.equal(mod.closeoutSummary(r.closeout), '1 step(s) would act on completion · 1 deferred here');
-    assert.equal(mod.closeoutSummary(closeout({ steps: [{ step: 'x', status: 'performed', detail: '' }, { step: 'y', status: 'failed', detail: '' }], unread: ['trip_plan_items'] }) as any), '1 step(s) performed · 1 failed · 1 input(s) not read');
+    assert.equal(mod.closeoutSummary(r.closeout), '1 step would act on completion · 1 deferred here');
+    assert.equal(mod.closeoutSummary(closeout({ steps: [{ step: 'x', status: 'performed', detail: '' }, { step: 'y', status: 'failed', detail: '' }], unread: ['trip_plan_items'] }) as any), '1 step performed · 1 failed · 1 input not read');
     assert.equal(mod.closeoutSummary(closeout({ steps: [] }) as any), 'Nothing to do at closeout');
   });
   it('an answer is POSTed as { planId, answer } with the bearer token, and a 201 with the kernel receipt is "recorded"', async () => {

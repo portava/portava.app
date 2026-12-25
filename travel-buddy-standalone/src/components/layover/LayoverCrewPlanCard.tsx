@@ -125,7 +125,7 @@ export function LayoverCrewPlanCard({ sessionId, timezone, refreshKey = 0, now =
         <View style={{ gap: space.sm }}>
           <View style={styles.statusRow} testID={plan.feasible ? 'layover-crew-plan-certified' : 'layover-crew-plan-not-certified'}>
             {plan.feasible ? <CheckCircle2 size={13} color={color.deep} /> : <AlertTriangle size={13} color={color.warn} />}
-            <Text style={styles.body}>
+            <Text style={[styles.body, { flexShrink: 1 }]}>
               {plan.feasible
                 ? tr('layover.certifiedAgainstEveryCrewmatesOwnLayover')
                 : tr('layover.notCertifiedRightNowLeastOneGroup')}

@@ -1118,7 +1118,7 @@ const styles = StyleSheet.create({
   },
   sandboxTitle: {
     ...t.heading,
-    color: color.ink,
+    color: color.ink, flexShrink: 1,
   },
   sandboxSub: {
     ...t.small,

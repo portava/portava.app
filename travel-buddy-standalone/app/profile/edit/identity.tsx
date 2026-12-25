@@ -535,7 +535,7 @@ const st = StyleSheet.create({
     paddingHorizontal: space.sm, paddingVertical: 4, backgroundColor: '#FFFDF7',
   },
   usernameAltChipText: { fontSize: 13, color: PP.ink, fontWeight: '600' },
-  usernameInput: { flex: 1 },
+  usernameInput: { flex: 1, minWidth: 0 },
   bioInput: { minHeight: 96, paddingTop: space.md },
   locationDisplay: {
     backgroundColor: '#FFFDF7',

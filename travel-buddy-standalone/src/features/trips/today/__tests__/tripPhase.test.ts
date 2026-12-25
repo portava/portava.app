@@ -120,6 +120,13 @@ describe('§17.2 outranks §3.2', () => {
     });
     assert.deepEqual(keys(t), ['plan', 'commitment', 'crew']);
   });
+  it('without a sentence of the server the switch is named, not the code of its reason', () => {
+    const t = base({
+      nowState: { phase: 'FREE_TIME', reason: 'r', primaryFocus: null },
+      attention: { mode: 'SAFETY_EVENT', priority: ['safety'], suppression: { commercial: true, discovery: true, reason: 'TRIP_DISRUPTION_SUPPRESSED', detail: null } },
+    });
+    assert.equal(phaseView(t).withheld.find((x) => x.key === 'opportunities')!.reason, 'withheld by the SAFETY_EVENT switch');
+  });
 });
 
 describe('§3.2 — the sections are the projection, never invented', () => {
@@ -139,5 +146,9 @@ describe('§3.2 — the sections are the projection, never invented', () => {
   it('the primaryFocus of the server is English: a reader of another language gets the column, which has their words', async () => {
     const v = await speaking('ko', () => phaseView(base({ nowState: { phase: 'FREE_TIME', reason: 'r', primaryFocus: 'the server said this' } })));
     assert.equal(v.focus, phasePresentation('FREE_TIME')!.focus);
+  });
+  it('a layover that runs has its name in the language of the reader here too', async () => {
+    const t = base({ nowState: { phase: 'ACTIVE_PLAN', reason: 'r', primaryFocus: null }, currentPlan: { ...base().currentPlan!, title: 'Layover in London (LHR)', locationName: null, status: null } });
+    assert.deepEqual([phaseView(t).sections[0]!.detail, (await speaking('es', () => phaseView(t))).sections[0]!.detail], ['Layover in London (LHR)', 'Escala en London (LHR)']);
   });
 });

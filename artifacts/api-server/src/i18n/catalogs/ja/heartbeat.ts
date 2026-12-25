@@ -1,0 +1,30 @@
+import type { heartbeat as en } from "../en/heartbeat.js";
+import type { Translation } from "../../index.js";
+
+export const heartbeat: Translation<typeof en> = {
+  overlaps: "「{first}」（{start}〜{end}）と「{second}」が{time}に重なっています。",
+  shortGap: "「{first}」は{end}に終わり、「{second}」は{time}に始まります。間は{gap}しかありませんが、移動に約{min}かかります。",
+  weatherClash: "{day}の「{title}」は屋外の予定ですが、天気予報（{weather}、{mm} mm）に合いません。",
+  meetupCancelled: "「{title}」に紐づいた集まりがキャンセルされました。",
+  cancelled: "「{title}」はキャンセルされました。",
+  cancelledNote: "「{title}」はキャンセルされました。{note}。",
+  delayed: "「{title}」への交通が約{min}遅れています。",
+  delayedNote: "「{title}」への交通が約{min}遅れています。{note}。",
+  mayBeClosed: "「{title}」は予定の時刻に閉まっている可能性があります。",
+  mayBeClosedNote: "「{title}」は予定の時刻に閉まっている可能性があります。{note}。",
+  startLater: "{issue}「{title}」の開始を{min}遅らせることをおすすめします。",
+  startEarlier: "{issue}間を空けるため、「{title}」の開始を{min}早めることをおすすめします。",
+  shiftLater: "{issue}{min}後ろにずらすことをおすすめします。",
+  markCancelled: "{issue}キャンセル済みにすることをおすすめします。ほかの予定はそのままです。",
+  markCancelledMoveUp: "{issue}これをキャンセル済みにし、空いた時間に「{title}」を早めることをおすすめします。ほかの予定はそのままです。",
+  indoorInstead: "{issue}屋内の代わりの予定か、別の日を検討してください。",
+  markTentative: "{issue}営業時間が確認できるまで、仮の予定にすることをおすすめします。",
+  rainOn: "{day}は雨",
+  rainOnDetail: "{weather}、{mm} mm。この日の予定には屋内の代案が必要かもしれません。",
+  gone: "{title}：この予定はもうありません",
+  fixed: "{title}：固定された予定のため、自動で動かすことはありません",
+  notPermitted: "{title}：自動調整の設定により許可されていません",
+  followsLayover: "{title}：乗り継ぎに合わせた予定です。変更するには、乗り継ぎを開いてください。",
+  notYours: "{title}：この非公開の予定を変更できるのは、追加した人のみです。",
+  notChecked: "{title}：現在、この予定を確認できません。しばらくしてからもう一度お試しください。",
+};

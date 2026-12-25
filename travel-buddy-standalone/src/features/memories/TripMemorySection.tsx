@@ -179,7 +179,7 @@ const tm = StyleSheet.create({
     paddingVertical: 12,
     backgroundColor: '#FFF5F5',
   },
-  createBtnText: { ...t.body, color: color.signal, fontWeight: '600' },
+  createBtnText: { ...t.body, color: color.signal, fontWeight: '600', flexShrink: 1 },
   empty: {
     alignItems: 'center',
     gap: space.sm,

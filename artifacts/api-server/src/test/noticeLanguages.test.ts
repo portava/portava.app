@@ -11,7 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeFakeClient, type FakeClient } from "./telegraphCertificationHarness.js";
 import { en } from "../i18n/catalogs/en/index.js";
-import { vi } from "../i18n/catalogs/vi/index.js"; import { ko } from "../i18n/catalogs/ko/index.js"; import { zh } from "../i18n/catalogs/zh/index.js";
+import { vi } from "../i18n/catalogs/vi/index.js"; import { ko } from "../i18n/catalogs/ko/index.js"; import { zh } from "../i18n/catalogs/zh/index.js"; import { es } from "../i18n/catalogs/es/index.js"; import { pt } from "../i18n/catalogs/pt/index.js"; import { fr } from "../i18n/catalogs/fr/index.js"; import { ja } from "../i18n/catalogs/ja/index.js"; import { th } from "../i18n/catalogs/th/index.js";
 import { ar } from "../i18n/catalogs/ar/index.js";
 import { SERVER_LOCALES, tr, type Catalog, type MessageKey, type PluralEntry, type ServerLocale } from "../i18n/index.js";
 import { REDACTION_MARKS } from "../compass/CompassNotificationEngine.js";
@@ -21,7 +21,7 @@ import { _setTestServiceClient } from "../lib/supabase.js";
 import { runOnce as runTripReminders } from "../server/trips/projectionWorkers/tripReminderScheduler.js";
 import { waitlistOfferWords } from "../lib/pushRetrySafety.js";
 import { opportunityEventFor, type ActionUniverseDiff } from "../services/airport/LayoverEventReplanner.js";
-import { changesOf } from "../services/airport/LayoverOpportunityNotifier.js";
+import { changesOf } from "../services/airport/LayoverOpportunityNotifier.js"; import { tellOthersOfRemoval, wordsFor } from "../services/airport/LayoverFlightNotice.js"; import { rowToFlightSegment } from "../domain/trips/services/TripFlightSegments.js"; import { formatDate } from "../i18n/format.js";
 import { RETURN_ESCALATION_LADDER } from "../services/airport/LayoverReturnEscalation.js";
 import { databaseNoticeIn } from "../services/notifications/databaseNotices.js";
 import { LANGUAGE_WAIT_MS, noticeDate, noticeList } from "../services/notifications/noticeLanguage.js";
@@ -108,6 +108,8 @@ describe("one event, three readers", () => {
     assert.deepEqual(stored(db), { [BEN]: HELP[BEN], [CHI]: ["안전 경보", "@alice님이 도움을 요청했어요"], [DALIA]: ["安全警报", "@alice 请求帮助"] });
     const moment = (locale: ServerLocale) => noticeDate(locale, "2031-05-10T17:05:00Z", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC" });
     assert.deepEqual([moment("ko"), moment("zh"), noticeList("ko", ["쌀국수", "Bún chả"]), noticeList("zh", ["河粉", "Bún chả"])], ["5월 10일 17:05", "5月10日 17:05", "쌀국수, Bún chả", "河粉、Bún chả"]);
+    assert.deepEqual([...["es", "pt", "fr", "ja", "th"] as const].map(moment), ["10 may, 17:05", "10 de mai., 17:05", "10 mai, 17:05", "5月10日 17:05", "10 พ.ค. 17:05"]);
+    assert.match(noticeDate("th", "2031-05-10T17:05:00Z", { year: "numeric", timeZone: "UTC" }), /2031$/, "not the year 2574 of the Buddhist calendar");
   });
 
   it("one push to a whole crew is split by language, and a phone two of them share gets it once", async () => {
@@ -136,6 +138,19 @@ describe("one event, three readers", () => {
       [DALIA]: ["كيف كانت الرحلة؟", `شاركنا تقييمك لـ«${set("Huế với Mẹ")}» — رأيك يفيد المجتمع.`],
     });
     assert.equal(languageReads(db), 1);
+  });
+
+  it("a flight that a fellow traveler took out of the trip is told in the language of whoever has a layover on it, on the airport's clock", async () => {
+    const leaves = new Date(Date.now() + 6 * 3_600_000).toISOString(), segment = { id: "f1", trip_id: TRIP, mode: "flight", carrier_code: "VN", flight_number: "123", departure_airport_iata: "DAD", arrival_airport_iata: "HAN", planned_departure_at: leaves };
+    const db = world({ airport_profiles: [{ id: "a1", iata_code: "DAD", name: "Da Nang", timezone: "Asia/Ho_Chi_Minh" }], trips: [{ id: TRIP, title: "Huế", owner_id: ALICE, status: "active" }] });
+    provider();
+    const flight = rowToFlightSegment(segment);
+    const layover = (userId: string, sessionId: string) => ({ sessionId, userId, side: "departure", countsWith: leaves, leavesAt: leaves, returning: false }) as const;
+    await tellOthersOfRemoval(db as never, flight, [layover(BEN, "s1"), layover(CHI, "s2"), layover(DALIA, "s3")]);
+    const said = (locale: ServerLocale) => Object.values(wordsFor(flight, layover(BEN, "s1"), { what: "removed", at: null, important: false }, "Asia/Ho_Chi_Minh", locale));
+    assert.deepEqual(stored(db), { [BEN]: said("en"), [CHI]: said("vi"), [DALIA]: said("ar") });
+    assert.deepEqual(said("en"), ["VN123 was taken out of your trip", `Your layover still counts with its departure at ${formatDate("en", leaves, { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}. Open it to check your plans.`]);
+    assert.equal(new Set([said("en"), said("vi"), said("ar")].map(String)).size, 3, "three languages");
   });
 
   it("a push that has to be sent again keeps each reader's text", async () => {
@@ -216,6 +231,34 @@ describe("one event, three readers", () => {
       if (!own.test(words(title) ?? "") || (body && !own.test(words(body) ?? ""))) missed.push(`${name} ${reader}: ${title} | ${body}`);
     }
     assert.deepEqual(missed, []);
+  });
+
+  it("the alert about a missed check-in says what is not known in a sentence of its own, not as a word in the place of the area or the time", async () => {
+    const { notifyTrustedCircle } = await import("../services/safeReturn/SafeReturnNotificationService.js");
+    const id = "7a000000-0000-4000-8000-000000000190", contacts = [BEN, CHI].map((contactUserId) => ({ id: contactUserId, contactMethod: "in_app", contactUserId }));
+    const told = async (city: string | null, timerEndAt: string | null) => {
+      const lastPromptAt = new Date(Date.now() - 60_000).toISOString(), session = { id, userId: ALICE, tripId: null, planItemId: null, status: "missed", trustedCircleEnabled: true, escalationLevel: 3, timerEndAt, lastPromptAt };
+      const db = world({ blocks: [], user_location_state: city ? [{ user_id: ALICE, city, country: null }] : [], safe_return_sessions: [{ id, user_id: ALICE, status: "missed", trusted_circle_enabled: true, last_prompt_at: lastPromptAt, timer_end_at: timerEndAt }] });
+      provider();
+      await notifyTrustedCircle(db as never, session as never, contacts as never);
+      return [BEN, CHI].map((reader) => stored(db)[reader]?.[1]);
+    };
+    const at = "2026-12-24T15:30:00.000Z";
+    assert.deepEqual(await told("Huế", at), ["They were last in Huế and expected back by 03:30 PM UTC", "Lần cuối họ ở Huế, đáng lẽ phải về trước 15:30 UTC"]);
+    assert.deepEqual(await told(null, at), ["They were last in an unknown area and expected back by 03:30 PM UTC", "Không rõ lần cuối họ ở khu vực nào, đáng lẽ phải về trước 15:30 UTC"]);
+    for (const none of [null, "not a time"]) assert.deepEqual(await told("Huế", none), ["They were last in Huế. The time they were expected back is not known.", "Lần cuối họ ở Huế. Không rõ họ dự kiến trở về lúc nào."]);
+    assert.deepEqual(await told(null, null), ["They were last in an unknown area. The time they were expected back is not known.", "Không rõ lần cuối họ ở khu vực nào và dự kiến trở về lúc nào."]);
+    // Every combination of what is known is another sentence in every language, and names exactly what is known.
+    const { body } = TEMPLATES.find((template) => template.eventType === "safe_return.trusted_circle_alert")!;
+    for (const locale of SERVER_LOCALES) {
+      const said = new Set<string>();
+      for (const area of ["Đà Nẵng", ""]) for (const missedTime of ["15:30 UTC", ""]) for (const plan of [{}, { place: "Hotel Sun" }, { planUnchecked: "yes" }] as Record<string, string>[]) {
+        const text = body({ area, missedTime, ...plan }, locale);
+        for (const known of ["Đà Nẵng", "15:30 UTC", "Hotel Sun"]) assert.equal(text.includes(known), [area, missedTime, plan.place].includes(known), `${locale}: ${text}`);
+        said.add(text); assert.doesNotMatch(text, / in around /);
+      }
+      assert.equal(said.size, 12, locale);
+    }
   });
 
   it("a Buddy who was told is found to be told, also when a release has put the notice in better words", async () => {
@@ -358,7 +401,7 @@ const NOTICES = new Set(["notifications", "safety", "bookings", "eventNotices", 
 describe("the catalogs", () => {
   it("every English text exists in every other language, with the same placeholders and every plural form", () => {
     const wrong: string[] = [];
-    for (const [language, catalog, plurals] of [["vi", vi, ["other"]], ["ar", ar, ["zero", "one", "two", "few", "many", "other"]], ["ko", ko, ["other"]], ["zh", zh, ["other"]]] as const) {
+    for (const [language, catalog, plurals] of [["vi", vi, ["other"]], ["ar", ar, ["zero", "one", "two", "few", "many", "other"]], ["ko", ko, ["other"]], ["zh", zh, ["other"]], ["es", es, ["one", "other"]], ["pt", pt, ["one", "other"]], ["fr", fr, ["one", "other"]], ["ja", ja, ["other"]], ["th", th, ["other"]]] as const) {
       for (const [namespace, entries] of Object.entries(en as Catalog).filter(([name]) => NOTICES.has(name))) {
         const translated = (catalog as Catalog)[namespace] ?? {};
         for (const key of Object.keys(translated)) if (!(key in entries!)) wrong.push(`${language} ${namespace}.${key}: not in English`);
@@ -373,8 +416,8 @@ describe("the catalogs", () => {
             for (const name of has) if (!wanted.has(name)) wrong.push(`${at} ${form}: {${name}} is not in English`);
             // "One day" and "two days" are words in Arabic, and with nothing to count a sentence can leave out the rest.
             for (const name of wanted) if (!has.has(name) && form !== "zero" && !(name === "count" && ["one", "two"].includes(form))) wrong.push(`${at} ${form}: without {${name}}`);
-            if (words(text) && words(text) === words(forms(english).at(-1)![1])) wrong.push(`${at} ${form}: still English: ${text}`);
-            if (language !== "vi" && (language === "ar" ? /[A-Za-z]{2,}/ : /[A-Za-z]{4,}/).test(words(text).replace(/Policy Flags|Telegraph/g, ""))) wrong.push(`${at} ${form}: Latin words: ${text}`);
+            if (words(text) && words(text) === words(forms(english).at(-1)![1]) && !(language === "fr" && ["nature", "culture", "shopping"].includes(text))) wrong.push(`${at} ${form}: still English: ${text}`);
+            if (!["vi", "es", "pt", "fr"].includes(language) && (language === "ar" ? /[A-Za-z]{2,}/ : /[A-Za-z]{4,}/).test(words(text).replace(/Policy Flags|Telegraph/g, ""))) wrong.push(`${at} ${form}: Latin words: ${text}`);
           }
         }
       }
@@ -408,6 +451,25 @@ describe("the catalogs", () => {
     for (const rung of RETURN_ESCALATION_LADDER) assert.equal(tr("en", `safety.returnBody_${rung.requiredAction}`), rung.label);
   });
 
+  it("what is said of a changed flight is whole in every language, with or without its number, a known clock and another day", () => {
+    const at = Date.parse("2030-06-01T10:00:00Z"), zone = "Asia/Singapore", wrong: string[] = [];
+    const news = [{ what: "time", at: at - 90 * 60_000 }, { what: "time", at: at + 9 * 3_600_000 }, { what: "fits", at }, { what: "cancelled", at: null }, { what: "removed", at: null }] as const;
+    for (const side of ["arrival", "departure"] as const) for (const returning of [false, true]) for (const designator of ["SQ638", null]) for (const clock of [zone, null]) for (const one of news) {
+      const said = (locale?: ServerLocale) => wordsFor({ designator }, { side, countsWith: new Date(at).toISOString(), returning }, { ...one, important: false } as never, clock, locale);
+      const english = said();
+      for (const locale of SERVER_LOCALES) for (const part of ["title", "body"] as const) {
+        const text = said(locale)[part], where = `${locale} ${part} ${side} ${one.what} ${designator} ${clock} ${returning}: ${text}`;
+        if (/\{\w+\}|undefined|null|NaN/.test(text)) wrong.push(where);
+        if (part === "title" && designator && !text.includes(designator)) wrong.push(where);
+        if (part === "body" && clock && !text.includes("18:00")) wrong.push(where);
+        if (locale !== "en" && words(text) === words(english[part])) wrong.push(`still English: ${where}`);
+      }
+    }
+    const leaving = { side: "departure", countsWith: new Date(at).toISOString() } as const, tomorrow = { what: "time", at: at + 9 * 3_600_000, important: false } as const;
+    assert.deepEqual(wordsFor({ designator: "SQ638" }, leaving, tomorrow, zone), { title: "SQ638 now leaves at 03:00 on 2 June", body: "Your layover still counts with 18:00 on 1 June. Open it to use the new time." });
+    assert.deepEqual(wrong, []);
+  });
+
   it("a layover change is told in other languages from the same facts as in English", () => {
     const none: ActionUniverseDiff = { verdictChanged: false, returnStateChanged: false, tierChanged: false, usableMinutesDelta: 0, deadlineDeltaMinutes: 0, candidatesGained: [], candidatesLost: [], candidatesUnmeasured: [], reasonCodesAdded: [], reasonCodesRemoved: [] };
     const event = { eventId: "e", eventType: "flight.departure_delayed" } as Parameters<typeof opportunityEventFor>[1];
@@ -438,7 +500,7 @@ describe("databaseNotices", () => {
       for (const text of [eventType, tr("en", title), tr("en", body)]) assert.ok(written.includes(`'${text}'`), `${file} writes ${text}`);
       const english = notice(eventType, tr("en", title), tr("en", body));
       assert.deepEqual(databaseNoticeIn("en", english), english);
-      for (const l of ["vi", "ar", "ko", "zh"] as const) assert.deepEqual(databaseNoticeIn(l, english), notice(eventType, tr(l, title), tr(l, body)));
+      for (const l of ["vi", "ar", "ko", "zh", "es", "pt", "fr", "ja", "th"] as const) assert.deepEqual(databaseNoticeIn(l, english), notice(eventType, tr(l, title), tr(l, body)));
     }
   });
 

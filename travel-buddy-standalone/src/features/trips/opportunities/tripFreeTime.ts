@@ -21,7 +21,7 @@
  * when it skipped them).
  */
 import { liveRequest, type LiveCall } from '../../live/liveApi.ts';
-import { acceptProjection } from '../../../services/tripProjectionEnvelope.ts'; import { signedInAccount } from '../../../services/missingToken.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { codeText, formatClock, tr } from '../../../i18n/index.ts'; import { commaList } from '../../../lib/inLine.ts';
+import { acceptProjection } from '../../../services/tripProjectionEnvelope.ts'; import { signedInAccount } from '../../../services/missingToken.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { appLocale, codeText, formatClock, tr } from '../../../i18n/index.ts'; import { commaList } from '../../../lib/inLine.ts';
 
 type Failure = Exclude<LiveCall<unknown>, { kind: 'ok' }>;
 export type TripRead<T> = { state: 'ok'; value: T } | { state: 'off' } | { state: 'failed'; call: Failure };
@@ -229,7 +229,7 @@ function ownHourCount(text: string, implications: unknown, change: Record<string
 
 const PART_WORDS: Record<string, string> = {
   trip_members: tr('tripLive.partCrew'), trip_plan_items: tr('tripLive.partPlans'), trip_plan_participants: tr('tripLive.partWhoIsGoing'), trip_subgroups: tr('tripLive.partGroups'), trip_subgroup_members: tr('tripLive.partGroups'),
-  trip_reservations: tr('tripLive.partBookings'), trip_transport_segments: tr('tripLive.partTransport'), trip_commitments: tr('tripLive.partCommitments'),
+  trip_reservations: tr('tripLive.partBookings'), trip_transport_segments: tr('tripLive.partTransport'), trip_commitments: tr('tripLive.partCommitments'), trip_saved_places: tr('tripLive.partSavedPlaces'), location_preferences: tr('tripLive.partSharing'),
 };
 
 /** What a check was made without, in sentences: an answer that leaves it out reads as "nothing found". */
@@ -237,13 +237,20 @@ export function unreadWords(unread: unknown): string[] {
   const tables = Array.isArray(unread) ? unread.map(String) : [];
   // Only the preferences unread: the reader's own Safe Return is known and may be named beside this, another person's is not.
   const safeReturn = tables.includes('safe_return_sessions') ? tr('tripLive.couldNotCheckSafeReturnOpen') : tables.includes('trip_crew_location_preferences') ? tr('tripLive.couldNotCheckSomebodysSafeReturn') : null;
-  const parts = [...new Set(tables.filter((table) => !/^(safe_return_sessions|trip_crew_location_preferences)$/.test(table)).map((table) => PART_WORDS[table] ?? codeText(table)))];
+  const parts = [...new Set(tables.filter((table) => !/^(safe_return_sessions|trip_crew_location_preferences)$/.test(table)).map((table) => PART_WORDS[table] ?? (appLocale() === 'en' ? codeText(table) : tr('tripLive.partOther'))))];
   return [...(parts.length ? [tr('tripLive.workedOutWithoutCouldntRead', { parts: commaList(parts) })] : []), ...(safeReturn ? [safeReturn] : [])];
 }
 
 /** Why no suggestions come, by the trip's attention mode: a whole sentence for each mode we know. */
 export function heldBackLine({ attentionMode, reading }: Pick<OpportunitiesView, 'attentionMode' | 'reading'>): string {
   if (attentionMode === 'SAFETY_EVENT') return tr('tripLive.heldBackSafetyEvent', { reading });
-  if (attentionMode === 'AT_RISK_MODE') return tr('tripLive.heldBackAtRisk', { reading });
+  if (attentionMode === 'AT_RISK') return tr('tripLive.heldBackAtRisk', { reading });
   return tr('tripLive.suggestionsHeldBackWhileTrip', { attentionMode: codeText(attentionMode).toLowerCase(), reading });
 }
+
+const PROPOSAL_REFUSAL_WORDS: Record<string, string> = {
+  TRIP_AUTH_NOT_CREW: tr('tripLive.onlyAcceptedCrewCanDo'), TRIP_VERSION_CONFLICT: tr('tripLive.theTripChangedUnderRefreshTryAgain'),
+};
+/** Why the trip refused proposals: every reason once, as a sentence. The count says how many; a code without words is not shown. */
+export const proposalRefusalWords = (reasons: readonly (string | null)[]): string[] =>
+  [...new Set(reasons.flatMap((reason) => PROPOSAL_REFUSAL_WORDS[reason ?? ''] ?? []))];

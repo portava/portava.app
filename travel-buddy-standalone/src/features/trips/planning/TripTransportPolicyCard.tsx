@@ -132,7 +132,7 @@ export function TripTransportPolicyCard({ tripId, isOwner, load = fetchTripFeasi
           {result?.state === 'done' ? (
             <View style={s.inline} testID="trip-transport-saved">
               <CheckCircle2 size={12} color={color.success} />
-              <Text style={[s.detail, { color: color.success, marginTop: 0 }]}>{tr('tripPayments.savedScheduleCheckNowUsesTheseRules')}</Text>
+              <Text style={[s.detail, { color: color.success, marginTop: 0 }, { flexShrink: 1 }]}>{tr('tripPayments.savedScheduleCheckNowUsesTheseRules')}</Text>
             </View>
           ) : result ? (
             <Text style={[s.detail, { color: color.signalStrong }]} testID="trip-transport-not-saved">{writeFailureText(result)}</Text>

@@ -346,7 +346,7 @@ const s = StyleSheet.create({
     justifyContent: 'center',
     gap: space.xs,
   },
-  title: { ...t.title, fontSize: 17, color: color.ink },
+  title: { ...t.title, fontSize: 17, color: color.ink, flexShrink: 1 },
   subtitle: {
     ...t.small,
     color: color.mute,

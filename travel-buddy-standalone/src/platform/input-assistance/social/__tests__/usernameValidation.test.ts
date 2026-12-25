@@ -24,7 +24,7 @@ import {
 test('sanitize strips a leading @, lowercases, and drops invalid characters', () => {
   assert.equal(sanitizeUsername('@Maya_Torres'), 'maya_torres');
   assert.equal(sanitizeUsername('Hello World!'), 'helloworld');
-  assert.equal(sanitizeUsername('a.b_c123'), 'a.b_c123');
+  assert.equal(sanitizeUsername('a.b_c123'), 'a.b_c123'); assert.deepEqual(['João_Conceição', 'Đặng.Ánh', 'ｙｕｋｉ', 'ゆき'].map(sanitizeUsername), ['joao_conceicao', 'dang.anh', 'yuki', ''], 'a letter stays without its mark');
   // Multiple leading @ are all stripped (matches the identity screen regex).
   assert.equal(sanitizeUsername('@@@ghost'), 'ghost');
 });

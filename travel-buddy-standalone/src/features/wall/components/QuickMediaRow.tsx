@@ -12,7 +12,7 @@
 import React from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { CachedImage } from '../../../components/CachedImage.tsx'; import { avatarImageUri } from '../../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
-import { color, space, radius, type as t, avatar } from '../../../theme/tokens.ts'; import { tr } from '../../../i18n/index.ts';
+import { color, space, radius, type as t, avatar } from '../../../theme/tokens.ts'; import { tr } from '../../../i18n/index.ts'; import { letterOf, nameWords } from '../../../lib/signNames.ts';
 
 export interface QuickMediaEntry {
   id: string;
@@ -27,8 +27,8 @@ export interface QuickMediaEntry {
 }
 
 function initialsOf(name: string): string {
-  const parts = name.trim().split(/\s+/).slice(0, 2);
-  return parts.map((p) => p[0]?.toUpperCase() ?? '').join('') || '?';
+  const parts = nameWords(name).slice(0, 2);
+  return parts.map(letterOf).join('') || '?';
 }
 
 export function QuickMediaRow({

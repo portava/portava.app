@@ -21,7 +21,7 @@ import {
   type Origin,
   type Scope,
 } from './api.ts';
-import { Button, Field, ui } from './controls.tsx'; import { errorCopy } from '../../lib/errorCopy.ts'; import { codeText, isRTL, plainNumber, tr, sentenceGap, appLocale } from '../../i18n/index.ts'; import { toStore } from '../../lib/tripEventWords.ts';
+import { Button, Field, ui } from './controls.tsx'; import { errorCopy } from '../../lib/errorCopy.ts'; import { codeText, listComma, plainNumber, tr, sentenceGap } from '../../i18n/index.ts'; import { splitTyped } from '../../lib/typedList.ts'; import { toStore } from '../../lib/tripEventWords.ts';
 
 type Props = { scope: Scope; zone?: string | null; onPublished: () => void };
 const categories =
@@ -125,8 +125,8 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
     try {
       if (!origin) throw new Error(tr('events.chooseYourStartingPlace'));
       const now = Math.floor(Date.now() / 1000);
-      const starts = start.date || start.time ? reviewedTimeSeconds(start, zone, tr('events.startTimeWord'), c?.starts_s) : now;
-      const ends = reviewedTimeSeconds(end, zone, tr('events.returnDeadlineWord'), c?.ends_s);
+      const starts = start.date || start.time ? reviewedTimeSeconds(start, zone, 'start time', c?.starts_s) : now;
+      const ends = reviewedTimeSeconds(end, zone, 'return deadline', c?.ends_s); // codes: the words for them are in tripLocalTime.ts
       if (ends <= Math.max(now, starts))
         throw new Error(tr('events.chooseReturnDeadlineAfterStartTimeFuture'));
       if (!/^\d+$/.test(plainNumber(party, 0)) || Number(plainNumber(party, 0)) < 1 || Number(plainNumber(party, 0)) > 32)
@@ -144,9 +144,9 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
         throw new Error(tr('events.shortenListRequirements'));
       if (tripId && shareAccess && (!required.length || required.length>32))
         throw new Error(tr('events.enter132RequirementsTurnOffGroup'));
-      const selected = interests
-        .split(/[,،、，]/)
-        .map((s) => toStore(s.toLowerCase(), null, categories, codeText))
+      const category = (typed: string) => toStore(typed.toLowerCase(), null, categories, codeText);
+      const selected = splitTyped(interests, (one) => categories.includes(category(one)))
+        .map(category)
         .filter(Boolean);
       if (selected.some((s) => !categories.includes(s)))
         throw new Error(tr('events.chooseInterestsFromCategoriesShown'));
@@ -269,4 +269,4 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
 }
 
 /** Interests as a list in the reader's language, the way the field takes them. */
-const written = (codes: string[]) => codes.map(codeText).join(isRTL() ? '، ' : appLocale() === 'zh' ? '、' : ', ');
+const written = (codes: string[]) => codes.map(codeText).join(listComma());

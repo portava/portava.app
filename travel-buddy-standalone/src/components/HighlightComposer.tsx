@@ -7,7 +7,7 @@
  */
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  View, Text, Pressable, Modal, StyleSheet,
+  View, Text, Pressable, Modal, StyleSheet, Switch,
   Image, ActivityIndicator,
 } from 'react-native'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { MentionInput, type MentionInputHandle } from './MentionInput.tsx';
@@ -32,6 +32,7 @@ import { HighlightLifetimePicker } from '../features/highlights/HighlightLifetim
 import { useSession } from '../context/SessionContext.tsx';
 import { MediaFilterEditor, type FilterApplyResult } from './MediaFilterEditor.tsx';
 import { GlobalPlacePicker } from './selectors/GlobalPlacePicker.tsx';
+import { useDelayedPosting } from '../hooks/compass/useDelayedPosting.ts';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import { VIDEO_MAX_DURATION_SECONDS } from '../constants/mediaLimits.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
 
@@ -92,6 +93,10 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
   // stores no class when none is named.
   const [lifetimeClass, setLifetimeClass] = useState<HighlightLifetimeClass | null>(null);
   const [loc, setLoc] = useState<LocState>({ source: 'none' });
+  // A Highlight cannot wait until its author has left. With delayed posting on, or unread, it goes out without its place.
+  const delayed = useDelayedPosting(visible);
+  const [showPlaceNow, setShowPlaceNow] = useState(false);
+  const placeHeld = loc.source !== 'none' && (delayed === 'on' || delayed === 'unread');
   const [placePickerOpen, setPlacePickerOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const submitLockRef = useRef(false);
@@ -124,7 +129,7 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
       setCaption('');
       setVis('public');
       setExpiresInHours(24);
-      setLoc({ source: 'none' });
+      setLoc({ source: 'none' }); setShowPlaceNow(false);
       setPlacePickerOpen(false);
       setError(null);
       setFilterEditorOpen(false);
@@ -221,13 +226,15 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
           : tr('stories.theDurationVideoCouldNotVerifiedChoose'));
         return;
       }
+      const place = placeHeld && !showPlaceNow ? { source: 'none' as const } : loc;
       const intent = {
         mediaUrl: receipt.url!, mediaType: receipt.mediaType ?? mimeType,
         videoDurationSeconds: duration, mediaDurationSeconds: duration == null ? null : Math.ceil(duration),
         mediaThumbnailUrl: receipt.thumbnailUrl ?? null,
         caption: caption.trim() || null,
-        locationName: loc.source === 'none' ? null : loc.source === 'manual' ? loc.name : (loc.name ?? loc.city),
-        locationCity: loc.source === 'gps' ? loc.city : null, locationCountry: loc.source === 'gps' ? loc.country : null,
+        locationName: place.source === 'none' ? null : place.source === 'manual' ? place.name : (place.name ?? place.city),
+        locationCity: place.source === 'gps' ? place.city : null, locationCountry: place.source === 'gps' ? place.country : null,
+        ...(placeHeld && showPlaceNow ? { showPlaceNow } : {}),
         visibility: vis, expiresInHours, filterId, filterIntensity, lifetimeClass,
       };
       const fingerprint = JSON.stringify(intent);
@@ -360,6 +367,17 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
                   </Pressable>
                 )}
               </View>
+              {placeHeld ? (
+                <View style={s.placeNow}>
+                  <Text style={s.placeNowText}><Text style={{ color: color.ink, fontWeight: '700' }}>{tr('stories.showPlaceNow')}{'\n'}</Text>
+                    {showPlaceNow ? tr('stories.placeShownAtOnce')
+                      : delayed === 'on' ? tr('stories.delayedSharedWithoutPlace')
+                      : tr('stories.delayedUnknownSharedWithoutPlace')}
+                  </Text>
+                  <Switch accessibilityLabel={tr('stories.showPlaceNow')} value={showPlaceNow} onValueChange={setShowPlaceNow} disabled={submitting}
+                    trackColor={{ false: color.haze, true: color.signal + '88' }} />
+                </View>
+              ) : null}
             </View>
 
             {/* Visibility */}
@@ -488,6 +506,8 @@ const s = StyleSheet.create({
   // The row's padding lives in its two actions, so the whole field stays pressable and nothing in it moves.
   locChoose: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: space.md, paddingVertical: 12 },
   locChooseBesideClear: { paddingEnd: 8 },
+  placeNow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  placeNowText: { ...t.small, color: color.mute, flex: 1 },
   locClear: { justifyContent: 'center', paddingEnd: space.md },
   locPickerBtnActive: { borderColor: color.signal },
   locPickerText: { flex: 1, ...t.body, color: color.ink },

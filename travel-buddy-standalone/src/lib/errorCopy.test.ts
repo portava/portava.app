@@ -61,13 +61,19 @@ describe('errorCopy', () => {
       for (const said of ['无法加载。', '无法加载']) assert.equal(await speaking('zh', () => errorCopy(s, said)), '无法加载。请检查网络连接。');
       for (const [locale, named] of [['ko', '저장하려면 인터넷 연결이 필요해요.'], ['zh', '需要网络连接才能保存。']] as const) assert.equal(await speaking(locale, () => errorCopy(s, named)), named, 'it names the connection already');
       assert.equal(await speaking('zh', () => errorCopy(s, '没有听清楚，请重试。')), '没有听清楚，请检查网络连接，然后重试。');
+      // Thai has no full stop: a space ends the sentence. One that only names a next try in its middle keeps it.
+      for (const [locale, said, shown] of [
+        ['th', 'โหลดไม่ได้', 'โหลดไม่ได้ ตรวจสอบการเชื่อมต่อของคุณ'], ['th', 'โหลดไม่ได้ โปรดลองอีกครั้ง', 'โหลดไม่ได้ ตรวจสอบการเชื่อมต่อของคุณแล้วลองอีกครั้ง'],
+        ['ja', '読み込めませんでした', '読み込めませんでした。接続を確認してください。'], ['ja', '読み込めませんでした。しばらくしてからもう一度お試しください。', '読み込めませんでした。接続を確認して、もう一度お試しください。'],
+        ['es', 'No se pudo cargar', 'No se pudo cargar. Comprueba tu conexión.'], ['pt', 'Não foi possível carregar', 'Não foi possível carregar. Verifique sua conexão.'], ['fr', 'Chargement impossible', 'Chargement impossible. Vérifiez votre connexion.'],
+      ] as const) assert.equal(await speaking(locale, () => errorCopy(s, said)), shown, said);
     }
     const ours = 'Bạn không thể nhắn tin cho người này.';
     assert.equal(await speaking('vi', () => errorCopy(ours, FALLBACK)), ours);
   });
 
   it('takes a sentence without a space for a sentence where the language writes it so, and a code still for a code', async () => {
-    for (const [locale, said] of [['zh', '这位旅伴当天没有空。'], ['ko', '취소됐어요.']] as const) {
+    for (const [locale, said] of [['zh', '这位旅伴当天没有空。'], ['ko', '취소됐어요.'], ['ja', 'このバディはその日は対応できません。'], ['th', 'บัดดี้คนนี้ไม่ว่างในวันนั้น'], ['fr', 'Cette idée n’est plus à jour.'], ['es', 'Hay un plan idéntico.']] as const) {
       assert.equal(await speaking(locale, () => errorCopy(said, FALLBACK)), said);
       assert.equal(await speaking(locale, () => errorCopy(new Error(said), FALLBACK)), said);
       assert.equal(await speaking(locale, () => errorCopy('feature_disabled', FALLBACK)), FALLBACK);

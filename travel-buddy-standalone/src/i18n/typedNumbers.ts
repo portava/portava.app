@@ -1,7 +1,7 @@
 /**
  * Numbers a person types. The keypad of a Vietnamese phone has a comma for the decimals ("12,5") and an Arabic
- * keyboard its own digits ("١٢٫٥"): parseFloat reads the first as 12 and the second as nothing. Nor can it read the wide
- * signs of a Chinese keyboard ("１２．５").
+ * keyboard its own digits ("١٢٫٥"), as a Thai one has ("๑๒.๕"): parseFloat reads the first as 12 and the others as nothing.
+ * Nor can it read the wide signs of a Chinese or Japanese keyboard ("１２．５").
  */
 import { appLocale, intlLocale, phoneLocaleTag, tr } from './core.ts';
 import { LOCALES } from './locales.ts';
@@ -9,9 +9,9 @@ import { LOCALES } from './locales.ts';
 // Marks that change only the direction. They come along when a number is copied out of right-to-left text.
 const DIRECTION_MARKS = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 
-/** For codes, phone numbers and typed dates: the same text with the digits 0-9, and "19:00" for the wide signs of a Chinese keyboard, "１９：００". */
+/** For codes, phone numbers and typed dates: the same text with the digits 0-9, and "19:00" for the wide signs of a Chinese or Japanese keyboard, "１９：００". */
 export function latinDigits(text: string): string {
-  return text.replace(DIRECTION_MARKS, '').replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (digit) => String(digit.charCodeAt(0) & 0xf)).replace(/[\uff01-\uff5e]/g, (wide) => String.fromCharCode(wide.charCodeAt(0) - 0xfee0)).replace(/\u3000/g, ' ');
+  return text.replace(DIRECTION_MARKS, '').replace(/[\u0660-\u0669\u06f0-\u06f9\u0e50-\u0e59]/g, (digit) => String(digit.charCodeAt(0) & 0xf)).replace(/[\uff01-\uff5e]/g, (wide) => String.fromCharCode(wide.charCodeAt(0) - 0xfee0)).replace(/\u3000/g, ' ');
 }
 
 const signs = new Map<string, string>();
@@ -128,10 +128,10 @@ export const plainNumber = (typed: string, decimals: number): string => (typed.t
 
 /**
  * A latitude or longitude. It has no thousands, so either sign stands before its decimals: "16.054", "16,054". South and
- * west may be written behind it: "33.96° S" is -33.96. Null for everything else, such as degrees with minutes.
+ * west may be written behind it: "33.96° S" is -33.96, and in Spanish, Portuguese and French west is "O", in Portuguese east "L". Null for everything else, such as degrees with minutes.
  */
 export function parseTypedCoordinate(typed: string | number | null | undefined): number | null {
-  const text = latinDigits(String(typed ?? '')).trim().replace(/^\u2212/, '-').replace(/[,\u066b]/, '.');
+  const text = latinDigits(String(typed ?? '')).trim().replace(/^\u2212/, '-').replace(/[,\u066b]/, '.').replace(/O$/i, (west) => (/^(es|pt|fr)$/.test(appLocale()) ? 'W' : west)).replace(/L$/i, (east) => (appLocale() === 'pt' ? 'E' : east));
   const [, sign, digits, side] = /^([-+]?)(\d+(?:\.\d*)?|\.\d+)\s*°?\s*([NESW]?)$/i.exec(text) ?? [];
   if (digits === undefined || (sign && side)) return null;
   return Number(digits) * (sign === '-' || /[SW]/i.test(side) ? -1 : 1);

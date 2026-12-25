@@ -1,0 +1,33 @@
+import type { trend as en } from "../en/trend.js";
+import type { Translation } from "../../index.js";
+
+export const trend: Translation<typeof en> = {
+  emerging: "この辺りでは新しく、注目され始めています。",
+  emergingTrips: "この辺りでは新しく、つながりのない複数の人が旅行に追加しています。",
+  emergingTripsIn: "{area}では新しく、つながりのない複数の人が旅行に追加しています。",
+  emergingSaves: "この辺りでは新しく、つながりのない複数の人が保存しています。",
+  emergingSavesIn: "{area}では新しく、つながりのない複数の人が保存しています。",
+  emergingGroups: "互いに関係のない複数のグループで話題になり始めています。",
+  emergingGroupsIn: "{area}で、互いに関係のない複数のグループで話題になり始めています。",
+  trending: "ここ数日、地元で注目され始めています。",
+  trendingTrips: "ここ数日、旅行によく追加されています。",
+  trendingTripsIn: "ここ数日、{area}で旅行によく追加されています。",
+  trendingSaves: "ここ数日、普段より多く保存されています。",
+  trendingSavesIn: "ここ数日、{area}で普段より多く保存されています。",
+  trendingGroups: "ここ数日、互いに関係のない複数のグループで注目され始めています。",
+  trendingGroupsIn: "ここ数日、{area}で、互いに関係のない複数のグループで注目され始めています。",
+  establishedTrips: "今週だけでなく、継続的に旅行に追加されています。",
+  establishedTripsIn: "今週だけでなく、{area}で継続的に旅行に追加されています。",
+  establishedSaves: "今週だけでなく、継続的に保存されています。",
+  establishedSavesIn: "今週だけでなく、{area}で継続的に保存されています。",
+  established: "今週だけでなく、ここはいつもにぎわっています。",
+  establishedIn: "今週だけでなく、{area}ではいつもにぎわっています。",
+  cooling: "最近よりも静かです。",
+  coolingIn: "{area}では最近よりも静かです。",
+  rediscoveredTrips: "しばらく落ち着いていましたが、再び旅行に追加されています。",
+  rediscoveredTripsIn: "しばらく落ち着いていましたが、{area}で再び旅行に追加されています。",
+  rediscoveredSaves: "しばらく落ち着いていましたが、再び保存されています。",
+  rediscoveredSavesIn: "しばらく落ち着いていましたが、{area}で再び保存されています。",
+  rediscovered: "しばらく落ち着いていましたが、再び注目されています。",
+  rediscoveredIn: "しばらく落ち着いていましたが、{area}で再び注目されています。",
+};

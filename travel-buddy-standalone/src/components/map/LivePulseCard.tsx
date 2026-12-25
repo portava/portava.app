@@ -18,7 +18,7 @@
  */
 import React, { useMemo } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
-import { Activity, ShieldCheck, X } from 'lucide-react-native'; import { ChevronRight } from '../icons/directional.tsx';
+import { HideCardMenu } from '../compass/HideCardMenu.tsx'; import { fromFeedback } from '../../services/hiddenChoices.ts'; import { Activity, ShieldCheck, X } from 'lucide-react-native'; import { ChevronRight } from '../icons/directional.tsx';
 import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
 import {
   pulseItemToMapState,
@@ -141,7 +141,7 @@ export function LivePulseCard({
             )}
           </View>
 
-          <View style={s.tail}>
+          <View style={s.tail}><HideCardMenu card={fromFeedback(item.feedback)} label={tr('compass.hideOrMuteFrom', { name: item.title })} style={s.tailBtn} tint={color.onInkMute} />
             {dismissible && (
               <Pressable
                 onPress={handleDismiss}

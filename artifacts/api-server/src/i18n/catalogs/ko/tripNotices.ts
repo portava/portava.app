@@ -35,7 +35,7 @@ export const tripNotices: Translation<typeof en> = {
   shareEnded_nobody_left: "선택한 사람이 더 이상 아무도 {trip}에 없어서 위치 공유가 예정보다 일찍 중지됐어요.",
   shareEnded_list_not_changed: "{trip}에서 빠진 사람이 있는데 위치 공유를 업데이트하지 못해 공유를 중지했어요. 다시 공유할 수 있어요.",
   shareEnded_not_in_standing: "{trip} 크루와의 위치 공유가 예정보다 일찍 중지됐어요.",
-  shareEnded_late_stop: "앞서 누른 ‘중지’가 늦게 전달되어 {trip} 크루와의 위치 공유가 종료됐어요. 다시 공유할 수 있어요.",
+  shareEnded_late_stop: "앞서 누른 ‘공유 중지’가 늦게 전달되어 {trip} 크루와의 위치 공유가 종료됐어요. 다시 공유할 수 있어요.",
   paymentPendingTitle: "산책 코스 결제가 아직 대기 중이에요",
   paymentPendingBody: "{trip} 결제가 아직 완료될 수도 있어요. 취소되거나 환불되지 않았어요.",
   fareTitle_others_unpaid: "공동 산책 코스 요금이 모두 결제되지 않았어요",

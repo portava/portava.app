@@ -44,7 +44,7 @@ import {
   getMyFriends, getTripInvitableUsers, getCircleInvitableUsers, type FriendUser,
 } from '../services/friends.ts';
 import { notInvitedNotice } from '../lib/meetupInvites.ts'; import { showClock } from '../lib/meetupTime.ts'; import { toHHmm } from '../lib/dateTime/formatters.ts';
-import { color, space, radius, type as t, icon } from '../theme/tokens.ts'; import { errorCopy } from '../lib/errorCopy.ts'; import { formatTime, ltrText, lowerLimit, numberProblem, parseTypedInteger, tr, formatDate, sentenceGap, joinSentences } from '../i18n/index.ts'; import { clauses, commaList } from '../lib/inLine.ts';
+import { color, space, radius, type as t, icon } from '../theme/tokens.ts'; import { errorCopy } from '../lib/errorCopy.ts'; import { formatTime, ltrText, lowerLimit, numberProblem, parseTypedInteger, tr, formatDate, sentenceGap, joinSentences } from '../i18n/index.ts'; import { clauses, commaList } from '../lib/inLine.ts'; import { foundIn } from '../lib/foundIn.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -261,8 +261,8 @@ export function MeetupCreationSheet({
 
   const filterUser = (c: FriendUser) => {
     if (!friendSearch) return true;
-    const q = friendSearch.toLowerCase();
-    return (c.name?.toLowerCase().includes(q) || c.handle?.toLowerCase().includes(q)) ?? false;
+    const q = friendSearch;
+    return foundIn(q, c.name, c.handle);
   };
   const filtered = invitable.filter(filterUser);
 
@@ -821,7 +821,7 @@ const sub = StyleSheet.create({
   blockBtn:         { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paper },
   blockBtnSmall:    { paddingHorizontal: space.sm, paddingVertical: 5 },
   blockBtnActive:   { backgroundColor: color.signal, borderColor: color.signal },
-  blockBtnText:     { ...t.small, fontWeight: '700', color: color.ink },
+  blockBtnText:     { ...t.small, fontWeight: '700', color: color.ink, flexShrink: 1 },
   blockBtnTextActive: { color: color.onInk },
   slotCard:         { backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.md, gap: space.sm },
   slotCardPast:     { borderColor: '#FCA5A5', backgroundColor: '#FFF5F5' },
@@ -840,7 +840,7 @@ const s = StyleSheet.create({
   backdrop:         { flex: 1, justifyContent: 'flex-end' },
   sheet:            { backgroundColor: color.paperRaised, borderTopLeftRadius: 20, borderTopRightRadius: 20, borderWidth: 1, borderColor: color.haze, maxHeight: '92%' },
   sheetHead:        { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.lg, paddingTop: space.lg, paddingBottom: space.md, borderBottomWidth: 1, borderBottomColor: color.haze },
-  sheetTitle:       { ...t.title, color: color.ink, fontSize: 18 },
+  sheetTitle:       { ...t.title, color: color.ink, fontSize: 18, flexShrink: 1 },
   scopeBadge:       { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.pill, borderWidth: 1, borderColor: color.signal },
   scopeText:        { ...t.small, color: color.signal, fontWeight: '700', fontSize: 11 },
   body:             { padding: space.lg, gap: space.md, paddingBottom: space.xxxl },
@@ -882,10 +882,10 @@ const s = StyleSheet.create({
   toggleThumbOn:    { alignSelf: 'flex-end' },
   singleDate:       { gap: space.md },
   addSlotBtn:       { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: space.sm, paddingHorizontal: space.md, borderRadius: radius.md, borderWidth: 1, borderStyle: 'dashed', borderColor: color.signal },
-  addSlotText:      { ...t.bodyStrong, color: color.signal, fontSize: 13 },
+  addSlotText:      { ...t.bodyStrong, color: color.signal, fontSize: 13, flexShrink: 1 },
   errText:          { ...t.small, color: '#DC2626', textAlign: 'center' },
   createBtn:        { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: color.signal, borderRadius: radius.md, paddingVertical: space.md },
-  createBtnText:    { ...t.bodyStrong, color: color.onInk },
+  createBtnText:    { ...t.bodyStrong, color: color.onInk, flexShrink: 1 },
 
   ageLimitBody:      { paddingHorizontal: space.sm, paddingBottom: space.sm, gap: space.sm },
   ageLimitToggleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

@@ -18,6 +18,7 @@ import {
   type LivePulseContext,
 } from '../services/livePulse.ts';
 
+import { fromFeedback, isHiddenCard, useHiddenChoices } from '../services/hiddenChoices.ts';
 import { usePrivateSurfaceKey } from './usePrivateSurfaceKey.ts';
 import { useTripWindowClock } from './useTripWindowClock.ts'; import { tr } from '../i18n/index.ts';
 
@@ -133,7 +134,8 @@ export function useLivePulse(opts: UseLivePulseOptions = {}): UseLivePulseResult
   const allItems = current?.items ?? EMPTY_ITEMS;
   const windows = useMemo(() => allItems.map(item => ({ expiresAt: item.expires_at })), [allItems]);
   const now = useTripWindowClock(windows);
-  const items = allItems.filter(item =>
+  const hidden = useHiddenChoices();
+  const items = allItems.filter(item => !isHiddenCard(hidden, fromFeedback(item.feedback)) &&
     (!isLivePulseDismissible(item) || !isLivePulseDismissed(livePulseItemKey(item))) && (item.expires_at == null || Date.parse(item.expires_at) > now)
   );
   return {

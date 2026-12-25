@@ -112,9 +112,9 @@ const styles = StyleSheet.create({
 
   stripWrap: { marginTop: space.lg },
   stripHead: { flexDirection: 'row', alignItems: 'baseline', gap: space.sm, paddingHorizontal: space.lg, marginBottom: space.sm },
-  stripTitle: { ...t.heading, color: color.ink },
-  stripCount: { ...t.stamp, fontFamily: 'Courier', color: color.signal },
-  viewAll: { ...t.small, color: color.mute, fontWeight: '600' },
+  stripTitle: { ...t.heading, color: color.ink, flexShrink: 1 },
+  stripCount: { ...t.stamp, fontFamily: 'Courier', color: color.signal, flexShrink: 1 },
+  viewAll: { ...t.small, color: color.mute, fontWeight: '600', flexShrink: 1 },
   strip: { gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.sm },
   emptyStrip: { marginHorizontal: space.lg, padding: space.lg, borderRadius: radius.md, borderWidth: 1, borderStyle: 'dashed', borderColor: color.haze },
   emptyText: { ...t.small, color: color.mute },
@@ -171,7 +171,7 @@ export function FeaturedStamps({ stamps }: { stamps: PassportStamp[] }) {
 const fs = StyleSheet.create({
   wrap: { marginTop: space.sm },
   head: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: space.lg, marginBottom: space.sm },
-  title: { fontFamily: 'Courier', fontSize: 12, fontWeight: '700', letterSpacing: 1.5, color: color.ink },
+  title: { fontFamily: 'Courier', fontSize: 12, fontWeight: '700', letterSpacing: 1.5, color: color.ink, flexShrink: 1 },
   viewAll: { ...t.small, color: color.mute, fontWeight: '600' },
   strip: { gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.sm },
   empty: { marginHorizontal: space.lg, padding: space.lg, borderRadius: radius.md, borderWidth: 1, borderStyle: 'dashed', borderColor: color.haze },

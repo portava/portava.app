@@ -391,7 +391,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised,
   },
   typeChipActive: { backgroundColor: color.ink, borderColor: color.ink },
-  typeChipText: { ...t.small, color: color.mute, fontWeight: '600' },
+  typeChipText: { ...t.small, color: color.mute, fontWeight: '600', flexShrink: 1 },
   typeChipTextActive: { color: color.onInk },
   lockedTarget: {
     flexDirection: 'row', alignItems: 'center', gap: space.sm,

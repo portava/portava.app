@@ -6,14 +6,14 @@ import { logger } from "../lib/logger.js";
  * The languages the server writes to people in. The same set as the app's own
  * (travel-buddy-standalone/src/i18n/locales.ts); src/test/serverI18n.test.ts compares the two.
  */
-export const SERVER_LOCALES = ["en", "vi", "ar", "ko", "zh"] as const;
+export const SERVER_LOCALES = ["en", "vi", "ar", "ko", "zh", "es", "pt", "fr", "ja", "th"] as const;
 export type ServerLocale = (typeof SERVER_LOCALES)[number];
 export const SOURCE_LOCALE = "en" satisfies ServerLocale;
 const RTL: ReadonlySet<ServerLocale> = new Set(["ar"]);
 
 export const isRtlLocale = (locale: ServerLocale): boolean => RTL.has(locale);
 
-/** "vi-VN" is "vi". Null for a language we do not write in, and for Traditional Chinese: our `zh` is Simplified, which is another way of writing. */
+/** "vi-VN" is "vi", "es-MX" is "es" and "pt-PT" is "pt". Null for a language we do not write in, and for Traditional Chinese: our `zh` is Simplified, which is another way of writing. */
 export function supportedLocale(tag: unknown): ServerLocale | null {
   if (typeof tag !== "string") return null;
   const [language, ...rest] = tag.trim().toLowerCase().split(/[-_]/); if (language === "zh" && isTraditional(rest)) return null;
@@ -82,5 +82,8 @@ export async function localeForUser(db: SupabaseClient | null | undefined, userI
 /** The parts of a "zh-…" tag behind the language: by the script it names, else by the places that write Traditional Chinese. */
 const isTraditional = (rest: readonly string[]): boolean => rest.includes("hant") || (!rest.includes("hans") && rest.some((part) => part === "tw" || part === "hk" || part === "mo"));
 
-/** The language of a page of ours for the browser, which chooses the shapes of Chinese characters by it. */
-export const htmlLanguage = (locale: ServerLocale): string => (locale === "zh" ? "zh-Hans" : locale);
+/** The language of a page of ours for the browser, which chooses the shapes of Chinese characters by it. Our Portuguese is that of Brazil. */
+export const htmlLanguage = (locale: ServerLocale): string => (locale === "zh" ? "zh-Hans" : locale === "pt" ? "pt-BR" : locale);
+
+/** Chinese and Japanese: signs as wide as a letter ("。" and "："), and no space behind them. */
+export const isFullWidth = (locale: ServerLocale): boolean => locale === "zh" || locale === "ja";

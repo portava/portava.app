@@ -284,8 +284,8 @@ function ConversationSafetyBar({
         <View style={styles.row}>
           {emergencyHelp}
           {safeReturn}
-          <Pressable accessibilityRole="button" accessibilityLabel={tr('common.dismiss')} onPress={() => setStatusError(null)} style={styles.chip}>
-            <Text style={styles.chipText}>{tr('common.dismiss')}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('common.close')} onPress={() => setStatusError(null)} style={styles.chip}>
+            <Text style={styles.chipText}>{tr('common.close')}</Text>
           </Pressable>
         </View>
         {waiting}

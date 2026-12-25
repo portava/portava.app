@@ -499,7 +499,7 @@ export async function buddiesWithheldByLaunchGate(sc: any): Promise<boolean> {
 // Fails closed (returns empty set) on DB errors to prevent leaking owner-gated content.
 
 async function fetchActiveOwnerSet(sc: any, ownerIds: string[]): Promise<Set<string>> {
-  if (ownerIds.length === 0) return new Set();
+  ownerIds = ownerIds.filter(Boolean); if (ownerIds.length === 0) return new Set(); // a row that stays without its person has a null here. One null among the ids and the database refuses the read: the whole page would be empty
   try {
     const { data, error } = await sc
       .from("profiles")
@@ -707,7 +707,7 @@ async function searchEvents(
       // the gate below is toAuthorizedEventView's, not a second opinion.
       .select("id, title, host_id, cover_url, city, country, starts_at, visibility, state, created_at, location_lat, location_lng, show_exact_location")
       .or(`title.ilike.${pat},city.ilike.${pat}`)
-      .eq("visibility", "public")
+      .eq("visibility", "public").not("host_id", "is", null) // an event whose host deleted the account stays for its guests, and is offered to nobody new
       // `event_state` is an ENUM: draft | open | full | waitlist | started |
       // completed | cancelled | archived. "deleted" and "banned" are NOT labels,
       // and Postgres rejects an unknown enum literal outright (22P02) rather
@@ -1772,7 +1772,7 @@ async function searchCircles(
       .from("circles")
       .select("id, name, description, owner_id, cover_image_url, city, visibility, created_at")
       .or(`name.ilike.${pat},city.ilike.${pat}`)
-      .eq("visibility", "public")
+      .eq("visibility", "public").not("owner_id", "is", null) // nor is a circle without its owner (see searchEvents)
       .order("created_at", { ascending: false })
       .range(offset, offset + fetchLimit - 1);
 

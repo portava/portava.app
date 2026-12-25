@@ -338,5 +338,5 @@ const s = StyleSheet.create({
     width: avatar.s34, height: avatar.s34, borderRadius: avatar.s34 / 2,
     backgroundColor: color.signal, alignItems: 'center', justifyContent: 'center',
   },
-  createText: { ...t.bodyStrong, color: color.signal, fontSize: 14 },
+  createText: { ...t.bodyStrong, color: color.signal, fontSize: 14, flexShrink: 1 },
 });

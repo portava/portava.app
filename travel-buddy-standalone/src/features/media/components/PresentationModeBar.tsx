@@ -52,7 +52,7 @@ export function PresentationModeBar({ modes, active, onSelect }: PresentationMod
 const styles = StyleSheet.create({
   container: { paddingBottom: space.xs },
   trigger: { alignSelf:'flex-end', minHeight:44, flexDirection:'row', alignItems:'center', gap:6, paddingHorizontal:space.lg },
-  triggerLabel: { color:color.onInk, fontSize:14, fontWeight:'600' },
+  triggerLabel: { color:color.onInk, fontSize:14, fontWeight:'600', flexShrink: 1 },
   bar: {
     flexDirection: 'row',
     alignSelf: 'flex-end',

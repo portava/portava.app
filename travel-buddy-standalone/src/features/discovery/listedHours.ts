@@ -30,5 +30,5 @@ function withDayNames(hours: string): string {
   if (appLocale() === 'en') return hours;
   return hours
     .replace(/\b(?:Mon?|Tue?s?|Wed?|Thu?r?s?|Fri?|Sat?|Sun?)\b/g, (day) => weekdayName(DAYS.indexOf(day.slice(0, 2))))
-    .replace(/\b(?:off|closed)\b/gi, tr('discovery.closed'));
+    .replace(/\b(?:off|closed)\b/gi, tr('discovery.closedThatDay'));
 }

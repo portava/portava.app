@@ -217,4 +217,5 @@ export const layover: Translation<typeof en> = {
   phrase_please_help: "Xin hãy giúp tôi.",
   phrase_take_me_to_stop: "Làm ơn đưa tôi đến {stop}.",
   phrase_where_is_stop: "{stop} ở đâu?",
+  replanFailed: "không thể xác định giờ mới làm thay đổi những gì",
 };

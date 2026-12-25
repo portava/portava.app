@@ -74,7 +74,7 @@ export const NATIVE_CITY_NAMES: Record<string, string> = {
   'ภูเก็ต': 'phuket',
   'พัทยา': 'pattaya',
   'เกาะสมุย': 'koh samui',
-  'กระบี่': 'krabi',
+  'กระบี่': 'krabi', 'ฮานอย': 'hanoi', 'ดานัง': 'da nang', 'ฮอยอัน': 'hoi an', 'โฮจิมินห์': 'ho chi minh', 'นครโฮจิมินห์': 'ho chi minh', 'โฮจิมินห์ซิตี้': 'ho chi minh', 'ไซ่ง่อน': 'ho chi minh', 'ไซง่อน': 'ho chi minh', 'ญาจาง': 'nha trang', 'ดาลัด': 'da lat', 'ฟูก๊วก': 'phu quoc', 'ฟูโกว๊ก': 'phu quoc', 'เกาะฟูก๊วก': 'phu quoc', 'เกาะฟูโกว๊ก': 'phu quoc', 'โตเกียว': 'tokyo', 'โซล': 'seoul', 'สิงคโปร์': 'singapore',
   // ── Chinese (simplified + traditional) ────────────────────────────────────
   '胡志明市': 'ho chi minh',
   '西贡': 'ho chi minh',
@@ -94,15 +94,15 @@ export const NATIVE_CITY_NAMES: Record<string, string> = {
   'トウキョウ': 'tokyo',
   '大阪': 'osaka',
   'おおさか': 'osaka',
-  '京都': 'kyoto',
+  '京都': 'kyoto', 'ハノイ': 'hanoi', 'ダナン': 'da nang', 'ホイアン': 'hoi an', 'ホーチミン': 'ho chi minh', 'ホーチミン市': 'ho chi minh', 'ホーチミンシティ': 'ho chi minh', 'サイゴン': 'ho chi minh', 'ニャチャン': 'nha trang', 'ダラット': 'da lat', 'フーコック': 'phu quoc', 'フーコック島': 'phu quoc', 'バンコク': 'bangkok', 'ソウル': 'seoul', 'シンガポール': 'singapore',
   // ── Korean ────────────────────────────────────────────────────────────────
   '서울': 'seoul',
   '부산': 'busan', '하노이': 'hanoi', '다낭': 'da nang', '호이안': 'hoi an', '호찌민': 'ho chi minh', '호치민': 'ho chi minh', '호찌민시': 'ho chi minh', '호치민시': 'ho chi minh', '사이공': 'ho chi minh', '나트랑': 'nha trang', '냐짱': 'nha trang', '달랏': 'da lat', '푸꾸옥': 'phu quoc', '방콕': 'bangkok', '도쿄': 'tokyo',
-  // ── Arabic ────────────────────────────────────────────────────────────────
+  // ── Arabic; and Latin names with marks that are not only another spelling ─
   'دبي': 'dubai',
   'أبوظبي': 'abu dhabi',
   'القاهرة': 'cairo',
-  'إسطنبول': 'istanbul',
+  'إسطنبول': 'istanbul', 'hô chi minh-ville': 'ho chi minh', 'hô-chi-minh-ville': 'ho chi minh', 'hô chi minh ville': 'ho chi minh', 'seúl': 'seoul', 'séoul': 'seoul', 'tóquio': 'tokyo',
   // ── Cyrillic (the per-character map below romanizes these too; the explicit
   //    rows exist because the ENGLISH exonym differs from the romanization —
   //    "moskva" is not what the canonical registry stores).

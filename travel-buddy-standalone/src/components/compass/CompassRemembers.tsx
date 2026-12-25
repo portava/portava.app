@@ -384,7 +384,7 @@ export function CompassRemembers({
 
 const styles = StyleSheet.create({
   head:         { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  headText:     { ...t.heading, color: color.ink },
+  headText:     { ...t.heading, color: color.ink, flexShrink: 1 },
   teachCard:    { backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.lg, padding: space.lg, gap: space.sm },
   teachHint:    { ...t.small, color: color.mute },
   teachRow:     { flexDirection: 'row', gap: space.sm, alignItems: 'center' },

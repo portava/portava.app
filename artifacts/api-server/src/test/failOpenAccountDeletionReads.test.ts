@@ -1,4 +1,4 @@
-import { accountPostFixture, accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
+import { accountPostFixture, accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { withFolders } from "./helpers/storageFolders.js"; import './helpers/withoutRulings.js';
 /**
  * FAIL-OPEN unchecked reads — the account-deletion tombstone decision.
  *
@@ -132,7 +132,7 @@ function makeStub(opts: StubOpts = {}) {
       if (fn === "tombstone_post") tombstoned.push(args.p_post_id as string);
       return { data: fn === 'erase_media_events_for_actor' ? { deleted: 0, more: false } : null, error: null };
     },
-    storage: { from: () => ({ remove: async () => ({ data: [], error: null }) }) },
+    storage: withFolders({ from: () => ({ remove: async () => ({ data: [], error: null }) }) }),
     auth: { admin: { deleteUser: async () => ({ data: {}, error: null }) } },
   };
 }

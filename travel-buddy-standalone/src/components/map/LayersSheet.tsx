@@ -499,7 +499,7 @@ const s = StyleSheet.create({
     paddingHorizontal: space.lg,
     paddingTop: space.md,
   },
-  title: { ...t.title, fontSize: 18, color: dark.text },
+  title: { ...t.title, fontSize: 18, color: dark.text, flexShrink: 1 },
   closeBtn: {
     width: avatar.s32,
     height: avatar.s32,

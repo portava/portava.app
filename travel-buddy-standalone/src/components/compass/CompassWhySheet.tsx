@@ -11,7 +11,7 @@ import {
 import { Sparkles, X } from 'lucide-react-native';
 import { color, space, radius, type as t, dot} from '../../theme/tokens.ts';
 import { useMenuFocusReturn } from '../../hooks/useMenuFocusReturn.ts';
-import { useCompassWhyExplanation } from '../../hooks/compass/useCompassWhyExplanation.ts'; import { tr } from '../../i18n/index.ts';
+import { useCompassWhyExplanation } from '../../hooks/compass/useCompassWhyExplanation.ts'; import { tr } from '../../i18n/index.ts'; import { withNote } from '../../lib/inLine.ts';
 
 interface Props {
   session?: import('../../services/messagingOwnerRequest.ts').MessagingOwnerRequest;
@@ -102,8 +102,7 @@ export function CompassWhySheet({ visible, recommendationId, onClose, session, r
                     <View key={f.key} style={styles.factorRow} testID={`why-factor-${f.key}`}>
                       <View style={styles.factorDot} />
                       <Text style={styles.factorText}>
-                        {f.label}
-                        {f.detail ? ` — ${f.detail}` : ''}
+                        {withNote(f.label, f.detail)}
                       </Text>
                     </View>
                   ))}
@@ -161,12 +160,12 @@ const styles = StyleSheet.create({
   headerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.sm,
+    gap: space.sm, flexShrink: 1,
   },
   title: {
     ...t.bodyStrong,
     color: color.ink,
-    fontSize: 16,
+    fontSize: 16, flexShrink: 1,
   },
   loadingWrap: {
     paddingVertical: space.xxl,
@@ -197,7 +196,7 @@ const styles = StyleSheet.create({
     backgroundColor: color.haze,
     borderRadius: radius.md,
     paddingHorizontal: space.md,
-    paddingVertical: 8,
+    paddingVertical: 8, flexShrink: 1,
   },
   scoreValue: {
     ...t.bodyStrong,
@@ -206,7 +205,7 @@ const styles = StyleSheet.create({
   },
   scoreLabel: {
     ...t.small,
-    color: color.ink,
+    color: color.ink, flexShrink: 1,
   },
   factorList: {
     gap: 6,

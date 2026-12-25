@@ -507,7 +507,7 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     marginTop: space.xs,
   },
-  secondaryBtnText: { ...t.small, color: color.deep, fontWeight: '600' },
+  secondaryBtnText: { ...t.small, color: color.deep, fontWeight: '600', flexShrink: 1 },
   notice: { ...t.small, color: color.warn, marginTop: space.xs },
   placeOn: { borderColor: color.deep, borderWidth: 1.5 },
   footnote: { ...t.small, color: color.faint, fontSize: 11 },

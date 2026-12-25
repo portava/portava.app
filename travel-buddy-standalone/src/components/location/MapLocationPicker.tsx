@@ -290,6 +290,6 @@ const s = StyleSheet.create({
   confirmBtnText: {
     color: '#fff',
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '700', flexShrink: 1,
   },
 });

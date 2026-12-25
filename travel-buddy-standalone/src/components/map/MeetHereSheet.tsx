@@ -191,7 +191,7 @@ export function MeetHereSheet({
     return (
       <View style={[styles.sheet, styles.front, { paddingBottom: Math.max(insets.bottom, space.md) }]}>
         <View style={styles.header}>
-          <Text style={styles.title}>{tr('map.cantMeetHere')}</Text>
+          <Text style={[styles.title, { flexShrink: 1 }]}>{tr('map.cantMeetHere')}</Text>
           <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel={tr('common.close')}>
             <XIcon size={18} color={mapChrome.textOnDarkMute} />
           </Pressable>
@@ -406,7 +406,7 @@ const styles = StyleSheet.create({ front: { zIndex: 40 }, // like the other shee
     backgroundColor: mapChrome.surfaceInset,
   },
   chipActive: { backgroundColor: mapChrome.brand },
-  chipText: { ...t.small, color: mapChrome.textOnDarkMute, fontWeight: '600' },
+  chipText: { ...t.small, color: mapChrome.textOnDarkMute, fontWeight: '600', flexShrink: 1 },
   chipTextActive: { color: '#fff' },
   note: { ...t.small, color: mapChrome.textOnDarkMute, marginTop: space.md },
   error: { ...t.small, color: mapChrome.signal, marginTop: space.md },

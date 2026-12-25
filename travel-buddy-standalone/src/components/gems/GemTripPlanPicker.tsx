@@ -97,7 +97,7 @@ export function GemTripPlanPicker({ gemId, gemName, visible, onClose, onOpenWish
       <View style={s.sheet} testID="gem-plan-picker">
         <View style={s.head}>
           <CalendarPlus size={18} color={color.ink} />
-          <Text style={s.title} numberOfLines={1}>{tr('itinerary.addTripPlan', { gemName })}</Text>
+          <Text style={s.title} numberOfLines={2}>{tr('itinerary.addTripPlan', { gemName })}</Text>
           <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={tr('common.close')} hitSlop={8}>
             <X size={18} color={color.mute} />
           </Pressable>

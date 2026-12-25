@@ -621,4 +621,5 @@ export const ui: Translation<typeof en> = {
   someoneTaggedYouInComment: 'Có người đã gắn thẻ bạn trong một bình luận',
   someoneTaggedYouInMessage: 'Có người đã gắn thẻ bạn trong một tin nhắn',
   someoneTaggedYouInPost: 'Có người đã gắn thẻ bạn trong một bài viết',
+  comment: 'Bình luận',
 };

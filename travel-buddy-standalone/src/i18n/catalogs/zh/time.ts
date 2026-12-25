@@ -48,4 +48,6 @@ export const time: Translation<typeof en> = {
   dayAhead: { other: '{count} 天后' },
   minuteAwayLong: { other: '{count} 分钟路程' },
   aboutDrive: '驾车约 {span}',
+  dateHint: 'YYYY-MM-DD',
+  dateAndTimeHint: 'YYYY-MM-DD HH:MM',
 };

@@ -88,7 +88,7 @@ function RecordingMark({ code }: { code: string }) {
 }
 const s = StyleSheet.create({
   option: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: space.sm },
-  optionLabel: { color: color.ink, fontSize: 15 }, badgeWrap: { alignItems: 'flex-start' },
+  optionLabel: { color: color.ink, fontSize: 15, flexShrink: 1 }, badgeWrap: { alignItems: 'flex-start' },
   badge: { maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 6, padding: 8, borderRadius: 10, backgroundColor: color.deep },
   mark: { width: 20, height: 20, flexDirection: 'row', flexWrap: 'wrap' },
   dot: { width: 4, height: 4, backgroundColor: color.onInk },

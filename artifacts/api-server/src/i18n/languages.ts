@@ -18,7 +18,7 @@ export const isLanguageName = (word: string): boolean => /^\p{Lu}/u.test(word) &
 export function languageForReader(locale: ServerLocale, language: string): string {
   if (locale === SOURCE_LOCALE) return language;
   const code = byEnglishName.get(language.toLowerCase()) ?? (/^[a-z]{2,3}(?:-[a-z]{2,8})?$/i.test(language) ? language : null);
-  return (code && new Intl.DisplayNames([locale], { type: "language" }).of(code)) || language;
+  return (code && new Intl.DisplayNames([locale], { type: "language" }).of(code)?.replace(/^\p{Ll}/u, (first) => first.toLocaleUpperCase(locale))) || language; // the runtime has the form inside a sentence: "español"
 }
 
 /** The same inside a sentence or a list: "tiếng Việt". */

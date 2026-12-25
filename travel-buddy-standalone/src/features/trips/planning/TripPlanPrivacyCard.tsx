@@ -35,7 +35,7 @@ import { freshToken, isCurrentSessionToken } from '../../../services/apiToken.ts
 import {
   readOwnPlanScopes, setPlanItemPrivacyScope, isOvertaken, SCOPE_WRITE_LIMIT_MS, OFFERED_PRIVACY_SCOPES, PRIVACY_SCOPE_LABEL,
   type OwnPlanItem, type ScopeWrite, type SharedPlanRead, type TripPlanPrivacyScope,
-} from './tripPlanPrivacy.ts'; import { tr, labelled, sentenceGap } from '../../../i18n/index.ts';
+} from './tripPlanPrivacy.ts'; import { tr, labelled, sentenceGap } from '../../../i18n/index.ts'; import { shownName } from '../../../lib/location/shownPlace.ts';
 
 interface Props {
   tripId: string;
@@ -278,7 +278,7 @@ function ViewerPlanPrivacy({ view, tripId, currentUserId, loadPlans, load = read
               && (item.scope === res.scope || (res.scope === null && item.scope === change.scope));
             return (
               <View key={item.id} style={s.item} testID={`plan-privacy-${item.id}`}>
-                <Text style={s.itemTitle} numberOfLines={1}>{item.title || tr('tripPayments.untitledPlan')}</Text>
+                <Text style={s.itemTitle} numberOfLines={1}>{shownName(item.title) || tr('tripPayments.untitledPlan')}</Text>
                 <Text style={s.detail} testID={`plan-privacy-scope-${item.id}`}>
                   {tr('tripPayments.seenBy', { privacyScopeLabel: known ? PRIVACY_SCOPE_LABEL[known] : tr('tripPayments.notKnown') })}
                 </Text>
@@ -293,7 +293,7 @@ function ViewerPlanPrivacy({ view, tripId, currentUserId, loadPlans, load = read
                         style={[s.button, on && s.buttonOn, pending && { opacity: 0.5 }]}
                         testID={`plan-privacy-set-${item.id}-${scope}`}
                         accessibilityRole="button"
-                        accessibilityLabel={labelled(item.title || tr('tripPayments.untitledPlan'), PRIVACY_SCOPE_LABEL[scope])}
+                        accessibilityLabel={labelled(shownName(item.title) || tr('tripPayments.untitledPlan'), PRIVACY_SCOPE_LABEL[scope])}
                         accessibilityState={{ selected: on, disabled: pending }}
                       >
                         <Text style={[s.buttonText, on && s.buttonTextOn]}>{PRIVACY_SCOPE_LABEL[scope]}</Text>

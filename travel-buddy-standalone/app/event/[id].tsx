@@ -48,7 +48,7 @@ import {
   getEventReminders, createEventReminder, deleteEventReminder,
   type EventDetail, type EventRsvpStatus, type EventReminder,
 } from '../../src/services/events';
-import { scheduleLocalNotificationAt } from '../../src/lib/safeNotifications'; import { alertContent, claimEventAlerts, removeAlert } from '../../src/lib/ownAlerts.ts'; import { tr } from '../../src/i18n/index.ts';
+import { scheduleLocalNotificationAt } from '../../src/lib/safeNotifications'; import { alertContent, claimEventAlerts, removeAlert } from '../../src/lib/ownAlerts.ts'; import { placeComma, tr } from '../../src/i18n/index.ts';
 import { checkCityAvailable, getTopInCity, type BuddyProfile } from '../../src/services/rentABuddy';
 import { BuddyCard, BuddyCardSkeleton } from '../../src/components/BuddyCard'; import { MenuFocusList, MenuFocusHost } from '../../src/components/interaction/MenuFocusScope';
 import { useRentABuddyFlag } from '../../src/hooks/useRentABuddyFlag';
@@ -96,7 +96,7 @@ function formatEventLocationLine(locationName?: string | null, city?: string | n
   const normalizedName = name.toLowerCase();
   const normalizedCity = c.toLowerCase();
   if (normalizedName === normalizedCity || normalizedName.includes(normalizedCity)) return name;
-  return `${name}, ${c}`;
+  return `${name}${placeComma()}${c}`;
 }
 
 const STATE_BADGE: Record<string, { label: string; bg: string; fg: string }> = {
@@ -1178,7 +1178,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
               {event.chatEnabled && (
                 <Pressable style={styles.entryBtn} onPress={handleJoinChat}>
                   <MessageSquare size={16} color={color.signal} />
-                  <Text style={styles.entryBtnText}>{tr('events.eventChat')}</Text>
+                  <Text style={[styles.entryBtnText, { flexShrink: 1 }]}>{tr('events.eventChat')}</Text>
                 </Pressable>
               )}
               {/* Reminders */}
@@ -1190,7 +1190,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                 {reminderBusy
                   ? <ActivityIndicator size="small" color={color.signal} />
                   : <Bell size={16} color={reminder ? '#16A34A' : color.signal} />}
-                <Text style={[styles.entryBtnText, reminder && { color: '#16A34A' }]}>
+                <Text style={[styles.entryBtnText, reminder && { color: '#16A34A' }, { flexShrink: 1 }]}>
                   {reminder ? tr('events.reminderSet') : tr('events.reminders')}
                 </Text>
               </Pressable>
@@ -1206,7 +1206,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                     : addedToTrip
                       ? <Check size={16} color="#16A34A" />
                       : <Briefcase size={16} color={color.signal} />}
-                  <Text style={[styles.entryBtnText, addedToTrip && { color: '#16A34A' }]}>
+                  <Text style={[styles.entryBtnText, addedToTrip && { color: '#16A34A' }, { flexShrink: 1 }]}>
                     {addedToTrip ? tr('events.added') : tr('events.addToItinerary')}
                   </Text>
                 </Pressable>
@@ -1216,7 +1216,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                   onPress={() => router.push({ pathname: '/trips', params: { addEventId: event.id, ...(evidence ? { menuResponse: evidence } : {}) } } as any)}
                 >
                   <Briefcase size={16} color={color.signal} />
-                  <Text style={styles.entryBtnText}>{tr('events.addToTrip')}</Text>
+                  <Text style={[styles.entryBtnText, { flexShrink: 1 }]}>{tr('events.addToTrip')}</Text>
                 </Pressable>
               )}
               {evidence && (
@@ -1579,7 +1579,7 @@ const styles = StyleSheet.create({
   mapTileTitle:       { ...t.body, color: color.ink, fontWeight: '600' },
   mapTileCity:        { ...t.small, color: color.mute, marginTop: 1 },
   mapTilePrivate:     { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: space.md, paddingBottom: space.sm },
-  mapTilePrivateText: { ...t.stamp, color: color.mute },
+  mapTilePrivateText: { ...t.stamp, color: color.mute, flexShrink: 1 },
 
   eligibilityBlock:   { flexDirection: 'row', alignItems: 'flex-start', gap: 10, backgroundColor: '#FEF3C7', borderRadius: radius.md, padding: space.md, borderWidth: 1, borderColor: '#F59E0B' },
   eligibilityTitle:   { ...t.body, color: '#92400E', fontWeight: '700' },
@@ -1587,7 +1587,7 @@ const styles = StyleSheet.create({
   gateBox:            { backgroundColor: color.haze, borderRadius: radius.md, padding: space.md, gap: 6 },
   gateBoxTitle:       { ...t.small, color: color.mute, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 2 },
   gateRow:            { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  gateText:           { ...t.small, color: color.mute, fontWeight: '600' },
+  gateText:           { ...t.small, color: color.mute, fontWeight: '600', flexShrink: 1 },
   hostRow:            { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze },
   hostLabel:          { ...t.small, color: color.mute },
   hostName:           { ...t.body, color: color.ink, fontWeight: '700' },
@@ -1604,11 +1604,11 @@ const styles = StyleSheet.create({
   safetyTitle:        { ...t.body, color: '#7C3AED', fontWeight: '700' },
   safetyText:         { ...t.body, color: '#4C1D95', lineHeight: 20 },
   ticketBtn:          { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, padding: space.md, backgroundColor: '#EFF6FF', borderRadius: radius.md, borderWidth: 1, borderColor: '#BFDBFE' },
-  ticketBtnText:      { ...t.body, color: '#2563EB', fontWeight: '700' },
+  ticketBtnText:      { ...t.body, color: '#2563EB', fontWeight: '700', flexShrink: 1 },
   freeTag:            { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start' },
   freeTagText:        { ...t.small, color: '#16A34A', fontWeight: '600' },
   reportLink:         { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'center', paddingVertical: space.sm },
-  reportLinkText:     { ...t.small, color: color.faint },
+  reportLinkText:     { ...t.small, color: color.faint, flexShrink: 1 },
 
   entryRow:           { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' },
   entryBtn:           { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: space.md, paddingVertical: 8, backgroundColor: color.paperRaised, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze },
@@ -1627,22 +1627,22 @@ const styles = StyleSheet.create({
   findBuddyTitle:     { ...t.bodyStrong, color: '#0C4A6E', fontSize: 14 },
   findBuddySub:       { ...t.small, color: '#0369A1', marginTop: 1 },
   seeAllBuddies:      { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: space.sm },
-  seeAllBuddiesText:  { ...t.small, color: '#0369A1', fontWeight: '600' },
+  seeAllBuddiesText:  { ...t.small, color: '#0369A1', fontWeight: '600', flexShrink: 1 },
 
   actionBar:          { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: color.paperRaised, borderTopWidth: 1, borderTopColor: color.haze, padding: space.lg, ...shadow.card },
   blockedRow:         { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#FEF3C7', borderRadius: radius.md, padding: space.md },
   blockedText:        { ...t.small, color: '#92400E', flex: 1, fontWeight: '600' },
   rsvpRow:            { flexDirection: 'row', gap: space.sm },
-  rsvpBtn:            { flex: 1, backgroundColor: color.signal, borderRadius: radius.pill, paddingVertical: space.md, alignItems: 'center' },
-  rsvpBtnText:        { ...t.body, color: color.onInk, fontWeight: '700' },
-  rsvpCurrentBtn:     { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: color.paperRaised, borderRadius: radius.pill, paddingVertical: space.md, borderWidth: 1, borderColor: color.haze },
+  rsvpBtn:            { flex: 1, paddingHorizontal: space.xs, backgroundColor: color.signal, borderRadius: radius.pill, paddingVertical: space.md, alignItems: 'center' },
+  rsvpBtnText:        { ...t.body, textAlign: 'center', color: color.onInk, fontWeight: '700' },
+  rsvpCurrentBtn:     { flex: 1, flexDirection: 'row', paddingHorizontal: space.xs, alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: color.paperRaised, borderRadius: radius.pill, paddingVertical: space.md, borderWidth: 1, borderColor: color.haze },
   rsvpCurrentText:    { ...t.body, color: color.ink, fontWeight: '700' },
   chatBtn:            { backgroundColor: color.haze, borderRadius: radius.pill, width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
-  waitlistBtn:        { flex: 1, backgroundColor: '#2563EB', borderRadius: radius.pill, paddingVertical: space.md, alignItems: 'center' },
-  waitlistBtnText:    { ...t.body, color: '#fff', fontWeight: '700' },
+  waitlistBtn:        { flex: 1, paddingHorizontal: space.xs, backgroundColor: '#2563EB', borderRadius: radius.pill, paddingVertical: space.md, alignItems: 'center' },
+  waitlistBtnText:    { ...t.body, textAlign: 'center', color: '#fff', fontWeight: '700' },
   offerRow:           { flex: 1, gap: space.sm },
-  leaveWaitlistBtn:   { flex: 1, backgroundColor: color.paperRaised, borderRadius: radius.pill, paddingVertical: space.md, alignItems: 'center', borderWidth: 1, borderColor: color.haze },
-  leaveWaitlistText:  { ...t.body, color: color.mute, fontWeight: '600' },
+  leaveWaitlistBtn:   { flex: 1, paddingHorizontal: space.xs, backgroundColor: color.paperRaised, borderRadius: radius.pill, paddingVertical: space.md, alignItems: 'center', borderWidth: 1, borderColor: color.haze },
+  leaveWaitlistText:  { ...t.body, textAlign: 'center', color: color.mute, fontWeight: '600' },
   cancelledNote:      { flex: 1, alignItems: 'center', paddingVertical: space.sm },
   cancelledText:      { ...t.body, color: color.mute },
   requestSentRow:     { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#F0FDF4', borderRadius: radius.md, padding: space.md },

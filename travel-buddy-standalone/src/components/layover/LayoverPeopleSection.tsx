@@ -9,7 +9,7 @@ import { CachedImage } from '../CachedImage.tsx';
 import { Users, Star, BadgeCheck } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { LayoverPresenceIntents } from './LayoverPresenceIntents.tsx';
 import type { LayoverBuddiesAnswer, LayoverBuddy, LayoverBuddySafetyGate, LayoverBuddyTrustRequirement, LayoverPresenceAnswer } from '../../services/layover.ts';
-import { primaryIdentityText } from '../../lib/displayIdentity.ts'; import { errorCopy } from '../../lib/errorCopy.ts'; import { formatDecimal, formatUsd, tr } from '../../i18n/index.ts';
+import { primaryIdentityText } from '../../lib/displayIdentity.ts'; import { errorCopy } from '../../lib/errorCopy.ts'; import { formatDecimal, formatUsd, tr } from '../../i18n/index.ts'; import { letterOf, nameWords } from '../../lib/signNames.ts';
 
 /**
  * census-layover L127 / L128 / L294 — the presence ANSWER, not just its count.
@@ -46,8 +46,8 @@ interface Props {
 
 function initials(name: string | null, handle: string | null): string {
   const src = primaryIdentityText({ name, handle }).replace(/^@/, '').trim() || '?';
-  const parts = src.split(/\s+/);
-  return ((parts[0]?.[0] ?? '') + (parts[1]?.[0] ?? '')).toUpperCase() || '?';
+  const parts = nameWords(src);
+  return parts.slice(0, 2).map(letterOf).join('') || '?';
 }
 
 export function LayoverPeopleSection({
@@ -313,7 +313,7 @@ function BuddiesCaptions({ answer }: { answer: LayoverBuddiesAnswer | null }) {
 const styles = StyleSheet.create({
   card:      { backgroundColor: color.paperRaised, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, padding: space.lg, gap: space.sm },
   headRow:   { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  heading:   { ...t.heading, color: color.ink },
+  heading:   { ...t.heading, color: color.ink, flexShrink: 1 },
 
   shareRow:  { flexDirection: 'row', alignItems: 'center', gap: space.md },
   shareTitle:{ ...t.bodyStrong, color: color.ink },

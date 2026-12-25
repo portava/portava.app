@@ -178,7 +178,7 @@ const styles = StyleSheet.create({
   },
   cardLocationText: {
     fontSize: 10,
-    color: color.mute,
+    color: color.mute, flexShrink: 1,
   },
   cardLikes: {
     fontSize: 10,

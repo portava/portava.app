@@ -17,4 +17,5 @@ export const tripInfo: Translation<typeof en> = {
   theDestination: "目的地",
   madeItTo: "你去了 {plan} 吗？",
   madeItToThatPlan: "那项计划你去了吗？",
+  fromSuggestion: "来自建议：{why}",
 };

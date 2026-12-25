@@ -8,7 +8,7 @@ import {
   fetchTripPlanPermission, updateTripPlanPermission,
   type PlanEditPermission, type TripPlanPermissionResult,
 } from './tripPlan.ts';
-import { color, space, radius, type as t, avatar } from '../../../theme/tokens.ts'; import { getTripMembers, type FriendUser } from '../../../services/friends.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { tr } from '../../../i18n/index.ts';
+import { color, space, radius, type as t, avatar } from '../../../theme/tokens.ts'; import { getTripMembers, type FriendUser } from '../../../services/friends.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { tr } from '../../../i18n/index.ts'; import { letterOf } from '../../../lib/signNames.ts';
 
 type MemberRow = FriendUser;
 const hasName = (m: MemberRow) => Boolean(identityRealName(m) || identityHandle(m));
@@ -194,7 +194,7 @@ export function TripPlanSettingsSheet({
                         onPress={() => toggleEditor(m.id)}
                       >
                         <View style={s.memberAvatar}>
-                          <Text style={s.memberAvatarText}>{primaryIdentityText(m).replace(/^@/, '').charAt(0).toUpperCase()}</Text>
+                          <Text style={s.memberAvatarText}>{letterOf(primaryIdentityText(m).replace(/^@/, ''))}</Text>
                         </View>
                         <View style={s.memberInfo}>
                           <Text style={s.memberName}>{primaryIdentityText(m)}</Text>
@@ -239,7 +239,7 @@ const s = StyleSheet.create({
   },
   handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: color.haze, alignSelf: 'center', marginTop: 10, marginBottom: space.md },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.sm },
-  title: { ...t.title, color: color.ink, fontSize: 18 },
+  title: { ...t.title, color: color.ink, fontSize: 18, flexShrink: 1 },
   subtitle: { ...t.body, color: color.mute, marginBottom: space.lg },
   body: { gap: space.sm, paddingBottom: 4 },
 

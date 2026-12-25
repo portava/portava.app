@@ -56,6 +56,25 @@ describe('TripOfflineCard', () => {
     await view.findByText(/Completion saved on this device/);
     expect(enqueue).toHaveBeenCalledWith(TRIP_ID,{type:'COMPLETE_ACTIVITY',expectedTripVersion:7,payload:{item_id:'p1',patch:{status:'done'}}});
   });
+  const plans=(...over:Array<{id:string;mayChange?:boolean}>)=>({contents:{...signed().bundle.contents,plans:over.map(o=>({...signed().bundle.contents.plans[0]!,title:o.id,...o}))}});
+  it('offers no completion of a plan that is not this person\'s to change; the others as before',async()=>{
+    const view=await render(<TripOfflineCard tripId={TRIP_ID} now={()=>NOW} {...seams({stored:stored(plans({id:'theirs',mayChange:false},{id:'left',mayChange:true},{id:'open'}))})}/>);
+    await view.findByTestId('trip-offline-card');
+    expect(view.getAllByText(/^Queue completion for/).map(x=>[x.props.children].flat().join(''))).toEqual(['Queue completion for left','Queue completion for open']);
+  });
+  it('does not offer to queue a saved completion again once the plan is not this person\'s to change; it can be discarded',async()=>{
+    const conflict={...entry('a','COMPLETE_ACTIVITY','conflict','version changed'),conflictVersion:8};
+    conflict.op.payload={item_id:'p1',patch:{status:'done'}};
+    const join={...entry('b','JOIN_PLAN','conflict','version changed'),conflictVersion:8};
+    join.op.payload={plan_id:'p1'};
+    const props={...seams({stored:stored(),queue:[conflict,join]}),fetchBundle:jest.fn(async()=>({state:'ok' as const,signed:signed({sourceTripVersion:8,...plans({id:'p1',mayChange:false})})}))};
+    const view=await render(<TripOfflineCard tripId={TRIP_ID} now={()=>NOW} {...props}/>);
+    fireEvent.press(await view.findByTestId('trip-offline-refresh'));
+    await view.findByTestId('trip-offline-retry-b'); // joining somebody's plan does not change it
+    expect(view.queryByTestId('trip-offline-retry-a')).toBeNull();
+    expect(view.getByText('This activity is no longer available for the saved change.')).toBeTruthy();
+    expect(view.getByTestId('trip-offline-discard-a')).toBeTruthy();
+  });
   it('requires a fresh read to retry a conflict after restart but permits local discard',async()=>{
     const conflict={...entry('a','COMPLETE_ACTIVITY','conflict','version changed'),conflictVersion:8};
     conflict.op.payload={item_id:'p1',patch:{status:'done'}};
@@ -110,9 +129,9 @@ describe('TripOfflineCard', () => {
     });
     const full = await render(<TripOfflineCard tripId={TRIP_ID} now={() => NOW} {...seams({ stored: carried })} />);
     await full.findByTestId('trip-offline-card');
-    expect(full.getByTestId('trip-offline-route').props.children).toMatch(/2 stop\(s\)/);
-    expect(full.getByTestId('trip-offline-route').props.children).toMatch(/1 hop\(s\)/);
-    expect(full.getByTestId('trip-offline-route').props.children).toMatch(/1 item\(s\) without a time or a place/);
+    expect(full.getByTestId('trip-offline-route').props.children).toMatch(/^Route — stops: 2, /);
+    expect(full.getByTestId('trip-offline-route').props.children).toMatch(/hops with travel times: 1/);
+    expect(full.getByTestId('trip-offline-route').props.children).toMatch(/items without a time or a place: 1/);
     expect(full.getByTestId('trip-offline-windows').props.children).toMatch(/1 read at version 7/);
     expect(full.getByTestId('trip-offline-windows').props.children).toMatch(/0 certified/);
   });
@@ -123,20 +142,20 @@ describe('TripOfflineCard', () => {
     await findByTestId('trip-offline-stale');
     expect(getByText('Offline copy is stale')).toBeTruthy();
     expect(getByText(/read at trip version 7 and the trip is at 9/)).toBeTruthy();
-    expect(getByText(/1 plan\(s\), 0 commitment\(s\), 1 address\(es\), 0 meeting point\(s\)/)).toBeTruthy();
+    expect(getByText(/Plans: 1, commitments: 0, addresses: 1, meeting points: 0\./)).toBeTruthy();
   });
   it('lists the queue, offers confirmation for a revalidate-marked change when the version is known, and reports a replay\'s counts', async () => {
     const replay: ReplayResult = { state: 'replayed', currentVersion: 9, counts: { replayed: 1, duplicates: 0, conflicted: 1, rejected: 0, revalidate: 1 }, settled: [{ op: entry('c', 'JOIN_PLAN').op, outcome: 'conflict', reasonCode: 'TRIP_VERSION_CONFLICT', detail: 'the trip moved on' }], remaining: [entry('b', 'CANCEL_PLAN', 'revalidate', 'confirm against version 9')], reading: null };
     const s = seams({ stored: stored(), queue: [entry('a', 'JOIN_PLAN'), entry('b', 'CANCEL_PLAN', 'revalidate', 'confirm against version 9'), entry('c', 'JOIN_PLAN')], replay });
     const { findByTestId, getByText, queryByTestId } = await render(<TripOfflineCard tripId={TRIP_ID} currentTripVersion={9} now={() => NOW} {...s} />);
     await findByTestId('trip-offline-queue');
-    expect(getByText('3 change(s) queued for reconnect')).toBeTruthy();
+    expect(getByText('3 changes queued for reconnect')).toBeTruthy();
     expect(getByText('cancel plan · revalidate — Confirm it against the current trip.')).toBeTruthy();
     fireEvent.press(await findByTestId('trip-offline-replay'));
     await findByTestId('trip-offline-replay-result');
     expect(getByText('Replayed 1, already applied 0, conflicts 1, rejected 0, to confirm 1.')).toBeTruthy();
     expect(getByText('join plan: conflict — Review the updated trip before retrying.')).toBeTruthy();
-    expect(getByText('1 change(s) queued for reconnect')).toBeTruthy();
+    expect(getByText('1 change queued for reconnect')).toBeTruthy();
     fireEvent.press(await findByTestId('trip-offline-confirm-b'));
     await waitFor(() => expect(s.revalidate).toHaveBeenCalledWith(TRIP_ID, 'b', 9));
     expect(queryByTestId('trip-offline-loading')).toBeNull();
@@ -147,7 +166,7 @@ describe('TripOfflineCard', () => {
     fireEvent.press(await findByTestId('trip-offline-replay'));
     await findByTestId('trip-offline-note');
     expect(getByText('Could not replay. Nothing was dropped. Check your connection and try again.')).toBeTruthy();
-    expect(getByText('1 change(s) queued for reconnect')).toBeTruthy();
+    expect(getByText('1 change queued for reconnect')).toBeTruthy();
   });
 });
 
@@ -298,5 +317,13 @@ describe('a copy for which it could not be checked what was shared', () => {
         "완전하지 않아요: 공유받은 계획을 모두 확인하지 못해서 빠진 계획이 있거나 ‘비공개 계획’으로만 보일 수 있어요. 온라인일 때 새로고침해 주세요.",
       ]);
     });
+  });
+});
+
+it('names a layover in the language of the reader',async()=>{
+  const layover=stored({contents:{...signed().bundle.contents,plans:[{...signed().bundle.contents.plans[0]!,title:'Layover in London (LHR)'}]}});
+  await speaking('es',async()=>{
+    const view=await render(<TripOfflineCard tripId={TRIP_ID} now={()=>NOW} {...seams({stored:layover})}/>);
+    await view.findByText(/: Escala en London \(LHR\)$/);
   });
 });

@@ -235,6 +235,7 @@ export const circle: Translation<typeof en> = {
   addTravelerTheirUsernameAboveBuildTrusted: 'Hãy thêm du khách bằng @tên người dùng ở trên để tạo danh sách Bạn thân của bạn.',
   traveler: 'Du khách',
   remove: 'Gỡ {name}',
+  removePerson: 'Gỡ {name}',
   couldNotAcceptRequest: 'Không thể chấp nhận yêu cầu. Vui lòng thử lại.',
   couldNotDeclineRequest: 'Không thể từ chối yêu cầu. Vui lòng thử lại.',
   followRequests: 'Yêu cầu theo dõi',

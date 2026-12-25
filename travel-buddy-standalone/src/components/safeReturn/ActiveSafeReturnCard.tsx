@@ -620,13 +620,13 @@ function SafeReturnModal({ session, countdown, statusLabel, statusColor, loading
               : <>
                   {/* Safety live-location action — generic glyph on purpose, not PortavaShareIcon. See note at import. */}
                   <Share2 size={16} color={color.deep} />
-                  <Text style={[styles.modalSecondaryBtnText, { color: color.deep }]}>{tr('safety.shareLocationNow')}</Text>
+                  <Text style={[styles.modalSecondaryBtnText, { color: color.deep }, { flexShrink: 1 }]}>{tr('safety.shareLocationNow')}</Text>
                 </>
             }
           </Pressable>
           <Pressable style={[styles.modalSecondaryBtn, styles.modalActionBtn]} onPress={onMessageCircle}>
             <MessageCircle size={16} color={color.deep} />
-            <Text style={[styles.modalSecondaryBtnText, { color: color.deep }]}>{tr('safety.messageTrustedCircle')}</Text>
+            <Text style={[styles.modalSecondaryBtnText, { color: color.deep }, { flexShrink: 1 }]}>{tr('safety.messageTrustedCircle')}</Text>
           </Pressable>
           <Pressable style={styles.modalSecondaryBtn} onPress={onEmergency}>
             <Text style={[styles.modalSecondaryBtnText, { color: color.signal }]}>{tr('safety.emergencyHelp')}</Text>
@@ -712,9 +712,9 @@ const styles = StyleSheet.create({
   modalActionBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm },
   quickActions: { flexDirection: 'row', gap: space.sm, marginBottom: space.xs },
   quickBtn: {
-    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    flex: 1, paddingHorizontal: space.xs, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
     gap: 4, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze,
     backgroundColor: color.paperRaised, paddingVertical: space.sm,
   },
-  quickBtnText: { ...t.small, color: color.deep, fontSize: 12 },
+  quickBtnText: { ...t.small, color: color.deep, fontSize: 12, flexShrink: 1 },
 });

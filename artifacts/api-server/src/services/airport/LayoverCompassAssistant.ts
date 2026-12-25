@@ -84,7 +84,7 @@ import { handleEvent, isLayoverEventType, normalizeEvent, LAYOVER_EVENT_TYPES } 
 import { candidatesFromStops } from "./LayoverReplanService.js";
 import { snapshotIdFor } from "./layoverLedger.js";
 import { explainSnapshot } from "../layover/LayoverDecisionService.js";
-import type { CompassCrewCandidates } from "../layover/LayoverCrewVisibility.js"; import { isolate, SOURCE_LOCALE, tr, type ServerLocale } from "../../i18n/index.js"; import { writeInLanguage } from "../../i18n/ai.js"; import { admitWords, claimsIn, plainText } from "./layoverAssistantWords.js"; import { layoverAnswerText, layoverIdeaText, layoverText } from "./layoverTexts.js"; import { sentences as inARow } from "../../i18n/format.js"; import { renamedInKorean } from "./layoverAssistantWordsEastAsia.js";
+import type { CompassCrewCandidates } from "../layover/LayoverCrewVisibility.js"; import { isolate, SOURCE_LOCALE, tr, type ServerLocale } from "../../i18n/index.js"; import { writeInLanguage } from "../../i18n/ai.js"; import { admitWords, claimsIn, plainText } from "./layoverAssistantWords.js"; import { layoverAnswerText, layoverIdeaText, layoverText } from "./layoverTexts.js"; import { fullStop, sentences as inARow } from "../../i18n/format.js"; import { isFullWidth } from "../../i18n/locale.js"; import { THAI_SENTENCE_SPACE } from "../../compass/answerWordsThai.js"; import { renamedInKorean } from "./layoverAssistantWordsEastAsia.js";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Configuration — the general chat's model, with tighter bounds
@@ -914,7 +914,7 @@ function localDayAndMinute(tz: string, at: Date): { day: string; minute: number 
 
 /** Sentences, each with its own terminator. A fragment with no terminator is one sentence. */
 export function splitSentences(text: string, locale: ServerLocale = SOURCE_LOCALE): string[] {
-  return (text.match(locale === SOURCE_LOCALE ? /[^.!?]+[.!?]*/g : /[^.!?؟。！？]+[.!?؟。！？]*[”’]?/g) ?? []).map((x) => x.trim()).filter((x) => x.length > 0);
+  return (locale === "th" ? text.split(THAI_SENTENCES) : text.match(locale === SOURCE_LOCALE ? /[^.!?]+[.!?]*/g : /[^.!?؟。！？]+[.!?؟。！？]*[”’」]?/g) ?? []).map((x) => x.trim()).filter((x) => x.length > 0);
 }
 
 const NEGATOR = /\b(?:not|never|no|don'?t|do\s+not|doesn'?t|does\s+not|isn'?t|is\s+not|won'?t|wouldn'?t|shouldn'?t|should\s+not|can'?t|cannot|can\s+not|avoid|without|unable)\b/i;
@@ -1153,7 +1153,7 @@ export function confineModelText(text: string, names: readonly string[], maxSent
     const verdict = admitModelSentence(s, names, forbiddenNames, locale);
     if (!verdict.ok) { dropped.push({ sentence: s, reason: verdict.reason }); continue; }
     if (admitted.length >= maxSentences) { dropped.push({ sentence: s, reason: "over_sentence_budget" }); continue; }
-    admitted.push(/[.!。！][”’]?$/.test(s) ? s : `${s}${locale === "zh" ? "。" : "."}`);
+    admitted.push(/[.!。！][”’」]?$/.test(s) ? s : `${s}${fullStop(locale)}`);
   }
   return { admitted, dropped };
 }
@@ -1324,7 +1324,7 @@ export async function answerLayoverQuestionWithAssistant(db: SupabaseClient | nu
 
   const ctx: LayoverToolContext = { db, session: input.session, airport: input.airport, record, usableMinutes, entry, nowMs: input.nowMs, sources: toolSources(input.sources), requestRecheck: input.requestRecheck };
 
-  const plans = await planCandidates(ctx); const shown = (p: PlanCandidate): string => planTitle(locale, p); const inTheirWords = (text: string): string => plans.reduce((said, p) => (shown(p) === p.title ? said : locale === "ko" ? renamedInKorean(said, p.title, shown(p)) : locale === "zh" ? said.split(new RegExp(` ?${p.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} ?`)).join(shown(p)) : said.replaceAll(p.title, shown(p))), text); // a tool gives the model our own ideas by their English titles
+  const plans = await planCandidates(ctx); const shown = (p: PlanCandidate): string => planTitle(locale, p); const inTheirWords = (text: string): string => plans.reduce((said, p) => (shown(p) === p.title ? said : locale === "ko" ? renamedInKorean(said, p.title, shown(p)) : isFullWidth(locale) ? said.split(new RegExp(` ?${p.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} ?`)).join(shown(p)) : said.replaceAll(p.title, shown(p))), text); // a tool gives the model our own ideas by their English titles
   // §12.1: ONE question, the decisive one, measured by re-certification — the
   // model cannot add one (its questions are withheld) or swap in a weaker one.
   const clarifyingQuestion = planAwareClarifications(input.airport, input.session, input.nowMs, entry, plans, record.inputs.liveConditions)[0] ?? null;
@@ -1430,7 +1430,7 @@ export async function answerLayoverQuestionWithAssistant(db: SupabaseClient | nu
   const parts = [base.answer]; parts[0] = layoverAnswerText(locale, base.answer); // the same certified text, in the language of who asked
   if (replanFlightPreviewed) parts.push(layoverText(locale, REPORT_FLIGHT_CHANGE_SENTENCE));
   if (reply.admitted.length) parts.push(inTheirWords(inARow(locale, reply.admitted)));
-  if (comparison.length) parts.push(tr(locale, "layover.comparing", { options: inARow(locale, comparison.flatMap((l) => [`${isolate(locale, l.title)} — ${l.status}${locale === "zh" ? "。" : "."}`, ...(l.note ? [l.note] : [])])) }));
+  if (comparison.length) parts.push(tr(locale, "layover.comparing", { options: inARow(locale, comparison.flatMap((l) => [`${isolate(locale, l.title)} — ${l.status}${fullStop(locale)}`, ...(l.note ? [l.note] : [])])) }));
 
   return {
     ...base,
@@ -1519,15 +1519,17 @@ function planTitle(locale: ServerLocale, plan: PlanCandidate): string {
 function admitSentenceIn(locale: Exclude<ServerLocale, "en">, sentence: string, names: readonly string[], forbiddenNames: readonly string[]): { ok: true } | { ok: false; reason: string } {
   if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(sentence)) return { ok: false, reason: "unanalysable_character" };
   const plain = plainText(locale, sentence);
-  if (mentionsUnavailablePlan(plain, forbiddenNames.map((name) => plainText(locale, name)), locale === "ko" || locale === "zh")) return { ok: false, reason: "unavailable_plan" };
+  if (mentionsUnavailablePlan(plain, forbiddenNames.map((name) => plainText(locale, name)), locale === "ko" || locale === "th" || isFullWidth(locale))) return { ok: false, reason: "unavailable_plan" };
   let masked = plain;
   for (const name of names.map((n) => plainText(locale, n).trim()).filter((n) => n.length >= 2).sort((a, b) => b.length - a.length)) masked = masked.replace(new RegExp(`${(NAME_BORDERS[locale] ?? NAME_BORDERS.vi!)[0]}${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}${(NAME_BORDERS[locale] ?? NAME_BORDERS.vi!)[1]}`, "gu"), "\u0001");
   return admitWords(locale, masked);
 }
 
-/** What stands in front of and behind a name that is not part of it. Korean writes a particle onto a name; Chinese has no spaces, so only Latin letters could make it longer. */
+/** What stands in front of and behind a name that is not part of it. Korean writes a particle onto a name; Chinese, Japanese and Thai have no spaces, so only Latin letters could make it longer. */
 const NAME_BORDERS: Partial<Record<ServerLocale, readonly [string, string]>> = {
   vi: ["(?<![\\p{L}\\p{N}])", "(?![\\p{L}\\p{N}])"],
   ko: ["(?<![\\p{L}\\p{N}])", "(?:에서|으로|이에요|예요|이나|이랑|이라면|라면|은|는|이|가|을|를|도|의|과|와|로|에|나|랑|만|처럼)?(?![\\p{L}\\p{N}])"],
-  zh: ["(?<![\\p{Script=Latin}\\p{N}])", "(?![\\p{Script=Latin}\\p{N}])"],
+  zh: ["(?<![\\p{Script=Latin}\\p{N}])", "(?![\\p{Script=Latin}\\p{N}])"], ja: ["(?<![\\p{Script=Latin}\\p{N}])", "(?![\\p{Script=Latin}\\p{N}])"], th: ["(?<![\\p{Script=Latin}\\p{N}])", "(?![\\p{Script=Latin}\\p{N}])"],
 };
+/** Thai has no full stop: a sentence ends at a space. */
+const THAI_SENTENCES = new RegExp(`(?<=[.!?])\\s+|${THAI_SENTENCE_SPACE}|\\n+`, "u");

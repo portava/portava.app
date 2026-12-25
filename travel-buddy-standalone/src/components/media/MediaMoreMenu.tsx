@@ -53,7 +53,7 @@ import {
 } from '../../services/mediaInteractions.ts';
 import { muteUser } from '../../services/mutes.ts'; import { forThisAccount } from '../../services/forThisAccount.ts';
 import { unfollowUser } from '../../services/follows.ts';
-import { blockUser } from '../../services/blocks.ts'; import { errorCopy } from '../../lib/errorCopy.ts'; import { tr } from '../../i18n/index.ts';
+import { useHideRows } from '../compass/useHideRows.ts'; import type { HideableCard } from '../../services/hiddenChoices.ts'; import { blockUser } from '../../services/blocks.ts'; import { errorCopy } from '../../lib/errorCopy.ts'; import { tr } from '../../i18n/index.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -87,7 +87,7 @@ export interface MediaMoreMenuProps {
   /** Called when the user chooses "Why This?" */
   onWhyThis?: () => void;
   /** Called when a destructive action removes the item from the feed. */
-  onItemRemoved?: (mediaId: string) => void;
+  onItemRemoved?: (mediaId: string) => void; /** Its category and hashtags, which can be hidden from here. */ hideable?: HideableCard;
   onClose: () => void;
 }
 
@@ -125,10 +125,10 @@ export function MediaMoreMenu({
   isGems = false,
   currentVisibility = 'public',
   onWhyThis,
-  onItemRemoved,
+  onItemRemoved, hideable = {},
   onClose,
 }: MediaMoreMenuProps) {
-  const insets = useSafeAreaInsets();
+  const insets = useSafeAreaInsets(); const { rows: hideRows, choosing } = useHideRows(hideable, visible);
   const iconSize = 20;
   const iconColor = color.ink;
 
@@ -373,8 +373,8 @@ export function MediaMoreMenu({
             </>
           ) : (
             /* ── Viewer rows ─────────────────────────────────── */
-            <>
-              <Row
+            <>{hideRows.map((row) => <Row key={row.key} icon={row.key === 'hide-category' ? <EyeOff size={iconSize} color={iconColor} strokeWidth={1.8} /> : <BellOff size={iconSize} color={iconColor} strokeWidth={1.8} />} label={row.label} onPress={() => { if (row.choose) { row.choose(); return; } onClose(); void row.hide!(); }} />)}
+              {choosing ? null : <><Row
                 icon={<ThumbsDown size={iconSize} color={iconColor} strokeWidth={1.8} />}
                 label={tr('media.notInterested')}
                 onPress={() => { void hide(true); }}
@@ -420,7 +420,7 @@ export function MediaMoreMenu({
                   onPress={handleWrongPlace}
                   destructive
                 />
-              )}
+              )}</>}
             </>
           )}
         </ScrollView>

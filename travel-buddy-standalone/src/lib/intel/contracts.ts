@@ -371,7 +371,7 @@ export function optionToClaimValue(claimType: string, option: string): Record<st
 // ── The answers as a person reads them ───────────────────────────────────────
 // An option is what the server maps, so it is sent, kept and compared as it is. Only the button shows these words.
 const OPTION_LABELS: Record<string, string> = {
-  dead: tr('intel.crowdDead'), quiet: tr('intel.crowdQuiet'), 'good energy': tr('intel.answerGoodEnergy'), busy: tr('intel.crowdBusy'), packed: tr('intel.crowdPacked'),
+  dead: tr('intel.answerCrowdDead'), quiet: tr('intel.answerCrowdQuiet'), 'good energy': tr('intel.answerGoodEnergy'), busy: tr('intel.answerCrowdBusy'), packed: tr('intel.answerCrowdPacked'),
   building: tr('intel.trendBuilding'), stable: tr('intel.trendStable'), peaking: tr('intel.trendPeaking'), declining: tr('intel.trendDeclining'),
   none: tr('intel.answerNoLine'), '<10': tr('intel.answerUnder10'), '10-20': tr('intel.answer10To20'), '20-40': tr('intel.answer20To40'), '40+': tr('intel.answer40OrMore'),
   planned: tr('intel.answerPlanned'), 'too crowded': tr('intel.answerTooCrowded'), denied: tr('intel.answerDenied'), slow: tr('intel.answerSlow'),

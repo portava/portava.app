@@ -38,6 +38,7 @@ it('tells the page, the styles and the navigation which way the language runs', 
 it('says Simplified Chinese by its script, whose signs some browsers would else draw the Traditional way, and lets Korean lines end between words', async () => {
   expect(await openPage('zh')).toMatchObject({ lang: 'zh-Hans', dir: 'ltr' });
   expect(await openPage('ko')).toMatchObject({ lang: 'ko', dir: 'ltr', wordBreak: 'keep-all' });
+  expect(await openPage('pt')).toMatchObject({ lang: 'pt-BR', dir: 'ltr' });
   jest.spyOn(navigator, 'languages', 'get').mockReturnValue(['zh-TW', 'zh', 'vi']);
   expect(await openPage(null)).toMatchObject({ lang: 'vi' });
 });

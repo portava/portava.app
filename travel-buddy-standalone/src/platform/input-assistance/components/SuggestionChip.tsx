@@ -60,7 +60,7 @@ const styles = StyleSheet.create({
   },
   label: {
     ...t.small,
-    color: color.ink,
+    color: color.ink, flexShrink: 1,
   },
   labelActive: {
     color: color.deep,

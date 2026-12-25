@@ -1,11 +1,14 @@
 PortavaPreview-*.ttf: Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)
 PortavaPreviewArabic-*.ttf: Copyright 2022 The Noto Project Authors (https://github.com/notofonts/arabic)
-PortavaPreviewKorean-Regular.ttf, PortavaPreviewChinese-Regular.ttf: (c) 2017-2024 Adobe (http://www.adobe.com/).
+PortavaPreviewThai-*.ttf: Copyright 2022 The Noto Project Authors (https://github.com/notofonts/thai)
+PortavaPreviewKorean-Regular.ttf, PortavaPreviewChinese-Regular.ttf, PortavaPreviewJapanese-Regular.ttf: (c) 2017-2024 Adobe (http://www.adobe.com/).
 
-These are Noto Serif, Noto Naskh Arabic, Noto Serif KR and Noto Serif SC, cut down to the letters of the languages we
-write in and renamed, so that no other text ever picks them as its serif font. Made with pyftsubset (fonttools) from the
-static Google Fonts files. Korean has the 2350 syllables of KS X 1001 and Chinese the 6763 characters of GB 2312, both in
-one weight (Medium), because names of people and places need nearly all of them.
+These are Noto Serif, Noto Naskh Arabic, Noto Serif Thai, Noto Serif KR, Noto Serif SC and Noto Serif JP, cut down to the
+letters of the languages we write in and renamed, so that no other text ever picks them as its serif font. Made with
+pyftsubset (fonttools) from the static Google Fonts files. Three have one weight (Medium) and as many signs as names of
+people and places need. Korean: the 2350 syllables of KS X 1001 and every one that foreign words are written with. Chinese:
+GB 2312, the 8105 characters of the Table of General Standard Chinese Characters, and the Traditional ones of common names.
+Japanese: the kana, level 1 of JIS X 0208 and the characters for everyday use and for names (Joyo and Jinmeiyo).
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

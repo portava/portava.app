@@ -585,7 +585,7 @@ function ViewerSettings() {
               style={({ pressed }) => [styles.row, styles.rowInline, pressed && { opacity: layout.pressedOpacity }]}
               onPress={() => router.push('/admin/feature-flags' as any)}
             >
-              <Text style={styles.item}>{tr('settings.featureFlags')}</Text>
+              <Text style={[styles.item, { flexShrink: 1 }]}>{tr('settings.featureFlags')}</Text>
               {killSwitchCount > 0 && (
                 <View style={styles.killPill}>
                   <View style={styles.killDot} />

@@ -1,0 +1,31 @@
+import type { inputPrompt as en } from "../en/inputPrompt.js";
+import type { Translation } from "../../index.js";
+
+export const inputPrompt: Translation<typeof en> = {
+  label_right_now: "Ahora mismo",
+  ask_right_now: "¿Qué hago ahora mismo?",
+  label_tonight: "Esta noche",
+  ask_tonight: "¿Qué hago esta noche?",
+  label_meet: "Conocer gente",
+  ask_meet: "Ayúdame a conocer gente cerca: ¿quién está por aquí y qué ambiente hay ahora mismo?",
+  label_build_day: "Organizar mi día",
+  ask_build_day: "Organiza mi día: planea lo que queda de hoy.",
+  label_surprise: "Sorpréndeme",
+  ask_surprise: "Sorpréndeme con algo que no se me habría ocurrido.",
+  label_my_trip: "Mi viaje",
+  ask_my_trip: "¿Cómo va mi viaje y qué debería hacer ahora?",
+  label_eat_nearby: "Comer cerca",
+  ask_eat_nearby: "¿Dónde puedo comer cerca?",
+  label_after_this: "Después de esto",
+  ask_after_this: "¿Adónde vamos después de esto?",
+  label_hidden_gem: "Joya escondida",
+  ask_hidden_gem: "Encuentra una joya escondida.",
+  label_tonightIn: "Esta noche en {city}",
+  ask_tonightIn: "¿Adónde puedo ir esta noche en {city}?",
+  label_eatIn: "Comer en {city}",
+  ask_eatIn: "¿Dónde puedo comer en {city}?",
+  label_nextOnTrip: "Lo siguiente de mi viaje",
+  ask_nextOnTrip: "¿Qué planeo ahora para mi viaje?",
+  label_again: "Otro viaje a {city}",
+  ask_again: "Planea otro viaje a {city}",
+};

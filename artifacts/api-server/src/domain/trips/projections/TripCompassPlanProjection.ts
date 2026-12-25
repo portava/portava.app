@@ -22,7 +22,7 @@
  * hides from the viewer is not returned at all. When the access read is
  * `unread` every other member's private item is withheld, as before, and the
  * projection SAYS so (`accessStatus`): such a plan is partly unread, and nobody counts, compares, stores or notifies
- * from it as if it were the whole. When it cannot be decided which items are gems closed to the viewer, the plan is refused.
+ * from it as if it were the whole. When it cannot be decided which items are gems closed to the viewer, the plan is refused. Somebody else's layover is left out: it is in nobody's way, and no part of what the viewer does next (policies/layoverInPlan.ts, census-trips TR425).
  *
  * The cancelled/removed rule is the one both consumers already applied: the
  * whole-plan read filters it in the query; the day read keeps Live's and Sense's
@@ -38,7 +38,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { liveEnvelope, readTripVersion, type TripProjectionEnvelope } from "../contracts/TripProjectionEnvelope.js";
-import { PLAN_ITEM_PRIVACY_COLUMNS, withholdDecidedPlanItems } from "../policies/privateAnchorAccess.js";
+import { PLAN_ITEM_PRIVACY_COLUMNS, withholdDecidedPlanItems } from "../policies/privateAnchorAccess.js"; import { isSomebodyElsesLayover } from "../policies/layoverInPlan.js";
 import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { withPlanTimes } from "../../../server/trips/planItemTimes.js"; import type { ItemTime } from "../services/PlanItemTime.js"; import { sentCopyId } from "../../../services/hiddenGems/gemPlanItems.js";
 
 /** A plan row as the Autopilot reads it. Snake-case column names: these are the table's own. */
@@ -160,12 +160,12 @@ export async function buildTripCompassPlanProjection(
 ): Promise<TripCompassPlanResult> {
   try {
     const version = await readTripVersion(sc, tripId).catch(() => null);
-    const { data, error } = await sc.from("trip_plan_items")
+    const { data: stored, error } = await sc.from("trip_plan_items")
       .select("id, title, category, status, lock_type, day_date, starts_at, ends_at, location_name, lat, lng, source_type, source_id, sort_order, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
       .eq("trip_id", tripId)
       .is("removed_at", null)
       .neq("status", "cancelled");
-    if (error || !Array.isArray(data) || !data.every(isPlanRow)) return UNAVAILABLE;
+    if (error || !Array.isArray(stored) || !stored.every(isPlanRow)) return UNAVAILABLE; const data = stored.filter((row) => !isSomebodyElsesLayover(row, viewerId)); // before the source is withheld
     const visible = await visibleTo(sc, tripId, viewerId, (await withPlanTimes(sc, tripId, data)).map((r) => ({ ...toPlanRow(r), plan_time: r.plan_time }))); if (!visible) return UNAVAILABLE;
     return { ok: true, projection: {
       ...liveEnvelope(version, opts.now), tripId, viewerId, rows: visible.rows, accessStatus: visible.accessStatus,
@@ -185,11 +185,11 @@ export async function buildTripCompassDayPlanProjection(
 ): Promise<TripCompassDayPlanResult> {
   try {
     const version = await readTripVersion(sc, tripId).catch(() => null);
-    const { data, error } = await sc.from("trip_plan_items")
-      .select("id, title, starts_at, status, day_date, removed_at, source_id, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
+    const { data: stored, error } = await sc.from("trip_plan_items")
+      .select("id, title, starts_at, status, day_date, removed_at, source_type, source_id, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
       .eq("trip_id", tripId)
       .eq("day_date", dayDate);
-    if (error || !Array.isArray(data) || !data.every(isPlanRow)) return UNAVAILABLE;
+    if (error || !Array.isArray(stored) || !stored.every(isPlanRow)) return UNAVAILABLE; const data = stored.filter((row) => !isSomebodyElsesLayover(row, viewerId)); // before the source is withheld
     const visible = await visibleTo(sc, tripId, viewerId, data); if (!visible) return UNAVAILABLE;
     return { ok: true, projection: {
       ...liveEnvelope(version, opts.now), tripId, viewerId, dayDate,

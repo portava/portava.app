@@ -179,7 +179,7 @@ export async function selectedScopeGate(
  * OD-1012-PRIV-5 at PATCH /trips/:id/plan/items/:itemId, before anything is written: "Organizers may narrow a plan's
  * visibility, but organizer status alone grants no access to someone else's private plan. ... Never widen
  * visibility automatically." The AUTHOR may move the scope anywhere and alone chooses who a selected_participants
- * plan is shared with; anyone else the edit gate admitted (the organizer) may only narrow it
+ * plan is shared with; anyone else the edit gate admitted (the organizer, of a plan that is not private already) may only narrow it
  * (tripPlanPrivacy.ts PRIVACY_SCOPE_BREADTH) and never names people. The current scope is read here (an unread
  * one refuses: 503), never assumed.
  */

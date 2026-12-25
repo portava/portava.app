@@ -82,7 +82,7 @@ export const ms = StyleSheet.create({
   },
   backBtn: { width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2, alignItems: 'center', justifyContent: 'center' },
   titleRow: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xs },
-  title: { ...t.heading, color: color.ink, fontSize: 17 },
+  title: { ...t.heading, color: color.ink, fontSize: 17, flexShrink: 1 },
   scrollContent: { padding: space.lg, gap: space.md },
   subtitle: { ...t.small, color: color.mute },
   center: { alignItems: 'center', justifyContent: 'center', paddingTop: space.xxxl, paddingHorizontal: space.xl, gap: space.sm },

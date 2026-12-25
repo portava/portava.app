@@ -560,12 +560,12 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
 
 const styles = StyleSheet.create({
   chatBtn: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginHorizontal: space.lg, marginTop: space.md, paddingVertical: space.sm + 2, paddingHorizontal: space.lg, borderRadius: radius.pill, backgroundColor: color.signal },
-  chatBtnText: { ...t.bodyStrong, color: color.onInk, fontSize: 14 },
+  chatBtnText: { ...t.bodyStrong, color: color.onInk, fontSize: 14, flexShrink: 1 },
   unreadDot: { position: 'absolute', top: -3, end: -3, width: dot.s7, height: dot.s7, borderRadius: dot.s7 / 2, backgroundColor: color.onInk },
   tabBar: { flexDirection: 'row', gap: space.sm, margin: space.lg, marginBottom: 0, padding: 4, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.pill },
-  tab: { flex: 1, paddingVertical: space.sm, borderRadius: radius.pill, alignItems: 'center' },
+  tab: { flex: 1, paddingHorizontal: space.xs, paddingVertical: space.sm, borderRadius: radius.pill, alignItems: 'center' },
   tabActive: { backgroundColor: color.ink },
-  tabText: { ...t.bodyStrong, color: color.mute, fontSize: 13 },
+  tabText: { ...t.bodyStrong, textAlign: 'center', color: color.mute, fontSize: 13 },
   tabTextActive: { color: color.onInk },
 
   chatBanner: {
@@ -575,7 +575,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.md, paddingVertical: space.md,
   },
   chatBannerText: { ...t.bodyStrong, color: color.onInk, flex: 1 },
-  chatBannerSub: { ...t.small, color: color.onInk + 'BB', fontSize: 11 },
+  chatBannerSub: { ...t.small, color: color.onInk + 'BB', fontSize: 11, flexShrink: 1, maxWidth: '55%' },
 
   avSection: { borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised, overflow: 'hidden' },
   avHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.md },

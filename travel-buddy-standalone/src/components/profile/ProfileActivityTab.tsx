@@ -236,7 +236,7 @@ const s = StyleSheet.create({
     borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised,
   },
   segActive: { backgroundColor: color.ink, borderColor: color.ink },
-  segText: { ...t.small, color: color.mute, fontWeight: '600' },
+  segText: { ...t.small, color: color.mute, fontWeight: '600', flexShrink: 1 },
   segTextActive: { color: color.onInk },
   card: {
     backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze,

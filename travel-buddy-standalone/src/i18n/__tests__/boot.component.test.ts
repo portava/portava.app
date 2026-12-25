@@ -45,11 +45,11 @@ afterEach(() => { globalThis.fetch = saved.fetch; });
 
 describe('the first module of the app', () => {
   it('sets the language before the screens load: the chosen one, else the one of the phone, else English', async () => {
-    phone.tags = ['fr-FR', 'vi-VN'];
+    phone.tags = ['de-DE', 'vi-VN'];
     expect((await start()).title).toBe('Cài đặt');
     phone.file = choice('ar');
     expect(await start()).toMatchObject({ title: 'الإعدادات', rtl: true });
-    resetPhone({ tags: ['fr-FR'] });
+    resetPhone({ tags: ['de-DE'] });
     expect(await start()).toMatchObject({ title: 'Settings', rtl: false });
   });
 

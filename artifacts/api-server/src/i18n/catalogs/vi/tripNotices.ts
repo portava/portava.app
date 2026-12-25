@@ -37,7 +37,7 @@ export const tripNotices: Translation<typeof en> = {
   shareEnded_nobody_left: "Không còn ai bạn đã chọn trong {trip} nên việc chia sẻ vị trí của bạn đã dừng sớm.",
   shareEnded_list_not_changed: "Có người không còn trong {trip} và danh sách người xem vị trí của bạn không cập nhật được, nên đã dừng chia sẻ. Bạn có thể chia sẻ lại.",
   shareEnded_not_in_standing: "Việc chia sẻ vị trí của bạn với nhóm của {trip} đã dừng sớm.",
-  shareEnded_late_stop: "Lệnh Dừng bạn bấm trước đó đến trễ và đã kết thúc việc chia sẻ vị trí của bạn với nhóm của {trip}. Bạn có thể chia sẻ lại.",
+  shareEnded_late_stop: "Lệnh “Dừng chia sẻ” bạn bấm trước đó đến trễ và đã kết thúc việc chia sẻ vị trí của bạn với nhóm của {trip}. Bạn có thể chia sẻ lại.",
 
   paymentPendingTitle: "Thanh toán cung đường vẫn đang chờ xử lý",
   paymentPendingBody: "Khoản thanh toán của bạn cho {trip} vẫn có thể được thực hiện. Khoản này chưa bị hủy hay hoàn lại.",

@@ -25,7 +25,7 @@ import {
   setPresenceIntents,
   type PresenceIntentKey,
   type PresenceIntentsRead,
-} from '../../services/layover.ts'; import { tr } from '../../i18n/index.ts';
+} from '../../services/layover.ts'; import { tr, type MessageKey } from '../../i18n/index.ts';
 
 const LABEL: Record<PresenceIntentKey, string> = {
   food: tr('layover.intentFood'), nightlife: tr('layover.intentNightlife'), shopping: tr('layover.intentShopping'), culture: tr('layover.intentCulture'), meetups: tr('layover.intentMeetups'),
@@ -39,7 +39,7 @@ const LABEL: Record<PresenceIntentKey, string> = {
 export function describeIntentCounts(counts: Record<PresenceIntentKey, number | null> | null): string | null {
   if (!counts) return null;
   const shown = (k: PresenceIntentKey) => { const n = counts[k]; return typeof n === 'number' && n >= PRESENCE_INTENT_MIN_K; };
-  const parts = PRESENCE_INTENT_KEYS.filter(shown).map((k) => tr('layover.openTo', { count: counts[k] ?? 0, label: LABEL[k].toLowerCase() }));
+  const parts = PRESENCE_INTENT_KEYS.filter(shown).map((k) => tr(OPEN_TO[k], { count: counts[k] ?? 0 }));
   return parts.length > 0 ? parts.join(' · ') : null;
 }
 
@@ -153,3 +153,8 @@ const styles = StyleSheet.create({
   btnBusy:    { opacity: 0.5 },
   btnText:    { ...t.bodyStrong, color: color.paper },
 });
+
+/** "6 open to food": a whole text for each, because the label of a button does not fit into a sentence. */
+const OPEN_TO = {
+  food: 'layover.openToFood', nightlife: 'layover.openToNightlife', shopping: 'layover.openToShopping', culture: 'layover.openToCulture', meetups: 'layover.openToMeetups',
+} as const satisfies Record<PresenceIntentKey, MessageKey>;

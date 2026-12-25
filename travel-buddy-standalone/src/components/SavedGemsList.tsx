@@ -37,7 +37,7 @@ function SavedGemsForViewer({ onBack, onOrganize, revision = 0 }: Props) {
   return <View style={{ flex: 1 }}>
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.lg }}>
       <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel={tr('common.back')}><ChevronLeft color={color.ink} /></Pressable>
-      <Text style={t.heading}>{tr('gems.savedGems')}</Text>
+      <Text style={[t.heading, { flexShrink: 1 }]}>{tr('gems.savedGems')}</Text>
     </View>
     <FlatList data={gems} keyExtractor={g => g.id} contentContainerStyle={{ padding: space.lg, gap: space.md }}
       renderItem={({ item }) => <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>

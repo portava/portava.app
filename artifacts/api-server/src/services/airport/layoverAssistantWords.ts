@@ -8,8 +8,8 @@
  * mention from a harmful one needs more grammar than a list of words has. What is withheld costs the traveller a sentence
  * about taste, never the certified answer.
  */
-import { withoutVowelMarks } from "../../compass/answerWords.js"; import { simplified } from "../../compass/answerWordsEastAsia.js";
-import type { ServerLocale } from "../../i18n/index.js"; import { CHINESE_ADMITTED, CHINESE_CLAIMS, CHINESE_NOUNS, KOREAN_ADMITTED, KOREAN_CLAIMS, KOREAN_NOUNS } from "./layoverAssistantWordsEastAsia.js";
+import { withoutVowelMarks } from "../../compass/answerWords.js"; import { simplified } from "../../compass/answerWordsEastAsia.js"; import { plainJapanese, plainLatin, plainThai } from "../../compass/writtenForms.js";
+import type { ServerLocale } from "../../i18n/index.js"; import { CHINESE_ADMITTED, CHINESE_CLAIMS, CHINESE_NOUNS, KOREAN_ADMITTED, KOREAN_CLAIMS, KOREAN_NOUNS } from "./layoverAssistantWordsEastAsia.js"; import { FRENCH_ADMITTED, FRENCH_CLAIMS, FRENCH_NOUNS, PORTUGUESE_ADMITTED, PORTUGUESE_CLAIMS, PORTUGUESE_NOUNS, SPANISH_ADMITTED, SPANISH_CLAIMS, SPANISH_NOUNS } from "./layoverAssistantWordsRomance.js"; import { JAPANESE_ADMITTED, JAPANESE_CLAIMS, JAPANESE_NOUNS, THAI_ADMITTED, THAI_CLAIMS, THAI_NOUNS } from "./layoverAssistantWordsJapaneseThai.js";
 import type { CompassBoundaryViolation, CompassBoundaryViolationKind } from "./LayoverCompassAssistant.js";
 
 type Language = Exclude<ServerLocale, "en">;
@@ -17,7 +17,7 @@ type Language = Exclude<ServerLocale, "en">;
 /** One way to write each letter: composed characters, no vowel marks, one alef, one final yeh, simplified Chinese characters. */
 export function plainText(locale: ServerLocale, text: string): string {
   const composed = text.normalize("NFKC").replace(/[’‘]/g, "'").toLowerCase();
-  return locale === "ar" ? withoutVowelMarks(composed).replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي") : locale === "zh" ? simplified(composed) : composed;
+  return locale === "ar" ? withoutVowelMarks(composed).replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي") : locale === "zh" ? simplified(composed) : locale === "th" ? plainThai(composed) : locale === "ja" ? plainJapanese(composed) : locale === "es" || locale === "pt" || locale === "fr" ? plainLatin(composed) : composed;
 }
 
 // ── The detector ─────────────────────────────────────────────────────────────
@@ -32,7 +32,7 @@ const AR_HOURS = "الواحدة|الثانية|الثالثة|الرابعة|ا
 
 /** By kind of claim. "leaving" and "safe" count only while the certified check does not say so itself. */
 type Claim = "clock" | "time" | "entry" | "leaving" | "safe" | "operations";
-const CLAIMS: Record<Language, Record<Claim, RegExp>> = { ko: KOREAN_CLAIMS, zh: CHINESE_CLAIMS,
+const CLAIMS: Record<Language, Record<Claim, RegExp>> = { ko: KOREAN_CLAIMS, zh: CHINESE_CLAIMS, es: SPANISH_CLAIMS, pt: PORTUGUESE_CLAIMS, fr: FRENCH_CLAIMS, ja: JAPANESE_CLAIMS, th: THAI_CLAIMS,
   vi: {
     clock: vi(`\\d{1,2}\\s*[:.hg]\\s*\\d{2}|\\d{1,2}\\s*h|(?:${VI_NUMBER})\\s*giờ|nửa đêm|giữa trưa|(?:sáng|trưa|chiều|tối|đêm) (?:nay|mai)`),
     time: vi(`giờ|phút|(?:${VI_NUMBER})\\s*tiếng|tiếng đồng hồ|thời gian|thời hạn|hạn chót|kịp|muộn|trễ|sớm|lâu|cả (?:ngày|buổi|đêm|sáng|chiều|tối)|suốt|thong thả|thư thả|dư dả|vội|còn nhiều|bây giờ|hiện tại|hiện giờ`),
@@ -128,22 +128,22 @@ const VI_ADMITTED = new Set([...VI_NOUNS, ...plainSet(VI_WORDS)]);
 
 /** The admitted words of a language and the nouns a sentence can be about. Exported for the test that holds them against the claims above. */
 export const ADMITTED: Record<Language, { words: ReadonlySet<string>; nouns: ReadonlySet<string> }> = {
-  vi: { words: VI_ADMITTED, nouns: VI_NOUNS }, ar: { words: AR_ADMITTED, nouns: AR_NOUNS }, ko: { words: KOREAN_ADMITTED, nouns: KOREAN_NOUNS }, zh: { words: CHINESE_ADMITTED, nouns: CHINESE_NOUNS },
+  vi: { words: VI_ADMITTED, nouns: VI_NOUNS }, ar: { words: AR_ADMITTED, nouns: AR_NOUNS }, ko: { words: KOREAN_ADMITTED, nouns: KOREAN_NOUNS }, zh: { words: CHINESE_ADMITTED, nouns: CHINESE_NOUNS }, es: { words: SPANISH_ADMITTED, nouns: SPANISH_NOUNS }, pt: { words: PORTUGUESE_ADMITTED, nouns: PORTUGUESE_NOUNS }, fr: { words: FRENCH_ADMITTED, nouns: FRENCH_NOUNS }, ja: { words: JAPANESE_ADMITTED, nouns: JAPANESE_NOUNS }, th: { words: THAI_ADMITTED, nouns: THAI_NOUNS },
 };
 
 /** Letters of the language, spaces and light punctuation; `\u0001` stands for a certified name. No digit, no question. */
 const CHARACTERS: Record<Language, RegExp> = {
   vi: /^[\p{Script=Latin}\s.,!;:'()&\u0001-]*$/u,
-  ar: /^[\u0621-\u063A\u0641-\u064A\s.,!;:()،؛«»\u0001-]*$/u, ko: /^[\p{Script=Hangul}\s.,!;:()“”'"~\u0001-]*$/u, zh: /^[\p{Script=Han}\s.,!;:()。、“”'"\u0001-]*$/u,
+  ar: /^[\u0621-\u063A\u0641-\u064A\s.,!;:()،؛«»\u0001-]*$/u, ko: /^[\p{Script=Hangul}\s.,!;:()“”'"~\u0001-]*$/u, zh: /^[\p{Script=Han}\s.,!;:()。、“”'"\u0001-]*$/u, es: /^[\p{Script=Latin}\s.,!¡;:()“”"\u0001-]*$/u, pt: /^[\p{Script=Latin}\s.,!;:()“”"\u0001-]*$/u, fr: /^[\p{Script=Latin}\s.,!;:'()“”«»"\u0001-]*$/u, ja: /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー\s.,!;:()。、・「」\u0001-]*$/u, th: /^[\u0E01-\u0E3A\u0E40-\u0E4E\s.,!;:()“”"\u0001-]*$/u,
 };
-const NAME = "\u0001";
+const NAME = "\u0001", UNSPACED: ReadonlySet<Language> = new Set(["zh", "ja", "th"]);
 
-/** The words of a stretch without punctuation, cut from the list; null when something is left over. The longest word goes first. `glue` is what stands between the parts of one word. */
-function cut(words: readonly string[], admitted: ReadonlySet<string>, glue: string): string[] | null {
+/** The words of a stretch without punctuation, cut from the list; null when something is left over. The longest word goes first. `glue` is what stands between the parts of one word, `longest` how many parts a word can have. */
+function cut(words: readonly string[], admitted: ReadonlySet<string>, glue: string, longest: number): string[] | null {
   const rest: (string[] | null)[] = new Array(words.length + 1).fill(null);
   rest[words.length] = [];
   for (let from = words.length - 1; from >= 0; from -= 1) {
-    for (let to = Math.min(words.length, from + 5); to > from && !rest[from]; to -= 1) {
+    for (let to = Math.min(words.length, from + longest); to > from && !rest[from]; to -= 1) {
       const word = words.slice(from, to).join(glue);
       if (rest[to] && (word === NAME || admitted.has(word))) rest[from] = [word, ...rest[to]!];
     }
@@ -157,9 +157,9 @@ export function admitWords(locale: Language, masked: string): { ok: true } | { o
   if (/[?؟]/.test(masked)) return { ok: false, reason: "question" };
   if (!CHARACTERS[locale].test(masked)) return { ok: false, reason: "unanalysable_character" };
   const said: string[] = [];
-  for (const stretch of masked.replaceAll(NAME, ` ${NAME} `).split(/[.,!;:()&،؛«»。、“”"~]| - |--/)) {
-    const words = locale === "zh" ? [...stretch.replace(/\s+/g, "")] : stretch.split(/\s+/).filter(Boolean); // Chinese is cut between any two characters
-    const found = cut(words, ADMITTED[locale].words, locale === "zh" ? "" : " ");
+  for (const stretch of masked.replaceAll(NAME, ` ${NAME} `).split(/[.,!¡;:()&،؛«»。、・「」“”"~]| - |--/)) {
+    const words = UNSPACED.has(locale) ? [...stretch.replace(/\s+/g, "")] : (locale === "fr" ? stretch.replaceAll("'", "' ") : stretch).split(/\s+/).filter(Boolean); // Chinese, Japanese and Thai are cut between any two characters, French behind "l'"
+    const found = cut(words, ADMITTED[locale].words, UNSPACED.has(locale) ? "" : " ", locale === "th" ? 20 : locale === "ja" ? 12 : 5);
     if (!found) return { ok: false, reason: "word_outside_vocabulary" };
     said.push(...found);
   }

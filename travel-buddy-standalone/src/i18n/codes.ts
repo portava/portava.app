@@ -13,8 +13,8 @@ export function codeText(code: string): string {
   return translationOf('codes', codeKey(code)) ?? code.replace(/_/g, ' ');
 }
 
-/** The key of a value in the `codes` language file. */
-export const codeKey = (code: string): string => code.trim().replace(/\W+/g, '_').toLowerCase();
+/** The key of a value in the `codes` language file. "Food & Drinks" and the same as a slug, "food_&_drinks", are one. */
+export const codeKey = (code: string): string => code.trim().replace(/[\W_]+/g, '_').toLowerCase();
 
 /** codeText for the start of a line or a label. */
 export function codeLabel(code: string): string {

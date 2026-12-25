@@ -19,7 +19,7 @@ import { color, space, radius, type as t, shadow } from '../../../theme/tokens.t
 import {
   fetchOfflineBundle, storeBundle, loadStoredBundle, loadQueue, replayQueue, revalidateOperation, bundleStaleness, copyNote, plansUnread, resolveOfflineConflict, enqueueOperation,
   type StoredBundle, type QueuedEntry, type ReplayResult,
-} from './tripOffline.ts'; import { codeText, formatStoredDay, formatStoredInstant, tr } from '../../../i18n/index.ts'; import { shownCode } from '../../../lib/shownCode.ts'; import { dotted } from '../../../lib/inLine.ts';
+} from './tripOffline.ts'; import { codeText, formatStoredDay, formatStoredInstant, tr } from '../../../i18n/index.ts'; import { shownCode } from '../../../lib/shownCode.ts'; import { dotted } from '../../../lib/inLine.ts'; import { shownName } from '../../../lib/location/shownPlace.ts';
 
 interface Props {
   tripId: string;
@@ -147,14 +147,14 @@ function OfflineTrip({
         </View>
       </View>
 
-      {stored && c && !staleness?.stale && c.plans.filter(p=>p.status==='confirmed' || p.status==='active').map(plan=>{
+      {stored && c && !staleness?.stale && c.plans.filter(p=>(p.status==='confirmed' || p.status==='active') && p.mayChange!==false).map(plan=>{
         const queued=pending.some(e=>e.op.type==='COMPLETE_ACTIVITY' && e.op.payload.item_id===plan.id);
         return <Pressable key={plan.id} accessibilityRole="button" disabled={busy!==null || queued}
           style={s.button} testID={'trip-offline-complete-'+plan.id}
           onPress={()=>void edit(async()=> (await enqueue(tripId,{type:'COMPLETE_ACTIVITY',
             expectedTripVersion:stored.signed.bundle.sourceTripVersion,payload:{item_id:plan.id,patch:{status:'done'}}})).ok,
             tr('tripLive.completionSavedDeviceReplayWhenConnected'))}>
-          <Text style={s.buttonText}>{queued?tr('tripLive.completionPendingFor',{title:plan.title}):tr('tripLive.queueCompletionFor',{title:plan.title})}</Text>
+          <Text style={s.buttonText}>{queued?tr('tripLive.completionPendingFor',{title:shownName(plan.title)}):tr('tripLive.queueCompletionFor',{title:shownName(plan.title)})}</Text>
         </Pressable>;
       })}
       {pending.length > 0 ? (
@@ -172,11 +172,11 @@ function OfflineTrip({
                       refreshed <= (e.op.expectedTripVersion??-1)) {
                     return <Text style={s.detail}>{tr('tripLive.refreshOfflineCopyReviewCurrentTrip')}</Text>;
                   }
-                  if (target && (!item || item.status==='done' || item.status==='cancelled')) {
+                  if (target && (!item || item.status==='done' || item.status==='cancelled' || (item.mayChange===false && e.op.type==='COMPLETE_ACTIVITY'))) {
                     return <Text style={s.detail}>{tr('tripLive.thisActivityNoLongerAvailableSavedChange')}</Text>;
                   }
                   return <>
-                    {item && <Text style={s.detail}>{dotted(item.title, [shownCode(item.status), item.dayDate && formatStoredDay(item.dayDate)].filter(Boolean).join(' '))}</Text>}
+                    {item && <Text style={s.detail}>{dotted(shownName(item.title), [shownCode(item.status), item.dayDate && formatStoredDay(item.dayDate)].filter(Boolean).join(' '))}</Text>}
                     <Pressable accessibilityRole="button" disabled={busy!==null} style={s.button}
                       testID={'trip-offline-retry-'+e.op.operationId}
                       onPress={()=>void edit(()=>resolveConflict(tripId,e.op.operationId,refreshed),tr('tripLive.reviewedChangeQueuedReplay'))}>
@@ -238,7 +238,7 @@ const s = StyleSheet.create({
   queueRow: { gap: space.xs },
   buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.md },
   button: { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze },
-  buttonText: { ...t.small, color: color.ink },
+  buttonText: { ...t.small, color: color.ink, flexShrink: 1 },
 });
 
 /** What a queued change waits for when the server gave no words for a person. */

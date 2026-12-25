@@ -10,7 +10,7 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Lock } from 'lucide-react-native';
 import { PrivateRequestButton } from '../ui/PrivateRequestButton.tsx';
-import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
+import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts'; import { letterOf } from '../../lib/signNames.ts';
 
 /** Minimal safe fields from the private sentinel DTO. */
 export interface PrivateProfilePreview {
@@ -31,7 +31,7 @@ interface Props {
 /** First character of displayName, falling back to handle, uppercased. */
 function getInitial(displayName: string | null, handle: string | null): string {
   const primary = displayName ?? handle ?? '?';
-  return primary.charAt(0).toUpperCase();
+  return letterOf(primary);
 }
 
 export function PrivateProfileWall({

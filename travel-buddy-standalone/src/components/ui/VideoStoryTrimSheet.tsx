@@ -276,7 +276,7 @@ const s = StyleSheet.create({
     width: '100%',
   },
   rejectBtn: {
-    flex: 1,
+    flex: 1, paddingHorizontal: space.xs,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -289,7 +289,7 @@ const s = StyleSheet.create({
   rejectText: {
     ...t.body,
     color: color.mute,
-    fontWeight: '500',
+    fontWeight: '500', flexShrink: 1,
   },
   confirmBtn: {
     flex: 2,
@@ -307,7 +307,7 @@ const s = StyleSheet.create({
   confirmText: {
     ...t.body,
     color: '#fff',
-    fontWeight: '700',
+    fontWeight: '700', flexShrink: 1,
   },
 });
 import { isLoadablePlaybackUri } from '../../services/playbackUri.ts'; import { tr } from '../../i18n/index.ts'; // 2026-10-24 video playback: the one playback rule

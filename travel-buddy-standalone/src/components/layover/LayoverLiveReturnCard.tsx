@@ -133,7 +133,7 @@ export function LayoverLiveReturnCard({ sessionStatus, returnState, airport, pow
 const styles = StyleSheet.create({
   card: { backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.lg, gap: space.sm },
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  heading: { ...t.heading, color: color.ink },
+  heading: { ...t.heading, color: color.ink, flexShrink: 1 },
   body: { ...t.small, color: color.ink },
   note: { ...t.small, color: color.mute, fontSize: 12 },
   btn: { backgroundColor: color.deep, borderRadius: radius.pill, paddingVertical: space.sm, paddingHorizontal: space.lg, minHeight: 36, alignSelf: 'flex-start', justifyContent: 'center' },

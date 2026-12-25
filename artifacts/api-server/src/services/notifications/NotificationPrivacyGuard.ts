@@ -12,8 +12,8 @@
  *   6. Exclude live-share coordinates from push previews.
  *   7. Block delivery of private plan location to pending (invited) users.
  */
-import type { SupabaseClient } from "@supabase/supabase-js"; import { isEndedMembership } from "../../domain/trips/invariants/tripMembership.js"; import { SERVER_LOCALES, SOURCE_LOCALE, tr, type ServerLocale } from "../../i18n/index.js"; import { noticeLocale } from "./noticeLanguage.js";
-import { logger as rootLogger } from "../../lib/logger.js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { isEndedMembership } from "../../domain/trips/invariants/tripMembership.js";
+import { logger as rootLogger } from "../../lib/logger.js"; import { withPrivateCopy } from "../../lib/locationPrivateCopy.js"; import { SERVER_LOCALES, SOURCE_LOCALE, tr, type ServerLocale } from "../../i18n/index.js"; import { noticeLocale } from "./noticeLanguage.js";
 
 import { resolveInvisibleMode, type InvisibleModeInputs } from "../../lib/invisibleMode.js";
 
@@ -136,11 +136,13 @@ export class NotificationPrivacyGuard {
    */
   private async ghostModeOf(userId: string, category: string, eventType: string): Promise<'hidden' | 'visible' | 'unreadable'> {
     try {
-      const { data, error } = await this.db
+      const own = this.db
         .from('location_preferences')
         .select('location_mode, sharing_paused, discovery_visibility')
         .eq('user_id', userId)
         .maybeSingle();
+      // The Compass copy only decides presence notices: a safety alert must not wait for that read.
+      const { data, error } = await (category !== 'safe_return' && PRESENCE_EVENT_TYPES.has(eventType) ? withPrivateCopy(this.db, userId, own) : own);
       if (error) {
         logger.error('PrivacyGuard: ghost-mode read failed; treating as GHOST and suppressing');
         return 'unreadable';

@@ -175,7 +175,7 @@ function RememberedVisit({ access }: { access: MemoryDetailAccess }) {
         ))}
         <Pressable style={[ms.card, s.link]} onPress={() => current() && router.push('/passport/recaps' as never)} accessibilityRole="button" testID="remembers-open-recaps">
           <History size={icon.s18} color={color.deep} />
-          <Text style={ms.sectionTitle}>{tr('compass.recapsOnThisDay')}</Text>
+          <Text style={[ms.sectionTitle, { flexShrink: 1 }]}>{tr('compass.recapsOnThisDay')}</Text>
         </Pressable>
         {surface.notes.map((n) => <Text key={n} style={ms.note}>{n}</Text>)}
       </>

@@ -81,5 +81,5 @@ function Action({ icon, label, onPress, tint }: { icon: React.ReactNode; label: 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: space.xl },
   action: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  count: { ...t.small, fontWeight: '600' },
+  count: { ...t.small, fontWeight: '600', flexShrink: 1 },
 });

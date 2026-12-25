@@ -527,7 +527,7 @@ export const trips = {
   yourRoleUnread: 'Your role on this trip could not be read{http} — refusing to report it as empty',
   yourInvitesUnread: 'Your pending trip invites could not be read{http} — refusing to report it as empty',
   inviteLinksUnread: "This trip's invite links could not be read{http} — refusing to report it as empty",
-  authErrorNoSession: 'Auth error: No authenticated session',
+  authErrorNoSession: 'You are not signed in. Please sign in again.',
   thisDeviceOnly: 'this device only',
   kernelUnavailable: 'trip service unavailable',
   invitationNotAccepted: 'Invitation not accepted',

@@ -100,7 +100,7 @@ export function LivePulseRail({ pulse }: LivePulseRailProps) {
     return (
       <View style={styles.container}>
         <Pressable style={styles.headerRow} accessibilityRole="button" accessibilityLabel={tr('posts.livePulse')} accessibilityState={{ expanded }} onPress={() => setExpanded((e) => !e)}>
-          <Text style={styles.headerTitle}>{tr('posts.livePulse')}</Text>
+          <Text style={[styles.headerTitle, { flexShrink: 1 }]}>{tr('posts.livePulse')}</Text>
           {expanded ? <ChevronUp size={16} color={color.mute} /> : <ChevronDown size={16} color={color.mute} />}
         </Pressable>
         {expanded && <EmptyState />}

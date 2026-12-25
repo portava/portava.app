@@ -47,7 +47,7 @@ export const USERNAME_UNAVAILABLE_MESSAGE = tr('profile.usernameNotAvailable');
  */
 export function sanitizeUsername(raw: string): string {
   return raw
-    .replace(/^@+/, '')
+    .replace(/^@+/, '').normalize('NFKD').replace(/đ/gi, 'd') // "joão" is joao and not joo: a mark is left out, its letter stays
     .toLowerCase()
     .replace(/[^a-z0-9_.]/g, '')
     .slice(0, USERNAME_MAX_LENGTH);

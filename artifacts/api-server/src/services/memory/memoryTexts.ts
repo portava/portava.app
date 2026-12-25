@@ -45,7 +45,7 @@ export function narrativeForReader(locale: ServerLocale, narrative: MemoryNarrat
   };
   const segments = narrative.segments.map((segment, at) => {
     const fact = factOf(at)!;
-    return { ...segment, text: clause(fact.kind, fact.text, at), after: locale === "zh" ? { ", ": "，", ". ": "。", ".": "。" }[segment.after] ?? segment.after : locale === "ar" && segment.after === ", " ? "، " : segment.after };
+    return { ...segment, text: clause(fact.kind, fact.text, at), after: BETWEEN[locale]?.[segment.after] ?? segment.after };
   });
   return {
     ...narrative, facts, segments,
@@ -109,3 +109,8 @@ export function planForReader(locale: ServerLocale, plan: DoAgainPlan): DoAgainP
 /** Where to go. The label is a place, a title, or, where the memory has neither, a sentence of ours. */
 export const wayBackForReader = <T extends { navigation: { label: string } }>(locale: ServerLocale, way: T): T =>
   way.navigation.label === tr(SOURCE_LOCALE, "memoryAction.whereItHappened") ? { ...way, navigation: { ...way.navigation, label: tr(locale, "memoryAction.whereItHappened") } } : way;
+
+/** What stands between two clauses of a summary, by what stands there in English. Thai has a space and no full stop. */
+const BETWEEN: Partial<Record<ServerLocale, Record<string, string>>> = {
+  ar: { ", ": "، " }, zh: { ", ": "，", ". ": "。", ".": "。" }, ja: { ", ": "、", ". ": "。", ".": "。" }, th: { ", ": " ", ". ": " ", ".": "" },
+};

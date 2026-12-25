@@ -116,7 +116,7 @@ function OpenRequests() {
         <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')} onPress={() => router.back()} style={s.backBtn}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
-        <View>
+        <View style={{ flexShrink: 1 }}>
           <Text style={s.title}>{tr('buddyHost.travelerRequests')}</Text>
           <Text style={s.sub}>{loading || error ? ' ' : tr('buddyHost.openInYourCity', { count: open.length })}</Text>
         </View>

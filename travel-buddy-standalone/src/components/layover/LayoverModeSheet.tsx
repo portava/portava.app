@@ -550,9 +550,9 @@ const styles = StyleSheet.create({
   previewTextBad: { color: '#C62828' },
 
   segmented:    { flexDirection: 'row', gap: space.sm },
-  segment:      { flex: 1, paddingVertical: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, alignItems: 'center', backgroundColor: color.paperRaised },
+  segment:      { flex: 1, paddingHorizontal: space.xs, paddingVertical: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, alignItems: 'center', backgroundColor: color.paperRaised },
   segmentActive: { backgroundColor: color.ink, borderColor: color.ink },
-  segmentText:  { ...t.bodyStrong, color: color.mute },
+  segmentText:  { ...t.bodyStrong, textAlign: 'center', color: color.mute },
   segmentTextActive: { color: color.onInk },
 
   toggleCard:   { backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingHorizontal: space.md },

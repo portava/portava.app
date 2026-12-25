@@ -40,6 +40,7 @@
  */
 
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { render, screen, waitFor, act, fireEvent } from '@testing-library/react-native';
 
 // ── Module mocks ──────────────────────────────────────────────────────────────
@@ -274,4 +275,17 @@ describe('PlaceCard — "Not interested"', () => {
     expect(screen.queryByText(/Couldn’t hide this just now/i)).toBeNull();
     expect(mockReportDismiss).not.toHaveBeenCalled();
   });
+});
+
+it('the row of buttons wraps: in one line the last ones, "Not interested" and the hide menu, stood outside a phone', async () => {
+  const route = jest.fn();
+  await render(<PlaceCard place={{ ...PLACE, rating: 4.6 }} onPress={noop} onAddToPlan={noop} onAddToRoute={route} rankSurface="discovery" onDismissed={noop} hideable={{ category: 'nature' }} />);
+  const wraps = (from: ReturnType<typeof screen.getByRole>) => { for (let up = from.parent; up; up = up.parent) if (StyleSheet.flatten(up.props?.style)?.flexWrap === 'wrap') return up; return null; };
+  const row = wraps(screen.getByTestId(`place-card-plan-${PLACE.id}`));
+  expect(row).not.toBeNull();
+  expect(wraps(screen.getByTestId(DISMISS_TESTID))).toBe(row);
+  expect(wraps(screen.getByRole('button', { name: `Hide or mute from ${PLACE.name}` }))).toBe(row);
+  // The rating keeps clear of the stamp button in the corner (30 wide, 8 from the edge).
+  const end = (from: ReturnType<typeof screen.getByText>) => { for (let up: any = from; up; up = up.parent) { const at = StyleSheet.flatten(up.props?.style); if (at?.position === 'absolute') return at.end as number; } return 0; };
+  expect(end(screen.getByText('4.6'))).toBeGreaterThanOrEqual(8 + 30);
 });

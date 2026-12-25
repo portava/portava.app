@@ -6,7 +6,7 @@
  * the ones that drop an English proposal: private places and everything of high or critical severity. A word that is
  * also harmless stands here only together with what makes it mean this ("nhà mình" is a home, "cả nhà mình" everybody).
  */
-import { withoutVowelMarks } from '../../compass/answerWords'; import { simplified } from '../../compass/answerWordsEastAsia';
+import { withoutVowelMarks } from '../../compass/answerWords'; import { simplified } from '../../compass/answerWordsEastAsia'; import { heldBackInMoreWords } from './writingGuardWordsMore';
 
 // \b only knows ASCII letters, so the borders of a word are spelled out.
 const vi = (words: string) => new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${words})(?![\\p{L}\\p{M}\\p{N}])`, 'iu');
@@ -42,7 +42,7 @@ const ARABIC: readonly RegExp[] = [
 export function heldBackInOtherWords(text: string): boolean {
   const written = text.normalize('NFC');
   if (/\p{Script=Arabic}/u.test(written) && ARABIC.some((words) => words.test(withoutVowelMarks(written)))) return true;
-  return VIETNAMESE.some((words) => words.test(written)) || KOREAN.some((words) => words.test(written)) || CHINESE.some((words) => words.test(simplified(written)));
+  return VIETNAMESE.some((words) => words.test(written)) || KOREAN.some((words) => words.test(written)) || CHINESE.some((words) => words.test(simplified(written))) || heldBackInMoreWords(written);
 }
 
 // Korean writes endings onto a word and Chinese has no spaces, so any part of the text counts, and what a word must not be part of stands beside it: "무기한" (without end) is no "무기" (weapon).

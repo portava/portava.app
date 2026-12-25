@@ -115,7 +115,7 @@ const s = StyleSheet.create({
     width: 60,
   },
   backText: { ...PP_LABEL, fontSize: 10, color: PP.ink, letterSpacing: 1 },
-  titleBlock: { alignItems: 'center', gap: 2 },
+  titleBlock: { alignItems: 'center', gap: 2, flexShrink: 1 },
   title: { ...PP_LABEL, fontSize: 10, color: PP.ink, letterSpacing: 2.5 },
   count: {
     fontFamily: 'Courier', fontSize: 9,
@@ -133,6 +133,6 @@ const s = StyleSheet.create({
   footerRule: { flex: 1, height: 1, backgroundColor: PP.borderLight },
   footerText: {
     ...PP_LABEL, fontSize: 7.5, color: PP.inkMuted,
-    letterSpacing: 1.5, textAlign: 'center',
+    letterSpacing: 1.5, textAlign: 'center', flexShrink: 1,
   },
 });

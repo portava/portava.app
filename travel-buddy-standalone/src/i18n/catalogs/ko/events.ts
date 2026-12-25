@@ -672,8 +672,6 @@ export const events: Translation<typeof en> = {
   tripsPlan: '여행/계획',
   tripTimeNote: '(여행지 시간)',
   phoneTimeNote: '(휴대폰 시간)',
-  startTimeWord: '시작 시간',
-  returnDeadlineWord: '돌아올 시각',
   notAuthenticated: '로그인되어 있지 않아요',
   categoryHiking: '하이킹',
   categoryFood: '음식',

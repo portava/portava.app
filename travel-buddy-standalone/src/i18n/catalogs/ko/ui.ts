@@ -621,4 +621,5 @@ export const ui: Translation<typeof en> = {
   someoneTaggedYouInComment: '누군가 댓글에 회원님을 태그했어요',
   someoneTaggedYouInMessage: '누군가 메시지에 회원님을 태그했어요',
   someoneTaggedYouInPost: '누군가 게시물에 회원님을 태그했어요',
+  comment: '댓글',
 };

@@ -336,7 +336,7 @@ const m = StyleSheet.create({
     borderBottomWidth: 1,
     borderColor: color.haze,
   },
-  title: { ...t.body, fontWeight: '700', color: color.ink },
+  title: { ...t.body, fontWeight: '700', color: color.ink, flexShrink: 1 },
   body: { gap: 20, padding: 16 },
   field: { gap: 6 },
   fieldLabel: { ...t.small, color: color.mute, fontWeight: '600' },

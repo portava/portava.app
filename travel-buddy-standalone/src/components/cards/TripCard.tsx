@@ -12,7 +12,7 @@ import { CachedImage } from '../CachedImage.tsx';
 import { useEntityHeaderImage } from '../../hooks/useEntityHeaderImage.ts';
 import { color, space, radius, shadow, typography, layout } from '../../theme/tokens.ts';
 import { tripStatusColor, tripStatusLabel, deriveTripDisplayStatus } from '../../lib/tripStatus.ts';
-import { formatTripDateRange } from '../../lib/tripDateFormat.ts'; import { placeWithCountry, tr } from '../../i18n/index.ts';
+import { formatTripDateRange } from '../../lib/tripDateFormat.ts'; import { placeWithCountry, tr } from '../../i18n/index.ts'; import { commaList } from '../../lib/inLine.ts';
 
 export interface TripCardProps {
   id: string;
@@ -55,7 +55,7 @@ export function TripCard({
       style={({ pressed }) => [styles.card, pressed && { opacity: layout.pressedOpacity }]}
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${title}, ${destination}`}
+      accessibilityLabel={commaList([title, destination])}
     >
       {/* Cover image — always shown; falls through to bundled fallback asset */}
       {resolvedImageUrl && !imgFailed ? (

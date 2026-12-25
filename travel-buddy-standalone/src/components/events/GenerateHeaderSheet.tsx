@@ -557,8 +557,8 @@ const s = StyleSheet.create({
   sheet:           { backgroundColor: color.paperRaised, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingBottom: 36 },
   handle:          { width: 40, height: 4, borderRadius: 2, backgroundColor: color.haze, alignSelf: 'center', marginTop: 10, marginBottom: 4 },
   head:            { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.lg, paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: color.haze },
-  headLeft:        { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  headTitle:       { ...t.title, color: color.ink, fontWeight: '700' },
+  headLeft:        { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexShrink: 1 },
+  headTitle:       { ...t.title, color: color.ink, fontWeight: '700', flexShrink: 1 },
   closeBtn:        { padding: 4 },
   body:            { padding: space.lg, gap: space.md },
 
@@ -568,7 +568,7 @@ const s = StyleSheet.create({
   configIntro:     { ...t.body, color: color.mute, lineHeight: 20 },
   configIntroEm:   { color: color.ink, fontWeight: '600' },
   generateBtn:     { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, backgroundColor: color.signal, borderRadius: radius.pill, paddingVertical: space.md, marginTop: space.sm },
-  generateBtnText: { ...t.body, color: color.onInk, fontWeight: '700' },
+  generateBtnText: { ...t.body, color: color.onInk, fontWeight: '700', flexShrink: 1 },
 
   // Generating
   loadingContainer:{ alignItems: 'center', paddingVertical: space.xxl, gap: space.md },
@@ -582,11 +582,11 @@ const s = StyleSheet.create({
 
   // Actions
   actions:         { flexDirection: 'row', gap: space.sm, marginTop: space.sm },
-  regenBtn:        { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xs, backgroundColor: color.haze, borderRadius: radius.pill, paddingVertical: space.md, borderWidth: 1, borderColor: color.haze },
+  regenBtn:        { flex: 1, paddingHorizontal: space.xs, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xs, backgroundColor: color.haze, borderRadius: radius.pill, paddingVertical: space.md, borderWidth: 1, borderColor: color.haze },
   regenBtnFull:    { flex: 0, alignSelf: 'stretch' },
-  regenBtnText:    { ...t.body, color: color.mute, fontWeight: '600' },
+  regenBtnText:    { ...t.body, color: color.mute, fontWeight: '600', flexShrink: 1 },
   acceptBtn:       { flex: 2, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xs, backgroundColor: color.signal, borderRadius: radius.pill, paddingVertical: space.md },
-  acceptBtnText:   { ...t.body, color: color.onInk, fontWeight: '700' },
+  acceptBtnText:   { ...t.body, color: color.onInk, fontWeight: '700', flexShrink: 1 },
   btnDisabled:     { opacity: 0.6 },
 
   // Error

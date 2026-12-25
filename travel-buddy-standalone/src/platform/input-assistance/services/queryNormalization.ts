@@ -42,7 +42,7 @@ export function foldForMatch(input: string): string {
     // Strip combining diacritical marks (U+0300–U+036F).
     .replace(/[̀-ͯ]/g, '')
     .toLowerCase()
-    .replace(/[đðøłßæœþ]/g, (ch) => SPECIAL_LETTER_FOLDS[ch] ?? ch)
+    .replace(/[đðøłßæœþ]/g, (ch) => SPECIAL_LETTER_FOLDS[ch] ?? ch).replace(/[\u3041-\u3096]/g, (kana) => String.fromCharCode(kana.charCodeAt(0) + 0x60)) // べとなむ is ベトナム
     .replace(/\s+/g, ' ')
     .trim();
 }

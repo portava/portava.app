@@ -47,7 +47,7 @@ import {
   respondToAction,
   type CloseoutView,
   type SharedRideView,
-} from './coordinationApi.ts'; import { tr } from '../../../i18n/index.ts';
+} from './coordinationApi.ts'; import { tr } from '../../../i18n/index.ts'; import { withNote } from '../../../lib/inLine.ts';
 
 /**
  * §9's per-state cells, drawn (census T6, T106, T107, T108).
@@ -224,7 +224,7 @@ function PlanCoordination({
         stating.current = false;
         setStateBusy(false);
         if (!r.ok) {
-          const label = `“${quickStateLabel(state)}”`;
+          const label = tr('telegraph.quotedStatus', { status: quickStateLabel(state) });
           setStateError(r.unconfirmed ? tr('telegraph.weCouldNotConfirmSentLookChat', { label }) : errorCopy(r.message, tr('telegraph.wasNotSent2', { label })));
           if (r.unconfirmed) onUnconfirmed?.();
           return;
@@ -649,8 +649,8 @@ function PlanCoordination({
         <View testID="telegraph-coordination-rendezvous">
           <Text style={styles.sectionLabel}>{tr('telegraph.meetingPoint')}</Text>
           <Text style={styles.declaredRow} numberOfLines={2}>
-            {c.rendezvous[0]!.payload?.checkpoint}
-            {c.rendezvous[0]!.payload?.landmark ? ` — ${c.rendezvous[0]!.payload.landmark}` : ''}
+            {withNote(
+              c.rendezvous[0]!.payload?.checkpoint ?? '', c.rendezvous[0]!.payload?.landmark)}
           </Text>
           {c.rendezvous[0]!.payload?.fallbackPoint ? (
             <Text style={styles.meta} numberOfLines={1}>
@@ -722,8 +722,8 @@ function HelpNotice({ text, onEmergencyHelp, onDismiss }: { text: string; onEmer
         <Pressable testID="telegraph-help-request-emergency" accessibilityRole="button" accessibilityLabel={tr('telegraph.emergencyHelp')} onPress={onEmergencyHelp} style={[styles.chip, styles.chipAttention]}>
           <Text style={[styles.chipText, styles.chipTextAttention]}>{tr('telegraph.emergencyHelp')}</Text>
         </Pressable>
-        <Pressable testID="telegraph-help-request-dismiss" accessibilityRole="button" accessibilityLabel={tr('common.dismiss')} onPress={onDismiss} style={styles.chip}>
-          <Text style={styles.chipText}>{tr('common.dismiss')}</Text>
+        <Pressable testID="telegraph-help-request-dismiss" accessibilityRole="button" accessibilityLabel={tr('common.close')} onPress={onDismiss} style={styles.chip}>
+          <Text style={styles.chipText}>{tr('common.close')}</Text>
         </Pressable>
       </View>
     </View>

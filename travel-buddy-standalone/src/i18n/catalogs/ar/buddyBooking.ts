@@ -599,7 +599,6 @@ export const buddyBooking: Translation<typeof en> = {
   positionUnavailable: 'الموقع غير متاح.',
   meetupApproach: 'الطريق إلى اللقاء',
   meetingPoint: 'نقطة اللقاء · {meetingPlace}',
-  viewerTravelerShareMeetupUpFiveMinutes: 'المُشاهد · المسافر {travelerId}. تستمر المشاركة لهذا اللقاء خمس دقائق كحد أقصى. وتنتهي صلاحية كل موقع بعد 30 ثانية.',
   offerLocationSharing: 'عرض مشاركة الموقع',
   viewBuddysApproachDevice: 'متابعة موقع هذا الرفيق في الطريق على هذا الجهاز',
   waitingTravelerAccept: 'بانتظار موافقة المسافر.',
@@ -886,7 +885,6 @@ export const buddyBooking: Translation<typeof en> = {
   cashPortionOfTotal: 'الجزء النقدي من الإجمالي',
   thisSummaryShowsAgreedPricePaymentReceipt: 'يعرض هذا الملخص السعر المتفق عليه. ويسجّل إيصال الدفع أي مبلغ محصَّل.',
   flagBookingSafetyReview: 'هل تريد الإبلاغ عن هذا الحجز لمراجعته من ناحية السلامة؟',
-  reportSubmitted: 'تم إرسال البلاغ',
   ourSafetyTeamWillReviewBooking: 'سيراجع فريق السلامة لدينا هذا الحجز.',
   portavaDidNotAnswerSoReportMay: 'لم يصل رد من Portava، لذا ربما وصل بلاغك وربما لم يصل. إذا أرسلته مرة أخرى، فقد يراه فريق السلامة لدينا مرتين. ولا ضرر في ذلك.',
   couldNotSubmitReportPleaseTryAgain: 'تعذّر إرسال البلاغ. يُرجى إعادة المحاولة.',
@@ -997,4 +995,7 @@ export const buddyBooking: Translation<typeof en> = {
   refusedCityBetaAccessRequired: 'خدمة «استأجر رفيقًا» متاحة في هذه المدينة بدعوة فقط. يمكنك الانضمام إلى قائمة الانتظار ليُنظر في طلبك.',
   refusedBetaAccessRequired: 'خدمة «استأجر رفيقًا» متاحة بدعوة فقط في الوقت الحالي.',
   refusedAdminOnly: 'خدمة «استأجر رفيقًا» غير متاحة بعد.',
+  sendIssueReport: 'إرسال البلاغ',
+  issueReportSent: 'تم إرسال البلاغ',
+  viewerIsTheTraveler: 'المُشاهد: المسافر صاحب هذا الحجز. تستمر المشاركة لهذا اللقاء خمس دقائق كحد أقصى. وتنتهي صلاحية كل موقع بعد 30 ثانية.',
 };

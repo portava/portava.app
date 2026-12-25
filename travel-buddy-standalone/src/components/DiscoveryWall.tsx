@@ -1,4 +1,4 @@
-import { EventMenuScrollView } from '../features/eventMenu/EventMenuScrollView.tsx';
+import { HideCardMenu } from './compass/HideCardMenu.tsx'; import { EventMenuScrollView } from '../features/eventMenu/EventMenuScrollView.tsx';
 import { VisibleRecommendation } from './discovery/VisibleRecommendation.tsx';
 import React, { useState, useEffect } from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet, Alert } from 'react-native';
@@ -457,7 +457,7 @@ export function HiddenGemCard({ gem, onAddToRoute }: { gem: DiscoveryItem; onAdd
               onPress={() => showReportSheet(gem.id, () => setReported(true))}
             >
               <Flag size={13} color={reported ? color.mute : color.mute} />
-            </Pressable>
+            </Pressable><HideCardMenu card={gem.hideable ?? {}} label={tr('compass.hideOrMuteFrom', { name: gem.name })} style={g.reportBtn} />
           </View>
         </View>
       </View>
@@ -579,7 +579,7 @@ export function TravelerPickCard({ pick, onAddToRoute }: { pick: TravelerPick; o
           onPress={() => showReportSheet(pick.id, () => setReported(true))}
         >
           <Flag size={13} color={color.mute} />
-        </Pressable>
+        </Pressable><HideCardMenu card={pick.hideable ?? {}} label={tr('compass.hideOrMuteFrom', { name: pick.place })} style={tpk.reportBtn} />
       </View>
     </View>
   );
@@ -703,10 +703,10 @@ const cp = StyleSheet.create({
   matchRow: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: 'rgba(255,255,255,0.12)', alignSelf: 'flex-start', paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.sm, marginTop: 2 },
   matchText: { ...t.small, color: color.onInk, fontSize: 11 },
   heroBtns: { flexDirection: 'row', gap: space.sm, marginTop: space.sm },
-  ghostBtn: { flex: 1, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingVertical: space.sm, alignItems: 'center' },
-  ghostText: { ...t.small, fontWeight: '700', color: color.onInk },
-  addBtn: { flex: 1, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 4, backgroundColor: color.signal, borderRadius: radius.md, paddingVertical: space.sm },
-  addText: { ...t.small, fontWeight: '800', color: color.onInk },
+  ghostBtn: { flex: 1, paddingHorizontal: space.xs, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingVertical: space.sm, alignItems: 'center' },
+  ghostText: { ...t.small, textAlign: 'center', fontWeight: '700', color: color.onInk },
+  addBtn: { flex: 1, paddingHorizontal: space.xs, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 4, backgroundColor: color.signal, borderRadius: radius.md, paddingVertical: space.sm },
+  addText: { ...t.small, fontWeight: '800', color: color.onInk, flexShrink: 1 },
   sideCol: { flex: 1, gap: space.md },
   sideCard: { flex: 1, flexDirection: 'row', backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, overflow: 'hidden' },
   sideBody: { flex: 1, padding: space.sm, gap: 3 },
@@ -741,14 +741,14 @@ const fc = StyleSheet.create({
   locRow: { flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 1 },
   loc: { ...t.small, color: color.mute, fontSize: 11 },
   btnRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: space.sm },
-  addBtn: { flex: 1, borderWidth: 1.5, borderColor: color.signal, borderRadius: radius.sm, paddingVertical: 6, alignItems: 'center' },
-  addText: { ...t.small, fontWeight: '800', color: color.signal, fontSize: 12 },
+  addBtn: { flex: 1, paddingHorizontal: space.xs, borderWidth: 1.5, borderColor: color.signal, borderRadius: radius.sm, paddingVertical: 6, alignItems: 'center' },
+  addText: { ...t.small, textAlign: 'center', fontWeight: '800', color: color.signal, fontSize: 12 },
   saveBtn: { padding: 4 },
 });
 
 const sh = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, marginTop: space.xl, marginBottom: space.md },
-  title: { ...t.title, color: color.ink, fontSize: 20 },
+  title: { ...t.title, color: color.ink, fontSize: 20, flexShrink: 1 },
   viewAll: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   viewAllText: { ...t.small, color: color.signal, fontWeight: '700' },
 });
@@ -808,8 +808,8 @@ const tpk = StyleSheet.create({
   btnRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: 2 },
   saveBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.sm, borderWidth: 1, borderColor: color.haze },
   saveText: { ...t.small, color: color.mute, fontWeight: '700' },
-  addBtn: { flex: 1, borderWidth: 1.5, borderColor: color.signal, borderRadius: radius.sm, paddingVertical: 6, alignItems: 'center' },
-  addText: { ...t.small, fontWeight: '800', color: color.signal, fontSize: 12 },
+  addBtn: { flex: 1, paddingHorizontal: space.xs, borderWidth: 1.5, borderColor: color.signal, borderRadius: radius.sm, paddingVertical: 6, alignItems: 'center' },
+  addText: { ...t.small, textAlign: 'center', fontWeight: '800', color: color.signal, fontSize: 12 },
   routeBtn: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: space.sm, paddingVertical: 6, borderRadius: radius.sm, borderWidth: 1, borderColor: color.deep },
   routeText: { ...t.small, fontWeight: '700', color: color.deep, fontSize: 11 },
   reportBtn: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: radius.sm, borderWidth: 1, borderColor: color.haze },
@@ -824,7 +824,7 @@ const sv = StyleSheet.create({
   name: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
   meta: { ...t.small, color: color.mute, fontSize: 11 },
   addBtn: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: space.sm, paddingVertical: 6, borderRadius: radius.sm, borderWidth: 1, borderColor: color.haze },
-  addText: { ...t.small, fontWeight: '700', color: color.signal, fontSize: 12 },
+  addText: { ...t.small, fontWeight: '700', color: color.signal, fontSize: 12, flexShrink: 1 },
 });
 
 const ac = StyleSheet.create({

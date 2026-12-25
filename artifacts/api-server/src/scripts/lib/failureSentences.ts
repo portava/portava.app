@@ -401,7 +401,8 @@ export function extractFailureSentences(root: string): FailureSentences {
   function boundTo(d: ts.BindingElement): ts.Node[] {
     const pattern = d.parent, owner = pattern.parent;
     const from: ts.Node[] = ts.isBindingElement(owner) ? boundTo(owner)
-      : ts.isParameter(owner) ? argumentsFor(owner).map(({ given }) => given) : ts.isVariableDeclaration(owner) && owner.initializer ? [owner.initializer] : [];
+      : ts.isParameter(owner) ? argumentsFor(owner).map(({ given }) => given) : ts.isVariableDeclaration(owner) && owner.initializer ? [owner.initializer]
+        : ts.isVariableDeclaration(owner) && ts.isForOfStatement(owner.parent.parent) ? [...(itemsOf(owner.parent.parent.expression) ?? [])] : []; // for (const [key, what] of [["leg_id", "leg"], …])
     if (ts.isArrayBindingPattern(pattern)) return from.flatMap((node) => itemsOf(node)?.[pattern.elements.indexOf(d)] ?? []);
     const field = (d.propertyName ?? d.name).getText();
     return from.flatMap((node) => literalsOf(node)).flatMap((literal) => literal.properties.filter((p) => p.name?.getText() === field)).flatMap((p) => (ts.isPropertyAssignment(p) ? [p.initializer] : ts.isShorthandPropertyAssignment(p) ? [p.name] : []));
@@ -489,7 +490,7 @@ export function extractFailureSentences(root: string): FailureSentences {
       const options = typeof part === "string" ? [part] : wordings(part);
       texts = options.length * texts.length <= MOST_VARIANTS ? texts.flatMap((start) => options.map((end) => start + end)) : texts.map((start) => start + VALUE);
     }
-    return [...new Set(texts)];
+    return [...new Set(texts.map((text) => text.replaceAll(VALUE + VALUE, VALUE)))]; // `${carrier}${number}`: nothing tells two values side by side apart
   }
   /** Texts being followed right now: one that is built from itself (`text += more`) is a value. */
   const open = new Set<ts.Node>();

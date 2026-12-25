@@ -7,7 +7,7 @@
  *
  * Privacy: only shown to accepted members; non-members see a graceful state.
  */
-import React, { useState, useEffect, useCallback, useRef, useSyncExternalStore } from 'react';
+import { leaveHidden, useHiddenChoices } from '../services/hiddenChoices.ts'; import React, { useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
 import {
   View, Text, Pressable, ActivityIndicator, ScrollView, StyleSheet, AppState,
 } from 'react-native';
@@ -15,7 +15,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { Zap, ChevronDown, ChevronUp, Clock, AlertTriangle, Calendar, Sparkles, RefreshCw, Ticket, Cloud, CloudRain, Sun, MapPin, Globe } from 'lucide-react-native';
 import { color, space, radius, type as t, icon, dot} from '../theme/tokens.ts';
 import { fetchDailyBrief, refreshDailyBrief, dismissBriefRecommendation, executeBriefAction, briefAccessLost, briefAccessUnreadable } from '../services/intelligence.ts';
-import { TelegraphFeedbackMenu } from './TelegraphFeedbackMenu.tsx'; import { currentDiscoveryScope, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts'; import { useSession } from '../context/SessionContext.tsx'; import { meetupWallDate } from '../lib/meetupTime.ts'; import { planTimeKind, planTimeText } from '../lib/planTime.ts'; import { appLocale, codeLabel, formatDate as dateText, formatTime as timeText, formatAgo, formatDecimal, formatStoredClock, joinDateTime, tr } from '../i18n/index.ts'; import { clauses, dotted, fromTo } from '../lib/inLine.ts';
+import { TelegraphFeedbackMenu } from './TelegraphFeedbackMenu.tsx'; import { currentDiscoveryScope, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts'; import { useSession } from '../context/SessionContext.tsx'; import { meetupWallDate } from '../lib/meetupTime.ts'; import { planTimeKind, planTimeText } from '../lib/planTime.ts'; import { appLocale, codeLabel, formatDate as dateText, formatTime as timeText, formatAgo, formatDecimal, formatStoredClock, joinDateTime, tr } from '../i18n/index.ts'; import { clauses, dotted, fromTo } from '../lib/inLine.ts'; import { shownName } from '../lib/location/shownPlace.ts';
 
 interface BriefAction {
   id: string;
@@ -129,7 +129,7 @@ function DailyBriefReader({ tripId, date, compact = false, onGapDays, onQuickAct
               ? <Globe size={13} color={color.signal} />
               : <Zap size={13} color={color.signal} fill={color.signal} />}
           </View>
-          <View>
+          <View style={{ flexShrink: 1 }}>
             <Text style={s.headerTitle}>
               {brief.briefType === 'general' ? tr('compass.travelInspiration') : tr('compass.todaysBrief2')}
             </Text>
@@ -350,7 +350,7 @@ function useBriefView(onGapDays: DailyBriefCardProps['onGapDays']) {
     setBrief((b: any) => b && { ...b, suggestions: b.suggestions?.filter((x: any) => x.id !== id) });
   }, []);
 
-  return { brief, access, loading, setLoading, error, setError, note, setNote, shown, show, drop, withdrawGapDays };
+  const hidden = useHiddenChoices(); const chosen = useMemo(() => brief && { ...brief, suggestions: brief.suggestions && leaveHidden(brief.suggestions, (one: any) => ({ category: one?.category }), hidden) }, [brief, hidden]); return { brief: chosen, access, loading, setLoading, error, setError, note, setNote, shown, show, drop, withdrawGapDays };
 }
 
 /** Returns "Updated X h ago" when the brief is ≥ 1 h old, otherwise null. */
@@ -380,7 +380,7 @@ function CompactBriefCard({ brief, tripId }: { brief: any; tripId: string }) {
       </View>
       {brief.planPreview?.[0] && (
         <Text style={sc.next} numberOfLines={1}>
-          {tr(brief.planPreview[0].startsAt && planTimeKind(brief.planPreview[0]) === 'unsettled' ? 'compass.inThePlan' : 'compass.next', { title: brief.planPreview[0].title })}
+          {tr(brief.planPreview[0].startsAt && planTimeKind(brief.planPreview[0]) === 'unsettled' ? 'compass.inThePlan' : 'compass.next', { title: shownName(brief.planPreview[0].title) })}
         </Text>
       )}
       {topSuggestion && (
@@ -465,7 +465,7 @@ function PlanRow({ item }: { item: any }) {
     <View style={s.planRow}>
       <View style={s.planDot} />
       <View style={{ flex: 1 }}>
-        <Text style={s.planTitle} numberOfLines={1}>{item.title}</Text>
+        <Text style={s.planTitle} numberOfLines={1}>{shownName(item.title)}</Text>
         {formatTime(item) && <Text style={s.planTime}>{formatTime(item)}</Text>}
         {item.locationName && <Text style={s.planLoc} numberOfLines={1}>{item.locationName}</Text>}
         {item.warnings?.length > 0 && (
@@ -498,7 +498,7 @@ function EventSuggestionRow({ suggestion, tripId, onDismiss }: { suggestion: any
       </View>
       <TelegraphFeedbackMenu
         recommendationId={suggestion.id}
-        category={suggestion.category}
+        category={suggestion.category} hideable={{ category: suggestion.category }}
         tripId={tripId}
         onDismiss={onDismiss}
       />
@@ -526,7 +526,7 @@ function SuggestionRow({ suggestion, tripId, onDismiss }: { suggestion: any; tri
       </View>
       <TelegraphFeedbackMenu
         recommendationId={suggestion.id}
-        category={suggestion.category}
+        category={suggestion.category} hideable={{ category: suggestion.category }}
         tripId={tripId}
         onDismiss={onDismiss}
       />
@@ -640,7 +640,7 @@ function friendlyWarning(w: string): string {
 const s = StyleSheet.create({
   wrap: { backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, marginHorizontal: space.lg, marginTop: space.xl, overflow: 'hidden' },
   loadRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.lg },
-  loadText: { ...t.small, color: color.mute },
+  loadText: { ...t.small, color: color.mute, flexShrink: 1 },
   errorText: { ...t.small, color: color.signal, padding: space.lg },
   retryBtn: { paddingHorizontal: space.lg, paddingBottom: space.md },
   retryText: { ...t.small, color: color.signal, fontWeight: '700' },
@@ -655,7 +655,7 @@ const s = StyleSheet.create({
   generatedAtRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.sm, paddingHorizontal: space.lg, paddingTop: 2, paddingBottom: space.sm },
   generatedAt: { ...t.small, color: color.mute, fontSize: 10 },
   staleBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#FEF3C7', borderWidth: 1, borderColor: '#FCD34D', borderRadius: radius.pill, paddingHorizontal: 7, paddingVertical: 3 },
-  staleBadgeText: { ...t.small, color: '#92400E', fontSize: 10, fontWeight: '600' },
+  staleBadgeText: { ...t.small, color: '#92400E', fontSize: 10, fontWeight: '600', flexShrink: 1 },
   destRow: { flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 1 },
   destText: { ...t.small, color: color.signal, fontSize: 11 },
   headerRight: { flexDirection: 'row', alignItems: 'center', gap: space.sm },

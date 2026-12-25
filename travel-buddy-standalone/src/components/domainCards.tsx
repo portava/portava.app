@@ -81,7 +81,7 @@ const cc = StyleSheet.create({
   title: { ...t.title, color: color.onInk, fontSize: 19 },
   sub: { ...t.small, color: color.haze },
   reasonRow: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: 'rgba(255,255,255,0.12)', alignSelf: 'flex-start', paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.sm },
-  reason: { ...t.small, color: color.onInk, fontSize: 11 },
+  reason: { ...t.small, color: color.onInk, fontSize: 11, flexShrink: 1 },
   prov: { ...t.small, color: color.onInkMute, fontSize: 10, fontStyle: 'italic' },
   btns: { flexDirection: 'row', gap: space.sm, marginTop: space.sm },
 });
@@ -96,8 +96,8 @@ const idc = StyleSheet.create({
   locRow: { flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 1 },
   loc: { ...t.small, color: color.mute, fontSize: 11 },
   btnRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: space.sm },
-  addBtn: { flex: 1, borderWidth: 1.5, borderColor: color.signal, borderRadius: radius.sm, paddingVertical: 6, alignItems: 'center' },
-  addText: { ...t.small, fontWeight: '800', color: color.signal, fontSize: 12 },
+  addBtn: { flex: 1, paddingHorizontal: space.xs, borderWidth: 1.5, borderColor: color.signal, borderRadius: radius.sm, paddingVertical: 6, alignItems: 'center' },
+  addText: { ...t.small, textAlign: 'center', fontWeight: '800', color: color.signal, fontSize: 12 },
 });
 
 /* Re-exports so all spec-named primitives resolve from one import site. */

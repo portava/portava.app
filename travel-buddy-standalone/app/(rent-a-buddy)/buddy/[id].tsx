@@ -26,7 +26,7 @@ import { useStickyBarInset } from '../../../src/hooks/useBottomInset';
 import { UserOverflowMenu } from '../../../src/components/interaction/UserOverflowMenu';
 import { MeetupAreaPreview } from '../../../src/components/location/MeetupAreaPreview';
 import { formatAwayRange, upcomingAwayRanges } from '../../../src/lib/awayDates';
-import { formatISODay } from '../../../src/lib/dateTime/formatters'; import { codeText, formatDate, formatDecimal, formatSpan, formatStoredClock, formatUsd, placeWithCountry, tr, ltrText } from '../../../src/i18n/index.ts'; import { addonText } from '../../../src/lib/addonTexts';
+import { formatISODay } from '../../../src/lib/dateTime/formatters'; import { codeText, formatDate, formatDecimal, formatSpan, formatStoredClock, formatUsd, placeWithCountry, tr, ltrText } from '../../../src/i18n/index.ts'; import { addonText } from '../../../src/lib/addonTexts'; import { letterOf } from '../../../src/lib/signNames.ts';
 
 function ReviewSection({ buddyId, initialReviews, total, avgRating }: {
   buddyId: string;
@@ -55,7 +55,7 @@ function ReviewSection({ buddyId, initialReviews, total, avgRating }: {
   return (
     <View style={{ paddingHorizontal: space.lg, marginTop: space.xl }}>
       <View style={styles.reviewsHeader}>
-        <Text style={styles.heading}>{tr('buddy.reviews2')}</Text>
+        <Text style={[styles.heading, { flexShrink: 1 }]}>{tr('buddy.reviews2')}</Text>
         <Text style={styles.reviewsAvg}>
           {tr('buddy.reviews3', { decimal: avgRating > 0 ? formatDecimal(avgRating.toFixed(1)) : '—', count: total })}
         </Text>
@@ -214,7 +214,7 @@ export default function BuddyProfileScreen() {
             <CachedImage source={{ uri: buddy.coverPhotoUrl }} style={styles.heroImage} resizeMode="cover" />
           ) : (
             <View style={[styles.heroImage, styles.heroFallback]}>
-              <Text style={styles.heroInitial}>{buddy.displayName?.[0]?.toUpperCase() ?? '?'}</Text>
+              <Text style={styles.heroInitial}>{letterOf(buddy.displayName ?? '?')}</Text>
             </View>
           )}
           {/* Nav overlay */}
@@ -408,7 +408,7 @@ export default function BuddyProfileScreen() {
         <View style={styles.section}>
           <View style={styles.sectionRow}>
             <MapPin size={16} color={color.signal} />
-            <Text style={styles.sectionTitle}>{tr('buddy.publicMeetupLocations')}</Text>
+            <Text style={[styles.sectionTitle, { flexShrink: 1 }]}>{tr('buddy.publicMeetupLocations')}</Text>
           </View>
           {buddy.meetupBaseLat != null && buddy.meetupBaseLng != null && (
             <View style={{ marginBottom: space.sm }}>
@@ -572,13 +572,13 @@ const HERO_HEIGHT = 300; const styles = StyleSheet.create({
   addonDesc: { ...t.small, color: color.mute, marginTop: 2 },
   addonPrice: { ...t.bodyStrong, color: color.signal },
   reviewsHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.md },
-  reviewsAvg: { ...t.small, color: color.mute, fontWeight: '600' },
+  reviewsAvg: { ...t.small, color: color.mute, fontWeight: '600', flexShrink: 1 },
   reviewCard: { paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: color.haze },
   reviewTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.xs },
   reviewDate: { ...t.small, color: color.mute },
   reviewBody: { ...t.body, color: color.ink, lineHeight: 20 },
   reportRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs, justifyContent: 'center', padding: space.xl },
-  reportText: { ...t.small, color: color.mute },
+  reportText: { ...t.small, color: color.mute, flexShrink: 1 },
   trustRingRow: { flexDirection: 'row', alignItems: 'center', gap: space.lg },
   trustRing: {
     width: avatar.s72, height: avatar.s72, borderRadius: avatar.s72 / 2,

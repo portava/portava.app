@@ -261,7 +261,7 @@ function FindTravelers({ epoch }: { epoch: number }) {
               scrollEventThrottle={16}
               ListHeaderComponent={
                 <View style={styles.sectionHeaderRow}>
-                  <Text style={styles.sectionHeader}>{tr('discovery.peopleYouMayKnow')}</Text>
+                  <Text style={[styles.sectionHeader, { flexShrink: 1 }]}>{tr('discovery.peopleYouMayKnow')}</Text>
                   <Pressable accessibilityRole="button" accessibilityLabel={tr('discovery.refreshSuggestions')}
                     onPress={handleRefreshSuggestions}
                     hitSlop={8}

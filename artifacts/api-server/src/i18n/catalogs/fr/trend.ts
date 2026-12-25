@@ -1,0 +1,33 @@
+import type { trend as en } from "../en/trend.js";
+import type { Translation } from "../../index.js";
+
+export const trend: Translation<typeof en> = {
+  emerging: "Nouveau par ici, et commence à attirer l’attention.",
+  emergingTrips: "Nouveau par ici, et ajouté à des voyages par plusieurs personnes sans lien entre elles.",
+  emergingTripsIn: "Nouveau à {area}, et ajouté à des voyages par plusieurs personnes sans lien entre elles.",
+  emergingSaves: "Nouveau par ici, et enregistré par plusieurs personnes sans lien entre elles.",
+  emergingSavesIn: "Nouveau à {area}, et enregistré par plusieurs personnes sans lien entre elles.",
+  emergingGroups: "Commence à percer auprès de plusieurs groupes indépendants.",
+  emergingGroupsIn: "Commence à percer à {area} auprès de plusieurs groupes indépendants.",
+  trending: "De plus en plus populaire ici ces derniers jours.",
+  trendingTrips: "Souvent ajouté à des voyages ces derniers jours.",
+  trendingTripsIn: "Souvent ajouté à des voyages à {area} ces derniers jours.",
+  trendingSaves: "Enregistré plus que d’habitude ces derniers jours.",
+  trendingSavesIn: "Enregistré plus que d’habitude à {area} ces derniers jours.",
+  trendingGroups: "De plus en plus populaire auprès de groupes indépendants ces derniers jours.",
+  trendingGroupsIn: "De plus en plus populaire à {area} auprès de groupes indépendants ces derniers jours.",
+  establishedTrips: "Régulièrement ajouté à des voyages, pas seulement cette semaine.",
+  establishedTripsIn: "Régulièrement ajouté à des voyages à {area}, pas seulement cette semaine.",
+  establishedSaves: "Régulièrement enregistré, pas seulement cette semaine.",
+  establishedSavesIn: "Régulièrement enregistré à {area}, pas seulement cette semaine.",
+  established: "Toujours fréquenté ici, pas seulement cette semaine.",
+  establishedIn: "Toujours fréquenté à {area}, pas seulement cette semaine.",
+  cooling: "Plus calme que ces derniers temps.",
+  coolingIn: "Plus calme à {area} que ces derniers temps.",
+  rediscoveredTrips: "De nouveau ajouté à des voyages après une période calme.",
+  rediscoveredTripsIn: "De nouveau ajouté à des voyages à {area} après une période calme.",
+  rediscoveredSaves: "De nouveau enregistré après une période calme.",
+  rediscoveredSavesIn: "De nouveau enregistré à {area} après une période calme.",
+  rediscovered: "Attire de nouveau l’attention après une période calme.",
+  rediscoveredIn: "Attire de nouveau l’attention à {area} après une période calme.",
+};

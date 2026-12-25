@@ -126,7 +126,7 @@ export function JoinRequestsList({
                 {res?.state === 'done' ? (
                   <View style={s.inline} testID={`join-request-${o!.decision}d-${r.id}`}>
                     {o!.decision === 'approve' ? <UserCheck size={12} color={color.success} /> : <UserX size={12} color={color.mute} />}
-                    <Text style={[s.detail, { marginTop: 0, color: o!.decision === 'approve' ? color.success : color.mute }]}>
+                    <Text style={[s.detail, { marginTop: 0, color: o!.decision === 'approve' ? color.success : color.mute }, { flexShrink: 1 }]}>
                       {o!.decision === 'approve' ? tr('itinerary.approvedTheyCrew') : tr('itinerary.declined')}
                     </Text>
                   </View>
@@ -156,7 +156,7 @@ export function JoinRequestsList({
 const s = StyleSheet.create({
   wrap: { marginHorizontal: space.lg, marginTop: space.md, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, ...shadow.card, overflow: 'hidden', paddingVertical: space.xs },
   headRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.lg, paddingTop: space.sm },
-  heading: { ...t.small, fontWeight: '700', color: color.ink },
+  heading: { ...t.small, fontWeight: '700', color: color.ink, flexShrink: 1 },
   link: { ...t.small, color: color.signalStrong, fontWeight: '600' },
   group: { ...t.stamp, color: color.mute, fontWeight: '700', paddingHorizontal: space.lg, paddingTop: space.sm, textTransform: 'uppercase' },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.sm },

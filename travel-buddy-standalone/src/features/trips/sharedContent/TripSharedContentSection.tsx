@@ -240,7 +240,7 @@ function ChecklistsTab({ tripId, client }: { tripId: string; client: typeof api 
             {c.items.map((i) => (
               <Pressable key={i.id} onPress={() => void tick(c, i)} style={s.check} testID={`shared-checklist-item-${i.id}`} accessibilityRole="checkbox" accessibilityState={{ checked: i.is_done }}>
                 {i.is_done ? <SquareCheck size={15} color={color.success} /> : <Square size={15} color={color.mute} />}
-                <Text style={[s.body, i.is_done && { textDecorationLine: 'line-through', color: color.mute }]}>{i.label}</Text>
+                <Text style={[s.body, i.is_done && { textDecorationLine: 'line-through', color: color.mute }, { flexShrink: 1 }]}>{i.label}</Text>
               </Pressable>
             ))}
             <View style={s.formRow}>
@@ -295,7 +295,7 @@ function RemindersTab({ tripId, client }: { tripId: string; client: typeof api }
       <View style={s.form}>
         <TextInput value={title} onChangeText={setTitle} placeholder={tr('itinerary.remindMeEGCheckOnline')} placeholderTextColor={color.mute} style={s.input} testID="shared-reminder-title" />
         <View style={s.formRow}>
-          <TextInput value={when} onChangeText={setWhen} placeholder="YYYY-MM-DD HH:MM" placeholderTextColor={color.mute} style={[s.input, { flex: 1 }, ltrInput()]} autoCapitalize="none" testID="shared-reminder-when" />
+          <TextInput value={when} onChangeText={setWhen} placeholder={tr('time.dateAndTimeHint')} placeholderTextColor={color.mute} style={[s.input, { flex: 1 }, ltrInput()]} autoCapitalize="none" testID="shared-reminder-when" />
           <Pressable onPress={() => void add()} style={[s.smallBtn, s.primary]} testID="shared-reminder-add" accessibilityRole="button"><Text style={[s.smallBtnText, { color: '#fff' }]}>{tr('common.add')}</Text></Pressable>
         </View>
         {formErr ? <Text style={[s.detail, { color: color.signalStrong }]}>{formErr}</Text> : null}
@@ -381,7 +381,7 @@ const s = StyleSheet.create({
   tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, paddingHorizontal: space.lg, paddingVertical: space.sm },
   tab: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: space.sm, paddingVertical: 4, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze },
   tabOn: { backgroundColor: color.deep, borderColor: color.deep },
-  tabText: { ...t.stamp, color: color.ink },
+  tabText: { ...t.stamp, color: color.ink, flexShrink: 1 },
   form: { paddingHorizontal: space.lg, gap: space.xs },
   formRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   input: { ...t.small, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.sm, paddingVertical: space.xs, minHeight: 36 },

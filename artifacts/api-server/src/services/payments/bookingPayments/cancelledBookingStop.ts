@@ -95,9 +95,9 @@ async function askForOne(deps: PaymentSliceDeps, b: BookingForPayment, by: "trav
     if (why) return why;
     const first = own[0], trigger = (first?.reason as RefundTrigger | undefined) ?? refundRule(b, deps.now());
     if (!trigger) return "for_support";
-    const role = first?.requestedByRole ?? (by === "system" ? "admin" : "traveler");
+    const role = first?.requestedByRole ?? (by === "system" ? "admin" : "traveler"), asker = role === "buddy" ? b.buddyUserId : b.travelerId;
     const asked = await requestBookingRefund(deps, {
-      bookingId: b.bookingId, paymentId: id, trigger, actorIsAdmin: role === "admin", actorUserId: role === "buddy" && b.buddyUserId ? b.buddyUserId : b.travelerId,
+      bookingId: b.bookingId, paymentId: id, trigger, actorIsAdmin: role === "admin", actorUserId: asker ?? "nobody", ...(first && asker === null && role !== "admin" ? { inNameOf: first } : {}),
       ...(by === "system" ? { worker: true as const } : {}),
     });
     // Somebody else asked for it at the same moment, in another name. It is the same refund, so it is asked for in theirs.
@@ -108,7 +108,7 @@ async function askForOne(deps: PaymentSliceDeps, b: BookingForPayment, by: "trav
 /**
  * Ask the refund process for a cancelled booking's money, by its rules, in the name of who asks: the traveller, or the
  * system, which acts for Portava as it does for a late booking that was closed. Asking again is the same refund, whoever
- * asks, so it keeps the name of the first.
+ * asks, so it keeps the name of the first, also when that person has left since.
  *
  * Each payment is asked for by itself, or only the one that `only` names: what stands in the way of one does not hold the
  * others up, and one that was returned already is not taken for another.

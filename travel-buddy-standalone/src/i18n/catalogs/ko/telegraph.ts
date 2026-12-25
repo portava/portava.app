@@ -42,7 +42,7 @@ export const telegraph: Translation<typeof en> = {
   sentReadStatusUnavailable: '보냄 · 읽음 여부를 확인할 수 없음',
   tapToRetry: '탭해서 다시 시도',
   sendingTooFastTryAgainMoment: '너무 빨리 보내고 있어요 · 잠시 후 다시 시도해 주세요',
-  sendingTooFastTryAgainUnderMinute: '너무 빨리 보내고 있어요 · 1분 이내에 다시 시도할 수 있어요',
+  sendingTooFastTryAgainUnderMinute: '너무 빨리 보내고 있어요 · 1분이 지나기 전에 다시 보낼 수 있게 돼요',
   sendingTooFastTryAgainAbout: '너무 빨리 보내고 있어요 · 약 {span} 후에 다시 시도해 주세요',
   harassmentOrBullying: '괴롭힘 또는 따돌림',
   spamOrScam: '스팸 또는 사기',
@@ -724,7 +724,6 @@ export const telegraph: Translation<typeof en> = {
   going: '참석',
   maybe: '미정',
   cant: '불참',
-  going2: '참석',
   couldNotRsvp: '참석 여부를 보내지 못했어요',
   more2: { other: '{firstLabel} 외 {count}개' },
   confirmed: '확정됨',
@@ -1424,4 +1423,6 @@ export const telegraph: Translation<typeof en> = {
   cancelSending: '보내기 취소',
   someonePlannedAMeetup: '누군가 모임을 계획했어요',
   someoneAskedForHelp: '누군가 도움을 요청했어요',
+  goingBehindFaces: { other: '참석' },
+  quotedStatus: '‘{status}’',
 };

@@ -28,7 +28,7 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { PlaneTakeoff } from 'lucide-react-native';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
-import { updateLayoverSession, type LayoverSession, type ReplanOutcome } from '../../services/layover.ts'; import { errorCopy } from '../../lib/errorCopy.ts'; import { formatSpan, tr } from '../../i18n/index.ts';
+import { updateLayoverSession, type LayoverSession, type ReplanOutcome } from '../../services/layover.ts'; import { errorCopy } from '../../lib/errorCopy.ts'; import { formatSpan, joinSentences, tr, dash } from '../../i18n/index.ts';
 
 /** Offered shifts, in minutes. Negative = the flight was brought forward. */
 const OFFERED_SHIFTS: Array<{ minutes: number; label: string }> = [
@@ -64,7 +64,7 @@ interface Props {
   canEdit: boolean;
   /** Called after a successful PATCH so the dashboard re-certifies everything. */
   onChanged: () => void;
-  onError: (message: string) => void;
+  onError: (message: string) => void; /** Tells the trip that its next flight leaves then too. Answers with what to say when the trip may still have the old time, or null. */ tellTrip?: (departureTime: string) => Promise<string | null>;
 }
 
 function shiftIso(iso: string | null, minutes: number): string | null {
@@ -109,9 +109,9 @@ export function replanLines(replan: Extract<ReplanOutcome, { ran: true }>): stri
   return lines;
 }
 
-export function LayoverFlightChangeCard({ session, canEdit, onChanged, onError }: Props) {
+export function LayoverFlightChangeCard({ session, canEdit, onChanged, onError, tellTrip }: Props) {
   const [busy, setBusy] = useState<number | null>(null);
-  const [replan, setReplan] = useState<ReplanOutcome | null>(null);
+  const [replan, setReplan] = useState<ReplanOutcome | null>(null); const [inTrip, setInTrip] = useState<string | null>(null);
 
   const apply = useCallback(async (minutes: number) => {
     if (busy !== null) return;
@@ -125,13 +125,13 @@ export function LayoverFlightChangeCard({ session, canEdit, onChanged, onError }
         ...(boardingTime ? { boardingTime } : {}),
       });
       setReplan(res.replan);
-      onChanged();
+      onChanged(); if (tellTrip) setInTrip(await tellTrip(departureTime)); // the layover first: it holds whatever becomes of the trip
     } catch {
       onError(tr('layover.thatChangeCouldNotSavedPleaseTry'));
     } finally {
       setBusy(null);
     }
-  }, [busy, onError, onChanged, session.boardingTime, session.departureTime, session.id]);
+  }, [busy, onError, onChanged, tellTrip, session.boardingTime, session.departureTime, session.id]);
 
   const lines = useMemo(
     () => (replan && replan.ran ? replanLines(replan) : []),
@@ -147,7 +147,7 @@ export function LayoverFlightChangeCard({ session, canEdit, onChanged, onError }
         <Text style={styles.title}>{tr('layover.flightTimeChanged')}</Text>
       </View>
       <Text style={styles.sub}>
-        {tr('layover.tellUsWellRecomputeWindowDeadlinePlan')}
+        {joinSentences(tr('layover.tellUsWellRecomputeWindowDeadlinePlan'), tellTrip && tr('layover.yourTripGetsNewTimeToo'))}
       </Text>
 
       <View style={styles.row}>
@@ -166,7 +166,7 @@ export function LayoverFlightChangeCard({ session, canEdit, onChanged, onError }
           </Pressable>
         ))}
       </View>
-
+      {inTrip ? <Text style={styles.line} accessibilityRole="alert" testID="flight-change-trip">{inTrip}</Text> : null}
       {replan && !replan.ran ? (
         <Text style={styles.refusal} testID="replan-refusal">
           {REFUSAL_TEXT[replan.reason] ?? errorCopy(replan.detail, tr('layover.planNotMadeAgain'))}
@@ -183,7 +183,7 @@ export function LayoverFlightChangeCard({ session, canEdit, onChanged, onError }
               style={replan.notify.priority === 'high' ? styles.actHigh : styles.actNormal}
               testID="replan-notify"
             >
-              {replan.notify.priority === 'high' ? `${tr('layover.checkYourPlan')} — ` : `${tr('layover.worthKnowing')} — `}
+              {replan.notify.priority === 'high' ? tr('layover.checkYourPlan') : tr('layover.worthKnowing')}{dash()}
               {replan.notify.reason}
             </Text>
           ) : (

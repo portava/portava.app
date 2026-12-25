@@ -353,7 +353,7 @@ const s = StyleSheet.create({
   title: {
     ...t.title,
     fontSize: 17,
-    color: color.ink,
+    color: color.ink, flexShrink: 1,
   },
   subtitle: {
     ...t.small,
@@ -454,7 +454,7 @@ const s = StyleSheet.create({
   ctaText: {
     ...t.bodyStrong,
     color: color.paper,
-    fontSize: 15,
+    fontSize: 15, flexShrink: 1,
   },
   ctaHint: {
     ...t.small,

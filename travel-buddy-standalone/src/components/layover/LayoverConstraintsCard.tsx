@@ -64,7 +64,7 @@ import {
   storageNote,
   unsavedNote,
 } from './layoverConstraintFacts.ts';
-import { describeCautions, describeLandsideBadge } from './layoverVerdictFacts.ts'; import { errorCopy } from '../../lib/errorCopy.ts'; import { tr } from '../../i18n/index.ts';
+import { describeCautions, describeLandsideBadge } from './layoverVerdictFacts.ts'; import { errorCopy } from '../../lib/errorCopy.ts'; import { tr, dash } from '../../i18n/index.ts';
 
 interface Props {
   sessionId: string;
@@ -345,7 +345,7 @@ function SessionConstraintsCard({ sessionId, canEdit, refreshKey = 0, onChanged,
         <Text style={styles.blockTitle}>{tr('layover.yourBags')}</Text>
         {selectedMode ? (
           <Text style={styles.current} testID="layover-constraints-baggage-current">
-            {BAGGAGE_MODE_COPY[selectedMode].label} — {BAGGAGE_MODE_COPY[selectedMode].blurb}
+            {BAGGAGE_MODE_COPY[selectedMode].label}{dash()}{BAGGAGE_MODE_COPY[selectedMode].blurb}
           </Text>
         ) : (
           // Nothing four-way is stored. Say what is being COUNTED rather than

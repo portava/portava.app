@@ -25,7 +25,7 @@ export function FreshnessBadge({ freshness, ageMinutes, label }: FreshnessBadgeP
   const rel = relativeAgeLabel(ageMinutes);
   const text = label?.trim() || (rel ? rel : freshnessClassLabel(freshness));
   return (
-    <View style={styles.wrap} accessibilityLabel={tr('media.updated2', { text })}>
+    <View style={styles.wrap} accessibilityLabel={label?.trim() || rel || freshness === 'live' ? tr('media.updated2', { text }) : text}>
       <View style={[styles.dot, { backgroundColor: dotColor }]} />
       <Text style={styles.text} numberOfLines={1}>
         {text}

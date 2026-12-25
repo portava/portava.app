@@ -58,6 +58,7 @@ export function shownName<T extends string | null | undefined>(saved: T): T | st
   if (!saved || appLocale() === 'en') return saved;
   const near = /^Near ([\d.]+°)([NS]), ([\d.]+°)([EW])$/.exec(saved);
   if (near) return tr(NEAR[`${near[2]}${near[4]}` as keyof typeof NEAR], { lat: near[1]!, lng: near[3]! });
-  const words = SHOWN.get(saved);
+  const layover = /^Layover in (.+) \(([A-Z]{3})\)$/.exec(saved), words = SHOWN.get(saved); // the first is what the server calls a layover's row in a trip's plan
+  if (layover) return layover[1] === 'stopover city' ? tr('layover.layoverAtAirport', { airport: layover[2]! }) : tr('layover.layoverInAirport', { city: layover[1]!, airport: layover[2]! }); // its words for a city that nobody named
   return words ? tr(words) : saved;
 }

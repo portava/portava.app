@@ -1,0 +1,30 @@
+import type { heartbeat as en } from "../en/heartbeat.js";
+import type { Translation } from "../../index.js";
+
+export const heartbeat: Translation<typeof en> = {
+  overlaps: "“{first}” ({start}–{end}) ซ้อนกับ “{second}” เวลา {time}",
+  shortGap: "“{first}” จบเวลา {end} และ “{second}” เริ่มเวลา {time} ห่างกันเพียง {gap} แต่ใช้เวลาไปถึงประมาณ {min}",
+  weatherClash: "“{title}” วันที่ {day} เป็นแผนกลางแจ้งและไม่เข้ากับพยากรณ์อากาศ ({weather}, {mm} mm)",
+  meetupCancelled: "“{title}” เชื่อมโยงกับนัดเจอที่ถูกยกเลิก",
+  cancelled: "“{title}” ถูกยกเลิกแล้ว",
+  cancelledNote: "“{title}” ถูกยกเลิกแล้ว: {note}",
+  delayed: "การเดินทางของ “{title}” ล่าช้าประมาณ {min}",
+  delayedNote: "การเดินทางของ “{title}” ล่าช้าประมาณ {min}: {note}",
+  mayBeClosed: "“{title}” อาจปิดในเวลาที่วางแผนไว้",
+  mayBeClosedNote: "“{title}” อาจปิดในเวลาที่วางแผนไว้: {note}",
+  startLater: "{issue} แนะนำให้เริ่ม “{title}” ช้าลง {min}",
+  startEarlier: "{issue} แนะนำให้เริ่ม “{title}” เร็วขึ้น {min} เพื่อให้มีเวลาพอ",
+  shiftLater: "{issue} แนะนำให้เลื่อนออกไป {min}",
+  markCancelled: "{issue} แนะนำให้ทำเครื่องหมายว่ายกเลิก รายการอื่นทั้งหมดยังเป็นไปตามแผน",
+  markCancelledMoveUp: "{issue} แนะนำให้ทำเครื่องหมายว่ายกเลิก และเลื่อน “{title}” ขึ้นมาใช้เวลาที่ว่าง รายการอื่นทั้งหมดยังเป็นไปตามแผน",
+  indoorInstead: "{issue} ลองพิจารณาทางเลือกในร่มหรือเปลี่ยนวัน",
+  markTentative: "{issue} แนะนำให้ทำเครื่องหมายว่ายังไม่แน่นอนจนกว่าจะยืนยันเวลาเปิดปิดได้",
+  rainOn: "ฝนตกวันที่ {day}",
+  rainOnDetail: "{weather}, {mm} mm แผนในวันนั้นอาจต้องมีทางเลือกในร่มสำรอง",
+  gone: "{title}: ไม่มีรายการนี้แล้ว",
+  fixed: "{title}: รายการนี้กำหนดเป็น “ตายตัว” จึงจะไม่ถูกเลื่อนโดยอัตโนมัติ",
+  notPermitted: "{title}: การตั้งค่าปรับอัตโนมัติของคุณไม่อนุญาต",
+  followsLayover: "{title}: เป็นไปตามการแวะต่อเครื่องของคุณ เปิดการแวะต่อเครื่องเพื่อเปลี่ยน",
+  notYours: "{title}: เฉพาะคนที่เพิ่มแผนส่วนตัวนี้เท่านั้นที่เปลี่ยนได้",
+  notChecked: "{title}: ขณะนี้เราไม่สามารถตรวจสอบรายการนี้ในแผนได้ โปรดลองอีกครั้งในไม่ช้า",
+};

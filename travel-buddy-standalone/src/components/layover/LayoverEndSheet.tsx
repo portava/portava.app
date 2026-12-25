@@ -155,7 +155,7 @@ const styles = StyleSheet.create({
   btn:        { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, paddingVertical: space.md, borderRadius: radius.md },
   btnDisabled:{ opacity: 0.5 },
   primary:    { backgroundColor: color.deep },
-  primaryText:{ ...t.bodyStrong, color: color.paper },
-  destructiveText: { ...t.bodyStrong, color: color.signalDim },
+  primaryText:{ ...t.bodyStrong, color: color.paper, flexShrink: 1 },
+  destructiveText: { ...t.bodyStrong, color: color.signalDim, flexShrink: 1 },
   cancelText: { ...t.body, color: color.mute },
 });

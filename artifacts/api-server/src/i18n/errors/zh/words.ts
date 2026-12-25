@@ -41,11 +41,9 @@ export const words: Words = {
     off_app_payment: "应用外付款", route_changed: "路线变更", fake_profile: "虚假资料", other: "其他",
   },
   changeField: { date: "日期", start_time: "开始时间", duration_h: "时长", service: "服务", price_usd: "价格" },
-  /** What only the person who added a private plan can change. */
-  planField: { title: "标题", notes: "备注", privacy: "隐私设置", place: "地点" },
   /** The parts of a trip that are read one by one. */
   tripPart: {
-    stages: "阶段", legs: "交通路段", commitments: "固定安排", "plan items": "计划项目", outcomes: "结果", goals: "目标", "decision tasks": "待决定事项", proposals: "提议",
+    stages: "阶段", legs: "路程", commitments: "固定安排", "plan items": "计划项目", outcomes: "结果", goals: "目标", "decision tasks": "待决定事项", proposals: "提议",
     "proposal votes": "提议投票", risks: "风险",
   },
   /** For whom an event is. */

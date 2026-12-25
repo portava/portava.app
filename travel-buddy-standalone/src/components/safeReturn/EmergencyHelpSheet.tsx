@@ -139,7 +139,7 @@ export function EmergencyHelp({ onClose, tripId, countryCode, onMessageTrustedCi
           {numbers.state === 'loading' && (
             <View style={[styles.option, styles.callBox]} testID="emergency-number-loading">
               <ActivityIndicator color={color.signal} />
-              <Text style={styles.optionSub}>{tr('safety.lookingUpLocalEmergencyNumber')}</Text>
+              <Text style={[styles.optionSub, { flexShrink: 1 }]}>{tr('safety.lookingUpLocalEmergencyNumber')}</Text>
             </View>
           )}
 
@@ -219,7 +219,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     marginBottom: space.md,
   },
-  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexShrink: 1 },
   title: { ...t.bodyStrong, color: color.ink, fontSize: 17 },
   sub: { ...t.small, color: color.mute, fontSize: 12, lineHeight: 18, marginBottom: space.lg },
   option: {

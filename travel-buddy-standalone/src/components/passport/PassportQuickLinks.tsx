@@ -160,10 +160,10 @@ export function PassportQuickLinks({ onShare }: PassportQuickLinksProps) {
                 <Glyph size={icon.s20} color={PP.ink} />
               </View>
               <View style={s.rowText}>
-                <Text style={s.rowLabel} numberOfLines={1}>
+                <Text style={s.rowLabel} numberOfLines={2}>
                   {row.label}
                 </Text>
-                <Text style={s.rowSublabel} numberOfLines={1}>
+                <Text style={s.rowSublabel} numberOfLines={2}>
                   {row.sublabel}
                 </Text>
               </View>

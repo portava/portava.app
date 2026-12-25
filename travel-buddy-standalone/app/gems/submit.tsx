@@ -752,7 +752,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 14,
   },
-  wizardTitle: { fontSize: 17, fontWeight: '700', color: '#E8F0FE' },
+  wizardTitle: { fontSize: 17, fontWeight: '700', color: '#E8F0FE', flexShrink: 1 },
 
   progressRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 28, marginBottom: 4 },
   progressDot: {
@@ -791,7 +791,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12, paddingVertical: 8,
   },
   catBtnActive: { backgroundColor: '#4C8BF5', borderColor: '#4C8BF5' },
-  catBtnText: { color: '#8A9BB5', fontSize: 13, fontWeight: '500' },
+  catBtnText: { color: '#8A9BB5', fontSize: 13, fontWeight: '500', flexShrink: 1 },
   catBtnTextActive: { color: '#fff', fontWeight: '700' },
 
   priceRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

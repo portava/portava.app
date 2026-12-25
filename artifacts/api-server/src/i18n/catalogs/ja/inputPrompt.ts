@@ -1,0 +1,31 @@
+import type { inputPrompt as en } from "../en/inputPrompt.js";
+import type { Translation } from "../../index.js";
+
+export const inputPrompt: Translation<typeof en> = {
+  label_right_now: "今すぐ",
+  ask_right_now: "今、何をしたらいいですか？",
+  label_tonight: "今夜",
+  ask_tonight: "今夜は何をしたらいいですか？",
+  label_meet: "人と出会う",
+  ask_meet: "近くの人と出会うのを手伝ってください。今、近くに誰がいて、どんな集まりがありますか？",
+  label_build_day: "1日の予定を作る",
+  ask_build_day: "今日の残りの予定を立ててください。",
+  label_surprise: "おまかせ",
+  ask_surprise: "自分では思いつかないようなものを提案してください。",
+  label_my_trip: "自分の旅行",
+  ask_my_trip: "旅行の状況を教えてください。次は何をしたらいいですか？",
+  label_eat_nearby: "近くで食事",
+  ask_eat_nearby: "近くで食事をするなら、どこがいいですか？",
+  label_after_this: "このあと",
+  ask_after_this: "このあとは、どこに行ったらいいですか？",
+  label_hidden_gem: "穴場",
+  ask_hidden_gem: "穴場を探してください。",
+  label_tonightIn: "{city}の今夜",
+  ask_tonightIn: "今夜、{city}ではどこに行ったらいいですか？",
+  label_eatIn: "{city}で食事",
+  ask_eatIn: "{city}で食事をするなら、どこがいいですか？",
+  label_nextOnTrip: "旅行の次の予定",
+  ask_nextOnTrip: "旅行の次の予定は何がいいですか？",
+  label_again: "もう一度{city}へ",
+  ask_again: "{city}へもう一度行く旅行を計画してください",
+};

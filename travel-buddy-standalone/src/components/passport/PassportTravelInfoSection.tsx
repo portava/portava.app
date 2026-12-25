@@ -318,7 +318,7 @@ const s = StyleSheet.create({
   essText: {
     ...t.small,
     color: color.mute,
-    fontSize: 11,
+    fontSize: 11, flexShrink: 1,
   },
   emergencyDisclaimer: {
     ...t.small,

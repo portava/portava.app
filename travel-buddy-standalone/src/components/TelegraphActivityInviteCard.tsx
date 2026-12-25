@@ -82,7 +82,7 @@ const styles = StyleSheet.create({
   title: { ...t.bodyStrong, color: color.ink, marginTop: 2 },
   time: { ...t.small, color: color.mute, marginTop: 4 },
   actions: { flexDirection: 'row', gap: space.sm },
-  btn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xs, paddingVertical: 8, borderRadius: radius.pill },
+  btn: { flex: 1, flexDirection: 'row', paddingHorizontal: space.xs, alignItems: 'center', justifyContent: 'center', gap: space.xs, paddingVertical: 8, borderRadius: radius.pill },
   declineBtn: { borderWidth: 1, borderColor: color.haze, backgroundColor: color.paper },
   acceptBtn: { backgroundColor: color.signal },
   declineTxt: { ...t.small, color: color.mute, fontWeight: '700' },

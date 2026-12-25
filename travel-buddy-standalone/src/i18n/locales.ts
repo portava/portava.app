@@ -4,7 +4,7 @@
  * To add one: add it here, add src/i18n/catalogs/<code>/, add its loader in loadCatalog.ts, its plural rule in plural.ts,
  * its words in UploadWords.kt (Android's upload notice), and its permission texts in /locales. `pnpm check:translations` names what is missing.
  */
-export type AppLocale = 'en' | 'vi' | 'ar' | 'ko' | 'zh';
+export type AppLocale = 'en' | 'vi' | 'ar' | 'ko' | 'zh' | 'es' | 'pt' | 'fr' | 'ja' | 'th';
 
 export interface LocaleInfo {
   code: AppLocale;
@@ -26,7 +26,7 @@ export const LOCALES: Record<AppLocale, LocaleInfo> = {
   en: { code: 'en', nativeName: 'English', direction: 'ltr', defaultTag: 'en-US', review: 'source' },
   vi: { code: 'vi', nativeName: 'Tiếng Việt', direction: 'ltr', defaultTag: 'vi-VN', review: 'machine' },
   ar: { code: 'ar', nativeName: 'العربية', direction: 'rtl', defaultTag: 'ar', review: 'machine' },
-  ko: { code: 'ko', nativeName: '한국어', direction: 'ltr', defaultTag: 'ko-KR', review: 'machine' }, zh: { code: 'zh', nativeName: '简体中文', direction: 'ltr', defaultTag: 'zh-CN', review: 'machine' }, // zh is Simplified Chinese
+  ko: { code: 'ko', nativeName: '한국어', direction: 'ltr', defaultTag: 'ko-KR', review: 'machine' }, zh: { code: 'zh', nativeName: '简体中文', direction: 'ltr', defaultTag: 'zh-CN', review: 'machine' }, es: { code: 'es', nativeName: 'Español', direction: 'ltr', defaultTag: 'es-ES', review: 'machine' }, pt: { code: 'pt', nativeName: 'Português (Brasil)', direction: 'ltr', defaultTag: 'pt-BR', review: 'machine' }, fr: { code: 'fr', nativeName: 'Français', direction: 'ltr', defaultTag: 'fr-FR', review: 'machine' }, ja: { code: 'ja', nativeName: '日本語', direction: 'ltr', defaultTag: 'ja-JP', review: 'machine' }, th: { code: 'th', nativeName: 'ไทย', direction: 'ltr', defaultTag: 'th-TH', review: 'machine' }, // zh is Simplified Chinese, pt the Portuguese of Brazil
 };
 
 export const APP_LOCALES = Object.keys(LOCALES) as AppLocale[];

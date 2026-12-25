@@ -12,7 +12,7 @@ import React from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { Sparkles, Gem } from 'lucide-react-native';
 import { color, radius, space } from '../../../theme/tokens.ts';
-import type { ForYouNowItem } from '../types/mediaContext.ts'; import { codeText, tr } from '../../../i18n/index.ts';
+import type { ForYouNowItem } from '../types/mediaContext.ts'; import { codeText, tr } from '../../../i18n/index.ts'; import { commaList } from '../../../lib/inLine.ts';
 
 export interface ForYouNowStripProps {
   items: ForYouNowItem[];
@@ -50,7 +50,7 @@ export function ForYouNowStrip({ items, onSelect }: ForYouNowStripProps) {
               style={({ pressed }) => [styles.chip, pressed && styles.chipPressed]}
               onPress={onSelect ? () => onSelect(item) : undefined}
               accessibilityRole="button"
-              accessibilityLabel={`${codeText(item.category)}, ${kindCopy(item)}`}
+              accessibilityLabel={commaList([codeText(item.category), kindCopy(item)])}
             >
               {isGem ? (
                 <Gem size={15} color="#3DD6C4" strokeWidth={2} />

@@ -48,7 +48,7 @@
  *     end of the layover — can cancel what an earlier mount scheduled;
  *   - a schedule the device refused is `unavailable`, never "on".
  */
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from '@react-native-async-storage/async-storage'; import type { LayoverOverview, LayoverOverviewRead } from '../../services/layover.ts';
 import {
   cancelScheduledNotification,
   getPermissionsAsync,
@@ -261,7 +261,7 @@ export interface ReturnAlertDeps {
    */
   scheduledIds?(): Promise<ReadonlySet<string> | null>;
   cancel(id: string): Promise<void>;
-  read(key: string): Promise<string | null>; /** The names of everything stored, for `renewReturnAlerts`. */ keys?(): Promise<readonly string[]>;
+  read(key: string): Promise<string | null>; /** The names of everything stored, for `renewReturnAlertWords`. */ keys?(): Promise<readonly string[]>;
   write(key: string, value: string): Promise<void>;
   remove(key: string): Promise<void>;
 }
@@ -427,6 +427,45 @@ export function describeReturnAlerts(status: ReturnAlertStatus | null, fmt: (iso
   }
 }
 
+// ── By what the alerts are set ───────────────────────────────────────────────
+
+/**
+ * What this phone should hold for a layover, by the server's overview of it: the one rule, for the layover's own page and
+ * for whoever changes the layover from somewhere else. Null: it is over, and its alerts are cancelled. Undefined: the
+ * overview has no return time, so nothing was decided and nothing was touched. It never asks for permission.
+ */
+export async function setReturnAlertsBy(
+  sessionId: string, overview: Pick<LayoverOverview, 'session' | 'airport' | 'offlineBundle' | 'localTimes' | 'returnAlertPolicy'>, deps: ReturnAlertDeps = defaultReturnAlertDeps,
+): Promise<ReturnAlertStatus | null | undefined> {
+  // An ended layover has no deadline to warn about, though its overview still serves the old bundle.
+  if (!RETURN_ALERT_LIVE_STATUSES.has(String(overview.session.status))) {
+    await cancelReturnAlerts(sessionId, deps);
+    return null;
+  }
+  const hardReturnTime = overview.offlineBundle?.returnDeadline?.hardReturnTime ?? null;
+  if (!hardReturnTime) return undefined;
+  return syncReturnAlerts(planReturnAlerts({
+    sessionId, hardReturnTime,
+    hardReturnLocal: overview.localTimes?.hardReturnLocal ?? null,
+    airportCode: overview.airport.iataCode ?? null,
+    nowMs: Date.now(), policy: overview.returnAlertPolicy ?? null,
+  }), deps);
+}
+
+/**
+ * These layovers may have other times than when their page was last open. Where this phone holds alerts for one, they are
+ * set again by what `read`, the overview's own read, says of it now. False: that could not be done for one of them, and it may still hold the old ones.
+ */
+export async function renewReturnAlerts(sessionIds: readonly string[], read: (sessionId: string) => Promise<LayoverOverviewRead>, deps: ReturnAlertDeps = defaultReturnAlertDeps): Promise<boolean> {
+  let all = true;
+  for (const id of new Set(sessionIds)) {
+    if (!await readStored(deps, id)) continue;
+    const status = await read(id).then((r) => (r.ok ? setReturnAlertsBy(id, r.overview, deps) : undefined)).catch(() => undefined);
+    if (status === undefined || status?.state === 'unavailable') all = false;
+  }
+  return all;
+}
+
 const KEY_PREFIX = 'layover.returnAlerts.v1:';
 
 /** The phone's name for an alert. Being the same in every run, a second one can never stand beside the first, whatever became of the record. */
@@ -457,7 +496,7 @@ function inTurn<T>(deps: ReturnAlertDeps, work: () => Promise<T>): Promise<T> {
  * not brought back here. A record of an older version does not name the airport: its alerts say "the airport", until the
  * layover is opened.
  */
-export async function renewReturnAlerts(deps: ReturnAlertDeps = defaultReturnAlertDeps, nowMs: number = Date.now()): Promise<void> {
+export async function renewReturnAlertWords(deps: ReturnAlertDeps = defaultReturnAlertDeps, nowMs: number = Date.now()): Promise<void> {
   let keys: readonly string[];
   try { keys = await deps.keys?.() ?? []; } catch { return; }
   for (const key of keys) if (key.startsWith(KEY_PREFIX)) await inTurn(deps, () => renewWords(key.slice(KEY_PREFIX.length), deps, nowMs)).catch(() => {});

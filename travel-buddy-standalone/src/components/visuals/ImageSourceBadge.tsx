@@ -253,6 +253,6 @@ const bs = StyleSheet.create({
   },
   reportBtnText: {
     ...t.small,
-    color: color.mute,
+    color: color.mute, flexShrink: 1,
   },
 });

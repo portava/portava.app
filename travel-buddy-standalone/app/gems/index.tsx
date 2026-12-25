@@ -4,6 +4,9 @@
  *
  * Tab bar: Discover · Saved · Layover
  */
+import { useSession } from '../../src/context/SessionContext';
+import { HideCardMenu } from '../../src/components/compass/HideCardMenu';
+import { isHiddenCard, useHiddenChoices } from '../../src/services/hiddenChoices';
 import { EventMenuFlatList } from '../../src/features/eventMenu/EventMenuScrollView.tsx';
 import React, { useState, useCallback, useMemo } from 'react';
 import {
@@ -41,15 +44,16 @@ const CATEGORIES: Array<{ key: GemCategory | 'all'; label: string; icon: string 
 
 // ── Gem card ──────────────────────────────────────────────────────────────────
 
-import { VisibleRecommendation } from '../../src/components/discovery/VisibleRecommendation.tsx'; import { codeText, formatSpan, isolate, tr, sentenceGap, fullStop } from '../../src/i18n/index.ts'; import { priceRangeText } from '../../src/lib/gems/priceRangeText.ts';
+import { VisibleRecommendation } from '../../src/components/discovery/VisibleRecommendation.tsx'; import { codeText, formatSpan, isolate, placeComma, tr, sentenceGap, fullStop } from '../../src/i18n/index.ts'; import { priceRangeText } from '../../src/lib/gems/priceRangeText.ts';
 
-function GemCard({ gem, onPress }: { gem: HiddenGem; onPress: () => void }) {
+/** `suggested`: not one of their saved gems. */
+function GemCard({ gem, onPress, suggested = false }: { gem: HiddenGem; onPress: () => void; suggested?: boolean }) {
   const isProtected   = gem.sensitivityLevel === 'protected';
   const isApproximate = gem.coordsPrecision === 'approximate';
 
   return (
     <VisibleRecommendation item={gem.id} token={gem.recommendationId}>
-    <TouchableOpacity accessibilityRole="button" accessibilityLabel={[gem.name, gem.category && codeText(gem.category), isProtected && tr('gems.protected'), `${gem.neighborhood ? `${gem.neighborhood}, ` : ''}${gem.city}${isApproximate ? `${sentenceGap()}${tr('gems.approx')}` : ''}`, gem.description, verificationBadge(gem.verificationLevel), gem.priceRange && priceRangeText(gem.priceRange)].filter(Boolean).join(`${fullStop()}${sentenceGap()}`)} style={styles.card} onPress={onPress} activeOpacity={0.8}>
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel={[gem.name, gem.category && codeText(gem.category), isProtected && tr('gems.protected'), `${gem.neighborhood ? `${gem.neighborhood}${placeComma()}` : ''}${gem.city}${isApproximate ? `${sentenceGap()}${tr('gems.approx')}` : ''}`, gem.description, verificationBadge(gem.verificationLevel), gem.priceRange && priceRangeText(gem.priceRange)].filter(Boolean).join(`${fullStop()}${sentenceGap()}`)} style={styles.card} onPress={onPress} activeOpacity={0.8}>
       {gem.imageUrl ? (
         <CachedImage
           source={{ uri: gem.imageUrl }}
@@ -89,7 +93,7 @@ function GemCard({ gem, onPress }: { gem: HiddenGem; onPress: () => void }) {
             color="#8A9BB5"
           />
           <Text style={styles.locationText}>
-            {gem.neighborhood ? `${gem.neighborhood}, ` : ''}{gem.city}
+            {gem.neighborhood ? `${gem.neighborhood}${placeComma()}` : ''}{gem.city}
             {isApproximate ? `  ${tr('gems.approx')}` : ''}
           </Text>
         </View>
@@ -121,6 +125,7 @@ function GemCard({ gem, onPress }: { gem: HiddenGem; onPress: () => void }) {
         )}
       </View>
     </TouchableOpacity>
+    {suggested ? <HideCardMenu card={fromGem(gem)} label={tr('compass.hideOrMuteFrom', { name: gem.name })} style={styles.cardMenu} tint="#fff" /> : null}
     </VisibleRecommendation>
   );
 }
@@ -136,10 +141,13 @@ function DiscoverTab({ viewMode = 'list' }: { viewMode?: 'list' | 'map' }) {
   const [nearMe, setNearMe]       = useState(false);
   const [myCoords, setMyCoords]   = useState<{ lat: number; lng: number } | null>(null);
 
-  const { gems: allGems, loading, error, refresh } = useGemList({
+  const { gems: found, loading, error, refresh } = useGemList({
     city:     appliedCity || undefined,
     category: category === 'all' ? undefined : category,
   });
+
+  const hidden = useHiddenChoices(); const { userId } = useSession();
+  const allGems = useMemo(() => found.filter((g) => g.submittedBy === userId || !isHiddenCard(hidden, fromGem(g))), [found, hidden, userId]);
 
   // Real "Near Me": fetch device GPS on demand, then filter/sort by distance.
   const handleNearMe = useCallback(async () => {
@@ -248,7 +256,7 @@ function DiscoverTab({ viewMode = 'list' }: { viewMode?: 'list' | 'map' }) {
             data={gems}
             keyExtractor={(g) => g.id}
             renderItem={({ item }) => (
-              <GemCard gem={item} onPress={() => router.push(`/gems/${item.id}`)} />
+              <GemCard suggested gem={item} onPress={() => router.push(`/gems/${item.id}`)} />
             )}
             contentContainerStyle={styles.list}
             refreshControl={<RefreshControl refreshing={loading} onRefresh={refresh} />}
@@ -483,7 +491,11 @@ function categoryColor(cat: GemCategory): string {
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 
+const fromGem = (gem: HiddenGem) => ({ category: gem.category, topics: gem.vibeTags });
+
 const styles = StyleSheet.create({
+  /** Beside the card's own button and not inside it. */
+  cardMenu: { position: 'absolute', top: 12, end: 12, padding: 6, borderRadius: 14, backgroundColor: 'rgba(0,0,0,0.45)' },
   root: { flex: 1, backgroundColor: '#0A1628' },
 
   header: {
@@ -494,7 +506,7 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
   },
   backBtn: { padding: 4, marginEnd: 4 },
-  headerTitle: { fontSize: 24, fontWeight: '700', color: '#E8F0FE' },
+  headerTitle: { fontSize: 24, fontWeight: '700', color: '#E8F0FE', flexShrink: 1 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   viewToggle: { padding: 8, borderRadius: 20, backgroundColor: '#1E2D45' },
   mapPlaceholder: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
@@ -517,9 +529,9 @@ const styles = StyleSheet.create({
     borderBottomColor: '#1E2D45',
     marginHorizontal: 20,
   },
-  tab: { flex: 1, paddingVertical: 10, alignItems: 'center' },
+  tab: { flex: 1, paddingHorizontal: 4, paddingVertical: 10, alignItems: 'center' },
   tabActive: { borderBottomWidth: 2, borderBottomColor: '#4C8BF5' },
-  tabText: { color: '#8A9BB5', fontSize: 14, fontWeight: '500' },
+  tabText: { color: '#8A9BB5', textAlign: 'center', fontSize: 14, fontWeight: '500' },
   tabTextActive: { color: '#4C8BF5', fontWeight: '700' },
   guideRow: {
     flexDirection: 'row', alignItems: 'center', gap: 8,
@@ -545,7 +557,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     gap: 8,
   },
-  searchInput: { flex: 1, color: '#E8F0FE', fontSize: 15 },
+  searchInput: { flex: 1, minWidth: 0, color: '#E8F0FE', fontSize: 15 },
   searchBtn: {
     backgroundColor: '#4C8BF5',
     borderRadius: 10,
@@ -567,7 +579,7 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   chipActive: { backgroundColor: '#4C8BF5', borderColor: '#4C8BF5' },
-  chipText: { color: '#8A9BB5', fontSize: 13, fontWeight: '500' },
+  chipText: { color: '#8A9BB5', fontSize: 13, fontWeight: '500', flexShrink: 1 },
   chipTextActive: { color: '#fff', fontWeight: '600' },
 
   list: { paddingHorizontal: 16, paddingBottom: 24 },

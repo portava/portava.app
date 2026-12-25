@@ -205,7 +205,7 @@ function EarningsView() {
         <TravelCard style={{ padding: space.lg, borderStartWidth: 4, borderStartColor: color.warn }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.xs }}>
             <DollarSign size={18} color={color.warn} />
-            <Text style={{ ...t.bodyStrong, color: color.warn }}>{tr('buddyHost.cashPaymentBookings')}</Text>
+            <Text style={{ ...t.bodyStrong, color: color.warn, flexShrink: 1 }}>{tr('buddyHost.cashPaymentBookings')}</Text>
           </View>
           <Text style={{ ...t.small, color: color.mute, lineHeight: 17 }}>
             {tr('buddyHost.someTravellersPayCashTimeBookingThese')
@@ -384,7 +384,7 @@ const disp = StyleSheet.create({
     marginTop: space.md, paddingTop: space.sm,
     borderTopWidth: 1, borderTopColor: color.haze,
   },
-  btnText: { ...t.small, color: color.signal, fontWeight: '700' },
+  btnText: { ...t.small, color: color.signal, fontWeight: '700', flexShrink: 1 },
 });
 
 /** "2026-03" stays as it is in English. The other languages name the month. */

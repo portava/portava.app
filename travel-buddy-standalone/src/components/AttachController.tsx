@@ -7,7 +7,7 @@ import { X, Check, Plus, Search, MapPin } from 'lucide-react-native';
 import type { AttachSource, AttachTarget, AttachTargetType } from '../types/models.ts';
 import { useAttachments } from '../context/AttachmentStore.tsx';
 import { attachTripTargets, attachPlanTargets, TRIP_GROUP_LABEL, PLAN_GROUP_LABEL } from '../data/attachTargets.ts';
-import { color, space, radius, type as t, shadow, layout, avatar } from '../theme/tokens.ts'; import { tr } from '../i18n/index.ts';
+import { color, space, radius, type as t, shadow, layout, avatar } from '../theme/tokens.ts'; import { tr } from '../i18n/index.ts'; import { foundIn } from '../lib/foundIn.ts';
 
 /**
  * Attach controller. Wrap the app once; any card calls useAttach().open(source, kind)
@@ -45,7 +45,7 @@ export function AttachControllerProvider({ children }: { children: React.ReactNo
   const targets = kind === 'trip' ? attachTripTargets : attachPlanTargets;
   const groupLabel = kind === 'trip' ? TRIP_GROUP_LABEL : PLAN_GROUP_LABEL;
   const filtered = query
-    ? targets.filter((tg) => tg.title.toLowerCase().includes(query.toLowerCase()))
+    ? targets.filter((tg) => foundIn(query, tg.title))
     : targets;
   const groups = Array.from(new Set(filtered.map((tg) => tg.group)));
 
@@ -154,7 +154,7 @@ const s = StyleSheet.create({
   sheet: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: color.paper, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: space.lg, gap: space.md, ...shadow.float },
   grab: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: color.haze },
   head: { flexDirection: 'row', alignItems: 'center' },
-  title: { ...t.title, color: color.ink, fontSize: 19 },
+  title: { ...t.title, color: color.ink, fontSize: 19, flexShrink: 1 },
   x: { width: avatar.s32, height: avatar.s32, borderRadius: avatar.s32 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze },
   preview: { flexDirection: 'row', alignItems: 'center', gap: space.md, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.sm },
   previewThumb: { width: 44, height: 44, borderRadius: radius.sm, backgroundColor: color.deep },
@@ -172,7 +172,7 @@ const s = StyleSheet.create({
   addedText: { ...t.small, color: color.success, fontWeight: '700', fontSize: 12 },
   createRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.md, borderWidth: 1.5, borderStyle: 'dashed', borderColor: color.signal, marginTop: space.xs },
   createIcon: { width: avatar.s34, height: avatar.s34, borderRadius: avatar.s34 / 2, backgroundColor: color.signal, alignItems: 'center', justifyContent: 'center' },
-  createText: { ...t.bodyStrong, color: color.signal },
+  createText: { ...t.bodyStrong, color: color.signal, flexShrink: 1 },
   toast: { position: 'absolute', alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: color.ink, paddingHorizontal: space.lg, paddingVertical: space.md, borderRadius: radius.pill, ...shadow.float },
   toastText: { ...t.bodyStrong, color: color.onInk },
 });

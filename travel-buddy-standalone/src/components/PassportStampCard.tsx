@@ -117,9 +117,9 @@ const sc = StyleSheet.create({
 
   stripWrap: { marginTop: space.sm },
   head: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: space.lg, marginBottom: space.sm },
-  headTitle: { fontFamily: 'Courier', fontSize: 12, fontWeight: '700', letterSpacing: 1.5, color: color.ink },
-  headCount: { ...t.small, color: color.signal, fontFamily: 'Courier', fontSize: 11 },
-  viewAll: { ...t.small, color: color.mute, fontWeight: '600' },
+  headTitle: { fontFamily: 'Courier', fontSize: 12, fontWeight: '700', letterSpacing: 1.5, color: color.ink, flexShrink: 1 },
+  headCount: { ...t.small, color: color.signal, fontFamily: 'Courier', fontSize: 11, flexShrink: 1 },
+  viewAll: { ...t.small, color: color.mute, fontWeight: '600', flexShrink: 1 },
   strip: { gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.sm },
   empty: { marginHorizontal: space.lg, padding: space.lg, borderRadius: radius.md, borderWidth: 1, borderStyle: 'dashed', borderColor: color.haze },
   emptyText: { ...t.small, color: color.mute },

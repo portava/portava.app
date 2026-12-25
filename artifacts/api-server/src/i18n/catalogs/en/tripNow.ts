@@ -104,4 +104,5 @@ export const tripNow = {
   travelledWith: { one: "{count} person you travelled with", other: "{count} people you travelled with" },
   aStamp: "a stamp",
   thatPlan: "that plan",
+  followsFlights: "it follows the flights",
 } as const;

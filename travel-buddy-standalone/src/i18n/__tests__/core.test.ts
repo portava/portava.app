@@ -3,8 +3,8 @@ import { afterEach, describe, it } from 'node:test';
 import { intlLocale, isRTL, messageTemplate, setActiveLocale, tr, withoutMarks, type Catalog, type MessageKey } from '../core.ts';
 import { codeLabel, codeText } from '../codes.ts';
 import { countryName, placeWithCountry } from '../countries.ts';
-import { ko } from '../catalogs/ko/index.ts'; import { vi } from '../catalogs/vi/index.ts'; import { zh } from '../catalogs/zh/index.ts';
-import { APP_LOCALES, matchLocale } from '../locales.ts';
+import { ko } from '../catalogs/ko/index.ts'; import { vi } from '../catalogs/vi/index.ts'; import { zh } from '../catalogs/zh/index.ts'; import { es } from '../catalogs/es/index.ts'; import { pt } from '../catalogs/pt/index.ts'; import { fr } from '../catalogs/fr/index.ts'; import { ja } from '../catalogs/ja/index.ts'; import { th } from '../catalogs/th/index.ts';
+import { APP_LOCALES, matchLocale, type AppLocale } from '../locales.ts';
 import { pluralForm, pluralForms } from '../plural.ts';
 
 // Texts of the test's own, so that rewording the app cannot break or hollow out these checks.
@@ -66,7 +66,7 @@ describe('tr', () => {
 
   it('knows which languages run right to left', () => {
     const directions = APP_LOCALES.map((locale) => { setActiveLocale(locale, {}); return [locale, isRTL()]; });
-    assert.deepEqual(directions, [['en', false], ['vi', false], ['ar', true], ['ko', false], ['zh', false]]);
+    assert.deepEqual(directions, [['en', false], ['vi', false], ['ar', true], ['ko', false], ['zh', false], ['es', false], ['pt', false], ['fr', false], ['ja', false], ['th', false]]);
   });
 });
 
@@ -75,6 +75,12 @@ describe('codes from the server', () => {
     assert.deepEqual([codeText('in_review'), codeLabel('in_review'), codeText('brand_new_state')], ['in review', 'In review', 'brand new state']);
     setActiveLocale('vi', { codes: { in_review: 'đang xem xét' } });
     assert.deepEqual([codeText('IN_REVIEW'), codeLabel('in-review'), codeLabel('brand_new_state')], ['đang xem xét', 'Đang xem xét', 'Brand new state']);
+  });
+
+  it('are the same with a sign between the words: an event category, and what hiding it stores', () => {
+    assert.deepEqual([codeText('food_&_drinks'), codeText('beach_&_water')], ['food & drinks', 'beach & water']);
+    setActiveLocale('es', es as Catalog);
+    assert.deepEqual([codeText('food_&_drinks'), codeText('Food & Drinks'), codeLabel('beach_&_water')], ['comida y bebida', 'comida y bebida', 'Playa y agua']);
   });
 });
 
@@ -94,16 +100,37 @@ describe('countries', () => {
     setActiveLocale('zh', zh as Catalog);
     assert.deepEqual([...names.map(countryName), placeWithCountry('Da Nang', 'Vietnam')], ['越南', '韩国', '中国', '台湾', '香港', '澳门', '巴勒斯坦', 'Da Nang，越南']);
   });
+
+  it('are written out in a list where the short name is only letters, and stand without a remark in brackets', () => {
+    const names = ['Vietnam', 'United States', 'United Kingdom', 'Taiwan', 'Hong Kong', 'Palestine', 'Myanmar', "Côte d'Ivoire"];
+    const shown = (locale: AppLocale, catalog: unknown) => { setActiveLocale(locale, catalog as Catalog); return [...names.map(countryName), placeWithCountry('Hue', 'Vietnam')]; };
+    assert.deepEqual(shown('es', es), ['Vietnam', 'Estados Unidos', 'Reino Unido', 'Taiwán', 'Hong Kong', 'Palestina', 'Myanmar', 'Côte d’Ivoire', 'Hue, Vietnam']);
+    assert.deepEqual(shown('pt', pt), ['Vietnã', 'Estados Unidos', 'Reino Unido', 'Taiwan', 'Hong Kong', 'Palestina', 'Mianmar', 'Costa do Marfim', 'Hue, Vietnã']);
+    assert.deepEqual(shown('fr', fr), ['Vietnam', 'États-Unis', 'Royaume-Uni', 'Taïwan', 'Hong Kong', 'Palestine', 'Myanmar', 'Côte d’Ivoire', 'Hue, Vietnam']);
+    assert.deepEqual(shown('ja', ja), ['ベトナム', 'アメリカ', 'イギリス', '台湾', '香港', 'パレスチナ', 'ミャンマー', 'コートジボワール', 'Hue、ベトナム']);
+    assert.deepEqual(shown('th', th), ['เวียดนาม', 'สหรัฐอเมริกา', 'สหราชอาณาจักร', 'ไต้หวัน', 'ฮ่องกง', 'ปาเลสไตน์', 'เมียนมา', 'โกตดิวัวร์', 'Hue, เวียดนาม']);
+    for (const catalog of [es, pt, fr, ja, th]) assert.deepEqual(Object.entries(catalog.countries).filter(([code, name]) => /[（(]/.test(name) && code !== 'SX'), []);
+  });
 });
 
 describe('matchLocale', () => {
   it('takes the first language on the phone that the app has, whatever the region', () => {
-    assert.equal(matchLocale(['fr-FR', 'vi-VN', 'en-US']), 'vi');
+    assert.equal(matchLocale(['de-DE', 'vi-VN', 'en-US']), 'vi');
     assert.equal(matchLocale(['ar_EG']), 'ar');
-    assert.equal(matchLocale(['fr-FR', 'de']), 'en');
+    assert.equal(matchLocale(['it-IT', 'de']), 'en');
     assert.equal(matchLocale([]), 'en');
     assert.equal(matchLocale(['constructor', null, undefined]), 'en');
     assert.equal(matchLocale(['ko-KR', 'en-US']), 'ko');
+    for (const [tag, own] of [['es-419', 'es'], ['es_MX', 'es'], ['pt-BR', 'pt'], ['pt-PT', 'pt'], ['fr-CA', 'fr'], ['ja-JP', 'ja'], ['th-TH', 'th']] as const) assert.equal(matchLocale([tag, 'en-US']), own, tag);
+  });
+
+  it('keeps the regional format of a Spanish, Portuguese or French phone', () => {
+    for (const [locale, phone] of [['es', 'es-MX'], ['pt', 'pt-PT'], ['fr', 'fr-CA']] as const) {
+      setActiveLocale(locale, {}, phone);
+      assert.equal(intlLocale(), phone);
+    }
+    setActiveLocale('pt', {}, 'en-US');
+    assert.equal(intlLocale(), 'pt-BR');
   });
 
   it('reads zh as Simplified Chinese, and gives a reader of Traditional Chinese the next language of the list', () => {
@@ -128,11 +155,13 @@ describe('matchLocale', () => {
 
 describe('plural rules', () => {
   it('agree with Intl.PluralRules for every shipped language', () => {
+    // "1 millón de fotos": Spanish, Portuguese and French have a form of its own for whole millions. No text of ours counts that far, so it is left out on purpose.
+    const millions = (locale: AppLocale) => /^(es|pt|fr)$/.test(locale);
     const counts = [...Array.from({ length: 1203 }, (_, i) => i), 0.5, 1.5, 2.5, 10.1, 1_000_000];
     for (const locale of APP_LOCALES) {
       const reference = new Intl.PluralRules(locale);
-      for (const count of counts) assert.equal(pluralForm(locale, count), reference.select(count), `${locale} ${count}`);
-      assert.deepEqual([...pluralForms(locale)].sort(), [...reference.resolvedOptions().pluralCategories].sort(), locale);
+      for (const count of counts) assert.equal(pluralForm(locale, count), millions(locale) && count === 1_000_000 ? 'other' : reference.select(count), `${locale} ${count}`);
+      assert.deepEqual([...pluralForms(locale)].sort(), reference.resolvedOptions().pluralCategories.filter((form) => !(millions(locale) && form === 'many')).sort(), locale);
     }
   });
 });

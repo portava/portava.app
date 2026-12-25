@@ -1,7 +1,6 @@
 {
   "//": "English texts still written into the code, per file. Only shrinks: node scripts/check-translations.mjs --update",
   "files": {
-    "app/compass-preferences.tsx": 92,
     "src/services/telegraph.ts": 17
   }
 }

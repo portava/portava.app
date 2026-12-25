@@ -37,7 +37,7 @@ import {
 } from '../../types/mapCardPayloads.ts';
 import { avatar, dot, color } from '../../theme/tokens.ts';
 import { mayRenderAsLive, type FreshnessState } from '../../types/mapObjects.ts';
-import { freshnessLabel } from '../../features/map/truth/liveTruth.ts'; import { commaList } from '../../features/map/commaList.ts';
+import { freshnessLabel } from '../../features/map/truth/liveTruth.ts'; import { belowItsPlace, layoverMarker } from '../../features/trips/map/tripLayoverPoints.ts'; import { LayoverPill } from '../../features/trips/map/LayoverOnMap.tsx'; import { commaList } from '../../features/map/commaList.ts'; import { tr } from '../../i18n/index.ts';
 
 /**
  * A `places` entity that came THROUGH the projection — its payload is a
@@ -78,7 +78,7 @@ export function clusterEntities(entities: MapEntity[], zoom: number): EntityClus
   // Group by type + cell
   const buckets = new Map<string, MapEntity[]>();
   for (const e of entities) {
-    const cellKey = `${e.type}:${Math.floor(e.lng / cellDeg)}:${Math.floor(e.lat / cellDeg)}`;
+    const cellKey = layoverMarker(e) ? `layover:${e.id}` : `${e.type}:${Math.floor(e.lng / cellDeg)}:${Math.floor(e.lat / cellDeg)}`; // the viewer's own layover is never one of a count: its marker has to read
     const arr = buckets.get(cellKey);
     if (arr) arr.push(e);
     else buckets.set(cellKey, [e]);
@@ -546,7 +546,7 @@ function renderMarkerBody(
     case 'gems':
       return <GemMarker entity={entity} {...t} />;
     case 'trips':
-      return <TripMarker entity={entity} {...t} />;
+      return layoverMarker(entity) ? <LayoverMarker entity={entity} {...t} /> : <TripMarker entity={entity} {...t} />;
     case 'friends':
       return <FriendMarker entity={entity} {...t} />;
     case 'stamps':
@@ -624,12 +624,12 @@ export function EntityMapLayers({
     () => clusterEntities(filtered, Math.round(zoom * 2) / 2),
     [filtered, zoom],
   );
-
+  const layovers = clusters.filter((c) => layoverMarker(c.items[0]));
   return (
     <>
       {clusters.map((c) =>
         c.items.length === 1 ? (
-          <Marker key={`ent-${c.items[0].id}`} lngLat={[c.lng, c.lat]}>
+          <Marker key={`ent-${c.items[0].id}`} lngLat={[c.lng, c.lat]} offset={belowItsPlace(layovers, layovers.indexOf(c))}>
             <VisibleProjectedRecommendation recommendation={c.items[0].recommendation}>
             <SingleMarker
               entity={c.items[0]}
@@ -653,5 +653,19 @@ export function EntityMapLayers({
         ),
       )}
     </>
+  );
+}
+
+// ── Layover marker (the trip's map) ───────────────────────────────────────────
+
+/** The viewer's own layover, at its airport (features/trips/map/tripLayoverPoints.ts). It says so, for the eye and for a screen reader. */
+function LayoverMarker({ entity, onPress, onLongPress }: { entity: MapEntity; onPress: (e: MapEntity) => void; onLongPress?: MarkerLongPress }) {
+  const cfg = MAP_LAYER_CONFIG.trips;
+  const title = layoverMarker(entity)?.title ?? tr('layover.yourLayover');
+  return (
+    <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress} accessibilityLabel={title}>
+      <LayoverPill title={title} tint={cfg.color} testID="entity-pin-layover" />
+      <View style={[pin.dot, { backgroundColor: cfg.color }]} />
+    </MarkerTouch>
   );
 }

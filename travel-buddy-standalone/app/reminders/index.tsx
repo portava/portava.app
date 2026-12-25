@@ -162,12 +162,12 @@ const styles = StyleSheet.create({
     backgroundColor: color.signal, paddingHorizontal: space.lg, paddingVertical: space.md,
     borderRadius: radius.pill, marginTop: space.sm, ...shadow.card,
   },
-  emptyBtnText: { ...t.body, color: color.onInk, fontWeight: '700' },
+  emptyBtnText: { ...t.body, color: color.onInk, fontWeight: '700', flexShrink: 1 },
   list: { padding: space.lg, gap: space.sm, paddingBottom: space.xxxl },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: space.sm },
   sectionTitle: {
     ...t.bodyStrong, color: color.ink, fontWeight: '700', fontSize: 13,
-    textTransform: 'uppercase', letterSpacing: 0.5,
+    textTransform: 'uppercase', letterSpacing: 0.5, flexShrink: 1,
   },
   sectionCount: {
     minWidth: 20, height: 20, borderRadius: 10, backgroundColor: color.haze,

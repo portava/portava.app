@@ -72,7 +72,7 @@ import { useInputAccountEpoch } from '../platform/input-assistance/hooks/useInpu
 import { useCommentTyping } from '../hooks/useCommentTyping.ts';
 import { useLiveComments, type CommentMutation } from '../hooks/useLiveComments.ts';
 import { useScreenFocused } from '../hooks/useScreenFocused.ts';
-import { useCommentDraft } from '../hooks/useCommentDraft.ts'; import { formatSpan, justNow, tr } from '../i18n/index.ts';
+import { useCommentDraft } from '../hooks/useCommentDraft.ts'; import { formatSpan, justNow, tr } from '../i18n/index.ts'; import { letterOf, nameWords } from '../lib/signNames.ts';
 
 // ── Shared contexts ───────────────────────────────────────────────────────────
 
@@ -128,13 +128,13 @@ function timeAgo(iso: string): string {
 }
 
 function AvatarFallback({ name, size = 32 }: { name: string; size?: number }) {
-  const initials = name
-    .replace(/^@/, '')
-    .split(' ')
-    .map((w) => w[0] ?? '')
+  // "João da Silva" is JS, เสาวลักษณ์ is ส
+  const initials = nameWords(
+    name.replace(/^@/, ''),
+  )
     .slice(0, 2)
-    .join('')
-    .toUpperCase();
+    .map(letterOf)
+    .join('');
   return (
     <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: color.deep, alignItems: 'center', justifyContent: 'center' }}>
       <Text style={{ fontSize: size * 0.38, fontWeight: '700', color: color.onInk }}>{initials}</Text>

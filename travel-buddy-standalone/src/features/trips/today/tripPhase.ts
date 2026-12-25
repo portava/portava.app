@@ -40,7 +40,7 @@
  * surface may appear at all, and it wins. The withholding is reported with the
  * server's own reason, never silently.
  */
-import { clockThere, commitmentLine, type TodayCurrentPlan, type TripToday } from './tripToday.ts'; import { appLocale, formatSpan, tr } from '../../../i18n/index.ts'; import { shownCode, shownCodeLabel } from '../../../lib/shownCode.ts'; import { commaList, dotted } from '../../../lib/inLine.ts';
+import { clockThere, commitmentLine, type TodayCurrentPlan, type TripToday } from './tripToday.ts'; import { appLocale, formatSpan, tr } from '../../../i18n/index.ts'; import { shownCode, shownCodeLabel } from '../../../lib/shownCode.ts'; import { commaList, dotted } from '../../../lib/inLine.ts'; import { shownName } from '../../../lib/location/shownPlace.ts';
 
 /** §3.2's eight, exactly as `domain/trips/services/TripOperationalPhase.ts` emits them. */
 export const OPERATIONAL_PHASES = [
@@ -132,7 +132,7 @@ function section(key: SectionKey, t: TripToday, zone?: string | null): PhaseSect
       const c = t.nextCommitment;
       if (!c) return null;
       // Said as the second of the five answers says it.
-      return { key, label: tr('common.next'), detail: commitmentLine(c, zone) };
+      return { key, label: tr('tripLive.nextAppointment'), detail: commitmentLine(c, zone) };
     }
     case 'windows': {
       const w = t.freeWindows[0];
@@ -189,7 +189,7 @@ export function phaseView(t: TripToday, zone?: string | null): PhaseView {
   // §17.2 outranks §3.2: a switch that suppressed discovery suppresses it in
   // the phase block too, in the server's words.
   if (t.attention.suppression.discovery || t.attention.suppression.commercial) {
-    suppressed.set('opportunities', t.attention.suppression.detail ?? t.attention.suppression.reason ?? tr('tripLive.withheldByMode', { mode: shownCode(t.attention.mode) }));
+    suppressed.set('opportunities', t.attention.suppression.detail ?? tr('tripLive.withheldByMode', { mode: shownCode(t.attention.mode) }));
   }
   const sections = pres.lead
     .filter((k) => !suppressed.has(k))
@@ -215,7 +215,7 @@ export const SECTION_NAME: Record<SectionKey, string> = {
 };
 
 function planLine(p: TodayCurrentPlan): string {
-  const title = p.title ?? tr('tripLive.aPlan'); const place = p.locationName; const status = p.status ? shownCode(p.status) : null;
+  const title = shownName(p.title) ?? tr('tripLive.aPlan'); const place = p.locationName; const status = p.status ? shownCode(p.status) : null;
   if (place) return status ? tr('tripLive.planAtWithStatus', { title, place, status }) : tr('tripLive.planAt', { title, place });
   return status ? tr('tripLive.planWithStatus', { title, status }) : title;
 }

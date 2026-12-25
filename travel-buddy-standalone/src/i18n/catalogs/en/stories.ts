@@ -408,4 +408,8 @@ export const stories = {
   yourStoriesCouldNotLoadedPlease: 'Your stories could not be loaded. Please try again.',
   theTimeRestoreStoryOver: 'The time to restore this story is over.',
   thisStoryCouldNotSavedPleaseTry: 'This story could not be saved. Please try again.',
+  showPlaceNow: 'Show the place now',
+  placeShownAtOnce: 'The place is shown as soon as you share this.',
+  delayedSharedWithoutPlace: 'You use delayed posting. A Highlight cannot wait, so it is shared without the place.',
+  delayedUnknownSharedWithoutPlace: 'Your setting for delayed posting could not be read, so this is shared without the place.',
 } as const;

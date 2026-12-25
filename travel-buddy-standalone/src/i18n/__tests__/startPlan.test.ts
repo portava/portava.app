@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { LOCALES, type AppLocale } from '../locales.ts';
+import { APP_LOCALES, LOCALES, type AppLocale } from '../locales.ts';
 import { parseStored, planChoice, planRun, type LanguageChoice, type StoredLanguage } from '../startPlan.ts';
 
 const RTL = /^(ar|he|fa|ur)\b/;
@@ -59,10 +59,11 @@ class Phone {
 }
 
 const PHONES: [string[], AppLocale][] = [
-  [['en-US'], 'en'], [['vi-VN', 'en-VN'], 'vi'], [['ar-EG'], 'ar'], [['fr-FR', 'ar-MA'], 'ar'],
+  [['en-US'], 'en'], [['vi-VN', 'en-VN'], 'vi'], [['ar-EG'], 'ar'], [['de-DE', 'ar-MA'], 'ar'],
   [['he-IL'], 'en'], [['fa-IR', 'vi-VN'], 'vi'], [[], 'en'], [['ko-KR', 'ar-EG'], 'ko'], [['zh-Hans-CN'], 'zh'], [['zh-Hant-TW', 'ar-EG'], 'ar'],
+  [['es-MX', 'en-US'], 'es'], [['pt-PT'], 'pt'], [['fr-CA', 'en-CA'], 'fr'], [['ja-JP'], 'ja'], [['th-TH', 'en-TH'], 'th'],
 ];
-const CHOICES: LanguageChoice[] = ['phone', 'en', 'vi', 'ar', 'ko', 'zh'];
+const CHOICES: LanguageChoice[] = ['phone', ...APP_LOCALES];
 
 describe('a start', () => {
   it('takes the stored choice, then the languages of the phone, then English', () => {
@@ -191,7 +192,7 @@ describe('what is stored', () => {
   it('is read back, and anything else is no choice instead of an error', () => {
     const stored: StoredLanguage = { choice: 'ar', restartedInto: 'ar' };
     assert.deepEqual(parseStored(JSON.stringify(stored)), stored);
-    for (const text of [null, '', '{"choice":"a', 'null', '5', '"vi"', '{"choice":"constructor","restartedInto":"xx"}', '{"choice":"fr"}']) {
+    for (const text of [null, '', '{"choice":"a', 'null', '5', '"vi"', '{"choice":"constructor","restartedInto":"xx"}', '{"choice":"de"}']) {
       assert.deepEqual(parseStored(text), { choice: 'phone', restartedInto: null }, String(text));
     }
   });

@@ -570,7 +570,7 @@ const s = StyleSheet.create({
     justifyContent: 'center',
     gap: space.xs,
   },
-  title: { ...t.title, fontSize: 17, color: color.ink },
+  title: { ...t.title, fontSize: 17, color: color.ink, flexShrink: 1 },
   subtitle: {
     ...t.small,
     color: color.mute,
@@ -656,7 +656,7 @@ const s = StyleSheet.create({
     borderTopColor: color.haze,
   },
   countItem: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  countText: { ...t.small, color: color.mute, fontFamily: 'Courier', fontSize: 12 },
+  countText: { ...t.small, color: color.mute, fontFamily: 'Courier', fontSize: 12, flexShrink: 1 },
 
   chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
   chip: {

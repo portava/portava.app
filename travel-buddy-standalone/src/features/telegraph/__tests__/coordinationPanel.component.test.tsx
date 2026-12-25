@@ -534,7 +534,7 @@ describe('a quick state tells what became of it', () => {
     expect(onUnconfirmed).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByTestId('telegraph-help-request-emergency'));
     expect(screen.getByTestId('emergency-help-sheet')).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('telegraph-help-request-dismiss'));
+    await fireEvent.press(screen.getByLabelText('Close')); // it closes the message and takes no call for help back
     expect(outcome()).toBeNull();
   });
 

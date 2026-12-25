@@ -420,7 +420,7 @@ const s = StyleSheet.create({
   headerText: {
     ...t.bodyStrong,
     fontSize: 13,
-    color: color.ink,
+    color: color.ink, flexShrink: 1,
   },
   strip: {
     paddingHorizontal: space.lg,

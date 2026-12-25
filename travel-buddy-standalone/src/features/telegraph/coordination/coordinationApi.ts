@@ -350,7 +350,7 @@ const onTheWay = new WeakMap<TypedAttempt, Promise<CoordinationResult<SentState>
  * A call for help keeps its own try, until another status of the person is confirmed in the chat: then it is a new call.
  */
 function sendState(threadId: string, state: QuickState, payload: { state: QuickState }): Promise<CoordinationResult<SentState>> {
-  const help = state === 'NEED_HELP', said = help ? tr('telegraph.yourRequestForHelp') : `“${quickStateLabel(state)}”`;
+  const help = state === 'NEED_HELP', said = help ? tr('telegraph.yourRequestForHelp') : tr('telegraph.quotedStatus', { status: quickStateLabel(state) });
   const { attempt, end, confirmed } = typedAttempt(currentAccountKey(), `${threadId} ${help ? 'help' : 'state'}`, 'SAFETY', payload); // i18n-ignore: the name of the try, shown nowhere
   const waiting = onTheWay.get(attempt);
   if (waiting) return waiting;

@@ -130,7 +130,7 @@ export function CloseFriendsSheet({ visible, onClose }: Props) {
                   {item.handle ? <Text style={s.friendHandle}>@{item.handle}</Text> : null}
                 </View>
                 <Pressable
-                  accessibilityRole="button" accessibilityLabel={tr('circle.remove', { name: item.name ?? item.handle ?? tr('circle.traveler') })}
+                  accessibilityRole="button" accessibilityLabel={tr('circle.removePerson', { name: item.name ?? item.handle ?? tr('circle.traveler') })}
                   onPress={() => handleRemove(item.userId, item.name ?? item.handle ?? tr('circle.traveler'))}
                   hitSlop={8}
                   style={s.removeBtn}
@@ -159,7 +159,7 @@ const s = StyleSheet.create({
   title: { flex: 1, ...t.heading, color: color.ink },
   sub: { ...t.small, color: color.mute, marginBottom: space.md, lineHeight: 18 },
   addRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: space.sm, marginBottom: space.md },
-  addInput: { flex: 1, ...t.body, color: color.ink, paddingVertical: 0 },
+  addInput: { flex: 1, minWidth: 0, ...t.body, color: color.ink, paddingVertical: 0 },
   addBtn: { backgroundColor: color.signal, paddingHorizontal: space.md, paddingVertical: space.xs ?? 4, borderRadius: radius.pill },
   addBtnText: { color: '#fff', fontWeight: '700', fontSize: 13 },
   empty: { alignItems: 'center', gap: space.sm, paddingVertical: space.xl },

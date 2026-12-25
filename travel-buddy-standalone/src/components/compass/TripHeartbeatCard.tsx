@@ -302,7 +302,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     backgroundColor: '#f1f5f9',
   },
-  checkText: { fontSize: 12.5, fontWeight: '600', color: '#0f172a' },
+  checkText: { fontSize: 12.5, fontWeight: '600', color: '#0f172a', flexShrink: 1 },
   settingsPanel: {
     backgroundColor: '#f8fafc',
     borderRadius: 12,

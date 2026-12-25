@@ -88,6 +88,6 @@ const s = StyleSheet.create({
   page:{flex:1,backgroundColor:color.paper}, list:{padding:space.lg,flexGrow:1},
   row:{flexDirection:'row',alignItems:'center',borderBottomColor:color.faint,borderBottomWidth:StyleSheet.hairlineWidth},
   place:{flex:1,flexDirection:'row',alignItems:'center',gap:space.md,paddingVertical:space.md},
-  label:{flex:1}, title:{...t.body,color:color.ink,fontWeight:'700'}, detail:{...t.body,color:color.mute},
+  label:{flex:1, flexShrink: 1}, title:{...t.body,color:color.ink,fontWeight:'700'}, detail:{...t.body,color:color.mute},
   file:{padding:space.md},
 });

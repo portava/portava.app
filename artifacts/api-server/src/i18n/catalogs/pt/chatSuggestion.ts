@@ -1,0 +1,31 @@
+import type { chatSuggestion as en } from "../en/chatSuggestion.js";
+import type { Translation } from "../../index.js";
+
+export const chatSuggestion: Translation<typeof en> = {
+  food: "Encontre boa comida em {place}",
+  foodWhy: "O Telegraph percebeu que vocês estão combinando onde comer.",
+  nightlife: "Vida noturna perto de {place}",
+  nightlifeWhy: "O Telegraph percebeu que você está planejando sair à noite.",
+  beach: "Melhores praias perto de {place}",
+  beachWhy: "O Telegraph percebeu planos de praia na sua conversa.",
+  attraction: "O que fazer em {place}",
+  attractionWhy: "O Telegraph percebeu que você está procurando atividades.",
+  transport: "Como se locomover em {place}",
+  transportWhy: "O Telegraph percebeu uma pergunta sobre transporte na sua conversa.",
+  meetup: "Marcar um encontro informal",
+  meetupWhy: "O Telegraph percebeu que vocês estão combinando um encontro informal.",
+  timePoll: "Criar uma votação de horário",
+  timePollWhy: "O Telegraph percebeu que vocês estão falando de disponibilidade. Encontrem o melhor horário para todos.",
+  addToPlan: "Adicionar a ideia ao plano da viagem",
+  addToPlanWhy: "O Telegraph percebeu que você talvez queira salvar algo no seu roteiro.",
+  ideas: "Ideias de atividades para {place}",
+  ideasWhy: "O Telegraph percebeu planos de viagem na sua conversa.",
+  makeItMeetup: "Transformar em um encontro informal",
+  makeItMeetupWhy: "Defina um horário e convide o grupo da viagem.",
+  timePollFirst: "Criar uma votação de horário primeiro",
+  timePollFirstWhy: "Não sabe quando? Deixe todos votarem no melhor horário.",
+  yourDestination: "seu destino",
+  evening: "Noite",
+  fallbackTitle: "Sugestão do Telegraph",
+  pollQuestion: "Quando todos podem? ({title})",
+};

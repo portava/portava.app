@@ -165,7 +165,7 @@ export function ThreadSafetySheet({
           <View style={sh.toggleRow}>
             <View style={sh.toggleLeft}>
               <Bot size={18} color={color.ink} />
-              <View>
+              <View style={{ flexShrink: 1 }}>
                 <Text style={sh.rowLabel}>{tr('telegraph.hideAiSuggestions')}</Text>
                 <Text style={sh.rowSub}>{tr('telegraph.dontShowCompassAiCardsAboveComposer')}</Text>
               </View>
@@ -185,7 +185,7 @@ export function ThreadSafetySheet({
               {isMuted
                 ? <Volume2 size={18} color={color.ink} />
                 : <VolumeX size={18} color={color.ink} />}
-              <View>
+              <View style={{ flexShrink: 1 }}>
                 <Text style={sh.rowLabel}>{isMuted ? tr('telegraph.unmuteNotifications') : tr('telegraph.muteNotifications')}</Text>
                 <Text style={sh.rowSub}>{isMuted ? tr('telegraph.reEnablePushAlertsChat') : tr('telegraph.silencePushAlertsChat')}</Text>
               </View>
@@ -233,14 +233,14 @@ export function ThreadSafetySheet({
             }
           }}>
             <Flag size={18} color={color.ink} />
-            <Text style={sh.rowLabel}>{tr('telegraph.reportConversation')}</Text>
+            <Text style={[sh.rowLabel, { flexShrink: 1 }]}>{tr('telegraph.reportConversation')}</Text>
           </Pressable>
 
           {/* Block — DM or Buddy booking */}
           {canUseReportSheet && (
             <Pressable style={sh.row} onPress={handleBlock}>
               <UserX size={18} color="#EF4444" />
-              <Text style={[sh.rowLabel, sh.destructive]}>{tr('telegraph.blockUser2')}</Text>
+              <Text style={[sh.rowLabel, sh.destructive, { flexShrink: 1 }]}>{tr('telegraph.blockUser2')}</Text>
             </Pressable>
           )}
 
@@ -248,7 +248,7 @@ export function ThreadSafetySheet({
           {(threadType === 'trip' || threadType === 'circle' || threadType === 'group') && onLeave && (
             <Pressable style={sh.row} onPress={handleLeave}>
               <LogOut size={18} color="#EF4444" />
-              <Text style={[sh.rowLabel, sh.destructive]}>{tr('telegraph.leaveGroup2')}</Text>
+              <Text style={[sh.rowLabel, sh.destructive, { flexShrink: 1 }]}>{tr('telegraph.leaveGroup2')}</Text>
             </Pressable>
           )}
 
@@ -256,7 +256,7 @@ export function ThreadSafetySheet({
           {onDeleteForMe && (
             <Pressable style={sh.row} onPress={handleDeleteForMe}>
               <Trash2 size={18} color="#EF4444" />
-              <Text style={[sh.rowLabel, sh.destructive]}>{tr('telegraph.deleteForMe2')}</Text>
+              <Text style={[sh.rowLabel, sh.destructive, { flexShrink: 1 }]}>{tr('telegraph.deleteForMe2')}</Text>
             </Pressable>
           )}
         </View>
@@ -289,7 +289,7 @@ const sh = StyleSheet.create({
   },
   handle: { width: 36, height: 4, borderRadius: 2, backgroundColor: color.haze, alignSelf: 'center', marginBottom: space.md },
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.md },
-  title: { ...t.bodyStrong, color: color.ink, fontWeight: '700', fontSize: 16 },
+  title: { ...t.bodyStrong, color: color.ink, fontWeight: '700', fontSize: 16, flexShrink: 1 },
 
   toggleRow: {
     flexDirection: 'row',

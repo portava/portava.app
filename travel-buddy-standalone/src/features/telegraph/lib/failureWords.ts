@@ -1,7 +1,4 @@
-import { appLocale, LETTERS_OF_ITS_OWN, NO_CONNECTION, tr } from '../../../i18n/index.ts';
-
-/** Letters that no sentence of ours in that language is without. */
-const OWN_LETTERS: Partial<Record<ReturnType<typeof appLocale>, RegExp>> = LETTERS_OF_ITS_OWN;
+import { appLocale, inOwnLanguage, NO_CONNECTION, tr } from '../../../i18n/index.ts';
 
 /**
  * What a failed request may tell the person. Our own errors carry their words in the person's language. The phone's
@@ -10,7 +7,6 @@ const OWN_LETTERS: Partial<Record<ReturnType<typeof appLocale>, RegExp>> = LETTE
  */
 export function failureWords(error: unknown): string | undefined {
   if (!(error instanceof Error)) return undefined;
-  const own = OWN_LETTERS[appLocale()];
-  if (own && NO_CONNECTION.test(error.message)) return tr('ui.networkRequestFailed');
-  return !own || own.test(error.message) ? error.message : undefined;
+  if (appLocale() !== 'en' && NO_CONNECTION.test(error.message)) return tr('ui.networkRequestFailed');
+  return inOwnLanguage(error.message) ? error.message : undefined;
 }

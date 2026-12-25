@@ -42,20 +42,20 @@ export function groundVenueTerms<A extends { label: string }>(message: string, p
   const venues = freeEvents(toolLog);
   const violations = new Set<string>();
   function safeText(text: string) {
-    return text.replace(/[^\n]+/g, line => line.split(locale === "en" ? ENGLISH_PARTS : PARTS).map(part => {
-      const [language, words, kinds] = checkedIn(locale).map(([l, w]) => [l, w, claimKinds(readable(l, part), readable(l, prompt), w)] as const).find(found => found[2].length) ?? [];
+    return text.replace(/[^\n]+/g, line => (locale === "th" ? onceInThai : String)(line.split(locale === "en" ? ENGLISH_PARTS : locale === "th" ? THAI_PARTS : PARTS).map(part => {
+      const [language, words, kinds] = checkedIn(locale).map(([l, w]) => [l, w, claimKinds(readable(l, part), readable(l, prompt), w).filter(kind => l === locale || kind !== "price" || !aboutTravel(locale, part))] as const).find(found => found[2].length) ?? [];
       if (!language || !words || !kinds) return part;
       // Rebuild supported data from the named source. Matching the number
       // somewhere else on the turn cannot authorize this sentence or its subject.
       if (kinds.length === 1 && kinds[0] === "price" && words.free.test(readable(language, part))) {
         const matching = venues.filter(name => part.toLocaleLowerCase().includes(name.toLocaleLowerCase()));
-        if (matching.length) return matching.map(name => tr(remarkLanguage(language, locale, part), "compassChecks.freeAdmission", { name })).join(remarkLanguage(language, locale, part) === "zh" ? "" : " ");
+        if (matching.length) return matching.map(name => tr(remarkLanguage(language, locale, part), "compassChecks.freeAdmission", { name })).join(between(remarkLanguage(language, locale, part)));
       }
       return kinds.map(kind => {
         violations.add(kind === "hours" ? "unverified_venue_hours" : "unverified_admission_price");
         return tr(remarkLanguage(language, locale, part), kind === "hours" ? "compassChecks.unknownHours" : "compassChecks.unknownPrice");
-      }).join(remarkLanguage(language, locale, part) === "zh" ? "" : " ");
-    }).join(""));
+      }).join(between(remarkLanguage(language, locale, part)));
+    }).join("")));
   }
   const result = safeText(message);
   let corrected = false;
@@ -92,7 +92,7 @@ export class CompassVenueStream {
     const header = /^\s*\{\s*"message"\s*:\s*"/.exec(this.raw);
     if (!header) return;
     const content = /^(?:[^"\\]|\\.)*/.exec(this.raw.slice(header[0].length))![0];
-    const boundary = [...content.matchAll(this.locale === "en" ? /[.!?]\s+(?=[A-Z])/g : /(?:[.!?؟]\s+|[。！？][”’）]?\s*)(?=[\p{Lu}\p{Script=Arabic}\p{Script=Hangul}\p{Script=Han}])/gu)].at(-1);
+    const boundary = [...content.matchAll(this.locale === "en" ? /[.!?]\s+(?=[A-Z])/g : this.locale === "th" ? THAI_FINISHED : /(?:[.!?؟]\s+|[。！？][”’）」』]?\s*)(?=[¿¡«“]?\s?[\p{Lu}\p{Script=Arabic}\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])/gu)].at(-1);
     if (!boundary) return;
     const end = boundary.index! + boundary[0].length;
     const position = header[0].length + end;
@@ -121,15 +121,15 @@ export class CompassVenueStream {
   }
 }
 
-import { remarkLanguage, VENUE_WORDS, withoutVowelMarks, type VenueWords } from "./answerWords.js"; import { simplified } from "./answerWordsEastAsia.js";
-import { tr, type ServerLocale } from "../i18n/index.js";
+import { readable, remarkLanguage, VENUE_WORDS, type VenueWords } from "./answerWords.js"; import { THAI_SENTENCE_SPACE } from "./answerWordsThai.js";
+import { tr, type ServerLocale } from "../i18n/index.js"; import { isFullWidth } from "../i18n/locale.js";
 
-/** English words are looked for in the text as it is. */
-const readable = (language: ServerLocale, text: string): string => (language === "en" ? text : language === "zh" ? simplified(text) : withoutVowelMarks(text));
+/** Between two sentences of ours. And whether a sentence is about a journey or a room in the reader's language: then an English word in it ("ticket", "charges") is no price of admission either. */
+const between = (locale: ServerLocale): string => (isFullWidth(locale) ? "" : " "), aboutTravel = (locale: ServerLocale, text: string): boolean => locale !== "en" && VENUE_WORDS[locale].notVenue.test(readable(locale, text));
 
-/** Where a line is cut into the parts that are judged one by one. An English reader's answer is cut as it always was. */
+/** "เปิด 9 โมง ปิด 3 ทุ่ม" is two parts in Thai, and one remark is enough for both. */ const onceInThai = (line: string): string => (["unknownHours", "unknownPrice"] as const).reduce((said, key) => { const remark = tr("th", `compassChecks.${key}`); while (said.includes(`${remark} ${remark}`)) said = said.replace(`${remark} ${remark}`, remark); return said; }, line); /** Where a line is cut into the parts that are judged one by one. An English reader's answer is cut as it always was. */
 const ENGLISH_PARTS = /((?<=[.!?;])\s+(?=[\p{Lu}\d])|(?<=;)\s+)/u;
-const PARTS = /((?<=[.!?;؟؛])\s+(?=[\p{Lu}\d\p{Script=Arabic}\p{Script=Hangul}\p{Script=Han}])|(?<=[;؛])\s+|(?<=[。！？；][”’）]?)\s*(?![”’）\s]|$))/u; // Chinese has no space behind its full stop
+const PARTS = /((?<=[.!?;؟؛])\s+(?=[¿¡«“]?\s?[\p{Lu}\p{Script=Arabic}\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])|(?<=[.!?;؟؛])(?<!(?<!\p{L})(?:aprox|approx|env|max|min|máx|mín)\.)\s+(?=\d)|(?<=[;؛])\s+|(?<=[。！？；][”’）」』]?)\s*(?![”’）」』\s]|$))/u, THAI_PARTS = new RegExp(`(${THAI_SENTENCE_SPACE}|${PARTS.source.slice(1, -1)})`, "u"), THAI_FINISHED = new RegExp(`${THAI_SENTENCE_SPACE}(?=[^\\n]{12})`, "gu"); // Chinese has no space behind its full stop, and Thai has no full stop; what has been written so far ends with a Thai sentence only once enough follows to see that it does not go on
 
 const ENGLISH: VenueWords = {
   hours: HOURS, clock: CLOCK, money: MONEY, price: PRICE, notVenue: NON_VENUE, free: FREE, budget: BUDGET,

@@ -202,7 +202,7 @@ const s = StyleSheet.create({
   openMapsText: {
     color: '#4C8BF5',
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: '600', flexShrink: 1,
   },
   attribution: {
     color: '#8A9BB5',

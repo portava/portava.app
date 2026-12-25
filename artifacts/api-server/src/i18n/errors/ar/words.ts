@@ -41,8 +41,6 @@ export const words: Words = {
     off_app_payment: "دفع خارج التطبيق", route_changed: "تغيير المسار", fake_profile: "ملف شخصي مزيّف", other: "أخرى",
   },
   changeField: { date: "التاريخ", start_time: "وقت البدء", duration_h: "المدة", service: "الخدمة", price_usd: "السعر" },
-  /** What only the person who added a private plan can change. */
-  planField: { title: "العنوان", notes: "الملاحظات", privacy: "الخصوصية", place: "المكان" },
   /** The parts of a trip that are read one by one. */
   tripPart: {
     stages: "مراحل", legs: "مقاطع التنقّل في", commitments: "التزامات", "plan items": "عناصر خطة", outcomes: "نتائج", goals: "أهداف", "decision tasks": "مهام القرار في", proposals: "مقترحات",
@@ -57,7 +55,7 @@ export const words: Words = {
   },
   /** What the owner set for a Memory, with the quotation marks the sentence has. */
   memorySettings: {
-    "“Don't resurface”": "«عدم إعادة إظهارها»", "“Don't include in recaps”": "«عدم تضمينها في الملخصات»", "“Keep private forever”": "«إبقاؤها خاصة إلى الأبد»",
+    "“Don't resurface”": "«عدم إعادة الإظهار»", "“Don't include in recaps”": "«عدم تضمينها في الملخصات»", "“Keep private forever”": "«إبقاؤها خاصة إلى الأبد»",
     "“Don't use for personalization”": "«عدم استخدامها للتخصيص»",
   },
   zones: { "{zone} time": "توقيت {zone}", "the time of a place whose time zone we do not know": "توقيت مكان لا نعرف منطقته الزمنية" },

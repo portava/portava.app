@@ -26,4 +26,7 @@ export const heartbeat = {
   gone: "{title}: item no longer exists",
   fixed: "{title}: item is Fixed — never auto-moved",
   notPermitted: "{title}: not permitted by your autopilot settings",
+  followsLayover: "{title}: it follows your layover. Open the layover to change it.",
+  notYours: "{title}: Only the person who added this private plan can change it.",
+  notChecked: "{title}: We could not check this plan item right now. Please try again shortly.",
 } as const;

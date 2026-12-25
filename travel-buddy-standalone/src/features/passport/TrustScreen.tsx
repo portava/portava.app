@@ -68,7 +68,7 @@ import {
   contributionsFromCredentials,
   hasContributionSignal,
   type ContributionProjection,
-} from '../../services/passportContributions.ts'; import { formatDecimal, ltrText, tr, titleThen, labelled } from '../../i18n/index.ts'; import { inARow } from '../../lib/inARow.ts';
+} from '../../services/passportContributions.ts'; import { formatDecimal, ltrText, tr, titleThen, labelled } from '../../i18n/index.ts'; import { inARow } from '../../lib/inARow.ts'; import { withNote } from '../../lib/inLine.ts';
 
 // ── Icon helpers ─────────────────────────────────────────────────────────────
 
@@ -181,7 +181,7 @@ function CredentialRow({ cred }: { cred: CredentialProjection }) {
   const Glyph = credentialIcon(cred);
   const verified = cred.tier === 'verified';
   return (
-    <View style={s.credRow} accessibilityLabel={`${cred.label}${cred.detail ? ` — ${cred.detail}` : ''}`}>
+    <View style={s.credRow} accessibilityLabel={withNote(cred.label, cred.detail)}>
       <View style={[s.credIcon, verified ? s.credIconVerified : s.credIconPositive]}>
         <Glyph size={icon.s16} color={verified ? color.success : color.deep} />
       </View>
@@ -501,7 +501,7 @@ const s = StyleSheet.create({
   title: {
     ...t.title,
     fontSize: 17,
-    color: color.ink,
+    color: color.ink, flexShrink: 1,
   },
   scroll: { flex: 1 },
   scrollContent: { paddingTop: space.sm },

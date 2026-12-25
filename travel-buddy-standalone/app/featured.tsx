@@ -304,7 +304,7 @@ const styles = StyleSheet.create({
     backgroundColor: color.paper,
   },
   backBtn: { padding: 6 },
-  headerCenter: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  headerCenter: { flexDirection: 'row', alignItems: 'center', gap: 7, flexShrink: 1 },
   headerTitle: { ...t.heading, color: color.ink, fontSize: 17 },
 
   loader: { flex: 1, alignItems: 'center', justifyContent: 'center' },

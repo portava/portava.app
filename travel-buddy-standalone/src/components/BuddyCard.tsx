@@ -11,7 +11,7 @@ import type { BuddyProfile } from '../services/rentABuddy.ts';
 import { saveBuddy, unsaveBuddy } from '../services/rentABuddy.ts'; import { onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts'; import { currentAccountKey } from '../services/observedOwnerSnapshot.ts';
 import { CompassFeedbackMenu } from './compass/CompassFeedbackMenu.tsx';
 import { CompassWhySheet } from './compass/CompassWhySheet.tsx';
-import { CachedImage } from './CachedImage.tsx'; import { codeText, formatAway, formatDecimal, formatSpan, formatUsd, placeWithCountry, tr } from '../i18n/index.ts'; import { factsLine } from '../lib/factsLine.ts';
+import { CachedImage } from './CachedImage.tsx'; import { codeText, formatAway, formatDecimal, formatSpan, formatUsd, placeWithCountry, tr } from '../i18n/index.ts'; import { factsLine } from '../lib/factsLine.ts'; import { letterOf } from '../lib/signNames.ts';
 
 /** "650 m away" / "2.3 km away" / "12 km away" */
 export function formatDistanceAway(km: number): string {
@@ -94,7 +94,7 @@ export function BuddyCard({
           <CachedImage source={{ uri: buddy.coverPhotoUrl }} style={styles.image} resizeMode="cover" onError={() => setCoverImgFailed(true)} />
         ) : (
           <View style={[styles.image, styles.imageFallback]}>
-            <Text style={styles.imageFallbackText}>{buddy.displayName?.[0]?.toUpperCase() ?? '?'}</Text>
+            <Text style={styles.imageFallbackText}>{letterOf(buddy.displayName || '?')}</Text>
           </View>
         )}
         {buddy.verified && (
@@ -320,15 +320,15 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
   },
   profileBtn: {
-    flex: 1, borderRadius: radius.sm, borderWidth: 1.5, borderColor: color.haze,
+    flex: 1, paddingHorizontal: space.xs, borderRadius: radius.sm, borderWidth: 1.5, borderColor: color.haze,
     paddingVertical: 8, alignItems: 'center',
   },
-  profileBtnText: { ...t.small, color: color.ink, fontWeight: '600' },
+  profileBtnText: { ...t.small, textAlign: 'center', color: color.ink, fontWeight: '600' },
   bookBtn: {
-    flex: 1, borderRadius: radius.sm, backgroundColor: color.signal,
+    flex: 1, paddingHorizontal: space.xs, borderRadius: radius.sm, backgroundColor: color.signal,
     paddingVertical: 8, alignItems: 'center',
   },
-  bookBtnText: { ...t.small, color: color.onInk, fontWeight: '700' },
+  bookBtnText: { ...t.small, textAlign: 'center', color: color.onInk, fontWeight: '700' },
 
   failure: { ...t.small, flex: 1, color: color.ink },
   feedbackRow: { flexDirection: 'row', justifyContent: 'flex-end', marginTop: space.xs },

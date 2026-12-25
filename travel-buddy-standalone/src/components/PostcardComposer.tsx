@@ -44,7 +44,7 @@ import { KeyboardSafeView } from './ui/KeyboardSafeView.tsx';
 import { useMediaPicker } from '../hooks/useMediaPicker.ts';
 import { GlobalPlacePicker } from './selectors/GlobalPlacePicker.tsx';
 import type { Place } from '../lib/location/placeTypes.ts';
-import { postcardLocationFields } from './postcardLocation.ts'; import { layoverPostcardPlaceLabel, type LayoverPostcardSource } from './layover/layoverPostcard.ts'; // census-layover L275 — placeToLocationFields is reached through postcardLocationFields
+import { notifyHeldPost } from './heldPostNotice.ts'; import { postcardLocationFields } from './postcardLocation.ts'; import { layoverPostcardPlaceLabel, type LayoverPostcardSource } from './layover/layoverPostcard.ts'; // census-layover L275 — placeToLocationFields is reached through postcardLocationFields
 import { StampPickerSheet } from './StampPickerSheet.tsx';
 import { StampOverlayBadge } from './StampOverlayBadge.tsx';
 import {
@@ -496,7 +496,9 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
           // Reconcile an already finished job without replaying a previous visit's success.
           if (!reopening || !snapshot) {
             onSuccess();
-            if (warning) Alert.alert(tr('memories.postedWithoutStamp'), warning);
+            const held = e.job.result?.postStatus;
+            if (held?.startsWith('pending_')) notifyHeldPost(held, warning ? titleThen(tr('memories.postedWithoutStamp'), warning) : undefined);
+            else if (warning) Alert.alert(tr('memories.postedWithoutStamp'), warning);
           }
         });
         return;
@@ -845,7 +847,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
                   style={s.visSelector}
                   onPress={() => setShowVis((v) => !v)}
                 >
-                  <Text style={s.visSelectorText}>{visLabel}</Text>
+                  <Text style={[s.visSelectorText, { flexShrink: 1 }]}>{visLabel}</Text>
                   <ChevronDown size={16} color={color.mute} />
                 </Pressable>
                 {showVis && (
@@ -1049,7 +1051,7 @@ const s = StyleSheet.create({
     borderWidth: 1.5, borderStyle: 'dashed', borderColor: color.haze,
     borderRadius: radius.md, padding: space.md, height: 48,
   },
-  stampAddText: { ...t.body, color: color.signal, fontWeight: '600' },
+  stampAddText: { ...t.body, color: color.signal, fontWeight: '600', flexShrink: 1 },
   stampControls: {
     borderWidth: 1, borderColor: color.haze, borderRadius: radius.md,
     padding: space.md, gap: space.sm,
@@ -1084,7 +1086,7 @@ const s = StyleSheet.create({
 
 // §37 MD282 (census-media §37): device video compression seam. Imported at the TAIL so the
 // lines census-media cites in this file do not move; ESM hoists imports.
-import { compressVideoForUpload } from '../services/media/videoCompression.ts'; import { appLocale, formatPercent, placeWithCountry, tr } from '../i18n/index.ts';
+import { compressVideoForUpload } from '../services/media/videoCompression.ts'; import { appLocale, formatPercent, placeWithCountry, titleThen, tr } from '../i18n/index.ts';
 
 /** Why an upload stopped, unless the sentence was stored in the language the app had then. */
 const uploadErrorOf = ({ lastError, lastErrorIn = 'en' }: { lastError?: string | null; lastErrorIn?: string }): string | null =>

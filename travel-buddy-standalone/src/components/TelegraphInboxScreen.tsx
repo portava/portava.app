@@ -31,7 +31,7 @@ import { errorCopy } from '../lib/errorCopy.ts'; import { structuredMessageLabel
 // Telegraph §21 — object-aware, authorization-scoped message search. A
 // different question from this screen's own thread filter; see the row that
 // opens it.
-import { TelegraphSearchScreen } from '../features/telegraph/components/TelegraphSearchScreen.tsx'; import { InboxHeaderActions } from '../features/telegraph/components/InboxHeaderActions.tsx'; import { InboxContextBands } from '../features/telegraph/inbox/InboxContextBands.tsx'; import { translatedPreviewLines } from '../features/telegraph/inbox/translatedPreview.ts'; import { codeText, formatSpan, justNow, ltrText, tr } from '../i18n/index.ts'; // §2.1 bands, §18.2 preview — share a line so no cited line moves
+import { TelegraphSearchScreen } from '../features/telegraph/components/TelegraphSearchScreen.tsx'; import { InboxHeaderActions } from '../features/telegraph/components/InboxHeaderActions.tsx'; import { InboxContextBands } from '../features/telegraph/inbox/InboxContextBands.tsx'; import { translatedPreviewLines } from '../features/telegraph/inbox/translatedPreview.ts'; import { codeText, formatSpan, justNow, ltrText, tr } from '../i18n/index.ts'; import { foundIn } from '../lib/foundIn.ts'; // §2.1 bands, §18.2 preview — share a line so no cited line moves
 
 type FilterKey = 'all' | 'direct' | 'trips' | 'circles' | 'unread' | 'requests';
 
@@ -427,15 +427,15 @@ export function TelegraphInboxScreen({ topInset = 0 }: Props) {
     if (filter === 'unread' && !(th.unreadCount && th.unreadCount > 0)) return false;
     if (filter === 'requests') return false;
     if (search) {
-      const q = search.toLowerCase();
+      const q = search;
       const name = th.threadType !== 'direct' && th.threadType !== 'rent_buddy_booking'
-        ? (th.title ?? '').toLowerCase()
+        ? (th.title ?? '')
         : (th.otherMembers[0]
-            ? primaryIdentityText({ name: th.otherMembers[0].name, handle: th.otherMembers[0].handle }).toLowerCase()
+            ? primaryIdentityText({ name: th.otherMembers[0].name, handle: th.otherMembers[0].handle })
             : '');
-      const body = (th.lastMessagePreview?.body ?? '').toLowerCase();
-      const displayBody = (th.lastMessagePreview?.displayBody ?? '').toLowerCase();
-      if (!name.includes(q) && !body.includes(q) && !displayBody.includes(q)) return false;
+      const body = th.lastMessagePreview?.body;
+      const displayBody = th.lastMessagePreview?.displayBody;
+      if (!foundIn(q, name, body, displayBody)) return false;
     }
     return true;
   });
@@ -668,7 +668,7 @@ export function TelegraphInboxScreen({ topInset = 0 }: Props) {
                     <Text style={s.unreadText}>{item.count > 99 ? ltrText('99+') : item.count}</Text>
                   </View>
                 </View>
-                <Text style={s.preview} numberOfLines={1}>
+                <Text style={s.preview} numberOfLines={2}>
                   {tr('telegraph.peopleHaventChattedYet')}
                 </Text>
               </TelegraphRow>

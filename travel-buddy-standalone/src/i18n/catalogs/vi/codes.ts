@@ -682,4 +682,6 @@ export const codes: Translation<typeof en> = {
   dates_not_set: 'chưa có ngày đi',
   invalid_dates: 'ngày đi không hợp lệ',
   no_baseline_data: 'chưa có dữ liệu giá cho điểm đến này',
+  food_drinks: 'ăn uống',
+  beach_water: 'biển và dưới nước',
 };

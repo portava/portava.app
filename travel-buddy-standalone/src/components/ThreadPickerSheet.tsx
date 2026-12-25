@@ -101,7 +101,7 @@ const s = StyleSheet.create({
     padding: space.lg, paddingBottom: space.xl * 2,
   },
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.md },
-  title: { ...t.bodyStrong, color: color.ink },
+  title: { ...t.bodyStrong, color: color.ink, flexShrink: 1 },
   empty: { ...t.body, color: color.mute, marginVertical: space.lg },
   row: { paddingVertical: space.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.haze },
   rowName: { ...t.bodyStrong, color: color.ink },

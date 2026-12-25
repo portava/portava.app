@@ -21,10 +21,17 @@ it('gives Arabic joined, upright letters, its own font and room, and Vietnamese 
   assert.deepEqual(readableStyle(stamp), { fontSize: 30, lineHeight: 39, letterSpacing: -0.8, fontStyle: 'italic', color: 'red' });
 });
 
-it('gives Korean and Chinese upright signs with the space they bring themselves, and lines with room', () => {
-  for (const locale of ['ko', 'zh'] as const) {
+it('gives Korean, Chinese, Japanese and Thai upright signs with the space they bring themselves, and lines with room', () => {
+  for (const [locale, lineHeight] of [['ko', 42], ['zh', 42], ['ja', 42], ['th', 45]] as const) {
     setActiveLocale(locale, {});
-    assert.deepEqual(readableStyle(stamp), { fontSize: 30, lineHeight: 42, color: 'red' }, locale);
+    assert.deepEqual(readableStyle(stamp), { fontSize: 30, lineHeight, color: 'red' }, locale);
+  }
+});
+
+it('leaves Spanish, Portuguese and French the letters of the design, with room for the marks on capitals', () => {
+  for (const locale of ['es', 'pt', 'fr'] as const) {
+    setActiveLocale(locale, {});
+    assert.deepEqual(readableStyle(stamp), { ...stamp, lineHeight: 36 }, locale);
   }
 });
 

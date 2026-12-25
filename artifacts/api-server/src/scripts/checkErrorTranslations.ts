@@ -26,7 +26,7 @@ import { fileURLToPath } from "node:url";
 import type { PluralEntry } from "../i18n/index.js";
 import { SERVER_LOCALES, SOURCE_LOCALE } from "../i18n/locale.js";
 import { ar } from "../i18n/errors/ar/index.js";
-import { words as arabicWords } from "../i18n/errors/ar/words.js"; import { ko } from "../i18n/errors/ko/index.js"; import { words as koreanWords } from "../i18n/errors/ko/words.js"; import { zh } from "../i18n/errors/zh/index.js"; import { words as chineseWords } from "../i18n/errors/zh/words.js";
+import { words as arabicWords } from "../i18n/errors/ar/words.js"; import { ko } from "../i18n/errors/ko/index.js"; import { words as koreanWords } from "../i18n/errors/ko/words.js"; import { zh } from "../i18n/errors/zh/index.js"; import { words as chineseWords } from "../i18n/errors/zh/words.js"; import { es } from "../i18n/errors/es/index.js"; import { words as spanishWords } from "../i18n/errors/es/words.js"; import { pt } from "../i18n/errors/pt/index.js"; import { words as portugueseWords } from "../i18n/errors/pt/words.js"; import { fr } from "../i18n/errors/fr/index.js"; import { words as frenchWords } from "../i18n/errors/fr/words.js"; import { ja } from "../i18n/errors/ja/index.js"; import { words as japaneseWords } from "../i18n/errors/ja/words.js"; import { th } from "../i18n/errors/th/index.js"; import { words as thaiWords } from "../i18n/errors/th/words.js";
 import { vi } from "../i18n/errors/vi/index.js";
 import { libraries } from "../i18n/errors/vi/libraries.js";
 import { words as vietnameseWords } from "../i18n/errors/vi/words.js"; import { extractSqlSentences } from "./lib/sqlSentences.js";
@@ -97,7 +97,7 @@ export function judge(
     if (!keys.some((key) => [...namesIn(key)].some((name) => listOf(name) === list))) problems.push(`words.ts: no sentence has a value called {${list}}`);
   }
   for (const key of keys) for (const name of namesIn(key)) {
-    if (NUMBERS.has(name) || WRITTEN.has(name) || name === REFUSAL || listNames.has(listOf(name)) || CARRIED_OVER.has(name)) continue;
+    if (NUMBERS.has(name) || WRITTEN.has(name) || name === REFUSAL || listNames.has(listOf(name)) || CARRIED_OVER.has(listOf(name))) continue;
     problems.push(`"${key}": what is {${name}}? A word of ours needs a list of that name in words.ts, a code a place in CARRIED_OVER, a number or something people write its own in translate.ts`);
   }
 
@@ -138,7 +138,7 @@ export function judge(
       const key = keys[Number(index)]!, names = [...namesIn(key)];
       used.add(key);
       // Words of the sentence itself inside a value: the entry was written for another sentence. A word of a list is one the entry knows, a code that is left out says nothing.
-      const foreign = values.find((value, i) => !isSample(value) && !NUMBERS.has(names[i]!) && !lists[listOf(names[i]!)] && !(MAY_BE_LEFT_OUT.has(names[i]!) && /^[a-z]+(?:_[a-z]+)+$/.test(value)));
+      const foreign = values.find((value, i) => !isSample(value) && !NUMBERS.has(names[i]!) && !lists[listOf(names[i]!)] && !(MAY_BE_LEFT_OUT.has(names[i]!) && /^[a-z]+(?:_?[A-Za-z][a-z]+)+$/.test(value)));
       if (foreign !== undefined) problems.push(`"${text}" (${origins[0]}) is answered with the translation of "${key}", taking "${foreign}" for a value`);
     }
     // A sentence that stays English as a whole still needs the entries of its parts, beside a value that is a refusal.
@@ -191,11 +191,11 @@ function repeated(language: string): string[] {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const languages: Record<string, Sentences> = { vi, ar, ko, zh };
+  const languages: Record<string, Sentences> = { vi, ar, ko, zh, es, pt, fr, ja, th };
   const missing = SERVER_LOCALES.filter((locale) => locale !== SOURCE_LOCALE && !(locale in languages));
   const { sentences: sent, files, senders, untraced } = extractFailureSentences(path.resolve(here, "..")), sentences = [...sent, ...extractSqlSentences(path.resolve(here, "../migrations"))];
   const { sentences: baseline, notes, untraced: allowed } = JSON.parse(readFileSync(BASELINE, "utf8")) as { sentences: string[]; notes: string[]; untraced: Record<string, number> };
-  const { problems, judged } = judge(sentences, languages, baseline, libraries, { vi: vietnameseWords, ar: arabicWords, ko: koreanWords, zh: chineseWords }, notes);
+  const { problems, judged } = judge(sentences, languages, baseline, libraries, { vi: vietnameseWords, ar: arabicWords, ko: koreanWords, zh: chineseWords, es: spanishWords, pt: portugueseWords, fr: frenchWords, ja: japaneseWords, th: thaiWords }, notes);
   problems.push(...judgeUntraced(untraced, allowed));
   for (const locale of missing) problems.push(`${locale} has no folder in src/i18n/errors`);
   for (const language of Object.keys(languages)) problems.push(...repeated(language));

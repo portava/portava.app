@@ -254,7 +254,7 @@ const s = StyleSheet.create({
   quickPill: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: space.md, paddingVertical: space.sm + 2, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised, minHeight: 40 },
   quickPillActive: { backgroundColor: color.signal, borderColor: color.signal },
   quickPillEmoji: { fontSize: 14 },
-  quickPillText: { ...t.small, fontWeight: '700', color: color.ink },
+  quickPillText: { ...t.small, fontWeight: '700', color: color.ink, flexShrink: 1 },
   quickPillTextActive: { color: color.onInk },
 
   presets: { gap: space.sm, paddingBottom: space.md },
@@ -287,8 +287,8 @@ const s = StyleSheet.create({
 
   errorText: { ...t.small, color: '#DC2626', textAlign: 'center' },
   saveRow: { flexDirection: 'row', gap: space.md },
-  cancel: { flex: 1, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingVertical: space.md, alignItems: 'center' },
-  cancelText: { ...t.bodyStrong, color: color.ink },
+  cancel: { flex: 1, paddingHorizontal: space.xs, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingVertical: space.md, alignItems: 'center' },
+  cancelText: { ...t.bodyStrong, textAlign: 'center', color: color.ink },
   save: { flex: 2, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: color.signal, borderRadius: radius.md, paddingVertical: space.md },
   saveText: { ...t.bodyStrong, color: color.onInk },
 });

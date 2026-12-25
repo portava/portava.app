@@ -761,7 +761,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#1E2D45',
   },
-  seeDestinationText: { color: '#4C8BF5', fontSize: 14, fontWeight: '600' },
+  seeDestinationText: { color: '#4C8BF5', fontSize: 14, fontWeight: '600', flexShrink: 1 },
 
   bodyText: { color: '#B0C4DE', fontSize: 15, lineHeight: 22 },
 
@@ -823,7 +823,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   actionBtn: {
-    flex: 1,
+    flex: 1, paddingHorizontal: 4,
     alignItems: 'center',
     backgroundColor: '#13213A',
     borderRadius: 12,
@@ -832,7 +832,7 @@ const styles = StyleSheet.create({
     borderColor: '#1E2D45',
     gap: 4,
   },
-  actionBtnText: { color: '#4C8BF5', fontWeight: '600', fontSize: 12 },
+  actionBtnText: { color: '#4C8BF5', textAlign: 'center', fontWeight: '600', fontSize: 12 },
 
   modal: {
     flex: 1,
@@ -874,7 +874,7 @@ const styles = StyleSheet.create({
   reasonRowActive: { borderBottomColor: '#4C8BF5' },
   radio: { width: icon.s18, height: icon.s18, borderRadius: icon.s18 / 2, borderWidth: 2, borderColor: '#8A9BB5' },
   radioActive: { borderColor: '#4C8BF5', backgroundColor: '#4C8BF5' },
-  reasonText: { color: '#E8F0FE', fontSize: 15 },
+  reasonText: { color: '#E8F0FE', fontSize: 15, flexShrink: 1 },
 
   notesInput: {
     backgroundColor: '#13213A',

@@ -35,7 +35,7 @@ const INVITE = {
 const WORDS = {
   en: {
     title: 'Activity Center', age: '5m ago', view: 'View', dismiss: 'Dismiss notification: Đà Nẵng', all: 'All', none: 'No notifications yet.',
-    trips: 'Trips', noTrips: 'No trips notifications yet.', requests: 'Requests', invite: 'Circle invite', accept: 'Accept', decline: 'Decline',
+    trips: 'Trips', noTrips: 'No trip notifications yet.', requests: 'Requests', invite: 'Circle invite', accept: 'Accept', decline: 'Decline',
   },
   vi: {
     title: 'Hoạt động', age: '5 phút trước', view: 'Xem', dismiss: 'Bỏ qua thông báo: Đà Nẵng', all: 'Tất cả', none: 'Chưa có thông báo nào.',

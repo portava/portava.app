@@ -251,7 +251,7 @@ function CorrectionSection({ claimId, subjectId, claimType }: { claimId: string;
       <View style={styles.section}>
         <View style={styles.sectionTitleRow}>
           <Pencil size={16} color={color.mute} />
-          <Text style={styles.sectionTitle}>{tr('intel.suggestACorrection')}</Text>
+          <Text style={[styles.sectionTitle, { flexShrink: 1 }]}>{tr('intel.suggestACorrection')}</Text>
         </View>
         <Text style={styles.sectionBody}>{tr('intel.correctionsKindClaimArentAvailableYet')}</Text>
       </View>
@@ -262,7 +262,7 @@ function CorrectionSection({ claimId, subjectId, claimType }: { claimId: string;
     <View style={styles.section}>
       <View style={styles.sectionTitleRow}>
         <Pencil size={16} color={color.mute} />
-        <Text style={styles.sectionTitle}>{tr('intel.suggestACorrection')}</Text>
+        <Text style={[styles.sectionTitle, { flexShrink: 1 }]}>{tr('intel.suggestACorrection')}</Text>
       </View>
       <Text style={styles.sectionBody}>
         {tr('intel.whatsActuallyLikeNowReportSupersedes', { claimTypeLabel: claimTypeLabel(claimType).toLowerCase() })}
@@ -307,7 +307,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   stepIndex: { ...typography.button },
-  stepTitle: { ...typography.body, color: color.ink },
+  stepTitle: { ...typography.body, color: color.ink, flexShrink: 1 },
   doneBanner: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -39,7 +39,7 @@ import { searchUsers } from '../services/follows.ts';
 import type { TravelerSearchResult } from '../services/follows.ts';
 import { useInputAccountEpoch } from '../platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import { createInputRequestScheduler } from '../platform/input-assistance/services/inputRequestScheduler.ts';
-import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/discoveryViewerScope.ts'; import { codeText, tr } from '../i18n/index.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/discoveryViewerScope.ts'; import { codeText, tr } from '../i18n/index.ts'; import { foundIn } from '../lib/foundIn.ts';
 
 export interface DiscoverySharePayload {
   sourceId: string;
@@ -302,12 +302,12 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
   // Filter threads by search text (name or handle of members)
   const filteredThreads = threadSearch.trim()
     ? threads.filter((thread) => {
-        const q = threadSearch.toLowerCase();
-        if (thread.title?.toLowerCase().includes(q)) return true;
+        const q = threadSearch;
+        if (foundIn(q, thread.title)) return true;
         return thread.otherMembers.some(
           (m) =>
-            m.name?.toLowerCase().includes(q) ||
-            m.handle?.toLowerCase().includes(q),
+            foundIn(q, m.name,
+              m.handle),
         );
       })
     : threads;
@@ -546,9 +546,9 @@ const s = StyleSheet.create({
   },
   handle: { width: 36, height: 4, borderRadius: 2, backgroundColor: color.haze, alignSelf: 'center', marginBottom: space.md },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.md },
-  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexShrink: 1 },
   compassBadge: { width: 28, height: 28, borderRadius: 8, backgroundColor: color.signal, alignItems: 'center', justifyContent: 'center' },
-  title: { ...t.bodyStrong, color: color.ink, fontWeight: '700', fontSize: 16 },
+  title: { ...t.bodyStrong, color: color.ink, fontWeight: '700', fontSize: 16, flexShrink: 1 },
 
   preview: {
     backgroundColor: color.signal + '0A',

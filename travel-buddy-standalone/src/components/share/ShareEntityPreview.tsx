@@ -35,7 +35,7 @@ import { MapPin, Route, Image as ImageIcon, Award, Users, Compass, Sparkles } fr
 import type { ShareableEntity, ShareEntityType } from '../../types/models.ts';
 import { CachedImage } from '../CachedImage.tsx';
 import { Avatar } from '../ui/Avatar.tsx';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { commaList } from '../../lib/inLine.ts';
 
 /** The one place entity type affects presentation. */
 const MEDIA_SHAPE: Record<ShareEntityType, 'round' | 'rounded'> = {
@@ -113,7 +113,7 @@ export function ShareEntityPreview({ entity, meta, style, testID }: ShareEntityP
   // "Shibuya Sky, Tokyo Japan, 4.7 stars" as a unit, not three fragments —
   // which is also why the media carries no label of its own: `accessible` on
   // the row collapses its children into this one utterance.
-  const spoken = [entity.title, entity.subtitle, meta].filter(Boolean).join(', ');
+  const spoken = commaList([entity.title, entity.subtitle, meta].filter((part): part is string => !!part));
 
   return (
     <View

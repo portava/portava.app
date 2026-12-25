@@ -32,7 +32,7 @@ import { HiddenGemsSection, TravelerPicksSection, prefillSavedPlaceIds } from '.
 import type { RouteStopDraft } from '../RouteBuilderSheet.tsx';
 import { useCompassCards, compassCardKey, compassDestinationId, compassPlaceId } from '../../hooks/compass/useCompassCards.ts';
 import { useCompassFeed } from '../../hooks/compass/useCompassFeed.ts'; import { compassMapRoute } from '../../lib/compassDestination.ts'; import { normalizeLegacySourceId } from '../../features/telegraph/sharing/shareApi.ts';
-import { MenuFocusScope } from '../interaction/MenuFocusScope.tsx'; import { CompassFeedbackMenu } from '../compass/CompassFeedbackMenu.tsx';
+import { MenuFocusScope } from '../interaction/MenuFocusScope.tsx'; import { CompassFeedbackMenu } from '../compass/CompassFeedbackMenu.tsx'; import { fromCompass, fromPlace, isHiddenCard, useHiddenChoices, type HiddenSets, type HideableCard } from '../../services/hiddenChoices.ts';
 import { resolveCompassTitle } from '../../utils/compassFormat.ts';
 import { CompassWhySheet } from '../compass/CompassWhySheet.tsx';
 import { postCompassFrontloadEvent, postCompassContext } from '../../services/compass.ts';
@@ -133,7 +133,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
   const rows = personalized.length ? personalized : baseline;
   const [dismissed, setDismissed] = useState<Set<ForYouItem | string>>(new Set());
   const [more, setMore] = useState<Set<ForYouItem | string>>(new Set());
-  const items = useMemo(() => rows.filter(row => !dismissed.has(markKey(row))), [rows, dismissed]);
+  const hidden = useHiddenChoices(); const items = useMemo(() => rows.filter(row => !dismissed.has(markKey(row)) && !isHiddenCard(hidden, row.kind === 'compass' ? fromCompass(row.item) : fromPlace(row.place))), [rows, dismissed, hidden]);
   const sourceLabel = useRef<Text>(null); const cardKey = (row: ForYouItem) => row.kind === 'compass' ? compassCardKey(row.item, page.session) : row.place.id; const focusOrder = items.map(cardKey); const source = personalized.length ? 'compass' : baselineSource;
   const [selected, setDetail] = useState<ForYouItem | null>(null);
   const [sharing, setShareItem] = useState<ForYouItem | null>(null);
@@ -230,7 +230,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
     }, [destination, compass.refreshIfStale]),
   );
 
-  const community = useCommunityDiscovery(destination ?? null, sortBy, railRefreshKey);
+  const communityRead = useCommunityDiscovery(destination ?? null, sortBy, railRefreshKey); const community = useMemo(() => withoutHidden(communityRead, hidden), [communityRead, hidden]);
 
   // All OSM/Compass items + community places unified for DiscoveryMapView.
   const mapPlaces = useMemo<DiscoveryPlace[]>(() => {
@@ -362,7 +362,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
             setDetail(null);
             onAddToPlan({ id: p.id, name: p.name, category: p.category, address: p.address, recommendationId: p.recommendationId, rankSurface: detailRankSurface });
           }}
-          rankSurface={detailRankSurface} saveId={saveIdOf(current(selected))}
+          rankSurface={detailRankSurface} saveId={saveIdOf(current(selected))} hideable={hideableOf(current(selected), communityRead)}
         />
       </>
     );
@@ -432,7 +432,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
                     servedItemId={item.item.id}
                     itemId={compassDestinationId(item.item)}
                     itemType={item.item.type}
-                    category={item.item.category}
+                    category={item.item.category} hideable={fromCompass(item.item)}
                     onWhyPress={(opener) => { whyOpener.current = opener; setExplaining(item); }}
                     sectionName="for_you" onAccepted={() => clearFailure(item)} onDismiss={() => { clearFailure(item); mark(item, 'dismiss'); }}
                     onRestore={message => { setFailure({ key: markKey(item), message, viewer: account }); mark(item, 'restore'); }}
@@ -475,7 +475,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
                   <CompassFeedbackMenu
                     recommendationId={item.place.id}
                     itemType="place"
-                    category={item.place.category ?? undefined}
+                    category={item.place.category ?? undefined} hideable={fromPlace(item.place)}
                     sectionName="for_you" onAccepted={() => clearFailure(item)} onDismiss={() => { clearFailure(item); mark(item, 'dismiss'); }}
                     onRestore={message => { setFailure({ key: markKey(item), message, viewer: account }); mark(item, 'restore'); }}
                     onTagShowMore={() => mark(item, 'more')}
@@ -581,7 +581,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
           setDetail(null);
           onAddToPlan({ id: p.id, name: p.name, category: p.category, address: p.address, recommendationId: p.recommendationId, rankSurface: detailRankSurface });
         }}
-        rankSurface={detailRankSurface} saveId={saveIdOf(current(selected))}
+        rankSurface={detailRankSurface} saveId={saveIdOf(current(selected))} hideable={hideableOf(current(selected), communityRead)}
       />
 
       {/* Discovery share sheet */}
@@ -737,7 +737,7 @@ const styles = StyleSheet.create({
   shareLabel: {
     ...t.small,
     color: color.mute,
-    fontSize: 11,
+    fontSize: 11, flexShrink: 1,
   },
   showMoreHighlight: {
     borderWidth: 1,
@@ -868,4 +868,20 @@ function sharedObject({ id, type }: { id: string; type: string }): Pick<Discover
   const sourceId = compassDestinationId({ id, type });
   const sourceType = SHARED_AS_THEMSELVES.find((kind) => kind === type);
   return sourceType && normalizeLegacySourceId(sourceId) ? { sourceId, sourceType } : null;
+}
+
+type Community = ReturnType<typeof useCommunityDiscovery>;
+
+/** The gems and picks of travellers that were not hidden, in the lists and on the map. */
+function withoutHidden(community: Community, hidden: HiddenSets): Community {
+  const gone = (one: { hideable?: HideableCard }) => isHiddenCard(hidden, one.hideable ?? {});
+  const ids = new Set([...community.gems, ...community.picks].filter(gone).map((one) => `comm/${one.id}`));
+  if (ids.size === 0) return community;
+  return { ...community, gems: community.gems.filter((one) => !gone(one)), picks: community.picks.filter((one) => !gone(one)), places: community.places.filter((one) => !ids.has(one.id)) };
+}
+
+/** What the open sheet offers to hide. A pick of a traveller is drawn as "for you" on the map, so its own row is asked. */
+function hideableOf(card: ForYouItem | null, community: Community): HideableCard | undefined {
+  if (card?.kind !== 'osm') return card ? fromCompass(card.item) : undefined;
+  return [...community.gems, ...community.picks].find((one) => one.id === card.place.id)?.hideable ?? fromPlace(card.place);
 }

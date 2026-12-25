@@ -73,7 +73,7 @@ export function ClaimConfirmBar({ onConfirm, busy, selected, disabled }: ClaimCo
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: space.sm },
   btn: {
-    flex: 1,
+    flex: 1, paddingHorizontal: space.xs,
     flexDirection: 'column',
     alignItems: 'center',
     justifyContent: 'center',
@@ -87,5 +87,5 @@ const styles = StyleSheet.create({
   },
   btnPressed: { opacity: 0.85 },
   btnDisabled: { opacity: 0.4 },
-  label: { ...typography.label, color: color.mute },
+  label: { ...typography.label, textAlign: 'center', color: color.mute },
 });

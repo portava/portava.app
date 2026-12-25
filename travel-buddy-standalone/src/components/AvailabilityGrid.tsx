@@ -406,5 +406,5 @@ const ds = StyleSheet.create({
     paddingHorizontal: space.lg, paddingVertical: space.sm + 2,
     marginTop: space.lg, alignSelf: 'flex-start',
   },
-  planBtnText: { ...t.small, color: color.onInk, fontWeight: '700' },
+  planBtnText: { ...t.small, color: color.onInk, fontWeight: '700', flexShrink: 1 },
 });

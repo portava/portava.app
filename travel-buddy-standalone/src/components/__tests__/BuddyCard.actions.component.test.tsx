@@ -72,6 +72,11 @@ it('brings the card back and says why when the report is refused, until the next
   expect(screen.queryByText('Synthetic Ana')).toBeNull();
 });
 
+it('stands in for a missing picture with the letter a Thai name begins with, not with the vowel in front of it', async () => {
+  await render(<BuddyCard buddy={{ ...BUDDY, displayName: 'เสาวลักษณ์' }} />);
+  expect(screen.getByText('ส')).toBeTruthy();
+});
+
 it('brings the card back when a hide is refused', async () => {
   mockFeedback.mockResolvedValue(false);
   await render(<BuddyCard buddy={BUDDY} />);

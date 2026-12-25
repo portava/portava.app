@@ -4,10 +4,10 @@ import { AvatarImage } from './ui/DisplayMediaImage.tsx';
 import { useHydratedMedia } from '../services/mediaUrl.ts';
 import { router } from 'expo-router';
 import { ShieldCheck, Lock } from 'lucide-react-native'; import { ChevronRight } from './icons/directional.tsx';
-import type { TrustValue, TravelStats, Plan, Perk, User } from '../types/models.ts';
+import type { TrustValue, Plan, Perk, User } from '../types/models.ts';
 import { Stamp } from './ui.tsx';
 import { color, space, radius, type as t, avatar, dot } from '../theme/tokens.ts';
-import { MediaCard } from './cards/MediaCard.tsx'; import { codeText, formatCompact, tr } from '../i18n/index.ts';
+import { MediaCard } from './cards/MediaCard.tsx'; import { codeText, tr } from '../i18n/index.ts'; import { firstName } from '../lib/inLine.ts';
 
 const TIER_LABEL: Record<TrustValue['tier'], string> = {
   new: tr('passport.newTraveler'), rising: tr('passport.risingLabel'), trusted: tr('passport.trustedLabel'), pillar: tr('passport.communityPillar'),
@@ -19,29 +19,6 @@ export function TrustChip({ score }: { score: number }) {
     <View style={styles.trustChip}>
       <ShieldCheck size={12} color={color.success} />
       <Text style={styles.trustChipText}>{tr('passport.trust4', { score })}</Text>
-    </View>
-  );
-}
-
-/* Compact 4-stat row for the header area. */
-export function CompactStats({ stats }: { stats: TravelStats }) {
-  const items = [
-    { n: stats.citiesVisited, label: tr('passport.cities') },
-    { n: stats.plansJoined, label: tr('passport.plans') },
-    { n: stats.buddies, label: tr('passport.buddiesLabel') },
-    { n: stats.stamps, label: tr('passport.stampsLabel') },
-  ];
-  return (
-    <View style={styles.compactWrap}>
-      {items.map((it, i) => (
-        <React.Fragment key={it.label}>
-          {i > 0 && <View style={styles.compactDivider} />}
-          <View style={styles.compactCell}>
-            <Text style={styles.compactN}>{it.n >= 1000 ? formatCompact((it.n / 1000).toFixed(1), 'k') : it.n}</Text>
-            <Text style={styles.compactL}>{it.label}</Text>
-          </View>
-        </React.Fragment>
-      ))}
     </View>
   );
 }
@@ -145,28 +122,6 @@ export function PassportSection({
   );
 }
 
-/* Travel stats — extends the original 3-stat row to the full six. */
-export function StatsRow({ stats, trustScore }: { stats: TravelStats; trustScore: number }) {
-  const items = [
-    { n: stats.citiesVisited, label: tr('passport.cities').toLowerCase() },
-    { n: stats.plansJoined, label: tr('passport.plans').toLowerCase() },
-    { n: stats.buddies, label: tr('passport.buddiesLabel').toLowerCase() },
-    { n: stats.stamps, label: tr('passport.stampsLabel').toLowerCase() },
-    { n: trustScore, label: tr('passport.trust').toLowerCase() },
-    { n: stats.hostedPlans, label: tr('passport.hosted').toLowerCase() },
-  ];
-  return (
-    <View style={styles.statsWrap}>
-      {items.map((it) => (
-        <View key={it.label} style={styles.statCell}>
-          <Text style={styles.statN}>{it.n >= 1000 ? formatCompact((it.n / 1000).toFixed(1), 'k') : it.n}</Text>
-          <Text style={styles.statL}>{it.label}</Text>
-        </View>
-      ))}
-    </View>
-  );
-}
-
 export function TrustValueCard({ trust }: { trust: TrustValue }) {
   return (
     <View style={styles.trust}>
@@ -212,7 +167,7 @@ export function BuddyRow({ buddies }: { buddies: User[] }) {
       {buddies.slice(0, 6).map((u) => (
         <Pressable key={u.id} onPress={() => router.push(`/profile/${u.handle}`)} style={styles.buddy}>
           <AvatarImage uri={u.avatarUrl} size={52} user={{ name: u.name }} style={styles.buddyAvatar} />
-          <Text style={styles.buddyName} numberOfLines={1}>{u.name.split(' ')[0]}</Text>
+          <Text style={styles.buddyName} numberOfLines={1}>{firstName(u.name)}</Text>
         </Pressable>
       ))}
     </View>
@@ -251,17 +206,6 @@ const styles = StyleSheet.create({
   },
   trustChipText: { ...t.stamp, fontFamily: 'Courier', color: color.success },
 
-  compactWrap: {
-    flexDirection: 'row', alignItems: 'center',
-    backgroundColor: color.paperRaised, borderRadius: radius.md,
-    borderWidth: 1, borderColor: color.haze,
-    paddingVertical: space.md, marginTop: space.md,
-  },
-  compactCell: { flex: 1, alignItems: 'center' },
-  compactDivider: { width: 1, height: 24, backgroundColor: color.haze },
-  compactN: { ...t.heading, color: color.ink },
-  compactL: { ...t.small, color: color.mute, fontFamily: 'Courier', fontSize: 11 },
-
   trustRow: {
     flexDirection: 'row', alignItems: 'center', gap: space.sm,
     backgroundColor: color.paperRaised, borderRadius: radius.md,
@@ -286,19 +230,9 @@ const styles = StyleSheet.create({
 
   section: { marginHorizontal: space.lg, marginTop: space.lg },
   sectionHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: space.sm },
-  sectionTitle: { ...t.heading, color: color.ink },
+  sectionTitle: { ...t.heading, color: color.ink, flexShrink: 1 },
   sectionAction: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   sectionActionText: { ...t.small, color: color.mute, fontWeight: '600' },
-
-  statsWrap: {
-    flexDirection: 'row', flexWrap: 'wrap',
-    backgroundColor: color.paperRaised, borderRadius: radius.lg,
-    borderWidth: 1, borderColor: color.haze,
-    paddingVertical: space.lg,
-  },
-  statCell: { width: '33.33%', alignItems: 'center', paddingVertical: space.sm },
-  statN: { ...t.title, color: color.ink },
-  statL: { ...t.small, color: color.mute, fontFamily: 'Courier' },
 
   trust: {
     backgroundColor: color.paperRaised, borderRadius: radius.lg,

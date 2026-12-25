@@ -28,7 +28,7 @@ import { color, type as t } from '../../theme/tokens.ts';
 import { imageHydrationRef } from '../../lib/displayMedia.ts';
 import { isPrivateMediaRefOf } from '../../services/playbackUri.ts';
 import { useHydratedMedia } from '../../services/mediaUrl.ts'; import { avatarImageUri } from '../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): on this line so no cited line moves
-import { hydratedMediaSource } from '../../services/mediaRequestSource.ts'; import { tr } from '../../i18n/index.ts';
+import { hydratedMediaSource } from '../../services/mediaRequestSource.ts'; import { tr } from '../../i18n/index.ts'; import { letterOf, nameWords } from '../../lib/signNames.ts';
 
 /** What the avatar stands for. Drives the fallback glyph, not just the tint. */
 export type AvatarKind = 'person' | 'trip' | 'circle' | 'group';
@@ -54,9 +54,9 @@ export interface AvatarProps {
 
 /** "Maya Chen" → "MC"; "maya" → "M"; nothing usable → "?". */
 export function initialsFor(name: string | null | undefined): string {
-  const words = String(name ?? '').trim().split(/\s+/).filter(Boolean);
+  const words = nameWords(String(name ?? ''));
   if (words.length === 0) return '?';
-  return words.slice(0, 2).map((w) => w[0] ?? '').join('').toUpperCase() || '?';
+  return words.slice(0, 2).map(letterOf).join('') || '?';
 }
 
 const KIND_NOUN: Record<AvatarKind, string> = {

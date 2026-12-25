@@ -23,7 +23,7 @@ import { EntityIcon } from './entityIcon.tsx';
 import { freshnessDisplay } from './freshnessDisplay.ts';
 import { suggestionBadges } from './suggestionBadges.ts';
 import { rowSubtitle, rowTitle } from './suggestionBadges.ts';
-import { color, space, radius, type as t, avatar } from '../../../theme/tokens.ts'; import { codeText, isRTL } from '../../../i18n/index.ts';
+import { color, space, radius, type as t, avatar } from '../../../theme/tokens.ts'; import { codeText, isRTL } from '../../../i18n/index.ts'; import { commaList } from '../../../lib/inLine.ts';
 
 export interface EntitySuggestionRowProps {
   suggestion: InputSuggestion;
@@ -48,15 +48,15 @@ function EntitySuggestionRowBase({ suggestion, onPress, active, leading, testID,
   // "Đà Na…" for exactly the readers who need the whole of it. The budget grows
   // with the scale and the overlay's internal ScrollView absorbs the height.
   const lines = rowLineLimit(PixelRatio.getFontScale());
-  const a11yLabel = [
+  const a11yLabel = commaList([
     rowTitle(suggestion),
     suggestion.entityType && codeText(suggestion.entityType),
     rowSubtitle(suggestion),
     ...badges.map((b) => b.label),
     fresh,
   ]
-    .filter(Boolean)
-    .join(', ');
+    .filter((part): part is string => !!part)
+  );
 
   return (
     <Pressable

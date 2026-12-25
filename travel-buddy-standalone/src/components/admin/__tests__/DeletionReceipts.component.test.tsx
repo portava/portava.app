@@ -15,7 +15,7 @@ import { DeletionReceipts } from '../DeletionReceipts.tsx';
 
 const mockToken = async () => observedOwnerAccessToken('operator-A', 'initial');
 const [FIRST, SECOND, GENERATION] = ['1', '2', '3'].map(n => `${n.repeat(8)}-1111-4111-8111-111111111111`);
-const receipt = { id: FIRST, generation: GENERATION, completedAt: '2026-12-19T10:00:00Z', marks: ['storage-unconfirmed', 'something-new'], fileCount: 3, files: [{ bucket: 'post-media', path: 'synthetic/1.jpg' }] };
+const receipt = { id: FIRST, generation: GENERATION, completedAt: '2026-12-19T10:00:00Z', marks: ['storage-unconfirmed', 'generated-copy-unconfirmed', 'something-new'], fileCount: 3, files: [{ bucket: 'post-media', path: 'synthetic/1.jpg' }] };
 const reply = (status: number, body: unknown) => ({ status, ok: status === 200, headers: { get: () => null }, json: async () => body }) as unknown as Response;
 const request = jest.fn<Promise<Response>, [string, RequestInit?]>();
 const base = process.env.EXPO_PUBLIC_API_BASE_URL, originalFetch = global.fetch;
@@ -42,7 +42,7 @@ const closed = { ok: true, closed: true, alreadyClosed: false, deletionRequestId
 it('shows what was left open, also a mark this build does not know, and how many file names are missing', async () => {
   list(receipt); await show();
   await screen.findByTestId('receipt-' + FIRST);
-  for (const text of ['Stored files: not all were confirmed removed', 'something new', 'post-media/synthetic/1.jpg', 'and 2 more file names']) expect(screen.getByText(text)).toBeTruthy();
+  for (const text of ['Stored files: not all were confirmed removed', 'AI provider: it never confirmed that it deleted its copy of a draft', 'something new', 'post-media/synthetic/1.jpg', 'and 2 more file names']) expect(screen.getByText(text)).toBeTruthy();
   expect(request.mock.calls).toHaveLength(1);
   expect(request.mock.calls[0]).toEqual(['https://admin.test/api/admin/deletion-receipts', expect.objectContaining({ method: 'GET' })]);
 });

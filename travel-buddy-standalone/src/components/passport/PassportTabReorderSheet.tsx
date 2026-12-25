@@ -286,8 +286,8 @@ const rs = StyleSheet.create({
   },
   resetText: { ...t.small, color: PP.inkMuted, fontWeight: '600' },
   saveBtn: {
-    flex: 1, backgroundColor: PP.ink, borderRadius: radius.pill,
+    flex: 1, paddingHorizontal: space.xs, backgroundColor: PP.ink, borderRadius: radius.pill,
     paddingVertical: 13, alignItems: 'center',
   },
-  saveText: { ...t.bodyStrong, color: PP.paper, fontWeight: '700' },
+  saveText: { ...t.bodyStrong, textAlign: 'center', color: PP.paper, fontWeight: '700' },
 });

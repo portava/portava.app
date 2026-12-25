@@ -26,7 +26,7 @@ import { intentKey } from '../features/trips/shared/tripApi.ts';
 import { useNotificationScope, useNotificationState } from '../hooks/useNotificationScope.ts';
 import { showNotificationToast } from './NotificationToast.tsx';
 import { color, space, radius, type as t } from '../theme/tokens.ts';
-import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx'; import { tr } from '../i18n/index.ts';
+import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx'; import { tr } from '../i18n/index.ts'; import { foundIn } from '../lib/foundIn.ts';
 
 interface Props {
   tripId: string;
@@ -187,13 +187,13 @@ export function TripInviteSheet({ tripId, visible, onDismiss, onInviteSent }: Pr
     }
   }
 
-  const q = search.trim().toLowerCase();
+  const q = search.trim();
   const filtered = q
     ? members.filter(
         (m) =>
-          (m.name?.toLowerCase().includes(q) ||
-            m.handle?.toLowerCase().includes(q)) ??
-          false,
+          foundIn(
+            q, m.name, m.handle,
+          ),
       )
     : members;
 
@@ -419,7 +419,7 @@ const s = StyleSheet.create({
     paddingVertical: 8,
     marginBottom: space.md,
   },
-  searchInput: { flex: 1, ...t.body, color: color.ink, padding: 0 },
+  searchInput: { flex: 1, minWidth: 0, ...t.body, color: color.ink, padding: 0 },
 
   center: { paddingVertical: space.xxl, alignItems: 'center', gap: space.md },
   loadingText: { ...t.small, color: color.mute },

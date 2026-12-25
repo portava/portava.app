@@ -807,7 +807,7 @@ const s = StyleSheet.create({
   ctaText: {
     color: '#fff',
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '700', flexShrink: 1,
   },
   // Friend-specific
   avatarWrap: {

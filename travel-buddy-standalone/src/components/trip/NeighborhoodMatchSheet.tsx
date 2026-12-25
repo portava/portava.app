@@ -971,7 +971,7 @@ const styles = StyleSheet.create({
   },
   locationCheckCtaText: {
     ...t.bodyStrong,
-    color: color.signal,
+    color: color.signal, flexShrink: 1,
   },
   backBtn: {
     alignItems: 'center',
@@ -996,7 +996,7 @@ const styles = StyleSheet.create({
   },
   locationSheetTitle: {
     ...t.heading,
-    color: color.ink,
+    color: color.ink, flexShrink: 1,
   },
   locationSheetSub: {
     ...t.small,

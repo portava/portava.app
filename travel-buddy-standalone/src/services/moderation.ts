@@ -52,7 +52,7 @@ export const MODERATION_CATEGORY_LABELS: Record<ModerationCategory, string> = {
 export const MODERATION_SUBJECT_LABELS: Record<ModerationSubjectType, string> = {
   user:          tr('ui.user'),
   post:          tr('ui.post'),
-  comment:       tr('common.comment'),
+  comment:       tr('ui.comment'),
   message:       tr('ui.message'),
   event:         tr('ui.event'),
   review:        tr('ui.review'),

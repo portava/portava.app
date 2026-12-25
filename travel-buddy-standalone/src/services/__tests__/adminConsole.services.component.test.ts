@@ -229,6 +229,19 @@ it('a failed deletion keeps the warnings the server sent, and only text', async 
   expect((await executeDeletionRequest(user, generation, 'Synthetic review', session)).warnings).toBeUndefined();
 });
 
+it('waits for a deletion attempt longer than for another change, because one can take minutes', async () => {
+  const api = require('../adminConsole.ts');
+  const [user, generation, reviewedRequestId] = ['1', '2', '3'].map(n => `${n.repeat(8)}-1111-4111-8111-111111111111`);
+  const session = { owner: require('../messagingOwnerRequest.ts').captureMessagingOwnerRequest(), isCurrent: () => true, reviewedRequestId };
+  const timers = jest.spyOn(global, 'setTimeout'), longest = async (run: () => Promise<unknown>) => { timers.mockClear(); await run(); return Math.max(...timers.mock.calls.map(([, ms]) => Number(ms ?? 0))); };
+  try {
+    respond(409, { error: 'conflict', message: 'The identity stays' });
+    expect(await longest(() => api.recoverDeletionRequest(user, generation, 'Synthetic review', session))).toBeLessThanOrEqual(10_000);
+    // The server waits 34 seconds before the first removal if the account was still open.
+    expect(await longest(() => api.executeDeletionRequest(user, generation, 'Synthetic review', session))).toBeGreaterThanOrEqual(180_000);
+  } finally { timers.mockRestore(); }
+});
+
 describe('terminal deletion receipt reconciliation', () => {
   const session = () => ({ owner: require('../messagingOwnerRequest.ts').captureMessagingOwnerRequest(), isCurrent: () => true });
   const { reconcileDeletionRequest } = require('../adminConsole.ts');

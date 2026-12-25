@@ -10,7 +10,7 @@ import { SOURCE_LOCALE, tr, type MessageKey, type ServerLocale } from "../i18n/i
 import { trName } from "../i18n/names.js";
 import { strokeFold } from "./canonicalLocations.js";
 import { LATIN_MARKS_RE } from "./latinLetterFold.js";
-import { placeWord } from "./placeWords.js";
+import { placeWord } from "./placeWords.js"; import { shortWord } from "./searchWordsUnspaced.js";
 
 const withoutMarks = (text: string): string => strokeFold(text).normalize("NFD").replace(LATIN_MARKS_RE, "").normalize("NFC");
 
@@ -28,17 +28,17 @@ const sameWord = (a: Word, b: Word): boolean => a.letters === b.letters && (a.ma
 
 /**
  * Looks for typed words in a text. Whole words only: without its marks "phở" is "pho", and a photo is no soup. Arabic
- * writes "in" and "and" onto a word, Korean its particles, and Chinese has no spaces, so there any part of the text is enough.
+ * writes "in" and "and" onto a word, Korean its particles, and Chinese, Japanese and Thai have no spaces, so there any part of the text is enough.
  */
-function lookFor(typed: string): (text: string) => boolean {
+function lookFor(typed: string, locale?: ServerLocale): (text: string) => boolean {
   if (/\p{Script=Arabic}/u.test(typed)) {
     const wanted = fold(typed);
     return (text) => fold(text).includes(wanted);
-  } if (/[\p{Script=Hangul}\p{Script=Han}]/u.test(typed)) return partOf(typed);
-  const wanted = wordsOf(typed);
+  } if (/[\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u.test(typed)) return partOf(typed, locale);
+  const wanted = wordsOf(typed), exact = wanted.length === 1 && wanted[0]!.marks !== "" && wanted[0]!.letters.length <= 3 && (locale === "es" || locale === "pt" || locale === "fr"); // "thé" is tea, and "the" is in every English text
   return (text) => {
     const words = wanted.length > 0 ? wordsOf(text) : [];
-    return words.some((_, at) => wanted.every((word, i) => words[at + i] !== undefined && sameWord(word, words[at + i]!)));
+    return words.some((_, at) => wanted.every((word, i) => words[at + i] !== undefined && sameWord(word, words[at + i]!) && (!exact || word.marks === words[at + i]!.marks)));
   };
 }
 
@@ -59,7 +59,7 @@ function cityNames(locale: ServerLocale, typed: string): { english: string[]; vi
 export function finder(locale: ServerLocale | undefined, typed: string): (text: string, category?: string | null) => boolean {
   if (!locale || locale === SOURCE_LOCALE) return (text) => text.includes(typed);
   const { english, vietnamese, own } = cityNames(locale, typed);
-  const finds = [typed, ...english, ...vietnamese, ...own].map(lookFor);
+  const finds = [typed, ...english, ...vietnamese, ...own].map((one) => lookFor(one, locale));
   const categories = new Map<string, boolean>();
   const isCategory = (code: string): boolean => {
     let known = categories.get(code);
@@ -68,7 +68,7 @@ export function finder(locale: ServerLocale | undefined, typed: string): (text: 
     }
     return known;
   };
-  return (text, category) => text.includes(typed) || (!!category && isCategory(category)) || finds.some((find) => find(text));
+  const anywhere = !/^\p{Script=Hangul}$/u.test(typed) && !shortWord(typed, locale); return (text, category) => (anywhere && text.includes(typed)) || (!!category && isCategory(category)) || finds.some((find) => find(text));
 }
 
 /**
@@ -87,12 +87,12 @@ export function typedCity(locale: ServerLocale | undefined, typed: string | null
 }
 
 /**
- * Korean and Chinese words anywhere in the text, however it is spaced: "숨은명소" is "숨은 명소". A single Korean syllable is
- * a piece of too many words ("바" is a bar, "바다" the sea), so it counts only as a word, with or without a particle.
+ * Korean, Chinese, Japanese and Thai words anywhere in the text, however it is spaced: "숨은명소" is "숨은 명소". A single
+ * Korean syllable is a piece of too many words ("바" is a bar, "바다" the sea), so it counts only as a word, with or without a particle.
  */
-function partOf(typed: string): (text: string) => boolean {
+function partOf(typed: string, locale?: ServerLocale): (text: string) => boolean {
   const wanted = fold(typed).replaceAll(" ", "");
   if (!wanted) return () => false;
   if (/^\p{Script=Hangul}$/u.test(wanted)) { const word = new RegExp(`(?<![\\p{L}\\p{N}])${wanted}${KOREAN_WORD_END}`, "u"); return (text) => word.test(fold(text)); }
-  return (text) => fold(text).replaceAll(" ", "").includes(wanted);
+  const short = shortWord(wanted, locale); if (short) return (text) => short(fold(text)); return (text) => fold(text).replaceAll(" ", "").includes(wanted);
 }

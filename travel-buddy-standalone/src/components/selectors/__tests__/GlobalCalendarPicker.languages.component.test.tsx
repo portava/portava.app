@@ -3,7 +3,7 @@ import React from 'react';
 import { fireEvent, render } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ar } from '../../../i18n/catalogs/ar/index.ts';
-import { vi } from '../../../i18n/catalogs/vi/index.ts'; import { ko } from '../../../i18n/catalogs/ko/index.ts'; import { zh } from '../../../i18n/catalogs/zh/index.ts';
+import { vi } from '../../../i18n/catalogs/vi/index.ts'; import { ko } from '../../../i18n/catalogs/ko/index.ts'; import { zh } from '../../../i18n/catalogs/zh/index.ts'; import { es } from '../../../i18n/catalogs/es/index.ts'; import { th } from '../../../i18n/catalogs/th/index.ts';
 import { setActiveLocale, type Catalog } from '../../../i18n/core.ts';
 import { setPhoneFirstWeekday } from '../../../i18n/format.ts';
 import { GlobalCalendarPicker } from '../GlobalCalendarPicker.tsx';
@@ -29,6 +29,8 @@ it.each([
   ['ar', ar, 'مايو 2030', '1 مايو 2030', ['س', 'ح', 'ن', 'ث', 'ر', 'خ', 'ج'], 4],
   ['ko', ko, '2030년 5월', '2030년 5월 1일', ['일', '월', '화', '수', '목', '금', '토'], 3],
   ['zh', zh, '2030年5月', '2030年5月1日', ['一', '二', '三', '四', '五', '六', '日'], 2],
+  ['es', es, 'Mayo de 2030', '1 may 2030', ['L', 'M', 'X', 'J', 'V', 'S', 'D'], 2],
+  ['th', th, 'พฤษภาคม 2030', '1 พ.ค. 2030', ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'], 3],
 ] as const)('in %s puts each day under its weekday, and gives back the day that was tapped', async (locale, words, title, day, heads, column) => {
   setActiveLocale(locale, words as Catalog | null);
   const confirm = jest.fn();

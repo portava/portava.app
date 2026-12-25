@@ -199,7 +199,7 @@ const s = StyleSheet.create({
     borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised,
   },
   visChipOn: { backgroundColor: color.signal, borderColor: color.signal },
-  visText: { ...t.small, fontWeight: '600', color: color.ink },
+  visText: { ...t.small, fontWeight: '600', color: color.ink, flexShrink: 1 },
   visTextOn: { color: color.onInk },
 
   hint: { ...t.small, color: color.mute, marginTop: space.md, lineHeight: 18 },

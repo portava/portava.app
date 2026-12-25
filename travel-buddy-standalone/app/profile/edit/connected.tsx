@@ -455,6 +455,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     paddingHorizontal: space.lg, paddingVertical: space.md, minHeight: 48,
   },
-  langLabel: { ...t.body, color: PP.ink },
+  langLabel: { ...t.body, color: PP.ink, flexShrink: 1 },
   langSep: { height: StyleSheet.hairlineWidth, backgroundColor: PP.borderLight, marginStart: space.lg },
 });

@@ -144,4 +144,5 @@ export const account: Sentences = {
   "Invalid dateOfBirth": "dateOfBirth가 올바르지 않아요",
   "dateOfBirth must be in the past": "dateOfBirth는 과거 날짜여야 해요",
   "dateOfBirth must be YYYY-MM-DD": "dateOfBirth는 YYYY-MM-DD 형식이어야 해요",
+  "This account is being deleted, so nothing new can be saved": "이 계정은 삭제되는 중이라 새로운 내용을 저장할 수 없어요",
 };

@@ -724,7 +724,6 @@ export const telegraph: Translation<typeof en> = {
   going: 'Tham gia',
   maybe: 'Có thể',
   cant: 'Không đi được',
-  going2: 'tham gia',
   couldNotRsvp: 'Không thể xác nhận tham gia',
   more2: { other: '{firstLabel} +{count} lựa chọn khác' },
   confirmed: 'Đã xác nhận',
@@ -1424,4 +1423,6 @@ export const telegraph: Translation<typeof en> = {
   cancelSending: 'Hủy gửi',
   someonePlannedAMeetup: 'Có người đã lên kế hoạch gặp mặt',
   someoneAskedForHelp: 'Có người đã nhờ giúp đỡ',
+  goingBehindFaces: { other: 'tham gia' },
+  quotedStatus: '“{status}”',
 };

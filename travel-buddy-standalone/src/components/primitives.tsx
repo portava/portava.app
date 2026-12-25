@@ -177,7 +177,7 @@ const sh = StyleSheet.create({
   kicker: { fontFamily: 'Courier', fontSize: 11, color: color.deep, letterSpacing: 1.5, fontWeight: '700', marginBottom: 2 },
   title: { ...t.title, color: color.ink, fontSize: 20 },
   action: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  actionText: { ...t.small, color: color.signal, fontWeight: '700' },
+  actionText: { ...t.small, color: color.signal, fontWeight: '700', flexShrink: 1 },
 });
 
 const card = StyleSheet.create({
@@ -187,7 +187,7 @@ const card = StyleSheet.create({
 const chip = StyleSheet.create({
   base: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
   active: { backgroundColor: color.signal, borderColor: color.signal },
-  text: { ...t.small, fontWeight: '700', color: color.ink },
+  text: { ...t.small, fontWeight: '700', color: color.ink, flexShrink: 1 },
   textActive: { color: color.onInk },
 });
 
@@ -206,7 +206,7 @@ const ib = StyleSheet.create({
 
 const fb = StyleSheet.create({
   box: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: space.md, height: 42, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
-  text: { ...t.bodyStrong, color: color.ink },
+  text: { ...t.bodyStrong, color: color.ink, flexShrink: 1 },
   badge: { minWidth: 20, height: 20, borderRadius: 10, backgroundColor: color.signal, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5 },
   badgeText: { ...t.stamp, color: color.onInk, fontFamily: 'Courier' },
 });

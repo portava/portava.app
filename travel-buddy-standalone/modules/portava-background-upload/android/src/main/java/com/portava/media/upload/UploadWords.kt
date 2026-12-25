@@ -28,6 +28,22 @@ internal enum class UploadWords(val channel: String, val title: String, val canc
   /** Simplified Chinese. */
   ZH("上传照片和视频", "正在上传照片和视频", "取消") {
     override fun transfers(count: Int) = "正在进行 $count 项上传"
+  },
+  ES("Subida de fotos y videos", "Subiendo fotos y videos", "Cancelar") {
+    override fun transfers(count: Int) = if (count == 1) "1 subida en curso" else "$count subidas en curso"
+  },
+  /** The Portuguese of Brazil. Portuguese and French write 0 like 1, as in src/i18n/plural.ts. */
+  PT("Envio de fotos e vídeos", "Enviando fotos e vídeos", "Cancelar") {
+    override fun transfers(count: Int) = if (count < 2) "$count envio em andamento" else "$count envios em andamento"
+  },
+  FR("Envoi de photos et vidéos", "Envoi de photos et vidéos en cours", "Annuler") {
+    override fun transfers(count: Int) = if (count < 2) "$count envoi en cours" else "$count envois en cours"
+  },
+  JA("写真と動画のアップロード", "写真と動画をアップロード中", "キャンセル") {
+    override fun transfers(count: Int) = "${count}件をアップロード中"
+  },
+  TH("การอัปโหลดรูปภาพและวิดีโอ", "กำลังอัปโหลดรูปภาพและวิดีโอ", "ยกเลิก") {
+    override fun transfers(count: Int) = "กำลังอัปโหลด $count รายการ"
   };
 
   abstract fun transfers(count: Int): String

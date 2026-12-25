@@ -439,6 +439,13 @@ describe("§10 inferred cause through GET /api/map/projection", () => {
     assert.equal(flowsIn(b.body)[0].payload.inferred, null);
   });
 
+  it("an event that ended half an hour ago is still named as a cause, but is no pin any more", async () => {
+    const now = Date.now();
+    const r = await serve(flowWorld(now, [event(now, { starts_at: iso(now, -120), ends_at: iso(now, -30) }), event(now, { id: "ev-2", starts_at: iso(now, 100), ends_at: iso(now, 200) })]), `bbox=${BBOX}&zoom=14&kinds=crowd_flow,event`);
+    assert.equal(flowsIn(r.body)[0].payload.inferred?.cause, "Event nearby: Riverside Night Market ended 30 min ago");
+    assert.deepEqual(r.body.objects.filter((o: any) => o.kind === "event").map((o: any) => o.id), ["event:ev-2"]);
+  });
+
   it("an event whose host hid the exact location cannot be a cause (loadNearbyEvents nulls it)", async () => {
     const now = Date.now();
     const r = await serve(flowWorld(now, [event(now, { show_exact_location: false })]));

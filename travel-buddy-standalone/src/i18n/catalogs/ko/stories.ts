@@ -411,4 +411,8 @@ export const stories: Translation<typeof en> = {
   yourStoriesCouldNotLoadedPlease: '내 스토리를 불러오지 못했어요. 다시 시도해 주세요.',
   theTimeRestoreStoryOver: '이 스토리를 복원할 수 있는 기간이 끝났어요.',
   thisStoryCouldNotSavedPleaseTry: '이 스토리를 저장하지 못했어요. 다시 시도해 주세요.',
+  showPlaceNow: '장소 바로 표시',
+  placeShownAtOnce: '공유하면 바로 장소가 표시돼요.',
+  delayedSharedWithoutPlace: '‘나중에 게시’를 사용하고 있어요. 하이라이트는 기다릴 수 없어서 장소 없이 공유돼요.',
+  delayedUnknownSharedWithoutPlace: '‘나중에 게시’ 설정을 불러오지 못해서 장소 없이 공유돼요.',
 };

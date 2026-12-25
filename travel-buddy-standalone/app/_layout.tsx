@@ -55,7 +55,7 @@ import { color } from '../src/theme/tokens';
 import { NotificationToastProvider } from '../src/components/NotificationToast';
 import { StampEarnedToastProvider } from '../src/components/stamps/StampEarnedToast';
 import { StampAnimationProvider } from '../src/context/StampAnimationContext';
-import { setNotificationHandler } from '../src/lib/safeNotifications'; import { registerCallNotificationChannel } from '../src/lib/callNotificationChannel'; import { giveAndroidOurTexts } from '../src/lib/androidTexts'; import { renewReturnAlerts } from '../src/components/layover/layoverReturnAlerts'; import { renewAlerts } from '../src/lib/ownAlerts'; // the call channel (id, importance, legacy-id deletion) — on this line so no cited line moves
+import { setNotificationHandler } from '../src/lib/safeNotifications'; import { registerCallNotificationChannel } from '../src/lib/callNotificationChannel'; import { giveAndroidOurTexts } from '../src/lib/androidTexts'; import { renewReturnAlertWords } from '../src/components/layover/layoverReturnAlerts'; import { renewAlerts } from '../src/lib/ownAlerts'; // the call channel (id, importance, legacy-id deletion) — on this line so no cited line moves
 import { BlockedIdsProvider } from '../src/context/BlockedIdsContext';
 import { CallProvider } from '../src/context/CallContext';
 import { TrailHistoryProvider } from '../src/context/TrailHistoryContext';
@@ -63,7 +63,7 @@ import { FeatureFlagsProvider } from '../src/context/FeatureFlagsContext';
 import { CallRealtimeBinding } from '../src/components/calls/CallRealtimeBinding';
 import { CallSurface } from '../src/components/calls/CallSurface';
 import { createLiveKitBridge } from '../src/services/livekitBridge';
-import { AccountStatusGate } from '../src/components/AccountStatusGate';
+import { HiddenChoiceToast } from '../src/components/compass/HiddenChoiceToast'; import { AccountStatusGate } from '../src/components/AccountStatusGate';
 import { AgeGate } from '../src/components/AgeGate'; import { EndedLogin } from '../src/navigation/EndedLogin.tsx';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { reportCrash } from '@/src/lib/crashReporter';
@@ -282,7 +282,7 @@ function PushSetup() {
     // importance (expo's AndroidImportance.MAX, from the enum — a literal 5
     // was expo's DEFAULT) and the deletion of the old `incoming_calls` id that
     // earlier builds created at DEFAULT all live in callNotificationChannel.ts.
-    void registerCallNotificationChannel(); void giveAndroidOurTexts(); void renewReturnAlerts(); void renewAlerts(); // names of channels, the upload notice and the alerts the phone holds, in the language of this run
+    void registerCallNotificationChannel(); void giveAndroidOurTexts(); void renewReturnAlertWords(); void renewAlerts(); // names of channels, the upload notice and the alerts the phone holds, in the language of this run
     // Android fixes a channel's importance when the channel is first created,
     // so raising it under the old id would change nothing on any install that
     // already ran the app: the channel moved to a new id instead, and the
@@ -368,7 +368,7 @@ function RootLayoutApp() { // the app; RootLayout (at the foot) renders it only 
                         <Stack.Screen name="intel/moment" options={{ presentation: 'modal' }} />
                         <Stack.Screen name="settings/intel-prompts" /><Stack.Screen name="media/add-gem" options={{ presentation: 'transparentModal', animation: 'slide_from_bottom', contentStyle: { backgroundColor: 'transparent' } }} />{/* owner's iPhone 2026-10-22: unregistered, add-gem pushed as an opaque card and a grey band showed above its sheet instead of the Media tab; a transparent modal keeps the tab visible under the dimmed backdrop. Shares this line so no cited line moves */}
                       </Stack>
-                      <RecoveryNavigation request={recoveryRequest} /><EndedLogin />
+                      <RecoveryNavigation request={recoveryRequest} /><EndedLogin /><HiddenChoiceToast />
                       <CallSurface /><CompactPlaybackHost />{/* §6.3 T62: the one thread-video player — after the Stack, outside every list */}
                       </CallProvider>
                       </AgeGate>

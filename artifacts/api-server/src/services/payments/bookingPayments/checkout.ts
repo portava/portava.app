@@ -93,7 +93,7 @@ export function stateFromIntent(s: PaymentIntentSnapshot): BookingPaymentState {
 }
 
 interface Loaded {
-  readonly booking: BookingForPayment;
+  readonly booking: BookingForPayment & { readonly travelerId: string };
   readonly payments: readonly BookingPaymentRecord[];
   /** The two people agreed on another price after the booking was made, and `booking.serviceMinor` is that price. */
   readonly priceChanged: boolean;
@@ -109,8 +109,8 @@ export async function loadForTraveller(deps: PaymentSliceDeps, bookingId: string
   if (!p.ok) return READ_FAILED();
   const agreed = deps.agreedServiceMinor ? await deps.agreedServiceMinor(bookingId) : null;
   if (agreed && !agreed.ok) return READ_FAILED();
-  if (agreed?.value == null) return { booking: b.value, payments: p.value, priceChanged: false };
-  return { booking: { ...b.value, serviceMinor: agreed.value }, payments: p.value, priceChanged: true };
+  if (agreed?.value == null) return { booking: { ...b.value, travelerId: actorUserId }, payments: p.value, priceChanged: false };
+  return { booking: { ...b.value, travelerId: actorUserId, serviceMinor: agreed.value }, payments: p.value, priceChanged: true };
 }
 
 export const isOutcome = (v: SliceOutcome | Loaded): v is SliceOutcome => "httpStatus" in v;

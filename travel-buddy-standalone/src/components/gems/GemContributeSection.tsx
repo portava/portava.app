@@ -168,7 +168,7 @@ const styles = StyleSheet.create({
   },
   chipText: {
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: '600', flexShrink: 1,
   },
   feedback: {
     fontSize: 13,
@@ -188,6 +188,6 @@ const styles = StyleSheet.create({
   },
   signedOutText: {
     fontSize: 13,
-    color: '#8A9BB5',
+    color: '#8A9BB5', flexShrink: 1,
   },
 });

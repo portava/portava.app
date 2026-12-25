@@ -338,7 +338,7 @@ const s = StyleSheet.create({
     justifyContent: 'center',
   },
   titleRow: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xs },
-  title: { ...t.title, fontSize: 17, color: color.ink },
+  title: { ...t.title, fontSize: 17, color: color.ink, flexShrink: 1 },
   subtitle: { ...t.small, color: color.mute, textAlign: 'center', paddingVertical: space.xs, paddingHorizontal: space.lg },
   scroll: { flex: 1 },
   scrollContent: { paddingTop: space.sm },
@@ -423,7 +423,7 @@ const s = StyleSheet.create({
     backgroundColor: color.paper,
   },
   visPillActive: { backgroundColor: color.deep, borderColor: color.deep },
-  visPillText: { ...t.small, color: color.mute, fontSize: 12, fontWeight: '600' },
+  visPillText: { ...t.small, color: color.mute, fontSize: 12, fontWeight: '600', flexShrink: 1 },
   visPillTextActive: { color: color.paper },
 
   // States

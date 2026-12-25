@@ -724,7 +724,6 @@ export const telegraph: Translation<typeof en> = {
   going: '参加',
   maybe: '待定',
   cant: '不参加',
-  going2: '参加',
   couldNotRsvp: '无法提交参加意向',
   more2: { other: '{firstLabel}等，另有 {count} 个' },
   confirmed: '已确认',
@@ -1424,4 +1423,6 @@ export const telegraph: Translation<typeof en> = {
   cancelSending: '取消发送',
   someonePlannedAMeetup: '有人计划了一次聚会',
   someoneAskedForHelp: '有人请求帮助',
+  goingBehindFaces: { other: '参加' },
+  quotedStatus: '“{status}”',
 };

@@ -37,7 +37,7 @@ import {
   type TravelerPassport,
 } from '../../../src/services/entryRequirements.ts';
 import { PP } from '../../../src/theme/passportTokens.ts';
-import { color, space, radius, type as t, avatar } from '../../../src/theme/tokens.ts'; import { appLocale, countryName, formatDate, tr } from '../../../src/i18n/index.ts'; import { trx } from '../../../src/i18n/rich.ts'; import { otherNamesOf } from '../../../src/lib/typedNames.ts'; import { LATIN_LETTER_FOLD, stripCombiningMarks } from '../../../src/lib/latinLetterFold.ts';
+import { color, space, radius, type as t, avatar } from '../../../src/theme/tokens.ts'; import { appLocale, countryName, formatDate, tr } from '../../../src/i18n/index.ts'; import { trx } from '../../../src/i18n/rich.ts'; import { otherNamesOf } from '../../../src/lib/typedNames.ts'; import { foundIn } from '../../../src/lib/foundIn.ts';
 
 // ── Country data ─────────────────────────────────────────────────────────────
 
@@ -172,7 +172,7 @@ function CountrySelectorModal({ visible, onSelect, onClose }: CountrySelectorPro
   const inOrder = countriesInOrder();
   const filtered = query.trim()
     ? inOrder.filter((c) =>
-          [countryName(c.name), c.name, ...otherNamesOf(c.name)].some((name) => searchable(name).includes(searchable(query))) ||
+          foundIn(query, countryName(c.name), c.name, ...otherNamesOf(c.name)) ||
           c.code.toLowerCase() === query.toLowerCase(),
       )
     : inOrder;
@@ -458,7 +458,7 @@ const fm = StyleSheet.create({
   selectedFlag: { fontSize: 20 },
   selectedName: { ...t.body, color: PP.ink, fontWeight: '500', flex: 1 },
   selectedCode: { fontFamily: 'Courier', fontSize: 11, fontWeight: '700', color: PP.inkMuted, letterSpacing: 1 },
-  pickerPlaceholder: { ...t.body, color: PP.inkMuted + '99' },
+  pickerPlaceholder: { ...t.body, color: PP.inkMuted + '99', flexShrink: 1 },
   countryPickerReadOnly: { opacity: 0.6, backgroundColor: PP.paperShadow },
   toggleRow: {
     flexDirection: 'row', alignItems: 'center', gap: space.md,
@@ -748,17 +748,11 @@ const scr = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
     gap: space.sm, paddingVertical: space.sm,
   },
-  privacyFooterText: { ...t.small, color: color.success, fontWeight: '600' },
+  privacyFooterText: { ...t.small, color: color.success, fontWeight: '600', flexShrink: 1 },
   listContent: { padding: space.lg, paddingTop: space.xl },
 });
 
 /** The list stands in the order of the names that are shown. */
 function countriesInOrder(): Country[] {
   return appLocale() === 'en' ? COUNTRIES : [...COUNTRIES].sort((a, b) => countryName(a.name).localeCompare(countryName(b.name), appLocale()));
-}
-
-/** A name without its marks, so that "viet nam" and "الاردن" find what is written "Việt Nam" and "الأردن". */
-function searchable(name: string): string {
-  const letters = stripCombiningMarks(name.normalize('NFD')).replace(/[\u064b-\u065f\u0670]/g, '');
-  return [...letters].map((letter) => LATIN_LETTER_FOLD[letter] ?? letter).join('').toLowerCase();
 }

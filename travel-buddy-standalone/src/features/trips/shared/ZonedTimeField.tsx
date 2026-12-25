@@ -14,7 +14,7 @@ import React from 'react';
 import { View, Text, TextInput, Pressable, StyleSheet } from 'react-native';
 
 import { color, space, radius, type as t } from '../../../theme/tokens.ts';
-import { readTypedTime, typedTimeProblem, offsetWords, dateWords, type TypedTime } from './tripLocalTime.ts'; import { formatStoredClock, joinDateTime, latinDigits, tr, inBrackets } from '../../../i18n/index.ts'; import { ltrInput } from '../../../i18n/direction.ts';
+import { CLOCK_TEXT, readDateText, readTypedTime, typedTimeProblem, offsetWords, dateWords, type TypedTime } from './tripLocalTime.ts'; import { formatStoredClock, joinDateTime, latinDigits, tr, inBrackets } from '../../../i18n/index.ts'; import { ltrInput } from '../../../i18n/direction.ts';
 
 interface Props {
   label: string;
@@ -29,14 +29,14 @@ interface Props {
 export function ZonedTimeField({ label, zone, zoneNote = '', value, onChange, testID }: Props) {
   const r = readTypedTime(value, zone);
   const problem = typedTimeProblem(r, zone);
-  const open = zone !== null; const clock = formatStoredClock(latinDigits(value.time).trim());
+  const open = zone !== null; const clock = formatStoredClock(latinDigits(value.time).trim().replace(CLOCK_TEXT, '$1:$2'));
   return (
     <View testID={testID}>
       <Text style={s.detail}>{label}{zone ? ` — ${zone}${zoneNote}` : ''}</Text>
       <View style={s.row}>
         <TextInput
           value={value.date} editable={open} onChangeText={(date) => onChange({ ...value, date, pick: null })}
-          placeholder="YYYY-MM-DD" placeholderTextColor={color.mute} maxLength={10} autoCorrect={false}
+          placeholder={tr('time.dateHint')} placeholderTextColor={color.mute} maxLength={10} autoCorrect={false}
           style={[s.input, s.date, !open && s.closed, ltrInput()]} testID={`${testID}-date`} accessibilityLabel={tr('itinerary.dateYearMonthDay', { label })}
         />
         <TextInput
@@ -51,7 +51,7 @@ export function ZonedTimeField({ label, zone, zoneNote = '', value, onChange, te
         ) : null}
       </View>
       {r.kind === 'ok' ? (
-        <Text style={s.detail} testID={`${testID}-reads`}>{joinDateTime(dateWords(value.date.trim()), `${clock}${inBrackets(offsetWords(r.iso))}`)}</Text>
+        <Text style={s.detail} testID={`${testID}-reads`}>{joinDateTime(dateWords(readDateText(value.date) ?? ''), `${clock}${inBrackets(offsetWords(r.iso))}`)}</Text>
       ) : problem ? (
         <Text style={[s.detail, { color: color.signalStrong }]} testID={`${testID}-problem`}>{problem}</Text>
       ) : null}

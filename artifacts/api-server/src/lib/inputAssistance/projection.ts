@@ -346,7 +346,7 @@ const COMPASS_STARTERS = COMPASS_STARTER_SET.map((s) => s.prompt);
 export interface CompassStarterContext {
   city?: string | null;
   cityId?: string | null;
-  tripId?: string | null; /** The question as this reader would type it: what they type finds it in their language too. */ inOtherWords?: (english: string) => string;
+  tripId?: string | null; /** The question as this reader would type it: what they type finds it in their language too. */ inOtherWords?: (english: string) => string; /** What was typed, as it was typed: `q` has Thai and Cyrillic letters in Latin ones. */ typed?: string;
 }
 
 /**
@@ -380,7 +380,7 @@ export function buildCompassStarters(
   const needle = q.trim().toLowerCase();
   const matched = needle.length === 0
     ? ordered
-    : ordered.filter((s) => s.toLowerCase().includes(needle) || needle.length < 3 || (ctx.inOtherWords?.(s) ?? s).toLowerCase().includes(needle));
+    : ordered.filter((s) => s.toLowerCase().includes(needle) || needle.length < 3 || foundInOtherWords(s, ctx.inOtherWords?.(s), (ctx.typed ?? q).trim()));
 
   // Coarse structured refs (§56) — no coordinates, only opaque ids + city label.
   const structured: Record<string, unknown> = { kind: 'compass_prompt', surface: 'compass' };
@@ -676,3 +676,9 @@ export function trustPosition(s: InputSuggestion, ctx: TrustOrderContext = {}): 
 
 // §20 G123 / §28 G177 (wave 4) — imported at the foot so no cited line above moves.
 import { eventAvailability, eventUnavailable } from './operatingStatus';
+
+/** Whether a question has the typed letters in it as this reader would write it. Accents may be left out: "donde puedo comer" is "¿Dónde puedo comer?". */
+function foundInOtherWords(english: string, own: string | undefined, typed: string): boolean {
+  const plain = (text: string) => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC');
+  return own !== undefined && own !== english && plain(own).includes(plain(typed));
+}

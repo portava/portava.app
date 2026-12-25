@@ -94,7 +94,7 @@ function makeStyles(p: TelegraphPalette) {
     heading: { ...t.small, color: p.mute, letterSpacing: 0.4 },
     grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
     cell: {
-      minWidth: '46%',
+      minWidth: '46%', maxWidth: '100%', // a long reason goes on in the next line
       flexGrow: 1,
       paddingVertical: space.md,
       paddingHorizontal: space.md,

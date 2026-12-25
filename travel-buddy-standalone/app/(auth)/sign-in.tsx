@@ -62,7 +62,7 @@ import {
   LOGIN_BACKGROUNDS,
   BG_DISPLAY_DURATION_MS,
   BG_FADE_DURATION_MS,
-} from '../../constants/loginBackgrounds'; import { tr, labelled } from '../../src/i18n/index.ts';
+} from '../../constants/loginBackgrounds'; import { appLocale, tr, labelled } from '../../src/i18n/index.ts';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -939,7 +939,7 @@ const s = StyleSheet.create({
   },
   welcomeHead: {
     fontSize: 26,
-    fontWeight: '700',
+    fontWeight: '700', textAlign: 'center',
     color: '#fff',
     letterSpacing: -0.4,
   },
@@ -977,7 +977,7 @@ const s = StyleSheet.create({
   socialBtnText: {
     fontSize: 15,
     fontWeight: '600',
-    color: '#111',
+    color: '#111', flexShrink: 1,
   },
   googleG: {
     width: 20,
@@ -1030,13 +1030,13 @@ const s = StyleSheet.create({
 
   // ── Remember me row
   rememberRow: {
-    flexDirection: 'row',
+    flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, rowGap: 8,
     alignItems: 'center',
     justifyContent: 'space-between',
     marginTop: -4,
   },
   rememberLeft: {
-    flexDirection: 'row',
+    flexDirection: 'row', flexShrink: 1,
     alignItems: 'center',
     gap: 8,
   },
@@ -1055,7 +1055,7 @@ const s = StyleSheet.create({
   },
   rememberText: {
     fontSize: 13,
-    color: 'rgba(255,255,255,0.55)',
+    color: 'rgba(255,255,255,0.55)', flexShrink: 1,
   },
   forgotLink: {
     fontSize: 13,
@@ -1136,7 +1136,7 @@ const s = StyleSheet.create({
   },
   privacyText: {
     fontSize: 12,
-    color: 'rgba(255,255,255,0.35)',
+    color: 'rgba(255,255,255,0.35)', flexShrink: 1,
   },
   // Test-build diagnostics line (never rendered in store builds)
   diagnosticsText: {
@@ -1169,7 +1169,7 @@ const s = StyleSheet.create({
   createPassportText: {
     fontSize: 14,
     fontWeight: '700',
-    color: ORANGE,
+    color: ORANGE, flexShrink: 1,
   },
   passportSub: {
     fontSize: 12,
@@ -1178,20 +1178,20 @@ const s = StyleSheet.create({
 
   // ── Feature icons
   featureRow: {
-    flexDirection: 'row',
+    flexDirection: 'row', gap: 4,
     justifyContent: 'space-between',
     width: '100%',
     paddingHorizontal: 4,
   },
   featureItem: {
-    alignItems: 'center',
+    alignItems: 'center', flexShrink: 1,
     gap: 4,
     minWidth: 52,
   },
   featureLabel: {
     fontSize: 9,
     fontWeight: '800',
-    letterSpacing: 1,
+    letterSpacing: appLocale() === 'en' ? 1 : 0.2, // five longer words side by side
     textTransform: 'uppercase',
   },
   featureSub: {

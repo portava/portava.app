@@ -1070,7 +1070,7 @@ const lang = StyleSheet.create({
 
 const addBtn = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: space.xs, marginBottom: space.lg },
-  text: { ...t.small, color: color.signal, fontWeight: '700' },
+  text: { ...t.small, color: color.signal, fontWeight: '700', flexShrink: 1 },
 });
 
 const grid = StyleSheet.create({
@@ -1160,7 +1160,7 @@ const done = StyleSheet.create({
 
 const ap = StyleSheet.create({
   searchCityBtn:  { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingVertical: space.sm, marginTop: -space.sm },
-  searchCityText: { ...t.small, color: color.signal, fontWeight: '600' },
+  searchCityText: { ...t.small, color: color.signal, fontWeight: '600', flexShrink: 1 },
 });
 
 const s = StyleSheet.create({

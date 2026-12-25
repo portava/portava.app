@@ -12,7 +12,7 @@
  */
 import { en } from './catalogs/en/index.ts';
 import { LOCALES, localeOf, SOURCE_LOCALE, type AppLocale } from './locales.ts';
-import { pluralForm, type PluralForm } from './plural.ts';
+import { pluralForm, type PluralForm } from './plural.ts'; import { withoutHonorific } from './honorific.ts'; import { articleOfTime } from './articleOfTime.ts';
 
 type EnglishCatalog = typeof en;
 type Namespace = keyof EnglishCatalog & string;
@@ -59,8 +59,8 @@ export function intlLocale(): string {
   const locale = activeLocale;
   const phone = deviceTag?.replace(/_/g, '-').split('-u-')[0];
   const base = phone && localeOf(phone) === locale && !OTHER_CALENDAR.test(phone) ? phone : LOCALES[locale].defaultTag;
-  // Trips, tickets and prices use the Gregorian calendar and 0-9 digits in every Arabic-speaking country we show.
-  return locale === 'ar' ? `${base}-u-ca-gregory-nu-latn` : base;
+  // Trips, tickets and prices use the Gregorian calendar and 0-9 digits in every Arabic-speaking country we show, and ours in Thailand too.
+  return locale === 'ar' || locale === 'th' ? `${base}-u-ca-gregory-nu-latn` : base;
 }
 
 function lookup(catalog: Catalog | null, key: string): string | PluralEntry | undefined {
@@ -147,9 +147,9 @@ export function tr<K extends MessageKey>(key: K, ...args: Args<K>): string {
 
 /**
  * Chinese sets a space between its characters and Latin letters or digits, so the texts have one beside each value:
- * "{name} 关注了你". A value that is Chinese itself stands without: "小明关注了你", but "Ana 关注了你". The server has the same rule. Shared with trx.
+ * "{name} 关注了你". A value that is Chinese itself stands without: "小明关注了你", but "Ana 关注了你". The server has the same rule. Korean and Japanese: honorific.ts, Spanish and Portuguese: articleOfTime.ts. Shared with trx.
  */
 export function closedUp(template: string, params: Readonly<Record<string, unknown>>): string {
-  return activeLocale !== 'zh' ? template : template.replace(/([\u3400-\u9fff]) \{(\w+)\}/g, (whole, before: string, name: string) => (/^[\u3400-\u9fff]/.test(String(params[name] ?? '')) ? `${before}{${name}}` : whole))
+  return activeLocale !== 'zh' ? withoutHonorific(activeLocale, articleOfTime(activeLocale, template, params), params, (key) => lookup(activeCatalog, key)) : template.replace(/([\u3400-\u9fff]) \{(\w+)\}/g, (whole, before: string, name: string) => (/^[\u3400-\u9fff]/.test(String(params[name] ?? '')) ? `${before}{${name}}` : whole))
     .replace(/\{(\w+)\} (?=[\u3400-\u9fff])/g, (whole, name: string) => (/[\u3400-\u9fff]$/.test(String(params[name] ?? '')) ? `{${name}}` : whole));
 }

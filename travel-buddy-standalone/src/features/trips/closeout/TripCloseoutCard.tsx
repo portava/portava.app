@@ -105,7 +105,7 @@ export function TripCloseoutCard({ tripId, load = fetchTripCloseout, record = an
             ) : o.result.state === 'recorded' ? (
               <View style={s.recorded} testID={`trip-closeout-recorded-${q.planId}`}>
                 <CheckCircle2 size={14} color={color.success} />
-                <Text style={[s.detail, { color: color.success }]}>{o.result.duplicate ? tr('tripLive.recordedAlreadyWas', { answerLabel: ANSWER_LABEL[o.answer] }) : tr('tripLive.recorded', { answerLabel: ANSWER_LABEL[o.answer] })}</Text>
+                <Text style={[s.detail, { color: color.success }, { flexShrink: 1 }]}>{o.result.duplicate ? tr('tripLive.recordedAlreadyWas', { answerLabel: ANSWER_LABEL[o.answer] }) : tr('tripLive.recorded', { answerLabel: ANSWER_LABEL[o.answer] })}</Text>
               </View>
             ) : (
               <Text style={[s.detail, { color: color.signalStrong }]} testID={`trip-closeout-not-recorded-${q.planId}`}>

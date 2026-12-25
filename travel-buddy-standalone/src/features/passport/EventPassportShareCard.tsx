@@ -198,7 +198,7 @@ const s = StyleSheet.create({
     alignItems: 'center',
   },
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs, alignSelf: 'flex-start' },
-  title: { ...t.heading, color: color.ink },
+  title: { ...t.heading, color: color.ink, flexShrink: 1 },
   body: { ...t.small, color: color.mute, textAlign: 'center' },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
   meta: { ...t.small, color: color.mute },
@@ -211,7 +211,7 @@ const s = StyleSheet.create({
     paddingVertical: space.md,
     borderRadius: radius.pill,
   },
-  primaryText: { ...t.bodyStrong, color: color.onInk },
+  primaryText: { ...t.bodyStrong, color: color.onInk, flexShrink: 1 },
   secondaryBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -222,6 +222,6 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: color.haze,
   },
-  secondaryText: { ...t.body, color: color.ink },
+  secondaryText: { ...t.body, color: color.ink, flexShrink: 1 },
   error: { ...t.small, color: color.signal, textAlign: 'center' },
 });

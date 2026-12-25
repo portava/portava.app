@@ -162,7 +162,7 @@ export function LayoverSafeReturnCard({ overview, nowMs, canAbort, abort: contro
         </Pressable>
       ) : (
         <Text style={styles.inactiveNote} testID="safe-return-inactive">
-          {tr('layover.thisLayoverThereNothingLeftCancel', { status: endedStatusWord(overview.session.status) })}
+          {tr('layover.endedNothingToCancel', { ended: endedClause(overview.session.status) })}
         </Text>
       )}
 
@@ -367,4 +367,4 @@ function LayoverReturnProduct({sessionId,initial}:{sessionId:string;initial:Layo
   </View>;
 }
 
-import { LayoverBuddyAbortToggle, BuddyAbortNotice } from './LayoverBuddyAbortToggle.tsx'; import { endedStatusWord, modeWord, returnStateLabel } from './layoverWords.ts'; import { formatSpan, formatStoredClock, isolate, tr, labelled } from '../../i18n/index.ts';
+import { LayoverBuddyAbortToggle, BuddyAbortNotice } from './LayoverBuddyAbortToggle.tsx'; import { endedClause, modeWord, returnStateLabel } from './layoverWords.ts'; import { formatSpan, formatStoredClock, isolate, tr, labelled } from '../../i18n/index.ts';

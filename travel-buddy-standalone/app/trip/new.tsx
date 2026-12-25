@@ -610,7 +610,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm,
     backgroundColor: color.ink, paddingVertical: space.sm, borderRadius: radius.md,
   },
-  nlBtnText: { ...t.small, fontWeight: '700', color: color.onInk },
+  nlBtnText: { ...t.small, fontWeight: '700', color: color.onInk, flexShrink: 1 },
   aiTitleBtn: {
     flexDirection: 'row', alignSelf: 'flex-start', alignItems: 'center', gap: 5,
     paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill,
@@ -640,19 +640,19 @@ const styles = StyleSheet.create({
   coverImg: { width: '100%', height: 160 },
   coverActions: { flexDirection: 'row', gap: space.sm, marginTop: space.sm },
   coverBtn: {
-    flex: 1, paddingVertical: space.sm, borderRadius: radius.md,
+    flex: 1, paddingHorizontal: space.xs, paddingVertical: space.sm, borderRadius: radius.md,
     borderWidth: 1, borderColor: color.haze, alignItems: 'center',
     backgroundColor: color.paperRaised,
   },
   coverBtnRemove: {},
-  coverBtnText: { ...t.small, color: color.ink, fontWeight: '600' },
+  coverBtnText: { ...t.small, textAlign: 'center', color: color.ink, fontWeight: '600' },
   coverPicker: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
     gap: space.sm, borderWidth: 1, borderColor: color.haze, borderStyle: 'dashed',
     borderRadius: radius.md, paddingVertical: space.lg,
     backgroundColor: color.paperRaised,
   },
-  coverPickerText: { ...t.small, color: color.mute },
+  coverPickerText: { ...t.small, color: color.mute, flexShrink: 1 },
   error: { ...t.small, color: color.signal, fontWeight: '600' },
   hint: { ...t.small, color: color.mute },
   create: {

@@ -19,7 +19,7 @@ import {
 } from '../../services/friends.ts';
 import { canInviteMore, inviteCandidateSource, summarizeInviteResult } from '../../lib/meetupInvites.ts';
 import { Avatar } from '../ui.tsx';
-import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts'; import { tr } from '../../i18n/index.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts'; import { tr } from '../../i18n/index.ts'; import { foundIn } from '../../lib/foundIn.ts';
 
 interface Props {
   meetup: Pick<MeetupDetail, 'id' | 'isCreator' | 'canManage' | 'status' | 'tripId' | 'circleOwnerId' | 'creatorId'>;
@@ -89,9 +89,9 @@ export function MeetupInviteMoreCard({ meetup, onInvited }: Props) {
     onInvited?.();
   }
 
-  const q = query.trim().toLowerCase();
+  const q = query.trim();
   const users = candidates.status === 'ready'
-    ? candidates.users.filter((u) => !q || u.name?.toLowerCase().includes(q) || u.handle?.toLowerCase().includes(q))
+    ? candidates.users.filter((u) => foundIn(q, u.name, u.handle))
     : [];
   const emptyCopy = source === 'trip' ? tr('meetups.nobodyElseTripYet')
     : source === 'circle' ? tr('meetups.nobodyElseCircleYet')

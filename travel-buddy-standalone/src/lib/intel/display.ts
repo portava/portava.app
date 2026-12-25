@@ -20,11 +20,11 @@ import {
   MIN_BAND_FOR_LIVE_STATE,
   SOURCE_CLASS_LABELS,
   mayRenderAsLive,
-  isSpecialistOnlyCrowd, correctionLabelFor,
+  isSpecialistOnlyCrowd, MUSIC_GENRE_LABELS, type MusicGenre,
   type ConfidenceBand,
   type SourceClass,
 } from './contracts.ts';
-import { CONFLICT_LABEL, normalizeConflictState, type ConflictState } from './conflict.ts'; import { appLocale, codeText, formatAgo, formatSpan, formatSpanRange, justNow, tr } from '../../i18n/index.ts';
+import { CONFLICT_LABEL, normalizeConflictState, type ConflictState } from './conflict.ts'; import { codeText, formatAgo, formatSpan, formatSpanRange, isolate, justNow, labelled, tr } from '../../i18n/index.ts';
 
 /**
  * Coarse cohort-size bucket (mirror of api-server `SourceCountBucket`). The EXACT
@@ -234,8 +234,12 @@ export function formatClaimValue(claimType: string, value: unknown): string {
     if (accepted === false) return tr('intel.turnedAway');
     return '—';
   }
-  const r = asRecord(value);
-  if (r && typeof r.level === 'string') return codeInWords(claimType, r.level);
+  if (claimType === 'music.current') {
+    const genre = typeof value === 'string' ? value : asRecord(value)?.genre;
+    return typeof genre === 'string' && genre ? MUSIC_GENRE_LABELS[genre as MusicGenre] ?? codeInWords(claimType, genre) : '—';
+  }
+  const r = asRecord(value), { code, about } = r ? wordIn(claimType, r) : { code: null, about: null };
+  if (typeof code === 'string' && code) return typeof about === 'string' && about ? labelled(isolate(about), codeInWords(claimType, code)) : codeInWords(claimType, code);
   if (typeof value === 'string') return codeInWords(claimType, value);
   return '—';
 }
@@ -331,8 +335,8 @@ const COVERAGE_WORDS: Record<string, string> = {
   few: tr('intel.coverageFew'), several: tr('intel.coverageSeveral'), many: tr('intel.coverageMany'), unknown: tr('intel.coverageUnknown'),
 };
 const BAND_WORDS: Record<string, string> = {
-  unverified: tr('intel.bandUnverified'), provisional: tr('intel.bandProvisional'), likely_current: tr('intel.bandLikelyCurrent'),
-  live: tr('intel.bandLive'), strong: tr('intel.bandStrong'),
+  unverified: tr('intel.confidenceUnverified'), provisional: tr('intel.confidenceProvisional'), likely_current: tr('intel.confidenceLikelyCurrent'),
+  live: tr('intel.confidenceLive'), strong: tr('intel.confidenceStrong'),
 };
 const wordFor = (words: Record<string, string> | undefined, code: string | null | undefined): string => words?.[code ?? ''] ?? codeText(code ?? '');
 
@@ -344,8 +348,22 @@ export const freshnessWord = (code: string): string => wordFor(FRESHNESS_WORDS, 
 export const coverageWord = (code: string): string => wordFor(COVERAGE_WORDS, code);
 export const bandWord = (code: string): string => wordFor(BAND_WORDS, code);
 
-/** A value nobody gave a sentence of its own: English shows the code the way it always has, the other languages its words. */
-function codeInWords(claimType: string, code: string): string {
-  if (appLocale() === 'en') return capitalize(code);
-  return capitalize(claimType === 'music.current' ? correctionLabelFor(claimType)(code) : valueWord(claimType, code));
+/** The word to show of a value that comes as an object, and what it is about ("N1 bus: Delayed"). The server's fields (quickSignal.ts). */
+function wordIn(claimType: string, r: Record<string, unknown>): { code: unknown; about?: unknown } {
+  switch (claimType) {
+    case 'crowd.mix': return { code: r.mix };
+    case 'inventory.status': return { code: r.status, about: r.item };
+    case 'transit.condition': return { code: r.condition ?? r.level, about: r.routeOrMode };
+    default: return { code: r.level ?? r.state ?? r.status ?? r.direction }; // state: vibe.state, closure.state
+  }
 }
+
+/** A value nobody gave a sentence of its own, in words: "Sold out" for sold_out. */
+function codeInWords(claimType: string, code: string): string {
+  return CHIP_WORDS[claimType]?.[code] ?? capitalize(valueWord(claimType, code));
+}
+/** What the map calls the same answers (liveTruth.ts): the code alone would stay English in the other languages. */
+const CHIP_WORDS: Record<string, Record<string, string>> = {
+  'event.status': { not_started: tr('map.notStarted'), starting_soon: tr('map.startingSoon'), under_way: tr('map.underWay'), winding_down: tr('map.windingDown'), ended: tr('map.ended'), cancelled: tr('map.cancelled') },
+  'crowd.direction': { arriving: tr('map.peopleArriving'), dispersing: tr('map.peopleLeaving'), passing_through: tr('map.movingThrough'), holding: tr('map.stayingPut') },
+};

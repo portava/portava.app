@@ -196,7 +196,7 @@ export function PlaceReportSheet({
           {step === 3 && (
             <>
               <View style={rs.header}>
-                <Text style={rs.title} accessibilityRole="alert">{received ? tr('discovery.reportReceived') : tr('discovery.reportNotConfirmed')}</Text>
+                <Text style={[rs.title, { flexShrink: 1 }]} accessibilityRole="alert">{received ? tr('discovery.reportReceived') : tr('discovery.reportNotConfirmed')}</Text>
                 <Pressable onPress={handleClose} hitSlop={8} testID="place-report-sheet-done-close" accessibilityRole="button" accessibilityLabel={tr('discovery.closeReport')}>
                   <X size={20} color={color.ink} />
                 </Pressable>
@@ -263,7 +263,7 @@ const rs = StyleSheet.create({
     marginBottom: 6,
   },
   optionRowSelected: { borderColor: color.signal, backgroundColor: color.signal + '0A' },
-  optionLabel:         { ...t.body, color: color.ink },
+  optionLabel:         { ...t.body, color: color.ink, flexShrink: 1 },
   optionLabelSelected: { color: color.signal, fontWeight: '700' },
   check: { fontSize: 14, color: color.signal, fontWeight: '700' },
 

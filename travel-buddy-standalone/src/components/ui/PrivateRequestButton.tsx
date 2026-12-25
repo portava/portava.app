@@ -108,7 +108,7 @@ const s = StyleSheet.create({
   btnText: {
     ...t.small,
     fontWeight: '700' as const,
-    fontSize: 14,
+    fontSize: 14, flexShrink: 1,
   },
   requestText: {
     color: '#fff',

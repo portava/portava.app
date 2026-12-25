@@ -78,7 +78,7 @@ const CANONICAL_AXES: AxisSpec[] = [
   { key: 'travel_pace', label: trText('passport.travelPace2'), poles: { low: trText('passport.poleRelaxed'), high: trText('passport.polePacked') }, neutral: trText('passport.poleBalanced') },
   { key: 'planning', label: trText('passport.planning'), poles: { low: trText('passport.poleSpontaneous'), high: trText('passport.polePlanner') }, neutral: trText('passport.poleBalanced') },
   { key: 'spend_style', label: trText('passport.spendStyle'), poles: { low: trText('passport.poleBudget'), high: trText('passport.poleLuxury') }, neutral: trText('passport.poleBalanced') },
-  { key: 'social', label: trText('passport.social'), poles: { low: trText('passport.poleSolo'), high: trText('passport.social') }, neutral: trText('passport.poleBalanced') },
+  { key: 'social', label: trText('passport.social'), poles: { low: trText('passport.poleSolo'), high: trText('passport.poleSocial') }, neutral: trText('passport.poleBalanced') },
   { key: 'discovery', label: trText('passport.discovery'), poles: { low: trText('passport.famousSpots'), high: trText('passport.hiddenGems') }, neutral: trText('passport.poleBalanced') },
   { key: 'energy', label: trText('passport.energy'), poles: { low: trText('passport.poleLow'), high: trText('passport.poleHigh') }, neutral: trText('passport.poleBalanced') },
   { key: 'rhythm', label: trText('passport.rhythm'), poles: { low: trText('passport.earlyRiser'), high: trText('passport.nightOwl') }, neutral: trText('passport.poleBalanced') },
@@ -526,7 +526,7 @@ const s = StyleSheet.create({
     justifyContent: 'center',
     gap: space.xs,
   },
-  title: { ...t.title, fontSize: 17, color: color.ink },
+  title: { ...t.title, fontSize: 17, color: color.ink, flexShrink: 1 },
   subtitle: {
     ...t.small,
     color: color.mute,

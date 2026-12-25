@@ -105,7 +105,7 @@ const s = StyleSheet.create({
     paddingHorizontal: space.lg,
     paddingVertical: space.md,
   },
-  title: { ...t.heading, color: color.ink },
+  title: { ...t.heading, color: color.ink, flexShrink: 1 },
   closeBtn: {
     width: avatar.s32, height: avatar.s32, borderRadius: avatar.s32 / 2,
     alignItems: 'center', justifyContent: 'center',

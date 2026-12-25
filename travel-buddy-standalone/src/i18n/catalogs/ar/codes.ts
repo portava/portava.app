@@ -682,4 +682,6 @@ export const codes: Translation<typeof en> = {
   dates_not_set: 'لم تُحدَّد التواريخ',
   invalid_dates: 'التواريخ غير صالحة',
   no_baseline_data: 'لا تتوفر بيانات أسعار لهذه الوجهة',
+  food_drinks: 'الطعام والمشروبات',
+  beach_water: 'الشاطئ والماء',
 };

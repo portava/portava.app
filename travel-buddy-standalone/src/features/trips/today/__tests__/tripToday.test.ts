@@ -85,7 +85,7 @@ describe('the five answers, in §11.2\'s order', () => {
     assert.match(a[0]!.answer, /^Free time\. no plan is running/);
     assert.equal(a[1]!.answer, 'event, arrive by 16:00 — leave by 15:20');
     assert.equal(a[2]!.answer, '3 on the crew, 1 sharing live');
-    assert.equal(a[3]!.answer, '200 min free until 15:20 (not certified) — 1 thing(s) you could do');
+    assert.equal(a[3]!.answer, '200 min free until 15:20 (not certified) — 1 thing you could do');
     assert.equal(a[4]!.answer, 'Nothing has changed');
   });
   it('the hours are read on the clock of the trip; a zone this phone does not know leaves the clock of the phone', () => {
@@ -103,7 +103,7 @@ describe('the five answers, in §11.2\'s order', () => {
     assert.equal(a[0]!.answer, 'On a plan — Louvre at Paris');
     assert.equal(a[1]!.answer, 'Nothing scheduled next');
     assert.equal(a[3]!.answer, 'No free window right now');
-    assert.equal(a[4]!.answer, 'ATTENTION: one open risk · 1 thing(s) need a decision');
+    assert.equal(a[4]!.answer, 'ATTENTION: one open risk · 1 thing needs a decision');
   });
   it('when the §17.2 switch suppresses discovery, "what can I do" is the server\'s suppression sentence and the banner names the priority', () => {
     const t = today({ attention: { mode: 'SAFETY_EVENT', priority: ['safety', 'official help', 'location coordination'], suppression: { commercial: true, discovery: true, reason: 'TRIP_DISRUPTION_SUPPRESSED', detail: 'Discovery is paused while a safety event is open' } } }) as any;
@@ -111,7 +111,7 @@ describe('the five answers, in §11.2\'s order', () => {
     assert.equal(a[3]!.answer, 'Discovery is paused while a safety event is open');
     assert.deepEqual(mod.attentionBanner(t), { title: 'Safety first', detail: 'safety → official help → location coordination. Discovery is paused while a safety event is open' });
     assert.equal(mod.attentionBanner(today() as any), null);
-    const atRisk = mod.attentionBanner(today({ attention: { mode: 'AT_RISK_MODE', priority: ['logistics', 'affected commitments', 'recovery'], suppression: { commercial: true, discovery: false, reason: null, detail: null } } }) as any);
+    const atRisk = mod.attentionBanner(today({ attention: { mode: 'AT_RISK', priority: ['logistics', 'affected commitments', 'recovery'], suppression: { commercial: true, discovery: false, reason: null, detail: null } } }) as any);
     assert.deepEqual(atRisk, { title: 'This trip needs attention', detail: 'logistics → affected commitments → recovery' });
   });
   it('the headline is the phase in words, or "not in progress"; crew without the map feature says so; the sensing line is the server\'s interval', () => {
@@ -121,5 +121,18 @@ describe('the five answers, in §11.2\'s order', () => {
     assert.equal(a[2]!.answer, '3 of 4 on the crew; where they are is not shared here');
     assert.equal(mod.sensingLine(today() as any), 'Checking location every 15 min (idle)');
     assert.equal(mod.sensingLine(today({ sensing: { level: 'safety', intervalSeconds: 30, reasons: ['SAFE_RETURN_ACTIVE'], reading: 'x' } }) as any), 'Checking location every 30 s (safety) — SAFE_RETURN_ACTIVE');
+  });
+});
+
+describe('"Where am I now?" in a layover (census-trips TR425)', () => {
+  before(async () => { mod = await import('../tripToday.ts'); });
+  const plan = { id: 'p1', title: 'Layover in London (LHR)', category: 'layover', status: 'confirmed', startsAt: null, endsAt: null, locationName: 'Heathrow Airport' };
+  const now = (currentPlan: object, phase: string | null) => mod.todayAnswers(today({ currentPlan, nowState: { phase, reason: 'r', primaryFocus: null } }) as any)[0]!.answer;
+
+  it('is the layover, whatever the phase, so that nobody in one is told that nothing is in progress', () => {
+    for (const phase of ['ACTIVE_PLAN', 'ARRIVAL_DAY', null]) assert.equal(now({ ...plan, layoverSessionId: 's1' }, phase), 'Layover in London (LHR) at Heathrow Airport');
+  });
+  it('reads as before when the server does not say that it is this person\'s own', () => {
+    for (const other of [plan, { ...plan, layoverSessionId: null }]) assert.equal(now(other, 'ACTIVE_PLAN'), 'On a plan — Layover in London (LHR) at Heathrow Airport');
   });
 });

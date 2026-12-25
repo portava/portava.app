@@ -100,7 +100,7 @@ export const FOR_YOU_ANALYTICS_SURFACE: PersistedRankSurface = "wall";
 export interface WallRankSignals {
   tags?: string[];
   category?: string | null;
-  languageCode?: string | null;
+  languageCode?: string | null; /** Not a ranking term: only for viewers who chose languages. */ originalLanguage?: string | null;
   city?: string | null;
   country?: string | null;
   lat?: number | null;

@@ -2,8 +2,6 @@ import type { safety as en } from "../en/safety.js";
 import type { Translation } from "../../index.js";
 
 export const safety: Translation<typeof en> = {
-  anUnknownArea: "một khu vực không xác định",
-  aScheduledTime: "đã hẹn",
 
   reminderTitle: "Check-in Về an toàn",
   reminderBody: "Bạn đã về an toàn chưa? Chạm để xác nhận bạn vẫn ổn.",
@@ -14,9 +12,18 @@ export const safety: Translation<typeof en> = {
   checkInPromptBodyLeft: "Hãy check-in — còn {time} trước khi cảnh báo được gửi đi",
 
   alertTitle: "{name} đã lỡ giờ check-in",
-  alertBody: "Lần cuối họ ở {area}, dự kiến trở về lúc {time}",
-  alertBodyPlace: "Lần cuối họ ở quanh {place}, {area}, dự kiến trở về lúc {time}",
-  alertBodyPlanUnchecked: "Lần cuối họ ở {area} (họ có kế hoạch nhưng chúng tôi không kiểm tra được địa điểm), dự kiến trở về lúc {time}",
+  alertBody: "Lần cuối họ ở {area}, đáng lẽ phải về trước {time}",
+  alertBodyPlace: "Lần cuối họ ở quanh {place}, {area}, đáng lẽ phải về trước {time}",
+  alertBodyPlanUnchecked: "Lần cuối họ ở {area} (họ có kế hoạch nhưng chúng tôi không kiểm tra được địa điểm), đáng lẽ phải về trước {time}",
+  alertBodyAreaUnknown: "Không rõ lần cuối họ ở khu vực nào, đáng lẽ phải về trước {time}",
+  alertBodyTimeUnknown: "Lần cuối họ ở {area}. Không rõ họ dự kiến trở về lúc nào.",
+  alertBodyAreaAndTimeUnknown: "Không rõ lần cuối họ ở khu vực nào và dự kiến trở về lúc nào.",
+  alertBodyPlaceAreaUnknown: "Lần cuối họ ở quanh {place} (không rõ khu vực), đáng lẽ phải về trước {time}",
+  alertBodyPlaceTimeUnknown: "Lần cuối họ ở quanh {place}, {area}. Không rõ họ dự kiến trở về lúc nào.",
+  alertBodyPlaceAreaAndTimeUnknown: "Lần cuối họ ở quanh {place} (không rõ khu vực). Không rõ họ dự kiến trở về lúc nào.",
+  alertBodyPlanUncheckedAreaUnknown: "Không rõ lần cuối họ ở khu vực nào (họ có kế hoạch nhưng chúng tôi không kiểm tra được địa điểm), đáng lẽ phải về trước {time}",
+  alertBodyPlanUncheckedTimeUnknown: "Lần cuối họ ở {area} (họ có kế hoạch nhưng chúng tôi không kiểm tra được địa điểm). Không rõ họ dự kiến trở về lúc nào.",
+  alertBodyPlanUncheckedAreaAndTimeUnknown: "Không rõ lần cuối họ ở khu vực nào (họ có kế hoạch nhưng chúng tôi không kiểm tra được địa điểm) và dự kiến trở về lúc nào.",
   clearedTitle: "{name} đã an toàn",
   clearedBody: "{name} đã xác nhận vẫn ổn",
   clearedBodyNobody: "Họ đã xác nhận vẫn ổn",

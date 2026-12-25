@@ -348,7 +348,7 @@ const s = StyleSheet.create({
   title: {
     fontSize: 16,
     fontWeight: '700',
-    color: color.ink,
+    color: color.ink, flexShrink: 1,
   },
   busyOverlay: {
     position: 'absolute',

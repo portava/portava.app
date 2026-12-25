@@ -235,8 +235,8 @@ const s = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.xs,
   },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  title: { ...t.title, color: color.ink, fontWeight: '800' },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexShrink: 1 },
+  title: { ...t.title, color: color.ink, fontWeight: '800', flexShrink: 1 },
   sub: { ...t.small, color: color.mute, paddingHorizontal: space.lg, paddingBottom: space.sm },
   center: { alignItems: 'center', justifyContent: 'center', paddingVertical: space.xl, paddingHorizontal: space.lg, gap: space.sm },
   emptyTitle: { ...t.bodyStrong, color: color.ink, textAlign: 'center' },
@@ -261,8 +261,8 @@ const s = StyleSheet.create({
     borderRadius: radius.pill, backgroundColor: color.ink,
   },
   inviteBtnDone: { backgroundColor: color.haze },
-  inviteBtnText: { ...t.small, color: '#fff', fontWeight: '700' },
-  inviteBtnDoneText: { ...t.small, color: color.ink, fontWeight: '700' },
+  inviteBtnText: { ...t.small, color: '#fff', fontWeight: '700', flexShrink: 1 },
+  inviteBtnDoneText: { ...t.small, color: color.ink, fontWeight: '700', flexShrink: 1 },
 });
 
 export default TripInvitePickerSheet;

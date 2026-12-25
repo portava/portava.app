@@ -232,6 +232,7 @@ export const circle = {
   addTravelerTheirUsernameAboveBuildTrusted: 'Add a traveler by their @username above to build your Close Friends list.',
   traveler: 'Traveler',
   remove: 'Remove {name}',
+  removePerson: 'Remove {name}',
   couldNotAcceptRequest: 'Could not accept request. Please try again.',
   couldNotDeclineRequest: 'Could not decline request. Please try again.',
   followRequests: 'Follow Requests',

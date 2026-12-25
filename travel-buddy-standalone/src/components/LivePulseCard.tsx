@@ -5,7 +5,7 @@
  * reason labels, and up to two action buttons.
  * Dismissible cards show an "×" button.
  */
-import React, { useCallback, useRef, useState } from 'react';
+import { HideCardMenu } from './compass/HideCardMenu.tsx'; import { fromFeedback } from '../services/hiddenChoices.ts'; import React, { useCallback, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -392,7 +392,7 @@ export function LivePulseCard({ item, sessionId, onDismiss, onActionDone }: Live
         </TouchableOpacity>
       )}
 
-      <View pointerEvents="none" style={styles.summary}>
+      <HideCardMenu card={fromFeedback(item.feedback)} label={tr('compass.hideOrMuteFrom', { name: item.title })} style={[styles.dismissBtn, dismissible && onDismiss ? styles.besideDismiss : null]} /><View pointerEvents="none" style={styles.summary}>
         {/* Header row: type label + status badge */}
         <View style={styles.headerRow}>
           <Text style={styles.typeLabel}>{typeLabel.toUpperCase()}</Text>
@@ -475,7 +475,7 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   summary: { gap: space.xs },
-  dismissBtn: {
+  besideDismiss: { end: 32 }, dismissBtn: {
     position: 'absolute',
     top: space.sm,
     end: space.sm,
@@ -549,20 +549,20 @@ const styles = StyleSheet.create({
     marginTop: space.sm,
   },
   primaryBtn: {
-    flex: 1,
+    flex: 1, paddingHorizontal: space.xs,
     backgroundColor: color.signal,
     borderRadius: 8,
     paddingVertical: 7,
     alignItems: 'center',
   },
   primaryBtnText: {
-    ...t.small,
+    ...t.small, textAlign: 'center',
     fontSize: 12,
     fontWeight: '700',
     color: '#fff',
   },
   secondaryBtn: {
-    flex: 1,
+    flex: 1, paddingHorizontal: space.xs,
     backgroundColor: color.paperRaised,
     borderRadius: 8,
     paddingVertical: 7,
@@ -571,7 +571,7 @@ const styles = StyleSheet.create({
     borderColor: color.haze,
   },
   secondaryBtnText: {
-    ...t.small,
+    ...t.small, textAlign: 'center',
     fontSize: 12,
     fontWeight: '600',
     color: color.ink,

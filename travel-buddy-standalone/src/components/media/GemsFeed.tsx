@@ -13,7 +13,7 @@
  * Feature flags consumed:
  *   nearMeEnabled  — driven by MEDIA_HIDDEN_GEMS_NEARBY_ENABLED (prop)
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   FlatList,
@@ -39,7 +39,7 @@ import { useSession } from '../../context/SessionContext.tsx';
 import { GemsFilterBar } from './GemsFilterBar.tsx';
 import { GemsItemOverlay } from './GemsItemOverlay.tsx';
 import { MediaCommentSheet } from './MediaCommentSheet.tsx';
-import { MediaMoreMenu } from './MediaMoreMenu.tsx';
+import { MediaMoreMenu } from './MediaMoreMenu.tsx'; import { isHiddenCard, useHiddenChoices, type HideableCard } from '../../services/hiddenChoices.ts';
 import { WhyThisSheet } from './WhyThisSheet.tsx';
 import { recordMediaShare, mediaSignalRecorder } from '../../services/mediaInteractions.ts'; import { emitMediaSignal } from '../../features/media/telemetry/mediaTelemetry.ts'; import { tr } from '../../i18n/index.ts';
 
@@ -145,14 +145,14 @@ function GemsFeedForViewer({
   const resolvedLng = areaMode === 'near_me' ? userLng : null;
 
   // ── Feed data ─────────────────────────────────────────────────────────────
-  const { items, loading, loadingMore, error, errorKind, hasMore, manual, refresh, loadMore } = useGemsFeed({
+  const { items: served, loading, loadingMore, error, errorKind, hasMore, manual, refresh, loadMore } = useGemsFeed({
     areaMode,
     category,
     tripId: resolvedTripId,
     city: resolvedCity,
     userLat: resolvedLat,
     userLng: resolvedLng,
-  });
+  }); const hidden = useHiddenChoices(); const items = useMemo(() => served.filter((item) => item.creator?.id === currentUserId || !isHiddenCard(hidden, hideableGem(item))), [served, hidden, currentUserId]);
 
   // ── Seed interaction state when feed items arrive ─────────────────────────
   useEffect(() => {
@@ -357,7 +357,7 @@ function GemsFeedForViewer({
           !!moreMenuItem &&
           moreMenuItem.creator?.id === currentUserId
         }
-        isGems={true}
+        isGems={true} hideable={moreMenuItem ? hideableGem(moreMenuItem) : undefined}
         gemId={moreMenuItem?.gemId}
         onWhyThis={() => {
           setMoreMenuItemId(null);
@@ -428,3 +428,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
 });
+
+/** A gem's category comes with its location. */
+const hideableGem = (gem: { tags: string[]; location?: { placeType: string | null } | null }): HideableCard => ({ category: gem.location?.placeType, topics: gem.tags });

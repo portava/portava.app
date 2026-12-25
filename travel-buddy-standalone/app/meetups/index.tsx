@@ -407,7 +407,7 @@ const styles = StyleSheet.create({
   emptyBtnText: {
     ...t.body,
     color: color.onInk,
-    fontWeight: '700',
+    fontWeight: '700', flexShrink: 1,
   },
   list: {
     padding: space.lg,
@@ -426,7 +426,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     fontSize: 13,
     textTransform: 'uppercase',
-    letterSpacing: 0.5,
+    letterSpacing: 0.5, flexShrink: 1,
   },
   sectionCount: {
     minWidth: 20,

@@ -242,15 +242,15 @@ const s = StyleSheet.create({
   nowBtnLabel: { ...t.small, fontWeight: '700' },
   sectionLabel: { ...t.small, color: color.mute, fontWeight: '600' },
   row: { flexDirection: 'row', gap: space.sm },
-  durBtn: { flex: 1, paddingVertical: space.md, alignItems: 'center', borderRadius: radius.md, borderWidth: 1.5, borderColor: color.haze },
+  durBtn: { flex: 1, paddingHorizontal: space.xs, paddingVertical: space.md, alignItems: 'center', borderRadius: radius.md, borderWidth: 1.5, borderColor: color.haze },
   durBtnSel: { borderColor: color.deep, backgroundColor: `${color.deep}12` },
-  durLabel: { ...t.small, color: color.ink },
+  durLabel: { ...t.small, textAlign: 'center', color: color.ink },
   durLabelSel: { color: color.deep, fontWeight: '700' },
   label: { ...t.small, color: color.mute, fontWeight: '600', marginBottom: space.sm },
   input: { ...t.body, color: color.ink, backgroundColor: color.haze, borderRadius: radius.md, padding: space.md, borderWidth: 1, borderColor: color.haze },
   saveBottomBtn: { backgroundColor: color.deep, borderRadius: radius.md, paddingVertical: space.lg, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, marginTop: space.sm },
   saveBottomBtnDisabled: { opacity: 0.4 },
-  saveBottomBtnLabel: { ...t.body, color: '#fff', fontWeight: '700' },
+  saveBottomBtnLabel: { ...t.body, color: '#fff', fontWeight: '700', flexShrink: 1 },
 });
 
 const tog = StyleSheet.create({

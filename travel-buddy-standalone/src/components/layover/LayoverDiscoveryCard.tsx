@@ -162,7 +162,7 @@ function Header() {
 const styles = StyleSheet.create({
   card:      { backgroundColor: color.paperRaised, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, padding: space.lg, gap: space.sm },
   headRow:   { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  heading:   { ...t.heading, color: color.ink },
+  heading:   { ...t.heading, color: color.ink, flexShrink: 1 },
   sub:       { ...t.small, color: color.faint },
 
   row:       { backgroundColor: color.paper, borderRadius: radius.md, padding: space.md, gap: 2 },

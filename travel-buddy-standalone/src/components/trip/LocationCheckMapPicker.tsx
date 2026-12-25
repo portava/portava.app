@@ -214,6 +214,6 @@ const s = StyleSheet.create({
     ...t.small,
     fontSize: 13,
     fontWeight: '700',
-    color: '#fff',
+    color: '#fff', flexShrink: 1,
   },
 });

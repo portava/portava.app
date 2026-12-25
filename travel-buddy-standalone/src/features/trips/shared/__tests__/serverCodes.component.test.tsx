@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import React from 'react';
-import { inLanguage } from '../../../../i18n/testing/inLanguage.ts';
+import { inLanguage } from '../../../../i18n/testing/inLanguage.ts'; import { APP_LOCALES, type AppLocale } from '../../../../i18n/locales.ts';
 import type { TripStructure } from '../../planning/tripDecisions.ts';
 
 const SERVER = join(__dirname, '../../../../../../artifacts/api-server/src');
@@ -35,7 +35,10 @@ const STRUCTURE: TripStructure = {
   legs: legTypes.map((legType, n) => ({ id: `l${n}`, fromStageId: 's0', toStageId: 's1', legType, startsAt: null, endsAt: null, sourceRef: null })),
 };
 
-describe.each(['vi', 'ar', 'ko', 'zh'] as const)('the codes of a trip in %s', (locale) => {
+/** What Spanish and French spell as the code does. */
+const SAME_WORD: Partial<Record<AppLocale, { lifecycle?: string[]; stages?: string[] }>> = { es: { lifecycle: ['IDEA'] }, fr: { stages: ['transit', 'excursion', 'train', 'bus', 'ferry'] } };
+
+describe.each(APP_LOCALES.filter((one) => one !== 'en'))('the codes of a trip in %s', (locale) => {
   const app = inLanguage(locale, () => ({
     ...require('../../disruption/tripRescue.ts') as typeof import('../../disruption/tripRescue.ts'),
     ...require('../../lifecycle/tripLifecycle.ts') as typeof import('../../lifecycle/tripLifecycle.ts'),
@@ -46,7 +49,7 @@ describe.each(['vi', 'ar', 'ko', 'zh'] as const)('the codes of a trip in %s', (l
     const { rescueWord, lifecycleLabel } = app();
     const stands = (state: string) => lifecycleLabel({ tripId: 't', lifecycle: state, reason: null, unread: [], storedStatus: null });
     expect(rescue.filter((code) => rescueWord(code) === inWords(code))).toEqual([]);
-    expect(lifecycle.filter((state) => stands(state).toLowerCase() === inWords(state))).toEqual([]);
+    expect(lifecycle.filter((state) => stands(state).toLowerCase() === inWords(state))).toEqual(SAME_WORD[locale]?.lifecycle ?? []);
     expect([rescue.length, lifecycle.length]).toEqual([18, 13]); // or the lists were not read
   });
 
@@ -55,7 +58,7 @@ describe.each(['vi', 'ar', 'ko', 'zh'] as const)('the codes of a trip in %s', (l
     await render(<TripStageSpineCard tripId="trip-1" load={async () => ({ state: 'ok', structure: STRUCTURE })} />);
     await screen.findByTestId('trip-spine-card');
     const words = textsIn(screen.toJSON()).join(' | ');
-    expect([...stageTypes, ...stageStates, ...legTypes].filter((code) => new RegExp(`\\b${code}\\b`).test(words))).toEqual([]);
+    expect([...stageTypes, ...stageStates, ...legTypes].filter((code) => new RegExp(`\\b${code}\\b`).test(words))).toEqual(SAME_WORD[locale]?.stages ?? []);
     expect(words.split(' | ').length).toBeGreaterThan(stageTypes.length + legTypes.length); // they are all there
   });
 });

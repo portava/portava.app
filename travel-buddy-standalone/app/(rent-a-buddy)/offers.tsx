@@ -294,7 +294,7 @@ const card = StyleSheet.create({
   btn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, padding: space.md, borderRadius: radius.md, borderWidth: 1.5 },
   declineBtn: { borderColor: `${color.signal}40`, backgroundColor: `${color.signal}08` },
   acceptBtn: { borderColor: color.deep, backgroundColor: color.deep },
-  btnLabel: { ...t.body, fontWeight: '700' },
+  btnLabel: { ...t.body, fontWeight: '700', flexShrink: 1 },
 });
 
 const STATUS_LABEL: Record<string, string> = {

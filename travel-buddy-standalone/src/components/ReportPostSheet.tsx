@@ -146,7 +146,7 @@ const rps = StyleSheet.create({
     borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, marginBottom: 6,
   },
   reasonRowSelected: { borderColor: color.signal, backgroundColor: `${color.signal}08` },
-  reasonLabel: { ...t.body, color: color.ink },
+  reasonLabel: { ...t.body, color: color.ink, flexShrink: 1 },
   reasonLabelSelected: { color: color.signal, fontWeight: '700' },
   check: { color: color.signal, fontWeight: '700', fontSize: 14 },
   detailInput: {

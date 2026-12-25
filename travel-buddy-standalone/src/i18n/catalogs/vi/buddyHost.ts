@@ -57,7 +57,7 @@ export const buddyHost: Translation<typeof en> = {
   yourAlertOf: 'Cảnh báo lúc {alertTime} của bạn: {text}{value}',
   youSentAlertOurSafetyTeamGot: 'Bạn đã gửi một cảnh báo lúc {alertTime} và đội ngũ an toàn đã nhận được. {earlier}',
   ourSafetyTeamGotAlert: 'Đội ngũ an toàn đã nhận được cảnh báo bạn gửi lúc {alertTime}.',
-  dismissThisMessage: 'Bỏ qua thông báo này',
+  dismissThisMessage: 'Đóng thông báo này',
   iFeelUnsafe: 'Tôi thấy không an toàn',
   shareWith: 'Chia sẻ với…',
   selectTrustedContactReceiveLiveLocation: 'Chọn một người liên hệ tin cậy để nhận vị trí trực tiếp của bạn.',

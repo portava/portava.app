@@ -62,13 +62,13 @@ function timeOptionPill(opt: import('../../src/services/meetups').MeetupTimeOpti
 function describePart(m: MeetupDetail, part: MeetupEditPart): string {
   switch (part) {
     case 'title':       return tr('meetups.title2', { title: shownName(m.title) });
-    case 'location':    return tr('meetups.place', { locationName: shownName(m.locationName) || tr('meetups.none') });
-    case 'description': return tr('meetups.description', { description: m.description || tr('meetups.none') });
+    case 'location':    return shownName(m.locationName) ? tr('meetups.place', { locationName: shownName(m.locationName) ?? '' }) : tr('meetups.placeNone');
+    case 'description': return m.description ? tr('meetups.description', { description: m.description }) : tr('meetups.descriptionNone');
     case 'when': {
       const block = m.timeBlock ? BLOCK_LABELS[m.timeBlock] ?? m.timeBlock : '';
-      return tr('meetups.time', { when: m.startsAt ? showMeetupDayTime(m.startsAt) : dotted(showMeetupDay(m.approximateDate), block) || tr('meetups.none') });
+      const when = m.startsAt ? showMeetupDayTime(m.startsAt) : dotted(showMeetupDay(m.approximateDate), block); return when ? tr('meetups.time', { when }) : tr('meetups.timeNone');
     }
-    case 'age':         return tr('meetups.ageLimit2', { limit: m.ageLimitEnabled ? ageLimitText(m) ?? tr('meetups.on') : tr('meetups.none') });
+    case 'age':         return m.ageLimitEnabled ? tr('meetups.ageLimit2', { limit: ageLimitText(m) ?? tr('meetups.on') }) : tr('meetups.ageLimitNone');
   }
 }
 
@@ -1093,12 +1093,12 @@ const s = StyleSheet.create({
   creatorFallback: { ...t.small, color: color.faint, fontSize: 12, marginTop: 6 },
   sectionTitle: { ...t.bodyStrong, color: color.ink, fontWeight: '700', marginBottom: 4 },
   metaRow:        { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  metaText:       { ...t.body, color: color.mute },
+  metaText:       { ...t.body, color: color.mute, flexShrink: 1 },
   noDateRow:      { flexDirection: 'row', alignItems: 'center', gap: 6 },
   noDateText:     { ...t.body, color: color.faint, flex: 1 },
   noDateChip:     { paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paper },
   noDateChipText: { ...t.small, color: color.signal, fontWeight: '700' },
-  locTbdText:     { ...t.body, color: color.faint, fontStyle: 'italic' },
+  locTbdText:     { ...t.body, color: color.faint, fontStyle: 'italic', flexShrink: 1 },
 
   countsRow: { flexDirection: 'row', gap: space.lg },
   countItem: { alignItems: 'center', gap: 2 },
@@ -1109,7 +1109,7 @@ const s = StyleSheet.create({
   rsvpBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: space.md, paddingVertical: space.sm + 2, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paper, minHeight: 38 },
   rsvpBtnActive: { backgroundColor: color.signal, borderColor: color.signal },
   rsvpEmoji: { fontSize: 14 },
-  rsvpLabel: { ...t.small, fontWeight: '700', color: color.ink },
+  rsvpLabel: { ...t.small, fontWeight: '700', color: color.ink, flexShrink: 1 },
   rsvpLabelActive: { color: color.onInk },
 
   optionCard: { backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.md, marginBottom: space.sm, gap: space.sm },
@@ -1125,13 +1125,13 @@ const s = StyleSheet.create({
 
   addPlanBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: color.signal, borderRadius: radius.md, paddingVertical: space.md },
   addPlanBtnAdded: { backgroundColor: color.deep, opacity: 0.75 },
-  addPlanBtnText: { ...t.bodyStrong, color: color.onInk },
+  addPlanBtnText: { ...t.bodyStrong, color: color.onInk, flexShrink: 1 },
   linkBtn: { alignItems: 'center', paddingVertical: space.sm },
   linkBtnText: { ...t.bodyStrong, color: color.signal },
 
   calBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1.5, borderColor: color.signal, paddingVertical: space.md },
   calBtnAdded: { backgroundColor: color.signal, borderColor: color.signal },
-  calBtnText: { ...t.bodyStrong, color: color.signal },
+  calBtnText: { ...t.bodyStrong, color: color.signal, flexShrink: 1 },
   calBtnTextAdded: { color: color.onInk },
   calBtnDisabled: { borderColor: color.haze, opacity: 0.55 },
   calBtnTextDisabled: { color: color.mute },
@@ -1147,5 +1147,5 @@ const s = StyleSheet.create({
   modalDismissText: { ...t.body, color: color.mute },
 
   toast: { position: 'absolute', bottom: 80, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#16A34A', paddingHorizontal: space.lg, paddingVertical: space.sm + 2, borderRadius: radius.pill, ...shadow.card },
-  toastText: { ...t.bodyStrong, color: '#fff', fontSize: 14 },
+  toastText: { ...t.bodyStrong, color: '#fff', fontSize: 14, flexShrink: 1 },
 });

@@ -101,7 +101,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.md,
     paddingVertical: 4,
     borderRadius: radius.pill,
-    backgroundColor: 'rgba(250,249,246,0.10)',
+    backgroundColor: 'rgba(250,249,246,0.10)', flexShrink: 1,
   },
   privatePillText: { color: color.onInkMute, fontSize: 11, fontWeight: '800', letterSpacing: 0.2 },
   subtitle: { color: color.onInkMute, fontSize: 13, lineHeight: 18 },

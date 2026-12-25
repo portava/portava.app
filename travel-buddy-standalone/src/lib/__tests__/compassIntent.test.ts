@@ -235,7 +235,72 @@ test('reads the same intents in Korean, whatever is written onto a word, and in 
 test('does not take a piece of a Korean or Chinese word for another word', () => {
   // 바다 is the sea and no bar, 세부 일정 a plan in detail, 회사원 an employee and no temple, 青岛 a city, 海关 the customs.
   assertDeepEqual(parseSearchIntent('밤바다'), { category: 'beach' });
-  for (const query of ['세부 일정', '회사원', '크루즈', '인증샷 명소', '자연스럽게', '안녕하세요', '다낭 숙소', '青岛酒店', '海关', '罗马尼亚', '岘港机场']) assertDeepEqual(parseSearchIntent(query), {}, query);
+  for (const query of ['세부 일정', '회사원', '크루즈', '인증샷 명소', '자연스럽게', '안녕하세요', '다낭 숙소', '青岛酒店', '海关', '罗马尼亚', '岘港机场', '睡到自然醒', '展示你的旅行']) assertDeepEqual(parseSearchIntent(query), {}, query);
+});
+
+test('reads the same intents in Spanish, Portuguese and French, with their accents and without', () => {
+  const searches: Record<string, ReturnType<typeof parseSearchIntent>> = {
+    '¿Dónde comer esta noche en París?': { locationHint: 'Paris', timeSignal: 'tonight', category: 'food' },
+    'playas seguras para ir sola': { category: 'beach', social: 'solo', safetyBoost: true },
+    'Mañana senderismo': { timeSignal: 'tomorrow', category: 'adventure' },
+    'discotecas en Londres este fin de semana': { timeSignal: 'this_weekend', category: 'nightlife', locationHint: 'London' },
+    'Museu com amigos amanhã': { timeSignal: 'tomorrow', category: 'culture', social: 'group' },
+    'jantar hoje à noite em Seul': { timeSignal: 'tonight', category: 'food', locationHint: 'Seoul' },
+    'cafe da manha em Nova York': { category: 'food', locationHint: 'New York' },
+    'Plage sûre pour voyager seule': { category: 'beach', social: 'solo', safetyBoost: true },
+    'boîte de nuit à Rome ce week-end': { locationHint: 'Rome', timeSignal: 'this_weekend', category: 'nightlife' },
+    'l’île demain, voyage en groupe': { timeSignal: 'tomorrow', category: 'beach', social: 'crew' },
+    'Restaurante en Seúl': { category: 'food', locationHint: 'Seoul' },
+    'voyager seul': { social: 'solo' },
+    'week-end à New-York': { timeSignal: 'this_weekend', locationHint: 'New York' },
+  };
+  for (const [query, intent] of Object.entries(searches)) assertDeepEqual(parseSearchIntent(query), intent, query);
+});
+
+test('does not take a neighbour of a Spanish, Portuguese, French or English word for it', () => {
+  // The morning, an insurance, a country, a state, "let it be", March, "only one", "on", an article, a football club, the day after tomorrow.
+  for (const query of ['por la mañana', 'seguro de viaje', 'seguro viagem', 'Costa Rica', 'Montana', 'un hotel que sea barato', 'algo que no sea caro', '12 mar', 'une seule nuit', 'sur la carte', 'artículo', 'Barça', 'pasado mañana', 'depois de amanhã', 'après-demain', 'Île-de-France', 'sure thing', 'o que sea'])
+    assertDeepEqual(parseSearchIntent(query), {}, query);
+  assertDeepEqual(parseSearchIntent('sur la plage'), { category: 'beach' });
+  // Cities that are another word too: Seul is Seoul for whoever has the app in Portuguese, Porto Seguro is a town in Brazil and Roma Norte a quarter of Mexico City.
+  assertDeepEqual(['Porto Seguro', 'Roma Norte', 'hotel seguro', 'hotel en Roma'].map((query) => parseSearchIntent(query)), [{}, {}, { safetyBoost: true }, { locationHint: 'Rome' }]);
+  setActiveLocale('pt', {});
+  try { assertDeepEqual(parseSearchIntent('Seul'), { locationHint: 'Seoul' }); } finally { setActiveLocale('en', null); }
+  // A word that English has too is only read where the app speaks another language.
+  assertDeepEqual(parseSearchIntent('cascades'), {});
+  setActiveLocale('fr', {});
+  try { assertDeepEqual(parseSearchIntent('cascades'), { category: 'adventure' }); } finally { setActiveLocale('en', null); }
+});
+
+test('reads the same intents in Japanese and Thai, which have no spaces', () => {
+  const searches: Record<string, ReturnType<typeof parseSearchIntent>> = {
+    '今夜バンコクで食べる': { timeSignal: 'tonight', category: 'food', locationHint: 'Bangkok' },
+    '週末に友達とクラブ': { timeSignal: 'this_weekend', category: 'nightlife', social: 'group' },
+    '一人でも安全なビーチ': { category: 'beach', social: 'solo', safetyBoost: true },
+    '明日ハイキング': { timeSignal: 'tomorrow', category: 'adventure' },
+    'ルーフトップバー': { category: 'nightlife' },
+    'ﾊﾟﾘ ﾗﾝﾁ': { category: 'food', locationHint: 'Paris' },
+    '東京のお寺': { category: 'culture', locationHint: 'Tokyo' },
+    '海で泳ぐ': { category: 'beach' },
+    'ビーチリゾート': { category: 'beach' },
+    'คืนนี้กินอะไรดีที่กรุงเทพ': { timeSignal: 'tonight', category: 'food', locationHint: 'Bangkok' },
+    'สุดสัปดาห์ไปผับกับเพื่อน': { timeSignal: 'this_weekend', category: 'nightlife', social: 'group' },
+    'หาดปลอดภัยไปคนเดียว': { category: 'beach', social: 'solo', safetyBoost: true },
+    'พรุ่งนี้เดินป่า': { timeSignal: 'tomorrow', category: 'adventure' },
+    'วัดในเกียวโต': { category: 'culture', locationHint: 'Kyoto' },
+  };
+  for (const [query, intent] of Object.entries(searches)) assertDeepEqual(parseSearchIntent(query), intent, query);
+});
+
+test('does not take a piece of a Japanese or Thai word for another word', () => {
+  // A town and an adverb are no hit, and neither hides what else is there.
+  assertDeepEqual(parseSearchIntent('吉祥寺のカフェ'), { category: 'food' });
+  assertDeepEqual(parseSearchIntent('วัดในจังหวัดน่าน'), { category: 'culture' });
+  // Japanese: silver, a sale, seven, Shanghai, abroad, a village, "of its own", the Latin letters, a cruise, a server, a town, baht, "natural", rape in flower, Moscow, a sea of clouds. The last one is Chinese: the Ming dynasty.
+  for (const query of ['シルバーカード', 'バーゲン', 'セブンイレブン', '上海ホテル', '海外旅行', '明日香村', '独自のツアー', 'ローマ字', 'クルーズ', 'サーバー', '吉祥寺 ホテル', 'バーツ 両替', '自然な笑顔', '不自然', '二十一人で', '菜の花畑', 'モスクワ', '雲海', '明朝古城']) assertDeepEqual(parseSearchIntent(query), {}, query);
+  // Thai: a province, Hat Yai, a desert, "the same person", Romania, a motorbike, a ministry, a server, Korea, a cold, solar, a phenomenon, a neighbour, roaming, a chiropractor, a quarrel.
+  for (const query of ['จังหวัดน่าน', 'หาดใหญ่', 'ทะเลทราย', 'คนเดียวกัน', 'โรมาเนีย', 'จักรยานยนต์', 'กระทรวงมหาดไทย', 'เซิร์ฟเวอร์', 'เกาหลี', 'หวัด', 'โซลาร์', 'ปรากฏการณ์', 'เพื่อนบ้าน', 'ซานซิบาร์', 'คอนโซล', 'ซิมโรมมิ่ง', 'ไคโรแพรคติก', 'ทะเลาะ']) assertDeepEqual(parseSearchIntent(query), {}, query);
+  assertDeepEqual(parseSearchIntent('บาร์เซโลนา'), { locationHint: 'Barcelona' });
 });
 
 test('intentSummary speaks the language of the app', () => {

@@ -66,7 +66,7 @@ import { buildConsumerProjection } from "../services/passport/PassportConsumerPr
 import { allowDiscoveryPersonCard } from "../services/passport/PassportConsumerAccess.js";
 // The one bidirectional, fail-closed block reader (lib/blocks), shared with the
 // search platform module and every other people-exposing surface.
-import { fetchBlockedSet } from "../lib/blocks.js";
+import { fetchBlockedSet } from "../lib/blocks.js"; import { onlySuggestableResults } from "../lib/chosenVisibility.js";
 import {
   DiscoveryServePoint,
   searchTypeToItemKind,
@@ -489,7 +489,7 @@ router.get("/discovery/suggest", async (req, res) => {
     const unreadableAt = new Array<string | null>(plan.length).fill(null);
     const [typedResults, canonicalRows] = await Promise.all([
       Promise.all(plan.map((p, i) =>
-        dispatchSearch(sc, q, user.id, blockedSet, ageRestrictedSet, p.type, 0, p.limit, ctx)
+        dispatchSearch(sc, q, user.id, blockedSet, ageRestrictedSet, p.type, 0, p.limit, ctx).then((rows) => onlySuggestableResults(sc, user.id, rows))
           .catch((err: unknown) => {
             logger.warn({ err, type: p.type, qLength: q.length }, "discovery/suggest: type unreadable");
             unreadableAt[i] = p.type;

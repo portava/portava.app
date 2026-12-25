@@ -72,15 +72,15 @@ describe("the texts of a running trip", () => {
     "Gate 3: least group burden (30 min, longest 12 min), no constraint refused it", "no candidate satisfies every constraint", "2 candidate(s) refused by name", "Met the crew at Gate 3",
   ];
   const names = /Gate 3|Citadel|UTC/g;
-  const leftEnglish = (text: string) => /[a-z]{2,} [a-z]{2,}|[A-Z]{3,}|§|[0-9a-f]{8}-/.test(text.replace(names, ""));
+  const LATIN = ["vi", "es", "pt", "fr"], ENGLISH = /\b(the|this|that|is|are|was|been|has|not|nothing|nobody|with|of|by|before|after|trip|window|hours?)\b/; const leftEnglish = (locale: string, text: string) => (LATIN.includes(locale) ? ENGLISH : /[a-z]{2,} [a-z]{2,}/).test(text.replace(names, "")) || /[A-Z]{3,}|§|[0-9a-f]{8}-/.test(text.replace(names, ""));
 
   it("have words in every language, whichever sentence a builder writes, and no id in them", () => {
     const lost: string[] = [];
-    const say = (text: string) => { for (const locale of OTHERS) { const own = tripNowText(locale, text); if (own === text || (locale !== "vi" && leftEnglish(own))) lost.push(`${locale}: ${text} -> ${own}`); } };
+    const say = (text: string) => { for (const locale of OTHERS) { const own = tripNowText(locale, text); if (own === text || leftEnglish(locale, own)) lost.push(`${locale}: ${text} -> ${own}`); } };
     for (const [file, fields, except] of written) {
       const found = keptSentences(file, fields);
       for (const text of found.filter((sentence) => !except.test(sentence) && /[a-z] [a-z]/.test(sentence))) {
-        say(text.replace(/\b(plan item|window|commitment|risk|disruption) 7/g, `$1 ${UUID}`));
+        say(text.replace(/\b(plan item|window|commitment|risk|disruption|then) 7/g, `$1 ${UUID}`));
       }
     }
     whole.forEach(say);

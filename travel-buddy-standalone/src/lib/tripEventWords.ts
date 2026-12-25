@@ -1,6 +1,6 @@
 /** Words that several trip and event screens and services share. */
 import { appLocale, codeLabel, countryName, formatList, isolate, placeWithCountry, tr } from '../i18n/index.ts';
-import { COUNTRY_DICTIONARY } from '../platform/input-assistance/data/countries.ts'; import { storedCountry } from './typedNames.ts';
+import { COUNTRY_DICTIONARY } from '../platform/input-assistance/data/countries.ts'; import { storedCountry } from './typedNames.ts'; import { foldForMatch } from '../platform/input-assistance/services/queryNormalization.ts';
 
 /**
  * The event categories that the app and the server name themselves: the filter of the Events tab and the ideas for a new
@@ -16,8 +16,8 @@ const CATEGORY_WORDS: ReadonlyMap<string, string> = new Map(Object.entries({
 /** A category as it is shown. It is free text, so it can also be a word of the host's own. */
 export const categoryToShow = (stored: string): string => (appLocale() === 'en' ? stored : CATEGORY_WORDS.get(stored) ?? codeLabel(stored));
 
-/** For comparing: without capitals and without the Arabic article, so "حياة ليلية" is "الحياة الليلية". */
-const plain = (text: string): string => text.normalize('NFC').trim().toLowerCase().replace(/(^|\s)(و?)ال/g, '$1$2');
+/** For comparing: without capitals, accents ("musica" is "Música") and the Arabic article, so "حياة ليلية" is "الحياة الليلية". */
+const plain = (text: string): string => foldForMatch(text).replace(/(^|\s)(و?)ال/g, '$1$2');
 
 /**
  * Some fields are free text, but what they hold is looked for in English: the filter of the Events tab wants "Food", and

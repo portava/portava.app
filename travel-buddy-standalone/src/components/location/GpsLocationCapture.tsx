@@ -209,7 +209,7 @@ const s = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', gap: 10,
     paddingVertical: 12,
   },
-  loadingText: { color: '#8A9BB5', fontSize: 14 },
+  loadingText: { color: '#8A9BB5', fontSize: 14, flexShrink: 1 },
 
   idleWrap: {
     gap: 10,
@@ -220,7 +220,7 @@ const s = StyleSheet.create({
     borderRadius: 12, borderWidth: 1, borderColor: '#4C8BF5',
     paddingHorizontal: 16, paddingVertical: 13,
   },
-  captureBtnText: { color: '#4C8BF5', fontWeight: '600', fontSize: 15 },
+  captureBtnText: { color: '#4C8BF5', fontWeight: '600', fontSize: 15, flexShrink: 1 },
 
   mapBtn: {
     flexDirection: 'row', alignItems: 'center', gap: 10,
@@ -228,7 +228,7 @@ const s = StyleSheet.create({
     borderRadius: 12, borderWidth: 1, borderColor: '#2A3D5E',
     paddingHorizontal: 16, paddingVertical: 13,
   },
-  mapBtnText: { color: '#8A9BB5', fontWeight: '600', fontSize: 15 },
+  mapBtnText: { color: '#8A9BB5', fontWeight: '600', fontSize: 15, flexShrink: 1 },
 
   successBox: {
     flexDirection: 'row', alignItems: 'flex-start', gap: 10,

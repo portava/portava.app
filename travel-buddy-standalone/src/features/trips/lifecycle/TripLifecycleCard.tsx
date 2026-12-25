@@ -163,6 +163,6 @@ const s = StyleSheet.create({
   buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, marginTop: space.sm },
   button: { flexDirection: 'row', alignItems: 'center', gap: space.xs, alignSelf: 'flex-start', paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, marginTop: space.xs },
   buttonDanger: { borderColor: color.signal },
-  buttonText: { ...t.small, color: color.ink },
+  buttonText: { ...t.small, color: color.ink, flexShrink: 1 },
   inline: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.xs },
 });

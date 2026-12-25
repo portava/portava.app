@@ -10,6 +10,8 @@
  *   - No items returned
  *   - Network / auth error
  */
+import { HideCardMenu } from './HideCardMenu.tsx';
+import { fromCompass, leaveHidden, useHiddenChoices } from '../../services/hiddenChoices.ts';
 import { compassPlaceId, compassPlaceRoute, unambiguousCompassItems } from '../../hooks/compass/useCompassCards.ts';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
@@ -129,6 +131,8 @@ function SuggestionCard({ item, request }: { item: CompassRecommendation; reques
         <View style={[s.typeChip, { backgroundColor: meta.bg + '20' }]}>
           <Text style={[s.typeText, { color: meta.bg }]}>{codeText(item.type)}</Text>
         </View>
+        <View style={{ flex: 1 }} />
+        <HideCardMenu card={fromCompass(item)} label={tr('compass.hideOrMuteFrom', { name: title })} />
       </View>
       <Text style={s.cardTitle} numberOfLines={2}>{title}</Text>
       {(() => {
@@ -203,7 +207,9 @@ export function CompassPassportSuggestions({ isOwner, ownerId }: CompassPassport
 
 function OwnerSuggestions({ ownerId, isActive }: { ownerId: string; isActive: () => boolean }) {
   'use no memo'; const [owner] = useState(captureObservedOwnerSnapshot);
-  const [page, setPage] = useState<{ items: CompassRecommendation[]; request: PassportRequest } | null>(null);
+  const [read, setPage] = useState<{ items: CompassRecommendation[]; request: PassportRequest } | null>(null);
+  const hidden = useHiddenChoices();
+  const page = read && { ...read, items: leaveHidden(read.items, fromCompass, hidden) };
 
   useEffect(() => {
     if (!owner?.isCurrent() || owner.ownerId !== ownerId || !isActive()) return;
@@ -312,7 +318,7 @@ const s = StyleSheet.create({
   typeChip: {
     borderRadius: radius.pill,
     paddingHorizontal: 6,
-    paddingVertical: 2,
+    paddingVertical: 2, flexShrink: 1,
   },
   typeText: {
     ...t.small,
@@ -368,6 +374,6 @@ const s = StyleSheet.create({
     ...t.small,
     color: color.onInk,
     fontWeight: '700' as const,
-    fontSize: 11,
+    fontSize: 11, flexShrink: 1,
   },
 });

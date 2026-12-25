@@ -1,5 +1,5 @@
 import {uuid} from 'expo-modules-core';
-import {ProductTerms} from '../../../src/components/rentabuddy/ProductTerms';
+import {ProductTerms} from '../../../src/components/rentabuddy/ProductTerms'; import { splitTyped } from '../../../src/lib/typedList';
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   View, Text, TextInput, Pressable, StyleSheet, Alert,
@@ -96,7 +96,7 @@ export default function OfferCreate() {
           : 0,
         meetupLocation: meetupLocation.trim() || undefined,
         message: message.trim() || undefined,
-        includedServices: includedServices.trim() ? includedServices.split(/[,،、，]/).map((sv) => sv.trim()) : [],
+        includedServices: splitTyped(includedServices),
         paymentMode,
         expiresInHours:request?.gap?Math.min(expiresInHours,(Date.parse(route.start)-Date.now()-60000)/3600000):expiresInHours,
       }, at = Date.now(), result = await submitOffer(requestId, offer);
@@ -275,11 +275,11 @@ const s = StyleSheet.create({
   inputRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: color.haze, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, overflow: 'hidden' },
   currencySign: { ...t.body, color: color.mute, paddingHorizontal: space.md },
   input: { ...t.body, color: color.ink, backgroundColor: color.haze, borderRadius: radius.md, padding: space.md, borderWidth: 1, borderColor: color.haze },
-  inputFlex: { flex: 1, borderWidth: 0, borderRadius: 0 },
+  inputFlex: { flex: 1, minWidth: 0, borderWidth: 0, borderRadius: 0 },
   textarea: { minHeight: 70 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   calcNote: { ...t.small, color: color.mute, marginTop: space.sm },
   submitBtn: { marginTop: space.xl, backgroundColor: color.deep, borderRadius: radius.md, paddingVertical: space.lg, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm },
   submitBtnDisabled: { opacity: 0.4 },
-  submitBtnLabel: { ...t.body, color: '#fff', fontWeight: '700' },
+  submitBtnLabel: { ...t.body, color: '#fff', fontWeight: '700', flexShrink: 1 },
 });

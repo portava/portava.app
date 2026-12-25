@@ -162,12 +162,12 @@ const s = StyleSheet.create({
     gap: 12,
   },
   heading: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    flexDirection: 'row', flexWrap: 'wrap', rowGap: 4, alignItems: 'center', justifyContent: 'space-between',
   },
   headingLeft: {
-    flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1,
+    flexDirection: 'row', alignItems: 'center', gap: 10, flexGrow: 1, flexShrink: 1, flexBasis: 130,
   },
-  headingTitle: { ...PP_LABEL, fontSize: 10, color: PP.ink, letterSpacing: 2 },
+  headingTitle: { ...PP_LABEL, fontSize: 10, color: PP.ink, letterSpacing: 2, flexShrink: 1 },
   headingRule: { flex: 1, height: 1, backgroundColor: PP.borderLight },
   settingsLink: { ...PP_LABEL, fontSize: 9, color: PP.inkLight, letterSpacing: 1 },
 
@@ -193,5 +193,5 @@ const s = StyleSheet.create({
     backgroundColor: PP.inkMuted,
   },
   flagDotOk: { backgroundColor: TEAL },
-  flagsText: { fontSize: 11, color: PP.inkMuted, fontWeight: '500' },
+  flagsText: { fontSize: 11, color: PP.inkMuted, fontWeight: '500', flexShrink: 1 },
 });

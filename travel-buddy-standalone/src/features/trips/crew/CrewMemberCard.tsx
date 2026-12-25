@@ -202,7 +202,7 @@ const s = StyleSheet.create({
   body: { flex: 1, minWidth: 0 },
   name: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
   areaRow: { flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 2 },
-  areaLabel: { ...t.small, color: color.mute, fontSize: 11 },
+  areaLabel: { ...t.small, color: color.mute, fontSize: 11, flexShrink: 1 },
   badge: {
     flexDirection: 'row', alignItems: 'center', gap: 4,
     paddingHorizontal: 8, paddingVertical: 4,

@@ -243,7 +243,7 @@ const s = StyleSheet.create({
     paddingHorizontal: space.lg,
     paddingVertical: space.md,
   },
-  headerTitle: { ...t.heading, color: color.ink },
+  headerTitle: { ...t.heading, color: color.ink, flexShrink: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.xl, gap: space.sm },
   msg: { ...t.body, color: color.ink, textAlign: 'center' },
   msgSub: { ...t.small, color: color.mute, textAlign: 'center', paddingHorizontal: space.xl },
@@ -263,7 +263,7 @@ const s = StyleSheet.create({
   meta: { ...t.small, color: color.mute },
   chipRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.xs },
   chipText: { ...t.small, color: color.deep },
-  expiryText: { ...t.small, color: color.mute },
+  expiryText: { ...t.small, color: color.mute, flexShrink: 1 },
   intentRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, marginTop: space.sm, justifyContent: 'center' },
   intentChip: {
     paddingHorizontal: space.sm,

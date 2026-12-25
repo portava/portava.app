@@ -9,7 +9,7 @@
  * "know", "noi chuyen" is a connecting flight and a chat. Such messages have a list of their own, of phrases that stay
  * clear without marks; what does not stay clear is left out of it.
  */
-import { withoutVowelMarks } from "../compass/answerWords.js"; import { simplified } from "../compass/answerWordsEastAsia.js"; import { CHINESE, KOREAN } from "./telegraphIntentWordsEastAsia.js";
+import { withoutVowelMarks } from "../compass/answerWords.js"; import { simplified } from "../compass/answerWordsEastAsia.js"; import { CHINESE, KOREAN } from "./telegraphIntentWordsEastAsia.js"; import { JAPANESE } from "./telegraphIntentWordsJapanese.js"; import { ROMANCE, wantedIn } from "./telegraphIntentWordsRomance.js"; import { THAI } from "./telegraphIntentWordsThai.js"; import { plainJapanese, plainLatin, plainThai, wholeWords } from "../compass/writtenForms.js";
 import type { IntentType } from "./telegraphIntent.js";
 
 type Phrases = Partial<Record<IntentType, readonly string[]>>;
@@ -156,21 +156,21 @@ const READ = 500;
 const HAS_MARKS = /[\u0300-\u036F\u0110\u0111]/u;
 const HAS_ARABIC = /\p{Script=Arabic}/u;
 
-const compiled = new Map<IntentType, { marked: RegExp | null; plain: RegExp | null; arabic: RegExp | null; korean: RegExp | null; chinese: RegExp | null }>(); const HAS_KOREAN = /\p{Script=Hangul}/u, HAS_CHINESE = /\p{Script=Han}/u, HAS_JAPANESE = /[\p{Script=Hiragana}\p{Script=Katakana}]/u, anywhere = (phrases: readonly string[] | undefined) => (phrases ? new RegExp(phrases.join("|"), "iu") : null);
+const compiled = new Map<IntentType, { marked: RegExp | null; plain: RegExp | null; arabic: RegExp | null; korean: RegExp | null; chinese: RegExp | null; japanese: RegExp | null; thai: RegExp | null; romance: RegExp | null }>(); const HAS_KOREAN = /\p{Script=Hangul}/u, HAS_CHINESE = /\p{Script=Han}/u, HAS_JAPANESE = /[\p{Script=Hiragana}\p{Script=Katakana}]/u, HAS_THAI = /\p{Script=Thai}/u, anywhere = (phrases: readonly string[] | undefined) => (phrases ? new RegExp(phrases.join("|"), "iu") : null);
 
 /** The phrases of one intent, tested like the patterns beside them. */
 export function saidInOtherWords(intent: IntentType): { test(message: string): boolean } {
   let own = compiled.get(intent);
   if (!own) {
-    own = { marked: words(VIETNAMESE[intent]), plain: words(VIETNAMESE_WITHOUT_MARKS[intent]), arabic: words(ARABIC[intent]?.map(plainArabic), "[وف]?"), korean: anywhere(KOREAN[intent]), chinese: anywhere(CHINESE[intent]) };
+    own = { marked: words(VIETNAMESE[intent]), plain: words(VIETNAMESE_WITHOUT_MARKS[intent]), arabic: words(ARABIC[intent]?.map(plainArabic), "[وف]?"), korean: anywhere(KOREAN[intent]), chinese: anywhere(CHINESE[intent]), japanese: anywhere(JAPANESE[intent]), thai: anywhere(THAI[intent]), romance: ROMANCE[intent] ? wholeWords(ROMANCE[intent].join("|")) : null };
     compiled.set(intent, own);
   }
-  const { marked, plain, arabic, korean, chinese } = own;
+  const { marked, plain, arabic, korean, chinese, japanese, thai, romance } = own;
   return {
     test: (message) => {
       const start = message.slice(0, READ).normalize("NFC").replace(/\s+/g, " ");
       if (HAS_ARABIC.test(start)) return arabic?.test(plainArabic(start)) ?? false; if (HAS_KOREAN.test(start) && korean?.test(start)) return true; if (HAS_CHINESE.test(start) && !HAS_JAPANESE.test(start) && chinese?.test(simplified(start))) return true; // and on: a Vietnamese message can name 민수 or 小明
-      return (HAS_MARKS.test(start.normalize("NFD")) ? marked : plain)?.test(start) ?? false;
+      if ((HAS_JAPANESE.test(start) || HAS_CHINESE.test(start)) && japanese?.test(wantedIn(plainJapanese(start)))) return true; if (HAS_THAI.test(start) && thai?.test(wantedIn(plainThai(start)))) return true; if (romance?.test(wantedIn(plainLatin(start)))) return true; return (HAS_MARKS.test(start.normalize("NFD")) ? marked : plain)?.test(start) ?? false;
     },
   };
 }

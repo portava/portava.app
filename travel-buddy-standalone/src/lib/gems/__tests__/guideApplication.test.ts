@@ -19,6 +19,13 @@ test('parseCityList trims, splits on commas and newlines, and drops case-insensi
   assert.deepEqual(parseCityList('الدوحة، دبي ،مسقط'), ['الدوحة', 'دبي', 'مسقط'], 'the comma of an Arabic keyboard');
 });
 
+test('parseCityList reads what other keyboards write between two cities, and in Thai a space', () => {
+  assert.deepEqual(parseCityList('東京、大阪，京都'), ['東京', '大阪', '京都']);
+  assert.deepEqual(parseCityList('กรุงเทพ เชียงใหม่ และ ภูเก็ต'), ['กรุงเทพ', 'เชียงใหม่', 'ภูเก็ต']);
+  assert.deepEqual(parseCityList('โฮจิมินห์ ซิตี้, กรุงเทพ มหานคร'), ['โฮจิมินห์ ซิตี้', 'กรุงเทพ มหานคร'], 'where there is a comma, a space is a part of the name');
+  assert.deepEqual(parseCityList('Hanói y Da Nang\nTrinidad y Tobago'), ['Hanói', 'Da Nang', 'Trinidad y Tobago']);
+});
+
 test('parseCityList keeps at most the number the server keeps', () => {
   const many = Array.from({ length: 14 }, (_, i) => `City ${i}`).join(',');
   const cities = parseCityList(many);

@@ -2,8 +2,6 @@ import type { safety as en } from "../en/safety.js";
 import type { Translation } from "../../index.js";
 
 export const safety: Translation<typeof en> = {
-  anUnknownArea: "منطقة غير معروفة",
-  aScheduledTime: "الموعد المحدد",
 
   reminderTitle: "تسجيل الوصول للعودة الآمنة",
   reminderBody: "هل عدت بخير؟ اضغط لتأكيد أنك بأمان.",
@@ -17,6 +15,15 @@ export const safety: Translation<typeof en> = {
   alertBody: "آخر مكان معروف: {area}. موعد العودة المتوقع: {time}",
   alertBodyPlace: "آخر مكان معروف: بالقرب من {place} في {area}. موعد العودة المتوقع: {time}",
   alertBodyPlanUnchecked: "آخر مكان معروف: {area} (كانت هناك خطة، لكن تعذّر التحقق من مكانها). موعد العودة المتوقع: {time}",
+  alertBodyAreaUnknown: "المكان الأخير غير معروف. موعد العودة المتوقع: {time}",
+  alertBodyTimeUnknown: "آخر مكان معروف: {area}. موعد العودة المتوقع غير معروف.",
+  alertBodyAreaAndTimeUnknown: "المكان الأخير غير معروف، وكذلك موعد العودة المتوقع.",
+  alertBodyPlaceAreaUnknown: "آخر مكان معروف: بالقرب من {place} (المنطقة غير معروفة). موعد العودة المتوقع: {time}",
+  alertBodyPlaceTimeUnknown: "آخر مكان معروف: بالقرب من {place} في {area}. موعد العودة المتوقع غير معروف.",
+  alertBodyPlaceAreaAndTimeUnknown: "آخر مكان معروف: بالقرب من {place} (المنطقة غير معروفة). موعد العودة المتوقع غير معروف.",
+  alertBodyPlanUncheckedAreaUnknown: "المكان الأخير غير معروف (كانت هناك خطة، لكن تعذّر التحقق من مكانها). موعد العودة المتوقع: {time}",
+  alertBodyPlanUncheckedTimeUnknown: "آخر مكان معروف: {area} (كانت هناك خطة، لكن تعذّر التحقق من مكانها). موعد العودة المتوقع غير معروف.",
+  alertBodyPlanUncheckedAreaAndTimeUnknown: "المكان الأخير غير معروف (كانت هناك خطة، لكن تعذّر التحقق من مكانها)، وكذلك موعد العودة المتوقع.",
   clearedTitle: "{name} بأمان",
   clearedBody: "أكّد {name} أن كل شيء بخير",
   clearedBodyNobody: "تم التأكيد أن كل شيء بخير",

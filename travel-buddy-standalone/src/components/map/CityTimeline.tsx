@@ -99,7 +99,7 @@ export function CityTimeline({ timeline, tz, style, compact = false }: CityTimel
 
         {empty && (
           <View style={s.emptyOverlay} pointerEvents="none">
-            <Text style={s.emptyText} numberOfLines={1}>
+            <Text style={s.emptyText} numberOfLines={2}>
               {timeline.qualifyingObjects > 0
                 ? tr('map.notEnoughConfirmedSignalCityTrendYet')
                 : tr('map.noCityTrendShow')}

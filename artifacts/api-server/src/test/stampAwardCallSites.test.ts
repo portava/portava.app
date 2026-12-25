@@ -114,12 +114,12 @@ const REGISTRY: readonly Site[] = [
     why: "posting counts; no place",
   },
   {
-    file: "routes/posts.ts",
-    args: /^\s*stampSc,\s*\{[^{}]*definitionSlug: slug,[^{}]*city:\s*locationCity \?\? undefined,[^{}]*\}\s*$/,
+    file: "lib/postReleaseEffects.ts",
+    args: /^\s*sc,\s*\{\s*userId,\s*definitionSlug,\s*sourceType: "posts",\s*sourceId: postId,\s*city,\s*country: country \?\? undefined\s*\}\s*$/,
     slugs: ["city_explorer", "world_citizen"],
     basis: "occurrence_evidence",
-    guard: /if \(verdict\.stampEligible && locationCity\) \{/,
-    why: "inside the GPS stamp-eligibility verdict; counts only stamp_eligible postcards",
+    guard: /if \(card\?\.stamp_eligible === true && card\.stamp_revoked !== true && post\.location_city\) \{/,
+    why: "after a post is out: only behind the stored GPS stamp-eligibility verdict; counts only stamp_eligible postcards",
   },
   {
     file: "routes/posts.ts",
@@ -284,7 +284,7 @@ const REGISTRY: readonly Site[] = [
 
 /** Callers of the criteria engine's award loop, each reaching the awardFn above. */
 const CRITERIA_CALLERS: ReadonlyArray<{ file: string; args: RegExp; why: string }> = [
-  { file: "routes/posts.ts", args: /onlySlugs:\s*\["globe_trotter_5", "globe_trotter_10"\]/, why: "presence slugs gated on countries_visited (presence stamps only)" },
+  { file: "lib/postReleaseEffects.ts", args: /onlySlugs:\s*\["globe_trotter_5", "globe_trotter_10"\]/, why: "presence slugs gated on countries_visited (presence stamps only)" },
   { file: "routes/events.ts", args: /onlySlugs: \[\.\.\.EVENT_CATEGORY_STAMP_SLUGS\]/, why: "event-category RSVP slugs; non-presence" },
   { file: "routes/stampCatalog.ts", args: /sourceType: "criteria_admin"/, why: "admin evaluate-all; road_warrior/frequent_flyer read evidenced trips_completed" },
 ];

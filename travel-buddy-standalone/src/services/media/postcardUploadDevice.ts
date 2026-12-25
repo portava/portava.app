@@ -149,7 +149,7 @@ async function deviceDeps(accountId?: string, jobId?: string): Promise<Omit<Pipe
         stampOverlayApplied: typeof b.stampOverlayApplied === 'boolean' ? b.stampOverlayApplied : undefined,
         stampOverlayError: typeof b.stampOverlayError === 'string' ? b.stampOverlayError : undefined,
       }), lifetime),
-    publish: postId => call('POST', `/api/postcards/${encodeURIComponent(postId)}/publish`, {}, b => b.ok === true ? {} : null, lifetime),
+    publish: postId => call('POST', `/api/postcards/${encodeURIComponent(postId)}/publish`, {}, b => b.ok === true ? (typeof b.postStatus === 'string' ? { postStatus: b.postStatus } : {}) : null, lifetime),
     discardShell: async (postId) => {
       const result = await apiCall('DELETE', `/api/postcards/${encodeURIComponent(postId)}/draft`, undefined, cleanupLifetime);
       if (result.status < 200 || result.status >= 300) throw new Error('Draft cleanup pending'); // i18n-ignore: the pipeline catches it and tries again later

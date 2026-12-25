@@ -24,6 +24,7 @@ export const route: Translation<typeof en> = {
   modeSocial: "社交",
   modeArrival: "刚到达",
   noteStraightLine: "注意：{warning}。所有距离均为直线近似值，未使用实时路线规划服务。",
+  noteStraightLineEarlier: "注意：{warning}。所有距离均为直线近似值，未使用实时路线规划服务。",
   straightLine: "所有距离均为直线近似值，未使用实时路线规划服务。",
   nightMode: "夜游模式：先安排白天的活动（从 {clock} 开始）",
   lowWalkingMode: "少步行模式：超过 800 m 的路段标注建议叫车",

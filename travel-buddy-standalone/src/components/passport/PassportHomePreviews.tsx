@@ -278,13 +278,13 @@ export function PassportHomePreviews({
           <View style={s.youTwoIcon}><Users size={icon.s18} color={PP.paper} /></View>
           <View style={{ flex: 1 }}>
             <Text style={s.youTwoLabel}>{tr('passport.youTwo')}</Text>
-            <Text style={s.youTwoTitle} numberOfLines={1}>
+            <Text style={s.youTwoTitle} numberOfLines={2}>
               {sc && sc.factCount > 0 ? sc.summaryLabel : tr('passport.seeWhatCouldDo')}
             </Text>
             {sc && sc.facts[0]?.label ? (
               <Text style={s.youTwoSub} numberOfLines={1}>{sc.facts[0].label}</Text>
             ) : (
-              <Text style={s.youTwoSub} numberOfLines={1}>{tr('passport.sharedContextThingsDoTogether')}</Text>
+              <Text style={s.youTwoSub} numberOfLines={2}>{tr('passport.sharedContextThingsDoTogether')}</Text>
             )}
           </View>
           <ChevronRight size={icon.s18} color={PP.inkMuted} />
@@ -443,7 +443,7 @@ const s = StyleSheet.create({
     gap: space.sm, paddingVertical: 12, borderRadius: radius.pill,
     backgroundColor: PP.ink,
   },
-  makePlanText: { ...t.bodyStrong, color: PP.paper, fontSize: 15 },
+  makePlanText: { ...t.bodyStrong, color: PP.paper, fontSize: 15, flexShrink: 1 },
 
   // YOU TWO
   youTwoCard: {

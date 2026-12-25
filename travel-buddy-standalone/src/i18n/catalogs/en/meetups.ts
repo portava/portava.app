@@ -105,7 +105,6 @@ export const meetups = {
   timeTbd: 'Time TBD',
   title2: 'Title: {title}',
   place: 'Place: {locationName}',
-  none: 'none',
   description: 'Description: {description}',
   time: 'Time: {when}',
   ageLimit2: 'Age limit: {limit}',
@@ -236,4 +235,8 @@ export const meetups = {
   approximateMeetupAreaPinned: 'Approximate meetup area pinned',
   thisBuddyHasPinnedRoughMeetupArea: 'This buddy has pinned a rough meetup area (never an exact point). Open Portava on your phone to see it on the map.',
   someoneInvitedYou: 'Someone invited you to a meetup',
+  placeNone: 'Place: none',
+  descriptionNone: 'Description: none',
+  timeNone: 'Time: none',
+  ageLimitNone: 'Age limit: none',
 } as const;

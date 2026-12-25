@@ -411,4 +411,8 @@ export const stories: Translation<typeof en> = {
   yourStoriesCouldNotLoadedPlease: '无法加载你的快拍。请重试。',
   theTimeRestoreStoryOver: '这条快拍的可恢复时间已过。',
   thisStoryCouldNotSavedPleaseTry: '这条快拍无法保存。请重试。',
+  showPlaceNow: '立即显示地点',
+  placeShownAtOnce: '你一分享这条精选，地点就会显示。',
+  delayedSharedWithoutPlace: '你已开启延迟发布。精选无法等待，因此分享时不带地点。',
+  delayedUnknownSharedWithoutPlace: '无法读取你的延迟发布设置，因此分享时不带地点。',
 };

@@ -5,7 +5,7 @@
  * to DB for beta) so dismissed cards don't reappear within the same session.
  */
 import { onDiscoveryScopeChange, currentDiscoveryScope, isCurrentDiscoveryRequest } from './discoveryViewerScope.ts';
-import { freshToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts';
+import type { CardFeedback } from './hiddenChoices.ts'; import { freshToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -51,7 +51,7 @@ export interface LivePulseItem {
   secondary_action: { label: string; type: string } | null;
   reason_labels: string[];
   expires_at: string | null;
-  is_joinable: boolean;
+  is_joinable: boolean; /** Of what is suggested: the category and topics its card offers to hide. */ feedback?: CardFeedback;
 }
 
 export type LivePulseContext =

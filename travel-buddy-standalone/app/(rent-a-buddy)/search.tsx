@@ -685,7 +685,7 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: color.haze,
     paddingHorizontal: space.md, height: 40,
   },
-  searchInput: { ...t.body, color: color.ink, flex: 1, fontSize: 14 },
+  searchInput: { ...t.body, color: color.ink, flex: 1, minWidth: 0, fontSize: 14 },
   quizBtn: {
     flexDirection: 'row', alignItems: 'center', gap: 4,
     backgroundColor: '#FFF0ED', borderRadius: radius.md,
@@ -763,7 +763,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm,
     backgroundColor: color.ink, borderRadius: radius.md, padding: space.lg, marginTop: space.lg,
   },
-  waitlistCTAText: { ...t.bodyStrong, color: color.onInk },
+  waitlistCTAText: { ...t.bodyStrong, color: color.onInk, flexShrink: 1 },
   broadenLabel: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: color.mute, letterSpacing: 1.5, marginTop: space.xl, marginBottom: space.sm },
   broadenRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   broadenChip: {
@@ -771,5 +771,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.md, paddingVertical: space.sm,
     borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised,
   },
-  broadenChipText: { ...t.small, fontWeight: '600', color: color.ink },
+  broadenChipText: { ...t.small, fontWeight: '600', color: color.ink, flexShrink: 1 },
 });

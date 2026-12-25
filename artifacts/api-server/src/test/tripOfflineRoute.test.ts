@@ -50,7 +50,7 @@ function makeClient(opts: { kernelOn?: boolean; version?: number; operationalOn?
       ...(opts.operationalOn ? [{ flag: "trip_operational_projections_enabled", enabled: true }] : []),
     ],
     trip_plan_items: [
-      { id: PLAN_ID, trip_id: TRIP_ID, title: "Museum", status: "confirmed", day_date: "2026-09-14", starts_at: new Date(NOW + 3_600_000).toISOString(), ends_at: null, location_name: "MAAT", removed_at: null, privacy_scope: "crew" }, // census-trips §96: a crew-scoped fixture plan (a scope-excluded plan is now dropped, slot included)
+      { id: PLAN_ID, trip_id: TRIP_ID, title: "Museum", status: "confirmed", day_date: "2026-09-14", starts_at: new Date(NOW + 3_600_000).toISOString(), ends_at: null, location_name: "MAAT", removed_at: null, privacy_scope: "crew", location_is_private: false }, // census-trips §96: a crew-scoped fixture plan (a scope-excluded plan is now dropped, slot included)
     ],
     trip_reservations: [{ id: "r1", trip_id: TRIP_ID, user_id: OWNER_ID, title: "Hotel", location_name: "Av. da Liberdade 1", starts_at: ago(20), status: "confirmed" }],
     trip_commitments: [],
@@ -105,8 +105,8 @@ function makeClient(opts: { kernelOn?: boolean; version?: number; operationalOn?
 
 let server: Server; let port = 0;
 function install(c: ReturnType<typeof makeClient>) { _setTestClient(c as any, true); _setTestServiceClient(c as any); return c; }
-async function call(method: string, path: string, token: string, body?: unknown): Promise<{ status: number; body: any }> {
-  const res = await fetch(`http://127.0.0.1:${port}/api${path}`, { method, headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+async function call(method: string, path: string, token: string, body?: unknown, language = "en"): Promise<{ status: number; body: any }> {
+  const res = await fetch(`http://127.0.0.1:${port}/api${path}`, { method, headers: { Authorization: `Bearer ${token}`, "content-type": "application/json", "accept-language": language }, body: body === undefined ? undefined : JSON.stringify(body) });
   return { status: res.status, body: await res.json().catch(() => null) };
 }
 const join = (n: number, over: Row = {}) => ({ operationId: opId(n), tripId: TRIP_ID, expectedTripVersion: null, type: "JOIN_PLAN", payload: { plan_id: PLAN_ID }, clientOccurredAt: ago(6 - n * 0.1), idempotencyKey: `join-${n}`, ...over });
@@ -289,5 +289,17 @@ describe("§18 offline — the server's half", () => {
       assert.deepEqual([r.status, r.body.bundle.contents.activePlan?.id ?? null, r.body.bundle.contents.plans.length], [200, next, 1], timezone);
       assert.deepEqual(Object.keys(r.body.bundle.contents.plans[0]).sort(), ["dayDate", "endsAt", "id", "locationName", "startsAt", "status", "title"]);
     }
+  });
+
+  it("POST operations: why somebody else's private plan was not changed stands beside its operation, in the language of the app", async () => {
+    const said: string[] = [];
+    for (const language of ["en", "vi", "es"]) {
+      const c = install(makeClient());
+      Object.assign(c.db.trip_plan_items![0]!, { creator_id: OWNER_ID, privacy_scope: "private", location_is_private: true });
+      const r = await call("POST", `/trips/${TRIP_ID}/operations`, "member-token", { operations: [join(1, { type: "COMPLETE_ACTIVITY", payload: { item_id: PLAN_ID, patch: { status: "done" } } })] }, language);
+      assert.deepEqual([r.status, r.body.results[0].ok, r.body.results[0].reasonCode, c.kernel.length], [200, false, "TRIP_AUTH_NOT_CREATOR", 0]);
+      said.push(r.body.results[0].detail);
+    }
+    assert.deepEqual(said, ["Only the person who added this private plan can change it.", "Chỉ người đã thêm kế hoạch riêng tư này mới có thể thay đổi.", "Solo quien añadió este plan privado puede cambiarlo."]);
   });
 });

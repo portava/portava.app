@@ -180,11 +180,11 @@ function CityAvailabilityBanner({
 
 const bannerStyles = StyleSheet.create({
   loading: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginHorizontal: space.lg, marginTop: space.sm },
-  loadingText: { ...t.small, color: color.mute },
+  loadingText: { ...t.small, color: color.mute, flexShrink: 1 },
   banner: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, marginHorizontal: space.lg, marginTop: space.sm, padding: space.md, borderRadius: radius.md, borderWidth: 1, flexWrap: 'wrap' },
   message: { ...t.small, flex: 1, lineHeight: 18 },
   pill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 12, borderWidth: 1, backgroundColor: '#ffffff20', marginTop: 4 },
-  pillText: { fontSize: 10, fontWeight: '700' },
+  pillText: { fontSize: 10, fontWeight: '700', flexShrink: 1 },
 });
 
 // ── Main landing screen ───────────────────────────────────────────────────────
@@ -451,7 +451,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
 
       {/* Match Me CTA */}
       <View style={styles.matchCard}>
-        <View style={{ flex: 1 }}>
+        <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 120 }}>
           <Text style={styles.matchTitle}>{tr('buddy.notSureWhereStart')}</Text>
           <Text style={styles.matchSub}>{tr('buddy.answer5QuickQuestionsWellMatchRight')}</Text>
         </View>
@@ -578,7 +578,7 @@ const styles = StyleSheet.create({
     padding: space.lg,
   },
   disclaimerRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginBottom: space.sm },
-  disclaimerTitle: { ...t.small, fontWeight: '700', color: color.ink, letterSpacing: 0.2 },
+  disclaimerTitle: { ...t.small, fontWeight: '700', color: color.ink, letterSpacing: 0.2, flexShrink: 1 },
   disclaimerText: { ...t.small, color: color.mute, lineHeight: 18 },
   stampRow: { marginBottom: space.md },
   heroTitle: { ...t.hero, color: color.ink, marginBottom: space.sm },
@@ -590,7 +590,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.md, ...shadow.card,
     height: 48,
   },
-  searchInput: { ...t.body, color: color.ink, flex: 1, marginStart: space.sm },
+  searchInput: { ...t.body, color: color.ink, flex: 1, minWidth: 0, marginStart: space.sm },
   searchBtn: {
     backgroundColor: color.signal, borderRadius: radius.sm,
     paddingHorizontal: space.md, paddingVertical: space.xs,
@@ -599,7 +599,7 @@ const styles = StyleSheet.create({
   matchCard: {
     marginHorizontal: space.lg, marginTop: space.lg,
     backgroundColor: color.ink, borderRadius: radius.lg,
-    padding: space.xl, flexDirection: 'row', alignItems: 'center', gap: space.lg,
+    padding: space.xl, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.lg,
     ...shadow.float,
   },
   matchTitle: { ...t.bodyStrong, color: color.onInk, marginBottom: 4 },
@@ -609,7 +609,7 @@ const styles = StyleSheet.create({
     backgroundColor: color.signal, borderRadius: radius.md,
     paddingHorizontal: space.lg, paddingVertical: space.md,
   },
-  matchBtnText: { ...t.bodyStrong, color: color.onInk },
+  matchBtnText: { ...t.bodyStrong, color: color.onInk, flexShrink: 1 },
   savedRow: {
     flexDirection: 'row', alignItems: 'center', gap: space.sm,
     marginHorizontal: space.lg, marginTop: space.md,
@@ -649,7 +649,7 @@ const styles = StyleSheet.create({
   becomeTitle: { ...t.bodyStrong, color: color.ink },
   becomeSub: { ...t.small, color: color.mute, marginTop: 2, lineHeight: 16 },
   becomeBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  becomeBtnText: { ...t.bodyStrong, color: color.signal },
+  becomeBtnText: { ...t.bodyStrong, color: color.signal, flexShrink: 1 },
 });
 
 const acc = StyleSheet.create({

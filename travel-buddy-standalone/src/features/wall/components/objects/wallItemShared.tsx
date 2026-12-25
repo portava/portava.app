@@ -54,7 +54,7 @@ import type {
   WallAction,
   WallActionType,
   WallProjection,
-} from '../../types/wallProjection.ts';
+} from '../../types/wallProjection.ts'; import { letterOf, nameWords } from '../../../../lib/signNames.ts';
 
 // ── Two clocks (spec §16) ────────────────────────────────────────────────────
 
@@ -374,8 +374,8 @@ export function WallImage({
 // ── Actor byline ─────────────────────────────────────────────────────────────
 
 function initialsOf(name: string): string {
-  const parts = name.trim().split(/\s+/).slice(0, 2);
-  return parts.map((p) => p[0]?.toUpperCase() ?? '').join('') || '?';
+  const parts = nameWords(name).slice(0, 2);
+  return parts.map(letterOf).join('') || '?';
 }
 
 export function ActorByline({
@@ -573,7 +573,7 @@ function SocialActionRowForObject({ projection, onDark, onOpenPost }: { projecti
       <Pressable style={s.action} onPress={share} accessibilityRole="button" accessibilityLabel={tr('common.share')}>
         <Share2 size={icon.s20} color={actionTint} />
       </Pressable>
-      <View style={{ flex: 1 }} />
+      <View style={{ flex: 1 }} /><HideCardMenu card={fromFeedback(projection.feedback)} style={s.hideMenu} tint={actionTint} />
       {postLike ? <SaveButton entityType="post" entityId={projection.canonicalObjectId} initialSaved={projection.viewerSaved === true} size={icon.s20} tint={onDark ? color.onInk : undefined} recordRankOutcome={false} onSavedChange={(saved) => {
         if (saved) { trackEngagement(projection, 'save'); trackAction(projection, 'save'); }
       }} /> : null}
@@ -621,11 +621,11 @@ export function NotInterestedControl({
   };
   return (
     <Pressable
-      style={s.notInterested}
+      style={[s.notInterested, projection.objectType === 'postcard' && s.notInterestedOnPicture]}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={tr('posts.notInterested')}
-      hitSlop={8}
+      hitSlop={10}
       testID={`wall-not-interested-${projection.projectionId}`}
     >
       {/* §36 / WCAG 1.4.11: this icon is the ENTIRE visual of a control — there is
@@ -677,7 +677,7 @@ const s = StyleSheet.create({
     borderColor: color.haze,
     backgroundColor: color.paper,
   },
-  compassChipText: { ...t.small, color: color.deep, fontWeight: '600' },
+  compassChipText: { ...t.small, color: color.deep, fontWeight: '600', flexShrink: 1 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.md },
   chip: {
     borderWidth: 1,
@@ -694,14 +694,14 @@ const s = StyleSheet.create({
     gap: space.lg,
     marginTop: space.md,
   },
-  action: { padding: space.xs },
+  action: { padding: space.xs }, hideMenu: { marginVertical: -8, marginHorizontal: -10 }, // 44 to tap in a row of 28
   notInterested: {
     position: 'absolute',
     top: space.sm,
-    end: space.sm,
+    end: space.lg, // the feed's own padding: with less it stood across the edge of the card
     padding: space.xs,
     zIndex: 2,
-  },
+  }, notInterestedOnPicture: { top: 20, end: 78, backgroundColor: color.paperRaised, borderRadius: radius.pill }, // a postcard starts with its picture: beside the button that opens it in full
   mediaFrame: {
     width: '100%',
     backgroundColor: color.haze,
@@ -714,7 +714,7 @@ const s = StyleSheet.create({
 
 // Imported at the TAIL so no cited line above moves; ESM hoists it.
 import { pickWallImageRef, wallImageTargetPx } from '../../services/wallImageVariant.ts';
-import { entityUrl } from '../../../../services/shareAdapters.ts'; import { appLocale, formatAgo, formatDate as dateText, justNow, formatSpan, ltrText, tr } from '../../../../i18n/index.ts'; import { OWN_NAMES } from '../../../../lib/location/shownPlace.ts';
+import { entityUrl } from '../../../../services/shareAdapters.ts'; import { HideCardMenu } from '../../../../components/compass/HideCardMenu.tsx'; import { fromFeedback } from '../../../../services/hiddenChoices.ts'; import { appLocale, formatAgo, formatDate as dateText, justNow, formatSpan, ltrText, tr } from '../../../../i18n/index.ts'; import { OWN_NAMES } from '../../../../lib/location/shownPlace.ts';
 
 // ── Share (spec §2 "share") — at the tail for the same reason ───────────────
 

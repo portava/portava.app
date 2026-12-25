@@ -102,7 +102,7 @@ export function MeetAtActionBar({ draft, allowed, onPick, locator = expoDeviceLo
       {state.phase === 'loading' ? (
         <View style={styles.row} testID="meet-at-loading">
           <ActivityIndicator size="small" color={color.mute} />
-          <Text style={styles.note}>{tr('input.findingPlacesToMeet')}</Text>
+          <Text style={[styles.note, { flexShrink: 1 }]}>{tr('input.findingPlacesToMeet')}</Text>
         </View>
       ) : null}
       {state.phase === 'error' ? (
@@ -165,9 +165,9 @@ const styles = StyleSheet.create({
     maxWidth: 260,
   },
   chipOff: { borderColor: color.haze },
-  chipText: { ...t.small, color: color.deep, fontWeight: '600' },
+  chipText: { ...t.small, color: color.deep, fontWeight: '600', flexShrink: 1 },
   chipTextOff: { color: color.mute },
   note: { ...t.small, color: color.mute },
   bad: { ...t.small, color: color.ink, fontWeight: '600', flexShrink: 1 },
-  link: { ...t.small, color: color.deep, fontWeight: '700' },
+  link: { ...t.small, color: color.deep, fontWeight: '700', flexShrink: 1 },
 });

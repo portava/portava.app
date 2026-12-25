@@ -712,7 +712,7 @@ const styles = StyleSheet.create({
   newFacesBtnText: {
     ...t.bodyStrong,
     color: color.onInk,
-    fontSize: 13,
+    fontSize: 13, flexShrink: 1,
   },
   toast: {
     flexDirection: 'row',

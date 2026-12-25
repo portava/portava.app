@@ -130,7 +130,7 @@ export async function alertInstead(bookingId: string, details: string): Promise<
 /** Asks first. `also`: what it is about and what else will happen, as the end of the sentence that offers the alert, and `after` does it, once the alert was answered or its time is over. What it shows then says again what became of the alert. */
 export function askAndAlert(bookingId: string | null, also = '', after?: (told: Told | null) => void, offer?: Offer): void {
   const asked = alertCount(), account = currentAccountKey(), done = (told: Told | null) => { if (whoIsThere(account) === 'same') after?.(told); };
-  Alert.alert(tr('buddyHost.areYouFeelingUnsafe'), tr('buddyHost.weCanSendAlertOurSafetyTeam', { also: also && ` ${also}`, noPromise: NO_PROMISE, danger: DANGER, askAfterEarlier: askAfterEarlier(bookingId) }), [
+  Alert.alert(tr('buddyHost.areYouFeelingUnsafe'), tr('buddyHost.weCanSendAlertOurSafetyTeam', { also: also && `${sentenceGap()}${also}`, noPromise: NO_PROMISE, danger: DANGER, askAfterEarlier: askAfterEarlier(bookingId) }), [
     { text: tr('common.cancel'), style: 'cancel' },
     callForHelp,
     // Two quick presses open this twice: the second must not send again without saying so.
@@ -154,7 +154,7 @@ export function EmergencyStrip({ bookingId, always = false }: { bookingId: strin
           <Text style={strip.text} accessibilityRole="alert" accessibilityLiveRegion="assertive">{text}</Text>
           {shown!.state === 'unknown' || shown!.state === 'failed' ? (
             <Pressable onPress={() => dismissAlert(shown!.id)} hitSlop={12} accessibilityRole="button" accessibilityLabel={tr('buddyHost.dismissThisMessage')} testID="emergency-dismiss">
-              <Text style={strip.dismiss}>{tr('common.dismiss')}</Text>
+              <Text style={strip.dismiss}>{tr('common.close')}</Text>
             </Pressable>
           ) : null}
         </View>
@@ -186,8 +186,8 @@ const strip = StyleSheet.create({
   text: { ...t.bodyStrong, color: color.ink, flex: 1 },
   dismiss: { ...t.bodyStrong, color: color.deep },
   call: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, backgroundColor: '#C0392B', borderRadius: radius.md, padding: space.md },
-  callText: { ...t.bodyStrong, color: color.onInk },
+  callText: { ...t.bodyStrong, color: color.onInk, flexShrink: 1 },
   panel: { alignSelf: 'stretch', backgroundColor: color.paperRaised, borderTopWidth: 1, borderTopColor: color.haze },
   unsafe: { flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.lg, minHeight: 48 },
-  unsafeText: { ...t.bodyStrong, color: color.signal },
+  unsafeText: { ...t.bodyStrong, color: color.signal, flexShrink: 1 },
 });

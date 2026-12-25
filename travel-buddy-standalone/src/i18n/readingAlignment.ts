@@ -7,7 +7,7 @@
  * that is the default given here. In a text field nothing is swapped: there "right" is the right.
  *
  * Imported for its effect, before any screen module (app/_layout.tsx). It changes nothing in a left-to-right language
- * (but see the end for Korean), on Android, or in a browser (src/shims/react-native-web-Text.web.js does it there).
+ * (but see the end for Korean and Japanese), on Android, or in a browser (src/shims/react-native-web-Text.web.js does it there).
  */
 import * as React from 'react';
 import { Platform, type TextInputProps, type TextProps } from 'react-native';
@@ -44,12 +44,12 @@ if (Platform.OS === 'ios' && isRTL()) alignToReadingStart(require('react-native'
 
 /**
  * Korean parts its words with spaces, yet React Native lets an iPhone end a line in the middle of one, unlike the labels
- * of the phone itself. Here every Text breaks its lines as those do.
+ * of the phone itself. Here every Text breaks its lines as those do. Japanese has no spaces; there the labels leave no single sign on the last line.
  */
-export function breakBetweenWords(module: Pick<Module, 'Text'>): void {
+export function breakBetweenWords(module: Pick<Module, 'Text'>, how: TextProps['lineBreakStrategyIOS'] = 'hangul-word'): void {
   const { Text } = module;
-  const WordText = (props: TextProps) => React.createElement(Text, { lineBreakStrategyIOS: 'hangul-word', ...props });
+  const WordText = (props: TextProps) => React.createElement(Text, { lineBreakStrategyIOS: how, ...props });
   WordText.displayName = 'Text';
   Object.defineProperty(module, 'Text', { value: WordText, configurable: true, enumerable: true });
 }
-if (Platform.OS === 'ios' && appLocale() === 'ko') breakBetweenWords(require('react-native') as Module);
+if (Platform.OS === 'ios' && (appLocale() === 'ko' || appLocale() === 'ja')) breakBetweenWords(require('react-native') as Module, appLocale() === 'ko' ? 'hangul-word' : 'standard');

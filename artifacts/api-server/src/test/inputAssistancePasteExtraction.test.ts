@@ -926,12 +926,12 @@ const LOCALISED_BOOKINGS: Record<string, string> = {
   vi: "Khách sạn: Majestic Saigon\nKhách: Nguyễn Văn Bímật\nMã đặt phòng: 7781234\nNhận phòng: 12/10\nThẻ Visa đuôi 4242",
   ja: "ホテル：マジェスティック\n宿泊者：山田太郎\n予約番号：７７８１２３４\nチェックイン：10月12日", ko: "호텔: 마제스틱 사이공\n예약자: 김민지\n예약 번호: 7781234\n체크인: 10월 12일\n카드 끝자리 4242", zh: "酒店名称：西贡大酒店\n入住人：王小明\n订单号：７７８１２３４\n入住：10月12日\n信用卡尾号 4242",
   th: "โรงแรม: Majestic\nผู้เข้าพัก: สมชาย ใจดี\nหมายเลขการจอง: 7781234",
-  de: "Hotel: Majestic Saigon\nGast: Jane Doe\nBuchungsnummer: 7781234\nAnreise: 12.10.2026\nVisa endet auf 4242",
+  pt: "Hotel: Majestic Saigon\nHóspede: Jane Doe\nCódigo da reserva: 7781234\nEntrada: 12/10\nCartão final 4242", fr: "Hôtel : Majestic Saigon\nVoyageur : Jane Doe\nNuméro de réservation : 7781234\nArrivée : 12/10\nCarte Visa se terminant par 4242", de: "Hotel: Majestic Saigon\nGast: Jane Doe\nBuchungsnummer: 7781234\nAnreise: 12.10.2026\nVisa endet auf 4242",
   es: "Hotel: Majestic Saigon\nHuésped: Jane Doe\nNúmero de reserva: 7781234\nTarjeta terminada en 4242",
   en: HOTEL_PASTE,
 };
 const LOCALISED_PROPERTY: Record<string, string> = {
-  vi: "Majestic Saigon", ja: "マジェスティック", ko: "마제스틱 사이공", zh: "西贡大酒店", th: "Majestic", de: "Majestic Saigon", es: "Majestic Saigon", en: "Sala Danang Beach Hotel",
+  vi: "Majestic Saigon", ja: "マジェスティック", ko: "마제스틱 사이공", zh: "西贡大酒店", th: "Majestic", pt: "Majestic Saigon", fr: "Majestic Saigon", de: "Majestic Saigon", es: "Majestic Saigon", en: "Sala Danang Beach Hotel",
 };
 /** Personal values the localised fixtures carry; none may ever be read, echoed or logged. */
 const LOCAL_PERSONAL = ["Nguyễn Văn Bímật", "Bímật", "山田太郎", "김민지", "王小明", "สมชาย", "Jane Doe", "7781234", "７７８１２３４", "4242", GUEST, CONF];
@@ -1140,7 +1140,7 @@ describe("PR-D2-7c (4): localised booking and label sets (VERIFY-D2e F1–F4, F6
   it("F1/F3: a NAME label, any launch language, is dropped from an ordinary list", () => {
     for (const bad of [
       "Khách: Nguyễn Văn Bímật", "Họ tên: Nguyễn Văn Bímật", "宿泊者：山田太郎", "氏名: 山田太郎", "ผู้เข้าพัก: สมชาย ใจดี", "ชื่อ-นามสกุล: สมชาย ใจดี",
-      "예약자: 김민지", "예약자 김민지", "투숙객 이름: 김민지", "성명: 김민지", "姓名：王小明", "入住人 王小明", "联系人：王小明", "聯絡人姓名：王小明", "여행자: 김민지", "신청인 : 김민지", "대표 투숙객: 김민지", "出行人：王小明", "同行人：王小明", "旅客信息：王小明", "Gast: Jane Doe", "Karteninhaber: Jane Doe", "Huésped: Jane Doe", "Titular: Jane Doe",
+      "예약자: 김민지", "예약자 김민지", "투숙객 이름: 김민지", "성명: 김민지", "姓名：王小明", "入住人 王小明", "联系人：王小明", "聯絡人姓名：王小明", "여행자: 김민지", "신청인 : 김민지", "대표 투숙객: 김민지", "出行人：王小明", "同行人：王小明", "旅客信息：王小明", "Nombre y apellidos: Ana García", "Titular de la tarjeta: Ana García", "Persona de contacto: Ana García", "Acompañante: Ana García", "A nombre de: Ana García", "Estimada Ana García,", "Nome completo: João Silva", "Hóspede: João Silva", "Passageiro: João Silva", "Contato: João Silva", "Em nome de: João Silva", "Data de nascimento: 1/2/1990", "Nom et prénom : Marie Dupont", "Voyageur principal : Marie Dupont", "Passagère : Marie Dupont", "Titulaire de la carte : Marie Dupont", "Réservé par : Marie Dupont", "Destinataire : Marie Dupont", "宿泊者名：山田太郎", "お客様名：山田太郎", "同行者 山田花子", "申込者：山田太郎", "フリガナ：ヤマダタロウ", "ご連絡先：山田太郎", "山田太郎 様", "ชื่อผู้โดยสาร: สมชาย ใจดี", "นามสกุล: ใจดี", "ผู้ติดต่อ: สมชาย ใจดี", "ผู้จอง สมชาย ใจดี", "เจ้าของบัตร: สมชาย ใจดี", "เรียน คุณสมชาย ใจดี", "Gast: Jane Doe", "Karteninhaber: Jane Doe", "Huésped: Jane Doe", "Titular: Jane Doe",
       "Host: Jane Doe", "Name: Jane Doe", "Traveler: Jane Doe", "Cardholder: Jane Doe", "Passenger: Jane Doe",
     ]) {
       assert.equal(isNameLabel(bad), true, bad);
@@ -1150,12 +1150,12 @@ describe("PR-D2-7c (4): localised booking and label sets (VERIFY-D2e F1–F4, F6
     }
     // A name label on its own line drops the line that follows it — the name.
     assert.deepEqual(classifyPaste("Guest:\nJane Doe\nHoi An").items.map((i) => i.query), ["Hoi An"]);
-    for (const [paste, property] of [["酒店：会安河滨酒店 入住人 王小明", "会安河滨酒店"], ["호텔: 라 시에스타 예약자 김민지", "라 시에스타"], ["您已成功预约美溪酒店\n王小明先生，您好", null]] as const) assert.deepEqual(classifyPaste(paste).items.map((i) => i.query), [property]); // A property label is not a name label.
-    for (const ok of ["호텔 이름: 마제스틱", "숙소: 다낭 스테이", "酒店名称：西贡大酒店", "住宿：会安民宿", "Khách sạn: Rex", "ชื่อโรงแรม: Majestic", "Name der Unterkunft: Majestic", "Hostel: Mad Monkey"]) assert.equal(isNameLabel(ok), false, ok);
+    for (const [paste, property] of [["酒店：会安河滨酒店 入住人 王小明", "会安河滨酒店"], ["호텔: 라 시에스타 예약자 김민지", "라 시에스타"], ["您已成功预约美溪酒店\n王小明先生，您好", null], ["Hotel: La Siesta Huésped Ana García", "La Siesta"], ["Hôtel : La Siesta Voyageur : Marie Dupont", "La Siesta"], ["ホテル：ラ・シエスタ 予約者 山田太郎", "ラ・シエスタ"], ["ホテル：ラ・シエスタ 山田太郎様", "ラ・シエスタ"], ["โรงแรม: ลา เซียสตา ผู้จอง สมชาย", "ลา เซียสตา"], ["Hola Ana García:\nTu reserva está confirmada", null], ["Reserva a nombre de Ana García en Hotel Casa Verde", null], ["Olá João Silva,\nSua reserva está confirmada!\nPousada: Casa Verde", "Casa Verde"], ["Votre séjour à l’hôtel Majestic est confirmé, Marie Dupont", null], ["山田太郎 様\nご予約ありがとうございます。\n宿泊先：ラ・シエスタ", "ラ・シエスタ"], ["เรียน คุณสมชาย ใจดี\nการจองของคุณได้รับการยืนยันแล้ว", null]] as const) assert.deepEqual(classifyPaste(paste).items.map((i) => i.query), [property]); // A property label is not a name label.
+    for (const list of ["Museo Cham\nPuente del Dragón\nReserva natural de Son Tra", "Museu Cham\nPonte do Dragão\nCasa de Hóspedes Lan", "Musée Cham\nPont du Dragon\nMadame Lan", "チャム博物館\nドラゴン橋\nハン市場", "พิพิธภัณฑ์จาม\nสะพานมังกร\nตลาดฮาน"]) assert.deepEqual(classifyPaste(list).items.map((i) => i.query), list.split("\n")); for (const ok of ["Nombre del hotel: Rex", "Nome da pousada: Rex", "Nom de l’hôtel : Rex", "Hébergement : Rex", "ホテル名：レックス", "宿泊先：レックス", "ชื่อที่พัก: Rex", "호텔 이름: 마제스틱", "숙소: 다낭 스테이", "酒店名称：西贡大酒店", "住宿：会安民宿", "Khách sạn: Rex", "ชื่อโรงแรม: Majestic", "Name der Unterkunft: Majestic", "Hostel: Mad Monkey"]) assert.equal(isNameLabel(ok), false, ok);
   });
 
   it("F1/F2: a card tail by brand word or 'ending' word, any launch language", () => {
-    for (const bad of ["Visa x4242", "Visa 4242", "Thẻ Visa đuôi 4242", "Visa endet auf 4242", "Tarjeta terminada en 4242", "カード 末尾 4242", "카드 끝자리 4242", "信用卡尾号 4242", "연락처 010-1234-5678", "手机：13800138000", "010.1234.5678", "138.0013.8000", "银联卡 4242", "บัตร ลงท้ายด้วย 4242", "Mastercard •••• 4242"]) {
+    for (const bad of ["Visa x4242", "Visa 4242", "Thẻ Visa đuôi 4242", "Visa endet auf 4242", "Tarjeta terminada en 4242", "カード 末尾 4242", "카드 끝자리 4242", "信用卡尾号 4242", "연락처 010-1234-5678", "手机：13800138000", "010.1234.5678", "138.0013.8000", "银联卡 4242", "Cartão final 4242", "Carte bancaire se terminant par 4242", "090ー1234ー5678", "DNI: 12.345.678-Z", "DNI 12.345.678", "RG 12.345.678-9", "RUT 12.345.678-K", "12.345.678-9", "Passeport n° 12AB34567", "Né le 12/05/1990", "Nacido el 12/05/1990", "Data de nascimento 12/05/1990", "Hotel Casa Verde, a nombre de Ana García", "クレジットカード 下4桁 4242", "4 ตัวท้าย 4242", "06 12 34 56 78", "06.12.34.56.78", "+33 6 12 34 56 78", "612 34 56 78", "612.345.678", "55.1234.5678", "(11) 91234-5678", "+55 11 91234-5678", "CPF 123.456.789-09", "03(1234)5678", "０９０－１２３４－５６７８", "+66 81 234 5678", "๐๘๑ ๒๓๔ ๕๖๗๘", "Portable : 06 12", "เบอร์โทร: 08", "Código de reserva ABC123", "N° de réservation ABC123", "予約コード ABC123", "รหัสยืนยัน ABC123", "บัตร ลงท้ายด้วย 4242", "Mastercard •••• 4242"]) {
       assert.equal(dropBeforeLookup(bad), true, bad);
     }
   });
@@ -1170,7 +1170,7 @@ describe("PR-D2-7c (4): localised booking and label sets (VERIFY-D2e F1–F4, F6
     assert.equal(oneItem("Ben Thanh Market\n予約番号：ＡＢ１２３４５").unsupported, "booking_text");
     assert.equal(detectionForm("予約番号：７７８１２３４ ๑๒๓ ٤٥"), "予約番号:7781234 123 45");
     // Still not personal: prices with dot groups, dates, coordinates, addresses.
-    for (const ok of ["1.500.000.000/night Da Nang", "12.10.2026 Hoi An", "36-38 Lam Hoanh", "Room 12 at Sala", "Dinner 19:30"]) assert.equal(dropBeforeLookup(ok), false, ok);
+    for (const ok of ["1.500.000.000/night Da Nang", "Spa 1.200.000 đ", "Né en Provence, 12 rue de Rivoli", "12.10.2026 Hoi An", "36-38 Lam Hoanh", "Room 12 at Sala", "Dinner 19:30"]) assert.equal(dropBeforeLookup(ok), false, ok);
     assert.equal(oneItem("16.054412, 108.202216").lat, 16.054412);
   });
 

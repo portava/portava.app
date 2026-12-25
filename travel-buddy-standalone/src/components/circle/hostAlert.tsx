@@ -84,8 +84,8 @@ export function HostAlertFailure({ hostAlert, onSafeReturn, bottomInset }: {
         <Pressable style={s.btn} onPress={onSafeReturn} accessibilityRole="button" accessibilityLabel={tr('circle.openSafeReturn')}>
           <Text style={s.btnText}>{tr('circle.openSafeReturn')}</Text>
         </Pressable>
-        <Pressable style={s.btn} onPress={clearFailure} accessibilityRole="button" accessibilityLabel={tr('common.dismiss')}>
-          <Text style={s.btnText}>{tr('common.dismiss')}</Text>
+        <Pressable style={s.btn} onPress={clearFailure} accessibilityRole="button" accessibilityLabel={tr('common.close')}>
+          <Text style={s.btnText}>{tr('common.close')}</Text>
         </Pressable>
       </View>
     </View>

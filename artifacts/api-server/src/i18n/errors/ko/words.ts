@@ -41,11 +41,9 @@ export const words: Words = {
     off_app_payment: "앱 외부 결제", route_changed: "경로 변경", fake_profile: "가짜 프로필", other: "기타",
   },
   changeField: { date: "날짜", start_time: "시작 시간", duration_h: "이용 시간", service: "서비스", price_usd: "가격" },
-  /** What only the person who added a private plan can change. */
-  planField: { title: "제목", notes: "메모", privacy: "공개 설정", place: "장소" },
   /** The parts of a trip that are read one by one. */
   tripPart: {
-    stages: "구간", legs: "이동 구간", commitments: "정해진 일정", "plan items": "계획 항목", outcomes: "결과", goals: "목표", "decision tasks": "결정할 일", proposals: "제안",
+    stages: "구간", legs: "이동편", commitments: "정해진 일정", "plan items": "계획 항목", outcomes: "결과", goals: "목표", "decision tasks": "결정할 일", proposals: "제안",
     "proposal votes": "제안 투표", risks: "위험 요소",
   },
   /** For whom an event is. */
@@ -57,7 +55,7 @@ export const words: Words = {
   },
   /** What the owner set for a Memory, with the quotation marks the sentence has. */
   memorySettings: {
-    "“Don't resurface”": "‘다시 보여주지 않기’", "“Don't include in recaps”": "‘돌아보기에 포함하지 않기’", "“Keep private forever”": "‘영원히 비공개로 유지’",
+    "“Don't resurface”": "‘다시 떠올리지 않기’", "“Don't include in recaps”": "‘돌아보기에 포함하지 않기’", "“Keep private forever”": "‘영원히 비공개로 유지’",
     "“Don't use for personalization”": "‘맞춤 추천에 사용하지 않기’",
   },
   zones: { "{zone} time": "{zone} 시간대", "the time of a place whose time zone we do not know": "시간대를 알 수 없는 장소의 시간" },

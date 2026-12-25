@@ -6,7 +6,7 @@
  * component. Lives outside app/ so Expo Router does not treat it as a route.
  */
 
-import type { GemCategory, GemSensitivity } from '../../services/hiddenGems.ts'; import { lowerLimit, numberNeeded, parseTypedNumber, tr } from '../../i18n/index.ts'; import { storedCountry } from '../typedNames.ts';
+import type { GemCategory, GemSensitivity } from '../../services/hiddenGems.ts'; import { lowerLimit, numberNeeded, parseTypedNumber, tr } from '../../i18n/index.ts'; import { storedCountry } from '../typedNames.ts'; import { splitTyped } from '../typedList.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -87,10 +87,10 @@ export function buildSubmitPayload(form: WizardFormState): GemSubmitPayload | nu
     return null;
   }
 
-  const tags = form.vibeTags
-    .split(/[,،、，]/)
-    .map((t) => t.trim())
-    .filter(Boolean);
+  // What parts them is the comma of any keyboard, and in Thai a space:
+  // "ร้านกาแฟ วิวสวย" are two tags. See typedList.ts.
+  const tags =
+    splitTyped(form.vibeTags);
 
   return {
     name:                  form.name.trim(),

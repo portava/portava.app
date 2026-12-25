@@ -92,7 +92,7 @@ export function DiscoveryCandidateChips({ candidate }: { candidate?: unknown }) 
         <View testID="candidate-why-now" style={s.row}>
           {whyNow.stale ? (
             <Text testID="candidate-why-now-stale" style={s.staleMark}>
-              {tr('discovery.noLongerCurrent')}{' —'}
+              {tr('discovery.noLongerCurrentThen')}
             </Text>
           ) : null}
           <Text style={whyNow.stale ? s.whyNowStale : s.whyNow}>

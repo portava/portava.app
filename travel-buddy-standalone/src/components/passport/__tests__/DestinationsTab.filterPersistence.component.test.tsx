@@ -15,7 +15,7 @@
  *      a non-all filter is active and "2 destinations" when reset to all.
  *   2. City card / city name text — present for the filtered city, absent for the
  *      other.
- *   3. The map empty-overlay message — "No trips pins to show" vs
+ *   3. The map empty-overlay message — "No trip pins to show" vs
  *      "Couldn't place any pins" lets us distinguish 'trips' from 'all'.
  *
  * These signals would all fail if activeFilter reverted to 'all' on a mode switch.
@@ -138,7 +138,7 @@ describe('DestinationsTab — filter persistence across List/Map mode switches',
   /**
    * List → Map: selecting "Trips" before switching must keep Berlin visible
    * and the count at "1/2 destination" in Map mode (not "2 destinations").
-   * The map empty overlay must also say "No trips pins to show" — not the
+   * The map empty overlay must also say "No trip pins to show" — not the
    * generic "Couldn't place any pins" that appears when filter is 'all'.
    */
   it('keeps the Trips filter active (count + empty overlay) when switching List → Map', async () => {
@@ -172,7 +172,7 @@ describe('DestinationsTab — filter persistence across List/Map mode switches',
     // Empty overlay text must be filter-specific, not the generic "all" message.
     // batchGeocodeCities resolves to empty so no pins are placed.
     await waitFor(() =>
-      expect(screen.getByText(/No trips pins to show/i)).toBeTruthy(),
+      expect(screen.getByText(/No trip pins to show/i)).toBeTruthy(),
     );
     expect(screen.queryByText(/Couldn't place any pins/i)).toBeNull();
   });
@@ -201,9 +201,9 @@ describe('DestinationsTab — filter persistence across List/Map mode switches',
     fireEvent.press(memoriesChip);
     await waitFor(() => expect(screen.getByText('1/2 destination')).toBeTruthy());
 
-    // Map shows "No memories pins to show" — proves filter is 'memories' not 'all'
+    // Map shows "No memory pins to show" — proves filter is 'memories' not 'all'
     await waitFor(() =>
-      expect(screen.getByText(/No memories pins to show/i)).toBeTruthy(),
+      expect(screen.getByText(/No memory pins to show/i)).toBeTruthy(),
     );
 
     // ── Switch back to List mode ───────────────────────────────────────────

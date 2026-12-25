@@ -391,7 +391,7 @@ const styles = StyleSheet.create({
   },
   visRow: { flexDirection: 'row', gap: space.sm, width: '100%' },
   visBtn: {
-    flex: 1,
+    flex: 1, paddingHorizontal: space.xs,
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 10,
@@ -403,7 +403,7 @@ const styles = StyleSheet.create({
   },
   visBtnActive: { borderColor: color.signal, backgroundColor: '#FFF0F3' },
   visBtnDisabled: { opacity: 0.5 },
-  visBtnText: { ...t.small, color: color.mute, fontWeight: '600', fontSize: 12 },
+  visBtnText: { ...t.small, textAlign: 'center', color: color.mute, fontWeight: '600', fontSize: 12 },
   visBtnTextActive: { color: color.signal },
   toggleRow: {
     flexDirection: 'row',
@@ -431,15 +431,15 @@ const styles = StyleSheet.create({
   },
   linkRow:  { flexDirection: 'row', gap: space.sm, width: '100%', marginTop: space.xs },
   linkBtn:  {
-    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    flex: 1, paddingHorizontal: space.xs, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
     paddingVertical: 10, borderRadius: radius.md,
     borderWidth: 1, borderColor: color.haze, backgroundColor: color.paper,
   },
-  linkText: { ...t.small, color: color.ink, fontWeight: '700' },
+  linkText: { ...t.small, color: color.ink, fontWeight: '700', flexShrink: 1 },
   shareRow:           { flexDirection: 'row', gap: space.sm, width: '100%', marginTop: space.sm },
   shareBtnDisabled:   { opacity: 0.6 },
   shareBtnCopied:     { borderColor: '#16A34A', backgroundColor: '#F0FDF4' },
-  shareBtnText:       { ...t.bodyStrong, color: color.ink },
+  shareBtnText:       { ...t.bodyStrong, color: color.ink, flexShrink: 1 },
   shareBtnTextCopied: { color: '#16A34A' },
   offscreen:          { position: 'absolute', start: -2000, top: 0 },
 });

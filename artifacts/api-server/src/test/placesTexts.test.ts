@@ -111,10 +111,10 @@ const people = [LINH, MAI].map((person) => ({ id: person, account_status: "activ
 
 const ENGLISH = /\b(the|you|your|you're|is|are|was|not|and|with|has|have|this|that|area|event|checked|shared|location|circle|host|could|please|ago|now|of|city|center|place|moment|day|unknown|saved|limited|strong|good)\b/i;
 /** A sentence for a reader of another language: none of our English words, and no Latin letters but names where they are not the letters of that language. */
-function isIn(locale: "vi" | "ar" | "ko" | "zh", text: string, names: string[] = []): void {
+const LIKE_ENGLISH: ReadonlySet<string> = new Set(["es", "pt", "fr"]), ONLY_ENGLISH = /\b(the|you|your|is|are|was|not|and|with|has|have|this|that|checked|shared|could|please|now|of|unknown|saved)\b/i; function isIn(locale: Exclude<ServerLocale, "en">, text: string, names: string[] = []): void {
   const own = names.reduce((left, name) => left.replaceAll(name, ""), text);
-  assert.doesNotMatch(own, locale !== "vi" ? /[A-Za-z]/ : ENGLISH, `${locale}: ${text}`);
-  assert.match(own, { vi: /\p{L}/u, ar: /\p{Script=Arabic}/u, ko: /\p{Script=Hangul}/u, zh: /\p{Script=Han}/u }[locale], `${locale}: ${text}`);
+  assert.doesNotMatch(own, LIKE_ENGLISH.has(locale) ? ONLY_ENGLISH : locale !== "vi" ? /[A-Za-z]/ : ENGLISH, `${locale}: ${text}`);
+  assert.match(own, { vi: /\p{L}/u, ar: /\p{Script=Arabic}/u, ko: /\p{Script=Hangul}/u, zh: /\p{Script=Han}/u, es: /\p{L}/u, pt: /\p{L}/u, fr: /\p{L}/u, ja: /[\p{Script=Hiragana}\p{Script=Katakana}]/u, th: /\p{Script=Thai}/u }[locale], `${locale}: ${text}`);
 }
 
 describe("an event", () => {
@@ -130,13 +130,13 @@ describe("an event", () => {
     // An event that was still open when the page was, and has no seat left now.
     const { state } = event;
     Object.assign(event, { state: "open", max_attendees: 0 });
-    for (const locale of ["vi", "ar", "ko", "zh"] as const) isIn(locale, await said(locale, "/join", {}));
+    for (const locale of ["vi", "ar", "ko", "zh", "es", "pt", "fr", "ja", "th"] as const) isIn(locale, await said(locale, "/join", {}));
     assert.equal(await said("en", "/join", {}), FULL);
     Object.assign(event, { state, max_attendees: null });
     assert.equal(await said("en", "/waitlist", {}), "Already on waitlist");
-    for (const locale of ["vi", "ar", "ko", "zh"] as const) isIn(locale, await said(locale, "/waitlist", {}));
+    for (const locale of ["vi", "ar", "ko", "zh", "es", "pt", "fr", "ja", "th"] as const) isIn(locale, await said(locale, "/waitlist", {}));
     for (const report of ["/report", `/report-user/${MAI}`]) {
-      for (const locale of ["vi", "ar", "ko", "zh"] as const) isIn(locale, await said(locale, report, { reason: "spam and more" }));
+      for (const locale of ["vi", "ar", "ko", "zh", "es", "pt", "fr", "ja", "th"] as const) isIn(locale, await said(locale, report, { reason: "spam and more" }));
       assert.equal(await said("en", report, { reason: "spam and more" }), "Report submitted");
     }
   });
@@ -190,7 +190,7 @@ describe("the meeting point of a trip", () => {
     ] as const) {
       const ask = await area("geofence", world(over));
       const said = async (language: string) => (await ask(language, `${geofence}/check-in`, at)).body.message;
-      for (const locale of ["vi", "ar", "ko", "zh"] as const) isIn(locale, await said(locale), ["check-in"]);
+      for (const locale of ["vi", "ar", "ko", "zh", "es", "pt", "fr", "ja", "th"] as const) isIn(locale, await said(locale), ["check-in"]);
       assert.equal(await said("en"), english);
     }
   });
@@ -205,7 +205,7 @@ describe("the meeting point of a trip", () => {
     assert.deepEqual(await labels("en"), Object.values(states));
     const none = await area("geofence", { ...world(), plan_geofences: [] });
     assert.equal((await none("en", `${geofence}/attendance`, undefined, MAI)).body.message, "No geofence configured");
-    for (const locale of ["vi", "ar", "ko", "zh"] as const) isIn(locale, (await none(locale, `${geofence}/attendance`, undefined, MAI)).body.message, ["check-in"]);
+    for (const locale of ["vi", "ar", "ko", "zh", "es", "pt", "fr", "ja", "th"] as const) isIn(locale, (await none(locale, `${geofence}/attendance`, undefined, MAI)).body.message, ["check-in"]);
   });
 });
 
@@ -409,7 +409,7 @@ describe("where to stay in a city", () => {
     for (const text of [arabic.thresholdNote, arabic.areaFit.areaName, arabic.nearestSavedPlaces[0].name]) isIn("ar", text);
     const unread = (op: Op) => op.table === "trip_saved_places";
     assert.equal((await check("en", {}, unread)).info, "Some places of your trip could not be read, so this answer is not complete.");
-    for (const locale of ["vi", "ar", "ko", "zh"] as const) isIn(locale, (await check(locale, {}, unread)).info);
+    for (const locale of ["vi", "ar", "ko", "zh", "es", "pt", "fr", "ja", "th"] as const) isIn(locale, (await check(locale, {}, unread)).info);
   });
 
   it("says when nothing is known about a city", async () => {
@@ -418,7 +418,7 @@ describe("where to stay in a city", () => {
     const ask = await area("neighborhoods", world({ neighborhood_areas: [] }));
     for (const said of [async (language: string) => (await ask(language, LIST)).body, async (language: string) => (await ask(language, MATCH, {})).body]) {
       assert.deepEqual(await said("en"), { areas: [], reason: "no_data", message: "No neighborhood data could be derived from OpenStreetMap for this city yet — try again later." });
-      for (const locale of ["vi", "ar", "ko", "zh"] as const) isIn(locale, (await said(locale)).message, ["OpenStreetMap"]);
+      for (const locale of ["vi", "ar", "ko", "zh", "es", "pt", "fr", "ja", "th"] as const) isIn(locale, (await said(locale)).message, ["OpenStreetMap"]);
     }
     answerOverpass(null);
   });
@@ -459,7 +459,7 @@ describe("a recap of a day at a place", () => {
     assert.deepEqual(await read("en"), [...suggested(english), ["The day begins", "x"]]);
     const again = async (language: string) => (await ask(language, `/place-recaps/${RECAP}/regenerate`, {})).body.label;
     assert.equal(await again("en"), "New draft created; published history was not changed.");
-    for (const locale of ["vi", "ar", "ko", "zh"] as const) isIn(locale, await again(locale));
+    for (const locale of ["vi", "ar", "ko", "zh", "es", "pt", "fr", "ja", "th"] as const) isIn(locale, await again(locale));
   });
 });
 
@@ -537,7 +537,9 @@ describe("a memory that Portava suggests", () => {
 describe("the page of a place", () => {
   const SUMMARY = "Travelers praise the coffee. Some say it can be busy at noon.";
   const IN: Record<string, string> = { vi: "Du khách khen cà phê ở đây. Một số người nói buổi trưa có thể đông.", ar: "يشيد المسافرون بالقهوة. ويقول بعضهم إن المكان قد يكون مزدحمًا ظهرًا.",
-    ko: "여행자들이 커피를 칭찬해요. 점심에는 붐빌 수 있다고 해요.", zh: "旅行者称赞这里的咖啡。有人说中午可能会很忙。" };
+    ko: "여행자들이 커피를 칭찬해요. 점심에는 붐빌 수 있다고 해요.", zh: "旅行者称赞这里的咖啡。有人说中午可能会很忙。",
+    es: "Los viajeros elogian el café. Algunos dicen que puede llenarse al mediodía.", pt: "Os viajantes elogiam o café. Alguns dizem que pode ficar cheio ao meio-dia.", fr: "Les voyageurs apprécient le café. Certains disent qu’il peut y avoir du monde à midi.",
+    ja: "旅行者はここのコーヒーをほめています。お昼は混むことがあるそうです。", th: "นักเดินทางชมกาแฟที่นี่ บางคนบอกว่าตอนเที่ยงคนอาจเยอะ" };
   const NOTE = "AI-generated summary based on community posts and official information. May not reflect current conditions.";
   const RAIN = "Rainy weather expected throughout — pack rain gear and plan indoor activities.", SUN = "Sunny skies throughout with highs around 33°C — great conditions for outdoor activities.";
   const TODAY = new Date().toISOString().slice(0, 10);
@@ -566,7 +568,7 @@ describe("the page of a place", () => {
     _setTestOpenAI({ chat: { completions: { create: async (request: Row) => {
       asked.push(request);
       const system = JSON.stringify(request.messages);
-      return { choices: [{ message: { content: await answer(system.includes("Vietnamese") ? "vi" : system.includes("Arabic") ? "ar" : system.includes("Korean") ? "ko" : system.includes("Simplified Chinese") ? "zh" : "en") } }] };
+      return { choices: [{ message: { content: await answer(system.includes("Vietnamese") ? "vi" : system.includes("Arabic") ? "ar" : system.includes("Korean") ? "ko" : system.includes("Simplified Chinese") ? "zh" : (["es", "pt", "fr", "ja", "th"] as const).find((one) => system.includes({ es: "neutral Spanish", pt: "Brazilian Portuguese", fr: "French", ja: "Japanese", th: "Thai" }[one])) ?? "en") } }] };
     } } } } as never);
     return asked;
   }
@@ -635,6 +637,13 @@ describe("the page of a place", () => {
       assert.equal((await summaryInLanguage("vi", PLACE, summary, memoryDb(tables) as never)).text, IN.vi, `${name}: later it is tried again`);
       assert.equal(now.length, 1);
     }
+  });
+
+  it("tells a translation into Spanish, Portuguese, French, Japanese or Thai from English", async () => {
+    const { summaryInLanguage } = await import("../lib/places/placeAiSummary.js");
+    const said = async (locale: ServerLocale, answer: string) => { model(() => answer); const { tables, summary } = world(); return (await summaryInLanguage(locale, PLACE, summary, memoryDb(tables) as never)).text; };
+    for (const locale of ["es", "pt", "fr", "ja", "th"] as const) assert.deepEqual([await said(locale, IN[locale]!), await said(locale, "Travelers love the café at La Marina de Hội An. It can be busy at noon.")], [IN[locale], SUMMARY], locale);
+    assert.equal(await said("ja", IN.zh!), SUMMARY, "Chinese instead of Japanese");
   });
 
   it("tells a translation into Korean or Chinese from English with a word or a name in it", async () => {
@@ -721,9 +730,9 @@ describe("sentences of this area that are stored in English and found again by t
       // The page of a place asks for the weather of one day, so no sentence there names some of the days.
       const sentences = keptSentences(file, fields).filter((text) => !text.startsWith("Rain forecast on 7"));
       assert.ok(sentences.length > 0, `nothing found in ${file}`);
-      for (const text of sentences) for (const locale of ["vi", "ar", "ko", "zh"] as const) if (storedText(locale, namespace, text) === text) lost.push(`${locale} ${file}: ${text}`);
+      for (const text of sentences) for (const locale of ["vi", "ar", "ko", "zh", "es", "pt", "fr", "ja", "th"] as const) if (storedText(locale, namespace, text) === text && !(LIKE_ENGLISH.has(locale) && /^\p{L}+$/u.test(text))) lost.push(`${locale} ${file}: ${text}`);
     }
-    for (const life of keptSentences("src/lib/neighborhoodMatch.ts", ["day", "night"])) for (const locale of ["vi", "ar", "ko", "zh"] as const) {
+    for (const life of keptSentences("src/lib/neighborhoodMatch.ts", ["day", "night"])) for (const locale of ["vi", "ar", "ko", "zh", "es", "pt", "fr", "ja", "th"] as const) {
       const key = `area.life_${life}` as Parameters<typeof tr>[1];
       if (tr(locale as ServerLocale, key) === key) lost.push(`${locale}: ${life}`);
     }

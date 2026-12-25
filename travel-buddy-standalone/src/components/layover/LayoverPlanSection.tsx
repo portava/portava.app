@@ -292,7 +292,7 @@ const styles = StyleSheet.create({
   terminalTime:{ fontWeight: '800', color: color.signalDim },
 
   addBtn:    { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderWidth: 1, borderColor: color.deep, borderStyle: 'dashed', borderRadius: radius.md, paddingVertical: space.md },
-  addBtnText:{ ...t.bodyStrong, color: color.deep },
+  addBtnText:{ ...t.bodyStrong, color: color.deep, flexShrink: 1 },
 
   form:      { backgroundColor: color.paper, borderRadius: radius.md, padding: space.md, gap: space.sm },
   formHead:  { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },

@@ -144,4 +144,5 @@ export const account: Sentences = {
   "Invalid dateOfBirth": "Ngày sinh không hợp lệ",
   "dateOfBirth must be in the past": "Ngày sinh phải là một ngày trong quá khứ",
   "dateOfBirth must be YYYY-MM-DD": "Ngày sinh phải có dạng YYYY-MM-DD",
+  "This account is being deleted, so nothing new can be saved": "Tài khoản này đang bị xóa, nên không thể lưu thêm gì mới",
 };

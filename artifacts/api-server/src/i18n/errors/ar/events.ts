@@ -294,4 +294,5 @@ export const events: Sentences = {
   "ageMax must be >= ageMin": "يجب ألا يقل الحد الأقصى للعمر عن الحد الأدنى",
   "remindAt must be in the future": "يجب أن يكون وقت التذكير في المستقبل",
   "A moderator cancelled this event ({code}), so its visibility cannot be changed until a moderator restores it or an appeal is approved": "ألغى أحد المشرفين هذه الفعالية ({code})، لذلك لا يمكن تغيير من يراها حتى يستعيدها مشرف أو يُقبل طعن",
+  "Cannot accept invite: Event not found": "لا يمكن قبول الدعوة: لم يُعثر على الفعالية",
 };

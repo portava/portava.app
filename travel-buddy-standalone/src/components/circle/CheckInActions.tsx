@@ -262,7 +262,7 @@ const s = StyleSheet.create({
     borderRadius: 999,
   },
   btnFaded: { opacity: 0.4 },
-  btnText: { ...t.small, fontWeight: '600' },
+  btnText: { ...t.small, fontWeight: '600', flexShrink: 1 },
   helpBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -271,5 +271,5 @@ const s = StyleSheet.create({
     paddingVertical: 4,
     marginTop: 2,
   },
-  helpText: { ...t.small, color: '#B71C1C', fontWeight: '600' },
+  helpText: { ...t.small, color: '#B71C1C', fontWeight: '600', flexShrink: 1 },
 });

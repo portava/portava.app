@@ -1019,11 +1019,11 @@ function PublicPassportScreenNative() {
         {/* Stats row */}
         <View style={styles.statsRow}>
           {[
-            { id: 'Postcards', n: postcards.length, label: tr('profile.postcards'), singular: tr('profile.postcardSingular') },
-            { id: 'Countries', n: countries, label: tr('passport.countriesLabel'), singular: tr('profile.countrySingular') },
-            { id: 'Cities', n: cities, label: tr('profile.cities'), singular: tr('profile.citySingular') },
-            { id: 'Followers', n: follow.loading ? '—' : follow.followersCount, label: tr('common.followers'), singular: tr('profile.followerSingular'), onPress: canOpenFollowLists ? () => openFollowList('followers') : undefined },
-            { id: 'Stamps Earned', n: stampsEarned ?? '—', label: tr('profile.stampsEarned'), singular: tr('profile.stampEarned') },
+            { id: 'Postcards', n: postcards.length, label: tr('profile.statPostcards', { count: postcards.length }) },
+            { id: 'Countries', n: countries, label: tr('profile.statCountries', { count: countries }) },
+            { id: 'Cities', n: cities, label: tr('profile.statCities', { count: cities }) },
+            { id: 'Followers', n: follow.loading ? '—' : follow.followersCount, label: follow.loading ? tr('common.followers') : tr('profile.statFollowers', { count: follow.followersCount }), onPress: canOpenFollowLists ? () => openFollowList('followers') : undefined },
+            { id: 'Stamps Earned', n: stampsEarned ?? '—', label: stampsEarned == null ? tr('profile.stampsEarned') : tr('profile.statStamps', { count: stampsEarned }) },
           ].map((item, i) => (
             <React.Fragment key={item.id}>
               {i > 0 && <View style={styles.statsDivider} />}
@@ -1037,7 +1037,7 @@ function PublicPassportScreenNative() {
                 <Text style={styles.statsN} testID={`stats-n-${item.id}`}>
                   {item.n}
                 </Text>
-                <Text style={styles.statsL}>{item.n === 1 ? item.singular : item.label}</Text>
+                <Text style={styles.statsL}>{item.label}</Text>
               </Pressable>
             </React.Fragment>
           ))}
@@ -1297,7 +1297,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFBEB', borderRadius: radius.pill,
     borderWidth: 1, borderColor: '#FCD34D', alignSelf: 'flex-start',
   },
-  trophyText: { ...t.small, color: '#92400E', fontWeight: '600', fontSize: 12 },
+  trophyText: { ...t.small, color: '#92400E', fontWeight: '600', fontSize: 12, flexShrink: 1 },
   trophyLink: { ...t.small, color: '#D97706', fontWeight: '700', fontSize: 12 },
 
   followingPill: {
@@ -1307,7 +1307,7 @@ const styles = StyleSheet.create({
     backgroundColor: color.paperRaised, borderRadius: radius.pill,
     borderWidth: 1, borderColor: color.haze, alignSelf: 'flex-start',
   },
-  followingText: { ...t.small, color: color.mute, fontSize: 12 },
+  followingText: { ...t.small, color: color.mute, fontSize: 12, flexShrink: 1 },
   mutedBadge: {
     flexDirection: 'row', alignItems: 'center', gap: 5,
     marginHorizontal: space.lg, marginTop: space.sm,
@@ -1315,7 +1315,7 @@ const styles = StyleSheet.create({
     backgroundColor: color.paperRaised, borderRadius: radius.pill,
     borderWidth: 1, borderColor: color.haze, alignSelf: 'flex-start',
   },
-  mutedBadgeText: { ...t.small, color: color.mute, fontWeight: '600', fontSize: 12 },
+  mutedBadgeText: { ...t.small, color: color.mute, fontWeight: '600', fontSize: 12, flexShrink: 1 },
 
   actions: { gap: space.sm, marginHorizontal: space.lg, marginTop: space.md },
   incomingRow: { flexDirection: 'row', gap: space.sm },
@@ -1348,7 +1348,7 @@ const styles = StyleSheet.create({
     gap: space.sm,
   },
   tab: {
-    flex: 1,
+    flex: 1, paddingHorizontal: space.xs,
     alignItems: 'center', justifyContent: 'center',
     paddingVertical: 10,
     borderRadius: radius.md, borderWidth: 1, borderColor: color.haze,

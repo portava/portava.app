@@ -621,4 +621,5 @@ export const ui: Translation<typeof en> = {
   someoneTaggedYouInComment: 'أشار إليك شخص ما في تعليق',
   someoneTaggedYouInMessage: 'أشار إليك شخص ما في رسالة',
   someoneTaggedYouInPost: 'أشار إليك شخص ما في منشور',
+  comment: 'تعليق',
 };

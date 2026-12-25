@@ -215,7 +215,7 @@ export function CanILeaveCard({ advice, window: win, airport, airportIntelligenc
 const styles = StyleSheet.create({
   card:       { backgroundColor: color.paperRaised, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, padding: space.lg, gap: space.sm },
   headRow:    { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  heading:    { ...t.heading, color: color.ink },
+  heading:    { ...t.heading, color: color.ink, flexShrink: 1 },
   verdictPill:{ alignSelf: 'flex-start', borderRadius: 999, paddingHorizontal: space.md, paddingVertical: 6 },
   verdictText:{ ...t.bodyStrong },
   reason:     { ...t.small, color: color.mute },
@@ -232,7 +232,7 @@ const styles = StyleSheet.create({
   numLabel:   { ...t.stamp, color: color.faint, textAlign: 'center' },
 
   expandRow:  { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: space.xs },
-  expandText: { ...t.small, color: color.mute, fontWeight: '600' },
+  expandText: { ...t.small, color: color.mute, fontWeight: '600', flexShrink: 1 },
   breakdown:  { backgroundColor: color.paper, borderRadius: radius.md, padding: space.md, gap: 6 },
   bkRow:      { flexDirection: 'row', justifyContent: 'space-between', gap: space.md },
   bkKey:      { ...t.small, color: color.mute, flexShrink: 1 },
@@ -240,7 +240,7 @@ const styles = StyleSheet.create({
 
   unknownBox: { backgroundColor: 'rgba(200,133,26,0.08)', borderRadius: radius.md, padding: space.md, gap: 4, marginTop: space.xs },
   unknownHead:{ flexDirection: 'row', alignItems: 'center', gap: 6 },
-  unknownTitle:{ ...t.bodyStrong, color: color.warn },
+  unknownTitle:{ ...t.bodyStrong, color: color.warn, flexShrink: 1 },
   unknownText:{ ...t.small, color: color.mute },
   provenanceBox:{ borderTopWidth: 1, borderTopColor: 'rgba(200,133,26,0.25)', marginTop: space.xs, paddingTop: space.xs, gap: 2 },
   provenanceTitle:{ ...t.bodyStrong },

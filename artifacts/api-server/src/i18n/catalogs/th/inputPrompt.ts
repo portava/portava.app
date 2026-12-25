@@ -1,0 +1,31 @@
+import type { inputPrompt as en } from "../en/inputPrompt.js";
+import type { Translation } from "../../index.js";
+
+export const inputPrompt: Translation<typeof en> = {
+  label_right_now: "ตอนนี้",
+  ask_right_now: "ตอนนี้ฉันควรทำอะไรดี",
+  label_tonight: "คืนนี้",
+  ask_tonight: "คืนนี้ฉันควรทำอะไรดี",
+  label_meet: "พบปะผู้คน",
+  ask_meet: "ช่วยให้ฉันได้เจอคนใกล้ๆ หน่อย ตอนนี้มีใครอยู่แถวนี้และมีอะไรให้ร่วมสนุกบ้าง",
+  label_build_day: "จัดแผนวันนี้ให้ฉัน",
+  ask_build_day: "จัดแผนวันนี้ให้หน่อย ช่วยวางแผนช่วงที่เหลือของวันให้ฉัน",
+  label_surprise: "เซอร์ไพรส์ฉันที",
+  ask_surprise: "เซอร์ไพรส์ฉันด้วยสิ่งที่ฉันคงนึกไม่ถึง",
+  label_my_trip: "ทริปของฉัน",
+  ask_my_trip: "ทริปของฉันเป็นอย่างไรบ้าง และควรทำอะไรต่อ",
+  label_eat_nearby: "หาอะไรกินใกล้ๆ",
+  ask_eat_nearby: "แถวนี้ฉันควรกินที่ไหนดี",
+  label_after_this: "หลังจากนี้",
+  ask_after_this: "หลังจากนี้เราควรไปไหนต่อดี",
+  label_hidden_gem: "ที่เที่ยวลับ",
+  ask_hidden_gem: "หาที่เที่ยวลับให้หน่อย",
+  label_tonightIn: "คืนนี้ใน {city}",
+  ask_tonightIn: "คืนนี้ใน {city} ฉันควรไปไหนดี",
+  label_eatIn: "หาอะไรกินใน {city}",
+  ask_eatIn: "ใน {city} ฉันควรกินที่ไหนดี",
+  label_nextOnTrip: "ต่อไปในทริปของฉัน",
+  ask_nextOnTrip: "ทริปของฉันควรวางแผนอะไรต่อดี",
+  label_again: "ไป {city} อีกครั้ง",
+  ask_again: "วางแผนทริปไป {city} อีกครั้ง",
+};

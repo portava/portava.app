@@ -25,5 +25,7 @@ export function formatEventLocation(
   if (!cityName) return venue;
   const tokens = venue.split(/[,،，、]/).map((tok) => tok.trim().toLowerCase());
   if (tokens.includes(cityName.toLowerCase())) return venue;
-  return `${venue}, ${cityName}`;
+  return `${venue}${placeComma()}${cityName}`;
 }
+
+import { placeComma } from '../../i18n/index.ts';

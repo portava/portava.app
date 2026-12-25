@@ -353,7 +353,7 @@ function buildCompassExplanation(
   }
 
   if (warnings.length > 0) {
-    parts.push(`Note: ${warnings[0]}`);
+    parts.push(`Note: ${warnings[0]}.`);
   }
 
   parts.push('All distances are straight-line approximations — no live routing provider is used.');

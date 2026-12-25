@@ -510,7 +510,7 @@ export function projectGemLocal(gem: any): MapObject | null {
       opensSheet: true,
       contributable: true,
     },
-    // The server's five fields, not the whole HiddenGem. "Mirrors the server's
+    // The server's fields, not the whole HiddenGem. "Mirrors the server's
     // projectGem" is only true if `payload` mirrors it too — a wider payload
     // here is what let a gem card render vibe tags and a save count with the
     // flag OFF and nothing with it ON. Enforced by serverMirror.test.ts.
@@ -524,6 +524,7 @@ export function projectGemLocal(gem: any): MapObject | null {
       // in the hidden_gems id space, not places'. Carried here so the rollback
       // path cannot lose a subject the gateway path has.
       canonicalPlaceId: gem.canonicalPlaceId ?? null,
+      vibeTags: gem.vibeTags ?? [],
     },
   };
 }
@@ -554,7 +555,7 @@ export function projectEventLocal(ev: any, now: number = Date.now()): MapObject 
       opensSheet: true,
       contributable: true,
     },
-    // The server's five fields. `hasStarted` is the projector's own verdict on
+    // The server's fields. `hasStarted` is the projector's own verdict on
     // its own clock — a card reading it does not re-derive "is this live now",
     // which spec §19 puts server-side.
     payload: {
@@ -563,6 +564,8 @@ export function projectEventLocal(ev: any, now: number = Date.now()): MapObject 
       coverUrl: ev.coverUrl ?? null,
       visibility: ev.visibility ?? null,
       hasStarted: active,
+      category: ev.category ?? null,
+      tags: ev.tags ?? [],
     },
   };
 }

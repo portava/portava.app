@@ -242,7 +242,7 @@ const s = StyleSheet.create({
   addBtnText: {
     ...t.bodyStrong,
     color: color.onInk,
-    fontSize: 15,
+    fontSize: 15, flexShrink: 1,
   },
   emptyWrap: {
     alignItems: 'center',

@@ -35,7 +35,7 @@ export const tripNotices: Translation<typeof en> = {
   shareEnded_nobody_left: "你选择的人都已不在 {trip} 中，因此你的位置共享提前停止了。",
   shareEnded_list_not_changed: "有人已不在 {trip} 中，而你的位置共享无法更新，因此已停止。你可以重新共享。",
   shareEnded_not_in_standing: "你与 {trip} 小队的位置共享提前停止了。",
-  shareEnded_late_stop: "你之前点按的“停止”延迟送达，结束了你与 {trip} 小队的位置共享。你可以重新共享。",
+  shareEnded_late_stop: "你之前点按的“停止共享”延迟送达，结束了你与 {trip} 小队的位置共享。你可以重新共享。",
   paymentPendingTitle: "漫步路线付款仍在处理中",
   paymentPendingBody: "你为 {trip} 发起的付款仍可能成功。它没有被取消，也没有退款。",
   fareTitle_others_unpaid: "共同分担的漫步路线交通费未全部付清",

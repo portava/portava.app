@@ -680,4 +680,6 @@ export const codes = {
   dates_not_set: 'dates not set',
   invalid_dates: 'invalid dates',
   no_baseline_data: 'no baseline data',
+  food_drinks: 'food & drinks',
+  beach_water: 'beach & water',
 } as const;

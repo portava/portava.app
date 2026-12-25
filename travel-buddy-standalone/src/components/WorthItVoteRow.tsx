@@ -215,7 +215,7 @@ const s = StyleSheet.create({
   pillText: {
     fontSize:   12,
     fontWeight: '500',
-    color:      '#6B7280',
+    color:      '#6B7280', flexShrink: 1,
   },
   pillTextWorthActive: { color: '#047857', fontWeight: '700' },
   pillTextSkipActive:  { color: '#B91C1C', fontWeight: '700' },

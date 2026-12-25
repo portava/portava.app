@@ -22,7 +22,7 @@
  * generate candidates filtered to the policy's allowed entity/assistance types
  * → privacy gateway → rank/dedupe → project.
  */
-import { fetchBlockedSet } from '../blocks';
+import { fetchBlockedSet } from '../blocks'; import { onlySuggestableResults } from '../chosenVisibility';
 import { normalizeLocationName, type CanonicalRow } from '../canonicalLocations';
 import { logger } from '../logger';
 import type { SearchQueryContext } from './searchQueryHelpers';
@@ -653,7 +653,7 @@ export async function generateSuggestions(
         const runDispatch = (key: string) =>
           Promise.all(
             dispatchTypes.map((t) =>
-              (context === 'interest' && t === 'interests' ? Promise.resolve(searchProfileInterests(key, 0, perType)) : (scope.skip(t) ? Promise.resolve([] as SearchResult[]) : dispatchSearch(sc, scope.keyFor(t, key), userId, blockedSet, ageRestrictedSet, t, 0, perType, scope.ctxFor(t, ctx)))) // PR-D2-10: the interest FIELD answers from the profile's vocabulary
+              (context === 'interest' && t === 'interests' ? Promise.resolve(searchProfileInterests(key, 0, perType)) : (scope.skip(t) ? Promise.resolve([] as SearchResult[]) : dispatchSearch(sc, scope.keyFor(t, key), userId, blockedSet, ageRestrictedSet, t, 0, perType, scope.ctxFor(t, ctx)).then((rows) => onlySuggestableResults(sc, userId, rows)))) // PR-D2-10: the interest FIELD answers from the profile's vocabulary
                 .catch(() => { noteTypeUnreadable(coverage, t); return [] as SearchResult[]; }),
             ),
           );
@@ -757,7 +757,7 @@ export async function generateSuggestions(
       ...buildCompassStarters(context, POLICY_VERSION, q, policy.maxSuggestions, {
         city,
         cityId: sessionContext?.cityId ?? null,
-        tripId: sessionContext?.tripId ?? null, inOtherWords: (english) => questionInOtherWords(params.locale ?? 'en', english, city),
+        tripId: sessionContext?.tripId ?? null, inOtherWords: (english) => questionInOtherWords(params.locale ?? 'en', english, city), typed: trimmed,
       }),
     );
   }
@@ -994,7 +994,7 @@ async function dispatchAndProject(
   const ctx: SearchQueryContext = { lat: p.lat, lng: p.lng, userCity: p.city, nearbyIntent: false };
   const [perTypeResults] = await protectGatewayCandidates(sc, await Promise.all(
     types.map((t) =>
-      dispatchSearch(sc, p.q, p.userId, blockedSet, ageRestrictedSet, t, 0, perType, ctx)
+      dispatchSearch(sc, p.q, p.userId, blockedSet, ageRestrictedSet, t, 0, perType, ctx).then((rows) => onlySuggestableResults(sc, p.userId, rows))
         .catch(() => { noteTypeUnreadable(p.coverage, t); return [] as SearchResult[]; }),
     ),
   ), []);

@@ -417,14 +417,14 @@ const v = StyleSheet.create({
   ctaHint: { fontSize: 14, color: PP.inkMuted, lineHeight: 20 },
   ctaRow: { flexDirection: 'row', gap: space.sm },
   ctaBtn: {
-    flex: 1, paddingVertical: 14, borderRadius: 12,
+    flex: 1, paddingHorizontal: space.xs, paddingVertical: 14, borderRadius: 12,
     backgroundColor: PP.ink, alignItems: 'center', justifyContent: 'center',
     minHeight: 48,
   },
   ctaBtnPrimary: { backgroundColor: '#1565C0' },
   ctaBtnDisabled: { opacity: 0.5 },
   ctaBtnText: {
-    color: PP.paper, fontFamily: 'Courier',
+    color: PP.paper, textAlign: 'center', fontFamily: 'Courier',
     fontWeight: '700', fontSize: 14, letterSpacing: 0.3,
   },
   disclaimer: {

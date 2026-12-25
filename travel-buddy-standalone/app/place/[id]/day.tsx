@@ -92,7 +92,7 @@ const styles = StyleSheet.create({
   recap: { backgroundColor: color.signal, borderRadius: radius.md, padding: space.md, alignItems: 'center' },
   recapText: { ...t.bodyStrong, color: color.paper },
   moments: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: space.sm, borderWidth: 1, borderColor: color.haze, borderRadius: radius.pill, paddingVertical: space.sm },
-  momentsText: { ...t.bodyStrong, color: color.deep },
+  momentsText: { ...t.bodyStrong, color: color.deep, flexShrink: 1 },
   empty: { padding: space.xl, alignItems: 'center' },
   emptyTitle: { ...t.bodyStrong, color: color.ink, textAlign: 'center' },
   emptyBody: { ...typography.body, color: color.mute, textAlign: 'center', marginTop: space.sm },

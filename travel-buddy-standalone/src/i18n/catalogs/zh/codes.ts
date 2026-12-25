@@ -682,4 +682,6 @@ export const codes: Translation<typeof en> = {
   dates_not_set: '旅行日期未定',
   invalid_dates: '旅行日期无效',
   no_baseline_data: '没有该目的地的参考价格数据',
+  food_drinks: '餐饮',
+  beach_water: '海滩与水上活动',
 };

@@ -342,7 +342,7 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
             </ScrollView>
 
             <View style={styles.stopHeader}>
-              <Text style={styles.sectionLabel}>{tr('itinerary.stops', { count: stops.length })}</Text>
+              <Text style={[styles.sectionLabel, { flexShrink: 1 }]}>{tr('itinerary.stops', { count: stops.length })}</Text>
               <Text style={styles.stopHint}>{tr('itinerary.tapArrowsToReorder')}</Text>
             </View>
 
@@ -490,7 +490,7 @@ const styles = StyleSheet.create({
   styleLabelActive: { color: color.deep },
   styleDesc: { ...t.small, color: color.mute, fontSize: 10, textAlign: 'center', marginTop: 2 },
   stopHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: space.lg, marginBottom: space.sm },
-  stopHint: { ...t.small, color: color.mute, fontSize: 11 },
+  stopHint: { ...t.small, color: color.mute, fontSize: 11, flexShrink: 1 },
   emptyStops: {
     backgroundColor: color.paperRaised, borderRadius: radius.md,
     borderWidth: 1, borderColor: color.haze, padding: space.xl, alignItems: 'center',
@@ -520,7 +520,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.md, padding: space.md, marginTop: space.sm,
     justifyContent: 'center',
   },
-  addStopBtnText: { ...t.bodyStrong, color: color.deep, fontSize: 13 },
+  addStopBtnText: { ...t.bodyStrong, color: color.deep, fontSize: 13, flexShrink: 1 },
   approxNotice: {
     backgroundColor: '#FFF8E1', borderRadius: radius.md, padding: space.md, marginTop: space.lg,
   },

@@ -509,5 +509,5 @@ const s = StyleSheet.create({
     paddingVertical: space.md,
   },
   submitBusy: { opacity: 0.7 },
-  submitText: { ...(t.bodyStrong as object), color: color.onInk },
+  submitText: { ...(t.bodyStrong as object), color: color.onInk, flexShrink: 1 },
 });

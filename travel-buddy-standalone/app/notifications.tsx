@@ -304,7 +304,7 @@ function FeaturedEntryPanel({ entry, onShowAdmin, onClose }: {
       {state.phase === 'loading' && (
         <View style={styles.entryRow}>
           <ActivityIndicator accessibilityLabel={tr('ui.checkingThisRequest')} />
-          <Text style={styles.entryText}>{tr('ui.checkingThisRequest2')}</Text>
+          <Text style={[styles.entryText, { flexShrink: 1 }]}>{tr('ui.checkingThisRequest2')}</Text>
         </View>
       )}
       {state.phase === 'found' && (
@@ -405,7 +405,7 @@ export default function ActivityCenter() {
             hitSlop={8}
           >
             <CheckCheck size={16} color={color.deep} />
-            <Text style={styles.markAllBtnText}>{tr('ui.markAllRead')}</Text>
+            <Text style={[styles.markAllBtnText, { flexShrink: 1 }]}>{tr('ui.markAllRead')}</Text>
           </Pressable>
         )}
         <Pressable accessibilityRole="button" accessibilityLabel={tr('ui.closeNotifications')} onPress={() => router.back()} hitSlop={8} style={{ marginStart: space.md }}>
@@ -695,7 +695,7 @@ function SocialRequestsPane({
                   disabled={busy !== null}
                 >
                   {isBusy && <ActivityIndicator size="small" color={color.mute} />}
-                  <Text style={srStyles.btnDeclineText}>{tr('ui.cancelInvitation')}</Text>
+                  <Text style={[srStyles.btnDeclineText, { flexShrink: 1 }]}>{tr('ui.cancelInvitation')}</Text>
                 </Pressable>
               ) : <>
               <Pressable
@@ -755,7 +755,7 @@ const srStyles = StyleSheet.create({
   actions: { flexDirection: 'row', gap: space.sm, marginTop: space.xs },
   btnAccept: {
     flex: 1,
-    flexDirection: 'row',
+    flexDirection: 'row', paddingHorizontal: space.xs,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 5,
@@ -766,7 +766,7 @@ const srStyles = StyleSheet.create({
   btnAcceptText: { ...t.small, color: color.onInk, fontWeight: '700', fontSize: 13 } as any,
   btnDecline: {
     flex: 1,
-    flexDirection: 'row',
+    flexDirection: 'row', paddingHorizontal: space.xs,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 5,

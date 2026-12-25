@@ -119,7 +119,7 @@ import { RentABuddyThreadHeader } from '../../src/components/rentabuddy/BookingT
 import { MessageEntrance, useMessageEntranceGate } from '../../src/components/MessageEntrance';
 import { BookingMilestoneMessage } from '../../src/components/rentabuddy/BookingMilestoneMessage'; import { latestBookingTransitionKey } from '../../src/features/telegraph/booking/bookingTransition.ts'; // census-telegraph T320
 import { E2EE_VERIFICATION_UI_ENABLED, E2EE_CLAIM_UI_ENABLED } from '../../src/lib/e2ee/verificationGate';
-import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../src/lib/errorCopy.ts'; import { formatDate, dayWord, ltrText, tr } from '../../src/i18n/index.ts'; import { sentLine } from '../../src/features/telegraph/kinds/ownWords.ts';
+import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../src/lib/errorCopy.ts'; import { formatDate, dayWord, ltrText, tr, withoutMarks } from '../../src/i18n/index.ts'; import { withNote } from '../../src/lib/inLine.ts'; import { sentLine } from '../../src/features/telegraph/kinds/ownWords.ts';
 
 // ── Day label helpers ─────────────────────────────────────────────────────────
 
@@ -591,7 +591,7 @@ function MessageBubble({
             }}
             onShare={() => {
               sendFeedback(recPayload.id ?? '', recPayload.category ?? '', 'share').catch(() => {});
-              Share.share({ message: `${recPayload.title} — ${recPayload.reason ?? ''}` }).catch(() => {});
+              Share.share({ message: withoutMarks(withNote(recPayload.title, recPayload.reason)) }).catch(() => {});
             }}
             onNotInterested={() => {
               sendFeedback(recPayload.id ?? '', recPayload.category ?? '', 'not_for_me').catch(() => {});
@@ -2019,7 +2019,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
             ) : (
               <Text style={styles.attachPreviewIcon}>🖼️</Text>
             )}
-            <Text style={styles.attachPreviewLabel} numberOfLines={1}>
+            <Text style={styles.attachPreviewLabel} numberOfLines={2}>
               {mediaPicker.state === 'uploading'
                 ? tr('telegraph.uploading', { uploadProgress: Math.round((mediaPicker.uploadProgress ?? 0) * 100) })
                 : mediaPicker.state === 'failed'

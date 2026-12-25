@@ -83,7 +83,7 @@ import { randomUUID } from "node:crypto";
 import type { Request, Response } from "express";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isFlagEnabled } from "../../../lib/featureFlags.js";
-import { getServiceClient } from "../../../lib/supabase.js";
+import { getServiceClient } from "../../../lib/supabase.js"; import { resolveLayoverOverlap } from "./layoverOverlap.js";
 
 export const TRIP_KERNEL_FLAG = "trip_kernel_enabled";
 
@@ -779,7 +779,7 @@ export async function executeTripCommand(sc: any, cmd: TripCommand, evidence?: {
   } catch (e) {
     error = e;
   }
-  if (evidence && error?.code==='42501') return {ok:false,reason:'TRIP_EVENT_LIST_STALE',detail:'Event list is unavailable',contractVersion:null}; if (isTripFull(error)) { countRejection('TRIP_PARTICIPANT_CAPACITY_REACHED'); return {ok:false,reason:'TRIP_PARTICIPANT_CAPACITY_REACHED',contractVersion:null}; }
+  ({ data, error } = await resolveLayoverOverlap(sc, p_command, { data, error }, (again) => evidence ? sc.rpc('event_menu_kernel_add',{p_command:again,b:evidence.response,d:evidence.device,action_at:evidence.actionAt}) : sc.rpc("trip_kernel_execute", { p_command: again }))); if (evidence && error?.code==='42501') return {ok:false,reason:'TRIP_EVENT_LIST_STALE',detail:'Event list is unavailable',contractVersion:null}; if (isTripFull(error)) { countRejection('TRIP_PARTICIPANT_CAPACITY_REACHED'); return {ok:false,reason:'TRIP_PARTICIPANT_CAPACITY_REACHED',contractVersion:null}; }
   if (error || !data || typeof data !== "object") {
     countRejection("TRIP_KERNEL_UNAVAILABLE");
     return {
@@ -876,7 +876,7 @@ export function sendKernelRejection(
       return;
     case "TRIP_PARTICIPANT_CAPACITY_REACHED":
       res.status(409).json({ error: "conflict", message: "This trip is full", reason: r.reason });
-      return;
+      return; case "TRIP_TEMPORAL_CONFLICT": res.status(409).json({ error: "conflict", message: "Something in this trip is already fixed at that time. Choose another time.", reason: r.reason }); return; // 2779, 2795: a confirmed plan or a commitment; whose it is is not said
     case "TRIP_RESTORE_REMOVAL_NOT_RECORDED": case "TRIP_RESTORE_NOT_LATEST_REMOVAL":
     case "TRIP_RESTORE_ACCESS_MISMATCH": case "TRIP_RESTORE_TRIP_STATUS_UNKNOWN":
       res.status(409).json({ error: "conflict", message: r.detail ?? "This restoration does not match the trip's record", reason: r.reason });
@@ -909,7 +909,7 @@ export function sendKernelRejection(
     case "TRIP_KERNEL_UNAVAILABLE":
     default:
       log?.error({ reason: r.reason, detail: r.detail }, "trip kernel unavailable");
-      res.status(500).json({ error: "db_error", message: "Trip kernel unavailable", reason: "TRIP_KERNEL_UNAVAILABLE" });
+      res.status(500).json({ error: "db_error", message: "This could not be saved. Please try again.", reason: "TRIP_KERNEL_UNAVAILABLE" });
       return;
   }
 }

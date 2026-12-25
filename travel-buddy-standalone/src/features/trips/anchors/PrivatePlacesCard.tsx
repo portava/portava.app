@@ -88,7 +88,7 @@ export function PrivatePlacesCard({
       <View style={s.wrap} testID="private-places-unread">
         <View style={s.row}>
           <CloudOff size={16} color={color.warn} />
-          <Text style={s.detail}>{tr('itinerary.yourPrivatePlacesCouldntLoadedTheyNot')}</Text>
+          <Text style={[s.detail, { flexShrink: 1 }]}>{tr('itinerary.yourPrivatePlacesCouldntLoadedTheyNot')}</Text>
         </View>
         <Pressable onPress={() => { void run(); }} accessibilityRole="button" testID="private-places-retry">
           <Text style={s.action}>{tr('common.tryAgain')}</Text>

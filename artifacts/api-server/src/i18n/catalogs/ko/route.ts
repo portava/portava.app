@@ -24,6 +24,7 @@ export const route: Translation<typeof en> = {
   modeSocial: "어울리기",
   modeArrival: "도착 직후",
   noteStraightLine: "참고: {warning}. 모든 거리는 직선 거리로 계산한 근사치이며 실시간 길찾기 서비스를 사용하지 않아요.",
+  noteStraightLineEarlier: "참고: {warning}. 모든 거리는 직선 거리로 계산한 근사치이며 실시간 길찾기 서비스를 사용하지 않아요.",
   straightLine: "모든 거리는 직선 거리로 계산한 근사치이며 실시간 길찾기 서비스를 사용하지 않아요.",
   nightMode: "밤 나들이 모드: 낮 활동을 먼저 배치함(시작 시각 {clock})",
   lowWalkingMode: "적게 걷기 모드: 800m가 넘는 구간에는 차량 호출 권장 표시",

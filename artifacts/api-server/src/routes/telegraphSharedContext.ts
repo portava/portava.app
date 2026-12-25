@@ -42,7 +42,7 @@ import {
   projectPublicWindows, windowRelationshipFromEdges,
   type ViewerRelationship,
 } from "../services/passport/OpenToPlansService.js"; import { canMessage } from "../lib/messagingPermissions.js"; // the header's window relationship (§45f)
-import { isFlagEnabled } from "../lib/featureFlags.js"; import { getServiceClient } from "../lib/supabase.js"; import { planItemAccessFor } from "../server/trips/privateAnchorShares.js"; import { withholdDecidedPlanItems } from "../domain/trips/policies/privateAnchorAccess.js"; // census-trips §85 (R1): the trip-context door
+import { isFlagEnabled } from "../lib/featureFlags.js"; import { getServiceClient } from "../lib/supabase.js"; import { planItemAccessFor } from "../server/trips/privateAnchorShares.js"; import { withholdDecidedPlanItems } from "../domain/trips/policies/privateAnchorAccess.js"; import { isLayoverRow, isSomebodyElsesLayover } from "../domain/trips/policies/layoverInPlan.js"; // census-trips §85 (R1): the trip-context door
 import { canViewCirclePresenceBatch } from "../lib/circleAccessGuard.js"; import { nameVisibilitySet, presentedName, resolveHandle } from "../lib/publicIdentity.js"; // census-telegraph T295 §45c: the header identity
 
 const log = rootLogger.child({ route: "telegraphSharedContext" });
@@ -824,7 +824,7 @@ router.get(
     // location name, town or country (verifier R1 on 1867c97df: this door served
     // them). An unreadable grant list withholds every private item but the viewer's own.
     const access = await planItemAccessFor(getServiceClient() ?? client, tripId, user.id);
-    const rows = withholdDecidedPlanItems(((data as any[]) ?? []).filter((r) => r.removed_at == null), access); if (!rows) { sendError(res, "degraded_unavailable", "Could not read this trip's plan"); return; }
+    const rows = withholdDecidedPlanItems(((data as any[]) ?? []).filter((r) => r.removed_at == null && !isSomebodyElsesLayover(r, user.id)), access); if (!rows) { sendError(res, "degraded_unavailable", "Could not read this trip's plan"); return; }
     const now = new Date();
     const todayKey = now.toISOString().slice(0, 10);
 
@@ -841,7 +841,7 @@ router.get(
 
     const today = withInstant.filter(isToday).map((e) => toContextItem(e.row));
     // A plan without an hour begins with its day. One whose hour nobody can place is not left out while it may still begin.
-    const later = withInstant.filter((e) => !isToday(e)).map((e) => ({ ...e, starts_at: e.row.starts_at ?? (e.at === null ? null : new Date(e.at).toISOString()), plan_time: e.row.starts_at ? e.time : undefined }));
+    const later = withInstant.filter((e) => !isToday(e)).map((e) => ({ ...e, starts_at: e.row.starts_at ?? (e.at === null ? null : new Date(e.at).toISOString()), plan_time: e.row.starts_at && !isLayoverRow(e.row) ? e.time : undefined })); // the times of a layover are true instants, as stored
     const found = nextShown(later, now.getTime());
     const next = found && toContextItem(found.row);
 

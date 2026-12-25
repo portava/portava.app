@@ -5,7 +5,7 @@
  * word-boundary keyword matching. Used to boost/filter search results
  * and surface the "Compass understood" summary pill.
  */
-import { appLocale, codeText } from '../i18n/index.ts'; import { dotted } from './inLine.ts'; import { readOtherLanguages } from './intentWords.ts';
+import { appLocale, codeText } from '../i18n/index.ts'; import { dotted } from './inLine.ts'; import { readOtherLanguages, withoutAccents } from './intentWords.ts';
 export interface SearchIntent {
   timeSignal?: 'tonight' | 'tomorrow' | 'this_weekend';
   category?: 'nightlife' | 'food' | 'beach' | 'adventure' | 'culture';
@@ -38,7 +38,7 @@ function wb(pattern: string): RegExp {
  */
 export function parseSearchIntent(query: string): SearchIntent {
   if (!query || query.trim().length < 2) return {};
-  const q = query.trim();
+  const q = withoutAccents(query.trim()).replace(/\b(que(?: no)?|o|donde|como|cuando) sea\b/gi, '$1'); // \b takes an accented letter for the end of a word: "Barça" is no bar, "París" is Paris; "que sea" is "let it be"
   const intent: SearchIntent = {};
 
   // ── Time signals ────────────────────────────────────────────────────────
@@ -95,7 +95,7 @@ export function parseSearchIntent(query: string): SearchIntent {
       break;
     }
   }
-  readOtherLanguages(q, intent);
+  readOtherLanguages(query, intent);
   return intent;
 }
 

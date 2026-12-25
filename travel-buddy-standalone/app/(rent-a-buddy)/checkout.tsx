@@ -30,7 +30,7 @@ import { GlobalTimePicker } from '../../src/components/selectors/GlobalTimePicke
 import { DurationPicker, type DurationOption } from '../../src/components/selectors/DurationPicker';
 import {
   fromISODate, fromHHmm, formatDisplayDate, formatDisplayTime, toISODate,
-} from '../../src/lib/dateTime/formatters'; import { formatDateTime, formatSpan, formatUsd, formatWithCode, formatStoredDay, formatStoredClock, formatStoredInstant, formatUtc, formatDistance, codeText, isolate, placeWithCountry, plainNumber, tr } from '../../src/i18n/index.ts'; import { trx } from '../../src/i18n/rich.ts'; import { useLocalEmergencyNumbers } from '../../src/components/rentabuddy/localEmergencyNumbers.ts';
+} from '../../src/lib/dateTime/formatters'; import { formatDateTime, formatSpan, formatUsd, formatWithCode, formatStoredDay, formatStoredClock, formatStoredInstant, formatUtc, formatDistance, codeText, isolate, placeWithCountry, plainNumber, tr } from '../../src/i18n/index.ts'; import { trx } from '../../src/i18n/rich.ts'; import { useLocalEmergencyNumbers } from '../../src/components/rentabuddy/localEmergencyNumbers.ts'; import { letterOf } from '../../src/lib/signNames.ts';
 
 type AsyncStorageStub = { setItem(k: string, v: string): Promise<void>; getItem(k: string): Promise<string | null> };
 const getStorage = (): AsyncStorageStub | null => {
@@ -474,7 +474,7 @@ export default function RentABuddyCheckout() {
         {/* Buddy summary */}
         <View style={styles.buddyRow}>
           <View style={styles.buddyAvatar}>
-            <Text style={styles.buddyInitial}>{buddy.displayName?.[0]?.toUpperCase() ?? '?'}</Text>
+            <Text style={styles.buddyInitial}>{letterOf(buddy.displayName ?? '?')}</Text>
           </View>
           <View style={{ flex: 1 }}>
             <Text style={styles.buddyName}>{buddy.displayName ?? tr('buddyBooking.localBuddy')}</Text>
@@ -550,7 +550,7 @@ export default function RentABuddyCheckout() {
                 onPress={() => setShowDatePicker(true)}
               >
                 <Calendar size={14} color={date ? color.ink : color.haze} />
-                <Text style={date ? styles.inputTriggerText : styles.inputPlaceholder} numberOfLines={1}>
+                <Text style={date ? styles.inputTriggerText : styles.inputPlaceholder} numberOfLines={2}>
                   {date ? formatDisplayDate(fromISODate(date) ?? new Date()) : tr('buddyBooking.selectDate')}
                 </Text>
               </Pressable>
@@ -562,7 +562,7 @@ export default function RentABuddyCheckout() {
                 onPress={() => setShowTimePicker(true)}
               >
                 <Clock size={14} color={time ? color.ink : color.haze} />
-                <Text style={time ? styles.inputTriggerText : styles.inputPlaceholder} numberOfLines={1}>
+                <Text style={time ? styles.inputTriggerText : styles.inputPlaceholder} numberOfLines={2}>
                   {time ? (fromHHmm(time) ? formatDisplayTime(fromHHmm(time)!) : time) : tr('buddyBooking.selectOptional')}
                 </Text>
               </Pressable>
@@ -846,7 +846,7 @@ const styles = StyleSheet.create({
     paddingVertical: space.sm, paddingHorizontal: space.md,
     backgroundColor: color.deep, borderRadius: radius.sm,
   },
-  refusalActionText: { ...t.small, fontWeight: '700', color: color.onInk },
+  refusalActionText: { ...t.small, fontWeight: '700', color: color.onInk, flexShrink: 1 },
   buddyRow: {
     flexDirection: 'row', alignItems: 'center', gap: space.md,
     padding: space.lg, backgroundColor: color.paperRaised,
@@ -938,7 +938,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#F7F7F7', borderRadius: radius.md,
     borderWidth: 1, borderColor: color.haze, padding: space.md,
   },
-  legalTitle: { ...t.small, fontWeight: '700', color: color.ink, letterSpacing: 0.2 },
+  legalTitle: { ...t.small, fontWeight: '700', color: color.ink, letterSpacing: 0.2, flexShrink: 1 },
   legalBody: { ...t.small, color: color.mute, lineHeight: 18 },
   policyRow: {
     flexDirection: 'row', alignItems: 'flex-start', gap: space.md,
@@ -964,7 +964,7 @@ const styles = StyleSheet.create({
     backgroundColor: color.signal, borderRadius: radius.md, paddingVertical: space.md,
   },
   confirmBtnDisabled: { backgroundColor: color.haze },
-  confirmBtnText: { ...t.bodyStrong, color: color.onInk },
+  confirmBtnText: { ...t.bodyStrong, color: color.onInk, flexShrink: 1 },
 });
 
 const tut = StyleSheet.create({

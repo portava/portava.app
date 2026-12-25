@@ -202,7 +202,7 @@ const s = StyleSheet.create({
     alignSelf: 'center', marginBottom: space.md,
   },
   head: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.sm },
-  title: { ...t.bodyStrong, color: color.ink, fontWeight: '700' },
+  title: { ...t.bodyStrong, color: color.ink, fontWeight: '700', flexShrink: 1 },
   note: { ...t.small, color: color.mute, lineHeight: 18, marginBottom: space.md },
   sectionLabel: {
     ...t.stamp, fontFamily: 'Courier', color: color.mute, fontSize: 10,
@@ -216,7 +216,7 @@ const s = StyleSheet.create({
     backgroundColor: color.paper,
   },
   optionActive: { backgroundColor: color.signalStrong, borderColor: color.signalStrong },
-  optionText: { ...t.small, fontWeight: '700', color: color.ink, fontSize: 12 },
+  optionText: { ...t.small, fontWeight: '700', color: color.ink, fontSize: 12, flexShrink: 1 },
   optionTextActive: { color: color.onInk },
   toggleRow: {
     flexDirection: 'row', alignItems: 'center', gap: space.md,
@@ -246,5 +246,5 @@ const s = StyleSheet.create({
     backgroundColor: color.signalStrong, borderRadius: radius.md, paddingVertical: 14, marginTop: space.md,
   },
   ctaDisabled: { opacity: 0.6 },
-  ctaText: { ...t.bodyStrong, color: color.onInk },
+  ctaText: { ...t.bodyStrong, color: color.onInk, flexShrink: 1 },
 });

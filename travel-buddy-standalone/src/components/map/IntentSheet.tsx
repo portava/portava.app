@@ -482,7 +482,7 @@ const s = StyleSheet.create({
   controlTitle: {
     ...t.bodyStrong,
     fontSize: 13,
-    color: ON_DARK,
+    color: ON_DARK, flexShrink: 1,
   },
   controlValue: {
     ...t.stamp,

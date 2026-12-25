@@ -41,7 +41,7 @@ import { CAPTURE_QUALITY } from '../constants/mediaLimits.ts'; import { normaliz
 import { uploadMedia, validateMedia, type PickedMedia } from '../services/media.ts';
 import { useSession } from '../context/SessionContext.tsx';
 import type { Place } from '../lib/location/placeTypes.ts';
-import { HighlightComposer } from './HighlightComposer.tsx';
+import { HighlightComposer } from './HighlightComposer.tsx'; import { notifyHeldPost } from './heldPostNotice.ts';
 import { MediaFilterEditor, type FilterApplyResult } from './MediaFilterEditor.tsx';
 import { useMediaPicker } from '../hooks/useMediaPicker.ts';
 import { DatePickerField } from './DateTimePickerField';
@@ -553,7 +553,7 @@ function PostDraft({
           locationName: selectedPlace.displayName,
           locationCity: selectedPlace.city,
           locationCountry: selectedPlace.country,
-          locationLat: selectedPlace.lat,
+          locationLat: selectedPlace.lat, locationKind: selectedPlace.type, // how far away "left" is
           locationLng: selectedPlace.lng,
           ...(isGps ? { userGpsLat: selectedPlace.lat, userGpsLng: selectedPlace.lng } : {}),
         };
@@ -995,7 +995,7 @@ function PostDraft({
                       ))}
                     </View>
                     <Text style={uc.privacyHint}>
-                      {locationPrivacyHint(locationPrivacyMode, { hasPlace: true, scheduledTime })}
+                      {locationPrivacyHint(locationPrivacyMode, { hasPlace: true, scheduledTime, watched: selectedPlace.lat != null && selectedPlace.lng != null && !['region', 'country'].includes(selectedPlace.type) })}
                     </Text>
                     {locationPrivacyMode === 'delayed_until_time' && (
                       <>
@@ -1137,7 +1137,7 @@ const fs = StyleSheet.create({
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
   chipOn: { backgroundColor: color.signal, borderColor: color.signal },
-  chipText: { ...t.small, fontWeight: '700', color: color.ink },
+  chipText: { ...t.small, fontWeight: '700', color: color.ink, flexShrink: 1 },
   chipTextOn: { color: color.onInk },
   apply: { backgroundColor: color.ink, borderRadius: radius.md, paddingVertical: space.md, alignItems: 'center' },
   applyText: { ...t.bodyStrong, color: color.onInk },
@@ -1182,7 +1182,7 @@ const uc = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  typeChipLabel: { ...t.bodyStrong, fontSize: 13, color: color.ink },
+  typeChipLabel: { ...t.bodyStrong, fontSize: 13, color: color.ink, flexShrink: 1 },
 
   /* type grid — 2 columns */
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: space.md },
@@ -1267,7 +1267,7 @@ const uc = StyleSheet.create({
     borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised,
     alignSelf: 'flex-start',
   },
-  locBtnText: { ...t.small, fontWeight: '700', color: color.deep },
+  locBtnText: { ...t.small, fontWeight: '700', color: color.deep, flexShrink: 1 },
   locChip: {
     flexDirection: 'row', alignItems: 'center', gap: 6,
     paddingHorizontal: 12, paddingVertical: 8,
@@ -1311,19 +1311,6 @@ const uc = StyleSheet.create({
   submitBtnDisabled: { opacity: 0.45 },
   submitText: { ...t.bodyStrong, color: color.onInk, fontSize: 15 },
 });
-
-/** A created post the server is holding: say so, and where it is, instead of closing as if it were live. */
-function notifyHeldPost(postStatus: string): void {
-  const why =
-    postStatus === 'pending_location_exit' ? tr('posts.toKeepLiveLocationPrivateGoesLive')
-    : postStatus === 'pending_delay' ? tr('posts.itGoesLiveTimeSet')
-    : postStatus === 'pending_safety_review' ? tr('posts.itGoesLiveOnceQuickSafetyCheck')
-    : tr('posts.itWillGoLiveShortly');
-  Alert.alert(tr('posts.postedNotLiveYet'), why, [
-    { text: tr('posts.viewPendingPosts'), onPress: () => router.push('/pending-posts' as never) },
-    { text: tr('common.ok'), style: 'cancel' },
-  ]);
-}
 
 /** What a filter of the feed is called on screen. PULSE_FILTERS holds the names the code compares. */
 const FILTER_LABELS: Record<PulseFilter, string> = {

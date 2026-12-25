@@ -119,7 +119,7 @@ function MemoryTimeInputs({ bound, value, onChange, disabled }: {
       {value.original !== null && <Text style={s.timeHelp}>{tr('memories.saved2', { bound: boundWord(bound), original: value.original })}</Text>}
       <Text style={s.timeHelp}>{tr('memories.dateYyyyMmDd')}</Text>
       <TextInput testID={`memory-${bound}-date`} accessibilityLabel={tr('memories.dateYyyyMmDd2', { label })}
-        style={[s.input, ltrInput()]} value={value.date} placeholder="YYYY-MM-DD" editable={!disabled} autoCorrect={false} autoCapitalize="none"
+        style={[s.input, ltrInput()]} value={value.date} placeholder={tr('time.dateHint')} editable={!disabled} autoCorrect={false} autoCapitalize="none"
         onChangeText={date => onChange({ ...value, date: latinDigits(date), touched: true, cleared: false })} />
       <Text style={s.timeHelp}>{tr('memories.time24HourHhMmSsFractional')}</Text>
       <TextInput testID={`memory-${bound}-time`} accessibilityLabel={tr('memories.timeHhMmSs', { label })}

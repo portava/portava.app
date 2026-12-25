@@ -40,7 +40,7 @@ import { AvatarImage } from '../../src/components/ui/DisplayMediaImage';
 import { useBlockedIds } from '../../src/context/BlockedIdsContext';
 import { TripCard } from '../../src/components/cards/TripCard';
 import { TripCardSkeleton } from '../../src/components/loading/TripCardSkeleton';
-import { EmptyState } from '../../src/components/ui/EmptyState'; import { errorCopy } from '../../src/lib/errorCopy.ts'; import { isolate, placeWithCountry, tr as trText } from '../../src/i18n/index.ts'; import { trx } from '../../src/i18n/rich.ts';
+import { EmptyState } from '../../src/components/ui/EmptyState'; import { errorCopy } from '../../src/lib/errorCopy.ts'; import { appLocale, isolate, placeWithCountry, tr as trText } from '../../src/i18n/index.ts'; import { trx } from '../../src/i18n/rich.ts';
 
 function MeetupsShortcut({ count }: { count: number }) {
   const label = count > 9 ? '9+' : count > 0 ? String(count) : null;
@@ -449,7 +449,7 @@ function TripsScreen() {
                 <View style={styles.addBanner}>
                   <Briefcase size={16} color={color.signal} />
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.addBannerTitle} numberOfLines={1}>
+                    <Text style={styles.addBannerTitle} numberOfLines={appLocale() === 'en' ? 1 : 2}>
                       {eventTitle === undefined ? trText('trips.checkingEvent') : eventTitle === null ? trText('trips.eventUnavailable') : trText('trips.addToATrip', { eventTitle })}
                     </Text>
                     {eventTitle ? <Text style={styles.addBannerSub}>{trText('trips.tapOneTripsBelowAdd')}</Text> : null}
@@ -679,7 +679,7 @@ const styles = StyleSheet.create({
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   meta: { ...t.small, color: color.mute },
   empty: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, padding: space.xl, borderRadius: radius.lg, borderWidth: 1.5, borderColor: color.haze, borderStyle: 'dashed' },
-  emptyText: { ...t.body, color: color.deep, fontWeight: '600' },
+  emptyText: { ...t.body, color: color.deep, fontWeight: '600', flexShrink: 1 },
   state: { padding: space.xxl, alignItems: 'center' },
   stateText: { ...t.small, color: color.mute },
   bigEmpty: { alignItems: 'center', gap: space.sm, padding: space.xxl, backgroundColor: color.paperRaised, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze },
@@ -716,7 +716,7 @@ const styles = StyleSheet.create({
   inviteGoneText: { ...(t.small as object), color: color.mute, flex: 1 },
   inviteBtn: {
     flex: 1,
-    flexDirection: 'row',
+    flexDirection: 'row', paddingHorizontal: space.xs,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 5,
@@ -749,14 +749,14 @@ const styles = StyleSheet.create({
     padding: 4,
   },
   segBtn: {
-    flex: 1,
+    flex: 1, paddingHorizontal: space.xs,
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 10,
     borderRadius: radius.pill,
   },
   segBtnActive: { backgroundColor: color.ink },
-  segLabel: { ...t.small, fontWeight: '700', color: color.mute, fontSize: 13 },
+  segLabel: { ...t.small, textAlign: 'center', fontWeight: '700', color: color.mute, fontSize: 13 },
   segLabelActive: { color: color.onInk },
 });
 

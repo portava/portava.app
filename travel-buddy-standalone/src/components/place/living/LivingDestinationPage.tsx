@@ -73,7 +73,7 @@ import type {
   LivingDedupGroup,
   TimelineSlice,
 } from '../../../types/placeLiving.ts';
-import type { CanonicalPlace } from '../../../types/canonicalPlace.ts'; import { codeLabel, formatDecimal, tr } from '../../../i18n/index.ts';
+import type { CanonicalPlace } from '../../../types/canonicalPlace.ts'; import { appLocale, codeLabel, formatDecimal, tr } from '../../../i18n/index.ts';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -500,8 +500,8 @@ const strip = StyleSheet.create({
     paddingHorizontal: space.md,
     paddingVertical: 7,
   },
-  shareText: { ...typography.button, color: color.signalDim },
-  shareHint: { ...typography.metadata, color: color.mute },
+  shareText: { ...typography.button, color: color.signalDim, flexShrink: 1 },
+  shareHint: { ...typography.metadata, color: color.mute, flexShrink: 1 },
   // §10 re-ask takes the warn tint: neither Live's vermilion nor emerging's teal.
   reaskBtn: { backgroundColor: color.warn + '12', borderColor: color.warn + '55' },
 });
@@ -748,7 +748,7 @@ const oc = StyleSheet.create({
   },
   title: {
     ...typography.cardTitle,
-    color: color.ink,
+    color: color.ink, flexShrink: 1,
   },
   openBadgeRow: {
     flexDirection: 'row',
@@ -1055,7 +1055,7 @@ function PlaceBeFirstCard({ placeName, bucketLabel, onPress }: PlaceBeFirstCardP
       <Camera size={32} color={color.faint} />
       <Text style={bef.title}>{tr('discovery.beTheFirst')}</Text>
       <Text style={bef.body}>
-        {tr('discovery.noOneHasSharedShotsYet', { bucketLabel: bucketLabel.toLowerCase(), placeName })}
+        {tr('discovery.noOneHasSharedShotsYet', { bucketLabel: appLocale() === 'en' ? bucketLabel.toLowerCase() : bucketLabel, placeName })}
       </Text>
       <Pressable
         style={({ pressed }) => [bef.cta, pressed && { opacity: 0.75 }]}
@@ -1366,7 +1366,7 @@ const ls = StyleSheet.create({
   },
   text: {
     ...typography.caption,
-    color: color.mute,
+    color: color.mute, flexShrink: 1,
   },
 });
 

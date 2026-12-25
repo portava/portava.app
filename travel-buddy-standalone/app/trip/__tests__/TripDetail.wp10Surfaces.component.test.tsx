@@ -235,6 +235,8 @@ jest.mock('../../../src/features/trips/sharedContent/TripSharedContentSection.ts
 // NOTE: intentional stub — a marker component echoing its props; the card has its own suite.
 jest.mock('../../../src/features/trips/crew/TripGeofenceCard.tsx', () => ({ TripGeofenceCard: mockMarker('wp10-geofence') }));
 // NOTE: intentional stub — a marker component echoing its props; the card has its own suite.
+jest.mock('../../../src/features/trips/layover/TripLayoverConnectionsCard.tsx', () => ({ TripLayoverConnectionsCard: mockMarker('wp10-layovers') }));
+// NOTE: intentional stub — a marker component echoing its props; the card has its own suite.
 jest.mock('../../../src/features/trips/closeout/TripPostTripCard.tsx', () => ({ TripPostTripCard: mockMarker('wp10-posttrip') }));
 const mockRunLifecycleAction = jest.fn(), mockReadTripPlace = jest.fn(), mockForgetTripCopy = jest.fn();
 jest.mock('../../../src/features/trips/offline/tripOffline.ts', () => ({
@@ -409,6 +411,20 @@ describe('Trip Detail — WP-10 surfaces', () => {
     expect(props('wp10-geofence').isMember).toBe(true);
     expect(screen.queryByTestId('wp10-join')).toBeNull();
     expect(mockGetTripMemberRole).toHaveBeenCalledTimes(2);
+  });
+
+  it('what a co-host may change about the flights does not come and go while the same role is read again', async () => {
+    mockSessionValue = { isAuthed: true, configured: true, userId: 'someone-else' };
+    let finish!: (role: string) => void;
+    mockGetTripMemberRole.mockResolvedValueOnce('co_host').mockReturnValueOnce(new Promise<string>(resolve => { finish = resolve; })).mockResolvedValue('member');
+    await render(<TripDetail />);
+    expect(props('wp10-layovers').isHost).toBe(true);
+    await deliverTripRead();
+    expect(props('wp10-layovers').isHost).toBe(true);
+    await act(async () => { finish('co_host'); });
+    expect(props('wp10-layovers').isHost).toBe(true);
+    await deliverTripRead(); // no longer one: it goes with that answer
+    expect(props('wp10-layovers').isHost).toBe(false);
   });
 
   it('withholds a removed co-host’s controls during a recheck, in the private preview and after a member-only return', async () => {

@@ -116,8 +116,8 @@ export function SettingsHeader({
         <ArrowLeft size={22} color={PP.ink} />
       </Pressable>
       <View style={{ flex: 1, alignItems: 'center' }}>
-        <Text style={st.headerTitle} numberOfLines={1}>{title}</Text>
-        {subtitle ? <Text style={st.headerSubtitle} numberOfLines={1}>{subtitle}</Text> : null}
+        <Text style={st.headerTitle} numberOfLines={2}>{title}</Text>
+        {subtitle ? <Text style={st.headerSubtitle} numberOfLines={2}>{subtitle}</Text> : null}
       </View>
       <View style={st.headerRight}>{right ?? null}</View>
     </View>
@@ -175,12 +175,12 @@ export function SettingsDivider() {
 }
 
 export function SettingsRow({
-  icon, title, subtitle, onPress, right, chevron = true, danger, disabled, testID,
-  accessibilityRole: arole, accessibilityState: astate, accessibilityLabel: alabel, wholeSubtitle,
+  icon, title, subtitle, wholeSubtitle, onPress, right, chevron = true, danger, disabled, testID,
+  accessibilityRole: arole, accessibilityState: astate, accessibilityLabel: alabel,
 }: {
   icon?: React.ReactNode;
   title: string;
-  subtitle?: string; /** For a text that must be read to its end, however large the letters are. */ wholeSubtitle?: boolean;
+  subtitle?: string; /** Never cut, however large the letters are: for a row that has no page of its own to say the rest. */ wholeSubtitle?: boolean;
   onPress?: () => void;
   /** Right-side control (e.g. Switch, value text). Replaces the chevron. */
   right?: React.ReactNode;
@@ -196,8 +196,8 @@ export function SettingsRow({
     <>
       {icon ? <View style={[st.rowIcon, danger && st.rowIconDanger]}>{icon}</View> : null}
       <View style={{ flex: 1 }}>
-        <Text style={[st.rowTitle, danger && st.rowTitleDanger]} numberOfLines={1}>{title}</Text>
-        {subtitle ? <Text style={st.rowSubtitle} numberOfLines={wholeSubtitle ? undefined : 2}>{subtitle}</Text> : null}
+        <Text style={[st.rowTitle, danger && st.rowTitleDanger]} numberOfLines={2}>{title}</Text>
+        {subtitle ? <Text style={st.rowSubtitle} numberOfLines={wholeSubtitle ? undefined : 3}>{subtitle}</Text> : null}
       </View>
       {right !== undefined
         ? right
@@ -234,7 +234,7 @@ export function ToggleRow({
   return (
     <SettingsRow
       title={title}
-      subtitle={subtitle}
+      subtitle={subtitle} wholeSubtitle
       right={
         <Switch
           accessibilityState={{ checked: value, disabled: disabled }}
@@ -456,7 +456,7 @@ const st = StyleSheet.create({
     backgroundColor: PP.ink, borderRadius: radius.pill,
     paddingVertical: 14, minHeight: 48,
   },
-  saveBarText: { ...t.bodyStrong, color: PP.paper, fontWeight: '700', fontSize: 15 },
+  saveBarText: { ...t.bodyStrong, color: PP.paper, fontWeight: '700', fontSize: 15, flexShrink: 1 },
 
   errorBanner: {
     flexDirection: 'row', alignItems: 'center', gap: space.sm,

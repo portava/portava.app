@@ -208,7 +208,7 @@ ${robots}
 <style>
   body{margin:0;font-family:Georgia,serif;background:#0E1B31;color:#F5EFE0;display:flex;min-height:100vh;align-items:center;justify-content:center}
   .card{max-width:420px;margin:24px;padding:40px 32px;border:2px solid #C9A227;background:#152642;text-align:center}
-  .kicker{letter-spacing:6px;font-size:12px;color:#C9A227;margin-bottom:6px}[dir=rtl] .kicker,:lang(ko) .kicker,:lang(zh) .kicker{letter-spacing:0}body:lang(ko),body:lang(zh){font-family:system-ui,sans-serif}body:lang(ko){word-break:keep-all}
+  .kicker{letter-spacing:6px;font-size:12px;color:#C9A227;margin-bottom:6px}[dir=rtl] .kicker,:lang(ko) .kicker,:lang(zh) .kicker,:lang(ja) .kicker,:lang(th) .kicker{letter-spacing:0}body:lang(ko),body:lang(zh),body:lang(ja),body:lang(th){font-family:system-ui,sans-serif}body:lang(ko){word-break:keep-all}body:lang(ja){line-break:strict}:lang(ja) h1{line-height:1.4}:lang(th) h1{line-height:1.5}:lang(ja) p,:lang(th) p{line-height:1.7}
   h1{font-size:26px;margin:10px 0 6px}h1,p{unicode-bidi:plaintext}
   p{opacity:.8;font-size:15px;line-height:1.5}
   a.btn{display:inline-block;margin-top:18px;padding:12px 28px;background:#C9A227;color:#152642;text-decoration:none;font-weight:bold}
@@ -484,10 +484,10 @@ const ENTITY_SPECS: EntitySpec[] = [
     async resolve(sc, id, locale) {
       const { data } = await sc
         .from("events")
-        .select("title, description, visibility, state, city, country, starts_at")
+        .select("title, description, visibility, state, city, country, starts_at, host_id")
         .eq("id", id)
         .maybeSingle();
-      if (!data) return null;
+      if (!data || data.host_id === null) return null; // without a host it is open to nobody new
       if (data.visibility !== "public") return null;
       if (["draft", "cancelled", "archived"].includes(String(data.state))) return null;
       const where = sharePlace(locale, data.country, data.city);

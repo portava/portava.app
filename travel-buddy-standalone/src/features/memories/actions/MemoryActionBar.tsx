@@ -335,7 +335,7 @@ const s = StyleSheet.create({
     borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised,
   },
   chipBusy: { opacity: 0.6 },
-  chipText: { ...(t.small as object), color: color.deep, fontWeight: '600' },
+  chipText: { ...(t.small as object), color: color.deep, fontWeight: '600', flexShrink: 1 },
   note: { ...(t.small as object), color: color.mute },
   link: { ...(t.small as object), color: color.deep, fontWeight: '600', textDecorationLine: 'underline', marginTop: space.xs },
   backdrop: { flex: 1, backgroundColor: 'rgba(17,17,15,0.35)' },

@@ -108,7 +108,6 @@ export const meetups: Translation<typeof en> = {
   timeTbd: '시간 미정',
   title2: '제목: {title}',
   place: '장소: {locationName}',
-  none: '없음',
   description: '설명: {description}',
   time: '시간: {when}',
   ageLimit2: '나이 제한: {limit}',
@@ -239,4 +238,8 @@ export const meetups: Translation<typeof en> = {
   approximateMeetupAreaPinned: '대략적인 만남 지역이 표시됐어요',
   thisBuddyHasPinnedRoughMeetupArea: '이 버디가 대략적인 만남 지역을 표시했어요(정확한 지점은 절대 표시되지 않아요). 휴대폰에서 Portava를 열면 지도에서 볼 수 있어요.',
   someoneInvitedYou: '누군가 모임에 초대했어요',
+  placeNone: '장소: 없음',
+  descriptionNone: '설명: 없음',
+  timeNone: '시간: 없음',
+  ageLimitNone: '나이 제한: 없음',
 };

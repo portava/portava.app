@@ -195,6 +195,9 @@ test('monogramFor derives airport-code style initials', () => {
   assert.equal(monogramFor('New York'), 'NY');
   assert.equal(monogramFor('Rio de Janeiro'), 'RDJ');
   assert.equal(monogramFor('São Paulo'), 'SP');
+  assert.equal(monogramFor('กระบี่'), 'กระ', 'a Thai vowel or tone above a letter does not end the word');
+  assert.equal(monogramFor('ภูเก็ต'), 'ภูเก็');
+  assert.equal(monogramFor('เกาะ เต่า'), 'กต', 'not the vowels in front of the letters');
   assert.equal(monogramFor(''), 'ST');
   assert.equal(monogramFor('!!!'), 'ST');
 });

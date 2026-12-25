@@ -340,9 +340,9 @@ const styles = StyleSheet.create({
   },
   chipPressed: { opacity: 0.8 },
   dot: { width: 7, height: 7, borderRadius: 999 },
-  chipLabel: { ...typography.metadata, color: color.mute, textTransform: 'uppercase' },
+  chipLabel: { ...typography.metadata, color: color.mute, textTransform: 'uppercase', flexShrink: 1 },
   chipValue: { ...typography.label, color: color.ink },
-  chipConflict: { ...typography.metadata, textTransform: 'uppercase' },
+  chipConflict: { ...typography.metadata, textTransform: 'uppercase', flexShrink: 1 },
 });
 
 const sheet = StyleSheet.create({
@@ -386,6 +386,6 @@ const sheet = StyleSheet.create({
     borderColor: color.signal + '55',
     backgroundColor: color.paper,
   },
-  reaskText: { ...typography.label, color: color.ink },
-  reaskHint: { ...typography.metadata, color: color.mute },
+  reaskText: { ...typography.label, color: color.ink, flexShrink: 1 },
+  reaskHint: { ...typography.metadata, color: color.mute, flexShrink: 1 },
 });

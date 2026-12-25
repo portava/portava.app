@@ -1023,7 +1023,7 @@ const s = StyleSheet.create({
   avatar: { width: avatar.s40, height: avatar.s40, borderRadius: avatar.s40 / 2, backgroundColor: color.haze },
   avatarFallback: { alignItems: 'center', justifyContent: 'center', backgroundColor: color.deep },
   avatarFallbackText: { color: color.onInk, fontSize: 16, fontWeight: '700' },
-  author: { ...t.bodyStrong, color: color.ink, fontSize: 15 },
+  author: { ...t.bodyStrong, color: color.ink, fontSize: 15, flexShrink: 1 },
   meta: { ...t.small, color: color.faint, fontSize: 12, lineHeight: 16 },
   kindBadge: { alignSelf: 'flex-start', paddingHorizontal: 7, paddingVertical: 2, borderRadius: radius.sm, marginBottom: 3 },
   kindText: { fontFamily: 'Courier', fontSize: 9, fontWeight: '700', letterSpacing: 0.5 },
@@ -1061,7 +1061,7 @@ const s = StyleSheet.create({
   outlineBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1.5, borderColor: color.signal, borderRadius: radius.sm, paddingHorizontal: space.md, paddingVertical: 6 },
   outlineText: { ...t.small, fontWeight: '800', color: color.signal, fontSize: 12 },
   solidBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: color.signal, borderRadius: radius.sm, paddingHorizontal: space.md, paddingVertical: 6 },
-  solidText: { ...t.small, fontWeight: '800', color: color.onInk, fontSize: 12 },
+  solidText: { ...t.small, fontWeight: '800', color: color.onInk, fontSize: 12, flexShrink: 1 },
 
   step: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   stepN: { fontFamily: 'Courier', fontSize: 11, fontWeight: '700', color: color.deep, width: 16 },
@@ -1080,7 +1080,7 @@ const s = StyleSheet.create({
   compassBadge: { width: icon.s22, height: icon.s22, borderRadius: icon.s22 / 2, backgroundColor: color.deep, alignItems: 'center', justifyContent: 'center' },
   compassLabel: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: color.deep, letterSpacing: 1 },
   reasonRow: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#E2EDF0', alignSelf: 'flex-start', paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.sm },
-  reason: { ...t.small, color: color.deep, fontSize: 11 },
+  reason: { ...t.small, color: color.deep, fontSize: 11, flexShrink: 1 },
   prov: { ...t.small, color: color.faint, fontStyle: 'italic', fontSize: 11 },
 
   noteCard: { backgroundColor: color.paper, borderStyle: 'dashed' },

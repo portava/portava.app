@@ -276,7 +276,7 @@ export const TEMPLATES: NotificationTemplate[] = [
     defaultPriority: 'urgent',
     defaultChannels: ['in_app', 'push'],
     title: ({ travelerName }, l) => tr(l, 'safety.alertTitle', { name: travelerName || tr(l, 'notifications.aTravelerFirst') }),
-    body: ({ area, place, planUnchecked, missedTime }, l) => tr(l, place ? 'safety.alertBodyPlace' : planUnchecked ? 'safety.alertBodyPlanUnchecked' : 'safety.alertBody', { place, area: area || tr(l, 'safety.anUnknownArea'), time: missedTime || tr(l, 'safety.aScheduledTime') }),
+    body: (params, l) => safeReturnAlertBody(params, l),
     actionUrl: () => '/safety-history',
   }),
   tpl({
@@ -1327,7 +1327,7 @@ export function getTemplate(eventType: string): NotificationTemplate | null {
   return TEMPLATE_MAP.get(eventType) ?? null;
 }
 
-import { DISPLAY_NAME_MAX_LENGTH, truncateDisplayName } from '../../lib/displayName'; import { SOURCE_LOCALE, tr, type MessageKey, type ServerLocale } from '../../i18n/index.js'; import type { CoordinationAct } from '../telegraph/coordinationNotifications.js'; import type { SafetySignal } from '../telegraph/safetyNotifications.js'; import { nameOrSomeone } from './noticeLanguage.js';
+import { DISPLAY_NAME_MAX_LENGTH, truncateDisplayName } from '../../lib/displayName'; import { SOURCE_LOCALE, tr, type MessageKey, type ServerLocale } from '../../i18n/index.js'; import type { CoordinationAct } from '../telegraph/coordinationNotifications.js'; import type { SafetySignal } from '../telegraph/safetyNotifications.js'; import { nameOrSomeone } from './noticeLanguage.js'; import { placeWordInside } from '../../lib/placeWords.js';
 
 /** Param keys that carry a user's display name and must be length-capped. */
 const NAME_PARAM_KEYS = ['actor', 'travelerName'] as const;
@@ -1376,6 +1376,30 @@ TEMPLATES.push(offAppCaseTemplate); TEMPLATE_MAP.set(offAppCaseTemplate.eventTyp
 // Owner, D18-2 (2026-12-22): somebody left the trip. Names the person and never the trip. Appended to preserve all existing template indexes.
 const memberLeftTemplate = tpl({ eventType: 'trip.member_left', category: 'trips', defaultPriority: 'normal', defaultChannels: ['in_app', 'push'], title: ({ actor }, l) => tr(l, 'notifications.tripMemberLeftTitle', { actor: who(actor, l) }), body: (_, l) => tr(l, 'notifications.tripMemberLeftBody'), actionUrl: ({ tripId }) => tripId ? `/trip/${tripId}` : '/notifications' });
 TEMPLATES.push(memberLeftTemplate); TEMPLATE_MAP.set(memberLeftTemplate.eventType, memberLeftTemplate);
+
+// The five personal notices of Compass (compass/CompassNoticeProducer.ts). They count people and never name one. Appended to preserve all existing template indexes.
+for (const notice of [
+  tpl({ eventType: 'compass.notice.new_recommendation', category: 'compass', defaultPriority: 'normal', defaultChannels: ['in_app', 'push'],
+    title: ({ city }, l) => tr(l, 'notifications.compassPickTitle', { city: cityOr(l, city) }),
+    body: ({ name }, l) => tr(l, 'notifications.compassPickBody', { place: name || tr(l, 'notifications.aPlaceFirst') }),
+    actionUrl: ({ type, id }) => type === 'hidden_gem' ? `/gems/${id}` : `/(tabs)/discovery?compassPlaceId=${id}` }),
+  tpl({ eventType: 'compass.notice.nearby_traveler', category: 'compass', defaultPriority: 'normal', defaultChannels: ['in_app', 'push'],
+    title: (_, l) => tr(l, 'notifications.compassTravelersTitle'),
+    body: ({ count, interest, city }, l) => tr(l, city ? 'notifications.compassTravelersBody' : 'notifications.compassTravelersBodyNoCity', { count: count || '2', city, interest: interestOr(l, interest) }),
+    actionUrl: () => '/map?entry=compass' }),
+  tpl({ eventType: 'compass.notice.trending_city', category: 'compass', defaultPriority: 'normal', defaultChannels: ['in_app', 'push'],
+    title: ({ city }, l) => tr(l, 'notifications.compassTrendingTitle', { city: cityOr(l, city) }),
+    body: ({ city }, l) => tr(l, 'notifications.compassTrendingBody', { city: cityOr(l, city) }),
+    actionUrl: ({ city }) => `/trending?destination=${encodeURIComponent(city ?? '')}` }),
+  tpl({ eventType: 'compass.notice.buddy_available', category: 'compass', defaultPriority: 'normal', defaultChannels: ['in_app', 'push'],
+    title: ({ city }, l) => tr(l, 'notifications.compassBuddyTitle', { city: cityOr(l, city) }),
+    body: (_, l) => tr(l, 'notifications.compassBuddyBody'),
+    actionUrl: ({ id }) => `/(rent-a-buddy)/buddy/${id}` }),
+  tpl({ eventType: 'compass.notice.event_match', category: 'compass', defaultPriority: 'normal', defaultChannels: ['in_app', 'push'],
+    title: ({ city }, l) => tr(l, 'notifications.compassEventTitle', { city: cityOr(l, city) }),
+    body: ({ interest }, l) => tr(l, 'notifications.compassEventBody', { interest: interestOr(l, interest) }),
+    actionUrl: ({ id }) => `/event/${id}` }),
+]) { TEMPLATES.push(notice); TEMPLATE_MAP.set(notice.eventType, notice); } /** Their producer always knows the city and the interest; without one the sentence is still whole. */ const cityOr = (l: ServerLocale, city: string | undefined): string => city || tr(l, 'notifications.yourCity'), interestOr = (l: ServerLocale, interest: string | undefined): string => placeWordInside(l, interest || 'travel');
 
 // ── What the templates share ─────────────────────────────────────────────────
 
@@ -1469,4 +1493,11 @@ const FEATURED_CATEGORY: Partial<Record<string, MessageKey>> = {
 const featuredCategory = (l: ServerLocale, category: string | undefined, label: string | undefined): string => {
   const key = FEATURED_CATEGORY[category ?? ''];
   return key ? tr(l, key) : label ?? category ?? '';
+};
+
+/** Where a missing person was last and when they were expected back: one whole sentence for each combination of what is known. */
+const safeReturnAlertBody = ({ area, place, planUnchecked, missedTime: time }: Record<string, string>, l: ServerLocale): string => {
+  const about = place ? 'alertBodyPlace' : planUnchecked ? 'alertBodyPlanUnchecked' : 'alertBody';
+  const unknown = area ? (time ? '' : 'TimeUnknown') : (time ? 'AreaUnknown' : 'AreaAndTimeUnknown');
+  return tr(l, `safety.${about}${unknown}`, { place, area, time });
 };

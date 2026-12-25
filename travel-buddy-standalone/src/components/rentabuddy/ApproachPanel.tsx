@@ -238,8 +238,8 @@ function Approach({ booking }: { booking: BuddyBooking }) {
       <Text>{tr('buddyBooking.meetingPoint', { meetingPlace: meetingPlaceText(booking.meetingPlace ?? booking.city) })}</Text>
       {!receiver && (
         <Text>
-          {tr('buddyBooking.viewerTravelerShareMeetupUpFiveMinutes', { travelerId: booking.travelerId })
-}
+          {/* The booking knows the traveler's id here, not a name. */}
+          {tr('buddyBooking.viewerIsTheTraveler')}
         </Text>
       )}
       {error !== '' && !(stopPending && error === UNAVAILABLE) && <Text>{error}</Text>}

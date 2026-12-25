@@ -35,7 +35,7 @@ import { useSafeReturnSetup } from '../../src/components/safeReturn/useSafeRetur
 import { useLocationContext } from '../../src/context/LocationContext';
 import type { RouteStop, RouteLeg } from '../../src/services/routePlan';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
-import { useStickyBarInset } from '../../src/hooks/useBottomInset'; import { errorCopy } from '../../src/lib/errorCopy.ts'; import { formatDistance as distanceText, formatHoursMinutes, formatSpan, tr, withoutMarks } from '../../src/i18n/index.ts'; import { trx } from '../../src/i18n/rich.ts'; import { shownName } from '../../src/lib/location/shownPlace.ts';
+import { useStickyBarInset } from '../../src/hooks/useBottomInset'; import { errorCopy } from '../../src/lib/errorCopy.ts'; import { formatDistance as distanceText, formatHoursMinutes, formatSpan, tr, withoutMarks } from '../../src/i18n/index.ts'; import { trx } from '../../src/i18n/rich.ts'; import { shownName } from '../../src/lib/location/shownPlace.ts'; import { letterOf } from '../../src/lib/signNames.ts';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -455,7 +455,7 @@ function ActiveRoute() {
                       <View key={m.userId} style={styles.memberRow}>
                         <View style={styles.memberAvatar}>
                           <Text style={styles.memberAvatarText}>
-                            {(m.displayName ?? 'T')[0]?.toUpperCase()}
+                            {letterOf(m.displayName ?? 'T')}
                           </Text>
                         </View>
                         <Text style={styles.memberName} numberOfLines={1}>{m.displayName}</Text>
@@ -729,7 +729,7 @@ const styles = StyleSheet.create({
   stopTitleDone: { textDecorationLine: 'line-through', color: color.mute },
   skippedLabel: { ...t.small, color: color.mute, fontSize: 11 },
   openMapsBtn: { flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 2 },
-  openMapsBtnText: { ...t.small, color: color.deep, fontSize: 11 },
+  openMapsBtnText: { ...t.small, color: color.deep, fontSize: 11, flexShrink: 1 },
   stopCardActions: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   arrivedBtn: {
     backgroundColor: color.deep, borderRadius: radius.sm,
@@ -755,14 +755,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
     gap: space.sm, backgroundColor: color.deep, borderRadius: radius.md, padding: space.lg,
   },
-  startBtnText: { ...t.bodyStrong, color: '#fff', fontSize: 15 },
+  startBtnText: { ...t.bodyStrong, color: '#fff', fontSize: 15, flexShrink: 1 },
   activeActions: { flexDirection: 'row', gap: space.sm },
   safeReturnBtn: {
     flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
     gap: space.sm, borderRadius: radius.md, borderWidth: 1, borderColor: color.deep,
     backgroundColor: '#EAF2F4', padding: space.md,
   },
-  safeReturnBtnText: { ...t.bodyStrong, color: color.deep, fontSize: 14 },
+  safeReturnBtnText: { ...t.bodyStrong, color: color.deep, fontSize: 14, flexShrink: 1 },
   endBtn: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
     gap: space.sm, borderRadius: radius.md, borderWidth: 1, borderColor: color.signal,

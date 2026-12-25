@@ -672,8 +672,6 @@ export const events: Translation<typeof en> = {
   tripsPlan: 'الرحلات/الخطة',
   tripTimeNote: '(توقيت الرحلة)',
   phoneTimeNote: '(توقيت الهاتف)',
-  startTimeWord: 'وقت البدء',
-  returnDeadlineWord: 'موعد العودة',
   notAuthenticated: 'لم يتم تسجيل الدخول',
   categoryHiking: 'المشي في الطبيعة',
   categoryFood: 'الطعام',

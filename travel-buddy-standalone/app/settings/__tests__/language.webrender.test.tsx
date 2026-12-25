@@ -33,7 +33,7 @@ afterEach(async () => {
 });
 
 it('tells a screen reader which language is chosen', () => {
-  expect(rows().map((row) => row.getAttribute('aria-checked'))).toEqual(['false', 'true', 'false', 'false', 'false', 'false']); // phone, en, vi, ar, ko, zh
+  expect(rows().map((row) => row.getAttribute('aria-checked'))).toEqual(['false', 'true', ...Array(9).fill('false')]); // the phone's language, English, and the nine others
 });
 
 it.each([' ', 'Enter'])('asks once when a language is picked with the key "%s"', async (key) => {

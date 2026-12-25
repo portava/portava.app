@@ -80,6 +80,6 @@ const s = StyleSheet.create({
     paddingVertical: 12,
   },
   btnLive: { backgroundColor: color.success },
-  btnText: { ...t.bodyStrong, color: '#fff' },
+  btnText: { ...t.bodyStrong, color: '#fff', flexShrink: 1 },
   hint: { ...t.small, color: color.mute, textAlign: 'center', marginTop: space.xs },
 });

@@ -77,7 +77,7 @@ function HoursDisplay({ hours }: { hours: NormalizedOpeningHours }) {
               <View key={dayIdx} style={[pi.dayRow, isToday && pi.dayRowToday]}>
                 <Text style={[pi.dayName, isToday && pi.dayNameToday]}>{dayName}</Text>
                 <Text style={[pi.dayHours, isToday && pi.dayNameToday]}>
-                  {entry ? `${formatStoredClock(entry.open)} – ${formatStoredClock(entry.close)}` : tr('discovery.closed')}
+                  {entry ? `${formatStoredClock(entry.open)} – ${formatStoredClock(entry.close)}` : tr('discovery.closedThatDay')}
                 </Text>
               </View>
             );

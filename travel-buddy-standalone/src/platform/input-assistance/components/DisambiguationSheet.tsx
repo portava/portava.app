@@ -131,6 +131,6 @@ const styles = StyleSheet.create({
   },
   searchInsteadText: {
     ...t.bodyStrong,
-    color: color.deep,
+    color: color.deep, flexShrink: 1,
   },
 });

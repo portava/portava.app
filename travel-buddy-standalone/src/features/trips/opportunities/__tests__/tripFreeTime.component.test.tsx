@@ -75,10 +75,13 @@ describe('TRIP-F21 TripFreeTimeCard', () => {
     expect(queryByTestId('trip-free-none')).toBeNull();
   });
 
-  it('under a non-NORMAL switch the options are withheld, in the server\'s words', async () => {
-    serve(base({ 'GET /opportunities': OPPS('SAFETY_EVENT') }));
+  // The modes are the server's own (PRIORITY_MODES, TripHealth.ts); one it adds later falls back to its name.
+  it.each([
+    ['SAFETY_EVENT', /^Suggestions are held back during a safety event — portfolio compiled/], ['AT_RISK', /^Suggestions are held back while the trip is at risk — portfolio compiled/], ['STORM_WATCH', /while the trip is in storm watch — /],
+  ])('under the %s switch the options are withheld, in the server\'s words', async (mode, said) => {
+    serve(base({ 'GET /opportunities': OPPS(mode) }));
     const { findByTestId, queryByTestId } = await render(<TripFreeTimeCard tripId={TRIP} />);
-    expect(shownText(await findByTestId('trip-opps-suppressed'))).toMatch(/held back while the trip is in safety event — portfolio compiled/);
+    expect(shownText(await findByTestId('trip-opps-suppressed'))).toMatch(said);
     expect(queryByTestId(`trip-window-option-${EXP.id}`)).toBeNull();
   });
 
@@ -306,6 +309,15 @@ describe('TRIP-F21 TripReplanCard', () => {
     fireEvent.press(await findByTestId('trip-replan'));
     fireEvent.press(await findByTestId('trip-replan-propose'));
     await waitFor(() => expect(getByTestId('trip-replan-sent').props.children).toBe('No proposals were created: the trip feature they need is off.'));
+  });
+
+  it('refused proposals are counted, and why is said in words, each reason once', async () => {
+    const answer = REPLAN(); const created = ['TRIP_VERSION_CONFLICT', 'TRIP_VERSION_CONFLICT', 'TRIP_SOMETHING_NEW'].map((reason) => ({ proposalId: null, duplicate: false, reason }));
+    serve((m, p, body) => (m === 'GET' && p.endsWith('/pulse') ? PULSE : m === 'POST' && p.endsWith('/replan') ? (body?.createProposals ? { ...answer, body: { ...answer.body, proposals: { created: [{ proposalId: 'pr1', duplicate: false, reason: null }, ...created], skipped: null } } } : answer) : undefined));
+    const { findByTestId, getByTestId } = await render(<TripReplanCard tripId={TRIP} />);
+    fireEvent.press(await findByTestId('trip-replan'));
+    fireEvent.press(await findByTestId('trip-replan-propose'));
+    await waitFor(() => expect(getByTestId('trip-replan-sent').props.children).toBe('1 proposal sent to the crew; 3 refused. The trip changed under you — refresh and try again.'));
   });
 
   it('changeOf: cancel and add map to §9.4 kinds; keep is no change', () => {

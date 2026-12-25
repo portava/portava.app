@@ -202,13 +202,13 @@ export function parseStampOverlay(raw: unknown): StampOverlayData | null {
  */
 export function monogramFor(label: string): string {
   const words = label
-    .split(/[^\p{L}\p{N}]+/u)
+    .split(/[^\p{L}\p{M}\p{N}]+/u)
     .filter((w) => w.length > 0);
   if (words.length === 0) return 'ST';
-  if (words.length === 1) return words[0].slice(0, 3).toUpperCase();
+  if (words.length === 1) return /^(?:.\p{M}*){1,3}/u.exec(words[0])![0].toUpperCase(); // a Thai letter with the marks above and below it: กรุ
   return words
     .slice(0, 3)
-    .map((w) => w[0])
+    .map(letterOf)
     .join('')
     .toUpperCase();
 }
@@ -254,4 +254,4 @@ export function completePayloadFromDraft(draft: StampOverlayDraft): {
   };
 }
 
-import { tr } from '../i18n/index.ts';
+import { tr } from '../i18n/index.ts'; import { letterOf } from './signNames.ts';

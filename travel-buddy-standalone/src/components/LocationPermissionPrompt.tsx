@@ -157,7 +157,7 @@ const s = StyleSheet.create({
   btnPrimaryText: {
     ...t.body,
     color: '#fff',
-    fontWeight: '600',
+    fontWeight: '600', flexShrink: 1,
   },
   btnOutline: {
     borderWidth: 1.5,
@@ -166,7 +166,7 @@ const s = StyleSheet.create({
   btnOutlineText: {
     ...t.body,
     color: color.ink,
-    fontWeight: '500',
+    fontWeight: '500', flexShrink: 1,
   },
   btnDisabled: {
     opacity: 0.6,

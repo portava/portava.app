@@ -431,7 +431,7 @@ function StopRow({ stop, send, ticked, busy, onTick, onFix }: {
 
 const s = StyleSheet.create({
   entry: { flexDirection: 'row', alignItems: 'center', gap: space.xs, alignSelf: 'flex-start', marginTop: space.sm, paddingVertical: space.xs },
-  entryText: { ...t.small, color: color.deep, fontWeight: '600' },
+  entryText: { ...t.small, color: color.deep, fontWeight: '600', flexShrink: 1 },
   screen: { flex: 1, backgroundColor: color.paper, paddingTop: space.md, paddingHorizontal: space.md },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: space.md },
   title: { ...t.heading, color: color.ink, flex: 1 },

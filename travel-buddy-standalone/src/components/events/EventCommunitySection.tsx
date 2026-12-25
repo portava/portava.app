@@ -230,7 +230,7 @@ const s = StyleSheet.create({
   tabs:     { flexDirection: 'row', gap: space.xs, marginBottom: space.xs },
   tab:      { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: color.paper, borderWidth: 1, borderColor: color.haze },
   tabOn:    { borderColor: color.ink },
-  tabText:  { ...t.small, color: color.mute, fontWeight: '600' },
+  tabText:  { ...t.small, color: color.mute, fontWeight: '600', flexShrink: 1 },
   tabTextOn:{ color: color.ink, fontWeight: '700' },
   center:   { alignItems: 'center', gap: space.sm, paddingVertical: space.md },
   muted:    { ...t.small, color: color.mute, textAlign: 'center' },
@@ -248,6 +248,6 @@ const s = StyleSheet.create({
   input:    { flex: 1, backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, paddingVertical: space.sm, ...t.body, color: color.ink, maxHeight: 120 },
   send:     { backgroundColor: color.signal, borderRadius: radius.pill, padding: space.sm + 2 },
   photoBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xs, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingVertical: space.sm, marginTop: space.xs },
-  photoBtnText: { ...t.body, color: color.ink, fontWeight: '600' },
+  photoBtnText: { ...t.body, color: color.ink, fontWeight: '600', flexShrink: 1 },
   error:    { ...t.small, color: '#DC2626' },
 });

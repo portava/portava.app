@@ -19,8 +19,8 @@ interface Props {
   onMessage?: (userName: string) => void; /** Opens the share that replaced this one. */ onOpenShare?: (shareId: string) => void;
 }
 
+/** For more than 0 seconds; the end has a sentence of its own. */
 function formatCountdown(secs: number): string {
-  if (secs <= 0) return tr('safety.expired');
   const m = Math.floor(secs / 60);
   const s = secs % 60;
   return m > 0 ? countdownText(m, 'minute', s) : formatSpan(s, 'second');
@@ -198,7 +198,7 @@ function RecipientView({ shareId, onMessage, onOpenShare }: Props) {
 
         <View style={styles.countdownRow}>
           <Clock size={14} color={color.deep} />
-          <Text style={styles.countdown}>{secs === null ? tr('safety.sharingUntilTheyStop') : tr('safety.endsIn', { countdown: formatCountdown(secs) })}</Text>
+          <Text style={styles.countdown}>{secs === null ? tr('safety.sharingUntilTheyStop') : secs <= 0 ? tr('safety.scheduledEndReached') : tr('safety.endsIn', { countdown: formatCountdown(secs) })}</Text>
         </View>
 
         <Pressable style={styles.refreshRow} onPress={() => { void load(true); }}
@@ -246,14 +246,14 @@ const styles = StyleSheet.create({
   },
   areaText: { ...t.bodyStrong, color: color.deep, fontSize: 14 },
   countdownRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  countdown: { ...t.bodyStrong, color: color.deep, fontSize: 14 },
+  countdown: { ...t.bodyStrong, color: color.deep, fontSize: 14, flexShrink: 1 },
   refreshRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingVertical: space.xs },
-  refreshText: { ...t.small, color: color.deep },
+  refreshText: { ...t.small, color: color.deep, flexShrink: 1 },
   messageBtn: {
     flexDirection: 'row', alignItems: 'center', gap: space.sm,
     backgroundColor: color.deep, borderRadius: radius.md, paddingHorizontal: space.lg, paddingVertical: space.md,
   },
-  messageBtnText: { ...t.bodyStrong, color: '#fff', fontSize: 14 },
+  messageBtnText: { ...t.bodyStrong, color: '#fff', fontSize: 14, flexShrink: 1 },
   privacyNote: { ...t.small, color: color.mute, fontSize: 11, textAlign: 'center', lineHeight: 16 },
 });
 

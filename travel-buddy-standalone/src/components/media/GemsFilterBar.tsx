@@ -197,7 +197,7 @@ const styles = StyleSheet.create({
   },
   areaChipLabel: {
     ...t.stamp,
-    color: color.onInkMute,
+    color: color.onInkMute, flexShrink: 1,
   },
   areaChipLabelActive: {
     color: color.ink,

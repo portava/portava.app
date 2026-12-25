@@ -144,4 +144,5 @@ export const account: Sentences = {
   "Invalid dateOfBirth": "تاريخ الميلاد غير صالح",
   "dateOfBirth must be in the past": "يجب أن يكون تاريخ الميلاد في الماضي",
   "dateOfBirth must be YYYY-MM-DD": "يجب أن يكون تاريخ الميلاد بالصيغة YYYY-MM-DD",
+  "This account is being deleted, so nothing new can be saved": "يجري حذف هذا الحساب، لذلك لا يمكن حفظ أي شيء جديد",
 };

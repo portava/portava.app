@@ -6,6 +6,7 @@
  * Distinct from the tab discovery screen (/(tabs)/events) which shows
  * horizontal sections, date presets, and category rows.
  */
+import { fromEvent, isHiddenCard, useHiddenChoices } from '../../src/services/hiddenChoices';
 import React, { useCallback, useRef, useState } from 'react';
 import {
   View, Text, ScrollView, Pressable, ActivityIndicator,
@@ -54,13 +55,15 @@ const STATES: { key: EventState | 'all'; label: string }[] = [
 export default function EventsScreen() {
   const plainInset = usePlainBottomInset();
   const insets = useSafeAreaInsets();
-  const { isAuthed, configured } = useSession();
+  const { isAuthed, configured, userId } = useSession();
   const params = useLocalSearchParams<{ datePreset?: string; city?: string }>();
 
   const initialDatePreset = (params.datePreset as DatePreset | undefined) ?? 'all';
   const initialCity = params.city ?? '';
 
-  const [events, setEvents] = useState<EventListItem[]>([]);
+  const [found, setEvents] = useState<EventListItem[]>([]);
+  const hidden = useHiddenChoices();
+  const events = found.filter((ev) => !!ev.myRsvp || ev.hostId === userId || !isHiddenCard(hidden, fromEvent(ev)));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [stateFilter, setStateFilter] = useState<EventState | 'all'>('open');
@@ -266,13 +269,13 @@ const styles = StyleSheet.create({
   emptyTitle:   { ...t.title, color: color.ink, fontSize: 20, fontWeight: '800' },
   emptySub:     { ...t.body, color: color.mute, textAlign: 'center', maxWidth: 280 },
   emptyBtn:     { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: color.signal, paddingHorizontal: space.lg, paddingVertical: space.md, borderRadius: radius.pill, marginTop: space.sm, ...shadow.card },
-  emptyBtnText: { ...t.body, color: color.onInk, fontWeight: '700' },
+  emptyBtnText: { ...t.body, color: color.onInk, fontWeight: '700', flexShrink: 1 },
   list:         { padding: space.lg, gap: space.md },
   chips:        { maxHeight: 44, flexShrink: 0 },
   chipsContent: { paddingHorizontal: space.lg, gap: space.sm, alignItems: 'center' },
   chip:         { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: color.haze },
   chipActive:   { backgroundColor: color.signal },
   chipIcon:     { marginEnd: 2 },
-  chipText:     { ...t.small, color: color.mute, fontWeight: '600' },
+  chipText:     { ...t.small, color: color.mute, fontWeight: '600', flexShrink: 1 },
   chipTextActive:{ ...t.small, color: color.onInk, fontWeight: '700' },
 });

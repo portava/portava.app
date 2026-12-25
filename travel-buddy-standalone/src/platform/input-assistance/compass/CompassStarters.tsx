@@ -61,7 +61,7 @@ const styles = StyleSheet.create({
   },
   heading: {
     ...t.stamp,
-    color: color.mute,
+    color: color.mute, flexShrink: 1,
   },
   chips: {
     flexDirection: 'row',

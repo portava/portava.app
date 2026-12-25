@@ -367,5 +367,5 @@ const fi = StyleSheet.create({
 
 const addBtn = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: space.md },
-  text: { ...t.small, color: color.signal, fontWeight: '700' },
+  text: { ...t.small, color: color.signal, fontWeight: '700', flexShrink: 1 },
 });

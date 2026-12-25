@@ -131,7 +131,7 @@ const UNGATED_CEILING = 0; // Profile analytics now filters by post_impressions.
  * column lists forwarded through two helper hops.
  */
 const UNRESOLVED_REFERENCE_CEILING: Readonly<Record<string, number>> = {
-  "src/compass/CompassGraphEngine.ts": 1,
+  "src/compass/CompassGraphEngine.ts": 1, "src/compass/CompassPreferencesStore.ts": 1, // the columns a save compares; compassPreferencesPatchSchema names them all, and CHOICE_COLUMNS reads them statically
   "src/lib/canonicalLocations.ts": 1,
   "src/lib/capability/schemaCapability.ts": 1,
   "src/lib/contentOwner.ts": 1,
@@ -418,7 +418,7 @@ describe("the reader's grammar", () => {
     // A name is kept once for each statement, under the first method that uses it. These two are read nowhere else.
     const statements = (name: string) => new Set(scan.refs.filter(r => r.file.endsWith("routes/events.ts") &&
       r.table === "events" && r.method === "or" && r.name === name).map(r => r.line)).size;
-    assert.equal(statements("ends_at"), 4);
+    assert.equal(statements("ends_at"), 10);
     assert.equal(statements("id"), 1);
   });
 

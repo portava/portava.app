@@ -38,7 +38,7 @@ export interface CreatePostcardParams {
   /** Provider place reference (e.g. "nominatim:123") — stored as posts.location_place_id. */
   placeId?: string;
   /** Universal canonical location registry id from the GlobalPlacePicker resolution. */
-  canonicalLocationId?: string;
+  canonicalLocationId?: string; /** What sort of place it is (city, airport …). */ locationKind?: string;
   addToPassport?: boolean; /** census-layover L275: a postcard of the caller's COMPLETED layover. The server then takes the place from the layover (city/country only) and refuses any location sent with it. */ layoverSessionId?: string;
 }
 

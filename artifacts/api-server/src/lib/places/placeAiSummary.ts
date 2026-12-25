@@ -286,15 +286,6 @@ type Translated = Exclude<ServerLocale, "en">;
 /** `entity_type` of these rows in content_translations; `entity_id` is the place. */
 const TRANSLATED_ENTITY = "place_summary";
 
-/** The letters only this language has. Names of places alone do not make up a third of the words. */
-const OWN_LETTERS: Record<Translated, RegExp> = { vi: /[\u00C0-\u024F\u1E00-\u1EFF]/, ar: /\p{Script=Arabic}/u, ko: /\p{Script=Hangul}/u, zh: /\p{Script=Han}/u };
-
-/** A model asked for another language sometimes answers in English all the same. Chinese has no spaces, so there every character is a word. */
-function isWrittenIn(locale: Translated, text: string): boolean {
-  const words = locale === "zh" ? text.match(/\p{Script=Han}|[^\s\p{Script=Han}]+/gu) ?? [] : text.split(/\s+/);
-  return words.filter((word) => OWN_LETTERS[locale].test(word)).length * 3 >= words.length;
-}
-
-import { writeInLanguage } from "../../i18n/ai.js";
+import { writeInLanguage } from "../../i18n/ai.js"; import { isWrittenIn } from "../../i18n/writtenIn.js";
 import { SOURCE_LOCALE, tr, type ServerLocale } from "../../i18n/index.js";
 import { validateTranslation } from "../translation.js";

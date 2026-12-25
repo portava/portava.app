@@ -194,7 +194,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(250,249,246,0.24)',
   },
   chipActive: { backgroundColor: color.onInk },
-  chipText: { color: color.onInkMute, fontSize: 13, fontWeight: '700' },
+  chipText: { color: color.onInkMute, fontSize: 13, fontWeight: '700', flexShrink: 1 },
   chipTextActive: { color: color.ink },
   chipCount: { color: color.faint, fontSize: 12, fontWeight: '700' },
   content: { paddingVertical: space.sm, gap: space.md, paddingBottom: space.xxxl },
@@ -213,7 +213,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.lg,
     paddingBottom: space.xs,
   },
-  searchTitle: { color: color.onInk, fontSize: 16, fontWeight: '800' },
+  searchTitle: { color: color.onInk, fontSize: 16, fontWeight: '800', flexShrink: 1 },
   placeholderTitle: { color: color.onInk, fontSize: 18, fontWeight: '800', textAlign: 'center' },
   placeholderBody: { color: color.onInkMute, fontSize: 14, lineHeight: 20, textAlign: 'center' },
 });

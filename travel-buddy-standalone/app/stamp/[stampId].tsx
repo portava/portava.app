@@ -429,7 +429,7 @@ const styles = StyleSheet.create({
   },
   visRow: { flexDirection: 'row', gap: space.sm, width: '100%' },
   visBtn: {
-    flex: 1,
+    flex: 1, paddingHorizontal: space.xs,
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 10,
@@ -441,7 +441,7 @@ const styles = StyleSheet.create({
   },
   visBtnActive: { borderColor: color.signal, backgroundColor: '#FFF0F3' },
   visBtnDisabled: { opacity: 0.5 },
-  visBtnText: { ...t.small, color: color.mute, fontWeight: '600', fontSize: 12 },
+  visBtnText: { ...t.small, textAlign: 'center', color: color.mute, fontWeight: '600', fontSize: 12 },
   visBtnTextActive: { color: color.signal },
   toggleRow: {
     flexDirection: 'row',
@@ -470,7 +470,7 @@ const styles = StyleSheet.create({
   },
   shareBtnDisabled:   { opacity: 0.6 },
   shareBtnCopied:     { borderColor: '#16A34A', backgroundColor: '#F0FDF4' },
-  shareBtnText:       { ...t.bodyStrong, color: color.ink },
+  shareBtnText:       { ...t.bodyStrong, color: color.ink, flexShrink: 1 },
   shareBtnTextCopied: { color: '#16A34A' },
   offscreen:          { position: 'absolute', start: -2000, top: 0 },
 });

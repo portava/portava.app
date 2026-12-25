@@ -42,7 +42,7 @@ const TRIP_VISIBILITY_LABEL: Record<string, string> = {
 };
 
 /* ── Trip hero header ── */
-export function TripHero({ trip, timezone, shownStatus }: { trip: TripDetail; timezone?: string | null; /** what the page's own clock says: the head and the page change together */ shownStatus?: string | null }) {
+export function TripHero({ trip, timezone, shownStatus, underHead }: { trip: TripDetail; timezone?: string | null; /** what the page's own clock says: the head and the page change together */ shownStatus?: string | null; /** What is true right now, between the head and the buttons. */ underHead?: React.ReactNode }) {
   'use no memo'; const [addPlanOpen, setAddPlanOpen] = useState(false);
   const hasDates = !!(trip.startDate && trip.endDate);
   const dates = hasDates
@@ -93,7 +93,7 @@ export function TripHero({ trip, timezone, shownStatus }: { trip: TripDetail; ti
         </View>
       </View>
 
-      <View style={hero.actions}>
+      {underHead}<View style={hero.actions}>
         <Action icon={<CalendarPlus size={18} color={color.signal} />} label={tr('trips.addPlan')} onPress={() => setAddPlanOpen(true)} />
         <Action icon={<UserPlus size={18} color={color.ink} />} label={tr('trips.inviteBuddy')} onPress={() => router.push(`/circle?tripId=${encodeURIComponent(trip.id)}` as any)} />
         <Action icon={<Sparkles size={18} color={color.signal} />} label={tr('trips.askCompass')} onPress={() => router.push('/(tabs)/ai')} />
@@ -392,7 +392,7 @@ export function TripSavedPlacesSection({ tripId }: { tripId: string }) {
                   <Text style={tsp.address} numberOfLines={1}>{place.address}</Text>
                 ) : null}
                 {isCrewSave(place) ? (
-                  <Text style={tsp.address} numberOfLines={1}>{tr('trips.savedByACrewmate')}</Text>
+                  <Text style={tsp.address} numberOfLines={2}>{tr('trips.savedByACrewmate')}</Text>
                 ) : null}
               </View>
               <Pressable
@@ -1066,8 +1066,8 @@ const hero = StyleSheet.create({
   availChip: { flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start', backgroundColor: 'rgba(255,255,255,0.12)', paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, marginTop: space.sm },
   availText: { ...t.small, color: color.onInk, fontWeight: '600' },
   actions: { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' },
-  action: { flexGrow: 1, flexBasis: '47%', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingVertical: space.md },
-  actionText: { ...t.small, fontWeight: '700', color: color.ink },
+  action: { flexGrow: 1, flexBasis: '47%', flexDirection: 'row', paddingHorizontal: space.sm, alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingVertical: space.md },
+  actionText: { ...t.small, fontWeight: '700', color: color.ink, flexShrink: 1 },
   progressCard: { backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.lg, padding: space.lg, alignItems: 'flex-start' },
   progressTitle: { ...t.title, color: color.ink, fontSize: 18, alignSelf: 'flex-start' },
   progressSub: { ...t.small, color: color.ink, fontWeight: '600', marginTop: 4 },
@@ -1079,7 +1079,7 @@ const hero = StyleSheet.create({
 const section = StyleSheet.create({
   wrap: { marginTop: space.lg },
   head: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, marginBottom: space.md },
-  title: { ...t.title, color: color.ink, fontSize: 20 },
+  title: { ...t.title, color: color.ink, fontSize: 20, flexShrink: 1 },
   viewAll: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   viewAllText: { ...t.small, color: color.signal, fontWeight: '700' },
   clearAll: { marginEnd: space.md },
@@ -1104,10 +1104,10 @@ const nx = StyleSheet.create({
   attAvatarRing: { borderWidth: 2, borderColor: color.paperRaised },
   going: { ...t.small, color: color.mute },
   btns: { flexDirection: 'row', gap: space.sm, marginTop: space.sm },
-  primary: { flex: 1, backgroundColor: color.signal, borderRadius: radius.md, paddingVertical: space.sm, alignItems: 'center' },
-  primaryText: { ...t.small, fontWeight: '800', color: color.onInk },
-  ghost: { flex: 1, borderWidth: 1.5, borderColor: color.signal, borderRadius: radius.md, paddingVertical: space.sm, alignItems: 'center' },
-  ghostText: { ...t.small, fontWeight: '800', color: color.signal },
+  primary: { flex: 1, paddingHorizontal: space.xs, backgroundColor: color.signal, borderRadius: radius.md, paddingVertical: space.sm, alignItems: 'center' },
+  primaryText: { ...t.small, textAlign: 'center', fontWeight: '800', color: color.onInk },
+  ghost: { flex: 1, paddingHorizontal: space.xs, borderWidth: 1.5, borderColor: color.signal, borderRadius: radius.md, paddingVertical: space.sm, alignItems: 'center' },
+  ghostText: { ...t.small, textAlign: 'center', fontWeight: '800', color: color.signal },
   empty: { marginHorizontal: space.lg, padding: space.lg, borderRadius: radius.md, borderWidth: 1, borderStyle: 'dashed', borderColor: color.haze, gap: space.md, alignItems: 'flex-start' },
   emptyText: { ...t.body, color: color.mute },
   emptyBtn: { backgroundColor: color.signal, borderRadius: radius.md, paddingHorizontal: space.lg, paddingVertical: space.sm },
@@ -1134,7 +1134,7 @@ const tl = StyleSheet.create({
   itemGoing: { ...t.small, color: color.mute, marginTop: 2 },
   empty: { ...t.body, color: color.mute, paddingHorizontal: space.lg },
   viewFull: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 2, marginTop: space.md },
-  viewFullText: { ...t.small, color: color.signal, fontWeight: '700' },
+  viewFullText: { ...t.small, color: color.signal, fontWeight: '700', flexShrink: 1 },
 });
 
 const si = StyleSheet.create({
@@ -1179,7 +1179,7 @@ const cr = StyleSheet.create({
   onlineDot: { position: 'absolute', end: 0, bottom: 0, width: dot.s12, height: dot.s12, borderRadius: dot.s12 / 2, backgroundColor: color.success, borderWidth: 2, borderColor: color.paperRaised },
   inviteBtn: { width: avatar.s48, height: avatar.s48, borderRadius: avatar.s48 / 2, borderWidth: 1.5, borderStyle: 'dashed', borderColor: color.signal, alignItems: 'center', justifyContent: 'center' },
   inviteRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  inviteText: { ...t.small, fontWeight: '700', color: color.signal },
+  inviteText: { ...t.small, fontWeight: '700', color: color.signal, flexShrink: 1 },
   divider: { height: 1, backgroundColor: color.haze },
   suggestLabel: { ...t.small, color: color.mute, fontWeight: '600' },
   suggestRow: { gap: space.sm, alignItems: 'center' },
@@ -1200,7 +1200,7 @@ const cb = StyleSheet.create({
   chip:        { backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: space.sm },
   chipText:    { ...t.small, color: color.onInk, fontWeight: '600' as const, fontSize: 12 },
   loadingRow:  { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md },
-  loadingText: { ...t.small, color: color.mute, fontSize: 12 },
+  loadingText: { ...t.small, color: color.mute, fontSize: 12, flexShrink: 1 },
   strip:       { gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.sm },
   itemCard:    {
     width: 172,
@@ -1219,11 +1219,11 @@ const cb = StyleSheet.create({
   itemCity:     { ...t.small, color: color.faint, fontSize: 10 },
   itemReason:   { ...t.small, color: color.mute, fontSize: 10, fontStyle: 'italic' as const, lineHeight: 13 },
   itemBtnRow:   { marginTop: 2, flexDirection: 'row' as const, gap: 4 },
-  itemBtn:      { flex: 1, borderRadius: radius.sm, paddingVertical: 7, alignItems: 'center' as const, justifyContent: 'center' as const },
+  itemBtn:      { flex: 1, paddingHorizontal: space.xs, borderRadius: radius.sm, paddingVertical: 7, alignItems: 'center' as const, justifyContent: 'center' as const },
   itemBtnView:  { backgroundColor: color.ink },
   itemBtnPlan:  { backgroundColor: color.signal + '15', borderWidth: 1, borderColor: color.signal + '40' },
   itemBtnAdded: { backgroundColor: color.success + '12', borderColor: color.success + '30' },
-  itemBtnText:  { ...t.small, color: color.onInk, fontWeight: '700' as const, fontSize: 11 },
+  itemBtnText:  { ...t.small, textAlign: 'center', color: color.onInk, fontWeight: '700' as const, fontSize: 11 },
 });
 
 const ts = StyleSheet.create({
@@ -1238,7 +1238,7 @@ const mp = StyleSheet.create({
   title: { ...t.bodyStrong, color: color.ink, fontSize: 15 },
   sub: { ...t.small, color: color.mute, marginTop: 1 },
   noteRow: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: space.md, paddingBottom: space.md },
-  note: { ...t.small, color: color.mute, fontSize: 11 },
+  note: { ...t.small, color: color.mute, fontSize: 11, flexShrink: 1 },
 });
 
 const sf = StyleSheet.create({
@@ -1248,10 +1248,10 @@ const sf = StyleSheet.create({
   title: { ...t.bodyStrong, color: color.ink, fontSize: 15 },
   sub: { ...t.small, color: color.mute, marginTop: 1 },
   btns: { flexDirection: 'row', gap: space.sm },
-  btn: { flex: 1, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingVertical: space.sm, alignItems: 'center' },
-  btnText: { ...t.small, fontWeight: '700', color: color.ink, fontSize: 12 },
+  btn: { flex: 1, paddingHorizontal: space.xs, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingVertical: space.sm, alignItems: 'center' },
+  btnText: { ...t.small, textAlign: 'center', fontWeight: '700', color: color.ink, fontSize: 12 },
   noteRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  note: { ...t.small, color: color.mute, fontSize: 11 },
+  note: { ...t.small, color: color.mute, fontSize: 11, flexShrink: 1 },
 });
 
 const tp = StyleSheet.create({

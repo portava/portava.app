@@ -108,7 +108,6 @@ export const meetups: Translation<typeof en> = {
   timeTbd: 'Chưa chốt giờ',
   title2: 'Tiêu đề: {title}',
   place: 'Địa điểm: {locationName}',
-  none: 'không có',
   description: 'Mô tả: {description}',
   time: 'Thời gian: {when}',
   ageLimit2: 'Giới hạn độ tuổi: {limit}',
@@ -239,4 +238,8 @@ export const meetups: Translation<typeof en> = {
   approximateMeetupAreaPinned: 'Đã ghim khu vực gặp mặt gần đúng',
   thisBuddyHasPinnedRoughMeetupArea: 'Bạn đồng hành này đã ghim một khu vực gặp mặt gần đúng (không bao giờ là một điểm chính xác). Hãy mở Portava trên điện thoại để xem trên bản đồ.',
   someoneInvitedYou: 'Có người đã mời bạn đến một buổi gặp mặt',
+  placeNone: 'Địa điểm: không có',
+  descriptionNone: 'Mô tả: không có',
+  timeNone: 'Thời gian: không có',
+  ageLimitNone: 'Giới hạn độ tuổi: không có',
 };

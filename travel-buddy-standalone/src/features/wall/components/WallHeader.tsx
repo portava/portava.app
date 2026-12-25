@@ -234,7 +234,7 @@ const s = StyleSheet.create({
     paddingHorizontal: space.md,
     paddingVertical: space.sm,
   },
-  steerInputWrap: { flex: 1 },
+  steerInputWrap: { flex: 1, minWidth: 0 },
   // Neutralise SmartInput's default bordered/padded input chrome so the steer
   // pill (steerBar) stays the single visible frame.
   steerInput: {

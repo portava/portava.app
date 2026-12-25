@@ -63,6 +63,6 @@ const s = StyleSheet.create({
     backgroundColor: color.paperRaised,
   },
   chipSelected: { borderColor: color.signal, backgroundColor: `${color.signal}15` },
-  chipText: { ...t.small, color: color.mute, fontWeight: '600' },
+  chipText: { ...t.small, color: color.mute, fontWeight: '600', flexShrink: 1 },
   chipTextSelected: { color: color.signal },
 });

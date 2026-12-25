@@ -37,7 +37,7 @@ export const tripNotices: Translation<typeof en> = {
   shareEnded_nobody_left: "لم يعد أحد ممن اخترتهم ضمن {trip}، لذلك توقفت مشاركة موقعك مبكرًا.",
   shareEnded_list_not_changed: "لم يعد أحد الأشخاص ضمن {trip} وتعذّر تحديث مشاركة موقعك، لذلك تم إيقافها. يمكنك المشاركة من جديد.",
   shareEnded_not_in_standing: "توقفت مشاركة موقعك مع طاقم {trip} مبكرًا.",
-  shareEnded_late_stop: "وصل متأخرًا أمر إيقاف ضغطت عليه سابقًا، فأنهى مشاركة موقعك مع طاقم {trip}. يمكنك المشاركة من جديد.",
+  shareEnded_late_stop: "وصل متأخرًا أمر «إيقاف المشاركة» الذي ضغطت عليه سابقًا، فأنهى مشاركة موقعك مع طاقم {trip}. يمكنك المشاركة من جديد.",
 
   paymentPendingTitle: "دفعة الدرب ما زالت معلّقة",
   paymentPendingBody: "قد تكتمل دفعتك عن {trip}. لم يتم إلغاؤها أو استردادها.",

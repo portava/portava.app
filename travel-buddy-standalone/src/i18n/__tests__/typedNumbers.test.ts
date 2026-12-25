@@ -111,6 +111,8 @@ describe('codes, phone numbers and places', () => {
     assert.equal(latinDigits('٠٩٠١ ٢٣٤ ٥٦٧'), '0901 234 567');
     assert.equal(latinDigits('\u2068+۸۴ 90-12\u2069\u200f'), '+84 90-12');
     assert.equal(latinDigits('VN-١٢٣ Hội An ½'), 'VN-123 Hội An ½');
+    assert.equal(latinDigits('๐๑๒๓๔ ๕๖๗๘๙ ฿'), '01234 56789 ฿');
+    assert.equal(latinDigits('０９０－１２３４'), '090-1234');
   });
 
   it('are never read as thousands', () => {
@@ -123,5 +125,23 @@ describe('codes, phone numbers and places', () => {
   it('south and west are below zero, and half a coordinate is none', () => {
     assert.deepEqual(['33.9649 S', '33,9649°S', '118.24 w', '18.6017 E'].map(parseTypedCoordinate), [-33.9649, -33.9649, -118.24, 18.6017]);
     assert.deepEqual(['33°57\'53"S', '-33.96 S', '16.05, 108.2', '16.05x'].map(parseTypedCoordinate), [null, null, null, null]);
+    // West is "oeste" and "ouest". Elsewhere "O" may be the German east, so it is not guessed.
+    assert.equal(parseTypedCoordinate('118,24° O'), null);
+    for (const locale of ['es', 'pt', 'fr'] as const) { setActiveLocale(locale, {}); assert.deepEqual(['118,24° O', '118.24 o', '18,6° E'].map(parseTypedCoordinate), [-118.24, -118.24, 18.6], locale); }
+    setActiveLocale('pt', {}); assert.equal(parseTypedCoordinate('18,6° L'), 18.6, 'east is "leste"'); setActiveLocale('es', {}); assert.equal(parseTypedCoordinate('18,6° L'), null);
+  });
+});
+
+describe('a date that a person types', () => {
+  it('has one hint in a language: the same letters in the empty field and in every sentence that asks for a date', async () => {
+    const { en } = await import('../catalogs/en/index.ts');
+    const asking = Object.entries(en).flatMap(([area, texts]) => Object.entries(texts).filter(([, text]) => String(text).includes('YYYY-MM-DD')).map(([key]) => [area, key] as const));
+    assert.ok(asking.length > 10);
+    const HINT: Record<string, string> = { es: 'AAAA-MM-DD', pt: 'AAAA-MM-DD', fr: 'AAAA-MM-JJ' };
+    for (const locale of ['vi', 'ar', 'ko', 'zh', 'es', 'pt', 'fr', 'ja', 'th']) {
+      const texts = (await import(`../catalogs/${locale}/index.ts`))[locale] as Record<string, Record<string, unknown>>;
+      assert.equal(texts.time!.dateHint, HINT[locale] ?? 'YYYY-MM-DD', locale);
+      assert.deepEqual(asking.filter(([area, key]) => !String(texts[area]?.[key]).includes(String(texts.time!.dateHint))).map((at) => at.join('.')), [], locale);
+    }
   });
 });

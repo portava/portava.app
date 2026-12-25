@@ -384,7 +384,7 @@ const styles = StyleSheet.create({
     marginTop: space.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
     backgroundColor: color.signal, borderRadius: radius.pill, paddingVertical: space.md, ...shadow.card,
   },
-  primaryBtnText: { ...t.body, color: color.onInk, fontWeight: '700' },
+  primaryBtnText: { ...t.body, color: color.onInk, fontWeight: '700', flexShrink: 1 },
   disclaimer: { ...t.small, color: color.faint, marginTop: space.lg, textAlign: 'center' },
   emptyText: { ...t.body, color: color.mute },
 });

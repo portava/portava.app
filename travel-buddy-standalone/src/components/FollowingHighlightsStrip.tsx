@@ -22,7 +22,7 @@ import { HighlightViewer } from './HighlightViewer.tsx';
 import { color, space } from '../theme/tokens.ts';
 import type { HighlightFeedUser, HighlightErrorKind } from '../services/highlights.ts';
 import { useSession } from '../context/SessionContext.tsx';
-import { DisplayMediaImage } from './ui/DisplayMediaImage.tsx'; import { tr } from '../i18n/index.ts';
+import { DisplayMediaImage } from './ui/DisplayMediaImage.tsx'; import { tr } from '../i18n/index.ts'; import { letterOf } from '../lib/signNames.ts';
 
 const AVATAR_SIZE = 52;
 
@@ -156,7 +156,7 @@ export function FollowingHighlightsStrip({
                     fallback={
                       <View style={[styles.avatar, styles.avatarFallback]}>
                         <Text style={styles.avatarInitial}>
-                          {(u.name ?? u.handle ?? '?')[0].toUpperCase()}
+                          {letterOf(u.name ?? u.handle ?? '?')}
                         </Text>
                       </View>
                     }
@@ -167,7 +167,7 @@ export function FollowingHighlightsStrip({
                 ) : (
                   <View style={[styles.avatar, styles.avatarFallback]}>
                     <Text style={styles.avatarInitial}>
-                      {(u.name ?? u.handle ?? '?')[0].toUpperCase()}
+                      {letterOf(u.name ?? u.handle ?? '?')}
                     </Text>
                   </View>
                 )}

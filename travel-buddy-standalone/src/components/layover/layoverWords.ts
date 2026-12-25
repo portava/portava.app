@@ -55,9 +55,9 @@ const MODES: Words = {
 /** A way to travel: "walk", "train". */
 export const modeWord = (code: string): string => wordFor(MODES, code);
 
-const ENDED: Words = { COMPLETED: tr('layover.statusCompleted'), CANCELLED: tr('layover.statusCancelled'), EXPIRED: tr('layover.statusExpired') };
-/** How a layover that is over has ended. */
-export const endedStatusWord = (code: string): string => wordFor(ENDED, code);
+const ENDED: Words = { COMPLETED: tr('layover.endedCompleted'), CANCELLED: tr('layover.endedEarly'), EXPIRED: tr('layover.endedExpired') };
+/** "This layover is over (ended early)": a clause without its full stop, for {ended}. Not a word for a gap: a state does not fit into one sentence in every language. */
+export const endedClause = (code: string): string => ENDED[code.toUpperCase()] ?? tr('layover.endedOther');
 
 const LAYOUT_KINDS: Words = {
   TERMINAL: tr('layover.kindTerminal'),

@@ -57,7 +57,7 @@ export const buddyHost: Translation<typeof en> = {
   yourAlertOf: 'تنبيهك المُرسَل في {alertTime}: {text}{value}',
   youSentAlertOurSafetyTeamGot: 'أرسلت تنبيهًا في {alertTime}، ووصل إلى فريق السلامة. {earlier}',
   ourSafetyTeamGotAlert: 'وصل إلى فريق السلامة تنبيهك المُرسَل في {alertTime}.',
-  dismissThisMessage: 'تجاهل هذه الرسالة',
+  dismissThisMessage: 'إغلاق هذه الرسالة',
   iFeelUnsafe: 'أشعر بعدم الأمان',
   shareWith: 'مشاركة مع…',
   selectTrustedContactReceiveLiveLocation: 'يُرجى اختيار جهة اتصال موثوقة لتلقّي موقعك المباشر.',

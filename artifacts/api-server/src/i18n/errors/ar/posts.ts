@@ -252,4 +252,5 @@ export const posts: Sentences = {
   "a Highlight may name at most {count} sources": { zero: "لا يمكن أن يكون للحظة البارزة أي مصدر", one: "لا يمكن أن يكون للحظة البارزة أكثر من مصدر واحد", two: "لا يمكن أن يكون للحظة البارزة أكثر من مصدرين", few: "لا يمكن أن يكون للحظة البارزة أكثر من {count} مصادر", many: "لا يمكن أن يكون للحظة البارزة أكثر من {count} مصدرًا", other: "لا يمكن أن يكون للحظة البارزة أكثر من {count} مصدر" },
   "A place on this stamp needs evidence that the person was there: a trip check-in or a verified postcard": "يحتاج المكان على هذا الختم إلى دليل على أن الشخص كان هناك: تسجيل وصول في رحلة أو بطاقة بريدية موثّقة",
   "highlight not found": "لم يُعثر على اللحظة البارزة",
+  "This post is not waiting to go out, so it cannot be published here": "هذا المنشور ليس في انتظار النشر، لذلك لا يمكن نشره من هنا",
 };

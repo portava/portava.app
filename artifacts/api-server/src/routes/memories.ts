@@ -2926,7 +2926,7 @@ router.get("/trips/:tripId/memory", async (req, res) => {
   }
   if (!trip) { sendError(res, "not_found", "Trip not found", { reason: "trip_not_found" }); return; }
 
-  const tripOwnerId = (trip as any).owner_id as string;
+  const tripOwnerId = (trip as any).owner_id as string; if (tripOwnerId === null) { sendError(res, "not_found", "No memory for this trip"); return; } // it was the organizer's, and went with the account
 
   const precisionGate = await readMemoryPrecisionGate(sc); const precisionEnabled = precisionColumnSelectable(precisionGate); const precisionClamp = precisionClampApplies(precisionGate);
 
@@ -3075,7 +3075,7 @@ router.get("/trips/:tripId/memories/recap", async (req, res) => {
     return;
   }
   if (!trip) { sendError(res, "not_found", "Trip not found"); return; }
-  const tripOwnerId = (trip as any).owner_id as string;
+  const tripOwnerId = (trip as any).owner_id as string; if (tripOwnerId === null) { sendError(res, "not_found", "No recap for this trip"); return; } // it is made of the organizer's Memories, and they went with the account
 
   // AUDIENCE: §18 names this projection's audience TRIP_RECAP. Accepted crew
   // only — the same `acceptedCrewOfTrip` rule the visibility ladder uses, which

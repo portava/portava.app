@@ -532,7 +532,7 @@ const ATTENDED_AT_MOST = 1000;
  */
 async function eventsOpenToReader(sc: any, events: any[], viewerId: string | null): Promise<any[] | null> {
   if (viewerId) return eventsStillOpenTo(sc, events, viewerId);
-  return events.filter((ev) => !["draft", "cancelled", "archived"].includes(ev.state) && !ev.verified_only
+  return events.filter((ev) => ev.host_id !== null && !["draft", "cancelled", "archived"].includes(ev.state) && !ev.verified_only // without a host it is open to nobody new
     && [ev.trust_score_min, ev.age_min, ev.age_max].every((limit) => limit == null));
 }
 

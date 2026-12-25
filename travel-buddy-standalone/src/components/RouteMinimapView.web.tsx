@@ -60,7 +60,7 @@ const s = StyleSheet.create({
   },
   bannerText: {
     ...t.small,
-    color: color.mute,
+    color: color.mute, flexShrink: 1,
   },
   list: { gap: 6 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },

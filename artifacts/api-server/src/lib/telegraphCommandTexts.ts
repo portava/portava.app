@@ -7,7 +7,7 @@
 import { clockText, withUnit } from "../i18n/format.js";
 import { SOURCE_LOCALE, tr, type ServerLocale } from "../i18n/index.js";
 import { storedText } from "../i18n/stored.js";
-import { placeWord } from "./placeWords.js"; import { simplified } from "../compass/answerWordsEastAsia.js"; import { KOREAN_AND_CHINESE } from "./telegraphCommandWordsEastAsia.js";
+import { placeWord } from "./placeWords.js"; import { simplified } from "../compass/answerWordsEastAsia.js"; import { KOREAN_AND_CHINESE } from "./telegraphCommandWordsEastAsia.js"; import { intentInMoreLanguages } from "./telegraphCommandWordsMore.js";
 import type { TelegraphIntent } from "../routes/telegraphCommands.js";
 
 const says = (words: string) => new RegExp(`(?<![\\p{L}\\p{M}])(?:${words})(?![\\p{L}\\p{M}])`, "u");
@@ -40,7 +40,7 @@ const QUESTIONS: [TelegraphIntent, RegExp, RegExp?][] = [
 /** For a question the English words did not explain. */
 export function intentInOtherLanguages(text: string): TelegraphIntent {
   const question = simplified(text.normalize("NFC")).toLocaleLowerCase("vi").replace(/[\u064B-\u0652]/g, "");
-  return QUESTIONS.find(([, first, second]) => first.test(question) && (!second || second.test(question)))?.[0] ?? "unknown";
+  return intentInMoreLanguages(text) ?? QUESTIONS.find(([, first, second]) => first.test(question) && (!second || second.test(question)))?.[0] ?? intentInMoreLanguages(text, true) ?? "unknown";
 }
 
 const text = (locale: ServerLocale, english: string): string => storedText(locale, "command", english, (name, value) =>

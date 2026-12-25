@@ -189,16 +189,16 @@ export function applyReadToReceipts(
  * applies at every send door, it is a refusal a real person can meet, and the
  * row under their message has to tell them what happened and when to come back.
  *
- * Only `rate_limited` is modelled. Every other failure keeps the words it had:
- * this module does not claim to know why a send failed unless the server said.
+ * The other reason is a no for good to the whole account, because it is being deleted or is
+ * restricted: another try changes nothing, so the row shows the server's own sentence. Every other failure
+ * keeps the words it had. Nothing here claims to know a reason the server did not say.
  */
 
 /** Why the server did not accept one of the caller's own messages, when it said. */
-export interface SendFailure {
-  kind: 'rate_limited';
+export type SendFailure =
   /** Seconds the server asked for (`Retry-After`), or null when it gave none. */
-  retryAfterSeconds: number | null;
-}
+  | { kind: 'rate_limited'; retryAfterSeconds: number | null }
+  | { kind: 'refused'; message: string }; // the server's own sentence
 
 /**
  * `Retry-After` as whole seconds, or null when the server sent none or sent
@@ -215,8 +215,8 @@ export function parseRetryAfterSeconds(raw: string | null | undefined): number |
 }
 
 /** The failure a send result carries, or null when it carries no stated reason. */
-export function sendFailureFrom(res: { ok: boolean; errorKind?: string; retryAfterSeconds?: number | null }): SendFailure | null {
-  if (res.ok || res.errorKind !== 'rate_limited') return null;
+export function sendFailureFrom(res: { ok: boolean; errorKind?: string; retryAfterSeconds?: number | null; refused?: true; reason?: string; message?: string }): SendFailure | null {
+  if (!res.ok && res.refused && ABOUT_THE_ACCOUNT.has(res.reason ?? '') && res.message && /\S\s+\S|[\u0e01-\u0e5b\u3041-\ud7a3]/.test(res.message)) return { kind: 'refused', message: res.message }; /* one word is a code and explains nothing; a sentence in Chinese, Japanese or Thai has no spaces */ if (res.ok || res.errorKind !== 'rate_limited') return null;
   const s = res.retryAfterSeconds;
   return { kind: 'rate_limited', retryAfterSeconds: typeof s === 'number' && Number.isFinite(s) && s > 0 ? s : null };
 }
@@ -229,9 +229,15 @@ export function sendFailureFrom(res: { ok: boolean; errorKind?: string; retryAft
  * precise figure that then turns out a few seconds wrong is a small lie.
  */
 export function failedSendCopy(failure: SendFailure | null | undefined): string {
+  if (failure?.kind === 'refused') return failure.message;
   if (!failure || failure.kind !== 'rate_limited') return tr('telegraph.tapToRetry');
   const s = failure.retryAfterSeconds;
   if (s === null) return tr('telegraph.sendingTooFastTryAgainMoment');
   if (s < 60) return tr('telegraph.sendingTooFastTryAgainUnderMinute');
   return tr('telegraph.sendingTooFastTryAgainAbout', { span: formatSpan(Math.ceil(s / 60), 'minute', 'short') });
 }
+
+/** A no that concerns the sender's own account. Only these are told in the server's words. A
+ * no because of the other person has no reason beside it, and it must not be told that
+ * somebody blocked them: that row keeps the words it always had. */
+const ABOUT_THE_ACCOUNT: ReadonlySet<string> = new Set(['account_deletion_started', 'account_banned', 'account_suspended', 'account_restricted']);

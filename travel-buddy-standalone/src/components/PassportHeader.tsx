@@ -91,7 +91,7 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: color.haze,
     paddingVertical: space.md, marginHorizontal: space.lg,
   },
-  cell: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 4, borderRadius: radius.sm },
+  cell: { flex: 1, paddingHorizontal: space.xs, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 4, borderRadius: radius.sm },
   cellPressed: { backgroundColor: color.haze },
   iconCircle: { width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2, alignItems: 'center', justifyContent: 'center' },
   cellText: {},

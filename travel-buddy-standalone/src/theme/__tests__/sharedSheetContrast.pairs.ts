@@ -279,7 +279,7 @@ const PP_OPENED: Needle = ['src/components/media/AddGemForm.tsx', '<GlobalPlaceP
 add({ id: 'placePicker.title', fg: color.ink, on: 'sheetPaper', kind: 'text', at: [PP_OPENED, PP_SHEET, [PP, 'title: { ...t.heading, color: color.ink, flex: 1 },']] });
 add({ id: 'placePicker.close', fg: color.mute, on: 'sheetPaper', kind: 'ui', at: [PP_SHEET, [PP, '<X size={18} color={color.mute} />']] });
 const PP_SEARCH: Needle = [PP, /searchRow: \{[^}]*backgroundColor: color\.paperRaised,/];
-add({ id: 'placePicker.search.text', fg: color.ink, on: 'sheetPaperRaised', kind: 'text', at: [PP_SEARCH, [PP, 'input: { flex: 1, ...t.body, color: color.ink },']] });
+add({ id: 'placePicker.search.text', fg: color.ink, on: 'sheetPaperRaised', kind: 'text', at: [PP_SEARCH, [PP, 'input: { flex: 1, minWidth: 0, ...t.body, color: color.ink },']] });
 add({ id: 'placePicker.search.placeholder', fg: color.mute, was: color.faint, on: 'sheetPaperRaised', kind: 'text', at: [PP_SEARCH, [PP, "placeholder={placeholder ?? (cityMode ? 'Search cities…' : 'Search cities, hotels, landmarks…')}\n              placeholderTextColor={color.mute}"]] });
 add({ id: 'placePicker.search.icon', fg: color.mute, on: 'sheetPaperRaised', kind: 'decor', at: [PP_SEARCH, [PP, '<Search size={16} color={color.mute} />']] }); // beside the placeholder
 add({ id: 'placePicker.search.loading', fg: color.signal, on: 'sheetPaperRaised', kind: 'ui', at: [PP_SEARCH, [PP, '{(searching || googleLoading || assistLoading) && <ActivityIndicator size="small" color={color.signal} />}']] });
@@ -312,7 +312,7 @@ add({ id: 'placePicker.empty', fg: color.mute, on: 'sheetPaper', kind: 'text', a
 const PL = SF.planPicker;
 const PL_SHEET: Needle = [PL, /sheet: \{[^}]*backgroundColor: color\.paper,/];
 const PL_OPENED: Needle = ['src/features/media/components/MediaActionRail.tsx', 'usePlanPicker'];
-add({ id: 'planPicker.title', fg: color.ink, on: 'sheetPaper', kind: 'text', at: [PL_OPENED, PL_SHEET, [PL, 'title: { ...t.title, color: color.ink, fontSize: 19 },']] });
+add({ id: 'planPicker.title', fg: color.ink, on: 'sheetPaper', kind: 'text', at: [PL_OPENED, PL_SHEET, [PL, 'title: { ...t.title, color: color.ink, fontSize: 19, flexShrink: 1 },']] });
 add({ id: 'planPicker.back', fg: color.ink, on: 'sheetPaperRaised', kind: 'ui', at: [[PL, '<ChevronLeft size={18} color={color.ink} />'], [PL, /backBtn: \{[^}]*backgroundColor: color\.paperRaised,/]] });
 add({ id: 'planPicker.close', fg: color.ink, on: 'sheetPaperRaised', kind: 'ui', at: [[PL, '<X size={18} color={color.ink} />'], [PL, /xBtn: \{[^}]*backgroundColor: color\.paperRaised,/]] });
 const PL_PREVIEW: Needle = [PL, /preview: \{[^}]*backgroundColor: color\.paperRaised,/];
@@ -327,11 +327,11 @@ const PL_TRIP: Needle = [PL, /tripRow: \{[^}]*backgroundColor: color\.paperRaise
 add({ id: 'planPicker.trip.title', fg: color.ink, on: 'sheetPaperRaised', kind: 'text', at: [PL_TRIP, [PL, 'tripTitle: { ...t.bodyStrong, color: color.ink, fontSize: 14 },']] });
 add({ id: 'planPicker.trip.meta', fg: color.mute, on: 'sheetPaperRaised', kind: 'text', at: [PL_TRIP, [PL, 'tripMeta: { ...t.small, color: color.mute, fontSize: 11 },']] });
 add({ id: 'planPicker.trip.icon', fg: color.deep, on: 'sheetTealTint', kind: 'decor', at: [[PL, '<View style={s.tripIcon}><MapPin size={14} color={color.deep} /></View>'], [PL, "backgroundColor: '#E2EDF0'"]] }); // beside the trip's title
-add({ id: 'planPicker.create.label', fg: color.signalStrong, was: color.signal, on: 'sheetPaper', kind: 'text', at: [PL_SHEET, [PL, 'createText: { ...t.bodyStrong, color: color.signalStrong, fontSize: 14 },']] });
+add({ id: 'planPicker.create.label', fg: color.signalStrong, was: color.signal, on: 'sheetPaper', kind: 'text', at: [PL_SHEET, [PL, 'createText: { ...t.bodyStrong, color: color.signalStrong, fontSize: 14, flexShrink: 1 },']] });
 add({ id: 'planPicker.create.icon', fg: color.onInk, on: 'sheetSignal', kind: 'decor', at: [[PL, '<Plus size={14} color={color.onInk} />'], [PL, /createIcon: \{[^}]*backgroundColor: color\.signal,/]] }); // beside "Create new trip"
 add({ id: 'planPicker.create.outline', fg: hexA(color.signal, '50'), on: 'sheetPaper', kind: 'decor', at: [[PL, "borderColor: color.signal + '50', borderStyle: 'dashed',"]] });
 const PL_CHIP: Needle = [PL, "backgroundColor: color.signal + '12', borderRadius: radius.pill,"];
-add({ id: 'planPicker.selectedTrip', fg: color.signalStrong, was: color.signal, on: 'sheetPSignal12', kind: 'text', at: [PL_CHIP, [PL, "selectedTripText: { ...t.small, color: color.signalStrong, fontWeight: '700', fontSize: 12 },"]] });
+add({ id: 'planPicker.selectedTrip', fg: color.signalStrong, was: color.signal, on: 'sheetPSignal12', kind: 'text', at: [PL_CHIP, [PL, "selectedTripText: { ...t.small, color: color.signalStrong, fontWeight: '700', fontSize: 12, flexShrink: 1 },"]] });
 add({ id: 'planPicker.selectedTripIcon', fg: color.signal, on: 'sheetPSignal12', kind: 'decor', at: [PL_CHIP, [PL, '<MapPin size={12} color={color.signal} />']] }); // beside the trip's title
 add({ id: 'planPicker.fieldLabel', fg: color.ink, on: 'sheetPaper', kind: 'text', at: [PL_SHEET, [PL, "fieldLabel: { ...t.small, fontWeight: '700', color: color.ink, marginTop: 2 },"]] });
 add({ id: 'planPicker.fieldOptional', fg: color.mute, on: 'sheetPaper', kind: 'text', at: [PL_SHEET, [PL, "fieldOpt: { fontWeight: '400', color: color.mute },"]] });
@@ -449,22 +449,22 @@ add({ id: 'tagPreview.hashtag.slug', fg: color.ink, on: 'sheetPaperRaised', kind
 add({ id: 'tagPreview.sub', fg: color.mute, on: 'sheetPaperRaised', kind: 'text', at: [TP_SHEET, [TP, 'entitySub: { ...t.small, color: color.mute },']] });
 const TP_FOLLOW: Needle = [TP, /followBtn: \{[^}]*backgroundColor: color\.deep,/];
 const TP_FOLLOWING: Needle = [TP, "backgroundColor: color.deep + '18', borderWidth: 1.5, borderColor: color.deep,"];
-add({ id: 'tagPreview.follow.label', fg: color.onInk, on: 'sheetDeep', kind: 'text', at: [TP_FOLLOW, [TP, "followBtnText: { ...t.bodyStrong, color: color.onInk, fontWeight: '700' },"]] });
+add({ id: 'tagPreview.follow.label', fg: color.onInk, on: 'sheetDeep', kind: 'text', at: [TP_FOLLOW, [TP, "followBtnText: { ...t.bodyStrong, textAlign: 'center', color: color.onInk, fontWeight: '700' },"]] });
 add({ id: 'tagPreview.follow.following', fg: color.deep, on: 'sheetPrDeep18', kind: 'text', at: [TP_FOLLOWING, [TP, 'followBtnTextActive: { color: color.deep },']] });
 add({ id: 'tagPreview.follow.spinner', fg: color.onInk, on: 'sheetDeep', kind: 'ui', at: [TP_FOLLOW, [TP, '<ActivityIndicator size="small" color={following ? color.deep : color.onInk} />']] });
 add({ id: 'tagPreview.follow.spinnerFollowing', fg: color.deep, on: 'sheetPrDeep18', kind: 'ui', at: [TP_FOLLOWING, [TP, '<ActivityIndicator size="small" color={following ? color.deep : color.onInk} />']] });
-add({ id: 'tagPreview.viewFeed', fg: color.ink, on: 'sheetHaze', kind: 'text', at: [[TP, /viewBtn: \{[^}]*backgroundColor: color\.haze,/], [TP, "viewBtnText: { ...t.bodyStrong, color: color.ink, fontWeight: '700' },"]] });
+add({ id: 'tagPreview.viewFeed', fg: color.ink, on: 'sheetHaze', kind: 'text', at: [[TP, /viewBtn: \{[^}]*backgroundColor: color\.haze,/], [TP, "viewBtnText: { ...t.bodyStrong, textAlign: 'center', color: color.ink, fontWeight: '700' },"]] });
 const TP_REPORT: Needle = [TP, 'paddingVertical: space.xs, opacity: 1,'];
-add({ id: 'tagPreview.report.label', fg: color.mute, was: atOpacity(color.faint, 0.6, color.paperRaised), on: 'sheetPaperRaised', kind: 'text', at: [TP_SHEET, TP_REPORT, [TP, 'reportBtnText: { ...t.small, color: color.mute },']] });
+add({ id: 'tagPreview.report.label', fg: color.mute, was: atOpacity(color.faint, 0.6, color.paperRaised), on: 'sheetPaperRaised', kind: 'text', at: [TP_SHEET, TP_REPORT, [TP, 'reportBtnText: { ...t.small, color: color.mute, flexShrink: 1 },']] });
 add({ id: 'tagPreview.report.icon', fg: color.mute, was: atOpacity(color.faint, 0.6, color.paperRaised), on: 'sheetPaperRaised', kind: 'decor', at: [TP_REPORT, [TP, '<Flag size={12} color={color.mute} />']] }); // beside "Report hashtag"
 add({ id: 'tagPreview.report.spinner', fg: color.mute, was: atOpacity(color.faint, 0.6, color.paperRaised), on: 'sheetPaperRaised', kind: 'ui', at: [TP_REPORT, [TP, '? <ActivityIndicator size="small" color={color.mute} />']] });
 add({ id: 'tagPreview.user.name', fg: color.ink, on: 'sheetPaperRaised', kind: 'text', at: [TP_SHEET, [TP, "userName: { ...t.bodyStrong, color: color.ink, fontWeight: '700' },"]] });
 add({ id: 'tagPreview.user.handle', fg: color.mute, on: 'sheetPaperRaised', kind: 'text', at: [TP_SHEET, [TP, 'userHandle: { ...t.small, color: color.mute },']] });
 add({ id: 'tagPreview.user.bio', fg: color.mute, on: 'sheetPaperRaised', kind: 'text', at: [TP_SHEET, [TP, 'userBio: { ...t.body, color: color.mute,']] });
 add({ id: 'tagPreview.user.avatarInitials', fg: color.ink, on: 'sheetHaze', kind: 'text', at: [[TP, '<Avatar uri={data.avatarUrl} name={data.name ?? data.handle} size={56} />'], ...AVATAR_FALLBACK] });
-add({ id: 'tagPreview.cta', fg: color.onInk, on: 'sheetInk', kind: 'text', at: [[TP, /viewBtnFull: \{[^}]*backgroundColor: color\.ink,/], [TP, "viewBtnFullText: { ...t.bodyStrong, color: color.onInk, fontWeight: '700' },"]] });
+add({ id: 'tagPreview.cta', fg: color.onInk, on: 'sheetInk', kind: 'text', at: [[TP, /viewBtnFull: \{[^}]*backgroundColor: color\.ink,/], [TP, "viewBtnFullText: { ...t.bodyStrong, textAlign: 'center', color: color.onInk, fontWeight: '700' },"]] });
 add({ id: 'tagPreview.minimal.title', fg: color.ink, on: 'sheetPaperRaised', kind: 'text', at: [TP_SHEET, [TP, "entityTitle: { ...t.bodyStrong, color: color.ink, textAlign: 'center', fontWeight: '700' },"]] });
-add({ id: 'tagPreview.minimal.close', fg: color.muteStrong, was: color.mute, on: 'sheetHaze', kind: 'text', at: [[TP, /dimBtnFull: \{[^}]*backgroundColor: color\.haze,/], [TP, "dimBtnText: { ...t.bodyStrong, color: color.muteStrong, fontWeight: '600' },"]] });
+add({ id: 'tagPreview.minimal.close', fg: color.muteStrong, was: color.mute, on: 'sheetHaze', kind: 'text', at: [[TP, /dimBtnFull: \{[^}]*backgroundColor: color\.haze,/], [TP, "dimBtnText: { ...t.bodyStrong, textAlign: 'center', color: color.muteStrong, fontWeight: '600' },"]] });
 for (const [kind, fg, on, needle] of [
   ['trip', color.deep, 'sheetPrDeep18', "iconBg={color.deep + '18'}"],
   ['circle', color.warn, 'sheetPrWarn18', "iconBg={color.warn + '18'}"],
@@ -517,7 +517,7 @@ const RS_PRIMARY: Needle = [RS, /primaryBtn: \{[^}]*backgroundColor: color\.sign
 add({ id: 'report.title', fg: color.ink, on: 'sheetPaperRaised', kind: 'text', at: [[SF.comments, '<ReportSheet'], RS_SHEET, [RS, "title: { ...t.bodyStrong, color: color.ink, fontWeight: '700', fontSize: 16 },"]] });
 add({ id: 'report.sub', fg: color.mute, on: 'sheetPaperRaised', kind: 'text', at: [RS_SHEET, [RS, 'sub:   { ...t.small, color: color.mute, marginBottom: space.md },']] });
 add({ id: 'report.close', fg: color.ink, on: 'sheetPaperRaised', kind: 'ui', at: [RS_SHEET, [RS, '<X size={20} color={color.ink} />']] });
-add({ id: 'report.option.label', fg: color.ink, on: 'sheetPaperRaised', kind: 'text', at: [RS_SHEET, [RS, 'optionLabel:         { ...t.body, color: color.ink },']] });
+add({ id: 'report.option.label', fg: color.ink, on: 'sheetPaperRaised', kind: 'text', at: [RS_SHEET, [RS, 'optionLabel:         { ...t.body, color: color.ink, flexShrink: 1 },']] });
 add({ id: 'report.option.outline', fg: color.haze, on: 'sheetPaperRaised', kind: 'decor', at: [[RS, /optionRow: \{[^}]*borderColor: color\.haze,/]] }); // each option's label names it
 add({ id: 'report.option.selectedLabel', fg: color.signalStrong, was: color.signal, on: 'sheetPrSignal0A', kind: 'text', at: [RS_SELECTED, [RS, "optionLabelSelected: { color: color.signalStrong, fontWeight: '700' },"]] });
 add({ id: 'report.option.check', fg: color.signalStrong, was: color.signal, on: 'sheetPrSignal0A', kind: 'text', at: [RS_SELECTED, [RS, "check: { fontSize: 14, color: color.signalStrong, fontWeight: '700' },"]] }); // the ✓ glyph, measured as text

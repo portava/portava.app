@@ -1,0 +1,31 @@
+import type { chatSuggestion as en } from "../en/chatSuggestion.js";
+import type { Translation } from "../../index.js";
+
+export const chatSuggestion: Translation<typeof en> = {
+  food: "Où bien manger à {place}",
+  foodWhy: "Telegraph a repéré que vous parlez de repas dans votre discussion.",
+  nightlife: "Où sortir le soir vers {place}",
+  nightlifeWhy: "Telegraph a remarqué que vous préparez une soirée.",
+  beach: "Les plus belles plages vers {place}",
+  beachWhy: "Telegraph a repéré que vous parlez de plage dans votre discussion.",
+  attraction: "Que faire à {place}",
+  attractionWhy: "Telegraph a remarqué que vous cherchez des activités.",
+  transport: "Se déplacer à {place}",
+  transportWhy: "Telegraph a repéré une question sur les transports dans votre discussion.",
+  meetup: "Fixer un rendez-vous",
+  meetupWhy: "Telegraph a repéré que vous organisez un rendez-vous dans votre discussion.",
+  timePoll: "Lancer un sondage sur l’horaire",
+  timePollWhy: "Telegraph a repéré que vous parlez de vos disponibilités : trouvez le meilleur moment pour tout le monde.",
+  addToPlan: "Ajouter l’idée au programme du voyage",
+  addToPlanWhy: "Telegraph a remarqué que vous voulez peut-être enregistrer quelque chose dans votre itinéraire.",
+  ideas: "Idées d’activités à {place}",
+  ideasWhy: "Telegraph a repéré que vous préparez un voyage dans votre discussion.",
+  makeItMeetup: "En faire un rendez-vous",
+  makeItMeetupWhy: "Fixez une heure et invitez votre groupe.",
+  timePollFirst: "Lancer d’abord un sondage sur l’horaire",
+  timePollFirstWhy: "Vous hésitez sur le moment ? Laissez tout le monde voter pour le meilleur horaire.",
+  yourDestination: "votre destination",
+  evening: "Soirée",
+  fallbackTitle: "Suggestion de Telegraph",
+  pollQuestion: "Quel moment convient à tout le monde ? ({title})",
+};

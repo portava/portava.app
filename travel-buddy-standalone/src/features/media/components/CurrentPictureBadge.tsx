@@ -43,7 +43,7 @@ export function CurrentPictureBadge({ strength, sourceCount, tone = 'dark' }: Cu
           />
         ))}
       </View>
-      <View>
+      <View style={{ flexShrink: 1 }}>
         <Text style={[styles.label, { color: textColor }]}>{currentPictureLabel(strength)}</Text>
         {sourceCount != null && sourceCount > 0 ? (
           <Text style={[styles.sub, { color: subColor }]}>

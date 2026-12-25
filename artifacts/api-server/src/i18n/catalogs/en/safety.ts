@@ -3,10 +3,6 @@
  * They are read in a hurry and by people who worry: short, plain, and nothing that is not known.
  */
 export const safety = {
-  // Stand-ins, where the notice does not know the place or the time.
-  anUnknownArea: "an unknown area",
-  aScheduledTime: "a scheduled time",
-
   reminderTitle: "Safe Return check-in",
   reminderBody: "Are you back okay? Tap to confirm you're safe.",
   missedTitle: "Missed Safe Return check-in",
@@ -18,8 +14,18 @@ export const safety = {
   // To the people somebody chose, when that person has not come back.
   alertTitle: "{name} missed their check-in",
   alertBody: "They were last in {area} and expected back by {time}",
-  alertBodyPlace: "They were last in around {place} in {area} and expected back by {time}",
+  alertBodyPlace: "They were last around {place} in {area} and expected back by {time}",
   alertBodyPlanUnchecked: "They were last in {area} (they had a plan, but we could not check its place) and expected back by {time}",
+  // What is not known is said in a sentence of its own, never as a word in the place of the area or the time.
+  alertBodyAreaUnknown: "They were last in an unknown area and expected back by {time}",
+  alertBodyTimeUnknown: "They were last in {area}. The time they were expected back is not known.",
+  alertBodyAreaAndTimeUnknown: "They were last in an unknown area. The time they were expected back is not known.",
+  alertBodyPlaceAreaUnknown: "They were last around {place} in an unknown area and expected back by {time}",
+  alertBodyPlaceTimeUnknown: "They were last around {place} in {area}. The time they were expected back is not known.",
+  alertBodyPlaceAreaAndTimeUnknown: "They were last around {place} in an unknown area. The time they were expected back is not known.",
+  alertBodyPlanUncheckedAreaUnknown: "They were last in an unknown area (they had a plan, but we could not check its place) and expected back by {time}",
+  alertBodyPlanUncheckedTimeUnknown: "They were last in {area} (they had a plan, but we could not check its place). The time they were expected back is not known.",
+  alertBodyPlanUncheckedAreaAndTimeUnknown: "They were last in an unknown area (they had a plan, but we could not check its place). The time they were expected back is not known.",
   clearedTitle: "{name} is safe",
   clearedBody: "{name} confirmed they're okay",
   clearedBodyNobody: "They confirmed they're okay",

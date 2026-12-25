@@ -31,7 +31,7 @@ import {
   type LocalSufficiencyFacts,
   type LocalDictionaryPolicy,
 } from '../localDictionary.ts'; import { setActiveLocale } from '../../../../i18n/core.ts'; import { rowTitle } from '../../components/suggestionBadges.ts';
-import { ar } from '../../../../i18n/catalogs/ar/index.ts'; import { vi } from '../../../../i18n/catalogs/vi/index.ts'; import { ko } from '../../../../i18n/catalogs/ko/index.ts'; import { zh } from '../../../../i18n/catalogs/zh/index.ts';
+import { ar } from '../../../../i18n/catalogs/ar/index.ts'; import { vi } from '../../../../i18n/catalogs/vi/index.ts'; import { ko } from '../../../../i18n/catalogs/ko/index.ts'; import { zh } from '../../../../i18n/catalogs/zh/index.ts'; import { es } from '../../../../i18n/catalogs/es/index.ts'; import { pt } from '../../../../i18n/catalogs/pt/index.ts'; import { fr } from '../../../../i18n/catalogs/fr/index.ts'; import { ja } from '../../../../i18n/catalogs/ja/index.ts'; import { th } from '../../../../i18n/catalogs/th/index.ts';
 
 // The registry's real shape for `language` (policyRegistry.ts, after the parity raise).
 const GRANTED: LocalSufficiencyFacts = {
@@ -144,6 +144,9 @@ test('a word typed in the language of the app finds the stored one, which is wha
     { locale: 'ar', catalog: ar, language: ['الفيتنامية', 'فيتنام'], shown: 'الفيتنامية', country: 'يابان' },
     { locale: 'ko', catalog: ko, language: ['베트남어', '베트', '베트남어'.normalize('NFD'), '월남어'], shown: '베트남어', country: '일본' },
     { locale: 'zh', catalog: zh, language: ['越南语', '越南', '越南文'], shown: '越南语', country: '日本' },
+    { locale: 'es', catalog: es, language: ['vietnamita', 'Vietna'], shown: 'Vietnamita', country: 'japon' }, { locale: 'pt', catalog: pt, language: ['vietnamita'], shown: 'Vietnamita', country: 'japao' },
+    { locale: 'fr', catalog: fr, language: ['vietnamien', 'Viêtnam'], shown: 'Vietnamien', country: 'Japon' },
+    { locale: 'ja', catalog: ja, language: ['ベトナム語', 'べとなむ', 'ﾍﾞﾄﾅﾑ'], shown: 'ベトナム語', country: 'にほん' }, { locale: 'th', catalog: th, language: ['ภาษาเวียดนาม', 'เวียดนาม'], shown: 'ภาษาเวียดนาม', country: 'ญี่ปุ่น' },
   ] as const;
   try {
     for (const { locale, catalog, language, shown, country } of cases) {

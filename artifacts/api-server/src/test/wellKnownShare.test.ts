@@ -1053,7 +1053,7 @@ describe("K: the pages speak the language the visitor's browser or chat app asks
     assert.match(missing.text, /<title>Không tìm thấy · Portava<\/title>[\s\S]*<h1>Không tìm thấy du khách này<\/h1>/);
     const invite = await getIn("vi", "/invite/some-token");
     assert.deepEqual(shown(invite.text), ["Bạn được mời tham gia một chuyến đi · Portava", "Mở lời mời này trong Portava để xem chuyến đi và tham gia.", "PORTAVA · LỜI MỜI THAM GIA CHUYẾN ĐI"]);
-    assert.equal((await getIn("fr-FR,fr;q=0.9", "/invite/some-token")).text, (await getReq("/invite/some-token")).text);
+    assert.equal((await getIn("de-DE,de;q=0.9", "/invite/some-token")).text, (await getReq("/invite/some-token")).text);
   });
 
   it("and name a country and a stamp of ours in it, but nothing a person has written", async () => {
@@ -1080,7 +1080,7 @@ describe("K: the pages speak the language the visitor's browser or chat app asks
       assert.match(plain!, /\/og-image\.png$/);
       assert.deepEqual(await pictures("vi"), [`${plain}?lang=vi`, `${plain}?lang=vi`]);
       assert.deepEqual(await pictures("ar"), [`${plain}?lang=ar`, `${plain}?lang=ar`]);
-      assert.deepEqual([await pictures("ko"), await pictures("zh")], ["ko", "zh"].map((lang) => [`${plain}?lang=${lang}`, `${plain}?lang=${lang}`]));
+      assert.deepEqual([await pictures("ko"), await pictures("zh"), await pictures("pt-PT"), await pictures("ja"), await pictures("th")], ["ko", "zh", "pt", "ja", "th"].map((lang) => [`${plain}?lang=${lang}`, `${plain}?lang=${lang}`]));
     }
     assert.match((await getIn("ar", "/u/wanderer")).text, /h1,p\{unicode-bidi:plaintext\}/);
   });
@@ -1097,7 +1097,7 @@ describe("K: the pages speak the language the visitor's browser or chat app asks
       ["event", "events", { visibility: "invite_only" }], ["event", "events", { state: "cancelled" }], ["place", "places", { status: "merged" }], ["memory", "memories", { visibility: "private" }], ["stamp", "user_stamps", { visibility: "private" }],
       ["stamp", "user_stamps", { is_revoked: true }], ["gems", "hidden_gems", { sensitivity_level: "protected" }], ["buddy", "rent_buddy_profiles", { risk_hold: true }],
     ];
-    for (const language of ["vi", "ar", "ko", "zh"]) {
+    for (const language of ["vi", "ar", "ko", "zh", "es", "pt", "fr", "ja", "th"]) {
       _setTestServiceClient(makeEntitySc({ ...loud, profiles: [own], profile_privacy_settings: [{ user_id: USER_ID, show_real_name: true }] }) as any);
       for (const path of [...SEGMENTS.map((segment) => `/${segment}/${EID}`), "/u/wanderer"]) {
         const { text } = await getIn(language, path);
@@ -1112,7 +1112,7 @@ describe("K: the pages speak the language the visitor's browser or chat app asks
         assert.match(text, /noindex/);
       }
       _setTestServiceClient(makeEntitySc({ ...things, trips: [{ ...things.trips[0], show_destination_city: false }] }) as any);
-      assert.doesNotMatch((await getIn(language, `/trips/${EID}`)).text, /Da Nang|VN|Việt Nam|فيتنام|베트남|越南/);
+      assert.doesNotMatch((await getIn(language, `/trips/${EID}`)).text, /Da Nang|VN|Vi[eệê]t ?[Nn]am|Vietnã|فيتنام|베트남|越南|ベトナム|เวียดนาม/);
       _setTestServiceClient(makeFakeSc({ profile: publicProfile({ display_name: "Secret Name", bio: "Secret bio", passport_visibility: "private", is_private: true }) }) as any);
       assert.doesNotMatch((await getIn(language, "/u/wanderer")).text, /Secret/);
     }

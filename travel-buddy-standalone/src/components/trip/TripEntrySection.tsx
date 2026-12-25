@@ -487,7 +487,7 @@ const row = StyleSheet.create({
   },
   passportLabel: {
     ...t.small,
-    color: color.mute,
+    color: color.mute, flexShrink: 1,
   },
 });
 

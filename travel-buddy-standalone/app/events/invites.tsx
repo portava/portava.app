@@ -193,8 +193,8 @@ const styles = StyleSheet.create({
   metaRow:       { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
   metaText:      { ...t.small, color: color.mute, flex: 1 },
   actions:       { flexDirection: 'row', gap: space.sm },
-  acceptBtn:     { flex: 1, backgroundColor: color.signal, borderRadius: radius.pill, paddingVertical: space.sm, alignItems: 'center' },
-  acceptBtnText: { ...t.body, color: color.onInk, fontWeight: '700' },
-  declineBtn:    { flex: 1, backgroundColor: color.paperRaised, borderRadius: radius.pill, paddingVertical: space.sm, alignItems: 'center', borderWidth: 1, borderColor: color.haze },
-  declineBtnText:{ ...t.body, color: color.mute, fontWeight: '600' },
+  acceptBtn:     { flex: 1, paddingHorizontal: space.xs, backgroundColor: color.signal, borderRadius: radius.pill, paddingVertical: space.sm, alignItems: 'center' },
+  acceptBtnText: { ...t.body, textAlign: 'center', color: color.onInk, fontWeight: '700' },
+  declineBtn:    { flex: 1, paddingHorizontal: space.xs, backgroundColor: color.paperRaised, borderRadius: radius.pill, paddingVertical: space.sm, alignItems: 'center', borderWidth: 1, borderColor: color.haze },
+  declineBtnText:{ ...t.body, textAlign: 'center', color: color.mute, fontWeight: '600' },
 });

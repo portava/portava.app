@@ -12,7 +12,7 @@
  *   - the legend's colour and the marker's colour were two independent
  *     literals that had already drifted apart ('#3B82F6' vs '#2D7FF9'), and
  *   - the SDK's own `UserLocation` puck — which is what gives a real device a
- *     heading cone and an accuracy halo — was never reachable from that call
+ *     course arrow and an accuracy halo — was never reachable from that call
  *     site at all.
  *
  * Giving the dot a module makes all three answerable. `USER_POSITION_COLOR` is
@@ -60,7 +60,7 @@ const _ml: any = (() => { try { return require('@maplibre/maplibre-react-native'
 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
 const { Marker, UserLocation } = _ml as typeof import('@maplibre/maplibre-react-native');
 
-import { dot, icon } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
+import { avatar, dot, icon } from '../../theme/tokens.ts'; import { useOptionalMapStore } from '../../stores/mapStore.tsx'; import { useMapLive } from '../../features/map/live/mapLivePosition.ts'; import { tr } from '../../i18n/index.ts';
 
 /**
  * §6's blue dot, as ONE literal.
@@ -88,7 +88,7 @@ export const USER_POSITION_TEST_ID = 'user-position-marker';
  * `check-test-typecheck` correctly refuses, and which would also silently start
  * reading the wrong node the day the marker gains a heading cone.
  */
-export const USER_POSITION_DOT_TEST_ID = 'user-position-dot';
+export const USER_POSITION_DOT_TEST_ID = 'user-position-dot'; /** The arrow for the way the person moves. */ export const USER_POSITION_ARROW_TEST_ID = 'user-position-arrow';
 
 /** Human-readable name for the same node. §39: every object answers something. */
 export const USER_POSITION_LABEL = tr('map.yourPosition');
@@ -99,8 +99,8 @@ export interface UserPositionMarkerProps {
   /** The viewer's longitude. */
   lng?: number | null;
   /**
-   * Render the SDK's own user-location puck (live fix, heading cone, accuracy
-   * halo) instead of a static dot at `lat`/`lng`.
+   * Render the SDK's own user-location puck (live fix, accuracy halo, arrow) instead of a static dot at `lat`/`lng`.
+   * The arrow is the GPS course: the way the person MOVES, not a compass. Mounting it starts continuous GPS.
    *
    * OFF by default, and the default is the load-bearing choice: the puck draws
    * wherever the PLATFORM thinks the device is, which is not necessarily the
@@ -140,7 +140,7 @@ export function UserPositionMarker({
   lng,
   followDeviceFix = false,
   visible = true,
-}: UserPositionMarkerProps) {
+}: UserPositionMarkerProps) { const live = useOptionalMapStore()?.live ?? null; const { fix, bearing } = useMapLive(live); // only the full-screen map has a live position
   if (!visible) return null;
 
   // The SDK puck, when the platform owns the fix. Rendered INSTEAD of the
@@ -148,33 +148,51 @@ export function UserPositionMarker({
   // two people.
   if (followDeviceFix && UserLocation) {
     return (
-      <UserLocation
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        {...({ testID: USER_POSITION_TEST_ID } as any)}
-        visible
-        showsUserHeadingIndicator
-      />
+      // The SDK names its own node (`mlrn-user-location`) and takes no testID.
+      <UserLocation heading accuracy />
     );
   }
 
   if (!Marker) return null;
   if (!hasViewerPosition(lat, lng)) return null;
 
+  const at: [number, number] = fix ? [fix.lng, fix.lat] : [lng as number, lat as number];
+  // The arrow is a marker of its own: on Android a marker takes every long press inside its box, so the
+  // box of the dot stays as small as it was.
   return (
-    <Marker key="user-position" lngLat={[lng as number, lat as number]}>
-      <View
-        testID={USER_POSITION_TEST_ID}
-        accessibilityLabel={USER_POSITION_LABEL}
-        style={s.halo}
-        pointerEvents="none"
-      >
-        <View testID={USER_POSITION_DOT_TEST_ID} style={s.dot} />
-      </View>
-    </Marker>
+    <>
+      {fix && fix.course !== null ? (
+        <Marker key="user-course" lngLat={at}>
+          <View testID={USER_POSITION_ARROW_TEST_ID} style={[s.turn, { transform: [{ rotate: `${fix.course - bearing}deg` }] }]} pointerEvents="none">
+            <View style={s.arrow} />
+          </View>
+        </Marker>
+      ) : null}
+      <Marker key="user-position" lngLat={at}>
+        <View
+          testID={USER_POSITION_TEST_ID}
+          accessibilityLabel={USER_POSITION_LABEL}
+          style={s.halo}
+          pointerEvents="none"
+        >
+          <View testID={USER_POSITION_DOT_TEST_ID} style={s.dot} />
+        </View>
+      </Marker>
+    </>
   );
 }
 
 const s = StyleSheet.create({
+  /** Turns about the dot; the arrow at its top points north until it does. */
+  turn: { width: avatar.s40, height: avatar.s40, alignItems: 'center' },
+  arrow: {
+    borderLeftWidth: 6,
+    borderRightWidth: 6,
+    borderBottomWidth: 9,
+    borderLeftColor: 'transparent',
+    borderRightColor: 'transparent',
+    borderBottomColor: USER_POSITION_COLOR,
+  },
   halo: {
     width: icon.s22,
     height: icon.s22,

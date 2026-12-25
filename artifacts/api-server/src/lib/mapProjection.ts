@@ -217,8 +217,8 @@ export function projectGem(g: any, distanceKm: number | null = null): MapObject 
       // was already being selected at the call site
       // (HiddenGemDiscoveryService.ts:106) — it just was not used. Null when a
       // gem has not been reconciled to a canonical place, in which case it
-      // correctly has no live subject rather than a mismatched one.
-      canonicalPlaceId: g.canonical_place_id ?? null,
+      canonicalPlaceId: g.canonical_place_id ?? null, // no live subject rather than a mismatched one
+      vibeTags: g.vibe_tags ?? [], // the topics a card offers to mute
     },
   };
 }
@@ -239,9 +239,7 @@ export function projectEvent(ev: any, now: number = Date.now()): MapObject | nul
     geometry: point(Number(ev.location_lat), Number(ev.location_lng)),
     title: ev.title ?? "Event",
     subtitle: joinParts([ev.location_name, ev.starts_at ? String(ev.starts_at).slice(0, 10) : null], " · ") ?? undefined,
-    // An event's schedule is a fact about the event, not an observation of
-    // current conditions — so no freshness/confidence is asserted here.
-    expiresAt: ev.ends_at ? String(ev.ends_at) : undefined,
+    expiresAt: ev.ends_at ? String(ev.ends_at) : undefined, // a schedule is no observation: no freshness or confidence is asserted
     privacyClass: "place_level",
     // §31: an event that has actually started outranks one merely scheduled.
     renderingPriority: active
@@ -259,6 +257,8 @@ export function projectEvent(ev: any, now: number = Date.now()): MapObject | nul
       coverUrl: ev.cover_url ?? null,
       visibility: ev.visibility ?? null,
       hasStarted: active,
+      category: ev.category ?? null, // what a card offers to hide, and the topics to mute
+      tags: ev.tags ?? [],
     },
   };
 }

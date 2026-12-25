@@ -22,7 +22,9 @@ describe('reading what was typed', () => {
   it('a time is 24-hour HH:MM — a bare "7" is morning or evening, so it is not a time', () => {
     assert.deepEqual(readClockText('19:00'), { hour: 19, minute: 0 });
     assert.deepEqual(readClockText('00:05'), { hour: 0, minute: 5 });
-    for (const bad of ['7', '7pm', '7:30', '24:00', '19:60', '']) assert.equal(readClockText(bad), null, bad);
+    assert.deepEqual(['2569-10-23', '๒๕๖๙-๑๐-๒๓', '2569-02-30'].map(readDateText), ['2026-10-23', '2026-10-23', null], 'a year of the Thai calendar');
+    for (const elsewhere of ['19h30', '19 H 30', '19.30', '๑๙.๓๐', '１９：３０']) assert.deepEqual(readClockText(elsewhere), { hour: 19, minute: 30 }, elsewhere);
+    for (const bad of ['7', '7pm', '7:30', '24:00', '19:60', '', '19h', '19-30', '24.00', '1.30']) assert.equal(readClockText(bad), null, bad);
   });
 
   it('the zone rules and the offset words are itineraryTimes.ts\'s — one conversion, not two', () => {

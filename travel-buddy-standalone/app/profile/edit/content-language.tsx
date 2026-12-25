@@ -155,6 +155,6 @@ const styles = StyleSheet.create({
     paddingVertical: space.md,
     minHeight: 52,
   },
-  langLabel: { ...t.body, color: PP.ink },
+  langLabel: { ...t.body, color: PP.ink, flexShrink: 1 },
   langLabelSelected: { fontWeight: '700', color: PP.inkLight },
 });

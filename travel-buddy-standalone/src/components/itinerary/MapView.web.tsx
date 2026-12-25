@@ -9,7 +9,7 @@ import { View, Text, Pressable, ScrollView, StyleSheet, ActivityIndicator } from
 import { MapPin, Navigation } from 'lucide-react-native';
 import type { TripPlanItem, TripPlanCategory } from '../../types/models.ts';
 import { filterByDay } from '../../utils/planUtils.ts';
-import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts'; import { shownName } from '../../lib/location/shownPlace.ts';
+import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts'; import { router } from 'expo-router'; import { layoverRoute } from '../../features/trips/map/tripLayoverPoints.ts'; import { usePlanMapLayovers } from '../../features/trips/map/usePlanMapLayovers.ts'; import { PlanMapLayoverLines } from './PlanMapLayoverLines.tsx'; import { tr } from '../../i18n/index.ts'; import { shownName } from '../../lib/location/shownPlace.ts';
 
 export interface MapViewProps {
   items: TripPlanItem[];
@@ -24,12 +24,12 @@ const CAT_PIN: Record<TripPlanCategory, string> = {
   dining:        '#E76F51',
   transport:     '#7A4DBF',
   free_time:     '#8B6914',
-  meeting_point: '#E9C46A',
+  meeting_point: '#E9C46A', layover: '#1565C0',
   other:         '#888',
 };
 
 export function ItineraryMapView({ items, onItemPress, selectedDay, loading }: MapViewProps) {
-  const filtered = filterByDay(items, selectedDay);
+  const { stops: filtered, ...own } = usePlanMapLayovers(filterByDay(items, selectedDay)); // TR425: the viewer's own layovers, in words
 
   if (loading) {
     return (
@@ -39,7 +39,7 @@ export function ItineraryMapView({ items, onItemPress, selectedDay, loading }: M
     );
   }
 
-  if (filtered.length === 0) {
+  if (filtered.length === 0 && !own.any) {
     return (
       <View style={s.empty}>
         <View style={s.emptyIcon}><Navigation size={28} color={color.faint} /></View>
@@ -55,7 +55,7 @@ export function ItineraryMapView({ items, onItemPress, selectedDay, loading }: M
         <Navigation size={14} color={color.mute} />
         <Text style={s.bannerText}>{tr('itinerary.mapViewAvailableMobileApp')}</Text>
       </View>
-      {filtered.map((item) => {
+      <PlanMapLayoverLines own={own} open={(id) => router.push(layoverRoute(id) as never)} drawn={false} />{filtered.map((item) => {
         const pinColor = CAT_PIN[item.category] ?? '#888';
         return (
           <Pressable key={item.id} style={s.card} onPress={() => onItemPress(item)}>

@@ -252,4 +252,5 @@ export const posts: Sentences = {
   "a Highlight may name at most {count} sources": "하이라이트 하나에는 원본을 최대 {count}개까지 지정할 수 있어요",
   "A place on this stamp needs evidence that the person was there: a trip check-in or a verified postcard": "이 스탬프의 장소에는 그 사람이 실제로 있었다는 증거(여행 체크인 또는 인증된 엽서)가 필요해요",
   "highlight not found": "하이라이트를 찾을 수 없어요",
+  "This post is not waiting to go out, so it cannot be published here": "이 게시물은 게시 대기 중이 아니어서 여기에서 게시할 수 없어요",
 };

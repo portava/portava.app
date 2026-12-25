@@ -386,7 +386,7 @@ const s = StyleSheet.create({
     borderBottomColor: color.haze,
   },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginBottom: space.md },
-  title: { ...t.title, color: color.ink },
+  title: { ...t.title, color: color.ink, flexShrink: 1 },
   quizBadge: { backgroundColor: `${color.deep}20`, borderRadius: 20, paddingHorizontal: 10, paddingVertical: 3 },
   quizBadgeText: { ...t.small, color: color.deep, fontWeight: '600' },
 
@@ -395,7 +395,7 @@ const s = StyleSheet.create({
     backgroundColor: color.haze, borderRadius: radius.md,
     paddingHorizontal: space.md, marginBottom: space.sm,
   },
-  cityInput: { ...t.body, color: color.ink, flex: 1, paddingVertical: 10 },
+  cityInput: { ...t.body, color: color.ink, flex: 1, minWidth: 0, paddingVertical: 10 },
   searchBtn: {
     backgroundColor: color.ink, borderRadius: radius.sm,
     padding: space.sm, alignItems: 'center', justifyContent: 'center',
@@ -456,7 +456,7 @@ const s = StyleSheet.create({
     gap: space.sm, padding: space.sm, backgroundColor: `${color.deep}12`,
     borderRadius: radius.md, borderWidth: 1, borderColor: `${color.deep}30`,
   },
-  qaLabel: { ...t.small, color: color.deep, fontWeight: '600' },
+  qaLabel: { ...t.small, color: color.deep, fontWeight: '600', flexShrink: 1 },
 
   list: { padding: space.lg },
   resultCount: { ...t.small, color: color.mute, marginBottom: space.md },

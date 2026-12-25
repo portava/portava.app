@@ -478,7 +478,7 @@ export default function BuddySafetyTools() {
           accessibilityLabel={tr('buddyHost.emergencyButton')}
         >
           <PhoneCall size={24} color={color.onInk} />
-          <View>
+          <View style={{ flexShrink: 1 }}>
             <Text style={emg.label}>{tr('buddyHost.emergency2')}</Text>
             <Text style={emg.sub}>{tr('buddyHost.tapIfImmediateDanger')}</Text>
           </View>
@@ -635,7 +635,7 @@ const modal = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     marginBottom: space.md,
   },
-  title: { ...t.heading, color: color.ink },
+  title: { ...t.heading, color: color.ink, flexShrink: 1 },
   about: { ...t.bodyStrong, color: color.ink, marginBottom: space.sm },
   sub: { ...t.body, color: color.mute, marginBottom: space.lg, lineHeight: 22 },
   option: {

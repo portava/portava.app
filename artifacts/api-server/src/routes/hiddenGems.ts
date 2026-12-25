@@ -34,7 +34,7 @@ import { isCanonicalPlaceAdmissionError } from '../lib/discoveryPlaceGovernance.
  */
 import { Router } from "express";
 import { randomUUID } from "node:crypto"; import { recordGemContributionSignal, recordGemAcceptedSignal, recordGemArrivalIfAttributable } from "../lib/mediaAnalytics.js"; import { notifyGemApproved } from "../services/notifications/gemApprovalNotifier.js";
-import { z } from "zod";
+import { z } from "zod"; import { heldColumns, holdsNewPosts } from "../lib/delayedPosting.js";
 import { requireUser, sendError, canEditPlan, optionalUserFromToken } from "../lib/http.js"; import { guardTelegraphThreadWrite, sendThreadWriteRefusal } from "../lib/telegraphThreadWrite.js"; import { textOfPayload } from "../domain/telegraph/policies/groupControlsPolicy.js";
 import { getServiceClient } from "../lib/supabase.js"; import { canSeePlanItemLocation, gemsUndecided, planScopeAdmitsViewer, PLAN_ITEM_PRIVACY_COLUMNS, type PlanItemAccess, type PlanRowLike } from "../domain/trips/policies/privateAnchorAccess.js"; import { planItemAccessFor, findVisibleSourcedPlanItem, readAcceptedTripMembers } from "../server/trips/privateAnchorShares.js"; import { refuseIfTrustRestricted } from "../lib/discoveryTrustGate.js"; import { refuseTripActionIfRestricted } from "../lib/tripTrustGate.js";
 import {
@@ -541,7 +541,7 @@ router.get("/hidden-gems", async (req, res) => {
       availableMinutes: opts.minLayoverMinutes,
       limit: opts.limit,
     });
-    const rawGems = ranked.map((r) => r.gem);
+    const rawGems = await keepRecommendations(sc, callerId, ranked.map((r) => r.gem as any), recommendedGem);
     const gatedGems = await gemsUnderLayoverMode(sc, callerId, layoverWindow, await applyGemPrivacyBatch(rawGems, sc, viewer, callerTripId), "GET /hidden-gems"); if (!gatedGems.ok) { sendError(res, "degraded_unavailable", gatedGems.message); return; } const safe = gatedGems.gems;  // §56 (A14): in Layover mode, only the certified action universe
     const gemIds3 = (safe as any[]).map((g: any) => g.id as string);
     const [agg3, projections3] = await Promise.all([
@@ -640,7 +640,7 @@ router.get("/hidden-gems/layover-safe", async (req, res) => {
   const city = req.query.city as string | undefined;
   try {
     // A certified window with no usable minutes admits nothing — never "no filter", and never a 400 about the client.
-    const reader = await listReader(res, sc, callerId); if (!reader) return; const { blocked, viewer } = reader; const gems = availableMinutes < 1 ? [] : await listGems(sc, { viewer, blockedIds: blocked, city, layoverSafe: true, minLayoverMinutes: availableMinutes });
+    const reader = await listReader(res, sc, callerId); if (!reader) return; const { blocked, viewer } = reader; const gems = await keepRecommendations(sc, callerId, availableMinutes < 1 ? [] : await listGems(sc, { viewer, blockedIds: blocked, city, layoverSafe: true, minLayoverMinutes: availableMinutes }), recommendedGem);
     const safe = await applyGemPrivacyBatch(gems, sc, viewer);
     const gated = await gemsUnderLayoverMode(sc, callerId, window, safe, "GET /hidden-gems/layover-safe"); if (!gated.ok) { sendError(res, "degraded_unavailable", gated.message); return; }
     res.json({ gems: gated.gems, total: gated.gems.length, availableMinutes, ...certifiedWindowKeys(window, gated.summary) });
@@ -684,7 +684,7 @@ router.get("/hidden-gems/trip-city/:tripId", async (req, res) => {
   }
 
   try {
-    const reader = await listReader(res, sc, user.id); if (!reader) return; const { blocked, viewer } = reader; const gems = await listGems(sc, { viewer, blockedIds: blocked, city, limit: 30 });
+    const reader = await listReader(res, sc, user.id); if (!reader) return; const { blocked, viewer } = reader; const gems = await keepRecommendations(sc, user.id, await listGems(sc, { viewer, blockedIds: blocked, city, limit: 30 }), recommendedGem);
     const safe = await applyGemPrivacyBatch(gems, sc, viewer, tripId);
     const gemIds = (safe as any[]).map((g: any) => g.id as string);
     const agg = await batchFetchGemAggregates(sc, gemIds);
@@ -728,12 +728,12 @@ router.get("/hidden-gems/nearby", async (req, res) => {
   }
 
   try {
-    const reader = await listReader(res, sc, user.id); if (!reader) return; const { blocked, viewer } = reader; const ranked = await findNearbyGems(sc, parsed.data.lat, parsed.data.lng, parsed.data.radiusKm, { viewer, blockedIds: blocked, // read before ranking: a blocked person's gem is neither ranked, served nor logged
+    const reader = await listReader(res, sc, user.id); if (!reader) return; const { blocked, viewer } = reader; const near = await findNearbyGems(sc, parsed.data.lat, parsed.data.lng, parsed.data.radiusKm, { viewer, blockedIds: blocked, // read before ranking: a blocked person's gem is neither ranked, served nor logged
       category: parsed.data.category,
       limit: parsed.data.limit,
     });
 
-    const projections = await batchDeriveGemProjections(sc, ranked.map((r) => r.gem));
+    const ranked = await keepRecommendations(sc, user.id, near, (r) => recommendedGem(r.gem as any)); const projections = await batchDeriveGemProjections(sc, ranked.map((r) => r.gem));
     const projected = await Promise.all(
       ranked.map(async ({ gem }) => {
         const safe = await applyGemPrivacy(gem, sc, viewer);
@@ -1073,7 +1073,7 @@ router.post("/hidden-gems/:id/verify-visit", async (req, res) => {
             author_id: user.id,
             content: `Just verified a hidden gem: "${(gem as any).name}" in ${(gem as any).city} 📍`,
             visibility: "public",
-            category: "hidden_gem_checkin",
+            category: "hidden_gem_checkin", ...((await holdsNewPosts(sc, user.id)) ? { ...heldColumns(null, { lat: latitude, lng: longitude }), location_privacy_mode: "city_only", location_city: (gem as any).city ?? null, location_country: (gem as any).country ?? null, location_lat: latitude, location_lng: longitude, location_source: "gps" } : {}), // written by Rumazi on the spot, so it waits like any other post with a place
           });
           if (postErr) {
             req.log?.warn(
@@ -1870,3 +1870,6 @@ async function needsItemBeside(sc: any, tripId: string, userId: string, gem: any
   if (error) throw error;
   return (data ?? []).length > 0;
 }
+
+// Declared below so that no cited line above moves; ESM hoists imports.
+import { keepRecommendations, recommendedGem } from "../lib/recommendationChoices.js";

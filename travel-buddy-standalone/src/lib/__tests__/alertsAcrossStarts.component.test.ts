@@ -63,7 +63,7 @@ async function start(locale: 'en' | 'vi' | 'ar', { quiet = false } = {}) {
   const layover = require('../../components/layover/layoverReturnAlerts.ts') as Alerts;
   const own = require('../ownAlerts.ts') as Own;
   const safe = require('../safeNotifications.ts') as Safe;
-  if (!quiet) await Promise.all([layover.renewReturnAlerts(), own.renewAlerts()]);
+  if (!quiet) await Promise.all([layover.renewReturnAlertWords(), own.renewAlerts()]);
   return { layover, own, safe };
 }
 
@@ -93,7 +93,7 @@ beforeEach(() => {
 });
 
 it('the root layout does this at every start', () => {
-  expect(readFileSync(join(__dirname, '../../../app/_layout.tsx'), 'utf8')).toContain('void renewReturnAlerts(); void renewAlerts();');
+  expect(readFileSync(join(__dirname, '../../../app/_layout.tsx'), 'utf8')).toContain('void renewReturnAlertWords(); void renewAlerts();');
 });
 
 describe('return alerts of a layover', () => {
@@ -144,7 +144,7 @@ describe('return alerts of a layover', () => {
       await openLayover(await start('en'));
       if (!named) withoutNames();
       const app = await start('vi', { quiet: true });
-      return () => (place === 'the start' ? app.layover.renewReturnAlerts() : openLayover(app));
+      return () => (place === 'the start' ? app.layover.renewReturnAlertWords() : openLayover(app));
     };
     const renew = await begin();
     mockPhone.callsLeft = 1000;
@@ -239,10 +239,10 @@ describe('return alerts of a layover', () => {
   it('are two, and none after the end, when the screen, the start and the end of the layover come together', async () => {
     await openLayover(await start('en'));
     const app = await start('ar', { quiet: true });
-    await Promise.all([app.layover.renewReturnAlerts(), openLayover(app), openLayover(app)]);
+    await Promise.all([app.layover.renewReturnAlertWords(), openLayover(app), openLayover(app)]);
     expect(rings()).toEqual(AR);
     const last = await start('vi', { quiet: true });
-    await Promise.all([openLayover(last), last.layover.renewReturnAlerts(), last.layover.cancelReturnAlerts('s1')]);
+    await Promise.all([openLayover(last), last.layover.renewReturnAlertWords(), last.layover.cancelReturnAlerts('s1')]);
     expect([rings(), mockPhone.disk.size]).toEqual([[], 0]);
   });
 });

@@ -682,4 +682,6 @@ export const codes: Translation<typeof en> = {
   dates_not_set: '여행 날짜가 정해지지 않았어요',
   invalid_dates: '여행 날짜가 올바르지 않아요',
   no_baseline_data: '이 여행지의 기준 가격 정보가 없어요',
+  food_drinks: '음식·음료',
+  beach_water: '해변·물놀이',
 };

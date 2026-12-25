@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
 import { forwardChevron, inOrder, isolate, ltrText, messageTemplate, setActiveLocale, type Catalog, type MessageKey } from '../core.ts';
-import { ltrBox, ltrInput, readingBox, readingSign, scrolledFromStart, sideSlop, startFromLeft, textDirection } from '../direction.ts';
+import { ltrBox, ltrInput, readingBox, readingSign, scrolledFromStart, sideSlop, startFromLeft, textDirection } from '../direction.ts'; import { APP_LOCALES } from '../locales.ts';
 
 const arabic = (texts: Record<string, string> = {}) => setActiveLocale('ar', { test: texts } as Catalog);
 afterEach(() => setActiveLocale('en', null));
@@ -23,7 +23,7 @@ describe('scrolledFromStart', () => {
 
 describe('layout helpers', () => {
   it('do nothing in a left-to-right language', () => {
-    for (const locale of ['en', 'vi', 'ko', 'zh'] as const) {
+    for (const locale of APP_LOCALES.filter((one) => one !== 'ar')) {
       setActiveLocale(locale, {});
       assert.deepEqual([ltrBox(), readingBox(), ltrInput(), readingSign(), startFromLeft(20, 100, 390)], [undefined, undefined, undefined, 1, 20]);
       assert.deepEqual([ltrText('+84 90'), inOrder('Hanoi', 'Hue'), forwardChevron()], ['+84 90', 'Hanoi → Hue', '›']);

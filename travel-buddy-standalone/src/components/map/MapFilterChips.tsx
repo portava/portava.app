@@ -198,7 +198,7 @@ const s = StyleSheet.create({
   chipLabel: {
     ...t.small,
     fontWeight: '600',
-    color: mapChrome.textOnDark,
+    color: mapChrome.textOnDark, flexShrink: 1,
   },
   chipLabelActive: {
     color: mapChrome.surface,

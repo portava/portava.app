@@ -37,6 +37,8 @@ const READERS: Record<string, { approved: Record<string, string> }> = {
       "routes/mapSearch.ts": "the pre-gateway search endpoint, still in service",
       "routes/mapTravelers.ts":
         "the legacy /api/map/travelers endpoint the Discovery traveler layer still polls",
+      "compass/CompassNoticeProducer.ts":
+        "not a map: only counts the people the map would show, for a notice that names nobody and no position",
     },
   },
   findNearbyGems: {

@@ -45,7 +45,7 @@ function Swatch({ background, iconColor, title }: { background: string; iconColo
           color={iconColor}
           accessibilityLabel={tr('gems.shareThisPostPreview')}
         />
-        <Text style={[styles.cellLabel, { color: iconColor }]}>{tr('gems.portavasharebutton44x44HitTarget')}</Text>
+        <Text style={[styles.cellLabel, { color: iconColor }, { flexShrink: 1 }]}>{tr('gems.portavasharebutton44x44HitTarget')}</Text>
       </View>
     </View>
   );

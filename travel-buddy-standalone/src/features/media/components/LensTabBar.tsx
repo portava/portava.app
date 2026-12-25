@@ -76,5 +76,5 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(250,249,246,0.08)',
   },
   tabActive: { backgroundColor: color.onInk },
-  label: { fontSize: 13, fontWeight: '800', letterSpacing: -0.2 },
+  label: { fontSize: 13, fontWeight: '800', letterSpacing: -0.2, flexShrink: 1 },
 });

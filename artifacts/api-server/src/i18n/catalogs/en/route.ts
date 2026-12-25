@@ -21,8 +21,9 @@ export const route = {
   modeAhead: "plan-ahead",
   modeSocial: "social",
   modeArrival: "arrival",
-  // The last two sentences; the warning has no full stop of its own, so they are one message
-  noteStraightLine: "Note: {warning} All distances are straight-line approximations — no live routing provider is used.",
+  // The last two sentences; the warning has no full stop of its own, so they are one message. Routes saved earlier lack it.
+  noteStraightLine: "Note: {warning}. All distances are straight-line approximations — no live routing provider is used.",
+  noteStraightLineEarlier: "Note: {warning} All distances are straight-line approximations — no live routing provider is used.",
   straightLine: "All distances are straight-line approximations — no live routing provider is used.",
   // Warnings, and why there is no route
   nightMode: "Night-out mode: daytime activities scheduled first (window starts {clock})",

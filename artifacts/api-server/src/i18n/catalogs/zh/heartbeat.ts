@@ -24,4 +24,7 @@ export const heartbeat: Translation<typeof en> = {
   gone: "{title}：该项目已不存在",
   fixed: "{title}：该项目为固定项目，不会自动移动",
   notPermitted: "{title}：你的自动调整设置不允许",
+  followsLayover: "{title}：该项目以你的中转为准。请打开中转进行更改。",
+  notYours: "{title}：只有添加这项私密计划的人可以更改它。",
+  notChecked: "{title}：目前无法核实该计划项目。请稍后重试。",
 };

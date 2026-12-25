@@ -424,7 +424,7 @@ const styles = StyleSheet.create({
     backgroundColor: color.deep, borderRadius: radius.pill,
     paddingHorizontal: space.lg, paddingVertical: space.md,
   },
-  emptyBtnText: { ...t.bodyStrong, color: color.onInk, fontSize: 14 },
+  emptyBtnText: { ...t.bodyStrong, color: color.onInk, fontSize: 14, flexShrink: 1 },
 
   row: {
     flexDirection: 'row', alignItems: 'flex-start', gap: space.sm,
@@ -455,7 +455,7 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: color.deep + '40', borderStyle: 'dashed',
     borderRadius: radius.md, padding: space.md, marginTop: space.xs,
   },
-  addRowText: { ...t.bodyStrong, color: color.deep, fontSize: 13 },
+  addRowText: { ...t.bodyStrong, color: color.deep, fontSize: 13, flexShrink: 1 },
 
   limitNote: { ...t.small, color: color.mute, fontSize: 11, textAlign: 'center', marginTop: space.sm },
 

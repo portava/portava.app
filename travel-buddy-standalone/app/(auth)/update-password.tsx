@@ -263,7 +263,7 @@ const styles = StyleSheet.create({
     marginBottom: space.md,
   },
   btn: {
-    backgroundColor: color.ink,
+    backgroundColor: color.ink, paddingHorizontal: space.xs,
     borderRadius: radius.md,
     paddingVertical: space.lg,
     alignItems: 'center',
@@ -272,7 +272,7 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   btnText: {
-    ...typography.button,
+    ...typography.button, textAlign: 'center',
     color: color.onInk,
   },
   cancelBtn: {

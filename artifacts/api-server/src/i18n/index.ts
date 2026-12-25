@@ -8,9 +8,9 @@
  * requestLocale(req) for an answer and from localesForUsers(db, ids) for a notice (locale.ts).
  * Works like the app's own tr() (travel-buddy-standalone/src/i18n/core.ts).
  */
-import { en } from "./catalogs/en/index.js";
+import { articleOfTime } from "./articleOfTime.js"; import { en } from "./catalogs/en/index.js";
 import { vi } from "./catalogs/vi/index.js";
-import { ar } from "./catalogs/ar/index.js"; import { ko } from "./catalogs/ko/index.js"; import { zh } from "./catalogs/zh/index.js";
+import { ar } from "./catalogs/ar/index.js"; import { ko } from "./catalogs/ko/index.js"; import { zh } from "./catalogs/zh/index.js"; import { es } from "./catalogs/es/index.js"; import { pt } from "./catalogs/pt/index.js"; import { fr } from "./catalogs/fr/index.js"; import { ja } from "./catalogs/ja/index.js"; import { th } from "./catalogs/th/index.js";
 import { SOURCE_LOCALE, isRtlLocale, type ServerLocale } from "./locale.js";
 
 export { localeForUser, localesForUsers, requestLocale, supportedLocale, visitorLocale, SERVER_LOCALES, SOURCE_LOCALE, type ServerLocale } from "./locale.js";
@@ -25,7 +25,7 @@ type Namespace = keyof EnglishCatalog & string;
 export type MessageKey = { [N in Namespace]: `${N}.${keyof EnglishCatalog[N] & string}` }[Namespace];
 export type MessageParams = Record<string, string | number | null | undefined>;
 
-const catalogs: Record<ServerLocale, Catalog> = { en, vi, ar, ko, zh };
+const catalogs: Record<ServerLocale, Catalog> = { en, vi, ar, ko, zh, es, pt, fr, ja, th };
 const pluralRules = new Map<ServerLocale, Intl.PluralRules>();
 
 export function pluralForm(locale: ServerLocale, count: number): Intl.LDMLPluralRule {
@@ -48,7 +48,7 @@ export function render(catalogByLocale: Record<ServerLocale, Catalog>, locale: S
   const template = typeof entry === "string"
     ? entry
     : entry[pluralForm(translated === undefined ? SOURCE_LOCALE : locale, Number(params.count))] ?? entry.other;
-  return (locale === "zh" ? closedUp(template, (name) => params[name]) : template).replace(/\{(\w+)\}/g, (whole, name: string) => {
+  return (locale === "zh" ? closedUp(template, (name) => params[name]) : articleOfTime(locale, template, params)).replace(/\{(\w+)\}/g, (whole, name: string) => {
     const value = params[name];
     return value === undefined || value === null ? whole : typeof value === "number" ? String(value) : isolate(locale, value);
   });

@@ -417,7 +417,7 @@ export function MapContributionSheet({
                       accessibilityLabel={photo ? tr('map.addPhotoToReport') : tr('map.addVideoToReport')}
                     >
                       <Camera size={icon.s16} color={color.onInk} />
-                      <Text style={s.optionText}>{photo ? tr('map.addAPhoto') : tr('map.addAVideo')}</Text>
+                      <Text style={[s.optionText, { flexShrink: 1 }]}>{photo ? tr('map.addAPhoto') : tr('map.addAVideo')}</Text>
                     </Pressable>
                   );
                 })}

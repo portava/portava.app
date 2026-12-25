@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url'; import { createRequire } from 'node:module';
@@ -46,6 +46,14 @@ describe('the languages in the native projects', () => {
     const [, options] = config.plugins.find((plugin): plugin is [string, { supportedLocales?: { android: string[] } }] => plugin[0] === 'expo-localization')!;
     assert.deepEqual([...options.supportedLocales!.android].sort(), [...APP_LOCALES].sort());
     assert.throws(() => new Intl.Locale('zh-rCN'));
+  });
+
+  it('keep the words of the Android libraries: each has a folder with the bare name there, Chinese apart', () => {
+    const folders = readdirSync(join(ROOT, 'node_modules/react-native/ReactAndroid/src/main/res/views/uimanager'));
+    assert.deepEqual(translated.filter((locale) => !folders.includes(`values-${locale}`)), ['zh']);
+    // The Portuguese of Portugal has a folder of its own, so the bare one holds that of Brazil.
+    assert.ok(folders.includes('values-pt-rPT') && !folders.includes('values-pt-rBR'));
+    assert.ok((plist.CFBundleLocalizations as string[]).includes('pt-BR'));
   });
 
   it('keep the Chinese words of the Android libraries, whose folders are called values-zh-rCN', () => {

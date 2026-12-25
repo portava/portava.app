@@ -28,20 +28,20 @@ export interface PictureLook {
   at(x: number): number;
   /** Attributes of a text that starts at a side. */
   start: string;
-  /** Space between letters. Arabic letters are joined, and Korean and Chinese words are not torn apart. */
+  /** Space between letters. Arabic letters are joined, and words of Korean, Chinese, Japanese and Thai are not torn apart. */
   gap(english: number): number;
   /** Not yet escaped. */
   say(key: MessageKey, params?: MessageParams): string;
 }
 
-function lookOf(locale: ServerLocale, width: number): PictureLook {
+const UNSPACED: ReadonlySet<ServerLocale> = new Set(["ko", "zh", "ja", "th"]); function lookOf(locale: ServerLocale, width: number): PictureLook {
   const rtl = isRtlLocale(locale);
   return {
     locale,
-    font: (english) => (locale === SOURCE_LOCALE ? english : `Portava Preview, Portava Preview Arabic, ${locale === "zh" ? "Portava Preview Chinese, Portava Preview Korean" : "Portava Preview Korean, Portava Preview Chinese"}, ${english}`),
+    font: (english) => (locale === SOURCE_LOCALE ? english : `Portava Preview, Portava Preview Arabic, ${locale === "ja" ? "Portava Preview Japanese, Portava Preview Chinese" : "Portava Preview Chinese, Portava Preview Japanese"}, Portava Preview Korean, Portava Preview Thai, ${english}`),
     at: (x) => (rtl ? width - x : x),
     start: rtl ? ' direction="rtl"' : "",
-    gap: (english) => (rtl || locale === "ko" || locale === "zh" ? 0 : english),
+    gap: (english) => (rtl || UNSPACED.has(locale) ? 0 : english),
     say: (key, params) => tr(locale, key, params),
   };
 }
@@ -98,3 +98,6 @@ function runChild(svg: string): Promise<Buffer> {
     child.stdin.end(svg);
   });
 }
+
+/** The letter that stands for a name. A Thai word can begin with a vowel that is no letter to stand alone: "เอก" gives "อ". */
+export const initialOf = (locale: ServerLocale, word: string): string | undefined => (locale !== SOURCE_LOCALE && /^[\u0E40-\u0E44]./u.test(word) ? word[1] : word[0]);

@@ -110,7 +110,7 @@ const styles = StyleSheet.create({
   },
   heading: {
     ...t.stamp,
-    color: color.signal,
+    color: color.signal, flexShrink: 1,
   },
   provenance: {
     ...t.stamp,

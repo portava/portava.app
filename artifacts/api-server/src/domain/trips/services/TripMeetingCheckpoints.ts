@@ -42,7 +42,7 @@ export interface MeetingCheckpointView {
   id: string;
   tripId: string;
   subgroupId: string | null;
-  createdBy: string;
+  createdBy: string | null; // null: whoever made it deleted the account
   label: string;
   lat: number;
   lng: number;
@@ -89,7 +89,7 @@ export async function listMeetingCheckpoints(sc: SupabaseClient, tripId: string,
   const checkpoints = list.map((r) => {
     const participants = (byId.get(String(r.id)) ?? []).sort((a, b) => a.userId.localeCompare(b.userId));
     return {
-      id: String(r.id), tripId: String(r.trip_id), subgroupId: r.subgroup_id ?? null, createdBy: String(r.created_by),
+      id: String(r.id), tripId: String(r.trip_id), subgroupId: r.subgroup_id ?? null, createdBy: r.created_by ?? null,
       label: String(r.label ?? ""), lat: Number(r.lat), lng: Number(r.lng), placeId: r.place_id ?? null, meetAt: r.meet_at ?? null,
       purpose: (r.purpose ?? "regroup") as CheckpointPurpose, status: (r.status ?? "open") as MeetingCheckpointView["status"],
       explanation: r.explanation ?? null, createdAt: String(r.created_at ?? ""), closedAt: r.closed_at ?? null,

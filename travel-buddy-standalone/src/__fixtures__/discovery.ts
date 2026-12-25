@@ -13,6 +13,7 @@
  * When production data is populated in discovery_places, this file can be fully
  * retired.
  */
+import type { HideableCard } from '../services/hiddenChoices.ts';
 import type { Interest } from '../types/models.ts';
 
 export type DiscoverySource = 'seed' | 'traveler' | 'compass';
@@ -42,6 +43,8 @@ export interface DiscoveryItem {
   /** The place's own coordinates (community listing API) — the live open-now identity anchor, lead ruling D-67. */
   lat?: number | null;
   lng?: number | null;
+  /** What its card offers to hide or mute. */
+  hideable?: HideableCard;
 }
 
 const SEED = { source: 'seed' as const, status: 'provisional' as const, verified: false };
@@ -131,6 +134,8 @@ export interface TravelerPick {
   /** The place's own coordinates (community listing API) — the live open-now identity anchor, lead ruling D-67. */
   lat?: number | null;
   lng?: number | null;
+  /** What its card offers to hide or mute. */
+  hideable?: HideableCard;
 }
 
 export const travelerPicks: TravelerPick[] = [

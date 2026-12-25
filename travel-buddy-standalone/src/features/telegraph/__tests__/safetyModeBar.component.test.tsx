@@ -496,7 +496,7 @@ describe('help results outlive a conversation, but never reach another account',
     await fireEvent.press(screen.getByTestId('emergency-help-sheet'));
     await fireEvent.press(screen.getByLabelText('Safe Return'));
     expect(screen.getByTestId('safe-return-sheet')).toBeTruthy();
-    await fireEvent.press(screen.getByLabelText('Dismiss'));
+    await fireEvent.press(screen.getByLabelText('Close'));
     expect(screen.queryByRole('alert')).toBeNull();
     expect(renderedAffordanceOrder()).toEqual([]);
     expect(screen.getByTestId('safe-return-sheet')).toBeTruthy();

@@ -930,7 +930,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
             <Text style={styles.attachPreviewIcon}>
               {mediaPicker.media.mediaType === 'video' ? '🎬' : '🖼️'}
             </Text>
-            <Text style={styles.attachPreviewLabel} numberOfLines={1}>
+            <Text style={styles.attachPreviewLabel} numberOfLines={2}>
               {mediaPicker.state === 'uploading'
                 ? tr('telegraph.uploading', { uploadProgress: Math.round((mediaPicker.uploadProgress ?? 0) * 100) })
                 : mediaPicker.state === 'failed'

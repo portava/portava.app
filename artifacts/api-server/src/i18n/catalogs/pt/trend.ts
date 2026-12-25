@@ -1,0 +1,33 @@
+import type { trend as en } from "../en/trend.js";
+import type { Translation } from "../../index.js";
+
+export const trend: Translation<typeof en> = {
+  emerging: "Novidade por aqui, começando a chamar atenção.",
+  emergingTrips: "Novidade por aqui, e várias pessoas sem relação entre si estão adicionando a viagens.",
+  emergingTripsIn: "Novidade em {area}, e várias pessoas sem relação entre si estão adicionando a viagens.",
+  emergingSaves: "Novidade por aqui, e várias pessoas sem relação entre si estão salvando.",
+  emergingSavesIn: "Novidade em {area}, e várias pessoas sem relação entre si estão salvando.",
+  emergingGroups: "Surgindo em vários grupos independentes de pessoas.",
+  emergingGroupsIn: "Surgindo em {area} em vários grupos independentes de pessoas.",
+  trending: "Crescendo por aqui nos últimos dias.",
+  trendingTrips: "Adicionado com frequência a viagens nos últimos dias.",
+  trendingTripsIn: "Adicionado com frequência a viagens em {area} nos últimos dias.",
+  trendingSaves: "Salvo mais do que o normal nos últimos dias.",
+  trendingSavesIn: "Salvo mais do que o normal em {area} nos últimos dias.",
+  trendingGroups: "Crescendo em grupos independentes nos últimos dias.",
+  trendingGroupsIn: "Crescendo em {area} em grupos independentes nos últimos dias.",
+  establishedTrips: "Adicionado regularmente a viagens, não só nesta semana.",
+  establishedTripsIn: "Adicionado regularmente a viagens em {area}, não só nesta semana.",
+  establishedSaves: "Salvo regularmente, não só nesta semana.",
+  establishedSavesIn: "Salvo regularmente em {area}, não só nesta semana.",
+  established: "Sempre movimentado aqui, não só nesta semana.",
+  establishedIn: "Sempre movimentado em {area}, não só nesta semana.",
+  cooling: "Mais tranquilo do que nos últimos tempos.",
+  coolingIn: "Mais tranquilo em {area} do que nos últimos tempos.",
+  rediscoveredTrips: "Voltou a ser adicionado a viagens depois de um período tranquilo.",
+  rediscoveredTripsIn: "Voltou a ser adicionado a viagens em {area} depois de um período tranquilo.",
+  rediscoveredSaves: "Voltou a ser salvo depois de um período tranquilo.",
+  rediscoveredSavesIn: "Voltou a ser salvo em {area} depois de um período tranquilo.",
+  rediscovered: "Voltou a chamar atenção depois de um período tranquilo.",
+  rediscoveredIn: "Voltou a chamar atenção em {area} depois de um período tranquilo.",
+};

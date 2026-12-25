@@ -6,7 +6,7 @@ import { nameVisibilitySet, nameVisibleFor, readNameVisibilitySet } from "../lib
 import { decideUnfollow, isUuid } from "../lib/followDecisions";
 import { normalizedFriendshipPair } from "../lib/friendDecisions";
 import { resolveInteractionPermissions } from "../services/interactionPermissions";
-import { getSeenIds, markAsSeen, clearSeen, dailySeed, seededShuffle } from "../lib/suggestionSeenCache"; import { requestLocale, tr, type ServerLocale } from "../i18n/index.js"; import { readBlockExclusions, readPairDirections } from "../lib/exclusionSet";
+import { getSeenIds, markAsSeen, clearSeen, dailySeed, seededShuffle } from "../lib/suggestionSeenCache"; import { readBlockExclusions, readPairDirections } from "../lib/exclusionSet"; import { onlySuggestable } from "../lib/chosenVisibility"; import { requestLocale, tr, type ServerLocale } from "../i18n/index.js";
 import { isKillSwitchEngaged } from "../lib/featureFlags"; import { discoveryRefusal, sendDiscoveryRefusal } from "../lib/discoveryRefusal"; // census-discovery §106 (tm-people): the people search's stop refuses rather than posing as a miss
 import { safeOrIlikeValue } from "../lib/postgrestFilter"; import { ownerAvailabilityWithheld } from "../services/telegraph/availabilityInvisibility"; // lead ruling P-T1a
 
@@ -1022,7 +1022,7 @@ router.get("/users/suggestions", async (req, res) => {
   }
 
   // Extract caller interest fields — gracefully absent when profile is sparse.
-  const callerTravelStyles: string[] = (callerProfileResult.data as any)?.travel_styles ?? [];
+  const choices = await choicesForRecommendations(sc, user.id), callerTravelStyles = travelStylesInUse((callerProfileResult.data as any)?.travel_styles, choices);
   const callerTravelPace: string | null = (callerProfileResult.data as any)?.travel_pace ?? null;
   const callerBudgetStyle: string | null = (callerProfileResult.data as any)?.budget_style ?? null;
   const callerTravelGroupStyle: string[] = (callerProfileResult.data as any)?.travel_group_style ?? [];
@@ -1147,9 +1147,9 @@ router.get("/users/suggestions", async (req, res) => {
       discoveryOptedOutSet.add((row as any).user_id as string);
     }
   }
-  const visiblePoolProfiles = (poolProfiles ?? []).filter(
+  const visiblePoolProfiles = await onlySuggestable(sc, user.id, (await keepRecommendations(sc, user.id, (poolProfiles ?? []) as any[], (p) => ({ kind: "user", authorId: p.id }), { choices })).filter(
     (p: any) => !discoveryOptedOutSet.has(p.id as string)
-  );
+  ), (p: any) => ({ type: "traveler", personId: p.id })); // "Recommend me for Trip Crew" off: not suggested here either
   // Rebuild safeIds to match the filtered pool (preserves original shuffle order).
   const visibleIdSet = new Set(visiblePoolProfiles.map((p: any) => p.id as string));
   const filteredSafeIds = safeIds.filter((id) => visibleIdSet.has(id));
@@ -2046,7 +2046,7 @@ router.get("/users/by-handle/:handle", async (req, res) => {
 });
 
 export default router;
-import { readVerifiedBadges, identityBadgeField } from "../services/identityVerification/verifiedBadges.js";
+import { readVerifiedBadges, identityBadgeField } from "../services/identityVerification/verifiedBadges.js"; import { travelStylesInUse } from "../lib/compassChoices.js"; import { choicesForRecommendations, keepRecommendations } from "../lib/recommendationChoices.js";
 
 /**
  * census-telegraph T220: the passport's two block slots — caller blocked

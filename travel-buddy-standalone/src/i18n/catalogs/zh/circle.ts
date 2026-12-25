@@ -235,6 +235,7 @@ export const circle: Translation<typeof en> = {
   addTravelerTheirUsernameAboveBuildTrusted: '在上方通过 @用户名 添加旅行者，建立你的密友名单。',
   traveler: '旅行者',
   remove: '移除 {name}',
+  removePerson: '移除 {name}',
   couldNotAcceptRequest: '无法接受请求。请重试。',
   couldNotDeclineRequest: '无法拒绝请求。请重试。',
   followRequests: '关注请求',

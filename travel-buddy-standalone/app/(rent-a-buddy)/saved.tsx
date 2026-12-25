@@ -16,7 +16,7 @@ import {
 import { isTemporaryFailure } from '../../src/lib/refreshFailure';
 import { StaleNote } from '../../src/components/rentabuddy/StaleNote';
 import { bookingErrorCopy, changeNotice, noReply } from '../../src/services/rentABuddyBookingErrors';
-import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { codeText, formatDecimal, formatUsd, placeWithCountry, tr } from '../../src/i18n/index.ts';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { codeText, formatDecimal, formatUsd, placeWithCountry, tr } from '../../src/i18n/index.ts'; import { letterOf } from '../../src/lib/signNames.ts';
 
 function SavedBuddyRow({ buddy, onBook, onCustom, onViewHistory, onRemove }: {
   buddy: BuddyProfile;
@@ -32,7 +32,7 @@ function SavedBuddyRow({ buddy, onBook, onCustom, onViewHistory, onRemove }: {
         onPress={() => router.push(`/(rent-a-buddy)/buddy/${buddy.id}` as any)}
       >
         <View style={styles.avatarWrap}>
-          <Text style={styles.avatarInitial}>{buddy.displayName?.[0]?.toUpperCase() ?? '?'}</Text>
+          <Text style={styles.avatarInitial}>{letterOf(buddy.displayName ?? '?')}</Text>
         </View>
         <View style={{ flex: 1 }}>
           <Text style={styles.name}>{buddy.displayName ?? tr('buddy.localBuddy')}</Text>
@@ -208,17 +208,17 @@ const styles = StyleSheet.create({
   tagsRow: { flexDirection: 'row', gap: space.xs, marginTop: space.xs },
   ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: space.xs },
   rating: { ...t.small, fontWeight: '700', color: color.ink },
-  ratingCount: { ...t.small, color: color.mute },
-  price: { ...t.small, color: color.mute },
+  ratingCount: { ...t.small, color: color.mute, flexShrink: 1 },
+  price: { ...t.small, color: color.mute, flexShrink: 1 },
   cardActions: {
     flexDirection: 'row', borderTopWidth: 1, borderTopColor: color.haze,
   },
   actionBtn: {
-    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    flex: 1, paddingHorizontal: space.xs, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
     gap: 5, paddingVertical: space.md,
     borderEndWidth: 1, borderEndColor: color.haze,
   },
   actionBtnPrimary: { backgroundColor: color.signal },
-  actionBtnText: { ...t.small, fontWeight: '700', color: color.ink },
+  actionBtnText: { ...t.small, fontWeight: '700', color: color.ink, flexShrink: 1 },
   actionBtnTextPrimary: { ...t.small, fontWeight: '800', color: color.onInk },
 });

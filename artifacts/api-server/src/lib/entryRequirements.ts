@@ -128,8 +128,8 @@ export async function assessTripEntry(
 
   const destinationCountry = toCountryCode((trip as any).destination_country ?? null);
 
-  // Accepted travelers = owner + accepted trip_members (roles owner/co_host/member/viewer).
-  const travelerIds = new Set<string>([(trip as any).owner_id]);
+  // Accepted travelers = owner (none once they deleted the account) + accepted trip_members (roles owner/co_host/member/viewer).
+  const travelerIds = new Set<string>([(trip as any).owner_id].filter(Boolean));
   try {
     const { data: members } = await sc
       .from("trip_members")

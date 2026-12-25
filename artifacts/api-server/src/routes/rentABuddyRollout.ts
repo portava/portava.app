@@ -16,7 +16,7 @@ import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
 import { requireAdmin, isAdmin } from "../lib/requireAdmin.js"; import { ownBookingIds, withoutOwnOffAppCases, refusedOwnAccount, refusedOwnBetaAccess } from "../lib/adminOwnCases.js";
-import { getServiceClient } from "../lib/supabase.js";
+import { getServiceClient } from "../lib/supabase.js"; import { onlySuggestable } from "../lib/chosenVisibility.js";
 import { loadTravelerIdentity } from "../lib/travelerVerification.js";
 import { isFlagEnabled, isKillSwitchEngaged } from "../lib/featureFlags.js";
 
@@ -877,13 +877,13 @@ router.get("/admin/rent-buddy/rollout/cities/:id/metrics", asyncHandler(async (r
     ? (reviews.reduce((s: number, r: any) => s + Number(r.rating ?? 0), 0) / reviews.length)
     : null;
 
-  // Repeat rate: travelers who have more than one completed real booking
+  // Repeat rate: travelers who have more than one completed real booking. Those who deleted their account are left out: they are not one traveler
   const travelerBookingCounts: Record<string, number> = {};
-  for (const b of completedReal) {
+  for (const b of completedReal.filter((b: any) => b.traveler_id)) {
     travelerBookingCounts[(b as any).traveler_id] = (travelerBookingCounts[(b as any).traveler_id] ?? 0) + 1;
   }
   const repeatTravelers = Object.values(travelerBookingCounts).filter((c) => c > 1).length;
-  const repeatRate = completedReal.length > 0 ? (repeatTravelers / Object.keys(travelerBookingCounts).length) : 0;
+  const repeatRate = repeatTravelers > 0 ? (repeatTravelers / Object.keys(travelerBookingCounts).length) : 0;
 
   // MVP graduation checklist (read-only recommendation)
   const graduationChecklist = {
@@ -1327,13 +1327,13 @@ router.get("/rent-buddy/launch-status", asyncHandler(async (req, res) => {
   // out to the public," not "someone is online right now" — those are
   // different facts and must never be merged into a single claim in the UI.
   const trimmedCity = city.trim();
-  const { count: availableNowCount } = await sc
+  const { data: availableNow } = await sc
     .from("rent_buddy_profiles")
-    .select("id", { count: "exact", head: true })
+    .select("user_id")
     .eq("status", "active")
     .eq("admin_status", "active")
     .eq("available_now", true)
-    .ilike("city", trimmedCity);
+    .ilike("city", trimmedCity).limit(1000); const availableNowCount = await howManyAreShown(sc, availableNow);
 
   // When the viewer's city is live but has nobody online right now, find the
   // best alternative public_mvp city — the one with the highest
@@ -1343,7 +1343,7 @@ router.get("/rent-buddy/launch-status", asyncHandler(async (req, res) => {
   let suggestedCity: string | null = null;
   let suggestedCityAvailableCount = 0;
 
-  if (status === "public_mvp" && (availableNowCount ?? 0) === 0) {
+  if (status === "public_mvp" && availableNowCount === 0) {
     const now = Date.now();
     let ranked: RankedCityEntry[];
 
@@ -1362,14 +1362,14 @@ router.get("/rent-buddy/launch-status", asyncHandler(async (req, res) => {
       if (publicCities && (publicCities as any[]).length > 0) {
         const counts = await Promise.all(
           (publicCities as any[]).map(async (row: any) => {
-            const { count } = await sc
+            const { data } = await sc
               .from("rent_buddy_profiles")
-              .select("id", { count: "exact", head: true })
+              .select("user_id")
               .eq("status", "active")
               .eq("admin_status", "active")
               .eq("available_now", true)
-              .ilike("city", row.city);
-            return { city: row.city as string, count: count ?? 0 };
+              .ilike("city", row.city).limit(1000);
+            return { city: row.city as string, count: await howManyAreShown(sc, data) };
           }),
         );
         counts.sort((a, b) => b.count - a.count);
@@ -1398,7 +1398,7 @@ router.get("/rent-buddy/launch-status", asyncHandler(async (req, res) => {
     message,
     targetLaunchDate: rollout ? (rollout as any).target_launch_date : null,
     available: status === "public_mvp",
-    availableNowCount: availableNowCount ?? 0,
+    availableNowCount: availableNowCount,
     betaAvailable: status === "beta_testing",
     waitlistOpen: status !== "disabled" && status !== "suspended",
     applicationsOpen: status === "buddy_applications_open" || status === "internal_testing" || status === "beta_testing" || status === "public_mvp",
@@ -1510,6 +1510,11 @@ const CHECKIN_WITH_PARTIES = "id, user_id, booking:rent_buddy_bookings!inner(tra
 async function onlyByItsPeople(query: PromiseLike<any>): Promise<any> {
   const read = await query;
   return { ...read, data: (read.data ?? []).filter((c: any) => c.user_id && [c.booking?.traveler_id, c.booking?.buddy?.user_id].includes(c.user_id)) };
+}
+
+/** /rent-a-buddy/available-now leaves out who does not want to be recommended, so a count that announces it does too. */
+async function howManyAreShown(sc: NonNullable<ReturnType<typeof getServiceClient>>, rows: any[] | null): Promise<number> {
+  return (await onlySuggestable(sc, "", rows ?? [], (row) => ({ type: "buddy", personId: row.user_id }))).length;
 }
 
 import { buddyAnswersInReadersLanguage } from "../services/rentBuddy/buddyTexts.js";

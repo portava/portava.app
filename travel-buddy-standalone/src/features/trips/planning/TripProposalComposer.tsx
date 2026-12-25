@@ -120,7 +120,7 @@ export function TripProposalComposer({ tripId, onProposed, propose = createPropo
       {res?.state === 'recorded' ? (
         <View style={s.inline} testID="proposal-compose-recorded">
           <CheckCircle2 size={12} color={color.success} />
-          <Text style={[s.detail, { color: color.success, marginTop: 0 }]}>{res.duplicate ? tr('tripPayments.proposedAlreadyOpenVotes') : tr('tripPayments.proposedOpenVotes')}</Text>
+          <Text style={[s.detail, { color: color.success, marginTop: 0 }, { flexShrink: 1 }]}>{res.duplicate ? tr('tripPayments.proposedAlreadyOpenVotes') : tr('tripPayments.proposedOpenVotes')}</Text>
         </View>
       ) : res?.state === 'refused' ? (
         <Text style={[s.detail, { color: color.signalStrong }]} testID="proposal-compose-refused">{tr('tripPayments.notProposed', { detail: res.detail })}</Text>

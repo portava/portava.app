@@ -531,7 +531,7 @@ export const posts: Translation<typeof en> = {
   visibilityPublic: '可见范围，公开',
   visibilityPrivate: '可见范围，私密',
   toKeepLiveLocationPrivateGoesLive: '为保护你的实时位置，帖子会在你离开这里后公开。',
-  itGoesLiveTimeSet: '帖子会在设定的时间公开。',
+  itGoesLiveTimeSet: '帖子稍后会公开。具体时间可在“待分享的帖子”中查看。',
   itGoesLiveOnceQuickSafetyCheck: '快速安全检查完成后，帖子就会公开。',
   itWillGoLiveShortly: '帖子很快就会公开。',
   postedNotLiveYet: '已提交，尚未公开',
@@ -901,4 +901,8 @@ export const posts: Translation<typeof en> = {
   thisPostCouldNotLoaded: '无法加载这篇帖子。',
   weWillTellWhenPlaceFree: '有名额时我们会通知你。',
   savedThere: '已保存',
+  waitingForYou: '等你处理',
+  cantTellWhenLeavePostWaits: '我们无法判断你何时离开这个地点，所以这篇帖子会等待 24 小时。',
+  cantTellWhenLeftPostNowOrCancel: '我们无法判断你何时离开这个地点。请选择“立即发布”或“取消”。',
+  noTimeToGoOutPostNowOrCancel: '这篇帖子没有发布时间。请选择“立即发布”或“取消”。',
 };

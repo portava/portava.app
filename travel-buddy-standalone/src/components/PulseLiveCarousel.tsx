@@ -76,7 +76,7 @@ export function PulseLiveCarousel({ events, now: nowProp }: PulseLiveCarouselPro
 
   if (ongoingEvents.length === 0) {
     return (
-      <Text style={styles.fallback} numberOfLines={1} accessibilityLabel={tr('posts.nothingLiveNearbyRightNow')}>
+      <Text style={styles.fallback} numberOfLines={2} accessibilityLabel={tr('posts.nothingLiveNearbyRightNow')}>
         {tr('posts.nothingLiveNearbyRightNow')}
       </Text>
     );

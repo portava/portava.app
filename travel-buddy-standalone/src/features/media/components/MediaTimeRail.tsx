@@ -233,7 +233,7 @@ const styles = StyleSheet.create({
   bandRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   bandBlock: { gap: space.xs },
   bandLabel: { fontSize: 11, fontWeight: '800', letterSpacing: 0.8 },
-  neutral: { color: color.faint, fontSize: 13, fontWeight: '600' },
+  neutral: { color: color.faint, fontSize: 13, fontWeight: '600', flexShrink: 1 },
   patternLine: { color: color.onInkMute, fontSize: 13, fontWeight: '600' },
   forecastLine: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
   forecastLabel: { color: color.onInk, fontSize: 13, fontWeight: '700', flexShrink: 1 },

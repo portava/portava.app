@@ -39,7 +39,7 @@ const LOOKED_UP_BY_VALUE = new Set(['codes', 'countries']);
 /** The files of src/i18n that use texts of their own: "5 min ago", "Tomorrow", "Min age: enter a number such as 20." */
 const HELPERS = new Set(['src/i18n/format.ts', 'src/i18n/typedNumbers.ts']);
 const ROOTS = ['app', 'src', 'components'];
-const PLURAL_FORMS = { en: ['one', 'other'], vi: ['other'], ar: ['zero', 'one', 'two', 'few', 'many', 'other'], ko: ['other'], zh: ['other'] };
+const PLURAL_FORMS = { en: ['one', 'other'], vi: ['other'], ar: ['zero', 'one', 'two', 'few', 'many', 'other'], ko: ['other'], zh: ['other'], es: ['one', 'other'], pt: ['one', 'other'], fr: ['one', 'other'], ja: ['other'], th: ['other'] };
 
 const SKIPPED_DIRS = new Set(['__tests__', '__mocks__', '__fixtures__', 'node_modules']);
 function sourceFiles(root) {

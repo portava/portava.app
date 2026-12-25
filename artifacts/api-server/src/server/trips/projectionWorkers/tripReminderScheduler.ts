@@ -82,7 +82,7 @@ const reminded = new Set<string>();
 /** Collect recipients (owner + accepted members) and push the reminder. */
 async function sendReminderForTrip(
   sc: ReturnType<typeof getServiceClient>,
-  trip: { id: string; title?: string | null; owner_id: string },
+  trip: { id: string; title?: string | null; owner_id: string | null },
 ): Promise<boolean> {
   const tripId = trip.id;
 
@@ -114,7 +114,7 @@ async function sendReminderForTrip(
     );
   }
 
-  const recipientIds = [trip.owner_id];
+  const recipientIds = trip.owner_id ? [trip.owner_id] : []; // an organizer who deleted the account is nobody to remind, and a null among the ids would cost the others theirs
   (members ?? []).forEach((m: any) => {
     if (m.user_id !== trip.owner_id) recipientIds.push(m.user_id);
   });

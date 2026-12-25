@@ -18,4 +18,5 @@ export const tripInfo = {
   // Asked after a trip about a plan nobody marked as done (TripCloseout.ts); {plan} is its place or title
   madeItTo: "Did you make it to {plan}?",
   madeItToThatPlan: "Did you make it to that plan?",
+  fromSuggestion: "From a §13 opportunity: {why}",
 } as const;

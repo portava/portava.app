@@ -1,0 +1,30 @@
+import type { heartbeat as en } from "../en/heartbeat.js";
+import type { Translation } from "../../index.js";
+
+export const heartbeat: Translation<typeof en> = {
+  overlaps: "« {first} » ({start}–{end}) chevauche « {second} » à {time}.",
+  shortGap: "« {first} » se termine à {end}, « {second} » commence à {time} : seulement {gap} entre les deux, alors que le trajet prend environ {min}.",
+  weatherClash: "« {title} » ({day}) ne va pas avec les prévisions ({weather}, {mm} mm) : c’est une activité en plein air.",
+  meetupCancelled: "« {title} » est lié à un rendez-vous qui a été annulé.",
+  cancelled: "« {title} » a été annulé.",
+  cancelledNote: "« {title} » a été annulé : {note}.",
+  delayed: "Le transport pour « {title} » a environ {min} de retard.",
+  delayedNote: "Le transport pour « {title} » a environ {min} de retard : {note}.",
+  mayBeClosed: "« {title} » sera peut-être fermé à l’heure prévue.",
+  mayBeClosedNote: "« {title} » sera peut-être fermé à l’heure prévue : {note}.",
+  startLater: "{issue} Suggestion : commencer « {title} » {min} plus tard.",
+  startEarlier: "{issue} Suggestion : commencer « {title} » {min} plus tôt pour libérer du temps.",
+  shiftLater: "{issue} Suggestion : le décaler ({min} plus tard).",
+  markCancelled: "{issue} Suggestion : l’indiquer comme annulé. Tout le reste ne change pas.",
+  markCancelledMoveUp: "{issue} Suggestion : l’indiquer comme annulé et avancer « {title} » pour profiter du temps libéré. Tout le reste ne change pas.",
+  indoorInstead: "{issue} Pensez à une activité en intérieur ou à un autre jour.",
+  markTentative: "{issue} Suggestion : l’indiquer comme provisoire jusqu’à la confirmation des horaires.",
+  rainOn: "Pluie : {day}",
+  rainOnDetail: "{weather}, {mm} mm : le programme de ce jour-là peut nécessiter une solution en intérieur.",
+  gone: "{title} : cet élément n’existe plus",
+  fixed: "{title} : cet élément est fixe et n’est jamais déplacé automatiquement",
+  notPermitted: "{title} : non autorisé par vos paramètres d’ajustement automatique",
+  followsLayover: "{title} : cet élément suit votre escale. Ouvrez l’escale pour le modifier.",
+  notYours: "{title} : seule la personne qui a ajouté cet élément privé peut le modifier.",
+  notChecked: "{title} : impossible de vérifier cet élément du programme pour le moment. Veuillez réessayer dans quelques instants.",
+};

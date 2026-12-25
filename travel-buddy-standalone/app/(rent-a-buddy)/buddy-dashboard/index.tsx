@@ -332,7 +332,7 @@ export default function BuddyDashboard() {
           {upcoming.map((bk) => (
             <TravelCard key={bk.id} style={{ padding: space.md }} onPress={() => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bk.id } })}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                <View>
+                <View style={{ flexShrink: 1 }}>
                   <Text style={s.bkDate}>{formatISODay(bk.bookingDate, { month: 'short', day: 'numeric', weekday: 'short' })}</Text>
                   <Text style={s.bkCat}>{tr('buddyHost.pax', { category: codeText(bk.category), span: formatSpan(bk.durationH, 'hour'), count: bk.groupSize })}</Text>
                 </View>

@@ -1,7 +1,7 @@
 /** Names that the app gives to something without one: saved in English for everybody, said in the language of each reader. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { withoutMarks } from '../../../i18n/index.ts';
+import { withoutMarks } from '../../../i18n/index.ts'; import { APP_LOCALES } from '../../../i18n/locales.ts';
 import { speaking } from '../../../i18n/testing/speaking.ts';
 import { describeTarget, savedTargetName } from '../../../features/map/interaction/longPress.ts';
 import { proposeMeetHere } from '../../../features/map/meet/meetHereModel.ts';
@@ -12,7 +12,7 @@ import { OWN_NAMES, shownName } from '../shownPlace.ts';
 const sydney = { kind: 'coordinate', lat: -33.868, lng: 151.209 } as const;
 
 test('a checkpoint is sent in English from every phone, and each reader sees their own compass letters', async () => {
-  for (const locale of ['en', 'vi', 'ar', 'ko', 'zh'] as const) {
+  for (const locale of APP_LOCALES) {
     assert.equal(await speaking(locale, () => savedTargetName(sydney)), 'Near 33.87°S, 151.21°E', locale);
     assert.equal(await speaking(locale, () => savedTargetName(null)), 'This spot', locale);
   }
@@ -27,18 +27,18 @@ test('a checkpoint is sent in English from every phone, and each reader sees the
 
 test('a meetup at a bare point is saved as "Dropped pin", whatever the host reads', async () => {
   const place = () => proposeMeetHere({ kind: 'coordinate', lat: 16.05, lng: 108.2 });
-  for (const locale of ['en', 'vi', 'ar'] as const) {
+  for (const locale of APP_LOCALES) {
     const decision = await speaking(locale, place);
     assert.equal(decision.ok && decision.proposal.title, 'Dropped pin', locale);
   }
 });
 
 test('every such name has words in every language, and what somebody wrote stays as it is', async () => {
-  const { video, ...others } = OWN_NAMES; // "Video" is the word in Vietnamese too
+  const { video, ...others } = OWN_NAMES; // "Video" is the word in Vietnamese too, and "Destination" in French
   assert.equal(await speaking('ar', () => shownName(video)), 'فيديو');
   for (const name of Object.values(others)) {
     assert.equal(shownName(name), name);
-    for (const locale of ['vi', 'ar', 'ko', 'zh'] as const) assert.notEqual(await speaking(locale, () => shownName(name)), name, `${locale}: ${name}`);
+    for (const locale of APP_LOCALES.filter((one) => one !== 'en' && !(one === 'fr' && name === OWN_NAMES.destination))) assert.notEqual(await speaking(locale, () => shownName(name)), name, `${locale}: ${name}`);
   }
   for (const own of ['Dinner by the river', 'Near the bridge', 'dropped pin', '', null, undefined, 'constructor'])
     assert.equal(await speaking('vi', () => shownName(own)), own);

@@ -44,8 +44,6 @@ export const words: Words = {
     off_app_payment: "thanh toán ngoài ứng dụng", route_changed: "thay đổi lộ trình", fake_profile: "hồ sơ giả mạo", other: "khác",
   },
   changeField: { date: "ngày", start_time: "giờ bắt đầu", duration_h: "thời lượng", service: "dịch vụ", price_usd: "giá" },
-  /** What only the person who added a private plan can change. */
-  planField: { title: "tiêu đề", notes: "ghi chú", privacy: "quyền riêng tư", place: "địa điểm" },
   /** The parts of a trip that are read one by one. */
   tripPart: {
     stages: "các chặng", legs: "các đoạn di chuyển", commitments: "các lịch hẹn", "plan items": "các mục kế hoạch", outcomes: "các kết quả", goals: "các mục tiêu",

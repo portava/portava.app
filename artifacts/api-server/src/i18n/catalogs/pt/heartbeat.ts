@@ -1,0 +1,30 @@
+import type { heartbeat as en } from "../en/heartbeat.js";
+import type { Translation } from "../../index.js";
+
+export const heartbeat: Translation<typeof en> = {
+  overlaps: "“{first}” ({start}–{end}) coincide com “{second}” às {time}.",
+  shortGap: "“{first}” termina às {end}, “{second}” começa às {time}: só há {gap} de intervalo, mas o trajeto leva cerca de {min}.",
+  weatherClash: "“{title}” em {day} não combina com a previsão do tempo ({weather}, {mm} mm): é um plano ao ar livre.",
+  meetupCancelled: "“{title}” está vinculado a um encontro informal que foi cancelado.",
+  cancelled: "“{title}” foi cancelado.",
+  cancelledNote: "“{title}” foi cancelado: {note}.",
+  delayed: "O transporte para “{title}” está com atraso de cerca de {min}.",
+  delayedNote: "O transporte para “{title}” está com atraso de cerca de {min}: {note}.",
+  mayBeClosed: "“{title}” pode estar fechado no horário planejado.",
+  mayBeClosedNote: "“{title}” pode estar fechado no horário planejado: {note}.",
+  startLater: "{issue} Sugestão: começar “{title}” {min} mais tarde.",
+  startEarlier: "{issue} Sugestão: começar “{title}” {min} mais cedo para liberar o intervalo.",
+  shiftLater: "{issue} Sugestão: adiar {min}.",
+  markCancelled: "{issue} Sugestão: marcar como cancelado. O restante continua como planejado.",
+  markCancelledMoveUp: "{issue} Sugestão: marcar como cancelado e adiantar “{title}” para usar o tempo livre. O restante continua como planejado.",
+  indoorInstead: "{issue} Considere uma opção em local fechado ou outro dia.",
+  markTentative: "{issue} Sugestão: marcar como provisório até o horário de funcionamento ser confirmado.",
+  rainOn: "Chuva em {day}",
+  rainOnDetail: "{weather}, {mm} mm: os planos desse dia podem precisar de uma opção em local fechado.",
+  gone: "{title}: o item não existe mais",
+  fixed: "{title}: o item é fixo, nunca é movido automaticamente",
+  notPermitted: "{title}: suas configurações de Ajuste automático não permitem",
+  followsLayover: "{title}: o item acompanha sua escala. Abra a escala para alterá-lo.",
+  notYours: "{title}: só quem adicionou este plano privado pode alterá-lo.",
+  notChecked: "{title}: não foi possível verificar este item do plano no momento. Tente novamente em breve.",
+};

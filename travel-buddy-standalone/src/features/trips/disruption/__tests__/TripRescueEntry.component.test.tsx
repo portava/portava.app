@@ -37,7 +37,7 @@ describe('TripRescueEntry', () => {
   });
   it('a chosen problem asks the server and renders its plan with "declared" in the server\'s words', async () => {
     const request = jest.fn(async () => ok({ ok: true, disruptionId: 'd1', duplicate: false, reason: null, skipped: null }));
-    const { findByTestId, getByText } = await render(<TripRescueEntry tripId={TRIP_ID} attentionMode="AT_RISK_MODE" request={request} />);
+    const { findByTestId, getByText } = await render(<TripRescueEntry tripId={TRIP_ID} attentionMode="AT_RISK" request={request} />);
     fireEvent.press(await findByTestId('trip-rescue-problem-lost_crew'));
     await findByTestId('trip-rescue-plan');
     expect(request).toHaveBeenCalledWith(TRIP_ID, 'lost_crew');

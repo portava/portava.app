@@ -66,10 +66,11 @@ describe("the language of a visitor", () => {
     const chosen = async (header?: string) => /<html lang="([\w-]+)" dir="(\w+)">/.exec((await get("/", header)).html)?.slice(1).join(" ");
     assert.equal(await chosen("vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7"), "vi ltr");
     assert.equal(await chosen("en-US,en;q=0.9,vi;q=0.8"), "en ltr");
-    assert.equal(await chosen("fr-FR,en;q=0.5,ar;q=0.9"), "ar rtl");
-    assert.equal(await chosen("fr-FR,vi;q=0"), "en ltr");
+    assert.equal(await chosen("de-DE,en;q=0.5,ar;q=0.9"), "ar rtl");
+    assert.equal(await chosen("de-DE,vi;q=0"), "en ltr");
     assert.equal(await chosen(undefined), "en ltr");
     assert.equal(await chosen("ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7"), "ko ltr");
+    assert.deepEqual(await Promise.all(["es-419,es;q=0.9", "pt-PT,pt;q=0.9,en;q=0.8", "fr-CA", "ja,en;q=0.5", "th-TH"].map(chosen)), ["es ltr", "pt-BR ltr", "fr ltr", "ja ltr", "th ltr"]);
   });
 
   it("is Simplified Chinese for those who read it, and the next one of the list for a reader of Traditional Chinese", async () => {
@@ -83,7 +84,7 @@ describe("the language of a visitor", () => {
 
   it("changes every text of the page to install the app, and says so to a cache", async () => {
     const english = (await get("/", "en")).html;
-    for (const language of ["vi", "ar", "ko", "zh"]) {
+    for (const language of APP_LOCALES.filter((one) => one !== "en")) {
       const { html, vary } = await get("/", language);
       assert.equal(vary, "Accept-Language");
       assert.doesNotMatch(html, /\{\{|_PLACEHOLDER/);
@@ -107,6 +108,12 @@ describe("the language of a visitor", () => {
     const title = "\u2068Linh\u2069 · جواز سفر \u2068Portava\u2069";
     assert.deepEqual(await shown("ko"), ["Linh · Portava 여권", "Portava에서 여행 3번 · 스탬프 11개", "Linh · Portava 여권"]);
     assert.deepEqual(await shown("zh"), ["Linh · Portava 护照", "Portava 上的 3 次旅行 · 11 枚印章。", "Linh · Portava 护照"]);
+    assert.deepEqual(await shown("es"), ["Linh · Pasaporte de Portava", "3 viajes · 11 sellos en Portava.", "Linh · Pasaporte de Portava"]);
+    assert.deepEqual((await shown("ja"))[1], "Portavaでの記録：旅行3件 · スタンプ11個");
+    assert.deepEqual((await shown("th"))[1], "3 ทริป · ตราประทับ 11 ดวง บน Portava");
+    profile = { ...card, tripCount: 0, stampCount: 1 }; // Portuguese and French write 0 like 1
+    assert.deepEqual([(await shown("pt"))[1], (await shown("fr"))[1], (await shown("es"))[1]], ["0 viagem · 1 carimbo no Portava.", "0 voyage · 1 tampon sur Portava.", "0 viajes · 1 sello en Portava."]);
+    profile = card;
     assert.deepEqual(await shown("ar"), [title, "\u20683 رحلات · 11 ختمًا\u2069 على \u2068Portava\u2069.", title]);
   });
 

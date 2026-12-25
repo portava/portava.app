@@ -23,7 +23,7 @@ import { color, space, radius, type as t, shadow } from '../../../theme/tokens.t
 import {
   fetchTripDecisions, recommendationHeadline, reasonText, acceptanceMet, myVoteLabel,
   type DecisionRead, type Recommendation, type DecisionBoard,
-} from './tripDecisions.ts'; import { goalsOf, goalLine, type GoalsRead } from './tripGoals.ts'; import { tr } from '../../../i18n/index.ts'; import { shownCode } from '../../../lib/shownCode.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts'; import { clauses } from '../../../lib/inLine.ts';
+} from './tripDecisions.ts'; import { goalsOf, goalLine, type GoalsRead } from './tripGoals.ts'; import { tr, dash } from '../../../i18n/index.ts'; import { shownCode } from '../../../lib/shownCode.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts'; import { clauses } from '../../../lib/inLine.ts';
 
 interface Props {
   tripId: string;
@@ -46,7 +46,7 @@ function RecommendationRow({ rec, board }: { rec: Recommendation; board: Decisio
       <KindIcon kind={rec.kind} />
       <View style={{ flex: 1 }}>
         <Text style={s.title}>
-          {task ? shownCode(task.type) : tr('tripPayments.decision')} — {recommendationHeadline(rec)}
+          {task ? shownCode(task.type) : tr('tripPayments.decision')}{dash()}{recommendationHeadline(rec)}
         </Text>
         {/* The reasons, not a summary of them. A recommendation whose grounds
             are hidden is an instruction, not advice. */}

@@ -38,7 +38,7 @@ import {
   type DrawerResponse,
   type DrawerTab,
   type SearchResult,
-} from '../kinds/kindsApi.ts'; import { codeText, tr } from '../../../i18n/index.ts';
+} from '../kinds/kindsApi.ts'; import { codeText, tr } from '../../../i18n/index.ts'; import { commaList } from '../../../lib/inLine.ts';
 
 export interface ContentDrawerSheetProps {
   visible: boolean;
@@ -266,7 +266,7 @@ function TabChip({
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected: active }}
-      accessibilityLabel={count === null ? label : `${label}, ${count}`}
+      accessibilityLabel={count === null ? label : commaList([label, String(count)])}
       onPress={onPress}
       style={[styles.chip, active ? styles.chipActive : null]}
       testID={`telegraph-drawer-tab-${id}`}

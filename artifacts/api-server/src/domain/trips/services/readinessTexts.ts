@@ -7,13 +7,13 @@
  */
 import { formatDate, formatList, formatNumber, semicolon } from "../../../i18n/format.js";
 import { SOURCE_LOCALE, tr, type MessageKey, type ServerLocale } from "../../../i18n/index.js";
-import { storedText } from "../../../i18n/stored.js";
+import { storedText } from "../../../i18n/stored.js"; import { usualCountryName } from "../../../i18n/countries.js";
 import { READINESS_CATEGORIES, type ReadinessCategory, type ReadinessItem, type ReadinessSummary } from "./tripReadiness.js";
 
 /** "VN" → "Việt Nam". */
 export function countryName(locale: ServerLocale, code: string): string {
   if (!/^[A-Z]{2}$/.test(code)) return code;
-  return new Intl.DisplayNames([locale], { type: "region" }).of(code) ?? code;
+  return usualCountryName(locale, code) ?? new Intl.DisplayNames([locale], { type: "region" }).of(code) ?? code;
 }
 
 const text = (locale: ServerLocale, english: string): string => storedText(locale, "readiness", english, (name, value) =>

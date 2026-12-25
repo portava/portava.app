@@ -599,7 +599,6 @@ export const buddyBooking: Translation<typeof en> = {
   positionUnavailable: '위치를 알 수 없어요.',
   meetupApproach: '만나러 가는 길',
   meetingPoint: '만나는 곳 · {meetingPlace}',
-  viewerTravelerShareMeetupUpFiveMinutes: '보는 사람 · 여행자 {travelerId}. 이번 만남을 위해 최대 5분 동안 공유해요. 위치는 30초 후 만료돼요.',
   offerLocationSharing: '위치 공유 제안하기',
   viewBuddysApproachDevice: '이 기기에서 버디가 오는 위치 보기',
   waitingTravelerAccept: '여행자의 수락을 기다리는 중이에요.',
@@ -886,7 +885,6 @@ export const buddyBooking: Translation<typeof en> = {
   cashPortionOfTotal: '총액 중 현금',
   thisSummaryShowsAgreedPricePaymentReceipt: '이 요약에는 합의한 가격이 표시돼요. 실제로 결제된 금액은 결제 영수증에 기록돼요.',
   flagBookingSafetyReview: '이 예약을 안전 검토 대상으로 신고할까요?',
-  reportSubmitted: '신고를 제출했어요',
   ourSafetyTeamWillReviewBooking: '안전팀이 이 예약을 검토할 거예요.',
   portavaDidNotAnswerSoReportMay: 'Portava의 응답이 없어서 신고가 전달됐는지 알 수 없어요. 다시 보내면 안전팀에 두 번 보일 수 있지만 문제는 없어요.',
   couldNotSubmitReportPleaseTryAgain: '신고를 제출하지 못했어요. 다시 시도해 주세요.',
@@ -997,4 +995,7 @@ export const buddyBooking: Translation<typeof en> = {
   refusedCityBetaAccessRequired: '이 도시에서는 초대받은 사람만 버디 예약을 이용할 수 있어요. 검토 대상이 되려면 대기 명단에 등록해 주세요.',
   refusedBetaAccessRequired: '지금은 초대받은 사람만 버디 예약을 이용할 수 있어요.',
   refusedAdminOnly: '버디 예약은 아직 열리지 않았어요.',
+  sendIssueReport: '신고 보내기',
+  issueReportSent: '신고를 보냈어요',
+  viewerIsTheTraveler: '보는 사람: 이 예약의 여행자. 이번 만남을 위해 최대 5분 동안 공유해요. 위치는 30초 후 만료돼요.',
 };

@@ -621,7 +621,7 @@ const ps = StyleSheet.create({
   reportBtnLabel: {
     ...t.small,
     color: color.faint,
-    fontSize: 12,
+    fontSize: 12, flexShrink: 1,
   },
 });
 
@@ -773,7 +773,7 @@ const fb = StyleSheet.create({
     borderTopColor: color.haze,
   },
   dirBtn: {
-    flexDirection: 'row',
+    flexDirection: 'row', paddingHorizontal: space.xs,
     alignItems: 'center',
     justifyContent: 'center',
     gap: space.sm,
@@ -786,10 +786,10 @@ const fb = StyleSheet.create({
   dirText: {
     ...t.bodyStrong,
     color: color.deep,
-    fontWeight: '700',
+    fontWeight: '700', flexShrink: 1,
   },
   wishlistBtn: {
-    flexDirection: 'row',
+    flexDirection: 'row', paddingHorizontal: space.xs,
     alignItems: 'center',
     justifyContent: 'center',
     gap: space.sm,
@@ -803,7 +803,7 @@ const fb = StyleSheet.create({
     ...t.bodyStrong,
     color: color.deep,
     fontWeight: '700',
-    fontSize: 13,
+    fontSize: 13, flexShrink: 1,
   },
 });
 

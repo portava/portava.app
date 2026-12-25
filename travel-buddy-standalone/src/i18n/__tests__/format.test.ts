@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';
 import { ar } from '../catalogs/ar/index.ts';
-import { vi } from '../catalogs/vi/index.ts'; import { ko } from '../catalogs/ko/index.ts'; import { zh } from '../catalogs/zh/index.ts';
-import { setActiveLocale, type Catalog } from '../core.ts';
+import { vi } from '../catalogs/vi/index.ts'; import { ko } from '../catalogs/ko/index.ts'; import { zh } from '../catalogs/zh/index.ts'; import { es } from '../catalogs/es/index.ts'; import { pt } from '../catalogs/pt/index.ts'; import { fr } from '../catalogs/fr/index.ts'; import { ja } from '../catalogs/ja/index.ts'; import { th } from '../catalogs/th/index.ts';
+import { setActiveLocale, type Catalog } from '../core.ts'; import { APP_LOCALES, type AppLocale } from '../locales.ts';
 import * as f from '../format.ts';
 import { formatDate, formatList, formatMoney, formatNumber, formatTime, intlLocale, monthName, setPhoneClock, setPhoneFirstWeekday, weekdayName } from '../format.ts';
 
@@ -10,8 +10,8 @@ const plain = (text: string) => text.replace(/[\u202f\u00a0]/g, ' ').replace(/[\
 const day = new Date(2026, 11, 24, 18, 5);
 const full: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'short', day: 'numeric' };
 /** The app in this language, on a phone with this region. */
-const inLanguage = (locale: 'en' | 'vi' | 'ar' | 'ko' | 'zh', phone: string | null = null) =>
-  setActiveLocale(locale, { en: null, vi: vi as Catalog, ar: ar as Catalog, ko: ko as Catalog, zh: zh as Catalog }[locale], phone);
+const inLanguage = (locale: AppLocale, phone: string | null = null) =>
+  setActiveLocale(locale, ({ en: null, vi, ar, ko, zh, es, pt, fr, ja, th } as Record<AppLocale, Catalog | null>)[locale], phone);
 
 const zone = process.env.TZ;
 afterEach(() => {
@@ -189,7 +189,7 @@ describe('on the engine of the phone', () => {
 
 describe('what cannot be read', () => {
   it('is never "Invalid Date", in any language', () => {
-    for (const locale of ['en', 'vi', 'ar', 'ko', 'zh'] as const) {
+    for (const locale of APP_LOCALES) {
       inLanguage(locale);
       for (const bad of ['', 'soon', '2026-13-45T99:00', NaN, new Date(NaN)]) {
         assert.deepEqual([formatDate(bad, full), formatTime(bad), f.formatDateTime(bad), f.formatHour(bad), f.formatClock(bad), f.formatDayFirst(bad, { year: 'numeric' })], ['', '', '', '', '', ''], `${locale} ${String(bad)}`);
@@ -303,6 +303,10 @@ describe('calendars', () => {
     assert.deepEqual([f.pickerLocale('time'), f.pickerLocale('date')], ['en_GB', 'en_GB']);
     inLanguage('ar', 'ar-SA');
     assert.deepEqual([f.pickerLocale('time'), f.pickerLocale('date')], ['ar_GB@calendar=gregorian;numbers=latn', 'ar@calendar=gregorian;numbers=latn']);
+    inLanguage('th', 'th-TH');
+    assert.deepEqual([f.pickerLocale('time'), f.pickerLocale('date')], ['th_GB@calendar=gregorian;numbers=latn', 'th_TH@calendar=gregorian;numbers=latn']);
+    inLanguage('pt', 'en-US');
+    assert.equal(f.pickerLocale('date'), 'pt_BR');
   });
 });
 
@@ -351,5 +355,84 @@ describe('Korean and Chinese', () => {
       assert.match(plain(formatMoney(12.5, 'USD')), /^US\$12\.50$/);
       assert.match(plain(formatMoney(150000, 'VND')), /^₫150,000$/);
     }
+  });
+});
+
+describe('Spanish, Portuguese, French, Japanese and Thai', () => {
+  const PHONES = [['es', 'es-ES'], ['pt', 'pt-BR'], ['fr', 'fr-FR'], ['ja', 'ja-JP'], ['th', 'th-TH']] as const;
+  const inEach = (shown: () => unknown) => Object.fromEntries(PHONES.map(([locale, phone]) => { inLanguage(locale, phone); return [locale, shown()]; }));
+  const range = (from: string, to: string) => plain(f.formatDateRange(`${from}T00:00Z`, `${to}T00:00Z`, { ...full, timeZone: 'UTC' }));
+
+  it('write days, hours and ranges of days', () => {
+    assert.deepEqual(inEach(() => [formatDate(day, full), f.formatHour(new Date(2026, 0, 1, 20)), f.monthTitle(2026, 11), range('2026-06-06', '2026-06-09'), range('2026-06-22', '2026-07-04')].map(plain)), {
+      es: ['24 dic 2026', '20:00', 'Diciembre de 2026', '6–9 jun 2026', '22 jun – 4 jul 2026'],
+      pt: ['24 de dez. de 2026', '20:00', 'Dezembro de 2026', '6–9 de jun. de 2026', '22 de jun. – 4 de jul. de 2026'],
+      fr: ['24 déc. 2026', '20:00', 'Décembre 2026', '6–9 juin 2026', '22 juin – 4 juil. 2026'],
+      ja: ['2026年12月24日', '20:00', '2026年12月', '2026年6月6–9日', '2026年6月22日 – 7月4日'],
+      th: ['24 ธ.ค. 2026', '20:00', 'ธันวาคม 2026', '6–9 มิ.ย. 2026', '22 มิ.ย. – 4 ก.ค. 2026'],
+    });
+    setPhoneClock(false);
+    assert.deepEqual(inEach(() => plain(f.formatHour(new Date(2026, 0, 1, 20)))), { es: '8 p. m.', pt: '8 PM', fr: '8 PM', ja: '午後8時', th: '8 PM' });
+  });
+
+  it('call the first of a month the first in French and Portuguese, in a range too', () => {
+    const first = new Date(2026, 5, 1), long: Intl.DateTimeFormatOptions = { weekday: 'long', month: 'long', day: 'numeric' }, short: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' };
+    const said = (locale: AppLocale) => { inLanguage(locale); return [formatDate(first, full), formatDate(first, long), f.formatDateRange(first, new Date(2026, 5, 3), full), f.formatDateRange(new Date(2026, 4, 30), first, short), formatDate(new Date(2026, 5, 11), short), formatDate(new Date(2026, 4, 31), short)].map(plain); };
+    assert.deepEqual(said('fr'), ['1er juin 2026', 'lundi 1er juin', '1er–3 juin 2026', '30 mai – 1er juin', '11 juin', '31 mai']);
+    assert.deepEqual(said('pt'), ['1º de jun. de 2026', 'segunda-feira, 1º de junho', '1º–3 de jun. de 2026', '30 de mai. – 1º de jun.', '11 de jun.', '31 de mai.']);
+    assert.deepEqual(said('es').slice(0, 2), ['1 jun 2026', 'lunes, 1 de junio']);
+  });
+
+  it('begin the week where their calendars do', () => {
+    assert.deepEqual(inEach(() => f.weekdayOrder().map((one) => f.weekdayColumn(one)).join(' ')), { es: 'L M X J V S D', pt: 'D S T Q Q S S', fr: 'L M M J V S D', ja: '日 月 火 水 木 金 土', th: 'อา จ อ พ พฤ ศ ส' });
+  });
+
+  it('count Thai years as tickets do, on an iPhone that does not listen to the calendar in the tag either', () => {
+    const shown = () => [formatDate(day, full), formatDate(day), formatDate(day, { year: 'numeric' }), f.formatDateTime(day, { ...full, hour: 'numeric', minute: '2-digit' }), range('2026-12-30', '2027-01-02'), f.monthTitle(2026, 6), formatDate(day, { month: 'short', day: 'numeric' })].map(plain);
+    const right = ['24 ธ.ค. 2026', '24/12/2026', '2026', '24 ธ.ค. 2026 18:05', '30 ธ.ค. 2026 – 2 ม.ค. 2027', 'กรกฎาคม 2026', '24 ธ.ค.'];
+    inLanguage('th', 'th-TH-u-ca-buddhist');
+    assert.deepEqual(shown(), right);
+    for (const how of ['toLocaleDateString', 'toLocaleString'] as const) {
+      const own = Date.prototype[how];
+      mock.method(Date.prototype, how, function (this: Date, tag: string, options: Intl.DateTimeFormatOptions) { return own.call(this, tag.split('-u-')[0], options); });
+    }
+    assert.equal(day.toLocaleDateString('th-TH-u-ca-gregory', { year: 'numeric' }), 'พ.ศ. 2569');
+    assert.deepEqual(shown(), right);
+    assert.equal(formatDate(new Date(1950, 4, 12), full), '12 พ.ค. 1950');
+  });
+
+  it('write numbers and prices, and count large ones', () => {
+    assert.deepEqual(inEach(() => [formatNumber(12345.6), f.formatUsd('1234.50'), f.formatWithCode('1234.50', 'USD'), f.formatDistance('1.2', 'km')].map(plain)), {
+      es: ['12.345,6', '1.234,50 US$', '1.234,50 USD', '1,2 km'], pt: ['12.345,6', 'US$ 1.234,50', 'USD 1.234,50', '1,2 km'], fr: ['12 345,6', '1 234,50 $US', '1 234,50 USD', '1,2 km'],
+      ja: ['12,345.6', '$1,234.50', 'USD 1,234.50', '1.2km'], th: ['12,345.6', 'US$1,234.50', '1,234.50 USD', '1.2 km'],
+    });
+    assert.deepEqual(inEach(() => [['1.3', 'K'], ['12.5', 'K'], ['1.2', 'M'], ['150', 'M'], ['1.2', 'B']].map(([n, unit]) => plain(f.formatCompact(n!, unit as 'K')))), {
+      es: ['1,3 mil', '12,5 mil', '1,2 M', '150 M', '1,2 mil M'], pt: ['1,3 mil', '12,5 mil', '1,2 mi', '150 mi', '1,2 bi'], fr: ['1,3 k', '12,5 k', '1,2 M', '150 M', '1,2 Md'],
+      ja: ['1.3千', '1.3万', '120万', '1.5億', '12億'], th: ['1.3K', '12.5K', '1.2 ล้าน', '150 ล้าน', '1.2 พันล้าน'],
+    });
+  });
+
+  it('join a list, and Spanish keeps "y" away from an i sound', () => {
+    assert.deepEqual(inEach(() => [formatList(['Ana', 'Ben']), formatList(['Ana', 'Ben', 'Chi'])]), {
+      es: ['Ana y Ben', 'Ana, Ben y Chi'], pt: ['Ana e Ben', 'Ana, Ben e Chi'], fr: ['Ana et Ben', 'Ana, Ben et Chi'], ja: ['Ana、Ben', 'Ana、Ben、Chi'], th: ['Ana และ Ben', 'Ana, Ben และ Chi'],
+    });
+    inLanguage('es');
+    const table = new Intl.ListFormat('es', { type: 'conjunction' });
+    for (const last of ['Inés', 'India', 'historia', 'Hidalgo', 'hielo', 'Hiam', 'Hanoi', 'Hi', 'Yolanda', 'agua', 'I']) assert.equal(formatList(['Ana', last]), table.format(['Ana', last]), last);
+    assert.equal(formatList(['Ana', 'Íñigo']), 'Ana e Íñigo');
+  });
+
+  it('have the plurals of the Unicode tables for a time that is over', () => {
+    const squeezed = (text: string) => plain(text).replace(/ /g, '');
+    for (const [locale] of PHONES) {
+      inLanguage(locale);
+      const table = new Intl.RelativeTimeFormat(locale, { numeric: 'always' });
+      for (const [unit, n] of [['minute', 0], ['minute', 1], ['minute', 2], ['hour', 1], ['hour', 5], ['day', 0], ['day', 1], ['day', 21]] as const)
+        assert.equal(squeezed(f.formatAgo(n, unit, 'long')), squeezed(table.format(-n, unit)).replace('ที่ผ่านมา', 'ที่แล้ว'), `${locale} ${n} ${unit}`);
+    }
+    // "1.0 seconds", but "1,0 segundo": there the value counts, and not how it is written.
+    assert.deepEqual(inEach(() => [f.formatSpan('1.0', 'second', 'long'), f.formatSpan(1.5, 'hour', 'long')]), {
+      es: ['1,0 segundo', '1,5 horas'], pt: ['1,0 segundo', '1,5 hora'], fr: ['1,0 seconde', '1,5 heure'], ja: ['1.0秒', '1.5時間'], th: ['1.0 วินาที', '1.5 ชั่วโมง'],
+    });
   });
 });

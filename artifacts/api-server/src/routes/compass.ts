@@ -45,7 +45,7 @@ import {
 } from "../services/passport/PassportConsumerProjections.js";
 import { allowDiscoveryPersonCard } from "../services/passport/PassportConsumerAccess.js";
 import { readCompassTrailReview } from '../lib/masterRanking/wholeTrail.js';
-import { isCompassEnabled, isEnabled, fetchCompassFlags } from "../compass/flags.js"; import { readBoostPreference, saveBoostPreference } from "../compass/CompassActiveUserRewardEngine.js";
+import { isCompassEnabled, isEnabled, fetchCompassFlags } from "../compass/flags.js"; import { onlySuggestable } from "../lib/chosenVisibility.js"; import { readBoostPreference, saveBoostPreference } from "../compass/CompassActiveUserRewardEngine.js";
 import { isFlagEnabled as isPlatformFlagEnabled } from "../lib/featureFlags.js";
 import { buildCompassHomeProjection } from "./compassHome.js";
 import {
@@ -93,7 +93,7 @@ import {
   type NetworkHint,
   type BatteryHint,
 } from "../compass/CompassFrontLoadEngine.js";
-import { captureCacheBuild, getCachedFeed, setCachedFeed, invalidate as invalidateCompassFeed } from "../compass/CompassCacheEngine.js";
+import { describePreferences, forgetCachedChoices, saveCompassPreferences } from "../compass/CompassPreferencesStore.js"; import { compassPreferencesPatchSchema } from "../lib/compassChoices.js"; import { captureCacheBuild, getCachedFeed, setCachedFeed, invalidate as invalidateCompassFeed } from "../compass/CompassCacheEngine.js";
 import {
   resolveExplanation,
   isSensitiveKey,
@@ -534,13 +534,13 @@ async function feedPrivacy(sc: SupabaseClient, userId: string) {
     const outgoing = [...audience.blocks.outgoing].sort();
     const incoming = [...audience.blocks.incoming].sort();
     const muted = [...audience.mutes.ids].sort();
-    const tags = ids.safeParse(prefs.data?.muted_hashtags ?? []);
-    if (!tags.success) return null;
+    // Every choice of the Compass Preferences page, so that one saved on another
+    // server is honoured on the next request here.
+    const preferences = JSON.stringify(parseCompassChoices(prefs.data));
     const revision = !parsed && !audience.location.data && !ignored.data.length && !temporary.length &&
-      !outgoing.length && !incoming.length && !muted.length && !tags.data.length ? "initial"
+      !outgoing.length && !incoming.length && !muted.length && preferences === JSON.stringify(DEFAULT_CHOICES) ? "initial"
       : createHash("sha256").update(JSON.stringify([
-        settings, ignored.data, temporary, outgoing, incoming, muted, tags.data, audience.location.data,
-      ])).digest("hex");
+        settings, ignored.data, temporary, outgoing, incoming, muted, preferences, audience.location.data])).digest("hex");
     return { settings, audience, revision, ignored: new Set(ignored.data), suppressed: new Set(temporary) };
   } catch {
     return null;
@@ -2716,41 +2716,41 @@ router.get("/compass/me/preferences", async (req, res) => {
     .eq("user_id", user.id)
     .maybeSingle(), readBoostPreference(sc, user.id)]); // the switch is told as the ranking uses it, never from its copy in this table
 
-  if (error || boost === null) {
+  const described = error ? null : await describePreferences(sc, user.id, data); if (!described || boost === null) {
     req.log.warn({ err: error, userId: user.id }, "compass/me/preferences: read failed");
     sendError(res, "db_error", "Could not load preferences", { exposeDetail: true });
     return;
   }
 
-  res.json({ preferences: { ...(data ?? { user_id: user.id }), boost_visibility_enabled: boost } });
+  res.json({ preferences: { ...described, boost_visibility_enabled: boost } });
 });
 
 // ── PATCH /api/compass/me/preferences ────────────────────────────────────────
 // Partially updates the user's Compass personalisation preferences.
 
-const patchPreferencesSchema = z.object({
-  interests:                z.array(z.string().max(60)).max(30).optional(),
-  travel_styles:            z.array(z.string().max(60)).max(10).optional(),
-  preferred_languages:      z.array(z.string().max(20)).max(10).optional(),
-  hidden_categories:        z.array(z.string().max(80)).max(50).optional(),
-  muted_hashtags:           z.array(z.string().max(120)).max(200).optional(),
-  exclude_budget_styles:    z.array(z.string().max(60)).max(10).optional(),
-  category_weights:         z.record(z.string(), z.number().min(0).max(10)).optional(),
-  notification_preferences: z.record(z.string(), z.boolean()).optional(),
-  boost_visibility_enabled: z.boolean().optional(),
-  location_privacy_mode:    z.string().max(40).optional(),
-  delayed_post_default:     z.boolean().optional(),
-  visibility_sub_controls:  z.record(z.string(), z.boolean()).optional(),
-  safety_preference:        z.string().max(40).optional(),
-  rent_buddy_discoverable:  z.boolean().optional(),
-});
+// The values that are accepted, and the one reader of them, are in
+// lib/compassChoices.ts; how a change is put into what is stored, and which
+// caches it clears, is in compass/CompassPreferencesStore.ts.
+//
+//   - `notification_preferences` and `visibility_sub_controls` change only the
+//     switches that are sent. The object is never replaced.
+//   - `list_changes` puts single entries into a list or takes them out. A whole
+//     list still replaces the list, for apps that send one.
+//   - `location_privacy_mode` is saved into location_preferences, which is what
+//     the map and the crew read.
+//   - `travel_styles` that are taken off also leave the profile.
+//   - `boost_visibility_enabled` is stored where the ranking reads it.
+//
+//
+//
+//
 
 router.patch("/compass/me/preferences", async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
 
-  const parsed = patchPreferencesSchema.safeParse(req.body);
+  const parsed = compassPreferencesPatchSchema.safeParse(req.body);
   if (!parsed.success) {
     sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid body");
     return;
@@ -2760,8 +2760,8 @@ router.patch("/compass/me/preferences", async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client not available"); return; }
 
   const { boost_visibility_enabled: chosen, ...preferences } = parsed.data, switched = chosen === undefined ? null : await saveBoostPreference(sc, user.id, chosen);
-  const { error } = switched?.error ? switched : await sc.from("compass_user_preferences")
-    .upsert({ ...preferences, user_id: user.id }, { onConflict: "user_id" });
+  const { error } = switched?.error ? switched // nothing else to save: only the caches have to forget the old switch
+    : Object.keys(preferences).length > 0 ? await saveCompassPreferences(sc, user.id, preferences) : (await forgetCachedChoices(sc, user.id), { error: null });
 
   if (error) {
     req.log.warn({ err: error, userId: user.id }, "compass/me/preferences: upsert failed");
@@ -2781,7 +2781,7 @@ router.patch("/compass/me/preferences", async (req, res) => {
   if (readBackErr) {
     req.log.warn({ err: readBackErr, userId: user.id }, "compass/me/preferences: saved, but read-back failed; echoing request body");
   }
-  const { boost_visibility_enabled: _copy, ...echo }: Record<string, unknown> = updated ?? { user_id: user.id, ...preferences }, boost = (await readBoostPreference(sc, user.id)) ?? chosen;
+  const { boost_visibility_enabled: _copy, ...echo }: Record<string, unknown> = (readBackErr ? null : await describePreferences(sc, user.id, updated)) ?? { user_id: user.id, ...preferences, list_changes: undefined }, boost = (await readBoostPreference(sc, user.id)) ?? chosen;
   res.json({ preferences: boost === undefined ? echo : { ...echo, boost_visibility_enabled: boost } });
 });
 
@@ -4032,13 +4032,13 @@ router.get("/compass/recommendations", async (req, res) => {
       const ADULT_CATS = new Set(["escort", "adult", "dating", "romantic", "sexual"]);
 
       // Pre-filter candidates before availability lookup
-      const candidateBuddies = ((buddyRows ?? []) as any[]).filter((b) =>
+      const candidateBuddies = await onlySuggestable(sc, user.id, (await keepRecommendations(sc, user.id, (buddyRows ?? []) as any[], (b) => ({ kind: "buddy", authorId: b.user_id, labels: [b.categories] }))).filter((b) =>
         b.verified &&
         !buddyBlockedIds.has(b.user_id) &&
         b.admin_status === "active" &&
         !b.risk_hold &&
         !((b.categories ?? []) as string[]).map((c: string) => c.toLowerCase()).some((c: string) => ADULT_CATS.has(c))
-      );
+      ), (b) => ({ type: "buddy", personId: b.user_id }));
 
       // Fetch availability for ALL candidates BEFORE scoring so it influences rank
       type AvailStatus = "available_today" | "available_this_week" | "not_available";
@@ -4091,7 +4091,7 @@ router.get("/compass/recommendations", async (req, res) => {
 
         // Language overlap (10 pts)
         const bLangs = ((b.languages ?? []) as string[]).map((l: string) => l.toLowerCase());
-        const vLangs = (profile.preferredLanguages ?? []).map((l: string) => l.toLowerCase());
+        const vLangs = (profile.spokenLanguages ?? profile.preferredLanguages ?? []).map((l: string) => l.toLowerCase());
         if (vLangs.length > 0 && bLangs.some((l: string) => vLangs.includes(l))) score += 10;
 
         // Category overlap with viewer travel styles (10 pts)
@@ -4211,7 +4211,7 @@ router.get("/compass/recommendations", async (req, res) => {
         .limit(50);
 
       // Pre-filter blocked users to obtain candidate IDs for batch signal queries
-      const travCandidates = ((travelerRows ?? []) as any[]).filter((p) => !travBlockedIds.has(p.id));
+      const travCandidates = await onlySuggestable(sc, user.id, (await keepRecommendations(sc, user.id, (travelerRows ?? []) as any[], (p) => ({ kind: "user", authorId: p.id }))).filter((p) => !travBlockedIds.has(p.id)), (p) => ({ type: "traveler", personId: p.id }));
       const travCandidateIds = travCandidates.map((p: any) => p.id as string);
 
       // ── Mutual connections (batch) ──────────────────────────────────────────
@@ -4316,7 +4316,7 @@ router.get("/compass/recommendations", async (req, res) => {
 
         // Language match (15 pts)
         const pLangs = ((p.spoken_languages ?? []) as string[]).map((l: string) => l.toLowerCase());
-        const vLangs = (profile.preferredLanguages ?? []).map((l: string) => l.toLowerCase());
+        const vLangs = (profile.spokenLanguages ?? profile.preferredLanguages ?? []).map((l: string) => l.toLowerCase());
         if (vLangs.length > 0 && pLangs.some((l: string) => vLangs.includes(l))) score += 15;
 
         // Activity freshness proxy via created_at (10 pts max)
@@ -4702,7 +4702,7 @@ router.get("/compass/recommendations", async (req, res) => {
         title:    inner.title ?? fi.title ?? null,
         reason:   buildReasonText(type, fi.explanationKey, effectiveProfile.currentCity ?? null, requestLocale(req)),
         city:     inner.city ?? (inner.data?.city as string | undefined) ?? effectiveProfile.currentCity ?? null,
-        data,
+        data, ...(inner.feedback ? { feedback: inner.feedback } : {}),
       };
     });
 
@@ -4763,7 +4763,7 @@ router.get("/compass/recommendations", async (req, res) => {
         // and made `!userLangs.has(destLang)` always true. The language-barrier
         // nudge therefore ignored the user's actual languages completely.
         const userLangs = new Set(
-          (profile.preferredLanguages ?? []).map((l: string) => l.toLowerCase().split("-")[0]),
+          (profile.spokenLanguages ?? profile.preferredLanguages ?? []).map((l: string) => l.toLowerCase().split("-")[0]),
         );
         const isEnglishUser = userLangs.size === 0 || userLangs.has("en");
         const isDestEnglish = !destLang || destLang === "en";
@@ -5323,6 +5323,9 @@ router.get("/compass/places/:id", async (req, res) => {
 });
 
 export default router;
+
+import { DEFAULT_CHOICES, parseCompassChoices } from "../lib/compassChoices.js";
+import { keepRecommendations } from "../lib/recommendationChoices.js";
 
 type CurrentPrivacy = Exclude<Awaited<ReturnType<typeof feedPrivacy>>, string | null>;
 

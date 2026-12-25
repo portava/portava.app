@@ -547,7 +547,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                       onPress={() => setGenerateSheetVisible(true)}
                     >
                       <Sparkles size={15} color={color.signal} />
-                      <Text style={[s.stateBtnText, { color: color.signal }]}>{tr('ui.generateHeaderImageAi')}</Text>
+                      <Text style={[s.stateBtnText, { color: color.signal }, { flexShrink: 1 }]}>{tr('ui.generateHeaderImageAi')}</Text>
                     </Pressable>
                     {event.coverUrl ? (
                       <Text style={s.aiNote}>

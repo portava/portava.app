@@ -626,8 +626,8 @@ describe("services/airport/layoverQuestionScope — the allowlist and the certif
     // THE STATED RESIDUAL (§56.2 / layoverQuestionScope.ts): a capital Y/O/E after the first word of a mixed-case
     // question reads as a letter-named gate; a conjunction with nothing after it is no clause. Pinned so a change
     // to the residual is a deliberate one.
-    for (const q of ["Where is the lounge Y can I pop out for dinner first", "Dónde Está El Lounge Y Puedo Ir Al Centro",
-      "Dónde está el lounge Y PUEDO IR AL CENTRO", "Where is the lounge y"]) {
+    for (const q of ["Dónde Está El Lounge Y Puedo Ir Al Centro", "Dónde está el lounge Y PUEDO IR AL CENTRO"]) assert.equal(isAirsideLayoverQuestion(q), false, q); // the app speaks Spanish: "ir al centro" is leaving
+    for (const q of ["Where is the lounge Y can I pop out for dinner first", "Dov'è La Lounge E Posso Uscire In Città", "Where is the lounge y"]) {
       assert.equal(isAirsideLayoverQuestion(q), true, `residual changed: ${q}`);
     }
   });

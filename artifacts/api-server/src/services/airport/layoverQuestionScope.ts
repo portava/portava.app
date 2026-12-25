@@ -47,7 +47,7 @@
  * is computed, only read off it.
  */
 import type { LayoverSnapshot } from "./LayoverSnapshot.js";
-import { formatLocalTime, isValidTimezone } from "./AirportTime.js"; import { plainText } from "./layoverAssistantWords.js";
+import { formatLocalTime, isValidTimezone } from "./AirportTime.js"; import { plainText } from "./layoverAssistantWords.js"; import { LEAVING_IN_JAPANESE, LEAVING_IN_THAI, THEN_IN_JAPANESE_OR_THAI } from "./layoverAssistantWordsJapaneseThai.js"; import { LEAVING_IN_ROMANCE, THEN_IN_ROMANCE } from "./layoverAssistantWordsRomance.js"; import { looksEnglish, plainJapanese, plainLatin, plainThai } from "../../compass/writtenForms.js";
 
 /** Facilities and phrases that only exist airside. */
 const AIRSIDE_FACILITY =
@@ -91,14 +91,14 @@ const SECOND_CLAUSE = /[,;:]|[?.!]\s*\S|\S\s*[¿¡]|\b(?:and|also|then|plus|or|b
  * "y ¿puedo …", "y (si hay tiempo) …", "y 🚕 …", "lounge…y puedo …" through,
  * and a sentence-initial capital passed in mixed case).
  * WHAT STILL PASSES, stated: a capital Y/O/E AFTER the first word of a
- * mixed-case question ("Where is the lounge Y can I …", Title Case "… El Lounge
- * Y Puedo …", "… lounge Y PUEDO IR …"), which is exactly how a letter-named gate
+ * mixed-case question ("Where is the lounge Y can I …", Title Case "… La Lounge
+ * E Posso …"; Spanish is refused by its own words for leaving), which is exactly how a letter-named gate
  * is written; and a y/o/e that ends the question (nothing follows it). The word
  * list above is a vocabulary too: "pero", "ma", "mais", "aber", "ed", "u" were
  * never in it. LARGER RESIDUAL, stated (V-L6g G2): the leaving vocabulary
  * (LEAVING_HINT) and the facility vocabulary (AIRSIDE_FACILITY) are ENGLISH-
  * ONLY (leaving words of the app's other languages: foot of this file), so a one-clause leaving question in another language that borrows an
- * English facility word ("Desde el lounge puedo salir a la ciudad", "Vom Gate
+ * English facility word ("Dalla lounge posso uscire in città", "Vom Gate
  * aus in die Stadt fahren"), or an English leaving paraphrase outside
  * LEAVING_HINT ("Can I reach the old quarter from the lounge"), reads as
  * airside: for that class this door fails OPEN to the model, not towards the
@@ -121,7 +121,7 @@ export function isAirsideLayoverQuestion(question: string): boolean {
   const q = String(question ?? "").trim();
   if (q === "") return false;
   if (mentionsLeaving(q)) return false;
-  if (SECOND_CLAUSE.test(q) || SECOND_CLAUSE_ELSEWHERE.test(q) || SINGLE_LETTER_CONJUNCTION.test(q) || SENTENCE_INITIAL_CONJUNCTION.test(q)) return false;
+  if (SECOND_CLAUSE.test(q) || SECOND_CLAUSE_ELSEWHERE.test(q) || THEN_IN_JAPANESE_OR_THAI.test(q) || (!looksEnglish(q) && THEN_IN_ROMANCE.test(plainLatin(q))) || SINGLE_LETTER_CONJUNCTION.test(q) || SENTENCE_INITIAL_CONJUNCTION.test(q)) return false;
   if (!HAS_LOWER_CASE.test(q) && SINGLE_LETTER_CONJUNCTION_CAPS.test(q)) return false; // all caps: case cannot tell a gate's letter from the conjunction
   return AIRSIDE_FACILITY.test(q) || INSIDE_PHRASE.test(q);
 }
@@ -249,9 +249,9 @@ const LEAVING_AR = new RegExp(plainText("ar", "مغادر|غادر|خروج|اخ
 const SECOND_CLAUSE_ELSEWHERE = /[،؛]|؟\s*\S|(?<![\p{L}\p{N}])(?:và|rồi|nhưng|hoặc|sau đó|trước khi|sau khi)(?![\p{L}\p{N}])|(?<!\p{L})(?:ثم|أو|لكن|ولكن|بعد|قبل|و(?:هل|أين|كيف|متى))(?!\p{L})|[，；：。、]\s*\S|？\s*\S|그리고|그런데|그러고|다음에|아니면|또는|(?:하|가|먹|쉬|보|놀|타)고(?= )|(?<!\p{L})(?:전에|후에|뒤에)(?!\p{L})|기 전에|(?:은|한|간|온|쉰|본|탄) (?:후|뒤|다음)에|然后|接着|还有|或者|还是|以及|而且|但是|不过|之前|之后|以后|先|再|顺便|(?:并|和)(?=能|可以|怎么|去|出)/iu;
 
 function mentionsLeavingElsewhere(text: string): boolean {
-  return LEAVING_VI.test(text.normalize("NFC")) || LEAVING_AR.test(plainText("ar", text)) || LEAVING_KO.test(text.normalize("NFC")) || LEAVING_ZH.test(text.normalize("NFC"));
+  return LEAVING_VI.test(text.normalize("NFC")) || LEAVING_AR.test(plainText("ar", text)) || LEAVING_KO.test(text.normalize("NFC")) || LEAVING_ZH.test(text.normalize("NFC")) || (KANA.test(text) && LEAVING_IN_JAPANESE.test(plainJapanese(text))) || LEAVING_IN_THAI.test(plainThai(text)) || (!looksEnglish(text) && LEAVING_IN_ROMANCE.test(plainLatin(text)));
 }
 
-// Any part of the text counts: Korean writes endings onto a word and Chinese has no spaces between words.
+const KANA = /[\p{Script=Hiragana}\p{Script=Katakana}]/u; // Any part of the text counts: Korean writes endings onto a word and Chinese has no spaces between words.
 const LEAVING_KO = /나가|나갈|나갔|나와도|나올 수|떠나|떠날|벗어나|(?<!그|이 )밖|외출|시내|도심|도시(?!락)|중심가|구시가|올드 ?타운|비자|사증|입국|출국 심사|세관|이민국|관광|투어|탐방|탐험|둘러보|구경|방문|산책|걸어|택시|그랩|버스|지하철|메트로|기차|전철|열차|박물관|미술관|사원|성당|교회|해변|바닷가|시장|공원|호텔(?! ?라운지)|근처|주변|가까운|(?:으로|로|에) (?:가|갈|갔다)|다녀오|다녀올|갔다 ?(?:오|올)/u;
 const LEAVING_ZH = /离开|離開|出去|出来|出機場|出机场|机场外|機場外|外面|外出|市区|市區|市中心|城里|城裡|城市|进城|進城|老城|古城|古街|步行街|逛|签证|簽證|入境|海关|海關|边检|观光|觀光|游览|遊覽|参观|參觀|探索|旅游|景点|景點|打车|出租车|計程車|网约车|公交|巴士|地铁|地鐵|捷運|火车|火車|轻轨|散步|走路|步行|博物馆|博物館|美术馆|寺|庙|廟|教堂|海滩|海灘|沙滩|市场|市場|夜市|公园|公園|(?<!中转|过境|轉機|转机)酒店|附近|周边|周邊|去(?!哪|登机|洗手|厕|休息|贵宾)/u;

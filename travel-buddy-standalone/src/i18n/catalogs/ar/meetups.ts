@@ -108,7 +108,6 @@ export const meetups: Translation<typeof en> = {
   timeTbd: 'لم يُحدَّد الوقت بعد',
   title2: 'العنوان: {title}',
   place: 'المكان: {locationName}',
-  none: 'لا يوجد',
   description: 'الوصف: {description}',
   time: 'الوقت: {when}',
   ageLimit2: 'الحد العمري: {limit}',
@@ -239,4 +238,8 @@ export const meetups: Translation<typeof en> = {
   approximateMeetupAreaPinned: 'تم تثبيت منطقة لقاء تقريبية',
   thisBuddyHasPinnedRoughMeetupArea: 'ثبّت هذا الرفيق منطقة لقاء تقريبية (وليست نقطة دقيقة أبدًا). يُرجى فتح Portava على هاتفك لعرضها على الخريطة.',
   someoneInvitedYou: 'دعاك شخص ما إلى لقاء',
+  placeNone: 'المكان: غير محدد',
+  descriptionNone: 'الوصف: لا يوجد',
+  timeNone: 'الوقت: غير محدد',
+  ageLimitNone: 'الحد العمري: لا يوجد',
 };

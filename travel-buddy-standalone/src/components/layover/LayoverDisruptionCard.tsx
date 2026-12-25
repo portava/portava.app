@@ -343,7 +343,7 @@ export function LayoverDisruptionCard({ sessionId, canReport, timezone, departur
                   style={[styles.input, ltrInput()]}
                   value={departureText}
                   onChangeText={setDepartureText}
-                  placeholder="YYYY-MM-DD HH:MM"
+                  placeholder={tr('time.dateAndTimeHint')}
                   placeholderTextColor={color.mute}
                   autoCapitalize="none"
                   autoCorrect={false}

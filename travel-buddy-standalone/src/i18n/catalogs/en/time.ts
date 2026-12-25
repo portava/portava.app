@@ -52,4 +52,6 @@ export const time = {
   dayAhead: { one: 'in {count} d', other: 'in {count} d' },
   minuteAwayLong: { one: '{count} minute away', other: '{count} minutes away' },
   aboutDrive: '~{span} drive',
+  dateHint: 'YYYY-MM-DD',
+  dateAndTimeHint: 'YYYY-MM-DD HH:MM',
 } as const;

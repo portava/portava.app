@@ -853,7 +853,7 @@ const SINGLE_PLACE_PASTE_CONTEXTS: ReadonlySet<InputContext> = new Set<InputCont
 
 const s = StyleSheet.create({
   pasteRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginHorizontal: space.xl, marginBottom: space.sm, paddingVertical: space.sm },
-  pasteText: { ...t.small, color: color.signalStrong, fontWeight: '600' },
+  pasteText: { ...t.small, color: color.signalStrong, fontWeight: '600', flexShrink: 1 },
   overlay: { flex: 1, justifyContent: 'flex-end' },
   backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(17,17,15,0.45)' },
   sheet: {
@@ -884,7 +884,7 @@ const s = StyleSheet.create({
     borderWidth: 1, borderColor: color.haze,
     paddingHorizontal: space.md, height: 44,
   },
-  input: { flex: 1, ...t.body, color: color.ink },
+  input: { flex: 1, minWidth: 0, ...t.body, color: color.ink },
   gpsMsg: { ...t.small, color: color.mute, paddingHorizontal: space.xl, paddingBottom: space.sm },
   list: { flex: 1 },
   sectionRow: {

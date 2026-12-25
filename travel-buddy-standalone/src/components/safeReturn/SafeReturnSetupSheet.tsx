@@ -388,7 +388,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
 
           {/* Why Safe Return */}
           <Pressable style={styles.whyRow} onPress={() => setShowWhyExpanded((v) => !v)}>
-            <Text style={styles.whyLabel}>{tr('safety.whySafeReturn')}</Text>
+            <Text style={[styles.whyLabel, { flexShrink: 1 }]}>{tr('safety.whySafeReturn')}</Text>
             {showWhyExpanded ? <ChevronUp size={16} color={color.mute} /> : <ChevronDown size={16} color={color.mute} />}
           </Pressable>
           {showWhyExpanded && (
@@ -596,7 +596,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1, borderBottomColor: color.haze,
     backgroundColor: color.paperRaised,
   },
-  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexShrink: 1 },
   title: { ...t.bodyStrong, color: color.ink, fontSize: 17 },
   body: { flex: 1, paddingHorizontal: space.lg },
   reasonBanner: {

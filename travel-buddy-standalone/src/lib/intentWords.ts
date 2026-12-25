@@ -1,11 +1,11 @@
 /**
- * The words of other languages that mean the same as the English ones in compassIntent.ts: here Vietnamese and Arabic, in intentWordsEastAsia.ts Korean and Chinese. A search is read in every
+ * The words of other languages that mean the same as the English ones in compassIntent.ts: here Vietnamese and Arabic, in intentWordsEastAsia.ts Korean and Chinese, in intentWordsJapaneseThai.ts Japanese and Thai, in intentWordsRomance.ts Spanish, Portuguese and French. A search is read in every
  * language, whatever the language of the app: people type the words that come to them first.
  *
  * Many people type Vietnamese without its marks. Some of the bare words are other words then ("an" is in "Hội An", "do an"
  * is English), so only what stays clear without marks is listed that way, behind the bar.
  */
-import type { SearchIntent } from './compassIntent.ts'; import { EAST_ASIAN_CITIES, EAST_ASIAN_SAFE, EAST_ASIAN_WORDS } from './intentWordsEastAsia.ts';
+import type { SearchIntent } from './compassIntent.ts'; import { EAST_ASIAN_CITIES, EAST_ASIAN_SAFE, EAST_ASIAN_WORDS } from './intentWordsEastAsia.ts'; import { JAPANESE_THAI_CITIES, JAPANESE_THAI_OTHERS, JAPANESE_THAI_SAFE, JAPANESE_THAI_WORDS } from './intentWordsJapaneseThai.ts'; import { ALSO_ENGLISH, ROMANCE_CITIES, ROMANCE_OTHERS, ROMANCE_SAFE, ROMANCE_SAFE_ACCENTED, ROMANCE_WORDS } from './intentWordsRomance.ts'; import { appLocale } from '../i18n/index.ts';
 
 type Field = 'timeSignal' | 'category' | 'social';
 const WORDS: readonly [Field, string, vietnamese: string, arabic: string][] = [
@@ -39,9 +39,9 @@ const CITIES: Readonly<Record<string, string>> = {
 };
 
 /** One space between words and at both ends; in Arabic without vowel marks and with one way to write a letter. */
-const plain = (text: string): string => ` ${text.normalize('NFC').toLowerCase()
+const plain = (text: string): string => ` ${text.replace(/[\uff01-\uff9f\u3000]+/g, (wide) => wide.normalize('NFKC')).normalize('NFC').toLowerCase()
   .replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
-  .replace(/[\s.,;:!?()"'“”«»،؛؟、。，；：！？（）‘’/|–—-]+/g, ' ').trim()} `;
+  .replace(/[\s.,;:!?¿¡…()"'“”«»،؛؟、。，；：！？（）‘’/|–—-]+/g, ' ').trim()} `;
 /** Arabic writes "and", "in", "for" and "the" onto the word. */
 const BEFORE = '(?:و|ف)?(?:ب|ل|ك)?(?:ال|ل)?';
 const pattern = (list: string): RegExp => new RegExp(` (?:${list.split(/[,|]/).map((one) => {
@@ -49,17 +49,20 @@ const pattern = (list: string): RegExp => new RegExp(` (?:${list.split(/[,|]/).m
   return /[\u0621-\u064A]/.test(words) ? words.split(' ').map((word) => BEFORE + word.replace(/^ال/, '')).join(' ') : words;
 }).join('|')}) `);
 
-const SIGNALS = [...WORDS.map(([field, value, ...lists]) => ({ field, value, words: pattern(lists.join(',')) })), ...EAST_ASIAN_WORDS.map(([field, value, words]) => ({ field, value, words }))];
+const SIGNALS = [...WORDS.map(([field, value, ...lists]) => ({ field, value, words: pattern(lists.join(',')) })), ...[...EAST_ASIAN_WORDS, ...JAPANESE_THAI_WORDS].map(([field, value, words]) => ({ field, value, words }))];
 const SAFETY = pattern(SAFE.join(','));
-const PLACES = [...Object.entries(CITIES).map(([city, names]) => ({ city, words: pattern(names) })), ...Object.entries(EAST_ASIAN_CITIES).map(([city, words]) => ({ city, words }))];
+const PLACES = [...Object.entries(CITIES).map(([city, names]) => ({ city, words: pattern(names) })), ...[EAST_ASIAN_CITIES, JAPANESE_THAI_CITIES].flatMap((cities) => Object.entries(cities)).map(([city, words]) => ({ city, words }))];
 
 /** Adds what the English words of a search left open. */
 export function readOtherLanguages(query: string, intent: SearchIntent): void {
-  const text = plain(query);
+  const text = plain(query), clear = text.replace(JAPANESE_THAI_OTHERS, ' ');
   for (const { field, value, words } of SIGNALS) {
-    if (intent[field] === undefined && words.test(text)) Object.assign(intent, { [field]: value });
+    if (intent[field] === undefined && words.test(clear)) Object.assign(intent, { [field]: value });
   }
-  if (!intent.safetyBoost && (SAFETY.test(text) || EAST_ASIAN_SAFE.test(text))) intent.safetyBoost = true;
-  const place = intent.locationHint ? undefined : PLACES.find(({ words }) => words.test(text));
-  if (place) intent.locationHint = place.city;
+  const bare = withoutAccents(text.replace(/^(?:es|pt)$/.test(appLocale()) ? / se[uú]l(?= )/g : / seúl(?= )/g, ' en seul')), clearBare = bare.replace(ROMANCE_OTHERS, ''); // people leave the accents of Spanish, Portuguese and French out; "Seúl" is no "seul", which is French for "alone"
+  for (const [field, value, words] of appLocale() === 'en' ? ROMANCE_WORDS : [...ROMANCE_WORDS, ...ALSO_ENGLISH]) if (intent[field] === undefined && words.test(clearBare)) Object.assign(intent, { [field]: value });
+  if (!intent.safetyBoost && ([SAFETY, EAST_ASIAN_SAFE, JAPANESE_THAI_SAFE, ROMANCE_SAFE_ACCENTED].some((words) => words.test(text)) || ROMANCE_SAFE.test(clearBare))) intent.safetyBoost = true;
+  const place = intent.locationHint ? undefined : PLACES.find(({ words }) => words.test(clear))?.city ?? Object.entries(ROMANCE_CITIES).find(([, words]) => words.test(bare))?.[0];
+  if (place) intent.locationHint = place;
 }
+export const withoutAccents = (text: string): string => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC');

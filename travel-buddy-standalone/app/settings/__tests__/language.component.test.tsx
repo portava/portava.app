@@ -7,7 +7,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react-n
 import { router } from 'expo-router';
 import LanguageScreen from '../language';
 import { loadCatalog } from '../../../src/i18n/loadCatalog.ts';
-import { setActiveLocale } from '../../../src/i18n/core.ts';
+import { setActiveLocale } from '../../../src/i18n/core.ts'; import { APP_LOCALES } from '../../../src/i18n/locales.ts';
 import { phone, resetPhone } from '../../../src/i18n/testing/fakePhone.ts';
 import { SecureStoreAdapter } from '../../../src/lib/secureStore.ts';
 import { duringLogin, sessionStorageFor } from '../../../src/lib/signInPersistence.ts';
@@ -28,7 +28,7 @@ jest.mock('../../../src/context/SessionContext', () => ({
 }));
 
 const stored = (choice: string, restartedInto: string | null = null) => JSON.stringify({ choice, restartedInto });
-const picked = () => ['phone', 'en', 'vi', 'ar', 'ko', 'zh'].filter((option) => within(screen.getByTestId(`language-${option}`)).queryByTestId('icon-Check'));
+const picked = () => ['phone', ...APP_LOCALES].filter((option) => within(screen.getByTestId(`language-${option}`)).queryByTestId('icon-Check'));
 const locked = () => screen.getByTestId('language-en').props.accessibilityState.disabled === true;
 const questions = () => jest.mocked(Alert.alert).mock.calls;
 const pick = (option: string) => fireEvent.press(screen.getByTestId(`language-${option}`));
@@ -46,13 +46,13 @@ beforeEach(() => {
 afterEach(() => { jest.restoreAllMocks(); jest.useRealTimers(); setActiveLocale('en', null); });
 
 it('names what the phone gives, every language by its own name, and the translations nobody has checked', async () => {
-  resetPhone({ tags: ['fr-FR', 'vi-VN'] });
+  resetPhone({ tags: ['de-DE', 'vi-VN'] });
   await render(<LanguageScreen />);
   expect(within(screen.getByTestId('language-phone')).getByText('On this phone: Tiếng Việt')).toBeTruthy();
   // A mark before the Arabic name makes its line begin at the left, like the others.
-  for (const name of ['English', 'Tiếng Việt', '\u200eالعربية', '한국어', '简体中文']) expect(screen.getByText(name)).toBeTruthy();
+  for (const name of ['English', 'Tiếng Việt', '\u200eالعربية', '한국어', '简体中文', 'Español', 'Português (Brasil)', 'Français', '日本語', 'ไทย']) expect(screen.getByText(name)).toBeTruthy();
   const note = 'Translated by a machine. Not yet checked by a native speaker.';
-  expect(['en', 'vi', 'ar', 'ko', 'zh'].map((option) => Boolean(within(screen.getByTestId(`language-${option}`)).queryByText(note)))).toEqual([false, true, true, true, true]);
+  expect(APP_LOCALES.filter((option) => !within(screen.getByTestId(`language-${option}`)).queryByText(note))).toEqual(['en']);
   expect(picked()).toEqual(['phone']);
 });
 

@@ -6,6 +6,7 @@
  * Filter bar: date presets, city text input, radius chips, free/verified/capacity toggles,
  * category chips.
  */
+import { fromEvent, isHiddenCard, useHiddenChoices } from '../../src/services/hiddenChoices';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, ScrollView, Pressable, ActivityIndicator,
@@ -507,6 +508,7 @@ function EventsTabScreen() {
   // every other section — "Your events" is the one place it should appear.
   const myEventIds = React.useMemo(() => new Set(myEvents.map((e) => e.id)), [myEvents]);
 
+  const hidden = useHiddenChoices();
   function renderSection(
     title: string,
     icon: React.ReactNode,
@@ -514,7 +516,9 @@ function EventsTabScreen() {
     onSeeAll?: () => void,
     skipDedup?: boolean,
   ) {
-    const items = itemsIn.filter(e => !withheld.has(e.id) && (skipDedup || !myEventIds.has(e.id)));
+    // Their own events, and those of the people and circles they chose, are no suggestions.
+    const suggested = ![myEvents, pastEvents, savedEvents, followingEvents, circleEvents].includes(itemsIn);
+    const items = itemsIn.filter(e => !withheld.has(e.id) && (skipDedup || !myEventIds.has(e.id)) && (!suggested || !!e.myRsvp || savedIds.has(e.id) || !isHiddenCard(hidden, fromEvent(e))));
     if (items.length === 0) return null;
     return (
       <View key={title} style={styles.section}>
@@ -552,7 +556,7 @@ function EventsTabScreen() {
                 coverUrl={item.coverUrl}
                 goingCount={item.goingCount}
                 maxAttendees={item.maxAttendees}
-                category={item.category}
+                category={item.category} hideable={suggested ? fromEvent(item) : undefined}
                 state={item.state}
                 myRsvp={item.myRsvp ?? undefined}
                 isSaved={savedIds.has(item.id)}
@@ -1107,7 +1111,7 @@ const styles = StyleSheet.create({
   section:            { paddingTop: space.lg },
   sectionHeader:      { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.lg, marginBottom: space.sm },
   sectionTitleRow:    { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  sectionTitle:       { ...t.body, color: color.ink, fontWeight: '700' },
+  sectionTitle:       { ...t.body, color: color.ink, fontWeight: '700', flexShrink: 1 },
   seeAll:             { flexDirection: 'row', alignItems: 'center', gap: 2 },
   seeAllText:         { ...t.small, color: color.signal, fontWeight: '600' },
   hList:              { paddingHorizontal: space.lg, gap: space.md, paddingEnd: space.lg },
@@ -1130,7 +1134,7 @@ const styles = StyleSheet.create({
   emptyBtnText:       { ...t.body, color: color.onInk, fontWeight: '700' },
 
   browseAllBtn:       { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, marginHorizontal: space.lg, marginTop: space.lg, marginBottom: space.sm, paddingVertical: space.md, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
-  browseAllText:      { ...t.body, color: color.signal, fontWeight: '700' },
+  browseAllText:      { ...t.body, color: color.signal, fontWeight: '700', flexShrink: 1 },
   yourEventsNote:     { ...t.small, color: color.mute, paddingHorizontal: space.lg, paddingBottom: space.sm },
   yourEventsErrorRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.sm },
   yourEventsErrorText: { ...t.small, color: color.mute, flex: 1 },

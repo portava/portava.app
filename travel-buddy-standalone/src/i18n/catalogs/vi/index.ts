@@ -7,6 +7,7 @@ import { circle } from './circle.ts';
 import { codes } from './codes.ts';
 import { common } from './common.ts';
 import { compass } from './compass.ts';
+import { compassSettings } from './compassSettings.ts';
 import { countries } from './countries.ts';
 import { discovery } from './discovery.ts';
 import { events } from './events.ts';
@@ -38,7 +39,7 @@ import { units } from './units.ts';
 
 export const vi = {
   auth, buddy, buddyBooking, buddyHost, calls, circle, codes, common,
-  compass, countries, discovery, events, gems, input, intel, itinerary,
+  compass, compassSettings, countries, discovery, events, gems, input, intel, itinerary,
   layover, legal, map, media, meetups, memories, passport, posts,
   profile, safety, settings, stamps, stories, system, telegraph, time,
   tripLive, tripPayments, trips, ui, units,

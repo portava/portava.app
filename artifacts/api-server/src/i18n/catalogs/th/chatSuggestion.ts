@@ -1,0 +1,31 @@
+import type { chatSuggestion as en } from "../en/chatSuggestion.js";
+import type { Translation } from "../../index.js";
+
+export const chatSuggestion: Translation<typeof en> = {
+  food: "หาของอร่อยใน {place}",
+  foodWhy: "Telegraph พบว่าคุณกำลังคุยเรื่องอาหารในการสนทนา",
+  nightlife: "ที่เที่ยวกลางคืนใกล้ {place}",
+  nightlifeWhy: "Telegraph สังเกตว่าคุณกำลังวางแผนเที่ยวกลางคืน",
+  beach: "ชายหาดที่ดีที่สุดใกล้ {place}",
+  beachWhy: "Telegraph พบว่าคุณกำลังวางแผนไปทะเลในแชท",
+  attraction: "สิ่งที่น่าทำใน {place}",
+  attractionWhy: "Telegraph สังเกตว่าคุณกำลังหากิจกรรม",
+  transport: "การเดินทางใน {place}",
+  transportWhy: "Telegraph พบคำถามเรื่องการเดินทางในแชทของคุณ",
+  meetup: "นัดเจอกัน",
+  meetupWhy: "Telegraph พบว่าคุณกำลังวางแผนนัดเจอในการสนทนา",
+  timePoll: "เริ่มโพลเลือกเวลา",
+  timePollWhy: "Telegraph พบว่าคุณกำลังคุยเรื่องเวลาว่าง หาเวลาที่เหมาะกับทุกคน",
+  addToPlan: "เพิ่มไอเดียลงในแผนทริปของคุณ",
+  addToPlanWhy: "Telegraph สังเกตว่าคุณอาจอยากบันทึกบางอย่างลงในแผนการเดินทาง",
+  ideas: "ไอเดียกิจกรรมใน {place}",
+  ideasWhy: "Telegraph พบว่าคุณกำลังวางแผนเดินทางในการสนทนา",
+  makeItMeetup: "เปลี่ยนเป็นนัดเจอ",
+  makeItMeetupWhy: "กำหนดเวลาแล้วเชิญทีมร่วมทริปของคุณ",
+  timePollFirst: "เริ่มโพลเลือกเวลาก่อน",
+  timePollFirstWhy: "ยังไม่แน่ใจว่าเมื่อไหร่ ให้ทุกคนโหวตเวลาที่ดีที่สุด",
+  yourDestination: "จุดหมายของคุณ",
+  evening: "ช่วงเย็น",
+  fallbackTitle: "คำแนะนำจาก Telegraph",
+  pollQuestion: "ทุกคนสะดวกเมื่อไหร่ ({title})",
+};

@@ -758,7 +758,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: 'rgba(250,249,246,0.14)',
   },
-  pillText: { color: color.onInk, fontSize: 13, fontWeight: '700' },
+  pillText: { color: color.onInk, fontSize: 13, fontWeight: '700', flexShrink: 1 },
 
   // Related perspectives
   relatedBlock: { gap: space.xs },
@@ -781,7 +781,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(250,249,246,0.10)',
   },
   chipActive: { backgroundColor: color.onInk },
-  chipText: { color: color.onInkMute, fontSize: 13, fontWeight: '700' },
+  chipText: { color: color.onInkMute, fontSize: 13, fontWeight: '700', flexShrink: 1 },
   chipTextActive: { color: color.ink },
   chipCount: { color: color.faint, fontSize: 12, fontWeight: '700' },
 

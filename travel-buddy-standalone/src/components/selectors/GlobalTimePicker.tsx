@@ -260,9 +260,9 @@ const s = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.haze,
   },
   rowSelected: { backgroundColor: `${color.signal}10` },
-  rowLabel: { ...t.body, color: color.ink, fontWeight: '600' },
+  rowLabel: { ...t.body, color: color.ink, fontWeight: '600', flexShrink: 1 },
   rowLabelSelected: { color: color.signal },
-  rowSub: { ...t.small, color: color.mute },
+  rowSub: { ...t.small, color: color.mute, flexShrink: 1 },
   rowSubSelected: { color: color.signal },
   webPickerRow: {
     flexDirection: 'row', alignItems: 'center', gap: space.sm,

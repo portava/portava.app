@@ -554,7 +554,7 @@ const s = StyleSheet.create({
   title: {
     ...t.title,
     fontSize: 17,
-    color: color.ink,
+    color: color.ink, flexShrink: 1,
   },
 
   scroll: { flex: 1 },
@@ -617,7 +617,7 @@ const s = StyleSheet.create({
   sectionTitle: {
     ...t.heading,
     color: color.ink,
-    fontSize: 16,
+    fontSize: 16, flexShrink: 1,
   },
   sectionHint: {
     ...t.small,
@@ -685,7 +685,7 @@ const s = StyleSheet.create({
     ...t.small,
     color: color.ink,
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: '600', flexShrink: 1,
   },
   chipTextSelected: {
     color: color.paper,
@@ -798,7 +798,7 @@ const s = StyleSheet.create({
   saveBtnText: {
     ...t.bodyStrong,
     color: color.paper,
-    fontSize: 15,
+    fontSize: 15, flexShrink: 1,
   },
 
   // States

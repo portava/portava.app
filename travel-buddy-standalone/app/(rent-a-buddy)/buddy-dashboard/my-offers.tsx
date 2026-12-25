@@ -203,6 +203,6 @@ const s = StyleSheet.create({
   message: { ...t.body, color: color.ink },
   note: { ...t.small, color: color.faint },
   withdraw: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xs, marginTop: space.xs, borderWidth: 1, borderColor: color.signal, borderRadius: radius.md, paddingVertical: space.sm },
-  withdrawText: { ...t.bodyStrong, color: color.signal },
-  link: { ...t.small, color: color.signal, fontWeight: '700' },
+  withdrawText: { ...t.bodyStrong, color: color.signal, flexShrink: 1 },
+  link: { ...t.small, color: color.signal, fontWeight: '700', flexShrink: 1 },
 });

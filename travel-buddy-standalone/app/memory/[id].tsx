@@ -555,7 +555,7 @@ const s = StyleSheet.create({
     backgroundColor: color.paperRaised,
   },
   addMoreBtnDisabled: { opacity: 0.5 },
-  addMoreText: { ...(t.body as object), color: color.signal, fontWeight: '600' },
+  addMoreText: { ...(t.body as object), color: color.signal, fontWeight: '600', flexShrink: 1 },
 
   meta: {
     padding: space.lg,

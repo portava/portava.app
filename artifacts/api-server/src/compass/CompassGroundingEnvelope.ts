@@ -345,7 +345,7 @@ const CROWD_PROGRESSIVE =
 /** Split into sentences so a hedge on one sentence does not excuse another. */
 function sentencesOf(answer: string, locale: ServerLocale): string[] {
   return answer
-    .split(locale === "en" ? /(?<=[.!?\n])\s+/ : /(?<=[.!?؟\n])\s+|(?<=[。！？][”’）]?)\s*(?![”’）])/)
+    .split(locale === "en" ? /(?<=[.!?\n])\s+/ : SENTENCE_ENDS[locale] ?? /(?<=[.!?؟\n])\s+|(?<=[。！？][”’）」』]?)\s*(?![”’）」』])/)
     .map((s) => s.trim())
     .filter(Boolean);
 }
@@ -506,7 +506,7 @@ export function enforceCompassGroundingEnvelope(
     : "no source class in any tool result";
 
   for (const [language, words] of checkedIn(locale)) for (const s of sentencesOf(answer, locale)) {
-    const plain = language === "en" ? s : language === "zh" ? simplified(s) : withoutVowelMarks(s); if (words.hedge.test(plain)) continue; const before = violations.length;
+    const plain = readable(language, s), alsoIn = checkedIn(locale); if (alsoIn.some(([other, { hedge }]) => hedge.test(readable(other, s)))) continue; const before = violations.length;
 
     // CCL-12 — `evidence` is the band THIS SENTENCE may be checked against,
     // not the turn's pooled one. A sentence that names subjects is checked
@@ -555,7 +555,7 @@ export function enforceCompassGroundingEnvelope(
       evidence.truthClass !== null &&
       !truthClassMayRenderAsObservation(evidence.truthClass) &&
       words.state.test(plain) &&
-      !words.qualifier.test(plain)
+      !alsoIn.some(([other, { qualifier }]) => qualifier.test(readable(other, s)))
     ) {
       violations.push({
         kind: "truth_class_not_qualified",
@@ -583,7 +583,7 @@ export function enforceCompassGroundingEnvelope(
   return { ok: false, text, correction, violations };
 }
 
-import { CLAIM_WORDS, remarkLanguage, withoutVowelMarks, type ClaimWords } from "./answerWords.js"; import { simplified } from "./answerWordsEastAsia.js"; import { sentences } from "../i18n/format.js";
+import { CLAIM_WORDS, readable, remarkLanguage, type ClaimWords } from "./answerWords.js"; import { THAI_SENTENCE_SPACE } from "./answerWordsThai.js"; import { sentences } from "../i18n/format.js";
 import { tr, type MessageKey, type ServerLocale } from "../i18n/index.js";
 
 const ENGLISH: ClaimWords = {
@@ -594,3 +594,7 @@ const ENGLISH: ClaimWords = {
 /** An answer in Vietnamese may still quote English, so the English words are checked for everybody. */
 const checkedIn = (locale: ServerLocale): [ServerLocale, ClaimWords][] =>
   locale === "en" ? [["en", ENGLISH]] : [["en", ENGLISH], [locale, CLAIM_WORDS[locale]]];
+
+/** Where a sentence ends in the languages that need more than a full stop and a space: "a las 8 p. m. ahora" goes on, and Thai has only the space. */
+const LATIN_ENDS = /(?<=[.!?\n])(?<!(?<!\p{L})(?:aprox|approx|env|max|min|máx|mín)\.)\s+(?!\p{Ll})/u;
+const SENTENCE_ENDS: Partial<Record<ServerLocale, RegExp>> = { es: LATIN_ENDS, pt: LATIN_ENDS, fr: LATIN_ENDS, th: new RegExp(`${THAI_SENTENCE_SPACE}|(?<=[.!?\\n])\\s+(?=[\\p{Lu}\\d])|\\n+`, "u") };

@@ -859,7 +859,7 @@ const s = StyleSheet.create({
   messagePillText: {
     fontSize: 13,
     fontWeight: '600',
-    color: PP.ink,
+    color: PP.ink, flexShrink: 1,
   },
   followPillText: {
     fontSize: 13,
@@ -900,7 +900,7 @@ const s = StyleSheet.create({
   addBioText: {
     fontSize: 13,
     color: MUTED,
-    fontWeight: '500',
+    fontWeight: '500', flexShrink: 1,
   },
 
   /* World Traveler faded stamp — watermark behind content */
@@ -927,7 +927,7 @@ const s = StyleSheet.create({
   editProfileText: {
     fontSize: 14,
     fontWeight: '700',
-    color: CREAM,
+    color: CREAM, flexShrink: 1,
   },
 });
 

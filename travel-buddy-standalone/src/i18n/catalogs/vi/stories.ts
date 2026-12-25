@@ -411,4 +411,8 @@ export const stories: Translation<typeof en> = {
   yourStoriesCouldNotLoadedPlease: 'Không thể tải các tin của bạn. Vui lòng thử lại.',
   theTimeRestoreStoryOver: 'Đã hết thời hạn khôi phục tin này.',
   thisStoryCouldNotSavedPleaseTry: 'Không thể lưu tin này. Vui lòng thử lại.',
+  showPlaceNow: 'Hiện địa điểm ngay',
+  placeShownAtOnce: 'Địa điểm sẽ hiện ngay khi bạn chia sẻ khoảnh khắc nổi bật này.',
+  delayedSharedWithoutPlace: 'Bạn đang dùng chế độ đăng trễ. Khoảnh khắc nổi bật không thể chờ, nên được chia sẻ mà không kèm địa điểm.',
+  delayedUnknownSharedWithoutPlace: 'Không thể đọc cài đặt đăng trễ của bạn, nên nội dung này được chia sẻ mà không kèm địa điểm.',
 };
