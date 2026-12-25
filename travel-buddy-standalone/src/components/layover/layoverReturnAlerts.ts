@@ -315,6 +315,8 @@ export async function syncReturnAlerts(
 ): Promise<ReturnAlertStatus> {
   let perms: { granted?: boolean; status?: string };
   try { perms = await deps.getPermissions(); } catch { perms = {}; }
+  // Nothing could be read: this phone has no way to warn, and a control that asks for permission would do nothing.
+  if (perms.granted === undefined && perms.status === undefined) return { state: 'unavailable' };
   if (perms.granted !== true) {
     // Never prompt from here. "denied" is the traveller's (or the OS's) answer;
     // anything else means nobody has asked, and the screen asks behind a tap.
@@ -426,6 +428,11 @@ export function describeReturnAlerts(status: ReturnAlertStatus | null, fmt: (iso
     case 'nothing_to_schedule':
       return null;
   }
+}
+
+/** True when it is known that this phone will not warn. The page must then not say that a reminder is set. */
+export function phoneCannotWarn(status: ReturnAlertStatus | null): boolean {
+  return status !== null && (status.state === 'permission_denied' || status.state === 'permission_not_asked' || status.state === 'unavailable');
 }
 
 // ── By what the alerts are set ───────────────────────────────────────────────

@@ -32,11 +32,12 @@ function load(os: 'ios' | 'android', opts: { entitlements?: Record<string, unkno
   jest.resetModules();
   {
     // NOTE: intentional stub — the real react-native module needs a native
-    // runtime; the wrapper reads only Platform.OS and NativeModules.
+    // runtime; the wrapper reads only Platform.OS.
     jest.doMock('react-native', () => ({
       Platform: { OS: os },
-      NativeModules: opts.noModule ? {} : { ExpoNotifications: {} },
     }));
+    // NOTE: intentional stub — Expo's own registry of native modules, which needs a native runtime.
+    jest.doMock('expo-modules-core', () => ({ requireOptionalNativeModule: (name: string) => (!opts.noModule && name === 'ExpoNotificationPermissionsModule' ? {} : null) }));
     // NOTE: intentional stub — the native module itself, recorded.
     jest.doMock('expo-notifications', () => mod);
     // NOTE: intentional stub — the build's app config, as expo-constants exposes it.
@@ -109,6 +110,18 @@ describe('getScheduledNotificationIds — what the OS still holds, or "cannot sa
     const n = load('android');
     (n.mod as any).getAllScheduledNotificationsAsync = jest.fn(async () => null);
     expect(await n.lib.getScheduledNotificationIds()).toBeNull();
+  });
+});
+
+describe('notificationPromptWouldAppear', () => {
+  it('only where the phone would really ask: not once it was allowed, not after a final no, not without the native half', async () => {
+    const { lib, mod } = load('ios');
+    const asks = async (perms: unknown) => { mod.getPermissionsAsync.mockResolvedValue(perms); return lib.notificationPromptWouldAppear(); };
+    expect(await asks({ granted: false, status: 'undetermined', canAskAgain: true })).toBe(true);
+    expect(await asks({ granted: false, status: 'denied', canAskAgain: true })).toBe(true); // Android asks a second time
+    expect(await asks({ granted: false, status: 'denied', canAskAgain: false })).toBe(false);
+    expect(await asks({ granted: true, status: 'granted' })).toBe(false);
+    expect(await load('ios', { noModule: true }).lib.notificationPromptWouldAppear()).toBe(false);
   });
 });
 

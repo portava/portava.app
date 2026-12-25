@@ -254,7 +254,7 @@ export function LayoverSafeReturnCard({ overview, nowMs, canAbort, abort: contro
       {/* ── §2.1 when this answer was computed. Not a freshness claim. ── */}
       {cert ? (
         <Text style={styles.cert} testID="safe-return-certification">
-          Computed {fmtClock(cert.computedAt, tz)} · {cert.versionLine} · {cert.qualityLine} · inputs {cert.inputHashShort}
+          Worked out at {fmtClock(cert.computedAt, tz)}.{'\n'}For support: {cert.versionLine} · {cert.qualityLine} · inputs {cert.inputHashShort}
         </Text>
       ) : null}
 

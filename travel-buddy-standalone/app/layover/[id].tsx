@@ -19,7 +19,7 @@
  * RETURN_NOW is the airport, not a restaurant.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
+import { Linking,
   View, Text, StyleSheet, ScrollView, Pressable, ActivityIndicator,
   RefreshControl, AppState,
 } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
@@ -65,7 +65,7 @@ import { LayoverEndSheet } from '../../src/components/layover/LayoverEndSheet'; 
 import { useSafeReturnAbort } from '../../src/components/layover/useSafeReturnAbort';
 import { LayoverCompassCard } from '../../src/components/layover/LayoverCompassCard';
 import { LayoverFlightChangeCard } from '../../src/components/layover/LayoverFlightChangeCard';
-import { airportHourWords, fmtClock } from '../../src/components/layover/layoverFormat'; import { dayTime } from '../../src/lib/dateTime/dayTime.ts'; import { cancelReturnAlerts, describeReturnAlerts, setReturnAlertsBy, type ReturnAlertStatus } from '../../src/components/layover/layoverReturnAlerts'; // census L41/L18/L99/L272 — the lead's 2026-10-06 delivery ruling (on this line so no line below moves)
+import { airportHourWords, fmtClock } from '../../src/components/layover/layoverFormat'; import { dayTime } from '../../src/lib/dateTime/dayTime.ts'; import { cancelReturnAlerts, describeReturnAlerts, phoneCannotWarn, setReturnAlertsBy, type ReturnAlertStatus } from '../../src/components/layover/layoverReturnAlerts'; // census L41/L18/L99/L272 — the lead's 2026-10-06 delivery ruling (on this line so no line below moves)
 import {
   cacheCertifiedDeadline,
   cachedDeadlineAsBundle,
@@ -436,6 +436,7 @@ export default function LayoverDashboardScreen() {
     firesAt: string | null; staleFiresAt: string | null;
   } } | null)?.reminder ?? null;
   const reminderStale = reminderDrift?.action === 'reschedule' || reminderDrift?.action === 'cancel';
+  const reminderSet = !!overview?.returnReminderAt && !reminderStale && !phoneCannotWarn(returnAlerts);
   const city = overview
     ? (overview.airport.city !== 'Unknown' ? overview.airport.city : overview.session.manualCity)
     : null;
@@ -569,7 +570,7 @@ export default function LayoverDashboardScreen() {
       }
       showToast(scheduled
         ? '30-minute heads-up scheduled'
-        : 'Reminder saved — keep an eye on the countdown');
+        : 'This phone will not warn you. Keep an eye on the countdown.');
     } finally {
       setReminderBusy(false);
     }
@@ -894,6 +895,11 @@ export default function LayoverDashboardScreen() {
                 <Text style={styles.driftTitle}>Turn on return alerts</Text>
               </Pressable>
             ) : null}
+            {returnAlerts?.state === 'permission_denied' ? (
+              <Pressable accessibilityRole="button" testID="layover-return-alerts-settings" onPress={() => { Linking.openSettings().catch(() => showToast('Settings could not be opened.')); }}>
+                <Text style={styles.driftTitle}>Open Settings</Text>
+              </Pressable>
+            ) : null}
           </View>
         ) : null}
         <LayoverReentryCard reentry={overview.reentry} timezone={airport.timezone} nowMs={nowMs} />{/* census L43: back at the airport, gate context replaces exploration. §2.1/§22 (census L9, L250): the card says which rung of the fallback
@@ -1093,14 +1099,15 @@ export default function LayoverDashboardScreen() {
               {/* A stale reminder is NOT a set reminder. The green bell and the
                   words "Reminder set" were the screen's assertion that a
                   warning was in place, and it kept making it after the flight
-                  moved out from under it (census L265). */}
-              {overview.returnReminderAt && !reminderStale
+                  moved out from under it (census L265). A phone that may
+                  not warn has no reminder either, whatever the server keeps. */}
+              {reminderSet
                 ? <BellRing size={17} color={color.success} />
                 : <Bell size={17} color={reminderStale ? color.signal : color.ink} />}
               <Text style={[styles.footerBtnText, reminderStale && { color: color.signal }]}>
                 {reminderStale
                   ? 'Reminder out of date'
-                  : overview.returnReminderAt ? 'Reminder set' : 'Remind me'}
+                  : reminderSet ? 'Reminder set' : 'Remind me'}
               </Text>
             </Pressable>
           )}
@@ -1219,7 +1226,7 @@ const styles = StyleSheet.create({
   footerBtnDim: { opacity: 0.55 },
   footerBtnText: { ...t.small, fontWeight: '700', color: color.ink },
 
-  driftCard:  { backgroundColor: '#FFF4E5', borderRadius: radius.md, padding: space.md, marginHorizontal: space.xl, marginBottom: space.md, gap: 4 },
+  driftCard:  { backgroundColor: '#FFF4E5', borderRadius: radius.md, padding: space.md, gap: 4 },
   driftTitle: { ...t.small, fontWeight: '700', color: color.ink },
   driftBody:  { ...t.small, color: color.mute },
   endedAction: { fontWeight: '700', marginTop: space.xs }, // census-layover L275

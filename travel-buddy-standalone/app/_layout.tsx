@@ -263,8 +263,8 @@ function PushSetup() {
   useNotificationHandler();
 
   // Register the foreground notification handler after mount via the safe
-  // wrapper. This avoids crashing at module load if ExpoTopicSubscriptionModule
-  // or other expo-notifications native modules are absent in the current build.
+  // wrapper. This avoids crashing at module load if the native half of
+  // expo-notifications is absent in the current build.
   useEffect(() => {
     if (Platform.OS === 'web') return;
     setNotificationHandler({

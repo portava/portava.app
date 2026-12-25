@@ -152,7 +152,7 @@ export interface CertificationSummary {
   versionLine: string;
   /** e.g. "confidence LOW · buffer p90" — the server's own words, lowered. */
   qualityLine: string;
-  /** First 8 chars of the input digest — what a support screenshot needs. */
+  /** First 8 characters of the input digest itself, without the name of its method: what a support screenshot needs. */
   inputHashShort: string;
 }
 
@@ -162,7 +162,7 @@ export function summarizeCertification(cert: LayoverCertification | null | undef
     computedAt: cert.computedAt,
     versionLine: `engine ${cert.engineVersion} · feasibility ${cert.feasibilityVersion}`,
     qualityLine: `confidence ${cert.confidence.toLowerCase()} · buffer ${cert.bufferPercentile}`,
-    inputHashShort: cert.inputHash.slice(0, 8),
+    inputHashShort: cert.inputHash.replace(/^sha256:/, '').slice(0, 8),
   };
 }
 

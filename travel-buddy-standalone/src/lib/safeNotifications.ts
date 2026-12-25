@@ -1,26 +1,30 @@
 /**
  * safeNotifications — guarded wrappers around expo-notifications.
  *
- * ExpoTopicSubscriptionModule (and other expo-notifications native modules)
- * may not be registered when running in Expo Go or a dev client built before
- * expo-notifications was installed.
+ * The native half of expo-notifications may be missing in a dev client that was
+ * built before the package was installed. Requiring the package then throws while
+ * Metro evaluates it, before the caller's try/catch is active, so nothing can
+ * catch it. We ask first whether the native half is there.
  *
- * IMPORTANT: In Hermes on Android, "Cannot find native module" errors thrown
- * by TurboModuleRegistry.getEnforcing() inside a module's JS shim fire during
- * the Metro module-factory evaluation phase, which happens BEFORE the try{}
- * frame on the caller side is active. That means try/catch around require()
- * cannot intercept them. We guard with a NativeModules pre-check instead.
+ * Expo keeps its native modules in a registry of its own. React Native's
+ * `NativeModules` does not list them. An earlier check looked there, for names
+ * that the package does not have, and so found nothing in every build: no push
+ * registration, no reminders, no return alerts, and a tapped notification opened
+ * nothing. `safeNotifications.nativeName.test.ts` holds the name to the package.
  *
  * Import from this file instead of 'expo-notifications' directly in files
  * evaluated at app startup (_layout.tsx, root hooks, etc.).
  * Type-only imports from expo-notifications are safe — they produce no runtime code.
  */
-import { NativeModules, Platform } from 'react-native';
+import { Platform } from 'react-native';
 import type {
   NotificationHandler,
   NotificationResponse,
   Subscription,
 } from 'expo-notifications';
+
+/** One of the native modules that expo-notifications brings, by the name it has on iOS and on Android. */
+export const NOTIFICATIONS_NATIVE_MODULE = 'ExpoNotificationPermissionsModule';
 
 let _module: any = undefined;
 
@@ -28,22 +32,19 @@ function getModule(): any | null {
   if (Platform.OS === 'web') return null;
   if (_module !== undefined) return _module;
 
-  // Pre-guard: NativeModules is populated synchronously at startup.
-  // If ExpoTopicSubscriptionModule is absent the require() would throw an
-  // uncatchable error in Hermes. Skip the require entirely in that case.
-  const nm = NativeModules as Record<string, unknown>;
-  if (!nm['ExpoTopicSubscriptionModule'] && !nm['ExpoNotifications']) {
-    _module = null;
-    if (__DEV__) {
-      console.warn(
-        '[safeNotifications] ExpoTopicSubscriptionModule not found — ' +
-          'notifications disabled. Rebuild your dev client to enable push notifications.',
-      );
-    }
-    return null;
-  }
-
   try {
+    // Answers null, and does not throw, for a module that is not in this build.
+    const { requireOptionalNativeModule } = require('expo-modules-core') as typeof import('expo-modules-core');
+    if (!requireOptionalNativeModule(NOTIFICATIONS_NATIVE_MODULE)) {
+      _module = null;
+      if (__DEV__) {
+        console.warn(
+          `[safeNotifications] ${NOTIFICATIONS_NATIVE_MODULE} not found — ` +
+            'notifications disabled. Rebuild your dev client to enable push notifications.',
+        );
+      }
+      return null;
+    }
     _module = require('expo-notifications');
   } catch (e) {
     _module = null;
@@ -64,7 +65,8 @@ export function setNotificationHandler(handler: NotificationHandler): void {
   }
 }
 
-export async function getPermissionsAsync(): Promise<{ granted?: boolean }> {
+/** What the phone allows. `{}`: it cannot be read, because there is no native module or it failed. */
+export async function getPermissionsAsync(): Promise<{ granted?: boolean; status?: string; canAskAgain?: boolean }> {
   try {
     return (await getModule()?.getPermissionsAsync()) ?? {};
   } catch {
@@ -87,6 +89,7 @@ export async function getPermissionsAsync(): Promise<{ granted?: boolean }> {
  * Treating unknown as "needs a prompt" would show the explanation on every tap
  * for anyone whose permission state cannot be read; treating it as "no prompt"
  * costs at most a missing explanation on a dialog the OS may not even raise.
+ * A phone that was told no and does not ask again shows no dialog either.
  * The prompt itself is unaffected either way — `scheduleLocalNotificationAt`
  * owns it and is untouched.
  */
@@ -94,7 +97,7 @@ export async function notificationPromptWouldAppear(): Promise<boolean> {
   if (!getModule()) return false;
   try {
     const perms = await getModule()?.getPermissionsAsync();
-    return perms?.granted === false;
+    return perms?.granted === false && perms?.canAskAgain !== false;
   } catch {
     return false;
   }

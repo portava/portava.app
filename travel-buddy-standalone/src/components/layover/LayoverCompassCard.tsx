@@ -140,7 +140,7 @@ function SessionCompassCard({ sessionId, timezone, onReplanned }: Props) {
               ) : null}
               {cert ? (
                 <Text style={styles.cert} testID="compass-certification">
-                  Computed {fmtClock(cert.computedAt, timezone)} · {cert.versionLine}
+                  Worked out at {fmtClock(cert.computedAt, timezone)}. For support: {cert.versionLine}
                 </Text>
               ) : null}
               <LayoverCompassReplanAction key={`${sessionId}:${(answer as CompassAnswer & { replanAction?: { id?: string } }).replanAction?.id ?? ''}`} sessionId={sessionId} action={(answer as CompassAnswer & { replanAction?: unknown }).replanAction} onRechecked={(message) => { setAnswer(null); setReplanNotice(message); onReplanned?.(); }} />

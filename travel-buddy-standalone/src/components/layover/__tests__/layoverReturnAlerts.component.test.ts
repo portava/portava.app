@@ -102,7 +102,15 @@ describe('syncReturnAlerts — what the phone ends up holding', () => {
   it('a permission read that throws is treated as not given — never as granted', async () => {
     const f = fakeDeps({ granted: true });
     f.deps.getPermissions = async () => { throw new Error('native module missing'); };
-    expect(await syncReturnAlerts(plan(), f.deps)).toEqual({ state: 'permission_not_asked' });
+    expect(await syncReturnAlerts(plan(), f.deps)).toEqual({ state: 'unavailable' });
+    expect(f.scheduled.size).toBe(0);
+  });
+
+  it('a phone without the native half cannot be asked: it says so, and offers no control that would do nothing', async () => {
+    const f = fakeDeps({} as never);
+    const status = await syncReturnAlerts(plan(), f.deps);
+    expect(status).toEqual({ state: 'unavailable' });
+    expect(describeReturnAlerts(status, (iso) => iso)).toMatch(/could not be set on this device/);
     expect(f.scheduled.size).toBe(0);
   });
 
