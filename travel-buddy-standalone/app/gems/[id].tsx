@@ -611,6 +611,7 @@ function GemDetailForViewer() {
                 initialCount={0}
                 initialIsStamped={false}
                 iconSize={20}
+                tone="onDark"
               />
             </View>
           ) : null}

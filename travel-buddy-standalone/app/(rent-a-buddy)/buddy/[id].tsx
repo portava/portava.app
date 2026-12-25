@@ -228,6 +228,8 @@ export default function BuddyProfileScreen() {
               initialCount={0}
               initialIsStamped={false}
               iconSize={18}
+              tone="onDark"
+              style={styles.navBtn}
             />
             <Pressable
               accessibilityRole="button"
@@ -237,11 +239,14 @@ export default function BuddyProfileScreen() {
             >
               <Bookmark size={18} color={saved ? color.signal : color.onInk} fill={saved ? color.signal : 'none'} />
             </Pressable>
-            <UserOverflowMenu
-              userId={buddy.userId}
-              displayName={buddy.displayName ?? 'Local Buddy'}
-              onBlockSuccess={leaveAfterBlock}
-            />
+            <View style={styles.navBtn}>
+              <UserOverflowMenu
+                userId={buddy.userId}
+                displayName={buddy.displayName ?? 'Local Buddy'}
+                onBlockSuccess={leaveAfterBlock}
+                iconColor={color.onInk}
+              />
+            </View>
           </View>
 
           {/* Hero info */}

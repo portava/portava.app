@@ -542,10 +542,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#1E2D45',
     borderRadius: 12,
     paddingHorizontal: 12,
-    paddingVertical: 10,
     gap: 8,
   },
-  searchInput: { flex: 1, color: '#E8F0FE', fontSize: 15 },
+  searchInput: { flex: 1, color: '#E8F0FE', fontSize: 15, paddingVertical: 10 },
   searchBtn: {
     backgroundColor: '#4C8BF5',
     borderRadius: 10,
