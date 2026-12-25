@@ -6,7 +6,7 @@
  * The HTTP handlers are installed here, in every worker, because a handler set
  * in the parent does not exist in a child. They send each call to the database,
  * to the synthetic providers, or nowhere: any other host is refused. */
-import { createClient } from '@supabase/supabase-js'; import './withoutRulings.js';
+import { AsyncLocalStorage } from 'node:async_hooks'; import { createClient } from '@supabase/supabase-js'; import './withoutRulings.js';
 import pg from 'pg';
 import { _markPostgrestBackedForTest } from '../../lib/supabase.js';
 import { executeAccountDeletion, reconcileAccountDeletion } from '../../services/accountDeletion/AccountDeletionService.js';
@@ -44,10 +44,10 @@ const loopback = globalThis.fetch;
  * `die` is SIGKILL, `pause` waits for the test, `fail` turns the reply into
  * a 500, because the client quietly repeats a read that gets a 503. */
 export interface Stop { call: string; nth?: number; at: 'before' | 'after'; then: 'die' | 'pause' | 'fail' }
-let stops: Array<Stop & { seen: number }> = [], resume: (() => void) | undefined;
+const stopsOf = new AsyncLocalStorage<Array<Stop & { seen: number }>>(); let resume: (() => void) | undefined; // of one run: one that ended on an error can leave calls behind it, and they do not count for the next
 const unavailable = () => new Response(JSON.stringify({ code: 'synthetic', message: 'Synthetic 500' }), { status: 500, headers: { 'content-type': 'application/json' } });
 async function through(call: string, send: () => Promise<Response>): Promise<Response> {
-  const mine = stops.filter(stop => stop.call === call && ++stop.seen === (stop.nth ?? 1));
+  const mine = (stopsOf.getStore() ?? []).filter(stop => stop.call === call && ++stop.seen === (stop.nth ?? 1));
   const gate = async (at: Stop['at']): Promise<boolean> => {
     const then = mine.find(stop => stop.at === at)?.then;
     if (then === 'die') process.kill(process.pid, 'SIGKILL');
@@ -106,8 +106,8 @@ const commands: Record<string, (...args: any[]) => Promise<unknown>> = {
 };
 process.on('message', async (message: { run?: number; command?: string; args?: unknown[]; stops?: Stop[]; resume?: true }) => {
   if (message.resume) { resume?.(); return; }
-  stops = (message.stops ?? []).map(stop => ({ ...stop, seen: 0 }));
-  try { process.send!({ done: message.run, value: await commands[message.command!]!(...message.args!) ?? null }); }
+  const stops = (message.stops ?? []).map(stop => ({ ...stop, seen: 0 }));
+  try { process.send!({ done: message.run, value: await stopsOf.run(stops, () => commands[message.command!]!(...message.args!)) ?? null }); }
   catch (error) { process.send!({ done: message.run, error: String((error as Error)?.stack ?? error) }); }
 });
 process.on('disconnect', () => process.exit(0));
