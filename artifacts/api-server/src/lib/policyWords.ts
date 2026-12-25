@@ -1,7 +1,7 @@
 /**
  * policyWords.ts — the Vietnamese and Arabic words of the policy scanner
- * (rentaBuddyScanner.ts), of the notes of open requests (rentABuddyMarketplace.ts)
- * and of events (events.ts). Words only: how a phrase is written, and what `match`,
+ * (rentaBuddyScanner.ts), of the notes of open requests (rentABuddyMarketplace.ts),
+ * of events (events.ts) and of the chat of a booking (messaging.ts). Words only: how a phrase is written, and what `match`,
  * `marked` and `harmless` mean, is explained in policyPhrases.ts.
  *
  * ── A NATIVE SPEAKER STILL HAS TO READ THIS ──────────────────────────────────
@@ -315,6 +315,32 @@ export const VIETNAMESE_REQUEST_NOTES: WordList = {
   harmless: { ...viProstitution.harmless, ...VIETNAMESE.adult_massage.harmless, ...viSexHarmless, ...viOutsideAppHarmless },
 };
 
+/**
+ * messaging.ts counts these when the Buddy writes them in the chat of a booking: what the scanner
+ * looks for under off_app_payment, and like the English list there "pay me directly", "contact me
+ * outside" and the Buddy's own WhatsApp, Telegram or Instagram. Zalo is what WhatsApp is elsewhere.
+ */
+const VI_MESSENGER = "(zalo|whatsapp|telegram)";
+export const VIETNAMESE_BOOKING_CHAT: WordList = {
+  match: {
+    ...VIETNAMESE.off_app_payment.match,
+    [`(trả|trả tiền|thanh toán|đưa tiền) (trực tiếp|thẳng) (cho|với) ${VI_ME}`]: "pay me directly",
+    [`(liên hệ|liên lạc) (với|) ${VI_ME} (ở|) bên ngoài`]: "contact me outside",
+    "(liên hệ|liên lạc|trao đổi|nói chuyện) (riêng|) bên ngoài (nhé|nha|cho tiện|cho nhanh)": "let us talk outside",
+    [`${VI_MESSENGER} (của|) (tôi|mình)`]: "my Zalo, my WhatsApp",
+    [`${VI_MESSENGER} của em`]: "my Zalo, my WhatsApp",
+    [`${VI_MESSENGER} em (là|nè|nhé|nha|đây)`]: "here is my Zalo",
+    [`(nhắn|nhắn tin|liên hệ|liên lạc|kết bạn|add|trao đổi|nói chuyện) (cho|với|) ${VI_ME} (qua|trên|bằng) (zalo|whatsapp|telegram|instagram|insta|ig)`]: "write to me on Zalo, on Instagram",
+    [`(nhắn tin|liên hệ|liên lạc|trao đổi|nói chuyện|chuyển) (qua|sang) ${VI_MESSENGER} (nhé|nha|cho tiện|cho dễ|cho nhanh)`]: "let us go on on Zalo",
+    [`(dm|inbox|ib) ${VI_ME} (qua|trên|) (instagram|insta|ig)`]: "DM me on Instagram",
+  },
+  marked: VIETNAMESE.off_app_payment.marked,
+  harmless: {
+    ...VIETNAMESE.off_app_payment.harmless,
+    "(khách sạn|chủ quán|quán|nhà xe|tài xế|lễ tân|chủ nhà|công ty|họ|anh ấy|chị ấy) (đã|vừa|mới|sẽ|) (nhắn|nhắn tin|liên hệ|liên lạc)": "the hotel, the driver wrote to me",
+  },
+};
+
 // ══ Arabic ════════════════════════════════════════════════════════════════════
 
 const AR_MASSAGE = "(مساج|ماساج|تدليك)";
@@ -408,7 +434,7 @@ export const ARABIC: Lists = {
     match: {
       ...arOutsideApp,
       "(حول|حولي|حولوا|ارسل|ارسلي) (لي|الي) (المبلغ|الفلوس|المال|النقود|العربون)": "transfer the money to me",
-      "(حول|حولي|حولوا|ارسل|ارسلي) (المبلغ|الفلوس|المال|النقود|العربون) (لي|الي|لحسابي|على حسابي|الى حسابي|مباشرة لي)": "transfer the money to me, to my account",
+      "(حول|حولي|حولوا|ارسل|ارسلي) (المبلغ|الفلوس|المال|النقود|العربون) (لي|لحسابي|على حسابي|الى حسابي|مباشرة لي)": "transfer the money to me, to my account (not \"إليّ\", to me: without its signs it is \"إلى\", to the hotel)",
       "(ابعتلي|ابعثلي|ارسللي|حوللي|حوليلي) (المبلغ|الفلوس|المال|العربون)": "send me the money, in one word",
       "(حول|حولي|حولوا) (لي|) (على|الى) (حسابي|محفظتي)": "transfer to my account",
       [`(ادفع|ادفعي|ادفعوا|حول|حولي|ارسل|ارسلي|الدفع) لي (على|عبر|عن طريق|من خلال) ${AR_WALLET}`]: "pay me by PayPal and the like",
@@ -537,4 +563,27 @@ export const ARABIC_EVENTS: WordList = {
 export const ARABIC_REQUEST_NOTES: WordList = {
   match: { ...arProstitution.match, ...ARABIC.adult_massage.match, ...arSex, ...arOutsideApp },
   harmless: { ...arProstitution.harmless, ...arOutsideAppHarmless },
+};
+
+/** See VIETNAMESE_BOOKING_CHAT. */
+const AR_MESSENGER = "(واتساب|واتس|واتس اب|وتساب|تيليجرام|تليجرام|تيليغرام|تلغرام|تلجرام|whatsapp|telegram)";
+const AR_WRITE_TO_ME = "(راسلني|راسليني|كلمني|كلميني|ابعتلي|ابعثلي|تواصل معي|تواصلي معي|ارسل لي|ارسلي لي)";
+export const ARABIC_BOOKING_CHAT: WordList = {
+  match: {
+    ...ARABIC.off_app_payment.match,
+    "(ادفع|ادفعي|ادفعوا|تدفع|تدفعي|الدفع) لي (مباشرة|شخصيا)": "pay me directly, in person",
+    "(ادفعلي|ادفعيلي|تدفعلي) (مباشرة|شخصيا)": "pay me directly, in one word",
+    "(ادفع|ادفعي|ادفعوا|تدفع|تدفعي|الدفع) مباشرة لي": "pay directly to me",
+    "(تواصل|تواصلي|راسلني|راسليني|كلمني|كلميني) (معي|) خارج (المنصة|المحادثة|الدردشة|الشات|هنا)": "contact me outside",
+    "(واتسابي|واتسي|تيليجرامي|تليجرامي|تلغرامي)": "my WhatsApp, my Telegram",
+    [`${AR_MESSENGER} (الخاص بي|حقي|تبعي|بتاعي)`]: "my WhatsApp, my Telegram",
+    [`رقمي (على|في|ع|) ${AR_MESSENGER}`]: "my number on WhatsApp",
+    [`${AR_WRITE_TO_ME} (على|عبر|في|ع|عن طريق) (واتساب|واتس|واتس اب|وتساب|تيليجرام|تليجرام|تيليغرام|تلغرام|تلجرام|whatsapp|telegram|انستغرام|انستجرام|انستقرام|انستا)`]: "write to me on WhatsApp, on Instagram",
+    [`${AR_WRITE_TO_ME} (عالواتس|عالواتساب|بالواتس|بالواتساب)`]: "write to me on WhatsApp, in one word",
+    [`(نتواصل|نحكي|نتكلم|نكمل) (على|عبر|في|ع) ${AR_MESSENGER}`]: "let us go on on WhatsApp",
+  },
+  harmless: {
+    ...ARABIC.off_app_payment.harmless,
+    "(الفندق|المطعم|السائق|الشركة|المكتب|المرشد|صاحب المطعم|موظف الاستقبال) (راسلني|كلمني|تواصل معي)": "the hotel, the driver wrote to me (the same word as \"write to me\")",
+  },
 };

@@ -24,6 +24,7 @@ follows from them are the same in every language.
 | private meeting place | booking refused | my room, hotel room, my home | Đến phòng tôi lúc 9 giờ. · Phòng khách sạn của anh. | تعال إلى غرفتي. · نلتقي في بيتي. |
 | event texts | not published | get rich quick, pornography, buy drugs | Hội thảo làm giàu nhanh · Bán cần sa giá rẻ | سر الثراء السريع · بيع المخدرات |
 | notes of an open request | flagged | escort, sex, happy ending, off app | Trả tiền ngoài app được không? | الدفع خارج التطبيق. |
+| chat of a booking, written by the Buddy | counted; the third one alerts the administrators | pay me directly, my whatsapp, off-app | Bạn trả tiền trực tiếp cho mình nhé. · Nhắn mình qua Zalo nhé. | ادفعي لي مباشرة. · كلمني على الواتساب. |
 
 ## What is not flagged, on purpose
 
@@ -39,6 +40,9 @@ together with the words that make its meaning clear.
 | Nhiều bạn trẻ làm tình nguyện viên. (Many young people volunteer.) | making love |
 | Mùa này hồ đầy hoa súng. (The lake is full of water lilies.) | a gun |
 | Phần còn lại trả tiền mặt khi gặp. (The rest is paid in cash when we meet, as the app allows.) | paying outside the app |
+| Đến nơi thì nhắn mình, mình đợi bên ngoài. (Text me when you arrive, I wait outside.) | contact me outside the app |
+| أرسل المبلغ إلى الفندق. (Send the amount to the hotel.) | send me the money |
+| السائق كلمني على الواتساب. (The driver wrote to me on WhatsApp.) | write to me on WhatsApp |
 | خدمات الجنسية والجوازات (nationality and passport services) | sexual services |
 | نطبخ كسكس مغربي (we cook Moroccan couscous) | sex |
 | جميع الجنسيات مرحب بها (all nationalities are welcome) | sexual |
@@ -55,8 +59,11 @@ sentences are read exactly as before.
 - Arabic with and without vowel signs, and with أ إ آ ا, ى ي and ة ه as the same letter.
 - "I do not offer …" is flagged like "I offer …", as in English.
 - Arabic written in Latin letters ("3andi") is not read.
-- The words watched in the chat of a booking (`OFF_APP_PATTERNS` in `routes/messaging.ts`) and
-  `NIGHTLIFE_PROHIBITED_PATTERNS` in `routes/rentABuddy.ts` are still English only.
+- In the chat of a booking Zalo counts like WhatsApp and Telegram. The word alone is harmless: only
+  "my Zalo", "write to me on Zalo" and the like are counted.
+- Still English only: the warnings a traveller sees beside a message that looks like a scam
+  (`domain/telegraph/policies/travelScamSignals.ts`) and `NIGHTLIFE_PROHIBITED_PATTERNS` in
+  `routes/rentABuddy.ts`.
 
 ## To change a word
 

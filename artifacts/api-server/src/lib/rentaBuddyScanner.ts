@@ -13,8 +13,8 @@
  */
 
 import {
-  ARABIC, ARABIC_EVENTS, ARABIC_MASSAGE_OFFER, ARABIC_MASSAGE_VISIT, ARABIC_PRIVATE_PLACES, ARABIC_REQUEST_NOTES,
-  VIETNAMESE, VIETNAMESE_EVENTS, VIETNAMESE_MASSAGE_OFFER, VIETNAMESE_MASSAGE_VISIT, VIETNAMESE_PRIVATE_PLACES, VIETNAMESE_REQUEST_NOTES,
+  ARABIC, ARABIC_BOOKING_CHAT, ARABIC_EVENTS, ARABIC_MASSAGE_OFFER, ARABIC_MASSAGE_VISIT, ARABIC_PRIVATE_PLACES, ARABIC_REQUEST_NOTES,
+  VIETNAMESE, VIETNAMESE_BOOKING_CHAT, VIETNAMESE_EVENTS, VIETNAMESE_MASSAGE_OFFER, VIETNAMESE_MASSAGE_VISIT, VIETNAMESE_PRIVATE_PLACES, VIETNAMESE_REQUEST_NOTES,
   type PolicyCategory,
 } from "./policyWords.js";
 import { arabic, vietnamese, type Found, type PhraseMatcher } from "./policyPhrases.js";
@@ -146,6 +146,9 @@ export const REQUEST_NOTE_WORDS = [vietnamese(VIETNAMESE_REQUEST_NOTES), arabic(
 
 /** What events.ts refuses to publish, beside its English list. */
 export const EVENT_WORDS = [vietnamese(VIETNAMESE_EVENTS), arabic(ARABIC_EVENTS)];
+
+/** What messaging.ts counts in the chat of a booking when the Buddy writes it, beside its English list. */
+export const BOOKING_CHAT_WORDS = [vietnamese(VIETNAMESE_BOOKING_CHAT), arabic(ARABIC_BOOKING_CHAT)];
 
 /**
  * A massage is an ordinary thing to do in Da Nang, and Vietnamese has the English word for it.

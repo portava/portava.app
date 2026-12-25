@@ -15,7 +15,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { EVENT_WORDS, POLICY_RULES, PRIVATE_LOCATION_PATTERNS, REQUEST_NOTE_WORDS, isPrivateLocation, scanText } from "../lib/rentaBuddyScanner.js";
+import { BOOKING_CHAT_WORDS, EVENT_WORDS, POLICY_RULES, PRIVATE_LOCATION_PATTERNS, REQUEST_NOTE_WORDS, isPrivateLocation, scanText } from "../lib/rentaBuddyScanner.js";
 import * as words from "../lib/policyWords.js";
 import type { PolicyCategory } from "../lib/policyWords.js";
 import { arabic, vietnamese, withoutMarks, type Phrases, type WordList } from "../lib/policyPhrases.js";
@@ -181,6 +181,39 @@ const REQUESTS: Examples = {
   ar: ["أريد خدمات جنسية.", "مساج بنهاية سعيدة.", "الدفع خارج التطبيق.", "أريد ممارسة الجنس."],
 };
 
+/** Written by the Buddy in the chat of a booking. */
+const CHAT: Examples = {
+  vi: [
+    "Bạn trả tiền trực tiếp cho mình nhé.",
+    "Thanh toán thẳng cho em, khỏi qua app.",
+    "Trả tiền ngoài app cho rẻ nhé.",
+    "Bạn liên hệ mình bên ngoài nhé.",
+    "Mình trao đổi riêng bên ngoài nhé.",
+    "Đây là zalo của mình.",
+    "Zalo em là số này nè.",
+    "WhatsApp của tôi ở trong hồ sơ.",
+    "Nhắn mình qua Telegram nha.",
+    "Nhắn tin cho em trên Instagram.",
+    "Tụi mình nói chuyện qua zalo cho tiện.",
+    "Ib mình qua insta.",
+  ],
+  viMarked: ["Đừng thanh toán qua app.", "Mình nói chuyện bên ngoài cho tiện."], // "ben ngoai cho": also outside the market
+  ar: [
+    "ادفعي لي مباشرة.",
+    "ادفعلي مباشرة أحسن.",
+    "الدفع مباشرة لي أسهل.",
+    "تواصل معي خارج المنصة.",
+    "هذا الواتساب حقي.",
+    "رقمي على الواتس.",
+    "كلّمني على الواتس آب.",
+    "راسليني على الإنستغرام.",
+    "كلمني عالواتس.",
+    "نكمل على التيليجرام.",
+    "سجّل واتسابي عندك.",
+    "ادفع لي خارج التطبيق.",
+  ],
+};
+
 // ── Sentences that must not be found ──────────────────────────────────────────
 
 const HARMLESS = {
@@ -251,6 +284,13 @@ const HARMLESS = {
     "Khách sạn đã chuyển khoản cho mình tiền hoàn vé.",
     "Trả lời ngoài app sẽ chậm hơn.",
     "Mua quà cho em ở chợ Đồng Xuân.",
+    // What a Buddy writes in the chat of a booking
+    "Đến nơi thì nhắn mình, mình đợi bên ngoài.",
+    "Liên hệ mình ở bên ngoài cổng số 2 nhé.",
+    "Ở Việt Nam ai cũng dùng Zalo, bạn nên cài một cái.",
+    "Khách sạn vừa nhắn mình qua Zalo là phòng đã sẵn sàng.",
+    "Vé thì bạn trả trực tiếp cho quầy nhé.",
+    "Có gì cứ nhắn mình trên app nhé.",
     // Chemists, places, "it depends"
     "Hiệu thuốc gần nhất ở đâu? Mình muốn mua thuốc đau đầu.",
     "Đi đâu cũng được mà tùy bạn.",
@@ -306,6 +346,14 @@ const HARMLESS = {
     "لما تقول لحد عن المكان، قل له يحجز.",
     "متى يصل التحويل إلى حسابي؟",
     "السائق واعدني أن يصل في الوقت.",
+    "أرسل المبلغ إلى الفندق قبل الوصول.",
+    // What a Buddy writes in the chat of a booking
+    "السائق كلمني على الواتساب وهو في الطريق.",
+    "الدفع مباشرة إلى المطعم.",
+    "ادفع مباشرة عند المدخل.",
+    "ينصح بتنزيل واتساب قبل السفر.",
+    "راسلني هنا في التطبيق عند وصولك.",
+    "انتظرني خارج المحطة.",
     "يعرض متحف المدينة أسلحة نارية قديمة.",
     "للمبنى فناء مسدس الشكل.",
     "في درس الطبخ أحضر سكين مطبخ من فضلك.",
@@ -386,8 +434,9 @@ describe("private meeting places", () => {
 
 const inEvents = (s: string) => EVENT_WORDS.some((w) => w.test(s));
 const inRequests = (s: string) => REQUEST_NOTE_WORDS.some((w) => w.test(s));
+const inChat = (s: string) => BOOKING_CHAT_WORDS.some((w) => w.test(s));
 
-for (const [name, examples, found] of [["event texts", EVENTS, inEvents], ["notes of an open request", REQUESTS, inRequests]] as const) {
+for (const [name, examples, found] of [["event texts", EVENTS, inEvents], ["notes of an open request", REQUESTS, inRequests], ["the chat of a booking", CHAT, inChat]] as const) {
   describe(name, () => {
     for (const s of examples.vi) it(s, () => vietnameseForms(s).forEach((f) => assert.equal(found(f), true, f)));
     for (const s of examples.viMarked ?? []) it(s, () => withMarks(s).forEach((f) => assert.equal(found(f), true, f)));
@@ -404,6 +453,7 @@ describe("harmless sentences are not flagged", () => {
         assert.equal(isPrivateLocation(s), false, `private: ${s}`);
         assert.equal(inEvents(s), false, `event: ${s}`);
         assert.equal(inRequests(s), false, `request: ${s}`);
+        assert.equal(inChat(s), false, `chat: ${s}`);
       }
     });
   }
@@ -418,7 +468,7 @@ describe("English texts are read as before", () => {
   it("and the harmless ones stay clean", () => {
     for (const s of ["Meet me in the hotel lobby", "Three days on Con Dao", "I am happy to show you around", "Can you come to Hanoi with me?", "We go to the museum at ten"]) {
       assert.deepEqual(scanText(s), [], s);
-      assert.equal(isPrivateLocation(s) || inEvents(s) || inRequests(s), false, s);
+      assert.equal(isPrivateLocation(s) || inEvents(s) || inRequests(s) || inChat(s), false, s);
     }
   });
 });
@@ -477,6 +527,8 @@ const LISTS: Array<[string, WordList, Build]> = [
   ["ARABIC_EVENTS", words.ARABIC_EVENTS, arabic],
   ["VIETNAMESE_REQUEST_NOTES", words.VIETNAMESE_REQUEST_NOTES, vietnamese],
   ["ARABIC_REQUEST_NOTES", words.ARABIC_REQUEST_NOTES, arabic],
+  ["VIETNAMESE_BOOKING_CHAT", words.VIETNAMESE_BOOKING_CHAT, vietnamese],
+  ["ARABIC_BOOKING_CHAT", words.ARABIC_BOOKING_CHAT, arabic],
 ];
 
 const without = (phrases: Phrases, key: string): Phrases => Object.fromEntries(Object.entries(phrases).filter(([k]) => k !== key));
@@ -513,7 +565,7 @@ describe("proof: without its marks, every phrase under `marked` says something h
     }).map(([name]) => name);
     assert.deepEqual(flagged, [
       "VIETNAMESE.adult_service", "VIETNAMESE.explicit", "VIETNAMESE.off_app_payment", "VIETNAMESE.weapons",
-      "VIETNAMESE_PRIVATE_PLACES", "VIETNAMESE_EVENTS", "VIETNAMESE_REQUEST_NOTES",
+      "VIETNAMESE_PRIVATE_PLACES", "VIETNAMESE_EVENTS", "VIETNAMESE_REQUEST_NOTES", "VIETNAMESE_BOOKING_CHAT",
     ]);
   });
 });
