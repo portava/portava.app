@@ -117,7 +117,7 @@ before(async () => {
   app.use(express.json({ limit: "256kb" })); // as in app.ts
   app.use((req, _res, next) => { (req as any).log = { info() {}, warn() {}, error() {}, debug() {} }; next(); });
   app.use("/api", router); app.use("/api", spec); app.use("/api", alerts);
-  server = createServer(app); server.keepAliveTimeout = 300_000; // the long cases of P ask nothing for many seconds, and the next request uses the same connection
+  server = createServer(app); server.keepAliveTimeout = 0; // no limit: the long cases of P ask nothing for minutes (over 5 on a busy computer), and the next request uses the same connection
   await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });

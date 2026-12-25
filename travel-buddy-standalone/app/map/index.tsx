@@ -48,7 +48,7 @@ import {
 import type { MapEntity, ToggleableEntityType, PassportCountryPayload } from '../../src/types/mapTypes.ts';
 import { objectOf, placeCardPayload } from '../../src/types/mapCardPayloads.ts';
 import { MAP_LAYER_CONFIG, TOGGLEABLE_LAYERS, KIND_TO_ENTITY_TYPE, mapObjectsToEntities } from '../../src/types/mapTypes.ts';
-import { MapCarousel } from '../../src/components/map/MapCarousel.tsx';
+import { MapCarousel } from '../../src/components/map/MapCarousel.tsx'; import { fromMapObject, fromPlace, hiddenNow, leaveHidden, NOTHING_HIDDEN, savedChoices, useHiddenChoices, type HiddenSets } from '../../src/services/hiddenChoices.ts';
 import type { MapCarouselRef } from '../../src/components/map/MapCarousel.tsx';
 import { MapStoreProvider, useMapStore, deriveMapCapabilities } from '../../src/stores/mapStore.tsx';
 import {
@@ -90,7 +90,7 @@ import {
   composeCrewPositions,
   persistOptimizeAcceptance,
   type ComposedTripMap,
-} from '../../src/features/trips/map/tripMapSources.ts';
+} from '../../src/features/trips/map/tripMapSources.ts'; import { useTripLayoverPins } from '../../src/features/trips/map/useTripLayoverPins.ts'; import { layoverMarker } from '../../src/features/trips/map/tripLayoverPoints.ts'; // TR425: the viewer's own layover, at its airport
 import { fetchTripPlanMap, reorderPlanItems, createPlanItem } from '../../src/features/trips/planning/tripPlan.ts';
 import { listSaved } from '../../src/services/discoveryBookmarks.ts';
 import { useTripCrewMap } from '../../src/hooks/useTripCrewMap.ts';
@@ -277,7 +277,7 @@ function haversineKm(
  * so it is referentially stable: `placeEntities` and DiscoveryMapView's viewport
  * fit both key on it.
  */
-const EMPTY_PLACES: DiscoveryPlace[] = [];
+const EMPTY_PLACES: DiscoveryPlace[] = []; const NO_ENTITIES: MapEntity[] = [];
 
 function zoomForEntity(type: MapEntity['type']): number {
   if (type === 'trips') return 10;
@@ -895,7 +895,7 @@ function FullScreenMapScreenInner() {
     setCameraCenter,
     setCameraZoom,
     machine,
-    dispatchMapEvent,
+    dispatchMapEvent, live,
     setMapCapabilities,
     intent,
     setIntent,
@@ -1127,7 +1127,7 @@ function FullScreenMapScreenInner() {
    * never rides a default-on load and turning the world view on can never turn
    * it on.
    */
-  const myCitiesWanted = mode !== 'passport' && layerPrefs.my_cities === 'on';
+  const myCitiesWanted = mode !== 'passport' && layerPrefs.my_cities === 'on'; /* Hidden from suggestions, but asked for here: a tab's category, the Gems chip or "View on map" of the gems, a link, a search result. */ const hiddenCards = useHiddenChoices(); const [searchedIds, setSearchedIds] = useState<string[]>([]); const askedIds = focusId ? [focusId, ...searchedIds] : searchedIds; const askedCategories = [...(category === 'for_you' ? [] : [category]), ...(homeFilter === 'gems' || entityTypes === 'gems' ? ['hidden_gem'] : [])];
 
   // passportEntities — React hooks cannot be called conditionally.
   const {
@@ -1167,7 +1167,7 @@ function FullScreenMapScreenInner() {
     // §36 Phase 7. Two options, because the three public aggregates and the
     // viewer's own history answer to two different consent regimes.
     worldIntelligence: worldIntelligenceWanted,
-    myCities: myCitiesWanted,
+    myCities: myCitiesWanted, askedCategories, askedIds,
   });
 
   // ── Places: projected through the gateway, or the legacy Discovery fetch ───
@@ -1195,7 +1195,7 @@ function FullScreenMapScreenInner() {
   // and a destination city name is available (passed as the `title` param from
   // the discovery tab).  Tracks loading / error / empty states so the map can
   // surface meaningful feedback instead of a silent blank pin layer.
-  const [places, setPlaces] = useState<DiscoveryPlace[]>([]);
+  const [places, setPlaces] = useState<DiscoveryPlace[]>([]); const [placesAnswered, setPlacesAnswered] = useState<HiddenSets>(NOTHING_HIDDEN);
   const [placesLoading, setPlacesLoading] = useState(false);
   const [placesError, setPlacesError] = useState<string | null>(null); const [placesPartial, setPlacesPartial] = useState(false); // census-discovery §80 (DV-83): the layer's answer was PARTIAL
   // Increment to re-trigger the places fetch (retry mechanism).
@@ -1221,7 +1221,7 @@ function FullScreenMapScreenInner() {
    * is live, so a list fetched before the gateway's verdict (or on a previous
    * verdict) can never be drawn beside the projected objects.
    */
-  const legacyPlaces = projectedPlacesActive ? EMPTY_PLACES : places;
+  const legacyPlaces = useMemo(() => (projectedPlacesActive ? EMPTY_PLACES : leaveHidden(places, fromPlace, hiddenCards, placesAnswered)), [projectedPlacesActive, places, hiddenCards, placesAnswered]);
 
   // Zero-results state: fetch completed, no error, but the list is empty.
   // placesFetchedRef guards against the initial false-positive before the
@@ -1234,7 +1234,7 @@ function FullScreenMapScreenInner() {
     if (!legacyPlacesActive) return;
 
     let cancelled = false;
-    setPlacesError(null);
+    setPlacesError(null); const known = savedChoices();
     setPlacesLoading(true);
 
     getDiscoveryPlaces(
@@ -1270,7 +1270,7 @@ function FullScreenMapScreenInner() {
         setPlaces([]);
         setPlacesError('Could not read nearby places — this is not a statement about what is here.');
       } else if (res.ok && Array.isArray(res.data?.places)) {
-        setPlaces(res.data.places); setPlacesPartial(res.data.refusal?.coverage === 'partial');
+        setPlaces(res.data.places); setPlacesAnswered(known); setPlacesPartial(res.data.refusal?.coverage === 'partial');
         setPlacesError(null);
       } else {
         setPlaces([]); setPlacesPartial(false);
@@ -1304,13 +1304,13 @@ function FullScreenMapScreenInner() {
   //                                       (§23) — no coordinates are ever invented
   //   routes                            ← the viewer's route plan for the trip
   //   Safe Return                       ← the active Safe Return session
-  //   Compass alternatives              ← recommendations for the next stop
+  //   Compass alternatives              ← recommendations for the next stop. Beside these, on its own (useTripLayoverPins): the viewer's own layover ← the trip's map projection
   //
   // Each source is fetched independently and a failure is swallowed to [] / null,
   // so one unreachable system never blanks the map (§33). Optimize Today is a
   // PROPOSAL the user must accept; acceptance persists through the Trips write
   // path (`persistOptimizeAcceptance`), never a silent rewrite.
-  const tripId = firstParam(params.tripId);
+  const tripId = firstParam(params.tripId); const layoverPins = useTripLayoverPins(mode === 'passport' ? null : tripId ?? null); // TR425: read on their own, like the crew, and again when the map comes back to the front
   const tripCity = title;
   const { members: currentCrew } = useTripCrewMap(tripId ?? null);
   const [composedTrip, setComposedTrip] = useState<ComposedTripMap | null>(null);
@@ -1541,14 +1541,14 @@ function FullScreenMapScreenInner() {
   // ── Compass search override ─────────────────────────────────────────────────
   // When a Compass query is active, compassOverrideEntities replaces defaultEntities
   // for both the marker layers and the carousel.  Cleared via the ✕ dismiss button.
-  const [compassOverrideEntities, setCompassOverrideEntities] = useState<MapEntity[] | null>(null);
+  const [compassFound, setCompassOverrideEntities] = useState<MapEntity[] | null>(null); /* A search shows what was hidden before it; what is hidden from one of its cards goes. */ const [hiddenAtSearch, setHiddenAtSearch] = useState<HiddenSets>(NOTHING_HIDDEN); const compassOverrideEntities = useMemo(() => compassFound && leaveHidden(compassFound, (e) => fromMapObject(objectOf(e)), hiddenCards, hiddenAtSearch), [compassFound, hiddenCards, hiddenAtSearch]);
   const [compassQuery, setCompassQuery] = useState<string | null>(null); const [asking, setAsking] = useState(false);
   /**
    * §14: Compass Map Mode "reduces visual noise and highlights approximately
    * three to five best next moves". These are the picks as MapObjects, carrying
    * RENDERING_PRIORITY.compass_recommendation and the §6 star treatment.
    */
-  const [compassPickObjects, setCompassPickObjects] = useState<MapObject[] | null>(null);
+  const [compassPicked, setCompassPickObjects] = useState<MapObject[] | null>(null); const compassPickObjects = useMemo(() => (compassPicked && compassFound && compassOverrideEntities && compassFound !== compassOverrideEntities ? compassPicked.filter((o) => compassOverrideEntities.some((e) => rawObjectId(e.id) === rawObjectId(o.id))) : compassPicked), [compassPicked, compassFound, compassOverrideEntities]);
 
   // ── Geocode-and-fly ──────────────────────────────────────────────────────────
   // Converts a free-text query to coordinates via Nominatim (free, no API key)
@@ -1589,7 +1589,7 @@ function FullScreenMapScreenInner() {
   }, []);
 
   function handleCompassResults(entities: MapEntity[], query: string) {
-    setCompassOverrideEntities(entities);
+    setCompassOverrideEntities(entities); setHiddenAtSearch(hiddenNow());
     setCompassQuery(query);
 
     // §14 — run the results through the Compass map model rather than rendering
@@ -1865,8 +1865,8 @@ function FullScreenMapScreenInner() {
   // before.
   const entities = layerHiddenIds.size === 0
     ? allEntities
-    : allEntities.filter((e) => !layerHiddenIds.has(e.id));
-
+    : allEntities.filter((e) => !layerHiddenIds.has(e.id)); /* TR425: the viewer's own layover is drawn and has a card, but it is kept out of `entities`, which decides below where the map opens: a stopover half a world away must not take the camera from the trip. Only a tap or a swipe goes there. It comes last, so every other index stays what it was. Like the pins of the present it follows the Trips layer and the chips, and leaves the map to a Compass answer and to the Time Machine. */ const layoverEntities = useMemo(() => (layoverPins.objects.length === 0 || atTemporalOffset || compassOverrideEntities !== null || !enabledLayers.includes('trips') ? NO_ENTITIES : mapObjectsToEntities(homeVisibleObjects(layoverPins.objects, homeFilter, effectiveLayerPrefs, layerContext)) as MapEntity[]), [atTemporalOffset, compassOverrideEntities, enabledLayers, layoverPins.objects, homeFilter, effectiveLayerPrefs, layerContext]);
+  const shownEntities = useMemo(() => (layoverEntities.length === 0 ? entities : [...entities, ...layoverEntities]), [entities, layoverEntities]);
   // ── Carousel state ──────────────────────────────────────────────────────────
   // activeIndex / setActiveIndex come from the map store (carouselIndex / setCarouselIndex).
   const carouselRef = useRef<MapCarouselRef>(null);
@@ -1944,7 +1944,7 @@ function FullScreenMapScreenInner() {
     // selectedEntityId is intentionally excluded from deps (we only want this
     // effect to fire when entities changes, not on every selection change).
     if (selectedEntityId) {
-      const restoredIndex = entities.findIndex((e) => e.id === selectedEntityId);
+      const restoredIndex = shownEntities.findIndex((e) => e.id === selectedEntityId);
       if (restoredIndex >= 0) {
         setActiveIndex(restoredIndex);
         // Camera position is already stored from before the push (Phase 1) —
@@ -1967,7 +1967,7 @@ function FullScreenMapScreenInner() {
     carouselRef.current?.scrollToIndex(bestIndex);
     // Pan the camera to the selected entity.
     const entity = entities[bestIndex];
-    if (entity) {
+    if (entity && cameraRef.current && live?.mayGoToPin(entity.id, compassFound ?? mode ?? null) !== false) { // not away from where a hand, a link or "centre on me" put the map
       if (cameraRef.current && typeof cameraRef.current.easeTo === 'function') {
         cameraRef.current.easeTo({
           center: [entity.lng, entity.lat],
@@ -1985,7 +1985,7 @@ function FullScreenMapScreenInner() {
   const handleCarouselIndexChange = useCallback(
     (index: number) => {
       setActiveIndex(index);
-      const entity = entities[index];
+      const entity = shownEntities[index];
       if (!entity) return;
       // Keep selectedEntityId on the card the user is actually looking at.
       // mapStore documents this field as "which entity marker / carousel card
@@ -2008,7 +2008,7 @@ function FullScreenMapScreenInner() {
         });
       }
     },
-    [entities, setCameraCenter, setCameraZoom, setActiveIndex, setSelectedEntityId],
+    [shownEntities, setCameraCenter, setCameraZoom, setActiveIndex, setSelectedEntityId],
   );
 
   // ── §17 / §31 render pipeline ───────────────────────────────────────────────
@@ -2201,10 +2201,10 @@ function FullScreenMapScreenInner() {
    * truncation", so a decluttered pin stays reachable as a card.
    */
   const renderedEntities = useMemo(() => {
-    if (pipelineJudgedIds.size === 0) return entities;
+    if (pipelineJudgedIds.size === 0) return shownEntities;
     const kept = new Set(renderResult.kept.map((o) => o.id));
-    return entities.filter((e) => kept.has(e.id) || !pipelineJudgedIds.has(e.id));
-  }, [entities, renderResult.kept, pipelineJudgedIds]);
+    return shownEntities.filter((e) => kept.has(e.id) || !pipelineJudgedIds.has(e.id));
+  }, [shownEntities, renderResult.kept, pipelineJudgedIds]);
 
   /**
    * The "+N more nearby" count — only markers that are genuinely not drawn.
@@ -2243,7 +2243,7 @@ function FullScreenMapScreenInner() {
     () => objects.find((o) => o.id === machine.selection?.objectId) ?? null,
     [objects, machine.selection?.objectId],
   );
-  const [whyObject, setWhyObject] = useState<MapObject | null>(null);
+  useEffect(() => { if (machine.selection && !selectedObject) dispatchMapEvent({ type: 'CLEAR_SELECTION' }); }, [hiddenCards.category, hiddenCards.topic]); /* the card that was hidden does not open again by itself */ const [whyObject, setWhyObject] = useState<MapObject | null>(null);
   // §25 long-press. A press always has a point under it, so the target is a
   // union: an object when one is under the finger, a bare coordinate otherwise.
   const [longPress, setLongPress] = useState<{
@@ -2582,16 +2582,16 @@ function FullScreenMapScreenInner() {
   /** Called when the user taps a marker on the map. */
   const handleSelectEntity = useCallback(
     (entity: MapEntity) => {
-      const index = entities.findIndex((e) => e.id === entity.id);
+      const index = shownEntities.findIndex((e) => e.id === entity.id);
       if (index < 0) return;
       setActiveIndex(index);
       setSelectedEntityId(entity.id);
       // Capture camera position so it survives a detail-screen push.
       setCameraCenter({ lat: entity.lat, lng: entity.lng });
       setCameraZoom(zoomForEntity(entity.type));
-      carouselRef.current?.scrollToIndex(index);
+      carouselRef.current?.scrollToIndex(index); const layover = layoverMarker(entity); if (layover && !pushedToDetailRef.current) { pushedToDetailRef.current = true; router.push(layover.route as never); } // TR425: this marker says which layover it is, so a tap opens it, and a double tap opens it once; coming back restores the map as from a card
     },
-    [entities, setActiveIndex, setSelectedEntityId, setCameraCenter, setCameraZoom],
+    [shownEntities, setActiveIndex, setSelectedEntityId, setCameraCenter, setCameraZoom],
   );
 
   /**
@@ -2794,7 +2794,7 @@ function FullScreenMapScreenInner() {
       {/* Bottom carousel — floats above the AskCompassBar; z-index below MapTopControls */}
       <MapCarousel
         ref={carouselRef}
-        entities={entities}
+        entities={shownEntities}
         // §35: the carousel cannot infer this. A decisionId stays live across
         // the whole accept -> route -> arrive -> contribute loop, so "a decision
         // is open" is not the same claim as "these cards are that decision's
@@ -2946,7 +2946,7 @@ function FullScreenMapScreenInner() {
         <View style={[s2.cacheBanner, { top: insets.top + 116 }]} pointerEvents="none">
           <Text style={s2.cacheBannerText}>{staleness.label} · showing saved data</Text>
         </View>
-      ) : null}{atTemporalOffset ? null : <MapUnreadNotice failed={!!entitiesError} layers={unreadLayers} onRetry={refreshEntities} top={mapNoticeTop(insets.top) + MAP_NOTICE_RUNG * (mode === 'passport' || mode === 'circle' ? 3 : Number(showCityLocationBanner) + Number(legacyPlacesActive && placesPartial && places.length > 0))} />}
+      ) : null}{atTemporalOffset ? null : <MapUnreadNotice failed={!!entitiesError} layers={unreadLayers} layovers={layoverPins.unread} onRetry={() => { if (layoverPins.unread) void layoverPins.refresh(); if (entitiesError || unreadLayers?.length) refreshEntities(); }} top={mapNoticeTop(insets.top) + MAP_NOTICE_RUNG * (mode === 'passport' || mode === 'circle' ? 3 : Number(showCityLocationBanner) + Number(legacyPlacesActive && placesPartial && places.length > 0))} />}
 
       {/* ── §31 "N more" ────────────────────────────────────────────────────
           Objects hidden by collision. Rendered because the alternative is a
@@ -3409,7 +3409,7 @@ function FullScreenMapScreenInner() {
         city={title}
         onSelect={(result, frame) => {
           dispatchMapEvent({ type: 'CLOSE_OVERLAY', overlay: 'SEARCH' });
-          const cam = cameraRef.current;
+          const cam = cameraRef.current; if (frame.kind !== 'none' && ['place', 'event', 'hidden_gem'].includes(result.type)) setSearchedIds((ids) => [result.id, ...ids.filter((id) => id !== result.id)].slice(0, 5));
           if (frame.kind === 'none') {
             // No geometry: honour the detail route rather than moving the map.
             if (result.detailRoute) router.push(result.detailRoute as never);
@@ -3725,18 +3725,18 @@ function mapTopControlsBottom(safeAreaTop: number): number {
 const DISCOVERY_TRAVELERS_BTN_TOP = 58;
 
 /** A layer that was not read must not look like a layer with nothing in it. */
-function MapUnreadNotice({ failed, layers, onRetry, top }: {
+function MapUnreadNotice({ failed, layers, layovers, onRetry, top }: {
   failed: boolean;
-  layers: readonly ToggleableEntityType[] | undefined;
+  layers: readonly ToggleableEntityType[] | undefined; /** It could not be read whether the viewer has a layover on this trip (TR425). */ layovers: boolean;
   onRetry: () => void;
   top: number;
 }) {
-  if (!failed && !layers?.length) return null;
+  if (!failed && !layers?.length && !layovers) return null;
   return (
     <View style={[s.cityBanner, { top }]} testID="map-unread-notice" accessibilityLiveRegion="polite">
       <AlertTriangle size={12} color="#fff" />
       <Text style={[s.cityBannerText, { flexShrink: 1 }]} numberOfLines={1}>
-        {failed ? 'The map could not be updated.' : `Not loaded: ${layers!.map((l) => MAP_LAYER_CONFIG[l].label).join(', ')}.`}
+        {failed ? 'The map could not be updated.' : `Not loaded: ${[...(layers ?? []).map((l) => MAP_LAYER_CONFIG[l].label), ...(layovers ? ['Layovers'] : [])].join(', ')}.`}
       </Text>
       <Pressable accessibilityRole="button" accessibilityLabel="Try loading the map again" onPress={onRetry} hitSlop={16}>
         <Text style={[s.cityBannerText, { textDecorationLine: 'underline' }]}>Try again</Text>

@@ -312,18 +312,18 @@ export async function buildPreferences(
   userId: string, failures?: RememberReadFailures,
 ): Promise<RememberItem[]> {
   let interests: string[] = [];
-  let styles: string[] = [];
+  let styles: string[] = [], chosen: CompassChoices = DEFAULT_CHOICES;
   try {
     const { data, error } = await client
       .from("compass_user_preferences")
-      .select("interests, travel_styles")
+      .select("interests, " + CHOICE_COLUMNS)
       .eq("user_id", userId)
       .maybeSingle(); if (error) throw error;
-    const c = (data ?? {}) as Record<string, unknown>;
+    const c = (data ?? {}) as unknown as Record<string, unknown>;
     interests = arr(c.interests);
-    styles = arr(c.travel_styles);
+    chosen = parseCompassChoices(c);
   } catch (err) { failures?.set("preferences", readErr(err)); /* fall through to profile fallback */ }
-  if (interests.length === 0 && styles.length === 0) {
+  {
     try {
       const { data, error } = await client
         .from("profiles")
@@ -331,9 +331,9 @@ export async function buildPreferences(
         .eq("id", userId)
         .maybeSingle(); if (error) throw error;
       const c = (data ?? {}) as Record<string, unknown>;
-      interests = arr(c.interests);
-      styles = arr(c.travel_styles);
-    } catch (err) { failures?.set("preferences", readErr(err)); }
+      if (interests.length === 0 && chosen.travelStyles.length === 0) interests = arr(c.interests);
+      styles = arr(c.travel_styles); // the profile's and the chosen ones together, as the ranking and the page have them
+    } catch (err) { failures?.set("preferences", readErr(err)); } styles = arr(travelStylesInUse(styles, chosen));
   }
   const items: RememberItem[] = [];
   for (const v of interests) {
@@ -812,3 +812,6 @@ export function readErr(err: unknown): string {
   const message = e && typeof e.message === "string" ? e.message : String(err);
   return code ? `${code}: ${message}` : message;
 }
+
+// Declared below so that no cited line above moves; ESM hoists imports.
+import { CHOICE_COLUMNS, DEFAULT_CHOICES, parseCompassChoices, travelStylesInUse, type CompassChoices } from "../lib/compassChoices.js";

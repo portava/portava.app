@@ -1,3 +1,4 @@
+import { HideCardMenu } from './compass/HideCardMenu.tsx';
 import { EventMenuScrollView } from '../features/eventMenu/EventMenuScrollView.tsx';
 import React, { useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
@@ -109,6 +110,8 @@ export function FitsCard({
         </View>
         <View style={styles.vibes}>
           <View style={styles.vibe}><Text style={styles.vibeText}>{VIBE[ev.category] ?? ev.category}</Text></View>
+          <View style={{ flex: 1 }} />
+          <HideCardMenu card={ev.hideable ?? {}} label={`Hide or mute from ${ev.title}`} />
         </View>
         <View style={[styles.joinBtn, joinLabel === 'Full' && styles.joinBtnFull]}>
           <Text style={[styles.joinText, joinLabel === 'Full' && styles.joinTextFull]}>{joinLabel}</Text>

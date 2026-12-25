@@ -118,3 +118,16 @@ describe('the five answers, in §11.2\'s order', () => {
     assert.equal(mod.sensingLine(today({ sensing: { level: 'safety', intervalSeconds: 30, reasons: ['SAFE_RETURN_ACTIVE'], reading: 'x' } }) as any), 'Checking location every 30 s (safety) — SAFE_RETURN_ACTIVE');
   });
 });
+
+describe('"Where am I now?" in a layover (census-trips TR425)', () => {
+  before(async () => { mod = await import('../tripToday.ts'); });
+  const plan = { id: 'p1', title: 'Layover in London (LHR)', category: 'layover', status: 'confirmed', startsAt: null, endsAt: null, locationName: 'Heathrow Airport' };
+  const now = (currentPlan: object, phase: string | null) => mod.todayAnswers(today({ currentPlan, nowState: { phase, reason: 'r', primaryFocus: null } }) as any)[0]!.answer;
+
+  it('is the layover, whatever the phase, so that nobody in one is told that nothing is in progress', () => {
+    for (const phase of ['ACTIVE_PLAN', 'ARRIVAL_DAY', null]) assert.equal(now({ ...plan, layoverSessionId: 's1' }, phase), 'Layover in London (LHR) at Heathrow Airport');
+  });
+  it('reads as before when the server does not say that it is this person\'s own', () => {
+    for (const other of [plan, { ...plan, layoverSessionId: null }]) assert.equal(now(other, 'ACTIVE_PLAN'), 'On a plan — Layover in London (LHR) at Heathrow Airport');
+  });
+});

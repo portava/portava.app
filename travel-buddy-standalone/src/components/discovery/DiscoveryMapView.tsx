@@ -14,7 +14,7 @@
  */
 import { EventViewport } from '../../features/eventMenu/EventMenuScrollView.tsx';
 import { VisibleProjectedRecommendation } from './VisibleRecommendation.tsx';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any
@@ -29,13 +29,13 @@ import {
   DARK_MAP_STYLE_URL,
   PORTAVA_DARK_MAP_STYLE, portavaBaseMapStyle,
 } from '../../constants/mapStyle.ts';
-import type { StyleSpecification } from '@maplibre/maplibre-gl-style-spec';
+import type { StyleSpecification } from '@maplibre/maplibre-gl-style-spec'; import type { CameraRef } from '@maplibre/maplibre-react-native';
 import { EntityMapLayers } from '../map/EntityMarkers.tsx';
 import { ActivityZoneLayer } from '../map/ActivityZone.tsx';
 import { CrowdFlowLayer } from '../map/CrowdFlowLine.tsx';
 import { TravelerFlowLayer } from '../map/TravelerFlowLine.tsx';
 import { UserPositionMarker, hasViewerPosition } from '../map/UserPositionMarker.tsx';
-import type { MapObject } from '../../types/mapObjects.ts';
+import type { MapObject } from '../../types/mapObjects.ts'; import { useOptionalMapStore } from '../../stores/mapStore.tsx'; import { cameraThatEndsFollowing, useMapLive, type MapLive } from '../../features/map/live/mapLivePosition.ts';
 import type { MapEntity, ToggleableEntityType } from '../../types/mapTypes.ts';
 import { color, space, radius, type as t, avatar, icon, dot } from '../../theme/tokens.ts';
 import {
@@ -94,11 +94,11 @@ export interface DiscoveryMapViewProps { children?: React.ReactNode;
   bottomInset?: number;
   /**
    * Optional camera ref forwarded from a parent screen (e.g. the full-screen
-   * /map route) so an external Recenter button can call setCamera directly.
+   * /map route) so an external Recenter button can call easeTo directly.
    * When omitted, DiscoveryMapView manages its own internal camera ref.
+   * Typed by the library: as `any` it hid calls to a method that v11 dropped.
    */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  externalCameraRef?: React.RefObject<any>;
+  externalCameraRef?: React.RefObject<CameraRef | null>;
 
   // ── Entity layers ───────────────────────────────────────────────────────────
   //
@@ -397,10 +397,10 @@ export function DiscoveryMapView({
   const initialView = vp ?? (allowWorldView ? { center: [0, 0] as [number, number], zoom: 1 } : null);
 
   const travelerCount = useMemo(() => mappable.filter((p) => isDbPlace(p.id)).length, [mappable]);
-  const mapFrame = useRef<View>(null);
-  const internalCameraRef = useRef<any>(null);
+  const mapFrame = useRef<View>(null); const mapStore = useOptionalMapStore(), live = mapStore?.live ?? null; // null wherever this is not the full-screen map
+  const internalCameraRef = useRef<CameraRef | null>(null);
   // Prefer the external ref forwarded from the parent screen (e.g. FullScreenMapScreen)
-  // so MapTopControls can call setCamera on it. Fall back to the internal ref when
+  // so MapTopControls can call easeTo on it. Fall back to the internal ref when
   // DiscoveryMapView is embedded without an external ref (e.g. in the Discover tab).
   const cameraRef = externalCameraRef ?? internalCameraRef;
   const hasUser = userLat != null && userLng != null;
@@ -462,7 +462,7 @@ export function DiscoveryMapView({
   // Throttled camera tracking (250ms): zoom feeds cluster bucketing, centre
   // feeds the travelers fetch so panning to a new city loads its travelers, and
   // onCameraChange hands both to the parent's render pipeline.
-  const handleRegionChange = (e: any) => {
+  const handleRegionChange = (e: any) => { if (typeof e?.nativeEvent?.bearing === 'number') live?.setBearing(e.nativeEvent.bearing);
     // §30 USER_PANNED — reported before (and independently of) the throttled
     // camera report: a gesture must hand the camera to the machine promptly,
     // and the machine's USER_PANNED is idempotent (a second one is a no-op), so
@@ -558,13 +558,13 @@ export function DiscoveryMapView({
     reportLongPress(lat, lng, screenX, screenY);
   };
 
-  const recenterOnMe = () => {
-    if (hasUser && cameraRef.current) {
-      cameraRef.current.setCamera({
-        centerCoordinate: [userLng as number, userLat as number],
-        zoomLevel: 14,
-        animationDuration: 600,
-      });
+  const recenterOnMe = () => { mapStore?.dispatchMapEvent({ type: 'RECENTER' }); // §30, as in MapTopControls: the pan is over, the camera is the machine's again
+    if (hasUser && cameraRef.current) { const now = live?.get().fix;
+      cameraRef.current.easeTo({
+        center: now ? [now.lng, now.lat] : [userLng as number, userLat as number],
+        zoom: 14,
+        duration: 600,
+      }); live?.follow(600); // after the move, which ends any following
     }
   };
 
@@ -591,11 +591,11 @@ export function DiscoveryMapView({
         }}
         logo={false}
         attribution={false}
-        onRegionWillChange={onCameraUnsettled}
+        onRegionWillChange={(e) => { if (e?.nativeEvent?.userInteraction) live?.place(); onCameraUnsettled?.(); }}
         onRegionDidChange={handleRegionChange}
         onLongPress={onLongPressMap ? handleLongPress : undefined}
       >
-        <Camera
+        <MapCamera live={live} keepsToPerson={hasUser && !onCameraUnsettled}
           ref={cameraRef}
           initialViewState={initialView}
         />
@@ -688,10 +688,10 @@ export function DiscoveryMapView({
                 : undefined
             }
             onPressCluster={(lat, lng, currentZoom) => {
-              cameraRef.current?.setCamera({
-                centerCoordinate: [lng, lat],
-                zoomLevel: Math.min(currentZoom + 1.8, 17),
-                animationDuration: 450,
+              cameraRef.current?.easeTo({
+                center: [lng, lat],
+                zoom: Math.min(currentZoom + 1.8, 17),
+                duration: 450,
               });
             }}
           />
@@ -702,10 +702,10 @@ export function DiscoveryMapView({
             zoom={zoom ?? initialView.zoom}
             onPressTraveler={setSelectedTraveler}
             onPressCluster={(c) => {
-              cameraRef.current?.setCamera({
-                centerCoordinate: [c.lng, c.lat],
-                zoomLevel: Math.min((zoom ?? initialView.zoom) + 1.8, 17),
-                animationDuration: 450,
+              cameraRef.current?.easeTo({
+                center: [c.lng, c.lat],
+                zoom: Math.min((zoom ?? initialView.zoom) + 1.8, 17),
+                duration: 450,
               });
             }}
           />
@@ -863,6 +863,34 @@ export function DiscoveryMapView({
 }
 
 // ── Styles ────────────────────────────────────────────────────────────────────
+
+/**
+ * The camera. On the full-screen map the screen gets it in a form that ends the following when the screen
+ * sends the map elsewhere, and after "centre on me" it goes along with the person. `keepsToPerson` is
+ * false while an area is picked by the centre of the map.
+ */
+function MapCamera({ live, keepsToPerson, ref, initialViewState }: {
+  live: MapLive | null; keepsToPerson: boolean;
+  ref: React.Ref<CameraRef | null>; initialViewState: React.ComponentProps<typeof Camera>['initialViewState'];
+}) {
+  const own = useRef<CameraRef | null>(null);
+  useImperativeHandle<CameraRef | null, CameraRef | null>(ref, () => (own.current && live ? cameraThatEndsFollowing(own.current, live) : own.current), [live]);
+  const { fix, following } = useMapLive(live);
+  const lat = fix?.lat, lng = fix?.lng;
+  useEffect(() => {
+    if (!live || !keepsToPerson || !following || lat === undefined || lng === undefined) return;
+    let later: ReturnType<typeof setTimeout> | undefined;
+    const go = () => {
+      const wait = live.heldFor();
+      if (live.isReached(lat, lng)) return;
+      if (wait > 0) later = setTimeout(go, wait);
+      else own.current?.easeTo({ center: [lng, lat], duration: 500 });
+    };
+    go();
+    return () => clearTimeout(later);
+  }, [live, keepsToPerson, following, lat, lng]);
+  return <Camera ref={own} initialViewState={initialViewState} />;
+}
 
 const s = StyleSheet.create({
   meDotOuter: {

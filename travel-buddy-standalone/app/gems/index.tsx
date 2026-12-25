@@ -4,6 +4,9 @@
  *
  * Tab bar: Discover · Saved · Layover
  */
+import { useSession } from '../../src/context/SessionContext';
+import { HideCardMenu } from '../../src/components/compass/HideCardMenu';
+import { isHiddenCard, useHiddenChoices } from '../../src/services/hiddenChoices';
 import { EventMenuFlatList } from '../../src/features/eventMenu/EventMenuScrollView.tsx';
 import React, { useState, useCallback, useMemo } from 'react';
 import {
@@ -43,7 +46,8 @@ const CATEGORIES: Array<{ key: GemCategory | 'all'; label: string; icon: string 
 
 import { VisibleRecommendation } from '../../src/components/discovery/VisibleRecommendation.tsx';
 
-function GemCard({ gem, onPress }: { gem: HiddenGem; onPress: () => void }) {
+/** `suggested`: not one of their saved gems. */
+function GemCard({ gem, onPress, suggested = false }: { gem: HiddenGem; onPress: () => void; suggested?: boolean }) {
   const isProtected   = gem.sensitivityLevel === 'protected';
   const isApproximate = gem.coordsPrecision === 'approximate';
 
@@ -121,6 +125,7 @@ function GemCard({ gem, onPress }: { gem: HiddenGem; onPress: () => void }) {
         )}
       </View>
     </TouchableOpacity>
+    {suggested ? <HideCardMenu card={fromGem(gem)} label={`Hide or mute from ${gem.name}`} style={styles.cardMenu} tint="#fff" /> : null}
     </VisibleRecommendation>
   );
 }
@@ -136,10 +141,13 @@ function DiscoverTab({ viewMode = 'list' }: { viewMode?: 'list' | 'map' }) {
   const [nearMe, setNearMe]       = useState(false);
   const [myCoords, setMyCoords]   = useState<{ lat: number; lng: number } | null>(null);
 
-  const { gems: allGems, loading, error, refresh } = useGemList({
+  const { gems: found, loading, error, refresh } = useGemList({
     city:     appliedCity || undefined,
     category: category === 'all' ? undefined : category,
   });
+
+  const hidden = useHiddenChoices(); const { userId } = useSession();
+  const allGems = useMemo(() => found.filter((g) => g.submittedBy === userId || !isHiddenCard(hidden, fromGem(g))), [found, hidden, userId]);
 
   // Real "Near Me": fetch device GPS on demand, then filter/sort by distance.
   const handleNearMe = useCallback(async () => {
@@ -248,7 +256,7 @@ function DiscoverTab({ viewMode = 'list' }: { viewMode?: 'list' | 'map' }) {
             data={gems}
             keyExtractor={(g) => g.id}
             renderItem={({ item }) => (
-              <GemCard gem={item} onPress={() => router.push(`/gems/${item.id}`)} />
+              <GemCard suggested gem={item} onPress={() => router.push(`/gems/${item.id}`)} />
             )}
             contentContainerStyle={styles.list}
             refreshControl={<RefreshControl refreshing={loading} onRefresh={refresh} />}
@@ -483,7 +491,11 @@ function categoryColor(cat: GemCategory): string {
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 
+const fromGem = (gem: HiddenGem) => ({ category: gem.category, topics: gem.vibeTags });
+
 const styles = StyleSheet.create({
+  /** Beside the card's own button and not inside it. */
+  cardMenu: { position: 'absolute', top: 12, right: 12, padding: 6, borderRadius: 14, backgroundColor: 'rgba(0,0,0,0.45)' },
   root: { flex: 1, backgroundColor: '#0A1628' },
 
   header: {

@@ -266,7 +266,7 @@ export function buildTripPassportProjection(inputs: PostTripInputs): TripPasspor
 
 import { tripOperationalProjectionsGate } from "../policies/tripOperationalProjections.js"; import { tripStatusAtRead } from "../invariants/tripStatus.js";
 import { logger } from "../../../lib/logger.js"; import { readStampPresenceView } from "../../../services/passport/stampPresenceView.js";
-import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess, canSeePlanItemLocation } from "../policies/privateAnchorAccess.js";
+import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess, canSeePlanItemLocation } from "../policies/privateAnchorAccess.js"; import { isSomebodyElsesLayover } from "../policies/layoverInPlan.js";
 import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { withPlanTimes } from "../../../server/trips/planItemTimes.js"; import { comparesAsStored, knownMoments } from "../services/PlanItemTime.js"; import { sentCopyId } from "../../../services/hiddenGems/gemPlanItems.js";
 
 const log = logger.child({ mod: "tripPostTrip" });
@@ -371,7 +371,7 @@ export async function readPostTripInputs(sc: any, tripId: string, viewerId: stri
     unread.push("trip_outcomes", "trip_meeting_checkpoints");
   }
 
-  const shownItems = withholdDecidedPlanItems(await withPlanTimes(sc, tripId, (items ?? []) as any[]), await planItemAccessFor(sc, tripId, viewerId)); if (!shownItems) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The plan could not be read" };
+  const shownItems = withholdDecidedPlanItems(await withPlanTimes(sc, tripId, ((items ?? []) as any[]).filter((p) => !isSomebodyElsesLayover(p, viewerId))), await planItemAccessFor(sc, tripId, viewerId)); /* TR425: somebody else's layover is nothing that this person did */ if (!shownItems) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The plan could not be read" };
   return {
     ok: true,
     inputs: {

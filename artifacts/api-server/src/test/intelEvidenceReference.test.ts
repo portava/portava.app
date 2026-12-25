@@ -1,4 +1,4 @@
-import {activeMediaAccountRead} from './helpers/mediaAccountReadFixture.js';
+import {activeMediaAccountRead} from './helpers/mediaAccountReadFixture.js'; import { withFolders } from "./helpers/storageFolders.js"; import './helpers/withoutRulings.js';
 import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
 /**
  * intel_evidence.reference names no account — census-map §45.
@@ -396,7 +396,7 @@ function bridgeClient(opts: { deletionUserId?: string; rows?: Record<string, any
       if (fn === CONTRIBUTOR_TOKENS_FOR_ACTOR_RPC) return { data: opts.tokens?.[String(args.p_actor_id)] ?? [], error: null };
       return { data: fn === 'erase_media_events_for_actor' ? { deleted: 0, more: false } : null, error: null };
     },
-    storage: {
+    storage: withFolders({
       from: (bucket: string) => ({
         remove: async (paths: string[]) => {
           ops.push({ table: `storage:${bucket}`, op: "remove", filters: [] });
@@ -404,7 +404,7 @@ function bridgeClient(opts: { deletionUserId?: string; rows?: Record<string, any
           return { data: paths.map((name) => ({ name })), error: null };
         },
       }),
-    },
+    }),
     auth: { admin: { deleteUser: async (id: string) => { authDeleted.push(id); return { data: {}, error: null }; } } },
   };
 }

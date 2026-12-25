@@ -962,7 +962,7 @@ async function decide(
         const trBlocked = await fetchBlockedSet(sc, viewerId);
         if (trBlocked === null) return false;
         if (trBlocked.has(tripOwnerId)) return false;
-        if (!(await isTripMember(sc, gv.entity_id, viewerId))) return false;
+        if (!(await isTripMember(sc, gv.entity_id, viewerId))) return false; if (tripOwnerId === null) return true; // the organizer deleted the account: there is nobody left who could have hidden it
         return authorizeMediaContext(sc, viewerId, tripOwnerId, {
           contextType: "trip",
           contextId: String(gv.entity_id),

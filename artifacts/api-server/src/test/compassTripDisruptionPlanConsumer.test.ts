@@ -129,7 +129,7 @@ describe("CT02 disruption plan on the mounted main-model prompt path", () => {
     const reads = requests.filter(({ url }) => isDisruptionRead(url));
     assert.equal(reads.length, 1);
     assert.equal(reads[0]!.method, "GET");
-    for (const [key, value] of Object.entries({ select: "id,title,place_id,status,creator_id,location_is_private,privacy_scope",
+    for (const [key, value] of Object.entries({ select: "id,title,place_id,status,source_type,creator_id,location_is_private,privacy_scope",
       trip_id: `eq.${TRIP}`, day_date: `eq.${TODAY}`, status: "neq.cancelled", removed_at: "is.null", limit: "5" })) {
       assert.equal(reads[0]!.url.searchParams.get(key), value);
     }

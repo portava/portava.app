@@ -25,7 +25,7 @@ import { LayoverModeSheet } from '../../src/components/layover/LayoverModeSheet'
 import type { DiscoveryCategory, DiscoveryPlace, DiscoveryContextMode, DiscoveryFilters, DiscoveryIntentMode } from '../../src/services/discovery';
 import { getDiscoveryCategoryCounts } from '../../src/services/discovery';
 import { DiscoveryCategoryTab, FilterStrip, SORT_LABELS } from '../../src/components/discovery/DiscoveryCategoryTab';
-import { PlaceDetailSheet } from '../../src/components/discovery/PlaceDetailSheet';
+import { PlaceDetailSheet } from '../../src/components/discovery/PlaceDetailSheet'; import { fromPlace } from '../../src/services/hiddenChoices';
 import { ForYouTab } from '../../src/components/discovery/ForYouTab';
 import { DiscoveryIntentModeSelector, useDiscoveryIntentModeCapability } from '../../src/components/discovery/DiscoveryIntentModeSelector';
 import { DestinationBar } from '../../src/components/discovery/DestinationBar';
@@ -1177,7 +1177,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
         onClose={closePlace}
         onAddToPlan={handleAddToPlanFromPlace}
         // Compass owns its own exposure. Do not attach a Discovery outcome.
-        rankSurface={compassPlace ? null : 'discovery'}
+        rankSurface={compassPlace ? null : 'discovery'} hideable={compassPlace || !ordinaryPlace ? undefined : fromPlace(ordinaryPlace)}
       />
 
       {/* City picker — triggered from DestinationBar or location context */}

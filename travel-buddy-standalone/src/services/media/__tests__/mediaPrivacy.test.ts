@@ -122,6 +122,14 @@ describe('§34 "Show neighborhood only" (census-media §36)', () => {
   });
 });
 
+it('a place that cannot be watched is not promised to wait until somebody has left', () => {
+  for (const mode of ['delayed_until_exit', 'none']) {
+    assert.match(locationPrivacyHint(mode, { hasPlace: true, watched: false }), /waits 24 hours/);
+    assert.doesNotMatch(locationPrivacyHint(mode, { hasPlace: true, watched: true }), /24 hours\. Others/);
+  }
+  assert.doesNotMatch(locationPrivacyHint('city_only', { hasPlace: true, watched: false }), /waits/);
+});
+
 describe('nextTimeAt — an hour that has passed today means tomorrow, never "at once"', () => {
   const at = (h: number, m = 0) => new Date(2000, 0, 1, h, m); // as the hour field hands it over: only the hour counts
   const said = (d: Date) => [d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds()];

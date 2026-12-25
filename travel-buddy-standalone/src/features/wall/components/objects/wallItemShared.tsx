@@ -573,7 +573,7 @@ function SocialActionRowForObject({ projection, onDark, onOpenPost }: { projecti
       <Pressable style={s.action} onPress={share} accessibilityRole="button" accessibilityLabel="Share">
         <Share2 size={icon.s20} color={actionTint} />
       </Pressable>
-      <View style={{ flex: 1 }} />
+      <View style={{ flex: 1 }} /><HideCardMenu card={fromFeedback(projection.feedback)} style={s.hideMenu} tint={actionTint} />
       {postLike ? <SaveButton entityType="post" entityId={projection.canonicalObjectId} initialSaved={projection.viewerSaved === true} size={icon.s20} tint={onDark ? color.onInk : undefined} recordRankOutcome={false} onSavedChange={(saved) => {
         if (saved) { trackEngagement(projection, 'save'); trackAction(projection, 'save'); }
       }} /> : null}
@@ -621,11 +621,11 @@ export function NotInterestedControl({
   };
   return (
     <Pressable
-      style={s.notInterested}
+      style={[s.notInterested, projection.objectType === 'postcard' && s.notInterestedOnPicture]}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel="Not interested"
-      hitSlop={8}
+      hitSlop={10}
       testID={`wall-not-interested-${projection.projectionId}`}
     >
       {/* §36 / WCAG 1.4.11: this icon is the ENTIRE visual of a control — there is
@@ -694,14 +694,14 @@ const s = StyleSheet.create({
     gap: space.lg,
     marginTop: space.md,
   },
-  action: { padding: space.xs },
+  action: { padding: space.xs }, hideMenu: { marginVertical: -8, marginHorizontal: -10 }, // 44 to tap in a row of 28
   notInterested: {
     position: 'absolute',
     top: space.sm,
-    right: space.sm,
+    right: space.lg, // the feed's own padding: with less it stood across the edge of the card
     padding: space.xs,
     zIndex: 2,
-  },
+  }, notInterestedOnPicture: { top: 20, right: 78, backgroundColor: color.paperRaised, borderRadius: radius.pill }, // a postcard starts with its picture: beside the button that opens it in full
   mediaFrame: {
     width: '100%',
     backgroundColor: color.haze,
@@ -714,7 +714,7 @@ const s = StyleSheet.create({
 
 // Imported at the TAIL so no cited line above moves; ESM hoists it.
 import { pickWallImageRef, wallImageTargetPx } from '../../services/wallImageVariant.ts';
-import { entityUrl } from '../../../../services/shareAdapters.ts';
+import { entityUrl } from '../../../../services/shareAdapters.ts'; import { HideCardMenu } from '../../../../components/compass/HideCardMenu.tsx'; import { fromFeedback } from '../../../../services/hiddenChoices.ts';
 
 // ── Share (spec §2 "share") — at the tail for the same reason ───────────────
 

@@ -11,7 +11,7 @@
 
 import type { UserPreferenceProfile } from "./preferenceLearning.js";
 import { scoreRecommendation } from "./preferenceLearning.js";
-import type { DailyWeather } from "./weatherCache.js"; import { digits, EARLIEST_SHIFT_MS, LATEST_SHIFT_MS, readTimeText, storedMs, timeFields, type ItemTime, type TimeKind } from "../domain/trips/services/PlanItemTime.js";
+import type { DailyWeather } from "./weatherCache.js"; import { digits, EARLIEST_SHIFT_MS, LATEST_SHIFT_MS, readTimeText, storedMs, timeFields, type ItemTime, type TimeKind } from "../domain/trips/services/PlanItemTime.js"; import { layoversAmong } from "../domain/trips/policies/layoverInPlan.js";
 
 export type BriefWarningKind =
   | "time_overlap"
@@ -102,7 +102,7 @@ interface PlanRow {
   category: string;
   status: string;
   location_name: string | null;
-  day_date: string | null; /** What starts_at and ends_at mean (server/trips/planItemTimes.ts). Without it the hour is the one in the text. */ plan_time?: ItemTime; location_withheld?: boolean;
+  day_date: string | null; /** What starts_at and ends_at mean (server/trips/planItemTimes.ts). Without it the hour is the one in the text. */ plan_time?: ItemTime; location_withheld?: boolean; /** As stored: whose layover it is (policies/layoverInPlan.ts). */ source_type?: unknown; creator_id?: unknown;
   warnings?: string[];
 }
 
@@ -183,7 +183,7 @@ export function buildDailyBrief(opts: {
   if (cancelledMeetups.length > 0) warnings.push("cancelled_meetup");
 
   // Compute open windows (simplified: before first item, between items, after last item)
-  const openWindows = perhapsToday ? [] : computeOpenWindows(dayItems, date);
+  const own = layoversAmong(planItems, userId), layovers = planItems.filter((i) => own.get(i.id) === true); const openWindows = perhapsToday ? [] : computeOpenWindows([...dayItems, ...layovers.filter((i) => lastsInto(i, date))], date, layovers);
   if (openWindows.length > 0 && dayItems.length === 0) warnings.push("free_window_unplanned");
 
   // Compute gap days — trip days with no plan items at all
@@ -335,11 +335,11 @@ function computeGapDays(
   return gaps;
 }
 
-function computeOpenWindows(items: PlanRow[], date: string): BriefOpenWindow[] {
+function computeOpenWindows(items: PlanRow[], date: string, layovers: PlanRow[]): BriefOpenWindow[] {
   const windows: BriefOpenWindow[] = []; if (items.some(hourUnknown)) return windows; // nobody can say what is free around an hour nobody can place
-  const timed = items.map((i) => ({ start: onClock(i, "start"), end: onClock(i, "end") }))
-    .filter((i): i is { start: number; end: number | null } => i.start !== null)
-    .sort((a, b) => a.start - b.start);
+  const timed = items.map((i) => ({ start: onClock(i, "start"), end: onClock(i, "end"), holds: layovers.includes(i) }))
+    .filter((i): i is { start: number; end: number | null; holds: boolean } => i.start !== null)
+    .sort((a, b) => a.start - b.start); const heldUntil = (last: number) => Math.max(...timed.slice(0, last + 1).map((i) => (i.holds && i.end !== null ? i.end : -Infinity))); // a layover holds other plans: after a lunch in it the time is free only once the layover is over as well
 
   if (timed.length === 0) {
     windows.push({ label: "All day open", startTime: "09:00", endTime: "22:00" });
@@ -359,9 +359,9 @@ function computeOpenWindows(items: PlanRow[], date: string): BriefOpenWindow[] {
   for (let i = 0; i < timed.length - 1; i++) {
     const current = timed[i];
     const next = timed[i + 1];
-    const currentEnd = current.end !== null
+    const currentEnd = Math.max(heldUntil(i), current.end !== null
       ? current.end
-      : current.start + 60 * 60 * 1000;
+      : current.start + 60 * 60 * 1000);
     const nextStart = next.start;
     const gap = nextStart - currentEnd;
     if (gap >= 90 * 60 * 1000) {
@@ -374,9 +374,9 @@ function computeOpenWindows(items: PlanRow[], date: string): BriefOpenWindow[] {
   }
 
   const lastItem = timed[timed.length - 1];
-  const lastEnd = lastItem.end !== null
+  const lastEnd = Math.max(heldUntil(timed.length - 1), lastItem.end !== null
     ? lastItem.end
-    : lastItem.start + 60 * 60 * 1000;
+    : lastItem.start + 60 * 60 * 1000);
   const dayEnd = Date.parse(`${date}T22:00:00Z`);
   if (dayEnd - lastEnd >= 90 * 60 * 1000) {
     windows.push({
@@ -463,4 +463,10 @@ function hourUnknown(i: PlanRow): boolean {
   const t = i.plan_time;
   const unknown = (kind: TimeKind, shown: string | null) => kind === "unsettled" || (kind === "moment" && shown === null);
   return t !== undefined && !onlyDigits(i) && i.starts_at !== null && (unknown(t.kind, t.shownStart) || (i.ends_at !== null && unknown(t.endKind, t.shownEnd)));
+}
+
+/** An item of another day that has begun before nine and is not over by then, for the layover that runs through the night. */
+function lastsInto(i: PlanRow, date: string): boolean {
+  const [start, end, nine] = [onClock(i, "start"), onClock(i, "end"), Date.parse(`${date}T09:00:00Z`)];
+  return dayOf(i) !== date && start !== null && end !== null && start < nine && end > nine;
 }

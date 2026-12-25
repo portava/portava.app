@@ -379,9 +379,9 @@ export function replanForWindowChange(args: {
   // would describe a session that never existed.
   const applied = applyEventToInputs(event, args.before, null);
   if (
-    applied.session.arrivalTime !== args.after.arrivalTime ||
-    applied.session.departureTime !== args.after.departureTime ||
-    applied.session.boardingTime !== args.after.boardingTime
+    !sameMoment(applied.session.arrivalTime, args.after.arrivalTime) ||
+    !sameMoment(applied.session.departureTime, args.after.departureTime) ||
+    !sameMoment(applied.session.boardingTime, args.after.boardingTime)
   ) {
     return {
       ran: false,
@@ -1003,3 +1003,8 @@ export function prepareDurableExternalSettlement(result:HandleEventResult,owner:
   return {computation,budget:timeBudgetRowFor(snapshotId,decision.sessionId,record),returnPlan:returnPlanRowFor(snapshotId,decision.sessionId,record),publication,decision};
 }
 import { certifiedComputationRowFor, timeBudgetRowFor, returnPlanRowFor } from '../layover/LayoverDecisionStore.js';
+
+/** One moment, however it is spelled: the database writes `+00:00` where a Date writes `Z`. As text, every edit that moved only the landing looked like another window. */
+function sameMoment(a: string | null | undefined, b: string | null | undefined): boolean {
+  return a === b || (typeof a === "string" && typeof b === "string" && Date.parse(a) === Date.parse(b));
+}

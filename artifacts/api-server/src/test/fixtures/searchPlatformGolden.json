@@ -97,6 +97,7 @@
         "profiles",
         "profile_privacy_settings",
         "location_preferences",
+        "compass_user_preferences",
         "profile_privacy_settings",
         "user_follows",
         "friend_requests",
@@ -129,6 +130,10 @@
         {
           "table": "location_preferences",
           "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
+        },
+        {
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
         },
         {
           "table": "profile_privacy_settings",
@@ -263,6 +268,7 @@
         "profiles",
         "profile_privacy_settings",
         "location_preferences",
+        "compass_user_preferences",
         "rent_buddy_profiles",
         "rent_buddy_user_limits",
         "feature_flags",
@@ -297,6 +303,10 @@
         {
           "table": "location_preferences",
           "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
+        },
+        {
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
         },
         {
           "table": "rent_buddy_profiles",
@@ -2260,6 +2270,7 @@
         "profiles",
         "profile_privacy_settings",
         "location_preferences",
+        "compass_user_preferences",
         "profile_privacy_settings",
         "user_follows",
         "friend_requests",
@@ -2291,6 +2302,10 @@
         {
           "table": "location_preferences",
           "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
+        },
+        {
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
         },
         {
           "table": "profile_privacy_settings",
@@ -2878,6 +2893,7 @@
         "profiles",
         "profiles",
         "location_preferences",
+        "compass_user_preferences",
         "profile_privacy_settings",
         "event_rsvps",
         "profiles",
@@ -2885,14 +2901,15 @@
         "post_media",
         "hidden_gems",
         "location_preferences",
+        "compass_user_preferences",
         "rent_buddy_profiles",
         "rent_buddy_user_limits",
         "profiles",
-        "profile_privacy_settings",
         "profiles",
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
+        "profile_privacy_settings",
         "feature_flags",
         "user_follows",
         "friend_requests",
@@ -3010,6 +3027,10 @@
           "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
         },
         {
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
+        },
+        {
           "table": "profile_privacy_settings",
           "cols": "user_id"
         },
@@ -3038,6 +3059,10 @@
           "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
         },
         {
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
+        },
+        {
           "table": "rent_buddy_profiles",
           "cols": "id, user_id, categories, category_approvals, nightlife_admin_approved, status, admin_status, risk_hold, risk_review_status, verification_status, id_verified, phone_verified"
         },
@@ -3050,16 +3075,16 @@
           "cols": "id"
         },
         {
-          "table": "profile_privacy_settings",
-          "cols": "user_id"
-        },
-        {
           "table": "profiles",
           "cols": "id"
         },
         {
           "table": "trip_plan_items",
           "cols": "id, source_id, source_type, creator_id"
+        },
+        {
+          "table": "profile_privacy_settings",
+          "cols": "user_id"
         },
         {
           "table": "user_follows",
@@ -3357,6 +3382,7 @@
         "profiles",
         "profiles",
         "location_preferences",
+        "compass_user_preferences",
         "profile_privacy_settings",
         "event_rsvps",
         "profiles",
@@ -3364,14 +3390,15 @@
         "post_media",
         "hidden_gems",
         "location_preferences",
+        "compass_user_preferences",
         "rent_buddy_profiles",
         "rent_buddy_user_limits",
         "profiles",
-        "profile_privacy_settings",
         "profiles",
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
+        "profile_privacy_settings",
         "feature_flags",
         "user_follows",
         "friend_requests",
@@ -3488,6 +3515,10 @@
           "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
         },
         {
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
+        },
+        {
           "table": "profile_privacy_settings",
           "cols": "user_id"
         },
@@ -3516,6 +3547,10 @@
           "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
         },
         {
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
+        },
+        {
           "table": "rent_buddy_profiles",
           "cols": "id, user_id, categories, category_approvals, nightlife_admin_approved, status, admin_status, risk_hold, risk_review_status, verification_status, id_verified, phone_verified"
         },
@@ -3528,16 +3563,16 @@
           "cols": "id"
         },
         {
-          "table": "profile_privacy_settings",
-          "cols": "user_id"
-        },
-        {
           "table": "profiles",
           "cols": "id"
         },
         {
           "table": "trip_plan_items",
           "cols": "id, source_id, source_type, creator_id"
+        },
+        {
+          "table": "profile_privacy_settings",
+          "cols": "user_id"
         },
         {
           "table": "user_follows",
@@ -3751,9 +3786,11 @@
         "trip_plan_items",
         "profiles",
         "location_preferences",
+        "compass_user_preferences",
         "profile_privacy_settings",
         "hidden_gems",
         "location_preferences",
+        "compass_user_preferences",
         "rent_buddy_profiles",
         "rent_buddy_user_limits",
         "profile_privacy_settings",
@@ -3855,6 +3892,10 @@
           "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
         },
         {
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
+        },
+        {
           "table": "profile_privacy_settings",
           "cols": "user_id"
         },
@@ -3865,6 +3906,10 @@
         {
           "table": "location_preferences",
           "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
+        },
+        {
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
         },
         {
           "table": "rent_buddy_profiles",
@@ -4545,6 +4590,7 @@
         "profiles",
         "profiles",
         "location_preferences",
+        "compass_user_preferences",
         "profile_privacy_settings",
         "event_rsvps",
         "profiles",
@@ -4552,14 +4598,15 @@
         "post_media",
         "hidden_gems",
         "location_preferences",
+        "compass_user_preferences",
         "rent_buddy_profiles",
         "rent_buddy_user_limits",
         "profiles",
-        "profile_privacy_settings",
         "profiles",
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
+        "profile_privacy_settings",
         "user_follows",
         "friend_requests",
         "user_friendships",
@@ -4671,6 +4718,10 @@
           "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
         },
         {
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
+        },
+        {
           "table": "profile_privacy_settings",
           "cols": "user_id"
         },
@@ -4699,6 +4750,10 @@
           "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
         },
         {
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
+        },
+        {
           "table": "rent_buddy_profiles",
           "cols": "id, user_id, categories, category_approvals, nightlife_admin_approved, status, admin_status, risk_hold, risk_review_status, verification_status, id_verified, phone_verified"
         },
@@ -4711,16 +4766,16 @@
           "cols": "id"
         },
         {
-          "table": "profile_privacy_settings",
-          "cols": "user_id"
-        },
-        {
           "table": "profiles",
           "cols": "id"
         },
         {
           "table": "trip_plan_items",
           "cols": "id, source_id, source_type, creator_id"
+        },
+        {
+          "table": "profile_privacy_settings",
+          "cols": "user_id"
         },
         {
           "table": "user_follows",
@@ -5379,6 +5434,7 @@
         "profiles",
         "profiles",
         "location_preferences",
+        "compass_user_preferences",
         "profile_privacy_settings",
         "event_rsvps",
         "profiles",
@@ -5386,14 +5442,15 @@
         "post_media",
         "hidden_gems",
         "location_preferences",
+        "compass_user_preferences",
         "rent_buddy_profiles",
         "rent_buddy_user_limits",
         "profiles",
-        "profile_privacy_settings",
         "profiles",
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
+        "profile_privacy_settings",
         "feature_flags",
         "user_follows",
         "friend_requests",
@@ -5511,6 +5568,10 @@
           "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
         },
         {
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
+        },
+        {
           "table": "profile_privacy_settings",
           "cols": "user_id"
         },
@@ -5539,6 +5600,10 @@
           "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
         },
         {
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
+        },
+        {
           "table": "rent_buddy_profiles",
           "cols": "id, user_id, categories, category_approvals, nightlife_admin_approved, status, admin_status, risk_hold, risk_review_status, verification_status, id_verified, phone_verified"
         },
@@ -5551,16 +5616,16 @@
           "cols": "id"
         },
         {
-          "table": "profile_privacy_settings",
-          "cols": "user_id"
-        },
-        {
           "table": "profiles",
           "cols": "id"
         },
         {
           "table": "trip_plan_items",
           "cols": "id, source_id, source_type, creator_id"
+        },
+        {
+          "table": "profile_privacy_settings",
+          "cols": "user_id"
         },
         {
           "table": "user_follows",
@@ -6295,6 +6360,7 @@
         "profiles",
         "profiles",
         "location_preferences",
+        "compass_user_preferences",
         "profile_privacy_settings",
         "event_rsvps",
         "profiles",
@@ -6302,14 +6368,15 @@
         "post_media",
         "hidden_gems",
         "location_preferences",
+        "compass_user_preferences",
         "rent_buddy_profiles",
         "rent_buddy_user_limits",
         "profiles",
-        "profile_privacy_settings",
         "profiles",
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
+        "profile_privacy_settings",
         "feature_flags",
         "user_follows",
         "friend_requests",
@@ -6427,6 +6494,10 @@
           "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
         },
         {
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
+        },
+        {
           "table": "profile_privacy_settings",
           "cols": "user_id"
         },
@@ -6455,6 +6526,10 @@
           "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
         },
         {
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
+        },
+        {
           "table": "rent_buddy_profiles",
           "cols": "id, user_id, categories, category_approvals, nightlife_admin_approved, status, admin_status, risk_hold, risk_review_status, verification_status, id_verified, phone_verified"
         },
@@ -6467,16 +6542,16 @@
           "cols": "id"
         },
         {
-          "table": "profile_privacy_settings",
-          "cols": "user_id"
-        },
-        {
           "table": "profiles",
           "cols": "id"
         },
         {
           "table": "trip_plan_items",
           "cols": "id, source_id, source_type, creator_id"
+        },
+        {
+          "table": "profile_privacy_settings",
+          "cols": "user_id"
         },
         {
           "table": "user_follows",
@@ -7172,6 +7247,7 @@
         "profiles",
         "profiles",
         "location_preferences",
+        "compass_user_preferences",
         "profile_privacy_settings",
         "event_rsvps",
         "profiles",
@@ -7179,14 +7255,15 @@
         "post_media",
         "hidden_gems",
         "location_preferences",
+        "compass_user_preferences",
         "rent_buddy_profiles",
         "rent_buddy_user_limits",
         "profiles",
-        "profile_privacy_settings",
         "profiles",
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
+        "profile_privacy_settings",
         "feature_flags",
         "user_follows",
         "friend_requests",
@@ -7304,6 +7381,10 @@
           "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
         },
         {
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
+        },
+        {
           "table": "profile_privacy_settings",
           "cols": "user_id"
         },
@@ -7332,6 +7413,10 @@
           "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
         },
         {
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
+        },
+        {
           "table": "rent_buddy_profiles",
           "cols": "id, user_id, categories, category_approvals, nightlife_admin_approved, status, admin_status, risk_hold, risk_review_status, verification_status, id_verified, phone_verified"
         },
@@ -7344,16 +7429,16 @@
           "cols": "id"
         },
         {
-          "table": "profile_privacy_settings",
-          "cols": "user_id"
-        },
-        {
           "table": "profiles",
           "cols": "id"
         },
         {
           "table": "trip_plan_items",
           "cols": "id, source_id, source_type, creator_id"
+        },
+        {
+          "table": "profile_privacy_settings",
+          "cols": "user_id"
         },
         {
           "table": "user_follows",
@@ -8139,6 +8224,7 @@
         "trip_plan_items",
         "profiles",
         "location_preferences",
+        "compass_user_preferences",
         "event_rsvps",
         "profiles",
         "profile_privacy_settings",
@@ -8146,14 +8232,16 @@
         "trips",
         "hidden_gems",
         "location_preferences",
+        "compass_user_preferences",
         "rent_buddy_profiles",
         "rent_buddy_user_limits",
         "profiles",
-        "profile_privacy_settings",
         "profiles",
+        "compass_user_preferences",
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
+        "profile_privacy_settings",
         "feature_flags",
         "user_follows",
         "friend_requests",
@@ -8167,6 +8255,7 @@
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
+        "compass_user_preferences",
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
@@ -8278,6 +8367,10 @@
           "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
         },
         {
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
+        },
+        {
           "table": "event_rsvps",
           "cols": "event_id"
         },
@@ -8306,6 +8399,10 @@
           "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
         },
         {
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
+        },
+        {
           "table": "rent_buddy_profiles",
           "cols": "id, user_id, categories, category_approvals, nightlife_admin_approved, status, admin_status, risk_hold, risk_review_status, verification_status, id_verified, phone_verified"
         },
@@ -8318,16 +8415,20 @@
           "cols": "id"
         },
         {
-          "table": "profile_privacy_settings",
-          "cols": "user_id"
-        },
-        {
           "table": "profiles",
           "cols": "id"
         },
         {
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
+        },
+        {
           "table": "trip_plan_items",
           "cols": "id, source_id, source_type, creator_id"
+        },
+        {
+          "table": "profile_privacy_settings",
+          "cols": "user_id"
         },
         {
           "table": "user_follows",
@@ -8368,6 +8469,10 @@
         {
           "table": "trip_plan_items",
           "cols": "id, source_id, source_type, creator_id"
+        },
+        {
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
         },
         {
           "table": "trip_plan_items",
@@ -8564,8 +8669,10 @@
         "profile_privacy_settings",
         "profiles",
         "location_preferences",
+        "compass_user_preferences",
         "profile_privacy_settings",
         "location_preferences",
+        "compass_user_preferences",
         "rent_buddy_profiles",
         "rent_buddy_user_limits",
         "profile_privacy_settings",
@@ -8579,6 +8686,7 @@
         "friend_requests",
         "user_friendships",
         "user_friendships",
+        "compass_user_preferences",
         "feature_flags"
       ],
       "selects": [
@@ -8611,12 +8719,20 @@
           "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
         },
         {
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
+        },
+        {
           "table": "profile_privacy_settings",
           "cols": "user_id"
         },
         {
           "table": "location_preferences",
           "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
+        },
+        {
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
         },
         {
           "table": "rent_buddy_profiles",
@@ -8665,6 +8781,10 @@
         {
           "table": "user_friendships",
           "cols": "user_a"
+        },
+        {
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
         }
       ],
       "ors": [
@@ -8996,6 +9116,7 @@
         "profiles",
         "hidden_gems",
         "profiles",
+        "compass_user_preferences",
         "feature_flags"
       ],
       "selects": [
@@ -9110,6 +9231,10 @@
         {
           "table": "profiles",
           "cols": "id"
+        },
+        {
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
         }
       ],
       "ors": [
@@ -9753,6 +9878,7 @@
         "trip_plan_items",
         "profiles",
         "location_preferences",
+        "compass_user_preferences",
         "event_rsvps",
         "profiles",
         "profile_privacy_settings",
@@ -9760,14 +9886,16 @@
         "trips",
         "hidden_gems",
         "location_preferences",
+        "compass_user_preferences",
         "rent_buddy_profiles",
         "rent_buddy_user_limits",
         "profiles",
-        "profile_privacy_settings",
         "profiles",
+        "compass_user_preferences",
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
+        "profile_privacy_settings",
         "feature_flags",
         "user_follows",
         "friend_requests",
@@ -9781,6 +9909,7 @@
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
+        "compass_user_preferences",
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
@@ -9888,6 +10017,10 @@
           "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
         },
         {
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
+        },
+        {
           "table": "event_rsvps",
           "cols": "event_id"
         },
@@ -9916,6 +10049,10 @@
           "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
         },
         {
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
+        },
+        {
           "table": "rent_buddy_profiles",
           "cols": "id, user_id, categories, category_approvals, nightlife_admin_approved, status, admin_status, risk_hold, risk_review_status, verification_status, id_verified, phone_verified"
         },
@@ -9928,16 +10065,20 @@
           "cols": "id"
         },
         {
-          "table": "profile_privacy_settings",
-          "cols": "user_id"
-        },
-        {
           "table": "profiles",
           "cols": "id"
         },
         {
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
+        },
+        {
           "table": "trip_plan_items",
           "cols": "id, source_id, source_type, creator_id"
+        },
+        {
+          "table": "profile_privacy_settings",
+          "cols": "user_id"
         },
         {
           "table": "user_follows",
@@ -9978,6 +10119,10 @@
         {
           "table": "trip_plan_items",
           "cols": "id, source_id, source_type, creator_id"
+        },
+        {
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
         },
         {
           "table": "trip_plan_items",
@@ -10608,6 +10753,7 @@
         "trip_plan_items",
         "profiles",
         "location_preferences",
+        "compass_user_preferences",
         "event_rsvps",
         "profiles",
         "profile_privacy_settings",
@@ -10615,14 +10761,16 @@
         "trips",
         "hidden_gems",
         "location_preferences",
+        "compass_user_preferences",
         "rent_buddy_profiles",
         "rent_buddy_user_limits",
         "profiles",
-        "profile_privacy_settings",
         "profiles",
+        "compass_user_preferences",
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
+        "profile_privacy_settings",
         "feature_flags",
         "user_follows",
         "friend_requests",
@@ -10636,6 +10784,7 @@
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
+        "compass_user_preferences",
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
@@ -10743,6 +10892,10 @@
           "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
         },
         {
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
+        },
+        {
           "table": "event_rsvps",
           "cols": "event_id"
         },
@@ -10771,6 +10924,10 @@
           "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
         },
         {
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
+        },
+        {
           "table": "rent_buddy_profiles",
           "cols": "id, user_id, categories, category_approvals, nightlife_admin_approved, status, admin_status, risk_hold, risk_review_status, verification_status, id_verified, phone_verified"
         },
@@ -10783,16 +10940,20 @@
           "cols": "id"
         },
         {
-          "table": "profile_privacy_settings",
-          "cols": "user_id"
-        },
-        {
           "table": "profiles",
           "cols": "id"
         },
         {
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
+        },
+        {
           "table": "trip_plan_items",
           "cols": "id, source_id, source_type, creator_id"
+        },
+        {
+          "table": "profile_privacy_settings",
+          "cols": "user_id"
         },
         {
           "table": "user_follows",
@@ -10833,6 +10994,10 @@
         {
           "table": "trip_plan_items",
           "cols": "id, source_id, source_type, creator_id"
+        },
+        {
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
         },
         {
           "table": "trip_plan_items",
@@ -11139,19 +11304,22 @@
         "profiles",
         "profiles",
         "location_preferences",
+        "compass_user_preferences",
         "profile_privacy_settings",
         "profiles",
         "event_rsvps",
         "trips",
         "post_media",
         "location_preferences",
+        "compass_user_preferences",
         "rent_buddy_profiles",
         "rent_buddy_user_limits",
         "profiles",
-        "profile_privacy_settings",
+        "compass_user_preferences",
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
+        "profile_privacy_settings",
         "feature_flags",
         "user_follows",
         "friend_requests",
@@ -11165,6 +11333,7 @@
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
+        "compass_user_preferences",
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
@@ -11292,6 +11461,10 @@
           "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
         },
         {
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
+        },
+        {
           "table": "profile_privacy_settings",
           "cols": "user_id"
         },
@@ -11316,6 +11489,10 @@
           "cols": "user_id, location_mode, sharing_paused, discovery_visibility"
         },
         {
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
+        },
+        {
           "table": "rent_buddy_profiles",
           "cols": "id, user_id, categories, category_approvals, nightlife_admin_approved, status, admin_status, risk_hold, risk_review_status, verification_status, id_verified, phone_verified"
         },
@@ -11328,28 +11505,12 @@
           "cols": "id"
         },
         {
-          "table": "profile_privacy_settings",
-          "cols": "user_id"
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
         },
         {
           "table": "trip_plan_items",
           "cols": "id, source_id, source_type, creator_id"
-        },
-        {
-          "table": "user_follows",
-          "cols": "following_id"
-        },
-        {
-          "table": "friend_requests",
-          "cols": "recipient_id"
-        },
-        {
-          "table": "user_friendships",
-          "cols": "user_b"
-        },
-        {
-          "table": "user_friendships",
-          "cols": "user_a"
         },
         {
           "table": "profile_privacy_settings",
@@ -11372,8 +11533,32 @@
           "cols": "user_a"
         },
         {
+          "table": "profile_privacy_settings",
+          "cols": "user_id"
+        },
+        {
+          "table": "user_follows",
+          "cols": "following_id"
+        },
+        {
+          "table": "friend_requests",
+          "cols": "recipient_id"
+        },
+        {
+          "table": "user_friendships",
+          "cols": "user_b"
+        },
+        {
+          "table": "user_friendships",
+          "cols": "user_a"
+        },
+        {
           "table": "trip_plan_items",
           "cols": "id, source_id, source_type, creator_id"
+        },
+        {
+          "table": "compass_user_preferences",
+          "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
         },
         {
           "table": "trip_plan_items",

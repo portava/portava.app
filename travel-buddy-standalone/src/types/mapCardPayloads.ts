@@ -84,6 +84,8 @@ export interface GemCardPayload {
   coordsPrecision: string | null;
   /** The canonical place a gem reconciles to — the live-claim subject id. */
   canonicalPlaceId: string | null;
+  /** The topics "Mute #topic" offers. */
+  vibeTags: string[];
 }
 
 /** Event. MIRRORS the server's `projectEvent` payload exactly. */
@@ -99,6 +101,9 @@ export interface EventCardPayload {
    * reconstruct Portava intelligence rules."
    */
   hasStarted: boolean;
+  category: string | null;
+  /** The topics "Mute #topic" offers. */
+  tags: string[];
 }
 
 /**
@@ -203,6 +208,7 @@ export function gemCardPayload(obj: MapObject | null): GemCardPayload | null {
     verificationLevel: asStr(p.verificationLevel),
     coordsPrecision: asStr(p.coordsPrecision),
     canonicalPlaceId: asStr(p.canonicalPlaceId),
+    vibeTags: asStrArray(p.vibeTags),
   };
 }
 
@@ -216,6 +222,8 @@ export function eventCardPayload(obj: MapObject | null): EventCardPayload | null
     coverUrl: asStr(p.coverUrl),
     visibility: asStr(p.visibility),
     hasStarted: p.hasStarted,
+    category: asStr(p.category),
+    tags: asStrArray(p.tags),
   };
 }
 

@@ -194,31 +194,34 @@ it('asks for a day instead of dropping the hour', async () => {
   expect(screen.getByText(/A time is saved together with its date/)).toBeTruthy();
 });
 
-describe('a slot whose title and place are withheld from the organizer', () => {
+describe('a slot whose title and place are withheld', () => {
   const slot = item({ creatorId: 'ana', title: 'Private plan', sourceType: 'manual', sourceId: null, locationWithheld: true });
-  const refusal = 'Only the person who added this private plan can change its title. Nothing was saved. Its time and status can still be changed.';
+  const refusal = 'Only the person who added this private plan can change it.';
 
-  it('takes a new time and a new status, and sends nothing that is withheld', async () => {
+  it('has no form for the organizer, also when it was asked for', async () => {
     await open(slot, true);
+    expect(screen.queryByLabelText('Save changes')).toBeNull();
+    expect(screen.getByText('Private plan')).toBeTruthy();
+  });
+
+  it('says why it is refused when it became private while the form was open, and keeps what was typed', async () => {
+    mockUpdate.mockRejectedValueOnce(new Error(refusal));
+    await open(item({ creatorId: 'ana' }), true);
+    await act(async () => { fireEvent.changeText(screen.getByLabelText('Title'), 'Dinner at Ana\'s'); });
+    await save();
+    expect(mockUpdate.mock.calls[0][2]).toEqual({ title: 'Dinner at Ana\'s' });
+    expect(screen.getByText(refusal)).toBeTruthy();
+    expect(screen.getByLabelText('Title').props.value).toBe('Dinner at Ana\'s');
+    expect(mockUpdated).not.toHaveBeenCalled();
+  });
+
+  it('takes a new time and a new status from the person who added it, and sends nothing that is withheld', async () => {
+    await open({ ...slot, creatorId: 'me' }, true);
     await act(async () => mockPickers.time!.onChange(new Date(2031, 6, 1, 20, 15)));
     await act(async () => { fireEvent.press(screen.getByText('Confirmed')); });
     await save();
     expect(mockUpdate.mock.calls).toEqual([['t1', 'i1', { dayDate: '2031-05-10', startsAt: '2031-05-10T20:15:00', status: 'confirmed' }]]);
     expect(mockUpdated).toHaveBeenCalledTimes(1);
-  });
-
-  it('says why a title is refused, and then saves the time without sending "Private plan" as a title', async () => {
-    mockUpdate.mockRejectedValueOnce(new Error(refusal));
-    await open(slot, true);
-    await act(async () => { fireEvent.changeText(screen.getByLabelText('Title'), 'Dinner at Ana\'s'); });
-    await save();
-    expect(mockUpdate.mock.calls[0][2]).toEqual({ title: 'Dinner at Ana\'s' });
-    expect(screen.getByText(refusal)).toBeTruthy();
-    expect(mockUpdated).not.toHaveBeenCalled();
-    await act(async () => { fireEvent.changeText(screen.getByLabelText('Title'), 'Private plan'); });
-    await act(async () => mockPickers.time!.onChange(new Date(2031, 6, 1, 20, 15)));
-    await save();
-    expect(mockUpdate.mock.calls[1][2]).toEqual({ dayDate: '2031-05-10', startsAt: '2031-05-10T20:15:00' });
   });
 
   it('sends the note of the person who added it again, since that one is shown to them', async () => {

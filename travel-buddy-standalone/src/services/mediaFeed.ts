@@ -142,7 +142,7 @@ interface ServerFeedItem {
   moderation: { status: string };
   linkedEntity: ServerLinkedEntity | null;
   /** Set when the post was GPS-verified at the tagged place at upload time. */
-  locationVerified?: boolean;
+  locationVerified?: boolean; feedback?: MediaFeedItem['feedback'];
 }
 
 interface ServerFeedPage {
@@ -219,7 +219,7 @@ export function mapServerFeedItem(raw: ServerFeedItem): MediaFeedItem {
     savedByMe: raw.viewerState.hasSaved,
     stampItCount: raw.stats.stampItCount === undefined ? 0 : raw.stats.stampItCount, // absent (legacy) = 0; null = unread (census-media §47), never 0
     locationVerified: raw.locationVerified ?? false,
-    featuredByPortava: (raw as any).featuredByPortava ?? null,
+    featuredByPortava: (raw as any).featuredByPortava ?? null, feedback: raw.feedback,
   };
 }
 

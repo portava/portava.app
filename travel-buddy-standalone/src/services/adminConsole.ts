@@ -454,12 +454,15 @@ const unconfirmedReceipt = () => ({
 });
 
 /** Never substitute the requested identity for a missing acknowledgement. */
+/** An attempt works for minutes on a full account, and waits half a minute for one that was
+ * still open. Whoever started it has to hear how it ended. */
+const DELETION_ANSWER_MS = 5 * 60_000;
 export async function executeDeletionRequest(userId: string, generation: string, reason: string, session: DeletionSession): Promise<AdminApiResult<DeletionOutcome>> {
   const requestId = session.reviewedRequestId;
   if (!requestId || !UUID_RE.test(requestId) || !UUID_RE.test(userId) || !UUID_RE.test(generation) || !session.isCurrent()) {
     return { ok: false, error: 'Refresh the queue and review again.' };
   }
-  const r = await adminPost<DeletionOutcome>(`/api/admin/deletion-requests/${encodeURIComponent(userId)}/execute`, { generation, reason }, { session });
+  const r = await adminPost<DeletionOutcome>(`/api/admin/deletion-requests/${encodeURIComponent(userId)}/execute`, { generation, reason }, { session, limitMs: DELETION_ANSWER_MS });
   if (!r.ok) return r;
   const receipt = r.data;
   if (receipt?.ok !== true || receipt.userId !== userId || receipt.generation !== generation

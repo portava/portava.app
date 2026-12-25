@@ -15,6 +15,8 @@
  */
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { Server as HttpServer } from "node:http";
+import { Server as NetServer } from "node:net";
 
 export const LOCAL_DB_URL = (process.env["LOCAL_DB_URL"] ?? "").trim();
 export const HAVE_DB = LOCAL_DB_URL !== "";
@@ -23,6 +25,13 @@ export interface PsqlResult { status: number; stdout: string; stderr: string }
 
 let databaseUrlOverride: string | null = null;
 const seededFixtureUsers = new Map<string, string>();
+
+// psql blocks this process, on a busy computer for longer than a server keeps an idle connection (5 s).
+// The server of the suite then closed it, and the next request was reset ("fetch failed"). It keeps them now.
+HttpServer.prototype.listen = function (this: HttpServer, ...args: unknown[]) {
+  this.keepAliveTimeout = 0;
+  return Reflect.apply(NetServer.prototype.listen, this, args);
+} as typeof HttpServer.prototype.listen;
 
 /**
  * Point every call made by THIS test process at another database on the same
