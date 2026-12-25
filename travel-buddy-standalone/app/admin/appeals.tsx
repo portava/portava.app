@@ -3,7 +3,8 @@
  *
  *   - An appeal is taken under review and then approved or denied. The row changes only to what the server confirmed.
  *   - An approval is not a restoration. What the server could not give back is said on the row and stays under
- *     "Restoration owed", with another attempt where the server has one.
+ *     "Restoration owed", with another attempt where the server has one. An event that nothing can restore is closed with
+ *     a record of what the administrator found, which stays with the staff.
  *   - The note goes to the person who appealed. The page says so beside the field.
  */
 import React from 'react';
@@ -15,7 +16,7 @@ import { AppealEvidence } from '../../src/components/admin/AppealEvidence';
 import { AppealOutcomeNote } from '../../src/components/admin/AppealOutcomeNote';
 import { ReasonPromptModal } from '../../src/components/ReasonPromptModal';
 import {
-  APPEAL_NOTE_MAX, APPEAL_STATES, decideAppeal, fetchAppealQueue, retryRestoration, type AppealDecision, type AppealFilter, type QueuedAppeal,
+  APPEAL_NOTE_MAX, APPEAL_STATES, closeRestoration, decideAppeal, fetchAppealQueue, retryRestoration, type AppealDecision, type AppealFilter, type QueuedAppeal,
 } from '../../src/services/appealsAdmin';
 import { color, radius, space, type as t } from '../../src/theme/tokens';
 
@@ -27,12 +28,18 @@ const NEXT: Readonly<Record<QueuedAppeal['status'], readonly AppealDecision[]>> 
 const LABEL: Readonly<Record<AppealDecision, string>> = { under_review: 'Take under review', approved: 'Approve', denied: 'Deny' };
 const EFFECT = { approved: 'Approving undoes the decision, where the app can do that.', denied: 'The decision stays as it was.' } as const;
 const NOTE_IS_SENT = 'A note is optional. It is sent to the person who appealed, word for word.';
-const OWED = 'Approved appeals about an event, a place on a trip or a place at an event that has not been restored. Other kinds are not listed here.';
+const OWED = 'Approved appeals about an event, a place on a trip or a place at an event that has not been restored. An event also leaves this list when an administrator has recorded that nothing can be restored. Other kinds are not listed here.';
+/** What an administrator found, where nothing can be restored. It is no note to the person. */
+const CLOSING = {
+  button: 'Close without restoring', title: 'Close without restoring', confirm: 'Record and close', field: 'What you found',
+  message: 'Write down what you found. It is kept in the moderation log with your account and the time, and stays with the staff. The person who appealed is told that a moderator looked and that nothing more can be restored. The event is not changed.',
+} as const;
 const emptyWords = (filter: AppealFilter) => (filter === 'all' ? 'No appeals.' : filter === 'restoration_owed' ? 'No event, place on a trip or place at an event is owed.'
   : `No appeals are ${inWords(filter).toLowerCase()}.`);
 /** An administrator who is a person of the case decides nothing about it. */
 const nextOf = ({ status, outcome }: QueuedAppeal) => (outcome?.is === 'own' ? [] : NEXT[status]);
 const canRetry = ({ outcome }: QueuedAppeal) => outcome?.is === 'not_restored' || (outcome?.is === 'owed' && outcome.retry);
+const canClose = ({ outcome }: QueuedAppeal) => outcome?.is === 'owed' && outcome.close;
 const inWords = (code: string) => { const words = code.replace(/_/g, ' '); return words.charAt(0).toUpperCase() + words.slice(1); };
 const who = ({ appellant: { displayName, handle } }: QueuedAppeal) => [displayName, handle && `@${handle}`].filter(Boolean).join(' · ') || 'Account without a profile';
 
@@ -43,7 +50,7 @@ export default function AdminAppealsScreen() {
 function AppealQueue({ operator }: ReportQueueProps) {
   const insets = useSafeAreaInsets();
   const { reports: appeals, total, loading, refreshing, error, statusFilter, setStatusFilter, load, onRefresh, onLoadMore, actioningId, prompt, ask, cancelPrompt, decide } =
-    useReportQueue<QueuedAppeal, AppealFilter, 'approved' | 'denied'>(operator, fetchAppealQueue, 'submitted');
+    useReportQueue<QueuedAppeal, AppealFilter, 'approved' | 'denied' | 'closed'>(operator, fetchAppealQueue, 'submitted');
   const press = (appeal: QueuedAppeal, decision: AppealDecision) => {
     if (decision === 'under_review') void decide(appeal, (context) => decideAppeal(appeal, decision, '', context));
     else ask(appeal, decision);
@@ -87,21 +94,32 @@ function AppealQueue({ operator }: ReportQueueProps) {
                       <AdminButton key={decision} label={LABEL[decision]} tone={decision === 'denied' ? 'danger' : 'primary'} disabled={actioningId !== null}
                         onPress={() => press(appeal, decision)} testID={`appeal-${decision}-${appeal.id}`} />
                     ))}
-                    {canRetry(appeal) ? <AdminButton label="Try the restoration again" disabled={actioningId !== null} testID={`appeal-retry-${appeal.id}`}
-                      onPress={() => { void decide(appeal, (context) => retryRestoration(appeal, context)); }} /> : null}
+                    {canRetry(appeal) ? <AdminButton label={appeal.targetType === 'event' ? 'Restore the event' : 'Try the restoration again'} disabled={actioningId !== null}
+                      testID={`appeal-retry-${appeal.id}`} onPress={() => { void decide(appeal, (context) => retryRestoration(appeal, context)); }} /> : null}
+                    {canClose(appeal) ? <AdminButton label={CLOSING.button} disabled={actioningId !== null} testID={`appeal-close-${appeal.id}`}
+                      onPress={() => ask(appeal, 'closed')} /> : null}
                   </View>
                 )}
               </View>
             )}
           />
         )}
-      {prompt ? (
-        <ReasonPromptModal visible title={`${LABEL[prompt.decision]} this appeal`} message={`${EFFECT[prompt.decision]} ${NOTE_IS_SENT}`}
-          placeholder="Note to the person who appealed" confirmLabel={`${LABEL[prompt.decision]} the appeal`} requireValue={false} maxLength={APPEAL_NOTE_MAX}
-          destructive={prompt.decision === 'denied'} onCancel={cancelPrompt}
-          onSubmit={(note) => { void decide(prompt.report, (context) => decideAppeal(prompt.report, prompt.decision, note, context), prompt); }} />
-      ) : null}
+      {prompt ? <Prompt decision={prompt.decision} onCancel={cancelPrompt} onSubmit={(words) => {
+        const { report, decision } = prompt;
+        void decide(report, (context) => (decision === 'closed' ? closeRestoration(report, words, context) : decideAppeal(report, decision, words, context)), prompt);
+      }} /> : null}
     </View>
+  );
+}
+
+function Prompt({ decision, ...answer }: { decision: 'approved' | 'denied' | 'closed'; onCancel: () => void; onSubmit: (words: string) => void }) {
+  if (decision === 'closed') {
+    return <ReasonPromptModal visible title={CLOSING.title} message={CLOSING.message} placeholder={CLOSING.field} confirmLabel={CLOSING.confirm} maxLength={APPEAL_NOTE_MAX} {...answer} />;
+  }
+  return (
+    <ReasonPromptModal visible title={`${LABEL[decision]} this appeal`} message={`${EFFECT[decision]} ${NOTE_IS_SENT}`}
+      placeholder="Note to the person who appealed" confirmLabel={`${LABEL[decision]} the appeal`} requireValue={false} maxLength={APPEAL_NOTE_MAX}
+      destructive={decision === 'denied'} {...answer} />
   );
 }
 

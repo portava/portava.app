@@ -43,6 +43,13 @@
  * no ledger of this queue. Every restore of an event writes it with the change
  * itself, and a restore that cannot write it is undone.
  *
+ * An event that nothing can restore (its organizer cancelled it, it is deleted)
+ * would stay for good. It leaves when an administrator has recorded in the
+ * moderation log what they found (owedEvents.ts; ruling of the owner, 2026-12-25).
+ * That is no ledger either. Nothing writes it when a restoration is deferred, so
+ * a missing row never hides a debt. It says only that somebody looked, about this
+ * one appeal, which no later change of the event makes untrue.
+ *
  * FAIL-CLOSED
  * ===========
  * Every read error returns `{ ok: false }` for the WHOLE page. It never drops
@@ -59,11 +66,10 @@ import {
   RESTORATION_OWED_TARGET_TYPES,
   classifyTripMembershipRestoration,
   classifyEventMembershipRestoration,
-  classifyEventRestoration,
-  readLastEventRestores,
   restorationRetryPath,
   type RestorationOwed,
 } from "./resolveAppeal.js";
+import { readOwedEvents, restorationClosePath, type LaterDecision } from "./owedEvents.js";
 
 /** One restoration that was promised by an approved appeal and never performed. */
 export interface PendingRestoration {
@@ -88,11 +94,16 @@ export interface PendingRestoration {
    * The operator's re-drive (owner ruling 2026-10-12), where one exists: an
    * upheld trip_membership appeal whose restore is pending (a full crew, or one
    * deferred before ADMIN_RESTORE_PARTICIPANT was wired) is re-attempted by
-   * POST /api/appeals/:id/restoration/retry, which re-runs every check. null for
-   * event_membership: no command restores an RSVP; and for event: a second attempt
-   * would find the same record, and the first one found nothing in it to reverse.
+   * POST /api/appeals/:id/restoration/retry, which re-runs every check. For an
+   * event it takes back a moderator's recorded decision from before the appeal,
+   * and is null where there is none. null for event_membership: no command
+   * restores an RSVP.
    */
   retry: { method: "POST"; path: string } | null;
+  /** event only, where nothing can be restored: an administrator records what they found, and that clears the entry. */
+  close: { method: "POST"; path: string } | null;
+  /** event only: a moderator's decision from after the appeal. It stands, so there is no `retry`. */
+  laterDecision: LaterDecision | null;
 }
 
 export interface PendingRestorationsPage {
@@ -167,7 +178,6 @@ export async function listPendingRestorations(
 
   const tripAppeals  = appeals.filter((a) => a.target_type === "trip_membership");
   const eventAppeals = appeals.filter((a) => a.target_type === "event_membership");
-  const moderatedIds = [...new Set(appeals.filter((a) => a.target_type === "event").map((a) => String(a.target_id)))];
 
   // ── trip_members presence ────────────────────────────────────────────────
   const tripMembers = new Map<string, { role: string | null; status: string | null; permissions: unknown }>();
@@ -206,30 +216,24 @@ export async function listPendingRestorations(
     }
   }
 
-  // ── moderated events: as they are now, and when each was last restored ───
-  const events = new Map<string, { state: unknown; visibility: unknown }>();
-  let restoredAt = new Map<string, string>();
-  if (moderatedIds.length > 0) {
-    const { data, error } = await sc.from("events").select("id, state, visibility").in("id", moderatedIds);
-    if (error) return { ok: false, reason: `events read failed: ${error.message ?? error}` };
-    for (const r of ((data as any[]) ?? [])) events.set(r.id, { state: r.state, visibility: r.visibility });
-    const restores = await readLastEventRestores(sc, moderatedIds);
-    if (!restores.ok) return { ok: false, reason: restores.reason };
-    restoredAt = restores.at;
-  }
+  // ── moderated events: as they are now, their records, and what was closed ─
+  const events = await readOwedEvents(sc, appeals.filter((a) => a.target_type === "event"));
+  if (!events.ok) return { ok: false, reason: events.reason };
 
   const pending: PendingRestoration[] = [];
   for (const a of appeals) {
     const key = pairKey(a.target_id, a.appellant_id);
-    const classified =
-      a.target_type === "trip_membership"
+    const event = events.byAppeal.get(a.id);
+    if (event && !event.owed) continue;
+    const classified = event
+      ? { owed: true, reason: event.reason, requiredCommand: null, blockedOn: null }
+      : a.target_type === "trip_membership"
         ? classifyTripMembershipRestoration(tripMembers.get(key) ?? null, a.id)
-        : a.target_type === "event"
-          ? classifyEventRestoration(events.get(a.target_id), restoredAt.get(a.target_id), a.created_at)
-          : classifyEventMembershipRestoration(eventRsvps.get(key) ?? null);
+        : classifyEventMembershipRestoration(eventRsvps.get(key) ?? null);
 
     if (!classified.owed) continue;
     const owed = classified as RestorationOwed;
+    const canRetry = event ? event.restore !== null : a.target_type === "trip_membership" && owed.requiredCommand !== null;
     pending.push({
       appealId:        a.id,
       appellantId:     a.appellant_id,
@@ -241,7 +245,9 @@ export async function listPendingRestorations(
       reason:          owed.reason,
       requiredCommand: owed.requiredCommand,
       blockedOn:       owed.blockedOn,
-      retry:           a.target_type === "trip_membership" && owed.requiredCommand ? { method: "POST", path: restorationRetryPath(a.id) } : null,
+      retry:           canRetry ? { method: "POST", path: restorationRetryPath(a.id) } : null,
+      close:           event && !canRetry ? { method: "POST", path: restorationClosePath(a.id) } : null,
+      laterDecision:   event?.laterDecision ?? null,
     });
   }
 

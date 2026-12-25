@@ -353,8 +353,9 @@ describe("listPendingRestorations — the restorations an approved appeal still 
     assert.deepEqual(r.pending, [{
       appealId: APPEAL, appellantId: APPELLANT, targetType: "event", targetId: EVENT, moderatorId: ADMIN,
       resolutionNote: "Upheld — the removal was not justified.", approvedAt: "2026-01-02T00:00:00Z",
-      reason: "no restore of this event is recorded since the appeal was made. Its state is 'cancelled' and its visibility 'public' now",
-      requiredCommand: null, blockedOn: null, retry: null,
+      reason: "no restore of this event is recorded since the appeal was made. Its state is 'cancelled' and its visibility 'public' now. " +
+        "Event is 'cancelled', and no recorded moderation put it there (its host did, or the moderation predates the record), so a restore cannot reverse it",
+      requiredCommand: null, blockedOn: null, retry: null, close: { method: "POST", path: `/api/appeals/${APPEAL}/restoration/close` }, laterDecision: null,
     }]);
     assert.deepEqual([r.scanned, s.writes], [1, []]);
   });

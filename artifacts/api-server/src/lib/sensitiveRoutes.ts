@@ -344,6 +344,7 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
   // The account, its keys, and who can see or reach somebody.
   account: [
     "PATCH /appeals/:id",
+    "POST /appeals/:id/restoration/close",
     "POST /appeals/:id/restoration/retry",
     "POST /events/:id/cohosts",
     // admin.ts

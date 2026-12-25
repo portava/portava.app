@@ -751,7 +751,7 @@ export const RESTORATION_OWED_TARGET_TYPES = [...MEMBERSHIP_RESTORE_TARGET_TYPES
  * leaves an `admin_restore` row in event_activity_log, and one that cannot leave it is undone (lib/eventModerationClaim.ts).
  * So it is owed until a restore is recorded since the appeal was made. The event's own state cannot say it: a cancellation
  * by its host looks like a moderator's, and a decision made after the approval is not what this appeal was about. An
- * approval from before those records is owed too, because nothing shows that it restored anything.
+ * approval from before those records is owed too, because nothing shows that it restored anything. How one is cleared: owedEvents.ts.
  */
 export function classifyEventRestoration(
   event: { state?: unknown; visibility?: unknown } | null | undefined, restoredAt: string | undefined, appealedAt: string | null | undefined,

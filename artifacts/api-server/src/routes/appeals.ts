@@ -473,7 +473,7 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
                 // Point the admin who just approved it at the queue, so the
                 // owed restoration is something they can go and look at rather
                 // than a sentence that scrolls past once.
-                restorationQueue:    RESTORATION_QUEUE_PATH, ...(pendingOf(reversal) ? { restorationPending: pendingOf(reversal) } : {}), // crew full: code, message, retry path
+                restorationQueue:    RESTORATION_QUEUE_PATH, ...(pendingOf(reversal) ? { restorationPending: pendingOf(reversal) } : {}), ...((appeal as any).target_type === "event" ? { restorationClose: closeOf(id) } : {}), // crew full: code, message, retry path; event: nothing recorded could be reversed, so it can be closed
               }
             : {}),
         }
@@ -571,7 +571,7 @@ router.get("/appeals/me/restrictions", asyncHandler(async (req, res) => {
 //   still pending       200 restored:false + restorationPending (crew still full)
 //   cannot run now      422 reversal_failed (flag off, 3979 absent, ledger
 //                       unreadable, …): nothing written, still pending
-// An appeal still under_review is not upheld: approving it (PATCH) runs the restore.
+// An appeal still under_review is not upheld: approving it (PATCH) runs the restore. An `event` is answered by retryOwedEvent (foot of file).
 router.post("/appeals/:id/restoration/retry", asyncHandler(async (req, res) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
@@ -582,22 +582,22 @@ router.post("/appeals/:id/restoration/retry", asyncHandler(async (req, res) => {
 
   const { data: appeal, error: fetchErr } = await sc
     .from("appeals")
-    .select("id, appellant_id, target_type, target_id, state, resolution_note")
+    .select("id, appellant_id, target_type, target_id, state, resolution_note, created_at")
     .eq("id", id)
     .maybeSingle();
   if (fetchErr) { req.log.error({ err: fetchErr }, "restoration retry: appeal read"); sendError(res, "db_error", fetchErr.message); return; }
   if (!appeal) { sendError(res, "not_found", "Appeal not found"); return; }
 
-  const a = appeal as { id: string; appellant_id: string; target_type: string; target_id: string; state: string; resolution_note: string | null };
-  if (a.target_type !== "trip_membership") {
-    sendError(res, "invalid_payload", "Only an upheld trip_membership appeal has a restoration this path can retry");
+  const a = appeal as UpheldAppeal;
+  if (a.target_type !== "trip_membership" && a.target_type !== "event") {
+    sendError(res, "invalid_payload", "Only an upheld appeal about an event or a place on a trip has a restoration this path can retry");
     return;
   }
   if (a.state !== "approved") {
     sendError(res, "invalid_state_transition",
       `This appeal is '${a.state}', not upheld. Approving it (PATCH /api/appeals/${id} with state 'approved') runs the restoration.`);
     return;
-  }
+  } if (a.target_type === "event") { await retryOwedEvent(req, res, sc, adminId, a); return; }
 
   const reversal = await resolveAppeal(sc, {
     id: a.id, appellant_id: a.appellant_id, target_type: a.target_type, target_id: a.target_id,
@@ -742,3 +742,96 @@ router.get("/appeals/:id/evidence", asyncHandler(async (req, res) => {
   await logAdminAccess(sc, adminId, "profile", appeal.appellant_id, "expand", [accessReason(req), `photo of appeal ${appeal.id}`].filter(Boolean).join(" | "));
   res.json({ photo });
 }));
+
+// ── An event that an approved appeal still owes (services/appeals/owedEvents.ts; rulings of the owner, 2026-12-25) ──
+
+type UpheldAppeal = { id: string; appellant_id: string; target_type: string; target_id: string; state: string; resolution_note: string | null; created_at: string };
+
+const closeOf = (id: string) => ({ method: "POST", path: restorationClosePath(id) });
+
+/** What the person reads when an administrator has closed the entry. What the administrator found is not in it. */
+const NOTHING_MORE_TO_RESTORE = "After your appeal was approved, a moderator looked at your event again. Nothing more can be restored, so the event stays as it is.";
+
+/** The event as it is owed now, or null after this answered: it could not be read, or nothing is owed any more. */
+async function stillOwed(req: Request, res: Response, sc: SupabaseClient, appeal: UpheldAppeal) {
+  const read = await readOwedEvents(sc, [appeal]);
+  if (!read.ok) {
+    req.log.error({ appealId: appeal.id, reason: read.reason }, "owed event: read failed");
+    sendError(res, "degraded_unavailable", "Whether this event is still owed could not be read right now, so nothing was changed. Please try again.");
+    return null;
+  }
+  const event = read.byAppeal.get(appeal.id);
+  if (event?.owed) return event;
+  sendError(res, "conflict", event?.because === "closed" ? "An administrator has already recorded that nothing can be restored. Nothing was changed."
+    : "A restore of this event is recorded since the appeal was made, so nothing is owed. Nothing was changed.");
+  return null;
+}
+
+/** Tell the person, who was told at the approval that a moderator still has to see to it. */
+async function tellAppellant(req: Request, sc: SupabaseClient, adminId: string, appeal: UpheldAppeal, title: string, body: string, more: Record<string, unknown>): Promise<boolean> {
+  const { error } = await insertInAppNotice(sc, {
+    user_id: appeal.appellant_id, actor_id: adminId, event_type: "appeal.approved", category: "admin", title, body, action_url: "/appeals",
+    metadata: { appealId: appeal.id, targetType: appeal.target_type, ...more },
+  });
+  if (error) req.log.error({ err: error, appealId: appeal.id }, "owed event cleared, but the appellant was NOT notified");
+  return !error;
+}
+
+/** POST /api/appeals/:id/restoration/retry for an `event`: take back a moderator's recorded decision from before the appeal. */
+async function retryOwedEvent(req: Request, res: Response, sc: SupabaseClient, adminId: string, appeal: UpheldAppeal): Promise<void> {
+  const owed = await stillOwed(req, res, sc, appeal);
+  if (!owed) return;
+  if (!owed.restore || !owed.event) {
+    res.json({
+      id: appeal.id, state: appeal.state, restored: false, reversalAction: "restore_requires_policy", restorationRequired: owed.reason,
+      restorationQueue: RESTORATION_QUEUE_PATH, restorationClose: closeOf(appeal.id), laterDecision: owed.laterDecision,
+    });
+    return;
+  }
+  const done = await restoreOwedEvent(sc, req, appeal, adminId, owed.event, owed.restore);
+  if (done.outcome === "conflict") { sendError(res, "conflict", done.message); return; }
+  if (done.outcome !== "applied") {
+    req.log.error({ appealId: appeal.id, done }, "owed event: the restore did not apply");
+    sendError(res, "reversal_failed", `The event was not restored (${done.message}). It is still owed.`);
+    return;
+  }
+  const kept = owed.restore.stateKept !== null, reversalAction = kept ? "event_visibility_restored_state_kept" : "event_restored";
+  const notified = await tellAppellant(req, sc, adminId, appeal, "Appeal restoration complete",
+    kept ? "Your event is visible again. Its status was not changed." : "Your event has been restored.", { reversalAction, restored: true, restorationRetry: true });
+  res.json({ id: appeal.id, state: appeal.state, restored: true, reversalAction, notified });
+}
+
+const CloseRestorationSchema = z.object({ found: z.string().trim().min(1).max(2000) });
+
+/**
+ * POST /api/appeals/:id/restoration/close: admin-only. An administrator looked at an event that nothing can restore, and
+ * records what they found. That record clears the entry; the event is not touched. Refused while a restore is possible.
+ */
+router.post("/appeals/:id/restoration/close", asyncHandler(async (req, res) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  const { userId: adminId, sc } = admin, { id } = req.params;
+  if (!isUuid(id)) { sendError(res, "invalid_payload", "Invalid appeal id"); return; }
+  const parsed = CloseRestorationSchema.safeParse(req.body);
+  if (!parsed.success) { sendError(res, "invalid_payload", "Write down what you found, in at most 2000 characters."); return; }
+  const { data, error } = await sc.from("appeals").select("id, appellant_id, target_type, target_id, state, resolution_note, created_at").eq("id", id).maybeSingle();
+  if (error) { req.log.error({ err: error }, "close owed event: appeal read"); sendError(res, "degraded_unavailable", "This appeal could not be read right now, so nothing was changed. Please try again."); return; }
+  if (!data) { sendError(res, "not_found", "Appeal not found"); return; }
+  const appeal = data as UpheldAppeal;
+  if (appeal.target_type !== "event") { sendError(res, "invalid_payload", "Only an appeal about an event can be closed this way."); return; }
+  if (appeal.state !== "approved") { sendError(res, "invalid_state_transition", `This appeal is '${appeal.state}', not approved, so it owes nothing.`); return; }
+  const owed = await stillOwed(req, res, sc, appeal);
+  if (!owed) return;
+  if (owed.restore) { sendError(res, "conflict", "The decision on this event can still be taken back, so it cannot be closed. Restore the event instead. Nothing was changed."); return; }
+  const closed = await closeOwedEvent(sc, appeal, adminId, parsed.data.found, owed.event);
+  if (closed.outcome === "already_closed") { sendError(res, "conflict", "An administrator has already recorded that nothing can be restored. Nothing was changed."); return; }
+  if (closed.outcome === "failed") {
+    req.log.error({ appealId: id, reason: closed.reason }, "close owed event: the record could not be written");
+    sendError(res, "db_error", "What you found could not be recorded, so the event is still owed.", { exposeDetail: true });
+    return;
+  }
+  const notified = await tellAppellant(req, sc, adminId, appeal, "Your appeal about an event", NOTHING_MORE_TO_RESTORE, { restored: false, restorationClosed: true });
+  res.json({ id, state: appeal.state, restored: false, closed: true, notified });
+}));
+
+import { closeOwedEvent, readOwedEvents, restorationClosePath, restoreOwedEvent } from "../services/appeals/owedEvents.js";

@@ -32,8 +32,13 @@ export type AppealOutcome =
   | { is: 'denied'; told: boolean }
   /** Nothing is owed. `action` names what the approval did, which can also be nothing. */
   | { is: 'done'; action: string; told?: boolean }
-  /** `listed`: read from the list of owed restorations, not the answer to a decision. */
-  | { is: 'owed'; crewFull: boolean; retry: boolean; reason: string; told?: boolean; listed?: true }
+  /**
+   * `listed`: read from the list of owed restorations, not the answer to a decision. `close`: nothing can be restored, so an
+   * administrator can record that. `later`: what a moderator did to the event after the appeal, which stands.
+   */
+  | { is: 'owed'; crewFull: boolean; retry: boolean; close: boolean; later?: LaterDecision; reason: string; told?: boolean; listed?: true }
+  /** An administrator recorded that nothing can be restored. Nothing was restored, and nothing is owed any more. */
+  | { is: 'closed'; told: boolean }
   /** Approved, and the list of owed restorations could not be read. */
   | { is: 'unread' }
   /** Refused: the reversal failed, so the appeal was not approved. */
@@ -43,6 +48,9 @@ export type AppealOutcome =
   /** Refused: it is about the administrator. */
   | { is: 'own'; reason: string };
 export type QueuedAppeal = z.infer<typeof queued> & { outcome?: AppealOutcome };
+/** Absent from an older server, which has no way to close an entry either. */
+const laterDecision = z.object({ action: z.string(), at: z.string() }).nullish().transform((later) => later ?? undefined);
+export type LaterDecision = NonNullable<z.infer<typeof laterDecision>>;
 
 async function fetchPage(page: number, limit: number, state: AppealState | 'all', context: OwnedApiContext): Promise<{ reports: QueuedAppeal[]; total: number }> {
   const params = new URLSearchParams({ page: String(page), limit: String(limit), ...(state === 'all' ? {} : { state }) });
@@ -58,7 +66,7 @@ async function fetchPage(page: number, limit: number, state: AppealState | 'all'
 const OWED_PAGE = 200, APPROVED_PAGE = 100; // the most that each list gives at once
 const owedPage = z.object({
   page: z.number(), limit: z.literal(OWED_PAGE), scanned: z.number().int().nonnegative(),
-  pending: z.array(z.object({ appealId: z.string().min(1), reason: z.string(), retry: z.object({}).nullable() })),
+  pending: z.array(z.object({ appealId: z.string().min(1), reason: z.string(), retry: z.object({}).nullable(), close: z.object({}).nullish(), laterDecision })),
 });
 /** The appeals the server can list as owing a restoration (services/appeals/pendingRestorations.ts): these kinds only. */
 const LISTED_AS_OWED = ['trip_membership', 'event_membership', 'event'];
@@ -71,7 +79,9 @@ async function fetchOwed(context: OwnedApiContext): Promise<Map<string, AppealOu
     if (!response.ok) throw new Error('The owed restorations could not be loaded. Check your access and try again.');
     const read = owedPage.safeParse(await response.json().catch(() => null));
     if (!read.success || read.data.page !== page) throw new Error('The list of owed restorations was incomplete. Try again.');
-    for (const { appealId, reason, retry } of read.data.pending) owed.set(appealId, { is: 'owed', crewFull: false, retry: retry !== null, reason, listed: true });
+    for (const { appealId, reason, retry, close, laterDecision: later } of read.data.pending) {
+      owed.set(appealId, { is: 'owed', crewFull: false, retry: retry !== null, close: !!close, later, reason, listed: true });
+    }
     if (read.data.scanned < OWED_PAGE) return owed;
   }
 }
@@ -126,12 +136,13 @@ async function refused(response: Awaited<ReturnType<typeof fetchOwnedApi>>, fail
 
 const reversal = z.object({
   restored: z.boolean(), reversalAction: z.string(), restorationRequired: z.string().optional(), restorationPending: z.object({ code: z.string() }).optional().catch(undefined),
+  restorationClose: z.object({}).optional(), laterDecision,
 });
 /** What the approval, or another attempt, came to. `restored: false` is a debt only when the server says what is required. */
-function cameOf({ restored, reversalAction: action, restorationRequired: reason, restorationPending }: z.infer<typeof reversal>, told?: boolean): AppealOutcome {
+function cameOf({ restored, reversalAction: action, restorationRequired: reason, restorationPending, restorationClose, laterDecision: later }: z.infer<typeof reversal>, told?: boolean): AppealOutcome {
   if (restored || reason === undefined) return { is: 'done', action, told };
   const crewFull = restorationPending?.code === 'crew_full';
-  return { is: 'owed', crewFull, retry: crewFull, reason, told };
+  return { is: 'owed', crewFull, retry: crewFull, close: restorationClose !== undefined, later, reason, told };
 }
 
 /** PATCH /api/appeals/:id. The note goes to the person who appealed. */
@@ -154,4 +165,15 @@ export async function retryRestoration(appeal: QueuedAppeal, context: OwnedApiCo
   if (!response.ok) return receipt(appeal.status, { outcome: await refused(response, 'not_restored') });
   const answer = reversal.extend({ id: z.literal(appeal.id), state: z.literal('approved'), notified: z.boolean().optional() }).parse(await response.json());
   return receipt('approved', { outcome: cameOf(answer, answer.notified) });
+}
+
+/**
+ * POST /api/appeals/:id/restoration/close: an administrator looked at an event that nothing can restore. What they found
+ * goes into the moderation log and stays with the staff. It restores nothing; the person is told that nothing more can be.
+ */
+export async function closeRestoration(appeal: QueuedAppeal, found: string, context: OwnedApiContext = {}): Promise<AppealReceipt> {
+  const response = await fetchOwnedApi(`/api/appeals/${encodeURIComponent(appeal.id)}/restoration/close`, { ...context, method: 'POST', body: { found } });
+  if (!response.ok) return receipt(appeal.status, { outcome: await refused(response, 'not_restored') });
+  const { notified: told } = z.object({ id: z.literal(appeal.id), closed: z.literal(true), notified: z.boolean() }).parse(await response.json());
+  return receipt('approved', { outcome: { is: 'closed', told } });
 }
