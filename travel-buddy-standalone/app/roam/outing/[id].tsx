@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useMediaSurfaceActivity } from '../../../src/hooks/useMediaSurfaceActivity.ts';
-import { ScrollView, Text } from 'react-native';
+import { ScrollView, Text } from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useSession } from '../../../src/context/SessionContext';
 import { HoldNotice, lapsedHold, partyState } from '../../../src/features/roam/HoldNotice.tsx';
@@ -108,7 +108,7 @@ function Detail({ id, viewer }: { id: string; viewer: string }) {
   // Asking for places belongs to Live Plans. Answering what is already asked for works without them.
   const joinable = isEnabled('shared_moments_enabled') && isEnabled('roam_public_live_plans_enabled');
   return (
-    <ScrollView contentContainerStyle={{ padding: 20, gap: 12 }}>
+    <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 20, gap: 12 }}>
       <Stack.Screen options={{ title: 'Outing details', headerShown: true }} />
       {row ? <>
         <Text>Meeting place · {row.meeting}</Text>
@@ -132,6 +132,6 @@ function Detail({ id, viewer }: { id: string; viewer: string }) {
       <SmallButton label="Refresh outing" onPress={reread} />
       {/* Outside the branch above: people can withdraw when the outing is hidden, blocked or ended. */}
       <InterruptedRoamActions own={ownRequest(row)} />
-    </ScrollView>
+    </FormScrollView>
   );
 }
