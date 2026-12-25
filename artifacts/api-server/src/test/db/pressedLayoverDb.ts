@@ -229,6 +229,7 @@ const ABSENT_DEPENDENCIES:Readonly<Record<string,readonly string[]>>={
   '4043':['4040','4041'], // terminal account receipt requires retained-media inventory
   '4096':['4042','4067'], // The repin validates both the field-conflict and participant branches.
   '4042':['4036','4041','3913'], // guarded edits extend the existing complete Memory kernel; 4036's base-less origin reconciliation must precede them
+  '4420':['3827'], '4421':['4420'], // the ruling for a flight asks which layover names it (3827's segment columns); the doors ask for the rulings
   '3951':['2700','2992'], '3996':['2984'], // 3951: the certified table + snapshot identity (census-layover §83 L25); 3996: crew membership composite FK
 };
 export function pressedMigrationOmissions(order:readonly string[],without:readonly string[]):Map<string,readonly string[]> {
