@@ -67,7 +67,7 @@ export interface SharedContextItem {
   objectId: string;
   currentVersion?: string;
   title: string;
-  startsAt?: string;
+  startsAt?: string; /** An event: the zone of its place. */ timezone?: string | null;
   endsAt?: string;
   relationship: SharedRelationship;
   status: string;

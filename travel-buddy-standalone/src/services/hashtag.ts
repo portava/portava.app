@@ -134,7 +134,7 @@ export interface FeedTripItem {
 export interface FeedCircleItem { id: string; type: 'circle'; name: string; }
 export interface FeedEventItem {
   id: string; type: 'event'; name: string;
-  location: string | null; startAt: string | null; endAt: string | null;
+  location: string | null; startAt: string | null; endAt: string | null; timezone?: string | null;
 }
 export type FeedItem =
   | FeedPostItem | FeedUserItem | FeedPlaceItem

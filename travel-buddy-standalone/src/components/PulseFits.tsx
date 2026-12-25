@@ -12,6 +12,7 @@ import { HighlightViewer } from './HighlightViewer.tsx';
 import { useHighlightRingState } from '../hooks/useHighlightRingState.ts';
 import { useVisibleEvent } from '../features/eventMenu/useVisibleEvent.ts';
 import { eventHref } from '../lib/feedAttribution.ts';
+import { eventHour } from '../lib/eventDateTime.ts';
 
 /* avatar stack for attendees — shows count without fixture data */
 function AvatarStack({ count }: { count: number }) {
@@ -74,7 +75,7 @@ export function FitsCard({
   sessionId?: string | null;
 }) {
   const visibleRef=useVisibleEvent(ev.id,ev.evidenceResponse);
-  const time = new Date(ev.startAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  const time = eventHour(ev.startAt, ev.timezone);
   const joinLabel = ev.capacity != null && (ev.attendeeCount ?? 0) >= ev.capacity ? 'Full' : 'View event';
   return (
     <Pressable ref={visibleRef} accessible={false} collapsable={false} style={styles.card} onPress={() => router.push(eventHref(ev.id, sessionId, ev.evidenceResponse) as any)}>

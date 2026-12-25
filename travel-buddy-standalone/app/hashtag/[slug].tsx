@@ -30,7 +30,7 @@ import {
 import { RichText } from '../../src/components/RichText';
 import { useLocationContext } from '../../src/context/LocationContext';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../../src/hooks/useNavBarCollapse'; import { errorCopy } from '../../src/lib/errorCopy';
+import { NavBarFiller } from '../../src/hooks/useNavBarCollapse'; import { errorCopy } from '../../src/lib/errorCopy'; import { eventDay } from '../../src/lib/eventDateTime';
 
 // ── Tab config ─────────────────────────────────────────────────────────────────
 
@@ -134,9 +134,7 @@ function UserRow({ item }: { item: FeedUserItem }) {
 }
 
 function EventRow({ item }: { item: FeedEventItem }) {
-  const dateStr = item.startAt
-    ? new Date(item.startAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
-    : null;
+  const dateStr = eventDay(item.startAt, item.timezone, { month: 'short', day: 'numeric' }) || null;
   return (
     <Pressable style={fr.row} accessibilityRole="button" onPress={() => router.push(`/event/${item.id}` as any)}>
       <View style={[fr.typeIcon, { backgroundColor: '#8B5CF6' + '18' }]}>

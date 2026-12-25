@@ -47,7 +47,7 @@ import { resolvePickedPlace } from '../../../src/lib/location/applyPickedPlace';
 import { GlobalCalendarPicker } from '../../../src/components/selectors/GlobalCalendarPicker';
 import { GlobalTimePicker } from '../../../src/components/selectors/GlobalTimePicker';
 import {
-  composeLocalDate, splitIso, defaultEndFor, eventWhen, validateEventTimes,
+  composeLocalDate, splitIso, defaultEndFor, endDayFor, eventWhen, validateEventTimes,
 } from '../../../src/lib/eventDateTime';
 import { GlobalPlacePicker } from '../../../src/components/selectors/GlobalPlacePicker';
 import { GEO_FIELD_IDS } from '../../../src/platform/input-assistance/geographic/geoFields.ts';
@@ -1058,17 +1058,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   setEndTime(v);
                   // If no end date chosen yet, default to the start date —
                   // rolling to the next day for overnight events.
-                  if (!endDateStr && startDateStr) {
-                    const cand = composeLocalDate(startDateStr, v, locationTimezone);
-                    const s = composeLocalDate(startDateStr, startTime || '00:00', locationTimezone);
-                    if (cand && s && cand.getTime() <= s.getTime()) {
-                      const next = new Date(s); next.setDate(next.getDate() + 1);
-                      const pad = (n: number) => String(n).padStart(2, '0');
-                      setEndDateStr(`${next.getFullYear()}-${pad(next.getMonth() + 1)}-${pad(next.getDate())}`);
-                    } else {
-                      setEndDateStr(startDateStr);
-                    }
-                  }
+                  if (!endDateStr && startDateStr) setEndDateStr(endDayFor(startDateStr, startTime, v, locationTimezone));
                   scheduleSave();
                 }}
                 onClose={() => setDtPicker(null)}

@@ -176,11 +176,13 @@ it("shows a meetup's start as the hour its people chose, and an event's as the m
   value.inputs.sharedObjects.value.projection.upcoming = [
     { ...object, objectType: 'MEETUP', objectId: 'm1', title: 'Dinner', startsAt: '2031-05-10T19:30:00+00:00' },
     { ...object, objectType: 'EVENT', objectId: 'e1', title: 'Concert', startsAt: '2031-05-11T03:00:00+00:00' },
+    { ...object, objectType: 'EVENT', objectId: 'e2', title: 'Night market', startsAt: '2031-05-11T03:00:00+00:00', timezone: 'Asia/Tokyo' },
   ];
   jest.mocked(fetchOwnedApi).mockResolvedValue({ ok: true, status: 200, json: async () => value });
   await render(<ConversationContext {...props()} />);
   await waitFor(() => expect(screen.getByText(`upcoming · ${showMeetupDayTime('2031-05-10T19:30:00')}`)).toBeTruthy());
   expect(screen.getByText(`upcoming · ${dayTime(Date.UTC(2031, 4, 11, 3))}`)).toBeTruthy();
+  expect(screen.getByText(/^upcoming · Sun, May 11, 2031, 12:00\sPM \(Tokyo time\)$/)).toBeTruthy();
 });
 it("shows a meetup's hour as chosen when this phone's clocks skip it, and Cancelled in place of its band", async () => {
   const value = answer() as any;

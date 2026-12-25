@@ -29,7 +29,7 @@ import { requireUser, sendError } from '../lib/http.js';
 import { getServiceClient } from '../lib/supabase.js';
 import { nameVisibilitySet } from '../lib/publicIdentity.js';
 
-import { requireAdmin } from "../lib/requireAdmin.js";
+import { requireAdmin } from "../lib/requireAdmin.js"; import { timezoneForCoords } from "../lib/inputAssistance/geoResolver.js";
 import { readBlockExclusions, isExcluded, sendExclusionsUnavailable } from '../lib/exclusionSet.js';
 
 const router = Router();
@@ -717,12 +717,12 @@ router.get<HashtagParams>(['/hashtags/:slug/feed', '/hashtags/:slug/by-id/:hasht
     try {
       // Events are public by nature; filter out those by blocked organizers
       const { data: events } = await sc
-        .from('events').select('id, title, location_name, starts_at, ends_at, host_id').in('id', sourceIds).not('host_id', 'is', null); // without a host an event is offered to nobody new
+        .from('events').select('id, title, location_name, starts_at, ends_at, host_id, location_lat, location_lng').in('id', sourceIds).not('host_id', 'is', null); // without a host an event is offered to nobody new
       const items = (events ?? [])
         .filter((e: any) => !isExcluded(feedBlockedSet, e.host_id))
         .map((e: any) => ({
           id: e.id, type: 'event', name: e.title, location: e.location_name ?? null,
-          startAt: e.starts_at ?? null, endAt: e.ends_at ?? null,
+          startAt: e.starts_at ?? null, endAt: e.ends_at ?? null, timezone: timezoneForCoords(e.location_lat, e.location_lng),
         }));
       res.status(200).json({ items, posts: [], hasMore: items.length === limit, nextCursor, tab, scope });
     } catch { res.status(200).json({ items: [], posts: [], hasMore: false, nextCursor: null, tab, scope }); }

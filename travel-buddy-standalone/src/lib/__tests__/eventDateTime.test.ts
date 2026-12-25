@@ -12,7 +12,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  composeLocalDate, composeIso, splitIso, defaultEndFor, validateEventTimes,
+  composeLocalDate, composeIso, splitIso, defaultEndFor, endDayFor, validateEventTimes,
   todayRange, tomorrowRange, upcomingRange, eventClock, eventDay, eventWhen,
 } from '../eventDateTime.ts';
 
@@ -62,6 +62,16 @@ describe("an event happens on the clock of its place", () => {
     assert.equal(composeIso('2031-05-10', '19:00', TOKYO), '2031-05-10T10:00:00.000Z');
     assert.deepEqual(splitIso('2031-05-10T10:00:00.000Z', TOKYO), { dateStr: '2031-05-10', timeStr: '19:00' });
     assert.deepEqual(defaultEndFor('2031-05-10', '23:00', TOKYO), { dateStr: '2031-05-11', timeStr: '01:00' });
+  }));
+
+  it('an end with only an hour is on the day of the start, or the next one, whatever clock the phone has', () => onPhones(() => {
+    for (const zone of ['America/Los_Angeles', TOKYO, 'Pacific/Kiritimati', null]) {
+      assert.equal(endDayFor('2026-12-26', '22:00', '02:00', zone), '2026-12-27', String(zone));
+      assert.equal(endDayFor('2026-12-26', '22:00', '23:30', zone), '2026-12-26', String(zone));
+      assert.equal(endDayFor('2026-12-31', '09:00', '09:00', zone), '2027-01-01', String(zone));
+    }
+    assert.equal(endDayFor('2026-12-26', '', '02:00', TOKYO), '2026-12-26');
+    assert.equal(endDayFor('2026-10-31', '22:00', '02:00', 'America/Los_Angeles'), '2026-11-01'); // the night the clocks change
   }));
 
   it('without a place the phone\'s clock stands in, and a broken zone is none', () => onPhones(() => {

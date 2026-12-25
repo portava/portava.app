@@ -80,10 +80,27 @@ export function eventClock(iso: string | null | undefined, zone?: string | null,
   return `${showClock(digits.slice(11, 16), 'numeric')}${note ? ` (${note})` : ''}`;
 }
 
+/** The day of an end that has only an hour so far: the day of the start, or the next one when that hour is not later. */
+export function endDayFor(startDateStr: string, startTimeStr: string, endTimeStr: string, zone?: string | null): string {
+  const [start, end] = [startTimeStr || '00:00', endTimeStr].map((time) => composeLocalDate(startDateStr, time, zone));
+  if (!start || !end || end.getTime() > start.getTime()) return startDateStr;
+  return new Date(Date.parse(`${startDateStr}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+}
+
 /** "Sat, Dec 26 · 2:55 PM (Tokyo time)". */
 export function eventWhen(iso: string | null | undefined, zone?: string | null, named = true): string {
   const day = eventDay(iso, zone);
   return day ? `${day} · ${eventClock(iso, zone, named)}` : 'Date TBD';
+}
+
+/** For a list of today: '' for an event of today there, else its day, "Sun, Dec 27". */
+export function eventOtherDay(iso: string | null | undefined, zone?: string | null, now = new Date()): string {
+  return iso && splitIso(iso, zone).dateStr !== splitIso(now.toISOString(), zone).dateStr ? eventDay(iso, zone) : '';
+}
+
+/** "8:00 PM", with the day in front when that is not today there: "Sun, Dec 27 · 8:00 AM". */
+export function eventHour(iso: string | null | undefined, zone?: string | null, now = new Date()): string {
+  return [eventOtherDay(iso, zone, now), eventClock(iso, zone)].filter(Boolean).join(' · ');
 }
 
 export type EventTimesError =

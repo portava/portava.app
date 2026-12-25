@@ -34,6 +34,7 @@ import { FitsCard } from './PulseFits.tsx';
 import { sortEventsByStartTime } from '../hooks/cityPulseUtils.ts';
 import { useVisibleEvent } from '../features/eventMenu/useVisibleEvent.ts';
 import { eventHref } from '../lib/feedAttribution.ts';
+import { eventClock, eventHour, eventOtherDay, splitIso } from '../lib/eventDateTime.ts';
 
 // ── Types & constants ─────────────────────────────────────────────────────────
 
@@ -48,9 +49,9 @@ const BANDS: { key: TimeBand; label: string; sub: string }[] = [
 
 // ── Pure helpers ──────────────────────────────────────────────────────────────
 
-/** Returns the time-band the current local hour falls in. */
-function currentBand(): TimeBand {
-  const h = new Date().getHours();
+/** The time-band it is now, on the clock of the place the events are in. */
+function currentBand(zone?: string | null): TimeBand {
+  const h = parseInt(splitIso(new Date().toISOString(), zone).timeStr, 10);
   if (h < 12) return 'morning';
   if (h < 17) return 'afternoon';
   if (h < 22) return 'evening';
@@ -67,16 +68,6 @@ function isHappeningNow(ev: CityEvent, nowMs: number): boolean {
   return diff >= -60 * 60 * 1000 && diff <= 60 * 60 * 1000;
 }
 
-/** "9 AM" / "2:30 PM" from any ISO string, using local time. */
-function fmtTime(iso: string): string {
-  const d = new Date(iso);
-  const h = d.getHours();
-  const m = d.getMinutes();
-  const ap = h >= 12 ? 'PM' : 'AM';
-  const h12 = h % 12 || 12;
-  return m ? `${h12}:${String(m).padStart(2, '0')} ${ap}` : `${h12} ${ap}`;
-}
-
 // ── Sub-components ────────────────────────────────────────────────────────────
 
 function NowChip({ ev, sessionId }: { ev: CityEvent; sessionId?: string | null }) {
@@ -90,7 +81,7 @@ function NowChip({ ev, sessionId }: { ev: CityEvent; sessionId?: string | null }
       <View style={s.nowChipBody}>
         <Text style={s.nowChipTitle} numberOfLines={1}>{ev.title}</Text>
         <Text style={s.nowChipMeta}>
-          {fmtTime(ev.startAt)} · {ev.attendeeCount ?? 0} going
+          {eventHour(ev.startAt, ev.timezone)} · {ev.attendeeCount ?? 0} going
         </Text>
       </View>
     </Pressable>
@@ -98,18 +89,18 @@ function NowChip({ ev, sessionId }: { ev: CityEvent; sessionId?: string | null }
 }
 
 function ChronRow({ ev, sessionId }: { ev: CityEvent; sessionId?: string | null }) {
-  const visibleRef=useVisibleEvent(ev.id,ev.evidenceResponse);
+  const visibleRef=useVisibleEvent(ev.id,ev.evidenceResponse), otherDay = eventOtherDay(ev.startAt, ev.timezone);
   return (
     <Pressable ref={visibleRef} collapsable={false}
       style={s.chronRow}
       onPress={() => router.push(eventHref(ev.id, sessionId, ev.evidenceResponse) as any)}
     >
-      <Text style={s.chronTime}>{fmtTime(ev.startAt)}</Text>
+      <Text style={s.chronTime}>{eventClock(ev.startAt, ev.timezone, false)}</Text>
       <View style={s.chronDivider} />
       <View style={s.chronBody}>
         <Text style={s.chronTitle} numberOfLines={2}>{ev.title}</Text>
         <Text style={s.chronMeta}>
-          {ev.attendeeCount ?? 0} going
+          {otherDay ? `${otherDay} · ` : ''}{ev.attendeeCount ?? 0} going
           {ev.capacity ? ` · ${ev.capacity} max` : ''}
         </Text>
       </View>
@@ -135,7 +126,8 @@ export function ExploreTodaySection({
    */
   sessionId?: string | null;
 }) {
-  const [band, setBand] = useState<TimeBand>(currentBand);
+  const [chosen, setBand] = useState<TimeBand | null>(null);
+  const band = chosen ?? currentBand(events[0]?.timezone);
 
   const happeningNow = useMemo(() => {
     const nowMs = Date.now();
