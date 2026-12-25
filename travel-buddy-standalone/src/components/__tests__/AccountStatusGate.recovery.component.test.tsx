@@ -50,6 +50,25 @@ it('does not present unknown or in-progress recovery as available', async () => 
   await render(view()); expect(screen.getByText(/Self-service recovery is unavailable/)).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'Reactivate my account' })); expect(mockReactivate).not.toHaveBeenCalled();
 });
+// The three states of a deletion for the person themselves: it waits (above), it was claimed, and the content is gone. No state shows them a payment:
+// money that a carrier credited goes back without them.
+it('says that recovery is closed once the deletion was claimed, and leaves only signing out', async () => {
+  Object.assign(mockSession, { accountStatus: 'pending_deletion', reactivateUntil: null, selfRecoverableUntil: null });
+  await render(view());
+  expect(screen.getByText('Your profile is deleted')).toBeTruthy(); expect(screen.getByText(/Self-service recovery is unavailable\. Contact an admin/)).toBeTruthy();
+  expect(screen.queryByText('Private app')).toBeNull(); expect(screen.queryByText(/before /)).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Recover my profile' })); expect(mockRecover).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Sign out' })); expect(mockSession.signOut).toHaveBeenCalledTimes(1);
+});
+it('says that the account is gone once its content is, and blames no connection', async () => {
+  Object.assign(mockSession, { accountStatus: 'deleted', reactivateUntil: null, selfRecoverableUntil: null });
+  await render(view());
+  expect(screen.getByText('Your account was permanently deleted')).toBeTruthy(); expect(screen.getByText(/can no longer be recovered.*do not have to do anything/s)).toBeTruthy();
+  expect(screen.queryByText('Private app')).toBeNull(); expect(screen.queryByText(/connection|try again/i)).toBeNull();
+  expect(screen.getAllByRole('button')).toHaveLength(1);
+  await fireEvent.press(screen.getByRole('button', { name: 'Sign out' })); expect(mockSession.signOut).toHaveBeenCalledTimes(1);
+  expect(mockRecover).not.toHaveBeenCalled(); expect(mockReactivate).not.toHaveBeenCalled(); expect(mockSession.refreshAccountStatus).not.toHaveBeenCalled();
+});
 it('keeps the account hidden when the server refuses reactivation', async () => {
   mockReactivate.mockResolvedValue({ ok: false, message: 'Independent suspension is still active.' });
   await render(view()); await fireEvent.press(screen.getByRole('button', { name: 'Reactivate my account' }));
