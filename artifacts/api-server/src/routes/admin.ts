@@ -3028,7 +3028,7 @@ router.patch("/admin/events/:eventId/moderate", async (req, res) => {
     case "unfeature":
       patch.featured = false;
       break;
-    case "warn_host":
+    case "warn_host": if ((ev as any).host_id === null) { sendError(res, "conflict", "The organizer of this event deleted the account, so there is nobody to warn. Nothing was changed."); return; }
       // No event patch needed; just record audit + event_activity_log entries
       break;
   }
@@ -3055,7 +3055,7 @@ router.patch("/admin/events/:eventId/moderate", async (req, res) => {
     changes, stateDecision: decidedE.decision,
     now: patch.updated_at, activityAction: `admin_${action}`,
     writeActivity: (st) => sc.from("event_activity_log").insert({ event_id: eventId, actor_id: admin.userId, action: `admin_${action}`, metadata: { reason: reason ?? null, ...st, ...stateKeptRecordOf(decidedE.kept) } }).select("id"), // st: { from_state, to_state } when the state changed — the record a restore reverses; + state_kept when a restore KEPT the state (never a state change)
-    writeAudit: () => sc.from("moderation_actions").insert({
+    writeAudit: () => (ev as any).host_id === null ? logWithoutPerson(sc, admin.userId, "event", eventId, `event_${action}: ${reason ?? `Admin ${action}`}`) : sc.from("moderation_actions").insert({ // null: its organizer deleted the account
       target_user_id: (ev as any).host_id,
       action_type:    `event_${action}`,
       reason:         reason ?? `Admin ${action}`,
@@ -3076,7 +3076,7 @@ router.patch("/admin/events/:eventId/moderate", async (req, res) => {
       .order("created_at", { ascending: true }), { from: 0, limit: Infinity }); const closed = openErr || !Array.isArray(openRows) ? null : await moveLegacyReports(sc, req, openRows as LegacyReportRow[], { to: "resolved", adminUserId: admin.userId, notes: reason ?? null, actionType: "report_resolved" }); reportsResolved = closed && !closed.failure ? closed.moved.length : null;
     if (reportsResolved === null) { reportsCloseError = closed ? describeLegacyBulkFailure(closed, "the event") : `The event's reports could not be read (${openErr?.message ?? "no rows answered"}); none was closed.`; req.log.error({ err: openErr ?? null, eventId, action, reportsCloseError }, "event moderated, but its reports were NOT all resolved"); }
   }
-  res.json({ eventId, action, ok: true, ...(decidedE.decision ? { state: { from: decidedE.decision.from, to: decidedE.decision.to } } : {}), ...(decidedV?.decision ? { visibility: { from: decidedV.decision.from, to: decidedV.decision.to } } : {}), ...(decidedE.kept ? { stateKept: decidedE.kept } : {}), ...(reportsResolved !== undefined ? { reportsResolved } : {}), ...(reportsCloseError ? { reportsCloseError } : {}) });
+  res.json({ eventId, action, ok: true, ...(decidedE.decision ? { state: { from: decidedE.decision.from, to: decidedE.decision.to } } : {}), ...(decidedV?.decision ? { visibility: { from: decidedV.decision.from, to: decidedV.decision.to } } : {}), ...(decidedE.kept ? { stateKept: decidedE.kept } : {}), ...(reportsResolved !== undefined ? { reportsResolved } : {}), ...(reportsCloseError ? { reportsCloseError } : {}), ...((ev as any).host_id === null ? { audit: "skipped_no_owner" } : {}) });
 });
 
 // ── Invite-link slot reconciliation ──────────────────────────────────────────
@@ -3809,7 +3809,7 @@ router.post("/admin/moderation/reports/:id/review", async (req, res) => {
  * names nobody (moderation_actions_terminal_target, 4043), and the reporter can read their own report. So it goes to
  * the log that only the server reads. Unlike logAdminAccess it answers when that failed.
  */
-async function logWithoutPerson(sc: any, adminId: string, recordType: "profile" | "trip", recordId: string, what: string): Promise<{ error: { message: string } | null }> {
+async function logWithoutPerson(sc: any, adminId: string, recordType: "profile" | "trip" | "event", recordId: string, what: string): Promise<{ error: { message: string } | null }> {
   const { error } = await sc.from("admin_access_log").insert({
     admin_id: adminId, record_type: recordType, record_id: recordId, action_taken: "expand", reason: what, timestamp: new Date().toISOString(),
   });

@@ -191,6 +191,40 @@ describe("a report of the older queue about somebody who deleted the account", (
   }
 });
 
+describe("what the team does to an event", () => {
+  const event = (host_id: string | null): Row => ({ id: THING, host_id, title: "Dinner", state: "open", visibility: "public", featured: false, city: "Lisbon", starts_at: new Date(Date.now() + 86_400_000).toISOString(), created_at: JOINED, updated_at: JOINED });
+  const events = (host_id: string | null) => reports({ events: [event(host_id)], event_activity_log: [], reports: [], event_attendees: [], event_rsvps: [] });
+  const moderate = (w: World, action: string) => call(w, ANA, "PATCH", `/admin/events/${THING}/moderate`, { action, reason: NOTE });
+  const stands = (w: World) => { const { state, visibility, featured } = w.tables.events![0]!; return [state, visibility, featured]; };
+  for (const [action, after] of [["hide", ["open", "invite_only", false]], ["cancel", ["cancelled", "public", false]], ["remove", ["archived", "invite_only", false]], ["feature", ["open", "public", true]]] as const) {
+    it(`without its organizer it can be changed as before (${action}), and who did it is kept without naming anybody else`, async () => {
+      const w = events(null), r = await moderate(w, action);
+      assert.deepEqual([r.status, r.body.ok, r.body.audit, stands(w)], [200, true, "skipped_no_owner", after], JSON.stringify(r.body));
+      assert.deepEqual(w.tables.moderation_actions, []);
+      assert.deepEqual(w.tables.admin_access_log!.map((a) => [a.admin_id, a.record_type, a.record_id, a.reason]), [[ANA, "event", THING, `event_${action}: ${NOTE}`]]);
+      assert.deepEqual(w.tables.event_activity_log!.map((a) => a.action), [`admin_${action}`]);
+    });
+    it(`with its organizer the note is about them (${action})`, async () => {
+      const w = events(DAN), r = await moderate(w, action);
+      assert.deepEqual([r.status, r.body.ok, "audit" in r.body, stands(w)], [200, true, false, after], JSON.stringify(r.body));
+      assert.deepEqual(w.tables.moderation_actions!.map((a) => [a.target_user_id, a.action_type, a.performed_by]), [[DAN, `event_${action}`, ANA]]);
+      assert.deepEqual(w.tables.admin_access_log, []);
+    });
+  }
+  it("hidden without its organizer, it can be put back", async () => {
+    const w = events(null); assert.equal((await moderate(w, "hide")).status, 200);
+    const r = await moderate(w, "restore");
+    assert.deepEqual([r.status, r.body.audit, stands(w)], [200, "skipped_no_owner", ["open", "public", false]], JSON.stringify(r.body));
+  });
+  it("nobody can be warned who is gone, and nothing is written", async () => {
+    const w = events(null), r = await moderate(w, "warn_host");
+    assert.equal(r.status, 409); assert.match(r.body.message, /nobody to warn/);
+    assert.deepEqual([w.tables.moderation_actions, w.tables.admin_access_log, w.tables.event_activity_log], [[], [], []]);
+    const warned = events(DAN); assert.equal((await moderate(warned, "warn_host")).status, 200);
+    assert.deepEqual(warned.tables.moderation_actions!.map((a) => [a.target_user_id, a.action_type]), [[DAN, "event_warn_host"]]);
+  });
+});
+
 describe("what the team does to a trip", () => {
   const hide = (w: World) => call(w, ANA, "POST", `/admin/trips/${TRIP}/hide`, { reason: NOTE });
   it("without its organizer it can be hidden, and who did it is kept without naming anybody else", async () => {
