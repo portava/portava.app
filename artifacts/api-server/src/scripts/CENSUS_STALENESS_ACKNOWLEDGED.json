@@ -180,7 +180,7 @@
         "artifacts/api-server/src/migrations/4076_place_contributor_stamp_tiers.sql": "d47809bc8486186b4e3b10718995faaac436e09e",
         "artifacts/api-server/src/test/passportStampTypeVocabulary.test.ts": "f6b97dbdbe6f12fd067c9c33fd488e45ed352162",
         "travel-buddy-standalone/src/components/passport/PassportStampCollection.tsx": "4be551aabec76ce192b17b4d8e5e3482a27c5115",
-        "artifacts/api-server/src/domain/telegraph/policies/travelScamSignals.ts": "376f09841667418a0821f3946897169d86a8f214",
+        "artifacts/api-server/src/domain/telegraph/policies/travelScamSignals.ts": "4d79bf1e670035ff85545c61e13c2ebf3bc83887",
         "travel-buddy-standalone/src/features/passport/PlansScreen.tsx": "9fe002794c5340954adec6c397dbc73b27727f7a",
         "artifacts/api-server/src/test/passportJourneyEventsRecommendations.test.ts": "c017a65e7672b9d6ac485cb141cd809f2f215655",
         "travel-buddy-standalone/src/features/passport/usePassportWorld.ts": "ab8296a9704bb94163ccd6636b520d61d6d1b507",
@@ -230,7 +230,8 @@
       "review20261225CompassRepairs": "routes/compass.ts: saving a hidden kind or topic also answers which of them were hidden before, from the row that is read anyway. No other request, right or rating changes.",
       "review20261225AppName": "The app is called Rumazi from now on. In the changed files only the name inside texts people read is another word, in the same place on the same line, and the tests expect the new word; no condition, query, route, order or stored value changed. The list of server tests holds the new test that reads every text for the old name. The printed line of the passport keeps its length. A stamp picture drawn from now on carries the new name in its edge. No verdict moves.",
       "review20261225MemoryVideoCovers": "PassportHomePreviews.tsx: a memory whose file is a video shows its poster with a play mark in the preview, and the opened memory plays the video instead of handing the file to an image. The two scrolling areas keep the first tap on a button while somebody types, because the player brings a caption field. Which memories come, for whom, the five previews and the viewer actions are unchanged, and the cited lines stand where they stood. No verdict moves.",
-      "review20261225ScamWords": "The scam family VISA_HELP recognises an offer of visa help in Vietnamese and Arabic too. It remains a scam signal and no capability, so the ruling on P59 (six capabilities, no Visa Buddy) is not touched; the English patterns are as they were."
+      "review20261225ScamWords": "The scam family VISA_HELP recognises an offer of visa help in Vietnamese and Arabic too. It remains a scam signal and no capability, so the ruling on P59 (six capabilities, no Visa Buddy) is not touched; the English patterns are as they were.",
+      "review20261226RoundB": "Twelve finished branches were joined after the name change. The joined files hold the changes of each side as its own entry describes them. Where two sides had repaired the same thing, one repair stays: the budget and the two routes of the Rent a Buddy waitlist as they were in the release, and a waiting post is made private by the server in one write. The list of server tests holds the new tests of each side and no longer the test of a lock that is gone. No verdict moves by the join."
     },
     {
       "review20261222BookingFinance": "Registers accounting, refund and administrator decision tests. Discovery behavior is unchanged.",
@@ -1015,7 +1016,7 @@
         "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "a9c4e31dfa00139e828c8912c6d867afbc0ef48a",
         "travel-buddy-standalone/app/__tests__/search.refusal.component.test.tsx": "f674043cf636445866cbacfadacb1dcc08732c5b",
         "travel-buddy-standalone/app/profile/edit/connected.tsx": "1c5620a0f67b1e8032fce1682b9d7b496f8e2448",
-        "artifacts/api-server/package.json": "ffd534e78b493301063a6cbf673db4d61b691f46",
+        "artifacts/api-server/package.json": "a9028336ec3a9aeb2300409085eeb5d5075fb48e",
         "travel-buddy-standalone/app/search.tsx": "87dcc306673170d2d6d5cf8277e7cbc660e36f83",
         "artifacts/api-server/src/routes/compass.ts": "ec61560b49a472effae857ed6297685a4866b5df",
         "artifacts/api-server/src/routes/discovery.ts": "b99aaad96bb6443b88c90e574ecba99ce7bc844a",
@@ -1157,7 +1158,8 @@
       "review20261226Join": "The name change, the repair of the photos and videos of stories and memories and the still pictures of memory videos in lists were joined. The joined files hold the changes of each side as they were reviewed, without a further edit; the list of server tests holds the new tests of each side. Each side's own entry says what it changed. No verdict moves by the join.",
       "review20261226TreeLock": "The list of server tests lost src/test/treeMutationLockPerCheckout.test.ts, the test of a lock that no suite takes any more. No other test, script, dependency or discovery code changed. No verdict moves.",
       "review20261224MakePrivate": "The list of test files in the server's package file names one more database test. It asks, among other pages, the search whether it still shows a post that its author made private. No dependency, Discovery code, cache or access rule is changed by it.",
-      "review20261224PolicyWords": "The list of test files in the server's package file is longer by the two suites of the policy words. No dependency, Discovery code, cache or access rule is changed by it."
+      "review20261224PolicyWords": "The list of test files in the server's package file is longer by the two suites of the policy words. No dependency, Discovery code, cache or access rule is changed by it.",
+      "review20261226RoundB": "Twelve finished branches were joined after the name change. The joined files hold the changes of each side as its own entry describes them. Where two sides had repaired the same thing, one repair stays: the budget and the two routes of the Rent a Buddy waitlist as they were in the release, and a waiting post is made private by the server in one write. The list of server tests holds the new tests of each side and no longer the test of a lock that is gone. No verdict moves by the join."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -2127,7 +2129,7 @@
         "artifacts/api-server/src/routes/notifications.ts": "9003e1e12bc2b381d1cdaf6e1b55fb2e89af9ce7",
         "artifacts/api-server/src/services/notifications/NotificationService.ts": "0b728f35f1aa82e473c2cf64d9770600f6b67aa6",
         "artifacts/api-server/src/services/notifications/NotificationDigestService.ts": "fb61e07fbe0b41ae2c54140364d1fec7aeb40ee4",
-        "artifacts/api-server/src/routes/events.ts": "5235aaed0c68b8672a3dde2269e427dda4340de1",
+        "artifacts/api-server/src/routes/events.ts": "a8c12320d1913efba4012595dc34e657f6c27f85",
         "travel-buddy-standalone/src/features/telegraph/requests/CancelRequestButton.tsx": "f9c936422bb692e3f1516228bc50bcf85e94c897",
         "travel-buddy-standalone/src/features/telegraph/__tests__/cancelRequestButton.component.test.tsx": "686da5447355cdf427c739543c48a7ec615c2387",
         "travel-buddy-standalone/src/features/telegraph/__tests__/cancelRequestBanner.component.test.tsx": "42f1a909caa4993d8476d5b4296ce3ab84917f21",
@@ -2145,7 +2147,7 @@
         "travel-buddy-standalone/src/services/messaging.ts": "5406630d2ba139f9d2eb802bd7fda323eda18e67",
         "travel-buddy-standalone/src/components/RichText.tsx": "3eb55b8f835f434373c383c05dc69b36e9e41f8f",
         "artifacts/api-server/src/lib/calls/callSignaling.ts": "46c0995bdd2833957ee470019082589b5defdffb",
-        "artifacts/api-server/src/domain/telegraph/policies/travelScamSignals.ts": "376f09841667418a0821f3946897169d86a8f214",
+        "artifacts/api-server/src/domain/telegraph/policies/travelScamSignals.ts": "4d79bf1e670035ff85545c61e13c2ebf3bc83887",
         "artifacts/api-server/src/services/notifications/offAppCaseNotifier.ts": "5b76f9e5db5ec954c3c855b3f639c9512699861b",
         "artifacts/api-server/src/test/messagingOffApp.test.ts": "41ff9eb1d62f89c9d614de7df187437af40381c5",
         "artifacts/api-server/src/test/availability.test.ts": "1a163b0904c26189feecedf661ba0e35d6bfb523",
@@ -2192,7 +2194,7 @@
         "artifacts/api-server/src/services/telegraph/voiceUploadNotes.ts": "71dbae1be7d8ac9831c28c87d94eb22f63804221",
         "travel-buddy-standalone/src/features/telegraph/__tests__/voiceUploadedAgain.component.test.tsx": "1297438281cabc76432b24ac4b98da247fdd519f",
         "travel-buddy-standalone/src/features/telegraph/kinds/unsupportedPayload.ts": "ae4d22e12208267ca07e9390b47f41707a82c486",
-        "artifacts/api-server/src/routes/messaging.ts": "c0bf80712af8b8e1832170f69d73ca8eb2f06d19"
+        "artifacts/api-server/src/routes/messaging.ts": "acd424cf42bd5d373f03a115ecb6226ab0d005d3"
       },
       "review20261217Community": "Migration 4355 increases the migration count by one and leaves all 61 messaging references and their contents unchanged.",
       "review20261216ChatSuggestions": "T101, T252, T253 and T448. The additional reader accepts a recent, visible, self-authored text ID and rejects card envelopes. Action receipts and opt-outs apply to the current owner. No change to the shared-card reader contract, translation or communication rights. The route inventory gained one ID-only POST. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
@@ -2287,7 +2289,8 @@
       "review20261225StoryMemoryOwnerAndFile": "lib/mediaAccess.ts: the file of a message is decided as before; only stories and memories, and a post whose photo is also in a memory, are decided by the rule of their own page. mediaAccess.test.ts: its stand-in counts the rows of a trip, as the database does, and its public story has an end, as every story has. A reply or a reaction to a story, and the card of a memory in a chat, are refused while the owner is banned, suspended, deactivated or waiting for deletion. No send gate, no cited line and no row changes.",
       "review20261225NewHighlightsNumber": "The number of new highlights on the tab bar leaves out what the lists leave out: archived highlights, and those of somebody who is banned, suspended, deactivated or being deleted, by the reader the lists ask. An account that cannot be read is not counted and the answer names the number as incomplete. Messages, notifications and meetups are counted as before, and no cited line moved. No row changes.",
       "review20261225ScamWords": "The six kinds of scam that a message is annotated with are recognised in Vietnamese and Arabic too, with the severities they have in English; the English patterns, the links and the reserved identities are as they were. Only the recipient gets the annotation, nothing is blocked, and T281 and T282 stay as they are graded.",
-      "review20261224PolicyWords": "The words with which an event text is refused, and those that are counted when a Buddy writes them in the chat of a booking, exist in Vietnamese and Arabic too; the English lists are as they were. When a text is checked, whose message counts, what is stored, who is told and at which number are unchanged (T282 stays as it is graded). Messages are neither blocked nor changed. The suite of that check has seven cases more; none was taken out or altered."
+      "review20261224PolicyWords": "The words with which an event text is refused, and those that are counted when a Buddy writes them in the chat of a booking, exist in Vietnamese and Arabic too; the English lists are as they were. When a text is checked, whose message counts, what is stored, who is told and at which number are unchanged (T282 stays as it is graded). Messages are neither blocked nor changed. The suite of that check has seven cases more; none was taken out or altered.",
+      "review20261226RoundB": "Twelve finished branches were joined after the name change. The joined files hold the changes of each side as its own entry describes them. Where two sides had repaired the same thing, one repair stays: the budget and the two routes of the Rent a Buddy waitlist as they were in the release, and a waiting post is made private by the server in one write. The list of server tests holds the new tests of each side and no longer the test of a lock that is gone. No verdict moves by the join."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -7241,7 +7244,7 @@
         "travel-buddy-standalone/app/settings/index.tsx": "2f5f1eb7e915b09471feb151c1643783fc6078cb",
         "artifacts/api-server/src/lib/http.ts": "bf8c47913510ed64909c29168f15499fda3087db",
         "artifacts/api-server/src/test/helpers/failClosedSupabase.ts": "9495e965768ef6adbf3b613d220f78f861aa1e8c",
-        "artifacts/api-server/src/routes/events.ts": "5235aaed0c68b8672a3dde2269e427dda4340de1",
+        "artifacts/api-server/src/routes/events.ts": "a8c12320d1913efba4012595dc34e657f6c27f85",
         "artifacts/api-server/src/test/db/eventWaitlistSeatLock.db.test.ts": "3e2b396d417918dbfe67f7074d731d9f2544fd0d",
         "artifacts/api-server/src/test/eventFailedReads.test.ts": "4c55e732523af0196ffdb1d6b381513220c05570",
         "artifacts/api-server/src/test/eventsWaitlistAcceptAndHostSeat.test.ts": "a4704108011b9ae4d3a1b61da12858ac3e31c0d9",
@@ -7346,7 +7349,8 @@
       "review20261225CompassSettings": "Join of the Compass settings with the version before it. routes/events.ts: the lists read what is not over in the order the index gives and sort what is found by the same start and id as before; who may see an event is asked unchanged. From the other side stay the zone of the event's place and the failed deletions that are told now. No rating rests on the order of the read.",
       "review20261225CompassRepairs": "routes/compass.ts: saving a hidden kind or topic also answers which of them were hidden before, from the row that is read anyway. No other request, right or rating changes.",
       "review20261225AppName": "The app is called Rumazi from now on. In the changed files only the name inside texts people read is another word, in the same place on the same line, and the tests expect the new word; no condition, query, route, order or stored value changed. The list of server tests holds the new test that reads every text for the old name. The usernames rumazi and rumazi_official are reserved beside the two old ones, so nobody can pose as the official account. No verdict moves.",
-      "review20261224PolicyWords": "The words with which an event text is refused, those that mark the notes of an open request for a Buddy, and those that are counted in the chat of a booking when the Buddy writes them, exist in Vietnamese and Arabic too. When a text is checked, what follows from a match, its severity and every Trust score are unchanged."
+      "review20261224PolicyWords": "The words with which an event text is refused, those that mark the notes of an open request for a Buddy, and those that are counted in the chat of a booking when the Buddy writes them, exist in Vietnamese and Arabic too. When a text is checked, what follows from a match, its severity and every Trust score are unchanged.",
+      "review20261226RoundB": "Twelve finished branches were joined after the name change. The joined files hold the changes of each side as its own entry describes them. Where two sides had repaired the same thing, one repair stays: the budget and the two routes of the Rent a Buddy waitlist as they were in the release, and a waiting post is made private by the server in one write. The list of server tests holds the new tests of each side and no longer the test of a lock that is gone. No verdict moves by the join."
     },
     {
       "census": "census-wall.md",
@@ -7974,7 +7978,7 @@
         "artifacts/api-server/src/routes/stories.ts": "725088fd59b8662cb31494e0f7932167f9ad05ff",
         "artifacts/api-server/src/compass/ProjectedMemoryPrompt.ts": "0302ed00dc691d71d02789ee521635e52f3c03e1",
         "artifacts/api-server/src/services/highlights/highlightLifecycle.ts": "90d3163bcf4119cb702f781c11a8630cf8ac9f85",
-        "artifacts/api-server/src/routes/messaging.ts": "c0bf80712af8b8e1832170f69d73ca8eb2f06d19"
+        "artifacts/api-server/src/routes/messaging.ts": "acd424cf42bd5d373f03a115ecb6226ab0d005d3"
       },
       "review20261217StartReceipt": "Only the reviewed timer start changed. Safe Return stamp and memory behavior are unchanged.",
       "review20261113Activation": {
@@ -8072,7 +8076,8 @@
       "review20261225AppName": "The app is called Rumazi from now on. In the changed files only the name inside texts people read is another word, in the same place on the same line, and the tests expect the new word; no condition, query, route, order or stored value changed. The list of server tests holds the new test that reads every text for the old name. No verdict moves.",
       "review20261225StoryMemoryOwnerAndFile": "The closing section of the census describes this change: stories and memories follow the account of their owner at every door, and their file follows their page. lib/highlightOwnerAccounts.ts is now lib/contentOwnerAccounts.ts, with the same rule for highlights. ownedFilesWorld.ts models the joined read of a photo with its memory; highlightFileAudience.test.ts has one expectation changed, a story for the circle opens for the circle. No cited line moved; no verdict and no total changes.",
       "review20261225PassportMemoryFile": "lib/mediaAccess.ts: the branch of the memories also asks the passport's own memories, by the passport's rule (passportShowsMemory); this section names it. The owner keeps the photo of a story deleted long ago while such a memory holds it. No cited line moved and no verdict changes.",
-      "review20261225NewHighlightsNumber": "The number of new highlights on the tab bar leaves out what the lists leave out: archived highlights, and those of somebody who is banned, suspended, deactivated or being deleted, by the reader the lists ask. An account that cannot be read is not counted and the answer names the number as incomplete. Messages, notifications and meetups are counted as before, and no cited line moved. The section on the account of the owner says so. No verdict and no total changes."
+      "review20261225NewHighlightsNumber": "The number of new highlights on the tab bar leaves out what the lists leave out: archived highlights, and those of somebody who is banned, suspended, deactivated or being deleted, by the reader the lists ask. An account that cannot be read is not counted and the answer names the number as incomplete. Messages, notifications and meetups are counted as before, and no cited line moved. The section on the account of the owner says so. No verdict and no total changes.",
+      "review20261226RoundB": "Twelve finished branches were joined after the name change. The joined files hold the changes of each side as its own entry describes them. Where two sides had repaired the same thing, one repair stays: the budget and the two routes of the Rent a Buddy waitlist as they were in the release, and a waiting post is made private by the server in one write. The list of server tests holds the new tests of each side and no longer the test of a lock that is gone. No verdict moves by the join."
     },
     {
       "review20261222CrewAndEvent": "D42-7 updates the existing crew location card and component test. Expiry and refresh now remove unavailable positions from both card and map. Late responses cannot restore them after unmount. No grant, precision or retention policy changed. A remote stop still requires a fresh read.",
