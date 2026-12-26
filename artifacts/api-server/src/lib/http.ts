@@ -442,7 +442,7 @@ function describeReadError(error: any): string {
  *
  * Options:
  *   status: "accepted" (default) — only owner/member rows qualify.
- *   status: "any"                — any role including "invited" qualifies; a place that ended (left, declined, removed) does not.
+ *   status: "any"                — any role including "invited" qualifies; a place that ended (left, declined, removed, or only the record while the trip goes on) does not.
  *
  * Callers that only need a boolean can call `isAcceptedTripMember`, which
  * delegates here and is kept for back-compat.
@@ -485,7 +485,7 @@ export async function requireTripMember(
   }
 
   const row = data as { role: string; status?: string | null; permissions?: {access?:string} | null };
-  if (row.permissions?.access === "retained_record_only" && (options.liveAudience || (status === "accepted" && !(await recordStands(client, tripId))))) return null;
+  if (row.permissions?.access === "retained_record_only" && (options.liveAudience || ((status === "accepted" || isAcceptedMembership(row)) && !(await recordStands(client, tripId))))) return null;
 
   if (status === "accepted" && !isAcceptedMembership(row)) return null; if (["left", "declined", "removed"].includes(row.status ?? "")) return null;
 
@@ -766,8 +766,8 @@ type TripEnd = Parameters<typeof tripHasEnded>[0];
  * A place that is only the record of an ended trip (owner's ruling of
  * 2026-10-04) stands while that trip is over. A trip that got new dates is not
  * the one the record is about: until it ends, its holder has no place on it.
- * Not asked with `status: "any"`, whose callers ask whether there is a row at
- * all, before they would make a second one.
+ * With `status: "any"` it is the same: such a place is one that ended. The
+ * holder comes back when they accept a new invitation, not by asking or a link.
  */
 async function recordStands(client: SupabaseClient, tripId: string): Promise<boolean> {
   const { data, error } = await client.from("trips").select("status, end_date, timezone").eq("id", tripId).maybeSingle();
