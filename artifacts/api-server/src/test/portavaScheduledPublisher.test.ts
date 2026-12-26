@@ -59,7 +59,7 @@ function makeFakeClient(posts: any[]) {
             eq: (_col: string, id: string) => {
               updates.push({ table, patch, id });
               const written: any = Promise.resolve({ data: [{ id }], error: null });
-              return Object.assign(written, { eq: () => written, select: () => written });
+              return Object.assign(written, { eq: () => written, lte: () => written, select: () => written });
             },
           }),
         };

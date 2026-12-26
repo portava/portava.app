@@ -604,6 +604,7 @@ describe("only a post everybody may see puts a point on the shared places list",
 
   for (const [what, ends, act] of [
     ["publishes it without its location", { status: "published", mode: "hidden" }, (id: string) => `UPDATE public.posts SET post_status = 'published', location_privacy_mode = 'hidden', canonical_place_id = NULL, public_lat = NULL, public_lng = NULL WHERE id = ${lit(id)}`],
+    ["puts it off to next week", { status: "pending_delay", mode: "delayed_until_time" }, (id: string) => `UPDATE public.posts SET publish_eligible_at = now() + interval '7 days', publish_after_time = now() + interval '7 days' WHERE id = ${lit(id)}`],
     ["cancels it", { status: "canceled", mode: "delayed_until_time" }, (id: string) => `UPDATE public.posts SET post_status = 'canceled' WHERE id = ${lit(id)}`],
   ] as Array<[string, { status: string; mode: string }, (id: string) => string]>) {
     it(`the publisher does not undo what the author decided while it was running (${what})`, async () => {
@@ -651,6 +652,45 @@ describe("only a post everybody may see puts a point on the shared places list",
     await call("DELETE", `/posts/${first.id}`, undefined, 204);
     assert.deepEqual((await places()).map((r) => r.id), [place!.id]);
   });
+
+  // "Use delayed posting by default" (lib/delayedPosting): what would go out now waits until its author has left.
+  const holdingNewPosts = async (body: () => Promise<void>) => {
+    await db.exec(`INSERT INTO public.compass_user_preferences(user_id, delayed_post_default) VALUES (${lit(author.id)}, true) ON CONFLICT (user_id) DO UPDATE SET delayed_post_default = true`);
+    try { await body(); } finally { await db.exec(`DELETE FROM public.compass_user_preferences WHERE user_id = ${lit(author.id)}`); }
+  };
+  const waiting = async (id: string) => (await db.query<{ status: string; visibility: string; r: number }>(`SELECT post_status::text AS status, visibility::text, geofence_radius_meters AS r FROM public.posts WHERE id = ${lit(id)}`))[0]!;
+  async function assertPlaceComesOnRelease(id: string): Promise<void> {
+    assert.equal((await waiting(id)).status, "pending_location_exit");
+    await assertNothingAdded(id);
+    await db.exec(`UPDATE public.posts SET publish_eligible_at = now() - interval '1 minute' WHERE id = ${lit(id)}`);
+    await runDelayedPostPublisher({ client: db.client });
+    await settled();
+    assert.deepEqual((await places()).map((r) => [r.name, r.latitude, r.longitude]), [[VENUE.name, VENUE.lat, VENUE.lng]]);
+    assert.equal(await placeOf(id), (await places())[0]!.id);
+  }
+
+  it("a post that waits because its author holds every new post adds its place when it is released, not before", () => holdingNewPosts(async () => {
+    await assertPlaceComesOnRelease((await createPost()).id);
+  }));
+
+  it("a postcard that waits adds its place when it is released, not before", () => holdingNewPosts(async () => {
+    const id = await postcardDraft();
+    await call("POST", `/postcards/${id}/publish`, {}, 200);
+    assert.equal((await waiting(id)).visibility, "public", "it has its audience already: only the wait keeps the place off the list");
+    await assertPlaceComesOnRelease(id);
+  }));
+
+  it("a waiting postcard tagged with a rounded point keeps its author inside the fence, as a post does", () => holdingNewPosts(async () => {
+    const fence = async (lat: number, lng: number) => {
+      const id = await postcardDraft();
+      await db.exec(`UPDATE public.posts SET location_lat = ${lat}, location_lng = ${lng} WHERE id = ${lit(id)}`);
+      await call("POST", `/postcards/${id}/publish`, {}, 200);
+      return (await waiting(id)).r;
+    };
+    const plain = await fence(VENUE.lat, VENUE.lng);
+    const [lat, lng] = [roundToTownPrecision(VENUE.lat), roundToTownPrecision(VENUE.lng)];
+    assert.ok(await fence(lat, lng) >= plain + haversineKm(VENUE.lat, VENUE.lng, lat, lng) * 1000);
+  }));
 
   // ── the backfill ───────────────────────────────────────────────────────────
 

@@ -106,10 +106,10 @@ async function publishPost(db: any, post: any): Promise<boolean> {
     patch.public_lng = post.original_lng;
   }
 
-  // Only while the post is still as this tick read it: an author who cancelled it, released it
-  // or took its location off in the meantime wins.
+  // Only while the post is still as this tick read it, and still due: an author who cancelled it,
+  // released it, took its location off or put it off to a later time in the meantime wins.
   const { data: moved, error } = await db.from("posts").update(patch).eq("id", post.id)
-    .eq("post_status", post.post_status).eq("location_privacy_mode", post.location_privacy_mode).select("id");
+    .eq("post_status", post.post_status).eq("location_privacy_mode", post.location_privacy_mode).lte("publish_eligible_at", now).select("id");
 
   if (error) {
     logger.warn({ err: error, postId: post.id }, "delayedPostPublisher: failed to publish post");
