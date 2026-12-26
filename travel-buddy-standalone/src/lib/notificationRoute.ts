@@ -21,7 +21,7 @@
  * The server templates for the first, second and fourth now build the right
  * path; this mapping keeps rows already stored (and layover notices, whose
  * stored URL also keys the server's supersede check) opening the right screen.
- * Anything else passes through unchanged.
+ * A missing identifier interpolated into a stored ID route cannot open a detail screen.
  */
 
 const CIRCLE = /^\/circle\/(trip|event)\/([^/?#]+)\/?$/;
@@ -29,12 +29,25 @@ const AIRPORT_SESSION = /^\/airport\/sessions\/([^/?#]+)\/?$/;
 const TRIP_PAYMENTS = /^\/trip\/([a-zA-Z0-9-]+)\/?\?show=payments$/;
 const ROUTE_PLAN = /^\/route-plan\/([^/?#]+)\/?$/;
 
+const ID_ROOTS = new Set([
+  '/trip', '/post', '/posts', '/messages', '/event', '/meetup', '/gems', '/stamp', '/safe-return',
+  '/route', '/route-plan', '/airport/sessions', '/layover', '/circle/trip', '/circle/event',
+  '/rent-a-buddy/booking', '/rent-a-buddy/bookings', '/rent-a-buddy/buddy',
+  '/(rent-a-buddy)/booking', '/(rent-a-buddy)/bookings', '/(rent-a-buddy)/buddy',
+]);
+
 export function normalizeNotificationRoute(actionUrl: string | null | undefined): string | null {
   if (typeof actionUrl !== 'string') return null;
   const url = actionUrl.trim();
   const path = url.split(/[?#]/, 1)[0]!;
   if (!url.startsWith('/') || /^\/(?:\/|%2f)/i.test(path) || /[\\\x00-\x1f\x7f]/.test(url)
       || /(?:^|\/)\.{1,2}(?:\/|$)|%5c/i.test(decodeSafe(path)) || decodeSafe(path).includes('\\')) return null;
+
+  // Missing template values can become literal "undefined" or "null".
+  // Limit this check to ID fields. Names on profile routes may be real handles.
+  const missing = /\/(?:undefined|null)\/?$/.exec(path);
+  if (missing && ID_ROOTS.has(path.slice(0, missing.index))) return null;
+  if (path === '/(tabs)/discovery' && /[?&]compassPlaceId=(?:undefined|null)(?:[&#]|$)/.test(url)) return null;
 
   if (url === '/feed' || url === '/feed/') return '/(tabs)';
 
