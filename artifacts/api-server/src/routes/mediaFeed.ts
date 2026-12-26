@@ -84,7 +84,7 @@ import {
   type MediaSessionState, type MediaRankedItem,
 } from "../services/ranking/MediaFeedRankingService.js"; import { isWatchStage24RankingEnabled, orderWatchCandidatesByStage24 } from "../services/media/WatchStage24Ranking.js";
 import { recordMediaEvent } from "../lib/mediaAnalytics.js";
-import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js"; import { syncPostPlace } from "../lib/places/postPlace.js";
+import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js"; import { syncPostPlace } from "../lib/places/postPlace.js"; import { postRowForViewer } from "../lib/postPlaceDisclosure.js";
 import { writeMediaViewReceipt } from "../lib/mediaViewReceipt.js";
 import { gemIdentityFilter, gemVisibleTo, mayDiscloseGemIdentity, mayOpenGem, resolveGemCoords, type GemCoordContext } from "../services/hiddenGems/HiddenGemPrivacyGuard.js"; import { inRadiusBox, radiusBox } from "../services/hiddenGems/radiusBox.js"; import { withdrawGem } from "../services/hiddenGems/gemWithdrawal.js"; import { FailedSources, readWhole, readWholeColumn, afterKey, countRowsPerId, exactCount, known } from "../lib/feedReads.js"; import { loadGemPageReads } from "../lib/mediaFeedReads.js"; import { recountPostCounter, recountGemSaves } from "../lib/postCounters.js"; // census-media §47
 
@@ -628,7 +628,7 @@ async function readCatalogPage(
               .mayDisclosePlaceId,
         );
       }
-      return rows;
+      return rows.map((row) => postRowForViewer(row, viewer.viewerUserId));
     },
   );
 }
@@ -793,7 +793,7 @@ async function handleGridFeed(req: any, res: any): Promise<void> {
       return;
     }
 
-    const fetchedGrid = (rawCandidates as MediaCandidate[]) ?? [];
+    const fetchedGrid = ((rawCandidates as MediaCandidate[]) ?? []).map((row) => postRowForViewer(row, user.id)); // mode `hidden`: no place from here on
     let candidates = fetchedGrid;
 
     if (filter === "nearby" && candidates.length) {
@@ -1617,7 +1617,7 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
       return;
     }
 
-    candidates = (rawCandidates as MediaCandidate[]) ?? [];
+    candidates = ((rawCandidates as MediaCandidate[]) ?? []).map((row) => postRowForViewer(row, user.id)); // mode `hidden`: no place from here on, so its town does not decide its rank either
 
     // ── Eligibility filter ─────────────────────────────────────────────────────
     // See the grid path above: trip membership gates trip_only items, which only

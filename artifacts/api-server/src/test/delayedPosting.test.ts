@@ -354,7 +354,7 @@ describe("what others learn from a post that waits", () => {
     once();
   });
 
-  // Released without its location, it earns no stamp of the town: others see that stamp, and it names the town.
+  // Released without its location, it earns no stamp of the town: others see that stamp, and it names the town (owner decision 2026-12-26).
   for (const [how, method, path, body, learned] of [
     ["released now, but for the town", "POST", "publish-now-without-location", {}, [0, 1]], ["changed to city only", "PATCH", "location-privacy", { locationPrivacyMode: "city_only" }, [1, 1]],
   ] as const) it(`the same when it is ${how}`, async () => {

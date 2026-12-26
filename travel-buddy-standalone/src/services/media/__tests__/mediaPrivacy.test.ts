@@ -25,7 +25,7 @@ describe('the disclosure table', () => {
     for (const m of COMPOSER_LOCATION_MODES) {
       assert.equal(DISCLOSURE[m].placeName, m === 'none', m);
       assert.equal(DISCLOSURE[m].anyAudienceSeesMore, false, m);
-      assert.equal(DISCLOSURE[m].city && DISCLOSURE[m].country, true, `${m}: city and country stay on every post`);
+      assert.deepEqual([DISCLOSURE[m].city, DISCLOSURE[m].country], [m !== 'hidden', m !== 'hidden'], `${m}: city and country stay on every post but a hidden one`);
     }
   });
   it('an unknown mode reads as a delayed one — never as `none`', () => {
@@ -57,12 +57,15 @@ describe('effectiveMode — what the server will apply', () => {
 
 describe('locationPrivacyHint — words backed by the table', () => {
   const hint = (m: string, scheduledTime: Date | null = null) => locationPrivacyHint(m, { hasPlace: true, scheduledTime });
+  it('"Hidden" says that nothing of the place is shared, and what it costs', () => {
+    assert.equal(hint('hidden'), 'Nobody else sees where this was: not the place, the city or the country. It earns no city stamp.');
+  });
   it('no hint for a withheld place ever says it is completely hidden or visible to a circle', () => {
     for (const m of COMPOSER_LOCATION_MODES) {
       const h = hint(m);
       assert.doesNotMatch(h, /completely hidden/i, m);
       assert.doesNotMatch(h, /only people in your trusted circle/i, m);
-      if (!disclosureFor(effectiveMode(m, true)).placeName && m !== 'delayed_until_exit' && m !== 'delayed_until_time' && m !== 'none') {
+      if (!disclosureFor(effectiveMode(m, true)).placeName && m !== 'delayed_until_exit' && m !== 'delayed_until_time' && m !== 'none' && m !== 'hidden') {
         assert.match(h, /city and country/i, `${m} must say what is still shared`);
       }
     }

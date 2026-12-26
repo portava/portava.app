@@ -273,8 +273,8 @@ describe("C. a non-owner sees no more than before — every mode × status × ge
       if (after.location_name === null) {
         assert.notEqual(after.public_location_label, VENUE, `${mode}/${status}: a withheld venue must not ride the label`);
       }
-      assert.equal(after.location_city, before.location_city);
-      assert.equal(after.location_country, before.location_country);
+      // Mode `hidden` withholds town and country as well (owner decision 2026-12-26); no other mode does.
+      assert.deepEqual([after.location_city, after.location_country], mode === "hidden" ? [null, null] : [before.location_city, before.location_country], `${mode}/${status}`);
     }
   });
 });
@@ -398,7 +398,7 @@ afterEach(() => { _clearTestClient(); });
 describe("D. the Watch feed routes read the owner's mode and honour it", () => {
   const WITHHOLDING = ["city_only", "hidden", "trusted_circle_only", "neighborhood_only"];
 
-  it("GET /media/:id — a withholding mode serves the city, never the venue", async () => {
+  it("GET /media/:id — a withholding mode serves the city, never the venue; `hidden` neither", async () => {
     const s = await serve(mediaFeedRouter);
     try {
       for (const mode of WITHHOLDING) {
@@ -406,7 +406,7 @@ describe("D. the Watch feed routes read the owner's mode and honour it", () => {
         const { status, body } = await getJson(s.base, `/media/${POST_ID}`);
         assert.equal(status, 200, mode);
         assert.equal(body.item.location?.name ?? null, null, `${mode}: venue withheld`);
-        assert.equal(body.item.location?.city, CITY, `${mode}: city kept`);
+        assert.equal(body.item.location?.city, mode === "hidden" ? undefined : CITY, `${mode}: city`);
         assert.equal(JSON.stringify(body).includes(VENUE), false, `${mode}: the venue appears nowhere`);
       }
       _setTestClient(feedClient([feedPost("none")], []), true);

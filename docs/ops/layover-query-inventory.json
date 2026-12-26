@@ -852,6 +852,15 @@
       "file": "src/routes/airport.ts",
       "line": 3835,
       "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "posts",
+      "name": "location_privacy_mode"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 3835,
+      "via": null,
       "kind": "embed",
       "method": "select",
       "table": "profiles",
@@ -12616,6 +12625,15 @@
       "line": 3835,
       "via": null,
       "kind": "filter",
+      "method": "neq",
+      "table": "posts",
+      "name": "location_privacy_mode"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 3835,
+      "via": null,
+      "kind": "filter",
       "method": "eq",
       "table": "posts",
       "name": "post_status"
@@ -21646,7 +21664,7 @@
       "via": null,
       "table": "posts",
       "variants": [
-        "id, author_id, content, media_urls, created_at, location_city, location_country, post_status, profiles!author_id(id, username, display_name, name, full_name, avatar_url)"
+        "id, author_id, content, media_urls, created_at, location_city, location_country, post_status, location_privacy_mode, profiles!author_id(id, username, display_name, name, full_name, avatar_url)"
       ]
     },
     {
@@ -23619,6 +23637,14 @@
       "column": "status",
       "literal": "active",
       "op": "eq"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 3835,
+      "table": "posts",
+      "column": "location_privacy_mode",
+      "literal": "hidden",
+      "op": "neq"
     },
     {
       "file": "src/routes/airport.ts",

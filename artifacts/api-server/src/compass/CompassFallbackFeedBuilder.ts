@@ -493,7 +493,7 @@ async function fetchVerifiedEvents(
     // city right now" — precisely what a delayed geotag withholds.
     const { data } = await db
       .from("posts")
-      .select("id, author_id, content, created_at, location_city, post_status, category")
+      .select("id, author_id, content, created_at, location_city, post_status, category, location_privacy_mode")
       // posts.category (not post_type); location_verified is the verified
       // signal on posts (is_verified does not exist). posts carry no
       // event_starts_at column, so no upcoming filter is possible here.
@@ -508,7 +508,7 @@ async function fetchVerifiedEvents(
       // be served. Unlike fetchPopularPosts these items are typed "event", so
       // CompassSafetyFilter's delayed-post gate (which only inspects posts)
       // is not a second layer here — this filter is the last one.
-      .filter((r: any) => isPostPublished(r))
+      .filter((r: any) => isPostPublished(r) && !postTownWithheldFrom(r, viewerId)) // nor one that hides its town: this lane names it
       .filter((r: any) => !blockedIds.has(r.author_id as string))
       .map((r: any): FallbackItem => ({
         id:       r.id as string,
@@ -808,7 +808,7 @@ export function safetyOnlyFallback(
 }
 
 // Declared below so that no cited line above moves; ESM hoists imports.
-import { keepRecommendations, type Recommended } from "../lib/recommendationChoices.js";
+import { keepRecommendations, type Recommended } from "../lib/recommendationChoices.js"; import { postTownWithheldFrom } from "../lib/postPlaceDisclosure.js";
 
 /** What is suggested is asked of the person's choices. Trips, bookings, threads and stamps are their own. */
 async function withoutUnchosen(db: SupabaseClient, userId: string, items: FallbackItem[]): Promise<FallbackItem[]> {

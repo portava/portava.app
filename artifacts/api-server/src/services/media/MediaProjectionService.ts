@@ -47,7 +47,7 @@ import {
   resolveMediaPlaceDisclosure,
   type MediaPlaceDisclosure,
   type GemPlaceContext,
-} from "../../lib/mediaLocationVisibility.js"; import { postLocationDisclosureExpiresAt, AFTER_LOCATION_DISCLOSURE_TIER } from "../../lib/postLocationDisclosureLifetime.js"; // census-media MD79 (lead rulings D-26f/D-26g)
+} from "../../lib/mediaLocationVisibility.js"; import { postRowForViewer, type PostPlaceRow } from "../../lib/postPlaceDisclosure.js"; import { postLocationDisclosureExpiresAt, AFTER_LOCATION_DISCLOSURE_TIER } from "../../lib/postLocationDisclosureLifetime.js"; // census-media MD79 (lead rulings D-26f/D-26g)
 import { readLiveClaimEnvelopes, type LiveClaimEnvelope } from "../../lib/liveClaimRead.js";
 import { aggregateFreshness, observationTime, observationAge, type FreshnessState } from "../../lib/media/mediaFreshness.js";
 import {
@@ -456,8 +456,8 @@ export async function loadEligibleCandidatesOrRefuse(
     sc,
     { profilesKey: "profiles" },
   );
-  await loadViewerIntent(sc, viewer, visible as unknown as MediaCandidateRow[]);
-  return visible as unknown as MediaCandidateRow[];
+  const rowsForViewer = (visible as unknown as MediaCandidateRow[]).map((row) => postRowForViewer(row as PostPlaceRow, viewer.viewerId) as MediaCandidateRow); await loadViewerIntent(sc, viewer, rowsForViewer); // mode `hidden`: nothing downstream (label, reason, order, matchesDisclosedCity) has its place
+  return rowsForViewer;
 }
 
 /**

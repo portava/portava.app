@@ -299,11 +299,11 @@ describe("locationPrivacyModeToCeiling — one policy with mapPublicPost", () =>
     assert.equal(locationPrivacyModeToCeiling("some_future_mode", "published"), "city", "the tier table fails closed");
   });
 
-  it("'none' / absent constrains nothing; every redacting mode caps at city", () => {
+  it("'none' / absent constrains nothing; `hidden` shows nothing; every other redacting mode caps at city", () => {
     assert.equal(locationPrivacyModeToCeiling("none"), null);
     assert.equal(locationPrivacyModeToCeiling(null), null);
     assert.equal(locationPrivacyModeToCeiling("city_only"), "city");
-    assert.equal(locationPrivacyModeToCeiling("hidden"), "city");
+    assert.equal(locationPrivacyModeToCeiling("hidden"), "hidden"); // owner decision 2026-12-26
     assert.equal(locationPrivacyModeToCeiling("trusted_circle_only"), "city");
     // Delayed modes stay suppressed until the publisher releases the post.
     assert.equal(locationPrivacyModeToCeiling("delayed_until_exit", "pending_location_exit"), "city");

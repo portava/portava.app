@@ -18,7 +18,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchPostMediaMap, mergePostMedia } from "./postMediaResolve.js";
-import { isPostPublished } from "./postVisibility.js"; import { postPlaceWithheld } from "./postSchemas.js"; import { postLocationDisclosureExpiresAt, locationDisclosureEndPassed } from "./postLocationDisclosureLifetime.js"; // census-media §42: mapPublicPost's decision on the owner's location mode (eventPostForViewer, at the foot of this file)
+import { isPostPublished } from "./postVisibility.js"; import { postPlaceWithheld, postTownWithheld } from "./postSchemas.js"; import { postLocationDisclosureExpiresAt, locationDisclosureEndPassed } from "./postLocationDisclosureLifetime.js"; // census-media §42: mapPublicPost's decision on the owner's location mode (eventPostForViewer, at the foot of this file)
 
 // ── Demo-event guard ───────────────────────────────────────────────────────────
 
@@ -100,7 +100,7 @@ interface RawPost {
   linkedEventId: string | null;
   linkedEventTitle: string | null;
   venueLabel: string | null;
-  sourceKind: "event_link" | "venue_category"; /** census-media §42: postPlaceWithheld(post), decided once per row so the viewer-independent cache can hold it; applied per viewer by eventPostForViewer */ placeWithheld: boolean; /** census-media MD79: the instant the place window ends (postLocationDisclosureExpiresAt), cached WITH the decision so a window that ends while the entry is cached is honoured at serve time; never served */ placeDisclosureEndsAt: string | null;
+  sourceKind: "event_link" | "venue_category"; /** census-media §42: postPlaceWithheld(post), decided once per row so the viewer-independent cache can hold it; applied per viewer by eventPostForViewer */ placeWithheld: boolean; /** census-media MD79: the instant the place window ends (postLocationDisclosureExpiresAt), cached WITH the decision so a window that ends while the entry is cached is honoured at serve time; never served */ placeDisclosureEndsAt: string | null; /** postTownWithheld(post): mode `hidden`, for which this list, chosen by town, is itself a disclosure */ townWithheld?: boolean;
   /** Only set for Path A — used to check if event is currently live */
   eventStartsAt?: string | null;
   eventEndsAt?: string | null;
@@ -337,7 +337,7 @@ async function fetchPathA(
         sourceKind: "event_link",
         eventStartsAt: event.starts_at ?? null,
         eventEndsAt: event.ends_at ?? null,
-        groupKey: event.id, placeWithheld: postPlaceWithheld(post), placeDisclosureEndsAt: postLocationDisclosureExpiresAt(post),
+        groupKey: event.id, placeWithheld: postPlaceWithheld(post), townWithheld: postTownWithheld(post), placeDisclosureEndsAt: postLocationDisclosureExpiresAt(post),
         proximityLat: event.location_lat ?? null,
         proximityLng: event.location_lng ?? null,
       });
@@ -585,11 +585,11 @@ export async function fetchEventPostsForDiscovery(
  *     as Media's event page lists it (MediaExperienceResolver). Its venue is the
  *     EVENT's venue (`venueLabel`, events.location_name) or nothing, never the
  *     post's own `location_name`, and its coordinates are withheld. The
- *     proximity gate keeps using the event's coordinates, which are the event's.
+ *     proximity gate keeps using the event's coordinates, which are the event's. In mode `hidden` it is not listed: the list is chosen by town.
  */
 function eventPostForViewer(post: RawPost, viewerId: string | null, nowMs: number = Date.now()): RawPost | null {
   if (!(post.placeWithheld || locationDisclosureEndPassed(post.placeDisclosureEndsAt, nowMs)) || (viewerId != null && post.authorId === viewerId)) return post; // MD79: the cached window end is checked NOW, not when the row was cached
-  if (post.sourceKind === "venue_category") return null;
+  if (post.sourceKind === "venue_category" || post.townWithheld) return null;
   return { ...post, venueName: post.venueLabel, publicLat: null, publicLng: null };
 }
 

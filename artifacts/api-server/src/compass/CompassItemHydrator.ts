@@ -100,14 +100,14 @@ async function fetchPosts(
 
       const seen = new Set<string>();
       const merged: any[] = [];
-      for (const row of [...(cityData ?? []), ...(globalData ?? [])]) {
-        if (!seen.has(row.id)) { seen.add(row.id); merged.push(row); }
+      for (const row of [...(cityData ?? []).filter((r) => !postTownWithheldFrom(r, profile.userId)), ...(globalData ?? [])]) { // mode `hidden`: not among the city's posts; among all of them it has no place
+        if (!seen.has(row.id)) { seen.add(row.id); merged.push(postRowForViewer(row, profile.userId)); }
       }
       return merged.filter(isPostPublished).slice(0, MAX_POSTS).map(postToItem);
     }
 
     const { data } = await query;
-    return ((data as any[]) ?? []).filter(isPostPublished).map(postToItem);
+    return ((data as any[]) ?? []).filter(isPostPublished).map((row) => postToItem(postRowForViewer(row, profile.userId)));
   } catch (err) {
     logCompassSourceFailure("posts", err, profile.userId);
     return [];
@@ -464,7 +464,7 @@ export async function hydrateCompassItems(
 }
 
 // census-media §43 — appended at the tail so no cited line above moves; ESM hoists imports.
-import { postPlaceMark, postPlaceWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { onlySuggestable, withoutLift, type About } from "../lib/chosenVisibility.js";
+import { postPlaceMark, postPlaceWithheldFrom, postRowForViewer, postTownWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { onlySuggestable, withoutLift, type About } from "../lib/chosenVisibility.js";
 // `feedback` on every item: what POST /compass/feedback expects back as `category` and `hashtag`.
 import { choiceSlug } from "../lib/compassChoices.js";
 import { budgetStyleOf, writtenHashtags } from "../lib/recommendationChoices.js";
@@ -514,7 +514,7 @@ export async function currentCompassSources(
       switch (item.type) {
         case "post":
           add("posts", item.id, r => published(r) && author(r.author_id) && (r.content ?? "") === item.contentBody &&
-            (!item.placeId || (r.canonical_place_id === item.placeId && !postPlaceWithheldFrom(r,viewer))));
+            (!item.placeId || (r.canonical_place_id === item.placeId && !postPlaceWithheldFrom(r,viewer))) && !(item.city && postTownWithheldFrom(r,viewer)));
           break;
         case "event":
           add("events", item.id, r => upcoming(r) && author(r.host_id) && r.title === data.title &&

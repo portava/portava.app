@@ -117,11 +117,11 @@ describe('the location choices say what the server does', () => {
     await waitFor(() => expect(view.getByText(/We can't tell when you leave this place, so your post waits 24 hours/)).toBeTruthy());
   });
 
-  it('"Hidden" no longer claims the location is completely hidden — the city and country stay', async () => {
+  it('"Hidden" says that nothing of the place is shared, and that it earns no stamp', async () => {
     const view = await openWithPlace();
     await act(async () => { fireEvent.press(view.getByText('Hidden')); });
     await waitFor(() =>
-      expect(view.getByText('The place you tagged is hidden from everyone. Your city and country stay on the post.')).toBeTruthy(),
+      expect(view.getByText('Nobody else sees where this was: not the place, the city or the country. It earns no city stamp.')).toBeTruthy(),
     );
     expect(view.queryByText(/completely hidden/)).toBeNull();
   });

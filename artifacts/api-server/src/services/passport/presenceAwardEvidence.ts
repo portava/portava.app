@@ -49,7 +49,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AwardInput } from "./StampAwardEngine.js";
 import { isPresenceStamp } from "./nonPresenceStampAwards.js";
 import { readTripPresenceEvidence } from "./tripCompletionPresence.js";
-import { postcardIsStampEvidence } from "./stampOccurrenceEvidence.js";
+import { postcardIsStampEvidence, postsThatHideTheirTown } from "./stampOccurrenceEvidence.js";
 
 export const presenceEvidenceSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("trip_checkin"), tripId: z.string().uuid() }).strict(),
@@ -143,6 +143,9 @@ export async function decidePresenceAward(
     if (!postcardIsStampEvidence(row)) {
       return refuse(422, "presence_evidence_absent", "This person has no GPS-verified, unrevoked postcard for that post.");
     }
+    const hidden = await postsThatHideTheirTown(sc, [evidence.postId]);
+    if (hidden.unread) return refuse(503, "presence_evidence_unverifiable", "The post could not be read. Nothing was awarded.");
+    if (hidden.ids.has(evidence.postId)) return refuse(422, "presence_evidence_absent", "That post is shown without its place, so no stamp may name it.");
     place = { city: text(row!.location_city) || null, country: text(row!.location_country) || null };
   }
 

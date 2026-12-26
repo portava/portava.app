@@ -118,7 +118,7 @@ const REGISTRY: readonly Site[] = [
     args: /^\s*sc,\s*\{\s*userId,\s*definitionSlug,\s*sourceType: "posts",\s*sourceId: postId,\s*city,\s*country: country \?\? undefined\s*\}\s*$/,
     slugs: ["city_explorer", "world_citizen"],
     basis: "occurrence_evidence",
-    guard: /if \(card\?\.stamp_eligible === true && card\.stamp_revoked !== true && post\.location_city\) \{/,
+    guard: /if \(card\?\.stamp_eligible === true && card\.stamp_revoked !== true && post\.location_city && !postTownWithheld\(post\)\) \{/,
     why: "after a post is out: only behind the stored GPS stamp-eligibility verdict; counts only stamp_eligible postcards",
   },
   {

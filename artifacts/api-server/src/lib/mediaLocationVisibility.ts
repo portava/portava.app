@@ -401,8 +401,8 @@ export type PostLocationPrivacyMode = (typeof POST_LOCATION_PRIVACY_MODES)[numbe
  * has always applied — rather than inventing a second owner-privacy policy:
  *
  *   • mapPublicPost nulls `location_name` (the venue) and keeps city/country for
- *     hidden / city_only / trusted_circle_only, and for a delayed mode until the
- *     post is published. In tier terms that disclosure boundary IS 'city'.
+ *     city_only / trusted_circle_only, and for a delayed mode until the post is
+ *     published: that boundary IS 'city'. Of `hidden` it keeps nothing: 'hidden'.
  *   • 'none' (and an absent mode) redacts nothing → no constraint.
  *
  * `mediaPrivacyModeParity` in the test suite asserts the two stay in lockstep,
@@ -416,7 +416,7 @@ export function locationPrivacyModeToCeiling(
 ): LocationVisibilityTier | null {
   if (mode == null || mode === "" || mode === "none") return null; if (mode === "neighborhood_only") return "neighborhood"; // §34 "Show neighborhood only" (3350, census-media §36): the owner's explicit tier between city and place. Not delayed, so it binds from creation; like every restrictive mode it withholds the venue and, through resolveMediaPlaceDisclosure, the canonical place id.
   switch (mode) {
-    case "hidden":
+    case "hidden": return "hidden"; // nothing of the place (owner decision 2026-12-26)
     case "city_only":
     case "trusted_circle_only":
       return "city";

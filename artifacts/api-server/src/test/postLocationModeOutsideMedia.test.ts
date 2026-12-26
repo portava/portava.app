@@ -157,7 +157,9 @@ function pulseShape(row: Record<string, any>, viewerIsOwner: boolean): Record<st
 
 /** What a non-owner may still be told about a withheld post: city and country. */
 function withheldPulseShape(row: Record<string, any>): Record<string, any> {
-  return { ...pulseShape(row, false), locationName: null, venueName: null, locationDistrict: null, canonical_place_id: null };
+  // Mode `hidden`: town and country too, and the card is told to show no place (owner decision 2026-12-26).
+  const nowhere = row.location_privacy_mode === "hidden" ? { locationCity: null, locationCountry: null, locationVisibility: "no_location", hotelBlurApplied: false } : {};
+  return { ...pulseShape(row, false), locationName: null, venueName: null, locationDistrict: null, canonical_place_id: null, ...nowhere };
 }
 
 function pulseClient(posts: any[], extra: Record<string, any[]> = {}) {
@@ -277,7 +279,7 @@ describe("A. GET /api/pulse — the owner's location mode", () => {
     assert.ok(!JSON.stringify(byId.get("d3")).includes("published_at"), "the release time is never served");
   });
 
-  it("A3. every withholding mode reaches a non-owner as city and country only — no venue, district or place id", async () => {
+  it("A3. every withholding mode reaches a non-owner as city and country only — no venue, district or place id — and `hidden` without those", async () => {
     const rows = WITHHOLDING_MODES.map((m, i) => pulseRow(`w${i}`, m));
     const { byId } = await servedAs("viewer-token", rows);
     for (const row of rows) {
@@ -286,6 +288,7 @@ describe("A. GET /api/pulse — the owner's location mode", () => {
       assert.deepEqual(served, withheldPulseShape(row), `${row.location_privacy_mode}: nothing finer than the city`);
       assert.ok(!JSON.stringify(served).includes("Hotel Alfama"), `${row.location_privacy_mode}: the venue appears nowhere in the served object`);
       assert.ok(!JSON.stringify(served).includes("Alfama\""), `${row.location_privacy_mode}: nor the district`);
+      assert.equal(/Lisbon|Portugal/.test(JSON.stringify(served)), row.location_privacy_mode !== "hidden", `${row.location_privacy_mode}: the town and country`);
     }
   });
 
@@ -501,7 +504,7 @@ describe("B. eventPostsDiscovery — the owner's location mode, per viewer, afte
     assert.deepEqual(second.find((p) => p.id === "a-edge"), { ...pathAShape(post, EVENT_WITH_VENUE), publicLat: null, publicLng: null }, "two minutes later, from the same cache entry: withheld");
   });
 
-  it("B2. event link: a withheld post never lends its venue, and carries no coordinates", async () => {
+  it("B2. event link: a withheld post never lends its venue, and carries no coordinates; a `hidden` one is not on this list of a town", async () => {
     const posts = WITHHOLDING_MODES.flatMap((m, i) => [
       discoveryPost(`a-venue-${i}`, m),
       discoveryPost(`a-novenue-${i}`, m),
@@ -512,8 +515,9 @@ describe("B. eventPostsDiscovery — the owner's location mode, per viewer, afte
     const { db } = discoveryDb({ post_event_links: posts.map((p) => linkRow(p, eventOf(p))) });
     const out = await fetchEventPostsForDiscovery(discoveryParams(db, VIEWER));
     const byId = new Map(out.map((p) => [p.id, p]));
-    assert.equal(out.length, posts.length, "precondition: every post is on the page");
-    for (const p of posts) {
+    const listed = posts.filter((p) => p.location_privacy_mode !== "hidden");
+    assert.deepEqual(out.map((p) => p.id).sort(), listed.map((p) => p.id).sort(), "every post but the hidden ones is on the page");
+    for (const p of listed) {
       const event = eventOf(p);
       const served = byId.get(p.id);
       assert.ok(served, `${p.location_privacy_mode}: still listed under the event its author linked it to`);
@@ -665,14 +669,14 @@ describe("C. GET /api/trips/:tripId/posts — the Wall's redactor, which this re
     assert.ok(!JSON.stringify(served.get("t-ended")).includes("Hotel Alfama"), "the venue appears nowhere");
   });
 
-  it("C2. a withholding mode reaches a non-owner without the venue, and with a label rebuilt from city/country", async () => {
+  it("C2. a withholding mode reaches a non-owner without the venue, and with a label rebuilt from city/country; `hidden` without any place", async () => {
     const rows = WITHHOLDING_MODES.map((m, i) => tripRow(`t-w${i}`, m));
     const served = await tripFeed("stranger-tok", rows);
     for (const row of rows) {
       const label = row.location_privacy_mode === "hidden" ? null : "Lisbon, Portugal";
       assert.deepEqual(
         served.get(row.id),
-        { ...tripShape(row, false), location_name: null, public_location_label: label },
+        { ...tripShape(row, false), location_name: null, public_location_label: label, ...(label ? {} : { location_city: null, location_country: null }) },
         String(row.location_privacy_mode),
       );
       assert.ok(!JSON.stringify(served.get(row.id)).includes("Hotel Alfama"), `${row.location_privacy_mode}: the venue appears nowhere`);
