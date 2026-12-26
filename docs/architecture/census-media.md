@@ -15261,7 +15261,7 @@ kept everywhere, as mapPublicPost keeps them.
   through `artifacts/api-server/src/routes/passport.ts:2036#export async function postcardPostIdsWithPlaceWithheld(`
   and `artifacts/api-server/src/routes/passport.ts:2065#export function postcardForViewer(`.
   - `locationName` becomes null; city and country stay.
-  - It fails closed: an unreadable posts read withholds every venue (D3; since 2026-12-26 the whole postcard, as for any post that is not out for everybody: `lib/postcardRelease.ts`), and
+  - It fails closed: an unreadable posts read withholds every venue (D3; since 2026-12-26 the whole postcard, as for any post that is not out for everybody), and
     a postcard whose post row is missing is withheld (D1).
   - The owner's wall costs no extra read and is unchanged (D2).
 - The other postcard readers were read and need nothing:
