@@ -6,6 +6,9 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
+import { randomUUID } from "node:crypto";
+import { roamWorld } from "./bookingOwnerRoamWorld.ts";
+import { releaseWorld } from "./bookingOwnerReleaseWorld.ts";
 import { HAVE_DB, seedUser } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
 import { bodyOf, fixture, migration, rollback } from "./proposalFixtures.ts";
@@ -152,6 +155,30 @@ describe("rollback scripts keep their order", { skip: !HAVE_DB }, () => {
     });
   });
 
+  it("4341 preserves reviewed non-event exposure at the emerging cutoff", async () => {
+    // Run the actual retrieval clauses against the same six canonical inputs.
+    // The old 4265 reader was renamed in 4288. Compare it with the installed owner.
+    const earlier = bodyOf(migration(4265), "read_discovery_menu_shadow");
+    const installed = await w.root.one<string>(`SELECT prosrc FROM pg_proc WHERE oid=
+      'public.read_discovery_menu_catalog(uuid,uuid,text,uuid,text,bigint,integer,integer)'::regprocedure`);
+    const candidates = ["place", "trail", "roam"].flatMap(kind => [19, 20].map(n => ({ kind, id: randomUUID(), n })));
+    async function emerging(body: string) {
+      const from = body.indexOf("), ", body.indexOf("FROM jsonb_each_text(c.interests)) weights"));
+      const to = body.indexOf("), ordered AS (", from);
+      assert.ok(from > 0 && to > from);
+      return w.root.all(`WITH canonical AS (
+          SELECT id, kind, n AS exposures, ARRAY['emerging']::text[] channels,
+            0 AS total, 0 AS affinity, 1 AS quality_bp, id::text AS tie
+          FROM jsonb_to_recordset($1) AS candidate(id uuid,kind text,n int)
+        ${body.slice(from, to).replaceAll("p_now", "1800000000::bigint")})
+        SELECT kind,exposures FROM hits JOIN canonical USING(id) ORDER BY kind`, [JSON.stringify(candidates)]);
+    }
+    assert.match(installed, /event_menu_qualified_signals/);
+    const expected = ["place", "roam", "trail"].map(kind => ({ kind, exposures: 19 }));
+    assert.deepEqual(await emerging(earlier), expected);
+    assert.deepEqual(await emerging(installed), expected);
+  });
+
   it("the 4341 resume opens the reviewed function, and refuses a changed or exposed one", async () => {
     const SIGNALS = "public.event_menu_qualified_signals(uuid[],bigint,bigint)";
     const [, resume] = inside(resumeScript);
@@ -181,10 +208,13 @@ describe("rollback scripts keep their order", { skip: !HAVE_DB }, () => {
   });
 });
 
-const DISPATCH = [4333, 4334, 4343, 4348, 4363, 4369, 4391];
+const DISPATCH = [4331, 4332, 4333, 4334, 4343, 4348, 4353, 4363, 4368, 4369, 4391];
 const DEADLINES = [4372, 4373, 4374];
+const FILING = [4350, 4351, 4390];
+const INVITATIONS = [4325, 4326, 4327, 4328, 4329];
+const TIMERS = [4360, 4361];
 
-for (const chain of [DISPATCH, DEADLINES]) {
+for (const chain of [DISPATCH, DEADLINES, FILING, INVITATIONS, TIMERS]) {
   it(`the planner restores every reversed protection starting at ${chain[0]} before work resumes`, { skip: !HAVE_DB }, async () => {
     const w = await bookingOwnerWorld("restore");
     try {
@@ -205,8 +235,12 @@ for (const chain of [DISPATCH, DEADLINES]) {
       const before = await plan();
       assert.deepEqual(before.pending, []);
       assert.deepEqual(before.drifted, []);
-      const refused = chain === DISPATCH ? 4333 : 4373;
-      await assert.rejects(w.script(rollback(refused)), /Roll back (4369 before 4333|4374 before 4373)/);
+      const [refused, reason] = chain === DISPATCH ? [4333, /Roll back 4369 before 4333/] as const
+        : chain === FILING ? [4350, /Roll back 4390 before 4350/] as const
+        : chain === INVITATIONS ? [4327, /Roll back 4328 before 4327/] as const
+        : chain === TIMERS ? [4360, /Roll back 4361 before removing/] as const
+        : [4373, /Roll back 4374 before 4373/] as const;
+      await assert.rejects(w.script(rollback(refused)), reason);
       await w.script("ROLLBACK");
       assert.deepEqual(await plan(), before, "a refusal preserves every receipt");
 
@@ -249,5 +283,90 @@ it("related proposals install, reverse and reapply together in a paused database
     for (const name of [...steps].reverse()) if (!oneWay.has(name)) await w.script(fixture(name + "RollbackProposal"));
     assert.equal(await w.root.one("SELECT to_regclass('public.trip_plan_items_telegraph_card_once') IS NULL"), true);
     await install();
+  } finally { await w.close(); }
+});
+
+it("queued and leased requests survive a refused dispatch rollback", { skip: !HAVE_DB }, async () => {
+  const w = await bookingOwnerWorld("request_drain");
+  try {
+    const r = await roamWorld(w);
+    const s = await r.stop();
+    const pause = () => w.root.all("UPDATE public.feature_flags SET enabled=false WHERE flag='shared_moments_enabled'");
+    for (const leased of [false, true]) {
+      if (leased) {
+        await w.root.all("UPDATE public.feature_flags SET enabled=true WHERE flag='shared_moments_enabled'");
+        const claimed = await r.service.one<{ operation: string }>("SELECT public.roam_core_claim($1,$2)", [s.principal, randomUUID()]);
+        assert.equal(claimed.operation, s.operation);
+      }
+      const before = await s.durable();
+      await pause();
+      for (const n of [4332, 4331]) {
+        await w.root.all("BEGIN");
+        try {
+          await w.script(statements(4348));
+          await assert.rejects(w.script(statements(n)), new RegExp("Drain dispatch .* " + n));
+        } finally { await w.root.all("ROLLBACK"); }
+        assert.deepEqual(await s.durable(), before);
+      }
+    }
+  } finally { await w.close(); }
+});
+
+it("inbox receipts and filing status survive a paused rollback with a claimed job", { skip: !HAVE_DB }, async () => {
+  const w = await bookingOwnerWorld("filing");
+  try {
+    const r = await releaseWorld(w);
+    const b = await r.backup({ parties: [1, 1], unfiled: 1 });
+    const viewer = b.travelers[0]!, token = b.tokens[0]!, worker = randomUUID();
+    const step = (op: string, proof: string | null = null) => r.service.one<Record<string, unknown>>(
+      "SELECT public.roam_delivery_step($1,$2,$3,$4)", [op, token, worker, proof]);
+    const inbox = (op: string, who: string) => r.service.one<{ error?: string; receipt?: string | null }>(
+      "SELECT public.roam_inbox_delivery($1,$2,$3)", [op, token, who]);
+    assert.deepEqual(await b.status(0), { token, party: 1, outcome: "filed", current: "filed" });
+    assert.deepEqual(await b.status(1), { error: "offer_unavailable" });
+    assert.ok((await b.recovery(b.outsider, "status", { token })).error);
+    await w.root.all(`INSERT INTO public.roam_delivery_jobs(token,viewer,source,denial,city)
+      VALUES ($1,$2,$3,$4,$5)`, [token, viewer, b.source, b.denials[0], b.city]);
+    assert.deepEqual(await step("claim_app_inbox"), { token, recipient: viewer });
+    assert.deepEqual(await inbox("settle", b.outsider), { error: "claim_lost" });
+    const settled = await inbox("settle", viewer);
+    assert.ok(Object.hasOwn(settled, "receipt"));
+    assert.deepEqual(await step("accepted", randomUUID()), { error: "invalid_resolution" });
+    const job = () => w.root.all("SELECT state,channel,claim,lease_until FROM public.roam_delivery_jobs WHERE token=$1", [token]);
+    const saved = await job();
+    for (const n of [4390, 4351, 4350]) await w.script(rollback(n));
+    assert.deepEqual(await job(), saved);
+    for (const n of [4350, 4351, 4390]) await w.script(migration(n));
+    assert.deepEqual(await job(), saved);
+    assert.deepEqual(await inbox("lookup", b.outsider), { error: "receipt_conflict" });
+    assert.deepEqual(await inbox("settle", viewer), settled);
+    const state = settled.receipt ? "accepted" : "suppressed";
+    assert.deepEqual(await step(state, settled.receipt), { state });
+    assert.deepEqual(await b.status(0), { token, party: 1, outcome: "filed", current: "filed" });
+  } finally { await w.close(); }
+});
+
+it("timer rollback waits for publication and reapplication keeps the original event", { skip: !HAVE_DB }, async () => {
+  const w = await bookingOwnerWorld("start_receipt");
+  try {
+    const user = seedUser("start_receipt");
+    const id = await w.root.one<string>(`INSERT INTO public.safe_return_sessions(user_id,status,timer_end_at)
+      VALUES ($1,'pending',now()+interval '1 hour') RETURNING id`, [user]);
+    await w.root.all("UPDATE public.safe_return_sessions SET status='active',timer_start_at=now() WHERE id=$1", [id]);
+    await w.script(rollback(4361));
+    await assert.rejects(w.script(rollback(4360)), /Publish pending Safe Return starts/);
+    await w.script("ROLLBACK");
+    const publish = () => w.root.one("SELECT public.publish_safe_return_starts()");
+    assert.deepEqual(await publish(), { published: 1, failed: 0 });
+    const receipt = () => w.root.all(`SELECT r.*,e.id FROM public.safe_return_start_receipts r
+      JOIN public.safe_return_events e ON e.id=r.published_event_id AND e.session_id=r.session_id
+      WHERE r.session_id=$1 AND e.event_type='session_started'`, [id]);
+    const saved = await receipt();
+    assert.equal(saved.length, 1);
+    await w.script(rollback(4360));
+    assert.deepEqual(await receipt(), saved);
+    for (const n of TIMERS) await w.script(migration(n));
+    assert.deepEqual(await publish(), { published: 0, failed: 0 });
+    assert.deepEqual(await receipt(), saved);
   } finally { await w.close(); }
 });

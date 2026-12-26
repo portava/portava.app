@@ -553,6 +553,37 @@ function makeOsmFakeClient(opts: {
 describe("OSM save-count deduplication — trackOsmPlaceSave", () => {
   afterEach(() => { _clearTestClient(); });
 
+  it("a delayed save cannot recreate a bookmark that the last list already removed", async () => {
+    const fake = makeOsmFakeClient();
+    const calls: string[] = [];
+    const original = fake.rpc;
+    _setTestClient({ ...fake, rpc(fn: string, args: Record<string, unknown>) {
+      calls.push(fn);
+      if (fn !== "sync_discovery_osm_bookmark") return original(fn, args);
+      assert.equal(args.p_osm_id, OSM_ID);
+      assert.equal(args.p_user_id, USER_ID);
+      assert.equal((args.p_details as Row).name, PLACE_DATA.name);
+      return Promise.resolve({ data: null, error: null });
+    } }, true);
+    await trackOsmPlaceSave(USER_ID, OSM_ID, PLACE_DATA);
+    assert.deepEqual(fake.getDps(), []);
+    assert.deepEqual(fake.getDp(), []);
+    assert.deepEqual(calls, ["sync_discovery_osm_bookmark"]);
+  });
+
+  it("a failed reconciliation does not fall back to unverified writes", async () => {
+    const fake = makeOsmFakeClient({dpRows: [{id: DP_UUID, osm_id: OSM_ID, saved_count: 1}],
+      dpsRows: [{user_id: USER_ID, place_id: DP_UUID}]});
+    const calls: string[] = [];
+    _setTestClient({ ...fake, rpc(fn: string) {
+      calls.push(fn);
+      return Promise.resolve({ data: null, error: {code: "57014"} });
+    } }, true);
+    await trackOsmPlaceUnsave(USER_ID, OSM_ID);
+    assert.deepEqual(fake.getDps(), [{user_id: USER_ID, place_id: DP_UUID}]);
+    assert.deepEqual(calls, ["sync_discovery_osm_bookmark"]);
+  });
+
   it("first save: creates a discovery_places row with saved_count=1", async () => {
     const fake = makeOsmFakeClient();
     _setTestClient(fake, true);

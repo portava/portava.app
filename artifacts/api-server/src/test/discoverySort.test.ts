@@ -234,6 +234,8 @@ function makeCacheFakeClient(opts: {
       return chain([]);
     },
     rpc(fnName: string, args: Record<string, unknown>) {
+      // Exercise the compatibility path on a database predating bookmark reconciliation.
+      if (fnName === "sync_discovery_osm_bookmark") return Promise.resolve({ data: null, error: { code: "PGRST202" } });
       if (fnName === "decrement_discovery_place_saved_count") {
         const row = dp.find((r) => r.id === args["p_id"]) as any;
         if (row) {

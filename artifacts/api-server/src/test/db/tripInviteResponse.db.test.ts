@@ -451,7 +451,7 @@ clientRightsAsBefore4399("messages", "trip_members");
 
 // Exercise the actual scripts in reverse dependency order. This clone has
 // no other writers. A regular invitation may wait, a return may not.
-it("4326–4329 retain an ordinary invitation, a consumed return key and the original response across reapply", {skip: !HAVE_DB}, async () => {
+it("4325–4329 retain an ordinary invitation, a consumed return key and the original response across reapply", {skip: !HAVE_DB}, async () => {
   const w = await bookingOwnerWorld("invite_reapply");
   try {
     const host = seedUser("history_host"), guest = seedUser("history_guest"), waiting = seedUser("history_wait");
@@ -489,9 +489,18 @@ it("4326–4329 retain an ordinary invitation, a consumed return key and the ori
           FROM pg_class WHERE oid=to_regclass($1)`, ["public."+table]),true);
       }
     };
-    for (const n of [4329,4328,4327,4326]) { await w.script(rollback(n)); await unchanged(); }
+    for (const n of [4329,4328,4327,4326,4325]) {
+      const active = await w.hold("UPDATE public.trip_members SET status=status WHERE trip_id=$1 AND user_id=$2", [trip, waiting]);
+      try {
+        await assert.rejects(w.script(rollback(n)), { code: "55P03" });
+        await w.script("ROLLBACK");
+      } finally { await active.release(); }
+      await unchanged();
+      await w.script(rollback(n));
+      await unchanged();
+    }
     assert.equal(await w.root.one("SELECT to_regprocedure('public.trip_legacy_invitation_response(uuid,uuid,uuid,text,jsonb)') IS NULL"),true);
-    for (const n of [4326,4327,4328,4329]) { await w.script(migration(n)); await unchanged(); }
+    for (const n of [4325,4326,4327,4328,4329]) { await w.script(migration(n)); await unchanged(); }
     const replay = reply();
     assert.deepEqual([replay.ok,replay.duplicate,replay.event_id,replay.version],[true,true,first.event_id,first.version]);
     await unchanged();

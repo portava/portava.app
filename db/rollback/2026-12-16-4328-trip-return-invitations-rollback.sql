@@ -4,7 +4,7 @@ BEGIN;
 -- history and used keys for reapplication.
 DO $guard$
 BEGIN
-  LOCK TABLE public.trip_members IN SHARE ROW EXCLUSIVE MODE;
+  LOCK TABLE public.trip_members IN SHARE ROW EXCLUSIVE MODE NOWAIT;
   IF EXISTS (SELECT FROM public.trip_members m JOIN public.trip_return_invitations r
     ON (r.trip_id,r.traveler_id,r.invited_at)=(m.trip_id,m.user_id,m.created_at)
     WHERE m.role='invited' AND m.status='invited') THEN
@@ -130,4 +130,5 @@ END $patch$;
 DROP POLICY trip_keep_inactive_memberships ON public.trip_members;
 DROP FUNCTION public.trip_close_return_invite(uuid,uuid);
 DROP FUNCTION public.trip_open_return_invite(uuid,uuid,uuid,text,jsonb);
+DELETE FROM public.schema_migration_ledger WHERE filename='4328_trip_return_invitations.sql';
 COMMIT;

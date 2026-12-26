@@ -3,6 +3,8 @@ BEGIN;
 DO $order$ BEGIN
  IF to_regprocedure('public.trip_open_return_invite(uuid,uuid,uuid,text,jsonb)') IS NOT NULL THEN RAISE EXCEPTION 'Roll back 4328 before 4327'; END IF;
 END $order$;
+-- Refuse an in-flight membership writer. Keep writers paused between scripts.
+LOCK TABLE public.trip_members IN SHARE ROW EXCLUSIVE MODE NOWAIT;
 -- Drain keyed writers and restore the prior API before rollback. Preserve
 -- the restricted scope rows for reapply and retain the original receipts.
 DROP FUNCTION public.trip_invitation_response_once(jsonb,boolean);
@@ -21,4 +23,5 @@ BEGIN
   END IF;
   EXECUTE replace(body,guard,'');
 END $patch$;
+DELETE FROM public.schema_migration_ledger WHERE filename='4327_trip_invitation_replay.sql';
 COMMIT;

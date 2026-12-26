@@ -1,5 +1,7 @@
 BEGIN;
--- Pause Roam and drain mixed dispatch, publication and departure reads first.
+-- Pause Roam, dispatch, publication and departure reads before reversal.
+-- Hold the drain check through commit, including the gap before the owner changes.
+SET LOCAL lock_timeout = '3s';
 DO $patch$
 DECLARE
  owner_oid oid:='public.trail_mixed_native(public.trail_mixed_recoveries)'::regprocedure;
@@ -11,6 +13,10 @@ DECLARE
 BEGIN
  IF NOT EXISTS(SELECT FROM public.feature_flags WHERE flag='shared_moments_enabled' AND enabled IS FALSE FOR SHARE)
  THEN RAISE EXCEPTION 'Pause the Roam owner before rollback'; END IF;
+ LOCK TABLE public.roam_core_jobs, public.trail_mixed_recoveries IN SHARE MODE;
+ IF EXISTS(SELECT FROM public.roam_core_jobs WHERE state IN ('queued','needs_review') OR lease IS NOT NULL)
+    OR EXISTS(SELECT FROM public.trail_mixed_recoveries WHERE status IN ('pending','partial') OR lease IS NOT NULL)
+ THEN RAISE EXCEPTION 'Drain dispatch and resolve outstanding Roam requests before rolling back 4332'; END IF;
  IF length(body)-length(replace(body,source,''))<>length(source) THEN
   RAISE EXCEPTION 'Unexpected trail_mixed_native definition';
  END IF;
@@ -18,4 +24,5 @@ BEGIN
  IF (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid=owner_oid)
     IS DISTINCT FROM '7fcf757964b54fb02d269af62fd31efffdb15ef032e93fe956bc6ebb8a259eec' THEN RAISE EXCEPTION 'Could not restore trail_mixed_native'; END IF;
 END $patch$;
+DELETE FROM public.schema_migration_ledger WHERE filename='4332_trail_mixed_admission.sql';
 COMMIT;

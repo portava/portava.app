@@ -2,6 +2,9 @@
 -- Retain all queued jobs, leases, inbox receipts and notices. The old functions
 -- trust caller-supplied proof again. Reapply 4350 before resuming delivery.
 BEGIN;
+DO $order$ BEGIN
+ IF to_regprocedure('public.roam_issue_last_call(uuid)') IS NOT NULL THEN RAISE EXCEPTION 'Roll back 4390 before 4350'; END IF;
+END $order$;
 -- Keep the original signatures, owners, restricted grants and active leases.
 -- Accept only the exact reviewed PostgreSQL definitions before or after 4350.
 DO $check$
@@ -98,4 +101,5 @@ BEGIN
  UPDATE public.roam_delivery_jobs SET channel=lane,state='sending',claim=worker,lease_until=clock_timestamp()+interval '30 seconds' WHERE token=job.token;
  RETURN jsonb_build_object('token',job.token,'recipient',job.viewer);
 END $function$;
+DELETE FROM public.schema_migration_ledger WHERE filename='4350_roam_inbox_receipts.sql';
 COMMIT;

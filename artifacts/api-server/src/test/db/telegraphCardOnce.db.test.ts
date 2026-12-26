@@ -35,7 +35,12 @@ describe("PROPOSED: a chat suggestion reaches one plan", { skip: !HAVE_DB }, () 
       const made = kernel(command({ trip_id: trip, actor_user_id: owner, type: "CREATE_TRIP", payload: { title: "Cards", destination_city: "Porto", visibility: "private" } }));
       assert.equal(made.ok, true, JSON.stringify(made));
     }
-    return { owner, trips, card: randomUUID() };
+    const thread = randomUUID(), card = randomUUID();
+    exec(`INSERT INTO public.message_threads(id,thread_type,created_by,is_e2ee) VALUES ('${thread}','direct','${owner}',false);
+      INSERT INTO public.message_thread_members(thread_id,user_id) VALUES ('${thread}','${owner}');
+      INSERT INTO public.telegraph_chat_suggestions(id,thread_id,user_id,intent_type,title,reason,status,expires_at)
+      VALUES ('${card}','${thread}','${owner}','place','Tapas','nearby','shown',now()+interval '1 hour');`);
+    return { owner, trips, card, thread };
   }
   type Trips = ReturnType<typeof twoTrips>;
   const plan = (t: Trips, trip: string, source_type = "telegraph") =>
@@ -77,6 +82,59 @@ describe("PROPOSED: a chat suggestion reaches one plan", { skip: !HAVE_DB }, () 
     await a.all("COMMIT");
     await second;
     assert.equal(active(t), 1);
+  });
+
+  it("a disabled or stale card cannot reach a trip, even after the route's earlier check", async () => {
+    for (const change of [
+      "UPDATE public.profiles SET show_telegraph_dm=false WHERE id=$1",
+      "UPDATE public.message_thread_members SET left_at=now() WHERE user_id=$1",
+      "UPDATE public.message_threads SET is_e2ee=true WHERE created_by=$1",
+      "UPDATE public.telegraph_chat_suggestions SET status='dismissed' WHERE user_id=$1",
+      "UPDATE public.telegraph_chat_suggestions SET expires_at=now() WHERE user_id=$1",
+      "UPDATE public.telegraph_chat_suggestions SET trip_id=$2 WHERE user_id=$1",
+    ]) {
+      const t = twoTrips();
+      await w.root.all(change, change.includes("$2") ? [t.owner, t.trips[1]] : [t.owner]);
+      await assert.rejects(w.root.all(direct(t), [t.trips[0]]), /suggestion is no longer available/);
+      assert.equal(active(t), 0);
+    }
+  });
+
+  for (const kind of ["trip", "circle"]) it(kind + " cards respect their own switch and conversation", async () => {
+    const t = twoTrips();
+    const trip = t.trips[0];
+    const setting = kind === "trip" ? "show_telegraph_trip" : "show_telegraph_circle";
+    if (kind === "trip") {
+      await w.root.all("UPDATE public.message_threads SET thread_type='trip',trip_id=$1 WHERE id=$2", [trip, t.thread]);
+      await assert.rejects(w.root.all(direct(t), [t.trips[1]]), /suggestion is no longer available/);
+    } else {
+      await w.root.all("UPDATE public.message_threads SET thread_type='circle',circle_owner_id=$1 WHERE id=$2", [t.owner, t.thread]);
+    }
+    await w.root.all(`UPDATE public.profiles SET ${setting}=false WHERE id=$1`, [t.owner]);
+    await assert.rejects(w.root.all(direct(t), [trip]), /suggestion is no longer available/);
+    await w.root.all(`UPDATE public.profiles SET ${setting}=true,show_telegraph_dm=false WHERE id=$1`, [t.owner]);
+    await w.root.all(direct(t), [trip]);
+    assert.equal(active(t), 1);
+  });
+
+  it("a circle member loses permission across an owner block even when the chat seat remains", async () => {
+    const t = twoTrips(), circle = seedUser("circle_owner");
+    await w.root.all("UPDATE public.message_threads SET thread_type='circle',circle_owner_id=$1 WHERE id=$2", [circle,t.thread]);
+    await w.root.all("INSERT INTO public.circle_memberships(user_id,other_id) VALUES ($1,$2)", [circle,t.owner]);
+    await w.root.all("INSERT INTO public.blocks(blocker_id,blocked_id) VALUES ($1,$2)", [circle,t.owner]);
+    await assert.rejects(w.root.all(direct(t), [t.trips[0]]), /suggestion is no longer available/);
+    assert.equal(active(t), 0);
+  });
+
+  for (const finish of ["COMMIT", "ROLLBACK"]) it("a plan waits for a concurrent opt-out to " + finish, async () => {
+    const t = twoTrips(), setting = await w.session("owner"), writer = await w.session();
+    await setting.all("BEGIN");
+    await setting.all("UPDATE public.profiles SET show_telegraph_dm=false WHERE id=$1", [t.owner]);
+    const attempt = writer.all(direct(t), [t.trips[0]]).then(() => "written", (e: Error) => e.message);
+    try { await w.waitingOnLock(writer.pid); } finally { await setting.all(finish); }
+    if (finish === "COMMIT") assert.match(await attempt, /suggestion is no longer available/);
+    else assert.equal(await attempt, "written");
+    assert.equal(active(t), finish === "COMMIT" ? 0 : 1);
   });
 
   it("rolls back without touching a plan, and installs again", async () => {

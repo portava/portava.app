@@ -1004,6 +1004,27 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     assert.equal(new Set(deliveredTo(pair).map(r => r.to)).size, 2);
   });
 
+  it("a queued push excludes the ended login even when its phone registration survives sign-out", async () => {
+    const who = person("registered_retry", ["phone", "tablet"]);
+    const sessions = [randomUUID(), randomUUID()];
+    for (const [i, token] of who.tokens.entries()) {
+      exec(`INSERT INTO auth.sessions(id,user_id) VALUES ('${sessions[i]}','${who.id}');
+        UPDATE public.notification_devices SET auth_session_id='${sessions[i]}',auth_session_at=last_used_at
+        WHERE user_id='${who.id}' AND push_token='${token}';`);
+    }
+    sinkRefusals = 1;
+    assert.equal((await send(G1, notice(who.id))).status, 201);
+    await until("one retry with both phones registered", () => queued(who.id) === 0
+      && count(`SELECT count(*) FROM public.push_retry_queue WHERE user_id='${who.id}' AND status='queued'`) === 1);
+    assert.equal(deliveredTo(who.id).length, 0);
+    exec(`DELETE FROM auth.sessions WHERE id='${sessions[0]}';`);
+    assert.equal(count(`SELECT count(*) FROM public.notification_devices WHERE user_id='${who.id}'`), 2);
+    const now = new Date(Date.now() + 60_000).toISOString();
+    await Promise.all([control(G1, "retry", { now }), control(G2, "retry", { now })]);
+    assert.deepEqual(deliveredTo(who.id).map(r => r.to), [who.tokens[1]]);
+    assert.deepEqual([pushAttempts(who.id, "sent"), pushAttempts(who.id, "pending")], [1, 0]);
+  });
+
   it("S3 a legacy retry worker cannot claim a retry after one phone signs out", async () => {
     const who = person("signout_oldretry", ["phone", "tablet"]);
     const [phone, tablet] = who.tokens as [string, string];
