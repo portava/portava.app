@@ -2141,7 +2141,7 @@
         "artifacts/api-server/src/test/telegraphChat.test.ts": "8ea29d12333db734adc66c415180a8fa775a1f0b",
         "artifacts/api-server/src/test/telegraphChatOutageHonesty.test.ts": "fa4df58d4eaa5d7db5e1ff573802cc04a8f0141f",
         "artifacts/api-server/src/test/telegraphGroupControls.test.ts": "68e25c328bd5de32dde8c6139e5610654d820692",
-        "docs/architecture/telegraph-phase0-inventory.md": "72580407701aef03c3b902656738f62306fc00e2",
+        "docs/architecture/telegraph-phase0-inventory.md": "e5b9374347932837f544f2a69f3c6431b92fc0f0",
         "travel-buddy-standalone/app/messages/[id].tsx": "bcf75996ca884e02f0132d797ccdf933903e065d",
         "travel-buddy-standalone/src/components/TelegraphSuggestionTray.tsx": "af4d426e138d3764014efb3ea63aabe7dbcfc6fe",
         "travel-buddy-standalone/src/features/telegraph/__tests__/safetyModeBar.component.test.tsx": "67ae7e29121f1b81dba6513a276e80e22a921c4f",
@@ -2316,7 +2316,8 @@
       "review20261224SharedPlaces": "2026-12-24 shared place lists. Who may see a post now decides what it adds to `places`, the list everybody sees (lib/places/postPlace.ts): a post adds its place only while everybody may see the post with its place, and takes it along when that ends. admin.ts (hide-content) and mediaFeed.ts call it after their existing write; airport.ts marks the airport dataset's town centre as curated, because lib/canonicalLocations.ts now stores a town's centre only from a search provider or a table we curate. No thread, message, inbox or presence path is touched. No cited line moves. NO ROW MOVES; nothing re-measured.",
       "rc_round_20261226_d": "The rest of the finished branches was joined, and the corrections of the review were made. The joined files hold the changes of each side as its own entry describes them. New by the corrections: a word that only an unread Vietnamese or Arabic list has, and the name of a place, close no Buddy profile; an approved appeal shows a post again only when the record of a moderator's decision is there, and says of a trip that nothing was changed; the rule of 15 people behind a typical pattern is in the server, and its database file is kept as a proposal without a number. No verdict moves by the join.",
       "number_4424": "The inventory counts one migration file more, 4424, which changes the default of a trip setting and names no messaging table. No verdict moves.",
-      "one_broken_account": "The number of new highlights on the tab bar leaves one broken account out alone; it says that it is not complete only when the accounts could not be read, as the lists do. The app keeps its old number while the new one is incomplete, so one account must not hold it back. The conditions of the count are unchanged. No verdict moves."
+      "one_broken_account": "The number of new highlights on the tab bar leaves one broken account out alone; it says that it is not complete only when the accounts could not be read, as the lists do. The app keeps its old number while the new one is incomplete, so one account must not hold it back. The conditions of the count are unchanged. No verdict moves.",
+      "number_4415": "The rule that a typical pattern is stored only with 15 people behind it has its number, 4415, and stands with the migrations; its rollback stands in db/rollback. The rule is unchanged and applied nowhere yet; the server with its nightly job comes first. The inventory counts one migration file more, which names no messaging table. No verdict moves."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -5384,8 +5385,8 @@
         "artifacts/api-server/src/test/db/postPlacePrivacy.db.test.ts",
         "artifacts/api-server/src/test/db/sharedPlacePrivacyCount.db.test.ts",
         "artifacts/api-server/src/test/db/townListPrivacy.db.test.ts",
-        "artifacts/api-server/src/test/db/proposals/intel_pattern_min_contributors.rollback.sql",
-        "artifacts/api-server/src/test/db/proposals/intel_pattern_min_contributors.sql",
+        "db/rollback/2026-12-24-4415-intel-pattern-min-contributors-rollback.sql",
+        "artifacts/api-server/src/migrations/4415_intel_pattern_min_contributors.sql",
         "artifacts/api-server/src/test/db/rentBuddyCheckout.db.test.ts",
         "artifacts/api-server/src/lib/privacy/absenceDisclosure.ts",
         "db/rollback/2026-12-26-4424-trip-shown-in-discovery-rollback.sql",
@@ -5924,8 +5925,8 @@
         "artifacts/api-server/src/test/db/proposals/account_table_rulings_suggested_place.rollback.sql": "aa0a9dfd3ffffd56d5537b6d65dda824e61a3ba4",
         "artifacts/api-server/src/test/db/proposals/account_table_rulings_suggested_place.sql": "6689e6edda740a5066575de4965760477805cfa8",
         "artifacts/api-server/src/test/db/suggestedPlaceRulingProposal.db.test.ts": "08bf652afeaa8cd7c9ba26641948c689608ef586",
-        "artifacts/api-server/src/test/db/proposals/intel_pattern_min_contributors.rollback.sql": "acb5dde835197008f101ca2a35a11454dc944f2a",
-        "artifacts/api-server/src/test/db/proposals/intel_pattern_min_contributors.sql": "3b0cf69a275cc9ec921feb3d144b70bed4bc6a99",
+        "db/rollback/2026-12-24-4415-intel-pattern-min-contributors-rollback.sql": "b4c1ae80a4b84433ba4bcee3eb6c1f176337dcd8",
+        "artifacts/api-server/src/migrations/4415_intel_pattern_min_contributors.sql": "8816be9508c4d8b1bdee042a4de54bc339184911",
         "artifacts/api-server/src/test/db/rentBuddyCheckout.db.test.ts": "2ed023ce80e9263ed97f3fc2f5598e39e959da01",
         "artifacts/api-server/src/lib/privacy/absenceDisclosure.ts": "e8c1c5fcfeb6652899126bc3bd0a83601f84915f",
         "db/rollback/2026-12-26-4424-trip-shown-in-discovery-rollback.sql": "c492bb1c79a890cb67cb8f6856ac9c31bebe86b8",
@@ -6137,7 +6138,8 @@
       "review20261226PassportDates": "absenceDisclosure, its flag and its answers are unchanged. A second function applies it to the trips on a person's Passport and trip list, and leaves the dates to people who are on the trip. This carries the guard to more readers. No verdict moves.",
       "review20261226TripShown": "The trip page tells the plan privacy card whether the trip is shown in Discover, and the card then says that other travelers can find the names of plans. The scopes, the reads and the writes are unchanged. With the absence guard on, search also withholds the dates of a trip that has not begun, as the trip page does. No verdict moves.",
       "rc_round_20261226_e": "The branch that lets a public trip be found in Discovery was joined; its own entries describe it. The trip page holds the changes of both sides, which touch different lines. The scopes, the reads and the writes of the privacy card are unchanged. No verdict moves.",
-      "number_4424": "The change of the default for a new trip has its number, 4424, and stands with the migrations; its rollback stands in db/rollback. Its statement is unchanged and it is applied nowhere yet. No verdict moves."
+      "number_4424": "The change of the default for a new trip has its number, 4424, and stands with the migrations; its rollback stands in db/rollback. Its statement is unchanged and it is applied nowhere yet. No verdict moves.",
+      "number_4415": "The rule that a typical pattern is stored only with 15 people behind it has its number, 4415, and stands with the migrations; its rollback stands in db/rollback. The rule is unchanged and applied nowhere yet; the server with its nightly job comes first. No verdict moves."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
