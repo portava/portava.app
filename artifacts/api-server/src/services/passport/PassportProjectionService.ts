@@ -1716,7 +1716,7 @@ async function buildUpcomingPlans(
   try {
     const { data } = await sc
       .from("trips")
-      .select("id, owner_id, title, destination_city, destination_country, start_date, end_date, timezone, status, visibility, show_on_profile, show_exact_dates")
+      .select("id, owner_id, title, destination_city, destination_country, start_date, end_date, timezone, status, visibility, show_on_profile, show_exact_dates, show_destination_city")
       .in("id", Array.from(tripIds))
       .in("status", ["planning", "upcoming", "active"]);
     rows = ((data as any[]) ?? []).filter((t) => !tripHasEnded(t)); // past its last day it is no plan any more
@@ -1738,7 +1738,7 @@ async function buildUpcomingPlans(
       return {
         tripId: t.id,
         title: t.title ?? "Trip",
-        destinationCity: t.destination_city ?? null,
+        destinationCity: open?.get(t.id) === "visitor" && t.show_destination_city === false ? null : t.destination_city ?? null, // as its page tells it
         destinationCountry: t.destination_country ?? null,
         startDate: showDates ? (t.start_date ?? null) : null,
         endDate: showDates ? (t.end_date ?? null) : null,
