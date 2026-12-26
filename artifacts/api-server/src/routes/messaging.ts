@@ -96,7 +96,7 @@ import { invalidate as invalidateCompassCache } from '../compass/CompassCacheEng
 import { recordTrustEvent } from '../services/trust/TrustEventService.js';
 import { getRestrictionState, DegradedPermissionCheckError } from '../services/trust/TrustRestrictionService.js';
 import { processTagging } from '../services/tagging/TaggingService.js';
-import { enrichSpans } from '../lib/enrichSpans';
+import { enrichSpans } from '../lib/enrichSpans'; import { BOOKING_CHAT_WORDS } from '../lib/rentaBuddyScanner.js';
 import { circleThreadTitle } from '../lib/displayName'; import { readRecentMessages, readRosterPaged, selectByIdsChunked, asSupabaseResult, asPageResult, sortByActivityDesc, nameVisibilitySetChunked, catchUpInbox, readNewestVisibleMessage, mapLimit, INBOX_CATCHUP_CONCURRENCY } from '../services/telegraph/inboxReads.js'; // past db-max-rows (TELEGRAPH lane 2026-10-03)
 import { NotificationService } from '../services/notifications/NotificationService.js'; import { readThreadNotificationStates, NO_THREAD_CHOICE, writeThreadNotificationChoice } from '../services/telegraph/threadNotificationState.js'; import { decideThreadNotification } from '../domain/telegraph/policies/threadNotificationPolicy.js'; // §30A.6, census T398 — on this line so no cited line moves
 import { NotificationRouter } from '../services/notifications/NotificationRouter.js';
@@ -2997,12 +2997,12 @@ router.post('/threads/:threadId/messages', async (req, res) => {
   });
 });
 
-const OFF_APP_PATTERNS = [
+const OFF_APP_PATTERNS: Array<{ test(text: string): boolean }> = [
   /\boff[-\s]?app\b/i, /\bpay\s+outside\b/i, /\bcash\s+only\b.*\boutside\b/i,
   /\bvenmo\s+me\b/i, /\bpaypal\s+me\b/i, /\bcashapp\b/i, /\bzelle\s+me\b/i,
   /\bbank\s+transfer\s+only\b/i, /\bno\s+app\s+payment\b/i,
   /\bpay\s+me\s+directly\b/i, /\bcontact\s+me\s+outside\b/i,
-  /\bmy\s+whatsapp\b/i, /\bmy\s+telegram\b/i, /\binstagram\s+dm\b/i,
+  /\bmy\s+whatsapp\b/i, /\bmy\s+telegram\b/i, /\binstagram\s+dm\b/i, ...BOOKING_CHAT_WORDS, // the same in Vietnamese and Arabic
 ];
 /** `body` is null for an encrypted message. `edited`: the text replaces that of a message sent before. */
 interface WrittenText { threadId: string; messageId: string; senderId: string; body: string | null; edited: boolean }
