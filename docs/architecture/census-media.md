@@ -13013,8 +13013,8 @@ this lane.
 - "Publish now without location" sets the mode to `hidden` and nulls
   `venue_name`, the label and the coordinates
   (`artifacts/api-server/src/routes/posts.ts:2149#location_privacy_mode: "hidden",`,
-  `artifacts/api-server/src/routes/posts.ts:2154#venue_name: null,`). It keeps
-  `location_name` and the geo tag's copy.
+  `artifacts/api-server/src/routes/posts.ts:2154#venue_name: null,`). It kept
+  `location_name` and the geo tag's copy. Since 2026-12-26 the post's venue, town and country go too, and the geo tag's copy first (owner's decision: "without showing your location"); the author keeps the place on their own passport card.
 
 So every reader decides. The Wall's decision is mapPublicPost: pass `none`, an
 absent mode, and a released delayed post
@@ -15260,7 +15260,7 @@ kept everywhere, as mapPublicPost keeps them.
   `artifacts/api-server/src/routes/passport.ts:568#...(isMe ? mapPostcard(r, false) : postcardForViewer(mapPostcard(r, false), placeWithheldPostIds)),`),
   through `artifacts/api-server/src/routes/passport.ts:2036#export async function postcardPostIdsWithPlaceWithheld(`
   and `artifacts/api-server/src/routes/passport.ts:2065#export function postcardForViewer(`.
-  - `locationName` becomes null; city and country stay, as on the post itself. Since 2026-12-26 a post near a hidden gem withholds its venue here too, as its own page does (`gemPostTest`; D6).
+  - `locationName` becomes null; city and country stay, as on the post itself: since 2026-12-26 others get the card's place from the post, so a post published without its location has none here. Since 2026-12-26 a post near a hidden gem withholds its venue here too, as its own page does (`gemPostTest`; D6).
   - It fails closed: an unreadable posts read withholds every venue (D3; since 2026-12-26 the whole postcard, as for any post that is not out for everybody), and
     a postcard whose post row is missing is withheld (D1).
   - The owner's wall keeps every venue (D2). Since 2026-12-26 the text of a card is its post's text as it is now, for the owner too, so the posts are read for that.

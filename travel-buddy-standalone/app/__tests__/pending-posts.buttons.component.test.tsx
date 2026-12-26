@@ -102,11 +102,11 @@ const told = () => alerts.mock.calls.slice(1).map(([title, text]) => `${title}: 
 
 describe('"Release now" says what will happen', () => {
   it.each([
-    [{}, 'Everybody will be able to see this post now. The place is not named, but Testhaven, Nowhere stays on it.'],
-    [{ visibility: 'trip_only' }, 'The people on your trip will be able to see this post now. The place is not named, but Testhaven, Nowhere stays on it.'],
-    [{ visibility: 'private' }, 'Only you will see this post. The place is not named, but Testhaven, Nowhere stays on it.'],
-    [{ location_name: null }, 'Everybody will be able to see this post now. Testhaven, Nowhere stays on it.'],
-    [{ location_city: null, location_country: null }, 'Everybody will be able to see this post now. The place is not named.'],
+    [{}, "Everybody will be able to see this post now. It won't show its place, town or country."],
+    [{ visibility: 'trip_only' }, "The people on your trip will be able to see this post now. It won't show its place, town or country."],
+    [{ visibility: 'private' }, "Only you will see this post. It won't show its place, town or country."],
+    [{ location_name: null }, "Everybody will be able to see this post now. It won't show its place, town or country."],
+    [{ location_city: null, location_country: null }, "Everybody will be able to see this post now. It won't show its place, town or country."],
     [{ location_name: null, location_city: null, location_country: null }, 'Everybody will be able to see this post now.'],
   ])('%j', async (over, text) => {
     await open(row('pending_location_exit', over));
@@ -156,7 +156,7 @@ describe('a cancelled post', () => {
   it('is posted again now', async () => {
     await open(row('canceled'));
     expect(await press('Post again', 'Post now')).toBe([
-      'Everybody will be able to see this post.', 'Post now: The place is not named, but Testhaven, Nowhere stays on it.',
+      'Everybody will be able to see this post.', "Post now: It won't show its place, town or country.",
       "After I leave: Your post waits until you've left this spot. Others may then see the place for up to 24 hours — after that, only your city and country.",
     ].join('\n\n'));
     expect(states()).toEqual(['published']);

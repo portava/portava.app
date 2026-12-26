@@ -29,7 +29,7 @@
  *     user's underlying Postcard / saved place / trip / etc.
  */
 import type { SupabaseClient } from "@supabase/supabase-js"; import { acceptedTripRows } from "./CompassCurrentTrip.js"; import { buildTripCompassOwnedTripsProjection } from "../domain/trips/projections/TripCompassTripSummaryProjection.js"; // CT-02
-import { postTexts, withPostText } from "../lib/postcardRelease.js";
+import { asPostSays, postTexts } from "../lib/postcardRelease.js";
 export type RememberGroup =
   | "derived_memory"
   | "profile"
@@ -421,7 +421,7 @@ export async function buildSavedContent(
       .eq("user_id", userId)
       .order("created_at", { ascending: false })
       .limit(SOURCE_LIMIT); if (error) throw error; const words = await postTexts(client, asRows(data).map((r) => r.post_id)); if (words.unread) throw new Error("the posts of the postcards could not be read"); // the words are the post's, not the copy's (lib/postcardRelease)
-    for (const r of withPostText(asRows(data), words.texts)) {
+    for (const r of asPostSays(asRows(data), words.says)) {
       if (String(r.status ?? "") !== "active") continue; // hidden/reported/deleted excluded
       if (r.deleted_at != null) continue;                 // tombstoned excluded
       items.push(originItem({

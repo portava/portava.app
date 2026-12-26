@@ -233,12 +233,12 @@ describe("the buttons of a post that is not out yet", { skip: PRESSED_SKIP_REASO
 
   // ── "Release now": what its text says ───────────────────────────────────────
 
-  it("\"Release now\" names no place, keeps town and country, and keeps the audience", async () => {
+  it("\"Release now\" names no place, town or country, and keeps the audience", async () => {
     for (const [visibility, reader] of [["public", stranger], ["trip_only", crew], ["private", author]] as const) {
       const id = await waiting({ visibility, tripId });
       await done("POST", `/posts/${id}/${NOW}`);
       const read = (await ask(reader, "GET", `/posts/${id}`)).body;
-      assert.deepEqual([read.visibility, read.location_city, read.location_country], [visibility, "Testhaven", "Nowhere"]);
+      assert.deepEqual([read.visibility, read.location_city, read.location_country], [visibility, null, null]);
       if (reader !== author) assert.equal(JSON.stringify(read).includes("Lantern Kiosk"), false);
       assert.deepEqual(await seenBy(stranger, id), visibility === "public" ? ["post", "profile", "passport"] : []);
     }

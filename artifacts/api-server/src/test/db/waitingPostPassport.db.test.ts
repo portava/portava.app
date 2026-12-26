@@ -340,7 +340,7 @@ describe("the copy of a post in the passport follows its post", { skip: PRESSED_
   // ── its place ──────────────────────────────────────────────────────────────
 
   type Told = [string | null, string | null, string | null];
-  const WITH_VENUE: Told = [VENUE, TOWN, "Portugal"], TOWN_ONLY: Told = [null, TOWN, "Portugal"];
+  const WITH_VENUE: Told = [VENUE, TOWN, "Portugal"], TOWN_ONLY: Told = [null, TOWN, "Portugal"], NOTHING: Told = [null, null, null];
   /** Others are told of the place on the card what the post itself tells them now; the author keeps their own record. */
   async function assertPlaceTold(id: string, told: Told, when: string): Promise<void> {
     const { status, text: itself } = await ask(stranger, "GET", `/posts/${id}`), page = JSON.parse(itself);
@@ -349,17 +349,18 @@ describe("the copy of a post in the passport follows its post", { skip: PRESSED_
     for (const [name, who] of Object.entries({ nobody: null, stranger, follower })) {
       const { text } = await ask(who, "GET", `/users/${author.handle}/passport/postcards`), card = cardIn(text, id);
       assert.deepEqual([card.locationName, card.locationCity, card.locationCountry], told, `${name}, ${when}`);
-      assert.equal(text.includes(VENUE), told[0] !== null, `${name}, anywhere in the answer, ${when}`);
+      assert.deepEqual([text.includes(VENUE), text.includes(TOWN)], [told[0] !== null, told[1] !== null], `${name}, anywhere in the answer, ${when}`);
     }
     for (const path of ["/me/passport/postcards", `/users/${author.handle}/passport/postcards`]) {
-      assert.equal(cardIn((await ask(author, "GET", path)).text, id).locationName, VENUE, `${path}, ${when}`);
+      const card = cardIn((await ask(author, "GET", path)).text, id);
+      assert.deepEqual([card.locationName, card.locationCity, card.locationCountry], WITH_VENUE, `${path}, ${when}`);
     }
   }
 
   it("the card tells others no more of the place than the post does, whichever way the post came out", async () => {
     const ways: Array<[string, (id: string) => Promise<unknown>, Told, Record<string, unknown>?]> = [
       ["its author has left", (id) => release(id), WITH_VENUE],
-      ["\"Release now without location\"", (id) => call("POST", `/posts/${id}/publish-now-without-location`, {}, 200), TOWN_ONLY],
+      ["\"Release now without location\"", (id) => call("POST", `/posts/${id}/publish-now-without-location`, {}, 200), NOTHING],
       ["only the town", (id) => call("PATCH", `/posts/${id}/location-privacy`, { locationPrivacyMode: "city_only" }, 200), TOWN_ONLY],
       ["at once, with a hidden location", async () => {}, TOWN_ONLY, { locationPrivacyMode: "hidden" }],
     ];
@@ -369,6 +370,27 @@ describe("the copy of a post in the passport follows its post", { skip: PRESSED_
       await assertPlaceTold(id, told, when);
       await nothingPosted();
     }
+  });
+
+  it("a post released without its location earns no stamp that names the town, though the phone was there", async () => {
+    const townOf = async (id: string) => {
+      const pages: string[] = [];
+      for (const [name, who] of Object.entries({ nobody: null, stranger, follower })) for (const page of PASSPORT) {
+        if (!who && page.signedIn) continue;
+        _resetRateLimit();
+        const asked = page.path(id), { text } = await ask(who, "GET", asked);
+        if ((asked.endsWith(`/${TOWN}`) ? text.replace(/^\{"city":"[^"]*"/i, "{") : text).toLowerCase().includes(TOWN.toLowerCase())) pages.push(`${name}: ${page.name}`);
+      }
+      return pages;
+    };
+    const left = await post(THERE);
+    await release(left);
+    assert.ok((await townOf(left)).includes("nobody: the stamps"), "the control: one that is released by leaving does");
+    await nothingPosted();
+    const id = await post(THERE);
+    await call("POST", `/posts/${id}/publish-now-without-location`, {}, 200);
+    await assertPlaceTold(id, NOTHING, "released without its location");
+    assert.deepEqual(await townOf(id), []);
   });
 
   it("nor does it name a venue near a hidden gem that others may not be shown", async () => {

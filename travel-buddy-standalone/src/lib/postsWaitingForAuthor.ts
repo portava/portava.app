@@ -45,14 +45,18 @@ function whoSees(post: PendingPostRow, when: string): string {
   }
 }
 
-/** Posted at once, a post loses the name of its place, not its town and country. */
+/** Posted at once, a post tells others nothing of where it was made. Its author keeps the place on their passport card. */
+const saysNoPlace = (post: PendingPostRow): string =>
+  post.locationName || post.locationCity || post.locationCountry ? "It won't show its place, town or country." : '';
+
+/** Waiting again, a post whose place was not to be named keeps its town and country. */
 function whatStays(post: PendingPostRow): string {
   const town = [post.locationCity, post.locationCountry].filter(Boolean).join(', ');
   if (post.locationName) return town ? `The place is not named, but ${town} stays on it.` : 'The place is not named.';
   return town ? `${town} stays on it.` : '';
 }
 
-export const releaseNowText = (post: PendingPostRow): string => [whoSees(post, ' now'), whatStays(post)].filter(Boolean).join(' ');
+export const releaseNowText = (post: PendingPostRow): string => [whoSees(post, ' now'), saysNoPlace(post)].filter(Boolean).join(' ');
 
 /** "After I leave" is offered only where this phone would notice it: nothing else would let the post go. */
 export const canWaitAgain = (post: PendingPostRow, cannotTellExit: boolean): boolean =>
@@ -64,7 +68,7 @@ const namesItsPlace = (post: PendingPostRow) => post.locationPrivacyMode === 'no
 export function postAgainText(post: PendingPostRow, cannotTellExit: boolean): string {
   if (!canWaitAgain(post, cannotTellExit)) return releaseNowText(post);
   const later = namesItsPlace(post) ? locationPrivacyHint('delayed_until_exit', { hasPlace: true }) : `Your post waits until you've left this spot. ${whatStays(post)}`;
-  return [whoSees(post, ''), `Post now: ${whatStays(post) || 'It goes out at once.'}`, `After I leave: ${later}`].join('\n\n').trim();
+  return [whoSees(post, ''), `Post now: ${saysNoPlace(post) || 'It goes out at once.'}`, `After I leave: ${later}`].join('\n\n').trim();
 }
 
 export const CANCEL_TEXT = "The post won't be published. You'll find it on this page under Cancelled, where you can edit it and post it again.";
