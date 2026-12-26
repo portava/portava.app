@@ -24,6 +24,10 @@ import { makeFakeClient } from "./telegraphCertificationHarness.js";
  * applies eq/gte filters FOR REAL, so a route that forgot the hop cannot pass by
  * luck — which is what makes each case mutation-sensitive rather than decorative.
  *
+ * The observations carry the id that the table stores since migration 3002: a
+ * token that changes every 7 days (helpers/contributorIds). They used to carry the
+ * account id, and the route could filter on the account id unnoticed.
+ *
  * Runtime: node:test + node:assert/strict (no vitest / no supertest).
  * Run: node --import tsx/esm --test src/test/intelReadModelSiblingMergeHop.test.ts
  */
@@ -34,8 +38,10 @@ import express, { type Express } from "express";
 import { _setTestClient } from "../lib/http.js";
 import { _clearPromotedScopeCache } from "../lib/liveClaimRead.js";
 import { PRIVACY_THRESHOLD_V1 } from "../lib/intelContracts.js";
+import { contributorIdRpc, thisWeek, weeklyId, type ContributorIdState } from "./helpers/contributorIds.js";
 
 const USER_ID = "31111111-1111-4111-8111-111111111111";
+const OTHER_USER_ID = "39999999-9999-4999-8999-999999999999";
 /** The id the CLIENT asks about — merged away. */
 const MERGED_ID = "32222222-2222-4222-8222-222222222222";
 /** The surviving canonical id the projection actually writes for. */
@@ -45,6 +51,7 @@ const PLAIN_ID = "34444444-4444-4444-8444-444444444444";
 
 const NOW = new Date();
 const PAST = new Date(NOW.getTime() - 30 * 60_000).toISOString();
+const FIVE_MINUTES_AGO = new Date(NOW.getTime() - 5 * 60_000).toISOString();
 const FUTURE = new Date(NOW.getTime() + 30 * 60_000).toISOString();
 
 /** places rows: MERGED_ID points at SURVIVOR_ID; the others are canonical. */
@@ -91,6 +98,8 @@ interface FixtureOpts {
   promoted?: string[];
   /** Force the places read to error, to exercise the fail-safe fallback. */
   placesError?: boolean;
+  /** Can the database say which stored ids are this account's? Default: yes. */
+  contributorIds?: ContributorIdState;
 }
 
 /**
@@ -102,6 +111,7 @@ function makeClient(opts: FixtureOpts) {
   _clearPromotedScopeCache();
   const promoted = opts.promoted ?? ["|crowd.level"];
   return {
+    rpc: contributorIdRpc(opts.contributorIds),
     auth: {
       // eslint-disable-next-line @typescript-eslint/require-await
       async getUser(token: string) {
@@ -159,14 +169,17 @@ function makeClient(opts: FixtureOpts) {
       }
       if (table === "intel_observations") {
         const eqs: [string, unknown][] = [];
+        const ins: [string, unknown[]][] = [];
         const gtes: [string, string][] = [];
         const q: any = {
           select: () => q,
           eq: (k: string, v: unknown) => { eqs.push([k, v]); return q; },
+          in: (k: string, v: unknown[]) => { ins.push([k, v]); return q; },
           gte: (k: string, v: string) => { gtes.push([k, v]); return q; },
         };
         const rows = () => (opts.observations ?? []).filter((r) =>
           eqs.every(([k, v]) => (r as any)[k] === v)
+          && ins.every(([k, v]) => v.includes((r as any)[k]))
           && gtes.every(([k, v]) => typeof (r as any)[k] === "string" && (r as any)[k] >= v));
         return Object.assign(q, { then: (res: any) => res({ data: rows(), error: null }) });
       }
@@ -275,7 +288,7 @@ describe("§19 GET /v1/intel/prompt-eligibility — merged ids resolve to the su
     // must still be throttled; without the hop the subject_id filter matches
     // nothing, shouldPrompt sees no recent observation and answers prompt:true.
     _setTestClient(makeClient({
-      observations: [{ subject_id: SURVIVOR_ID, actor_id: USER_ID, observed_at: PAST }],
+      observations: [{ subject_id: SURVIVOR_ID, actor_id: weeklyId(USER_ID), observed_at: PAST }],
     }), true);
     const { status, body } = await req(app, eligibilityPath(MERGED_ID));
     assert.equal(status, 200);
@@ -323,7 +336,7 @@ describe("§19 GET /v1/intel/prompt-eligibility — merged ids resolve to the su
 
   it("changes nothing for an unmerged place", async () => {
     _setTestClient(makeClient({
-      observations: [{ subject_id: PLAIN_ID, actor_id: USER_ID, observed_at: PAST }],
+      observations: [{ subject_id: PLAIN_ID, actor_id: weeklyId(USER_ID), observed_at: PAST }],
     }), true);
     const { status, body } = await req(app, eligibilityPath(PLAIN_ID));
     assert.equal(status, 200);
@@ -336,11 +349,50 @@ describe("§19 GET /v1/intel/prompt-eligibility — merged ids resolve to the su
     // Guards the actor_id filter while the subject filter is being changed —
     // resolving the subject must not quietly widen who the throttle counts.
     _setTestClient(makeClient({
-      observations: [{ subject_id: SURVIVOR_ID, actor_id: "39999999-9999-4999-8999-999999999999", observed_at: PAST }],
+      observations: [{ subject_id: SURVIVOR_ID, actor_id: weeklyId(OTHER_USER_ID), observed_at: PAST }],
     }), true);
     const { status, body } = await req(app, eligibilityPath(MERGED_ID));
     assert.equal(status, 200);
     assert.equal(body.prompt, true, "another actor's observation is not this actor's throttle");
     assert.equal(body.reason, "ok");
+  });
+});
+
+describe("GET /v1/intel/prompt-eligibility — whose report it is, with the ids the table stores", () => {
+  before(async () => { app = await makeApp(); });
+  after(() => { _setTestClient(null, false); });
+
+  const reportedBy = (actor_id: string) => [{ subject_id: PLAIN_ID, actor_id, observed_at: FIVE_MINUTES_AGO }];
+
+  it("does not ask a person again who reported this place five minutes ago", async () => {
+    _setTestClient(makeClient({ observations: reportedBy(weeklyId(USER_ID)) }), true);
+    const { status, body } = await req(app, eligibilityPath(PLAIN_ID));
+    assert.deepEqual([status, body.prompt, body.reason], [200, false, "throttled"]);
+  });
+
+  it("knows the report of a minute before the week changed, which carries last week's id", async () => {
+    const lastWeeks = weeklyId(USER_ID, thisWeek() - 1);
+    assert.notEqual(lastWeeks, weeklyId(USER_ID), "the fixture must hold another id than this week's");
+    _setTestClient(makeClient({ observations: reportedBy(lastWeeks) }), true);
+    const { status, body } = await req(app, eligibilityPath(PLAIN_ID));
+    assert.deepEqual([status, body.prompt, body.reason], [200, false, "throttled"]);
+  });
+
+  it("still asks when only another person reported it five minutes ago", async () => {
+    _setTestClient(makeClient({ observations: reportedBy(weeklyId(OTHER_USER_ID)) }), true);
+    const { status, body } = await req(app, eligibilityPath(PLAIN_ID));
+    assert.deepEqual([status, body.prompt, body.reason], [200, true, "ok"]);
+  });
+
+  it("gives no answer when it cannot tell which reports are this person's: unknown is not 'no report'", async () => {
+    for (const contributorIds of ["no_function", "failing"] as const) {
+      // With the report there and without it: the answer must not depend on a row it cannot attribute.
+      for (const observations of [reportedBy(weeklyId(USER_ID)), []]) {
+        _setTestClient(makeClient({ observations, contributorIds }), true);
+        const { status, body } = await req(app, eligibilityPath(PLAIN_ID));
+        assert.deepEqual([status, body.error], [500, "db_error"], contributorIds);
+        assert.equal("prompt" in body, false, `${contributorIds}: neither yes nor no may be claimed`);
+      }
+    }
   });
 });

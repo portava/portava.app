@@ -49,7 +49,7 @@ import { readCanonicalPlaceVisibility } from "../../lib/places/placeGovernance.j
  */
 import { haversineKm } from "../../lib/mapSearch.js"; import { withPlanTimesOfTrips } from "../../server/trips/planItemTimes.js";
 import { isEvidenceEligible } from "../../lib/media/mediaEvidenceEligibility.js";
-import { verifyMissionNonce, isWellFormedMissionNonceToken } from "../../lib/intelMissionNonce.js";
+import { verifyMissionNonce, isWellFormedMissionNonceToken } from "../../lib/intelMissionNonce.js"; import { readOwnContributorIdentities } from "../../lib/intelConsent.js";
 import { CLAIM_TYPES, PRESENCE_LEVELS, type PresenceLevel } from "../../lib/intelContracts.js";
 
 // ── Tunables (Phase-1 pilot values; §8 says thresholds are calibrated later) ──
@@ -291,11 +291,11 @@ async function checkDwell(
       return { held: true, bucket: dwellBucket(captureMs - fix.atMs), source: "location_snapshots" };
     }
   }
-
+  const ownIds = await storedActorIds(sc, req.actorId); // not the account id: see the end of this file
   const { data: priors, error: priorErr } = await sc
     .from("intel_observations")
     .select("observed_at, presence_attestation")
-    .eq("actor_id", req.actorId)
+    .in("actor_id", ownIds)
     .eq("subject_id", req.subjectId)
     .gte("observed_at", fromIso)
     .lte("observed_at", untilIso)
@@ -597,4 +597,26 @@ export async function verifyPresence(sc: any, req: PresenceVerificationRequest):
     evidence.methods = [];
     return { level: UNVERIFIED, method: null, evidence };
   }
+}
+
+// ── Whose observation is it (here, at the end: documents cite this file by line) ──
+
+/**
+ * Every value intel_observations.actor_id may hold for this account. Since
+ * migration 3002 the column stores a contributor token that changes every 7 days,
+ * never the account id, so a filter on the account id finds no earlier
+ * observation and raises no error. An observation made just before the week
+ * changed carries the previous token, so all of them are asked for.
+ *
+ * WHEN THEY CANNOT BE READ this throws, as every failed evidence read here does,
+ * and the capture is stored at P1 with `verifier_error`. Whether this person
+ * reported earlier is then UNKNOWN; answering "dwell not held" would record a
+ * check that was never made. It is reached only when no location snapshot has
+ * already shown the dwell. The message carries the reason code alone, because it
+ * is stored with the observation.
+ */
+async function storedActorIds(sc: any, accountId: string): Promise<string[]> {
+  const own = await readOwnContributorIdentities(sc, accountId);
+  if (!own.ok) throw new Error(`contributor identity read failed: ${own.reason}`);
+  return own.identities;
 }

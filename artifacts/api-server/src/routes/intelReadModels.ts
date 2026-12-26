@@ -47,9 +47,9 @@ import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
-import { liveClaimReadFailed, liveLabelsServable, resolvePlaceIntelState } from "../lib/liveClaimRead.js";
+import { liveClaimReadFailed, liveLabelsServable, resolvePlaceIntelState, sourceCountBucket } from "../lib/liveClaimRead.js";
 import { confidenceBand, mayCountAsConsensus } from "../lib/intelContracts.js";
-import { sourceCountBucket } from "../lib/liveClaimRead.js";
+import { readOwnContributorIdentities } from "../lib/intelConsent.js";
 import { truthOfEnvelope, truthOfEnvelopes } from "../lib/liveEnvelopeTruth.js";
 import { computeNeighborhoodPulse, type PulseSnapshotInput } from "../lib/intelPulse.js";
 import { shouldPrompt, PROMPT_THROTTLE_WINDOW_MS, type RecentObservation } from "../lib/intelThrottle.js";
@@ -395,12 +395,25 @@ router.get("/v1/intel/prompt-eligibility", asyncHandler(async (req, res) => {
   const canonicalSubjectId = await resolveSurvivorSubjectId(sc, subjectId.data,res);
   if(!canonicalSubjectId)return;
 
+  // Which stored actor_id values are this account's. Since migration 3002 the
+  // column holds a contributor token that changes every 7 days, never the account
+  // id, so a filter on the account id matches nothing and raises no error: "you
+  // have not reported" to a person who reported five minutes ago.
+  //
+  // WHEN THEY CANNOT BE READ the answer is db_error, the same as for the
+  // observation read below: whether this person reported recently is UNKNOWN. Not
+  // `prompt: true`, because unknown is not "no report", and not `throttled`,
+  // because that claims a report nobody saw. The app reads any failure as "the
+  // server gave no answer" and goes by its own gates (services/intelPrompts.ts).
+  const identities = await readOwnContributorIdentities(sc, auth.user.id);
+  if (!identities.ok) { logger.warn({ reason: identities.reason, detail: identities.detail }, "prompt-eligibility: contributor identity unreadable"); return sendError(res, "db_error", "contributor identity read failed"); }
+
   // This actor's recent observations for this subject — the "recent prompt" signal.
   const { data: obsData, error: obsErr } = await sc
     .from("intel_observations")
     .select("subject_id, observed_at")
     .eq("subject_id", canonicalSubjectId)
-    .eq("actor_id", auth.user.id)
+    .in("actor_id", identities.identities)
     .gte("observed_at", windowIso);
   if (obsErr) { logger.warn({ err: obsErr }, "prompt-eligibility: observation read failed"); return sendError(res, "db_error", "observation read failed"); }
   const recentObservations: RecentObservation[] = ((obsData as any[]) ?? []).map((r) => ({

@@ -18,6 +18,7 @@
  *   REVOKE-first, own-row policy, append-only triggers, nonce columns).
  */
 import { canonicalPlaceFixture } from './helpers/canonicalPlaceFixture.js';
+import { contributorIdRpc, thisWeek, weeklyId, type ContributorIdState } from "./helpers/contributorIds.js";
 import { describe, it, before } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
@@ -57,7 +58,9 @@ const FLAG = "intel_presence_verification_enabled";
 
 // ── Fake supabase client ──────────────────────────────────────────────────────
 type Row = Record<string, any>;
-interface DbOpts { throwOn?: string; errorOn?: string }
+interface DbOpts { throwOn?: string; errorOn?: string; contributorIds?: ContributorIdState }
+/** The tables on which migration 3002's trigger replaces the account id. */
+const WEEKLY_ID_TABLES = new Set(["intel_observations", "intel_evidence", "intel_confirmations"]);
 
 function makeDb(flags: Record<string, boolean>, seed: Record<string, Row[]> = {}, opts: DbOpts = {}) {
   const tables: Record<string, Row[]> = {
@@ -97,6 +100,7 @@ function makeDb(flags: Record<string, boolean>, seed: Record<string, Row[]> = {}
       const store = tables[table] ?? (tables[table] = []);
       if (op === "insert") {
         const row = { id: `row-${++seq}`, schema_version: 1, created_at: new Date(NOW).toISOString(), ...payload };
+        if (WEEKLY_ID_TABLES.has(table) && row.actor_id != null) row.actor_id = weeklyId(row.actor_id);
         if (table === "intel_observations" && store.some((r) => r.actor_id === row.actor_id && r.idempotency_key === row.idempotency_key)) {
           return { data: null, error: { code: "23505", message: "duplicate observation" } };
         }
@@ -147,7 +151,7 @@ function makeDb(flags: Record<string, boolean>, seed: Record<string, Row[]> = {}
     };
     return b;
   }
-  return { from, _tables: tables, _reads: reads };
+  return { from, rpc: contributorIdRpc(opts.contributorIds), _tables: tables, _reads: reads };
 }
 
 // ── Fixture builders ──────────────────────────────────────────────────────────
@@ -327,14 +331,45 @@ describe("I3 presence — flag ON, rung P2 (geofence + dwell/interaction)", () =
   });
 
   it("dwell via a PRIOR observation counts only when the SERVER wrote geofence:inside — a client-shaped copy does not", async () => {
-    const serverVerified = { actor_id: ACTOR, subject_id: PLACE, observed_at: at(15 * MIN), idempotency_key: "old-1", presence_attestation: { verifier: { geofence: "inside" } } };
-    const clientForged   = { actor_id: ACTOR, subject_id: PLACE, observed_at: at(15 * MIN), idempotency_key: "old-2", presence_attestation: { client: { verifier: { geofence: "inside" } } } };
+    const serverVerified = { actor_id: weeklyId(ACTOR), subject_id: PLACE, observed_at: at(15 * MIN), idempotency_key: "old-1", presence_attestation: { verifier: { geofence: "inside" } } };
+    const clientForged   = { actor_id: weeklyId(ACTOR), subject_id: PLACE, observed_at: at(15 * MIN), idempotency_key: "old-2", presence_attestation: { client: { verifier: { geofence: "inside" } } } };
     const good = makeDb(ON, { location_snapshots: [positionNow()], intel_observations: [serverVerified] });
     const o1 = await capture(good);
     assert.equal(o1.presence_level, "P2");
     assert.equal(o1.presence_attestation.verifier.dwell.source, "prior_observation");
     const bad = makeDb(ON, { location_snapshots: [positionNow()], intel_observations: [clientForged] });
     assert.equal((await capture(bad)).presence_level, "P1");
+  });
+
+  const earlierVisitOf = (actor_id: string): Row => ({
+    actor_id, subject_id: PLACE, observed_at: at(15 * MIN), idempotency_key: "earlier", presence_attestation: { verifier: { geofence: "inside" } },
+  });
+
+  it("dwell via a PRIOR observation counts for its author only, under this week's id and last week's", async () => {
+    const dwellAfter = async (actor_id: string) => {
+      const db = makeDb(ON, { location_snapshots: [positionNow()], intel_observations: [earlierVisitOf(actor_id)] });
+      await capture(db);
+      const { presence_level, presence_attestation: { verifier } } = db._tables.intel_observations[1];
+      return [presence_level, verifier.dwell.held, verifier.dwell.source];
+    };
+    assert.deepEqual(await dwellAfter(weeklyId(ACTOR)), ["P2", true, "prior_observation"]);
+    assert.deepEqual(await dwellAfter(weeklyId(ACTOR, thisWeek() - 1)), ["P2", true, "prior_observation"], "made just before the week changed");
+    assert.deepEqual(await dwellAfter(weeklyId(OTHER)), ["P1", false, undefined], "somebody else's visit is not this person's dwell");
+  });
+
+  it("whose prior observation it is cannot be read ⇒ P1 as a failed check, never 'no dwell'", async () => {
+    for (const contributorIds of ["no_function", "failing"] as const) {
+      const db = makeDb(ON, { location_snapshots: [positionNow()], saved_places: [saveRecent()], intel_observations: [earlierVisitOf(weeklyId(ACTOR))] }, { contributorIds });
+      await capture(db);
+      const { presence_level, presence_attestation: { verifier } } = db._tables.intel_observations[1];
+      assert.equal(presence_level, "P1", `${contributorIds}: never partial, although a save would have held`);
+      assert.deepEqual(verifier.refusals, ["verifier_error"], contributorIds);
+      assert.match(verifier.error, /^contributor identity read failed: bridge_(unavailable|failed)$/);
+      assert.equal(verifier.dwell, undefined, `${contributorIds}: no verdict on dwell is recorded`);
+      // A snapshot that shows the dwell answers before the question comes up.
+      const shown = makeDb(ON, { location_snapshots: [positionNow(), dwellFix()] }, { contributorIds });
+      assert.equal((await capture(shown)).presence_level, "P2", contributorIds);
+    }
   });
 
   it("a claimed P2 is never RAISED: full P4 evidence stores P2 and does not spend the nonce", async () => {
