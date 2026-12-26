@@ -106,7 +106,8 @@ export async function afterRelease(sc: SupabaseClient, postId: string, log: Log)
     const post = found.data as any, card = cards.data as any;
     if (!post || post.status !== "active" || post.post_status !== "published" || post.visibility === "private") return; // a private one: when it is opened
     if (card?.stamp_eligible === true && card.stamp_revoked !== true && post.location_city) {
-      await awardVerifiedCity(sc, { userId: post.author_id, postId, postcardId: card.id, city: post.location_city, country: post.location_country ?? null }, log);
+      // It names the town to everybody. A post for a trip's crew gives none until it is opened.
+      if ((post.visibility ?? "public") === "public") await awardVerifiedCity(sc, { userId: post.author_id, postId, postcardId: card.id, city: post.location_city, country: post.location_country ?? null }, log);
     }
     await awardPosting(sc, post, !!card, log);
     // An unread link could be taken for the handle of a person who is called like the place.

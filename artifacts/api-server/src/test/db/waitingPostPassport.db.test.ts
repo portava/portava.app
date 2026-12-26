@@ -452,6 +452,28 @@ describe("the copy of a post in the passport follows its post", { skip: PRESSED_
       assert.deepEqual([await earned(), await towns()], [["first_post", "first_postcard"], [TOWN.toLowerCase()]]);
     });
 
+    it("a post for a trip's crew names its town to nobody else, out at once or after waiting, until it is opened", async () => {
+      const FOR_CREW = { tripId, visibility: "trip_only" };
+      const townIsTold = async () => (await Promise.all((["nobody", "stranger", "follower"] as const).map(told))).some((pages) => JSON.stringify(pages).toLowerCase().includes(TOWN.toLowerCase()));
+      const atOnce = await post({ ...AT_ONCE, ...FOR_CREW });
+      const waited = await post({ ...THERE, ...FOR_CREW });
+      await release(waited);
+      const byHand = await post({ ...THERE, ...FOR_CREW });
+      await call("POST", `/posts/${byHand}/publish-now-without-location`, {}, 200);
+      const wasPrivate = await post({ ...AT_ONCE, tripId, visibility: "private" });
+      await call("PATCH", `/posts/${wasPrivate}`, { visibility: "trip_only" }, 200);
+      assert.deepEqual([await towns(), await townIsTold()], [[], false]);
+      assert.deepEqual(await earned(), ["first_post", "first_postcard"], "it was shared, and these name no place");
+      for (const id of [atOnce, waited, byHand, wasPrivate]) await assertTheAuthorKeeps(id);
+      assert.ok((await ask(crew, "GET", `/trips/${tripId}/posts`)).text.includes(atOnce), "its crew has it");
+
+      await call("PATCH", `/posts/${waited}`, { visibility: "public" }, 200);
+      assert.deepEqual([await towns(), await townIsTold()], [[TOWN.toLowerCase()], true]);
+      // Closed again, the visit stays where it was earned.
+      await call("PATCH", `/posts/${waited}`, { visibility: "trip_only" }, 200);
+      assert.deepEqual(await towns(), [TOWN.toLowerCase()]);
+    });
+
     it("a post for everybody that is out at once earns the stamp of its town at once, as before", async () => {
       await post(AT_ONCE);
       assert.deepEqual(await towns(), [TOWN.toLowerCase()]);

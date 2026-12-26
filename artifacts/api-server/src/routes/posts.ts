@@ -831,10 +831,10 @@ router.post("/posts", async (req, res) => {
       postcard = pc.data;
 
       // GPS-verified city stamp: earned only when stamp_eligible=true AND a city name is present. Others see it on
-      // the passport, and it names the town, so a post that nobody else may see yet does not earn it yet.
+      // the passport, and it names the town to everybody, so only a post that everybody may see earns it.
       if (verdict.stampEligible && locationCity && tellsOthers) {
         const sc = getServiceClient();
-        if (sc) await awardVerifiedCity(sc, { userId: user.id, postId: (data as any).id, postcardId: postcard.id, city: locationCity, country: locationCountry ?? null }, req.log);
+        if (sc && visibility === 'public') await awardVerifiedCity(sc, { userId: user.id, postId: (data as any).id, postcardId: postcard.id, city: locationCity, country: locationCountry ?? null }, req.log);
       }
 
       // Fire-and-forget: award first_postcard stamp on a user's first passport postcard.
@@ -2327,7 +2327,7 @@ router.patch("/posts/:postId", async (req, res) => {
     sendError(res, "db_error", error.message);
     return;
   }
-  if (nextVisibility !== existing.visibility) { const copy = await client.from("passport_postcards").update({ visibility: nextVisibility }).eq("post_id", postId).eq("user_id", user.id).eq("visibility", existing.visibility); if (copy.error) req.log.warn({ err: copy.error, postId }, "the passport's copy keeps its old audience"); const opened = existing.visibility === "private" ? getServiceClient() : null; if (opened) await afterRelease(opened, postId, req.log); } // so that a post opened to more people is met in the passport too, and earns what it did not while it was private. Nobody meets more of the copy than of the post, also if this fails (lib/postcardRelease); a copy with an audience of its own keeps it
+  if (nextVisibility !== existing.visibility) { const copy = await client.from("passport_postcards").update({ visibility: nextVisibility }).eq("post_id", postId).eq("user_id", user.id).eq("visibility", existing.visibility); if (copy.error) req.log.warn({ err: copy.error, postId }, "the passport's copy keeps its old audience"); const opened = existing.visibility !== "public" ? getServiceClient() : null; if (opened) await afterRelease(opened, postId, req.log); } // so that a post opened to more people is met in the passport too, and earns what it did not while fewer could see it. Nobody meets more of the copy than of the post, also if this fails (lib/postcardRelease); a copy with an audience of its own keeps it
   if (parsed.data.visibility !== undefined || parsed.data.status !== undefined) { const placeSc = getServiceClient(); if (placeSc) await syncPostPlace(placeSc, postId); } // who may see the post changed, so its place joins the shared list or leaves it. Next: record edit history when caption/body content changes (non-fatal fire-and-forget)
   if (parsed.data.content !== undefined && (existing as any).content !== parsed.data.content) {
     const sc = getServiceClient();
