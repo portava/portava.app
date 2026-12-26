@@ -176,6 +176,7 @@ function tablesWithPeople(
     trip_members: [
       { trip_id: T_VN, user_id: OWNER, role: "owner", status: "accepted" },
       { trip_id: T_VN, user_id: FRIEND, role: "member", status: "accepted" },
+      { trip_id: T_VN, user_id: VIEWER, role: "member", status: "accepted" }, // the people of a trip are named to whoever is on it
       ...(includeBlockCandidates ? [
         { trip_id: T_VN, user_id: BLOCKED_BY_VIEWER, role: "member", status: "accepted" },
         { trip_id: T_VN, user_id: BLOCKED_BY_OWNER, role: "member", status: "accepted" },

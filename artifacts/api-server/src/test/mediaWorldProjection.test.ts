@@ -1498,7 +1498,7 @@ describe("a failed candidate read refuses; an empty one does not", () => {
       profiles: [{ id: VIEWER, location_country: "VN", date_of_birth: "1990-01-01", account_status: "active" }],
       places: [{ id: PLACE_1, moderation_status: "visible", merged_into_place_id: null }],
       posts: [makePost({ id: "p-trip", content: "rooftop", tripId: TRIP })],
-      trips: [{ id: TRIP, title: "Vietnam", visibility: "public", owner_id: AUTHOR_A }],
+      trips: [{ id: TRIP, title: "Vietnam", visibility: "public", show_in_discovery: true, owner_id: AUTHOR_A }],
       blocks: [], user_mutes: [], user_follows: [], trip_members: [], feature_flags: [], hidden_gems: [],
     };
     const tripReadFails = (ctx: any) =>

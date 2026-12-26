@@ -3,7 +3,7 @@
  *
  * GET /users/:username/posts    — paginated published posts (respects show_posts)
  * GET /users/:username/stamps   — paginated stamps (respects show_stamps)
- * GET /users/:username/trips    — paginated trips (respects show_past_trips / show_upcoming_trips)
+ * GET /users/:username/trips    — paginated public trips, as their own page tells them (respects show_past_trips / show_upcoming_trips)
  * GET /users/:username/events   — paginated public event memberships
  * GET /users/:username/circles  — paginated public circle memberships
  *
@@ -16,7 +16,7 @@
  */
 
 import { Router } from "express";
-import { sendError, optionalUserFromToken } from "../lib/http"; import { tripsWithoutDates } from "../lib/privacy/absenceDisclosure.js"; import { isFlagEnabled } from "../lib/featureFlags.js";
+import { sendError, optionalUserFromToken } from "../lib/http"; import { tripsWithoutDates } from "../lib/privacy/absenceDisclosure.js";
 import { getServiceClient } from "../lib/supabase";
 import { resolveMediaForPosts } from "../lib/postMediaResolve.js"; import { byPlace, cursorAfter, isAfterCursor, nextTabCursor, tabPage } from "../lib/profileTabPage.js";
 import { eventsStillOpenTo } from "../compass/CompassEventAccess.js"; import { nameVisibilitySet } from "../lib/publicIdentity"; import { fetchBlockedSet } from "../lib/blocks.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { profilePostTiers } from "../lib/profilePostTiers.js";
@@ -300,9 +300,9 @@ router.get("/users/:username/trips", async (req, res) => {
 
   let query = sc
     .from("trips")
-    .select("id, title, destination_city, destination_country, start_date, end_date, status, cover_url, visibility, created_at, show_exact_dates")
+    .select("id, title, destination_city, destination_country, start_date, end_date, status, cover_url, visibility, created_at, show_exact_dates, show_destination_city, show_header_publicly")
     .eq("owner_id", target.id)
-    .or("visibility.eq.public,visibility.is.null");
+    .eq("visibility", "public"); if (!guard.isOwner) query = query.eq("show_on_profile", true).not("status", "in", "(draft,cancelled)"); // as the Passport lists them
 
   if (!showPast && showUpcoming) {
     query = query.gte("end_date", today);
@@ -310,7 +310,7 @@ router.get("/users/:username/trips", async (req, res) => {
     query = query.lt("end_date", today);
   }
 
-  const by = !guard.isOwner && await isFlagEnabled(sc, "trip_absence_guard_enabled") ? "created_at" : "start_date"; query = tabPage(query, cursor, { by }).limit(limit + 1); // the order, and the cursor, would tell a date that is withheld
+  const by = guard.isOwner ? "start_date" : "created_at"; query = tabPage(query, cursor, { by }).limit(limit + 1); // the order, and the cursor, would tell a date that is withheld
 
   const { data, error } = await query;
   if (error) {
@@ -323,12 +323,12 @@ router.get("/users/:username/trips", async (req, res) => {
   const items = rows.slice(0, limit).map((r: any) => ({
     id: r.id,
     title: r.title ?? null,
-    destinationCity: r.destination_city ?? null,
+    destinationCity: guard.isOwner || r.show_destination_city !== false ? r.destination_city ?? null : null, // this and the picture as toVisitorTripView tells them
     destinationCountry: r.destination_country ?? null,
     startDate: dated(r) ? r.start_date ?? null : null,
     endDate: dated(r) ? r.end_date ?? null : null,
     status: r.status ?? null,
-    coverUrl: r.cover_url ?? null,
+    coverUrl: guard.isOwner || r.show_header_publicly === true ? r.cover_url ?? null : null,
   }));
   const nextCursor = nextTabCursor(rows, limit, { by });
 

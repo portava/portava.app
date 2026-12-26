@@ -420,8 +420,8 @@ export async function searchMedia(
   // state the rest of this change is removing. So the two are separated: a null
   // is skipped, a rejection marks the list undetermined.
   const matchedIds = new Set(matched.map((m) => m.id));
-  const experiences: MediaExperienceProjection[] = [];
-  for (const t of tripIdsOf(candidates, matchedIds).slice(0, MAX_EXPERIENCES)) {
+  const experiences: MediaExperienceProjection[] = [], named = await tripsNamedInSearch(sc, viewer, tripIdsOf(candidates, matchedIds)); if (named === null) undetermined.push("experiences");
+  for (const t of (named ?? []).slice(0, MAX_EXPERIENCES)) {
     let exp: MediaExperienceProjection | null = null;
     try {
       exp = await resolveExperience(sc, viewer, t, nowMs);
@@ -1163,4 +1163,24 @@ async function findableTripIds(sc: SupabaseClient, viewer: ViewerResolved, patte
   if (found.error || !found.data || blocked === null || ageRestricted === null) return null;
   const others = found.data.filter((t) => t.owner_id && !blocked.has(t.owner_id) && !ageRestricted.has(t.owner_id)).map((t) => String(t.id));
   return [...new Set([...own, ...others])].filter((id) => UUID_RE.test(id));
+}
+
+/**
+ * Of the trips that found photos belong to, those the search names beside them: the reader's own, and those that are
+ * shown in Discover. "Discover and search do not show it" is what the switch says in the app, and the photo is found
+ * without its trip. Whether the reader may open the trip is asked after this (resolveExperience).
+ *
+ * Null when it could not be read: the caller answers "undetermined".
+ */
+async function tripsNamedInSearch(sc: SupabaseClient, viewer: ViewerResolved, tripIds: string[]): Promise<string[] | null> {
+  if (tripIds.length === 0) return [];
+  try {
+    const named = new Set(await loadViewerTripIds(sc, viewer.viewerId)), others = tripIds.filter((id) => !named.has(id));
+    for (let i = 0; i < others.length; i += 100) {
+      const { data, error } = await sc.from("trips").select("id").in("id", others.slice(i, i + 100)).eq("show_in_discovery", true);
+      if (error || !Array.isArray(data)) return null;
+      for (const t of data) named.add(t.id);
+    }
+    return tripIds.filter((id) => named.has(id));
+  } catch { return null; }
 }

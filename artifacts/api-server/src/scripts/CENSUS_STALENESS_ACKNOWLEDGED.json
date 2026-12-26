@@ -184,7 +184,7 @@
         "travel-buddy-standalone/src/components/passport/PassportStampCollection.tsx": "4be551aabec76ce192b17b4d8e5e3482a27c5115",
         "artifacts/api-server/src/domain/telegraph/policies/travelScamSignals.ts": "4d79bf1e670035ff85545c61e13c2ebf3bc83887",
         "travel-buddy-standalone/src/features/passport/PlansScreen.tsx": "11ca57acdac7c83015e0422d1e4163057c1e7ac4",
-        "artifacts/api-server/src/test/passportJourneyEventsRecommendations.test.ts": "c017a65e7672b9d6ac485cb141cd809f2f215655",
+        "artifacts/api-server/src/test/passportJourneyEventsRecommendations.test.ts": "5125dde55cd771b257273a5744773230244e63fd",
         "travel-buddy-standalone/src/features/passport/usePassportWorld.ts": "ab8296a9704bb94163ccd6636b520d61d6d1b507",
         "travel-buddy-standalone/src/features/passport/useTravelIdentity.ts": "88514d3b9f5c24ab5693c9a9cab5ac18edca5ee2",
         "travel-buddy-standalone/src/features/passport/MyWorldScreen.tsx": "e129ff3a87398b85c89c66044a4830f298418fa7",
@@ -242,7 +242,8 @@
       "review20261225PostcardVideos": "utils/destinationGrouping.ts: the picture across the top of a destination is a photo postcard, then the trip cover, then the poster of a video postcard; it could be a video file before, which an image cannot draw. How places, trips and stamps are keyed and grouped, which this census cites for the Places view, is unchanged. components/MemoriesTab.tsx: a photo put in place of a video is saved as a photo, a photo that is taken away takes its type with it, and the form asks for the stored photo through the signing every private photo uses; the views and their tabs are unchanged. components/passport/PassportHighlightsStrip.tsx: a video highlight without a recorded small picture shows the poster stored beside it, with a play mark, instead of the video file; which highlights come and how they open is unchanged. routes/passportStamps.ts: photoUrl or mediaType sent as null clears it instead of being ignored; the owner check and the stats route are unchanged. No verdict moves.",
       "review20261226PassportDates": "The owner's decision of 2026-12-26: the Passport withholds the dates of a trip until it begins, from everybody who is not on it. The overlap still matches two trips by city; without a common day that is known it now says that both have a trip there, not that both will be there. Who sees which trip is unchanged. No verdict moves.",
       "review20261226TripShown": "The Plans screen asks before one tap makes a trip public, and says when Discover and search then show it with the names of its plans. What is written afterwards, the other three choices, the overlap and the Connect button are unchanged. No verdict moves.",
-      "rc_round_20261226_e": "The branch that lets a public trip be found in Discovery was joined; its own entries describe it. The Plans screen holds both changes: the question before a trip becomes public, and the name of the app. No verdict moves."
+      "rc_round_20261226_e": "The branch that lets a public trip be found in Discovery was joined; its own entries describe it. The Plans screen holds both changes: the question before a trip becomes public, and the name of the app. No verdict moves.",
+      "review20261226TripPlacesAsTheirPage": "P75 stays built: an event reaches a journey by the same two links. Which of them a reader is told is asked of the event's own page as well (services/passport/PassportJourneyService.ts, eventsOnJourney), and the row says so. The fixture of this test has the friendship that the page asks for. The people of a journey are named to whoever is on the trip. No verdict moves."
     },
     {
       "review20261222BookingFinance": "Registers accounting, refund and administrator decision tests. Discovery behavior is unchanged.",
@@ -1027,7 +1028,7 @@
         "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "a9c4e31dfa00139e828c8912c6d867afbc0ef48a",
         "travel-buddy-standalone/app/__tests__/search.refusal.component.test.tsx": "f674043cf636445866cbacfadacb1dcc08732c5b",
         "travel-buddy-standalone/app/profile/edit/connected.tsx": "1c5620a0f67b1e8032fce1682b9d7b496f8e2448",
-        "artifacts/api-server/package.json": "9e7d6837e2264fc61c6d921939f673371301dedb",
+        "artifacts/api-server/package.json": "d8858c9c4b3986c4c856fc9e536daf90053c22e2",
         "travel-buddy-standalone/app/search.tsx": "87dcc306673170d2d6d5cf8277e7cbc660e36f83",
         "artifacts/api-server/src/routes/compass.ts": "ec61560b49a472effae857ed6297685a4866b5df",
         "artifacts/api-server/src/routes/discovery.ts": "b99aaad96bb6443b88c90e574ecba99ce7bc844a",
@@ -1186,7 +1187,8 @@
       "review20261226TypicalPatterns": "The list of server tests gained src/test/intelPatternContributorsCheck.test.ts, src/test/intelPatternPeople.test.ts and src/test/intelTypicalPatternsKAnonymity.test.ts, about how many people stand behind a typical pattern and what the two routes return. No script, dependency or Discovery code changed. No verdict moves.",
       "review20261226TripRecordLiveViews": "The list of server tests gained src/test/tripRecordLiveViews.test.ts, which asks who is in the live views of a trip after an appeal gave somebody back only its record. No reader of Discovery changes. No verdict moves.",
       "rc_round_20261226_f2": "Finished branches joined. A person with only the record of an ended trip counts as nobody's crew in posts, events, messages, calls, the circle, availability, Locate My Friends and the crew map. The number of new highlights follows the feed it stands above. A place at an event is owed only for what a host took before the approval. A typical pattern has one vote per person and a confidence in steps. The data export holds the person's emergency contacts. The two scheduled jobs ask only the API server. Places that only a deleted account's posts had added go with it. Each branch's own entry describes its files; the clashes were settled with the release's later version. No verdict of this census rests on what changed.",
-      "review20261226TripsAsTheirPage": "The list of server tests gained src/test/tripView.test.ts and src/test/tripListsFollowThePage.test.ts, about which trips a list shows to whom. No script, dependency or Discovery code changed. No verdict moves."
+      "review20261226TripsAsTheirPage": "The list of server tests gained src/test/tripView.test.ts and src/test/tripListsFollowThePage.test.ts, about which trips a list shows to whom. No script, dependency or Discovery code changed. No verdict moves.",
+      "review20261226TripPlacesAsTheirPage": "The list of server tests gained src/test/tripPlacesFollowThePage.test.ts, about what other places tell of a trip. No script, dependency or Discovery code changed. No verdict moves."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",

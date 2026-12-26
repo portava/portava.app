@@ -1110,11 +1110,12 @@ describe("the events on somebody's profile", () => {
     const w = profile(), DAY = "2026-10-01", stamp = (awarded_at: string) => ({ user_id: CAM, stamp_type: "city", country: "PT", city: "Lisbon", awarded_at });
     w.tables.passport_stamps = [JOINED, JOINED, LATEST, JOINED].map((when, i) => ({ id: uuid(10 + i), ...stamp(when) }));
     w.tables.posts = [JOINED, JOINED, LATEST, JOINED].map((created_at, i) => ({ id: uuid(20 + i), author_id: CAM, content: "x", post_status: "published", status: "active", visibility: "public", deleted_at: null, created_at }));
-    w.tables.trips = [DAY, null, DAY, null, DAY].map((start_date, i) => ({ id: uuid(30 + i), owner_id: CAM, title: "T", visibility: "public", start_date, end_date: DAY }));
+    w.tables.trips = [DAY, null, DAY, null, DAY].map((start_date, i) => ({ id: uuid(30 + i), owner_id: CAM, title: "T", visibility: "public", show_on_profile: true, start_date, end_date: DAY, created_at: i === 2 ? LATEST : JOINED }));
     for (const limit of [1, 2, 3]) {
       assert.deepEqual((await pages(w, "stamps", limit, "id")).all.flat(), [12, 10, 11, 13].map(uuid), `stamps ${limit}`);
       assert.deepEqual((await pages(w, "posts", limit, "id")).all.flat(), [22, 20, 21, 23].map(uuid), `posts ${limit}`);
-      assert.deepEqual((await pages(w, "trips", limit, "id")).all.flat(), [31, 33, 30, 32, 34].map(uuid), `trips ${limit}`);
+      assert.deepEqual((await pages(w, "trips", limit, "id")).all.flat(), [32, 30, 31, 33, 34].map(uuid), `trips ${limit}`);
+      assert.deepEqual((await pages(w, "trips", limit, "id", CAM)).all.flat(), [31, 33, 30, 32, 34].map(uuid), `their own trips, by the day they begin ${limit}`);
     }
     const old = await call(w, BEN, "GET", `/users/cam/stamps?cursor=${encodeURIComponent(LATEST)}`);
     assert.deepEqual(old.body.items.map((e: Row) => e.id), [10, 11, 13].map(uuid), "the cursor of an older server goes on as before");

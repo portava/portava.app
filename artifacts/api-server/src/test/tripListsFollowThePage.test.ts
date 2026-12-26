@@ -193,11 +193,11 @@ describe("the trips of a Passport", () => {
     assert.equal(await heading(), false, "kept off the profile");
   });
 
-  it("carry a friends-only event for friends and for who is on a trip with the traveller", async () => {
+  it("carry a friends-only event for friends of its host", async () => {
     const event = { id: "ac000000-0000-4000-c000-000000000001", trip_id: tripId(1), host_id: PEOPLE.traveller, title: "Farewell dinner", city: null, country: null, starts_at: `${day(0)}T18:00:00Z`, ends_at: null, state: "open", visibility: "friends_only" };
     w.tables.events!.push(event);
     w.tables.trips = w.tables.trips!.filter((t) => t.id === tripId(1)); // so that it is the featured one as well
-    for (const [who, told] of [["friendOfTraveller", true], ["crew", true], ["stranger", false], ["friendOfOrganizer", false]] as const) {
+    for (const [who, told] of [["friendOfTraveller", true], ["crew", false], ["stranger", false], ["friendOfOrganizer", false]] as const) {
       const journey = journeysOf(await get(who, `/passport/${PEOPLE.traveller}/journeys`)).find((j) => j.tripId === tripId(1));
       assert.ok(journey, `${who}: the public trip is there`);
       assert.equal(JSON.stringify(journey).includes("Farewell dinner"), told, who);

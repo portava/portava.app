@@ -8,7 +8,7 @@ Tested on the migrated local database, through the real routes, with the flags t
 
 - A trip is private unless the request says otherwise. The app always creates it private, and a copied itinerary is private too.
 - Only the organizer can change who sees a trip. An administrator can only hide it. A handover keeps the setting.
-- Every reader of the setting asks for a public trip as well. "Buddies" and "invite" trips are not found.
+- Every reader of the setting asks for a public trip as well. "Buddies" and "invite" trips are not found. Media's search follows the same setting for the trips it names beside a photo; whoever is on a trip sees its name there.
 
 ## What a stranger reads
 
@@ -31,7 +31,7 @@ Plans marked "Only me", places kept private, plans for chosen people and layover
 
 ## The Passport, decided by the owner on 2026-12-26
 
-The Passport withholds the dates of a trip until it begins, as the trip page does (`artifacts/api-server/src/lib/privacy/absenceDisclosure.ts:64#export async function tripsWithoutDates(`). This holds for the plans, the journeys, the featured journey, the yearbook and the older list of a person's trips, signed in or not. A Passport lists a trip for whoever may open the trip's page, and for nobody else (`artifacts/api-server/src/domain/trips/policies/tripView.ts:57#export async function openTrips(`). The person and everybody on the trip still see the dates. The year, the length and the events of such a journey are left out too, because they would tell the date. It follows the same switch, `trip_absence_guard_enabled`.
+The Passport withholds the dates of a trip until it begins, as the trip page does (`artifacts/api-server/src/lib/privacy/absenceDisclosure.ts:64#export async function tripsWithoutDates(`). This holds for the plans, the journeys, the featured journey, the yearbook and the older list of a person's trips, signed in or not. A Passport lists a trip for whoever may open the trip's page, and for nobody else (`artifacts/api-server/src/domain/trips/policies/tripView.ts:57#export async function openTrips(`). The people of a journey are named to whoever is on the trip, as on its page. The older list has the public trips that are planned and kept on the profile, and tells of each what its page tells a visitor. The person and everybody on the trip still see the dates. The year, the length and the events of such a journey are left out too, because they would tell the date. It follows the same switch, `trip_absence_guard_enabled`.
 
 The app used to say "You'll both be in Bangkok" for any two trips to one city. It now says so only with a common day that it knows, otherwise "You both have a trip to Bangkok". An app installed before still says the old sentence, without the days.
 

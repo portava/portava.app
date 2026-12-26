@@ -915,7 +915,7 @@ async function loadQuickStatus(
 function buildTravelerState(
   profile: Record<string, any>,
   quick: { status: string; expiresAt: string | null } | null,
-  activeTripCity: string | null,
+  activeTrip: { city: string | null } | null,
   activity: TravelerActivity,
   permissions: ViewerPermissions,
   visibility: OwnerFieldVisibility,
@@ -958,9 +958,9 @@ function buildTravelerState(
     // Trip-stop coordinates are purpose-bound Presence (§23/§25) — never a city here.
     validFrom = activity.exploring.arrivedAt;
     expiresAt = activity.exploring.departsAt;
-  } else if (activeTripCity) {
+  } else if (activeTrip) {
     state = "traveling";
-    city = activeTripCity;
+    city = activeTrip.city;
   } else if (currentCity && currentCity !== homeCity) {
     state = "traveling";
     city = profile.current_city ?? null;
@@ -1747,16 +1747,16 @@ async function buildUpcomingPlans(
     });
 }
 
-/** City of an active trip the user is currently on, if any. */
-async function loadActiveTripCity(sc: SupabaseClient, userId: string): Promise<string | null> {
+/** The trip of their own the user is on now, with its city, as far as this viewer may know: for anybody else one that is kept on the profile and whose page they may open (openTrips), and no city when that page hides it. */
+async function loadActiveTrip(sc: SupabaseClient, userId: string, viewerId: string | null): Promise<{ city: string | null } | null> {
   try {
     const { data: owned } = await sc
       .from("trips")
-      .select("destination_city, status, end_date, timezone")
+      .select("id, owner_id, destination_city, status, end_date, timezone, visibility, show_on_profile, show_destination_city")
       .eq("owner_id", userId)
       .eq("status", "active")
       .order("start_date", { ascending: false }).limit(50);
-    return ((owned ?? []) as any[]).find((t) => !tripHasEnded(t))?.destination_city ?? null; // past its last day it is over, also while "active" is stored
+    const now = ((owned ?? []) as any[]).filter((t) => t.destination_city && !tripHasEnded(t)), open = await openTrips(sc, viewerId, now), trip = now.find((t) => open.get(t.id) === "organizer" || (t.show_on_profile !== false && open.has(t.id))); if (trip) return { city: open.get(trip.id) === "visitor" && trip.show_destination_city === false ? null : trip.destination_city }; // past its last day it is over, also while "active" is stored
   } catch {
     /* tolerate */
   }
@@ -2219,14 +2219,14 @@ export async function buildPassportProjection(
   // be decided before it is issued, not filtered after.
   const viewerMaySeePresence =
     isSelf || (permissions.canSeeLocationContext && ownerVisibility.showCurrentCity);
-  const [activeTripCity, activity] = await Promise.all([
-    loadActiveTripCity(sc, userId),
+  const [activeTrip, activity] = await Promise.all([
+    loadActiveTrip(sc, userId, viewerId ?? null),
     loadTravelerActivity(sc, userId, {
       source: opts.crewSignal ?? "capability",
       viewerMaySeePresence,
     }),
   ]);
-  const ownerWithheld = !isSelf && (await ownerAvailabilityWithheld(userId, sc)); const travelerState = buildTravelerState(ownerWithheld ? { ...profile, open_to_meet: false } : profile, ownerWithheld ? null : quick, activeTripCity, activity, permissions, ownerVisibility); // lead ruling P-T1: an invisible owner's quick status and open-to-meet do not set another viewer's traveller state
+  const ownerWithheld = !isSelf && (await ownerAvailabilityWithheld(userId, sc)); const travelerState = buildTravelerState(ownerWithheld ? { ...profile, open_to_meet: false } : profile, ownerWithheld ? null : quick, activeTrip, activity, permissions, ownerVisibility); // lead ruling P-T1: an invisible owner's quick status and open-to-meet do not set another viewer's traveller state
 
   let availability: AvailabilityProjection | undefined;
   let intent: IntentProjection | undefined;
