@@ -44,6 +44,7 @@ import { readCanonicalPlaceRow, readCanonicalPlaceVisibility } from "../lib/plac
  */
 import { Router } from "express";
 import { z } from "zod";
+import { createHash } from "node:crypto";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
@@ -144,22 +145,21 @@ router.get("/v1/experiences/:id/live-state", asyncHandler(async (req, res) => {
   // with the place card about whether something is live.
   const resolved = await resolvePlaceIntelState(sc, subjectId, { now });
 
-  // state_version must change whenever the served SET changes — its size, its
-  // standing, or the freshness of any member. validUntil is included because an
-  // expiring claim changes the answer even when nothing was re-observed.
-  let maxObservedMs = 0;
   let earliestValidUntil: string | null = null;
   for (const c of resolved.claims) {
-    const o = Date.parse(c.observedAt);
-    if (!Number.isNaN(o) && o > maxObservedMs) maxObservedMs = o;
     if (c.validUntil && (earliestValidUntil === null || c.validUntil < earliestValidUntil)) {
       earliestValidUntil = c.validUntil;
     }
   }
+  // state_version must change whenever the served SET changes, so it is made from
+  // the claims themselves (claimsDigest, below). Their number and dates are not
+  // enough: one night's patterns share them from hour to hour, and a live claim
+  // keeps them, and its id, when the projection rewrites its value or its band.
+  //
   // The resolved subject is part of the version: if this id is merged away after
   // a client cached the answer, the survivor's state may coincidentally have the
   // same shape, and a stale 304 would keep serving the wrong subject_id.
-  const stateVersion = `${subjectId}:${resolved.state}:${resolved.claims.length}:${maxObservedMs || "-"}:${earliestValidUntil ?? "-"}${liveClaimReadFailed(resolved.claims) ? ":live_read_failed" : ""}`; // TM-live SEN-F08: a failed read never shares a real answer's ETag
+  const stateVersion = `${subjectId}:${resolved.state}:${claimsDigest(resolved.claims)}${liveClaimReadFailed(resolved.claims) ? ":live_read_failed" : ""}`; // TM-live SEN-F08: a failed read never shares a real answer's ETag
   const etag = etagOf(stateVersion);
   if (notModified(req, res, etag)) return;
   res.set("ETag", etag);
@@ -206,6 +206,16 @@ router.get("/v1/experiences/:id/live-state", asyncHandler(async (req, res) => {
     claims, live_read_failed: liveClaimReadFailed(resolved.claims), // TM-live SEN-F08: the live rung could not be read — `unknown`/`typical` here is not "nothing live"
   });
 }));
+
+/**
+ * A digest of the claims exactly as they are served, in whatever order they came:
+ * every field of every claim moves it, and nothing that is withheld does. `truth`
+ * is not in it, for the reason given above: it is derived from the clock.
+ */
+function claimsDigest(claims: readonly object[]): string {
+  const served = claims.map((c) => JSON.stringify(c)).sort().join("\n");
+  return createHash("sha256").update(served).digest("base64url").slice(0, 22);
+}
 
 // ── GET /v1/experiences/:id/typical-patterns ──────────────────────────────────
 router.get("/v1/experiences/:id/typical-patterns", asyncHandler(async (req, res) => {
