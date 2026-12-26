@@ -1009,7 +1009,7 @@
         "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "a9c4e31dfa00139e828c8912c6d867afbc0ef48a",
         "travel-buddy-standalone/app/__tests__/search.refusal.component.test.tsx": "f674043cf636445866cbacfadacb1dcc08732c5b",
         "travel-buddy-standalone/app/profile/edit/connected.tsx": "4d5345f20d6829dc638f8b043f979d24fa9a75ac",
-        "artifacts/api-server/package.json": "6cc2df96b1497f1a67b9ee5720a933c28df5b4fc",
+        "artifacts/api-server/package.json": "a51472cff794f2b5db66c498b9dde47077a28fd7",
         "travel-buddy-standalone/app/search.tsx": "87dcc306673170d2d6d5cf8277e7cbc660e36f83",
         "artifacts/api-server/src/routes/compass.ts": "ec61560b49a472effae857ed6297685a4866b5df",
         "artifacts/api-server/src/routes/discovery.ts": "b99aaad96bb6443b88c90e574ecba99ce7bc844a",
@@ -1144,7 +1144,8 @@
       "review20261225CompassSettings": "Join of the Compass settings with the version before it. discovery.tsx: the Layover button floats on the map only and keeps its role for a screen reader; in the list it is one of the links under the filters. The small filters are 44 points high. The page still keeps its account while the phone's share sheet is open.",
       "review20261225CompassRepairs": "routes/compass.ts: saving a hidden kind or topic also answers which of them were hidden before, from the row that is read anyway. No other request, right or rating changes.",
       "review20261225HighlightOwnerAccount": "The list of server tests gained src/test/highlightOwnerAccount.test.ts, which asks that a highlight is shown to nobody else while its owner is banned, suspended, deactivated or waiting for deletion. No script, dependency or discovery code changed.",
-      "review20261225HighlightOwner": "The list of server tests holds the new test of a highlight whose owner is restricted beside the new test of the file of a highlight. No Discovery test or script changed. No verdict moves."
+      "review20261225HighlightOwner": "The list of server tests holds the new test of a highlight whose owner is restricted beside the new test of the file of a highlight. No Discovery test or script changed. No verdict moves.",
+      "review20261226TreeLock": "The list of server tests lost src/test/treeMutationLockPerCheckout.test.ts, the test of a lock that no suite takes any more. No other test, script, dependency or discovery code changed. No verdict moves."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
