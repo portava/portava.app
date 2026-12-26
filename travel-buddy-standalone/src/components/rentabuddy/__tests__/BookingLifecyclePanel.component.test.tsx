@@ -153,6 +153,20 @@ describe('BookingLifecyclePanel', () => {
     await waitFor(() => expect(mockRespond).toHaveBeenCalledWith('bk-1', 'cr-1', 'accept'));
   });
 
+  it('L4 traveller sees another meeting place in plain words and accepts it', async () => {
+    mockGetChanges.mockResolvedValue({ ok: true, data: { bookingStatus: 'requested', changeRequests: [{
+      id: 'cr-7', changeField: 'meeting_place', currentValue: { meeting_place: 'Rossio' }, proposedValue: { meeting_place: 'Café A Brasileira, Lisbon' },
+      reason: 'There is shade.', status: 'pending', requestedByMe: false, responseNote: null, respondedAt: null, createdAt: '',
+    }] } });
+    mockRespond.mockResolvedValue({ ok: true, data: { ok: true } });
+    const onChanged = jest.fn();
+    const { findByText, getByTestId } = await render(<BookingLifecyclePanel booking={booking('requested')} party="traveler" onChanged={onChanged} />);
+    expect(await findByText('Meeting place: Rossio → Café A Brasileira, Lisbon')).toBeTruthy();
+    await fireEvent.press(getByTestId('change-accept-cr-7'));
+    await waitFor(() => expect(mockRespond).toHaveBeenCalledWith('bk-1', 'cr-7', 'accept'));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+  });
+
   it('L4 the side that suggested only waits', async () => {
     mockGetChanges.mockResolvedValue({
       ok: true,

@@ -15,7 +15,7 @@ import { TRAINING_CHECKLIST_ITEMS } from "./rentABuddy.js";
 import { isKillSwitchEngaged, engagedRabBookingKillSwitch } from "../lib/featureFlags.js";
 import { checkRentBuddyAccess } from "./rentABuddyRollout.js";
 import { loadTravelerIdentity } from "../lib/travelerVerification.js";
-import { isPrivatePlace, privatePlaceRefusal } from "../lib/rentBuddyPublicPlace.js";
+import { isPrivatePlace, privatePlaceRefusal } from "../lib/rentBuddyPublicPlace.js"; import { LONGEST_PLACE, insertWithPlace, placeIn } from "../lib/rentBuddyMeetingPlace.js";
 import { normalizeLaunchControlKey, upsertLaunchControlRow } from "../lib/rentBuddyLaunchControls.js";
 import { createEarningsLedgerEntry } from "../lib/rentBuddyEarningsLedger.js";
 import { isBlockedBetween } from "../lib/blockGuard.js";
@@ -671,12 +671,12 @@ router.post("/rent-a-buddy/buddies/:buddyId/request", asyncHandler(async (req, r
   const privatePlace = privatePlaceRefusal(bp, category, meetupLocation, meetupType); if (privatePlace) return res.status(400).json({ error: "invalid_location", message: privatePlace }); // as in enforceBookingCreationGates
   // Blocked/vacation date enforcement
   const blocking = await findBlockingAvailabilityException(serviceClient, buddyId, bookingDate);
-  if (blocking) return sendBuddyUnavailable(res, blocking.exception_type);
+  if (blocking) return sendBuddyUnavailable(res, blocking.exception_type); const meetingPlace = placeIn(meetupLocation); if (isPrivatePlace(meetingPlace)) return res.status(400).json({ error: "invalid_location", message: "First meetup must be at a public location (hotel lobby, airport, coffee shop, landmark, etc.). Private rooms and private homes are not allowed." }); if ((meetingPlace?.length ?? 0) > LONGEST_PLACE) return res.status(400).json({ error: "invalid_appointment", message: `The meeting place can have ${LONGEST_PLACE} characters at most.` });
 
   const now = new Date().toISOString();
-  const { data, error } = await serviceClient
+  const { data, error } = await insertWithPlace(meetingPlace, (place) => serviceClient
     .from("rent_buddy_bookings")
-    .insert({
+    .insert({ ...place,
       traveler_id: auth.user.id,
       buddy_id: buddyId,
       booking_date: bookingDate,
@@ -694,7 +694,7 @@ router.post("/rent-a-buddy/buddies/:buddyId/request", asyncHandler(async (req, r
       updated_at: now,
     })
     .select()
-    .single();
+    .single());
 
   if (error) return sendError(res, "db_error", error.message);
 

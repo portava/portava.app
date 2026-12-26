@@ -135,6 +135,12 @@ describe('describeChangeRequest', () => {
       'Duration: 2h → 3h',
     );
   });
+  it('another meeting place reads as from → to, also when none was known', () => {
+    const to = (currentValue: Record<string, unknown>) => describeChangeRequest({ changeField: 'meeting_place', currentValue, proposedValue: { meeting_place: 'Café A Brasileira' } });
+    assert.equal(to({ meeting_place: 'Rossio' }), 'Meeting place: Rossio → Café A Brasileira');
+    assert.equal(to({ meeting_place: null }), 'Meeting place: (not set) → Café A Brasileira');
+    assert.equal(to({}), 'New meeting place: Café A Brasileira', 'the server could not read the present one');
+  });
   it('a missing current value says so instead of printing undefined', () => {
     assert.equal(
       describeChangeRequest({ changeField: 'date', currentValue: {}, proposedValue: { date: '2026-10-11' } }),

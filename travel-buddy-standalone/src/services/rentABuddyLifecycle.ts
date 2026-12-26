@@ -123,6 +123,7 @@ const FIELD_LABEL: Record<string, { label: string; key: string; words: (value: s
   date: { label: 'Date', key: 'date', words: (v) => formatISODay(v, 'en-US', { weekday: 'short', month: 'short', day: 'numeric' }) },
   start_time: { label: 'Start time', key: 'start_time', words: (v) => showClock(v, 'numeric') },
   duration_h: { label: 'Duration', key: 'duration_h', words: (v) => `${v}h` },
+  meeting_place: { label: 'Meeting place', key: 'meeting_place', words: (v) => v },
   price_usd: { label: 'Price', key: 'price_usd', words: (v) => `$${v}` },
 };
 
@@ -137,5 +138,6 @@ export function describeChangeRequest(cr: ChangeRequestLike): string {
     const v = side?.[f.key];
     return v === undefined || v === null || v === '' ? '(not set)' : f.words(String(v));
   });
+  if (cr.changeField === 'meeting_place' && cr.currentValue?.[f.key] === undefined) return `New meeting place: ${to}`; // null: there is none yet. Not there: the server could not read it
   return `${f.label}: ${from} → ${to}`;
 }

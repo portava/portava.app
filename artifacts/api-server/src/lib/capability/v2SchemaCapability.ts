@@ -427,7 +427,7 @@ const dependencies: Record<string, readonly string[]> = {
     "rab_watch_slot()",
     "rent_buddy_bookings.rab_agenda_revision",
     "rent_buddy_bookings.rab_assignment_ended_at",
-    "rent_buddy_bookings.rab_generation",
+    "rent_buddy_bookings.rab_generation", "rent_buddy_bookings.rab_meeting_label",
     "rent_buddy_bookings.rab_open_key",
     "rent_buddy_bookings.rab_quote_version", "rent_buddy_bookings.rab_request_id",
     "rent_buddy_bookings.rab_starts_at", "rent_buddy_bookings.rab_supersedes", "rent_buddy_bookings.rab_zone",

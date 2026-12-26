@@ -14,13 +14,13 @@ Written by `node --import tsx/esm src/scripts/checkDeletionCoverage.ts --proposa
 
 Would stay without the person. One of the 312 undecided tables.
 
-- **Holds:** Requests to change the date, time, length or price of a booking, with notes.
+- **Holds:** Requests to change the date, time, length, meeting place or price of a booking, with notes.
 - **Why:** What was asked and agreed stays for the other person. Your name and what you wrote go.
 - **What is done:**
   1. `requested_by` is emptied, and `reason` is emptied there.
   2. `responded_by` is emptied, and `response_note` is emptied there.
 - **Who else notices:** The other person of the booking. Today the Buddy loses these requests when the traveller leaves.
-- **Shown by:** measured: both names are emptied by the database, the reason and the answer stay. Written at src/routes/rentABuddy.ts:9112 and src/migrations/4372_rab_answer_write_deadline.sql:156, answered at src/routes/rentABuddy.ts:9221. The old and the new value are a date, a time, hours, a package or a price. The server stores the new value as the app sends it and checks only a date (src/routes/rentABuddy.ts:9069 and 9118). The row goes today with the traveller's booking. See MON-10. With booking_records_without_person.sql the booking stays without its traveller, so this row stays with it.
+- **Shown by:** measured: both names are emptied by the database, the reason and the answer stay. Written at src/routes/rentABuddy.ts:9112 and src/migrations/4372_rab_answer_write_deadline.sql:156, answered at src/routes/rentABuddy.ts:9221. The old and the new value are a date, a time, hours, a package or a price; of a meeting place only the new one is kept. The server stores the new value as the app sends it and checks only a date (src/routes/rentABuddy.ts:9069 and 9118). The row goes today with the traveller's booking. See MON-10. With booking_records_without_person.sql the booking stays without its traveller, so this row stays with it.
 
 ## `buddy_booking_events`
 
