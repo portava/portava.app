@@ -111,6 +111,7 @@ describe("a deleted account takes the places with it that only its posts had add
       const worker = h.worker(user, undefined, (call, at) => {
         if (at > last) { died(); return new Promise<void>(() => {}); }
         if (call === name && ++seen === nth) last = at;
+        return undefined;
       });
       executeAccountDeletion(worker.client, user, opts).then(() => fail(new Error("the attempt came to its end")), fail);
     });
