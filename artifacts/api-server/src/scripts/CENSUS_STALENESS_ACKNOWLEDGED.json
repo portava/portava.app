@@ -6245,7 +6245,7 @@
       "reviewedBlobs": {
         "travel-buddy-standalone/src/components/map/MapEntityActionRow.tsx": "8ab9c009ad7d6ff28613b19d6e6957cc849c759b",
         "travel-buddy-standalone/src/components/map/MapEntityPreviewCard.tsx": "c9f9eb1f9b943a4df0a14ff5770beb24f55d2b35",
-        "travel-buddy-standalone/src/components/map/__tests__/MapEntityActionRow.component.test.tsx": "657977e56ade9f9dd0bb74440095f1aafd7639f3",
+        "travel-buddy-standalone/src/components/map/__tests__/MapEntityActionRow.component.test.tsx": "6c0ba70b95667f1a0a401f588eb9f8e39414801a",
         "travel-buddy-standalone/src/features/map/meet/__tests__/meetHereModel.test.ts": "7f9712a628afb9788a6f18658693ec78477dc9f7",
         "artifacts/api-server/src/domain/trips/services/tripCrewLocation.ts": "d2834703d1a012f2988cd069c47135381633ace1",
         "travel-buddy-standalone/src/features/trips/map/tripMapSources.ts": "6f417df362e41db25e48c2ce42ec841a5cf975ff",
@@ -6336,6 +6336,7 @@
       "review20261224JoinedMapButtons": "Reviewed changes of several branches now stand in app/map/index.tsx and DiscoveryMapView.tsx: hidden suggestions, layover pins, sharing and the panels on one side, the camera's method and the live position on the other. They touch different lines, and going to the nearest pin still waits for the list that all of them build. No grade moves.",
       "review20261224SmallCorrections": "Hiding a kind of place from a card of a search made a new list of results, and the full-screen map took it for a new search: it jumped to the nearest result after a drag and ended following the person. It now goes by the search itself. Two cases in the camera test fail without this. What is shown and what is hidden did not change, and no grade moves.",
       "review20261224PressedButtons": "Repairs from pressing every button of a built app, 2026-12-24, read file by file against this census. Cards say each thing once, use words for stored codes and the event's own hours; the closed card and the bar at the bottom cover nothing. No layer, privacy projection, telemetry event or gate changed. New: MapCredit.tsx names OpenStreetMap on the map, mapBottomLayout.ts stacks what stands at the bottom so that nothing covers the bar; both with tests. The map opens with nothing chosen, its strip of cards stays on the card a person or a link chose, and the Time Machine crosses no notice line and offers the way back to now.",
+      "review20261225ListingLink": "The map action test presses Book on a projected Buddy marker. It verifies one close callback and the listing route with its listing ID, distinct from the user ID and the map key. No runtime change or change to map coverage ratings.",
       "review20261225MapCameraType": "The camera handle of the top controls has the type of the installed map SDK now, no longer any type at all, and the test of its recenter button takes the same type. The comment at the head of the card strip names the camera method that is called. The stand-in of the camera in the test of the layover pins offers no method any more that the SDK does not have. What the button and the cards do is unchanged. No grade moves."
     },
     {
