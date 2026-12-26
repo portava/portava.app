@@ -23,7 +23,7 @@ import { asyncHandler } from "../lib/asyncHandler.js";
 import { sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { nameVisibilitySet, presentedName } from "../lib/publicIdentity.js";
-import { canReadPost, isPostPublished } from "../lib/postVisibility.js";
+import { canReadPost, isPostPublished } from "../lib/postVisibility.js"; import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js";
 
 const router = Router();
 
@@ -137,10 +137,13 @@ router.get("/featured", asyncHandler(async (req, res) => {
     : allRows;
 
   // A featured row outlives what its author does to the post afterwards: made
-  // private, limited to followers or a trip, archived, deleted. The row stays,
-  // and the post is shown only while everybody may read it — so one that is
-  // opened again comes back.
-  const visible = filtered.filter((r: any) => everybodyMayRead(r.posts));
+  // private, limited to followers or a trip, archived, deleted. It also outlives
+  // the author's account: deactivated, suspended, banned. The row stays, and the
+  // post is shown only while everybody may read it — so one that is opened again
+  // comes back, and so do the posts of an account that is active again.
+  const readable = await readableByEverybody(sc, req, res, filtered.map((r: any) => r.posts));
+  if (!readable) return;
+  const visible = filtered.filter((r: any) => readable.has(r.posts));
 
   // ── Fallback: synthesise from @Portava's own posts when the table is empty ──
   //
@@ -269,7 +272,10 @@ async function buildFallbackResponse(sc: any, res: any, req: any): Promise<void>
     return;
   }
 
-  const rawPosts = ((portavaPosts ?? []) as any[]).filter(everybodyMayRead);
+  const ownPosts = (portavaPosts ?? []) as any[];
+  const readable = await readableByEverybody(sc, req, res, ownPosts);
+  if (!readable) return;
+  const rawPosts = ownPosts.filter((p: any) => readable.has(p));
 
   if (rawPosts.length === 0) {
     // @Portava itself has no post that everybody may read — a clean empty state.
@@ -345,8 +351,25 @@ async function buildFallbackResponse(sc: any, res: any, req: any): Promise<void>
 
 // ── Who may read it ───────────────────────────────────────────────────────────
 
-/** Whoever opens Featured, signed in or not. Not a uuid, so never the author of a post. */
-const NOBODY_IN_PARTICULAR = "featured:no-viewer";
+/** Whoever opens Featured, signed in or not: follows no one and wrote no post. A uuid, because the list of follows is asked with it. */
+const NOBODY_IN_PARTICULAR = "00000000-0000-0000-0000-000000000000";
+
+/**
+ * Those of these posts that everybody may read now, by the post itself and by
+ * its author's account (lib/postAuthorAudience). When the accounts cannot be
+ * read, null, and the request is answered already with the error that every
+ * other failed read of this page gives: an empty list would say that nothing is
+ * featured, and would bring up the house account's posts instead.
+ */
+async function readableByEverybody(sc: any, req: any, res: any, posts: any[]): Promise<Set<any> | null> {
+  try {
+    return new Set(await filterCurrentPostAuthors(sc, NOBODY_IN_PARTICULAR, posts.filter(everybodyMayRead), { throwOnUnavailable: true }));
+  } catch (err) {
+    req.log.error({ err }, "Featured: the accounts of the authors could not be read");
+    sendError(res, "db_error", "Featured content is temporarily unavailable. Please try again later.", { exposeDetail: true });
+    return null;
+  }
+}
 
 /**
  * May everybody read this post? The rule of lib/postVisibility, asked for a

@@ -999,3 +999,69 @@ describe("L: a post that not everybody may read is not shown", () => {
     assert.deepEqual(idsOf(body), [SEEDED_ROWS[1].post_id]);
   });
 });
+
+// ── M: a post is shown only while its author's account is open ────────────────
+//
+// lib/postAuthorAudience decides it, for all authors of the page in one read of
+// their accounts. src/test/db/featuredPostAudience.db.test.ts drives the routes
+// that close and open an account; this table holds each state on its own.
+
+const YESTERDAY = new Date(Date.now() - 86_400_000).toISOString();
+const TOMORROW  = new Date(Date.now() + 86_400_000).toISOString();
+
+const ACCOUNTS: Array<[what: string, account: Record<string, unknown>, shown: boolean]> = [
+  ["deactivated",                  { account_status: "deactivated", user_account_states: [] },                                        false],
+  ["deleted",                      { account_status: "deleted", user_account_states: [] },                                            false],
+  ["banned",                       { account_status: "active", user_account_states: [{ state: "banned", expires_at: null }] },        false],
+  ["suspended until a date",       { account_status: "active", user_account_states: [{ state: "suspended", expires_at: TOMORROW }] }, false],
+  ["suspended until yesterday",    { account_status: "active", user_account_states: [{ state: "suspended", expires_at: YESTERDAY }] }, true],
+  ["active",                       { account_status: "active", user_account_states: [] },                                             true],
+];
+
+describe("M: a post is shown only while its author's account is open", () => {
+  const CLOSING_AUTHOR = "aaaaaaaa-0000-0000-0000-00000000000c";
+  const idsOf = (body: any): string[] => (body.groups ?? []).flatMap((g: any) => g.posts.map((p: any) => p.postId));
+  const byTheClosingAuthor = (row: any) => ({ ...row, posts: { ...row.posts, author_id: CLOSING_AUTHOR, profiles: { ...BASE_PROFILE, id: CLOSING_AUTHOR } } });
+
+  /** The fake client of this file, with an answer of its own for the one read that asks for the state of accounts. */
+  function withAccounts(sc: any, answer: { data: any[] | null; error: any }) {
+    return {
+      ...sc,
+      from: (table: string) => {
+        const builder = sc.from(table);
+        if (table !== "profiles") return builder;
+        return { ...builder, select: (columns: string) => (columns.includes("user_account_states") ? { in: async () => answer } : builder.select(columns)) };
+      },
+    };
+  }
+
+  for (const [what, account, shown] of ACCOUNTS) {
+    const says = shown ? "shown" : "gone";
+    it(`${what}: ${says} on the featured posts, those of others stay`, async () => {
+      const [first, ...others] = SEEDED_ROWS;
+      const accounts = [{ id: CLOSING_AUTHOR, is_private: false, ...account }, { id: PORTAVA_USER_ID, is_private: false, account_status: "active", user_account_states: [] }];
+      _setTestServiceClient(withAccounts(makeFakeSc([byTheClosingAuthor(first), ...others]), { data: accounts, error: null }) as any);
+      const { body } = await getReq("/api/featured");
+      assert.equal(body.isFallback, false);
+      assert.deepEqual(idsOf(body).sort(), (shown ? SEEDED_ROWS : others).map((r) => r.post_id).sort());
+      assert.equal(JSON.stringify(body).includes(first.posts.content), shown, "its caption goes with it");
+      const alone = (await getReq(`/api/featured?creatorId=${CLOSING_AUTHOR}`)).body;
+      assert.deepEqual(idsOf(alone), shown ? [first.post_id] : []);
+    });
+
+    it(`${what}: ${says} on @Portava's own posts`, async () => {
+      const accounts = [{ id: PORTAVA_UUID, is_private: false, ...account }];
+      _setTestServiceClient(withAccounts(makeFakeSc([], PORTAVA_POST_ROWS), { data: accounts, error: null }) as any);
+      const { body } = await getReq("/api/featured");
+      assert.deepEqual([body.isFallback, idsOf(body)], [true, shown ? PORTAVA_POST_ROWS.map((r) => r.id) : []]);
+    });
+  }
+
+  for (const [list, rows] of [["the featured posts", SEEDED_ROWS], ["@Portava's own posts", []]] as const) {
+    it(`accounts that cannot be read: an error instead of ${list}, not an empty page`, async () => {
+      _setTestServiceClient(withAccounts(makeFakeSc([...rows], PORTAVA_POST_ROWS), { data: null, error: { message: "synthetic outage" } }) as any);
+      const { status, body } = await getReq("/api/featured");
+      assert.deepEqual([status, body.error, body.groups], [500, "db_error", undefined]);
+    });
+  }
+});

@@ -3,12 +3,14 @@
  * only while everybody may read it — executed on a real PostgreSQL built from
  * the migration chain, through the routes the app calls.
  *
- * The page used to look only at the author's account. A post that its author
- * made private, limited to followers or to a trip, archived or deleted after it
- * was featured stayed on it, with its caption and photo.
+ * The page used to look only at whether the author's account is private. A post
+ * that its author made private, limited to followers or to a trip, archived or
+ * deleted after it was featured stayed on it, with its caption and photo. So did
+ * the posts of an account that was deactivated, suspended or banned.
  *
  * EVERY ASSERTION READS WHAT A STRANGER IS TOLD (CONTRIBUTING.md, "verify the
- * resulting STATE"): the author acts on the post, then `/featured` is
+ * resulting STATE"): the author acts on the post or something happens to their
+ * account, each through the route of the app, then `/featured` is
  * asked without a sign-in and the whole answer is searched for the post, its
  * caption and its photo. Each case first finds all three there, so that an
  * answer that never could name the post does not pass for one that withholds it.
@@ -25,8 +27,10 @@ import { _setTestClient } from "../../lib/http.js";
 import { _resetRateLimit } from "../../lib/rateLimit.js";
 import { openPressedLayoverDb, PRESSED_SKIP_REASON, watchRequests, type PressedDb, type PressedUser } from "./pressedLayoverDb.js";
 import { lit } from "./postgrestSqlBridge.js";
+import adminRouter from "../../routes/admin.js";
 import featuredRouter from "../../routes/featured.js";
 import postsRouter from "../../routes/posts.js";
+import profileRouter from "../../routes/profile.js";
 
 interface Post { id: string; caption: string; photo: string }
 type Told = "the post" | "its caption" | "its photo";
@@ -34,24 +38,29 @@ const ALL_OF_IT: Told[] = ["the post", "its caption", "its photo"];
 
 describe("Featured shows a post only while everybody may read it", { skip: PRESSED_SKIP_REASON }, () => {
   let db: PressedDb, quiet: ReturnType<typeof watchRequests>, server: Server, base: string;
-  let author: PressedUser, house: PressedUser, tripOf: Map<string, string>;
+  let author: PressedUser, other: PressedUser, house: PressedUser, admin: PressedUser, tripOf: Map<string, string>;
 
   before(async () => {
     db = await openPressedLayoverDb();
-    [author, house] = [await db.seedUser("featured-author"), await db.seedUser("featured-house")];
+    [author, other, house, admin] = [await db.seedUser("featured-author"), await db.seedUser("featured-other"), await db.seedUser("featured-house"), await db.seedUser("featured-admin")];
     tripOf = new Map([author, house].map((one) => [one.id, randomUUID()]));
     await db.exec(
-      `UPDATE public.profiles SET username = handle, account_status = 'active' WHERE id IN (${lit(author.id)}, ${lit(house.id)});
+      `UPDATE public.profiles SET username = handle, account_status = 'active' WHERE id IN (${[author, other, house, admin].map((one) => lit(one.id)).join(", ")});
        UPDATE public.profiles SET handle = 'portava', username = 'portava' WHERE id = ${lit(house.id)};
+       UPDATE public.profiles SET role = 'admin' WHERE id = ${lit(admin.id)};
        INSERT INTO public.trips(id, owner_id, title, destination_city, destination_country)
          VALUES ${[...tripOf].map(([owner, id]) => `(${lit(id)}, ${lit(owner)}, 'Synthetic trip', 'Elsewhere', 'Nowhere')`).join(", ")}`,
     );
+    // A ban also locks the sign-in at the auth service, which is not here. What it does to the posts is in the database.
+    db.client.auth.admin.updateUserById = async () => ({ data: null, error: null });
     _setTestClient(db.client, true);
     const app = express();
     app.use((req, _res, next) => { (req as any).log = logger; next(); });
     app.use(express.json());
     app.use(postsRouter);
     app.use(featuredRouter);
+    app.use(profileRouter);
+    app.use(adminRouter);
     server = createServer(app);
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
@@ -70,7 +79,8 @@ describe("Featured shows a post only while everybody may read it", { skip: PRESS
   beforeEach(async () => {
     await quiet();
     await db.exec(`ALTER TABLE public.post_media DISABLE TRIGGER USER; DELETE FROM public.post_media; ALTER TABLE public.post_media ENABLE TRIGGER USER;
-      DELETE FROM public.portava_featured; DELETE FROM public.posts`);
+      DELETE FROM public.portava_featured; DELETE FROM public.posts;
+      DELETE FROM public.user_deletion_requests; DELETE FROM public.user_account_states; UPDATE public.profiles SET account_status = 'active'`);
   });
 
   async function call(who: PressedUser, method: string, path: string, body: unknown, expected: number): Promise<any> {
@@ -148,6 +158,64 @@ describe("Featured shows a post only while everybody may read it", { skip: PRESS
       assert.deepEqual([page.isFallback, page.total, page.ids], [true, 1, [stays.id]]);
     });
   }
+
+  const byAdmin = (what: "ban" | "suspend" | "restore", body: Record<string, unknown> = {}) => (who: PressedUser) =>
+    call(admin, "POST", `/admin/users/${who.id}/${what}`, { reason: "Synthetic", ...body }, 200);
+  const byOwner = (what: "deactivate" | "reactivate" | "delete-request") => (who: PressedUser) => call(who, "POST", `/me/${what}`, undefined, 200);
+  /** The end of the suspension is reached. Nothing else is written then. */
+  const reachesTheEnd = (who: PressedUser) => db.exec(`UPDATE public.user_account_states SET expires_at = now() - interval '1 second' WHERE user_id = ${lit(who.id)} AND state = 'suspended'`);
+  /** What can happen to an account whose posts are out already, and how it ends. */
+  const ACCOUNTS: Array<[what: string, closes: (who: PressedUser) => Promise<unknown>, opens: (who: PressedUser) => Promise<unknown>]> = [
+    ["deactivated", byOwner("deactivate"), byOwner("reactivate")],
+    ["on its way out", byOwner("delete-request"), byOwner("reactivate")],
+    ["banned", byAdmin("ban"), byAdmin("restore")],
+    ["suspended until that is lifted", byAdmin("suspend"), byAdmin("restore")],
+    ["suspended until a date", byAdmin("suspend", { expires_at: new Date(Date.now() + 86_400_000).toISOString() }), reachesTheEnd],
+  ];
+
+  for (const [what, closes, opens] of ACCOUNTS) {
+    it(`a featured post whose author's account is ${what} is gone for that time; the one of somebody else stays`, async () => {
+      const gone = await post(author), stays = await post(other);
+      await feature(gone);
+      await feature(stays);
+      assert.deepEqual(await told(gone), ALL_OF_IT, "CONTROL: it was on the page");
+      await closes(author);
+      assert.deepEqual(await told(gone), []);
+      const page = await featured();
+      assert.deepEqual([page.isFallback, page.total, page.ids], [false, 1, [stays.id]]);
+      assert.deepEqual(await told(stays, other), ALL_OF_IT);
+      await opens(author);
+      assert.deepEqual(await told(gone), ALL_OF_IT, "its place on Featured was kept");
+    });
+
+    it(`while the house account is ${what}, none of its posts is shown instead`, async () => {
+      const own = await post(house);
+      assert.deepEqual(await told(own, house), ALL_OF_IT, "CONTROL: it was on the page");
+      await closes(house);
+      assert.deepEqual(await told(own, house), []);
+      const page = await featured();
+      assert.deepEqual([page.isFallback, page.total, page.ids], [true, 0, []]);
+      await opens(house);
+      assert.deepEqual((await featured()).ids, [own.id]);
+    });
+  }
+
+  it("when the authors' accounts cannot be read, the page says that it is unavailable: no post, and not the house account's instead", async () => {
+    const chosen = await post(author), own = await post(house);
+    const outage: PressedDb["bridge"]["faults"][number] = ({ target, params }) =>
+      target === "profiles" && params.get("select")?.includes("user_account_states") ? { status: 500, body: { code: "57014", message: "synthetic outage" } } : null;
+    for (const [list, one] of [["the featured posts", chosen], ["the house account's own", own]] as const) {
+      if (one === chosen) await feature(chosen);
+      else await db.exec("DELETE FROM public.portava_featured");
+      db.bridge.faults.push(outage);
+      try {
+        const res = await fetch(`${base}/featured`), text = await res.text();
+        assert.deepEqual([res.status, JSON.parse(text).error], [500, "db_error"], list);
+        for (const hidden of [chosen, own]) assert.ok(![hidden.id, hidden.caption, hidden.photo].some((part) => text.includes(part)), text);
+      } finally { db.bridge.faults.splice(db.bridge.faults.indexOf(outage), 1); }
+      assert.deepEqual((await featured()).ids, [one.id], `${list} are back with the next read`);
+    }
+  });
 
   it("a post that still waits for its author to leave comes only once it is released", async () => {
     const waits = await post(author, {
