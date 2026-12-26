@@ -914,9 +914,9 @@ describe('a report of being back has an id of its own', () => {
 
 describe('when each leg of the measured way back ends', () => {
   /** Presses the real button; the server answers with a route of these legs. The airport is Bangkok: 10:00Z is 5:00 PM there. */
-  async function legLines(ends: Array<string | null>, departAt = CERTIFIED_AT): Promise<string[]> {
+  async function legLines(ends: Array<string | null>, departAt = CERTIFIED_AT, modes: string[] = []): Promise<string[]> {
     const route = { mode: 'drive', departAt, minutes: 20, conservativeMinutes: 38, hardReturnBy: HARD_RETURN, leaveBy: CERTIFIED_AT, expectedAirportReturnAt: HARD_RETURN, canMeetDeadline: true, confidence: 'LOW', expiresAt: new Date(CERTIFIED_MS + 300000).toISOString(), independentRoutes: 1,
-      conveyances: ends.map((endsAt) => ({ mode: 'drive', minutes: 10, interruptibility: 'interruptible', endsAt })) };
+      conveyances: ends.map((endsAt, i) => ({ mode: modes[i] ?? 'drive', minutes: 10, interruptibility: 'interruptible', endsAt })) };
     fetchSpy.mockResolvedValue(jsonResponse(200, { ...ABORT_OK_BODY, returnContract: { ...RETURN_CONTRACT, route, routeUnavailableReason: null } }));
     await render(<CardUnderTest overview={overviewFixture()} nowMs={CERTIFIED_MS} canAbort />);
     await act(async () => { fireEvent.press(screen.getByTestId('return-to-airport-btn')); });
@@ -926,20 +926,26 @@ describe('when each leg of the measured way back ends', () => {
 
   test('a known time is shown as an estimate, with the departure it counts from', async () => {
     expect(await legLines([null, '2026-09-08T10:20:00.000Z'])).toEqual([
-      '1. Drive: 10 min',
-      '2. Drive: 10 min · there at about 5:20 PM if you leave at 5:00 PM',
+      '1. Drive: 10 min without traffic',
+      '2. Drive: 10 min without traffic · there at about 5:20 PM if you leave at 5:00 PM',
     ]);
   });
 
   test('a stop\'s name from an older server shows no "there at", also when JavaScript would read it as a date', async () => {
     expect(Number.isFinite(Date.parse('Airport Terminal 1'))).toBe(true); // 1 January 2001: why "is it a date?" is not the question
     expect(await legLines(['Taoyuan HSR Station', 'Airport Terminal 1', '2026-09-08', ''])).toEqual([
-      '1. Drive: 10 min', '2. Drive: 10 min', '3. Drive: 10 min', '4. Drive: 10 min',
+      '1. Drive: 10 min without traffic', '2. Drive: 10 min without traffic', '3. Drive: 10 min without traffic', '4. Drive: 10 min without traffic',
     ]);
     expect(screen.queryByText(/there at/)).toBeNull();
   });
 
   test('a time whose departure cannot be read is not shown: it is only true for that departure', async () => {
-    expect(await legLines(['2026-09-08T10:20:00.000Z'], 'soon')).toEqual(['1. Drive: 10 min']);
+    expect(await legLines(['2026-09-08T10:20:00.000Z'], 'soon')).toEqual(['1. Drive: 10 min without traffic']);
+  });
+
+  test('the minutes of a drive say that they are without traffic, whatever the case of the mode; those of a walk or a train do not', async () => {
+    expect(await legLines([null, null, null, null], CERTIFIED_AT, ['walk', 'drive', 'DRIVE', 'transit'])).toEqual([
+      '1. Walk: 10 min', '2. Drive: 10 min without traffic', '3. Drive: 10 min without traffic', '4. Public transport: 10 min',
+    ]);
   });
 });
