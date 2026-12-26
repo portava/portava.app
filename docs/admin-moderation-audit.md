@@ -125,7 +125,7 @@ this codebase accumulated thirteen assumed-done items.
 
 - `deleted_at` (timestamptz)
 - `status` (enum `post_status`) — user delete sets `'deleted'`
-- `post_status` (enum `delayed_post_status`) — admin removal sets `'removed'`
+- `post_status` (enum `delayed_post_status`) — admin removal sets `'canceled'` *(corrected 2026-12-26: it wrote `'removed'`, which this enum does not have, so PostgreSQL refused every rejection and the post stayed up; `artifacts/api-server/src/lib/postRejection.ts`)*
 
 To its credit `lib/mediaEligibility.ts` gates on **all** of `status`,
 `post_status`, `moderation_status` and creator account status, so admin removal

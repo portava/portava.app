@@ -20,7 +20,7 @@
  *            reviewed_by, reviewed_at — status: open|in_review|resolved|dismissed (lib/moderationCounts.ts)
  *   hidden_gems: status enum = pending|active|hidden|merged
  *                (no reviewed_by/reviewed_at/review_notes columns)
- *   posts: post_status column (not moderation_status); pending_safety_review for flagging
+ *   posts: post_status column (not moderation_status); pending_safety_review for flagging, canceled for rejecting (lib/postRejection.ts)
  *   post_media: processing_status, moderation_status (on post_media, not posts)
  */
 
@@ -33,7 +33,7 @@ import { listMemoryMediaBindings, reconcileMemoryMediaBinding, MemoryMediaBindin
 import { resolveStoragePath } from "../lib/storagePath.js";
 import { resolveContentOwnerDetailed, type ContentOwnerOutcome } from "../lib/contentOwner.js";
 import { logModerationAction, checkContentReportLink } from "../lib/moderationAudit.js"; import { UNRESOLVED_REPORT_STATUSES, exactListCount, listTotalRefusal, parseLegacyReportStatusFilter, parseListPage } from "../lib/moderationCounts.js"; import { moveLegacyReport, LEGACY_REPORT_CLOSE_READ } from "../lib/legacyReportClose.js";
-import { keptReportsOr500, leaveOutIds, readWithoutKept, refusedAsOwnReport } from "../lib/adminOwnCases.js"; import { affectedRows } from "../lib/affectedRows.js"; import { applyCanonicalModerationDecision, type CanonicalModerationOutcome } from "../services/media/MediaModerationService.js"; import { NOT_WITHDRAWN_FILTER } from "../services/hiddenGems/gemWithdrawal.js";
+import { keptReportsOr500, leaveOutIds, readWithoutKept, refusedAsOwnReport } from "../lib/adminOwnCases.js"; import { affectedRows } from "../lib/affectedRows.js"; import { applyCanonicalModerationDecision, type CanonicalModerationOutcome } from "../services/media/MediaModerationService.js"; import { NOT_WITHDRAWN_FILTER } from "../services/hiddenGems/gemWithdrawal.js"; import type { DelayedPostStatus } from "../lib/postSchemas.js"; import { POST_REJECTED, comesOutOnApproval, tellAuthorPostRejected } from "../lib/postRejection.js";
 
 const router = Router();
 
@@ -700,7 +700,7 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
    */
   const link = await checkContentReportLink(sc, (req.body as any)?.report_id, target, id, admin.userId); if (!link.ok) { sendError(res, link.code, link.message); return; } // TV-4a: the moderation report this answers, checked against the content OWNER before anything is written
   type AuditOutcome = "recorded" | "skipped_no_owner" | "skipped_owner_lookup_failed" | "not_applicable";
-  let auditOutcome: AuditOutcome = "not_applicable"; let canonicalOutcome: CanonicalModerationOutcome | null = null; let postcardSync: PostcardModerationSync | null = null; // census-media §37.9
+  let auditOutcome: AuditOutcome = "not_applicable"; let canonicalOutcome: CanonicalModerationOutcome | null = null; let postcardSync: PostcardModerationSync | null = null; let authorTold: boolean | undefined; // census-media §37.9; authorTold: a rejected post only
 
   /**
    * Resolve the owner and say, out loud, which of the four outcomes happened.
@@ -739,9 +739,9 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
 
   // Each branch selects the updated row (count) to detect zero-match (false positive).
   if (target === "post") {
-    const newStatus =
+    const newStatus: DelayedPostStatus =
       action === "approve" ? "published" :
-      action === "reject"  ? "removed" :
+      action === "reject"  ? POST_REJECTED : // was "removed", which the column's type does not have: PostgreSQL refused every rejection
       "pending_safety_review"; const { data: before } = await sc.from("posts").select("post_status").eq("id", id).maybeSingle();
 
     const { data: updated, error } = await sc
@@ -754,7 +754,7 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
     if (!updated || (updated as any[]).length === 0) {
       res.status(404).json({ error: "not_found", message: "Post not found" });
       return;
-    } if (newStatus === "published" && String((before as any)?.post_status ?? "").startsWith("pending_")) await afterRelease(sc, id, req.log);
+    } if (newStatus === "published" && comesOutOnApproval((before as any)?.post_status)) await afterRelease(sc, id, req.log);
 
     // Audit against the post OWNER (fail-closed). Skip the user-scoped row only
     // when no accountable owner resolves — never fabricate one, and never skip
@@ -766,7 +766,7 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
         { target: "post", target_type: "post", target_id: id, ...link.metadata },
       );
       if (!audit.ok) { sendError(res, "db_error", `Audit write failed: ${audit.error}`, { exposeDetail: true }); return; }
-      auditOutcome = "recorded";
+      auditOutcome = "recorded"; if (action === "reject") authorTold = await tellAuthorPostRejected(sc, { id, authorId: ownerId }, reason, req.log);
     }
 
   } else if (target === "post_media" && action === "delete") {
@@ -937,7 +937,7 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
   // `audit` is additive and is the whole point of the change above: an operator
   // who moderates content is told whether the action left an accountable record,
   // instead of getting an unqualified `ok: true` for an action with no audit row.
-  res.json({ ok: true, id, action, target, audit: auditOutcome, ...(canonicalOutcome ? { canonical: canonicalOutcome } : {}), ...(postcardSync ? { postcard: postcardSync } : {}) }); // census-media §37.9: `postcard` says whether the decision re-ran the postcard step
+  res.json({ ok: true, id, action, target, audit: auditOutcome, ...(canonicalOutcome ? { canonical: canonicalOutcome } : {}), ...(postcardSync ? { postcard: postcardSync } : {}), ...(authorTold === undefined ? {} : { notified: authorTold }) }); // census-media §37.9: `postcard` says whether the decision re-ran the postcard step
 }));
 
 export default router;

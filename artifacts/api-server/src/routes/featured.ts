@@ -23,7 +23,7 @@ import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
-import { nameVisibilitySet, presentedName } from "../lib/publicIdentity.js";
+import { nameVisibilitySet, presentedName } from "../lib/publicIdentity.js"; import { isPostPublished } from "../lib/postVisibility.js";
 
 const router = Router();
 
@@ -112,7 +112,7 @@ router.get("/featured", asyncHandler(async (req, res) => {
   // String must be a literal directly in .select() so the column-drift checker can parse it.
   let query = sc
     .from("portava_featured")
-    .select("id, post_id, category, featured_at, posts!post_id(id, content, location_city, location_country, author_id, post_media(id, media_type, public_url, thumbnail_url, sort_order, processing_status, storage_path, storage_bucket, thumbnail_storage_path), profiles!author_id(id, username, display_name, name, full_name, avatar_url, verified, is_private))")
+    .select("id, post_id, category, featured_at, posts!post_id(id, status, post_status, content, location_city, location_country, author_id, post_media(id, media_type, public_url, thumbnail_url, sort_order, processing_status, storage_path, storage_bucket, thumbnail_storage_path), profiles!author_id(id, username, display_name, name, full_name, avatar_url, verified, is_private))")
     .eq("status", "live")
     .order("featured_at", { ascending: false })
     .limit(200);
@@ -140,7 +140,7 @@ router.get("/featured", asyncHandler(async (req, res) => {
   // from a private account must be excluded entirely — we cannot check
   // whether an anonymous viewer follows the author. is_private is now
   // included in the profiles join above.
-  const visible = filtered.filter((r: any) => (r.posts as any)?.profiles?.is_private !== true);
+  const visible = filtered.filter((r: any) => (r.posts as any)?.profiles?.is_private !== true && (r.posts as any)?.status === "active" && isPostPublished(r.posts)); // the row outlives its post: one that was deleted, archived or rejected by a moderator since is not shown (as in the fallback below)
 
   // ── Fallback: synthesise from @Portava's own posts when the table is empty ──
   //

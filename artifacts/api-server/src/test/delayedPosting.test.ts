@@ -282,11 +282,11 @@ describe("a place that nobody can watch", () => {
 describe("a post that a moderator holds", () => {
   it("is not sent out by its author, neither at once nor by a change of its privacy", async () => {
     await setting(true);
-    for (const held of ["pending_safety_review", "removed"]) {
+    for (const [held, refused] of [["pending_safety_review", 403], ["canceled", 400]] as const) { // canceled: one that a moderator rejected (lib/postRejection.ts)
       const id = await publish(cafe);
       row(id).post_status = held;
       assert.equal((await as("ana", "POST", `/posts/${id}/publish-now-without-location`)).status, 403);
-      assert.equal((await as("ana", "PATCH", `/posts/${id}/location-privacy`, { locationPrivacyMode: "city_only" })).status, 403);
+      assert.equal((await as("ana", "PATCH", `/posts/${id}/location-privacy`, { locationPrivacyMode: "city_only" })).status, refused);
       assert.deepEqual([row(id).post_status, await benSees(id)], [held, false]);
     }
   });
