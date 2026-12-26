@@ -11885,3 +11885,81 @@ The product enters flights since 2026-10-21 (`travel-buddy-standalone/src/featur
 | TR4 Trips owns execution | W | **W** | **Stated reason corrected:** flights are issued by the product, and neither flag holds the row any more. **Still W:** no product surface issues START_PLAN (`travel-buddy-standalone/src/services/tripCommands.ts:58#START_PLAN', 'SKIP_PLAN', 'START_STAGE', 'COMPLETE_STAGE'` is a list of names and issues nothing). |
 
 TR284 keeps its own reason, which is true: no product surface issues SET_TRANSPORT_STATE. 451 = 336 C / 113 W / 2 N / 0 X, as above.
+
+## The restored record outside the trip's own pages (2026-12-26): posts, events, the crew's passport, and who may write to whom — NO ROW MOVES
+
+*Server code and tests. The database findings were measured on a throwaway local database with the repository's migrations, inside one transaction that was rolled back. No migration is written, no other database was asked, no flag was turned.*
+
+§85.2 and §86.3 stopped a person who was given back only the record of an ended trip from **writing** into it. They were still counted as crew wherever the question is who is on the trip **now**. Asked over the real routes before this change, every door below let that person in exactly where it let a full member in, and turned away somebody who had left.
+
+The rule is unchanged and has one home: `isLiveTripMember` for one person (`artifacts/api-server/src/lib/http.ts:554#export async function isLiveTripMember(`) and `retainedAccessOf` for readers of many rows (`artifacts/api-server/src/lib/tripRetainedRecordGuard.ts:84#export function retainedAccessOf(`). The branch `claude/serene-darwin-xqmkio` names the second form `isCurrentCrew`. When it is joined, the row readers below can ask that name; no second copy was made here.
+
+**Closed, for the restored person and, where two people have to be on a trip together, for the other one too:**
+
+| what | where it is decided now |
+| --- | --- |
+| a `trip_only` post: the post, its comments, answers, reactions, translation and recording stamp; the trip's list of posts | `artifacts/api-server/src/routes/posts.ts:1597#const accepted = await isLiveTripMember(`, `artifacts/api-server/src/routes/posts.ts:1910#? await isLiveTripMember(client, post.trip_id, user.id)`, `artifacts/api-server/src/routes/posts.ts:3745#? await isLiveTripMember(userClient, post.trip_id!, userId)`, `artifacts/api-server/src/routes/contentTranslation.ts:84#await isLiveTripMember(sc, tripId, viewerId)`, `artifacts/api-server/src/routes/recordingCaptureStamps.ts:43#await isLiveTripMember(sc,post.trip_id,viewer)` |
+| who liked it, a collection that holds it, the Wall | `artifacts/api-server/src/lib/postLikersGate.ts:172#return await isLiveTripMember(sc, tripId, viewerId);`, `artifacts/api-server/src/routes/collections.ts:539#tripMember.set(key, await isLiveTripMember(`, `artifacts/api-server/src/routes/wall.ts:298#if (isAcceptedMembership(r) && retainedAccessOf(r)` |
+| like, comment, answer, react, bookmark, share, stamp; a comment that only the trip's crew may write | `artifacts/api-server/src/routes/posts.ts:2443#async function checkEngagePermission(`, `artifacts/api-server/src/routes/contentStamps.ts:99#await isLiveTripMember(userClient, p.trip_id, userId)` |
+| being told that somebody mentioned them in such a post | `artifacts/api-server/src/services/tagging/TaggingService.ts:162#const memberSet = new Set((memberRows ?? []).filter(` |
+| a new post or postcard on the trip: 403 `trip_record_read_only`, nothing stored | `artifacts/api-server/src/routes/posts.ts:692#await refuseRetainedTripWrite(res, flagSc, tripId, user.id)`, `artifacts/api-server/src/routes/postcards.ts:304#await refuseRetainedTripWrite(res, sc, p.tripId, user.id)` |
+| an event for a trip: the page, the saved list, collections, translation, calls, an answer, a seat, the queue, a stamp, and every notice about it | `artifacts/api-server/src/lib/eventViewAccess.ts:99#return member?.status === "accepted"`, `artifacts/api-server/src/lib/eventViewAccess.ts:149#TRIP_ROLES.includes(String(m.role)) && retainedAccessOf(m)`, `artifacts/api-server/src/routes/events.ts:4600#retainedAccessOf(row) !== "retained_record_only"` |
+| the crew's view of a passport, read by either of the two: stamps for the crew, availability for the crew, `trip_crew` and `trip_host` | `artifacts/api-server/src/services/passport/PassportProjectionService.ts:517#async function resolveSharedTripRole(` |
+| "we share a trip" as the reason why two people may write to each other; the people offered to write to, and those reachable nearby | `artifacts/api-server/src/lib/messagingPermissions.ts:228#const both = (shared ?? []).some(`, `artifacts/api-server/src/services/interactionPermissions.ts:651#return (shared ?? []).some(`, `artifacts/api-server/src/lib/inputAssistance/socialIdentity.ts:140#const tripIds = [...new Set(`, `artifacts/api-server/src/services/telegraph/reachablePeopleQuery.ts:364#retainedAccessOf(row) === "retained_record_only") continue;` |
+| a stamp on a Memory for the trip's crew | `artifacts/api-server/src/routes/contentStamps.ts:524#if (!member` |
+
+**The row wins over owning the trip.** `loadViewerTripIds` skipped a restored row and then added the same trip again through `trips.owner_id`. It no longer does (`artifacts/api-server/src/lib/mediaEligibility.ts:593#if (id && !recordOnly.has(String(id)))`). When the places cannot be read, every door above withholds, as before.
+
+**Left as they were, on purpose:**
+
+- **Their own posts.** The author reads their own post and what is under it, also with only a record, and it stays in the trip's list for them. Sharing it or writing under it asks for a current place, because the trip's people read that. Taking back an own like, reaction or bookmark stays possible: it only reduces (`artifacts/api-server/src/routes/posts.ts:3100#"or_record"`).
+- **Their posts and events, for the others.** A post belongs to the trip it was put on, as a post of somebody who left does; its audience is the reader's place, not the author's. The host of an event stays its host.
+- **The trip's own record:** the trip, its plan, documents, reservations and chat history (`artifacts/api-server/src/routes/contentTranslation.ts:255#const isMember = await isAcceptedTripMember(`, the trip, route and reservation cards in `artifacts/api-server/src/services/telegraph/shareables.ts:386#.from("trip_members")`, the trip chat at `artifacts/api-server/src/routes/messaging.ts:3891#const crew = await requireTripMember(`), a stamp on the trip itself, and the public events near its destination (`artifacts/api-server/src/routes/events.ts:2410#await sc.from("trip_members").select("role")`), which are open to everybody anyway.
+- **History in a passport:** the journeys of the person and who was there (`artifacts/api-server/src/services/passport/PassportJourneyService.ts:430#.from("trip_members")`), and "N trips together" (`artifacts/api-server/src/services/passport/SharedContextService.ts:374#together`). They say what was. The list of **upcoming** plans does ask for a current place, since a trip can be opened again.
+- **Where a message request says it comes from** (`artifacts/api-server/src/domain/telegraph/policies/requestOrigin.ts:130#isAcceptedTripMember(sc, claim.id, senderId)`): it is a statement about where two people met, and permits nothing.
+
+**Not part of this change, and still counting a restored record as crew:** calls of a trip's crew (`artifacts/api-server/src/lib/calls/callGatewayAdapter.ts:193#requireTripMember(sc, tripId, userId`), who sees whom on a trip in the circle (`artifacts/api-server/src/lib/circleAccessGuard.ts:85#if (contextType === "trip") {`), the crew's availability (`artifacts/api-server/src/routes/availability.ts:224#.from("trip_members")`) and a Locate My Friends group made from a trip (`artifacts/api-server/src/routes/locateFriends.ts:141#.from("trip_members")`). They show something live and need their own look.
+
+**The database has the same gap, and nothing here closes it.** `authz.is_trip_crew` (`artifacts/api-server/src/migrations/2334_route_plan_crew_visibility.sql:153#CREATE OR REPLACE FUNCTION authz.is_trip_crew(`), `authz.accepted_trip_ids` (`artifacts/api-server/src/migrations/2337_trip_crew_rls_membership_convergence.sql:320#CREATE OR REPLACE FUNCTION authz.accepted_trip_ids(`), `authz.shares_accepted_trip` (`artifacts/api-server/src/migrations/2337_trip_crew_rls_membership_convergence.sql:368#CREATE OR REPLACE FUNCTION authz.shares_accepted_trip(`) and `authz.accepted_trip_role` never look at `permissions`. Measured as a signed-in client with the rights such a client had before 4399, a restored record read a `trip_only` post, a `trip_only` Highlight and a crew member's "free now", and wrote a note into the trip, exactly as a full member. **4399 is what keeps this shut:** with it applied a signed-in client holds no right on those tables, and of the tables whose rules ask these functions only `trips` and `trip_members` stay readable, which is the record (`artifacts/api-server/src/migrations/4399_client_database_access.sql:2#Clients keep only what the app reads directly`). The repository's list of what production has does not name 4399.
+
+What a migration would have to do:
+
+1. **Add a second question, not narrow the first.** `accepted_trip_ids` and `is_trip_crew` also open the trip's own record, which stays. New: `authz.current_trip_ids(u)`, the accepted trips without those whose row says `permissions->>'access' = 'retained_record_only'`, and `authz.is_current_trip_crew(t)`. The row has to win over `trips.owner_id`, as it does in `accepted_trip_ids`.
+2. **Point the "who is on it now" rules at it.** `authz.shares_accepted_trip`, for both people (it decides `highlights_select_active` in `2530_highlights_trip_only_accepted_crew.sql`, `qas_trip_select` and `ua_trip_select`); `public.is_accepted_trip_member`, which `can_see_post`, `can_see_postcard` and `can_post_to_trip` ask; `posts_select_policy`, and `post_media_public_select` in `3905_post_media_public_select_block_check_of_record.sql`; and the live location rules on `trip_crew_location_events`, `trip_crew_location_preferences`, `trip_crew_location_sessions` and `trip_presence`.
+3. **Point the sixteen write rules on the trip's tables at it** (plan, notes, documents, checklists, reminders, saved places, geofences, availability, route members), because a record is read, not written. The API refuses these already.
+4. **Look at the functions only the API may call, one by one.** Two are clear: `publish_postcard_draft` still publishes a draft on the trip that was begun before the person was removed, and `trip_nearby_member_eligible` admits a restored record if the trip is opened again. `roam_viewer_trips` leaves such a row out since 4343, but still adds the trip again for its organizer through `trips.owner_id`. `trip_proposal_electorate`, `trip_plan_item_audience_replace`, `approve_rent_buddy_shared_trip` and `trail_fare_over` count an accepted row without looking at `permissions` too; whether each asks about now or about the record was not judged here.
+5. **Leave alone** every read rule of the trip's own record.
+
+Steps 1 and 2, and step 3 for `trip_notes`, were tried in that transaction: the post, the Highlight and "free now" closed for the restored record, the note was refused, the trip and its plan stayed readable, and nothing changed for the organizer, the crew or somebody who had left.
+
+**Proof.** `artifacts/api-server/src/test/tripRecordAudience.test.ts` asks each door as the organizer, as the restored person, as somebody who left, and as the restored person with a full place. For a write it reads the stored rows afterwards. Each changed place was then broken on its own (the rule dropped, the column not asked for, the old question put back): 70 of 70 were caught.
+
+- NOT-GRADED: artifacts/api-server/src/test/tripRecordAudience.test.ts — the suite of this section; no row's verdict rests on it.
+- NOT-GRADED: artifacts/api-server/src/routes/posts.ts — posts are graded by the Media and Wall censuses; this section only says which question about a trip they ask.
+- NOT-GRADED: artifacts/api-server/src/routes/postcards.ts — postcards are graded by the Media and Passport censuses; cited for the refusal of a new one on the trip.
+- NOT-GRADED: artifacts/api-server/src/routes/contentTranslation.ts — translation is graded elsewhere; cited for the two questions about a trip.
+- NOT-GRADED: artifacts/api-server/src/routes/contentStamps.ts — stamps are graded by the Passport census; cited for the question about a trip.
+- NOT-GRADED: artifacts/api-server/src/routes/recordingCaptureStamps.ts — the recording stamp is graded by the Media census; cited for the question about a trip.
+- NOT-GRADED: artifacts/api-server/src/routes/collections.ts — collections are graded elsewhere; cited for the preview of a post.
+- NOT-GRADED: artifacts/api-server/src/routes/wall.ts — the Wall census grades it (W17); cited for the trips a viewer is on.
+- NOT-GRADED: artifacts/api-server/src/lib/postLikersGate.ts — the Media census grades it; cited for the question about a trip.
+- NOT-GRADED: artifacts/api-server/src/lib/mediaEligibility.ts — the Media census grades it; cited for the row that wins over owning the trip.
+- NOT-GRADED: artifacts/api-server/src/lib/eventViewAccess.ts — who may open an event is not a Trips requirement; cited for events of a trip.
+- NOT-GRADED: artifacts/api-server/src/services/tagging/TaggingService.ts — mentions are graded by the Discovery and Media censuses; cited for who is told.
+- NOT-GRADED: artifacts/api-server/src/services/passport/PassportProjectionService.ts — the Passport census grades it; cited for the crew's view.
+- NOT-GRADED: artifacts/api-server/src/services/passport/PassportJourneyService.ts — the Passport census grades it; cited as left unchanged.
+- NOT-GRADED: artifacts/api-server/src/services/passport/SharedContextService.ts — the Passport census grades it; cited as left unchanged.
+- NOT-GRADED: artifacts/api-server/src/lib/messagingPermissions.ts — the Telegraph census grades it; cited for sharing a trip.
+- NOT-GRADED: artifacts/api-server/src/services/interactionPermissions.ts — the Telegraph and Trust censuses grade it; cited for sharing a trip.
+- NOT-GRADED: artifacts/api-server/src/lib/inputAssistance/socialIdentity.ts — the Input Intelligence census grades it; cited for the people offered.
+- NOT-GRADED: artifacts/api-server/src/services/telegraph/reachablePeopleQuery.ts — the Telegraph census grades it; cited for the people of a trip.
+- NOT-GRADED: artifacts/api-server/src/services/telegraph/shareables.ts — the Telegraph census grades it; cited as left unchanged.
+- NOT-GRADED: artifacts/api-server/src/lib/calls/callGatewayAdapter.ts — calls are graded by the Telegraph census; cited as not looked at here.
+- NOT-GRADED: artifacts/api-server/src/lib/circleAccessGuard.ts — the circle is graded elsewhere; cited as not looked at here.
+- NOT-GRADED: artifacts/api-server/src/routes/availability.ts — availability is graded elsewhere; cited as not looked at here.
+- NOT-GRADED: artifacts/api-server/src/migrations/2337_trip_crew_rls_membership_convergence.sql — cited for the functions that have the same gap; no verdict here rests on it.
+- NOT-GRADED: artifacts/api-server/src/migrations/4399_client_database_access.sql — cited for the rights a signed-in client keeps; no verdict here rests on it.
+- NOT-GRADED: artifacts/api-server/src/migrations/2530_highlights_trip_only_accepted_crew.sql — named as the source of the policy on Highlights; no verdict here rests on it.
+- NOT-GRADED: artifacts/api-server/src/migrations/3905_post_media_public_select_block_check_of_record.sql — named as the source of the policy on post media; no verdict here rests on it.
+
+451 = 336 C / 113 W / 2 N / 0 X, as above.

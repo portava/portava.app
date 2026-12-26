@@ -15,7 +15,7 @@
  *   - 'friends' → allowed only if mutual friendship exists.
  *   - 'followers' → allowed only if the recipient follows the sender.
  *   - 'following' → allowed only if the sender follows the recipient.
- *   - 'trip_members' → allowed if allow_trip_member_messages=true AND shared trip.
+ *   - 'trip_members' → allowed if allow_trip_member_messages=true AND shared trip (both are on it now; a restored record of an ended trip is not).
  *   - 'everyone' → directly allowed.
  *   - Trip/circle overrides are checked independently and can elevate to direct.
  *   - If not directly allowed and allow_message_requests=true → requires_request.
@@ -27,7 +27,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { logger as rootLogger } from './logger.js';
-import { isUuid } from './followDecisions.js'; import { readPairExclusion } from './exclusionSet.js'; // census-telegraph T220
+import { isUuid } from './followDecisions.js'; import { readPairExclusion } from './exclusionSet.js'; import { retainedAccessOf } from './tripRetainedRecordGuard.js'; // census-telegraph T220
 
 const log = rootLogger.child({ lib: 'messagingPermissions' });
 
@@ -211,27 +211,27 @@ export async function canMessage(
     (async (): Promise<{ shared: boolean; degraded: boolean }> => {
       const { data: senderTrips, error: senderTripsErr } = await sc
         .from('trip_members')
-        .select('trip_id')
+        .select('trip_id, permissions')
         .eq('user_id', senderId)
         .in('role', ['owner', 'member']).eq('status', 'accepted')
         .limit(TRIP_SCAN_CAP);
       if (senderTripsErr) return { shared: false, degraded: true };
-      const ids = (senderTrips ?? []).map((m: any) => m.trip_id);
+      const ids = (senderTrips ?? []).filter((m) => retainedAccessOf(m) !== 'retained_record_only').map((m: any) => m.trip_id);
       if (ids.length === 0) return { shared: false, degraded: false };
       const { data: shared, error: sharedErr } = await sc
         .from('trip_members')
-        .select('trip_id')
+        .select('trip_id, permissions')
         .eq('user_id', recipientId)
         .in('role', ['owner', 'member']).eq('status', 'accepted')
         .in('trip_id', ids)
-        .limit(1)
-        .maybeSingle();
+        .limit(TRIP_SCAN_CAP); // one row per trip, and the first one could be a restored record
+      const both = (shared ?? []).some((m) => retainedAccessOf(m) !== 'retained_record_only');
       if (sharedErr) return { shared: false, degraded: true };
       // A truncated trip list can only DROP a shared trip, i.e. withhold
       // permission the pair may be entitled to; it can never grant permission
       // they are not. Flagged as degraded rather than silently accepted,
       // because "not trip mates" would be asserted on partial evidence.
-      return { shared: Boolean(shared), degraded: ids.length >= TRIP_SCAN_CAP };
+      return { shared: both, degraded: (senderTrips ?? []).length >= TRIP_SCAN_CAP };
     })(),
 
     // Shared circle: sender is in recipient's circle OR recipient is in sender's circle.

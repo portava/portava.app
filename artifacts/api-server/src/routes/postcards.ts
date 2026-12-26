@@ -18,7 +18,7 @@ import { mediaAccountAllowsAccess } from "../lib/mediaAccess.js";
 import { Router, type Request, type Response as ExpressResponse } from 'express';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { requireUser, sendError, safeSecretEquals, tripExists, isAcceptedTripMember } from '../lib/http.js'; import { isAdmin } from '../lib/requireAdmin.js';
+import { requireUser, sendError, safeSecretEquals, tripExists, isAcceptedTripMember } from '../lib/http.js'; import { refuseRetainedTripWrite } from '../lib/tripRetainedRecordGuard.js'; import { isAdmin } from '../lib/requireAdmin.js';
 import { getServiceClient } from '../lib/supabase.js';
 import { postcardDraftRouter, publishPostcardDraft, holdIsUnfinished, LAYOVER_ENDED } from './postcardDrafts.js';
 import { isFlagEnabled, isKillSwitchEngaged } from '../lib/featureFlags.js';
@@ -301,7 +301,7 @@ async function createPostcard(req: Request, res: ExpressResponse) {
     if (!(await isAcceptedTripMember(sc, p.tripId, user.id))) {
       sendError(res, 'not_member', 'You must be an accepted member of this trip to post to it');
       return;
-    }
+    } if (await refuseRetainedTripWrite(res, sc, p.tripId, user.id)) return; // as POST /posts
   }
 
   // Column mapping: provider place refs go to location_place_id (same column

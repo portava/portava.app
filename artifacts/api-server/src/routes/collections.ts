@@ -26,7 +26,7 @@ import { blockedAmong, canReadMemory } from "../services/memory/memoryReadPolicy
 import { decideHighlightViewAccessMany } from "./highlights.js";
 import { canViewEvent, checkEventEligibility } from "./events.js";
 import { canReadPost, isPostPublished, needsFollowerCheck, needsTripMembershipCheck } from "../lib/postVisibility.js";
-import { isAcceptedTripMember } from "../lib/http.js";
+import { isLiveTripMember } from "../lib/http.js";
 import { canViewTrip } from "../domain/trips/policies/tripPolicy.js"; import { removeFromOwnCollections } from "../lib/collectionUnfile.js";
 import { collectionPlacePreviews } from "../lib/savedPlaceLibrary.js";
 
@@ -536,7 +536,7 @@ router.get("/users/me/collections/:id/items", async (req, res) => {
               let member = false;
               if (needsTripMembershipCheck(r, user.id)) {
                 const key = r.trip_id as string;
-                if (!tripMember.has(key)) tripMember.set(key, await isAcceptedTripMember(sc, key, user.id));
+                if (!tripMember.has(key)) tripMember.set(key, await isLiveTripMember(sc, key, user.id));
                 member = tripMember.get(key) === true;
               }
               let follower = false;

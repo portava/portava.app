@@ -513,7 +513,7 @@ function toViewerPermissions(p: InteractionPermissions): ViewerPermissions {
   };
 }
 
-/** Determine whether owner + viewer share a trip and whether the OWNER hosts it. */
+/** Determine whether owner + viewer are both on a trip now (a restored record of an ended trip is no current place) and whether the OWNER hosts it. */
 async function resolveSharedTripRole(
   sc: SupabaseClient,
   ownerId: string,
@@ -521,11 +521,11 @@ async function resolveSharedTripRole(
 ): Promise<{ sharedTrip: boolean; ownerIsTripHost: boolean }> {
   try {
     const [ownerTrips, viewerTrips] = await Promise.all([
-      sc.from("trip_members").select("trip_id, role").eq("user_id", ownerId).neq("role", "invited").eq("status", "accepted"),
-      sc.from("trip_members").select("trip_id").eq("user_id", viewerId).neq("role", "invited").eq("status", "accepted"),
+      sc.from("trip_members").select("trip_id, role, permissions").eq("user_id", ownerId).neq("role", "invited").eq("status", "accepted"),
+      sc.from("trip_members").select("trip_id, permissions").eq("user_id", viewerId).neq("role", "invited").eq("status", "accepted"),
     ]);
-    const viewerSet = new Set(((viewerTrips as any).data ?? []).map((r: any) => r.trip_id).filter(Boolean));
-    const shared = (((ownerTrips as any).data ?? []) as any[]).filter((r) => viewerSet.has(r.trip_id));
+    const viewerSet = new Set(((viewerTrips as any).data ?? []).filter((r: any) => retainedAccessOf(r) !== "retained_record_only").map((r: any) => r.trip_id).filter(Boolean));
+    const shared = (((ownerTrips as any).data ?? []) as any[]).filter((r) => viewerSet.has(r.trip_id) && retainedAccessOf(r) !== "retained_record_only");
     if (shared.length === 0) return { sharedTrip: false, ownerIsTripHost: false };
     const sharedIds = shared.map((r) => r.trip_id);
     // Owner hosts when they own any shared trip.
@@ -1702,11 +1702,11 @@ async function buildUpcomingPlans(
   const tripIds = new Set<string>();
   try {
     const [members, owned] = await Promise.all([
-      sc.from("trip_members").select("trip_id").eq("user_id", userId).neq("role", "invited").eq("status", "accepted"),
+      sc.from("trip_members").select("trip_id, permissions").eq("user_id", userId).neq("role", "invited").eq("status", "accepted"),
       sc.from("trips").select("id").eq("owner_id", userId),
     ]);
-    for (const r of ((members as any).data ?? []) as any[]) if (r.trip_id) tripIds.add(r.trip_id);
     for (const r of ((owned as any).data ?? []) as any[]) if (r.id) tripIds.add(r.id);
+    for (const r of ((members as any).data ?? []) as any[]) if (r.trip_id) { if (retainedAccessOf(r) === "retained_record_only") tripIds.delete(r.trip_id); else tripIds.add(r.trip_id); } // plans are the trips somebody is on now: not a restored record, also when its trip was opened again
   } catch {
     return [];
   }
@@ -2581,4 +2581,4 @@ export async function passportShowsMemory(
 }
 
 import { resolveProfileVisibility } from "../../lib/profileVisibility.js"; // at the tail, so that no line above moves
-import type { MemoryRow } from "./PassportPrivacyGuard.js";
+import type { MemoryRow } from "./PassportPrivacyGuard.js"; import { retainedAccessOf } from "../../lib/tripRetainedRecordGuard.js";
