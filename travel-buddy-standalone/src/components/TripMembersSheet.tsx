@@ -59,7 +59,9 @@ function MemberRow({
 }: { user: FriendUser; badge?: string; badgeKind?: 'owner' | 'pending'; onOpen: () => void }) {
   const reason = memberReason(user);
   return (
-    <Pressable style={s.row} disabled={!user.handle} onPress={onOpen} accessibilityRole="button" accessibilityHint="Opens the profile">
+    <Pressable style={s.row} disabled={!user.handle} onPress={onOpen}
+      accessibilityRole="button" accessibilityState={{ disabled: !user.handle }}
+      accessibilityHint={user.handle ? 'Opens the profile' : undefined}>
       <PersonAvatar user={user} />
       <View style={s.rowMeta}>
         <View style={s.rowNameRow}>

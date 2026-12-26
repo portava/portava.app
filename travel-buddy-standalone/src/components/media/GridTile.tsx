@@ -19,13 +19,13 @@ import React, { memo, useState } from 'react';
 import {
   View,
   Text,
-  Pressable,
   StyleSheet,
   ActivityIndicator,
   PixelRatio,
 } from 'react-native';
 import { Video } from 'expo-av';
 import { Video as VideoIcon, MapPin } from 'lucide-react-native';
+import { ImagePressable } from '../ui/ImagePressable.tsx';
 import { DisplayMediaImage } from '../ui/DisplayMediaImage.tsx';
 import type { MediaGridItem } from '../../types/media.ts';
 import { color, type as t, space, radius } from '../../theme/tokens.ts';
@@ -104,7 +104,7 @@ function GridTileInner({ item, index, cellWidth, cellHeight, onPress, isVisible 
 
   return (
     <View style={[styles.cell, { width: cellWidth, height: cellHeight }]}>
-      <Pressable style={StyleSheet.absoluteFill}
+      <ImagePressable style={StyleSheet.absoluteFill}
         onPress={() => onPress(item, index)}
         accessibilityRole="button"
         accessibilityLabel={
@@ -190,7 +190,7 @@ function GridTileInner({ item, index, cellWidth, cellHeight, onPress, isVisible 
             </View>
           ) : null}
         </View>
-      </Pressable>
+      </ImagePressable>
       {/* ── Stamp-it collect button — bottom-right corner ─────────── */}
       <View style={styles.stampBtnWrapper} pointerEvents="box-none" testID="grid-tile-stamp-disc" onLayout={(e) => { const w = Math.ceil(e.nativeEvent.layout.width); setDiscWidth((prev) => (prev === w ? prev : w)); }}>
         <StampButton

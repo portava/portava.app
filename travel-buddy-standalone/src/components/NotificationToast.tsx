@@ -10,8 +10,9 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Animated, Pressable, StyleSheet, Text, View,
+  Animated, Platform, Pressable, StyleSheet, Text, View,
 } from 'react-native';
+import { FullWindowOverlay } from 'react-native-screens';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { X } from 'lucide-react-native';
@@ -157,18 +158,25 @@ export function NotificationToastProvider({ children }: { children: React.ReactN
     return () => { stop(); if (globalShowToast === show) globalShowToast = null; };
   }, [show, dismiss]);
 
+  const banners = toasts.map(item => (
+    <SingleToast
+      key={item.id}
+      notification={item.notification}
+      isCurrent={() => scope.isCurrent() && active.current.includes(item)
+        && visibleNotification(item.notification, scope.owner!.ownerId)}
+      onDismiss={() => dismiss(item.id)}
+    />
+  ));
+  // A root view sits behind an iOS sheet. Keep typing and VoiceOver on
+  // the page available while the temporary banner is in the window.
   return (
     <>
       {children}
-      {toasts.map((item) => (
-        <SingleToast
-          key={item.id}
-          notification={item.notification}
-          isCurrent={() => scope.isCurrent() && active.current.includes(item)
-            && visibleNotification(item.notification, scope.owner!.ownerId)}
-          onDismiss={() => dismiss(item.id)}
-        />
-      ))}
+      {Platform.OS === 'ios' && banners.length > 0 ? (
+        <FullWindowOverlay unstable_accessibilityContainerViewIsModal={false}>
+          {banners}
+        </FullWindowOverlay>
+      ) : banners}
     </>
   );
 }

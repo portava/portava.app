@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ImagePressable } from './ui/ImagePressable.tsx';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image as ImageIcon, Play } from 'lucide-react-native';
 import { useSession } from '../context/SessionContext.tsx';
@@ -94,13 +95,13 @@ function CheckedPreview({ target, userId, active = true, cover = false, autoplay
       : source ? <>
         <Text style={s.label}>{source.author}</Text>
         {source.text ? <Text style={s.body} numberOfLines={8}>{source.text}</Text> : null}
-        {selected && <Pressable style={s.poster} accessibilityRole="button"
+        {selected && <ImagePressable style={s.poster} accessibilityRole="button"
           accessibilityLabel={`${selected.type === 'video' ? 'Play shared video' : 'View shared photo'}${media.length > 1 ? ` ${mediaIndex + 1} of ${media.length}` : ''}`}
           onPress={event => { event?.stopPropagation?.(); void open(selected.uri); }}>
           <MediaPoster item={selected} />
           {selected.type === 'video' && autoplay && !opened && <FeedAutoplayVideo key={selected.uri} uri={selected.uri}
             initialPositionMillis={videoPosition.current} onPositionChange={notePosition} />}
-        </Pressable>}
+        </ImagePressable>}
         {media.length > 1 && <View style={s.gallery}>
           <Pressable accessibilityRole="button" accessibilityLabel="Previous attachment" disabled={mediaIndex === 0}
             onPress={() => { videoPosition.current = 0; setMediaIndex(i => Math.max(0, i - 1)); }}><Text style={s.link}>Previous</Text></Pressable>

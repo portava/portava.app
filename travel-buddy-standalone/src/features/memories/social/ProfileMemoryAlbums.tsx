@@ -1,4 +1,5 @@
 import { PostReferenceCover } from '../../../components/PostReferenceCard.tsx';
+import { ImagePressable } from '../../../components/ui/ImagePressable.tsx';
 import { POST_REFERENCE_MEDIA_TYPE } from '../../../services/postDestinations.ts';
 /**
  * ProfileMemoryAlbums — a user's `memories` albums on their profile (HM-F14).
@@ -99,13 +100,13 @@ function AlbumList({ userId, readPage, access }: Props & { access: MemoryDetailA
             const place = [m.locationCity, m.locationCountry].filter(Boolean).join(', ');
             const cover = m.cover?.mediaUrl ?? m.items?.[0]?.mediaUrl ?? null;
             return (
-              <Pressable key={m.id} style={s.card} onPress={() => access.isCurrent() && router.push(`/memory/${m.id}` as never)} accessibilityRole="button" testID={`profile-memory-${m.id}`}>
+              <ImagePressable key={m.id} style={s.card} onPress={() => access.isCurrent() && router.push(`/memory/${m.id}` as never)} accessibilityRole="button" testID={`profile-memory-${m.id}`}>
                 {(m.cover?.mediaType ?? m.items?.[0]?.mediaType) === POST_REFERENCE_MEDIA_TYPE ? <View style={s.cover}><PostReferenceCover uri={cover} /></View> : cover ? <CachedImage source={{ uri: cover }} style={s.cover} /> : (
                   <View style={[s.cover, s.coverEmpty]}><BookImage size={22} color={color.mute} /></View>
                 )}
                 <Text style={s.title} numberOfLines={1}>{m.title || 'Untitled memory'}</Text>
                 {place ? <Text style={s.caption} numberOfLines={1}>{place}</Text> : null}
-              </Pressable>
+              </ImagePressable>
             );
           })}
           {state.nextCursor ? (

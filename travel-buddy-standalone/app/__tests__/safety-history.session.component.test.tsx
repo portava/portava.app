@@ -2,6 +2,7 @@ import React from 'react';
 import { Alert, AppState } from 'react-native';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import SafetyHistory from '../safety-history.tsx';
+import { OwnSafeReturnTimer } from '../../src/components/safeReturn/OwnSafeReturnTimer.tsx';
 import { invalidateDiscoveryCaches, openDiscoveryLease, setDiscoveryViewerFromSession } from '../../src/services/discoveryViewerScope.ts';
 import { disposeObservedOwnerSession, emitObservedAuthEvent, observedOwnerSession, observedOwnerAccessToken, seedObservedOwnerSession } from '../../src/services/__tests__/observedOwnerSessionFixture.ts';
 
@@ -369,6 +370,22 @@ describe("the person's own timer above the history", () => {
     await show();
     expect(screen.getByText("I'm Safe")).toBeTruthy();
     if (says) expect(screen.getByText(says)).toBeTruthy();
+  });
+
+  it('keeps the retry button named and unavailable while checking the timer', async () => {
+    let done!: () => void;
+    const pending = new Promise<void>(resolve => { done = resolve; });
+    await render(<OwnSafeReturnTimer timer={{
+      session: null, reading: false, failed: true, layoverFailed: false,
+      update: jest.fn(), refresh: jest.fn(), recheck: () => pending,
+    }} />);
+    const retry = () => screen.getByRole('button', { name: AGAIN });
+    expect(retry()).toHaveStyle({ minHeight: 44 });
+    const checking = fireEvent.press(retry());
+    await waitFor(() => expect(retry().props.accessibilityState).toMatchObject({ busy: true, disabled: true }));
+    expect(retry()).toHaveStyle({ minHeight: 44 });
+    await act(async () => { done(); await checking; });
+    expect(retry().props.accessibilityState).toMatchObject({ busy: false, disabled: false });
   });
 
   it('says that the timer could not be checked, and can check it again', async () => {

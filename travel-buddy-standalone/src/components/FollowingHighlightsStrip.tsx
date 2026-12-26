@@ -1,4 +1,5 @@
 import { PostReferenceCover } from './PostReferenceCard.tsx';
+import { ImagePressable } from './ui/ImagePressable.tsx';
 import { POST_REFERENCE_MEDIA_TYPE } from '../services/postDestinations.ts';
 /**
  * FollowingHighlightsStrip — horizontal stories-style tray for the Explore tab.
@@ -133,7 +134,7 @@ export function FollowingHighlightsStrip({
           const posterUri = resolveRingPosterUri(u);
 
           return (
-            <Pressable
+            <ImagePressable
               key={u.userId}
               style={styles.item}
               onPress={() => setViewingUserId(u.userId)}
@@ -178,7 +179,7 @@ export function FollowingHighlightsStrip({
               >
                 {label}
               </Text>
-            </Pressable>
+            </ImagePressable>
           );
         })}
         {unreadable ? (

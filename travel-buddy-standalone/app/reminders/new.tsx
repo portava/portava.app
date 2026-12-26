@@ -11,11 +11,12 @@
  * combined into one fixed Date and stored as an ISO string. That instant
  * never recomputes later — see src/services/reminders.ts.
  */
+import { RouteBackButton, returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   View, Text, Pressable, StyleSheet, ActivityIndicator, Alert, Platform, TextInput,
 } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, MapPin, Plane, CalendarClock, Bookmark, Sparkles } from 'lucide-react-native';
 import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView.tsx'; import { sayReminderHasNoAlert } from '../../src/lib/reminderWithoutAlert.ts';
@@ -185,7 +186,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
         await sayReminderHasNoAlert(current); // it stays above the list this page goes back to
         if (!current()) return;
       }
-      router.back();
+      returnToPreviousScreen('/reminders');
     } catch {
       creating.current = false;
       if (current()) {
@@ -198,6 +199,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
   if (!configured || !isAuthed) {
     return (
       <View style={[styles.container, styles.center, { paddingTop: insets.top }]}>
+        <RouteBackButton fallback="/" />
         <Text style={styles.emptyText}>Sign in to create reminders.</Text>
       </View>
     );
@@ -206,7 +208,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} onPress={() => returnToPreviousScreen('/reminders')} hitSlop={8}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={styles.headerTitle}>New reminder</Text>

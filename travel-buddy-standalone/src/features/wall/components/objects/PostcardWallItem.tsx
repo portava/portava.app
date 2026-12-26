@@ -30,19 +30,21 @@ export function PostcardWallItem({ projection }: { projection: PostcardProjectio
 
   return (
     <View style={s.outer} testID={`wall-item-${projection.objectType}`}>
-      <Pressable
-        onPress={open}
-        accessibilityRole="button"
-        accessibilityLabel={`Postcard from ${place?.name ?? place?.city ?? 'somewhere'}`}
-        style={s.card}
-      >
-        <View style={s.mediaWrap}>
+      {/* Keep taps on the paper and empty previews working without grouping
+          the full-screen action into the control that opens the Postcard. */}
+      <View style={s.card}>
+        <Pressable accessible={false} onPress={open} style={s.mediaWrap}>
           <WallImage media={media} ratio={aspect.card} rounded={false} />
           <View style={s.dateStamp}>
             <Text style={s.dateStampText}>{formatDate(experience).toUpperCase()}</Text>
           </View>
-        </View>
-        <View style={s.footer}>
+        </Pressable>
+        <Pressable
+          onPress={open}
+          accessibilityRole="button"
+          accessibilityLabel={`Postcard from ${place?.name ?? place?.city ?? 'somewhere'}`}
+          style={s.footer}
+        >
           <View style={s.locRow}>
             <MapPin size={icon.s14} color={color.deep} />
             <Text style={s.place} numberOfLines={1}>
@@ -57,8 +59,8 @@ export function PostcardWallItem({ projection }: { projection: PostcardProjectio
           <Text style={s.byline} numberOfLines={1}>
             Postcard · {authorName}
           </Text>
-        </View>
-      </Pressable>
+        </Pressable>
+      </View>
       <View style={s.below}><View style={s.chips}><ContextualActionChips projection={projection} /></View><HideCardMenu card={fromFeedback(projection.feedback)} style={s.menu} /></View>
       {projection.contextThread ? (
         <ContextThreadView thread={projection.contextThread} projection={projection} />

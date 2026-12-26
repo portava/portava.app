@@ -33,7 +33,8 @@
 import React, { useState } from 'react';
 import { Text, StyleSheet, Alert, type TextStyle, type StyleProp } from 'react-native';
 import { router, type Href } from 'expo-router';
-import { closeThenNavigate } from '../lib/deferredNavigate.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts';
+import { closeThenRun } from '../lib/deferredNavigate.ts';
 import { color } from '../theme/tokens.ts';
 import { navigateToProfile } from '../lib/navigateToProfile.ts';
 import { TagPreviewSheet, type PreviewEntityType } from './TagPreviewSheet.tsx';
@@ -119,12 +120,26 @@ export function RichText({
 
   const segments = hasTags || hasHashtags ? buildSegments(content, tags ?? [], hashtagUsages ?? []) : [];
   // A refreshed post can withdraw access while the sheet is still open.
-  const target = selectedPreview?.kind === 'tag' && ['event', 'place'].includes(selectedPreview.tag.type) ? selectedPreview.tag : null;
-  const withdrawn = target && !segments.some(seg =>
-    seg.kind === 'mention' && seg.interactive && seg.tag.type === target.type &&
-    seg.tag.id === target.id && seg.tag.matchToken === target.matchToken);
-  const preview = withdrawn ? null : selectedPreview;
-  if (withdrawn) setPreview(null);
+  const available = (selection: PreviewState) => segments.some(seg => {
+    if (selection.kind === 'hashtag') {
+      return seg.kind === 'hashtag' && seg.interactive && seg.hashtag.slug === selection.hashtag.slug;
+    }
+    const target = selection.tag;
+    return seg.kind === 'mention' && seg.interactive && seg.tag.type === target.type
+      && seg.tag.id === target.id && seg.tag.matchToken === target.matchToken
+      && seg.tag.tagRowId === target.tagRowId
+      && !(target.tagRowId && removedTagRowIds.has(target.tagRowId));
+  });
+  const preview = selectedPreview && available(selectedPreview) ? selectedPreview : null;
+  const pending = React.useRef<PreviewState | null>(null);
+  React.useLayoutEffect(() => {
+    if (selectedPreview && !preview) setPreview(null);
+    if (pending.current && (preview || !available(pending.current))) pending.current = null;
+  });
+  React.useLayoutEffect(() => {
+    if (preview) return onDiscoveryScopeChange(() => setPreview(null));
+  }, [preview]);
+  React.useLayoutEffect(() => () => { pending.current = null; }, [currentUserId]);
 
   // ── Plain-text fast-path — no saved metadata → no interactivity ──────────
   if (!hasTags && !hasHashtags) {
@@ -132,6 +147,10 @@ export function RichText({
   }
 
   // ── Position-based rendering ──────────────────────────────────────────────
+
+  // Nested text may be read as a single accessibility element. Make the
+  // same previews and self-tag options available from its action menu.
+  const actions = new Map<string, { label: string; run: () => void }>();
 
   function renderSegment(seg: Segment, i: number): React.ReactNode {
     if (seg.kind === 'plain') {
@@ -182,6 +201,10 @@ export function RichText({
           }
         : () => setPreview({ kind: 'tag', tag: seg.tag });
 
+      actions.set('mention-' + i, {
+        label: isSelfTag ? `Tag options for ${seg.displayText}` : `Preview ${seg.displayText}`,
+        run: handleLongPress,
+      });
       return (
         <Text
           key={i}
@@ -200,6 +223,10 @@ export function RichText({
     if (!seg.interactive) {
       return <Text key={i}>{seg.displayText}</Text>;
     }
+    actions.set('hashtag-' + i, {
+      label: `Preview ${seg.displayText}`,
+      run: () => setPreview({ kind: 'hashtag', hashtag: seg.hashtag }),
+    });
     return (
       <Text
         key={i}
@@ -214,21 +241,21 @@ export function RichText({
     );
   }
 
-  function handleSheetNavigate() {
+  function handleSheetNavigate(hashtagId?: string) {
     const p = preview;
-    if (p?.kind === 'tag' && (p.tag.type === 'event' || p.tag.type === 'place')) {
-      const route = mentionNavigationRoute(p.tag);
-      if (route) closeThenNavigate(() => setPreview(null), route);
-      else setPreview(null);
-      return;
-    }
-    setPreview(null);
-    if (!p) return;
-    if (p.kind === 'tag') {
-      if (canNavigateShortPress(p.tag)) navigateTag(p.tag, currentUserId);
-    } else {
-      navigateHashtag(p.hashtag.slug);
-    }
+    if (!p || pending.current) return;
+    const scope = currentDiscoveryScope();
+    pending.current = p;
+    closeThenRun(() => setPreview(null), () => {
+      if (pending.current !== p) return;
+      pending.current = null;
+      if (!isCurrentDiscoveryScope(scope)) return;
+      if (p.kind === 'hashtag') {
+        if (hashtagId) router.push(`/hashtag/${p.hashtag.slug}?savedHashtagId=${hashtagId}` as Href);
+      } else if (canNavigateShortPress(p.tag)) {
+        navigateTag(p.tag, currentUserId);
+      }
+    });
   }
 
   const sheetType: PreviewEntityType = preview
@@ -251,15 +278,21 @@ export function RichText({
       : `#${preview.hashtag.slug}`
     : '';
 
+  const spans = segments.map(renderSegment);
   return (
     <>
-      <Text style={style} numberOfLines={numberOfLines}>
-        {segments.map(renderSegment)}
+      <Text
+        style={style} numberOfLines={numberOfLines}
+        accessibilityActions={actions.size ? Array.from(actions, ([name, { label }]) => ({ name, label })) : undefined}
+        onAccessibilityAction={actions.size ? e => actions.get(e.nativeEvent.actionName)?.run() : undefined}
+      >
+        {spans}
       </Text>
       <TagPreviewSheet
         visible={!!preview}
         type={sheetType}
         id={sheetId}
+        userId={preview?.kind === 'tag' && preview.tag.type === 'user' ? preview.tag.id : undefined}
         label={sheetLabel}
         onClose={() => setPreview(null)}
         onNavigate={handleSheetNavigate}

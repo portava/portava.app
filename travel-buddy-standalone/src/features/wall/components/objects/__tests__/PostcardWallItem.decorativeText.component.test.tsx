@@ -199,6 +199,16 @@ describe('§36 / W173 — the Postcard is decorated, and still readable', () => 
     expect(screen.getByText(/^[A-Z]{3} \d{1,2}$/)).toBeTruthy();
   });
 
+  it('lets the reader focus the full-screen photo and the Postcard separately', async () => {
+    await render(<PostcardWallItem projection={postcard()} />);
+    for (const name of ['View photo full screen', 'Postcard from Đà Nẵng']) {
+      const action = screen.getByRole('button', { name });
+      for (let parent = action.parent; parent; parent = parent.parent) {
+        expect(parent.props.accessible).not.toBe(true);
+      }
+    }
+  });
+
   it('the decoration does not remove the card, or anything on it, from the tree', async () => {
     await render(<PostcardWallItem projection={postcard()} />);
 

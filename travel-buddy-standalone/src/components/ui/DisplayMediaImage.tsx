@@ -18,7 +18,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Animated,
   AccessibilityInfo,
-  Pressable,
   Platform,
   StyleProp,
   StyleSheet,
@@ -26,6 +25,7 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
+import { ImageRetryButton } from './ImagePressable.tsx';
 import { Image as ExpoImage } from 'expo-image';
 import type { ImageContentFit } from 'expo-image';
 import { color, radius, space, type as t, icon } from '../../theme/tokens.ts';
@@ -333,10 +333,10 @@ function ScopedMediaImage({
 
       {/* Fallback shown when uri is null or the image errors (incl. 403) */}
       {!videoBackdrop && phase === 'error' && renderedFallback}
-      {!videoBackdrop && phase === 'error' && resolved && <Pressable onPress={onRetry} accessibilityRole="button"
-        accessibilityLabel="Retry image" style={dm.retry}>
+      {!videoBackdrop && phase === 'error' && resolved && <ImageRetryButton onRetry={onRetry}
+        label="Retry image" style={dm.retry}>
         <Text style={dm.retryText}>Retry</Text>
-      </Pressable>}
+      </ImageRetryButton>}
 
       {/* Image — mounted only once the source has been resolved so the signed
           URL is available before the first network request.

@@ -22,7 +22,7 @@
  * Composited art uses contentFit="contain" — it has its own transparent
  * frame and must never be cropped.
  */
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Image } from 'expo-image';
 import { StampArtwork } from '../StampArtwork.tsx';
@@ -59,13 +59,18 @@ export function UniversalStampArtwork({
   // Remove duplicates (thumbnailUrl === activeArtworkUrl corner case)
   const uniqueUrls = [...new Set(orderedUrls)];
 
-  // failCount tracks how many URLs have been tried and failed.
-  const [failCount, setFailCount] = useState(0);
+  // A late native error belongs to one attempt, even if the same thumbnail
+  // comes back after a refresh. Reset before displaying a changed URL order.
+  const [first, second] = uniqueUrls;
+  const [attempt, setAttempt] = useState({ first, second, index: 0, generation: 0 });
+  if (first !== attempt.first || second !== attempt.second) {
+    setAttempt({ first, second, index: 0, generation: attempt.generation + 1 });
+  }
+  const onError = () => setAttempt(current => current === attempt
+    ? { ...current, index: current.index + 1, generation: current.generation + 1 }
+    : current);
 
-  // Reset fail count whenever the underlying URLs change.
-  useEffect(() => { setFailCount(0); }, [activeArtworkUrl, thumbnailUrl]);
-
-  const urlToRender = uniqueUrls[failCount] ?? null;
+  const urlToRender = uniqueUrls[attempt.index] ?? null;
   const hasArtwork = urlToRender !== null;
 
   // Build accessibility label from resolved artwork descriptor.
@@ -76,11 +81,12 @@ export function UniversalStampArtwork({
     return (
       <View style={{ width: size, height: size }}>
         <Image
+          key={attempt.generation}
           source={{ uri: urlToRender! }}
           style={{ width: size, height: size, borderRadius: size * 0.12 }}
           contentFit="contain"
           cachePolicy="memory-disk"
-          onError={() => setFailCount((c) => c + 1)}
+          onError={onError}
           accessibilityLabel={artLabel}
           accessibilityIgnoresInvertColors
           testID="stamp-artwork-image"

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { ImagePressable } from '../../../components/ui/ImagePressable.tsx';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Pause, Play, Volume2, VolumeX } from 'lucide-react-native';
@@ -62,12 +63,12 @@ export function SharedMessageMedia({projection, messageId}: {projection: Telegra
   const isPost = projection.objectType === 'POST';
   const action = () => { if (isPost) setOpen(true); else router.push(projection.deepLink as never); };
   return <View style={s.preview} testID="shared-message-media">
-    <Pressable accessibilityRole="button" accessibilityLabel={isPost ? 'Open shared post' : 'Open shared media'} onPress={action} style={StyleSheet.absoluteFill}>
+    <ImagePressable accessibilityRole="button" accessibilityLabel={isPost ? 'Open shared post' : 'Open shared media'} onPress={action} style={StyleSheet.absoluteFill}>
       {poster ? <DisplayMediaImage uri={poster} width={244} height={152} resizeMode="cover" style={StyleSheet.absoluteFill} /> : null}
       {video && selected && !paused ? <FeedAutoplayVideo key={original!} uri={original!} muted={controls?.muted ?? true} initialPositionMillis={position.current} onPositionChange={value => { position.current = value; }} /> : null}
       {video && (!selected || paused) ? <View style={s.indicator} pointerEvents="none"><Play color="#fff" size={24} /></View> : null}
       {(projection.media?.length ?? 0) > 1 ? <Text style={s.count}>{projection.media!.length}</Text> : null}
-    </Pressable>
+    </ImagePressable>
     {video && selected && controls ? <Pressable accessibilityRole="button" accessibilityLabel={controls.muted ? 'Unmute shared video' : 'Mute shared video'} onPress={() => controls.setMuted(!controls.muted)} style={[s.pause, {right: 52}]}>
       {controls.muted ? <VolumeX color="#fff" size={18} /> : <Volume2 color="#fff" size={18} />}
     </Pressable> : null}

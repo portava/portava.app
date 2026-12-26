@@ -10,6 +10,7 @@
  * the Sentry dashboard without tailing server logs.
  */
 
+import { AppState } from 'react-native';
 import { diagnosticError, diagnosticFrames, diagnosticUserId } from './sentryPrivacy.ts';
 import { getSentry } from './sentry.ts';
 
@@ -28,6 +29,43 @@ export interface CrashReport {
 // A destination that raises a crash of its own while being written to must not
 // start another report: that repeats without limit, network request included.
 let reporting = false;
+
+// One anonymous, already-sanitized report may survive a transport failure
+// until the next foreground transition. Never write a stack to device storage,
+// carry an account across logins, or replay a response (including HTTP 429).
+let latestAttempt = 0;
+let pending: { body: string; apiBase: string; expiresAt: number; remove: () => void } | undefined;
+
+function clearPending() {
+  const previous = pending;
+  pending = undefined;
+  try { previous?.remove(); } catch { /* recovery cannot depend on AppState */ }
+}
+
+export function retryPendingCrash(): void {
+  const saved = pending;
+  if (!saved || reporting) return;
+  clearPending();
+  if (__DEV__ || saved.expiresAt <= Date.now() || saved.apiBase !== process.env.EXPO_PUBLIC_API_BASE_URL) return;
+  reporting = true;
+  try {
+    void fetch(`${saved.apiBase}/api/crash-report`, {
+      method: 'POST', credentials: 'omit',
+      headers: { 'Content-Type': 'application/json' }, body: saved.body,
+    }).catch(() => {});
+  } catch { /* A failed retry is final. */ }
+  finally { reporting = false; }
+}
+
+function deferRetry(attempt: number, body: string, apiBase: string): void {
+  if (attempt !== latestAttempt) return;
+  try {
+    const listener = AppState.addEventListener('change', state => {
+      if (state === 'active' && latestAttempt === attempt) retryPendingCrash();
+    });
+    pending = { body, apiBase, expiresAt: Date.now() + 5 * 60_000, remove: () => listener.remove() };
+  } catch { /* An unavailable lifecycle must not prevent recovery. */ }
+}
 
 /**
  * Report a React render error captured by an ErrorBoundary.
@@ -82,12 +120,15 @@ function sendReport(error: Error, componentStack: string, context: CrashContext)
   // Production: also POST to the API server so crashes appear in server logs
   // and any log aggregator / alerting pipeline connected to the API.
   const apiBase = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
+  const attempt = ++latestAttempt;
+  clearPending();
   if (!apiBase) return;
+  const anonymous = JSON.stringify({ ...report, userId: undefined });
   try {
     void fetch(`${apiBase}/api/crash-report`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(report),
-    }).catch(() => {});
-  } catch { /* Even a missing fetch implementation must not break recovery. */ }
+    }).catch(() => deferRetry(attempt, anonymous, apiBase));
+  } catch { deferRetry(attempt, anonymous, apiBase); }
 }

@@ -1,4 +1,5 @@
 import { codeWords } from '../lib/codeWords.ts';
+import { ImagePressable } from './ui/ImagePressable.tsx';
 import { compassPlaceRoute } from '../hooks/compass/useCompassCards.ts'; import { showAlert } from '../lib/showAlert.ts'; import { forThisAccount } from '../services/forThisAccount.ts';
 import React, { useState, useEffect, useCallback, useRef, Component, type ErrorInfo, type ReactNode } from 'react';
 import { View, Text, Image, Pressable, ScrollView, StyleSheet, Alert, ActivityIndicator } from 'react-native';
@@ -1021,7 +1022,7 @@ export function TripPostsSection({ tripId }: { tripId: string }) {
           {posts.map((post) => {
             const still = postTileStill(post);
             return (
-              <Pressable key={post.id} style={tp.tile} onPress={() => router.push(`/post/${post.id}` as any)}>
+              <ImagePressable key={post.id} style={tp.tile} onPress={() => router.push(`/post/${post.id}` as any)}>
                 {still.uri ? (
                   <View>
                     <DisplayMediaImage uri={still.uri} width={140} height={100} style={tp.media} alt={post.content || 'Trip post'} />
@@ -1031,7 +1032,7 @@ export function TripPostsSection({ tripId }: { tripId: string }) {
                   <View style={[tp.media, tp.textOnly]}><Text style={tp.textOnlyText} numberOfLines={4}>{post.content}</Text></View>
                 )}
                 {still.uri && post.content ? <Text style={tp.caption} numberOfLines={2}>{post.content}</Text> : null}
-              </Pressable>
+              </ImagePressable>
             );
           })}
           {isMember ? (

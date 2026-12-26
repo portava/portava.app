@@ -60,7 +60,7 @@ jest.mock('../../../src/services/reminders.ts', () => ({
 
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
-  router: { back: jest.fn(), push: jest.fn() },
+  router: { back: jest.fn(), push: jest.fn(), canGoBack: () => true },
   useLocalSearchParams: () => ({ id: 'r-1' }),
 }));
 
