@@ -534,11 +534,11 @@ const ENTITY_SPECS: EntitySpec[] = [
       // read is the generic card, as an absent one is.
       const precisionGate = await readMemoryPrecisionGate(sc);
       const { data, error } = precisionColumnSelectable(precisionGate)
-        ? await sc.from("memories").select("id, title, caption, visibility, state, location_city, location_country, location_precision").eq("id", id).maybeSingle()
-        : await sc.from("memories").select("id, title, caption, visibility, state, location_city, location_country").eq("id", id).maybeSingle();
+        ? await sc.from("memories").select("id, owner_id, title, caption, visibility, state, location_city, location_country, location_precision").eq("id", id).maybeSingle()
+        : await sc.from("memories").select("id, owner_id, title, caption, visibility, state, location_city, location_country").eq("id", id).maybeSingle();
       if (error || !data) return null;
-      if (data.state !== "published") return null;
-      if (data.visibility !== "public") return null;
+      if (data.state !== "published" || data.visibility !== "public") return null;
+      if ((await refusedOwners(sc, null, [data.owner_id], undefined, "memory link")).size > 0) return null; // the owner's account
       const place = memoryPlaceLabelsForNonOwner(data, precisionClampApplies(precisionGate));
       const where = joinPlace(place.city, place.country);
       const name = clamp(data.title, 60) || clamp(data.caption, 60);
@@ -774,3 +774,5 @@ function readShareToken(raw: unknown): ShareToken {
   const token = queryValue(raw, (s) => /^[0-9a-f]{32}$/i.test(s));
   return { sent: raw !== undefined, query: token ? `?share=${token}` : "" };
 }
+
+import { refusedOwners } from "../lib/contentOwnerAccounts.js";

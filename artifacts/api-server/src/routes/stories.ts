@@ -189,7 +189,7 @@ export async function checkStoryAccess(sc: any, story: any, viewerId: string): P
   if (viewerId === story.owner_id) return ALLOW;
 
   if (excludesStoryViewer(story, viewerId) || await isBlocked(sc, story.owner_id, viewerId)) return DENY;
-
+  const closed = (await refusedOwners(sc, viewerId, [story.owner_id], undefined, "story")).get(story.owner_id); if (closed) return closed === "owner_unreadable" ? undecidable({ code: closed, message: "the account of the owner could not be read" }) : DENY; // the owner's account
   const vis: StoryVisibility = story.visibility;
 
   // A legacy close-friends flag can narrow an audience, never widen it.
@@ -493,7 +493,7 @@ router.get("/stories/feed", asyncHandler(async (req, res) => {
   }
 
   // Filter by blocks + visibility
-  const visible = (storyRows ?? []).filter((s: any) => {
+  const admitted = (storyRows ?? []).filter((s: any) => {
     if (isExcluded(blockedIds, s.owner_id as string)) return false;
     if (s.owner_id === user.id) return true;
     if (excludesStoryViewer(s, user.id)) return false;
@@ -511,8 +511,8 @@ router.get("/stories/feed", asyncHandler(async (req, res) => {
       return Array.isArray(s.allowed_user_ids) && s.allowed_user_ids.includes(user.id);
     }
     return false;
-  });
-
+  }); const owners = await askOwners(sc, user.id, admitted.map((s: any) => s.owner_id as string), req.log, "stories/feed"); // each owner's account, in one read
+  if (owners.unreadable) { sendError(res, "degraded_unavailable", "We could not load your stories feed. Please try again."); return; } const visible = admitted.filter((s: any) => owners.isOpen(s.owner_id));
   // Group by owner
   const ownerMap = new Map<string, any[]>();
   for (const s of visible) {
@@ -1134,7 +1134,7 @@ async function acceptedCrews(sc: any, tripIds: string[]): Promise<
   for (let i = 0; i < tripIds.length; i += 32) {
     const ids = tripIds.slice(i, i + 32);
     const [members, trips] = await Promise.all([
-      sc.from("trip_members").select("trip_id, user_id, role, status", { count: "exact" }).in("trip_id", ids),
+      sc.from("trip_members").select("trip_id, user_id, role, status, permissions", { count: "exact" }).in("trip_id", ids),
       sc.from("trips").select("id, owner_id", { count: "exact" }).in("id", ids),
     ]);
     for (const result of [members, trips]) {
@@ -1150,9 +1150,11 @@ async function acceptedCrews(sc: any, tripIds: string[]): Promise<
     }
     for (const row of members.data) {
       if (row.user_id === owners.get(row.trip_id)) owners.delete(row.trip_id);
-      if (isAcceptedMembershipRow(row)) byTrip.get(row.trip_id)?.add(row.user_id);
+      if (isAcceptedMembershipRow(row) && row.permissions?.access !== "retained_record_only") byTrip.get(row.trip_id)?.add(row.user_id); // the record of an ended trip is no crew (isLiveTripMember)
     }
     for (const [id, owner] of owners) byTrip.get(id)!.add(owner);
   }
   return { ok: true, byTrip };
 }
+
+import { askOwners, refusedOwners } from "../lib/contentOwnerAccounts.js";
