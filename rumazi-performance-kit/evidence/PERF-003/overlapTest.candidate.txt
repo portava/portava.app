@@ -1,1432 +1,1439 @@
-# PERF-003 test at the candidate: f79f234e18 + working tree  2026-12-26T15:07:33Z
+# PERF-003 test (91 cases, after the review follow-up) at the candidate: 0190013caa + test follow-up  2026-12-26T15:30:08Z
 # cmd: node --import tsx/esm --test src/test/wallViewerContextOverlap.test.ts
 [telegraph] OpenAI credentials not set — recommendations will be unavailable
 ▶ loadViewerContext — the same context whichever reads fail
-  ✔ follow graph ok · trip membership ok · location ok · upcoming trips ok (2.268333ms)
-  ✔ follow graph ok · trip membership ok · location ok · upcoming trips error (0.959958ms)
-  ✔ follow graph ok · trip membership ok · location ok · upcoming trips throw (0.298625ms)
-  ✔ follow graph ok · trip membership ok · location error · upcoming trips ok (0.289ms)
-  ✔ follow graph ok · trip membership ok · location error · upcoming trips error (0.247208ms)
-  ✔ follow graph ok · trip membership ok · location error · upcoming trips throw (0.25ms)
-  ✔ follow graph ok · trip membership ok · location throw · upcoming trips ok (0.208334ms)
-  ✔ follow graph ok · trip membership ok · location throw · upcoming trips error (0.223916ms)
-  ✔ follow graph ok · trip membership ok · location throw · upcoming trips throw (0.191667ms)
-  ✔ follow graph ok · trip membership error · location ok · upcoming trips ok (0.251542ms)
-  ✔ follow graph ok · trip membership error · location ok · upcoming trips error (0.201125ms)
-  ✔ follow graph ok · trip membership error · location ok · upcoming trips throw (0.180208ms)
-  ✔ follow graph ok · trip membership error · location error · upcoming trips ok (0.190334ms)
-  ✔ follow graph ok · trip membership error · location error · upcoming trips error (0.174208ms)
-  ✔ follow graph ok · trip membership error · location error · upcoming trips throw (0.173625ms)
-  ✔ follow graph ok · trip membership error · location throw · upcoming trips ok (0.183417ms)
-  ✔ follow graph ok · trip membership error · location throw · upcoming trips error (0.1715ms)
-  ✔ follow graph ok · trip membership error · location throw · upcoming trips throw (0.190334ms)
-  ✔ follow graph ok · trip membership throw · location ok · upcoming trips ok (0.136084ms)
-  ✔ follow graph ok · trip membership throw · location ok · upcoming trips error (0.130125ms)
-  ✔ follow graph ok · trip membership throw · location ok · upcoming trips throw (0.122167ms)
-  ✔ follow graph ok · trip membership throw · location error · upcoming trips ok (0.136709ms)
-  ✔ follow graph ok · trip membership throw · location error · upcoming trips error (0.117875ms)
-  ✔ follow graph ok · trip membership throw · location error · upcoming trips throw (0.132125ms)
-  ✔ follow graph ok · trip membership throw · location throw · upcoming trips ok (0.120334ms)
-  ✔ follow graph ok · trip membership throw · location throw · upcoming trips error (0.121ms)
-  ✔ follow graph ok · trip membership throw · location throw · upcoming trips throw (0.122917ms)
-  ✔ follow graph error · trip membership ok · location ok · upcoming trips ok (0.106375ms)
-  ✔ follow graph error · trip membership ok · location ok · upcoming trips error (0.096666ms)
-  ✔ follow graph error · trip membership ok · location ok · upcoming trips throw (0.103208ms)
-  ✔ follow graph error · trip membership ok · location error · upcoming trips ok (0.094834ms)
-  ✔ follow graph error · trip membership ok · location error · upcoming trips error (0.090041ms)
-  ✔ follow graph error · trip membership ok · location error · upcoming trips throw (0.102958ms)
-  ✔ follow graph error · trip membership ok · location throw · upcoming trips ok (0.097292ms)
-  ✔ follow graph error · trip membership ok · location throw · upcoming trips error (0.103708ms)
-  ✔ follow graph error · trip membership ok · location throw · upcoming trips throw (0.116792ms)
-  ✔ follow graph error · trip membership error · location ok · upcoming trips ok (0.092125ms)
-  ✔ follow graph error · trip membership error · location ok · upcoming trips error (0.094625ms)
-  ✔ follow graph error · trip membership error · location ok · upcoming trips throw (0.15975ms)
-  ✔ follow graph error · trip membership error · location error · upcoming trips ok (0.094416ms)
-  ✔ follow graph error · trip membership error · location error · upcoming trips error (0.121166ms)
-  ✔ follow graph error · trip membership error · location error · upcoming trips throw (0.099708ms)
-  ✔ follow graph error · trip membership error · location throw · upcoming trips ok (0.092875ms)
-  ✔ follow graph error · trip membership error · location throw · upcoming trips error (0.10425ms)
-  ✔ follow graph error · trip membership error · location throw · upcoming trips throw (0.10825ms)
-  ✔ follow graph error · trip membership throw · location ok · upcoming trips ok (0.09275ms)
-  ✔ follow graph error · trip membership throw · location ok · upcoming trips error (0.091417ms)
-  ✔ follow graph error · trip membership throw · location ok · upcoming trips throw (0.098166ms)
-  ✔ follow graph error · trip membership throw · location error · upcoming trips ok (0.084167ms)
-  ✔ follow graph error · trip membership throw · location error · upcoming trips error (0.099667ms)
-  ✔ follow graph error · trip membership throw · location error · upcoming trips throw (0.09675ms)
-  ✔ follow graph error · trip membership throw · location throw · upcoming trips ok (0.089833ms)
-  ✔ follow graph error · trip membership throw · location throw · upcoming trips error (0.09425ms)
-  ✔ follow graph error · trip membership throw · location throw · upcoming trips throw (0.098416ms)
-  ✔ follow graph throw · trip membership ok · location ok · upcoming trips ok (0.115708ms)
-  ✔ follow graph throw · trip membership ok · location ok · upcoming trips error (0.091417ms)
-  ✔ follow graph throw · trip membership ok · location ok · upcoming trips throw (0.101791ms)
-  ✔ follow graph throw · trip membership ok · location error · upcoming trips ok (0.09125ms)
-  ✔ follow graph throw · trip membership ok · location error · upcoming trips error (0.095375ms)
-  ✔ follow graph throw · trip membership ok · location error · upcoming trips throw (0.100416ms)
-  ✔ follow graph throw · trip membership ok · location throw · upcoming trips ok (0.100709ms)
-  ✔ follow graph throw · trip membership ok · location throw · upcoming trips error (0.1005ms)
-  ✔ follow graph throw · trip membership ok · location throw · upcoming trips throw (0.102667ms)
-  ✔ follow graph throw · trip membership error · location ok · upcoming trips ok (0.087125ms)
-  ✔ follow graph throw · trip membership error · location ok · upcoming trips error (0.090166ms)
-  ✔ follow graph throw · trip membership error · location ok · upcoming trips throw (0.094292ms)
-  ✔ follow graph throw · trip membership error · location error · upcoming trips ok (0.089791ms)
-  ✔ follow graph throw · trip membership error · location error · upcoming trips error (0.0915ms)
-  ✔ follow graph throw · trip membership error · location error · upcoming trips throw (14.048417ms)
-  ✔ follow graph throw · trip membership error · location throw · upcoming trips ok (0.326542ms)
-  ✔ follow graph throw · trip membership error · location throw · upcoming trips error (0.172542ms)
-  ✔ follow graph throw · trip membership error · location throw · upcoming trips throw (0.157833ms)
-  ✔ follow graph throw · trip membership throw · location ok · upcoming trips ok (0.137791ms)
-  ✔ follow graph throw · trip membership throw · location ok · upcoming trips error (0.118125ms)
-  ✔ follow graph throw · trip membership throw · location ok · upcoming trips throw (0.127208ms)
-  ✔ follow graph throw · trip membership throw · location error · upcoming trips ok (0.144542ms)
-  ✔ follow graph throw · trip membership throw · location error · upcoming trips error (0.111375ms)
-  ✔ follow graph throw · trip membership throw · location error · upcoming trips throw (0.120791ms)
-  ✔ follow graph throw · trip membership throw · location throw · upcoming trips ok (0.11625ms)
-  ✔ follow graph throw · trip membership throw · location throw · upcoming trips error (0.12025ms)
-  ✔ follow graph throw · trip membership throw · location throw · upcoming trips throw (17.044792ms)
-✔ loadViewerContext — the same context whichever reads fail (46.1895ms)
+  ✔ follow graph ok · trip membership ok · location ok · upcoming trips ok (11.798834ms)
+  ✔ follow graph ok · trip membership ok · location ok · upcoming trips error (1.653333ms)
+  ✔ follow graph ok · trip membership ok · location ok · upcoming trips throw (0.994833ms)
+  ✔ follow graph ok · trip membership ok · location error · upcoming trips ok (0.958333ms)
+  ✔ follow graph ok · trip membership ok · location error · upcoming trips error (0.649625ms)
+  ✔ follow graph ok · trip membership ok · location error · upcoming trips throw (0.552ms)
+[10:30:09.661] [33mWARN[39m (85999): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+  ✔ follow graph ok · trip membership ok · location throw · upcoming trips ok (0.466ms)
+[10:30:09.662] [33mWARN[39m (85999): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+  ✔ follow graph ok · trip membership ok · location throw · upcoming trips error (0.509416ms)
+  ✔ follow graph ok · trip membership ok · location throw · upcoming trips throw (0.461667ms)
+[10:30:09.663] [33mWARN[39m (85999): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.664] [33mWARN[39m (85999): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.664] [33mWARN[39m (85999): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.664] [33mWARN[39m (85999): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.665] [33mWARN[39m (85999): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.665] [33mWARN[39m (85999): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.665] [33mWARN[39m (85999): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.666] [33mWARN[39m (85999): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.666] [33mWARN[39m (85999): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.666] [33mWARN[39m (85999): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.667] [33mWARN[39m (85999): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+  ✔ follow graph ok · trip membership error · location ok · upcoming trips ok (0.558292ms)
+  ✔ follow graph ok · trip membership error · location ok · upcoming trips error (0.444334ms)
+  ✔ follow graph ok · trip membership error · location ok · upcoming trips throw (0.411792ms)
+[10:30:09.667] [33mWARN[39m (85999): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+  ✔ follow graph ok · trip membership error · location error · upcoming trips ok (0.375667ms)
+[10:30:09.667] [33mWARN[39m (85999): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.668] [33mWARN[39m (85999): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.668] [33mWARN[39m (85999): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.668] [33mWARN[39m (85999): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.668] [33mWARN[39m (85999): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.669] [33mWARN[39m (85999): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.669] [33mWARN[39m (85999): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.669] [33mWARN[39m (85999): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+  ✔ follow graph ok · trip membership error · location error · upcoming trips error (0.513416ms)
+  ✔ follow graph ok · trip membership error · location error · upcoming trips throw (0.45ms)
+  ✔ follow graph ok · trip membership error · location throw · upcoming trips ok (0.455667ms)
+[10:30:09.669] [33mWARN[39m (85999): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.669] [33mWARN[39m (85999): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.669] [33mWARN[39m (85999): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.669] [33mWARN[39m (85999): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.670] [33mWARN[39m (85999): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.670] [33mWARN[39m (85999): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+  ✔ follow graph ok · trip membership error · location throw · upcoming trips error (0.488125ms)
+[10:30:09.670] [33mWARN[39m (85999): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.670] [33mWARN[39m (85999): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+  ✔ follow graph ok · trip membership error · location throw · upcoming trips throw (0.488375ms)
+  ✔ follow graph ok · trip membership throw · location ok · upcoming trips ok (0.5055ms)
+  ✔ follow graph ok · trip membership throw · location ok · upcoming trips error (0.350834ms)
+[10:30:09.670] [33mWARN[39m (85999): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.670] [33mWARN[39m (85999): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.671] [33mWARN[39m (85999): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.671] [33mWARN[39m (85999): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.671] [33mWARN[39m (85999): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.672] [33mWARN[39m (85999): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.672] [33mWARN[39m (85999): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.672] [33mWARN[39m (85999): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+  ✔ follow graph ok · trip membership throw · location ok · upcoming trips throw (0.323125ms)
+  ✔ follow graph ok · trip membership throw · location error · upcoming trips ok (0.362834ms)
+  ✔ follow graph ok · trip membership throw · location error · upcoming trips error (0.357459ms)
+  ✔ follow graph ok · trip membership throw · location error · upcoming trips throw (0.2885ms)
+[10:30:09.672] [33mWARN[39m (85999): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.672] [33mWARN[39m (85999): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.673] [33mWARN[39m (85999): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.673] [33mWARN[39m (85999): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.673] [33mWARN[39m (85999): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.673] [33mWARN[39m (85999): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.673] [33mWARN[39m (85999): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.673] [33mWARN[39m (85999): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+  ✔ follow graph ok · trip membership throw · location throw · upcoming trips ok (0.32225ms)
+[10:30:09.673] [33mWARN[39m (85999): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.673] [33mWARN[39m (85999): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+  ✔ follow graph ok · trip membership throw · location throw · upcoming trips error (0.4655ms)
+  ✔ follow graph ok · trip membership throw · location throw · upcoming trips throw (0.279208ms)
+  ✔ follow graph error · trip membership ok · location ok · upcoming trips ok (0.270166ms)
+  ✔ follow graph error · trip membership ok · location ok · upcoming trips error (0.266708ms)
+[10:30:09.674] [33mWARN[39m (85999): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.674] [33mWARN[39m (85999): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.674] [33mWARN[39m (85999): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.674] [33mWARN[39m (85999): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.674] [33mWARN[39m (85999): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.674] [33mWARN[39m (85999): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.674] [33mWARN[39m (85999): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.675] [33mWARN[39m (85999): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.675] [33mWARN[39m (85999): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+  ✔ follow graph error · trip membership ok · location ok · upcoming trips throw (0.273625ms)
+[10:30:09.675] [33mWARN[39m (85999): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.675] [33mWARN[39m (85999): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+  ✔ follow graph error · trip membership ok · location error · upcoming trips ok (0.35025ms)
+  ✔ follow graph error · trip membership ok · location error · upcoming trips error (0.24775ms)
+  ✔ follow graph error · trip membership ok · location error · upcoming trips throw (0.395959ms)
+[10:30:09.675] [33mWARN[39m (85999): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+  ✔ follow graph error · trip membership ok · location throw · upcoming trips ok (0.353125ms)
+[10:30:09.675] [33mWARN[39m (85999): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.676] [33mWARN[39m (85999): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.676] [33mWARN[39m (85999): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.676] [33mWARN[39m (85999): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.676] [33mWARN[39m (85999): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.676] [33mWARN[39m (85999): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.676] [33mWARN[39m (85999): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.676] [33mWARN[39m (85999): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.676] [33mWARN[39m (85999): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.677] [33mWARN[39m (85999): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.677] [33mWARN[39m (85999): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.677] [33mWARN[39m (85999): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+  ✔ follow graph error · trip membership ok · location throw · upcoming trips error (0.344041ms)
+  ✔ follow graph error · trip membership ok · location throw · upcoming trips throw (0.344459ms)
+  ✔ follow graph error · trip membership error · location ok · upcoming trips ok (0.4045ms)
+[10:30:09.677] [33mWARN[39m (85999): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.677] [33mWARN[39m (85999): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.677] [33mWARN[39m (85999): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.677] [33mWARN[39m (85999): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.678] [33mWARN[39m (85999): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.678] [33mWARN[39m (85999): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.678] [33mWARN[39m (85999): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.678] [33mWARN[39m (85999): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+  ✔ follow graph error · trip membership error · location ok · upcoming trips error (0.558375ms)
+  ✔ follow graph error · trip membership error · location ok · upcoming trips throw (0.498791ms)
+  ✔ follow graph error · trip membership error · location error · upcoming trips ok (0.297833ms)
+  ✔ follow graph error · trip membership error · location error · upcoming trips error (0.290709ms)
+  ✔ follow graph error · trip membership error · location error · upcoming trips throw (0.271666ms)
+[10:30:09.678] [33mWARN[39m (85999): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.679] [33mWARN[39m (85999): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.679] [33mWARN[39m (85999): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.679] [33mWARN[39m (85999): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.679] [33mWARN[39m (85999): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.679] [33mWARN[39m (85999): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.679] [33mWARN[39m (85999): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.679] [33mWARN[39m (85999): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.679] [33mWARN[39m (85999): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.679] [33mWARN[39m (85999): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.680] [33mWARN[39m (85999): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.680] [33mWARN[39m (85999): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.680] [33mWARN[39m (85999): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.680] [33mWARN[39m (85999): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+  ✔ follow graph error · trip membership error · location throw · upcoming trips ok (0.338125ms)
+[10:30:09.680] [33mWARN[39m (85999): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.680] [33mWARN[39m (85999): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.680] [33mWARN[39m (85999): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+  ✔ follow graph error · trip membership error · location throw · upcoming trips error (0.446708ms)
+  ✔ follow graph error · trip membership error · location throw · upcoming trips throw (0.313792ms)
+  ✔ follow graph error · trip membership throw · location ok · upcoming trips ok (0.390834ms)
+[10:30:09.680] [33mWARN[39m (85999): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+  ✔ follow graph error · trip membership throw · location ok · upcoming trips error (0.263083ms)
+[10:30:09.680] [33mWARN[39m (85999): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.680] [33mWARN[39m (85999): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.680] [33mWARN[39m (85999): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.681] [33mWARN[39m (85999): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.681] [33mWARN[39m (85999): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.681] [33mWARN[39m (85999): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.681] [33mWARN[39m (85999): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.681] [33mWARN[39m (85999): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.681] [33mWARN[39m (85999): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.681] [33mWARN[39m (85999): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.681] [33mWARN[39m (85999): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.681] [33mWARN[39m (85999): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.682] [33mWARN[39m (85999): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.682] [33mWARN[39m (85999): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.682] [33mWARN[39m (85999): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+  ✔ follow graph error · trip membership throw · location ok · upcoming trips throw (0.319833ms)
+  ✔ follow graph error · trip membership throw · location error · upcoming trips ok (0.269292ms)
+  ✔ follow graph error · trip membership throw · location error · upcoming trips error (0.309584ms)
+  ✔ follow graph error · trip membership throw · location error · upcoming trips throw (0.35675ms)
+[10:30:09.682] [33mWARN[39m (85999): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+  ✔ follow graph error · trip membership throw · location throw · upcoming trips ok (0.238708ms)
+  ✔ follow graph error · trip membership throw · location throw · upcoming trips error (0.354042ms)
+[10:30:09.682] [33mWARN[39m (85999): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.682] [33mWARN[39m (85999): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.682] [33mWARN[39m (85999): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.682] [33mWARN[39m (85999): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.682] [33mWARN[39m (85999): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.682] [33mWARN[39m (85999): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.683] [33mWARN[39m (85999): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.683] [33mWARN[39m (85999): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.683] [33mWARN[39m (85999): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.683] [33mWARN[39m (85999): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.683] [33mWARN[39m (85999): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.683] [33mWARN[39m (85999): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.683] [33mWARN[39m (85999): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.683] [33mWARN[39m (85999): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.683] [33mWARN[39m (85999): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.683] [33mWARN[39m (85999): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.683] [33mWARN[39m (85999): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.684] [33mWARN[39m (85999): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.684] [33mWARN[39m (85999): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.684] [33mWARN[39m (85999): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.684] [33mWARN[39m (85999): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+  ✔ follow graph error · trip membership throw · location throw · upcoming trips throw (0.261417ms)
+  ✔ follow graph throw · trip membership ok · location ok · upcoming trips ok (0.313458ms)
+  ✔ follow graph throw · trip membership ok · location ok · upcoming trips error (0.333708ms)
+  ✔ follow graph throw · trip membership ok · location ok · upcoming trips throw (0.343209ms)
+[10:30:09.684] [33mWARN[39m (85999): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+  ✔ follow graph throw · trip membership ok · location error · upcoming trips ok (0.326958ms)
+[10:30:09.684] [33mWARN[39m (85999): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.684] [33mWARN[39m (85999): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.685] [33mWARN[39m (85999): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.685] [33mWARN[39m (85999): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.685] [33mWARN[39m (85999): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.685] [33mWARN[39m (85999): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.685] [33mWARN[39m (85999): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.685] [33mWARN[39m (85999): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.685] [33mWARN[39m (85999): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+  ✔ follow graph throw · trip membership ok · location error · upcoming trips error (0.455917ms)
+  ✔ follow graph throw · trip membership ok · location error · upcoming trips throw (0.356542ms)
+  ✔ follow graph throw · trip membership ok · location throw · upcoming trips ok (0.396041ms)
+[10:30:09.686] [33mWARN[39m (85999): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+  ✔ follow graph throw · trip membership ok · location throw · upcoming trips error (0.490417ms)
+[10:30:09.686] [33mWARN[39m (85999): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.686] [33mWARN[39m (85999): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.686] [33mWARN[39m (85999): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.686] [33mWARN[39m (85999): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.686] [33mWARN[39m (85999): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.687] [33mWARN[39m (85999): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.687] [33mWARN[39m (85999): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.687] [33mWARN[39m (85999): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.687] [33mWARN[39m (85999): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.687] [33mWARN[39m (85999): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+  ✔ follow graph throw · trip membership ok · location throw · upcoming trips throw (0.343792ms)
+  ✔ follow graph throw · trip membership error · location ok · upcoming trips ok (0.42475ms)
+  ✔ follow graph throw · trip membership error · location ok · upcoming trips error (0.32375ms)
+[10:30:09.687] [33mWARN[39m (85999): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+  ✔ follow graph throw · trip membership error · location ok · upcoming trips throw (0.358ms)
+[10:30:09.688] [33mWARN[39m (85999): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.688] [33mWARN[39m (85999): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.688] [33mWARN[39m (85999): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.688] [33mWARN[39m (85999): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.688] [33mWARN[39m (85999): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.688] [33mWARN[39m (85999): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.688] [33mWARN[39m (85999): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.689] [33mWARN[39m (85999): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.689] [33mWARN[39m (85999): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.689] [33mWARN[39m (85999): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+  ✔ follow graph throw · trip membership error · location error · upcoming trips ok (0.397625ms)
+  ✔ follow graph throw · trip membership error · location error · upcoming trips error (0.39125ms)
+  ✔ follow graph throw · trip membership error · location error · upcoming trips throw (0.330834ms)
+[10:30:09.689] [33mWARN[39m (85999): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+  ✔ follow graph throw · trip membership error · location throw · upcoming trips ok (0.287875ms)
+[10:30:09.689] [33mWARN[39m (85999): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.689] [33mWARN[39m (85999): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.689] [33mWARN[39m (85999): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.689] [33mWARN[39m (85999): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.689] [33mWARN[39m (85999): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.690] [33mWARN[39m (85999): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.690] [33mWARN[39m (85999): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.690] [33mWARN[39m (85999): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.690] [33mWARN[39m (85999): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.690] [33mWARN[39m (85999): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+  ✔ follow graph throw · trip membership error · location throw · upcoming trips error (0.315416ms)
+[10:30:09.690] [33mWARN[39m (85999): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.690] [33mWARN[39m (85999): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.690] [33mWARN[39m (85999): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.690] [33mWARN[39m (85999): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+  ✔ follow graph throw · trip membership error · location throw · upcoming trips throw (0.404208ms)
+  ✔ follow graph throw · trip membership throw · location ok · upcoming trips ok (0.4035ms)
+  ✔ follow graph throw · trip membership throw · location ok · upcoming trips error (0.371792ms)
+[10:30:09.690] [33mWARN[39m (85999): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+  ✔ follow graph throw · trip membership throw · location ok · upcoming trips throw (0.317709ms)
+[10:30:09.690] [33mWARN[39m (85999): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.690] [33mWARN[39m (85999): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.691] [33mWARN[39m (85999): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.691] [33mWARN[39m (85999): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.691] [33mWARN[39m (85999): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.691] [33mWARN[39m (85999): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.691] [33mWARN[39m (85999): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.691] [33mWARN[39m (85999): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.692] [33mWARN[39m (85999): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.692] [33mWARN[39m (85999): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.692] [33mWARN[39m (85999): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.692] [33mWARN[39m (85999): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.692] [33mWARN[39m (85999): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.692] [33mWARN[39m (85999): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+  ✔ follow graph throw · trip membership throw · location error · upcoming trips ok (0.374375ms)
+  ✔ follow graph throw · trip membership throw · location error · upcoming trips error (0.384458ms)
+  ✔ follow graph throw · trip membership throw · location error · upcoming trips throw (0.343417ms)
+  ✔ follow graph throw · trip membership throw · location throw · upcoming trips ok (0.256ms)
+[10:30:09.692] [33mWARN[39m (85999): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.692] [33mWARN[39m (85999): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.692] [33mWARN[39m (85999): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.692] [33mWARN[39m (85999): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.693] [33mWARN[39m (85999): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.693] [33mWARN[39m (85999): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.693] [33mWARN[39m (85999): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.693] [33mWARN[39m (85999): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.693] [33mWARN[39m (85999): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.693] [33mWARN[39m (85999): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.693] [33mWARN[39m (85999): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.693] [33mWARN[39m (85999): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.693] [33mWARN[39m (85999): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.693] [33mWARN[39m (85999): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.693] [33mWARN[39m (85999): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+  ✔ follow graph throw · trip membership throw · location throw · upcoming trips error (0.271834ms)
+  ✔ follow graph throw · trip membership throw · location throw · upcoming trips throw (0.21ms)
+✔ loadViewerContext — the same context whichever reads fail (46.34ms)
+[10:30:09.694] [33mWARN[39m (85999): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.694] [33mWARN[39m (85999): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.694] [33mWARN[39m (85999): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:30:09.694] [33mWARN[39m (85999): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
 ▶ loadViewerContext — the second-degree read waits for the whole follow graph
-  ✔ is not issued while the follow graph is still in flight, whatever else has answered (213.254292ms)
-  ✔ is seeded with the complete set when the follow graph answers first and the others are slow (49.001417ms)
-[10:07:39.591] [33mWARN[39m (6682): [36mwall: upcoming trips read failed — no destination boost[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.592] [33mWARN[39m (6682): [36mwall: upcoming trips read failed[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.592] [33mWARN[39m (6682): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
-    [35mroute[39m: "wall"
-    [35mcode[39m: "XX000"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.592] [33mWARN[39m (6682): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
-    [35mroute[39m: "wall"
-    [35mcode[39m: "XX000"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.592] [33mWARN[39m (6682): [36mwall: upcoming trips read failed — no destination boost[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.592] [33mWARN[39m (6682): [36mwall: upcoming trips read failed[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.592] [33mWARN[39m (6682): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
-    [35mroute[39m: "wall"
-    [35mcode[39m: "XX000"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.593] [33mWARN[39m (6682): [36mwall: viewer location read threw[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.593] [33mWARN[39m (6682): [36mwall: viewer location read threw[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.593] [33mWARN[39m (6682): [36mwall: upcoming trips read failed — no destination boost[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.593] [33mWARN[39m (6682): [36mwall: viewer location read threw[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.593] [33mWARN[39m (6682): [36mwall: upcoming trips read failed[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.593] [33mWARN[39m (6682): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.594] [33mWARN[39m (6682): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.594] [33mWARN[39m (6682): [36mwall: upcoming trips read failed — no destination boost[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.594] [33mWARN[39m (6682): [36mwall: upcoming trips read failed[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.594] [33mWARN[39m (6682): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.594] [33mWARN[39m (6682): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
-    [35mroute[39m: "wall"
-    [35mcode[39m: "XX000"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.594] [33mWARN[39m (6682): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.594] [33mWARN[39m (6682): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
-    [35mroute[39m: "wall"
-    [35mcode[39m: "XX000"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.594] [33mWARN[39m (6682): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.594] [33mWARN[39m (6682): [36mwall: upcoming trips read failed — no destination boost[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.594] [33mWARN[39m (6682): [36mwall: upcoming trips read failed[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.595] [33mWARN[39m (6682): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
-    [35mroute[39m: "wall"
-    [35mcode[39m: "XX000"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.595] [33mWARN[39m (6682): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.595] [33mWARN[39m (6682): [36mwall: viewer location read threw[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.595] [33mWARN[39m (6682): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.595] [33mWARN[39m (6682): [36mwall: viewer location read threw[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.595] [33mWARN[39m (6682): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.595] [33mWARN[39m (6682): [36mwall: upcoming trips read failed — no destination boost[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.595] [33mWARN[39m (6682): [36mwall: viewer location read threw[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.595] [33mWARN[39m (6682): [36mwall: upcoming trips read failed[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.595] [33mWARN[39m (6682): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.595] [33mWARN[39m (6682): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.595] [33mWARN[39m (6682): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.595] [33mWARN[39m (6682): [36mwall: upcoming trips read failed — no destination boost[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.596] [33mWARN[39m (6682): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.596] [33mWARN[39m (6682): [36mwall: upcoming trips read failed[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.596] [33mWARN[39m (6682): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.596] [33mWARN[39m (6682): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
-    [35mroute[39m: "wall"
-    [35mcode[39m: "XX000"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.596] [33mWARN[39m (6682): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.596] [33mWARN[39m (6682): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
-    [35mroute[39m: "wall"
-    [35mcode[39m: "XX000"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.596] [33mWARN[39m (6682): [36mwall: upcoming trips read failed — no destination boost[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.596] [33mWARN[39m (6682): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.596] [33mWARN[39m (6682): [36mwall: upcoming trips read failed[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.596] [33mWARN[39m (6682): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
-    [35mroute[39m: "wall"
-    [35mcode[39m: "XX000"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.596] [33mWARN[39m (6682): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.596] [33mWARN[39m (6682): [36mwall: viewer location read threw[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.596] [33mWARN[39m (6682): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.596] [33mWARN[39m (6682): [36mwall: viewer location read threw[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.596] [33mWARN[39m (6682): [36mwall: upcoming trips read failed — no destination boost[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.596] [33mWARN[39m (6682): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.596] [33mWARN[39m (6682): [36mwall: viewer location read threw[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.596] [33mWARN[39m (6682): [36mwall: upcoming trips read failed[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.597] [33mWARN[39m (6682): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.597] [33mWARN[39m (6682): [36mwall: upcoming trips read failed — no destination boost[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.597] [33mWARN[39m (6682): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.597] [33mWARN[39m (6682): [36mwall: upcoming trips read failed[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.597] [33mWARN[39m (6682): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.597] [33mWARN[39m (6682): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
-    [35mroute[39m: "wall"
-    [35mcode[39m: "XX000"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.597] [33mWARN[39m (6682): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.597] [33mWARN[39m (6682): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
-    [35mroute[39m: "wall"
-    [35mcode[39m: "XX000"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.597] [33mWARN[39m (6682): [36mwall: upcoming trips read failed — no destination boost[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.597] [33mWARN[39m (6682): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.597] [33mWARN[39m (6682): [36mwall: upcoming trips read failed[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.597] [33mWARN[39m (6682): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
-    [35mroute[39m: "wall"
-    [35mcode[39m: "XX000"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.597] [33mWARN[39m (6682): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.597] [33mWARN[39m (6682): [36mwall: viewer location read threw[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.597] [33mWARN[39m (6682): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.597] [33mWARN[39m (6682): [36mwall: viewer location read threw[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.597] [33mWARN[39m (6682): [36mwall: upcoming trips read failed — no destination boost[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.597] [33mWARN[39m (6682): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.597] [33mWARN[39m (6682): [36mwall: viewer location read threw[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.597] [33mWARN[39m (6682): [36mwall: upcoming trips read failed[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.597] [33mWARN[39m (6682): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.597] [33mWARN[39m (6682): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.597] [33mWARN[39m (6682): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.598] [33mWARN[39m (6682): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.598] [33mWARN[39m (6682): [36mwall: upcoming trips read failed — no destination boost[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.598] [33mWARN[39m (6682): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.598] [33mWARN[39m (6682): [36mwall: upcoming trips read failed[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.598] [33mWARN[39m (6682): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.598] [33mWARN[39m (6682): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.598] [33mWARN[39m (6682): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
-    [35mroute[39m: "wall"
-    [35mcode[39m: "XX000"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.598] [33mWARN[39m (6682): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.598] [33mWARN[39m (6682): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.598] [33mWARN[39m (6682): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
-    [35mroute[39m: "wall"
-    [35mcode[39m: "XX000"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.598] [33mWARN[39m (6682): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.598] [33mWARN[39m (6682): [36mwall: upcoming trips read failed — no destination boost[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.598] [33mWARN[39m (6682): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.598] [33mWARN[39m (6682): [36mwall: upcoming trips read failed[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.598] [33mWARN[39m (6682): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
-    [35mroute[39m: "wall"
-    [35mcode[39m: "XX000"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.598] [33mWARN[39m (6682): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.598] [33mWARN[39m (6682): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.598] [33mWARN[39m (6682): [36mwall: viewer location read threw[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.598] [33mWARN[39m (6682): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.598] [33mWARN[39m (6682): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.598] [33mWARN[39m (6682): [36mwall: viewer location read threw[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.598] [33mWARN[39m (6682): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.598] [33mWARN[39m (6682): [36mwall: upcoming trips read failed — no destination boost[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.598] [33mWARN[39m (6682): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.598] [33mWARN[39m (6682): [36mwall: viewer location read threw[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.598] [33mWARN[39m (6682): [36mwall: upcoming trips read failed[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.598] [33mWARN[39m (6682): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.598] [33mWARN[39m (6682): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.599] [33mWARN[39m (6682): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.599] [33mWARN[39m (6682): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.599] [33mWARN[39m (6682): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.599] [33mWARN[39m (6682): [36mwall: upcoming trips read failed — no destination boost[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.599] [33mWARN[39m (6682): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.599] [33mWARN[39m (6682): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.599] [33mWARN[39m (6682): [36mwall: upcoming trips read failed[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.599] [33mWARN[39m (6682): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.599] [33mWARN[39m (6682): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.599] [33mWARN[39m (6682): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
-    [35mroute[39m: "wall"
-    [35mcode[39m: "XX000"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.599] [33mWARN[39m (6682): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.599] [33mWARN[39m (6682): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.599] [33mWARN[39m (6682): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
-    [35mroute[39m: "wall"
-    [35mcode[39m: "XX000"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.599] [33mWARN[39m (6682): [36mwall: upcoming trips read failed — no destination boost[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.599] [33mWARN[39m (6682): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.599] [33mWARN[39m (6682): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.599] [33mWARN[39m (6682): [36mwall: upcoming trips read failed[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.599] [33mWARN[39m (6682): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
-    [35mroute[39m: "wall"
-    [35mcode[39m: "XX000"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.599] [33mWARN[39m (6682): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.599] [33mWARN[39m (6682): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.599] [33mWARN[39m (6682): [36mwall: viewer location read threw[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.599] [33mWARN[39m (6682): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.599] [33mWARN[39m (6682): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.599] [33mWARN[39m (6682): [36mwall: viewer location read threw[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.599] [33mWARN[39m (6682): [36mwall: upcoming trips read failed — no destination boost[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.599] [33mWARN[39m (6682): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.599] [33mWARN[39m (6682): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.599] [33mWARN[39m (6682): [36mwall: viewer location read threw[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.599] [33mWARN[39m (6682): [36mwall: upcoming trips read failed[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.599] [33mWARN[39m (6682): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.599] [33mWARN[39m (6682): [36mwall: follow graph read threw[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.600] [33mWARN[39m (6682): [36mwall: follow graph read threw[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.600] [33mWARN[39m (6682): [36mwall: upcoming trips read failed — no destination boost[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.600] [33mWARN[39m (6682): [36mwall: upcoming trips read failed[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.600] [33mWARN[39m (6682): [36mwall: follow graph read threw[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.600] [33mWARN[39m (6682): [36mwall: follow graph read threw[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.600] [33mWARN[39m (6682): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
-    [35mroute[39m: "wall"
-    [35mcode[39m: "XX000"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.600] [33mWARN[39m (6682): [36mwall: follow graph read threw[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.600] [33mWARN[39m (6682): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
-    [35mroute[39m: "wall"
-    [35mcode[39m: "XX000"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.600] [33mWARN[39m (6682): [36mwall: upcoming trips read failed — no destination boost[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.600] [33mWARN[39m (6682): [36mwall: upcoming trips read failed[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.600] [33mWARN[39m (6682): [36mwall: follow graph read threw[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.600] [33mWARN[39m (6682): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
-    [35mroute[39m: "wall"
-    [35mcode[39m: "XX000"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.600] [33mWARN[39m (6682): [36mwall: viewer location read threw[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.600] [33mWARN[39m (6682): [36mwall: follow graph read threw[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.600] [33mWARN[39m (6682): [36mwall: viewer location read threw[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.600] [33mWARN[39m (6682): [36mwall: follow graph read threw[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.600] [33mWARN[39m (6682): [36mwall: upcoming trips read failed — no destination boost[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.600] [33mWARN[39m (6682): [36mwall: viewer location read threw[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.600] [33mWARN[39m (6682): [36mwall: upcoming trips read failed[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.600] [33mWARN[39m (6682): [36mwall: follow graph read threw[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.600] [33mWARN[39m (6682): [36mwall: follow graph read threw[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.600] [33mWARN[39m (6682): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.601] [33mWARN[39m (6682): [36mwall: follow graph read threw[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.601] [33mWARN[39m (6682): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.601] [33mWARN[39m (6682): [36mwall: upcoming trips read failed — no destination boost[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.601] [33mWARN[39m (6682): [36mwall: upcoming trips read failed[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.601] [33mWARN[39m (6682): [36mwall: follow graph read threw[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.601] [33mWARN[39m (6682): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.601] [33mWARN[39m (6682): [36mwall: follow graph read threw[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.601] [33mWARN[39m (6682): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
-    [35mroute[39m: "wall"
-    [35mcode[39m: "XX000"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.601] [33mWARN[39m (6682): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.601] [33mWARN[39m (6682): [36mwall: follow graph read threw[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.601] [33mWARN[39m (6682): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
-    [35mroute[39m: "wall"
-    [35mcode[39m: "XX000"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.601] [33mWARN[39m (6682): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.601] [33mWARN[39m (6682): [36mwall: upcoming trips read failed — no destination boost[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.601] [33mWARN[39m (6682): [36mwall: upcoming trips read failed[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.601] [33mWARN[39m (6682): [36mwall: follow graph read threw[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.601] [33mWARN[39m (6682): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
-    [35mroute[39m: "wall"
-    [35mcode[39m: "XX000"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.601] [33mWARN[39m (6682): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.615] [33mWARN[39m (6682): [36mwall: viewer location read threw[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.615] [33mWARN[39m (6682): [36mwall: follow graph read threw[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.615] [33mWARN[39m (6682): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.615] [33mWARN[39m (6682): [36mwall: viewer location read threw[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.615] [33mWARN[39m (6682): [36mwall: follow graph read threw[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.615] [33mWARN[39m (6682): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.615] [33mWARN[39m (6682): [36mwall: upcoming trips read failed — no destination boost[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.616] [33mWARN[39m (6682): [36mwall: viewer location read threw[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.616] [33mWARN[39m (6682): [36mwall: upcoming trips read failed[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.616] [33mWARN[39m (6682): [36mwall: follow graph read threw[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.616] [33mWARN[39m (6682): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.616] [33mWARN[39m (6682): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.616] [33mWARN[39m (6682): [36mwall: follow graph read threw[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.616] [33mWARN[39m (6682): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.616] [33mWARN[39m (6682): [36mwall: follow graph read threw[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.616] [33mWARN[39m (6682): [36mwall: upcoming trips read failed — no destination boost[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.616] [33mWARN[39m (6682): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.616] [33mWARN[39m (6682): [36mwall: upcoming trips read failed[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.616] [33mWARN[39m (6682): [36mwall: follow graph read threw[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.616] [33mWARN[39m (6682): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.616] [33mWARN[39m (6682): [36mwall: follow graph read threw[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.616] [33mWARN[39m (6682): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
-    [35mroute[39m: "wall"
-    [35mcode[39m: "XX000"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.616] [33mWARN[39m (6682): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.616] [33mWARN[39m (6682): [36mwall: follow graph read threw[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.616] [33mWARN[39m (6682): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
-    [35mroute[39m: "wall"
-    [35mcode[39m: "XX000"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.616] [33mWARN[39m (6682): [36mwall: upcoming trips read failed — no destination boost[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.616] [33mWARN[39m (6682): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.616] [33mWARN[39m (6682): [36mwall: upcoming trips read failed[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.616] [33mWARN[39m (6682): [36mwall: follow graph read threw[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.616] [33mWARN[39m (6682): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
-    [35mroute[39m: "wall"
-    [35mcode[39m: "XX000"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.617] [33mWARN[39m (6682): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.617] [33mWARN[39m (6682): [36mwall: viewer location read threw[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.617] [33mWARN[39m (6682): [36mwall: follow graph read threw[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.617] [33mWARN[39m (6682): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.617] [33mWARN[39m (6682): [36mwall: viewer location read threw[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.617] [33mWARN[39m (6682): [36mwall: follow graph read threw[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.617] [33mWARN[39m (6682): [36mwall: upcoming trips read failed — no destination boost[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.617] [33mWARN[39m (6682): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.617] [33mWARN[39m (6682): [36mwall: viewer location read threw[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.617] [33mWARN[39m (6682): [36mwall: upcoming trips read failed[39m
-    [35mroute[39m: "wall"
-    err: {
-      "type": "Error"
-    }
-[10:07:39.634] [33mWARN[39m (6682): [36mwall: follow graph read threw[39m
-    [35mroute[39m: "wall"
-    [35mviewerId[39m: "viewer-1"
-    [35mcode[39m: "wall_follow_graph_unknown"
-    err: {
-      "type": "Error"
-    }
-  ✔ waits for the LAST page of a follow graph that takes two reads (101.68425ms)
-✔ loadViewerContext — the second-degree read waits for the whole follow graph (364.262708ms)
+  ✔ is not issued while the follow graph is still in flight, whatever else has answered (22.813208ms)
+  ✔ is seeded with the complete set when the follow graph answers first and the others are slow (21.917458ms)
+  ✔ waits for the LAST page of a follow graph that takes two reads (35.422ms)
+✔ loadViewerContext — the second-degree read waits for the whole follow graph (80.357959ms)
+▶ loadViewerContext — does not return while any of its reads is unanswered
+  ✔ waits for user_follows when it is the last to answer (34.108542ms)
+  ✔ waits for trip_members when it is the last to answer (36.427917ms)
+  ✔ waits for profiles when it is the last to answer (36.6805ms)
+  ✔ waits for trips when it is the last to answer (35.857708ms)
+  ✔ with nobody followed there is no later read to hide behind: all four are still waited for (0.696292ms)
+✔ loadViewerContext — does not return while any of its reads is unanswered (144.145167ms)
 ▶ loadViewerContext — the four independent reads are in flight together
-  ✔ issues all four before any is answered, then the second-degree read: two round trips, not five (41.365666ms)
-[10:07:40.040] [33mWARN[39m (6682): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+  ✔ issues all four before any is answered, then the second-degree read: two round trips, not five (13.774209ms)
+  ✔ a read that throws does not hold the others back or stop them (14.836541ms)
+✔ loadViewerContext — the four independent reads are in flight together (28.790667ms)
+[10:30:09.933] [33mWARN[39m (85999): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
     [35mroute[39m: "wall"
     [35mviewerId[39m: "viewer-1"
     err: {
       "type": "Error"
     }
-  ✔ a read that throws does not hold the others back or stop them (51.861625ms)
-✔ loadViewerContext — the four independent reads are in flight together (93.397ms)
-ℹ tests 86
-ℹ suites 3
-ℹ pass 86
+ℹ tests 91
+ℹ suites 4
+ℹ pass 91
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 6397.614167
+ℹ duration_ms 1373.086333

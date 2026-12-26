@@ -1,7 +1,7 @@
 {
   "evidence_class": "STRUCTURAL: real /wall router over loopback HTTP against the in-memory fake Supabase client, seeded 150-post corpus. Counts of database calls and of sequential round trips. Not a latency.",
-  "baseline": "PERF-001 candidate, commit f79f234e18 (evidence/PERF-001/wall-structural.candidate.ledger.run1..4.json, byte-identical)",
-  "candidate": "f79f234e18 + PERF-003 working tree (evidence/PERF-003/wall-structural.candidate.ledger.run1..3.json, byte-identical)",
+  "baseline": "PERF-001 candidate, commit f79f234e18 (evidence/PERF-001/wall-structural.candidate.ledger.run1..4.json, byte-identical; taken on d29bc5e742 plus the then-uncommitted change, which was committed unchanged as f79f234e18)",
+  "candidate": "f79f234e18 + the PERF-003 change, committed unchanged as 0190013caa (evidence/PERF-003/wall-structural.candidate.ledger.run1..3.json, byte-identical). The ledgers were written before two later edits to wallPerformance.test.ts (a lower ratchet and one added assertion), neither of which changes what is counted; the integrated run on the program branch repeats them on the final bytes.",
   "frozen_rule": "KEEP if warm depth of the 20-item page falls 35 -> 33 or fewer with reads, writes and page content unchanged, and the widest round does not grow",
   "page_content": {
     "itemsSha256_before": "f90166b35c61c0388d069d7bd15f2a8d0c78bf83b13064104eb1d270acd0b85e",
@@ -51,11 +51,17 @@
       "before": 0,
       "after": 0
     },
-    "widest_round_calls_in_flight": {
+    "most_calls_issued_in_one_round": {
       "before": 153,
-      "after": 153
+      "after": 153,
+      "note": "150 of these are rank_events inserts, which the fake answers at once and does not hold; this is calls issued between two releases, not calls in flight together"
     },
-    "opening_round_calls_in_flight": {
+    "most_reads_held_together": {
+      "before": 7,
+      "after": 7,
+      "note": "counted from the round trace; the widest round of held reads is the supplementary-family round"
+    },
+    "reads_held_together_in_the_opening_round": {
       "before": 1,
       "after": 5
     }
@@ -74,5 +80,6 @@
     "user_follows",
     "wall_session_intents"
   ],
-  "not_claimed": "No latency. The benchmark's 'modelled at 4 ms per round trip' line adds measured CPU time, which moved from about 3 ms to about 27 ms between runs as the host's load average rose from about 15 to over 50; it is not comparable across these runs and is not used."
+  "not_claimed": "No latency. The benchmark's 'modelled at 4 ms per round trip' line adds measured CPU time, which moved from about 3 ms to about 27 ms between runs as the host's load average rose from about 15 to over 50; it is not comparable across these runs and is not used.",
+  "scope_note": "loadViewerContext has three other callers (GET /wall/live, POST /wall/session-intent, the revalidate route). They get the same overlap inside the loader; this benchmark measures only GET /wall."
 }

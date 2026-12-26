@@ -25,7 +25,13 @@
  *      with the COMPLETE follow set even when the follow graph is the last of
  *      the four to answer, and even when the graph takes two pages to read —
  *      never with an empty or half-read set because it started early.
- *   3. THE OVERLAP IS REAL. With every query held, all four reads must have
+ *   3. EVERY ONE OF THE FOUR IS WAITED FOR. Starting reads together makes it
+ *      possible to return before one of them has answered — with an empty
+ *      `viewerTripIds`, which withholds trip-only posts from a member, or no
+ *      city. The loader must not settle while any of the four is unanswered.
+ *      (Found by the independent review of PERF-003: four such mutants passed
+ *      an earlier version of this file.)
+ *   4. THE OVERLAP IS REAL. With every query held, all four reads must have
  *      been issued before any is answered. At the commit before the change only
  *      the first is, and this test fails there.
  *
@@ -111,7 +117,10 @@ function client(plan: Plan, opts: { hold?: boolean; followPages?: Array<Array<{ 
             : table === "trips" ? ROWS.trips : [];
     const run = (value: () => unknown): Promise<any> => {
       issued.push(label);
-      if (!opts.hold) return Promise.resolve(value());
+      // Not held: answer on a LATER turn of the event loop, as a database does.
+      // An already-resolved promise would let a read nobody waits for finish a
+      // few microtasks before the loader returns, and hide that it was dropped.
+      if (!opts.hold) return new Promise((resolve) => setImmediate(() => resolve(value())));
       return new Promise((resolve) => held.push({ label, go: () => resolve(value()) }));
     };
     const b: any = {
@@ -277,7 +286,41 @@ describe("loadViewerContext — the second-degree read waits for the whole follo
   });
 });
 
-// ── 3. The overlap is real ───────────────────────────────────────────────────
+// ── 3. Every one of the four is waited for ───────────────────────────────────
+
+describe("loadViewerContext — does not return while any of its reads is unanswered", () => {
+  const ALL_OK: Plan = { follows: "ok", tripMembers: "ok", profile: "ok", trips: "ok" };
+
+  for (const slow of ["user_follows", "trip_members", "profiles", "trips"]) {
+    it(`waits for ${slow} when it is the last to answer`, async () => {
+      const c = client(ALL_OK, { hold: true });
+      let settled = false;
+      const pending = loadViewerContext(c.sc, VIEWER);
+      void pending.then(() => { settled = true; }, () => { settled = true; });
+
+      await answerAllBut(c, slow);
+      assert.deepEqual(c.inFlight(), [slow], `expected only ${slow} to be unanswered`);
+      await quiet();
+      assert.equal(settled, false, `the context was returned while ${slow} had not answered`);
+
+      c.release(slow);
+      await answerAllBut(c);
+      assert.deepStrictEqual(await pending, expected(ALL_OK));
+    });
+  }
+
+  it("with nobody followed there is no later read to hide behind: all four are still waited for", async () => {
+    // No follows means no second-degree read, so nothing after the four keeps
+    // the loader busy. A loader that waited only for the follow graph would
+    // return here with no trips and no city.
+    const c = client(ALL_OK, { followPages: [[]] });
+    const ctx = await loadViewerContext(c.sc, VIEWER);
+    assert.deepStrictEqual(ctx, { ...expected(ALL_OK), followedCreatorIds: new Set(), mutualFollowedAuthorIds: new Set() });
+    assert.equal(c.issued.includes("user_follows:second-degree"), false);
+  });
+});
+
+// ── 4. The overlap is real ───────────────────────────────────────────────────
 
 describe("loadViewerContext — the four independent reads are in flight together", () => {
   it("issues all four before any is answered, then the second-degree read: two round trips, not five", async () => {

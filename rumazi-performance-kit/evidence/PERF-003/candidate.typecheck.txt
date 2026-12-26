@@ -1,0 +1,3 @@
+# npx tsc -p tsconfig.json --noEmit (product sources; src/test is excluded by this config); exit=0
+# src/test/wallViewerContextOverlap.test.ts compiled with tsconfig.test.json settings together with the package's sources and declarations; exit=0, diagnostics: 0
+# pnpm run -s typecheck:tests reports '0 diagnostics across 0 files' in this setup, so it checks nothing here
