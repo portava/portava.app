@@ -100,7 +100,7 @@ import { enrichSpans } from '../lib/enrichSpans'; import { BOOKING_CHAT_WORDS } 
 import { circleThreadTitle } from '../lib/displayName'; import { readRecentMessages, readRosterPaged, selectByIdsChunked, asSupabaseResult, asPageResult, sortByActivityDesc, nameVisibilitySetChunked, catchUpInbox, readNewestVisibleMessage, mapLimit, INBOX_CATCHUP_CONCURRENCY } from '../services/telegraph/inboxReads.js'; // past db-max-rows (TELEGRAPH lane 2026-10-03)
 import { NotificationService } from '../services/notifications/NotificationService.js'; import { readThreadNotificationStates, NO_THREAD_CHOICE, writeThreadNotificationChoice } from '../services/telegraph/threadNotificationState.js'; import { decideThreadNotification } from '../domain/telegraph/policies/threadNotificationPolicy.js'; // §30A.6, census T398 — on this line so no cited line moves
 import { NotificationRouter } from '../services/notifications/NotificationRouter.js';
-import { readBlockExclusions, isExcluded } from '../lib/exclusionSet.js'; import { refusedHighlightOwners } from '../lib/highlightOwnerAccounts.js'; import { withholdLocationAcrossBlocks, isLocationWithheld } from '../services/telegraph/locationAcrossBlocks.js'; import { applySharedCardTruth, withheldCardBody, isSharedCardRow } from '../services/telegraph/sharedCardTruth.js'; // census-telegraph T448/T359/T445 (lane w-tg-cardtruth): a shared card is served as its source is NOW, for this viewer — PR-TREL-5 (§76): a location never crosses a block on the read path
+import { readBlockExclusions, isExcluded } from '../lib/exclusionSet.js'; import { refusedOwners } from '../lib/contentOwnerAccounts.js'; import { withholdLocationAcrossBlocks, isLocationWithheld } from '../services/telegraph/locationAcrossBlocks.js'; import { applySharedCardTruth, withheldCardBody, isSharedCardRow } from '../services/telegraph/sharedCardTruth.js'; // census-telegraph T448/T359/T445 (lane w-tg-cardtruth): a shared card is served as its source is NOW, for this viewer — PR-TREL-5 (§76): a location never crosses a block on the read path
 
 const router = Router();
 
@@ -1454,7 +1454,7 @@ router.get('/me/unread-counts', async (req, res) => {
       req.log.warn({ err: circleErr }, 'unread-counts: circle membership unreadable — newHighlights reported as 0'); degraded.push('newHighlights');
     }
     const inCircle = (circleRows ?? []).map((r: any) => r.other_id as string).filter((id: string) => !isExcluded(blockSet, id));
-    const closed = await refusedHighlightOwners(sc, user.id, inCircle, req.log, 'GET /me/unread-counts'); if ([...closed.values()].includes('owner_unreadable')) degraded.push('newHighlights');
+    const closed = await refusedOwners(sc, user.id, inCircle, req.log, 'GET /me/unread-counts'); if ([...closed.values()].includes('owner_unreadable')) degraded.push('newHighlights');
     const circleIds = inCircle.filter((id: string) => !closed.has(id)); // banned, suspended, deactivated or being deleted: in no list, so not in the number either
 
     if (circleIds.length > 0) {
