@@ -739,23 +739,23 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
 
   // Each branch selects the updated row (count) to detect zero-match (false positive).
   if (target === "post") {
-    const newStatus: PostState =
-      action === "approve" ? "published" :
-      action === "reject"  ? "private" : // its author's alone, and no author route sends a post out from it
-      "pending_safety_review"; const { data: before } = await sc.from("posts").select("post_status").eq("id", id).maybeSingle();
-
-    const write = sc
-      .from("posts")
-      .update({ post_status: newStatus })
-      .eq("id", id); const { data: updated, error } = await (action === "approve" ? write.neq("post_status", CANCELLED_BY_AUTHOR) : write)
-      .select("id");
-
-    if (error) { sendError(res, "db_error", error.message); return; }
-    if (!updated || (updated as any[]).length === 0) { if (action === "approve" && await refusedAsCancelled(res, sc, id)) return;
-      res.status(404).json({ error: "not_found", message: "Post not found" });
+    // "approve" says that nothing is wrong with the post, and no more: one that waited waits again,
+    // and one that its author had cancelled stays cancelled (decideAboutPost, at the end of this file).
+    const decision = await decideAboutPost(sc, id, action === "approve" ? "approve" : action === "reject" ? "reject" : "flag");
+    if (!decision.ok) {
+      sendError(res, decision.code, decision.message);
       return;
-    } if (newStatus === "published" && (before as any)?.post_status !== "published") await afterRelease(sc, id, req.log); // also out of a rejection: it may never have been out
+    }
+
+    // Its stamps and notices, when it is out now and was not. Also out of a review that began
+    // before anybody saw it, or in which its author has mentioned somebody.
+    if (decision.is === "published" && decision.was !== "published") {
+      await afterRelease(sc, id, req.log);
+    }
     await syncPostPlace(sc, id); // a post taken down takes the place it had added off the shared list; one approved adds it (lib/places/postPlace)
+
+    // The audit row keeps the state that the decision replaced, under the name that
+    // `remove_reported_content` (migration 4004) gave it: an approval finds the way back there.
     // Audit against the post OWNER (fail-closed). Skip the user-scoped row only
     // when no accountable owner resolves — never fabricate one, and never skip
     // it in silence (see resolveOwnerLoudly / auditOutcome above).
@@ -763,7 +763,7 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
     if (ownerId) {
       const audit = await logModerationAction(
         sc, ownerId, userId, contentActionType, reason ?? null,
-        { target: "post", target_type: "post", target_id: id, ...link.metadata },
+        { target: "post", target_type: "post", target_id: id, previous_post_status: decision.was, ...link.metadata },
       );
       if (!audit.ok) { sendError(res, "db_error", `Audit write failed: ${audit.error}`, { exposeDetail: true }); return; }
       auditOutcome = "recorded";
@@ -1019,20 +1019,39 @@ import { isExactObjectPath } from "../lib/mediaUrl.js";
 
 // ── a moderator decides about a post ─────────────────────────────────────────
 
-/** What the database can store. Typed, because the client here is not: a word it does not know is refused there, and nothing changes. */
-type PostState = Database["public"]["Enums"]["delayed_post_status"];
-const CANCELLED_BY_AUTHOR: PostState = "canceled";
+const POST_DECISION_ATTEMPTS = 3;
+
+type PostDecision =
+  | { ok: true; was: PostState; is: PostState }
+  | { ok: false; code: "not_found" | "conflict" | "db_error"; message: string };
 
 /**
- * To approve a post is to find nothing wrong with it. Whether it is posted at all
- * stays its author's choice, so one that they have cancelled is not published.
- * Asked when an approval has changed nothing: true, and answered, unless the post
- * is not there.
+ * Writes what a moderator has decided about a post. When a post goes out, and whether
+ * it does, stays its author's choice: an approval gives a post under review the state
+ * back that it had, and leaves every other post as it is.
+ *
+ * The write names the state that it replaces. The author may cancel, or the publisher
+ * send the post out, while the moderator presses: then it is looked at again.
  */
-async function refusedAsCancelled(res: Parameters<typeof sendError>[0], sc: any, id: string): Promise<boolean> {
-  const { data: post, error } = await sc.from("posts").select("id").eq("id", id).maybeSingle();
-  if (error) { sendError(res, "db_error", error.message); return true; }
-  if (post) sendError(res, "conflict", "The author has cancelled this post, so it was not published. Nothing was changed.");
-  return Boolean(post);
+async function decideAboutPost(sc: any, id: string, action: "approve" | "reject" | "flag"): Promise<PostDecision> {
+  for (let attempt = 0; attempt < POST_DECISION_ATTEMPTS; attempt++) {
+    const { data: post, error: unread } = await sc.from("posts")
+      .select(`post_status, ${BEFORE_REVIEW_COLUMNS}`).eq("id", id).maybeSingle();
+    if (unread) return { ok: false, code: "db_error", message: unread.message };
+    if (!post) return { ok: false, code: "not_found", message: "Post not found" };
+    const was = post.post_status as PostState;
+    let is: PostState = was;
+    if (action !== "approve") is = UNDER_REVIEW[action];
+    else if (was === "canceled") return { ok: false, code: "conflict", message: "The author has cancelled this post, so it was not published. Nothing was changed." };
+    else if (isUnderReview(was)) {
+      const before = await stateBeforeReview(sc, id, post);
+      if (!before.ok) return { ok: false, code: "db_error", message: before.message };
+      is = before.state;
+    }
+    const { data: written, error } = await sc.from("posts").update({ post_status: is }).eq("id", id).eq("post_status", was).select("id");
+    if (error) return { ok: false, code: "db_error", message: error.message };
+    if (affectedRows(written) > 0) return { ok: true, was, is };
+  }
+  return { ok: false, code: "conflict", message: "This post kept changing while you decided. Reload it and decide again." };
 }
-import type { Database } from "../lib/database.types.js"; // here, so that no cited line above moves
+import { BEFORE_REVIEW_COLUMNS, isUnderReview, stateBeforeReview, UNDER_REVIEW, type PostState } from "../lib/postRejection.js"; // here, so that no cited line above moves

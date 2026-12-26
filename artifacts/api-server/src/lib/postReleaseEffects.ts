@@ -2,7 +2,7 @@
  * What other people learn from a post being published: the stamps that it earns
  * its author, and the notices of those who are mentioned. A post that waits or is
  * private must not tell either before it is out, so every way out ends in afterRelease:
- * the publisher, "release now", a change of privacy or audience, and a moderator.
+ * the publisher, "release now", a change of privacy or audience, and the end of a review.
  *
  * Everything here may be repeated. A city or milestone stamp is given once, a
  * tag is one row per post and person, and nobody is told twice.
