@@ -58,15 +58,15 @@ import { enforceBookingCreationGates, deriveServiceCountry } from "../../routes/
 import { logger as rootLogger } from "../../lib/logger.js";
 
 import { readWholeFollowGraph } from "./wallFollowGraph.js";
+import { readByIds, readFirstByIds, type Page } from "../../lib/idParts.js";
 
-function chunks<T>(items: T[], size = 500): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
-  return out;
-}
-function newest(rows: any[], limit: number): any[] {
-  return rows.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)) || String(b.id).localeCompare(String(a.id))).slice(0, limit);
-}
+/** The newest `limit` rows: of every part of the followed people, and of the
+ *  parts together. 500 of their ids in one read, as it was, are too long for its
+ *  address (lib/idParts.ts). */
+const newest = (limit: number): Page => ({
+  order: [{ column: "created_at", ascending: false }, { column: "id", ascending: false }],
+  limit,
+});
 
 const logger = rootLogger.child({ svc: "wallCandidateLoaders" });
 
@@ -182,10 +182,10 @@ async function batchProfiles(sc: any, ids: string[]): Promise<Map<string, Author
   const unique = [...new Set(ids)].filter(Boolean);
   if (unique.length === 0) return out;
   try {
-    const pages = await Promise.all(chunks(unique).map(async (ids) => rowsOrThrow(
-      await sc.from("profiles").select("id, display_name, username, avatar_url, account_status").in("id", ids),
-    )));
-    const rows = pages.flat();
+    // Every author, in as many reads as their ids need.
+    const rows = rowsOrThrow(await readByIds(unique, (part) => sc
+      .from("profiles").select("id, display_name, username, avatar_url, account_status").in("id", part),
+    ));
     for (const p of rows) {
       out.set(String(p.id), {
         displayName: String(p.display_name ?? p.username ?? "Traveler"),
@@ -210,7 +210,7 @@ async function batchPlaces(sc: any, ids: string[]): Promise<Map<string, PublicPl
   if (unique.length === 0) return out;
   try {
     const rows = rowsOrThrow(
-      await sc.from("places").select("id, name, city, country_code").in("id", unique.slice(0, 500)),
+      await readByIds(unique, (part) => sc.from("places").select("id, name, city, country_code").in("id", part)),
     );
     for (const pl of rows) {
       out.set(String(pl.id), {
@@ -251,11 +251,11 @@ async function loadCapturedAtByEntity(
   if (!sc || unique.length === 0) return out;
   try {
     const rows = rowsOrThrow(
-      await sc
+      await readByIds(unique, (part) => sc
         .from("media_attachments")
         .select("entity_id, is_cover, position, media_assets(captured_at)")
         .eq("entity_type", entityType)
-        .in("entity_id", unique.slice(0, 500)),
+        .in("entity_id", part)),
     );
     // Best attachment per entity: cover wins, else lowest position. Only an
     // attachment whose asset actually carries a captured_at contributes.
@@ -395,16 +395,16 @@ export async function loadPostcardCandidates(
   // keyed by the postcard entity id, not the post id (spec §16).
   const postcardIdByPostId = new Map<string, string>();
   try {
-    const pages = await Promise.all((opts.wanted ? [opts.wanted] : chunks(followed)).map(async (keys) => {
-      let dq = sc.from("passport_postcards")
+    // Every followed author is queried; the visible page remains bounded. Their
+    // ids do not all fit into one address: each part gives its own newest rows,
+    // and the newest of all are among them (lib/idParts.ts).
+    const rows = rowsOrThrow(await readFirstByIds(opts.wanted ?? followed, (keys) => {
+      const dq = sc.from("passport_postcards")
         .select("id, post_id, user_id, status, deleted_at, created_at")
-        .in(opts.wanted ? "post_id" : "user_id", keys).eq("status", "active")
-        .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(LOADER_FETCH);
-      if (horizon) dq = dq.lte("created_at", horizon);
-      return rowsOrThrow(await dq);
-    }));
-    // Every followed author is queried; the visible page remains bounded.
-    const rows = newest(pages.flat(), LOADER_FETCH);
+        .in(opts.wanted ? "post_id" : "user_id", keys).eq("status", "active");
+      return horizon ? dq.lte("created_at", horizon) : dq;
+    }, newest(LOADER_FETCH)));
+
     // Re-checked in memory (status + tombstone) so a row fed past the query
     // filter cannot resurrect a hidden/reported/deleted postcard on the Wall.
     for (const r of rows) {
@@ -1286,12 +1286,12 @@ export async function loadQuickMediaRow(
   const sinceIso = new Date(nowMs - QUICK_MEDIA_WINDOW_MS).toISOString();
   let assets: any[] = [];
   try {
-    const pages = await Promise.all(chunks(owners).map(async (ownerIds) => rowsOrThrow(await sc
+    const recent = rowsOrThrow(await readFirstByIds(owners, (ownerIds) => sc
       .from("media_assets")
       .select("id, owner_user_id, storage_bucket, storage_path, public_url, media_type, thumbnail_path, thumbnail_url, width, height, duration_ms, moderation_status, processing_status, visibility, created_at")
-      .in("owner_user_id", ownerIds).gte("created_at", sinceIso).eq("processing_status", "ready")
-      .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(200))));
-    assets = newest(pages.flat(), 200).filter((r) => quickMediaAssetServable(r, nowMs) && owners.includes(String(r.owner_user_id)));
+      .in("owner_user_id", ownerIds).gte("created_at", sinceIso).eq("processing_status", "ready"),
+    newest(200)));
+    assets = recent.filter((r) => quickMediaAssetServable(r, nowMs) && owners.includes(String(r.owner_user_id)));
   } catch (err) {
     logger.warn({ err }, "quick media: media_assets read failed — degrading to empty row");
     return { items: [], failed: true };
@@ -1304,12 +1304,12 @@ export async function loadQuickMediaRow(
   const postIdByAsset = new Map<string, string>(); const postcardLinks: Array<{ aid: string; postcardId: string }> = []; // census-wall §17
   try {
     const attachments = rowsOrThrow(
-      await sc
+      await readByIds(assetIds, (part) => sc
         .from("media_attachments")
         .select("media_asset_id, entity_type, entity_id")
-        .in("media_asset_id", assetIds.slice(0, 500))
+        .in("media_asset_id", part)
         .in("entity_type", ["post", "postcard"]),
-    );
+    ));
     for (const att of attachments) {
       const aid = String(att.media_asset_id);
       if (att.entity_type === "postcard") { if (att.entity_id) postcardLinks.push({ aid, postcardId: String(att.entity_id) }); } else if (!postIdByAsset.has(aid) && att.entity_id) postIdByAsset.set(aid, String(att.entity_id)); // census-wall §17: a postcard link names a passport_postcards id, not a post (was: if (!postIdByAsset.has(aid) && att.entity_id) postIdByAsset.set(aid, String(att.entity_id));)
@@ -1322,10 +1322,10 @@ export async function loadQuickMediaRow(
     try {
       const paths = [...new Set(unresolved.map((a) => String(a.storage_path)))];
       const pmRows = rowsOrThrow(
-        await sc
+        await readByIds(paths, (part) => sc
           .from("post_media")
           .select("post_id, storage_path, moderation_status, processing_status")
-          .in("storage_path", paths.slice(0, 500)),
+          .in("storage_path", part)),
       );
       const postByPath = new Map<string, string>();
       for (const pm of pmRows) {
@@ -1349,10 +1349,10 @@ export async function loadQuickMediaRow(
   const postIds = [...new Set([...postIdByAsset.values()])];
   const posts = new Map<string, any>();
   try {
-    const { data, error } = await sc
+    const { data, error } = await readByIds(postIds, (part) => sc
       .from("posts")
       .select("id, author_id, visibility, status, post_status, trip_id")
-      .in("id", postIds.slice(0, 500));
+      .in("id", part));
     if (error) throw error;
     for (const p of (data as any[]) ?? []) posts.set(String(p.id), p);
   } catch (err) {
@@ -1455,7 +1455,7 @@ async function resolvePostcardLinksToPosts(
   try {
     const ids = [...new Set(pending.map((l) => l.postcardId))];
     const rows = rowsOrThrow(
-      await sc.from("passport_postcards").select("id, post_id").in("id", ids.slice(0, 500)),
+      await readByIds(ids, (part) => sc.from("passport_postcards").select("id, post_id").in("id", part)),
     );
     const postByPostcard = new Map<string, string>();
     for (const r of rows) if (r?.id && r?.post_id) postByPostcard.set(String(r.id), String(r.post_id));

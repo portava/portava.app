@@ -646,7 +646,7 @@ async function readScopedMemoryPage(a: {
       if (scope.city !== null) q = q.eq("location_city", scope.city);
       if (scope.country !== null) q = q.eq("location_country", scope.country);
       if (a.precisionEnabled) q = q.or(`owner_id.eq.${viewerId},location_precision.in.(${rungsThatShowScope(scope).join(",")})`);
-      if (a.blockedSet.size > 0) q = q.not("owner_id", "in", `(${[...a.blockedSet].map((b) => `"${b}"`).join(",")})`);
+      if (a.blockedSet.size > 0) q = q.not("owner_id", "in", leaveOut(a.blockedSet).first);
       if (at !== null) q = id !== null ? q.or(`created_at.lt.${at},and(created_at.eq.${at},id.lt.${id})`) : q.lt("created_at", at);
       const { data, error } = await q;
       if (error) { log.error({ err: error }, "memories: scoped discovery failed"); return { ok: false }; }
@@ -768,11 +768,11 @@ router.get("/memories", async (req, res) => {
       .limit(take);
 
     if (blockedSet.size > 0) {
-      // Quoted list, matching the established form in this repo
-      // (routes/discoverySearch.ts, routes/compassHome.ts): PostgREST accepts a
-      // bare uuid, but quoting is what every other `not.in` site here does and
-      // it is the form that stays correct if the values ever stop being uuids.
-      (q as any) = (q as any).not("owner_id", "in", `(${[...blockedSet].map((b) => `"${b}"`).join(",")})`);
+      // As many of them as the address of the read has room for (lib/idParts.ts):
+      // blocked people, and the closed accounts found on the way. The rows of
+      // everybody else in the set are dropped after the read, and the page is
+      // filled up behind them.
+      (q as any) = (q as any).not("owner_id", "in", leaveOut(blockedSet).first);
     }
     if (before) {
       (q as any) = (q as any).lt("created_at", before);
@@ -4074,3 +4074,5 @@ async function readFeedOfOpenOwners(a: OwnerSets & {
   }
   return { ok: true, rows, nextCursor: before }; // still behind closed accounts: the next page goes on from here
 }
+
+import { leaveOut } from "../lib/idParts.js";

@@ -66,11 +66,11 @@ export async function countUserTrips(
   if (tripIds.size === 0) return { count: 0 };
 
   // Step 3: count only trips that still exist with a non-null status.
-  const { count, error: tripsErr } = await sc
+  const { count, error: tripsErr } = await countByIds(tripIds, (part) => sc
     .from("trips")
     .select("id", { count: "exact", head: true })
-    .in("id", Array.from(tripIds))
-    .not("status", "is", null);
+    .in("id", part)
+    .not("status", "is", null));
 
   if (tripsErr) {
     return { count: null, unavailable: true, reason: `trips count failed: ${tripsErr.message}` };
@@ -83,3 +83,5 @@ export async function countUserTrips(
 
   return { count };
 }
+
+import { countByIds } from "../../../lib/idParts.js";

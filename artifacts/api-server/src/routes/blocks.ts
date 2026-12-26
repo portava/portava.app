@@ -258,10 +258,10 @@ router.get("/me/blocks", async (req, res) => {
   const ids = (rows ?? []).map((r: any) => r.blocked_id as string);
   if (ids.length === 0) { res.status(200).json({ blocked: [] }); return; }
 
-  const { data: profiles, error: profErr } = await client
+  const { data: profiles, error: profErr } = await readByIds(ids, (part) => client
     .from("profiles")
     .select("id, handle, name, avatar_url")
-    .in("id", ids);
+    .in("id", part));
 
   if (profErr) {
     req.log.error({ err: profErr }, "Failed to fetch blocked profiles");
@@ -374,3 +374,5 @@ async function blockToRemove(req: Request, res: Response, client: SupabaseClient
   sendError(res, "degraded_unavailable", "We could not unblock this person right now. Please try again shortly.");
   return "refused";
 }
+
+import { readByIds } from "../lib/idParts.js";

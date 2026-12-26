@@ -180,13 +180,13 @@ router.get("/trips/me", async (req, res) => {
   // archived trip leaves their lists. The Trips tab, the passport Plans tab,
   // Travel History and the trip pickers all read this list, so a deleted trip
   // used to stay in every one of them.
-  const { data: trips, error: tripsErr } = await sc
+  const { data: trips, error: tripsErr } = await readFirstByIds(tripIds, (part) => sc
     .from("trips")
     .select("*")
-    .in("id", tripIds)
+    .in("id", part)
     .not("status", "is", null)
-    .neq("status", "archived")
-    .order("created_at", { ascending: false });
+    .neq("status", "archived"),
+  { order: [{ column: "created_at", ascending: false }] });
 
   if (tripsErr) { sendError(res, "db_error", tripsErr.message); return; }
 
@@ -215,11 +215,11 @@ router.get("/trips/upcoming", async (req, res) => {
   if (tripIds.length === 0) { res.json({ trips: [] }); return; }
 
 
-  const { data: trips, error } = await sc
+  const { data: trips, error } = await readFirstByIds(tripIds, (part) => sc
     .from("trips")
     .select("*")
-    .in("id", tripIds)
-    .order("start_date", { ascending: true });
+    .in("id", part),
+  { order: [{ column: "start_date", ascending: true }] });
 
   if (error) { sendError(res, "db_error", error.message); return; }
   const now = new Date();
@@ -248,11 +248,11 @@ router.get("/trips/active", async (req, res) => {
   if (tripIds.length === 0) { res.json({ trips: [] }); return; }
 
 
-  const { data: trips, error } = await sc
+  const { data: trips, error } = await readFirstByIds(tripIds, (part) => sc
     .from("trips")
     .select("*")
-    .in("id", tripIds)
-    .order("start_date", { ascending: true });
+    .in("id", part),
+  { order: [{ column: "start_date", ascending: true }] });
 
   if (error) { sendError(res, "db_error", error.message); return; }
   const now = new Date();
@@ -280,11 +280,11 @@ router.get("/trips/past", async (req, res) => {
   const tripIds = (memberRows ?? []).map((r: any) => r.trip_id as string);
   if (tripIds.length === 0) { res.json({ trips: [] }); return; }
 
-  const { data: trips, error } = await sc
+  const { data: trips, error } = await readFirstByIds(tripIds, (part) => sc
     .from("trips")
     .select("*")
-    .in("id", tripIds)
-    .order("end_date", { ascending: false });
+    .in("id", part),
+  { order: [{ column: "end_date", ascending: false }] });
 
   if (error) { sendError(res, "db_error", error.message); return; }
   const now = new Date();
@@ -313,10 +313,10 @@ router.get("/trips/invites", async (req, res) => {
   if (!rows || rows.length === 0) { res.json({ invites: [] }); return; }
 
   const tripIds = (rows as any[]).map((r) => r.trip_id as string);
-  const { data: trips, error: tripsErr } = await sc
+  const { data: trips, error: tripsErr } = await readByIds(tripIds, (part) => sc
     .from("trips")
     .select("id, title, destination_city, destination_country, start_date, end_date, timezone, status, cover_url, owner_id")
-    .in("id", tripIds);
+    .in("id", part));
   if (tripsErr) throw readUnavailable("trips", tripsErr);
 
   const tripMap: Record<string, any> = {};
@@ -328,10 +328,10 @@ router.get("/trips/invites", async (req, res) => {
     // Enrichment only: an unreadable `profiles` leaves `inviter: null` on the
     // invite card. The invite itself still lists, and no access decision reads
     // this map — so emptiness IS the right answer here.
-    const { data: profiles } = await sc
+    const { data: profiles } = await readByIds(ownerIds, (part) => sc
       .from("profiles")
       .select("id, handle, name, avatar_url")
-      .in("id", ownerIds);
+      .in("id", part));
     const allowedNames = await nameVisibilitySet(sc, ownerIds);
     for (const p of profiles ?? []) profileMap[(p as any).id] = sanitizeIdentity(p as any, allowedNames, user.id);
   }
@@ -381,7 +381,7 @@ router.get("/trips/join-requests", async (req, res) => {
   const ownedIds = new Set(windows.map(trip => trip.id));
   const cohostIds = [...new Set<string>(accepted.map((member: any) => member.trip_id))].filter(id => !ownedIds.has(id));
   if (cohostIds.length) {
-    const cohostTrips = await sc.from("trips").select("id, status, end_date, timezone").in("id", cohostIds);
+    const cohostTrips = await readByIds(cohostIds, (part) => sc.from("trips").select("id, status, end_date, timezone").in("id", part));
     if (cohostTrips.error) throw readUnavailable("trips", cohostTrips.error);
     windows.push(...(cohostTrips.data ?? []));
   }
@@ -389,12 +389,12 @@ router.get("/trips/join-requests", async (req, res) => {
   const tripIds = windows.filter(trip => !tripHasEnded(trip, now)).map(trip => trip.id);
   if (tripIds.length === 0) { res.json({ requests: [] }); return; }
 
-  const { data: reqs, error } = await sc
+  const { data: reqs, error } = await readFirstByIds(tripIds, (part) => sc
     .from("trip_join_requests")
     .select("*")
-    .in("trip_id", tripIds)
-    .eq("status", "pending")
-    .order("created_at", { ascending: false });
+    .in("trip_id", part)
+    .eq("status", "pending"),
+  { order: [{ column: "created_at", ascending: false }] });
 
   if (error) { sendError(res, "db_error", error.message); return; }
 
@@ -404,10 +404,10 @@ router.get("/trips/join-requests", async (req, res) => {
     // Enrichment only: an unreadable `profiles` leaves `user: null` on the
     // request row. The request, its id and its status still list; nothing
     // gates on this map.
-    const { data: profiles } = await sc
+    const { data: profiles } = await readByIds(userIds, (part) => sc
       .from("profiles")
       .select("id, handle, name, avatar_url")
-      .in("id", userIds);
+      .in("id", part));
     const allowedNames = await nameVisibilitySet(sc, userIds); const across = await identityWithheldAcrossBlocks(sc, user.id, userIds); // a co-host and somebody across a block: `user: null`, and the request can still be answered
     for (const p of profiles ?? []) if (!across.withhold((p as any).id)) profileMap[(p as any).id] = sanitizeIdentity(p as any, allowedNames, user.id);
   }
@@ -3460,3 +3460,5 @@ async function refuseEndedOwnMembership(res: Response, sc: any, tripId: string, 
   res.status(409).json({ error: "membership_inactive", message: left ? "You left this trip. Ask the organizer to invite you again." : "Ask the organizer to invite you again." });
   return true;
 }
+
+import { readByIds, readFirstByIds } from "../lib/idParts.js";

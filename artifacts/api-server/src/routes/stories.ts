@@ -477,14 +477,14 @@ router.get("/stories/feed", asyncHandler(async (req, res) => {
     return;
   }
 
-  const { data: storyRows, error } = await sc
+  const { data: storyRows, error } = await readFirstByIds(candidateOwners, (part) => sc
     .from("stories")
     .select(STORY_COLS)
-    .in("owner_id", candidateOwners)
+    .in("owner_id", part)
     .eq("state", "active")
-    .gt("expires_at", now)
-    .order("created_at", { ascending: false })
-    .limit(limit * 5);
+    .gt("expires_at", now),
+    // The newest of all of them, however many reads it takes to name them.
+    { order: [{ column: "created_at", ascending: false }], limit: limit * 5 });
 
   if (error) {
     req.log.error({ err: error }, "Failed to load story feed");
@@ -528,9 +528,9 @@ router.get("/stories/feed", asyncHandler(async (req, res) => {
   // Fetch view states + author profiles
   const allStoryIds = visible.map((s: any) => s.id as string);
   const [viewedRows, profileRows] = await Promise.all([
-    sc.from("story_views").select("story_id").eq("viewer_id", user.id).in("story_id", allStoryIds),
-    sc.from("profiles").select("id, handle, name, avatar_url, verified").in("id", ownerIds),
-  ]);
+    readByIds(allStoryIds, (part) => sc.from("story_views").select("story_id").eq("viewer_id", user.id).in("story_id", part)),
+    readByIds(ownerIds, (part) => sc.from("profiles").select("id, handle, name, avatar_url, verified").in("id", part)),
+  ]); if (profileRows.error) { req.log.error({ err: profileRows.error, viewerId: user.id }, "stories/feed: authors unreadable"); sendError(res, "degraded_unavailable", "We could not load your stories feed. Please try again."); return; } const failed = new FailedSources(req.log, "stories/feed"); if (viewedRows.error) failed.note("story_views", viewedRows.error); // then "seen" is not known, and the answer names what is missing
 
   const viewedSet = new Set<string>((viewedRows.data ?? []).map((r: any) => r.story_id as string));
   const allowedNames = await nameVisibilitySet(sc, ownerIds);
@@ -543,7 +543,7 @@ router.get("/stories/feed", asyncHandler(async (req, res) => {
   const users = ownerIds.slice(0, limit).map((ownerId) => {
     const stories = (ownerMap.get(ownerId) ?? []).map((s: any) => ({
       ...storyForReader(s, user.id),
-      viewedByMe: viewedSet.has(s.id),
+      viewedByMe: viewedRows.error ? null : viewedSet.has(s.id),
     }));
     return {
       userId: ownerId,
@@ -553,7 +553,7 @@ router.get("/stories/feed", asyncHandler(async (req, res) => {
     };
   });
 
-  res.status(200).json({ users });
+  res.status(200).json({ users, ...failed.body() });
 }));
 
 // ── GET /stories/:id — get single story ──────────────────────────────────────
@@ -1175,3 +1175,6 @@ export async function readStoryFor(sc: any, viewerId: string, id: string): Promi
   const access = await checkStoryAccess(sc, story, viewerId);
   return access.allowed ? { ok: true, story } : { ok: false, reason: "refused", access };
 }
+
+import { readByIds, readFirstByIds } from "../lib/idParts.js";
+import { FailedSources } from "../lib/feedReads.js";

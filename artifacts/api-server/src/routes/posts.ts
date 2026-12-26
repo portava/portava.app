@@ -1180,11 +1180,11 @@ router.get("/posts", async (req, res) => {
     // Cross-check: private followees must also have a user_friendships row.
     let followingIds = rawFollowingIds;
     try {
-      const { data: privateFollowees, error: privateErr } = await sc
+      const { data: privateFollowees, error: privateErr } = await readByIds(rawFollowingIds, (part) => sc
         .from("profiles")
         .select("id")
-        .in("id", rawFollowingIds)
-        .or("is_private.eq.true,passport_visibility.eq.private");
+        .in("id", part)
+        .or("is_private.eq.true,passport_visibility.eq.private"));
       // "None of these followees are private" and "the privacy query was
       // rejected" both arrive as an empty/null list, and only the first one
       // means the defensive layer had nothing to do. A schema/query error here
@@ -1241,26 +1241,26 @@ router.get("/posts", async (req, res) => {
     // ^ census-media §47: the WHOLE hide list, by key; an unread one is NAMED (the page is still served) — never "nothing hidden".
 
     // Step 2: public standalone active published posts from followed users only.
-    let q = sc
+    const hidden = leaveOut(followingHiddenIds, followingIds.length), matching = (authors: string[]) => { let q = sc
       .from("posts")
       .select(POST_COLUMNS)
-      .in("author_id", followingIds)
+      .in("author_id", authors)
       .is("trip_id", null)
       .eq("visibility", "public")
       .eq("status", "active")
-      .eq("post_status", "published")
-      .order("created_at", { ascending: false })
-      .limit(limit);
+      .eq("post_status", "published");
+      // Not everybody followed fits into one address: each part of them brings its own
+      // newest posts, and the page is the newest of all of these (lib/idParts.ts).
     if (before) q = q.lt("created_at", before);
-    if (followingHiddenIds.length > 0) q = q.not("id", "in", `(${followingHiddenIds.join(",")})`);
-
-    const { data: postRows, error: postErr } = await q;
+    if (hidden.first) q = q.not("id", "in", hidden.first); return q; };
+    const browse = (from?: number, to?: number) => readFirstByIds<any>(followingIds, matching, newestFirst(limit, from, to)); // hidden posts the address has no room for are dropped here, and older windows are read until the page is full
+    const { data: postRows, error: postErr, cut }: ReadOn = await (hidden.rest.size === 0 ? browse() : readUntilEnough<any>(browse, async (rows) => rows.filter((post) => !hidden.rest.has(post.id)), { enough: limit, window: limit * 3, most: ROWS_PER_READ - limit * 3 }));
     if (postErr) {
       req.log.error({ err: postErr }, "Failed to load following feed posts");
       sendError(res, "db_error", postErr.message);
       return;
     }
-    const posts: any[] = postRows ?? [];
+    const posts: any[] = (postRows ?? []).slice(0, limit); if (cut) followingFailed.note("posts", NOT_TO_THE_END);
 
     // Step 3: batch-fetch author profiles (one query for all unique authors).
     const authorIds = [...new Set(posts.map((p) => p.author_id))];
@@ -1430,29 +1430,28 @@ router.get("/posts", async (req, res) => {
       return;
     }
   }
-  const privateAuthorIds = [...privateAuthorIdSet];
-  const choices = await choicesForRecommendations(svc, user.id), browse = (from?: number, to = 0) => {
+  const [hidden, closed] = leaveOutBoth(new Set(globalHiddenIds), privateAuthorIdSet), named = hidden.rest.size + closed.rest.size === 0; // named: everything to be left out stands in the read
+  const choices = await choicesForRecommendations(svc, user.id), browse = (from?: number, to?: number) => {
   let q = svc
     .from("posts")
     .select(POST_COLUMNS)
     .is("trip_id", null)
     .eq("visibility", "public")
     .eq("status", "active")
-    .eq("post_status", "published")
-    .order("created_at", { ascending: false })
-    .limit(limit); if (from !== undefined) q = q.order("id", { ascending: false }).range(from, to);
+    .eq("post_status", "published");
   if (before) q = q.lt("created_at", before);
-  if (globalHiddenIds.length > 0) q = q.not("id", "in", `(${globalHiddenIds.join(",")})`);
-  if (privateAuthorIds.length > 0) q = q.not("author_id", "in", `(${privateAuthorIds.join(",")})`); return q; };
-  // An app takes a short page as the end: for somebody with choices older windows are read until it is full.
-  const { data, error } = await (removesNothing(choices) ? browse() : readUntilEnough<any>(browse, (rows) => keepRecommendations(svc, user.id, rows, recommendedPost, { choices }), { enough: limit, window: limit * 3 }));
+  if (hidden.first) q = q.not("id", "in", hidden.first);
+  if (closed.first) q = q.not("author_id", "in", closed.first); return pageOf(q, newestFirst(limit, from, to)); };
+  // An app takes a short page as the end: for somebody with choices, and when more is to be left out than the address
+  // of a read has room for (lib/idParts.ts), older windows are read until it is full.
+  const { data, error, cut }: ReadOn = await (named && removesNothing(choices) ? browse() : readUntilEnough<any>(browse, (rows) => keepRecommendations(svc, user.id, rows.filter((post) => !hidden.rest.has(post.id) && !closed.rest.has(post.author_id)), recommendedPost, { choices }), { enough: limit, window: limit * 3, most: ROWS_PER_READ + hidden.rest.size }));
   if (error) {
     req.log.error({ err: error }, "Failed to list posts");
     sendError(res, "db_error", error.message);
     return;
   }
 
-  const globalPosts: any[] = ((data ?? []) as any[]).slice(0, limit);
+  const globalPosts: any[] = ((data ?? []) as any[]).slice(0, limit); if (cut) globalFailed.note("posts", NOT_TO_THE_END);
   const globalPostIds = globalPosts.map((p) => p.id);
   const globalAuthorIds = [...new Set(globalPosts.map((p) => p.author_id))];
 
@@ -1549,12 +1548,12 @@ router.get("/posts", async (req, res) => {
       if (followedErr) globalFailed.note("user_hashtag_follows", followedErr); // census-media §47: the page is served unboosted, and that is said
       const followedHashtagIds = (followedRows ?? []).map((r: any) => r.hashtag_id as string);
       if (followedHashtagIds.length > 0) {
-        const { data: matchRows, error: matchErr } = await svc
+        const { data: matchRows, error: matchErr } = await readByPairs(globalPostIds, followedHashtagIds, (postIds, hashtagIds) => svc
           .from("hashtag_usage")
           .select("source_id")
           .eq("source_type", "post")
-          .in("source_id", globalPostIds)
-          .in("hashtag_id", followedHashtagIds);
+          .in("source_id", postIds)
+          .in("hashtag_id", hashtagIds));
         if (matchErr) globalFailed.note("hashtag_usage", matchErr); // §47: as above — no boost, said
         for (const r of matchRows ?? []) boostedPostIds.add((r as any).source_id as string);
       }
@@ -3858,3 +3857,9 @@ import { choicesForRecommendations, keepRecommendations, liftLanguages, readUnti
 // What an author may do with a post that is not out: one that waits, or that they
 // canceled, goes out by their word; one under review does not.
 import { datePostedAgain, modeOfWaitingAgain, refusedWrite, returnPassportCopy, whyNotCancelled, whyNotOut, withdrawPassportCopy } from "../lib/authorRelease.js";
+
+import { leaveOut, leaveOutBoth, newestFirst, pageOf, readByIds, readByPairs, readFirstByIds, ROWS_PER_READ } from "../lib/idParts.js";
+
+/** A page of a feed. `cut`: it is short although the list goes on, because so much of what was looked at had to be left out. */
+interface ReadOn { data: any[] | null; error: any; cut?: boolean }
+const NOT_TO_THE_END = new Error("the page is short, but there are older posts that were not looked at");

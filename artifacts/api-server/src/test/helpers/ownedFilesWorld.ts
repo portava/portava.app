@@ -139,6 +139,8 @@ export function ownedFilesWorld(): OwnedFilesWorld {
       downloads.push(file);
       return files.has(file) ? new Response(PICTURE, { headers: { "content-type": "image/png" } }) : reply({ message: "Object not found" }, 400);
     }
+    // No hosted database takes an address of any length: a list of ids that grows with the account is read in parts (lib/idParts.ts).
+    if (url.pathname.startsWith("/rest/v1/") && url.pathname.length + url.search.length > LONGEST_ADDRESS) return new Response("414 Request-URI Too Large", { status: 414 });
     if (url.pathname === "/rest/v1/rpc/account_recovery_status") {
       const userId = JSON.parse(body ?? "{}").p_user;
       return reply({ userId, accountStatus: "active", mediaAccessAllowed: !world.withoutMedia.has(userId) });
@@ -238,3 +240,6 @@ export function ownedFilesWorld(): OwnedFilesWorld {
   };
   return world;
 }
+
+/** The path and the filters of one database read, in characters. */
+export const LONGEST_ADDRESS = 8_192;

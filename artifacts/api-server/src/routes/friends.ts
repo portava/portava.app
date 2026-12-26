@@ -399,7 +399,7 @@ router.get("/me/friend-requests/incoming", async (req, res) => {
   const requesterIds = [...new Set((data ?? []).map((r: any) => r.requester_id))];
   let profileMap: Record<string, any> = {};
   if (requesterIds.length > 0) {
-    const { data: profiles } = await sc.from("profiles").select(PROFILE_PUBLIC).in("id", requesterIds);
+    const { data: profiles, error: profilesErr } = await readByIds(requesterIds, (part) => sc.from("profiles").select(PROFILE_PUBLIC).in("id", part)); if (profilesErr) { req.log.error({ err: profilesErr }, "incoming requests: profiles unreadable"); sendError(res, "degraded_unavailable", "Friend requests are temporarily unavailable"); return; } // a request from nobody cannot be answered
     const allowedNames = await nameVisibilitySet(sc, requesterIds);
     for (const p of profiles ?? []) profileMap[p.id] = sanitizeIdentity(p as any, allowedNames, user.id);
   }
@@ -441,7 +441,7 @@ router.get("/me/friend-requests/outgoing", async (req, res) => {
   const recipientIds = [...new Set((data ?? []).map((r: any) => r.recipient_id))];
   let profileMap: Record<string, any> = {};
   if (recipientIds.length > 0) {
-    const { data: profiles } = await sc.from("profiles").select(PROFILE_PUBLIC).in("id", recipientIds);
+    const { data: profiles, error: profilesErr } = await readByIds(recipientIds, (part) => sc.from("profiles").select(PROFILE_PUBLIC).in("id", part)); if (profilesErr) { req.log.error({ err: profilesErr }, "outgoing requests: profiles unreadable"); sendError(res, "degraded_unavailable", "Friend requests are temporarily unavailable"); return; }
     const allowedNames = await nameVisibilitySet(sc, recipientIds);
     for (const p of profiles ?? []) profileMap[p.id] = sanitizeIdentity(p as any, allowedNames, user.id);
   }
@@ -500,7 +500,7 @@ router.get("/me/friends", async (req, res) => {
   const friendIds = entries.map((e) => e.friendId);
   let profileMap: Record<string, any> = {};
   if (friendIds.length > 0) {
-    const { data: profiles, error: profilesErr } = await sc.from("profiles").select(PROFILE_PUBLIC).in("id", friendIds); if (profilesErr) { req.log.error({ err: profilesErr }, "me/friends: profiles unreadable"); sendError(res, "degraded_unavailable", "Friend list is temporarily unavailable"); return; } // a friend without a profile is left out below
+    const { data: profiles, error: profilesErr } = await readByIds(friendIds, (part) => sc.from("profiles").select(PROFILE_PUBLIC).in("id", part)); if (profilesErr) { req.log.error({ err: profilesErr }, "me/friends: profiles unreadable"); sendError(res, "degraded_unavailable", "Friend list is temporarily unavailable"); return; } // a friend without a profile is left out below
     const allowedNames = await nameVisibilitySet(sc, friendIds);
     for (const p of profiles ?? []) profileMap[p.id] = sanitizeIdentity(p as any, allowedNames, user.id);
   }
@@ -557,10 +557,10 @@ router.get("/circles/:circleOwnerId/members", async (req, res) => {
 
   if (memberIds.length === 0) { res.status(200).json({ members: [] }); return; }
 
-  const { data: profiles, error: profErr } = await sc
+  const { data: profiles, error: profErr } = await readByIds(memberIds, (part) => sc
     .from("profiles")
     .select("id, handle, name, avatar_url")
-    .in("id", memberIds);
+    .in("id", part));
 
   if (profErr) { sendError(res, "db_error", profErr.message); return; }
 
@@ -640,7 +640,7 @@ router.get("/circles/:circleOwnerId/invitable-users", async (req, res) => {
   const allIds = [...groupMemberIds, ...otherFollowerIds];
   const profileMap: Record<string, any> = {};
   if (allIds.length > 0) {
-    const { data: profiles, error: profilesErr } = await sc.from("profiles").select(PROFILE_PUBLIC).in("id", allIds); if (profilesErr) { circleUnreadable(req, res, profilesErr); return; } // toUser leaves out who has none
+    const { data: profiles, error: profilesErr } = await readByIds(allIds, (part) => sc.from("profiles").select(PROFILE_PUBLIC).in("id", part)); if (profilesErr) { circleUnreadable(req, res, profilesErr); return; } // toUser leaves out who has none
     const allowedNames = await nameVisibilitySet(sc, allIds);
     for (const p of profiles ?? []) profileMap[(p as any).id] = sanitizeIdentity(p as any, allowedNames, user.id);
   }
@@ -1094,3 +1094,5 @@ async function refusedByPause(req: Request, res: Response, sc: Parameters<typeof
   sendError(res, "degraded_unavailable", "We could not check whether you can invite this person right now. Please try again shortly.");
   return true;
 }
+
+import { readByIds } from "../lib/idParts.js";

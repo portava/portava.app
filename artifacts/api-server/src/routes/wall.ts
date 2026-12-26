@@ -373,11 +373,11 @@ export async function loadViewerContext(sc: any, viewerId: string): Promise<Wall
   try {
     const seeds = [...ctx.followedCreatorIds].slice(0, 200);
     if (seeds.length > 0) {
-      const { data, error } = await sc
+      const { data, error } = await readByIds(seeds, (part) => sc
         .from("user_follows")
         .select("following_id")
-        .in("follower_id", seeds)
-        .limit(1000);
+        .in("follower_id", part)
+        .limit(1000));
       // Explanation signal only ("followed by people you follow"). An empty set
       // costs a discovery EXPLANATION, never an item and never a claim — so
       // unlike the primary read above this one does not touch followGraphKnown.
@@ -490,11 +490,11 @@ export async function loadViewerSaves(
   const ids = [...new Set(objectIds)].filter((id) => !!id).slice(0, 500);
   if (!sc || !viewerId || ids.length === 0) return out;
   try {
-    const { data, error } = await sc
+    const { data, error } = await readByIds(ids, (part) => sc
       .from("post_saves")
       .select("post_id")
       .eq("user_id", viewerId)
-      .in("post_id", ids);
+      .in("post_id", part));
     if (error) {
       logger.warn({ err: error }, "wall: post_saves read failed — save state unknown");
       return out;
@@ -614,9 +614,9 @@ export async function loadCandidates(
         // Delayed-publish gate — the same DB predicate the Following / global
         // feeds apply (routes/posts.ts). Re-checked in memory below.
         .eq("post_status", "published")
-        .in("author_id", authors)
-        .order("created_at", { ascending: false })
-        .limit(CANDIDATE_FETCH);
+        .in("author_id", authors);
+        // Newest first, and no more than CANDIDATE_FETCH of them: added for every
+        // chunk, and for the chunks together, by readFollowedSpine.
       if (opts.snapshotAtIso) q = q.lte("created_at", opts.snapshotAtIso);
       // Following pagination: slide the fetch window down to the cursor so older
       // followed posts past the first CANDIDATE_FETCH are actually reachable (the
@@ -681,10 +681,10 @@ export async function loadCandidates(
   try {
     if (authorIds.length > 0) {
       const rows = rowsOrThrow(
-        await sc
+        await readByIds(authorIds, (part) => sc
           .from("profiles")
           .select("id, display_name, username, avatar_url, account_status")
-          .in("id", authorIds.slice(0, 500)),
+          .in("id", part)),
       );
       for (const p of rows) profileById.set(String(p.id), p);
     }
@@ -695,7 +695,7 @@ export async function loadCandidates(
   try {
     if (placeIds.length > 0) {
       const rows = rowsOrThrow(
-        await sc.from("places").select("id, name, city, country_code").in("id", placeIds.slice(0, 500)),
+        await readByIds(placeIds, (part) => sc.from("places").select("id, name, city, country_code").in("id", part)),
       );
       for (const pl of rows) {
         placeById.set(String(pl.id), {
@@ -720,11 +720,11 @@ export async function loadCandidates(
   if (opts.discoveryEnabled && placeIds.length > 0) {
     try {
       const rows = rowsOrThrow(
-        await sc
+        await readByIds(placeIds, (part) => sc
           .from("hidden_gems")
           .select("canonical_place_id, sensitivity_level, visibility, status")
-          .in("canonical_place_id", placeIds.slice(0, 500))
-          .eq("status", "active").eq("visibility", "public").eq("sensitivity_level", "public"), // "Only me" / "My circle" is no reason to show a place to others
+          .in("canonical_place_id", part)
+          .eq("status", "active").eq("visibility", "public").eq("sensitivity_level", "public")), // "Only me" / "My circle" is no reason to show a place to others
       );
       for (const g of rows) {
         const pid = g.canonical_place_id ? String(g.canonical_place_id) : null;
@@ -2025,51 +2025,33 @@ export function wallLiveStripForViewer(
 import { readWholeFollowGraph } from "../services/wall/wallFollowGraph.js";
 export { FOLLOW_GRAPH_MAX_ROWS } from "../services/wall/wallFollowGraph.js";
 
-/** Followed authors per spine query: keeps each `author_id=in.(…)` filter bounded. */
-export const SPINE_AUTHOR_CHUNK = 500;
+/** Followed authors per spine query: 500 of them, 20 KB of ids, were more than the address of a read may hold. */
+export const SPINE_AUTHOR_CHUNK = IDS_PER_READ;
 /**
  * The most followed authors the spine reads in one request — SPINE_MAX_AUTHORS /
- * SPINE_AUTHOR_CHUNK concurrent queries, so the page's serialized depth does not
- * grow with the graph. Past it, Following never claims the end.
+ * SPINE_AUTHOR_CHUNK queries, PARTS_AT_ONCE of them side by side, so the page's
+ * serialized depth is bounded. Past it, Following never claims the end.
  */
 export const SPINE_MAX_AUTHORS = 2000;
 
 /**
  * The followed spine over EVERY followed author, not the first 500. Each chunk
  * is the caller's own query (`chunkQuery`), so every chunk carries identical
- * filters; the chunks run concurrently and are merged newest-first. Because
- * each chunk returns its newest CANDIDATE_FETCH, the newest CANDIDATE_FETCH of
- * the union are always inside the merge. Any chunk failing throws — a spine
- * with a chunk missing is a failed spine, not a shorter one.
+ * filters; the chunks are merged newest-first (lib/idParts.ts). Because each
+ * chunk returns its newest CANDIDATE_FETCH, the newest CANDIDATE_FETCH of the
+ * union are always inside the merge. Any chunk failing throws — a spine with a
+ * chunk missing is a failed spine, not a shorter one.
  *
  * `reachedEnd` — the only basis for Following's `caughtUp` — holds only when
- * no chunk came back full, the merge cut nothing, and no author was left out.
- * With one chunk this is exactly the previous `rows.length < CANDIDATE_FETCH`.
+ * the window is not full and no author was left out: a full chunk, or a merge
+ * that was cut, fills it.
  */
 async function readFollowedSpine(
   followed: string[],
-  chunkQuery: (authors: string[]) => PromiseLike<unknown>,
+  chunkQuery: (authors: string[]) => unknown,
 ): Promise<{ rows: any[]; reachedEnd: boolean }> {
-  const authors = followed.slice(0, SPINE_MAX_AUTHORS);
-  const chunks: string[][] = [];
-  for (let i = 0; i < authors.length; i += SPINE_AUTHOR_CHUNK) chunks.push(authors.slice(i, i + SPINE_AUTHOR_CHUNK));
-  const pages = await Promise.all(
-    chunks.map(async (c) => rowsOrThrow((await chunkQuery(c)) as { data?: unknown; error?: unknown })),
-  );
-  const everyAuthorRead = followed.length <= SPINE_MAX_AUTHORS;
-  if (pages.length === 1) {
-    return { rows: pages[0], reachedEnd: everyAuthorRead && pages[0].length < CANDIDATE_FETCH };
-  }
-  const at = (r: any) => {
-    const t = Date.parse(String(r?.created_at ?? ""));
-    return Number.isFinite(t) ? t : 0;
-  };
-  const merged = pages.flat().sort((a, b) => at(b) - at(a) || (String(b.id) < String(a.id) ? -1 : String(b.id) > String(a.id) ? 1 : 0));
-  return {
-    rows: merged.slice(0, CANDIDATE_FETCH),
-    reachedEnd:
-      everyAuthorRead && pages.every((p) => p.length < CANDIDATE_FETCH) && merged.length <= CANDIDATE_FETCH,
-  };
+  const rows = rowsOrThrow(await readFirstByIds(followed.slice(0, SPINE_MAX_AUTHORS), chunkQuery, newestFirst(CANDIDATE_FETCH)));
+  return { rows, reachedEnd: followed.length <= SPINE_MAX_AUTHORS && rows.length < CANDIDATE_FETCH };
 }
 
 // Declared below so that no cited line above moves; ESM hoists imports.
@@ -2097,3 +2079,5 @@ function withFeedback(items: WallProjection[], mode: string, signals: LoadedWall
   return items.map((one) => (one.actor?.userId === viewerId || !SAVEABLE_OBJECT_TYPES.has(one.objectType) ? one
     : { ...one, feedback: feedbackOf(signals.get(one.canonicalObjectId)?.category, one.text) }));
 }
+
+import { IDS_PER_READ, newestFirst, readByIds, readFirstByIds } from "../lib/idParts.js";

@@ -260,13 +260,14 @@ export const recommendedBuddy = (row: Record<string, any>): Recommended => ({ ki
  * Reads on, window after window, until `enough` rows are left after the choices,
  * the list ends, or `most` rows were looked at: an app takes a short page as the
  * end of the list. The order of the read must be total. Null from `keep`: it answered itself.
+ * `cut`: `most` rows were looked at, the page is not full, and the list goes on.
  */
 export async function readUntilEnough<T extends { id: unknown }>(
   read: (from: number, to: number) => PromiseLike<{ data: unknown; error: any }>, keep: (rows: T[]) => Promise<T[] | null>,
   { enough, window, most = 1_000 }: { enough: number; window: number; most?: number },
-): Promise<{ data: T[] | null; error: any }> {
-  const kept: T[] = [], seen = new Set<unknown>();
-  for (let from = 0; from < most && kept.length < enough; from += window) {
+): Promise<{ data: T[] | null; error: any; cut?: boolean }> {
+  const kept: T[] = [], seen = new Set<unknown>(); let ended = false;
+  for (let from = 0; from < most && kept.length < enough && !ended; from += window) {
     const { data, error } = await read(from, from + window - 1);
     if (error) return { data: null, error };
     const rows = (Array.isArray(data) ? data : []) as T[];
@@ -275,9 +276,9 @@ export async function readUntilEnough<T extends { id: unknown }>(
     if (!left) return { data: null, error: null };
     for (const row of rows) seen.add(row.id);
     kept.push(...left);
-    if (rows.length < window) break;
+    ended = rows.length < window;
   }
-  return { data: kept, error: null };
+  return { data: kept, error: null, cut: !ended && kept.length < enough };
 }
 
 const LANGUAGE_LIFT = 5;

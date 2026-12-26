@@ -719,10 +719,10 @@ router.get("/me/trip-invites/pending", async (req, res) => {
   const tripIds = inviteRows.map((r: any) => r.trip_id as string);
 
   // Fetch trip details
-  const { data: trips, error: tripsErr } = await sc
+  const { data: trips, error: tripsErr } = await readByIds(tripIds, (part) => sc
     .from("trips")
     .select("id, title, destination_city, destination_country, start_date, end_date, cover_url, cover_media_type, owner_id, visibility, trip_type, show_exact_dates, show_destination_city, status, timezone")
-    .in("id", tripIds);
+    .in("id", part));
 
   if (tripsErr) { sendError(res, "db_error", tripsErr.message); return; }
 
@@ -734,10 +734,10 @@ router.get("/me/trip-invites/pending", async (req, res) => {
   }
 
   // Count accepted members per trip (invite preview): any accepted role, status still on the trip — co-hosts were not counted, members who left were (§79).
-  const { data: memberCountData, error: memberCountErr } = await sc
+  const { data: memberCountData, error: memberCountErr } = await readByIds(tripIds, (part) => sc
     .from("trip_members")
-    .select("trip_id, status").in("trip_id", tripIds)
-    .in("role", ["owner", "co_host", "member", "viewer"]);
+    .select("trip_id, status").in("trip_id", part)
+    .in("role", ["owner", "co_host", "member", "viewer"]));
 
   const memberCountMap: Record<string, number> = {};
   if (memberCountErr) req.log.warn({ err: memberCountErr }, "pending invites: member counts unreadable — memberCount null");
@@ -750,10 +750,10 @@ router.get("/me/trip-invites/pending", async (req, res) => {
   const ownerIds = [...new Set(Object.values(tripMap).map(t => t.owner_id as string))];
   const profileMap: Record<string, any> = {};
   if (ownerIds.length > 0) {
-    const { data: profiles } = await sc
+    const { data: profiles } = await readByIds(ownerIds, (part) => sc
       .from("profiles")
       .select("id, handle, name, avatar_url")
-      .in("id", ownerIds);
+      .in("id", part));
     const allowedNames = await nameVisibilitySet(sc, ownerIds);
     for (const p of profiles ?? []) profileMap[(p as any).id] = sanitizeIdentity(p as any, allowedNames, user.id);
   }
@@ -1534,10 +1534,10 @@ router.get("/me/plan-editable-trips", async (req, res) => {
   const tripIds = await tripIdsThatStand(sc, memberRows);
 
   // Fetch trip details including plan_edit_permission
-  const { data: trips, error: tripsErr } = await sc
+  const { data: trips, error: tripsErr } = await readByIds(tripIds, (part) => sc
     .from("trips")
     .select("id, title, destination_city, destination_country, start_date, end_date, cover_url, cover_media_type, owner_id, plan_edit_permission, trip_type, timezone, trip_notes, show_on_profile, show_in_discovery, allow_friend_suggestions, allow_trip_crew_invites, allow_join_requests, show_exact_dates, show_destination_city, delayed_posting_default, precise_location_visible, destination_lat, destination_lng, destination_place_id")
-    .in("id", tripIds);
+    .in("id", part));
 
   if (tripsErr) { sendError(res, "db_error", tripsErr.message); return; }
   if (!trips || trips.length === 0) { res.json({ trips: [] }); return; }
@@ -1551,7 +1551,7 @@ router.get("/me/plan-editable-trips", async (req, res) => {
   if (specificIds.length > 0) {
     // An unread editor list dropped every specific_members trip from the
     // picker without a word (census-trips §79): refuse instead.
-    const { data: editorRows, error: editorErr } = await sc.from("plan_editors").select("trip_id, user_id").in("trip_id", specificIds);
+    const { data: editorRows, error: editorErr } = await readByIds(specificIds, (part) => sc.from("plan_editors").select("trip_id, user_id").in("trip_id", part));
     if (editorErr) { req.log.error({ err: editorErr }, "me/plan-editable-trips: plan_editors unreadable"); sendError(res, "degraded_unavailable", "We could not check which trips you can edit right now. Please try again shortly."); return; }
     for (const e of editorRows ?? []) {
       const eid = (e as any).trip_id as string;
@@ -2728,3 +2728,5 @@ async function writeTimeline(client: SupabaseClient, tripId: string,
   }
   return "ok";
 }
+
+import { readByIds } from "../lib/idParts.js";

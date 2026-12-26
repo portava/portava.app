@@ -336,27 +336,27 @@ export async function loadEligibleCandidatesOrRefuse(
     return [];
   }
 
-  let query = (sc as any)
+  const among = authorsNamed(filter, viewer), page: Page = { order: [{ column: "created_at", ascending: false }], limit };
+  const matching = (authors: string[] = []) => { let query = (sc as any)
     .from("posts")
     .select(SELECT)
-    .eq("status", "active")
-    .order("created_at", { ascending: false })
-    .limit(limit);
+    .eq("status", "active");
 
   if (filter.authorId) {
     query = query.eq("author_id", filter.authorId);
   } else if (filter.feedType === "for_you") {
     query = query.eq("visibility", "public");
-  } else if (filter.feedType === "following" && !filter.postIds?.length) {
-    query = query.in("author_id", [...viewer.followedCreatorIds]);
+  } else if (among && !filter.authorIds?.length) {
+    query = query.in("author_id", authors);
   }
 
   // Applied AFTER the feedType branch, never instead of it: an empty array here
   // would mean "no author matches", so the caller is responsible for not asking
   // at all — `buildPeopleProjection` skips the lane entirely when the set is
-  // empty rather than issuing `.in("author_id", [])`.
+  // empty rather than issuing `.in("author_id", [])`. `authors` are the names in
+  // THIS read: all of `among`, or one part of a long list (lib/idParts.ts).
   if (filter.authorIds && filter.authorIds.length > 0) {
-    query = query.in("author_id", filter.authorIds.slice(0, DEFAULT_CANDIDATE_LIMIT));
+    query = query.in("author_id", authors);
   }
 
   if (filter.category) query = query.eq("category", filter.category);
@@ -364,7 +364,7 @@ export async function loadEligibleCandidatesOrRefuse(
   if (filter.tripId) query = query.eq("trip_id", filter.tripId);
   if (filter.city) query = query.ilike("location_city", `%${filter.city}%`);
   if (filter.postIds && filter.postIds.length > 0) query = query.in("id", filter.postIds.slice(0, limit));
-
+  return query; };
   let rows: any[] = [];
   {
     // DESTRUCTURED, and the shape matters as much as the behaviour.
@@ -382,7 +382,7 @@ export async function loadEligibleCandidatesOrRefuse(
     // `error` is a RESOLVED PostgREST failure; the `catch` is the
     // transport/driver rejection. Both used to `return []`.
     try {
-      const { data, error } = (await query) as { data: unknown; error: unknown };
+      const { data, error } = (await (among ? readFirstByIds(among, matching, page) : pageOf(matching(), page))) as { data: unknown; error: unknown };
       if (error) {
         throw new MediaCandidatesUnavailableError(
           "posts",
@@ -2045,3 +2045,12 @@ export function keepDisclosedAtPlace(media: MediaProjection[], placeId: string |
 import { loadPerspectiveVantages, withPerspectiveVantage } from "../../lib/media/perspectiveVantage.js";
 import type { CompassChoices } from "../../lib/compassChoices.js";
 import { choicesForRecommendations } from "../../lib/recommendationChoices.js";
+
+import { pageOf, readFirstByIds, type Page } from "../../lib/idParts.js";
+
+/** The authors a candidate read is limited to by name: everybody followed for the following lane, or `authorIds`. Null: nobody is named. */
+function authorsNamed(filter: CandidateFilter, viewer: ViewerResolved): string[] | null {
+  const asked = filter.authorIds?.length ? filter.authorIds.slice(0, DEFAULT_CANDIDATE_LIMIT) : null;
+  if (filter.feedType !== "following" || filter.authorId || filter.postIds?.length) return asked;
+  return asked ? asked.filter((id) => viewer.followedCreatorIds.has(id)) : [...viewer.followedCreatorIds];
+}

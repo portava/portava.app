@@ -49,12 +49,12 @@ router.get("/users/me/close-friends", asyncHandler(async (req, res) => {
 
   const friendIds = rows.map((r: any) => r.friend_user_id as string);
 
-  const { data: profiles } = await sc
+  const { data: profiles, error: profilesErr } = await readByIds(friendIds, (part) => sc
     .from("profiles")
     .select("id, handle, name, avatar_url")
-    .in("id", friendIds);
+    .in("id", part)); if (profilesErr) { req.log.error({ err: profilesErr }, "close-friends: profiles unreadable"); sendError(res, "degraded_unavailable", "Your close friends could not be loaded. Please try again."); return; }
 
-  const allowedNames = await nameVisibilitySet(sc, friendIds);
+  const namesShown = await readNameVisibilitySet(sc, friendIds), allowedNames = namesShown ?? new Set<string>(); // not known: the handles stay, and the answer says so
   const profileMap: Record<string, any> = {};
   for (const p of profiles ?? []) {
     profileMap[(p as any).id] = { id: (p as any).id, handle: (p as any).handle, name: presentedName(p as any, (p as any).id === user.id || allowedNames.has((p as any).id)), avatarUrl: (p as any).avatar_url ?? null };
@@ -66,7 +66,7 @@ router.get("/users/me/close-friends", asyncHandler(async (req, res) => {
     addedAt: r.created_at,
   }));
 
-  res.status(200).json({ closeFriends });
+  res.status(200).json({ closeFriends, ...(namesShown ? {} : { failedSources: ["profile_privacy_settings"] }) });
 }));
 
 // ── POST /users/me/close-friends ──────────────────────────────────────────────
@@ -187,3 +187,6 @@ router.delete("/users/me/close-friends/:userId", asyncHandler(async (req, res) =
 }));
 
 export default router;
+
+import { readByIds } from "../lib/idParts.js";
+import { readNameVisibilitySet } from "../lib/publicIdentity.js";

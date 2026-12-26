@@ -92,17 +92,17 @@ export function actorHandleFrom(
 
 /**
  * Batched lookup: which of these users have opted in to showing their name?
- * One query regardless of list size. Errors → empty set (fail closed).
+ * One query for up to 150 of them (lib/idParts.ts). Errors → empty set (fail closed).
  */
 export async function nameVisibilitySet(sc: any, userIds: Array<string | null | undefined>): Promise<Set<string>> {
   const ids = [...new Set(userIds.filter((x): x is string => typeof x === "string" && x.length > 0))];
   if (ids.length === 0) return new Set();
   try {
-    const { data, error } = await sc
+    const { data, error } = await readByIds(ids, (part) => sc
       .from("profile_privacy_settings")
       .select("user_id")
-      .in("user_id", ids)
-      .eq("show_real_name", true);
+      .in("user_id", part)
+      .eq("show_real_name", true));
     if (error) { logger.warn({ err: error, users: ids.length }, "nameVisibilitySet: profile_privacy_settings unreadable — every name in this batch is HIDDEN (fail-closed)"); return new Set(); }
     return new Set((((data as any[]) ?? []).map((r) => r.user_id as string)));
   } catch (err) {
@@ -179,14 +179,16 @@ export async function readNameVisibilitySet(sc: any, userIds: Array<string | nul
   const ids = [...new Set(userIds.filter((x): x is string => typeof x === "string" && x.length > 0))];
   if (ids.length === 0) return new Set();
   try {
-    const { data, error } = await sc
+    const { data, error } = await readByIds(ids, (part) => sc
       .from("profile_privacy_settings")
       .select("user_id")
-      .in("user_id", ids)
-      .eq("show_real_name", true);
+      .in("user_id", part)
+      .eq("show_real_name", true));
     if (error) return null;
     return new Set((((data as any[]) ?? []).map((r) => r.user_id as string)));
   } catch {
     return null;
   }
 }
+
+import { readByIds } from "./idParts.js";

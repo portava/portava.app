@@ -1291,11 +1291,11 @@ router.get('/me/unread-counts', async (req, res) => {
       visibleFromByThread[(m as any).thread_id] = visibleFromOf(m as any, boundOn);
     }
 
-    const { data: threads, error: tErr } = await sc
+    const { data: threads, error: tErr } = await readByIds(threadIds, (part) => sc
       .from('message_threads')
       .select('id, last_message_at')
-      .in('id', threadIds)
-      .not('last_message_at', 'is', null);
+      .in('id', part)
+      .not('last_message_at', 'is', null));
 
     if (tErr) {
       req.log.error({ err: tErr }, 'unread-counts thread query failed');
@@ -1382,9 +1382,9 @@ router.get('/me/unread-counts', async (req, res) => {
     // (TELEGRAPH lane 2026-10-03; it used to be reported as a plain zero.)
     const { data: mine, error: inviteErr } = await sc.from('meetup_invites').select('meetup_id').eq('user_id', user.id).in('status', ['going', 'maybe']);
     if (inviteErr) { req.log.warn({ err: inviteErr }, 'unread-counts: meetup invites unreadable — named in degraded'); return null; } if (!mine?.length) return 0;
-    const { data: upcoming, error: upcomingErr } = await sc
-      .from('meetups').select('id, trip_id, circle_owner_id, creator_id').in('id', mine.map((i: any) => i.meetup_id as string))
-      .eq('status', 'confirmed').gt('starts_at', now);
+    const { data: upcoming, error: upcomingErr } = await readByIds(mine.map((i: any) => i.meetup_id as string), (part) => sc
+      .from('meetups').select('id, trip_id, circle_owner_id, creator_id').in('id', part)
+      .eq('status', 'confirmed').gt('starts_at', now));
     if (upcomingErr) {
       req.log.warn({ err: upcomingErr }, 'unread-counts: meetups unreadable — badge under-reports');
       return null;
@@ -1856,7 +1856,7 @@ router.get('/me/threads', async (req, res) => {
   // Bounded and complete past PostgREST's db-max-rows (services/telegraph/inboxReads.ts): these
   // three reads were range-less, so past 1,000 rows a thread's preview, its unread count and its
   // other person silently fell off. Threads are read in id chunks and re-sorted (activity first),
-  // messages as ONE bounded newest-first page that states its own truncation (caught up below),
+  // messages as bounded newest-first pages that state their own truncation (caught up below),
   // and the roster paged to the end. A failure in any of them is still the refusal below.
   const [threadsRes, lastMsgRes, allMembersRes] = await Promise.all([
     selectByIdsChunked(
@@ -1870,7 +1870,7 @@ router.get('/me/threads', async (req, res) => {
       'id, thread_id, body, content_ref, sender_id, created_at, deleted_at, original_language, msg_type, subtype',
     ).then(asPageResult),
 
-    readRosterPaged(sc, threadIds, 'user_id, thread_id').then(asSupabaseResult),
+    readRosterPaged(sc, threadIds).then(asSupabaseResult),
   ]);
 
   /*
@@ -1978,11 +1978,11 @@ router.get('/me/threads', async (req, res) => {
   */
   let previewTranslationsDegraded = false;
   if (lastMsgIds.length > 0) {
-    const { data: tRows, error: tErr } = await sc
+    const { data: tRows, error: tErr } = await readByIds(lastMsgIds, (part) => sc
       .from('message_translations')
       .select('message_id, translated_body, status, source_language, target_language') // §18.2 T242: the full row buildDisplayFields reads; never `confidence` (2991 is applied nowhere)
-      .in('message_id', lastMsgIds)
-      .eq('recipient_id', user.id);
+      .in('message_id', part)
+      .eq('recipient_id', user.id));
 
     if (tErr) {
       previewTranslationsDegraded = true;
@@ -2027,10 +2027,10 @@ router.get('/me/threads', async (req, res) => {
   // different on the wire — the same rule `needsActionCount` follows below.
   let tripCityDegraded = false;
   if (tripIds.length > 0) {
-    const { data: tripRows, error: tripErr } = await sc
+    const { data: tripRows, error: tripErr } = await readByIds(tripIds, (part) => sc
       .from('trips')
       .select('id, destination_city')
-      .in('id', tripIds);
+      .in('id', part));
     if (tripErr) {
       tripCityDegraded = true;
       req.log.warn({ err: tripErr }, 'me/threads: trip context unreadable — omitting tripCity rather than reporting none');
@@ -2048,10 +2048,10 @@ router.get('/me/threads', async (req, res) => {
   const bookingIdByThread: Record<string, string> = {};
   let bookingIdDegraded = false;
   if (rentBuddyThreadIds.length > 0) {
-    const { data: bookingRows, error: bookingErr } = await sc
+    const { data: bookingRows, error: bookingErr } = await readByIds(rentBuddyThreadIds, (part) => sc
       .from('rent_buddy_bookings')
       .select('id, telegraph_thread_id')
-      .in('telegraph_thread_id', rentBuddyThreadIds);
+      .in('telegraph_thread_id', part));
     if (bookingErr) {
       bookingIdDegraded = true;
       req.log.warn({ err: bookingErr }, 'me/threads: booking context unreadable — omitting bookingId rather than reporting none');
@@ -4698,3 +4698,5 @@ async function withheldHighlights(
     || [decided.controls, decided.policies, viewerControls].some((read) => read.state === 'unreadable');
   return { number: rows.length - shown.length, whole: !unread };
 }
+
+import { readByIds } from '../lib/idParts.js';

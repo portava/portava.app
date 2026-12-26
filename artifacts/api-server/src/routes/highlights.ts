@@ -477,8 +477,8 @@ async function sharesAcceptedTrip(
   const tripIds = [...viewerTrips];
 
   const [ownerRows, ownerOwned] = await Promise.all([
-    sc.from("trip_members").select("trip_id, user_id, role, status, permissions").in("trip_id", tripIds).in("user_id", others),
-    sc.from("trips").select("id, owner_id").in("id", tripIds).in("owner_id", others),
+    readByPairs(tripIds, others, (trips, people) => sc.from("trip_members").select("trip_id, user_id, role, status, permissions").in("trip_id", trips).in("user_id", people)),
+    readByPairs(tripIds, others, (trips, people) => sc.from("trips").select("id, owner_id").in("id", trips).in("owner_id", people)),
   ]);
   if (ownerRows.error) return { ok: false, error: ownerRows.error };
   if (ownerOwned.error) return { ok: false, error: ownerOwned.error };
@@ -2983,10 +2983,10 @@ router.get("/highlights/following-feed", async (req, res) => {
   const feedCursor = bounded && typeof req.query.cursor === "string" ? req.query.cursor : null;
 
   const feedProjection = await highlightColumns(sc);
-  let feedQuery = sc
+  const feedQuery = (owners: string[]): any => sc // eligibleIds, or a part of them: they all stand in the address
     .from("highlights")
     .select(feedProjection.columns)
-    .in("owner_id", eligibleIds)
+    .in("owner_id", owners)
     .is("deleted_at", null)
     .is("archived_at", null) // §21 Archive — see GET /users/:id/highlights
     .or(NOT_EXPIRED())
@@ -3000,16 +3000,16 @@ router.get("/highlights/following-feed", async (req, res) => {
   // carries that whole key (`followingFeedCursor` below). Unbounded, the query
   // returns everything and the regroup alone is exact, so it is unchanged.
   const pinsLead = feedLimit != null && feedProjection.classProjected;
-  if (pinsLead) feedQuery = feedQuery.order("pinned_at", { ascending: true, nullsFirst: false });
-  feedQuery = feedQuery.order("created_at", { ascending: true });
-  if (pinsLead) feedQuery = feedQuery.order("id", { ascending: true });
+  const feedOrder: OrderBy[] = pinsLead ? [{ column: "pinned_at", ascending: true, nullsFirst: false }] : [];
+  feedOrder.push({ column: "created_at", ascending: true });
+  if (pinsLead) feedOrder.push({ column: "id", ascending: true });
 
   // Over-fetch: the raw WINDOW this request examines. The visibility filter in
   // step 5 runs after this query and would otherwise shrink the page — the same
   // defect the memories discovery feed had. `slice(0, feedLimit)` below trims the
   // FILTERED set, and the window decides whether a short page ends the feed.
   const feedWindow = feedLimit != null ? feedLimit * 5 : null;
-  if (feedWindow != null) (feedQuery as any) = (feedQuery as any).limit(feedWindow);
+  let afterCursor = (query: any) => query;
   if (feedCursor) {
     const after = readFollowingFeedCursor(feedCursor, pinsLead);
     if (after.kind === "invalid") {
@@ -3022,16 +3022,16 @@ router.get("/highlights/following-feed", async (req, res) => {
       // three values were validated as timestamps and a UUID, so nothing in
       // them can reach the filter grammar.
       const { pinnedAt: P, createdAt: C, id: I } = after;
-      feedQuery = feedQuery.or(
+      afterCursor = (query) => query.or(
         `pinned_at.is.null,pinned_at.gt.${P},and(pinned_at.eq.${P},created_at.gt.${C}),and(pinned_at.eq.${P},created_at.eq.${C},id.gt.${I})`,
       );
     } else {
-      if (pinsLead) feedQuery = feedQuery.is("pinned_at", null);
-      feedQuery = feedQuery.gt("created_at", after.createdAt);
+      const { createdAt: C } = after;
+      afterCursor = (query) => (pinsLead ? query.is("pinned_at", null) : query).gt("created_at", C);
     }
   }
 
-  const { data: rows, error } = await feedQuery;
+  const { data: rows, error } = await readFirstByIds(eligibleIds, (part) => afterCursor(feedQuery(part)), { order: feedOrder, limit: feedWindow ?? undefined });
 
   if (error) {
     req.log.error({ err: error }, "Failed to load following highlights feed");
@@ -3058,7 +3058,7 @@ router.get("/highlights/following-feed", async (req, res) => {
 
   const [circleRows, shares] = await Promise.all([
     circleOwnerIds.length > 0
-      ? sc.from("circle_memberships").select("user_id").eq("other_id", user.id).in("user_id", circleOwnerIds)
+      ? readByIds(circleOwnerIds, (part) => sc.from("circle_memberships").select("user_id").eq("other_id", user.id).in("user_id", part))
       : Promise.resolve(null),
     tripOnlyOwnerIds.length > 0
       ? sharesAcceptedTrip(sc, user.id, tripOnlyOwnerIds)
@@ -3156,12 +3156,12 @@ router.get("/highlights/following-feed", async (req, res) => {
   const served = auditServedResurfacing(disclosed, user.id, projectionInputs, req.log, "GET /highlights/following-feed");
 
   const [viewRows2, likeRows2, viewedRows2, likedRows2, profileRows] = await Promise.all([
-    sc.from("highlight_views").select("highlight_id").in("highlight_id", highlightIds),
-    sc.from("highlight_likes").select("highlight_id").in("highlight_id", highlightIds),
-    sc.from("highlight_views").select("highlight_id").eq("viewer_id", user.id).in("highlight_id", highlightIds),
-    sc.from("highlight_likes").select("highlight_id").eq("user_id", user.id).in("highlight_id", highlightIds),
-    sc.from("profiles").select("id, handle, name, avatar_url").in("id", ownerIds),
-  ]);
+    readByIds(highlightIds, (part) => sc.from("highlight_views").select("highlight_id").in("highlight_id", part)),
+    readByIds(highlightIds, (part) => sc.from("highlight_likes").select("highlight_id").in("highlight_id", part)),
+    readByIds(highlightIds, (part) => sc.from("highlight_views").select("highlight_id").eq("viewer_id", user.id).in("highlight_id", part)),
+    readByIds(highlightIds, (part) => sc.from("highlight_likes").select("highlight_id").eq("user_id", user.id).in("highlight_id", part)),
+    readByIds(ownerIds, (part) => sc.from("profiles").select("id, handle, name, avatar_url").in("id", part)),
+  ]); if (profileRows.error) { req.log.error({ err: profileRows.error }, "highlights: following-feed authors unreadable — refusing rather than leaving everybody out"); sendError(res, "degraded_unavailable", "We could not load your highlights feed. Please try again."); return; } const failed = new FailedSources(req.log, "highlights/following-feed"); for (const [table, read] of [["highlight_views", viewRows2], ["highlight_likes", likeRows2], ["highlight_views", viewedRows2], ["highlight_likes", likedRows2]] as const) if (read.error) failed.note(table, read.error); // a number that is not known is null, and the answer names what is missing
 
   const viewCountMap: Record<string, number> = {};
   const likeCountMap: Record<string, number> = {};
@@ -3194,10 +3194,10 @@ router.get("/highlights/following-feed", async (req, res) => {
     grouped.get(ownerId)!.highlights.push({
       ...h,
       author,
-      viewCount: viewCountMap[h.id] ?? 0,
-      likeCount: likeCountMap[h.id] ?? 0,
-      viewedByMe: viewedSet.has(h.id),
-      likedByMe: likedSet.has(h.id), ...describeLifetimeFields(h, feedProjection.classProjected),
+      viewCount: viewRows2.error ? null : viewCountMap[h.id] ?? 0,
+      likeCount: likeRows2.error ? null : likeCountMap[h.id] ?? 0,
+      viewedByMe: viewedRows2.error ? null : viewedSet.has(h.id),
+      likedByMe: likedRows2.error ? null : likedSet.has(h.id), ...describeLifetimeFields(h, feedProjection.classProjected),
     });
   }
 
@@ -3213,7 +3213,7 @@ router.get("/highlights/following-feed", async (req, res) => {
 
   // nextCursor is present only while the cap is engaged; unbounded responses
   // keep the exact shape they had before 2339.
-  res.status(200).json(feedLimit != null ? { users, nextCursor } : { users });
+  res.status(200).json({ users, ...(feedLimit != null ? { nextCursor } : {}), ...failed.body() });
 });
 
 // ── GET /highlights/:id/actions — §12 DO THIS / SAVE / ADD TO TRIP / VIEW PLACE / ASK / MEET (census H102)
@@ -3330,3 +3330,6 @@ function oldReasonAsReport(reason: string): { category: "inappropriate_content" 
 }
 
 import { fileModerationReport } from "./moderation.js"; import { moderationReportRateLimit } from "../lib/rateLimit.js";
+
+import { FailedSources } from "../lib/feedReads.js";
+import { readByIds, readByPairs, readFirstByIds, type OrderBy } from "../lib/idParts.js";

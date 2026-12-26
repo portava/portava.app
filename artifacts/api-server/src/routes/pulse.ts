@@ -157,10 +157,10 @@ router.get("/pulse", async (req, res) => {
   // For crew tab we need the followed-user IDs first
   let crewIds: string[] | null = null;
   if (tab === "crew") {
-    const { data: followRows } = await client
+    const { data: followRows, error: followErr } = await client
       .from("user_follows")
       .select("following_id")
-      .eq("follower_id", user.id);
+      .eq("follower_id", user.id); if (followErr) { req.log.error({ err: followErr }, "pulse: the followed people could not be read"); sendError(res, "db_error", followErr.message); return; }
     crewIds = (followRows as any[] ?? []).map((r: any) => r.following_id);
     if (crewIds.length === 0) {
       res.json({ posts: [], total: 0, tab });
@@ -188,7 +188,7 @@ router.get("/pulse", async (req, res) => {
     for (const r of hiddenRows ?? []) hiddenPostIds.push((r as any).post_id);
   } catch { /* best-effort: feed continues even if the hide table is unreachable */ }
 
-  const suggests = tab !== "crew", choices = await choicesForRecommendations(sc, user.id), overlay = await stampOverlayCol(sc); const browse = (from?: number, to = 0) => { let query = sc // what the people they follow post is the person's own list; every other tab is a suggestion
+  const suggests = tab !== "crew", choices = await choicesForRecommendations(sc, user.id), overlay = await stampOverlayCol(sc), hidden = leaveOut(hiddenPostIds, crewIds?.length); const matching = (authors?: string[]) => { let query: any = sc // what the people they follow post is the person's own list; every other tab is a suggestion
     .from("posts")
     .select(`${POST_SAFE_COLUMNS}, post_media(${POST_MEDIA_COLUMNS}${overlay}), pulse_geo_tags${destinationScope ? "!inner" : ""}(${GEO_TAG_COLUMNS}), profiles!author_id(id, username, display_name, name, full_name, avatar_url, verified, is_official)`)
     .eq("status", "active")
@@ -197,9 +197,9 @@ router.get("/pulse", async (req, res) => {
     // the global feed and the Following feed. `status='active'` is exactly what
     // POST /posts writes for a delayed-geotag post; without this, Pulse served
     // the post the moment it was created.
-    .eq("post_status", "published")
-    .order("created_at", { ascending: false })
-    .limit(limit); if (from !== undefined) query = query.order("id", { ascending: false }).range(from, to);
+    .eq("post_status", "published");
+    // The order and the length of a page are added by `browse` below: for the
+    // crew to every part of the people, and to the parts together (lib/idParts.ts).
 
   if (before) {
     query = query.lt("created_at", before);
@@ -211,20 +211,20 @@ router.get("/pulse", async (req, res) => {
     if (scopeCode) query = query.eq("pulse_geo_tags.country_code", scopeCode);
     if (scopeCity) query = query.ilike("pulse_geo_tags.city", likeEscape(scopeCity));
   }
-  if (hiddenPostIds.length > 0) {
-    query = query.not("id", "in", `(${hiddenPostIds.join(",")})`);
+  if (hidden.first) {
+    query = query.not("id", "in", hidden.first);
   }
 
   // Tab-specific filters
   if (tab === "trip") {
     query = query.not("trip_id", "is", null);
-  } else if (tab === "crew" && crewIds) {
-    query = query.in("author_id", crewIds);
+  } else if (tab === "crew" && authors) {
+    query = query.in("author_id", authors);
   } else if (tab === "airport" && airportCity) {
     query = query.ilike("location_city", `%${airportCity}%`);
   }
-  return query; }; // An app takes a short page as the end: for somebody with choices older windows are read until it is full, and some more for the checks below.
-  const { data, error } = await (!suggests || removesNothing(choices) ? browse() : readUntilEnough<any>(browse, (some) => keepRecommendations(sc, user.id, some, recommendedPost, { choices }), { enough: limit * 2, window: limit * 3 }));
+  return query; }; const browse = (from?: number, to?: number) => { const page = newestFirst(limit, from, to); return crewIds ? readFirstByIds(crewIds, matching, page) : pageOf(matching(), page); }; // An app takes a short page as the end: for somebody with choices, or with more hidden posts than one address holds, older windows are read until it is full, and some more for the checks below.
+  const { data, error } = await (hidden.rest.size === 0 && (!suggests || removesNothing(choices)) ? browse() : readUntilEnough<any>(browse, async (some) => { const shown = some.filter((post) => !hidden.rest.has(post.id)); return suggests ? keepRecommendations(sc, user.id, shown, recommendedPost, { choices }) : shown; }, { enough: limit * 2, window: limit * 3, most: crewIds ? ROWS_PER_READ - limit * 3 : ROWS_PER_READ + hidden.rest.size }));
   if (error) {
     req.log.error({ err: error }, "pulse feed query failed");
     sendError(res, "db_error", error.message);
@@ -1253,7 +1253,7 @@ router.get("/pulse/live", async (req, res) => {
   //                  per-entity rollup and cross-surface comparison misses.
   //                  Only available_buddy needs this today (rail id =
   //                  rent_buddy_profiles.id, ranker id = the buddy's user_id).
-  const items: (LivePulseItem & { _urgency?: number; _rankItemId?: string })[] = [];
+  const items: (LivePulseItem & { _urgency?: number; _rankItemId?: string })[] = []; const unread = new Set<string>(), noteUnread = (table: string, err: unknown) => { if (!err) return; unread.add(table); req.log?.warn({ err, table }, "pulse/live: a source could not be read, so its cards are missing and the answer names it"); };
   const seen = new Set<string>();
 
   function addItem(item: LivePulseItem & { _urgency?: number; _rankItemId?: string }) {
@@ -1327,7 +1327,7 @@ router.get("/pulse/live", async (req, res) => {
         .select("event_id, status")
         .eq("user_id", user.id)
         .in("status", ["going", "maybe"]),
-    ]);
+    ]); noteUnread("events", hostedRes.error); noteUnread("event_rsvps", rsvpRowsRes.error);
 
     // Apply city filter for hosted events when context scopes to a city
     // Note: hosted events are shown regardless of visibility — the host always sees their own events.
@@ -1364,13 +1364,13 @@ router.get("/pulse/live", async (req, res) => {
 
     const rsvpEventIds = ((rsvpRowsRes.data as any[]) ?? []).map((r: any) => r.event_id as string);
     if (rsvpEventIds.length > 0) {
-      const { data: rsvpEvents } = await sc
+      const { data: rsvpEvents, error: rsvpEventsErr } = await readByIds(rsvpEventIds, (part) => sc
         .from("events")
         .select("id, title, starts_at, ends_at, city, state, visibility, going_count, max_attendees, host_id")
-        .in("id", rsvpEventIds)
+        .in("id", part)
         .in("state", ["open", "started"])
         .or(`ends_at.gt.${now},and(ends_at.is.null,starts_at.gt.${openEndedSince})`)
-        .or(`host_id.is.null,host_id.neq.${user.id}`); // without a host it stays for its guests (NULL <> x is not true)
+        .or(`host_id.is.null,host_id.neq.${user.id}`)); noteUnread("events", rsvpEventsErr); // without a host it stays for its guests (NULL <> x is not true)
 
       for (const ev of (rsvpEvents as any[]) ?? []) {
         if (blockedSet.has(ev.host_id as string)) continue;
@@ -1412,11 +1412,11 @@ router.get("/pulse/live", async (req, res) => {
   const tripCityMap = new Map<string, string | null>(); // tripId → destinationCity
 
   try {
-    const { data: memberRows } = await sc
+    const { data: memberRows, error: memberErr } = await sc
       .from("trip_members")
       .select("trip_id, role, status, permissions")
       .eq("user_id", user.id)
-      .in("role", ["owner", "co_host", "member"]);
+      .in("role", ["owner", "co_host", "member"]); noteUnread("trip_members", memberErr);
 
     const members = ((memberRows as any[]) ?? []).filter((r) => isAcceptedStatus(r) && retainedAccessOf(r) !== "retained_record_only"); // only trips that are not over are shown here, and a record is no place on one
     callerTripIds = members.map((r: any) => r.trip_id as string);
@@ -1429,11 +1429,11 @@ router.get("/pulse/live", async (req, res) => {
         : callerTripIds;
 
       if (queryTripIds.length > 0) {
-        const { data: trips } = await sc
+        const { data: trips, error: tripsErr } = await readByIds(queryTripIds, (part) => sc
           .from("trips")
           .select("id, title, destination_city, start_date, end_date, timezone, status, visibility, owner_id")
-          .in("id", queryTripIds)
-          .in("status", ["planning", "upcoming", "active"]);
+          .in("id", part)
+          .in("status", ["planning", "upcoming", "active"])); noteUnread("trips", tripsErr);
 
         for (const trip of (trips as any[]) ?? []) {
           if (tripHasEnded(trip)) continue;
@@ -1503,13 +1503,13 @@ router.get("/pulse/live", async (req, res) => {
   if (circlesEnabled && callerTripIds.length > 0) {
     try {
       const fourHoursAgo = new Date(nowMs - 4 * 60 * 60 * 1000).toISOString();
-      const { data: presences } = await sc
+      const { data: presences, error: presencesErr } = await readByIds(callerTripIds, (part) => sc
         .from("circle_presence")
         .select("context_id, user_id, updated_at")
         .eq("context_type", "trip")
-        .in("context_id", callerTripIds)
+        .in("context_id", part)
         .neq("user_id", user.id)
-        .gt("updated_at", fourHoursAgo);
+        .gt("updated_at", fourHoursAgo)); noteUnread("circle_presence", presencesErr);
 
       // Whoever renewed their row lately, by trip. Pausing renews it too, so who counts is decided as in the circle's own list.
       const lately = new Map<string, string[]>();
@@ -1905,10 +1905,10 @@ router.get("/pulse/live", async (req, res) => {
   // Shows events the user saved (event_saves) that are not already in the rail
   // via RSVP. Provides discovery context for plans the user wants to attend.
   try {
-    const { data: saveRows } = await sc
+    const { data: saveRows, error: savesErr } = await sc
       .from("event_saves")
       .select("event_id")
-      .eq("user_id", user.id);
+      .eq("user_id", user.id); noteUnread("event_saves", savesErr);
 
     const savedEventIds = ((saveRows as any[]) ?? []).map((r: any) => r.event_id as string);
     // Skip IDs already in the deduplicated items set
@@ -1916,13 +1916,13 @@ router.get("/pulse/live", async (req, res) => {
     const newSavedIds = savedEventIds.filter((id: string) => !alreadyAdded.has(`event:${id}`));
 
     if (newSavedIds.length > 0) {
-      const { data: savedEvents } = await sc
+      const { data: savedEvents, error: savedEventsErr } = await readByIds(newSavedIds, (part) => sc
         .from("events")
         .select("id, title, starts_at, ends_at, city, state, visibility, going_count, max_attendees, host_id")
-        .in("id", newSavedIds)
+        .in("id", part)
         .in("state", ["open", "started"])
         .or(`ends_at.gt.${now},and(ends_at.is.null,starts_at.gt.${openEndedSince})`)
-        .in("visibility", ["public", "friends_only"]);
+        .in("visibility", ["public", "friends_only"])); noteUnread("events", savedEventsErr);
 
       for (const ev of (savedEvents as any[]) ?? []) {
         if (ev.host_id === null || blockedSet.has(ev.host_id as string)) continue; // saved is no answer, and without a host an event is offered to nobody new
@@ -1961,18 +1961,18 @@ router.get("/pulse/live", async (req, res) => {
   // ── 9. Trip join requests — pending requests to join host's trips ─────────
   // Surfaces Action Needed items for trips the user owns with pending requests.
   try {
-    const { data: ownedTrips } = await sc
+    const { data: ownedTrips, error: ownedErr } = await sc
       .from("trips")
       .select("id, destination_city, status, end_date, timezone")
-      .eq("owner_id", user.id);
+      .eq("owner_id", user.id); noteUnread("trips", ownedErr);
 
     const ownedTripIds = ((ownedTrips as any[]) ?? []).filter(t => !tripHasEnded(t)).map((t: any) => t.id as string);
     if (ownedTripIds.length > 0) {
-      const { data: pendingRequests } = await sc
+      const { data: pendingRequests, error: pendingErr } = await readByIds(ownedTripIds, (part) => sc
         .from("trip_join_requests")
         .select("id, trip_id, user_id, created_at")
-        .in("trip_id", ownedTripIds)
-        .eq("status", "pending");
+        .in("trip_id", part)
+        .eq("status", "pending")); noteUnread("trip_join_requests", pendingErr);
 
       // Group by trip_id — one rail item per trip with pending count
       const byTrip = new Map<string, { count: number; dest: string | null; earliest: string }>();
@@ -2066,7 +2066,7 @@ router.get("/pulse/live", async (req, res) => {
     req.log?.warn({ err, userId: user.id }, "pulse/live: rank_events serve insert failed (non-fatal)");
   });
 
-  res.json({ items: responseItems, fallbackContext: fallbackContext ?? null, sessionId });
+  res.json({ items: responseItems, fallbackContext: fallbackContext ?? null, sessionId, ...(unread.size > 0 ? { failedSources: [...unread] } : {}) });
 });
 
 export default router;
@@ -2157,3 +2157,5 @@ function pulseRowForViewer(row: any, viewerId: string, listedByTown: boolean): a
   if (!postTownWithheldFrom(row, viewerId)) return [row];
   return listedByTown ? [] : [{ ...postRowForViewer(row, viewerId), pulse_geo_tags: { location_visibility: "no_location" } }];
 }
+
+import { leaveOut, newestFirst, pageOf, readByIds, readFirstByIds, ROWS_PER_READ } from "../lib/idParts.js";

@@ -386,10 +386,10 @@ export async function readProjectionPolicies(
   if (availability.state !== "ready") return availability;
 
   try {
-    const { data, error } = await sc
+    const { data, error } = await readByIds(highlightIds, (part) => sc
       .from(PROJECTION_POLICY_TABLE)
       .select(PROJECTION_POLICY_COLUMNS.join(", "))
-      .in("highlight_id", [...highlightIds]);
+      .in("highlight_id", part));
     if (error) {
       return { state: "unreadable", reason: `${PROJECTION_POLICY_TABLE} read failed: ${String((error as any)?.message ?? error)}` };
     }
@@ -403,3 +403,5 @@ export async function readProjectionPolicies(
     return { state: "unreadable", reason: `${PROJECTION_POLICY_TABLE} read threw: ${String((err as any)?.message ?? err)}` };
   }
 }
+
+import { readByIds } from "../../lib/idParts.js";

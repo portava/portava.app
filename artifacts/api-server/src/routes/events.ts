@@ -2547,11 +2547,11 @@ async function openEventsOf(
   let more = true, readTo: any = null;
   for (let round = 0, at = 0; more && kept.size < limit && round < 3; round += 1) {
     const size = round === 0 ? limit * 3 : 150; // over-fetch to allow for post-filter attrition
-    let query = sc.from("events").select("*").in(column, ids)
-      .not("state", "in", '("cancelled","archived","draft")').or(inWindow)
-      .order("starts_at", { ascending: !past, nullsFirst: false }).order("id").range(at, at + size - 1);
-    if (after) query = "place" in after ? query.or(afterPlace(after.place, past)) : past ? query.lt("starts_at", after.from) : query.gt("starts_at", after.from);
-    const { data, error } = await query;
+    const { data, error } = await readFirstByIds(ids, (part) => {
+      let query = sc.from("events").select("*").not("state", "in", '("cancelled","archived","draft")').or(inWindow);
+      if (after) query = "place" in after ? query.or(afterPlace(after.place, past)) : past ? query.lt("starts_at", after.from) : query.gt("starts_at", after.from);
+      return column === "circle_id" ? query.in("circle_id", part) : query.in("host_id", part);
+    }, { order: [{ column: "starts_at", ascending: !past, nullsFirst: false }, { column: "id" }], limit: size, from: at });
     if (error) { req.log.error({ err: error }, what); sendError(res, "db_error", error.message); return; }
     const candidates = (data as any[]) ?? [];
     at += size; more = candidates.length >= size;
@@ -8311,3 +8311,5 @@ async function takesPart(sc: any, eventId: string, userId: string, roles: readon
   if (error) throw new EventAccessUnavailableError("event_rsvps", error);
   return ["going", "maybe"].includes(data?.status ?? "");
 }
+
+import { readFirstByIds } from "../lib/idParts.js";

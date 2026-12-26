@@ -1197,7 +1197,10 @@ async function tripCoverOpens(
     return false;
   };
 
-  const own = await tripsWithCover(fileOwner); if (await onAnyOf(own.map((t) => t.id))) return true;
+  const own = await tripsWithCover(fileOwner);
+  // Membership grants access to the trip, but an unavailable uploader cannot share a file.
+  const uploaderOpen = async () => !fileOwner || (await askOwners(sc, viewerId, [fileOwner], undefined, "trip cover")).isOpen(fileOwner);
+  if (await onAnyOf(own.map((t) => t.id))) return uploaderOpen();
   if (!fileOwner) return false;
   if (await coverShownOutside(sc, fileOwner, viewerId, own, where)) return true;
   const ofOthers = (await tripsWithCover(null)).filter((t) => t.owner_id !== fileOwner);
@@ -1205,7 +1208,7 @@ async function tripCoverOpens(
   // The offer is about the trip. The file counts only when the same history does
   // not show another cover at that time (lib/mediaPathOwnership.ts).
   for (const trip of ofOthers) {
-    if ((await isTripMember(sc, trip.id, viewerId) || await coverShownOutside(sc, fileOwner, viewerId, [trip], where)) && await leftAsCoverAtHandover(sc, trip.id, fileOwner, urlForms)) return true;
+    if ((await isTripMember(sc, trip.id, viewerId) || await coverShownOutside(sc, fileOwner, viewerId, [trip], where)) && await leftAsCoverAtHandover(sc, trip.id, fileOwner, urlForms)) return uploaderOpen();
   }
   return false;
 }
@@ -1364,6 +1367,10 @@ async function pictureOpens(sc: SupabaseClient, owner: string, viewerId: string,
   const ask = async (kind: string, shows: PictureQuestion): Promise<boolean> => {
     try { return await shows(sc, owner, viewerId, urlForms, where); } catch (err) { noteLookupFailure(kind, err, where); return false; }
   };
+  if (viewerId !== owner) {
+    const blocked = await fetchBlockedSet(sc, viewerId);
+    if (blocked === null || blocked.has(owner)) return false;
+  }
   const answers = await Promise.all([ask("event cover", eventCoverShows), ask("event photo", eventPhotoShows), ask("gem", gemShows), ask("Buddy listing", buddyListingShows)]);
   return answers.includes(true) && (await askOwners(sc, viewerId, [owner], undefined, "shared picture")).isOpen(owner);
 }
@@ -1415,8 +1422,8 @@ async function anyEventShows(sc: SupabaseClient, events: any[], owner: string, v
 
 /** The picture of a gem they submitted: who may open the gem, and whether the place it is linked to is shown at all. */
 async function gemShows(...[sc, owner, viewerId, urlForms, where]: Parameters<PictureQuestion>): Promise<boolean> {
-  const { GEM_DOOR_COLUMNS, gemPageDoor } = await import("../services/hiddenGems/gemDoor.js");
-  const { data, error } = await sc.from("hidden_gems").select(`${GEM_DOOR_COLUMNS}, canonical_place_id`)
+  const { gemPageDoor } = await import("../services/hiddenGems/gemDoor.js");
+  const { data, error } = await sc.from("hidden_gems").select("id, submitted_by, status, visibility, moderation_status, canonical_place_id")
     .eq("submitted_by", owner).in("image_url", urlForms).order("created_at", { ascending: false }).limit(PICTURE_ROW_CAP);
   noteLookupFailure("gems", error, where);
   if (!data?.length) return false;

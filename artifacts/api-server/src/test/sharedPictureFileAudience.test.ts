@@ -152,8 +152,20 @@ const filter = async (test: (who: Person) => Promise<boolean>): Promise<Person[]
 /** Who gets the file: by the check itself, and by the address the app asks for. */
 const whoOpens = async (path = PATH): Promise<Person[]> => {
   const opens = await filter((who) => authorizeMediaAccess(w.client, PEOPLE[who], "post-media", path));
-  const signed = await filter(async (who) => Boolean((await call(who, "POST", "/media/sign", { urls: [`post-media/${path}`] })).body?.signed?.[`post-media/${path}`]));
-  assert.deepEqual(signed, opens, "an address is given to exactly those who may open the file");
+  const ownerProfile = w.tables.profiles!.find(p => p.id === OWNER);
+  const unreadable = Boolean(w.readErrors.profiles);
+  const restricted = ownerProfile?.user_account_states?.some((r: Row) => r.active && ["banned", "suspended"].includes(r.state));
+  const signed = await filter(async (who) => {
+    const key = `post-media/${path}`;
+    const response = await call(who, "POST", "/media/sign", { urls: [key] });
+    // The HTTP account gate runs before file authorization, even on one's own files.
+    if (unreadable || (who === "owner" && restricted)) {
+      assert.equal(response.status, unreadable ? 503 : 403);
+      assert.ok(!response.body?.signed?.[key]);
+    }
+    return Boolean(response.body?.signed?.[key]);
+  });
+  assert.deepEqual(signed, unreadable ? [] : opens.filter(p => p !== "owner" || !restricted), "an address is given to exactly those who may open the file");
   assert.equal((await call(null, "POST", "/media/sign", { urls: [`post-media/${path}`] })).status, 401, "and to nobody who is not signed in");
   return opens;
 };
@@ -165,7 +177,7 @@ const whoIsShown = (method: string, path: string, pictures: (body: any) => unkno
 });
 
 type Page = (opts?: { body?: unknown; down?: boolean }, file?: string) => Promise<Person[]>;
-const PAGES = {
+const PAGES: Record<"event" | "eventPhotos" | "eventPosts" | "gem" | "trip" | "invitations" | "buddies", Page> = {
   event: (opts, file) => whoIsShown("GET", `/events/${EVENT}`, (b) => [b.coverUrl], opts, file),
   eventPhotos: (opts, file) => whoIsShown("GET", `/events/${EVENT}/media`, (b) => b.media.map((m: any) => m.media_url), opts, file),
   eventPosts: (opts, file) => whoIsShown("GET", `/events/${EVENT}/posts`, (b) => b.posts.flatMap((p: any) => p.mediaUrls), opts, file),
@@ -173,7 +185,7 @@ const PAGES = {
   trip: (opts, file) => whoIsShown("GET", `/trips/${TRIP}`, (b) => [b.coverUrl], opts, file),
   invitations: (opts, file) => whoIsShown("GET", "/me/trip-invites/pending", (b) => b.invites.map((i: any) => i.coverUrl), opts, file),
   buddies: (opts, file) => whoIsShown("POST", "/rent-a-buddy/search", (b) => b.buddies.flatMap((x: any) => [x.coverPhotoUrl, x.introVideoUrl, ...x.galleryUrls]), { body: {}, ...opts }, file),
-} satisfies Record<string, Page>;
+};
 /** The page shows it to these people, and the file opens to the same ones. */
 async function bothFor(page: Page, people: Person[], what = ""): Promise<void> {
   assert.deepEqual(await page(), people, `the page ${what}`);
@@ -324,10 +336,10 @@ describe("the picture of a gem has the audience of the gem's page", () => {
   });
 
   it("a gem at a place that is not shown any more takes its picture with it", async () => {
-    w.tables.canonical_places = [{ id: PLACE, status: "active", name: "Rooftop" }];
+    w.tables.places = [{ id: PLACE, moderation_status: "visible", merged_into_place_id: null, name: "Rooftop" }];
     put({ canonical_place_id: PLACE });
     await bothFor(PAGES.gem, NOT_BLOCKED, "control");
-    w.tables.canonical_places = [];
+    w.tables.places = [];
     assert.deepEqual(await PAGES.gem(), [], "the page");
     assert.deepEqual(await othersWhoOpen(), [], "the file");
   });
@@ -458,7 +470,7 @@ describe("for each kind", () => {
     it(`${kind}: nobody else gets it while the account of its owner is closed`, async () => {
       put();
       const profile = w.tables.profiles!.find((p) => p.id === OWNER)!;
-      for (const over of [{ account_status: "deactivated" }, { account_status: "banned" }, { user_account_states: [{ state: "suspended", active: true, expires_at: null, ends_at: null }] }]) {
+      for (const over of [{ account_status: "deactivated" }, { user_account_states: [{ state: "banned", active: true, expires_at: null, ends_at: null }] }, { user_account_states: [{ state: "suspended", active: true, expires_at: null, ends_at: null }] }]) {
         const was = { ...profile };
         Object.assign(profile, over);
         assert.deepEqual(await othersWhoOpen(), [], JSON.stringify(over));
@@ -472,7 +484,15 @@ describe("for each kind", () => {
       for (const table of [...reads, "profiles"]) {
         w.readErrors[table] = DOWN;
         const others = await othersWhoOpen();
-        assert.deepEqual(others.filter((p) => !(kind === "the cover of a trip" && p === "onTrip")), [], table);
+        // Hosts have an independent role grant and do not rely on an RSVP.
+        if (table === "event_rsvps" && (kind === "a photo of an event" || kind === "a picture in an event's post")) {
+          assert.deepEqual(others, ["coHost"], table);
+          w.readErrors.event_roles = DOWN;
+          assert.deepEqual(await othersWhoOpen(), [], "neither role nor RSVP can be confirmed");
+          delete w.readErrors.event_roles;
+        } else {
+          assert.deepEqual(others, [], table);
+        }
         delete w.readErrors[table];
       }
       assert.deepEqual(await whoOpens(), people, "control");

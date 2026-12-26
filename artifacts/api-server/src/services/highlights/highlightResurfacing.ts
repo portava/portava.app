@@ -413,10 +413,10 @@ export async function readResurfacingSuppressionsForOwners(
   if (availability.state !== "ready") return availability;
 
   try {
-    const { data, error } = await sc
+    const { data, error } = await readByIds(owners, (part) => sc
       .from(RESURFACING_TABLE)
       .select(RESURFACING_COLUMNS.join(", "))
-      .in("owner_id", owners);
+      .in("owner_id", part));
     if (error) {
       return { state: "unreadable", reason: `${RESURFACING_TABLE} read failed: ${String((error as any)?.message ?? error)}` };
     }
@@ -447,3 +447,5 @@ export async function readResurfacingSuppressionsForOwners(
     return { state: "unreadable", reason: `${RESURFACING_TABLE} read threw: ${String((err as any)?.message ?? err)}` };
   }
 }
+
+import { readByIds } from "../../lib/idParts.js";

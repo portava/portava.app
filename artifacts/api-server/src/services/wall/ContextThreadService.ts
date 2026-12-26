@@ -493,7 +493,7 @@ async function readSocialPresenceCandidate(
   const now = viewer.now ?? new Date();
   try {
     const cutoff = new Date(now.getTime() - SOCIAL_PRESENCE_DAYS * 24 * 60 * 60 * 1000).toISOString();
-    const { data, error } = await sc
+    const { data, error } = await readByIds([...followed].slice(0, 500), (authors) => sc
       .from("posts")
       .select("author_id, created_at, location_privacy_mode, post_status, published_at") // census-media MD79: published_at, the released place window; census-media §43: the owner's mode (and the release state it reads), so a post whose place mapPublicPost withholds is not counted AT this place
       .eq("canonical_place_id", place.placeId)
@@ -504,9 +504,9 @@ async function readSocialPresenceCandidate(
       // the author's presence at the place stays hidden until they have left.
       // Counting it here would surface that presence through the thread.
       .eq("post_status", "published")
-      .in("author_id", [...followed].slice(0, 500))
+      .in("author_id", authors)
       .gte("created_at", cutoff)
-      .limit(200);
+      .limit(200));
     if (error || !Array.isArray(data)) return null;
     const distinct = new Set<string>();
     let newestMs = 0;
@@ -1144,3 +1144,5 @@ export const _internal = {
 
 // census-media §43 — appended at the tail so no cited line above moves; ESM hoists imports.
 import { postPlaceWithheld } from "../../lib/postSchemas.js";
+
+import { readByIds } from "../../lib/idParts.js";
