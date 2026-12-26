@@ -626,6 +626,10 @@ Note. Built and switched off until a lawyer has agreed: `docs/qualification/retu
 
 Note. Built and switched off until everything is confirmed for all five countries: `docs/qualification/five-markets/README.md`. No table of the 312 changes.
 
+**MOD-23 · owner · 2026-12-26.** Points to: *something new*, beside MOD-22. The planning brief says that every ban gets an end date. Asked whether a ban on an account should also end by itself after a set time, the owner chose that it does not. Only the matching has an end. A ban stays until a person lifts it, and is shown to the team for a new look every six months.
+
+> “Keep bans without an end”
+
 ## Staff and admin logs
 
 **ADM-1 · engineer, applying the owner's rulings · 2026-08-23.** Points to: *without the person*. What an administrator did stays. The administrator's name goes when that administrator deletes their own account.

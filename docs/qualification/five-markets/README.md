@@ -62,7 +62,7 @@ Open: whether this is allowed at all, in each country on its own ground. Vietnam
 
 90 days for spam, one year for repeated harm, two years for severe harm, counted from the decision. The database allows no longer period and no later start, also not when the account is deleted. A second person confirms each case with a written note, and somebody else than who proposed it looks again every six months. What once turned out to be wrong is not matched a second time. Every other ban that is in force is shown to the team for a new look after six months as well, matched or not. When a ban is lifted, an appeal is accepted or somebody was mistaken, the codes, the match and every restriction from it are gone in the same step, and not one minute later. An appeal that is still open pauses the matching.
 
-**For the owner to decide:** the brief says that every ban gets an end date. Here the matching ends by itself. The ban on the account itself does not, because letting somebody back in by a timer after severe harm is not a decision for a program.
+**Decided by the owner on 26 December 2026:** the brief says that every ban gets an end date. The matching ends by itself. The ban on the account itself does not end by a timer. It stays until a person lifts it, and somebody looks at it again every six months.
 
 Open: these periods stand in no law. The brief calls them a pilot. Whether they are needed at all has to be measured with real repeated attempts, and there are none yet.
 

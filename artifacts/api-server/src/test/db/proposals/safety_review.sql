@@ -203,8 +203,8 @@ CREATE TABLE IF NOT EXISTS public.account_ending_notices (
   CONSTRAINT account_ending_notices_thailand CHECK (market<>'TH' OR exception IS NOT NULL OR effective_at >= notified_at + interval '30 days'),
   CONSTRAINT account_ending_notices_order CHECK (effective_at >= notified_at)
 );
--- A ban without an end is looked at again every six months. What nobody has looked at stays in force and is shown as late: whether
--- a ban ends by itself is a decision of the owner, and no program makes it.
+-- A ban without an end is looked at again every six months. What nobody has looked at stays in force and is shown as late. The
+-- owner decided on 26 December 2026 that no ban ends by a timer: a person lifts it, or it stays.
 CREATE TABLE IF NOT EXISTS public.ban_reviews (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
