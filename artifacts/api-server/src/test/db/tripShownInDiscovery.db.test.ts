@@ -1,6 +1,6 @@
 /**
- * A public trip can be found until its owner switches that off (the owner's decision of 2026-12-24). The change is SQL, so it
- * is a proposal (proposals/trip_shown_in_discovery.sql); this suite applies it to the migrated schema and takes it back.
+ * A public trip can be found until its owner switches that off (the owner's decision of 2026-12-24). The change is
+ * 4424_trip_shown_in_discovery.sql; this suite takes it back on the migrated schema and applies it again.
  * Trips are made and changed through the real routes, with the trip kernel on, as in production, and off.
  *
  *   A  found from the start, not while it is private, never again once switched off
@@ -20,8 +20,8 @@ import { invalidateDiscoveryTripProjectionFlagCache, readDiscoveryTripSourceDeci
 import { _resetRateLimit } from "../../lib/rateLimit.js";
 import { productionBaseFlags, startPressedLayoverApp, type PressedApp } from "./pressedLayoverApp.js";
 
-const sql = (name: string) => readFileSync(new URL(`./proposals/${name}`, import.meta.url), "utf8");
-const [APPLY, UNDO] = [sql("trip_shown_in_discovery.sql"), sql("trip_shown_in_discovery.rollback.sql")];
+const sql = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+const [APPLY, UNDO] = [sql("../../migrations/4424_trip_shown_in_discovery.sql"), sql("../../../../../db/rollback/2026-12-26-4424-trip-shown-in-discovery-rollback.sql")];
 const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
 
 describe("a public trip is found until its owner switches that off", { skip: PRESSED_SKIP_REASON }, () => {

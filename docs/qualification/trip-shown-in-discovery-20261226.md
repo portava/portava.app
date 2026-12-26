@@ -1,6 +1,6 @@
 # A new public trip is shown in Discover: review of 2026-12-26
 
-A separate review of the proposal `artifacts/api-server/src/test/db/proposals/trip_shown_in_discovery.sql`: `trips.show_in_discovery` starts as true instead of false. The owner's decisions of 2026-12-24 stand: a public trip is found until its owner switches that off, strangers may find its plans, and trips that exist keep their setting. The proposal still needs a migration number.
+A separate review of `artifacts/api-server/src/migrations/4424_trip_shown_in_discovery.sql`, which was a proposal without a number then: `trips.show_in_discovery` starts as true instead of false. The owner's decisions of 2026-12-24 stand: a public trip is found until its owner switches that off, strangers may find its plans, and trips that exist keep their setting. It is applied nowhere yet.
 
 Tested on the migrated local database, through the real routes, with the flags that production had on when they were last recorded (2026-10-24).
 
