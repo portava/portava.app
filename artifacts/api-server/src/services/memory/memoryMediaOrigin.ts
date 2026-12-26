@@ -22,9 +22,9 @@
  * `story.visibility === "public"`, so a public story pointing at a victim's key
  * served the victim's bytes.
  *
- * MEASURED HERE, NOT ASSUMED: `lib/mediaAccess.ts` has NO `memory_items`
- * branch — `grep -n "memory_items" src/lib/mediaAccess.ts` returns nothing — so
- * a Memory's visibility authorises no bytes at all, and
+ * The file check (`memoryOpens` in `lib/mediaAccess.ts`) asks only for the
+ * memories of the FILE's owner, so a Memory never opens another person's
+ * file to anybody, and
  * `DELETE /memories/:id/items/:itemId` already refuses to remove an object
  * outside `memories/<owner>/`. The destructive and the exfiltration primitives
  * are both already closed. What remains is ATTRIBUTION: a Memory of the

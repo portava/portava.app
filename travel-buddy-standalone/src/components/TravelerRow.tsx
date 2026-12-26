@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { View, Text, Image, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
+import { notDone } from '../lib/notDone.ts';
 import { UserCheck, UserPlus, Lock, User, Users, PlaneTakeoff, Sparkles } from 'lucide-react-native';
 import { followUser, unfollowUser, type TravelerSearchResult } from '../services/follows.ts';
 import { SaveButton } from './SaveButton.tsx';
@@ -81,6 +82,7 @@ export function TravelerRow({ user, isOwnProfile = false, onFollowed, onBlockSuc
     if (!res.ok) {
       setIsFollowing(wasFollowing);
       setFollowerCount((c) => wasFollowing ? c + 1 : Math.max(0, c - 1));
+      notDone(wasFollowing ? 'unfollow' : 'follow', res.message);
     } else if (!wasFollowing) {
       onFollowed?.(user.id);
     }
@@ -97,7 +99,7 @@ export function TravelerRow({ user, isOwnProfile = false, onFollowed, onBlockSuc
     if (res.ok) {
       setRequestSent(true);
       onFollowed?.(user.id);
-    }
+    } else notDone('send this request', res.message);
   }
 
   function handleBlockSuccess(userId: string) {

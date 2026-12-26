@@ -1,9 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { HighlightViewer } from '../../src/components/HighlightViewer';
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
+import { useUnderShareSheet } from '../../src/hooks/useUnderShareSheet';
 import { fetchHighlightDetail } from '../../src/services/highlightDetail';
 import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest';
 import type { Highlight, HighlightErrorKind } from '../../src/services/highlights';
@@ -48,7 +49,8 @@ function HighlightDetail({ id }: { id: string }) {
     });
     return () => { pending.current?.abort(); subscription.remove(); };
   }, [load]);
-  const highlight = !state.loading && 'highlight' in state ? state.highlight : null;
+  const highlight = useUnderShareSheet(!state.loading && 'highlight' in state ? state.highlight : null);
+  const shown = useMemo(() => (highlight ? [highlight] : []), [highlight]);
   useEffect(() => {
     if (!highlight?.expiresAt) return;
     const expiresIn = Date.parse(highlight.expiresAt) - Date.now();
@@ -64,8 +66,8 @@ function HighlightDetail({ id }: { id: string }) {
   const signIn = error === 'unauthenticated' || error === 'forbidden';
   return <View style={[s.screen, { paddingTop: insets.top + space.md, paddingBottom: insets.bottom + space.md }]}>
     <Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Go back" style={s.back}><Text style={s.link}>Back</Text></Pressable>
-    {state.loading ? <ActivityIndicator accessibilityLabel="Loading highlight" testID="highlight-detail-loading" color={color.signal} />
-      : highlight ? <HighlightViewer visible highlights={[highlight]} currentUserId={owner?.ownerId} onClose={close} onDeleted={close} />
+    {highlight ? <HighlightViewer visible highlights={shown} currentUserId={owner?.ownerId} onClose={close} onDeleted={close} />
+      : state.loading ? <ActivityIndicator accessibilityLabel="Loading highlight" testID="highlight-detail-loading" color={color.signal} />
       : <View style={s.notice} testID={missing ? 'highlight-detail-unavailable' : 'highlight-detail-error'}>
         <Text style={s.title}>{missing ? 'Highlight unavailable' : signIn ? 'Sign in to view this highlight' : 'Couldn’t load this highlight'}</Text>
         <Text style={s.body}>{missing ? 'It may have expired, been archived, or no longer be shared with you.'

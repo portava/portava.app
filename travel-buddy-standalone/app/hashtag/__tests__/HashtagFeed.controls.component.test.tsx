@@ -355,3 +355,16 @@ describe('Hashtag feed — Follow, scope and tabs', () => {
     expect(on('button', SCOPES)).toEqual(['Global']);
   });
 });
+
+describe('Hashtag feed — what the other tabs list', () => {
+  it.each([
+    ['Events', { id: 'ev 1', type: 'event', name: 'Harbour walk', location: 'Pier', startAt: null, endAt: null }, /Harbour walk/, '/event/ev 1'],
+    ['Places', { id: 'pl-1', type: 'place', name: 'Night market', city: 'Da Nang', placeType: 'market', imageUrl: null }, /Night market/, '/place/pl-1?mention=1'],
+  ])('opens one of the %s', async (tab, item, name, to) => {
+    await openFeed([]);
+    jest.mocked(getHashtagFeed).mockResolvedValue({ ok: true, data: { items: [item as never], hasMore: false, nextCursor: null, tab: tab.toLowerCase() as never, scope: 'global' } });
+    await fireEvent.press(screen.getByRole('tab', { name: tab }));
+    await fireEvent.press(await screen.findByRole('button', { name }));
+    expect(pushes()).toEqual([to]);
+  });
+});

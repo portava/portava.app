@@ -187,7 +187,7 @@ it('shows nothing of the booking after signing out, although the next read gets 
 });
 
 const NO_ANSWER = { ok: false as const, error: 'network_error', transportFailed: true };
-const MAYBE = /Portava did not answer, so the change may or may not have been made/;
+const MAYBE = /Rumazi did not answer, so the change may or may not have been made/;
 const waiting = { ...report, arrivalBy: report.finish, meetup: { available: true, seconds: 3600, totalMinor: 4000 } };
 const confirmed = (label: string) => jest.mocked(Alert.alert).mock.calls.at(-1)![2]!.find((button) => button.text === label)!.onPress!;
 

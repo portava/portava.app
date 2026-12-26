@@ -912,7 +912,7 @@ const sc = StyleSheet.create({
   replaceForm: { gap: space.sm, backgroundColor: color.paperRaised, borderRadius: radius.md, padding: space.md },
   input:       {
     borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm,
-    padding: space.sm, ...t.body, color: color.ink, fontSize: 13,
+    padding: space.sm, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, fontSize: 13,
     backgroundColor: color.paper,
   },
 

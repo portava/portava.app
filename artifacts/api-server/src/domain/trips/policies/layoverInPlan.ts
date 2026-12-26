@@ -118,13 +118,15 @@ export function overlapCounts(layovers: ReadonlyMap<string, boolean>, a: ItemOnS
  */
 export function overlapsToTell(plans: readonly PlanForOverlap[], layovers: ReadonlyMap<string, boolean>): TemporalConflict[] {
   const others = plans.filter(({ id }) => !layovers.has(id));
-  const own = plans.filter(({ id }) => layovers.get(id) === true);
+  // A plan that runs into other days stands among `plans` once for each. It meets a layover once.
+  const seen = new Set<string>(), once = plans.filter(({ id }) => !seen.has(id) && seen.add(id));
+  const own = once.filter(({ id }) => layovers.get(id) === true);
   const onScale = ({ id, startsAt, endsAt }: PlanForOverlap): ItemOnScale | null => {
     const span = storedSpan({ starts_at: startsAt, ends_at: endsAt });
     return span && { id, start: span.startMs, end: span.endMs };
   };
   const collide = (a: ItemOnScale | null, b: ItemOnScale | null): boolean => a !== null && b !== null && overlapCounts(layovers, a, b);
-  const pairs = own.flatMap((layover, i) => [...others, ...own.slice(i + 1)]
+  const pairs = own.flatMap((layover, i) => [...once.filter(({ id }) => !layovers.has(id)), ...own.slice(i + 1)]
     .filter((plan) => collide(onScale(layover), onScale(plan)))
     .map((plan) => [{ ...layover, dayDate: plan.dayDate }, plan]));
   return [...detectPlanOverlaps(others), ...pairs.flatMap((pair) => detectPlanOverlaps(pair))];

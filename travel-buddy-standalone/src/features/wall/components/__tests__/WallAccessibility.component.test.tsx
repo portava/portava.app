@@ -43,7 +43,8 @@ import React from 'react';
 import { StyleSheet } from 'react-native';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
+import { router } from 'expo-router';
 
 // NOTE: exhaustive-by-design mock — the Wall components pull wallAnalytics →
 // wallApi, whose real module loads the supabase/apiToken chain at import and
@@ -64,7 +65,7 @@ import { color, type as t } from '../../../../theme/tokens.ts';
 import { LiveForYouStrip } from '../LiveForYouStrip.tsx';
 import { FeedModeSwitcher } from '../FeedModeSwitcher.tsx';
 import { ContextThreadView } from '../ContextThreadView.tsx';
-import { SocialActionRow, NotInterestedControl } from '../objects/wallItemShared.tsx';
+import { ActorByline, SocialActionRow, NotInterestedControl } from '../objects/wallItemShared.tsx';
 import type { LiveForYouItem } from '../../types/liveForYou.ts';
 import type { WallProjection } from '../../types/wallProjection.ts';
 import { VideoWallItem } from '../objects/VideoWallItem.tsx';
@@ -329,6 +330,19 @@ describe('§36 — every feed action has an accessible label', () => {
   it('the save control announces the SERVER-resolved state, not a local guess', async () => {
     await render(<SocialActionRow projection={{ ...projection(), viewerSaved: true }} />);
     expect(screen.getByLabelText('Manage saved collections')).toBeTruthy();
+  });
+
+  it('the person of a post opens their profile, and only when they have a handle', async () => {
+    const push = jest.spyOn(router, 'push').mockImplementation(() => {});
+    const actor = { userId: 'u1', displayName: 'Ana Reis', handle: 'ana.reis' };
+    const view = await render(<ActorByline actor={actor} publishedAt={new Date().toISOString()} />);
+    await fireEvent.press(screen.getByTestId('wall-byline'));
+    expect(push).toHaveBeenCalledWith('/u/ana.reis');
+    push.mockClear();
+    await view.rerender(<ActorByline actor={{ ...actor, handle: null }} publishedAt={new Date().toISOString()} />);
+    await fireEvent.press(screen.getByTestId('wall-byline'));
+    expect(push).not.toHaveBeenCalled();
+    push.mockRestore();
   });
 
   it('the not-interested control is labelled even though it is icon-only', async () => {

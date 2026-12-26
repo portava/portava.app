@@ -430,7 +430,7 @@ const s = StyleSheet.create({
     backgroundColor: color.haze,
     paddingHorizontal: space.md,
     fontSize: 15,
-    lineHeight: 22,
+    lineHeight: undefined,
     color: color.ink,
   },
   cancelBtn: { paddingVertical: space.xs },

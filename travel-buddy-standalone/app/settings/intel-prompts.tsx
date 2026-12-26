@@ -125,7 +125,7 @@ export default function IntelPromptsSettingsScreen() {
         {consentUnreadable ? (
           <SettingsRow
             title="Try again"
-            subtitle={consentRead?.status === 'unreadable' && consentRead.reason === 'not_configured' ? 'This build is not connected to Portava.' : undefined}
+            subtitle={consentRead?.status === 'unreadable' && consentRead.reason === 'not_configured' ? 'This build is not connected to Rumazi.' : undefined}
             onPress={() => setConsentAttempt((n) => n + 1)}
             chevron={false}
             testID="intel-consent-retry"
@@ -135,7 +135,7 @@ export default function IntelPromptsSettingsScreen() {
           <SettingsRow title="Retry withdrawal" disabled={consentWriting} onPress={() => { if (!consentWriting) void toggleConsent(false); }} chevron={false} testID="intel-withdrawal-retry" />
         ) : null}
         {consentWriteFailed && !withdrawalPending ? (
-          <FieldHint tone="error">Couldn&apos;t save that change. Please try again.</FieldHint>
+          <FieldHint inRow tone="error">Couldn&apos;t save that change. Please try again.</FieldHint>
         ) : null}
       </SettingsSection>
 

@@ -384,7 +384,7 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 40,
     color: mapChrome.textOnDark,
-    ...t.body,
+    ...t.body, lineHeight: undefined,
   },
   list: { marginTop: space.md },
   group: { marginBottom: space.lg },

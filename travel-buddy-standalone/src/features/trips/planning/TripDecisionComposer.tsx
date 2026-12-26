@@ -168,6 +168,6 @@ const s = StyleSheet.create({
   buttonOn: { backgroundColor: color.deep, borderColor: color.deep },
   buttonText: { ...t.small, color: color.ink },
   buttonTextOn: { color: '#fff' },
-  input: { ...t.small, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.sm, paddingVertical: space.xs, marginTop: space.sm },
+  input: { ...t.small, lineHeight: undefined, minHeight: 44, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.sm, paddingVertical: space.xs, marginTop: space.sm },
   inline: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.xs },
 });

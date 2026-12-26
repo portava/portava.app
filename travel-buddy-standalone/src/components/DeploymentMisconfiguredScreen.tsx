@@ -13,8 +13,8 @@ export function DeploymentMisconfiguredScreen({ problem }: { problem: string }) 
       <Text style={s.title}>This build is misconfigured</Text>
       <Text style={s.body}>{problem}</Text>
       <Text style={s.body}>
-        Portava will not start, so nothing is sent to the wrong place. Please install the correct build, or tell
-        the Portava team which build you have.
+        Rumazi will not start, so nothing is sent to the wrong place. Please install the correct build, or tell
+        the Rumazi team which build you have.
       </Text>
     </View>
   );

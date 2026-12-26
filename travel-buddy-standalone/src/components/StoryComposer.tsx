@@ -37,6 +37,7 @@ import {
   retentionUnavailableLine,
   type StoryRetentionResult,
 } from '../services/storyRetentionPolicy.ts';
+import { SmallButton } from './ui/SmallButton.tsx';
 
 interface Props {
   visible: boolean;
@@ -553,8 +554,8 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
           {stamp.recording?.uri === mediaUri && mediaUri && <RecordingStampOption selected={stamp.enabled}
             disabled={locked} onChange={stamp.setEnabled} />}
           {stamp.stampError ? <View><Text accessibilityRole="alert">{stamp.stampError}</Text>
-            <Pressable accessibilityRole="button" onPress={() => void handlePost()}><Text>Retry recording stamp</Text></Pressable>
-            <Pressable accessibilityRole="button" onPress={handleClose}><Text>Done</Text></Pressable></View> : null}
+            <SmallButton label="Retry recording stamp" onPress={() => void handlePost()} />
+            <SmallButton label="Done" onPress={handleClose} /></View> : null}
           {/* Caption */}
           <TextInput
             style={s.captionInput}

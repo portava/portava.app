@@ -516,8 +516,7 @@ router.post(
           error: "conflict",
           reason: "TELEGRAPH_COORDINATION_VERSION_CONFLICT",
           message:
-            `This session has had ${session.session.version} applied transitions; you expected ` +
-            `${payload.expectedVersion}. Somebody else moved it. Re-read the session and decide again.`,
+            "Somebody else changed this meeting since you looked at it. Look at it again, then decide.",
           currentVersion: session.session.version,
           expectedVersion: payload.expectedVersion,
           state: session.session.state,
@@ -527,12 +526,15 @@ router.post(
 
       const from = session.state;
       if (!legalNextStates(from).includes(payload.to as any)) {
-        sendError(
-          res,
-          "invalid_payload",
-          `This session is ${from}. §9 allows ${from} -> ` +
-            `${legalNextStates(from).join(", ") || "nothing (it is terminal)"}, not ${payload.to}.`,
-        );
+        const allowed = legalNextStates(from); // §9
+        res.status(400).json({
+          error: "invalid_payload",
+          message: allowed.length > 0
+            ? "This step is not possible yet. Look at the meeting again to see where it stands."
+            : "This meeting is already closed.",
+          state: from,
+          allowed,
+        });
         return;
       }
       transitionSession = session.session;
@@ -605,7 +607,7 @@ router.post(
       if (replay.foreign) {
         // The identity is held by something that is not a live proposal of
         // this caller's: refuse without describing it.
-        sendError(res, "conflict", "This request identity has already been used. Send a new one.");
+        sendError(res, "conflict", "This proposal could not be sent. Please make it again.");
         return "refused";
       }
       if (!replay.existing) return "none";
@@ -681,7 +683,7 @@ router.post(
         }
         const answered = await answerReplay(proposalKey);
         if (answered === "answered" || answered === "refused") return;
-        sendError(res, "conflict", "This request identity has already been used. Send a new one.");
+        sendError(res, "conflict", "This proposal could not be sent. Please make it again.");
         return;
       }
       log.error({ threadId, kind: parsed.data.kind, message: written.message }, "coordination insert failed");

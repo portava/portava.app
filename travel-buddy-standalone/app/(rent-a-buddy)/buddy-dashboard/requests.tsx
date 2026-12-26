@@ -4,6 +4,7 @@ import {
   TextInput, Modal, RefreshControl, ScrollView, AppState,
 } from 'react-native'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
+import { useReadAfterLeaving } from '../../../src/hooks/useRefreshOnReturn.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
 import { ArrowLeft, Star, X, Check, Edit2, AlertCircle } from 'lucide-react-native';
 import { GlobalPlacePicker } from '../../../src/components/selectors/GlobalPlacePicker';
@@ -17,9 +18,11 @@ import { DatePickerField } from '../../../src/components/DateTimePickerField';
 import { GlobalCalendarPicker } from '../../../src/components/selectors/GlobalCalendarPicker';
 import { formatISODay, toISODate, fromISODate } from '../../../src/lib/dateTime/formatters';
 import { color, space, radius, type as t, icon, avatar, dot } from '../../../src/theme/tokens';
+import { buddyServiceName } from '../../../src/lib/buddyServices.ts';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyBooking } from '../../../src/services/rentABuddy';
 import { bookingErrorCopy, changeNotice, findLate, noReply } from '../../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../../src/lib/refreshFailure'; import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
+import { showClock } from '../../../src/lib/meetupTime.ts'; import { typedNumber } from '../../../src/lib/typedNumber.ts';
 
 const DECLINE_REASONS = [
   'Unavailable on this date',
@@ -234,7 +237,7 @@ function SuggestSheet({
               onConfirm({
                 proposedDate: date,
                 proposedTime: time || undefined,
-                proposedDurationH: parseFloat(duration) || undefined,
+                proposedDurationH: typedNumber(duration) || undefined,
                 proposedLocation: location || undefined,
                 message: message || undefined,
               });
@@ -274,7 +277,7 @@ function RequestCard({
       {/* Traveller row */}
       <View style={rc.topRow}>
         <View style={rc.avatar}>
-          <Text style={rc.avatarText}>{(booking.travelerId ?? '??').slice(0, 2).toUpperCase()}</Text>
+          <Text style={rc.avatarText}>T</Text>
         </View>
         <View style={{ flex: 1 }}>
           <Text style={rc.travelerName}>Traveller</Text>
@@ -284,7 +287,7 @@ function RequestCard({
           </View>
         </View>
         <View style={[rc.pill, { backgroundColor: '#EEF6FF' }]}>
-          <Text style={[rc.pillText, { color: color.deep }]}>{booking.category.toUpperCase()}</Text>
+          <Text style={[rc.pillText, { color: color.deep }]}>{buddyServiceName(booking.category)}</Text>
         </View>
       </View>
 
@@ -295,7 +298,7 @@ function RequestCard({
           { label: 'Duration', value: `${booking.durationH}h` },
           { label: 'Group size', value: `${booking.groupSize} ${booking.groupSize === 1 ? 'person' : 'people'}` },
           { label: 'Location', value: booking.meetingPlace ?? booking.city },
-          ...(booking.startTime ? [{ label: 'Start time', value: booking.startTime }] : []),
+          ...(booking.startTime ? [{ label: 'Start time', value: showClock(booking.startTime, 'numeric') }] : []),
         ].map(({ label, value }) => (
           <View key={label} style={rc.detailRow}>
             <Text style={rc.detailLabel}>{label}</Text>
@@ -334,7 +337,7 @@ function RequestCard({
         </View>
       ) : null}
 
-      {looking && <Text accessibilityRole="alert" style={rc.notesBody}>Portava did not answer. Checking whether your suggestion was sent. This can take a moment…</Text>}
+      {looking && <Text accessibilityRole="alert" style={rc.notesBody}>Rumazi did not answer. Checking whether your suggestion was sent. This can take a moment…</Text>}
 
       {/* Actions */}
       <View style={rc.actions}>
@@ -415,6 +418,7 @@ export default function BuddyRequests() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+  useReadAfterLeaving(useCallback(() => { void load(true); }, [load]));
 
   // Resume: a request shown before the app went to the background may have
   // closed meanwhile (deadline or service date passed, a newer quote replaced
@@ -505,7 +509,7 @@ export default function BuddyRequests() {
     const found = await findLate(async () => { const res = await rentABuddy.getBookingChangeRequests(id); return res.ok ? rentABuddy.sentSuggestion(res, last.payload, last.at) : undefined; }, last.gaveUpAt);
     setLooking((ids) => ids.filter((one) => one !== id));
     const keep = () => { unsure.current.delete(id); unsent.current.set(id, last.payload); };
-    const which = `the request for ${requestDay(booking)}${booking.startTime ? ` at ${booking.startTime.slice(0, 5)}` : ''}`;
+    const which = `the request for ${requestDay(booking)}${booking.startTime ? ` at ${showClock(booking.startTime, 'numeric')}` : ''}`;
     const later = `Send or close this form first, then press “Suggest changes” on ${which}. If you close the form, what you typed in it is lost.`, kept = `That suggestion is kept. ${later}`;
     const reopen = () => { keep(); if (formOpen.current) Alert.alert('Another form is open', kept); else setSuggestBooking(booking); };
     if (found === undefined) { Alert.alert('No reply yet', 'Your suggestion may or may not have been sent, and that could not be checked. Try again to check it.'); return; }
@@ -516,8 +520,8 @@ export default function BuddyRequests() {
       return;
     }
     if (found) {
-      if (here.current && formOpen.current) { Alert.alert('Not known yet', `Portava did not answer. It has a suggestion of yours for a request, but that may be an earlier one. ${later}`); return; }
-      Alert.alert('Not known yet', 'Portava did not answer. It has a suggestion of yours for this request, but that may be an earlier one. Open the booking and look before you send another.', [
+      if (here.current && formOpen.current) { Alert.alert('Not known yet', `Rumazi did not answer. It has a suggestion of yours for a request, but that may be an earlier one. ${later}`); return; }
+      Alert.alert('Not known yet', 'Rumazi did not answer. It has a suggestion of yours for this request, but that may be an earlier one. Open the booking and look before you send another.', [
         { text: 'Not now', style: 'cancel' },
         { text: 'Open booking', onPress: () => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id } }) },
         ...(here.current ? [{ text: 'Send another', onPress: reopen }] : []),
@@ -525,8 +529,8 @@ export default function BuddyRequests() {
       return;
     }
     keep();
-    if (here.current && formOpen.current) { Alert.alert('Suggestion not sent', `Portava does not have it. ${kept}`); return; }
-    Alert.alert('Suggestion not sent', 'Portava does not have your suggestion. You can send it again.', here.current ? [{ text: 'Not now', style: 'cancel' }, { text: 'Send it again', onPress: reopen }] : undefined); // the page with the form can be gone
+    if (here.current && formOpen.current) { Alert.alert('Suggestion not sent', `Rumazi does not have it. ${kept}`); return; }
+    Alert.alert('Suggestion not sent', 'Rumazi does not have your suggestion. You can send it again.', here.current ? [{ text: 'Not now', style: 'cancel' }, { text: 'Send it again', onPress: reopen }] : undefined); // the page with the form can be gone
   }, []);
 
   const handleSuggest = useCallback(async (payload: Suggested) => {
@@ -698,10 +702,10 @@ const modal = StyleSheet.create({
   input: {
     borderWidth: 1.5, borderColor: color.haze, borderRadius: radius.md,
     paddingHorizontal: space.md, paddingVertical: space.md,
-    ...t.body, color: color.ink, backgroundColor: color.paperRaised,
+    ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, backgroundColor: color.paperRaised,
   },
   multiline: { height: 80, textAlignVertical: 'top' },
   fieldLabel: { ...t.bodyStrong, color: color.ink, fontSize: 13, marginBottom: space.xs },
 });
 
-const WAITING_IF_LISTED = 'Portava did not answer, so your answer may or may not have arrived. If the request is still in this list, you can answer it again.';
+const WAITING_IF_LISTED = 'Rumazi did not answer, so your answer may or may not have arrived. If the request is still in this list, you can answer it again.';

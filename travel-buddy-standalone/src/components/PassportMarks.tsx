@@ -41,7 +41,7 @@ export function PassportInkStamp({ rotate = -8 }: { rotate?: number }) {
     <View pointerEvents="none" style={[ink.wrap, { transform: [{ rotate: `${rotate}deg` }] }]}>
       <View style={ink.ring}>
         <Plane size={14} color={color.deep} />
-        <Text style={ink.top}>PORTAVA</Text>
+        <Text style={ink.top}>RUMAZI</Text>
         <View style={ink.divider} />
         <Text style={ink.bottom}>★ VERIFIED ★</Text>
       </View>

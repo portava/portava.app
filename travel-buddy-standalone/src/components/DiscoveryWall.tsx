@@ -2,6 +2,7 @@ import { HideCardMenu } from './compass/HideCardMenu.tsx'; import { EventMenuScr
 import { VisibleRecommendation } from './discovery/VisibleRecommendation.tsx';
 import React, { useState, useEffect } from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet, Alert } from 'react-native';
+import { notDone } from '../lib/notDone.ts';
 import { Avatar } from './ui/Avatar.tsx';
 import { CachedImage } from './CachedImage.tsx';
 import { useEntityHeaderImage } from '../hooks/useEntityHeaderImage.ts';
@@ -853,7 +854,7 @@ function useCommunityBookmark(id: string, count?: number | null) {
       if (result.ok && generation === savedGeneration) {
         savedPlaceIds.add(id);
         setAdded({ id, generation });
-      }
+      } else if (!result.ok && generation === savedGeneration) notDone('save this place', result.error);
     } finally {
       if (generation === savedGeneration) {
         pendingSaves.delete(id);

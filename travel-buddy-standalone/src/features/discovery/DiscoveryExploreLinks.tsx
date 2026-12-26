@@ -2,10 +2,11 @@
  * The way into Trails and Trending from the Discovery tab (owner decision
  * 2026-10-04: both are user-facing features). Two chips, carrying the city the
  * tab is showing so each screen opens on it. Renders nothing it cannot link.
+ * Layover Mode is a third one in the list: floating, its button lay over the cards.
  */
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
-import { Route as RouteIcon, TrendingUp } from 'lucide-react-native';
+import { Plane, Route as RouteIcon, TrendingUp } from 'lucide-react-native';
 
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext.tsx';
@@ -15,7 +16,7 @@ export function exploreHref(screen: 'trails' | 'trending', city: string | null |
   return city && city.trim() ? `${base}?destination=${encodeURIComponent(city.trim())}` : base;
 }
 
-export function DiscoveryExploreLinks({ city, onNavigate }: { city: string | null | undefined; onNavigate: (href: string) => void }) {
+export function DiscoveryExploreLinks({ city, onNavigate, onLayover }: { city: string | null | undefined; onNavigate: (href: string) => void; onLayover?: () => void }) {
   // Every list the Trending screen reads (routes/discoveryTrending.ts) needs
   // BOTH flags; with either off (both are off in production, 2026-10-22) the
   // chip led only to "Trending isn't available yet." — so it is not offered.
@@ -33,15 +34,21 @@ export function DiscoveryExploreLinks({ city, onNavigate }: { city: string | nul
           <Text style={s.text}>Trending</Text>
         </Pressable>
       ) : null}
+      {onLayover ? (
+        <Pressable style={s.chip} onPress={onLayover} accessibilityRole="button" testID="discovery-link-layover">
+          <Plane size={12} color={color.deep} />
+          <Text style={s.text}>Layover Mode</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  row: { flexDirection: 'row', gap: space.sm, paddingHorizontal: space.lg, paddingTop: space.xs },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.xs },
   chip: {
     flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingHorizontal: space.md, paddingVertical: space.xs,
-    borderRadius: radius.pill, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, minHeight: 32,
+    borderRadius: radius.pill, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, minHeight: 44,
   },
   text: { ...t.small, fontWeight: '600', color: color.deep },
 });

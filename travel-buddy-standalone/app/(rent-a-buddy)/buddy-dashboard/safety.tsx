@@ -16,8 +16,9 @@ import {
 } from '../../../src/services/rentABuddy';
 import { describeSafetyBooking, hasBegun, pickSafetyBooking, rankSafetyBookings, whyNotEnded, type NamedBooking as Named, type SafetyChoice } from '../../../src/services/rentABuddySafetyBooking'; import { changeNotice } from '../../../src/services/rentABuddyBookingErrors'; import { answerWithin, READ_ANSWER_MS } from '../../../src/lib/answerWithin';
 import { alertChanged, alertCount, alertStarted, useEmergencyAlerts } from '../../../src/components/rentabuddy/emergencyAlerts'; import { ANOTHER, DANGER, EmergencyStrip, NOT_SURE, askAfterEarlier, askOther, callForHelp, fromAnswer, loginEnded, sendAlert, waitingAlerts } from '../../../src/components/rentabuddy/SafetyAlertPanel'; import { currentAccountKey } from '../../../src/services/observedOwnerSnapshot';
+import { showClock } from '../../../src/lib/meetupTime.ts';
 
-const REPORT_AGAIN = 'Portava did not answer, so your report may or may not have arrived. If you send it again, our safety team may see it twice. That does no harm.';
+const REPORT_AGAIN = 'Rumazi did not answer, so your report may or may not have arrived. If you send it again, our safety team may see it twice. That does no harm.';
 
 /** An alert names the booking of now. A person in danger waits this long for it, all reads together; then the alert goes out without it. */
 const EMERGENCY_LOOK_UP_MS = 1_500;
@@ -25,7 +26,7 @@ const FROM_HERE = 'Emergency button pressed from Safety Tools.';
 /** How long a booking that was read is taken for the booking of now, and how often it is read while the screen is in front. */
 const BOOKING_RECENT_MS = 2 * 60_000, READ_AGAIN_MS = 60_000;
 const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}.`; const openBooking = (b: Named) => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: b.booking.id } });
-const choice = (b: Named) => `${sentence(describeSafetyBooking(b))}${b.booking.startTime ? ` Booked for ${b.booking.startTime.slice(0, 5)}.` : ''}`;
+const choice = (b: Named) => `${sentence(describeSafetyBooking(b))}${b.booking.startTime ? ` Booked for ${showClock(b.booking.startTime, 'numeric')}.` : ''}`;
 type Found = SafetyChoice<BuddyBooking>;
 /** Nothing is asked only about this one: the rule is certain, and the session took place. */
 const sure = (b: Found) => b.certain && hasBegun(b);
@@ -256,7 +257,7 @@ export default function BuddySafetyTools() {
   const chooseAnother = (c: Choosing) => { if (inFront.current) setChoosing(c); else chooseInDialogs(c); };
   /** Asks about one booking by its person and its date, and offers the others. */
   function askWhich(title: string, found: Named, [no, yes]: [string, string], list: Named[], go: (which: Named) => void) {
-    Alert.alert(title, `${sentence(describeSafetyBooking(found))}${hasBegun(found) ? '' : '\n\nPortava has no start of this session.'}`, [
+    Alert.alert(title, `${sentence(describeSafetyBooking(found))}${hasBegun(found) ? '' : '\n\nRumazi has no start of this session.'}`, [
       { text: no, style: 'cancel' },
       ...(list.length ? [{ text: 'Choose another one', onPress: () => chooseAnother({ title: 'Which booking is it about?', about: 'Nothing has been sent yet.', confirm: yes, list, go }) }] : []),
       { text: yes, onPress: () => go(found) },
@@ -303,7 +304,7 @@ export default function BuddySafetyTools() {
     } else if (res.error === 'invalid_transition') { const read = (await readActive()) !== undefined; if (loginEnded(account)) return; const { title, text, cancel } = whyNotEnded(read ? lastRead.current?.bookings.find((b) => b.id === found.booking.id)?.status ?? '' : undefined); // refused: read again, and say what is true
       Alert.alert(title, `${text} ${DANGER}`, [{ text: 'OK' }, ...(cancel ? [{ text: 'Open the booking', onPress: () => openBooking(found) }] : []), callForHelp]);
     } else if (res.error === 'report_not_stored' || res.error === 'exit_report_unconfirmed') { Alert.alert(res.error === 'exit_report_unconfirmed' ? 'Booking ended, report unconfirmed' : 'Booking ended, report not sent', bookingErrorCopy(res.error), [{ text: 'Not now', style: 'cancel', onPress: leave }, { text: 'Send it again', onPress: () => { void during('Ending the booking…', () => endNow(found, reason, detail)); } }]); } else {
-      Alert.alert(...changeNotice(res, 'Could not end booking', 'Please try again.', `Portava did not answer, so the booking may or may not have ended. You can end it again. ${DANGER}`));
+      Alert.alert(...changeNotice(res, 'Could not end booking', 'Please try again.', `Rumazi did not answer, so the booking may or may not have ended. You can end it again. ${DANGER}`));
     }
   }
   const handleEndBooking = (reason: string, detail: string): Promise<void> => {
@@ -335,7 +336,7 @@ export default function BuddySafetyTools() {
             } else if (res.ok) {
               Alert.alert('Flagged', `The unpaid balance is now marked as disputed. It is about ${describeSafetyBooking(found)}.`);
             } else {
-              Alert.alert(...changeNotice(res, 'Could not flag', 'Please try again.', 'Portava did not answer, so this may or may not have been saved. Open the booking to see its cash status.'));
+              Alert.alert(...changeNotice(res, 'Could not flag', 'Please try again.', 'Rumazi did not answer, so this may or may not have been saved. Open the booking to see its cash status.'));
             }
           }),
         },

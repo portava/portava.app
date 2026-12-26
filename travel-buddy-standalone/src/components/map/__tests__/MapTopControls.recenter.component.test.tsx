@@ -10,7 +10,7 @@
  */
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react-native';
-import { MapTopControls } from '../MapTopControls.tsx';
+import { MapTopControls } from '../MapTopControls.tsx'; import type { CameraRef } from '@maplibre/maplibre-react-native';
 
 const AT = { lat: 14.5995, lng: 120.9842 };
 
@@ -18,7 +18,7 @@ describe('MapTopControls — Recenter → RECENTER', () => {
   it('dispatches RECENTER and moves the camera on tap', async () => {
     const onRecenter = jest.fn();
     const easeTo = jest.fn();
-    const cameraRef = { current: { easeTo } } as unknown as React.RefObject<unknown>;
+    const cameraRef = { current: { easeTo } } as unknown as React.RefObject<CameraRef | null>;
 
     await render(
       <MapTopControls

@@ -91,11 +91,11 @@ export function connectionCopy(v: ConnectionView): string | null {
     case 'ONLINE':
       return null;
     case 'OFFLINE':
-      return "Can't reach Portava. New messages can't arrive, and anything you send won't go through until you're back.";
+      return "Can't reach Rumazi. New messages can't arrive, and anything you send won't go through until you're back.";
     case 'RECONNECTING':
       return 'Reconnecting…';
     case 'POOR_CONNECTION':
-      if (v.cause === 'server') return 'Portava is having trouble right now — messages may arrive late.';
+      if (v.cause === 'server') return 'Rumazi is having trouble right now — messages may arrive late.';
       if (v.cause === 'realtime') return 'Live updates are paused — new messages may take a few seconds to appear.';
       return 'Your connection is unstable — messages may arrive late.';
   }

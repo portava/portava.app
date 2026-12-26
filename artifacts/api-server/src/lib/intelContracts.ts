@@ -61,7 +61,7 @@ export const SOURCE_CLASS_LABELS: Record<SourceClass, string> = {
   sponsored:            "Sponsored",
   imported_owned:       "Imported source",
   historical_pattern:   "Typical pattern",
-  portava_prediction:   "Portava prediction",
+  portava_prediction:   "Rumazi prediction",
   hearsay:              "Unverified tip",
 };
 

@@ -197,7 +197,7 @@ describe('L118 — a chip press is a server simulation, never a local filter', (
   });
 
   it('offline: the certified bands stay, and the card says so', async () => {
-    mockSimulate.mockResolvedValue({ ok: false, reason: 'unreachable', message: 'Could not reach Portava to simulate that budget, so your certified time is shown.' });
+    mockSimulate.mockResolvedValue({ ok: false, reason: 'unreachable', message: 'Could not reach Rumazi to simulate that budget, so your certified time is shown.' });
     await mount();
     await act(async () => { await fireEvent.press(screen.getByTestId('layover-map-budget-chip-180')); });
     expect(screen.getByTestId('layover-map-budget-error').props.children).toMatch(/certified time is shown/);

@@ -125,7 +125,7 @@ const lists: Array<{ name: string; Screen: React.ComponentType; reads: Record<st
   { name: 'saved Buddies', Screen: Saved, reads: { getMySavedBuddies: { saved: [buddy] } }, shows: 'Ana', empty: /No saved/i },
   { name: 'the ledger', Screen: Ledger, reads: { getEarningsSummary: summary, getEarningsLedger: { ledger: [entry], total: 1 } }, shows: 'booking one', empty: /No earnings|No entries/i },
   { name: 'earnings', Screen: Earnings, reads: { getDashboardEarnings: { totalUsd: 777, thisMonthUsd: 0, completedBookings: 1, breakdown: [] }, listMyBuddyBookings: { bookings: [] } }, shows: /777/ },
-  { name: 'the dashboard', Screen: Dashboard, reads: { getBuddyDashboard: dashboard, getDashboardRequests: { requests: [] }, getProfileChecklist: { checklist: [], allComplete: true }, getDashboardAvailability: { settings: { availableNow: false } } }, shows: /Lab Buddy/ },
+  { name: 'the dashboard', Screen: Dashboard, reads: { getBuddyDashboard: dashboard, getDashboardRequests: { requests: [] }, getProfileChecklist: { checklist: [], allComplete: true }, getDashboardAvailability: { settings: { availableNow: false } }, listMyBuddySessions: [] }, shows: /Lab Buddy/ },
 ];
 
 describe.each(lists)('$name', ({ Screen, reads, shows, empty }) => {
@@ -171,12 +171,30 @@ it('the dashboard says which part could not be read, and does not load for ever'
   on('getBuddyDashboard').mockResolvedValue(ok(dashboard));
   await render(<Dashboard />); await settle();
   expect(screen.queryByText('Loading checklist…')).toBeNull();
-  expect(screen.getByText("Couldn't load your bookings")).toBeTruthy();
+  expect(screen.getByText("Couldn't load your bookings")).toBeTruthy(); expect(screen.getByText("Couldn't load your requests")).toBeTruthy();
+  on('listMyBuddySessions').mockResolvedValue(ok([]));
   on('getProfileChecklist').mockResolvedValue(ok({ checklist: [], allComplete: true }));
   on('getDashboardRequests').mockResolvedValue(ok({ requests: [] }));
   await fireEvent.press(screen.getByText('The checklist could not be loaded. Try again')); await settle();
   expect(screen.queryByText("Couldn't load your bookings")).toBeNull();
+  expect(screen.queryByText("Couldn't load your requests")).toBeNull();
   expect(screen.queryByText(/checklist could not be loaded/)).toBeNull();
+});
+
+it('the dashboard keeps requests and accepted bookings apart, the running one first', async () => {
+  on('getBuddyDashboard').mockResolvedValue(ok(dashboard)); on('getProfileChecklist').mockResolvedValue(ok({ checklist: [], allComplete: true }));
+  on('getDashboardRequests').mockResolvedValue(ok({ requests: [booking({ id: 'r1', status: 'requested', notes: 'asks for a day' })] }));
+  on('listMyBuddySessions').mockResolvedValue(ok([
+    booking({ id: 's0', status: 'scheduled', notes: 'never began', bookingDate: '2020-01-05' }),
+    booking({ id: 's1', status: 'scheduled', notes: 'next week', bookingDate: '2099-01-05' }), booking({ id: 's2', status: 'in_progress', notes: 'right now' }),
+    booking({ id: 's3', status: 'completed_pending_traveler_confirmation', notes: 'already over' }),
+  ]));
+  await render(<Dashboard />); await settle();
+  const words = screen.getAllByText(/^(Booking requests|Upcoming bookings|asks for a day|right now|next week|already over|never began)$/).map((n) => n.props.children);
+  // The number tile and the "Manage" row carry the same names as the two sections.
+  expect(words.filter((w) => !/^[A-Z]/.test(w))).toEqual(['asks for a day', 'right now', 'next week']);
+  expect(words.indexOf('asks for a day')).toBeLessThan(words.lastIndexOf('Upcoming bookings'));
+  expect(words.lastIndexOf('Upcoming bookings')).toBeLessThan(words.indexOf('right now'));
 });
 
 it('a schedule that was not read cannot be saved as "never available"', async () => {
@@ -249,6 +267,23 @@ describe('browsing', () => {
     expect(on('saveMatchPreferences')).toHaveBeenCalledTimes(1);
     expect((Alert.alert as unknown as jest.Mock).mock.calls.at(-1)!.slice(0, 2).join(': ')).toMatch(/^No reply yet/);
     expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it('the answers of the quiz go to the list, and the list searches with them', async () => {
+    on('saveMatchPreferences').mockResolvedValue(ok({}));
+    await render(<MatchQuiz />); await settle();
+    for (const answer of ['Language help', 'Flexible', 'Balanced', 'Spanish', '$20–$40/hr', 'Full day', 'Verified Buddies only']) {
+      await fireEvent.press(screen.getByText(answer));
+      await fireEvent.press(screen.getAllByText(/^(Next|Continue|Find|See|Show|Match).*/).at(-1)!); await settle();
+    }
+    const { params } = (router.replace as jest.Mock).mock.calls.at(-1)![0];
+    expect(params).toEqual({ fromQuiz: '1', category: 'language', language: 'Spanish', budget: '40', verified: '1' });
+    on('searchBuddies').mockReset().mockResolvedValue(found);
+    Object.assign(mockParams, params);
+    try {
+      await render(<Marketplace />); await later();
+      expect(on('searchBuddies').mock.calls[0]![0]).toMatchObject({ category: 'language', language: 'Spanish', maxBudgetUsd: 40, verifiedOnly: true, sortBy: 'best_match' });
+    } finally { for (const key of Object.keys(params)) delete (mockParams as Record<string, unknown>)[key]; }
   });
 });
 

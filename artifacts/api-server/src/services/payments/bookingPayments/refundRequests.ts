@@ -91,7 +91,7 @@ const untouched = (r: RefundRequestRow, now: Date) => r.notes === null && now.ge
 const needsPerson = (r: RefundRequestRow, now: Date) => !isAutomatic(r) || untouched(r, now) || r.notes?.startsWith(`${AUTOMATIC},`) === true;
 
 /** In the support queue without a request of the traveller. */
-const BY_THE_SYSTEM = "Added by Portava: this booking was cancelled, and money was taken for it.";
+const BY_THE_SYSTEM = "Added by Rumazi: this booking was cancelled, and money was taken for it.";
 /** Also after the traveller has added to it. */
 const addedBySystem = (r: RefundRequestRow) => r.details?.startsWith(BY_THE_SYSTEM) === true;
 

@@ -221,7 +221,7 @@ if (fs.existsSync(_frontendStaticBuildDir)) {
       _workspaceRoot, "travel-buddy-standalone", "server", "templates", "landing-page.html",
     );
     const _landingPageTemplate = fs.readFileSync(_templatePath, "utf-8");
-    const _frontendHandler = createRequestHandler(_landingPageTemplate, "Portava");
+    const _frontendHandler = createRequestHandler(_landingPageTemplate, "Rumazi");
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     app.use((req: Request, res: Response, _next: NextFunction): void => {
       _frontendHandler(req, res);

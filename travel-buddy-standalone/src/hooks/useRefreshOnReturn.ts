@@ -23,6 +23,24 @@ export function useRefreshOnReturn(refreshIfStale: () => void) {
   }, [navigation, refreshIfStale]);
 }
 
+/**
+ * Reads again each time the person comes back to this page from another one: what they did there (a booking
+ * answered, sharing paused) must show here at once. The first visit is not a return.
+ */
+export function useReadAfterLeaving(read: () => void) {
+  const navigation = useContext(NavigationContext);
+  const left = useRef(false);
+  useEffect(() => {
+    const leave = navigation?.addListener('blur', () => { left.current = true; });
+    const back = navigation?.addListener('focus', () => {
+      if (!left.current) return;
+      left.current = false;
+      read();
+    });
+    return () => { leave?.(); back?.(); };
+  }, [navigation, read]);
+}
+
 const STALE_AFTER_MS = 60_000;
 
 /**

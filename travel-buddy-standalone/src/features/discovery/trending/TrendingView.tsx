@@ -15,6 +15,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, TextInput, Pressable, ActivityIndicator } from 'react-native'; import { FormScrollView } from '../../../components/ui/FormScrollView.tsx';
 import { TrendingUp, MapPin, Route as RouteIcon } from 'lucide-react-native';
 
+import { HideCardMenu } from '../../../components/compass/HideCardMenu.tsx';
+import { fromFeedback, isHiddenCard, useHiddenChoices } from '../../../services/hiddenChoices.ts';
 import { color, space } from '../../../theme/tokens.ts';
 import { usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey.ts';
 import { ds } from '../shared/discoveryStyles.ts';
@@ -99,6 +101,11 @@ function ViewerTrends({ initialDestination = null, onNavigate, load = fetchTrend
 }
 
 function TrendingLists({ list, onNavigate, loadPlaceName }: { list: TrendingList; onNavigate: (href: string) => void; loadPlaceName: typeof fetchPlaceName }) {
+  const hidden = useHiddenChoices();
+  const places = list.places.filter((p) => !isHiddenCard(hidden, fromFeedback(p.feedback)));
+  if (list.places.length > 0 && places.length + list.areas.length + list.trails.length === 0) {
+    return <Text style={ds.notice} testID="trending-all-hidden">You chose to hide what is trending here.</Text>;
+  }
   const nothing = list.places.length === 0 && list.areas.length === 0 && list.trails.length === 0;
   if (nothing) {
     return <Text style={ds.notice} testID="trending-empty">Nothing here is clearly gaining right now.</Text>;
@@ -121,16 +128,19 @@ function TrendingLists({ list, onNavigate, loadPlaceName }: { list: TrendingList
           ))}
         </View>
       ) : null}
-      {list.places.length > 0 ? (
+      {places.length > 0 ? (
         <View style={ds.card}>
-          {list.places.map((p, i) => (
-            <Pressable key={p.placeId} style={[ds.row, i > 0 && ds.rowDivider]} onPress={() => onNavigate(`/place/${encodeURIComponent(p.placeId)}`)} accessibilityRole="button" testID={`trending-place-${p.placeId}`}>
+          {places.map((p, i) => (
+            <View key={p.placeId} style={[{ flexDirection: 'row', alignItems: 'center' }, i > 0 && ds.rowDivider]}>
+            <Pressable style={[ds.row, { flex: 1 }]} onPress={() => onNavigate(`/place/${encodeURIComponent(p.placeId)}`)} accessibilityRole="button" testID={`trending-place-${p.placeId}`}>
               <MapPin size={16} color={color.deep} />
               <View style={{ flex: 1 }}>
                 <PlaceName id={p.placeId} load={loadPlaceName} />
                 <Text style={ds.detail}>{stateLabel(p.state)} · {p.reason.text}</Text>
               </View>
             </Pressable>
+            <HideCardMenu card={fromFeedback(p.feedback)} label="Hide this category" />
+            </View>
           ))}
         </View>
       ) : null}

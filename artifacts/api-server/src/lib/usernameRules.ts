@@ -19,7 +19,7 @@ export const RESERVED_USERNAMES = new Set([
   // @Portava official publisher account — permanently reserved; cannot be
   // claimed via normal registration. Only the service-role seed script may
   // create this handle.
-  "portava", "portava_official",
+  "portava", "portava_official", "rumazi", "rumazi_official",
 ]);
 
 /** No periods: keeps usernames clean; max 30 chars (was 24). */

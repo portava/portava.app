@@ -32,7 +32,7 @@ describe('TripCloseoutCard', () => {
     const { findByTestId, getByText } = await render(<TripCloseoutCard tripId={TRIP_ID} load={loader({ state: 'ok', closeout: closeout() })} record={recorder({ state: 'recorded', planId: 'p1', answer: 'completed', duplicate: false })} />);
     await findByTestId('trip-closeout-card');
     expect(getByText('One thing to confirm')).toBeTruthy();
-    expect(getByText('1 step(s) would act on completion · 1 deferred here')).toBeTruthy();
+    expect(getByText('Your answers are kept with this trip.')).toBeTruthy();
     expect(getByText('Did you make it to Hoi An?')).toBeTruthy();
     expect(getByText('Yes, made it')).toBeTruthy();
     expect(getByText('No, skipped it')).toBeTruthy();

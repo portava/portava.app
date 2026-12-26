@@ -79,7 +79,7 @@ describe("a lower price", () => {
     }
   });
 
-  it("where the seller remits the tax it goes back to the traveller, and Portava returns none of it", async () => {
+  it("where the seller remits the tax it goes back to the traveller, and Rumazi returns none of it", async () => {
     assert.deepEqual((await parts([await charge(4000, { market: "GB" })], [change(4000, 3000)])).map((p) => [p.refundMinor, p.taxMinor, p.platformTaxMinor, p.commissionMinor]), [[1200, 200, 0, 100]]);
   });
 
@@ -341,7 +341,7 @@ describe("a change that the traveller declined, or did not answer in time", () =
     planCancellation({ ...input(charges, list, over.links), open: over.open ?? false, recorded: over.recorded ?? [], delivery: over.delivery ?? null, closed: [] });
   const ALL = { serviceMinor: 4000, taxMinor: 400, tipMinor: 500, refundMinor: 4900, commissionMinor: 400, platformTaxMinor: 400 };
 
-  it("both give everything back, the tip and the tax too, at Portava's and the Buddy's cost alike", async () => {
+  it("both give everything back, the tip and the tax too, at Rumazi's and the Buddy's cost alike", async () => {
     const c = [await charge(4000, { tipMinor: 500 })];
     for (const cause of ["material_change_declined", "reconfirmation_expired"] as const) {
       for (const [initiator, trigger] of [["buddy", "provider_cancelled"], ["platform", "service_unavailable"]] as const) {
@@ -411,7 +411,7 @@ describe("a change that the traveller declined, or did not answer in time", () =
       assert.equal(why(cancelled(c, unknown, { delivery: decided({ changeId: "c0" }) })), "delivery_unknown", "one about another change says nothing");
     });
 
-    it("the traveller gets everything back, the Buddy is paid for what was delivered, and Portava bears that", async () => {
+    it("the traveller gets everything back, the Buddy is paid for what was delivered, and Rumazi bears that", async () => {
       const c = [await charge(4000, { tipMinor: 500 })], p = cancelled(c, [began], { delivery: decided() });
       assert.ok(p.ok && p.value);
       assert.deepEqual(p.value.parts, [{ changeId: "c1", paymentId: "first", ...ALL }]);

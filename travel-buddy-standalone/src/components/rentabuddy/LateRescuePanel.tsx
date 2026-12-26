@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, Text, View } from 'react-native';
+import { TextBox } from '../ui/TextBox.tsx';
 import { router } from 'expo-router';
 import {
   changeLateRescue,
@@ -215,7 +216,7 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
       <Text style={typography.bodyStrong}>{state?.arrivalBy || !due ? "Find a replacement Buddy" : "Late meetup"}</Text>
       {!!error && <Text accessibilityRole="alert">{error}</Text>}
       {!!said && <Text accessibilityRole="alert">{said}</Text>}
-      {unsure && <Text accessibilityRole="alert">Portava did not answer, so the change may or may not have been made. {unsure === 'read' ? 'The details below were read after that. Check them before you try again.' : 'Refresh the delay details before you try again.'}</Text>}
+      {unsure && <Text accessibilityRole="alert">Rumazi did not answer, so the change may or may not have been made. {unsure === 'read' ? 'The details below were read after that. Check them before you try again.' : 'Refresh the delay details before you try again.'}</Text>}
       {state?.outcome === 'unreported' && traveler && !state.delayEta && <Text>Your Buddy has not reported a delay.</Text>}
       {state?.outcome === 'unreported' && state.delayEta && traveler && <>
         <Text>Buddy’s estimated arrival · {format(state.delayEta)}</Text>
@@ -246,7 +247,7 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
           <Text>Recovery cutoff · {format(state.cutoff!)}</Text>
           {traveler && state.arrivalBy && <>
             <Text>How long can you wait for a Buddy to arrive? The current arrival limit is {format(state.arrivalBy)}. Confirm your choice by {format(state.cutoff!)}.</Text>
-            <TextInput accessibilityLabel="Minutes you can wait" value={wait} onChangeText={setWait} keyboardType="number-pad"/>
+            <TextBox label="Minutes you can wait" value={wait} onChangeText={setWait} keyboardType="number-pad"/>
             <Button label="Update arrival limit" disabled={busy || !/^\d{1,4}$/.test(wait) || Number(wait)<1 || Number(wait)>1440} onPress={()=>void act(
               ()=>setCashRescueWait(booking.id,state.generation,state.revision,Number(wait)),
               ()=>'The search changed. Review the current deadline.',
@@ -263,7 +264,7 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
                   void read();
                 }}
               />
-              <TextInput
+              <TextBox
                 accessibilityLabel="Minutes until required return"
                 placeholder="Minutes until required return"
                 value={returnMinutes}
@@ -346,7 +347,7 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
       )}
       {!traveler && active && state && ['unreported', 'waiting'].includes(state.outcome) && (
         <>
-          <TextInput
+          <TextBox
             accessibilityLabel="Minutes until arrival"
             value={minutes}
             onChangeText={setMinutes}
@@ -391,7 +392,7 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
             </Text>
             {traveler ? (
               <>
-                <TextInput
+                <TextBox
                   accessibilityLabel="Agreed service minutes"
                   placeholder="Agreed service minutes"
                   value={serviceMinutes}
@@ -420,8 +421,8 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
                   Traveler agreed to {state.meetup.seconds / 60} minutes for USD{' '}
                   {(state.meetup.totalMinor / 100).toFixed(2)}.
                 </Text>
-                <TextInput
-                  accessibilityLabel="Traveler’s meetup code"
+                <TextBox
+                  label="Traveler’s meetup code"
                   value={enteredCode}
                   onChangeText={setEnteredCode}
                   autoCapitalize="characters"

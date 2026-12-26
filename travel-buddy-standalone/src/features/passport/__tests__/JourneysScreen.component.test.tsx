@@ -252,3 +252,19 @@ it('does not restore an earlier traveler when their delayed journey reply arrive
   await act(async () => { answer({ok:true,data:{journeys:makeProjection(),restricted:false}}); });
   expect(view.getByText('Journeys are not available')).toBeTruthy();
 });
+
+describe('JourneysScreen — opening a trip', () => {
+  it('opens the trip from one\'s own journeys', async () => {
+    mockGetJourneys.mockResolvedValue({ ok: true, data: { journeys: makeProjection(), restricted: false } });
+    await render(<JourneysScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: /^Trip: / }));
+    expect(router.push).toHaveBeenCalledWith(`/trip/${makeProjection().featured.tripId}`);
+  });
+
+  it('does not offer it in the journeys of somebody else', async () => {
+    mockGetJourneys.mockResolvedValue({ ok: true, data: { journeys: { ...makeProjection(), userId: 'somebody-else' }, restricted: false } });
+    await render(<JourneysScreen targetUserId="somebody-else" />);
+    await fireEvent.press(await screen.findByLabelText(/^Trip: /));
+    expect(router.push).not.toHaveBeenCalled();
+  });
+});

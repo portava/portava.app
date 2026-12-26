@@ -14,6 +14,7 @@ import {
   ActivityIndicator, Alert, Modal, TextInput, FlatList,
 } from 'react-native'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../../src/components/ui/ClockRoom.tsx'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { CachedImage } from '../../src/components/CachedImage';
+import { closeThenRun } from '../../src/lib/deferredNavigate';
 import { resolveHeaderImage } from '../../src/lib/visuals/resolveHeaderImage';
 import { fallbackUriFor } from '../../src/lib/visuals/fallbackAssets';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -36,6 +37,8 @@ import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
 import { PlainBottomFiller } from '../../src/hooks/useBottomInset';
 import { ThreadPickerSheet } from '../../src/components/ThreadPickerSheet';
 import { StampButton } from '../../src/components/stamps/StampButton';
+import { codeWords } from '../../src/lib/codeWords.ts';
+import { gemLayoverWords, gemPriceWords } from '../../src/lib/gemWords.ts';
 import * as Sentry from '@sentry/react-native';
 import { useAuthAnnouncement } from '../../src/hooks/useAuthAnnouncement.ts';
 import { icon } from '../../src/theme/tokens'; import { errorCopy } from '../../src/lib/errorCopy.ts';
@@ -108,7 +111,7 @@ function CheckinModal({
 
         {!done ? (
           <>
-            <Ionicons name="location-outline" size={56} color="#4C8BF5" style={styles.modalIcon} />
+            <Ionicons accessible={false} name="location-outline" size={56} color="#4C8BF5" style={styles.modalIcon} />
             <Text style={styles.modalDesc}>
               Stand within 200 m of this gem and tap to verify your visit. GPS verification
               earns community trust points and can upgrade the gem's verification level.
@@ -129,7 +132,7 @@ function CheckinModal({
           <>
             {result!.withinRange && !result!.isSuspicious ? (
               <>
-                <Ionicons name="checkmark-circle" size={56} color="#4CAF7D" style={styles.modalIcon} />
+                <Ionicons accessible={false} name="checkmark-circle" size={56} color="#4CAF7D" style={styles.modalIcon} />
                 <Text style={styles.modalSuccessTitle}>Visit Verified!</Text>
                 <Text style={styles.modalDesc}>
                   You were {result!.distanceM != null ? `${result!.distanceM} m` : 'nearby'}.
@@ -138,7 +141,7 @@ function CheckinModal({
               </>
             ) : (
               <>
-                <Ionicons name="warning-outline" size={56} color="#FF8F00" style={styles.modalIcon} />
+                <Ionicons accessible={false} name="warning-outline" size={56} color="#FF8F00" style={styles.modalIcon} />
                 <Text style={[styles.modalSuccessTitle, { color: '#FF8F00' }]}>
                   {result!.error === 'too_far' ? 'Too Far Away' : 'Check-in Flagged'}
                 </Text>
@@ -180,7 +183,7 @@ function ReportModal({ visible, gemId, onClose }: { visible: boolean; gemId: str
     return (
       <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet ground="#0A1628" />
         <View style={styles.modal}>
-          <Ionicons name="checkmark-circle" size={56} color="#4CAF7D" style={styles.modalIcon} />
+          <Ionicons accessible={false} name="checkmark-circle" size={56} color="#4CAF7D" style={styles.modalIcon} />
           <Text style={styles.modalSuccessTitle}>Report Submitted</Text>
           <Text style={styles.modalDesc}>Thank you. Our team will review this gem.</Text>
           <TouchableOpacity accessibilityRole="button" style={styles.primaryBtn} onPress={onClose}>
@@ -362,7 +365,7 @@ function GemDetailForViewer() {
     return (
       <DarkPage style={styles.root} edges={['top']}>
         <View style={styles.loadingContainer}>
-          <Ionicons name="alert-circle-outline" size={48} color="#FF6B6B" />
+          <Ionicons accessible={false} name="alert-circle-outline" size={48} color="#FF6B6B" />
           <Text key={attempt} accessibilityRole="alert" accessibilityLiveRegion="assertive" style={styles.errorText}>
             {loadProblem}
           </Text>
@@ -405,9 +408,9 @@ function GemDetailForViewer() {
         })()}
 
         {/* Name + meta */}
-        <View style={styles.section}>
+        <View style={[styles.section, { paddingTop: 16 }]}>
           <View style={styles.categoryPill}>
-            <Text style={styles.categoryPillText}>{gem.category}</Text>
+            <Text style={styles.categoryPillText}>{codeWords(gem.category)}</Text>
           </View>
           <Text style={styles.detailName}>{gem.name}</Text>
 
@@ -435,8 +438,8 @@ function GemDetailForViewer() {
 
           {/* Verification badge */}
           <View style={styles.verificationRow}>
-            <Ionicons name="shield-checkmark-outline" size={16} color="#4CAF7D" />
-            <Text style={styles.verificationText}>{verificationBadge(gem.verificationLevel)}</Text>
+            <Ionicons name={gem.verificationLevel === 'unverified' ? 'help-circle-outline' : 'shield-checkmark-outline'} size={16} color={gem.verificationLevel === 'unverified' ? '#8A9BB5' : '#4CAF7D'} />
+            <Text style={[styles.verificationText, gem.verificationLevel === 'unverified' && styles.notVerified]}>{verificationBadge(gem.verificationLevel)}</Text>
           </View>
         </View>
 
@@ -488,7 +491,7 @@ function GemDetailForViewer() {
               <View style={styles.fact}>
                 <Ionicons name="cash-outline" size={18} color="#4C8BF5" />
                 <Text style={styles.factLabel}>Price</Text>
-                <Text style={styles.factValue}>{gem.priceRange}</Text>
+                <Text style={styles.factValue}>{gemPriceWords(gem.priceRange)}</Text>
               </View>
             )}
             {gem.bestTimeToGo && (
@@ -502,7 +505,7 @@ function GemDetailForViewer() {
               <View style={styles.fact}>
                 <Ionicons name="airplane-outline" size={18} color="#4CAF7D" />
                 <Text style={styles.factLabel}>Layover</Text>
-                <Text style={styles.factValue}>{gem.minimumLayoverMinutes} min+</Text>
+                <Text style={styles.factValue}>{gemLayoverWords(gem.minimumLayoverMinutes)} or more</Text>
               </View>
             )}
             <View style={styles.fact}>
@@ -583,7 +586,7 @@ function GemDetailForViewer() {
 
         {/* Worth-It / Skip-It voting. Public, so not for a gem shown to this person through a circle. */}
         {gem.canReact === false ? null : <View style={[styles.section, { backgroundColor: '#13213A', borderRadius: 16, marginHorizontal: 16, marginBottom: 12, padding: 16 }]}>
-          <WorthItVoteRow entityId={gem.id} entityType="gem" />
+          <WorthItVoteRow entityId={gem.id} entityType="gem" tone="onDark" />
         </View>}
 
         {/* Reviews belong to the linked place. Gem voting is independent. */}
@@ -610,6 +613,7 @@ function GemDetailForViewer() {
                 initialCount={0}
                 initialIsStamped={false}
                 iconSize={20}
+                tone="onDark"
               />
             </View>
           ) : null}
@@ -684,7 +688,7 @@ function GemDetailForViewer() {
           gemName={gem.name}
           visible={planPickerVisible}
           onClose={() => setPlanPickerVisible(false)}
-          onOpenWishlist={gem.canReact === false ? undefined : () => { setPlanPickerVisible(false); setPickerVisible(true); }} // a trip's saved places are seen by its whole crew
+          onOpenWishlist={gem.canReact === false ? undefined : () => closeThenRun(() => setPlanPickerVisible(false), () => setPickerVisible(true))} // a trip's saved places are seen by its whole crew
         />
       ) : null}
     </DarkPage>
@@ -746,6 +750,7 @@ const styles = StyleSheet.create({
   privacyDetail: { color: '#8A9BB5', fontSize: 12, lineHeight: 18 },
 
   verificationRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  notVerified: { color: '#8A9BB5' },
   verificationText: { color: '#4CAF7D', fontWeight: '600', fontSize: 13 },
 
   seeDestinationRow: {
@@ -783,7 +788,9 @@ const styles = StyleSheet.create({
     borderLeftWidth: 3,
     borderLeftColor: '#FF8F00',
     paddingLeft: 16,
+    paddingBottom: 0,
     marginHorizontal: 20,
+    marginBottom: 20,
   },
   safetyHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 },
   safetyTitle: { color: '#FF8F00', fontWeight: '700', fontSize: 15 },
@@ -832,7 +839,7 @@ const styles = StyleSheet.create({
     borderColor: '#1E2D45',
     gap: 4,
   },
-  actionBtnText: { color: '#4C8BF5', fontWeight: '600', fontSize: 12 },
+  actionBtnText: { color: '#4C8BF5', fontWeight: '600', fontSize: 12, textAlign: 'center' },
 
   modal: {
     flex: 1,

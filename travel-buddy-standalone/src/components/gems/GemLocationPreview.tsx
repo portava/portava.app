@@ -15,7 +15,7 @@ const _ml: any = (() => { try { return require('@maplibre/maplibre-react-native'
 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
 const { Map, Camera } = _ml as typeof import('@maplibre/maplibre-react-native');
 
-import { MAP_STYLE_URL as MAP_STYLE } from '../../constants/mapStyle.ts';
+import { MAP_STYLE_URL as MAP_STYLE, MAP_CREDIT } from '../../constants/mapStyle.ts';
 
 export interface GemLocationPreviewProps {
   lat: number;
@@ -53,7 +53,7 @@ export function GemLocationPreview({ lat, lng }: GemLocationPreviewProps) {
           <Ionicons name="location" size={32} color="#4C8BF5" style={styles.pinIcon} />
         </View>
       </View>
-      <Text style={styles.attribution}>© OpenFreeMap contributors</Text>
+      <Text style={styles.attribution}>{MAP_CREDIT}</Text>
     </View>
   );
 }

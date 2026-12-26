@@ -15,7 +15,10 @@
  * No dead ends: every card and row navigates to a real screen, and place
  * cards expose "Plan" through the existing PlanPicker flow (user-confirmed;
  * mutations never fire from a bare tap).
+ *
+ * What was hidden from a card is taken out before this (lib/compassShownBlocks.ts).
  */
+import { codeWords } from '../../lib/codeWords.ts';
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, View, Text, Pressable, Modal, StyleSheet, Image, Linking } from 'react-native';
 import { directionsUrl } from '../../lib/maps.ts';
@@ -41,6 +44,9 @@ import {
   haversineKm, formatDistanceKm, type CompassMiniMapPoint,
 } from './compassMiniMapShared.ts';
 import { color, space, radius, type as t, dot} from '../../theme/tokens.ts';
+import { HideCardMenu } from './HideCardMenu.tsx';
+import { canHide, fromFeedback } from '../../services/hiddenChoices.ts';
+import type { HideableCard } from '../../types/hideableCard.ts';
 
 export interface CompassChatBlocksProps {
   blocks?: CompassUiBlock[];
@@ -92,6 +98,19 @@ function BlockRenderer({ block, onAddPlaceToPlan }: {
     default:
       return null;
   }
+}
+
+// ── "Hide this category" / "Mute #topic" ──────────────────────────────────────
+
+/** The title of a card with its menu beside it, so it may take two lines: never on the text, and never part of the title's own button. */
+function CardHead({ card, name, underImage, children }: { card: HideableCard; name: string; underImage?: boolean; children: React.ReactNode }) {
+  if (!canHide(card)) return <>{children}</>;
+  return (
+    <View style={[s.head, !underImage && s.headOnTop]}>
+      <View style={s.headTitle}>{children}</View>
+      <HideCardMenu card={card} label={`Hide or mute from ${name}`} />
+    </View>
+  );
 }
 
 // ── Navigation targets (all real screens) ─────────────────────────────────────
@@ -344,20 +363,22 @@ function PlaceBlockCard({ place, onAddToPlan }: {
               testID={`compass-block-place-ai-label-${place.id}`}
             />
           )}
-          <View
-            style={s.titleRow}
-            accessible
-            accessibilityRole="button"
-            accessibilityLabel={`View ${place.name}`}
-            accessibilityActions={[{ name: 'activate' }]}
-            onAccessibilityAction={(e) => { if (e.nativeEvent.actionName === 'activate') openPlace(place); }}
-            testID={`compass-block-place-open-${place.id}`}
-          >
-            <Text style={s.cardTitle} numberOfLines={1}>{place.name}</Text>
-            <ChevronRight size={14} color={color.faint} />
-          </View>
+          <CardHead card={fromFeedback(place.feedback)} name={place.name} underImage={hasImage}>
+            <View
+              style={s.titleRow}
+              accessible
+              accessibilityRole="button"
+              accessibilityLabel={`View ${place.name}`}
+              accessibilityActions={[{ name: 'activate' }]}
+              onAccessibilityAction={(e) => { if (e.nativeEvent.actionName === 'activate') openPlace(place); }}
+              testID={`compass-block-place-open-${place.id}`}
+            >
+              <Text style={s.cardTitle} numberOfLines={canHide(fromFeedback(place.feedback)) ? 2 : 1}>{place.name}</Text>
+              <ChevronRight size={14} color={color.faint} />
+            </View>
+          </CardHead>
           <View style={s.metaRow}>
-            {place.category ? <Text style={s.metaChip}>{place.category}</Text> : null}
+            {place.category ? <Text style={s.metaChip}>{codeWords(place.category)}</Text> : null}
             <ConfidencePill confidence={place.confidence} testID={`compass-confidence-${place.id}`} />
             {place.openNow != null ? (
               <Text style={[s.confidencePill, place.openNow
@@ -462,23 +483,25 @@ function EventBlockCard({ event }: { event: CompassUiEvent }) {
       >
         <View style={[s.strip, { backgroundColor: '#B45309' }]} />
         <View style={s.cardBody}>
-          <View
-            style={s.titleRow}
-            accessible
-            accessibilityRole="button"
-            accessibilityLabel={`View event ${event.title}`}
-            accessibilityActions={[{ name: 'activate' }]}
-            onAccessibilityAction={(e) => { if (e.nativeEvent.actionName === 'activate') openEvent(); }}
-            testID={`compass-block-event-open-${event.id}`}
-          >
-            <Text style={s.cardTitle} numberOfLines={1}>{event.title}</Text>
-            <ChevronRight size={14} color={color.faint} />
-          </View>
+          <CardHead card={fromFeedback(event.feedback)} name={event.title}>
+            <View
+              style={s.titleRow}
+              accessible
+              accessibilityRole="button"
+              accessibilityLabel={`View event ${event.title}`}
+              accessibilityActions={[{ name: 'activate' }]}
+              onAccessibilityAction={(e) => { if (e.nativeEvent.actionName === 'activate') openEvent(); }}
+              testID={`compass-block-event-open-${event.id}`}
+            >
+              <Text style={s.cardTitle} numberOfLines={canHide(fromFeedback(event.feedback)) ? 2 : 1}>{event.title}</Text>
+              <ChevronRight size={14} color={color.faint} />
+            </View>
+          </CardHead>
           <View style={s.metaRow}>
             <ConfidencePill confidence={event.confidence} testID={`compass-confidence-${event.id}`} />
             <View style={s.inlineMeta}>
               <CalendarClock size={10} color={color.mute} />
-              <Text style={s.metaText}>{formatCompassEventChip(event.startsAt)}</Text>
+              <Text style={s.metaText}>{formatCompassEventChip(event.startsAt, null, event.timezone)}</Text>
             </View>
             {event.city ? (
               <View style={s.inlineMeta}>
@@ -636,21 +659,29 @@ function MapBlock({ places }: { places: CompassUiPlace[] }) {
           testID="compass-block-map-preview"
         />
       ) : null}
-      {places.map((p) => (
-        <Pressable
-          key={p.id}
-          style={({ pressed }) => [s.mapRow, pressed && s.pressed]}
-          onPress={() => openPlace(p)}
-          accessibilityRole="button"
-          accessibilityLabel={`Show ${p.name} on the map`}
-          testID={`compass-block-map-${p.id}`}
-        >
-          <MapPin size={12} color={color.signal} />
-          <Text style={s.mapRowText} numberOfLines={1}>{p.name}</Text>
-          {p.city ? <Text style={s.metaText}>{p.city}</Text> : null}
-          <ChevronRight size={13} color={color.faint} />
-        </Pressable>
-      ))}
+      {places.map((p) => {
+        const card = fromFeedback(p.feedback), menu = canHide(card);
+        return (
+          <View key={p.id} style={s.mapLine}>
+            <Pressable
+              style={({ pressed }) => [s.mapRow, pressed && s.pressed]}
+              onPress={() => openPlace(p)}
+              accessibilityRole="button"
+              accessibilityLabel={`Show ${p.name} on the map`}
+              testID={`compass-block-map-${p.id}`}
+            >
+              <MapPin size={12} color={color.signal} />
+              {/* With the menu the row is narrower: the city goes under the name. */}
+              <View style={menu ? s.mapRowUnder : s.mapRowBeside}>
+                <Text style={[s.mapRowText, !menu && s.mapRowFill]} numberOfLines={menu ? 2 : 1}>{p.name}</Text>
+                {p.city ? <Text style={s.metaText}>{p.city}</Text> : null}
+              </View>
+              {menu ? null : <ChevronRight size={13} color={color.faint} />}
+            </Pressable>
+            <HideCardMenu card={card} label={`Hide or mute from ${p.name}`} />
+          </View>
+        );
+      })}
     </View>
   );
 }
@@ -691,6 +722,10 @@ function ComparisonBlock({ columns, rows }: { columns: string[]; rows: CompassCo
     deltas.push(`${a.label} ↔ ${b.label} · ${formatDistanceKm(haversineKm(a.lat, a.lng, b.lat, b.lng))}`);
   }
 
+  // With a menu the name stands on its own line above the values: beside them, five narrow columns would cut the text on a small phone.
+  const cardOf = (r: CompassComparisonRow) => fromFeedback((r.kind === 'event' ? r.event : r.place)?.feedback);
+  const stacked = rows.some((r) => canHide(cardOf(r)));
+
   return (
     <View style={s.table}>
       {points.length >= 2 ? (
@@ -709,28 +744,33 @@ function ComparisonBlock({ columns, rows }: { columns: string[]; rows: CompassCo
         </View>
       ) : null}
       <View style={[s.tableRow, s.tableHead]}>
-        <Text style={[s.tableHeadCell, s.tableLabelCell]} numberOfLines={1}> </Text>
+        {stacked ? null : <Text style={[s.tableHeadCell, s.tableLabelCell]} numberOfLines={1}> </Text>}
         {columns.map((c) => (
           <Text key={c} style={[s.tableHeadCell, s.tableCell]} numberOfLines={1}>{c}</Text>
         ))}
       </View>
-      {rows.map((r) => (
-        <Pressable
-          key={`${r.kind}_${r.id}`}
-          style={({ pressed }) => [s.tableRow, pressed && s.pressed]}
-          onPress={() => openRow(r)}
-          accessibilityRole="button"
-          accessibilityLabel={`Open ${r.label}`}
-          testID={`compass-block-compare-${r.id}`}
-        >
-          <Text style={[s.tableLabelCell, s.tableLabelText]} numberOfLines={2}>{r.label}</Text>
-          {columns.map((_, ci) => (
-            <Text key={ci} style={[s.tableCell, s.tableCellText]} numberOfLines={2}>
-              {r.values[ci] ?? '—'}
-            </Text>
-          ))}
-        </Pressable>
-      ))}
+      {rows.map((r) => {
+        const label = <Text style={[!stacked && s.tableLabelCell, s.tableLabelText]} numberOfLines={2}>{r.label}</Text>;
+        const cells = columns.map((_, ci) => (
+          <Text key={ci} style={[s.tableCell, s.tableCellText]} numberOfLines={2}>
+            {r.values[ci] ?? '—'}
+          </Text>
+        ));
+        return (
+          <View key={`${r.kind}_${r.id}`}>
+            <Pressable
+              style={({ pressed }) => [s.tableRow, stacked && s.stackedRow, pressed && s.pressed]}
+              onPress={() => openRow(r)}
+              accessibilityRole="button"
+              accessibilityLabel={`Open ${r.label}`}
+              testID={`compass-block-compare-${r.id}`}
+            >
+              {stacked ? <><View style={s.stackedHead}>{label}</View><View style={s.stackedCells}>{cells}</View></> : <>{label}{cells}</>}
+            </Pressable>
+            <HideCardMenu card={cardOf(r)} label={`Hide or mute from ${r.label}`} style={s.stackedMenu} />
+          </View>
+        );
+      })}
     </View>
   );
 }
@@ -774,6 +814,10 @@ const s = StyleSheet.create({
   placeHeroImage: { width: '100%' as const, height: 100, borderRadius: radius.sm, marginBottom: 2 },
   aiLabel: { marginBottom: 2 },
   titleRow:   { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+  // 44 pt high beside the title, with the menu up to the edge of the card.
+  head:       { flexDirection: 'row', alignItems: 'center', marginRight: -space.md },
+  headOnTop:  { marginTop: -space.md },
+  headTitle:  { flex: 1, paddingVertical: space.xs },
   cardTitle:  { ...t.bodyStrong, color: color.ink, flex: 1, fontSize: 13 },
   metaRow:    { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
   metaChip:   { ...t.stamp, fontSize: 10, color: color.signal, backgroundColor: color.signal + '16', paddingHorizontal: space.sm, paddingVertical: 2, borderRadius: radius.pill, textTransform: 'capitalize' },
@@ -799,17 +843,25 @@ const s = StyleSheet.create({
   mapBlock:   { backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.sm, gap: 2 },
   mapHead:    { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: space.xs, paddingBottom: 4 },
   mapHeadText:{ ...t.stamp, fontFamily: 'Courier', fontSize: 9, color: color.signal, letterSpacing: 1 },
-  mapRow:     { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: space.sm, paddingHorizontal: space.xs, borderTopWidth: 1, borderTopColor: color.haze },
-  mapRowText: { ...t.small, fontWeight: '600', color: color.ink, flex: 1 },
+  mapLine:    { flexDirection: 'row', alignItems: 'center', borderTopWidth: 1, borderTopColor: color.haze },
+  mapRow:     { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: space.sm, paddingHorizontal: space.xs },
+  mapRowUnder:{ flex: 1 },
+  mapRowBeside:{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  mapRowFill: { flex: 1 },
+  mapRowText: { ...t.small, fontWeight: '600', color: color.ink },
 
   compareMapWrap: { padding: space.sm, gap: 4 },
   compareDelta: { ...t.stamp, fontSize: 10, color: color.mute, paddingHorizontal: space.xs },
 
   table:        { backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, overflow: 'hidden' },
   tableRow:     { flexDirection: 'row', alignItems: 'center', paddingVertical: space.sm, paddingHorizontal: space.sm, borderTopWidth: 1, borderTopColor: color.haze },
+  stackedRow:   { flexDirection: 'column', alignItems: 'stretch', paddingTop: 0 },
+  stackedHead:  { minHeight: 44, justifyContent: 'center', paddingRight: 44 - space.sm },
+  stackedCells: { flexDirection: 'row' },
+  stackedMenu:  { position: 'absolute', top: 0, right: 0 },
   tableHead:    { borderTopWidth: 0, backgroundColor: color.haze + '55' },
   tableHeadCell:{ ...t.stamp, fontSize: 9, fontWeight: '700', color: color.mute, textTransform: 'uppercase', letterSpacing: 0.4 },
-  tableLabelCell:{ flex: 1.2, paddingRight: space.xs },
+  tableLabelCell:{ flex: 1.2, paddingRight: space.md },
   tableCell:    { flex: 1, paddingRight: space.xs },
   tableLabelText:{ ...t.small, fontSize: 11, fontWeight: '700', color: color.ink },
   tableCellText:{ ...t.small, fontSize: 11, color: color.mute },

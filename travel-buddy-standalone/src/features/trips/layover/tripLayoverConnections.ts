@@ -15,7 +15,7 @@
  * three states apart (shared/tripApi.ts): a refusal is named, an unreachable
  * server is "unavailable", a gate that is off is "off" and draws nothing.
  */
-import { errorCopy } from '../../../lib/errorCopy.ts'; import { mayBeStored, readTripJson, sendTripWrite, writeFailureText, type ApiRead, type ApiWrite } from '../shared/tripApi.ts'; import { dateWords, instantInZone, readTypedTime, usableZone } from '../shared/tripLocalTime.ts';
+import { errorCopy } from '../../../lib/errorCopy.ts'; import { showClock } from '../../../lib/meetupTime.ts'; import { mayBeStored, readTripJson, sendTripWrite, writeFailureText, type ApiRead, type ApiWrite } from '../shared/tripApi.ts'; import { dateWords, instantInZone, readTypedTime, usableZone } from '../shared/tripLocalTime.ts';
 
 export type TimeBasis = 'estimated' | 'scheduled' | 'unknown';
 export interface KnownTime { at: string | null; basis: TimeBasis }
@@ -361,23 +361,24 @@ export function layoverTitle(at: { city: string | null; iata: string | null }, c
   return from && to ? `${where}, between ${from} and ${to}` : from ? `${where}, after ${from}` : to ? `${where}, before ${to}` : where;
 }
 
-/** An instant on the clocks of an airport: "Wed 2 Jun 2027, 17:20 (London time)". Never the phone's own time: without a usable zone it is UTC, and says so. */
+/** An instant on the clocks of an airport, the hour as the phone writes hours: "Wed 2 Jun 2027, 5:20 PM (London time)". Never the phone's own time: without a usable zone it is UTC, and says so. */
 export function airportClock(iso: string | null | undefined, zone: string | null | undefined, place: string | null | undefined): string | null {
   const local = instantInZone(iso, zone), at = local ?? instantInZone(iso, 'UTC');
   if (!at) return null;
-  return `${dateWords(at.date)}, ${at.time} ${local ? `(${place ? `${place} time` : 'local time'})` : 'UTC'}`;
+  return `${dateWords(at.date)}, ${showClock(at.time, 'numeric')} ${local ? `(${place ? `${place} time` : 'local time'})` : 'UTC'}`;
 }
 
-/** The same without the day when that is today there: "17:20 (London time)". */
+/** The same without the day when that is today there: "5:20 PM (London time)". */
 export function airportClockToday(iso: string | null | undefined, zone: string | null | undefined, place: string | null | undefined, now: number = Date.now()): string | null {
   const full = airportClock(iso, zone, place), known = usableZone(zone) ?? 'UTC';
   const today = instantInZone(new Date(now).toISOString(), known)?.date;
   return full && instantInZone(iso, known)?.date === today ? full.slice(full.indexOf(', ') + 2) : full;
 }
 
-/** Only the hour on those clocks, "17:20", for a text that is about one day. */
+/** Only the hour on those clocks, "5:20 PM", for a text that is about one day. */
 export function airportHour(iso: string | null | undefined, zone: string | null | undefined): string {
-  return instantInZone(iso, zone)?.time ?? `${instantInZone(iso, 'UTC')?.time ?? '--:--'} UTC`;
+  const local = instantInZone(iso, zone), at = local ?? instantInZone(iso, 'UTC');
+  return `${at ? showClock(at.time, 'numeric') : '--:--'}${local ? '' : ' UTC'}`;
 }
 
 /** The same instant as somebody types it, "2027-06-02 17:20", or empty when it cannot be shown in that airport's time. */
@@ -619,14 +620,14 @@ export interface FlightNews {
   use: string;
 }
 
-/** Two times as they are said together, "at 15:50" and "at 17:20": on the airport's clocks, and with the days only when they are not the same. */
+/** Two times as they are said together, "at 3:50 PM" and "at 5:20 PM": on the airport's clocks, and with the days only when they are not the same. */
 function saidTogether(one: string, other: string, zone: string | null): [string, string] | null {
   const known = usableZone(zone), a = instantInZone(one, known ?? 'UTC'), b = instantInZone(other, known ?? 'UTC');
   if (!a || !b) return null;
-  const at = (x: { date: string; time: string }) => `${a.date === b.date ? '' : `on ${dateWords(x.date).replace(/ \d{4}$/, '')} `}at ${x.time}${known ? '' : ' UTC'}`;
+  const at = (x: { date: string; time: string }) => `${a.date === b.date ? '' : `on ${dateWords(x.date).replace(/ \d{4}$/, '')} `}at ${showClock(x.time, 'numeric')}${known ? '' : ' UTC'}`;
   return [at(a), at(b)];
 }
-/** "18:05" out of "at 18:05". */
+/** "6:05 PM" out of "at 6:05 PM". */
 const bare = (at: string): string => at.replace(/^(at|on) /, '');
 
 /** What its flights say that `counts`, the times a screen counts with, do not. Null when they agree, or nobody knows better. */

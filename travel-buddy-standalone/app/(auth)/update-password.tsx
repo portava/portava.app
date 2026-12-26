@@ -254,7 +254,7 @@ const styles = StyleSheet.create({
   visibilityBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', marginRight: -space.sm },
   input: {
     flex: 1,
-    ...typography.body,
+    ...typography.body, lineHeight: undefined, minHeight: 22,
     color: color.ink,
   },
   errorText: {

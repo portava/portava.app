@@ -167,7 +167,7 @@ export function EventCommunitySection({ event }: Props) {
             const createdAt = 'createdAt' in it ? it.createdAt : it.created_at;
             return (
               <View key={it.id} style={s.item}>
-                <Avatar uri={it.author?.avatarUrl ?? ''} size={28} />
+                <Avatar uri={it.author?.avatarUrl ?? ''} user={it.author} size={28} />
                 <View style={{ flex: 1 }}>
                   <View style={s.itemHead}>
                     <Text style={s.author} numberOfLines={1}>{authorName(it.author)}</Text>

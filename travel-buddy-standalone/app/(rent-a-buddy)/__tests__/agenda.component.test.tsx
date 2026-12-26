@@ -31,7 +31,7 @@ it('edits ordered stops and reviews the version before traveler approval', async
     generation: 1,
     changeId: 'proposal',
   });
-  expect(await screen.findByText('Accepted agenda · revision 3')).toBeTruthy();
+  expect(await screen.findByText('Agreed agenda')).toBeTruthy();
 });
 
 it('preserves an unacknowledged draft through a fresh review without resubmitting it', async () => {
@@ -48,7 +48,7 @@ it('preserves an unacknowledged draft through a fresh review without resubmittin
   await fireEvent.press(screen.getByText('Propose agenda'));
   expect(await screen.findByText('Refresh the agenda to review its current version.')).toBeTruthy();
   await fireEvent.press(screen.getByText('View session agenda'));
-  expect(await screen.findByText('Accepted agenda · revision 3')).toBeTruthy();
+  expect(await screen.findByText('Agreed agenda')).toBeTruthy();
   expect(screen.getByText('1. Garden')).toBeTruthy();
   expect(screen.getByLabelText('Stop 1').props.value).toBe('Museum');
   expect(owner.mock.calls.map(([, command]) => command.action)).toEqual(['read', 'propose', 'read']);

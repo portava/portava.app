@@ -1,4 +1,4 @@
-import { POST_REFERENCE_MEDIA_TYPE } from '../constants/postReference.ts';
+import { memoryCoverStill } from '../lib/media/memoryCover.ts';
 /**
  * shareAdapters — normalize each shareable domain object into ShareableEntity.
  *
@@ -300,7 +300,7 @@ export function toShareableMemory(memory: Memory): ShareableEntity {
     title: firstText(memory.title, memory.caption, where) ?? 'Memory',
     subtitle: where,
     description: firstText(memory.caption),
-    imageUrl: memory.cover?.mediaType === POST_REFERENCE_MEDIA_TYPE ? null : memory.cover?.mediaUrl ?? null,
+    imageUrl: memoryCoverStill(memory.cover?.mediaUrl, memory.cover?.mediaType).uri,
     creator: owner
       ? {
           id: memory.ownerId,
@@ -569,7 +569,7 @@ export function mapPinShare(title: string, route: string | null | undefined, pay
   const id = kind === 'place' && canonicalPlaceId ? canonicalPlaceId : routeId;
   if ((kind === 'place' && /%2F/i.test(id)) || (kind === 'profile' && id.includes('-'))) return null;
   if (kind === 'trip' && visibility && visibility !== 'public') return null;
-  const text = `Check out ${title} on Portava!`;
+  const text = `Check out ${title} on Rumazi!`;
   return {
     text: kind === 'trip' && !visibility ? `${text}\nOnly people on this trip can open it.` : text,
     url: canonicalUrl(ENTITY_PATHS[kind]('') + id),

@@ -172,5 +172,5 @@ export function chooseDisruptionView(
 /** The sentence for a server that could not read its own memory. Never "nothing reported". */
 export function serverUnknownSentence(member: OverviewDisruption | null): string {
   const said = member && member.status === 'unknown' ? member.message : null;
-  return said ?? 'Portava could not read this flight\'s disruption history just now, so it cannot say whether a delay or cancellation was reported.';
+  return said ?? 'Rumazi could not read this flight\'s disruption history just now, so it cannot say whether a delay or cancellation was reported.';
 }

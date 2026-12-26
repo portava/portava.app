@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
+import { notDone } from '../../lib/notDone.ts';
 import {
   View, Text, Pressable, Modal, TextInput,
   Alert, StyleSheet,
@@ -15,7 +16,7 @@ import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { DatePickerField } from '../DateTimePickerField';
 import { GlobalPlacePicker } from '../selectors/GlobalPlacePicker.tsx';
 import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
-import { LockTypeSelector, LOCK_LABEL, LOCK_STYLE } from './LockTypeSelector.tsx'; import { errorCopy } from '../../lib/errorCopy.ts';
+import { LockTypeSelector, LOCK_LABEL, LOCK_STYLE, STATUS_LABEL } from './LockTypeSelector.tsx'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 // ── Category / status maps ────────────────────────────────────────────────────
 
@@ -39,13 +40,6 @@ const CAT_COLOR: Record<TripPlanCategory, { bg: string; fg: string }> = {
   meeting_point: { bg: '#FFF0D0', fg: '#B07000' },
   layover:       { bg: '#E3F2FD', fg: '#1565C0' },
   other:         { bg: color.haze, fg: color.mute },
-};
-
-const STATUS_LABEL: Record<TripPlanItemStatus, string> = {
-  confirmed: 'Confirmed',
-  tentative: 'Tentative',
-  done:      'Done',
-  cancelled: 'Cancelled',
 };
 
 const STATUS_COLOR: Record<TripPlanItemStatus, { bg: string; fg: string }> = {
@@ -503,9 +497,7 @@ export function PlanItemSheet({
                               try {
                                 const updated = await updatePlanItem(tripId, item.id, { status: s });
                                 onUpdated(updated);
-                              } catch (e) {
-                                Alert.alert('Error', planChangeWords(e, 'Could not update item.'));
-                              }
+                              } catch (e) { Alert.alert(`Could not mark this as ${STATUS_LABEL[s].toLowerCase()}`, planChangeWords(e, 'Please try again.')); }
                             }}
                           >
                             <CheckCircle2 size={11} color={sc.fg} />
@@ -589,7 +581,7 @@ const ef = StyleSheet.create({
   label:                { ...t.small, color: color.mute, fontWeight: '600', marginTop: 2 },
   opt:                  { fontWeight: '400', color: color.faint },
   follows:              { ...t.small, color: color.mute },
-  input:                { backgroundColor: color.haze, borderRadius: radius.md, padding: 10, ...t.body, color: color.ink },
+  input:                { backgroundColor: color.haze, borderRadius: radius.md, padding: 10, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink },
   inputMulti:           { minHeight: 72 },
   picker:               { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: color.haze, borderRadius: radius.md, padding: 10 },
   dateField:            { borderWidth: 0, backgroundColor: color.haze, borderRadius: radius.md, padding: 10 },

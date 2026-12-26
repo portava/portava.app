@@ -75,8 +75,8 @@ describe('liveShareNoticeCopy — what the sharer is told', () => {
     assert.doesNotMatch(copy, /hour|started/i);
     assert.equal(liveShareNoticeCopy({ recipientNotified: true, replayed: false }, 'Ana'), null);
   });
-  it('a contact not on Portava is named as such', () => {
-    assert.match(liveShareNoticeCopy({ recipientNotified: false, recipientNoticeReason: 'recipient_not_on_portava' }, 'Ana') ?? '', /Ana isn't on Portava/);
+  it('a contact not on Rumazi is named as such', () => {
+    assert.match(liveShareNoticeCopy({ recipientNotified: false, recipientNoticeReason: 'recipient_not_on_portava' }, 'Ana') ?? '', /Ana isn't on Rumazi/);
   });
   it('every other reason says only that they were not notified — never why (a block is not disclosed)', () => {
     for (const reason of ['blocked', 'suppressed', 'notice_failed', undefined]) {

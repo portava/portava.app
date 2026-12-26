@@ -73,7 +73,7 @@ export default function AvailabilityCalendar() {
     const notDone = async (res: { ok: boolean; error: string }) => {
       const now = noReply(res) ? await getMyBuddyProfile() : null;
       if (now?.ok) setIsAvailableNow(now.data.profile?.availableNow ?? false);
-      Alert.alert(...changeNotice(res, 'Error', undefined, now?.ok ? 'Portava did not answer. The switch was read again and shows what is saved now.' : REPEAT_IS_SAFE));
+      Alert.alert(...changeNotice(res, 'Error', undefined, now?.ok ? 'Rumazi did not answer. The switch was read again and shows what is saved now.' : REPEAT_IS_SAFE));
     };
     if (isAvailableNow) {
       const res = await clearAvailableNow();
@@ -247,7 +247,7 @@ const s = StyleSheet.create({
   durLabel: { ...t.small, color: color.ink },
   durLabelSel: { color: color.deep, fontWeight: '700' },
   label: { ...t.small, color: color.mute, fontWeight: '600', marginBottom: space.sm },
-  input: { ...t.body, color: color.ink, backgroundColor: color.haze, borderRadius: radius.md, padding: space.md, borderWidth: 1, borderColor: color.haze },
+  input: { ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, backgroundColor: color.haze, borderRadius: radius.md, padding: space.md, borderWidth: 1, borderColor: color.haze },
   saveBottomBtn: { backgroundColor: color.deep, borderRadius: radius.md, paddingVertical: space.lg, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, marginTop: space.sm },
   saveBottomBtnDisabled: { opacity: 0.4 },
   saveBottomBtnLabel: { ...t.body, color: '#fff', fontWeight: '700' },

@@ -93,7 +93,7 @@ function surface(over: Partial<Record<string, unknown>> = {}) {
     ownerId: 'me', visibility: 'owner_only',
     groups: [
       {
-        group: 'derived_memory', label: 'What Portava figured out', description: 'Derived.', availability: 'ok',
+        group: 'derived_memory', label: 'What Rumazi figured out', description: 'Derived.', availability: 'ok',
         items: [{
           id: 'proj-1', group: 'derived_memory', label: 'Place you visited', title: 'Lisbon', isInferred: true,
           inferredNote: 'Inferred from your check-ins', visibility: 'private', subjectType: 'city', subjectId: 'Lisbon', memoryType: 'episodic',

@@ -651,7 +651,7 @@ export const LAYER_META: Record<MapLayerId, LayerMeta> = {
   relevant_places: {
     id: 'relevant_places',
     label: 'Relevant Places',
-    description: 'Places Portava thinks are relevant to you now',
+    description: 'Places Rumazi thinks are relevant to you now',
     accent: '#F59E0B',
     glyphs: ['marker', 'star'],
   },

@@ -8,7 +8,7 @@
  *
  * Opening a cluster stages the §14 MAP entry context — "current geographic
  * cluster" — and routes to the contextual perspective viewer
- * (`openClusterPerspectives`).
+ * (`openClusterOrPlacePage`).
  */
 import React from 'react';
 import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx'; import { RouteBackButton } from '../../src/components/ui/RouteBackButton.tsx';
@@ -19,7 +19,7 @@ import { router } from 'expo-router';
 import { color } from '../../src/theme/tokens.ts';
 import { useActiveLocation } from '../../src/hooks/useActiveLocation.ts';
 import { MediaMapScreen } from '../../src/features/media/screens/MediaMapScreen.tsx';
-import { openClusterPerspectives } from '../../src/features/media/services/perspectiveOpeners.ts';
+import { openClusterOrPlacePage } from '../../src/features/media/services/perspectiveOpeners.ts';
 
 export default function MediaMapRoute() {
   const { locationState } = useActiveLocation();
@@ -36,7 +36,7 @@ export default function MediaMapRoute() {
           city={city}
           center={center}
           includeGems
-          onOpenCluster={(cluster) => void openClusterPerspectives(cluster)}
+          onOpenCluster={(cluster) => void openClusterOrPlacePage(cluster)}
           onOpenGem={(gemId) => router.push(`/gems/${encodeURIComponent(gemId)}` as never)}
         />
       </View>

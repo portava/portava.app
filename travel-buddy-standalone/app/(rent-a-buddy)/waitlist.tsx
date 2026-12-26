@@ -26,11 +26,16 @@ const CATEGORIES: { key: BuddyCategory; label: string }[] = [
   { key: 'other', label: 'Custom' },
 ];
 
-const BUDGETS = ['Under $20/hr', '$20–$40/hr', '$40–$70/hr', 'Flexible'];
+/** The most a person wants to pay an hour, in dollars; "Flexible" names none. */
+const BUDGETS: Record<string, number | undefined> = { 'Under $20/hr': 20, '$20–$40/hr': 40, '$40–$70/hr': 70, Flexible: undefined };
+
+/** The choice that covers this price, or none. */
+const budgetFor = (max: string | undefined) =>
+  Number(max) > 0 ? Object.keys(BUDGETS).find((name) => (BUDGETS[name] ?? Infinity) >= Number(max)) ?? '' : '';
 
 export default function RentABuddyWaitlist() {
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ city?: string }>();
+  const params = useLocalSearchParams<{ city?: string; budget?: string; notes?: string }>(); // the Match quiz hands over all three
 
   const [city, setCity] = useState(params.city ?? '');
   const [cityCoords, setCityCoords] = useState<{ lat: number; lng: number } | null>(null);
@@ -40,8 +45,8 @@ export default function RentABuddyWaitlist() {
   const [desiredTime, setDesiredTime] = useState('');
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showTimePicker, setShowTimePicker] = useState(false);
-  const [budget, setBudget] = useState('');
-  const [notes, setNotes] = useState('');
+  const [budget, setBudget] = useState(() => budgetFor(params.budget));
+  const [notes, setNotes] = useState(params.notes ?? '');
   const [submitting, setSubmitting] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [queuePosition, setQueuePosition] = useState<number | null>(null);
@@ -54,7 +59,7 @@ export default function RentABuddyWaitlist() {
     const res = await joinWaitlist(city.trim(), selectedCategory ?? undefined, cityCoords ?? undefined, {
       desiredDate: desiredDate || undefined,
       desiredTime: desiredTime || undefined,
-      budgetUsd: budget ? Number.parseFloat(budget) : undefined,
+      budgetUsd: BUDGETS[budget],
       notes: notes.trim() || undefined,
     });
     setSubmitting(false);
@@ -98,7 +103,7 @@ export default function RentABuddyWaitlist() {
           )}
 
           <Text style={styles.notifyText}>
-            We'll send you a push notification as soon as a verified Buddy is available for your criteria.
+            We'll send you a push notification as soon as a verified Buddy is available for your criteria. You can leave the waitlist under My bookings.
           </Text>
 
           <Pressable
@@ -135,8 +140,8 @@ export default function RentABuddyWaitlist() {
           <Text style={styles.fieldLabel}>City *</Text>
           <View style={styles.inputRow}>
             <MapPin size={14} color={color.mute} />
-            <Pressable style={{ flex: 1 }} onPress={() => setCityPickerOpen(true)}>
-              <Text style={[styles.input, !city && { color: color.mute }]} numberOfLines={1}>
+            <Pressable accessibilityRole="button" style={{ flex: 1 }} onPress={() => setCityPickerOpen(true)}>
+              <Text style={[styles.input, { flex: 0 }, !city && { color: color.mute }]} numberOfLines={1}>
                 {city || 'Which city are you visiting?'}
               </Text>
             </Pressable>
@@ -216,7 +221,7 @@ export default function RentABuddyWaitlist() {
         <View style={styles.field}>
           <Text style={styles.fieldLabel}>Budget (optional)</Text>
           <View style={styles.budgetRow}>
-            {BUDGETS.map(b => (
+            {Object.keys(BUDGETS).map(b => (
               <Pressable
                 key={b}
                 style={[styles.catChip, budget === b && styles.catChipActive]}

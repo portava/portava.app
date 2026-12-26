@@ -31,7 +31,7 @@ const DRY_RUN = process.env.SEED_DRY_RUN === "true";
 
 export const PORTAVA_EMAIL_DEFAULT = "portava@internal.portava.app";
 export const PORTAVA_HANDLE = "portava";
-export const PORTAVA_DISPLAY_NAME = "Portava";
+export const PORTAVA_DISPLAY_NAME = "Rumazi";
 export const PORTAVA_BIO = "Your travel community. Curated places, stories, and inspiration from around the world. 🌍✈️";
 export const PORTAVA_AVATAR_URL = "https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?w=400&h=400&fit=crop&crop=center";
 

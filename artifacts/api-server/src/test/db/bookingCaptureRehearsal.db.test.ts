@@ -6,6 +6,7 @@ import { HAVE_DB } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
 import { buddyWorld, type BuddyWorld } from "./bookingOwnerBuddyWorld.ts";
 import { attempts, attempt } from "./bookingDecisionsWorld.ts";
+import { besideTheDrafts } from "./paymentDrafts.ts";
 
 const proposal = readFileSync(new URL("./fixtures/bookingCaptureRehearsal.sql", import.meta.url), "utf8");
 
@@ -84,7 +85,7 @@ describe("Booking decision 5, proposed database guard in an isolated clone", { s
     await w.root.all("UPDATE " + payment + " SET state='refunded',amount_refunded_minor=amount_minor WHERE booking_id=$1", [a.booking]);
     await assert.rejects(w.root.all("UPDATE " + payment + " SET state='failed',amount_refunded_minor=0,amount_captured_minor=0 WHERE booking_id=$1", [a.booking]), /capture_history_required/);
     await assert.rejects(w.root.all("DELETE FROM " + payment + " WHERE booking_id=$1", [a.booking]), /capture_history_required/);
-    assert.equal(await attempt(r, a, "retry-" + op, 2, "failed"), "stored");
+    assert.equal(await besideTheDrafts(w.root.client, () => attempt(r, a, "retry-" + op, 2, "failed", w.root)), "stored");
     assert.deepEqual(await r.service.all("UPDATE " + payment + " SET intent_ref='pi_late', state='succeeded',amount_captured_minor=amount_minor WHERE booking_id=$1 AND attempt_no=2 RETURNING id", [a.booking]), []);
     assert.equal(await w.root.one("SELECT count(*)::int FROM public.rab_duplicate_capture_reports WHERE booking_id=$1", [a.booking]), 1);
     assert.deepEqual(await attempts(w, a), [{ no: 1, state: "refunded", captured: 4000 }, { no: 2, state: "failed", captured: 0 }]);

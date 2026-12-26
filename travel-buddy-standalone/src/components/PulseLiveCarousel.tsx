@@ -10,6 +10,7 @@
  * "Ongoing" = startAt <= now < startAt + DEFAULT_DURATION (2-hour proxy).
  */
 
+import { codeWords } from '../lib/codeWords.ts';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
@@ -238,7 +239,7 @@ function CarouselInner({
               <Text style={styles.liveText}>LIVE</Text>
             </View>
             <Text style={styles.eventTitle} numberOfLines={2}>{ev.title}</Text>
-            <Text style={styles.categoryText} numberOfLines={1}>{ev.category}</Text>
+            <Text style={styles.categoryText} numberOfLines={1}>{codeWords(ev.category)}</Text>
           </View>
 
           {/* Right: ends-in + attendees */}

@@ -7,7 +7,7 @@
  *
  * Exception — GET /trips/:tripId/crew/map:
  *   Invited (pending) members are also permitted so they can see who else is
- *   on the trip before deciding to accept the invitation.
+ *   on the trip before deciding to accept the invitation. They get names only: no area, no arrival, no share.
  *
  * Exact coordinates are never returned — all responses use blurred area labels.
  *
@@ -396,7 +396,7 @@ router.post("/trips/:tripId/crew/ghost-mode/enable", async (req, res) => {
     const { error: evtError } = await sc.from("trip_crew_location_events").insert({
       trip_id: tripId,
       user_id: user.id,
-      event_type: "ghost_mode_on",
+      event_type: "ghost_on",
       metadata: {},
     });
     if (evtError) req.log.warn({ err: evtError, tripId }, "ghost_mode_on event insert failed (best-effort)");
@@ -432,7 +432,7 @@ router.post("/trips/:tripId/crew/ghost-mode/disable", async (req, res) => {
     const { error: evtError } = await sc.from("trip_crew_location_events").insert({
       trip_id: tripId,
       user_id: user.id,
-      event_type: "ghost_mode_off",
+      event_type: "ghost_off",
       metadata: {},
     });
     if (evtError) req.log.warn({ err: evtError, tripId }, "ghost_mode_off event insert failed (best-effort)");

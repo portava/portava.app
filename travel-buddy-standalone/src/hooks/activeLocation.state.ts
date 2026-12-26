@@ -160,7 +160,7 @@ export function buildGpsRevokedState(
       permissionStatus: permStatus,
       userMessage:
         permStatus === 'denied'
-          ? 'Location is off. You can still use Travel Buddy by choosing a city manually.'
+          ? 'Location is off. You can still use Rumazi by choosing a city manually.'
           : 'GPS timed out. Try again or choose city manually.',
     };
   }
@@ -177,7 +177,7 @@ export function buildGpsRevokedState(
     place: { ...prev.place, lat: null, lng: null },
     userMessage:
       permStatus === 'denied'
-        ? 'Location is off. You can still use Travel Buddy by choosing a city manually.'
+        ? 'Location is off. You can still use Rumazi by choosing a city manually.'
         : 'GPS timed out. Try again or choose city manually.',
   };
 }

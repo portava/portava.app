@@ -77,7 +77,7 @@ const mockGetFeaturedHub = getFeaturedHub as jest.MockedFunction<typeof getFeatu
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
 const FALLBACK_NOTICE_TEXT =
-  "✨ Showcasing @Portava's top posts while new featured selections are being curated.";
+  "✨ Showcasing Rumazi's top posts while new featured selections are being curated.";
 
 function makePost(id: string) {
   return {
@@ -114,7 +114,7 @@ const BASE_RESULT = {
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
-describe('FeaturedHubScreen — @Portava fallback banner', () => {
+describe('FeaturedHubScreen — Rumazi fallback banner', () => {
   beforeEach(() => {
     jest.clearAllMocks();
   });

@@ -3,6 +3,7 @@ import { FollowingHighlightsStrip } from '../../../components/FollowingHighlight
 import { useFollowingHighlights } from '../../../hooks/useFollowingHighlights.ts';
 import { useMediaSurfaceActivity } from '../../../hooks/useMediaSurfaceActivity.ts';
 import { usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey.ts';
+import { useUnderShareSheet } from '../../../hooks/useUnderShareSheet.ts';
 import type { HighlightFeedUser } from '../../../services/highlights.ts';
 
 function visibleFeed(users: HighlightFeedUser[], viewerId: string, excluded: ReadonlySet<string>, now: number) {
@@ -15,7 +16,7 @@ function visibleFeed(users: HighlightFeedUser[], viewerId: string, excluded: Rea
 function ActiveHighlights({viewerId, excluded}: {viewerId: string; excluded: ReadonlySet<string>}) {
   const feed = useFollowingHighlights();
   const [now, setNow] = useState(Date.now);
-  const users = useMemo(() => visibleFeed(feed.users, viewerId, excluded, Math.max(now, Date.now())), [feed.users, viewerId, excluded, now]);
+  const users = useUnderShareSheet(useMemo(() => visibleFeed(feed.users, viewerId, excluded, Math.max(now, Date.now())), [feed.users, viewerId, excluded, now]));
   useEffect(() => {
     const ends = users.flatMap(user => user.highlights.flatMap(h => h.expiresAt ? [Date.parse(h.expiresAt)] : []));
     if (!ends.length) return;
@@ -28,5 +29,6 @@ function ActiveHighlights({viewerId, excluded}: {viewerId: string; excluded: Rea
 export function InboxFollowingHighlights({viewerId, excluded}: {viewerId: string; excluded: ReadonlySet<string>}) {
   const activity = useMediaSurfaceActivity(() => {});
   const scope = usePrivateSurfaceKey();
-  return activity.active ? <ActiveHighlights key={`${scope}:${viewerId}:${activity.epoch}`} viewerId={viewerId} excluded={excluded} /> : null;
+  const key = useUnderShareSheet(activity.active ? `${scope}:${viewerId}:${activity.epoch}` : null);
+  return key ? <ActiveHighlights key={key} viewerId={viewerId} excluded={excluded} /> : null;
 }

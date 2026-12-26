@@ -84,7 +84,7 @@ export function ConfidenceIndicator({
       <View
         style={[s.row, s.unknownChip, style]}
         accessibilityRole="text"
-        accessibilityLabel={`Confidence: ${label}. Portava has no confirmed evidence for this.`}
+        accessibilityLabel={`Confidence: ${label}. Rumazi has no confirmed evidence for this.`}
       >
         <CircleQuestionMark size={dot.s12} color={tint} />
         {showLabel && <Text style={[s.label, { color: color.onInkMute }]}>{text}</Text>}

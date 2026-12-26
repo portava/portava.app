@@ -48,7 +48,7 @@ function ItemRow({ item }: { item: RecapItem }) {
     <View style={s.item}>
       <Text style={s.itemTitle}>{item.title}</Text>
       <Text style={ms.sectionText}>{[item.label, item.occurredAt ? new Date(item.occurredAt).getUTCFullYear() : null].filter(Boolean).join(' · ')}</Text>
-      {item.isInferred ? <Text style={s.inferred}>Inferred by Portava</Text> : null}
+      {item.isInferred ? <Text style={s.inferred}>Inferred by Rumazi</Text> : null}
     </View>
   );
 }

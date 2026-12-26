@@ -14,8 +14,10 @@ import { View, Text, ActivityIndicator, StyleSheet, Pressable, TextInput, Switch
 import { StickyNote, FileText, ListChecks, Bell, Activity, CloudOff, Plus, Square, SquareCheck, Trash2, Lock } from 'lucide-react-native';
 
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
+import { WhenInput } from '../shared/PlainInputs.tsx';
 import { mayBeStored, writeFailureText, type ApiRead, type ApiWrite } from '../shared/tripApi.ts';
 import * as api from './tripSharedContent.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
+import { dayTime } from '../../../lib/dateTime/dayTime.ts';
 
 type Tab = 'notes' | 'documents' | 'checklists' | 'reminders' | 'activity';
 const TAB_LABEL: Record<Tab, string> = { notes: 'Notes', documents: 'Documents', checklists: 'Checklists', reminders: 'Reminders', activity: 'Activity' };
@@ -255,16 +257,8 @@ function ChecklistsTab({ tripId, client }: { tripId: string; client: typeof api 
 
 // ── Reminders ───────────────────────────────────────────────────────────────
 
-/** "2026-10-01 09:00" in local time → ISO, or null. */
-export function parseLocalDateTime(v: string): string | null {
-  const m = /^\s*(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})\s*$/.exec(v);
-  if (!m) return null;
-  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]));
-  return Number.isNaN(d.getTime()) ? null : d.toISOString();
-}
-
 function RemindersTab({ tripId, client }: { tripId: string; client: typeof api }) {
-  const fn = useCallback(() => client.fetchTripReminders(tripId), [client, tripId]);
+  'use no memo'; const fn = useCallback(() => client.fetchTripReminders(tripId), [client, tripId]);
   const { read, run } = useRead(fn);
   const [here, setHere] = useState<Set<string>>(new Set());
   const [title, setTitle] = useState('');
@@ -272,16 +266,16 @@ function RemindersTab({ tripId, client }: { tripId: string; client: typeof api }
   const { err, setErr, failed } = useWriteError(run);
   const [formErr, setFormErr] = useState<string | null>(null);
   const [addUnsure, setAddUnsure] = useState(false);
+  const [silent, setSilent] = useState(false);
 
   useEffect(() => { client.reminderAlertsHere().then(setHere).catch(() => setHere(new Set())); }, [client, read]);
 
   async function add() {
-    setErr(null); setFormErr(null); setAddUnsure(false);
-    const at = parseLocalDateTime(when);
-    if (!title.trim() || !at) { setFormErr('Give it a title and a time as YYYY-MM-DD HH:MM.'); return; }
-    if (Date.parse(at) <= Date.now()) { setFormErr('Pick a time in the future.'); return; }
-    const w = await client.createTripReminder(tripId, title.trim(), at);
-    if (w.state === 'done') { setTitle(''); setWhen(''); void run(); } else { failed(w); setAddUnsure(mayBeStored(w)); }
+    setErr(null); setFormErr(null); setAddUnsure(false); setSilent(false);
+    if (!title.trim() || !when) { setFormErr('Give it a title, a day and a time.'); return; }
+    if (Date.parse(when) <= Date.now()) { setFormErr('Pick a time in the future.'); return; }
+    const w = await client.createTripReminder(tripId, title.trim(), when);
+    if (w.state === 'done') { setTitle(''); setWhen(''); void run(); setSilent(!await client.reminderAlertsHere().then((ids) => ids.has(w.data?.id ?? '')).catch(() => false)); } else { failed(w); setAddUnsure(mayBeStored(w)); }
   }
   function remove(r: api.TripReminder) {
     Alert.alert('Delete this reminder?', r.title, [
@@ -294,8 +288,8 @@ function RemindersTab({ tripId, client }: { tripId: string; client: typeof api }
     <View>
       <View style={s.form}>
         <TextInput value={title} onChangeText={setTitle} placeholder="Remind me to… (e.g. Check in online)" placeholderTextColor={color.mute} style={s.input} testID="shared-reminder-title" />
+        <WhenInput label="When" value={when} set={setWhen} testID="shared-reminder-when" />
         <View style={s.formRow}>
-          <TextInput value={when} onChangeText={setWhen} placeholder="YYYY-MM-DD HH:MM" placeholderTextColor={color.mute} style={[s.input, { flex: 1 }]} autoCapitalize="none" testID="shared-reminder-when" />
           <Pressable onPress={() => void add()} style={[s.smallBtn, s.primary]} testID="shared-reminder-add" accessibilityRole="button"><Text style={[s.smallBtnText, { color: '#fff' }]}>Add</Text></Pressable>
         </View>
         {formErr ? <Text style={[s.detail, { color: color.signalStrong }]}>{formErr}</Text> : null}
@@ -303,6 +297,7 @@ function RemindersTab({ tripId, client }: { tripId: string; client: typeof api }
         <WriteError w={err} />
         {/* The alert is set only on the server's answer, so this one has none anywhere. */}
         {addUnsure ? <Text style={[s.detail, s.pad]} testID="shared-reminder-unsure">If the new reminder is in the list, it does not ring on this device. To hear it here, delete it and add it again.</Text> : null}
+        {silent ? <Text accessibilityRole="alert" style={[s.detail, s.pad]} testID="shared-reminder-silent">Saved, but it does not ring on this device. Allow notifications for this app in the phone's settings, then delete it and add it again.</Text> : null}
       </View>
       {read === undefined ? <Loading id="shared-reminders-loading" />
         : read.state === 'off' ? null
@@ -312,7 +307,7 @@ function RemindersTab({ tripId, client }: { tripId: string; client: typeof api }
           <View key={r.id} style={[s.item, s.formRow]} testID={`shared-reminder-${r.id}`}>
             <View style={{ flex: 1 }}>
               <Text style={s.title}>{r.title}</Text>
-              <Text style={s.detail}>{new Date(r.remind_at).toLocaleString()} · {here.has(r.id) ? 'rings on this device' : 'set on another device'}</Text>
+              <Text style={s.detail}>{dayTime(r.remind_at)}{Date.parse(r.remind_at) <= Date.now() ? '' : here.has(r.id) ? ' · rings on this device' : ' · does not ring on this device'}</Text>
             </View>
             <Pressable onPress={() => remove(r)} hitSlop={8} testID={`shared-reminder-delete-${r.id}`} accessibilityRole="button" accessibilityLabel={`Delete reminder ${r.title}`}>
               <Trash2 size={14} color={color.mute} />
@@ -340,7 +335,7 @@ function ActivityTab({ tripId, client }: { tripId: string; client: typeof api })
       {read.data.map((a) => (
         <View key={a.id} style={s.item} testID={`shared-activity-${a.id}`}>
           <Text style={s.body}>{api.activityText(a)}</Text>
-          <Text style={s.detail}>{new Date(a.created_at).toLocaleString()}</Text>
+          <Text style={s.detail}>{dayTime(a.created_at)}</Text>
         </View>
       ))}
     </View>
@@ -384,7 +379,7 @@ const s = StyleSheet.create({
   tabText: { ...t.stamp, color: color.ink },
   form: { paddingHorizontal: space.lg, gap: space.xs },
   formRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  input: { ...t.small, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.sm, paddingVertical: space.xs, minHeight: 36 },
+  input: { ...t.small, lineHeight: undefined, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.sm, paddingVertical: space.xs, minHeight: 36 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
   chip: { paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze },
   chipOn: { backgroundColor: color.deep, borderColor: color.deep },

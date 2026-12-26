@@ -325,6 +325,15 @@ describe("event_state producer — time-valid, at the place, privacy-complete", 
     assert.equal(cands[0].resolved!.validUntil, new Date(NOW.getTime() + 90 * 60_000).toISOString());
   });
 
+  it("says what its card can hide: its category and its tags as they are saved, and nothing for a fact without them", async () => {
+    const strip = async (over: Record<string, unknown>) => {
+      const cands = await buildEventStateLiveCandidates(eventClient([eventRow(over)]), VIEWER, PLACES, { now: NOW });
+      return (await buildLiveForYou(THROWS, cands, { now: NOW }))[0]!;
+    };
+    assert.deepEqual((await strip({ category: "Nightlife", tags: ["#Live Music", "live_music", 7] })).feedback, { category: "Nightlife", hashtags: ["live_music"] });
+    assert.deepEqual((await strip({ category: null, tags: null })).feedback, { category: null, hashtags: [] });
+  });
+
   it("carries the §108 truth class of a SCHEDULE — predicted, never observed", async () => {
     // Sensing §108: prediction must never be rendered indistinguishably from
     // observation. An event's start/end is what someone INTENDS, so the producer

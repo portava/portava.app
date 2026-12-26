@@ -8,12 +8,12 @@ jest.mock('@react-navigation/native', () => ({ ...jest.requireActual('@react-nav
  * ## Why this file is split from mapEntryPoints.navigation.component.test.tsx
  *
  * These camera-snap scenarios each need LIVE effect-driven behaviour: the
- * useEffect([entities]) must fire and call cameraRef.current.setCamera(...), and
+ * useEffect([entities]) must fire and call cameraRef.current.easeTo(...), and
  * the DiscoveryMapView prop-capture mock must be invoked on a freshly-mounted
  * instance.  Per this repo's empirically-established renderer limits (RENDERER
  * RULES 3–5), only the first ~2 mounts in a single jest file flush effects and
  * capture props reliably; later mounts render but see a stale/empty tree, so
- * setCamera is never called and capturedProps stays null.
+ * easeTo is never called and capturedProps stays null.
  *
  * The navigation file already consumes the render budget with 30+ mounts, so
  * these effect-dependent tests were moved here to run against a FRESH renderer
@@ -285,15 +285,15 @@ beforeEach(() => {
 //
 // EventCard pushes city-centroid coords (lat/lng) as the initial camera position
 // AND a focusId so the map can snap to the event pin once useMapEntities resolves.
-// The snap must WIN over the city centroid: after entities load, cameraRef.setCamera
+// The snap must WIN over the city centroid: after entities load, cameraRef.easeTo
 // must be called with the entity's coords — not the URL's lat/lng.
 //
 // Approach: DiscoveryMapView mock captures the externalCameraRef and installs a
-// setCamera spy on it during rendering, so the ref is populated before the
-// useEffect([entities]) fires and calls cameraRef.current?.setCamera(...).
+// easeTo spy on it during rendering, so the ref is populated before the
+// useEffect([entities]) fires and calls cameraRef.current?.easeTo(...).
 
 describe('FullScreenMapScreen — camera snaps to entity pin after entities load', () => {
-  it('calls setCamera with the entity coords — not the city-centroid URL params — when focusId resolves', async () => {
+  it('calls easeTo with the entity coords — not the city-centroid URL params — when focusId resolves', async () => {
     const { useMapEntities } = require('../../hooks/useMapEntities.ts');
     const { DiscoveryMapView } = require('../../components/discovery/DiscoveryMapView');
 
@@ -356,7 +356,7 @@ describe('FullScreenMapScreen — camera snaps to entity pin after entities load
     expect(snapCall).toBeDefined();
   });
 
-  it('does NOT call setCamera with the city-centroid coords after a focusId snap', async () => {
+  it('does NOT call easeTo with the city-centroid coords after a focusId snap', async () => {
     const { useMapEntities } = require('../../hooks/useMapEntities.ts');
     const { DiscoveryMapView } = require('../../components/discovery/DiscoveryMapView');
 

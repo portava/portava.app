@@ -100,7 +100,7 @@ const journey = ({ leaves = OLD.ends, lands = LANDS, status = 'unknown', ends = 
   agreement: { inSync: leaves === ends && lands === LANDS, arrival: { flight: lands, layover: LANDS }, departure: { flight: leaves, layover: ends } },
 } });
 const MOVED = journey({ leaves: NEW.ends }), LATER = '2027-06-02T17:05:00.000Z';
-const EARLIER = 'BA560 now leaves at 15:50, not at 17:20.';
+const EARLIER = 'BA560 now leaves at 3:50 PM, not at 5:20 PM.';
 
 const reads = getLayoverOverview as jest.Mock;
 let spoken: jest.SpyInstance;
@@ -159,7 +159,7 @@ it('"Use the new time" takes it over, and the warning stands until the page\'s o
   expect(screen.queryByText(OLD.left)).toBeNull();
   expect(words(screen.toJSON()).filter((w) => /17:20|15:35|3:35/.test(w))).toEqual([]);
   expect(screen.getByText('· Your next flight leaves at 15:50.', { exact: false })).toBeTruthy();
-  const done = 'Done. This layover now runs from 11:05 to 15:50.';
+  const done = 'Done. This layover now runs from 11:05 AM to 3:50 PM.';
   expect(screen.getByText(done)).toBeTruthy();
   expect(spoken.mock.calls.map((c) => c[0])).toEqual([`${EARLIER} The countdown below still uses the old time.`, done]);
 });
@@ -182,16 +182,16 @@ it.each([
 it('the next flight is cancelled: said first, with the time the page still counts to, and nothing to take over', async () => {
   mockJourney.mockResolvedValue(journey({ status: 'cancelled' }));
   await open();
-  expect(underTheBar().slice(0, 2)).toEqual(['BA560 is cancelled in your trip.', 'The countdown below still runs to 17:20.']);
+  expect(underTheBar().slice(0, 2)).toEqual(['BA560 is cancelled in your trip.', 'The countdown below still runs to 5:20 PM.']);
   expect(screen.getByTestId('layover-flight-warning-urgent')).toBeTruthy();
   expect(screen.queryByText('Use the new time')).toBeNull();
 });
 
 it.each([
-  ['the trip has a later time for the next flight: only what each of them counts with', { leaves: LATER }, ['In your trip BA560 leaves at 18:05. This layover counts with 17:20.', 'Use 18:05']],
-  ['also on another day', { leaves: '2027-06-03T06:10:00.000Z' }, ['In your trip BA560 leaves on Thu 3 Jun at 07:10. This layover counts with Wed 2 Jun at 17:20.', 'Use Thu 3 Jun at 07:10']],
-  ['the arriving flight has another time', { lands: '2027-06-02T10:45:00.000Z' }, ['BA286 was due to land at 11:45, not at 11:05.', 'This page still uses the old time.', 'Use the new time']],
-  ['both', { leaves: LATER, lands: '2027-06-02T10:45:00.000Z' }, ['In your trip BA560 leaves at 18:05. This layover counts with 17:20. BA286 was due to land at 11:45, not at 11:05.', 'This page still uses the old time.', 'Use the trip’s times']],
+  ['the trip has a later time for the next flight: only what each of them counts with', { leaves: LATER }, ['In your trip BA560 leaves at 6:05 PM. This layover counts with 5:20 PM.', 'Use 6:05 PM']],
+  ['also on another day', { leaves: '2027-06-03T06:10:00.000Z' }, ['In your trip BA560 leaves on Thu 3 Jun at 7:10 AM. This layover counts with Wed 2 Jun at 5:20 PM.', 'Use Thu 3 Jun at 7:10 AM']],
+  ['the arriving flight has another time', { lands: '2027-06-02T10:45:00.000Z' }, ['BA286 was due to land at 11:45 AM, not at 11:05 AM.', 'This page still uses the old time.', 'Use the new time']],
+  ['both', { leaves: LATER, lands: '2027-06-02T10:45:00.000Z' }, ['In your trip BA560 leaves at 6:05 PM. This layover counts with 5:20 PM. BA286 was due to land at 11:45 AM, not at 11:05 AM.', 'This page still uses the old time.', 'Use the trip’s times']],
 ])('%s, in the same place, calmer', async (_, change, words) => {
   mockJourney.mockResolvedValue(journey(change));
   await open();
@@ -206,7 +206,7 @@ it.each([
   const j = journey({ lands: '2027-06-02T16:47:00.000Z' });
   mockJourney.mockResolvedValue({ ...j, data: { ...j.data, ...over } });
   await open();
-  expect(underTheBar().slice(0, 3)).toEqual([`BA286 now lands at 17:47, after ${next} leaves at 17:20. This connection is missed.`, 'The countdown below still runs to 17:20.', 'LHR']);
+  expect(underTheBar().slice(0, 3)).toEqual([`BA286 now lands at 5:47 PM, after ${next} leaves at 5:20 PM. This connection is missed.`, 'The countdown below still runs to 5:20 PM.', 'LHR']);
   expect(screen.getByTestId('layover-flight-warning-urgent')).toBeTruthy();
   expect(screen.queryByText(/^Use /)).toBeNull(); // on the card further down neither
 });
@@ -251,7 +251,7 @@ describe('"Flight time changed?" is an answer about the flight', () => {
     await quiet(); await quiet();
     expect(screen.getByTestId('flight-change-trip').props.children).toBe(words);
     expect(screen.getByText(said)).toBeTruthy();
-    expect(underTheBar().slice(0, 3)).toEqual(['In your trip BA560 leaves at 17:20. This layover counts with 17:05.', 'Use 17:20', 'LHR']);
+    expect(underTheBar().slice(0, 3)).toEqual(['In your trip BA560 leaves at 5:20 PM. This layover counts with 5:05 PM.', 'Use 5:20 PM', 'LHR']);
     expect(screen.getByTestId('layover-flight-warning-calm')).toBeTruthy();
     // The next answer is about the next press.
     mockSend.mockResolvedValue({ state: 'done', status: 200, data: {} });
@@ -267,7 +267,7 @@ describe('"Flight time changed?" is an answer about the flight', () => {
     await open();
     await fireEvent.press(screen.getByText('+30m'));
     await quiet(); await quiet();
-    expect(underTheBar().slice(0, 3)).toEqual(['In your trip BA560 leaves at 17:20. This layover counts with 17:50.', 'Use 17:20', 'LHR']);
+    expect(underTheBar().slice(0, 3)).toEqual(['In your trip BA560 leaves at 5:20 PM. This layover counts with 5:50 PM.', 'Use 5:20 PM', 'LHR']);
     expect(screen.getByTestId('layover-flight-warning-urgent')).toBeTruthy(); // it is the earlier of the two all the same
   });
 
@@ -326,7 +326,7 @@ it('without a network a tap leaves the whole live page as it is, and what became
   const before = words(screen.toJSON());
   expect(before).toContain(OLD.left);
   const offline = { state: 'unavailable', detail: 'offline' }, asked = reads.mock.calls.length;
-  reads.mockResolvedValue({ ok: false, reason: 'unreachable', message: 'We couldn\'t reach Portava.', retryable: true });
+  reads.mockResolvedValue({ ok: false, reason: 'unreachable', message: 'We couldn\'t reach Rumazi.', retryable: true });
   mockTie.mockResolvedValue(offline); mockJourney.mockResolvedValue(offline);
   await fireEvent.press(screen.getByText('Attach'));
   await quiet(); await quiet();
@@ -424,14 +424,14 @@ describe('it comes while the page is already being read', () => {
 });
 
 describe('the page cannot be loaded and shows the return time it kept', () => {
-  const offline = { ok: false, reason: 'unreachable', message: 'We couldn\'t reach Portava.', retryable: true };
+  const offline = { ok: false, reason: 'unreachable', message: 'We couldn\'t reach Rumazi.', retryable: true };
 
   it('says first that it is from before the flight was moved', async () => {
     const view = await open(); // kept on the phone here
     await view.unmount();
     reads.mockResolvedValue(offline);
     await open();
-    expect(screen.getByTestId('layover-cached-deadline-time').props.children).toBe('15:35');
+    expect(screen.getByTestId('layover-cached-deadline-time').props.children).toMatch(/^3:35.PM$/);
     expect(words(screen.toJSON()).slice(0, 3)).toEqual([EARLIER, 'The return time below is still from before that.', 'Use the new time']);
   });
 

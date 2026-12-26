@@ -480,6 +480,38 @@ describe("E — Telegraph Trip Intelligence Pack", () => {
     assert.equal((parseIntent as any)("xyzzy unrecognised phrase"), "unknown");
   });
 
+  test("E32a: the sentence of the trip page for an unplanned day is understood", async () => {
+    const { parseIntent } = await import("../routes/telegraphCommands.js");
+    for (const day of ["Thu, Aug 6", "Fri, May 1", "Sun, Mar 22"]) assert.equal(parseIntent(`Fill free time on ${day}`), "fill_free_time");
+  });
+
+  test("E32b: 'bar' and 'club' are words, not letters inside other words", async () => {
+    const { parseIntent } = await import("../routes/telegraphCommands.js");
+    assert.equal(parseIntent("Find food in Barcelona"), "find_food");
+    assert.equal(parseIntent("A quiet bar"), "find_nightlife");
+    assert.equal(parseIntent("clubs tonight"), "find_nightlife");
+  });
+
+  test("E32c: food asked for before a meetup is food, not another meetup", async () => {
+    const ask = (body: object) => req(app, "POST", "/api/telegraph/commands", { token: OWNER_TOKEN, body: { text: "Find dinner options before my Sunset meetup", tripId: TRIP_ID, ...body } });
+    assert.equal((await ask({ meetupId: "m1", meetupTime: "2026-08-06T18:00:00Z" })).body.intent, "find_food");
+    assert.equal((await ask({})).body.intent, "create_meetup_draft");
+  });
+
+  test("E32d: no answer claims to have looked at the plan", async () => {
+    for (const text of ["Fix conflicts", "What's missing?"]) {
+      const r = await req(app, "POST", "/api/telegraph/commands", { token: OWNER_TOKEN, body: { text, tripId: TRIP_ID } });
+      assert.equal(r.status, 201);
+      assert.doesNotMatch(JSON.stringify(r.body), /I found|Based on your plan|item found|entry found/);
+    }
+  });
+
+  test("E32e: the title of a new plan entry is what was asked to be added", async () => {
+    const { planTitleFrom } = await import("../routes/telegraphCommands.js");
+    assert.equal(planTitleFrom("Add sushi with Aya to my plan"), "Sushi with Aya");
+    assert.equal(planTitleFrom("Add to plan"), "");
+  });
+
   test("E33: POST /telegraph/commands returns commandId and intent", async () => {
     const r = await req(app, "POST", "/api/telegraph/commands", { token: OWNER_TOKEN, body: { text: "Plan tonight", tripId: TRIP_ID } });
     assert.equal(r.status, 201);

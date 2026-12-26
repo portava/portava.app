@@ -140,7 +140,7 @@ function SessionCompassCard({ sessionId, timezone, onReplanned }: Props) {
               ) : null}
               {cert ? (
                 <Text style={styles.cert} testID="compass-certification">
-                  Computed {fmtClock(cert.computedAt, timezone)} · {cert.versionLine}
+                  Worked out at {fmtClock(cert.computedAt, timezone)}. For support: {cert.versionLine}
                 </Text>
               ) : null}
               <LayoverCompassReplanAction key={`${sessionId}:${(answer as CompassAnswer & { replanAction?: { id?: string } }).replanAction?.id ?? ''}`} sessionId={sessionId} action={(answer as CompassAnswer & { replanAction?: unknown }).replanAction} onRechecked={(message) => { setAnswer(null); setReplanNotice(message); onReplanned?.(); }} />
@@ -198,7 +198,7 @@ const styles = StyleSheet.create({
   cert:       { ...t.stamp, color: color.faint, marginTop: 4 },
   unavailable:{ ...t.small, color: color.mute },
   inputRow:   { flexDirection: 'row', gap: space.sm },
-  input:      { flex: 1, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.md, paddingVertical: space.sm, ...t.body, color: color.ink },
+  input:      { flex: 1, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.md, paddingVertical: space.sm, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink },
   askBtn:     { backgroundColor: color.ink, borderRadius: radius.sm, paddingHorizontal: space.lg, alignItems: 'center', justifyContent: 'center' },
   askBtnDim:  { opacity: 0.4 },
   askBtnText: { ...t.bodyStrong, color: color.onInk },

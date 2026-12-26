@@ -315,7 +315,7 @@ export function AvailabilityView({ editor }: AvailabilityViewProps) {
           <View style={s.privacyNote}>
             <ShieldCheck size={icon.s14} color={color.success} />
             <Text style={s.privacyText}>
-              Only what you set here is shared. Portava never turns a guess into a
+              Only what you set here is shared. Rumazi never turns a guess into a
               public status.
             </Text>
           </View>

@@ -53,7 +53,7 @@ it("refreshes confirmation after a move and removes only the link", async () => 
   await fireEvent.press(screen.getByText("Refresh calendar"));
   expect(await screen.findByText(/Meeting changed/)).toBeTruthy();
   expect(screen.queryByText("Confirmed")).toBeNull();
-  expect(screen.getByText(/Meeting revision 2 · Accepted 1/)).toBeTruthy();
+  expect(screen.getByText("The meeting details changed after you agreed.")).toBeTruthy();
   await fireEvent.press(screen.getByText("Remove from calendar"));
   expect(await screen.findByText("No saved outings.")).toBeTruthy();
   expect(api.mock.calls.map(c=>c[1]?.body)).toEqual([{action:"list"},{action:"list"},

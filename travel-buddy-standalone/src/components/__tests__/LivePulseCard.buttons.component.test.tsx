@@ -19,9 +19,9 @@ jest.mock('expo-router', () => ({ ...jest.requireActual('expo-router'), router: 
 jest.mock('../../hooks/useRankOutcome.ts', () => ({
   useRankOutcome: jest.fn(() => ({ reportSave: jest.fn(), reportRsvp: jest.fn() })),
 }));
-jest.mock('../../services/events.ts', () => ({ ...jest.requireActual('../../services/events.ts'), shareEvent: jest.fn() }));
+jest.mock('../../services/events.ts', () => ({ ...jest.requireActual('../../services/events.ts'), shareEvent: jest.fn(), saveEvent: jest.fn(), unsaveEvent: jest.fn() }));
 jest.mock('../../services/hiddenGems.ts', () => ({ ...jest.requireActual('../../services/hiddenGems.ts'), saveGem: jest.fn() }));
-import { shareEvent } from '../../services/events.ts';
+import { saveEvent, shareEvent, unsaveEvent } from '../../services/events.ts';
 import { invalidateDiscoveryCaches } from '../../services/discoveryViewerScope.ts';
 import { saveGem } from '../../services/hiddenGems.ts';
 
@@ -210,4 +210,17 @@ describe.each([
     expect(screen.getByText('Saved')).toBeTruthy();
     expect(reportSave).not.toHaveBeenCalled();
   });
+});
+
+it.each([
+  ['save_event', saveEvent, 'Could not save this event'],
+  ['unsave_event', unsaveEvent, 'Could not remove this event from your saves'],
+] as const)('says so when %s is refused, and is quiet when it worked', async (type, service, title) => {
+  jest.mocked(service).mockResolvedValueOnce({ ok: false, message: 'db_error' } as never).mockResolvedValueOnce({ ok: true, data: { ok: true } } as never);
+  await render(<LivePulseCard item={item({ primary_action: { type, label: 'Do it' } })} />);
+  await fireEvent.press(screen.getByText('Do it'));
+  expect(alert.mock.calls.map(([said]) => said)).toEqual([title]);
+  await fireEvent.press(screen.getByText('Do it'));
+  expect(service).toHaveBeenCalledTimes(2);
+  expect(alert).toHaveBeenCalledTimes(1);
 });

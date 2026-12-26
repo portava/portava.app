@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Button, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { useSession } from "../../context/SessionContext.tsx";
 import {
   pendingSubmissions,
@@ -14,6 +14,7 @@ import {
 } from "../../services/roamOutings.ts";
 import { partyState } from "./HoldNotice.tsx"; import { receiptMessage } from "./receiptWords.ts";
 import { WithdrawableRoam, type OwnRequest } from "./WithdrawableRoam.tsx"; import { errorCopy } from "../../lib/errorCopy.ts";
+import { SmallButton } from "../../components/ui/SmallButton.tsx";
 /** `own` is the viewer's request on the outing this screen shows, if any. */
 export function InterruptedRoamActions({ own }: { own?: OwnRequest | null }) {
   const { userId } = useSession();
@@ -71,7 +72,7 @@ function Recovery({ viewer }: { viewer: string }) {
       }
       const state = current.mine
         ? `Your party of ${current.mine.party} is ${partyState(current.mine)}.`
-        : `Current meeting revision ${current.checkpoint}. ${current.active ? "Outing active." : "Outing ended."}`;
+        : current.active ? "The outing still takes place." : "The outing has ended.";
       if (alive.current) setMessage(`${current.meeting}. ${result} ${state}`);
     } catch {
       if (alive.current)
@@ -97,8 +98,8 @@ function Recovery({ viewer }: { viewer: string }) {
             · {String(s.body.meeting ?? s.body.audience ?? "")} ·{" "}
             {String(s.body.startsAt ?? s.body.asset ?? s.body.path ?? "")}
           </Text>
-          <Button
-            title="Retry the original submission"
+          <SmallButton
+            label="Retry the original submission"
             disabled={busy}
             onPress={() => {
               setBusy(true);
@@ -114,8 +115,8 @@ function Recovery({ viewer }: { viewer: string }) {
                 });
             }}
           />
-          <Button
-            title="Forget local retry"
+          <SmallButton
+            label="Forget local retry"
             disabled={busy}
             onPress={() => {
               void forgetSubmission(viewer, s).catch(() =>
@@ -125,10 +126,10 @@ function Recovery({ viewer }: { viewer: string }) {
           />
         </View>
       ))}
-      {ids.map((id) => (
-        <Button
+      {ids.map((id, i) => (
+        <SmallButton
           key={id}
-          title={`Check interrupted request · ${id.slice(0, 8)}`}
+          label={"Check interrupted request" + (ids.length > 1 ? ` ${i + 1}` : "")}
           disabled={busy}
           onPress={() => void check(id)}
         />

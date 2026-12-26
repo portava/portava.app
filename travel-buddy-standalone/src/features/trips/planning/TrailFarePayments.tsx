@@ -6,6 +6,7 @@ import {usePrivateSurfaceKey} from '../../../hooks/usePrivateSurfaceKey.ts';
 import {displayAmount} from '../../eventMenu/api.ts';
 import {captureMessagingOwnerRequest} from '../../../services/messagingOwnerRequest.ts';
 import {fetchOwnedApi, requestNotSent} from '../../../services/ownedApiRequest.ts';
+import { dayTime } from '../../../lib/dateTime/dayTime.ts';
 
 const id = z.string().uuid();
 const n = z.number().int().nonnegative().safe();
@@ -59,7 +60,7 @@ const offer = z.object({kind:z.string().optional(),line:n,provider:z.string(),am
 const review = history.extend({request:id,version:id,quote:id,revision:n,generation:n,offers:z.array(offer)});
 type Head = Pick<z.infer<typeof review>,'request'|'version'|'quote'|'revision'|'generation'>;
 type Result = {next?:Cursor|null;instructions:z.infer<typeof instruction>[];offers:z.infer<typeof offer>[]};
-const time = (seconds:number) => new Date(seconds*1000).toLocaleString();
+const time = (seconds:number) => dayTime(seconds*1000);
 const money = (value:number,code:string) => code+' '+displayAmount(value,code);
 
 /** `open`: read them at once, for a screen that shows nothing else. */
@@ -160,7 +161,7 @@ export function TrailFarePayments({base,head,names,recoveryOnly=false,open=false
       {row.capture_pending && <Text>This payment was started and its outcome is not confirmed yet. It may still go through.</Text>}
       {row.capture_pending && row.cancel_requested && <Text>A cancellation was requested. It is not confirmed yet.</Text>}
       <Text>Collected or potentially outstanding {money(row.processorExposure,row.currency)}</Text>
-      {row.state==='reconciling' && row.last_verified && <Text>Last verified {new Date(row.last_verified.at).toLocaleString()} · Collected {
+      {row.state==='reconciling' && row.last_verified && <Text>Last verified {dayTime(row.last_verified.at)} · Collected {
         money(row.last_verified.captured,row.currency)} · Refunded {money(row.last_verified.refunded,row.currency)}</Text>}
       {row.captured!==undefined && <Text>Collected {money(row.captured,row.currency)} · Refunded {money(row.refunded??0,row.currency)}</Text>}
       {row.withdrawn && row.state!=='withdrawn' && <Text>Permission withdrawn</Text>}

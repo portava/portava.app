@@ -72,7 +72,7 @@ describe('FollowingScreen — social-version subscription', () => {
     jest.clearAllMocks();
   });
 
-  it('re-fetches and surfaces @Portava immediately after the social version bumps', async () => {
+  it('re-fetches and surfaces Rumazi immediately after the social version bumps', async () => {
     // Phase 1: onboarding not yet complete — following list is empty.
     mockGetMyFollowing.mockResolvedValueOnce({ ok: true, data: [] });
 
@@ -83,7 +83,7 @@ describe('FollowingScreen — social-version subscription', () => {
         {
           id: 'portava-user-id',
           handle: 'portava',
-          name: 'Portava',
+          name: 'Rumazi',
           avatarUrl: null,
           isOfficial: true,
         },
@@ -104,7 +104,7 @@ describe('FollowingScreen — social-version subscription', () => {
     // → @Portava appears in the list once the state update commits.
     await waitFor(() => {
       expect(mockGetMyFollowing).toHaveBeenCalledTimes(2);
-      expect(screen.getByText('Portava')).toBeTruthy();
+      expect(screen.getByText('Rumazi')).toBeTruthy();
     });
   });
 });

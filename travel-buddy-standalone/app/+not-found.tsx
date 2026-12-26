@@ -1,45 +1,23 @@
-import { Link, Stack } from "expo-router";
-import { StyleSheet, Text, View } from "react-native";
-
-import { useColors } from "@/hooks/useColors";
+/** Where a link leads that names no page: an old address, or one typed wrong. */
+import React from 'react';
+import { StyleSheet, View } from 'react-native';
+import { Stack, router } from 'expo-router';
+import { Compass } from 'lucide-react-native';
+import { EmptyState } from '../src/components/ui/EmptyState.tsx';
+import { color } from '../src/theme/tokens.ts';
 
 export default function NotFoundScreen() {
-  const colors = useColors();
-
   return (
-    <>
-      <Stack.Screen options={{ title: "Oops!" }} />
-      <View style={[styles.container, { backgroundColor: colors.background }]}>
-        <Text style={[styles.title, { color: colors.foreground }]}>
-          This screen doesn&apos;t exist.
-        </Text>
-
-        <Link href="/" style={styles.link}>
-          <Text style={[styles.linkText, { color: colors.primary }]}>
-            Go to home screen!
-          </Text>
-        </Link>
-      </View>
-    </>
+    <View style={styles.page}>
+      <Stack.Screen options={{ title: 'Page not found' }} />
+      <EmptyState
+        icon={Compass}
+        title="Page not found"
+        description="The link may be old or incomplete."
+        primaryAction={{ label: 'Go to the start page', onPress: () => router.replace('/') }}
+      />
+    </View>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 20,
-  },
-  title: {
-    fontSize: 20,
-    fontWeight: "bold",
-  },
-  link: {
-    marginTop: 15,
-    paddingVertical: 15,
-  },
-  linkText: {
-    fontSize: 14,
-  },
-});
+const styles = StyleSheet.create({ page: { flex: 1, justifyContent: 'center', backgroundColor: color.paper } });

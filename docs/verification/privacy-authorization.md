@@ -233,9 +233,9 @@ other open.
 ### `routes/highlights.ts` — gates hold
 
 Every engagement and mutation route funnels through `resolveViewAccess`, which is
-fail-closed at four distinct reads (the highlight row, the two block directions,
-circle membership, trip membership) and answers `db_error` rather than
-`not_found` when it cannot decide. Owner-only actions (`delete`, `pin`, `archive`,
+fail-closed at five distinct reads (the highlight row, the two block directions,
+circle membership, trip membership, since 2026-12-25 the owner's account) and answers `db_error` rather
+than `not_found` when it cannot read the row itself. Owner-only actions (`delete`, `pin`, `archive`,
 `viewers`, `projection-policy`) are scoped `.eq("owner_id", user.id)` or check
 `owner_id !== user.id` explicitly.
 
@@ -244,7 +244,15 @@ circle membership, trip membership) and answers `db_error` rather than
 Owner-only writes check `owner_id !== user.id`; engagement writes (`like`, `save`)
 run `isBlocked` + `canReadMemory` first; `PATCH /:id/tags/:userId` routes through
 `authorizeParticipantCommand`, which distinguishes owner from tagged participant
-rather than treating "is a participant" as one permission.
+rather than treating "is a participant" as one permission. Since 2026-12-25
+`canReadMemory` also asks for the owner's account, and the file of a shared
+photo is given out by the same rule (`memoryOpens` in `lib/mediaAccess.ts`).
+
+### `routes/stories.ts` — gates hold
+
+The page, a reaction and a reply ask `checkStoryAccess`. Since 2026-12-25 that
+includes the owner's account, and the file check asks the same function instead
+of a rule of its own. The feed asks for the accounts of all its owners in one read.
 
 ### `routes/discovery*.ts` — writes are self-scoped
 
@@ -260,7 +268,8 @@ body. `discoverySearch.ts` has no write routes.
 | `isBlockedBetween` (`lib/blockGuard.ts`) | **closed** — returns `true` on error, `.limit(1)` so a mutual block cannot raise | file's own header; used by the voice write guard |
 | `isKillSwitchEngaged` (`lib/featureFlags.ts`) | **closed** — `true` on error and on throw | read directly |
 | `guardTelegraphThreadWrite` membership/roster/e2ee reads | **closed** — each errors to `degraded_unavailable` | read directly; pinned by `telegraphVoice.test.ts` |
-| `resolveViewAccess` (highlights) | **closed** at all four reads | read directly |
+| `resolveViewAccess` (highlights) | **closed** at all five reads | read directly; the owner's account pinned by `highlightOwnerAccount.test.ts` |
+| `checkStoryAccess`, `canReadMemory`, and the file checks that ask them | **closed** at every read — refused and logged; a list whose owners' accounts cannot be read answers 503 | pinned by `storyMemoryOwnerAccount.test.ts` and `storyMemoryFileAudience.test.ts` |
 | `getSession` / `endSessionWrite` (layover) | **closed** — refuses rather than answering `not_found` | pinned by `layoverUnreadableReads.test.ts` |
 | `requireAdmin` role read | **closed**, and says it is not a role denial | `lib/requireAdmin.ts` |
 

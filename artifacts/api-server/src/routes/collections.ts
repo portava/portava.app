@@ -619,10 +619,10 @@ router.get("/users/me/collections/:id/items", async (req, res) => {
           if (!blocks.ok) {
             req.log.error({ err: blocks.error, type }, "collections: blocks read failed — withholding every Memory preview the viewer does not own");
           }
-          for (const r of memoryRows) {
+          const owners = await askOwners(sc, user.id, memoryRows.map((r) => r.owner_id as string), req.log, "collections, memory previews"); for (const r of memoryRows) {
             if (r.owner_id !== user.id) {
               if (!blocks.ok || blocks.blocked.has(r.owner_id)) continue;
-              if (!(await canReadMemory(sc, r, user.id, "single"))) continue;
+              if (!(await canReadMemory(sc, r, user.id, "single", undefined, undefined, owners))) continue;
             }
             previewMap[`${type}:${r.id}`] = { title: r.title ?? "Memory", coverUrl: null };
           }
@@ -991,3 +991,5 @@ router.get("/users/me/saved-hashtags", async (req, res) => {
 });
 
 export default router;
+
+import { askOwners } from "../lib/contentOwnerAccounts.js";

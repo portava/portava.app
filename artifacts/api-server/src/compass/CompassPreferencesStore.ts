@@ -159,7 +159,7 @@ async function takeStylesOffProfile(db: SupabaseClient, userId: string, goes: (s
 
 export async function saveCompassPreferences(
   db: SupabaseClient, userId: string, patch: Omit<CompassPreferencesPatch, "boost_visibility_enabled">,
-): Promise<{ error: { message: string } | null }> {
+): Promise<{ error: { message: string } | null; already?: AlreadyThere }> {
   if (patch.location_privacy_mode) {
     const { error } = await saveLocationMode(db, userId, patch.location_privacy_mode);
     if (error) return { error };
@@ -178,12 +178,26 @@ export async function saveCompassPreferences(
     ...(patch.muted_hashtags || patch.list_changes?.muted_hashtags ? ["muted_hashtags", "muted_topics"] : []),
     ...Object.keys(patch.list_changes ?? {}).filter((key) => !isShared(key) && key !== "muted_hashtags"),
   ];
+  let before: Row = {};
   const result = compared.length > 0
-    ? await changeStoredChoices(db, userId, [...new Set(compared)], (now) => nextColumns(now, patch))
+    ? await changeStoredChoices(db, userId, [...new Set(compared)], (now) => { before = now; return nextColumns(now, patch); })
     : await db.from(TABLE).upsert({ ...nextColumns({}, patch), user_id: userId } as never, { onConflict: "user_id" });
   // Also after a failure: the location may already be saved.
   await forgetCachedChoices(db, userId);
-  return { error: result.error };
+  return { error: result.error, already: alreadyThere(before, patch) };
+}
+
+/** What a card hides or mutes and was hidden or muted before: "Undo" on that card must leave it. */
+export type AlreadyThere = Partial<Record<"hidden_categories" | "muted_hashtags", string[]>>;
+function alreadyThere(now: Row, patch: Pick<CompassPreferencesPatch, "list_changes">): AlreadyThere | undefined {
+  const found: AlreadyThere = {};
+  for (const column of ["hidden_categories", "muted_hashtags"] as const) {
+    const older = column === "muted_hashtags" ? list(now.muted_topics).filter((one) => !one.startsWith("quiet_")) : [];
+    const held = new Set([...list(now[column]), ...older].map(choiceSlug));
+    const both = [...new Set((patch.list_changes?.[column]?.add ?? []).map(choiceSlug))].filter((one) => held.has(one));
+    if (both.length > 0) found[column] = both;
+  }
+  return Object.keys(found).length > 0 ? found : undefined;
 }
 
 /** Every copy that this process keeps of somebody's recommendations, or of the people on the map. */

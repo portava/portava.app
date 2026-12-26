@@ -31,6 +31,7 @@ import {
   StyleSheet,
 } from 'react-native';
 import { router } from 'expo-router';
+import { useSession } from '../../context/SessionContext.tsx';
 import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -313,7 +314,7 @@ function FeaturedJourney({ journey, selected }: { journey: JourneyProjection; se
           </View>
         ) : (
           <Text style={s.peopleEmpty}>
-            Travel companions appear here when they are on Portava and you both
+            Travel companions appear here when they are on Rumazi and you both
             have rights to the shared Trip.
           </Text>
         )}
@@ -324,10 +325,12 @@ function FeaturedJourney({ journey, selected }: { journey: JourneyProjection; se
 
 // ── Trip row (leaf of the hierarchy) ─────────────────────────────────────────
 
-function TripRow({ journey }: { journey: JourneyProjection }) {
+/** `own`: the traveller's own journeys. Only theirs open the trip; a visitor may see that it was, not go into it. */
+function TripRow({ journey, own }: { journey: JourneyProjection; own: boolean }) {
   const range = dateRange(journey);
   return (
-    <View style={s.tripRow} accessibilityLabel={`Trip: ${journey.title}`}>
+    <Pressable style={s.tripRow} disabled={!own} onPress={() => router.push(`/trip/${journey.tripId}` as never)}
+      accessibilityRole={own ? 'button' : undefined} accessibilityLabel={`Trip: ${journey.title}`}>
       <View style={s.tripMain}>
         <View style={s.tripTitleRow}>
           <Text style={s.tripTitle} numberOfLines={1}>{journey.title}</Text>
@@ -351,13 +354,14 @@ function TripRow({ journey }: { journey: JourneyProjection }) {
           <Text style={s.countText}>{journey.stampCount}</Text>
         </View>
       </View>
-    </View>
+    </Pressable>
   );
 }
 
 // ── Hierarchy (year → country → city → Trip) ─────────────────────────────────
 
 function Hierarchy({ journeys }: { journeys: JourneysProjection }) {
+  const own = useSession().userId === journeys.userId;
   return (
     <View style={s.hierarchy}>
       {journeys.years.map((year) => (
@@ -377,7 +381,7 @@ function Hierarchy({ journeys }: { journeys: JourneysProjection }) {
                     </Text>
                   </View>
                   <View style={s.tripList}>
-                    {city.journeys.map((j) => <TripRow key={j.tripId} journey={j} />)}
+                    {city.journeys.map((j) => <TripRow key={j.tripId} journey={j} own={own} />)}
                   </View>
                 </View>
               ))}

@@ -1,6 +1,6 @@
 import React, { useImperativeHandle, useRef } from 'react';
 import { ScrollView, type ScrollViewProps } from 'react-native';
-import { useFieldInSight } from '../../hooks/useFieldInSight.ts';
+import { BringInSight, useFieldInSight } from '../../hooks/useFieldInSight.ts';
 
 /**
  * The list of a form: a ScrollView that keeps the text field in use above the keyboard, on both phones.
@@ -15,14 +15,16 @@ import { useFieldInSight } from '../../hooks/useFieldInSight.ts';
 export function FormScrollView({ ref, style, onContentSizeChange, sheetTop = 0, ...props }: ScrollViewProps & { ref?: React.Ref<ScrollView>; sheetTop?: number }) {
   const list = useRef<ScrollView>(null);
   useImperativeHandle(ref, () => list.current!);
-  const { room, onHeight } = useFieldInSight(list, !!props.automaticallyAdjustKeyboardInsets, sheetTop);
+  const { room, onHeight, bring } = useFieldInSight(list, !!props.automaticallyAdjustKeyboardInsets, sheetTop);
   return (
-    <ScrollView
-      keyboardShouldPersistTaps="handled"
-      {...props}
-      ref={list}
-      style={room ? [style, { marginBottom: room }] : style}
-      onContentSizeChange={(width, height) => { onHeight(height); onContentSizeChange?.(width, height); }}
-    />
+    <BringInSight.Provider value={bring}>
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        {...props}
+        ref={list}
+        style={room ? [style, { marginBottom: room }] : style}
+        onContentSizeChange={(width, height) => { onHeight(height); onContentSizeChange?.(width, height); }}
+      />
+    </BringInSight.Provider>
   );
 }

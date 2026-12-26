@@ -26,7 +26,7 @@ import { MemoryNarrativeDraft } from '../../src/features/memories/MemoryNarrativ
 import { WritingAssistControl } from '../../src/platform/input-assistance/compass/WritingAssistControl.tsx';
 import { AI_WRITING_FIELD_IDS } from '../../src/platform/input-assistance/compass/compassFields.ts';
 import { GlobalPlacePicker } from '../../src/components/selectors/GlobalPlacePicker';
-import { placeToLocationFields } from '../../src/lib/location/locationPayload'; import { errorCopy } from '../../src/lib/errorCopy.ts';
+import { placeToLocationFields } from '../../src/lib/location/locationPayload'; import { errorCopy } from '../../src/lib/errorCopy.ts'; import { formatISODay } from '../../src/lib/dateTime/formatters.ts'; import { typedInstant } from '../../src/lib/planTime.ts'; import { TryAgain } from '../../src/components/ui/TryAgain.tsx';
 import type { Place } from '../../src/lib/location/placeTypes'; import { MemoryTypePicker } from '../../src/features/memories/canonical/MemoryTypePicker.tsx'; import { isMemoryType, memoryPlaceLine, occurrenceNameOfPick, type MemoryType } from '../../src/features/memories/canonical/memoryCanonical.ts'; // H40/H71; on this line so no cited line moves
 
 // ── Visibility options ────────────────────────────────────────────────────────
@@ -72,6 +72,27 @@ type MemoryTimeDraft = {
 
 const memoryTimeSchema = z.string().datetime({ offset: true });
 
+/** "18:30" is a whole time too: the seconds are nothing a person has to type. */
+const withSeconds = (time: string) => (/^\d{2}:\d{2}$/.test(time) ? `${time}:00` : time);
+
+/** The time as it is saved, for reading: "Mon, Mar 2, 2026 at 19:00 (UTC+00:00)". */
+function savedTimeText(original: string): string {
+  const draft = memoryTimeDraft(original);
+  if (!draft.date) return original;
+  const day = formatISODay(draft.date, 'en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+  return `${day} at ${draft.time.slice(0, 5)} (UTC${draft.offset === 'Z' ? '' : draft.offset})`;
+}
+
+/** What this phone's clock is ahead of UTC at the day and time typed, "+09:00"; null until both are whole. */
+function phoneOffset(draft: MemoryTimeDraft): string | null {
+  const wall = `${draft.date}T${withSeconds(draft.time).slice(0, 8)}`;
+  if (!memoryTimeSchema.safeParse(`${wall}Z`).success) return null;
+  const instant = typedInstant(wall, null);
+  if (instant === null) return null;
+  const minutes = Math.round((Date.parse(`${wall}Z`) - instant) / 60_000), size = Math.abs(minutes);
+  return `${minutes < 0 ? '-' : '+'}${String(Math.floor(size / 60)).padStart(2, '0')}:${String(size % 60).padStart(2, '0')}`;
+}
+
 function memoryTimeDraft(original: string | null | undefined): MemoryTimeDraft {
   const parts = original?.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2}(?:\.\d+)?)(Z|[+-]\d{2}:?\d{2})$/);
   return { original: original ?? null, date: parts?.[1] ?? '', time: parts?.[2] ?? '',
@@ -82,12 +103,12 @@ function memoryTimeValue(draft: MemoryTimeDraft, bound: 'start' | 'end'):
   { ok: true; value: string | null | undefined } | { ok: false; message: string } {
   if (!draft.touched) return { ok: true, value: undefined };
   if (draft.cleared) return { ok: true, value: null };
-  const value = `${draft.date}T${draft.time}${draft.offset}`;
+  const time = withSeconds(draft.time), value = `${draft.date}T${time}${draft.offset}`;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.date)
-    || !/^\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(draft.time)
+    || !/^\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(time)
     || !/^(Z|[+-]\d{2}:?\d{2})$/.test(draft.offset)
     || !memoryTimeSchema.safeParse(value).success || !Number.isFinite(Date.parse(value))) {
-    return { ok: false, message: `Enter a complete ${bound} date (YYYY-MM-DD), time (HH:mm:ss) and UTC offset (Z or ±HH:mm), or choose Clear ${bound}.` };
+    return { ok: false, message: `Enter a complete ${bound} date (like 2026-03-02), time (like 18:30) and the clock's difference from UTC (like +09:00), or choose Clear ${bound}.` };
   }
   return { ok: true, value: value === draft.original ? undefined : value };
 }
@@ -112,23 +133,28 @@ function MemoryTimeInputs({ bound, value, onChange, disabled }: {
   bound: 'start' | 'end'; value: MemoryTimeDraft; onChange: (next: MemoryTimeDraft) => void; disabled: boolean;
 }) {
   const label = bound === 'start' ? 'Start' : 'End';
+  const phone = phoneOffset(value);
   return (
     <View style={s.section}>
       <Text style={s.sectionLabel}>{label} date and time</Text>
       {(value.cleared || (!value.original && !value.touched)) && <Text style={s.timeHelp}>{label} not set</Text>}
-      {value.original !== null && <Text style={s.timeHelp}>Saved {bound}: {value.original}</Text>}
-      <Text style={s.timeHelp}>Date (YYYY-MM-DD)</Text>
-      <TextInput testID={`memory-${bound}-date`} accessibilityLabel={`${label} date (YYYY-MM-DD)`}
-        style={s.input} value={value.date} placeholder="YYYY-MM-DD" editable={!disabled} autoCorrect={false} autoCapitalize="none"
+      {value.original !== null && <Text style={s.timeHelp}>Saved {bound}: {savedTimeText(value.original)}</Text>}
+      <Text style={s.timeHelp}>Date: year-month-day, like 2026-03-02</Text>
+      <TextInput testID={`memory-${bound}-date`} accessibilityLabel={`${label} date, year-month-day`}
+        style={s.input} value={value.date} placeholder="2026-03-02" editable={!disabled} autoCorrect={false} autoCapitalize="none"
         onChangeText={date => onChange({ ...value, date, touched: true, cleared: false })} />
-      <Text style={s.timeHelp}>Time (24-hour HH:mm:ss; fractional seconds optional)</Text>
-      <TextInput testID={`memory-${bound}-time`} accessibilityLabel={`${label} time (HH:mm:ss)`}
-        style={s.input} value={value.time} placeholder="HH:mm:ss" editable={!disabled} autoCorrect={false} autoCapitalize="none"
+      <Text style={s.timeHelp}>Time: on the 24-hour clock, like 18:30</Text>
+      <TextInput testID={`memory-${bound}-time`} accessibilityLabel={`${label} time, 24-hour clock`}
+        style={s.input} value={value.time} placeholder="18:30" editable={!disabled} autoCorrect={false} autoCapitalize="none"
         onChangeText={time => onChange({ ...value, time, touched: true, cleared: false })} />
-      <Text style={s.timeHelp}>UTC offset (Z means UTC; for example +05:45 or -04:00)</Text>
-      <TextInput testID={`memory-${bound}-offset`} accessibilityLabel={`${label} UTC offset`}
-        style={s.input} value={value.offset} placeholder="Z or ±HH:mm" editable={!disabled} autoCorrect={false} autoCapitalize="none"
+      <Text style={s.timeHelp}>The clock's difference from UTC, like +09:00 in Tokyo</Text>
+      <TextInput testID={`memory-${bound}-offset`} accessibilityLabel={`${label} difference from UTC`}
+        style={s.input} value={value.offset} placeholder="+09:00" editable={!disabled} autoCorrect={false} autoCapitalize="none"
         onChangeText={offset => onChange({ ...value, offset, touched: true, cleared: false })} />
+      {phone !== null && phone !== value.offset && <Pressable accessibilityRole="button" disabled={disabled} testID={`memory-${bound}-phone-clock`}
+        onPress={() => onChange({ ...value, offset: phone, touched: true, cleared: false })}>
+        <Text style={s.backLinkText}>Use this phone's clock (UTC{phone})</Text>
+      </Pressable>}
       <Pressable accessibilityRole="button" accessibilityLabel={`Clear ${bound}`} disabled={disabled}
         onPress={() => onChange({ ...value, date: '', time: '', offset: '', touched: true, cleared: true })}>
         <Text style={s.backLinkText}>Clear {bound}</Text>
@@ -168,6 +194,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState('');
+  const [attempt, setAttempt] = useState(0);
   const [saveError, setSaveError] = useState('');
 
   const [title, setTitle] = useState('');
@@ -232,7 +259,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
       originalHadLocation.current = initialPlace !== null;
     })();
     return () => { controller.abort(); subscription.unsubscribe(); };
-  }, [id, ownerId, isTargetCurrent]);
+  }, [id, ownerId, isTargetCurrent, attempt]);
 
   // ── Save ────────────────────────────────────────────────────────────────────
 
@@ -318,6 +345,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
     return (
       <View style={[s.centered, { paddingTop: insets.top }]}>
         <Text style={s.errorText}>{loadError}</Text>
+        <TryAgain onPress={() => setAttempt((n) => n + 1)} />
         <Pressable onPress={() => router.back()} style={s.backLink}>
           <Text style={s.backLinkText}>Go back</Text>
         </Pressable>
@@ -393,7 +421,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
         <View style={s.section}>
           <Text style={s.sectionLabel}>When it happened</Text>
           <Text style={s.timeHelp}>Enter only times you know. Nothing changes until you choose Save. Clear removes a time; it does not replace it with today.</Text>
-          <Text style={s.timeHelp}>An offset is not a place or time zone. These fields show the saved offset, not a guessed local time. Include the offset for the date you mean.</Text>
+          <Text style={s.timeHelp}>Each time goes with the clock of the place where it happened. We do not guess that clock: say how far it is from UTC on that day.</Text>
           <MemoryTimeInputs bound="start" value={startTime} onChange={setStartTime} disabled={saving} />
           <MemoryTimeInputs bound="end" value={endTime} onChange={setEndTime} disabled={saving} />
         </View>
@@ -512,7 +540,7 @@ const s = StyleSheet.create({
     borderColor: color.haze,
     borderRadius: radius.md,
     padding: space.md,
-    ...(t.body as object),
+    ...(t.body as object), lineHeight: undefined, minHeight: 44,
     color: color.ink,
     backgroundColor: color.paperRaised,
   },

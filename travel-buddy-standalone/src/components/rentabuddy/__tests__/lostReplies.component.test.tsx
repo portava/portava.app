@@ -87,7 +87,7 @@ it('ServicePlanPanel: a choice without an answer reads the plan again and says s
   const reload = jest.fn();
   await render(<ServicePlanPanel booking={booking({ viewerIsTraveler: true, status: 'requested', timeZone: 'UTC' })} reload={reload} />); await settle();
   await press(screen.getByText('Confirm selected dates and total'));
-  expect(screen.getByText(/Portava did not answer, so your choice may or may not have been saved. The plan above is the current one/)).toBeTruthy();
+  expect(screen.getByText(/Rumazi did not answer, so your choice may or may not have been saved. The plan above is the current one/)).toBeTruthy();
   expect(on('decideServicePlan')).toHaveBeenCalledTimes(1);
   expect(on('bookingServicePlans')).toHaveBeenCalledTimes(2);
   expect(reload).toHaveBeenCalledTimes(1);
@@ -152,7 +152,7 @@ it('SessionAgendaEditor: a proposal without an answer shows the current agenda a
   await fireEvent.changeText(screen.getByLabelText('Stop 1'), 'Museum');
   await press(screen.getByText('Propose agenda'));
   expect(on('sessionAgenda').mock.calls.map(([, c]) => c.action)).toEqual(['read', 'propose', 'read']);
-  expect(screen.getByText('Accepted agenda · revision 3')).toBeTruthy();
+  expect(screen.getByText('Agreed agenda')).toBeTruthy();
   expect(screen.getByText(/may or may not have been made. This is the current agenda/)).toBeTruthy();
   expect(screen.getByLabelText('Stop 1').props.value).toBe('Museum');
 });

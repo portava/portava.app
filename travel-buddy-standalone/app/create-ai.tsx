@@ -10,6 +10,12 @@ import { captureMessagingOwnerRequest } from '../src/services/messagingOwnerRequ
 import { color } from '../src/theme/tokens.ts';
 import { createGenerationDraft, deleteGenerationDraft, generationRequestId, getGenerationDrafts, previewGenerationDraft, subscribeGenerationDrafts, type GeneratedDraft, type GenerationAvailability, type GenerationRequest } from '../src/services/media/generation.ts'; import { errorCopy } from '../src/lib/errorCopy.ts';
 
+/** What became of a draft, in words. */
+const DRAFT_STATE: Record<string, string> = {
+  queued: 'waiting', running: 'being made', ready: 'ready', failed: 'could not be made', blocked: 'not allowed',
+  deleting: 'being deleted', deleted: 'deleted',
+};
+
 export default function CreateAiPage() {
   const scope = usePrivateSurfaceKey();
   return <CreationStudio key={scope} />;
@@ -105,14 +111,14 @@ function CreationStudio() {
       <TextInput accessibilityLabel="Describe your AI creation" style={styles.input} placeholder="A playful illustrated beach picnic at sunset…" placeholderTextColor={color.mute} multiline maxLength={2000} value={prompt} editable={!locked} onChangeText={text => { setPrompt(text); setConsent(false); }} />
       <View style={styles.row}>{(['16:9', '9:16', '1:1'] as const).map(value => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: ratio === value, disabled: locked }} disabled={locked} style={[styles.choice, ratio === value && styles.selected]} onPress={() => setRatio(value)}><Text style={styles.copy}>{value}</Text></Pressable>)}</View>
       <Text style={styles.copy}>{availability?.disclosure ?? 'Your prompt will be processed by Higgsfield. Generated media is illustrative and does not verify a real place or visit.'}</Text>
-      {availability && <Text style={styles.copy}>{availability.models[kind].label} · estimated provider cost ${availability.models[kind].estimateUsd.toFixed(4)} per draft, within Portava’s creation allowance.</Text>}
+      {availability && <Text style={styles.copy}>{availability.models[kind].label} · estimated provider cost ${availability.models[kind].estimateUsd.toFixed(4)} per draft, within Rumazi’s creation allowance.</Text>}
       <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: consent, disabled: busy || !availability?.[kind] }} disabled={busy || !availability?.[kind]} style={styles.choice} onPress={() => setConsent(v => !v)}><Text style={styles.copy}>{consent ? '✓ ' : '○ '}I agree to send this prompt for AI generation.</Text></Pressable>
       <Pressable accessibilityRole="button" disabled={!canCreate} accessibilityState={{ disabled: !canCreate }} style={[styles.primary, !canCreate && styles.disabled]} onPress={() => void run('create')}><Text style={styles.primaryText}>{uncertain ? 'Retry same request' : 'Create private draft'}</Text></Pressable>
       {!!message && <Text accessibilityLiveRegion="polite" style={styles.copy}>{message}</Text>}
       <View style={styles.row}><Text style={styles.title}>Your drafts</Text><Pressable accessibilityRole="button" disabled={busy} style={styles.choice} onPress={() => void run('refresh')}><Text style={styles.copy}>Refresh</Text></Pressable></View>
       {availability?.jobs.length === 0 && <Text style={styles.copy}>Your generated drafts will appear here.</Text>}
       {availability?.jobs.map(job => <View key={job.id} style={styles.card}>
-        <Text style={styles.copy}>AI {job.kind} · {job.state}</Text>
+        <Text style={styles.copy}>AI {job.kind} · {DRAFT_STATE[job.state] ?? job.state}</Text>
         <Text style={styles.copy}>Expires {new Date(job.expiresAt).toLocaleDateString()}</Text>
         {preview?.id === job.id && (job.kind === 'image' ? <DisplayMediaImage uri={preview.url} width={Math.max(1, width - 74)} height={280} style={styles.preview} resizeMode="contain" alt="AI-generated image preview" /> : <SharedVideoPlayer uri={preview.url} autoplay={false} style={styles.preview} />)}
         <View style={styles.row}>

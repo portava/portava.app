@@ -87,7 +87,7 @@ test.each(['only_me', 'public'])('owner %s detail reaches set/read/clear without
   mockVisibility = visibility;
   const alert = jest.spyOn(Alert, 'alert');
   await render(<MemoryDetailScreen />);
-  await screen.findByRole('switch', { name: 'Do not resurface' });
+  await screen.findByRole('switch', { name: 'Do not bring this up again' });
   expect(screen.getByTestId('unchanged-photo')).toBeTruthy();
   expect(screen.getByTestId('unchanged-video')).toBeTruthy();
   expect(screen.getByText('Existing browse links')).toBeTruthy();

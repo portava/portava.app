@@ -48,7 +48,7 @@ export const TYPED_KIND_LABELS: Record<string, string> = {
   announcement: 'Announcement',
   memory_note: 'Memory Note',
   action: 'Suggested a plan',
-  portava_object: 'Shared a Portava item',
+  portava_object: 'Shared a Rumazi item',
 };
 
 /**

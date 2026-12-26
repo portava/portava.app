@@ -10,9 +10,11 @@
  * coordinates. The display reads the `approximateLabel` from the server
  * payload when available.
  */
+import { codeWords } from '../../lib/codeWords.ts';
 import React from 'react';
 import { useFsqPhoto } from '../../hooks/useFsqPhoto.ts';
 import { resolveHeaderImage } from '../../lib/visuals/resolveHeaderImage.ts';
+import { buddyServiceName } from '../../lib/buddyServices.ts';
 import type { HeaderCandidate } from '../../lib/visuals/resolveHeaderImage.ts';
 import { fallbackUriFor } from '../../lib/visuals/fallbackAssets.ts';
 import { AiRepresentationLabel } from '../visuals/AiRepresentationLabel.tsx';
@@ -34,6 +36,7 @@ import {
   Stamp,
 } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow, avatar, icon } from '../../theme/tokens.ts';
+import { eventWhen } from '../../lib/eventDateTime.ts';
 import { MAP_LAYER_CONFIG } from '../../types/mapTypes.ts';
 import { AvatarImage, DisplayMediaImage } from '../ui/DisplayMediaImage.tsx';
 import type { MapEntity, MapEntityType, PassportCountryPayload } from '../../types/mapTypes.ts';
@@ -62,6 +65,7 @@ import {
   passportCardPayload,
   tripCardPayload,
 } from '../../types/mapCardPayloads.ts';
+import { dollarsText } from '../../lib/currencyDigits.ts';
 
 // ── §35 telemetry ─────────────────────────────────────────────────────────────
 //
@@ -161,7 +165,7 @@ function BuddyCard({
   // used to be `(entity.payload as BuddyProfile).categories.slice(0, 2)`, which
   // threw the moment `payload` became a MapObject and `categories` came back
   // undefined.
-  const cats = (p?.categories ?? []).slice(0, 2).join(' · ');
+  const cats = (p?.categories ?? []).slice(0, 2).map(buddyServiceName).join(' · ');
   const detailRoute = obj.interaction?.detailRoute ?? entity.detailRoute;
   return (
     <>
@@ -193,7 +197,7 @@ function BuddyCard({
         ) : null}
         {p?.hourlyRateUsd != null && (
           <View style={s.chip}>
-            <Text style={s.chipText}>${p.hourlyRateUsd}/hr</Text>
+            <Text style={s.chipText}>{dollarsText(p.hourlyRateUsd)}/hr</Text>
           </View>
         )}
       </View>
@@ -217,9 +221,7 @@ function EventCard({
 }: { entity: MapEntity; obj: MapObject; onClose: () => void }) {
   const cfg = MAP_LAYER_CONFIG.events;
   const p = eventCardPayload(obj);
-  const dateLabel = p?.startsAt
-    ? new Date(p.startsAt).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-    : null;
+  const dateLabel = p?.startsAt ? eventWhen(p.startsAt, p.timezone) : null;
   const detailRoute = obj.interaction?.detailRoute ?? entity.detailRoute;
   return (
     <>
@@ -245,7 +247,7 @@ function EventCard({
         {dateLabel && (
           <View style={s.chip}>
             <CalendarDays size={10} color={color.mute} />
-            <Text style={s.chipText} numberOfLines={1}>{dateLabel}</Text>
+            <Text style={s.chipText} numberOfLines={2}>{dateLabel}</Text>
           </View>
         )}
         {p?.hasStarted === true && (
@@ -347,7 +349,7 @@ function TripCard({
             payload the producer emits. */}
         {p?.visibility ? (
           <View style={s.chip}>
-            <Text style={s.chipText}>{p.visibility}</Text>
+            <Text style={s.chipText}>{codeWords(p.visibility)}</Text>
           </View>
         ) : null}
       </View>
