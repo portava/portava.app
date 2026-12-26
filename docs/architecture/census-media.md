@@ -13049,7 +13049,7 @@ withhold the venue for everything else, an unknown mode included.
     (`artifacts/api-server/src/lib/eventPostsDiscovery.ts:423#const proximityLat: number | null = place.lat ?? post.public_lat ?? null;`).
     A caller who moves `lat`/`lng` can locate it.
   - The client card labels the post with
-    `travel-buddy-standalone/src/components/discovery/DiscoveryEventPostCard.tsx:55#const label = post.linkedEventTitle ?? post.venueLabel ?? post.venueName ?? null;`,
+    `travel-buddy-standalone/src/components/discovery/DiscoveryEventPostCard.tsx:56#const label = post.linkedEventTitle ?? post.venueLabel ?? post.venueName ?? null;`,
     so Path B's place name is what it shows.
 - **GET /api/trips/:tripId/posts** (found by the search below, not named in
   §36.9). It serves the raw row to any signed-in viewer: public posts to

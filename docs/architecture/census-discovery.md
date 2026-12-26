@@ -3216,8 +3216,8 @@ query of a session — a refusal with no earlier groups to hold —
 server's behalf, when the server never reached the table. The careful flag made
 no difference to anything a user could see.
 
-The panel now takes `refused` (`SearchSuggestionsPanel.tsx:83#actionSuggestions, onPickAction, refused = false,`)
-and says the read failed instead (`SearchSuggestionsPanel.tsx:173#Suggestions are unavailable right now`),
+The panel now takes `refused` (`SearchSuggestionsPanel.tsx:84#actionSuggestions, onPickAction, refused = false,`)
+and says the read failed instead (`SearchSuggestionsPanel.tsx:174#Suggestions are unavailable right now`),
 including when held groups ARE on screen, because those groups are the previous
 query's answer and nothing refreshed them.
 
