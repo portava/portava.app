@@ -11,7 +11,7 @@
  * given inside the same transaction. A pass says what the rules answer, not what a client may do today
  * (clientDatabaseAccess.db.test.ts says that).
  *
- *   A  the gap, as it is without the change
+ *   A  the control, without the change
  *   B  with it: who reads what, for each of the two, and what stays
  *   C  the files: twice is once, the way back is exact, a rule they do not know is refused
  *
@@ -111,7 +111,7 @@ const state = (script: string): string[] => { const out = exec(`BEGIN;\n${script
 describe("the record of an ended trip is no place among its people, in the database's rules", { skip: !HAVE_DB }, () => {
   // ── A: without the change ─────────────────────────────────────────────────
 
-  it("A1 the gap: with only the record somebody reads everything that is for the trip's people, and they see theirs", () => {
+  it("A1 the control: without the change the record is asked for by no rule", () => {
     assert.deepEqual(reads("onlyTheRecord", { change: false }), all(by("author"), now("author"), by("onlyTheRecord"), now("onlyTheRecord"), PUBLIC));
     assert.deepEqual(reads("onTrip", { change: false }), all(by("author"), now("author"), by("onlyTheRecord"), now("onlyTheRecord"), PUBLIC));
     assert.equal(yes("onlyTheRecord", `public.can_post_to_trip('${TRIP}')`, { change: false }), true);

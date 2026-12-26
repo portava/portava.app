@@ -639,10 +639,10 @@ describe("a moderator decides about a post", { skip: PRESSED_SKIP_REASON }, () =
       assert.deepEqual([own.status, own.body.content], [200, "paper lantern tide"], "its author still reads it");
       ids.push(id);
     }
-    const byCancelling = ids.at(-1)!; // an escalated one is on the page of waiting posts, where its author can cancel it
-    await cancels(byCancelling);
-    await authorTriesEverything(byCancelling);
-    assert.equal(await state(byCancelling), "canceled");
+    const escalated = ids.at(-1)!; // it is on the page of waiting posts
+    assert.equal((await cancels(escalated)).status, 403, "a review is not ended by its author (lib/authorRelease.ts)");
+    await authorTriesEverything(escalated);
+    assert.equal(await state(escalated), "pending_safety_review");
     await assertOthersSee(ids, []);
   });
 

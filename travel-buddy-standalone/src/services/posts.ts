@@ -533,7 +533,7 @@ export async function getPendingPosts(): Promise<PostResult<PendingPostRow[]> & 
   }
 }
 
-/** Publish a waiting or cancelled post immediately, without the name of its place. Its town and country stay on it. */
+/** Publish a waiting or cancelled post immediately, without its place, its town and its country. */
 export async function publishWithoutLocation(postId: string): Promise<PostResult<PostRow>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
   const token = await freshToken();

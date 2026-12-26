@@ -394,6 +394,11 @@ describe("the buttons of a post that is not out yet", { skip: PRESSED_SKIP_REASO
     await set(id, "trip_id", elsewhere);
     await refused("PATCH", `/posts/${id}/location-privacy`, { locationPrivacyMode: "delayed_until_exit" }, /no longer a member/);
     assert.equal(await state(id), "canceled");
+    await db.exec(`INSERT INTO public.trip_members(trip_id, user_id, role, status, permissions) VALUES (${lit(elsewhere)}, ${lit(author.id)}, 'member', 'accepted', '{"access":"retained_record_only"}')`);
+    await refused("POST", `/posts/${id}/${NOW}`, undefined, /no longer a member/);
+    assert.equal(await state(id), "canceled", "the record of a trip is read, not written to");
+    await db.exec(`UPDATE public.trip_members SET permissions = '{}' WHERE trip_id = ${lit(elsewhere)} AND user_id = ${lit(author.id)}`);
+    await done("POST", `/posts/${id}/${NOW}`);
   });
 
   // ── cancelled by the server before this repair ──────────────────────────────

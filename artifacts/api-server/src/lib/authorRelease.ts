@@ -8,7 +8,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isKillSwitchEngaged } from "./featureFlags.js";
-import { isAcceptedTripMember, type ApiErrorCode } from "./http.js";
+import { isLiveTripMember, type ApiErrorCode } from "./http.js";
 import type { LocationPrivacyMode } from "./postSchemas.js";
 
 type Log = { warn?: (o: object, m: string) => void; error?: (o: object, m: string) => void };
@@ -42,7 +42,7 @@ export async function whyNotOut(sc: SupabaseClient, post: OwnPost, log: Log): Pr
 
   // Posting it again is posting: what is asked of a new post is asked here too.
   if (await isKillSwitchEngaged(sc, "disable_posting")) return { code: "feature_disabled", message: "Posting is temporarily disabled" };
-  if (post.trip_id && !(await isAcceptedTripMember(sc, post.trip_id, post.author_id))) {
+  if (post.trip_id && !(await isLiveTripMember(sc, post.trip_id, post.author_id))) {
     return { code: "not_member", message: "You are no longer a member of this trip, so this post can't go out there." };
   }
   const open = await reviewIsOpen(sc, post);

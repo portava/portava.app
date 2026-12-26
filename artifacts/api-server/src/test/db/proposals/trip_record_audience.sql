@@ -3,14 +3,12 @@
 --
 -- After an appeal about a trip that has ended, a person's place comes back only as a record: an accepted row in
 -- trip_members with permissions.access = 'retained_record_only' (3979). They may read the trip and change nothing. For the
--- server such a place is no place among the trip's people now (isLiveTripMember, isCurrentCrew). The database's own rules
--- still counted every accepted row, so for a request that does not go through the server they admitted
---   * this person to the posts for a trip's people, their photos and their postcards, to writing such a post, and to the
---     trip_only highlights and the availability of everybody on it;
---   * everybody on it to the trip_only highlights and the availability of this person.
+-- server such a place is no place among the trip's people now (isLiveTripMember, isCurrentCrew). After this file the
+-- database's own rules ask the same about posts for a trip's people, their photos and postcards, trip_only highlights and
+-- availability, in both directions.
 --
--- After this file none of that counts, for either of the two. Two trips are two questions: whoever shares another trip, on
--- which both have a full place, still sees what that one opens. Their own rows stay theirs, and so does what is public.
+-- Two trips are two questions: whoever shares another trip, on which both have a full place, still sees what that one
+-- opens. Their own rows stay theirs, and so does what is public.
 --
 -- How:
 --   * authz.holds_only_trip_record(trip, person) is the one new question. It is false when there is no row, so the owner of
@@ -22,8 +20,7 @@
 -- authz.is_trip_crew, accepted_trip_ids, is_accepted_trip_member(trip, person), accepted_trip_role and can_see_trip are left
 -- alone: the trip's own tables and the trip kernel ask them, and the record of a trip has to stay readable.
 --
--- 4399 takes the right to read or write these tables directly from every client. Where it is applied, no client reaches these
--- rules at all, and this file is the second lock: it holds if a right is ever given back.
+-- It is the second lock behind the server and behind 4399.
 --
 -- It replaces four exact passages and refuses when they are not there once each. A second run changes nothing. No row is
 -- read or changed. ALTER POLICY locks posts and post_media until COMMIT; it waits at most three seconds for them.

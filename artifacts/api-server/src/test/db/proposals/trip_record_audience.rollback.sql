@@ -1,6 +1,5 @@
 -- Restores the two functions and the two rules as they were before trip_record_audience.sql, and drops the question it added.
--- It opens the gap again: whoever holds only the record of an ended trip counts as one of its people in the database's own
--- rules. It refuses when the four passages are not there once each; run before that file, or twice, it changes nothing.
+-- It refuses when the four passages are not there once each; run before that file, or twice, it changes nothing.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 SET LOCAL search_path = pg_catalog;
