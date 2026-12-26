@@ -69,6 +69,10 @@ test("symlinked marker or owned subdirectory is refused without changing its tar
   const root = await temporaryRoot();
   const target = join(outside, "marker");
   await writeFile(target, "portava-adaptive-root:v1\n", { mode: 0o640 });
+  // A restrictive process umask can remove group read on creation. Set and verify
+  // the intended starting mode before checking whether initialization changes it.
+  await chmod(target, 0o640);
+  assert.equal((await lstat(target)).mode & 0o777, 0o640);
   await symlink(target, join(root, ".portava-adaptive-root"));
   await assert.rejects(new AdaptiveArtifacts(root).initialize());
   assert.equal((await lstat(target)).mode & 0o777, 0o640);
