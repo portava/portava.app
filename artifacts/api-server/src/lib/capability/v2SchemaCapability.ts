@@ -340,7 +340,7 @@ const dependencies: Record<string, readonly string[]> = {
     "event_menu_kernel_add()",
     "trip_invitation_response_once()",
   ],
-  trip_kernel_enabled: [ ...placeInUse,
+  trip_kernel_enabled: [ ...placeInUse, ...entityMentions,
     "event_menu_kernel_add()",
     "trip_invitation_response_once()",
     "event_menu_legacy_add()",

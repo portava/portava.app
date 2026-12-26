@@ -516,6 +516,18 @@ describe("a moderator decides about a post", { skip: PRESSED_SKIP_REASON }, () =
     await assertOthersSee(ids[2]!, []);
   });
 
+  it("an approved appeal does its work also where the table of place links is not there yet", async () => {
+    const id = await posted({ content: `paper lantern drift with @${stranger.handle}` });
+    await decided(id, "reject");
+    await ask(author, "PATCH", `/posts/${id}`, { content: `paper lantern tide with @${stranger.handle}` });
+    await db.exec("DELETE FROM public.notifications; ALTER TABLE public.post_entity_mentions RENAME TO post_entity_mentions_away");
+    try { assert.deepEqual(await appealed(id), { was: "hidden", restored: true, action: "post_restored" }); }
+    finally { await db.exec("ALTER TABLE public.post_entity_mentions_away RENAME TO post_entity_mentions"); }
+    assert.equal(await state(id), "published");
+    await assertOthersSee(id, EVERYWHERE.alone);
+    assert.equal(await told(id), 1, "whoever is mentioned hears of it");
+  });
+
   it("a rejected post that was then removed for a report is back from both after an approved appeal", async () => {
     const id = await posted();
     await decided(id, "reject");
