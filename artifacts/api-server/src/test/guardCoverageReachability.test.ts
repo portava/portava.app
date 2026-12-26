@@ -43,30 +43,38 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { fork, spawnSync } from "node:child_process";
-import { writeFileSync, rmSync, existsSync, mkdtempSync, mkdirSync, copyFileSync, readFileSync, symlinkSync } from "node:fs";
+import { constants, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { LOCAL_TARGET_SCRIPTS } from "./helpers/localTargetScripts.js";
-import { acquireTreeLock } from "./helpers/treeMutationLock.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const API_ROOT = resolve(HERE, "..", "..");
 const CHECKER = join(API_ROOT, "scripts", "check-guard-coverage.mjs");
 
 /**
- * The checker walks the real tree from its own location and takes no SRC
- * override, so the only way to exercise it end to end is to put a probe file
- * INTO the tree and take it out again. The name is deliberately unmistakable and
- * `after` removes it even if a case throws.
+ * Every case that changes a file changes it in a COPY of the package, which the
+ * checker judges when `--package-root` names it. Never in the real src/:
+ * node:test runs files side by side, many suites list src/ and then read each
+ * file they listed, and a probe that is gone in between is an ENOENT in a suite
+ * that has nothing to do with this one. The second case proves that the checker
+ * says the same about the copy as about the real tree.
  */
-const PROBE = join(API_ROOT, "src", "lib", "__guardCoverageProbe.ts");
-after(() => { if (existsSync(PROBE)) rmSync(PROBE, { force: true }); });
+const ROOT = mkdtempSync(join(tmpdir(), "guard-coverage-"));
+const COPY = join(ROOT, "artifacts", "api-server");
+const PROBE = join(COPY, "src", "lib", "__guardCoverageProbe.ts");
+before(() => {
+  mkdirSync(COPY, { recursive: true });
+  symlinkSync(resolve(API_ROOT, "..", "..", ".github"), join(ROOT, ".github"));
+  for (const name of ["src", "scripts", "package.json"]) {
+    cpSync(join(API_ROOT, name), join(COPY, name), { recursive: true, mode: constants.COPYFILE_FICLONE });
+  }
+});
+after(() => { rmSync(ROOT, { recursive: true, force: true }); });
 
-function runWith(content: string | null) {
-  if (content === null) { if (existsSync(PROBE)) rmSync(PROBE, { force: true }); }
-  else writeFileSync(PROBE, content);
-  const r = spawnSync(process.execPath, [CHECKER], {
+function check(...args: string[]) {
+  const r = spawnSync(process.execPath, [CHECKER, ...args], {
     cwd: API_ROOT, encoding: "utf8", timeout: 300_000, maxBuffer: 64 * 1024 * 1024,
   });
   const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;
@@ -79,23 +87,49 @@ function runWith(content: string | null) {
   };
 }
 
-let baseline = NaN;
+/** Judge the copy, with a probe file of this content in its src/lib, or with none. */
+function runWith(content: string | null) {
+  if (content === null) rmSync(PROBE, { force: true });
+  else writeFileSync(PROBE, content);
+  return check("--package-root", COPY);
+}
 
-let releaseTree: (() => void) | null = null;
-// This suite and the other tree-scanning suite must not overlap: node:test runs
-// files concurrently, and one writes a probe INTO src/ while the other scans it.
-before(async () => { releaseTree = await acquireTreeLock("guardCoverageReachability"); });
-after(() => { releaseTree?.(); releaseTree = null; });
+/** What the checker says about the real tree, and how many files it counts there. */
+let realTree = { code: null as number | null, out: "" };
+let baseline = NaN;
 
 describe("check:guard-coverage — reachability is judged on code", () => {
   it("CONTROL — the real tree passes, and every reacher is accounted for", () => {
-    const r = runWith(null);
+    const r = check();
     // A green here is load-bearing: this check gates check:all, and a check that
     // fails on correct code is a check somebody eventually suppresses.
     assert.equal(r.code, 0, r.out.slice(-3000));
     assert.match(r.out, /Supabase-reaching file\(s\) accounted for/);
     assert.ok(Number.isFinite(r.reach), "the reachability count must be printed");
+    realTree = r;
     baseline = r.reach;
+  });
+
+  it("CONTROL — the copy is judged exactly as the real tree, and says that it is a copy", () => {
+    const copy = runWith(null);
+    const notice = `\nNOTE: NOT THIS CHECKOUT: --package-root named ${COPY}, and only that was judged.\n`;
+    assert.ok(copy.out.includes(notice), copy.out.slice(-3000));
+    assert.equal(copy.out.replace(notice, ""), realTree.out);
+    assert.equal(copy.code, realTree.code);
+  });
+
+  it("CONTROL — the package script judges the checkout, and no other argument is taken for a folder", () => {
+    const { scripts } = JSON.parse(readFileSync(join(API_ROOT, "package.json"), "utf8")) as { scripts: Record<string, string> };
+    assert.equal(scripts["check:guard-coverage"], "node scripts/check-guard-coverage.mjs");
+    for (const args of [["--package-rot", COPY], ["--package-root"], ["--package-root", ""], [COPY], ["--package-root", COPY, "src"]]) {
+      const r = check(...args);
+      assert.equal(r.code, 1, args.join(" "));
+      assert.match(r.out, /takes no argument, or --package-root <dir>/);
+      assert.ok(Number.isNaN(r.reach), "nothing is judged");
+    }
+    const missing = check("--package-root", join(ROOT, "nowhere"));
+    assert.equal(missing.code, 1);
+    assert.match(missing.out, /src does not exist/);
   });
 
   it("FLAGS a real credential read in code", () => {
@@ -151,36 +185,27 @@ describe("check:guard-coverage — reachability is judged on code", () => {
     assert.equal(r.flagged, true, "a commented-out guard import is not a guard import");
   });
 
-  it("leaves the tree exactly as it found it", () => {
-    const r = runWith(null);
-    assert.equal(existsSync(PROBE), false);
-    assert.equal(r.reach, baseline);
-    assert.equal(r.code, 0);
+  it("a probe is seen in the copy and never in the real tree", () => {
+    const copy = runWith(`export const k = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";\n`);
+    assert.equal(copy.flagged, true);
+    assert.equal(existsSync(join(API_ROOT, "src", "lib", "__guardCoverageProbe.ts")), false);
+    const real = check();
+    assert.deepEqual([real.code, real.flagged, real.reach], [0, false, baseline]);
+    const clean = runWith(null);
+    assert.deepEqual([clean.code, clean.flagged, clean.reach], [0, false, baseline]);
   });
 });
 
 /**
  * The database suites marked pinnedTestEnv rest on the loopback pin in
- * scripts/local-db/run-tests.sh. The checker finds its files from its own
- * location, so a copy of it beside a changed runner judges the real sources.
+ * scripts/local-db/run-tests.sh. These cases change that runner in the copy.
  */
 describe("check:guard-coverage — the database runner must pin every test command", () => {
   const RUNNER = join("scripts", "local-db", "run-tests.sh");
   const real = readFileSync(join(API_ROOT, RUNNER), "utf8");
   function judge(runner: string) {
-    const root = mkdtempSync(join(tmpdir(), "guard-coverage-"));
-    try {
-      const api = join(root, "artifacts", "api-server");
-      mkdirSync(join(api, "scripts", "local-db"), { recursive: true });
-      symlinkSync(resolve(API_ROOT, "..", "..", ".github"), join(root, ".github"));
-      for (const name of ["src", "package.json"]) symlinkSync(join(API_ROOT, name), join(api, name));
-      copyFileSync(CHECKER, join(api, "scripts", "check-guard-coverage.mjs"));
-      writeFileSync(join(api, RUNNER), runner);
-      const r = spawnSync(process.execPath, [join(api, "scripts", "check-guard-coverage.mjs")], {
-        cwd: api, encoding: "utf8", timeout: 300_000, maxBuffer: 64 * 1024 * 1024,
-      });
-      return { code: r.status, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
-    } finally { rmSync(root, { recursive: true, force: true }); }
+    writeFileSync(join(COPY, RUNNER), runner);
+    try { return runWith(null); } finally { writeFileSync(join(COPY, RUNNER), real); }
   }
 
   it("CONTROL — accepts the runner as it is", () => {
