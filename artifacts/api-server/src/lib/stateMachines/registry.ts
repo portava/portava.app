@@ -665,7 +665,7 @@ export const STATE_MACHINES: readonly StateMachineEntry[] = [
           file: "lib/intelPromotionScheduler.ts",
           evidence: ['db.rpc("system_promote_admissible_intel_claims")'],
           via: "system_promote_admissible_intel_claims",
-          sqlFile: "src/migrations/2174_intel_system_claim_promotion.sql",
+          sqlFile: "src/migrations/4424_intel_promotion_contributor_consent.sql",
         },
         scheduler: { starts: "startIntelPromotionScheduler", from: "index.ts" },
       },

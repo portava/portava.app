@@ -7479,3 +7479,21 @@ The migration also corrects nonterminal `USER_CREATED` Memories with explicit ow
 Nine actual PostgreSQL tests cover upgrade/replay, resulting origin, transaction identity, two independent sessions, current ownership, pre-upgrade refusal, old-link repair, preserved histories and grants.341 existing regressions pass; a negative control fails when persistence is removed. No production schema/data/flag was changed by this work.
 
 Rollback: stop candidate confirmations and drain in-flight commands before restoring the pre-application kernel definition and previous application release. The readiness probe then returns false or may have its service grant revoked. Retain corrected origin metadata, events and receipts; do not erase confirmed history or relabel it to the old wrong default.
+
+## Pending: 4424 promotion of reports stored under a weekly contributor id (December 26)
+
+`4424_intel_promotion_contributor_consent.sql` is applied nowhere. It replaces the body of
+`system_promote_admissible_intel_claims(timestamptz)` (2174) and nothing else: no table, column, grant or row changes.
+2174 looks for consent by account id, and since 3002 `intel_observations.actor_id` never holds one, so nothing was
+promoted. The new body recognises the account id and the token of every live epoch, and passes over observations without
+a place, which `intel_claims.subject_id` cannot hold. **Needs** 2172, 2174 and 3002 (the precondition refuses otherwise,
+and also refuses a body that is not 2174's).
+
+`intel_claim_projection_crowd` is on in production, so the first pass runs within five minutes of the apply. Count what
+it takes, and apply, with [the owner's note](qualification/intel-promotion-consent/apply-4424.md).
+
+**Rollback.** `db/rollback/2026-12-26-4424-intel-promotion-contributor-consent-rollback.sql` puts 2174's body back.
+
+**Proofs.** `src/test/intelPromotionContributorConsent.pglite.test.ts` runs 2174, 3002, 3310, 4424 and the rollback on
+PGlite and reads `intel_claims`: with 2174's body nobody's report is promoted; with 4424 those of consenting people are,
+under this week's and last week's id, and nobody else's. It also takes each condition out and shows what goes wrong.

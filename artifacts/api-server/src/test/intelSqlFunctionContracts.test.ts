@@ -5,9 +5,9 @@
  * ====================
  * Everything irreversible in Intelligence Gathering lives in SQL:
  *
- *   • system_promote_admissible_intel_claims (2174) — autonomously turns an
- *     observation into an ACTIVE claim. Its WHERE clause IS the admissibility
- *     policy: consent, moderation, freshness and the aggregate-only rule.
+ *   • system_promote_admissible_intel_claims (2174, last 4424) — autonomously
+ *     turns an observation into an ACTIVE claim. Its WHERE clause IS the policy:
+ *     consent, moderation, freshness and the aggregate-only rule.
  *   • purge_intel_contributions_older_than (2173) — the 180-day retention DELETE.
  *   • purge_expired_intel_snapshots (2133) — the snapshot expiry DELETE.
  *   • erase_intel_for_actor (2130, widened by 2278) — the account-deletion DELETE.
@@ -31,9 +31,9 @@
  * PILOT_CLAIMABLE_MODERATION_STATES gains a state, or mustAggregate() covers a
  * second claim type, this test goes red until 2174 is brought along.
  *
- * "Certified against real Postgres" (the note at the head of
- * intelPromotionRetention.test.ts) is a separate, out-of-band activity. This is
- * the in-repo ratchet that stops the bodies drifting between certifications.
+ * It stayed green while the promotion matched nobody after 3002. What that one
+ * DOES is executed in intelPromotionContributorConsent.pglite.test.ts. This is the
+ * in-repo ratchet that stops the bodies drifting between certifications.
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
