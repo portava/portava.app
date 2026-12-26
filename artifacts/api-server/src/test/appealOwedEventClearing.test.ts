@@ -327,6 +327,18 @@ describe("who may close an entry, and which", () => {
   }
 });
 
+it("no administrator closes an entry of their own, or tries to restore it again; a colleague may", async () => {
+  const s = install(NOTHING_TO_RESTORE[0]!.seed());
+  s.profiles!.find((p) => p.id === HOST)!.role = "admin";
+  const was = written(s);
+  for (const door of ["close", "retry"]) {
+    const { status, body } = await send("POST", `/appeals/${APPEAL}/restoration/${door}`, { found: FOUND }, "user-token");
+    assert.deepEqual([status, body.error], [403, "own_appeal"], door);
+  }
+  assert.deepEqual(written(s), was);
+  assert.equal((await close()).status, 200);
+});
+
 it("an approval that could restore nothing names the way to close it, and leads there", async () => {
   const s = install(world([event({ state: "cancelled" })], [], [appeal({ state: "under_review", moderator_id: null, resolution_note: null })]));
   const { status, body } = await send("PATCH", `/appeals/${APPEAL}`, { state: "approved" });

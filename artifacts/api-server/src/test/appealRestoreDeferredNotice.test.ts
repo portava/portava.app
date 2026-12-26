@@ -275,6 +275,7 @@ const TAKEN_BACK: Array<{ kind: string; table: string; row: (value: unknown) => 
   { kind: "trip", table: "trips", column: "status", inForce: "completed", not: "planning", action: "trip_restored", row: (v) => mine("id", "owner_id", "status", v) },
 ];
 const MEMBER = { trip_id: TRIP, user_id: APPELLANT, role: "member", status: "accepted" };
+const TRIP_BY_HAND = "Nothing on the trip was changed. If a moderator hid it, a moderator has to make it visible again by hand.";
 const NOT_IN_FORCE = "The decision is not in force, so nothing more had to be undone.";
 const NOTHING_TAKEN_BACK: Array<{ kind: string; action: string; says: string; of: () => Spec }> = [
   { kind: "account_warning", action: "account_warning_acknowledged", says: "The approval does not remove the warning by itself: a moderator has to do that by hand.",
@@ -282,7 +283,7 @@ const NOTHING_TAKEN_BACK: Array<{ kind: string; action: string; says: string; of
   { kind: "trip_membership", action: "trip_membership_already_present", says: "You are on the trip, so there was nothing to restore.", of: () => spec([{ ...MEMBER }]) },
   ...RSVP_ANSWERS.map((status) => ({ kind: `event_membership with the RSVP '${status}'`, action: "event_membership_already_present", says: "You still have your RSVP for this event, and your answer was not changed.",
     of: () => spec([], { target_type: "event_membership" }, { event_rsvps: [{ ...mine("event_id", "user_id", "status", status), updated_at: GONE }] }) })),
-  ...TAKEN_BACK.map(({ kind, table, row, not }) => ({ kind, action: "decision_not_in_force", says: NOT_IN_FORCE, of: () => spec([], { target_type: kind }, { [table]: [row(not)] }) })),
+  ...TAKEN_BACK.map(({ kind, table, row, not }) => ({ kind, action: kind === "trip" ? "trip_not_changed" : "decision_not_in_force", says: kind === "trip" ? TRIP_BY_HAND : NOT_IN_FORCE, of: () => spec([], { target_type: kind }, { [table]: [row(not)] }) })),
 ];
 
 describe("an approval says that something was reversed only when it was", () => {
@@ -319,6 +320,16 @@ describe("an approval says that something was reversed only when it was", () => 
       assert.deepEqual([body.restored, body.reversalAction], [true, action]);
       const [notice] = s.tables.notifications;
       assert.deepEqual([notice.body, notice.metadata.restored], [note ? `Your appeal was approved. ${note}` : "Your appeal was approved and the action has been reversed.", true]);
+    });
+  }
+
+  for (const [what, was] of [["removed it", { status: "deleted", deleted_at: GONE }], ["hid it", { status: "hidden", deleted_at: null }]] as const) {
+    it(`a post is back for its readers when a moderator ${what}`, async () => {
+      const s = spec([], { target_type: "post" }, { posts: [{ id: TRIP, author_id: APPELLANT, ...was }] });
+      server = await startServer(makeClient(s));
+      const { status, body } = await approve(server.url);
+      assert.deepEqual([status, body.restored, body.reversalAction], [200, true, "post_restored"], JSON.stringify(body));
+      assert.deepEqual([s.tables.posts[0].status, s.tables.posts[0].deleted_at], ["active", null]);
     });
   }
 

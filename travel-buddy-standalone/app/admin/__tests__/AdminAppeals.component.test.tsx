@@ -42,7 +42,7 @@ import AdminAppealsScreen from '../appeals';
 const A1 = '11111111-1111-4111-8111-111111111111', LINK = 'https://example.com/album?id=1', PHOTO = 'https://storage.test/1.jpg?token=t';
 const appeal = (over: object = {}) => ({
   id: A1, appellantId: 'u-1', appellant: { handle: 'bob', displayName: 'Bob', avatarUrl: null }, targetType: 'account_warning', targetId: 'w-1',
-  reason: 'It was not me.', evidence: { kind: 'none' }, about: { state: 'unsupported' }, closed: null, moderatorId: null, state: 'submitted', moderatorId: null, resolutionNote: null, createdAt: '2026-12-24T10:00:00Z', updatedAt: '2026-12-24T10:00:00Z', ...over,
+  reason: 'It was not me.', evidence: { kind: 'none' }, about: { state: 'unsupported' }, closed: null, state: 'submitted', moderatorId: null, resolutionNote: null, createdAt: '2026-12-24T10:00:00Z', updatedAt: '2026-12-24T10:00:00Z', ...over,
 });
 type Reply = { status: number; body: unknown };
 let calls: string[] = [];
@@ -347,6 +347,7 @@ describe('an approval that restored nothing', () => {
     ['trip_membership', 'trip_membership_already_present', false, 'Approved. The person is on the trip, so there was nothing to restore.'],
     ['event_membership', 'event_membership_already_present', false, 'Approved. The person still has their RSVP for the event. Their answer was not changed.'],
     ['post', 'decision_not_in_force', false, 'Approved. The decision is not in force, so nothing more had to be undone.'],
+    ['trip', 'trip_not_changed', false, 'Approved. Nothing on the trip was changed. If a moderator hid it, make it visible again by hand.'],
     ['event', 'event_not_withheld', false, 'Approved. No decision of a moderator is holding the event back, so there was nothing to restore.'],
     ['event', 'event_visibility_restored_state_kept', true, 'Approved. The event is visible again. Its status was not changed.'],
     ['post', 'something_new', true, 'Approved. What this restored is not known here. Check it before you call it done.'],

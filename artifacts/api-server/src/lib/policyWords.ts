@@ -12,10 +12,12 @@
  * phrase says what it is meant to find.
  *
  * ── WHAT A PHRASE COSTS THE WRITER ───────────────────────────────────────────
- * The category decides the severity, the same as for English: `critical` disables the
- * profile at once, `high` refuses the booking and restricts the account, `medium` only
- * opens a flag for an administrator. A word with a common harmless meaning therefore
- * stands here only together with the words that make the meaning clear.
+ * The category decides the severity, the same as for English: `critical` and `high` refuse
+ * the booking and restrict the account, `medium` only opens a flag for an administrator.
+ * An English `critical` word also disables the profile at once. A word of these lists does
+ * not, until a native speaker has read them (consequenceOf in rentaBuddyScanner.ts).
+ * A word with a common harmless meaning stands here only together with the words that make
+ * the meaning clear.
  *
  * "I do NOT offer …" is found like "I offer …", as in English.
  */

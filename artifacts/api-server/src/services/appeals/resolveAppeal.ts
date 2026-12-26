@@ -220,8 +220,8 @@ async function reverseDecision( // resolveAppeal, at the foot, says when there w
 
     case "post": {
       const { data, error } = await sc
-        .from("posts")
-        .update({ deleted_at: null, updated_at: new Date().toISOString() })
+        .from("posts") // a removal sets both, "hide" only the status: no reader shows a post that is not active
+        .update({ deleted_at: null, status: "active", updated_at: new Date().toISOString() })
         .eq("id", target_id)
         // author_id, not user_id: `posts` has no user_id column (see the
         // canonical POST_COLUMNS list in routes/posts.ts). The old filter made
@@ -714,12 +714,13 @@ export const NOTHING_TAKEN_BACK: Readonly<Partial<Record<string, string>>> = {
   trip_membership_already_present: "You are on the trip, so there was nothing to restore.",
   event_membership_already_present: "You still have your RSVP for this event, and your answer was not changed.",
   event_not_withheld: "No decision of a moderator is holding your event back, so there was nothing to restore.",
+  trip_not_changed: "Nothing on the trip was changed. If a moderator hid it, a moderator has to make it visible again by hand.", // hiding a trip writes its visibility, which no approval gives back
   decision_not_in_force: "The decision is not in force, so nothing more had to be undone.", // true as well when an earlier attempt of this approval undid it
 };
-const NOT_IN_FORCE: ReversalApplied = { ok: true, action: "decision_not_in_force" };
+const NOT_IN_FORCE: ReversalApplied = { ok: true, action: "decision_not_in_force" }, TRIP_NOT_CHANGED: ReversalApplied = { ok: true, action: "trip_not_changed" };
 /** The decisions that are taken back by an UPDATE. It matches a row that was never taken away as well, so the row is read first. */
 const IN_FORCE: Readonly<Partial<Record<string, { read: (sc: any, id: string, person: string) => any; when: (row: any) => boolean }>>> = {
-  post:              { read: (sc, id, person) => sc.from("posts").select("deleted_at").eq("id", id).eq("author_id", person), when: (r) => r.deleted_at != null },
+  post:              { read: (sc, id, person) => sc.from("posts").select("deleted_at, status").eq("id", id).eq("author_id", person), when: (r) => r.deleted_at != null || (r.status != null && r.status !== "active") },
   highlight:         { read: (sc, id, person) => sc.from("highlights").select("deleted_at").eq("id", id).eq("owner_id", person), when: (r) => r.deleted_at != null },
   memory:            { read: (sc, id, person) => sc.from("memories").select("state").eq("id", id).eq("owner_id", person), when: (r) => r.state !== "published" },
   review:            { read: (sc, id, person) => sc.from("reviews").select("state").eq("id", id).eq("reviewer_id", person), when: (r) => r.state !== "published" },
@@ -739,7 +740,7 @@ export async function resolveAppeal(sc: any, appeal: Appeal): Promise<ReversalRe
   if (error) return { ok: false, action: "noop", reason: `whether the decision is in force could not be read: ${error.message}` };
   const inForce = data == null || decision.when(data); // no row: the reversal refuses it
   const result = await reverseDecision(sc, appeal);
-  return inForce || !result.ok || (result as ReversalApplied).replayed ? result : NOT_IN_FORCE;
+  return inForce || !result.ok || (result as ReversalApplied).replayed ? result : appeal.target_type === "trip" ? TRIP_NOT_CHANGED : NOT_IN_FORCE;
 }
 
 // ── event: owed while something withholds it ─────────────────────────────────

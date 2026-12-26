@@ -94,7 +94,7 @@ import {
   getCategoryRiskLevel,
   type PolicyMatch,
   scanText,
-  worstSeverity,
+  worstSeverity, consequenceOf,
 } from "../lib/rentaBuddyScanner.js";
 import { privatePlaceRefusal } from "../lib/rentBuddyPublicPlace.js";
 import {
@@ -240,15 +240,15 @@ async function applyPolicySeverity(opts: {
   if (opts.matches.length === 0) return;
   const { sc, userId, matches } = opts;
 
-  const worst = worstSeverity(matches)!;
+  const worst = worstSeverity(matches)!, consequence = consequenceOf(matches);
 
-  if (worst.severity === "critical") {
+  if (consequence === "disable") {
     // Disable profile immediately for critical — high-risk content
     { const { error: refused } = await sc
       .from("rent_buddy_profiles")
       .update({ admin_status: "disabled", risk_hold: true })
       .eq("user_id", userId); if (refused) logger.error({ err: refused }, "a profile with critical text could not be disabled"); }
-  } else if (worst.severity === "high") {
+  } else if (consequence === "limit") {
     // Apply access limits; Trust Score penalty deferred to admin confirmation
     { const { error: refused } = await sc
       .from("rent_buddy_user_limits")
@@ -4354,11 +4354,11 @@ router.post("/rent-a-buddy/bookings/:bookingId/route-change", async (req, res) =
   // Scan new stops for policy violations
   const stopText = (newStops ?? []).map((s: any) => s.name ?? "").join(" ");
   if (stopText) {
-    const matches = await scanForPolicyViolations({
+    // Names of places: the staff see the flag, and nothing happens to the account by itself.
+    await scanForPolicyViolations({
       sc: serviceClient, text: stopText, sourceType: "route_change",
       bookingId, flaggedUserId: auth.user.id,
     });
-    await applyPolicySeverity({ sc: serviceClient, userId: auth.user.id, matches });
   }
 
   // If buddy is unilaterally proposing a route change, log it as safety event
@@ -4578,14 +4578,14 @@ router.post("/rent-a-buddy/bookings/:bookingId/agenda", async (req, res) => {
     if (error) return res.status(503).json({ error: "agenda_unavailable" });
     if (!booking) return res.status(404).json({ error: "agenda_not_found" });
     if (!(await requireBookingParty(db, booking, auth.user.id, res))) return;
-    const matches = await scanForPolicyViolations({
+    await scanForPolicyViolations({
       sc: db,
       text: a.stops.map((s) => [s.name, s.notes].join(" ")).join(" "),
       sourceType: "route_change",
       bookingId: req.params.bookingId,
       flaggedUserId: auth.user.id,
-    });
-    await applyPolicySeverity({ sc: db, userId: auth.user.id, matches });
+    }); // The name of a place is not what a person offers ("Gun Hill Road station"): only what they wrote beside it counts for the account.
+    await applyPolicySeverity({ sc: db, userId: auth.user.id, matches: scanText(a.stops.map((s) => s.notes ?? "").join(" ")) });
   }
   const { data, error } = await db.rpc("rab_session_agenda", {
     p_actor: auth.user.id,
@@ -10026,10 +10026,12 @@ router.put("/rent-a-buddy/bookings/:bookingId/safety/safe-return", asyncHandler(
   return res.json({ ok: true, safeReturnCheckIn: on });
 }));
 
-/** The other person reads a suggested place, so its words get the policy scan that a booked place gets. True: it is refused, and answered. */
+/**
+ * The other person reads a suggested place, so its words get the policy scan of a note. True: it is refused, and answered. The
+ * staff see the flag. Nothing happens to the account by itself: real places are called "Gun Hill Road station" and "Escort Coffee".
+ */
 async function refusedForItsWords(client: any, res: any, bookingId: string, by: string, place: string): Promise<boolean> {
   const matches = await scanForPolicyViolations({ sc: client, text: place, sourceType: "booking_note", bookingId, flaggedUserId: by });
-  await applyPolicySeverity({ sc: client, userId: by, matches });
   if (!matches.some((m) => m.severity === "critical" || m.severity === "high")) return false;
   res.status(400).json({ error: "policy_violation", message: "The meeting place contains content that violates Rent a Buddy policy. Please review our policy and try again." });
   return true;

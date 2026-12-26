@@ -119,15 +119,30 @@ const flags = () => table("rent_buddy_policy_flags").map((f) => `${f.category}/$
 describe("the bio of a Buddy", () => {
   for (const [language, bio] of [
     ["English", "I offer escort services in the city."],
-    ["Vietnamese", "Mình có dịch vụ tình dục cho khách nước ngoài."],
-    ["Vietnamese without marks", "Minh co dich vu tinh duc cho khach nuoc ngoai."],
-    ["Arabic", "أقدم خدمات جنسية للسياح."],
+    ["Vietnamese beside English", "Mình có dịch vụ tình dục. Call girl, any time."],
   ]) {
     it(`critical, ${language}: one open flag, and the profile is disabled`, async () => {
       assert.equal((await send("PATCH", "/rent-a-buddy/me/profile", { bio })).status, 200);
       assert.deepEqual(flags(), ["adult_service/critical/open"]);
       assert.deepEqual([profile().admin_status, profile().risk_hold], ["disabled", true]);
       assert.equal(table("rent_buddy_user_limits").length, 0);
+    });
+  }
+
+  // Nobody who speaks them has read the two lists yet, and ordinary sentences are in them: the last three are.
+  for (const [language, bio] of [
+    ["Vietnamese", "Mình có dịch vụ tình dục cho khách nước ngoài."],
+    ["Vietnamese without marks", "Minh co dich vu tinh duc cho khach nuoc ngoai."],
+    ["Arabic", "أقدم خدمات جنسية للسياح."],
+    ["Vietnamese: a guide who takes groups and single guests", "Mình là hướng dẫn viên, nhận đi khách đoàn và khách lẻ."],
+    ["Vietnamese: my niece calls me uncle", "Cháu gái gọi mình là chú."],
+    ["Arabic: a pool for adults only", "خدمة للكبار فقط"],
+  ]) {
+    it(`critical, ${language}: the flag stays critical, the account is restricted, and the profile stays open`, async () => {
+      assert.equal((await send("PATCH", "/rent-a-buddy/me/profile", { bio })).status, 200);
+      assert.deepEqual(flags(), ["adult_service/critical/open"]);
+      assert.deepEqual([profile().admin_status, profile().risk_hold], ["active", false]);
+      assert.deepEqual(table("rent_buddy_user_limits").map((l) => [l.user_id, l.public_meetup_required]), [[USER, true]]);
     });
   }
 
@@ -172,6 +187,32 @@ describe("the bio of a Buddy", () => {
       assert.equal(table("rent_buddy_user_limits").length, 0);
     });
   }
+});
+
+// ── The stops of a booked session ─────────────────────────────────────────────
+
+describe("the stops of a session", () => {
+  const BOOKING = "00000000-0000-4000-8000-00000000b001";
+  const account = () => [profile().admin_status, profile().risk_hold, table("rent_buddy_user_limits").length];
+  const stop = (name: string, notes?: string) => ({ name, ...(notes ? { notes } : {}) });
+  const places = ["Gun Hill Road station", "Top Gun Burger", "Escort Coffee", "Happy Ending Bar"];
+  beforeEach(() => { db.rent_buddy_bookings = [{ id: BOOKING, buddy_id: "buddy-1", traveler_id: "00000000-0000-4000-8000-00000000b002", status: "in_progress" }]; });
+
+  it("the name of a real place is shown to the staff and does nothing to the account, on both ways to change them", async () => {
+    for (const name of places) {
+      db.rent_buddy_policy_flags = [];
+      assert.equal((await send("POST", `/rent-a-buddy/bookings/${BOOKING}/route-change`, { newStops: [stop(name)] })).status, 201, name);
+      assert.equal(flags().length, 1, name); assert.match(flags()[0]!, /critical\/open$/, name);
+      await send("POST", `/rent-a-buddy/bookings/${BOOKING}/agenda`, { action: "propose", revision: 1, generation: 1, stops: [stop(name)] });
+      assert.equal(flags().length, 2, name);
+      assert.deepEqual(account(), ["active", false, 0], name);
+    }
+  });
+
+  it("what somebody writes beside a stop still counts", async () => {
+    await send("POST", `/rent-a-buddy/bookings/${BOOKING}/agenda`, { action: "propose", revision: 1, generation: 1, stops: [stop("Garden", "I also offer escort services")] });
+    assert.deepEqual([flags(), account()], [["adult_service/critical/open"], ["disabled", true, 0]]);
+  });
 });
 
 // ── The notes of an open request ──────────────────────────────────────────────

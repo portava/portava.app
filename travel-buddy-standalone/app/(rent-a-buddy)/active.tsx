@@ -354,8 +354,8 @@ export default function RentABuddyActive() {
     if (res.ok) return true;
     const [title, text] = over ? ['This session is over', 'We do not ask you about it any more.'] : changeNotice(res,
       unknown ? 'The change may not be saved' : on ? 'Safe Return check-in is not on' : 'Safe Return check-in is still on',
-      unknown ? 'Something went wrong at Portava. This page looks again and shows what is saved.' : 'We could not save the change. Please try again.',
-      'Portava did not answer, so your change may or may not have been saved. This page looks again.');
+      unknown ? 'Something went wrong at Rumazi. This page looks again and shows what is saved.' : 'We could not save the change. Please try again.',
+      'Rumazi did not answer, so your change may or may not have been saved. This page looks again.');
     if (say) Alert.alert(title, text);
     if (unknown || over) void load();
     return false;
@@ -422,7 +422,7 @@ export default function RentABuddyActive() {
       return;
     }
     if (id === 'share_location') { void chooseRecipient(); return; }
-    if (id === 'safe_return') { // both at once: the call for help does not wait for the switch. Said as on only when Portava stored it
+    if (id === 'safe_return') { // both at once: the call for help does not wait for the switch. Said as on only when Rumazi stored it
       await recordCheckIn('start_safe_return', changeSafeReturn(true, false).then((on) => (on ? 'Safe Return check-in is on for this session.' : 'We could not make sure that Safe Return check-in is on. You can see it in the Safety panel.')));
       return;
     }

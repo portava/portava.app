@@ -35,7 +35,7 @@ const GIVES_BACK: Readonly<Record<string, string>> = {
   memory: 'The memory is visible again.',
   highlight: 'The highlight is visible again.',
   event: 'The event goes back to how it was before the decision. A decision that a moderator made after the appeal stands.',
-  trip: 'The trip goes back to planning.',
+  trip: 'The trip goes back to planning. One that a moderator hid has to be made visible again by hand.',
   event_membership: 'An RSVP that is still there stays as it is. One that is gone has to be restored by hand.',
   trip_membership: 'They get their place on the trip back. If the crew is full, the place stays owed.',
   review: 'The review is published again.',
