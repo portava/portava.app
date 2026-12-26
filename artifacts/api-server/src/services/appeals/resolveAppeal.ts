@@ -8,7 +8,7 @@
 
 import { randomUUID } from "node:crypto";
 import { recordTrustEvent } from "../trust/TrustEventService.js";
-import { executeTripCommand, tripKernelClient } from "../../domain/trips/commands/tripKernel.js"; import { reverseModeratedEventOnAppeal } from "../../lib/eventModerationClaim.js"; import { isEndedMembership } from "../../domain/trips/invariants/tripMembership.js"; // the event case: through the transition authority (wave 5, honesty 3)
+import { executeTripCommand, tripKernelClient } from "../../domain/trips/commands/tripKernel.js"; import { reverseModeratedEventOnAppeal } from "../../lib/eventModerationClaim.js"; import { isEndedMembership } from "../../domain/trips/invariants/tripMembership.js"; import { giveBackPost } from "../../lib/postTakedown.js"; // the event case: through the transition authority (wave 5, honesty 3)
 
 export interface Appeal {
   id: string;
@@ -23,7 +23,7 @@ export interface ReversalApplied {
   ok: true;
   action: string;
   /** Absent means "the action name is the whole truth". */
-  restored?: true; /** This appeal's restoration had already happened (a replay): nothing new was written. */ replayed?: true; /** event: the hide was reversed but the event's STATE was KEPT (action `event_visibility_restored_state_kept`), and why — as its admin_restore row records it (wave 5). */ stateKept?: string;
+  restored?: true; /** This appeal's restoration had already happened (a replay): nothing new was written. */ replayed?: true; /** post: it is out again, and what follows from that is still to be done (lib/postReleaseEffects.ts). */ out?: true; /** event: the hide was reversed but the event's STATE was KEPT (action `event_visibility_restored_state_kept`), and why — as its admin_restore row records it (wave 5). */ stateKept?: string;
 }
 
 /**
@@ -219,24 +219,24 @@ export async function resolveAppeal(
     // ── Content restoration ─────────────────────────────────────────────────
 
     case "post": {
-      const { data, error } = await sc
-        .from("posts")
-        .update({ deleted_at: null, updated_at: new Date().toISOString() })
-        .eq("id", target_id)
-        // author_id, not user_id: `posts` has no user_id column (see the
-        // canonical POST_COLUMNS list in routes/posts.ts). The old filter made
-        // every post-appeal restore fail with an undefined-column error, which
-        // this function then reported as a silent "noop" — the appeal resolved
-        // while the post stayed deleted. The sibling memory case already uses
-        // that table's own owner_id, so the per-table naming was known.
-        .eq("author_id", appellant_id)
-        .select("id");
-      if (error) return { ok: false, action: "noop", reason: `post restore failed: ${error.message}` };
-      // Zero matched rows resolves as `error: null`, so the ownership filter
-      // above fails SILENTLY: the post is someone else's, or gone. The old code
-      // read only `error` and answered "post_restored" either way.
-      if (affectedRows(data) === 0) return matchedNothing(appeal, "post restore");
-      return { ok: true, action: "post_restored" };
+      // It cleared `deleted_at` alone and answered "post_restored", also about a
+      // post that was hidden or rejected, which stores something else and stayed
+      // away. Now what moderators did to the post is read from their audit
+      // entries and given back (lib/postTakedown.ts), and nothing else is: what
+      // its author archived or deleted stays that way.
+      const r = await giveBackPost(sc, target_id, appellant_id, { appealId: appeal.id, moderatorId: appeal.moderator_id ?? null, note: appeal.resolution_note });
+      if (r.outcome === "failed") return { ok: false, action: "noop", reason: `post restore failed: ${r.message}` };
+      // author_id, not user_id: `posts` has no user_id column (see the
+      // canonical POST_COLUMNS list in routes/posts.ts). A post that is somebody
+      // else's, or gone, matches no row and raises no error.
+      if (r.outcome === "not_found") return matchedNothing(appeal, "post restore");
+      // Others do not see the post, and no moderator is on record for that. The
+      // appellant must not be told that it was reversed: a person has to look.
+      if (r.outcome === "nothing_recorded") {
+        const appellantMessage = "Your post was left as it is: we found no record of a moderator taking it down. A moderator still needs to check it.";
+        return { ...deferRestoration(appeal, r.message), appellantMessage };
+      }
+      return { ok: true, action: "post_restored", ...(r.out ? { out: true } : {}) };
     }
 
     case "memory": {

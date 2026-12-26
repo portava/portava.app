@@ -2283,7 +2283,7 @@ router.patch("/posts/:postId", async (req, res) => {
   // Load the existing row (service role) to check ownership + cross-field rules.
   const { data: existing, error: loadErr } = await client
     .from("posts")
-    .select("id, author_id, trip_id, visibility, content")
+    .select("id, author_id, trip_id, visibility, content, status, deleted_at")
     .eq("id", postId)
     .maybeSingle();
   if (loadErr) {
@@ -2291,14 +2291,14 @@ router.patch("/posts/:postId", async (req, res) => {
     sendError(res, "db_error", loadErr.message);
     return;
   }
-  if (!existing) {
+  if (!existing || existing.deleted_at || existing.status === "deleted") { // a deleted post is not edited, whoever deleted it
     sendError(res, "not_found", "Post not found");
     return;
   }
   if (existing.author_id !== user.id) {
     sendError(res, "forbidden", "Only the author can edit this post");
     return;
-  }
+  } if (parsed.data.status !== undefined && parsed.data.status !== "hidden" && existing.status === "hidden") { const theirs = await hiddenByModerator(client, existing); if (theirs !== false) { sendError(res, theirs ? "forbidden" : "degraded_unavailable", theirs ? HIDDEN_BY_MODERATION : "Could not check this post. Please try again."); return; } }
 
   // If changing visibility to trip_only, the post must have a trip.
   const nextVisibility = parsed.data.visibility ?? existing.visibility;
@@ -2442,10 +2442,10 @@ function isValidUuid(s: string) {
 /** Returns true if the caller may engage with a post; sends 403 and returns false otherwise. */
 async function checkEngagePermission(
   res: any,
-  post: { visibility: string; trip_id: string | null },
+  post: { visibility: string; trip_id: string | null; author_id?: string | null; post_status?: string | null },
   userId: string,
   userClient: any,
-): Promise<boolean> {
+): Promise<boolean> { if (post.author_id !== userId && !isPostPublished(post)) { sendError(res, "not_found", "Post not found"); return false; } // it waits, or a moderator took it down: the answer of GET /posts/:postId
   if (post.visibility === "private") {
     sendError(res, "forbidden", "Cannot engage with a private post");
     return false;
@@ -2472,7 +2472,7 @@ router.post("/posts/:postId/like", async (req, res) => {
 
   const { data: post, error: postErr } = await sc
     .from("posts")
-    .select("id, author_id, visibility, trip_id")
+    .select("id, author_id, visibility, trip_id, post_status")
     .eq("id", postId)
     .eq("status", "active")
     .maybeSingle();
@@ -2528,7 +2528,7 @@ router.post("/posts/:postId/save", async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
   const { data: post, error: postErr } = await sc
-    .from("posts").select("id, visibility, trip_id").eq("id", postId).eq("status", "active").maybeSingle();
+    .from("posts").select("id, author_id, visibility, trip_id, post_status").eq("id", postId).eq("status", "active").maybeSingle();
   if (postErr) { sendError(res, "db_error", postErr.message); return; }
   if (!post) { sendError(res, "not_found", "Post not found"); return; }
 
@@ -2787,7 +2787,7 @@ router.post("/posts/:postId/comments", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const { data: post, error: postReadErr } = await sc.from("posts").select("id, author_id, visibility, trip_id, comments_setting, sharing_disabled").eq("id", postId).eq("status", "active").maybeSingle();
+  const { data: post, error: postReadErr } = await sc.from("posts").select("id, author_id, visibility, trip_id, post_status, comments_setting, sharing_disabled").eq("id", postId).eq("status", "active").maybeSingle();
   if (postReadErr) { req.log.error({ err: postReadErr }, "comment create: post read failed"); sendError(res, "db_error", postReadErr.message); return; } if (!post) { sendError(res, "not_found", "Post not found"); return; } // census-media §47
   if (!(await checkEngagePermission(res, post as any, user.id, client))) return;
 
@@ -3010,7 +3010,7 @@ router.get("/posts/:postId/reactions", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const { data: post } = await sc.from("posts").select("id, visibility, trip_id").eq("id", postId).eq("status", "active").maybeSingle();
+  const { data: post } = await sc.from("posts").select("id, author_id, visibility, trip_id, post_status").eq("id", postId).eq("status", "active").maybeSingle();
   if (!post) { sendError(res, "not_found", "Post not found"); return; }
   if (!(await checkEngagePermission(res, post as any, user.id, client))) return;
 
@@ -3060,7 +3060,7 @@ router.post("/posts/:postId/reactions", async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
   const { data: post } = await sc
-    .from("posts").select("id, visibility, trip_id").eq("id", postId).eq("status", "active").maybeSingle();
+    .from("posts").select("id, author_id, visibility, trip_id, post_status").eq("id", postId).eq("status", "active").maybeSingle();
   if (!post) { sendError(res, "not_found", "Post not found"); return; }
   if (!(await checkEngagePermission(res, post as any, user.id, client))) return;
 
@@ -3095,7 +3095,7 @@ router.delete("/posts/:postId/reactions", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const { data: post } = await sc.from("posts").select("id, visibility, trip_id").eq("id", postId).eq("status", "active").maybeSingle();
+  const { data: post } = await sc.from("posts").select("id, author_id, visibility, trip_id, post_status").eq("id", postId).eq("status", "active").maybeSingle();
   if (!post) { sendError(res, "not_found", "Post not found"); return; }
   if (!(await checkEngagePermission(res, post as any, user.id, client))) return;
 
@@ -3273,7 +3273,7 @@ router.post("/posts/:postId/comments/:commentId/like", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const { data: post } = await sc.from("posts").select("id, visibility, trip_id").eq("id", postId).eq("status", "active").maybeSingle();
+  const { data: post } = await sc.from("posts").select("id, author_id, visibility, trip_id, post_status").eq("id", postId).eq("status", "active").maybeSingle();
   if (!post) { sendError(res, "not_found", "Post not found"); return; }
   if (!(await checkEngagePermission(res, post as any, user.id, client))) return;
 
@@ -3309,7 +3309,7 @@ router.delete("/posts/:postId/comments/:commentId/like", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const { data: post } = await sc.from("posts").select("id, visibility, trip_id").eq("id", postId).eq("status", "active").maybeSingle();
+  const { data: post } = await sc.from("posts").select("id, author_id, visibility, trip_id, post_status").eq("id", postId).eq("status", "active").maybeSingle();
   if (!post) { sendError(res, "not_found", "Post not found"); return; }
   if (!(await checkEngagePermission(res, post as any, user.id, client))) return;
 
@@ -3382,7 +3382,7 @@ router.get("/posts/:postId/comments/:commentId/replies", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const { data: post } = await sc.from("posts").select("id, author_id, visibility, trip_id").eq("id", postId).eq("status", "active").maybeSingle();
+  const { data: post } = await sc.from("posts").select("id, author_id, visibility, trip_id, post_status").eq("id", postId).eq("status", "active").maybeSingle();
   if (!post) { sendError(res, "not_found", "Post not found"); return; }
   if (!(await checkEngagePermission(res, post as any, user.id, client))) return;
 
@@ -3470,7 +3470,7 @@ router.post("/posts/:postId/comments/:commentId/replies", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const { data: post, error: postReadErr } = await sc.from("posts").select("id, author_id, visibility, trip_id, comments_setting").eq("id", postId).eq("status", "active").maybeSingle();
+  const { data: post, error: postReadErr } = await sc.from("posts").select("id, author_id, visibility, trip_id, post_status, comments_setting").eq("id", postId).eq("status", "active").maybeSingle();
   if (postReadErr) { req.log.error({ err: postReadErr }, "reply create: post read failed"); sendError(res, "db_error", postReadErr.message); return; } if (!post) { sendError(res, "not_found", "Post not found"); return; } // census-media §47
   if (!(await checkEngagePermission(res, post as any, user.id, client))) return;
 
@@ -3857,4 +3857,4 @@ import { choicesForRecommendations, keepRecommendations, liftLanguages, readUnti
 
 /** Only a post that waits for a place or a time goes out by its author's word; under review, removed or canceled, it does not. */
 function isWaiting(status: string): boolean { return status === "pending_location_exit" || status === "pending_delay"; }
-const HELD_BY_MODERATION = "This post is not waiting to go out, so it cannot be published here.";
+const HELD_BY_MODERATION = "This post is not waiting to go out, so it cannot be published here."; const HIDDEN_BY_MODERATION = "A moderator hid this post. You can appeal the decision."; import { hiddenByModerator } from "../lib/postTakedown.js";

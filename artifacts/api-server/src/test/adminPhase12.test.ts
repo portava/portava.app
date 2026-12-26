@@ -641,8 +641,8 @@ describe("Admin reports: hide-content", () => {
     assert.equal(r.body?.contentHidden, true);
     assert.equal(r.body?.status, "in_review");
     assert.equal(postWrites.length, 1);
-    assert.equal(postWrites[0].status, 'hidden');
-    assert.equal(postWrites[0].post_status, undefined, 'moderation must not write a nonexistent removed delayed-release state');
+    assert.equal(postWrites[0].post_status, 'canceled', 'a state that the column has, and that only moderators undo');
+    assert.equal(postWrites[0].status, undefined, 'posts.status is the author\'s own (lib/postTakedown.ts)');
   });
 
   it("audits the moderation action against the post OWNER, not the admin", async () => {

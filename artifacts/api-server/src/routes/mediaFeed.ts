@@ -84,7 +84,7 @@ import {
   type MediaSessionState, type MediaRankedItem,
 } from "../services/ranking/MediaFeedRankingService.js"; import { isWatchStage24RankingEnabled, orderWatchCandidatesByStage24 } from "../services/media/WatchStage24Ranking.js";
 import { recordMediaEvent } from "../lib/mediaAnalytics.js";
-import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js";
+import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js"; import { isPostPublished } from "../lib/postVisibility.js";
 import { writeMediaViewReceipt } from "../lib/mediaViewReceipt.js";
 import { gemIdentityFilter, gemVisibleTo, mayDiscloseGemIdentity, mayOpenGem, resolveGemCoords, type GemCoordContext } from "../services/hiddenGems/HiddenGemPrivacyGuard.js"; import { inRadiusBox, radiusBox } from "../services/hiddenGems/radiusBox.js"; import { withdrawGem } from "../services/hiddenGems/gemWithdrawal.js"; import { FailedSources, readWhole, readWholeColumn, afterKey, countRowsPerId, exactCount, known } from "../lib/feedReads.js"; import { loadGemPageReads } from "../lib/mediaFeedReads.js"; import { recountPostCounter, recountGemSaves } from "../lib/postCounters.js"; // census-media §47
 
@@ -2385,11 +2385,11 @@ async function verifyMediaAccess(
   // ── Try posts first (most common path) ────────────────────────────────────
   const { data: postRow, error: postReadErr } = await sc
     .from("posts")
-    .select("id, author_id, status, visibility, trip_id")
+    .select("id, author_id, status, visibility, trip_id, post_status")
     .eq("id", id)
     .maybeSingle(); if (postReadErr) return "unreadable";
 
-  if (postRow && (postRow as any).status === "active") {
+  if (postRow && (postRow as any).status === "active" && (isPostPublished(postRow) || (postRow as any).author_id === viewerUserId)) { // as GET /media/:id: one that waits, or that a moderator took down, is not there for others
     const authorId: string = (postRow as any).author_id;
     const visibility: string = (postRow as any).visibility ?? "public";
     const tripId: string | null = (postRow as any).trip_id ?? null;

@@ -20,7 +20,7 @@ import { isUuid } from "../lib/followDecisions.js";
 import { resolveAppeal, isDeferred } from "../services/appeals/resolveAppeal.js";
 import { listPendingRestorations } from "../services/appeals/pendingRestorations.js";
 
-import { requireAdmin } from "../lib/requireAdmin.js"; import { refusedOwnGeneralReview, refusedOwnHostingRestriction } from "../lib/adminOwnCases.js";
+import { requireAdmin } from "../lib/requireAdmin.js"; import { afterRelease } from "../lib/postReleaseEffects.js"; import { refusedOwnGeneralReview, refusedOwnHostingRestriction } from "../lib/adminOwnCases.js";
 
 const router = Router();
 
@@ -363,9 +363,9 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
     .select("id, state, resolution_note, updated_at")
     .single();
 
-  if (updateErr) { req.log.error({ err: updateErr }, "patch appeal"); sendError(res, "db_error", updateErr.message); return; }
+  if (updateErr) { req.log.error({ err: updateErr }, "patch appeal"); sendError(res, "db_error", updateErr.message); return; } if (reversal && "out" in reversal && reversal.out) await afterRelease(sc, (appeal as any).target_id, req.log);
 
-  // ── Notify on approval (reversal already succeeded above) ─────────────────
+  // ── Notify on approval (reversal already succeeded above) ─────────────────  A post that is out again: whoever it mentions is told now, if they were not before.
 
   // ── THE APPELLANT'S ONLY NOTICE, WRITTEN INTO A VOID ──────────────────────
   // Both notification inserts below were `.then(() => {}).catch(() => {})`.

@@ -9,7 +9,7 @@
  * pipeline (same weight as the strongest prior positive signal).
  *
  * Access control for POST /stamps (post entity type):
- *   1. Post must exist and be status=active.
+ *   1. Post must exist, be status=active and be published (or the caller's own).
  *   2. No block between caller and post author in either direction.
  *   3. private visibility → 403; trip_only → caller must be accepted member.
  *
@@ -21,7 +21,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError, isAcceptedTripMember } from "../lib/http.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js";
-import { getServiceClient } from "../lib/supabase.js"; import { isBlockedBetween } from "../lib/blockGuard.js"; import { readEventViewAccess } from "../lib/eventViewAccess.js"; import { gemRefusal, GEM_DOOR_COLUMNS } from "../services/hiddenGems/gemDoor.js";
+import { getServiceClient } from "../lib/supabase.js"; import { isBlockedBetween } from "../lib/blockGuard.js"; import { isPostPublished } from "../lib/postVisibility.js"; import { readEventViewAccess } from "../lib/eventViewAccess.js"; import { gemRefusal, GEM_DOOR_COLUMNS } from "../services/hiddenGems/gemDoor.js";
 import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js";
 import {
   stampEntity,
@@ -60,12 +60,12 @@ async function verifyPostStampAccess(
   // 1. Existence + active status
   const { data: post, error: postErr } = await sc
     .from("posts")
-    .select("id, author_id, visibility, trip_id")
+    .select("id, author_id, visibility, trip_id, post_status")
     .eq("id", postId)
     .eq("status", "active")
     .maybeSingle();
   if (postErr) { sendError(res, "db_error", postErr.message); return false; }
-  if (!post) { sendError(res, "not_found", "Post not found"); return false; }
+  if (!post || !(isPostPublished(post) || post.author_id === userId)) { sendError(res, "not_found", "Post not found"); return false; }
 
   const p = post as {
     id: string;
@@ -119,11 +119,11 @@ async function verifyMediaStampAccess(
   // ── Try posts first (most media items are Watch-feed posts) ─────────────────
   const { data: postRow } = await sc
     .from("posts")
-    .select("id, author_id, status, visibility, trip_id")
+    .select("id, author_id, status, visibility, trip_id, post_status")
     .eq("id", mediaId)
     .maybeSingle();
 
-  if (postRow && (postRow as any).status === "active") {
+  if (postRow && (postRow as any).status === "active" && (isPostPublished(postRow) || postRow.author_id === userId)) {
     const authorId: string = (postRow as any).author_id;
     const visibility: string = (postRow as any).visibility ?? "public";
     const tripId: string | null = (postRow as any).trip_id ?? null;

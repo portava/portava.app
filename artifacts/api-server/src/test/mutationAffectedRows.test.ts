@@ -231,8 +231,8 @@ describe("POST /admin/reports/:id/hide-content", () => {
 
     assert.equal(status, 200, `got ${status} ${JSON.stringify(body)}`);
     assert.equal(body.contentHidden, true);
-    assert.equal(db.tables.posts[0].status, "hidden");
-    assert.equal(db.tables.posts[0].post_status, "published", "moderation does not overwrite the publication lifecycle");
+    assert.equal(db.tables.posts[0].post_status, "canceled");
+    assert.equal(db.tables.posts[0].status, "active", "moderation does not overwrite what the author decides (lib/postTakedown.ts)");
   });
 });
 

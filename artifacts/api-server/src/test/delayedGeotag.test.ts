@@ -165,7 +165,7 @@ function makeFakeClient(store: FakeStore = {}) {
             filters.push([column, value]);
             return builder;
           },
-          in: (_column: string, _values: any[]) => builder,
+          in: (_column: string, _values: any[]) => builder, is: (_column: string, _value: null) => builder,
           lte: (_column: string, _value: any) => Promise.resolve({ data: store.posts ?? [], error: null }),
           limit: (_count: number) => builder,
           maybeSingle: async () =>
@@ -181,7 +181,7 @@ function makeFakeClient(store: FakeStore = {}) {
           eq: (_col: string, id: string) => {
             updates.push({ table, patch, id });
             const written: any = Promise.resolve({ data: [{ id }], error: null });
-            return Object.assign(written, { eq: () => written, select: () => written });
+            return Object.assign(written, { eq: () => written, is: () => written, select: () => written });
           },
         }),
         insert: (row: any) => {

@@ -81,7 +81,7 @@ export async function auditReportAction(
     targetId: string;
     adminUserId: string;
     actionType: string;
-    reason: string | null;
+    reason: string | null; /** What the action found, for whoever has to give it back (lib/postTakedown.ts). */ found?: ModerationMetadata;
   },
 ): Promise<
   | { ok: true; audit: "recorded"; id?: string; ownerUserId: string; metadata: ModerationMetadata }
@@ -137,7 +137,7 @@ export async function auditReportAction(
     // metadata only: moderation_actions.report_id (3705) references moderation_reports.
     report_table: LEGACY_REPORTS_TABLE,
     target_type: opts.targetType,
-    target_id: opts.targetId,
+    target_id: opts.targetId, ...opts.found,
   };
 
   if (resolution.outcome === "lookup_failed") {

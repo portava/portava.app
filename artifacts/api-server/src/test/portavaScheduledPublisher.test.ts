@@ -41,7 +41,7 @@ function makeFakeClient(posts: any[]) {
       if (table === "posts") {
         return {
           select: (_cols: string) => ({
-            in: (_col: string, _vals: string[]) => ({
+            in: (_col: string, _vals: string[]) => ({ eq() { return this; }, is() { return this; }, // status and deleted_at: test/db/postTakenDown.db.test.ts
               /**
                * Honour the lte filter: only return posts whose
                * publish_eligible_at <= nowIso (the value passed by the worker).
@@ -59,7 +59,7 @@ function makeFakeClient(posts: any[]) {
             eq: (_col: string, id: string) => {
               updates.push({ table, patch, id });
               const written: any = Promise.resolve({ data: [{ id }], error: null });
-              return Object.assign(written, { eq: () => written, select: () => written });
+              return Object.assign(written, { eq: () => written, is: () => written, select: () => written });
             },
           }),
         };

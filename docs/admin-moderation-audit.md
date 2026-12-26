@@ -146,7 +146,7 @@ profile" — is NOT met.** `DELETE /media/:id` is strictly owner-scoped
 can do today:
 - `POST /admin/media/:id/moderate` — sets `post_status`/`moderation_status`
   (hide, not delete). **Writes no audit row.**
-- `POST /admin/reports/:id/hide-content` — hides a post/trip/event, audited,
+- `POST /admin/reports/:id/hide-content` — hides a post/trip/event, audited *(a post since 2026-12-26 through `post_status` `'canceled'`, no longer `status`; `artifacts/api-server/src/lib/postTakedown.ts`)*,
   but only reachable via a report, and `post_media` is not a target type.
 - `DELETE /admin/users/:userId/avatar` and `/cover` — audited.
 

@@ -1114,7 +1114,7 @@ describe("long-lived streams re-check the account", () => {
 });
 
 describe("delayed post publisher holds a restricted author's post", () => {
-  const POST = (author: string) => ({ id: `post-${author}`, author_id: author, post_status: "pending_delay", publish_eligible_at: iso(Date.now() - 1000), location_privacy_mode: "none" });
+  const POST = (author: string) => ({ id: `post-${author}`, author_id: author, status: "active", post_status: "pending_delay", publish_eligible_at: iso(Date.now() - 1000), location_privacy_mode: "none" });
 
   it("banned author → held (stays pending); revoked ban → published; unreadable → held", async () => {
     const OTHER = "33333333-3333-4333-8333-333333333333";
@@ -1164,7 +1164,7 @@ describe("delayed post publisher holds a restricted author's post", () => {
 });
 
 describe("delayed post publisher — a SUSPENDED author (the gap the independent verification named)", () => {
-  const POST = (author: string) => ({ id: `post-${author}`, author_id: author, post_status: "pending_delay", publish_eligible_at: iso(Date.now() - 1000), location_privacy_mode: "none" });
+  const POST = (author: string) => ({ id: `post-${author}`, author_id: author, status: "active", post_status: "pending_delay", publish_eligible_at: iso(Date.now() - 1000), location_privacy_mode: "none" });
   const ENDED = "77777777-7777-4777-8777-777777777777";
   const CLEAR = "88888888-8888-4888-8888-888888888888";
 
