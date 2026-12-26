@@ -2,9 +2,8 @@
  * FeatureFlagsContext — app-wide feature flag availability.
  *
  * Fetches GET /api/feature-flags once on mount and re-fetches when the app
- * returns to the foreground.  The context is fail-soft: if the fetch fails or
- * a flag key is unknown, `isEnabled` returns `false` — entry points are hidden
- * rather than crashing.
+ * returns to the foreground. Unknown flags start off. A failed refresh keeps
+ * the last valid settings.
  *
  * Usage:
  *   const { isEnabled } = useFeatureFlags();
@@ -46,41 +45,37 @@ const API_BASE = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 export function FeatureFlagsProvider({ children }: { children: React.ReactNode }) {
   const [flags, setFlags] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
-  // Tracks whether the initial fetch has completed at least once.
-  const initialFetched = useRef(false);
+  // Foreground requests can overtake startup or an earlier JSON read.
+  const latestRequest = useRef(0);
 
   const fetchFlags = useCallback(async () => {
+    const request = ++latestRequest.current;
     const base = API_BASE();
     try {
       const res = await fetch(`${base}/api/feature-flags`);
       if (!res.ok) return; // keep previous flags on transient server error
       const body: { flags?: Record<string, boolean> } = await res.json();
-      if (body && typeof body.flags === 'object' && body.flags !== null) {
-        setFlags(body.flags);
-      }
+      if (request !== latestRequest.current) return;
+      const fresh = body?.flags;
+      if (fresh && typeof fresh === 'object' && !Array.isArray(fresh)) setFlags(fresh);
     } catch {
       // Network error — keep previous flags (fail-soft).
     } finally {
-      if (!initialFetched.current) {
-        initialFetched.current = true;
-        setLoading(false);
-      }
+      if (request === latestRequest.current) setLoading(false);
     }
   }, []);
 
-  // Fetch on mount.
   useEffect(() => {
     void fetchFlags();
-  }, [fetchFlags]);
-
-  // Re-fetch when the app returns to the foreground.
-  useEffect(() => {
     const sub = AppState.addEventListener('change', (state: AppStateStatus) => {
       if (state === 'active') {
         void fetchFlags();
       }
     });
-    return () => sub.remove();
+    return () => {
+      ++latestRequest.current;
+      sub.remove();
+    };
   }, [fetchFlags]);
 
   const isEnabled = useCallback((key: string): boolean => {
