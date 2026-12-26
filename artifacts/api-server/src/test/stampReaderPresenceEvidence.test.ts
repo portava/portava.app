@@ -134,6 +134,14 @@ describe("stampPresenceView — the one rule", () => {
     assert.equal(view.verdict(stampRows()[3]), "unevidenced");
   });
 
+  it("a post whose author hid the place is not evidence: the stamp would tell its town; a post that shows it is", async () => {
+    const verdict = async (location_privacy_mode: string) => (await readStampPresenceView(world({ posts: [{ id: P_GPS, location_privacy_mode }] }) as any, stampRows())).verdict(stampRows()[3]);
+    assert.deepEqual([await verdict("hidden"), await verdict("city_only"), await verdict("none")], ["unevidenced", "evidenced", "evidenced"]);
+    const unread = await readStampPresenceView(world({}, { failReads: { posts: { message: "timeout" } } }) as any, stampRows());
+    assert.equal(unread.verdict(stampRows()[3]), "unverifiable");
+    assert.ok(unread.unreadable.includes("posts"));
+  });
+
   it("a verified passport_stamps fix on the trip is evidence too", async () => {
     const db = world({ plan_checkins: [], passport_stamps: [{ user_id: OWNER, trip_id: T_REAL, verification_level: "gps" }] });
     assert.equal((await readStampPresenceView(db as any, stampRows())).verdict(stampRows()[2]), "evidenced");

@@ -563,10 +563,10 @@ router.get("/users/:username/passport/postcards", async (req, res) => {
     } catch { /* fail-open: missing media is better than a 500 */ }
   }
 
-  const placeWithheldPostIds = isMe ? new Set<string>() : await postcardPostIdsWithPlaceWithheld(sc, postIds, viewerId); const notOut = isMe ? new Set<string>() : await postcardPostIdsNotOut(sc, postIds); res.status(200).json({ // census-media §43: the postcard's venue is a copy made at create; whether a non-owner may see it is decided NOW, from its post's current mode
+  const placeWithheldPostIds = isMe ? new Map<string, PlaceWithheld>() : await postcardPostIdsWithPlaceWithheld(sc, postIds, viewerId); const notOut = isMe ? new Set<string>() : await postcardPostIdsNotOut(sc, postIds); res.status(200).json({ // census-media §43: the postcard's venue is a copy made at create; whether a non-owner may see it is decided NOW, from its post's current mode
     postcards: (postcards ?? []).filter((r: any) => !notOut.has(r.post_id)).map((r) => ({
       ...(isMe ? mapPostcard(r, false) : postcardForViewer(mapPostcard(r, false), placeWithheldPostIds)),
-      media: buildMediaArray(publicMediaByPostId[r.post_id] ?? []),
+      media: postcardMediaForViewer(buildMediaArray(publicMediaByPostId[r.post_id] ?? []), r.post_id, placeWithheldPostIds),
     })),
   });
 });
@@ -2016,60 +2016,60 @@ export default router;
 // ── census-media §43: a postcard's copied venue, decided at read time ────────
 // Appended at the tail so no cited line above moves; ESM hoists imports and
 // function declarations.
-import { postPlaceWithheldFrom } from "../lib/postPlaceDisclosure.js";
+import { postPlaceWithheldFrom, postTownWithheldFrom } from "../lib/postPlaceDisclosure.js";
 
 /**
- * Which of these postcards' posts withhold their place from this viewer?
+ * Which of these postcards' posts withhold their place from this viewer: only
+ * the venue, or everything (mode `hidden`, town and country too)?
  *
- * A passport postcard's `location_name` is a COPY of its post's venue, written
- * when the postcard is created (routes/posts.ts, routes/postcards.ts) whatever
- * the post's location_privacy_mode. The copy is left alone — it is the owner's
+ * A passport postcard's place is a COPY of its post's, written when the
+ * postcard is created (routes/posts.ts, routes/postcards.ts) whatever the
+ * post's location_privacy_mode. The copy is left alone — it is the owner's
  * record and GET /me/passport/postcards serves it back to them — and the
  * decision is taken here, at READ time, from the post's CURRENT mode through
  * mapPublicPost's own rule. That makes it reversible: an owner who later sets
- * the mode to `none` shows the venue again, and one who restricts it hides it
+ * the mode to `none` shows the place again, and one who restricts it hides it
  * on every postcard already written.
- *
- * FAIL CLOSED: an unreadable posts read withholds every postcard's venue, and
- * a postcard whose post row is missing is withheld (its mode is unknown).
+ * FAIL CLOSED: an unreadable posts read, or a missing post row (its mode is
+ * unknown), withholds everything.
  */
 export async function postcardPostIdsWithPlaceWithheld(
   sc: any,
   postIds: readonly string[],
   viewerId: string | null,
-): Promise<Set<string>> {
+): Promise<Map<string, PlaceWithheld>> {
   const ids = [...new Set(postIds.filter((id) => typeof id === "string" && id.length > 0))];
-  if (ids.length === 0) return new Set();
+  const withheld = new Map(ids.map((id): [string, PlaceWithheld] => [id, "everything"]));
+  if (ids.length === 0) return withheld;
   try {
     const { data, error } = await sc
       .from("posts")
       .select("id, author_id, location_privacy_mode, post_status, published_at") // published_at: census-media MD79, the released place window
       .in("id", ids);
-    if (error) return new Set(ids);
-    const byId = new Map<string, any>(((data as any[]) ?? []).map((row: any) => [String(row.id), row]));
-    return new Set(ids.filter((id) => {
-      const row = byId.get(id);
-      return row === undefined || postPlaceWithheldFrom(row, viewerId);
-    }));
-  } catch {
-    return new Set(ids);
-  }
+    for (const row of (error ? [] : (data as any[]) ?? [])) {
+      if (postTownWithheldFrom(row, viewerId)) continue;
+      if (postPlaceWithheldFrom(row, viewerId)) withheld.set(String(row.id), "venue");
+      else withheld.delete(String(row.id));
+    }
+  } catch { /* unread: everything stays withheld */ }
+  return withheld;
 }
 
 /**
- * One mapped postcard as the viewer may receive it: the same object, or — when
- * its post's place is withheld from this viewer, or it names no post — a copy
- * whose `locationName` (the venue) is null. City and country stay, as
- * mapPublicPost keeps them for every mode.
+ * One mapped postcard as the viewer may receive it: the same object, or a copy
+ * whose `locationName` (the venue) is null, or, when everything is withheld
+ * from this viewer, whose town and country are null as well (the owner chose
+ * `hidden`). A postcard that names no post has an unknown mode, so everything is
+ * withheld.
  */
 export function postcardForViewer(
   card: Record<string, unknown>,
-  withheldPostIds: ReadonlySet<string>,
+  withheldPostIds: ReadonlyMap<string, PlaceWithheld>,
 ): Record<string, unknown> {
-  const postId = card.postId == null ? null : String(card.postId);
-  if (postId !== null && !withheldPostIds.has(postId)) return card;
-  if (card.locationName == null) return card;
-  return { ...card, locationName: null };
+  const withheld = card.postId == null ? "everything" : withheldPostIds.get(String(card.postId));
+  if (!withheld) return card;
+  const town = withheld === "everything" ? { locationCity: null, locationCountry: null } : {};
+  return { ...card, locationName: null, ...town };
 }
 import { readVerifiedBadgeField } from "../services/identityVerification/verifiedBadges.js"; // census-trust TV-2c
 
@@ -2122,3 +2122,9 @@ async function postcardPostIdsNotOut(sc: any, postIds: readonly string[]): Promi
   if (error) return new Set(postIds);
   return new Set(((data as any[]) ?? []).filter((post) => (post.post_status ?? "published") !== "published" || post.visibility === "private").map((post) => String(post.id)));
 }
+
+/** The photos of such a postcard: a stamp drawn on one carries the name of its town, so it goes with the town. */
+function postcardMediaForViewer(media: Array<Record<string, unknown>>, postId: unknown, withheldPostIds: ReadonlyMap<string, PlaceWithheld>): Array<Record<string, unknown>> {
+  return withheldPostIds.get(String(postId)) === "everything" ? media.map((one) => ({ ...one, stamp_overlay: null })) : media;
+}
+type PlaceWithheld = "venue" | "everything";

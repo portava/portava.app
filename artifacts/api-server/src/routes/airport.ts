@@ -48,7 +48,7 @@ import { isFlagEnabled } from "../lib/featureFlags.js";
 import { logger } from "../lib/logger.js";
 import { resolveMediaForPosts } from "../lib/postMediaResolve.js";
 import { postPlainThreadMessage } from "../lib/threadMessage.js";
-import { isPostPublished } from "../lib/postVisibility.js";
+import { isPostPublished } from "../lib/postVisibility.js"; import { postTownWithheld } from "../lib/postSchemas.js";
 import { nameVisibilitySet, presentedName } from "../lib/publicIdentity.js";
 import {
   // LAY-FIX: the clock AND the landside gate, in one function every plan surface calls.
@@ -3834,10 +3834,10 @@ router.get("/airport/pulse", async (req, res) => {
   // the query and again in memory (lib/postVisibility.isPostPublished).
   let query = sc
     .from("posts")
-    .select("id, author_id, content, media_urls, created_at, location_city, location_country, post_status, profiles!author_id(id, username, display_name, name, full_name, avatar_url)")
+    .select("id, author_id, content, media_urls, created_at, location_city, location_country, post_status, location_privacy_mode, profiles!author_id(id, username, display_name, name, full_name, avatar_url)")
     .eq("status", "active")
     .eq("visibility", "public")
-    .eq("post_status", "published")
+    .eq("post_status", "published").neq("location_privacy_mode", "hidden") // a post that hides its town is not listed by it
     .ilike("location_city", `%${city}%`)
     .order("created_at", { ascending: false })
     .limit(limit);
@@ -3847,7 +3847,7 @@ router.get("/airport/pulse", async (req, res) => {
   const { data, error } = await query;
   if (error) { sendError(res, "db_error", error.message); return; }
 
-  const blockedPulse = await readBlockExclusions(sc, user.id); if (!blockedPulse.ok) { sendError(res, "degraded_unavailable", "Airport pulse could not be loaded. Please try again."); return; } const rows = ((data ?? []) as any[]).filter((r) => isPostPublished(r) && !blockedPulse.ids.has(r.author_id as string)); // census-layover §85 (audit A4): a block either way removes the author, and an unreadable block list serves nobody
+  const blockedPulse = await readBlockExclusions(sc, user.id); if (!blockedPulse.ok) { sendError(res, "degraded_unavailable", "Airport pulse could not be loaded. Please try again."); return; } const rows = ((data ?? []) as any[]).filter((r) => isPostPublished(r) && !postTownWithheld(r) && !blockedPulse.ids.has(r.author_id as string)); // census-layover §85 (audit A4): a block either way removes the author, and an unreadable block list serves nobody
   const authorIds = [...new Set(rows.map((r: any) => r.author_id as string))];
   const allowedNames = await nameVisibilitySet(sc, authorIds);
 

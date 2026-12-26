@@ -662,7 +662,7 @@ export async function loadCandidates(
 
   // In-memory re-check of the delayed-publish gate (same predicate as the query
   // filter above): a row fed past the DB filter must still never be served.
-  rows = rows.filter((r) => isPostPublished(r));
+  rows = rows.filter((r) => isPostPublished(r)).map((r) => postRowForViewer(r, opts.viewerId)); // mode `hidden`: no place from here on, so neither the ref, the reason ("Popular in ...") nor the order can tell its town
 
   // Dedupe by post id (a post could appear in both queries).
   const byId = new Map<string, any>();
@@ -1948,7 +1948,7 @@ export default router;
 // ── census-media §43: a post's location mode, at the Wall's response ──────────
 // Appended at the tail so no cited line above moves; ESM hoists imports and
 // function declarations, and the constant below is read only at request time.
-import { gemPlaceTest, withPostPlaceMark, postPlaceMarkedWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { wallPublishedAtForViewer } from "../lib/postLocationDisclosureLifetime.js";
+import { gemPlaceTest, postRowForViewer, withPostPlaceMark, postPlaceMarkedWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { wallPublishedAtForViewer } from "../lib/postLocationDisclosureLifetime.js";
 
 /**
  * The reason explainDiscovery gives when the ONLY thing that explains an

@@ -546,3 +546,24 @@ describe("G — public members are served byte for byte as before", () => {
     assert.equal(bytes, GOLDEN);
   });
 });
+
+describe("P — a post member says where it was only as its author chose", () => {
+  it("P1. the place that groups it is withheld from others with the venue, and shown to its author", async () => {
+    const one = member("m1", { source_type: "post", source_id: POST });
+    const placeFor = async (mode: string, viewer: string | null, ids: Row) => {
+      const db = makeDb({
+        posts: [{ id: POST, author_id: HOST, visibility: "public", status: "active", post_status: "published", published_at: at(1000), location_privacy_mode: mode, content: "x", ...ids }],
+        places: [{ id: PLACE, name: "Synthetic place" }],
+      });
+      const [served] = await servableMembers(db, [one], viewer, NOW);
+      return served!.clusterPlaceId;
+    };
+    for (const ids of [{ canonical_place_id: PLACE }, { canonical_place_id: null, location_place_id: PLACE }]) {
+      for (const viewer of [STRANGER, null]) {
+        assert.equal(await placeFor("none", viewer, ids), PLACE, "control: a post that shows its place is grouped by it");
+        for (const mode of ["hidden", "city_only"]) assert.equal(await placeFor(mode, viewer, ids), null, mode);
+      }
+      assert.equal(await placeFor("hidden", HOST, ids), PLACE, "the author");
+    }
+  });
+});

@@ -107,7 +107,7 @@ async function aggregateActivity(db: SupabaseClient): Promise<Map<string, CitySc
   const [posts, trips, events, profiles, discovery] = await Promise.allSettled([
     db.from("posts")
       .select("location_city, location_country, like_count, comment_count")
-      .not("location_city", "is", null)
+      .not("location_city", "is", null).neq("location_privacy_mode", "hidden") // such a post makes no town known
       .gte("created_at", since)
       .limit(ROW_LIMIT),
     db.from("trips")

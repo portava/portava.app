@@ -71,7 +71,7 @@ export async function tellMentioned(
   try {
     const tagged = await processTagging({
       db: sc, authorId: ctx.authorId, sourceType: "post", sourceId: row.id, content: userTagText(ctx.content!, ctx.refs),
-      city: ctx.city ?? null, country: ctx.country ?? null, logger: log as never, resume: true,
+      ...(postTownWithheld(row) ? {} : { city: ctx.city ?? null, country: ctx.country ?? null }), logger: log as never, resume: true,
     });
     if (tagged.length === 0 || ctx.notify === false) return;
     const { data: told, error } = await sc.from("notifications").select("user_id")
@@ -98,14 +98,14 @@ export async function tellMentioned(
 export async function afterRelease(sc: SupabaseClient, postId: string, log: Log): Promise<void> {
   try {
     const [found, cards, links] = await Promise.all([
-      sc.from("posts").select("id, author_id, status, post_status, content, location_city, location_country, postcard_draft_state" as never).eq("id", postId).maybeSingle(),
+      sc.from("posts").select("id, author_id, status, post_status, content, location_city, location_country, location_privacy_mode, postcard_draft_state" as never).eq("id", postId).maybeSingle(),
       sc.from("passport_postcards").select("id, stamp_eligible, stamp_revoked").eq("post_id", postId).maybeSingle(),
       sc.from("post_entity_mentions").select("start_char, end_char").eq("post_id", postId),
     ]);
     if (found.error) throw found.error;
     const post = found.data as any, card = cards.data as any;
     if (!post || post.status !== "active" || post.post_status !== "published") return;
-    if (card?.stamp_eligible === true && card.stamp_revoked !== true && post.location_city) {
+    if (card?.stamp_eligible === true && card.stamp_revoked !== true && post.location_city && !postTownWithheld(post)) {
       await awardVerifiedCity(sc, { userId: post.author_id, postId, postcardId: card.id, city: post.location_city, country: post.location_country ?? null }, log);
     }
     // An unread link could be taken for the handle of a person who is called like the place.
@@ -118,3 +118,7 @@ export async function afterRelease(sc: SupabaseClient, postId: string, log: Log)
     log?.warn?.({ err, postId }, "the stamps and notices of a released post could not be given");
   }
 }
+
+// A post whose author hid the place (mode `hidden`) names its town in none of this: it earns no stamp of the
+// town and no milestone of its places, and its hashtags do not count for the town (owner decision 2026-12-26).
+import { postTownWithheld } from "./postSchemas.js";

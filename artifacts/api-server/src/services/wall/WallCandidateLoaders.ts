@@ -441,7 +441,7 @@ export async function loadPostcardCandidates(
     // a live postcard points at (the discriminator) and must be published.
     rows = rowsOrThrow(await q).filter(
       (r) => r && postcardPostIds.has(String(r.id)) && ((mode === "following" && opts.wanted?.includes(String(r.id))) || viewer.followedCreatorIds.has(String(r.author_id))) && isPostPublished(r),
-    );
+    ).map((r) => postRowForViewer(r, viewer.viewerId)); // mode `hidden`: no place from here on
   } catch (err) {
     logger.warn({ err }, "postcard candidate read failed — degrading to no postcards");
     return failedLoad();
@@ -1469,4 +1469,4 @@ async function resolvePostcardLinksToPosts(
 }
 
 // census-media §43 — appended at the tail so no cited line above moves; ESM hoists imports.
-import { gemPlaceTest, withPostPlaceMark } from "../../lib/postPlaceDisclosure.js"; import { wallPublishedAtForViewer } from "../../lib/postLocationDisclosureLifetime.js";
+import { gemPlaceTest, postRowForViewer, withPostPlaceMark } from "../../lib/postPlaceDisclosure.js"; import { wallPublishedAtForViewer } from "../../lib/postLocationDisclosureLifetime.js";

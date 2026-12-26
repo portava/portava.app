@@ -27,9 +27,9 @@ import {
   // defaultPrivacyMode is asked by lib/delayedPosting
   geofenceRadius,
   safeLocationLabel,
-  mapPublicPost,
+  mapPublicPost, postTownWithheld,
   type LocationPrivacyMode,
-} from "../lib/postSchemas";
+} from "../lib/postSchemas"; import { postMediaForViewer } from "../lib/postPlaceDisclosure.js";
 import { verifyLocation, shouldCreatePostcard } from "../lib/locationVerify";
 import {
   loadGemPlaceContext,
@@ -830,9 +830,9 @@ router.post("/posts", async (req, res) => {
     } else {
       postcard = pc.data;
 
-      // GPS-verified city stamp: earned only when stamp_eligible=true AND a city name is present. Others see it on
-      // the passport, so a post that waits earns it when it is published (lib/postReleaseEffects).
-      if (verdict.stampEligible && locationCity && delayedStatus === 'published') {
+      // GPS-verified city stamp: earned only when stamp_eligible=true AND a city name is present. Others see it on the passport,
+      // so a post that waits earns it when it is published (lib/postReleaseEffects), and one that hides its town never does.
+      if (verdict.stampEligible && locationCity && delayedStatus === 'published' && !postTownWithheld(data as any)) {
         const sc = getServiceClient();
         if (sc) await awardVerifiedCity(sc, { userId: user.id, postId: (data as any).id, postcardId: postcard.id, city: locationCity, country: locationCountry ?? null }, req.log);
       }
@@ -1359,7 +1359,7 @@ router.get("/posts", async (req, res) => {
         canShare: true,
         tags: spans.tags,
         hashtagUsages: spans.hashtagUsages,
-        media: projectedMedia(p.id, followingFallback, followingMediaUnread ? null : filterPostMedia(followingMediaByPost[p.id] ?? [])),
+        media: projectedMedia(p.id, followingFallback, followingMediaUnread ? null : postMediaForViewer(filterPostMedia(followingMediaByPost[p.id] ?? []), p, user.id)),
       };
     });
 
@@ -1531,7 +1531,7 @@ router.get("/posts", async (req, res) => {
       canShare: true,
       tags: spans.tags,
       hashtagUsages: spans.hashtagUsages,
-      media: projectedMedia(p.id, globalFallback, globalMediaUnread ? null : filterPostMedia(globalMediaByPost[p.id] ?? [])),
+      media: projectedMedia(p.id, globalFallback, globalMediaUnread ? null : postMediaForViewer(filterPostMedia(globalMediaByPost[p.id] ?? []), p, user.id)),
     };
   });
 
@@ -1723,7 +1723,7 @@ router.get("/trips/:tripId/posts", async (req, res) => {
       canShare: canEngage,
       tags: spans.tags,
       hashtagUsages: spans.hashtagUsages,
-      media: projectedMedia(p.id, tripFallback, tripMediaUnread ? null : filterPostMedia(tripMediaByPost[p.id] ?? [])),
+      media: projectedMedia(p.id, tripFallback, tripMediaUnread ? null : postMediaForViewer(filterPostMedia(tripMediaByPost[p.id] ?? []), p, user.id)),
     };
   });
 
@@ -2020,7 +2020,7 @@ router.get("/posts/:postId", async (req, res) => {
     savedByMe: unread(savedRes, "post_saves") ? null : !!savedRes.data,
     stampCount: stampCountRes.error ? null : (stampCountRes.count ?? null),
     isStampedByViewer: myStampRes.error ? null : !!myStampRes.data,
-    media: projectedMedia(postId, detailFallback, media),
+    media: projectedMedia(postId, detailFallback, postMediaForViewer(media, post, user.id)),
     canLike: canEngage,
     canComment: canEngage,
     canShare: sharing.canShare,

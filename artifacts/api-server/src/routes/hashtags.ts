@@ -1,6 +1,6 @@
 import { enrichPostSpans } from './postEntityMentions.js';
 import { governDiscoveryPlaces } from '../lib/discoveryPlaceGovernance.js';
-import { resolveMediaForPosts } from "../lib/postMediaResolve.js";
+import { resolveMediaForPosts } from "../lib/postMediaResolve.js"; import { postTownWithheld } from "../lib/postSchemas.js";
 
 /**
  * Hashtag routes
@@ -370,7 +370,7 @@ router.get<HashtagParams>(['/hashtags/:slug', '/hashtags/:slug/by-id/:hashtagId'
     // Find the city that has used this hashtag most in the last 30 days
     sc
       .from('hashtag_usage')
-      .select('city')
+      .select('city, source_type, source_id')
       .eq('hashtag_id', htRow.id)
       .not('city', 'is', null)
       .gte('created_at', new Date(nowMs - 30 * 24 * 60 * 60 * 1000).toISOString())
@@ -386,7 +386,7 @@ router.get<HashtagParams>(['/hashtags/:slug', '/hashtags/:slug/by-id/:hashtagId'
   let topCity: string | null = null;
   if (cityRes.data && cityRes.data.length > 0) {
     const cityCount: Record<string, number> = {};
-    for (const row of cityRes.data as any[]) {
+    for (const row of await usagesThatNameTheirTown(sc, cityRes.data as any[])) {
       if (row.city) cityCount[row.city] = (cityCount[row.city] ?? 0) + 1;
     }
     const topEntry = Object.entries(cityCount).sort((a, b) => b[1] - a[1])[0];
@@ -598,7 +598,7 @@ router.get<HashtagParams>(['/hashtags/:slug/feed', '/hashtags/:slug/by-id/:hasht
     const { data: posts, error: postsErr } = await postsQ;
     if (postsErr) { req.log.error({ err: postsErr }, 'hashtag feed posts failed'); sendError(res, 'db_error', postsErr.message); return; }
 
-    const visiblePosts = (posts ?? []).filter((p: any) => !isExcluded(feedBlockedSet, p.author_id));
+    const visiblePosts = (posts ?? []).filter((p: any) => !isExcluded(feedBlockedSet, p.author_id) && !(scope !== 'global' && postTownWithheld(p))); // a post that hides its town is not listed by it
 
     const authorIds = [...new Set(visiblePosts.map((p: any) => p.author_id))];
     let profileMap: Record<string, any> = {};
@@ -1082,3 +1082,16 @@ router.patch('/admin/hashtags/:slug', async (req, res) => {
 });
 
 export default router;
+
+/**
+ * The hashtag uses whose town may count: all but those of posts whose author hid
+ * the place. New ones are written without a town (lib/postReleaseEffects); this
+ * is for those written before. If the posts cannot be read, no post counts.
+ */
+async function usagesThatNameTheirTown<Usage extends { source_type: string; source_id: string }>(sc: any, usages: Usage[]): Promise<Usage[]> {
+  const postIds = [...new Set(usages.filter((use) => use.source_type === 'post').map((use) => use.source_id))];
+  if (postIds.length === 0) return usages;
+  const { data, error } = await sc.from('posts').select('id, location_privacy_mode').in('id', postIds);
+  const named = new Set(error ? [] : ((data ?? []) as any[]).filter((post) => !postTownWithheld(post)).map((post) => String(post.id)));
+  return usages.filter((use) => use.source_type !== 'post' || named.has(use.source_id));
+}

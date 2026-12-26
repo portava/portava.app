@@ -13108,9 +13108,9 @@ too, and the suite checks it over every mode × status (D1).
 - **Not withheld:** `none`, an absent mode, and a released delayed post, whose
   semantics are unchanged.
 - **The author always sees their own post in full.**
-- **City and country are kept for every mode, `hidden` included.** That is what
-  mapPublicPost keeps, what `locationPrivacyModeToCeiling` maps `hidden` to
-  (`city`), and what the composer copy has said since §22.6.
+- **City and country are kept for every mode but `hidden`.** That is what
+  mapPublicPost keeps. Until 2026-12-26 it kept them for `hidden` too; the owner
+  decided otherwise, and §59 says what follows from it for each reader.
 
 **GET /api/pulse**
 - The feed SELECTs the mode
@@ -13144,9 +13144,9 @@ too, and the suite checks it over every mode × status (D1).
   (`artifacts/api-server/src/lib/eventPostsDiscovery.ts:537#const capped = applyDiversityCap(scored).map((p) => eventPostForViewer(p, params.viewerId))`,
   `artifacts/api-server/src/lib/eventPostsDiscovery.ts:590#function eventPostForViewer(`).
 - **Path B:** a withheld post is not listed for a non-owner
-  (`artifacts/api-server/src/lib/eventPostsDiscovery.ts:592#if (post.sourceKind === "venue_category") return null;`).
+  (`artifacts/api-server/src/lib/eventPostsDiscovery.ts:592#if (post.sourceKind === "venue_category" || post.townWithheld) return null;`).
   This is lane P's place-page rule (§36.5, 4).
-- **Path A:** a withheld post stays under the event its author linked it to.
+- **Path A:** a withheld post, unless `hidden` (§59), stays under the event its author linked it to.
   Media's event page lists linked posts the same way
   (`artifacts/api-server/src/services/media/MediaExperienceResolver.ts:224#Hero media: posts explicitly linked to the event (post_event_links)`).
   Its venue becomes the event's own or nothing, and its coordinates are
@@ -13192,17 +13192,17 @@ The first row passing on both sides is the proof that nothing else changed.
 
 **The suite:** `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts`,
 20 tests, registered in the api-server `test` script.
-- `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:224#describe("A. GET /api/pulse — the owner's location mode"`
+- `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:226#describe("A. GET /api/pulse — the owner's location mode"`
   drives the real route over a fake client. Its A7 case turns the ranking pass
   on, with a place-affinity fixture that is shown to move the ranking
-  (`artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:306#it("A7. with the ranking pass ON`).
-- `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:436#describe("B. eventPostsDiscovery`
+  (`artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:309#it("A7. with the ranking pass ON`).
+- `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:439#describe("B. eventPostsDiscovery`
   includes the shared-cache case (owner first, then non-owner, and the reverse)
   and the cap case
-  (`artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:566#it("B7. the page a non-owner gets is the page as scored and capped`).
-- `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:648#describe("C. GET /api/trips/:tripId/posts`
+  (`artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:570#it("B7. the page a non-owner gets is the page as scored and capped`).
+- `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:652#describe("C. GET /api/trips/:tripId/posts`
   uses the shared posts-route harness.
-- `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:699#describe("D. postPlaceWithheld ≡ mapPublicPost`.
+- `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:703#describe("D. postPlaceWithheld ≡ mapPublicPost`.
 
 For each reader, the suite checks:
 - a withholding mode reaches a non-owner without the venue;
@@ -15092,7 +15092,7 @@ What is withheld and what is kept is §42.3's, unchanged: withheld for
 `city_only`, `hidden`, `trusted_circle_only`, `neighborhood_only`, an
 unreleased delayed post and any mode mapPublicPost does not know; not withheld
 for `none`, an absent mode and a released delayed post. City and country are
-kept everywhere, as mapPublicPost keeps them.
+kept for every mode but `hidden`, as mapPublicPost keeps them (§59).
 
 ### 43.2 Each reader: what it served, where the place is now stripped
 
@@ -15260,9 +15260,9 @@ kept everywhere, as mapPublicPost keeps them.
   `artifacts/api-server/src/routes/passport.ts:568#...(isMe ? mapPostcard(r, false) : postcardForViewer(mapPostcard(r, false), placeWithheldPostIds)),`),
   through `artifacts/api-server/src/routes/passport.ts:2036#export async function postcardPostIdsWithPlaceWithheld(`
   and `artifacts/api-server/src/routes/passport.ts:2065#export function postcardForViewer(`.
-  - `locationName` becomes null; city and country stay.
-  - It fails closed: an unreadable posts read withholds every venue (D3), and
-    a postcard whose post row is missing is withheld (D1).
+  - `locationName` becomes null; city and country stay, unless the mode is `hidden` (§59).
+  - It fails closed: an unreadable posts read withholds every place (D3, D4), and
+    so does a postcard whose post row is missing (D1).
   - The owner's wall costs no extra read and is unchanged (D2).
 - The other postcard readers were read and need nothing:
   - the Wall's postcard loader is covered by 2 above;
@@ -16462,7 +16462,7 @@ Four readers are **deliberately left closed**, because their decision outlives t
 - Compass's hydrator, whose feed is cached per viewer for 5 minutes.
 
 Tests:
-- `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:488#it("B1c.` (the cache case, on a
+- `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:491#it("B1c.` (the cache case, on a
   mocked clock), plus A2b and B1b;
 - `artifacts/api-server/src/test/postLocationModeRemainingReaders.test.ts:1177#it("C10.` (the closed four
   are pinned), plus B9, C9 and D5.
@@ -16647,7 +16647,7 @@ that goes red without it. N1 and N5 are Passport's (census-passport §34; number
   Tests:
   - `artifacts/api-server/src/test/postReleaseTimingAndAuthor.test.ts:113#updatedAtForViewer (verifier N2)`, plus the F6 route cases, now with a realistic `updated_at`;
   - the trip feed and the single-post read, driven through the router (`artifacts/api-server/src/test/postReleaseTimingAndAuthor.test.ts:160#describe("F6 / N2. the trip feed and the single-post read"`);
-  - `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:744#describe("N2. GET /api/pulse`.
+  - `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:748#describe("N2. GET /api/pulse`.
 
   Test E in `mediaLocationDisclosureLifetime` is retitled: the release instant goes to the author alone,
   not "nobody is served it". §50.6 and §50.9 are corrected in place.
@@ -18350,6 +18350,78 @@ stored adaptive variants), `lib/media/vendors/imageUnderstandingPixels.ts` (byte
 or send user bytes run through B from a geotagged still in all three formats, and every output is clean. `locationLeaks` could not
 read AVIF, which the variants include, so it now parses an AVIF's items and refuses `Exif` and `mime` (XMP). A new section F proves it:
 a clean AVIF reads clean, and one that kept the upload's metadata is caught. No production code changed. NO ROW MOVES.
+
+
+## 59. Mode `hidden` withholds town and country too — 2026-12-26 (owner decision). NO ROW MOVES
+
+**The finding.** "Release now?" on a waiting post says "Your post will go public immediately without showing your
+location." The route sets the mode `hidden` and clears the venue, but the town and country stayed, by the rule of
+§42.3, and every reader served them, the passport card also without a sign-in. The composer's "Hidden" is the same mode.
+
+**The decision.** The owner was asked on 2026-12-26 and chose: (1) mode `hidden` withholds town and country from
+everybody but the author, on every page, and such a post is on no list that is chosen by town; `city_only` and every
+other mode keep the town. (2) Such a post earns no stamp of its town.
+
+### 59.1 The rule, written once
+
+- `artifacts/api-server/src/lib/postSchemas.ts:385#export function postTownWithheld(` names the one mode. mapPublicPost asks it
+  (`artifacts/api-server/src/lib/postSchemas.ts:188#if (postTownWithheld(row)) return withoutPlace(row);`) and empties every place
+  column the row carries. `locationPrivacyModeToCeiling` answers `hidden` for it, where it answered `city`.
+- `artifacts/api-server/src/lib/postPlaceDisclosure.ts:131#export function postRowForViewer` adds the owner bypass. A reader applies
+  it where the rows are READ. §43 strips the venue at the response instead, because ranking may read it; a town that
+  is still in the row is told in more ways than a label: a reason ("Popular in …"), a list, an order.
+- `artifacts/api-server/src/lib/postPlaceDisclosure.ts:139#export function postMediaForViewer` takes the stamp that is drawn on a
+  photo with it: `stamp_overlay` carries the stamp's label, city and country.
+
+### 59.2 The readers
+
+| Reader | What it told of a `hidden` post | Now |
+| --- | --- | --- |
+| The Wall feeds, one post, trip posts | town, country, the stamp on the photo | through mapPublicPost and postMediaForViewer |
+| Pulse | the post's town and the copy in `pulse_geo_tags`; its place in the airport tab, the "city" tab and a destination guide | `artifacts/api-server/src/routes/pulse.ts:2156#function pulseRowForViewer`: no place, `no_location` for the card, on no list by town |
+| The Wall v2 | "Popular in <town>", a rank by town | rows without a place (`artifacts/api-server/src/routes/wall.ts:665#postRowForViewer(r, opts.viewerId)`); a suggestion whose only reason was the town is not made |
+| Media (Watch, grid, World, search, map, actions) | town as label, in the search and in the map | the tier `hidden`; the rows have no place (`artifacts/api-server/src/services/media/MediaProjectionService.ts:459#postRowForViewer(row as PostPlaceRow, viewer.viewerId)`), so a search or view of a town leaves it out |
+| Discovery "Live from events" | listed near its event with the event's venue (§42.3, Path A) | not listed: the list is chosen by town |
+| Compass: feed, first load, simple feed | `city`, `country`, "local", the preview of the town, "verified events" of the town | none of them; a page that was kept from before with the town is refused |
+| The passport's postcards | town, country, the stamp on the photo, also without a sign-in | `artifacts/api-server/src/routes/passport.ts:2036#export async function postcardPostIdsWithPlaceWithheld(` says how much is withheld; unread or unknown is everything |
+| The profile's posts, Featured (both without a sign-in), Airport Pulse, popular towns | town and country; listed or counted by town | withheld; not listed, not counted |
+| A hashtag's page | the post in the list of a town; its town as the hashtag's top town | not listed; new uses are written without a town, older ones are not counted |
+| Trails: "more from this place" | the id of the place, for every mode that withholds the venue | grouped under no place for others (§42.3's rule, which this reader had missed) |
+
+### 59.3 The stamp of the town
+
+- Neither way out gives it: not the create (`artifacts/api-server/src/routes/posts.ts:835#!postTownWithheld(data as any)`), not
+  `artifacts/api-server/src/lib/postReleaseEffects.ts:108#!postTownWithheld(post)`. The next verified post from the town that shows it does.
+- A stamp that names its source post is asked again when it is read
+  (`artifacts/api-server/src/services/passport/stampOccurrenceEvidence.ts:135#export async function postsThatHideTheirTown`), so one that
+  an older server gave shows no place, and none can be claimed with such a post as evidence.
+
+### 59.4 What stays, on purpose
+
+- The author has everything: their post, their passport, their profile.
+- What the author says in their own words or links stays: the caption, an event or place they mention, the trip the
+  post is on. Media's page of an event still shows the posts that were linked to it.
+- `passport_stamps` holds no source, so a town stamp that an older server gave for a `hidden` post cannot be told from
+  one that was earned otherwise. It stays. `hashtags/trending` and the suggestions count uses of 48 hours, so a town
+  that was written before this change is out of them two days after the deploy.
+- "Make private" on a waiting post uses the same mode and closes the post altogether; nothing changes there.
+
+### 59.5 Evidence
+
+- `artifacts/api-server/src/test/db/hiddenPostTown.db.test.ts` drives 48 pages on a real PostgreSQL built from the migration chain, as a
+  stranger, a follower, a trip's crew and without a sign-in. Its control releases the post with "City only" and names
+  the pages that then tell the town. Run on the release candidate without this change, the control passes and the
+  other six cases fail; the failure lists 24 pages that named the town.
+- The older cases that stated the old rule follow the decision: A3, B2 and C2 of §42.5, D1, D3b (new) and D4 of
+  §43.4, the parity of the composer's words (§22), and the release cases of `delayedPosting.test.ts`.
+- The composer says of "Hidden": "Nobody else sees where this was: not the place, the city or the country. It earns
+  no city stamp."
+
+Cited, not graded (check:census-scope-coverage):
+- NOT-GRADED: artifacts/api-server/src/services/passport/stampOccurrenceEvidence.ts — §59.3 cites which posts a stamp may rest on; the stamps are graded in census-highlights-memories.
+- NOT-GRADED: artifacts/api-server/src/test/delayedPosting.test.ts — §59.5 cites its release cases as evidence; the waiting itself is graded in no Media row.
+
+Not deployed. No migration.
 
 
 ## 2026-11-16 — Simulator correction evidence (MED-001)

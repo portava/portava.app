@@ -23,7 +23,7 @@ import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
-import { nameVisibilitySet, presentedName } from "../lib/publicIdentity.js";
+import { nameVisibilitySet, presentedName } from "../lib/publicIdentity.js"; import { postRowForViewer } from "../lib/postPlaceDisclosure.js";
 
 const router = Router();
 
@@ -112,7 +112,7 @@ router.get("/featured", asyncHandler(async (req, res) => {
   // String must be a literal directly in .select() so the column-drift checker can parse it.
   let query = sc
     .from("portava_featured")
-    .select("id, post_id, category, featured_at, posts!post_id(id, content, location_city, location_country, author_id, post_media(id, media_type, public_url, thumbnail_url, sort_order, processing_status, storage_path, storage_bucket, thumbnail_storage_path), profiles!author_id(id, username, display_name, name, full_name, avatar_url, verified, is_private))")
+    .select("id, post_id, category, featured_at, posts!post_id(id, content, location_city, location_country, location_privacy_mode, author_id, post_media(id, media_type, public_url, thumbnail_url, sort_order, processing_status, storage_path, storage_bucket, thumbnail_storage_path), profiles!author_id(id, username, display_name, name, full_name, avatar_url, verified, is_private))")
     .eq("status", "live")
     .order("featured_at", { ascending: false })
     .limit(200);
@@ -163,7 +163,7 @@ router.get("/featured", asyncHandler(async (req, res) => {
 
   // Map rows to FeaturedPost objects
   function mapRow(r: any): any {
-    const post = r.posts ?? {};
+    const post = postRowForViewer(r.posts ?? {}, null); // served without a sign-in: nobody is its author here
     const profile = post.profiles ?? {};
     const postMedia: any[] = Array.isArray(post.post_media) ? post.post_media : [];
     const sortedMedia = postMedia
@@ -255,7 +255,7 @@ async function buildFallbackResponse(sc: any, res: any, req: any): Promise<void>
 
   const { data: portavaPosts, error } = await sc
     .from("posts")
-    .select("id, content, location_city, location_country, author_id, like_count, post_media(id, media_type, public_url, thumbnail_url, sort_order, processing_status, storage_path, storage_bucket, thumbnail_storage_path), profiles!author_id(id, username, display_name, name, full_name, avatar_url, verified, is_private)")
+    .select("id, content, location_city, location_country, location_privacy_mode, author_id, like_count, post_media(id, media_type, public_url, thumbnail_url, sort_order, processing_status, storage_path, storage_bucket, thumbnail_storage_path), profiles!author_id(id, username, display_name, name, full_name, avatar_url, verified, is_private)")
     .eq("author_id", portavaProfile.id)
     .eq("status", "active")
     .eq("post_status", "published")
@@ -268,7 +268,7 @@ async function buildFallbackResponse(sc: any, res: any, req: any): Promise<void>
     return;
   }
 
-  const rawPosts = (portavaPosts ?? []) as any[];
+  const rawPosts = ((portavaPosts ?? []) as any[]).map((post) => postRowForViewer(post, null));
 
   if (rawPosts.length === 0) {
     // @Portava itself has no published posts — return a clean empty state.

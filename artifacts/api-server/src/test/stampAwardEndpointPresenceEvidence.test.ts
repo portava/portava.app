@@ -45,6 +45,7 @@ interface World {
   plan_checkins?: Row[] | "error";
   passport_stamps?: Row[] | "error";
   passport_postcards?: Row[] | "error";
+  posts?: Row[] | "error";
 }
 
 const TRIP_ROW = { id: TRIP, status: "completed", destination_city: "Lisbon", destination_country: "Portugal" };
@@ -190,6 +191,15 @@ describe("decidePresenceAward", () => {
     }
   });
 
+  it("verified postcard: a post whose author hid the place is not evidence, and an unread one answers 503", async () => {
+    const decide = (posts: World["posts"]) => decidePresenceAward(worldClient({ passport_postcards: [POSTCARD], posts }), base, { kind: "verified_postcard", postId: POST });
+    assert.equal((await decide([{ id: POST, location_privacy_mode: "city_only" }])).ok, true);
+    const hidden = await decide([{ id: POST, location_privacy_mode: "hidden" }]);
+    assert.deepEqual(!hidden.ok && [hidden.status, hidden.reason], [422, "presence_evidence_absent"]);
+    const unread = await decide("error");
+    assert.deepEqual(!unread.ok && [unread.status, unread.reason], [503, "presence_evidence_unverifiable"]);
+  });
+
   it("verified postcard: an unreadable postcard table answers 503", async () => {
     const d = await decidePresenceAward(worldClient({ passport_postcards: "error" }), base, { kind: "verified_postcard", postId: POST });
     assert.deepEqual(!d.ok && [d.status, d.reason], [503, "presence_evidence_unverifiable"]);
@@ -301,7 +311,7 @@ describe("POST /api/admin/stamps/award and POST /api/stamps/award — a place on
   });
 
   it("internal: with a verified postcard, the stamp carries the POSTCARD's place, source posts", async () => {
-    const r = await run("city_explorer", { passport_postcards: [POSTCARD] }, "/api/stamps/award",
+    const r = await run("city_explorer", { passport_postcards: [POSTCARD], posts: [{ id: POST, status: "active", location_privacy_mode: "none" }] }, "/api/stamps/award",
       { userId: USER, definitionSlug: "city_explorer", evidence: { kind: "verified_postcard", postId: POST } }, asService);
     assert.equal(r.res.status, 201, JSON.stringify(r.res.body));
     assert.deepEqual([r.stamps[0].city, r.stamps[0].country, r.stamps[0].source_type, r.stamps[0].source_id], ["Kyoto", "Japan", "posts", POST]);

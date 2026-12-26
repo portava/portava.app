@@ -16,9 +16,9 @@
  *
  * WHAT THE TABLE SAYS, MEASURED AGAINST THE SERVER (2026-09-26):
  *   • Every mode other than `none` withholds the tagged place's NAME from
- *     everyone but the author. City and country stay attached to the post
- *     (`location_city` / `location_country` are in every public post read).
- *   • `hidden` and `trusted_circle_only` disclose exactly what `city_only`
+ *     everyone but the author. City and country stay on the post, except in
+ *     `hidden`, which withholds them too (owner decision 2026-12-26).
+ *   • `trusted_circle_only` discloses exactly what `city_only`
  *     does. There is no Trusted-Circle-only reveal anywhere on the server —
  *     the circle sees what everyone sees.
  *   • The two delayed modes hold the WHOLE post (not only its place) until the
@@ -90,7 +90,7 @@ const WITHHELD_NAME: Omit<LocationDisclosure, 'release'> = {
  */
 export const DISCLOSURE: Readonly<Record<ComposerLocationMode, LocationDisclosure>> = {
   none: { tier: 'place', placeName: true, city: true, country: true, release: 'now', anyAudienceSeesMore: false },
-  hidden: { ...WITHHELD_NAME, release: 'now' },
+  hidden: { ...WITHHELD_NAME, tier: 'hidden', city: false, country: false, release: 'now' },
   city_only: { ...WITHHELD_NAME, release: 'now' },
   trusted_circle_only: { ...WITHHELD_NAME, release: 'now' },
   delayed_until_exit: { ...WITHHELD_NAME, release: 'after_exit' },
@@ -166,7 +166,7 @@ export function locationPrivacyHint(
     return `Nobody sees the place you tagged — your Trusted Circle included. ${kept}`;
   }
   if (applied === 'hidden') {
-    return `The place you tagged is hidden from everyone. ${kept}`;
+    return 'Nobody else sees where this was: not the place, the city or the country. It earns no city stamp.';
   }
   return `Only your city and country are shared, never the place.`;
 }

@@ -1239,7 +1239,7 @@ describe("D. The public postcard wall — a postcard's copied venue follows its 
   };
   const venues = (r: any) => Object.fromEntries((r.json.postcards as any[]).map((c) => [c.id, c.locationName]));
 
-  it("D1. a non-owner: the withheld, unknown-mode and orphaned postcards lose the venue; city and country stay; the none-mode card is WHOLE", async () => {
+  it("D1. a non-owner: the withheld, unknown-mode and orphaned postcards lose the venue; city and country stay where the mode is known; the none-mode card is WHOLE", async () => {
     use(world([...POSTS(), post("p-orphan", "none")].map((p) => ({ ...p, location_privacy_mode: "none" }))));
     const before = await h.request("GET", "/api/users/target/passport/postcards", null);
     use(world(POSTS()));
@@ -1252,7 +1252,8 @@ describe("D. The public postcard wall — a postcard's copied venue follows its 
       const byId = new Map((res.json.postcards as any[]).map((c) => [c.id, c]));
       const old = new Map((before.json.postcards as any[]).map((c) => [c.id, c]));
       for (const id of ["pc-n"]) assert.deepStrictEqual(byId.get(id), old.get(id), `${id} WHOLE`);
-      for (const id of ["pc-w", "pc-u", "pc-o", "pc-r"]) assert.deepStrictEqual(byId.get(id), { ...old.get(id), locationName: null }, `${id}: one field fewer`);
+      for (const id of ["pc-w", "pc-u", "pc-r"]) assert.deepStrictEqual(byId.get(id), { ...old.get(id), locationName: null }, `${id}: one field fewer`);
+      assert.deepStrictEqual(byId.get("pc-o"), { ...old.get("pc-o"), locationName: null, locationCity: null, locationCountry: null }, "no post, so no mode: it may be a hidden one");
       assert.equal(byId.get("pc-w").locationCity, "Lisbon");
     }
     assert.deepEqual(venues(before), { "pc-n": "Hidden Courtyard", "pc-w": "Hidden Courtyard", "pc-u": "Hidden Courtyard", "pc-r": "Hidden Courtyard", "pc-o": "Hidden Courtyard" }, "the pre-§43 wall served every copy");
@@ -1287,6 +1288,18 @@ describe("D. The public postcard wall — a postcard's copied venue follows its 
     assert.ok(Object.values(venues(res)).every((v) => v === null));
   });
 
+  it("D3b. a `hidden` post's card tells others no town, no country and no stamp drawn on its photo; the owner has them, and the other modes keep theirs", async () => {
+    const photo = (postId: string) => ({ post_id: postId, id: `m-${postId}`, media_type: "image", public_url: "post-media/x.jpg", processing_status: "ready", moderation_status: "approved", sort_order: 0, stamp_overlay: { label: "Lisbon", city: "Lisbon" } });
+    const place = async (token: string | null) => Object.fromEntries(((await h.request("GET", "/api/users/target/passport/postcards", token)).json.postcards as any[])
+      .map((c) => [c.id, [c.locationName, c.locationCity, c.locationCountry, c.media[0]?.stamp_overlay?.city ?? null]]));
+    use({ ...world([post("p-n", "hidden"), post("p-w", "city_only")]), post_media: [photo("p-n"), photo("p-w")] });
+    for (const token of [null, "tok-v"]) {
+      const seen = await place(token);
+      assert.deepEqual([seen["pc-n"], seen["pc-w"]], [[null, null, null, null], [null, "Lisbon", "Portugal", "Lisbon"]], String(token));
+    }
+    assert.deepEqual((await place("tok-t"))["pc-n"], ["Hidden Courtyard", "Lisbon", "Portugal", "Lisbon"]);
+  });
+
   it("D5. census-media MD79: a released 'Publish after I leave' postcard keeps its venue for 24 h after release, then loses it; the read SELECTs published_at", async () => {
     const withRelease = (hoursAgo: number) => POSTS().map((p) => p.id === "p-r" ? { ...p, published_at: new Date(Date.now() - hoursAgo * 3_600_000).toISOString() } : p);
     use(world(withRelease(1)));
@@ -1300,13 +1313,17 @@ describe("D. The public postcard wall — a postcard's copied venue follows its 
   });
 
   it("D4. the two helpers", async () => {
-    const card0 = { postId: "p", locationName: "V", locationCity: "C" };
-    assert.equal(postcardForViewer(card0, new Set()), card0, "not withheld: the same object");
-    assert.deepStrictEqual(postcardForViewer(card0, new Set(["p"])), { postId: "p", locationName: null, locationCity: "C" });
-    assert.deepStrictEqual(postcardForViewer({ postId: null, locationName: "V" }, new Set()), { postId: null, locationName: null }, "no post: unknown mode");
-    const sc = fakeDb({ tables: { posts: [post("a", "none"), post("b", "hidden"), { ...post("c", "hidden"), author_id: "me" }] } });
-    assert.deepEqual([...(await postcardPostIdsWithPlaceWithheld(sc, ["a", "b", "c", "gone"], "me"))].sort(), ["b", "gone"]);
+    const card0 = { postId: "p", locationName: "V", locationCity: "C", locationCountry: "L" };
+    assert.equal(postcardForViewer(card0, new Map()), card0, "not withheld: the same object");
+    assert.deepStrictEqual(postcardForViewer(card0, new Map([["p", "venue"]])), { ...card0, locationName: null });
+    const nowhere = { locationName: null, locationCity: null, locationCountry: null };
+    assert.deepStrictEqual(postcardForViewer(card0, new Map([["p", "everything"]])), { postId: "p", ...nowhere });
+    assert.deepStrictEqual(postcardForViewer({ ...card0, postId: null }, new Map()), { postId: null, ...nowhere }, "no post: unknown mode");
+    const sc = fakeDb({ tables: { posts: [post("a", "none"), post("b", "hidden"), { ...post("c", "hidden"), author_id: "me" }, post("d", "city_only")] } });
+    assert.deepEqual([...(await postcardPostIdsWithPlaceWithheld(sc, ["a", "b", "c", "d", "gone"], "me"))].sort(), [["b", "everything"], ["d", "venue"], ["gone", "everything"]]);
     assert.deepEqual([...(await postcardPostIdsWithPlaceWithheld(sc, [], "me"))], []);
+    const unread = fakeDb({ tables: { posts: [post("a", "none")] }, failTables: new Set(["posts"]) });
+    assert.deepEqual([...(await postcardPostIdsWithPlaceWithheld(unread, ["a"], "me"))], [["a", "everything"]], "unread: nothing is told");
   });
 });
 

@@ -235,7 +235,7 @@ router.get("/pulse", async (req, res) => {
   const visibilityFilter = TAB_VISIBILITY[tab];
   // In-memory re-check of the delayed-publish gate (same predicate as the query
   // filter above): a row fed past the DB filter must still never be served.
-  let rows = ((data as any[]) ?? []).filter((r) => isPostPublished(r));
+  let rows = ((data as any[]) ?? []).filter((r) => isPostPublished(r)).flatMap((r) => pulseRowForViewer(r, user.id, destinationScope || (tab === "airport" && !!airportCity))); // mode `hidden`: no town from here on, and not listed by one
   if (destinationScope) {
     // Re-check the scope in memory (a row fed past the query must still never be
     // served) and drop a post whose own label CONFLICTS with its tag: the
@@ -418,7 +418,7 @@ router.get("/pulse", async (req, res) => {
         isOfficial: (profile.is_official as boolean) ?? false,
       } : null,
       // Structured media items (photo + video); legacy mediaUrls preserved for backward compat
-      media: filterPublicMedia(row.post_media),
+      media: postMediaForViewer(filterPublicMedia(row.post_media), row, user.id),
       // Rich-text span whitelists
       spanTags:         spans.tags,
       spanHashtags:     spans.hashtagUsages,
@@ -2142,4 +2142,18 @@ export function eventCardExpiry(ev: { starts_at?: string | null; ends_at?: strin
   if (ev.ends_at) return ev.ends_at;
   const startMs = ev.starts_at ? Date.parse(ev.starts_at) : NaN;
   return Number.isNaN(startMs) ? null : new Date(startMs + EVENT_CHECKIN_ASSUMED_DURATION_MS).toISOString();
+}
+
+// ── Mode `hidden`: town and country too (owner decision 2026-12-26) ───────────
+import { postMediaForViewer, postRowForViewer, postTownWithheldFrom } from "../lib/postPlaceDisclosure.js";
+
+/**
+ * One feed row as Pulse may use it for this viewer: itself; or, when its author
+ * hid the place, a row without one; or none, on a list that was chosen by town.
+ * The geo tag is a copy of the town, so it goes too. `no_location` is what the
+ * card reads as "show no place", where a missing tag would read as a city.
+ */
+function pulseRowForViewer(row: any, viewerId: string, listedByTown: boolean): any[] {
+  if (!postTownWithheldFrom(row, viewerId)) return [row];
+  return listedByTown ? [] : [{ ...postRowForViewer(row, viewerId), pulse_geo_tags: { location_visibility: "no_location" } }];
 }

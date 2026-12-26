@@ -389,7 +389,7 @@ async function loadTier1(
     try {
       const { data: raw } = await db
         .from("posts")
-        .select("id, content, created_at, author_id, post_status, status, visibility, has_video, category")
+        .select("id, content, created_at, author_id, post_status, status, visibility, has_video, category, location_privacy_mode")
         .eq("location_city", profile.currentCity)
         .eq("status", "active")
         // City pulse is a SHARED surface. This query had no visibility
@@ -405,8 +405,8 @@ async function loadTier1(
         .limit(20);
       pulsePreview = (await keepRecommendations(db, userId, (raw as any[]) ?? [], recommendedPost))
         .filter((p: any) =>
-          // Authorization: exclude posts from blocked users
-          !excluded.has(p.author_id) && !hidden.has(p.id) &&
+          // Authorization: exclude posts from blocked users; and a post that hides its town is not listed by it
+          !excluded.has(p.author_id) && !hidden.has(p.id) && !postTownWithheldFrom(p, userId) &&
           // Privacy: exclude posts pending delayed-publish
           (!p.post_status || p.post_status === "published") &&
           // Privacy: second gate on visibility, deliberately redundant with the
@@ -419,7 +419,7 @@ async function loadTier1(
           !(isCellular && p.has_video === true),
         )
         .slice(0, 5)
-        .map(({ post_status: _ps, status: _s, visibility: _v, has_video: _hv, category: _c, ...rest }: any) => rest);
+        .map(({ post_status: _ps, status: _s, visibility: _v, has_video: _hv, category: _c, location_privacy_mode: _pm, ...rest }: any) => rest);
     } catch { /* non-fatal */ }
   }
   items.push({ type: 'city_pulse_preview', tier: 1, cachedAt: now, data: pulsePreview });
@@ -796,4 +796,4 @@ function topBuddyItem(row: Record<string, unknown>): Record<"user_id" | "display
 }
 
 // Declared below so that no cited line above moves; ESM hoists imports.
-import { keepRecommendations, recommendedEvent, recommendedPost } from "../lib/recommendationChoices.js";
+import { keepRecommendations, recommendedEvent, recommendedPost } from "../lib/recommendationChoices.js"; import { postTownWithheldFrom } from "../lib/postPlaceDisclosure.js";

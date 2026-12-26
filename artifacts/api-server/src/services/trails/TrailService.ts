@@ -357,7 +357,7 @@ export async function servableMembers(
   };
 
   const [posts, events, routes, places] = await Promise.all([
-    readRows("posts", (ids) => sc.from("posts").select("id, author_id, visibility, status, post_status, deleted_at, tombstoned_at, publish_at, trip_id, canonical_place_id, location_place_id, primary_media_type, media_type, content").in("id", ids), idsOf("post")),
+    readRows("posts", (ids) => sc.from("posts").select("id, author_id, visibility, status, post_status, deleted_at, tombstoned_at, publish_at, trip_id, canonical_place_id, location_place_id, location_privacy_mode, published_at, primary_media_type, media_type, content").in("id", ids), idsOf("post")),
     readRows("events", (ids) => sc.from("events").select("id, host_id, visibility, state, verified_only, trust_score_min, age_min, age_max").in("id", ids), idsOf("event")),
     readRows("route_plans", (ids) => sc.from("route_plans").select("id, owner_user_id, trip_id, status").in("id", ids), idsOf("route")),
     readDiscoveryPlaceFacts(sc, idsOf('place')).then(rows => {
@@ -378,7 +378,7 @@ export async function servableMembers(
       if (p.publish_at && Date.parse(p.publish_at) > nowMs) continue;
       if (!decidePostReadable({ author_id: p.author_id, visibility: p.visibility, trip_id: p.trip_id }, viewerId ?? "", false, false).readable) continue;
       creatorId = typeof p.author_id === "string" ? p.author_id : null;
-      clusterPlaceId = (p.canonical_place_id ?? p.location_place_id ?? null) as string | null; mediaType = String(p.primary_media_type ?? p.media_type ?? "text"); text = typeof p.content === "string" ? p.content : null;
+      clusterPlaceId = (postPlaceWithheldFrom(p, viewerId) ? null : p.canonical_place_id ?? p.location_place_id ?? null) as string | null; mediaType = String(p.primary_media_type ?? p.media_type ?? "text"); text = typeof p.content === "string" ? p.content : null;
     } else if (m.source_type === "event") {
       const e = events?.get(m.source_id);
       if (!e || !access.event(e)) continue;              // §64: 2033's public-read rule, else its host only
@@ -1886,7 +1886,7 @@ import {
 } from "../../lib/discoveryTrailHealth.js";
 import { isTrailContentState, TRAIL_SIGNALS } from "../../lib/discoveryTrailObject.js";
 import { normalizeLocationName, haversineKm } from "../../lib/canonicalLocations.js";
-import type { AttachSourceVerdict } from "./trailAttachIntegrity.js"; import { trailPersonalizedPicks } from "../../lib/discoverySurfaceObjectiveRank.js";  // §93 (W11-X1, DV-09)
+import type { AttachSourceVerdict } from "./trailAttachIntegrity.js"; import { postPlaceWithheldFrom } from "../../lib/postPlaceDisclosure.js"; import { trailPersonalizedPicks } from "../../lib/discoverySurfaceObjectiveRank.js";  // §93 (W11-X1, DV-09)
 
 /** What serving one flag-on modules page owes the database, settled after the response (`settleTrailModulesServe`). */
 export interface TrailServeEffects {

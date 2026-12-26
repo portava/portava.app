@@ -33,7 +33,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { gemCeilingAtPlace, loadGemPlaceContext } from "./mediaLocationVisibility.js";
 import { logger } from "./logger.js";
-import { postPlaceWithheld } from "./postSchemas.js";
+import { mapPublicPost, postPlaceWithheld, postTownWithheld } from "./postSchemas.js";
 
 /** The row shape the rule reads. */
 export interface PostPlaceRow {
@@ -109,4 +109,35 @@ export async function gemPlaceTest(sc: SupabaseClient, placeIds: readonly string
     logger.warn({ err, code: "gem_places_unreadable" }, "posts: whether these places are near a hidden gem is unknown; they are withheld");
     return () => true;
   }
+}
+
+// ── Mode `hidden`: town and country too (owner decision 2026-12-26) ───────────
+
+/** Are this post's town and country withheld from THIS viewer as well? Never from its author. */
+export function postTownWithheldFrom(row: PostPlaceRow, viewerId: string | null | undefined): boolean {
+  return postTownWithheld(row) && postPlaceWithheldFrom(row, viewerId);
+}
+
+/**
+ * A post row as a reader may work with it for THIS viewer: the same object, or,
+ * when the town is withheld from them, a copy without any place.
+ *
+ * Applied where the rows are READ, not where they are served. A town that is
+ * still in the row is told in many ways: a label, a reason ("Popular in ..."), a
+ * place on a list that is chosen by town, an order. A row that no longer has it
+ * can tell none of them. (The other withholding modes keep the town, and their
+ * venue is stripped at the response: census-media §43.)
+ */
+export function postRowForViewer<T extends PostPlaceRow>(row: T, viewerId: string | null | undefined): T {
+  return postTownWithheldFrom(row, viewerId) ? (mapPublicPost(row) as T) : row;
+}
+
+/**
+ * A post's media as THIS viewer may be given it. A stamp that is drawn on a
+ * photo carries the name of its town, so it goes with the town.
+ */
+export function postMediaForViewer<M extends object>(media: M[], row: PostPlaceRow, viewerId: string | null | undefined): M[];
+export function postMediaForViewer<M extends object>(media: M[] | null, row: PostPlaceRow, viewerId: string | null | undefined): M[] | null;
+export function postMediaForViewer<M extends object>(media: M[] | null, row: PostPlaceRow, viewerId: string | null | undefined): M[] | null {
+  return media && postTownWithheldFrom(row, viewerId) ? media.map((one) => ({ ...one, stamp_overlay: null })) : media;
 }

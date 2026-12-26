@@ -18,7 +18,7 @@
 import { Router } from "express";
 import { sendError, optionalUserFromToken } from "../lib/http"; import { tripsWithoutDates } from "../lib/privacy/absenceDisclosure.js"; import { isFlagEnabled } from "../lib/featureFlags.js";
 import { getServiceClient } from "../lib/supabase";
-import { resolveMediaForPosts } from "../lib/postMediaResolve.js"; import { byPlace, cursorAfter, isAfterCursor, nextTabCursor, tabPage } from "../lib/profileTabPage.js";
+import { resolveMediaForPosts } from "../lib/postMediaResolve.js"; import { postRowForViewer } from "../lib/postPlaceDisclosure.js"; import { byPlace, cursorAfter, isAfterCursor, nextTabCursor, tabPage } from "../lib/profileTabPage.js";
 import { eventsStillOpenTo } from "../compass/CompassEventAccess.js"; import { nameVisibilitySet } from "../lib/publicIdentity"; import { fetchBlockedSet } from "../lib/blocks.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { profilePostTiers } from "../lib/profilePostTiers.js";
 import {
   resolveProfileVisibility,
@@ -173,7 +173,7 @@ router.get("/users/:username/posts", async (req, res) => {
 
   let query = sc
     .from("posts")
-    .select("id, content, post_reference_id, media_urls, location_city, location_country, trip_id, created_at, post_status")
+    .select("id, content, post_reference_id, media_urls, location_city, location_country, location_privacy_mode, trip_id, created_at, post_status")
     .eq("author_id", target.id)
     .eq("post_status", "published").eq("status", "active").is("deleted_at", null).in("visibility", tiers);
   query = tabPage(query, cursor, { by: "created_at" }).limit(limit + 1);
@@ -194,7 +194,7 @@ router.get("/users/:username/posts", async (req, res) => {
   // external references only (ruled 2026-08-12). One query per page, then a
   // pure merge — see lib/postMediaResolve.ts.
   const mediaByPost = await resolveMediaForPosts(sc, rows.slice(0, limit) as any[]);
-  const items = rows.slice(0, limit).map((r: any) => ({
+  const items = rows.slice(0, limit).map((r: any) => (guard.isOwner ? r : postRowForViewer(r, null))).map((r: any) => ({
     id: r.id,
     content: r.content ?? null,
     postReferenceId: r.post_reference_id ?? null,
