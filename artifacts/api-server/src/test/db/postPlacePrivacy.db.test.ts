@@ -468,7 +468,7 @@ describe("only a post everybody may see puts a point on the shared places list",
     ["deleted", (id) => call("DELETE", `/posts/${id}`, undefined, 204)],
     ["made private in Media", (id) => call("PATCH", `/media/${id}`, { visibility: "private" }, 200)],
     ["deleted in Media", (id) => call("DELETE", `/media/${id}`, undefined, 200)],
-    ["removed by a moderator", (id) => call("POST", `/admin/media/${id}/moderate`, { target: "post", action: "flag", reason: "synthetic" }, 200)],
+    ["removed by a moderator", (id) => call("POST", `/admin/media/${id}/moderate`, { target: "post", action: "flag", reason: "synthetic" }, 200, { authorization: `Bearer ${admin.token}` })],
     ["hidden by an admin", async (id) => {
       const report = randomUUID();
       await db.exec(`INSERT INTO public.reports(id, reporter_id, target_type, target_id, reason_code) VALUES (${lit(report)}, ${lit(stranger.id)}, 'post', ${lit(id)}, 'other')`);
