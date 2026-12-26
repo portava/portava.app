@@ -215,17 +215,17 @@ describe("a post that is released without its location", { skip: PRESSED_SKIP_RE
   async function assertNobodyLearnsWhere(id: string, how: string): Promise<void> {
     assert.deepEqual({ namedOn: await thatName(PAGES, id), listedBy: await thatListIt(id) }, { namedOn: [], listedBy: [] }, how);
   }
-  /** The author has the whole place, on the post and in their passport. */
-  async function assertTheAuthorKeepsIt(id: string): Promise<void> {
+  /** The author has the whole place, on the post and in their passport. "Release now" takes it off the post; the card in their passport keeps it. */
+  async function assertTheAuthorKeepsIt(id: string, onThePost = true): Promise<void> {
     const own = await call(author, "GET", `/posts/${id}`, undefined, 200);
-    assert.deepEqual([own.location_name, own.location_city, own.location_country], [VENUE, TOWN, COUNTRY]);
+    assert.deepEqual([own.location_name, own.location_city, own.location_country], onThePost ? [VENUE, TOWN, COUNTRY] : [null, null, null]);
     assert.equal(own.media[0].stamp_overlay.city, TOWN);
     for (const path of ["/me/passport/postcards", `/users/${author.handle}/passport/postcards`]) {
       const card = (await call(author, "GET", path, undefined, 200)).postcards.find((one: any) => one.postId === id);
       assert.deepEqual([card.locationName, card.locationCity, card.locationCountry], [VENUE, TOWN, COUNTRY], path);
     }
     const [listed] = (await call(author, "GET", `/users/${author.handle}/posts`, undefined, 200)).items;
-    assert.deepEqual([listed.locationCity, listed.locationCountry], [TOWN, COUNTRY]);
+    assert.deepEqual([listed.locationCity, listed.locationCountry], onThePost ? [TOWN, COUNTRY] : [null, null]);
   }
   const stampedTowns = async () => (await db.query<{ city: string }>(`SELECT city FROM public.passport_stamps WHERE user_id = ${lit(author.id)} AND stamp_type = 'city'`)).map((row) => row.city);
 
@@ -251,12 +251,12 @@ describe("a post that is released without its location", { skip: PRESSED_SKIP_RE
 
   // ── the promise ────────────────────────────────────────────────────────────
 
-  it("\"Release now\" tells nobody where it was, and leaves the author everything", async () => {
+  it("\"Release now\" tells nobody where it was; the author keeps it in their own passport", async () => {
     const id = await post();
     await withoutLocation(id);
     await assertNobodyLearnsWhere(id, "released without location");
     assert.ok((await answer(PAGES[0]!, id)).includes(CAPTION), "the post itself is out");
-    await assertTheAuthorKeepsIt(id);
+    await assertTheAuthorKeepsIt(id, false);
     // The hashtag counts for no town: not on its page, nor in what is popular in one.
     assert.deepEqual(await db.query(`SELECT city, country FROM public.hashtag_usage WHERE source_id = ${lit(id)}`), [{ city: null, country: null }]);
     await nothingPosted();

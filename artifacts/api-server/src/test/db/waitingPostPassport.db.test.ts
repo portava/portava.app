@@ -362,7 +362,7 @@ describe("the copy of a post in the passport follows its post", { skip: PRESSED_
       ["its author has left", (id) => release(id), WITH_VENUE],
       ["\"Release now without location\"", (id) => call("POST", `/posts/${id}/publish-now-without-location`, {}, 200), NOTHING],
       ["only the town", (id) => call("PATCH", `/posts/${id}/location-privacy`, { locationPrivacyMode: "city_only" }, 200), TOWN_ONLY],
-      ["at once, with a hidden location", async () => {}, TOWN_ONLY, { locationPrivacyMode: "hidden" }],
+      ["at once, with a hidden location", async () => {}, NOTHING, { locationPrivacyMode: "hidden" }],
     ];
     for (const [when, comeOut, told, made] of ways) {
       const id = await post(made);
