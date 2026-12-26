@@ -5976,7 +5976,7 @@
         "db/rollback/2026-12-26-4424-trip-shown-in-discovery-rollback.sql": "c492bb1c79a890cb67cb8f6856ac9c31bebe86b8",
         "artifacts/api-server/src/migrations/4424_trip_shown_in_discovery.sql": "657d2baeadbc1acd5e3ec89186f27450dcc055c0",
         "artifacts/api-server/src/test/db/tripShownInDiscovery.db.test.ts": "ed8a2f521a86c97fe55e0271d83cdde05b926066",
-        "artifacts/api-server/src/test/db/accountDeletionPlaces.db.test.ts": "92eb7ae7bb694eecc13e5da7a711b3eb999173e7",
+        "artifacts/api-server/src/test/db/accountDeletionPlaces.db.test.ts": "c03ff335e9f7da7150f8f0975333ab72cff68dea",
         "artifacts/api-server/src/domain/trips/projections/TripMapCrewPresence.ts": "b3ac9a15d533000b77d262e013d3e0f9e869fff0",
         "artifacts/api-server/src/test/db/intelPromotionWeeklyIds.db.test.ts": "8a564f0666514f1e29eabb6ae047805213c45cff",
         "artifacts/api-server/src/test/db/moderatorDecidesPost.db.test.ts": "10166b4299252ab98b3d330d94c4a2bca37e2515",

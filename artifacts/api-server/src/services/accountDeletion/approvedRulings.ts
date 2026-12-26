@@ -151,7 +151,7 @@ export async function approvedRulingsReady(sc: any, given: Rulings = today): Pro
 export async function carryOutApprovedRulings(sc: any, userId: string, { request, token }: { request: string; token: string }, moment: Moment, given: Rulings = today): Promise<Record<string, number>> {
   const { work, problems } = approvedWork(given), touched: Record<string, number> = {};
   if (problems.length > 0) throw new Error(`${APPROVALS_UNFIT}:${problems.join('; ')}`);
-  const now = moment === 'last' ? work : work.filter(({ first, table }) => (moment === 'first' ? first && table !== NEEDED_BY_THE_POSTS : STILL_WRITTEN.includes(table)));
+  const now = moment === 'last' ? work : work.filter(({ first, table }) => (moment === 'first' ? first && !LEFT_TO_THE_POSTS.includes(table) : STILL_WRITTEN.includes(table)));
   try {
     for (const proposal of now) touched[proposal.table] = await carryOut(sc, userId, { request, token }, proposal);
   } finally { if (now.length > 0) logger.info({ moment, touched, tables: now.length }, 'account deletion: approved rulings'); }
@@ -176,7 +176,7 @@ async function carryOut(sc: any, userId: string, { request, token }: { request: 
 /** Where a request that stays open after the claim (lib/accountErasureGate.ts) can write the id
  * of the person after the last moment, and nothing but a ruling takes it away: a call for help
  * in a chat and the notice about it, a trip in an emergency, leaving a shared map. */
-export const STILL_WRITTEN: readonly string[] = ['telegraph_outbox', 'notification_dispatch_pending', 'trip_events', 'trip_command_receipts', 'locate_friends_audit']; /* Which post put which place on the shared list stands only here. Each post takes its place away first (postPlaces.ts) and the row with it; at the first moment it would be too early, and the place would stay for good. The last moment does what is left. */ const NEEDED_BY_THE_POSTS = 'external_place_references';
+export const STILL_WRITTEN: readonly string[] = ['telegraph_outbox', 'notification_dispatch_pending', 'trip_events', 'trip_command_receipts', 'locate_friends_audit'];
 /** The table that such an error names. */
 export const stoppedAt = (error: any): string => { const [code, table] = String(error?.message).split(':'); return code === RULING_STOPPED && table ? table : 'what was approved for single tables'; };
 export const rowsIn = (touched: Readonly<Record<string, number>>): number => Object.values(touched).reduce((sum, rows) => sum + rows, 0);
@@ -190,3 +190,8 @@ export function rulingStopped(error = '', moment: Moment = 'last'): string {
   if (why.join(':') === MORE_ROWS) return `This attempt changed as many rows of ${table} as one attempt takes, and nothing went wrong. Continue: start the next attempt, which goes on with the rest`;
   return `What was approved for ${table} could not be carried out in full. ${stays}. Start another reviewed attempt, which goes on from there`;
 }
+
+/** Marked `first`, because its rows are found through the posts. Each post takes its own row
+ * along, with the place it had put on the shared list, and that row is the only way to the
+ * place (postPlaces.ts). Deleted at the first moment, the place would stay for good. */
+const LEFT_TO_THE_POSTS: readonly string[] = ['external_place_references'];
