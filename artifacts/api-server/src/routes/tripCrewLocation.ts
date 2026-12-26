@@ -22,7 +22,7 @@
  */
 import { Router, type Response } from "express"; import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { requireUser, sendError } from "../lib/http.js"; import { startTime } from "pino-http"; import { isHiddenInSettings } from "../services/location/locationSharingAllowed.js";
+import { requireUser, sendError } from "../lib/http.js"; import { isOnlyTheRecord } from "../domain/trips/services/TripCrewSharingStanding.js"; import { startTime } from "pino-http"; import { isHiddenInSettings } from "../services/location/locationSharingAllowed.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { isFlagEnabled } from "../lib/featureFlags.js";
 import { getRestrictionState } from "../services/trust/TrustRestrictionService.js";
@@ -82,7 +82,7 @@ const router = Router(); router.use("/trips/:tripId/crew", (_req, res, next) => 
  * the vocabulary this codebase already carries for exactly that (lib/http.ts).
  */
 type RoleRead<T extends string> =
-  | { readable: true; role: T | null }
+  | { readable: true; role: T | null; onlyTheRecord?: true }
   | { readable: false; role: null };
 
 const UNREADABLE = { readable: false, role: null } as const;
@@ -93,7 +93,7 @@ const UNREADABLE = { readable: false, role: null } as const;
  */
 function refuseUnlessMember(
   res: Parameters<typeof sendError>[0],
-  read: { readable: boolean; role: string | null },
+  read: { readable: boolean; role: string | null; onlyTheRecord?: true },
   notMemberMessage?: string, unread?: { reason: string },
 ): boolean {
   if (!read.readable) {
@@ -105,7 +105,7 @@ function refuseUnlessMember(
     return true;
   }
   if (!read.role) {
-    sendError(res, "not_member", notMemberMessage);
+    sendError(res, "not_member", read.onlyTheRecord ? "You have the record of this trip. Where the crew is, is only for people who are on the trip now." : notMemberMessage); // the app shows this sentence
     return true;
   }
   return false;
@@ -114,7 +114,7 @@ function refuseUnlessMember(
 async function getMemberRole(
   db: ReturnType<typeof getServiceClient>,
   tripId: string,
-  userId: string,
+  userId: string, /** "crew": on the trip now, so not with only the record of an ended trip. "own": for what is theirs alone (seeing their choices, hiding), where that record is enough. */ what: "crew" | "own" = "crew",
 ): Promise<RoleRead<"owner" | "member">> {
   if (!db) return UNREADABLE;
   try {
@@ -124,14 +124,14 @@ async function getMemberRole(
       .eq("id", tripId)
       .maybeSingle();
     if (tripErr) return UNREADABLE;
-    if ((trip as any)?.owner_id === userId) return { readable: true, role: "owner" };
+    const owns = (trip as any)?.owner_id === userId; if (owns && what === "own") return { readable: true, role: "owner" };
 
+    // Otherwise the organizer's own row is read first, whatever its role: a row that is only the record of the trip decides against them.
     const { data: member, error: memberErr } = await db
       .from("trip_members")
-      .select("role, status")
+      .select("role, status, permissions")
       .eq("trip_id", tripId)
       .eq("user_id", userId)
-      .in("role", ["owner", "co_host", "member"])
       .maybeSingle();
     // DENY IS NOT UNKNOWN. supabase-js RESOLVES on a database error, so `member`
     // was null both for "there is no such row" and for "the roster could not be
@@ -141,9 +141,9 @@ async function getMemberRole(
     // What it may not do is TELL THE MEMBER THEY ARE NOT ONE, and 403 is not
     // retryable. The error is now carried out so the route can answer 503.
     if (memberErr) return UNREADABLE;
-    if (!member) return { readable: true, role: null };
-    const status = (member as any).status ?? "accepted";
-    if (status !== "accepted") return { readable: true, role: null };
+    if (what === "crew" && isOnlyTheRecord(member)) return { readable: true, role: null, onlyTheRecord: true }; if (owns) return { readable: true, role: "owner" };
+    const status = (member as any)?.status ?? "accepted";
+    if (!["owner", "co_host", "member"].includes((member as any)?.role) || status !== "accepted") return { readable: true, role: null };
     return { readable: true, role: "member" };
   } catch {
     return UNREADABLE;
@@ -197,19 +197,19 @@ async function getMemberRoleAny(
       .eq("id", tripId)
       .maybeSingle();
     if (tripErr) return UNREADABLE;
-    if ((trip as any)?.owner_id === userId) return { readable: true, role: "owner" };
+    const owns = (trip as any)?.owner_id === userId;
 
+    // As in getMemberRole: the organizer's own row first, whatever its role.
     const { data: member, error: memberErr } = await db
       .from("trip_members")
-      .select("role, status")
+      .select("role, status, permissions")
       .eq("trip_id", tripId)
       .eq("user_id", userId)
-      .in("role", ["owner", "co_host", "member", "invited"])
       .maybeSingle();
     // Same ruling as getMemberRole: still fail-closed, no longer mute.
     if (memberErr) return UNREADABLE;
-    if (!member) return { readable: true, role: null };
-    if (!statusStillOnTrip(member)) return { readable: true, role: null };
+    if (isOnlyTheRecord(member)) return { readable: true, role: null, onlyTheRecord: true }; if (owns) return { readable: true, role: "owner" };
+    if (!["owner", "co_host", "member", "invited"].includes((member as any)?.role) || !statusStillOnTrip(member)) return { readable: true, role: null };
     return { readable: true, role: (member as any).role as string };
   } catch {
     return UNREADABLE;
@@ -240,7 +240,7 @@ async function getAcceptedMemberIds(
   try {
     const [ownerRes, membersRes] = await Promise.all([
       db.from("trips").select("owner_id").eq("id", tripId).maybeSingle(),
-      db.from("trip_members").select("user_id, status").eq("trip_id", tripId).in("role", ["owner", "co_host", "member"]),
+      db.from("trip_members").select("user_id, status, permissions").eq("trip_id", tripId).in("role", ["owner", "co_host", "member"]),
     ]);
     // THE SHARPEST FORM OF THE SWALLOWED READ IN THIS FILE. An unreadable
     // roster returned [], every requested recipient then failed the
@@ -251,9 +251,9 @@ async function getAcceptedMemberIds(
     if ((ownerRes as any).error || (membersRes as any).error) return { readable: false, ids: [] };
     const ids: string[] = [];
     const ownerId = (ownerRes.data as any)?.owner_id;
-    if (ownerId) ids.push(ownerId);
+    if (ownerId && !((membersRes.data as any[]) ?? []).some((row) => row.user_id === ownerId && isOnlyTheRecord(row))) ids.push(ownerId);
     for (const row of ((membersRes.data as any[]) ?? [])) {
-      if (String((row as any).status ?? "accepted") !== "accepted") continue;
+      if (String((row as any).status ?? "accepted") !== "accepted" || isOnlyTheRecord(row)) continue;
       if (row.user_id && !ids.includes(row.user_id)) ids.push(row.user_id);
     }
     return { readable: true, ids };
@@ -332,7 +332,7 @@ router.get("/trips/:tripId/crew/location-preferences", async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured"); return; }
 
   const { tripId } = req.params;
-  const roleRead = await getMemberRole(sc, tripId, user.id);
+  const roleRead = await getMemberRole(sc, tripId, user.id, "own");
   if (refuseUnlessMember(res, roleRead, "Only accepted trip members can view crew preferences")) return;
 
   try {
@@ -385,7 +385,7 @@ router.post("/trips/:tripId/crew/ghost-mode/enable", async (req, res) => {
   }
 
   const { tripId } = req.params;
-  const roleRead = await getMemberRole(sc, tripId, user.id);
+  const roleRead = await getMemberRole(sc, tripId, user.id, "own");
   if (refuseUnlessMember(res, roleRead)) return;
 
   const result = await setGhostMode(sc, tripId, user.id, true, inTime(res), res[startTime]);

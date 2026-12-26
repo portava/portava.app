@@ -12,7 +12,7 @@
  */
 import { Router } from "express";
 import { z } from "zod";
-import { requireUser, sendError } from "../lib/http.js";
+import { isLiveTripMember, requireUser, sendError } from "../lib/http.js"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard.js";
 import { getServiceClient } from "../lib/supabase.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js";
 import { nameVisibilitySet } from "../lib/publicIdentity.js";
 import { calculateDistanceMeters } from "../lib/locationVerify.js";
@@ -930,7 +930,7 @@ router.get("/trips/:tripId/geofence/attendance", async (req, res) => {
   if (!trip || (trip as any).owner_id !== user.id) {
     sendError(res, "forbidden", "Only the trip owner can view attendance");
     return;
-  }
+  } if (!(await isLiveTripMember(db, tripId, user.id))) { sendError(res, "forbidden", "Only an organizer who is on the trip now can view attendance"); return; } // the record of an ended trip does not show who is where; unread throws a 503
 
   const { data: gf, error: gfErr } = await db
     .from("plan_geofences")
@@ -962,7 +962,7 @@ router.get("/trips/:tripId/geofence/attendance", async (req, res) => {
   // page was guessing.
   const { data: members, error: membersErr } = await db
     .from("trip_members")
-    .select("user_id")
+    .select("user_id, permissions")
     .eq("trip_id", tripId)
     .eq("role", "member").eq("status", "accepted");
 
@@ -972,7 +972,7 @@ router.get("/trips/:tripId/geofence/attendance", async (req, res) => {
     return;
   }
 
-  const memberIds: string[] = (members ?? []).map((m: any) => m.user_id);
+  const memberIds: string[] = (members ?? []).filter((m) => retainedAccessOf(m) !== "retained_record_only").map((m: any) => m.user_id); // expected is who is on the trip now
 
   // Check-in rows
   const { data: checkins, error: checkinsErr } = await db

@@ -8,7 +8,7 @@
  *   callHistoryLine() formatter (mirrors emitBookingMilestone).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isAcceptedMembership } from "../http.js";
+import { isAcceptedMembership } from "../http.js"; import { retainedAccessOf } from "../tripRetainedRecordGuard.js";
 import type { CallStore } from "./callReconciler";
 import { callHistoryLine, groupCallEndLine } from "./callStateMachine";
 import type { CallModerationAction, CallParticipant, CallSession, CallStatus } from "./callTypes";
@@ -460,15 +460,15 @@ async function readRemovedParticipants(sc: SupabaseClient, callIds: string[]): P
   return data.map((r: any) => ({ callId: r.call_id, userId: r.user_id }));
 }
 
-/** The rule of requireTripMember with status "accepted", for several people at once. Throws when it could not be read. */
+/** The rule of isLiveTripMember, for several people at once: a place that is only the record of an ended trip is none. Throws when it could not be read. */
 async function readTripPlaces(sc: SupabaseClient, tripId: string, userIds: string[]): Promise<Set<string>> {
   const [members, trip] = await Promise.all([
-    sc.from("trip_members").select("user_id, role, status").eq("trip_id", tripId).in("user_id", userIds),
+    sc.from("trip_members").select("user_id, role, status, permissions").eq("trip_id", tripId).in("user_id", userIds),
     sc.from("trips").select("owner_id").eq("id", tripId).maybeSingle(),
   ]);
   if (members.error || !Array.isArray(members.data) || trip.error) throw new RoomReadUnavailable();
-  const rows = members.data as Array<{ user_id: string; role: string; status: string | null }>;
-  const places = new Set(rows.filter(isAcceptedMembership).map((r) => r.user_id));
+  const rows = members.data as Array<{ user_id: string; role: string; status: string | null; permissions?: unknown }>;
+  const places = new Set(rows.filter((r) => isAcceptedMembership(r) && retainedAccessOf(r) !== "retained_record_only").map((r) => r.user_id));
   const owner = (trip.data as { owner_id?: string | null } | null)?.owner_id;
   if (owner && userIds.includes(owner) && !rows.some((r) => r.user_id === owner)) places.add(owner);
   return places;

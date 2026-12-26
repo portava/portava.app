@@ -40,7 +40,7 @@ import {
 import { checkRateLimit } from "../lib/rateLimit.js"; import { needHelpDeadline, needHelpLeft, needHelpReach, needHelpWithin } from "../lib/needHelpReach.js";
 import { NotificationService, rowToDto } from "../services/notifications/NotificationService.js";
 import { NotificationRouter as NotifRouter } from "../services/notifications/NotificationRouter.js";
-import { nameVisibilitySet, nameVisibleFor } from "../lib/publicIdentity.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js";
+import { nameVisibilitySet, nameVisibleFor } from "../lib/publicIdentity.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js"; import { refuseRetainedTripWrite } from "../lib/tripRetainedRecordGuard.js";
 
 const router = Router();
 
@@ -157,7 +157,7 @@ async function isContextHost(
   return (data as any)?.host_id === userId;
 }
 
-/** Is userId an accepted member, and is the context still open to them (whoIsStillInCircle)? "own": for what is theirs alone (their settings, their row, asking for help) the row is enough: a block may never keep anybody from switching sharing off. */
+/** Is userId an accepted member, and is the context still open to them (whoIsStillInCircle)? "own": for what is theirs alone (their settings, their row, asking for help) the row is enough, also one that is only the record of an ended trip: neither that nor a block may keep anybody from switching sharing off. */
 async function isAcceptedMember(
   sc: any,
   userId: string,
@@ -1462,7 +1462,7 @@ router.post("/circle/contexts/:type/:id/meeting-point", async (req, res) => {
   if (!validateContextId(res, id)) return;
 
   const hostOk = await isContextHost(sc, user.id, type as ContextType, id);
-  if (!hostOk) { sendError(res, "forbidden", "Only the host can set meeting points"); return; }
+  if (!hostOk) { sendError(res, "forbidden", "Only the host can set meeting points"); return; } if (type === "trip" && await refuseRetainedTripWrite(res, sc, id, user.id)) return; // owning the trip is not enough with only its record; taking the point away stays possible
 
   const parsed = MeetingPointSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -1551,7 +1551,7 @@ router.patch("/circle/contexts/:type/:id/meeting-point", async (req, res) => {
   if (!validateContextId(res, id)) return;
 
   const hostOk = await isContextHost(sc, user.id, type as ContextType, id);
-  if (!hostOk) { sendError(res, "forbidden", "Only the host can update meeting points"); return; }
+  if (!hostOk) { sendError(res, "forbidden", "Only the host can update meeting points"); return; } if (type === "trip" && await refuseRetainedTripWrite(res, sc, id, user.id)) return; // as for a new one
 
   const parsed = MeetingPointSchema.safeParse(req.body);
   if (!parsed.success) {
